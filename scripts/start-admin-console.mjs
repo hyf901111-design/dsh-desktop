@@ -1,0 +1,36 @@
+import { readFile } from 'node:fs/promises'
+import { homedir, userInfo } from 'node:os'
+import { join } from 'node:path'
+import { createCloudflareDatabase } from '../services/admin-console/cloudflare.mjs'
+import { startAdminServer } from '../services/admin-console/server.mjs'
+const args=process.argv.slice(2),local=args.includes('--local'),migrate=args.includes('--migrate')
+const portArg=args.find(a=>a.startsWith('--port=')),port=portArg?Number(portArg.split('=')[1]):local?4319:4318
+let db,mf
+if(local){
+  const {Miniflare,convertV4MiniflareOptions}=await import('miniflare')
+  mf=new Miniflare(convertV4MiniflareOptions({workers:[{modules:true,script:'export default {fetch(){return new Response("local")}}',compatibilityDate:'2026-08-27',d1Databases:{ACCOUNTS_DB:'admin-local'}}]}))
+  const localDb=await mf.getD1Database('ACCOUNTS_DB')
+  db={prepare:sql=>localDb.prepare(sql),batch:statements=>localDb.batch(statements),exec:sql=>localDb.exec(sql),environment:'local',label:'本地验证数据'}
+  for(const name of ['0001_accounts.sql','0002_research_boards.sql','0003_admin_console.sql'])await db.exec((await readFile(new URL(`../services/accounts/migrations/${name}`,import.meta.url),'utf8')).replaceAll('\n',' '))
+  const {passwordHash,hash}=await import('../services/accounts/auth.js')
+  await db.prepare('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,100)').bind(hash('synthetic-admin-local-invite'),Math.floor(Date.now()/1000)+86400*7).run()
+  const pw=passwordHash('local-fixture-password')
+  for(let i=0;i<8;i++){
+    const id=crypto.randomUUID()
+    await db.prepare('INSERT INTO users(id,username,password_hash,invite_hash,created_at) VALUES(?,?,?,?,?)').bind(id,['researcher01','chen_yu','lin_wei','wang_xin','analyst02','zhang_yun','test_user','odyssey_team'][i],pw,hash('synthetic-admin-local-invite'),Math.floor(Date.now()/1000)-i*86400).run()
+    if(i<4)await db.prepare('INSERT INTO sessions(hash,user_id,expires_at) VALUES(?,?,?)').bind(hash('synthetic-session-'+i),id,Math.floor(Date.now()/1000)+2592000-i*3600).run()
+    if(i===6)await db.prepare('UPDATE users SET disabled=1 WHERE id=?').bind(id).run()
+    for(let j=0;j<4+i;j++)await db.prepare('INSERT INTO usage_events(id,user_id,capability,started_at,status) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),id,['fund-research','tushare','datayes-mcp'][j%3],Math.floor(Date.now()/1000)-j*86400,j%5===0?503:200).run()
+  }
+}else db=await createCloudflareDatabase()
+if(migrate){
+  if(!local){
+    const exists=await db.prepare("SELECT name FROM sqlite_master WHERE name='admin_audit'").first()
+    if(!exists)await db.batch([db.prepare(await readFile(new URL('../services/accounts/migrations/0003_admin_console.sql',import.meta.url),'utf8')),db.prepare("INSERT INTO d1_migrations(name) VALUES('0003_admin_console.sql')")])
+  }
+  console.log('管理数据表已核验。')
+}
+const runtimeDirectory=join(homedir(),'Library/Application Support/EWork Odyssey Admin',local?'local':'production')
+const app=await startAdminServer({db,actor:userInfo().username,port,runtimeDirectory})
+console.log(`EWork Odyssey 管理后台 · ${db.label}\n地址：${app.origin}\n本机启动入口：${app.launcher}\n仅监听本机；管理凭据不会打印到终端。`)
+for(const signal of ['SIGINT','SIGTERM'])process.once(signal,async()=>{await app.close();await mf?.dispose();process.exit(0)})
