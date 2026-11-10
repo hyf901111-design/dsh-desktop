@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { build } from 'esbuild'
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
+
+const built = await build({
+  stdin: { contents: `import { handleAccountRequest } from './services/accounts/auth.js'; import { AdminRepository } from './services/admin-console/repository.mjs'; import { handleAdminApi } from './services/admin-console/api.mjs'; export default { fetch(request,env) { return new URL(request.url).pathname.startsWith('/v1/account/') ? handleAccountRequest(request,env) : handleAdminApi(request,new AdminRepository(env.ACCOUNTS_DB,{actor:'test-admin'})); } }`, resolveDir: process.cwd() },
+  bundle: true, write: false, format: 'esm', platform: 'neutral', external: ['node:*']
+})
+const mf = new Miniflare(convertV4MiniflareOptions({ workers: [{ modules: true, script: built.outputFiles[0].text, compatibilityDate: '2026-08-27', compatibilityFlags: ['nodejs_compat'], d1Databases: { ACCOUNTS_DB: 'test-admin' } }] }))
+try {
+  const db = await mf.getD1Database('ACCOUNTS_DB')
+  for (const name of ['0001_accounts.sql','0002_research_boards.sql','0003_admin_console.sql']) await db.exec(readFileSync(new URL(`../services/accounts/migrations/${name}`,import.meta.url),'utf8').replaceAll('\n',' '))
+  const call = async (path, data, token) => {
+    const r = await mf.dispatchFetch(`http://admin.test${path}`, { method: data ? 'POST' : 'GET', headers: { 'content-type':'application/json','cf-connecting-ip':'192.0.2.10',...(token ? {authorization:`Bearer ${token}`} : {}) }, ...(data ? {body:JSON.stringify(data)} : {}) })
+    return { status:r.status, data:await r.json() }
+  }
+  const action = (data={}) => ({ operationId:crypto.randomUUID(), reason:'聚焦验证操作', ...data })
+  const inviteInput = action({count:2,maxUses:1,days:7,label:'聚焦验证'})
+  let r=await call('/api/invites',inviteInput)
+  assert.equal(r.status,200,JSON.stringify(r.data));assert.equal(r.data.invites.length,2)
+  const code=r.data.invites[0].code, inviteId=r.data.invites[0].id
+  assert.equal((await call('/api/invites',inviteInput)).status,409)
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM invites').first()).n,2)
+  r=await call('/v1/account/register',{username:'admin_test',password:'initial-password-123',invite:code})
+  assert.equal(r.status,200,JSON.stringify(r.data))
+  const {user,token}=r.data
+  const detail=await call(`/api/users/${user.id}`)
+  assert.ok(detail.data.user.lastLoginAt);assert.equal(detail.data.user.sessionCount,1)
+  assert.equal(JSON.stringify(detail.data).includes(token),false)
+  assert.equal(JSON.stringify(detail.data).includes('password_hash'),false)
+  assert.equal((await call('/v1/account/register',{username:'admin_test2',password:'initial-password-123',invite:code})).status,400)
+  await db.prepare('INSERT INTO usage_events(id,user_id,capability,started_at,status) VALUES(?,?,?,?,200)').bind(crypto.randomUUID(),user.id,'fund-research',Math.floor(Date.now()/1000)).run()
+  assert.ok((await call(`/api/users/${user.id}`)).data.user.lastSeenAt)
+  r=await call(`/api/users/${user.id}/reset-password`,action())
+  assert.equal(r.status,200,JSON.stringify(r.data));assert.ok(r.data.password.length>=20)
+  assert.equal((await call('/v1/account/me',null,token)).status,401)
+  assert.equal((await call('/v1/account/login',{username:'admin_test',password:'initial-password-123'})).status,401)
+  const login=await call('/v1/account/login',{username:'admin_test',password:r.data.password});assert.equal(login.status,200)
+  r=await call(`/api/users/${user.id}/status`,action({disabled:true}));assert.equal(r.status,200)
+  assert.equal((await call('/v1/account/me',null,login.data.token)).status,401)
+  assert.equal((await call(`/api/users/${user.id}/status`,action({disabled:false}))).status,200)
+  assert.equal((await call('/v1/account/me',null,login.data.token)).status,401)
+  assert.equal((await call(`/api/users/${user.id}/revoke-sessions`,action())).status,200)
+  assert.equal((await call(`/api/invites/${inviteId}/status`,action({disabled:true}))).status,200)
+  assert.equal((await call(`/api/invites/${inviteId}/status`,action({disabled:false}))).status,200)
+  assert.equal((await call('/api/invites')).data.invites.find(i=>i.id===inviteId).status,'exhausted')
+  assert.equal((await call('/api/users?q=admin_test')).data.total,1)
+  assert.equal((await call('/api/users?q=%27%20OR%201%3D1--')).data.total,0)
+  assert.equal((await call('/api/usage?days=30')).data.totals.requests,1)
+  assert.equal((await call('/api/overview')).data.totalUsers,1)
+  assert.equal((await call('/api/collaboration')).status,200)
+  const audit=await call('/api/audit');assert.ok(audit.data.total>=6)
+  assert.equal(JSON.stringify(audit.data).includes(code),false)
+  assert.equal(JSON.stringify(audit.data).includes('scrypt-v1'),false)
+  assert.equal((await call(`/api/users/${user.id}/reset-password`,{operationId:crypto.randomUUID(),reason:''})).status,400)
+  assert.equal((await call('/api/invites',action({count:21,maxUses:1,days:7}))).status,400)
+  assert.equal((await call('/api/usage?days=10000')).status,400)
+  console.log('PASS 管理接口：登录时间、活动、真实账号改密与会话撤销、停用恢复、邀请码核销、幂等重试、参数化检索、用量及无敏感值审计。')
+} finally { await mf.dispose() }

@@ -1,0 +1,130 @@
+import { randomBytes, randomUUID } from 'node:crypto'
+import { hash, passwordHash } from '../accounts/auth.js'
+
+export class AdminError extends Error {
+  constructor(message, status=400) { super(message); this.status=status }
+}
+const now = () => Math.floor(Date.now()/1000)
+const integer = (value,min,max) => { if(!Number.isInteger(value)||value<min||value>max) throw new AdminError(`数值须为 ${min}–${max} 的整数`); return value }
+const pageOf = params => integer(Number(params.get('page')||1),1,100000)
+const idOf = value => { if(typeof value!=='string'||!/^[-a-zA-Z0-9]{1,128}$/.test(value))throw new AdminError('无效的记录标识');return value }
+const userColumns = `u.id,u.username,u.created_at AS createdAt,u.disabled,p.public_id AS publicId,NULLIF(MAX(COALESCE(a.last_login_at,0),COALESCE((SELECT MAX(s.expires_at)-2592000 FROM sessions s WHERE s.user_id=u.id),0)),0) AS lastLoginAt,a.last_seen_at AS lastSeenAt,
+ (SELECT COUNT(*) FROM sessions s WHERE s.user_id=u.id AND s.expires_at>unixepoch() AND u.disabled=0) AS sessionCount,
+ (SELECT COUNT(*) FROM usage_events e WHERE e.user_id=u.id AND e.started_at>=unixepoch()-2592000) AS requestCount`
+const userFrom = 'FROM users u LEFT JOIN research_public_ids p ON p.user_id=u.id LEFT JOIN account_activity a ON a.user_id=u.id'
+
+export class AdminRepository {
+  constructor(db,{actor='local-admin'}={}) { this.db=db; this.actor=actor }
+  statement(sql,...params) { return this.db.prepare(sql).bind(...params) }
+  async rows(sql,...params) { return (await this.statement(sql,...params).all()).results }
+  async first(sql,...params) { return this.statement(sql,...params).first() }
+  async ready() { return !!(await this.first("SELECT name FROM sqlite_master WHERE type='table' AND name='admin_audit'")) }
+  async overview() {
+    return this.first(`SELECT (SELECT COUNT(*) FROM users) AS totalUsers,(SELECT COUNT(*) FROM users WHERE disabled=1) AS disabledUsers,
+      (SELECT COUNT(*) FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.expires_at>unixepoch() AND u.disabled=0) AS validSessions,
+      (SELECT COUNT(*) FROM account_activity a JOIN users u ON u.id=a.user_id WHERE a.last_seen_at>=unixepoch()-2592000 AND u.disabled=0) AS activeUsers,
+      (SELECT COUNT(*) FROM invites WHERE disabled=0 AND expires_at>unixepoch() AND uses<max_uses) AS availableInvites`)
+  }
+  async users(params) {
+    const q=(params.get('q')||'').trim();if(q.length>128)throw new AdminError('搜索内容过长')
+    const status=params.get('status')||'all';if(!['all','enabled','disabled','sessions','active'].includes(status))throw new AdminError('无效状态')
+    const conditions=[],args=[]
+    if(q){conditions.push('(instr(lower(u.username),lower(?))>0 OR instr(u.id,?)>0 OR instr(p.public_id,?)>0)');args.push(q,q,q)}
+    if(status==='enabled')conditions.push('u.disabled=0')
+    if(status==='disabled')conditions.push('u.disabled=1')
+    if(status==='sessions')conditions.push('u.disabled=0 AND EXISTS (SELECT 1 FROM sessions s WHERE s.user_id=u.id AND s.expires_at>unixepoch())')
+    if(status==='active')conditions.push('u.disabled=0 AND a.last_seen_at>=unixepoch()-900')
+    const where=conditions.length?' WHERE '+conditions.join(' AND '):'',page=pageOf(params)
+    const total=(await this.first(`SELECT COUNT(*) AS total ${userFrom}${where}`,...args)).total
+    return {users:await this.rows(`SELECT ${userColumns} ${userFrom}${where} ORDER BY u.created_at DESC,u.id LIMIT 25 OFFSET ?`,...args,(page-1)*25),total,page,pageSize:25}
+  }
+  async user(id) {
+    idOf(id)
+    const user=await this.first(`SELECT ${userColumns},substr(u.invite_hash,1,12) AS inviteLabel ${userFrom} WHERE u.id=?`,id)
+    if(!user)throw new AdminError('账号不存在',404)
+    const sessions=await this.rows('SELECT expires_at AS expiresAt FROM sessions WHERE user_id=? AND expires_at>unixepoch() ORDER BY expires_at DESC',id)
+    const logins=await this.rows('SELECT created_at AS createdAt FROM account_login_events WHERE user_id=? UNION SELECT expires_at-2592000 AS createdAt FROM sessions WHERE user_id=? ORDER BY createdAt DESC LIMIT 20',id,id)
+    const usage=await this.rows(`SELECT capability,COUNT(*) AS requests,SUM(CASE WHEN status BETWEEN 200 AND 299 THEN 1 ELSE 0 END) AS succeeded,SUM(CASE WHEN status IS NULL THEN 1 ELSE 0 END) AS pending FROM usage_events WHERE user_id=? AND started_at>=unixepoch()-2592000 GROUP BY capability`,id)
+    const boards=await this.rows(`SELECT b.id,m.role,m.status,m.joined_at AS joinedAt FROM board_members m JOIN research_boards b ON b.id=m.board_id WHERE m.user_id=? ORDER BY m.joined_at DESC LIMIT 50`,id)
+    return {user,sessions,logins,usage,boards}
+  }
+  auditStatement(input,action,targetId,targetLabel) {
+    if(typeof input.operationId!=='string'||!/^[a-f0-9-]{36}$/.test(input.operationId))throw new AdminError('操作标识无效，请刷新重试')
+    if(typeof input.reason!=='string'||input.reason.trim().length<2||input.reason.length>200)throw new AdminError('请填写 2–200 字的操作原因')
+    return this.statement('INSERT INTO admin_audit(id,actor,action,target_id,target_label,reason,created_at) VALUES(?,?,?,?,?,?,?)',input.operationId,this.actor,action,targetId,targetLabel,input.reason.trim(),now())
+  }
+  async mutate(input,action,targetId,targetLabel,statements) {
+    const audit=this.auditStatement(input,action,targetId,targetLabel)
+    if(await this.first('SELECT id FROM admin_audit WHERE id=?',input.operationId))throw new AdminError('该操作已完成，请刷新列表查看结果。敏感信息不会再次返回。',409)
+    try { await this.db.batch([audit,...statements]) }
+    catch(error) { if(String(error).includes('admin_audit.id'))throw new AdminError('该操作已完成，请刷新查看',409);throw error }
+  }
+  async userAction(id,action,input) {
+    const {user}=await this.user(id)
+    const commands=[];let password
+    if(action==='reset-password'){
+      password=randomBytes(20).toString('base64url')
+      commands.push(this.statement('UPDATE users SET password_hash=? WHERE id=?',passwordHash(password),id),this.statement('DELETE FROM sessions WHERE user_id=?',id))
+    }else if(action==='revoke-sessions')commands.push(this.statement('DELETE FROM sessions WHERE user_id=?',id))
+    else if(action==='status'){
+      if(typeof input.disabled!=='boolean')throw new AdminError('账号状态无效')
+      commands.push(this.statement('UPDATE users SET disabled=? WHERE id=?',Number(input.disabled),id))
+      if(input.disabled)commands.push(this.statement('DELETE FROM sessions WHERE user_id=?',id))
+      action=input.disabled?'disable-user':'enable-user'
+    }else if(action==='clear-login-limit')commands.push(this.statement('DELETE FROM auth_limits WHERE key=?',`user:${hash(user.username.toLowerCase())}`))
+    else throw new AdminError('未知管理操作',404)
+    await this.mutate(input,action,id,user.username,commands)
+    return {ok:true,...(password?{password}:{}),operationId:input.operationId}
+  }
+  async invites(params) {
+    const status=params.get('status')||'all',q=(params.get('q')||'').trim(),page=pageOf(params)
+    if(!['all','available','disabled','expired','exhausted'].includes(status)||q.length>128)throw new AdminError('无效筛选条件')
+    const statusCase="CASE WHEN i.disabled=1 THEN 'disabled' WHEN i.expires_at<=unixepoch() THEN 'expired' WHEN i.uses>=i.max_uses THEN 'exhausted' ELSE 'available' END"
+    const where=`WHERE (?='all' OR ${statusCase}=?) AND (?='' OR instr(lower(COALESCE(m.label,'')),lower(?))>0 OR instr(i.hash,?)>0)`
+    const args=[status,status,q,q,q],total=(await this.first(`SELECT COUNT(*) AS n FROM invites i LEFT JOIN admin_invite_metadata m ON m.invite_hash=i.hash ${where}`,...args)).n
+    const invites=await this.rows(`SELECT i.hash AS id,i.expires_at AS expiresAt,i.max_uses AS maxUses,i.uses,i.disabled,m.label,m.created_at AS createdAt,m.created_by AS createdBy,${statusCase} AS status FROM invites i LEFT JOIN admin_invite_metadata m ON m.invite_hash=i.hash ${where} ORDER BY COALESCE(m.created_at,0) DESC,i.expires_at DESC,i.hash LIMIT 25 OFFSET ?`,...args,(page-1)*25)
+    return {invites,total,page,pageSize:25}
+  }
+  async invite(id) {
+    if(!/^[a-f0-9]{64}$/.test(id))throw new AdminError('邀请码标识无效')
+    const invite=await this.first('SELECT hash AS id,disabled FROM invites WHERE hash=?',id)
+    if(!invite)throw new AdminError('邀请码不存在',404)
+    return {invite,users:await this.rows('SELECT id,username,created_at AS createdAt,disabled FROM users WHERE invite_hash=? ORDER BY created_at DESC',id)}
+  }
+  async createInvites(input) {
+    const count=integer(input.count,1,20),maxUses=integer(input.maxUses,1,10000),days=integer(input.days,1,365)
+    if(typeof input.label!=='string'||input.label.length>80)throw new AdminError('备注限 80 字')
+    const expiresAt=now()+days*86400,invites=[],commands=[]
+    for(let n=0;n<count;n++){
+      const code=randomBytes(24).toString('hex'),id=hash(code);invites.push({id,code,expiresAt,maxUses,label:input.label})
+      commands.push(this.statement('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,?)',id,expiresAt,maxUses),this.statement('INSERT INTO admin_invite_metadata(invite_hash,label,created_at,created_by) VALUES(?,?,?,?)',id,input.label.trim(),now(),this.actor))
+    }
+    await this.mutate(input,'create-invites',input.operationId,`${count} 个邀请码 · ${input.label.trim()||'未备注'}`,commands)
+    return {invites,operationId:input.operationId}
+  }
+  async inviteStatus(id,input) {
+    await this.invite(id)
+    if(typeof input.disabled!=='boolean')throw new AdminError('邀请码状态无效')
+    await this.mutate(input,input.disabled?'disable-invite':'enable-invite',id,`邀请码 ${id.slice(0,12)}`,[this.statement('UPDATE invites SET disabled=? WHERE hash=?',Number(input.disabled),id)])
+    return {ok:true}
+  }
+  async usage(params) {
+    const days=Number(params.get('days')||30);if(![7,30,90].includes(days))throw new AdminError('时间范围须为 7、30 或 90 天')
+    const since=now()-days*86400
+    const totals=await this.first(`SELECT COUNT(*) AS requests,COALESCE(SUM(status BETWEEN 200 AND 299),0) AS succeeded,COALESCE(SUM(status IS NOT NULL AND (status<200 OR status>=300)),0) AS failed,COALESCE(SUM(status IS NULL),0) AS pending,COUNT(DISTINCT user_id) AS users FROM usage_events WHERE started_at>=?`,since)
+    const capabilities=await this.rows('SELECT capability,COUNT(*) AS requests,SUM(status BETWEEN 200 AND 299) AS succeeded,SUM(status IS NULL) AS pending FROM usage_events WHERE started_at>=? GROUP BY capability ORDER BY requests DESC',since)
+    const daily=await this.rows("SELECT date(started_at,'unixepoch','+8 hours') AS day,COUNT(*) AS requests,SUM(status BETWEEN 200 AND 299) AS succeeded FROM usage_events WHERE started_at>=? GROUP BY day ORDER BY day",since)
+    const users=await this.rows('SELECT u.id,u.username,COUNT(*) AS requests,SUM(e.status BETWEEN 200 AND 299) AS succeeded FROM usage_events e JOIN users u ON u.id=e.user_id WHERE e.started_at>=? GROUP BY u.id ORDER BY requests DESC LIMIT 20',since)
+    return {days,totals,capabilities,daily,users}
+  }
+  async collaboration(params) {
+    const page=pageOf(params)
+    const totals=await this.first("SELECT (SELECT COUNT(*) FROM research_boards) AS boards,(SELECT COUNT(*) FROM board_members WHERE status='active') AS members,(SELECT COUNT(*) FROM board_invitations WHERE status='pending' AND expires_at>?) AS pending",Date.now())
+    const boards=await this.rows("SELECT b.id,b.owner_id AS ownerId,u.username AS owner,b.created_at AS createdAt,(SELECT COUNT(*) FROM board_members m WHERE m.board_id=b.id AND m.status='active') AS members FROM research_boards b JOIN users u ON u.id=b.owner_id ORDER BY b.created_at DESC,b.id LIMIT 25 OFFSET ?",(page-1)*25)
+    return {totals,boards,page,pageSize:25,total:totals.boards}
+  }
+  async audit(params) {
+    const page=pageOf(params)
+    return {records:await this.rows('SELECT id,actor,action,target_id AS targetId,target_label AS targetLabel,reason,created_at AS createdAt FROM admin_audit ORDER BY created_at DESC,rowid DESC LIMIT 25 OFFSET ?',(page-1)*25),total:(await this.first('SELECT COUNT(*) AS n FROM admin_audit')).n,page,pageSize:25}
+  }
+}

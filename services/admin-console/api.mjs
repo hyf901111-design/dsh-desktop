@@ -1,0 +1,33 @@
+import { AdminError } from './repository.mjs'
+export const apiJson=(value,status=200)=>Response.json(value,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}})
+async function readBody(request) {
+  if(!request.headers.get('content-type')?.startsWith('application/json'))throw new AdminError('需要 JSON 请求')
+  const reader=request.body?.getReader();if(!reader)throw new AdminError('请求正文为空')
+  let size=0;const chunks=[]
+  try {for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>8192)throw new AdminError('请求内容过大',413);chunks.push(value)}}finally{void reader.cancel().catch(()=>{})}
+  try {const input=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(!input||typeof input!=='object'||Array.isArray(input))throw Error();return input}catch{throw new AdminError('JSON 格式无效')}
+}
+export async function handleAdminApi(request,repo) {
+  const {pathname:path,searchParams:params}=new URL(request.url)
+  try {
+    if(!await repo.ready())return apiJson({error:'管理数据表尚未初始化，请运行管理迁移命令',code:'MIGRATION_REQUIRED'},503)
+    if(request.method==='GET'){
+      if(path==='/api/overview')return apiJson(await repo.overview())
+      if(path==='/api/users')return apiJson(await repo.users(params))
+      if(path==='/api/invites')return apiJson(await repo.invites(params))
+      if(path==='/api/usage')return apiJson(await repo.usage(params))
+      if(path==='/api/collaboration')return apiJson(await repo.collaboration(params))
+      if(path==='/api/audit')return apiJson(await repo.audit(params))
+      let match=path.match(/^\/api\/users\/([-a-zA-Z0-9]+)$/);if(match)return apiJson(await repo.user(match[1]))
+      match=path.match(/^\/api\/invites\/([a-f0-9]{64})$/);if(match)return apiJson(await repo.invite(match[1]))
+    }
+    if(request.method==='POST'){
+      const input=await readBody(request)
+      if(path==='/api/invites')return apiJson(await repo.createInvites(input))
+      let match=path.match(/^\/api\/users\/([-a-zA-Z0-9]+)\/(reset-password|revoke-sessions|status|clear-login-limit)$/)
+      if(match)return apiJson(await repo.userAction(match[1],match[2],input))
+      match=path.match(/^\/api\/invites\/([a-f0-9]{64})\/status$/);if(match)return apiJson(await repo.inviteStatus(match[1],input))
+    }
+    return apiJson({error:'接口不存在'},404)
+  }catch(error){return apiJson({error:error instanceof AdminError?error.message:'数据库操作未能确认完成，请刷新列表及操作记录核对后再重试'},error instanceof AdminError?error.status:503)}
+}
