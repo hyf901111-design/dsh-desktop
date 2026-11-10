@@ -17,7 +17,7 @@ export async function startAdminServer({db,actor,port=4318,assets=new URL('./dis
   const server=createServer(async(req,res)=>{
     const send=async response=>{res.writeHead(response.status,{...securityHeaders,...Object.fromEntries(response.headers)});res.end(Buffer.from(await response.arrayBuffer()))}
     try {
-      if(req.headers.host!==origin.slice(7)||req.headers['sec-fetch-site']==='cross-site')return send(apiJson({error:'禁止跨站访问管理后台'},403))
+      if(req.headers.host!==origin.slice(7)||(req.url?.startsWith('/api/')&&req.headers['sec-fetch-site']==='cross-site'))return send(apiJson({error:'禁止跨站访问管理后台'},403))
       const url=new URL(req.url,origin)
       if(!['GET','POST'].includes(req.method))return send(apiJson({error:'请求方法无效'},405))
       if(req.method==='POST'&&req.headers.origin!==origin)return send(apiJson({error:'来源校验失败'},403))
@@ -30,7 +30,7 @@ export async function startAdminServer({db,actor,port=4318,assets=new URL('./dis
       }
       if(url.pathname==='/api/bootstrap'&&req.method==='POST'){
         let input;try{input=JSON.parse(body.toString())}catch{return send(apiJson({error:'无效管理凭据'},401))}
-        if(bootstrapped||Date.now()>expires||!same(input.code,bootstrap))return send(apiJson({error:'管理码已失效，请重新启动后台'},401))
+        if(Date.now()>expires||!same(input.code,bootstrap))return send(apiJson({error:'管理码已失效，请重新启动后台'},401))
         bootstrapped=true
         return send(new Response(JSON.stringify({ok:true,csrf}),{headers:{'content-type':'application/json','set-cookie':`odyssey_admin=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`}}))
       }

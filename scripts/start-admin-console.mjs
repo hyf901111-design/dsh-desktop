@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { homedir, userInfo } from 'node:os'
 import { join } from 'node:path'
+import { execFile } from 'node:child_process'
 import { createCloudflareDatabase } from '../services/admin-console/cloudflare.mjs'
 import { startAdminServer } from '../services/admin-console/server.mjs'
 const args=process.argv.slice(2),local=args.includes('--local'),migrate=args.includes('--migrate')
@@ -30,7 +31,9 @@ if(migrate){
   }
   console.log('管理数据表已核验。')
 }
+if(args.includes('--migrate-only')){await mf?.dispose();process.exit(0)}
 const runtimeDirectory=join(homedir(),'Library/Application Support/EWork Odyssey Admin',local?'local':'production')
 const app=await startAdminServer({db,actor:userInfo().username,port,runtimeDirectory})
 console.log(`EWork Odyssey 管理后台 · ${db.label}\n地址：${app.origin}\n本机启动入口：${app.launcher}\n仅监听本机；管理凭据不会打印到终端。`)
+if(args.includes('--open'))execFile(process.platform==='darwin'?'open':'xdg-open',[app.launcher],error=>{if(error)console.error('浏览器未能自动打开，请手动打开上方本机启动入口。')})
 for(const signal of ['SIGINT','SIGTERM'])process.once(signal,async()=>{await app.close();await mf?.dispose();process.exit(0)})

@@ -25,6 +25,11 @@
     "agent"
   ],
   "scripts": {
+    "admin": "npm run admin:build && node scripts/start-admin-console.mjs --open",
+    "admin:build": "vite build --config services/admin-console/vite.config.mjs",
+    "admin:local": "npm run admin:build && node scripts/start-admin-console.mjs --local --open",
+    "admin:migrate": "node scripts/start-admin-console.mjs --migrate --migrate-only",
+    "test:admin": "node scripts/test-admin-console.mjs && node scripts/test-admin-server.mjs",
     "postinstall": "patch-package && node scripts/patch-web-frontend-loading.mjs && node scripts/install-brand-assets.mjs && node scripts/install-pdfjs-assets.mjs && install-electron --no",
     "predev": "node scripts/ensure-local-dependencies.mjs",
     "prebuild": "node scripts/ensure-local-dependencies.mjs && node scripts/prepare-memory-model.mjs",

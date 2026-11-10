@@ -24,8 +24,8 @@ try {
   assert.equal((await request('/api/context',{headers:{...headers,'sec-fetch-site':'cross-site'}})).status,403)
   assert.equal((await request('/api/users/nope/status',{method:'POST',headers:{...headers,origin:app.origin,'content-type':'application/json'},body:'{}'})).status,403)
   assert.equal((await request('/api/users/nope/status',{method:'POST',headers:{...headers,origin:'https://evil.example','content-type':'application/json','x-admin-csrf':csrf},body:'{}'})).status,403)
-  assert.equal((await request('/api/bootstrap',{method:'POST',headers:{origin:app.origin,'content-type':'application/json'},body:JSON.stringify({code:app.bootstrap})})).status,401)
+  assert.equal((await request('/api/bootstrap',{method:'POST',headers:{origin:app.origin,'content-type':'application/json'},body:JSON.stringify({code:app.bootstrap})})).status,200)
   const page=await request('/');assert.equal(page.status,200);assert.match(page.headers.get('content-security-policy'),/frame-ancestors 'none'/)
   assert.equal((await request('/%2e%2e%2fsecret')).status,404)
-  console.log('PASS 本机入口：错误Host、跨站、未登录、无CSRF、重复启动凭据、路径穿越均阻断；HttpOnly会话与CSP生效。')
+  console.log('PASS 本机入口：错误Host、跨站、未登录、无CSRF、错误启动凭据、路径穿越均阻断；HttpOnly会话、CSP与本机再次打开生效。')
 } finally { await app.close();await rm(dir,{recursive:true,force:true}) }
