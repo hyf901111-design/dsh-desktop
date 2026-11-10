@@ -1,20 +1,40 @@
 import { useEffect, useState } from 'react'
 let csrf=''
+let sessionEpoch=0
+export function invalidateAdminSession(){sessionEpoch++;csrf=''}
+let readCount=0,readFailures=0
+const emitReads=()=>window.dispatchEvent(new CustomEvent('odyssey-admin-reads',{detail:{count:readCount,failures:readFailures}}))
+export function useReadActivity(){const [value,setValue]=useState({count:readCount,failures:readFailures});useEffect(()=>{const changed=e=>setValue(e.detail);window.addEventListener('odyssey-admin-reads',changed);setValue({count:readCount,failures:readFailures});return()=>window.removeEventListener('odyssey-admin-reads',changed)},[]);return value}
 export async function api(path,data,signal){
-  const response=await fetch(path,{method:data?'POST':'GET',credentials:'same-origin',headers:{...(data?{'content-type':'application/json','x-admin-csrf':csrf}:{})},...(data?{body:JSON.stringify(data)}:{}),signal})
-  const result=await response.json()
-  if(!response.ok)throw Error(result.error||'请求失败，请稍后重试')
+  const epoch=sessionEpoch
+  const tracked=!data&&!path.startsWith('/api/auth/')&&path!=='/api/context'
+  if(tracked){readCount++;emitReads()}
+  try{
+  const response=await fetch(path,{method:data?'POST':'GET',credentials:'same-origin',headers:{...(data?{'content-type':'application/json','x-admin-csrf':csrf}:{})},...(data?{body:JSON.stringify(data)}:{}),signal:AbortSignal.any([AbortSignal.timeout(30000),...(signal?[signal]:[])])})
+  let result;try{result=await response.json()}catch{throw Error('服务返回异常，请稍后重试')}
+  if(epoch!==sessionEpoch){const error=Error('管理员会话已变化，请重新操作');error.code='SESSION_CHANGED';throw error}
+  if(!response.ok){
+    const error=Error(result.error||'请求失败，请稍后重试');error.code=result.code;error.status=response.status
+    if(response.status===401&&path!=='/api/context'&&!signal?.aborted&&(result.code==='ADMIN_LOGIN_REQUIRED'||!['/api/bootstrap','/api/auth/login','/api/auth/mode'].includes(path)))window.dispatchEvent(new Event('odyssey-admin-session-expired'))
+    throw error
+  }
   if(result.csrf)csrf=result.csrf
   return result
+  }catch(error){
+    if(tracked&&!signal?.aborted)readFailures++
+    if(error.name==='TimeoutError')throw Error('请求超时，请检查网络后重试')
+    if(error instanceof TypeError)throw Error('网络连接失败，请检查网络后重试')
+    throw error
+  }finally{if(tracked){readCount=Math.max(0,readCount-1);emitReads()}}
 }
 export function useResource(path,revision=0){
-  const [state,set]=useState({data:null,error:'',loading:true})
-  useEffect(()=>{const abort=new AbortController();set({data:null,error:'',loading:true});api(path,undefined,abort.signal).then(data=>set({data,error:'',loading:false})).catch(error=>{if(!abort.signal.aborted)set({data:null,error:error.message,loading:false})});return()=>abort.abort()},[path,revision])
-  return state
+  const [state,set]=useState({key:path,data:null,error:'',loading:true})
+  useEffect(()=>{const abort=new AbortController();set(previous=>({key:path,data:previous.key===path?previous.data:null,error:'',loading:true}));api(path,undefined,abort.signal).then(data=>{if(!abort.signal.aborted)set({key:path,data,error:'',loading:false})}).catch(error=>{if(!abort.signal.aborted)set(previous=>({...previous,key:path,error:error.message,loading:false}))});return()=>abort.abort()},[path,revision])
+  return state.key===path?state:{key:path,data:null,error:'',loading:true}
 }
 export const number=value=>new Intl.NumberFormat('zh-CN').format(value??0)
 export function time(value,short=false){if(!value)return '未记录';const date=new Date(value<1e12?value*1000:value);return new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',...(!short?{hour:'2-digit',minute:'2-digit'}:{})}).format(date).replaceAll('/','-')}
 export function download(name,text,type='text/plain;charset=utf-8'){const url=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 export function csv(rows){return '\uFEFF'+rows.map(row=>row.map(v=>'"'+String(v??'').replaceAll('"','""').replace(/^[=+@-]/,"'$&")+'"').join(',')).join('\r\n')}
-export const actions={'reset-password':'重置密码','revoke-sessions':'强制退出','disable-user':'停用账号','enable-user':'恢复账号','clear-login-limit':'解除登录限制','create-invites':'生成邀请码','disable-invite':'停用邀请码','enable-invite':'恢复邀请码'}
+export const actions={'reset-password':'重置密码','revoke-sessions':'强制退出','disable-user':'停用账号','enable-user':'恢复账号','clear-login-limit':'解除登录限制','create-invites':'生成邀请码','disable-invite':'停用邀请码','enable-invite':'恢复邀请码','admin-login':'管理员登录','admin-logout':'管理员退出','admin-password':'管理员修改密码'}
 export const capability=name=>({'fund-research':'基金研究','tushare':'Tushare 行情','datayes-mcp':'通联数据'}[name]||name)

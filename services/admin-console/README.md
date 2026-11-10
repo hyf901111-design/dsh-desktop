@@ -1,8 +1,29 @@
 # EWork Odyssey 管理控制台
 
-独立的本机浏览器后台，直接连接现有 `sherlock-accounts` Cloudflare D1 生产数据库。管理权限来自运行此服务的电脑上的 Cloudflare 登录；普通客户端账号不能登录后台。
+管理台提供线上独立管理员登录，以及保留的本机运维入口，均连接现有 `sherlock-accounts` Cloudflare D1 生产数据库。普通客户端账号不能登录管理后台。
 
-## 启动
+## 线上入口
+
+访问 `https://admin.evanarts.com`，使用独立管理员账号登录。默认初始管理员用户名为 `admin`，随机初始密码保存于本机权限0600文件 `~/Library/Application Support/EWork Odyssey Admin/online/管理员登录信息.txt`，不打印到终端、不提交到Git。建议登录后点击左下角「修改密码」设置自己的密码；其他电脑直接用此地址及管理员账号登录，无需安装客户端或登录Cloudflare。
+
+管理员身份与客户端账号/会话使用不同数据表。会话8小时到期；修改管理员密码会撤销所有电脑上的管理员会话。支持安全退出、Origin/CSRF校验、IP与用户名维度登录限流，所有管理员变更与登录退出都有审计。没有公开的管理员注册或初始化接口。
+
+部署/维护：
+
+```bash
+npm run admin:build
+npm run test:admin:online
+npm run admin:online:check
+npm run admin:online:provision  # 仅首次初始化；已有管理员不会重置
+# 先提交并确保源码干净
+npm run admin:online:deploy
+```
+
+部署工具核对固定账号、数据库、Worker名称和域名；Worker直接使用D1绑定，不需要把Cloudflare账户令牌部署到线上。CSRF私密密钥通过Worker Secret配置，缺少配置时管理API关闭。
+
+页面保留旧数据进行后台刷新，按钮在请求期间显示加载并防止重复提交；失败支持重试，复制/下载有独立结果提示，操作反馈显示在最上层弹窗内。会话到期会清理敏感界面，旧请求不能跨会话恢复一次性密码或继续下载CSV。
+
+## 本机启动
 
 在当前功能 worktree 根目录运行：
 
@@ -39,12 +60,13 @@ npm run admin
 
 服务仅监听 loopback；校验准确 Host、同源 Origin、浏览器跨站标记、HttpOnly/SameSite=Strict Cookie、CSRF，以及管理会话 8 小时有效期。固定参数化 SQL，不提供任意 SQL 接口。静态页面允许普通顶层打开，敏感 API 阻断跨站访问；CSP 禁止外部资源和嵌入。
 
-此版本是本机管理后台，不是已发布到公网的管理员网站。公开部署需要独立管理身份、HTTPS 和部署方案。不会读取用户本地对话、文件或模型密钥；协作页面也不读取研究正文。不提供删除用户或研究板的操作。
+线上管理台使用独立Worker、HTTPS自定义域名与独立管理员身份；本机入口仍只监听loopback。不会读取用户本地对话、文件或模型密钥；协作页面也不读取研究正文。不提供删除用户或研究板的操作。
 
 ## 验证
 
 ```bash
 npm run test:admin
+npm run test:admin:online
 node scripts/test-fund-data-worker.mjs
 npm run admin:build
 ```

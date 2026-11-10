@@ -27,6 +27,10 @@
   "scripts": {
     "admin": "npm run admin:build && node scripts/start-admin-console.mjs --open",
     "admin:build": "vite build --config services/admin-console/vite.config.mjs",
+    "admin:online:provision": "node scripts/provision-admin-online.mjs",
+    "admin:online:check": "wrangler deploy --dry-run --config services/admin-console/wrangler.jsonc",
+    "admin:online:deploy": "node scripts/deploy-admin-online.mjs",
+    "test:admin:online": "node scripts/test-admin-online.mjs",
     "admin:local": "npm run admin:build && node scripts/start-admin-console.mjs --local --open",
     "admin:migrate": "node scripts/start-admin-console.mjs --migrate --migrate-only",
     "test:admin": "node scripts/test-admin-console.mjs && node scripts/test-admin-server.mjs",

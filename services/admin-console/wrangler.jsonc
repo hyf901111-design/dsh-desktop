@@ -1,0 +1,15 @@
+{
+  "name": "ework-odyssey-admin",
+  "main": "worker.mjs",
+  "account_id": "d5e49bcb8e44fb51208bd0023bb9ee01",
+  "compatibility_date": "2026-08-27",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{"pattern": "admin.evanarts.com", "custom_domain": true}],
+  "vars": {"ADMIN_ORIGIN": "https://admin.evanarts.com"},
+  "assets": {"directory": "./dist", "binding": "ASSETS", "run_worker_first": true},
+  "d1_databases": [{"binding": "ACCOUNTS_DB", "database_name": "sherlock-accounts", "database_id": "1a60b58b-7926-4287-b6ff-c6e84e12827d", "migrations_dir": "../accounts/migrations"}],
+  "triggers": {"crons": ["15 * * * *"]},
+  "observability": {"enabled": false}
+}

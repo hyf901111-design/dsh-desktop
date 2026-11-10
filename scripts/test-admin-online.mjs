@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {build} from 'esbuild'
+import {Miniflare,convertV4MiniflareOptions} from 'miniflare'
+import {passwordHash} from '../services/accounts/auth.js'
+
+const built=await build({entryPoints:['services/admin-console/worker.mjs'],bundle:true,write:false,format:'esm',platform:'neutral',external:['node:*']})
+const origin='https://admin.test'
+const mf=new Miniflare(convertV4MiniflareOptions({workers:[{modules:true,script:built.outputFiles[0].text,compatibilityDate:'2026-08-27',compatibilityFlags:['nodejs_compat'],bindings:{ADMIN_ORIGIN:origin,ADMIN_CSRF_SECRET:'a'.repeat(64)},d1Databases:{ACCOUNTS_DB:'admin-online-test'}}]}))
+try{
+  const db=await mf.getD1Database('ACCOUNTS_DB')
+  for(const name of ['0001_accounts.sql','0002_research_boards.sql','0003_admin_console.sql','0004_admin_auth.sql'])await db.exec(readFileSync(new URL('../services/accounts/migrations/'+name,import.meta.url),'utf8').replaceAll('\n',' '))
+  const accountId=crypto.randomUUID()
+  await db.prepare('INSERT INTO admin_accounts(id,username,password_hash,created_at) VALUES(?,?,?,?)').bind(accountId,'admin',passwordHash('synthetic-admin-password'),Math.floor(Date.now()/1000)).run()
+  async function call(path,{data,cookie,csrf,ip='192.0.2.1',requestOrigin=origin,...extra}={}){
+    const r=await mf.dispatchFetch(origin+path,{method:data?'POST':'GET',headers:{'cf-connecting-ip':ip,...(data?{'content-type':'application/json',origin:requestOrigin}:{}),...(cookie?{cookie}:{}),...(csrf?{'x-admin-csrf':csrf}:{}),...extra},...(data?{body:JSON.stringify(data)}:{})})
+    return {status:r.status,cookie:r.headers.get('set-cookie'),headers:r.headers,data:await r.json()}
+  }
+  assert.equal((await call('/api/users')).status,401)
+  assert.equal((await call('/api/users',{authorization:'Bearer '+'a'.repeat(64)})).status,401)
+  assert.equal((await call('/api/auth/login',{data:{username:'admin',password:'wrong-password'}})).status,401)
+  assert.equal((await call('/api/auth/login',{data:{username:'admin',password:'synthetic-admin-password'},requestOrigin:'https://evil.test'})).status,403)
+  const login=await call('/api/auth/login',{data:{username:'admin',password:'synthetic-admin-password'}})
+  assert.equal(login.status,200,JSON.stringify(login.data));assert.match(login.cookie,/__Host-odyssey_admin=/);assert.match(login.cookie,/Secure/);assert.match(login.cookie,/HttpOnly/);assert.match(login.cookie,/SameSite=Strict/)
+  const cookie=login.cookie.split(';')[0],context=await call('/api/context',{cookie}),csrf=context.data.csrf
+  assert.equal(context.data.mode,'online');assert.equal(context.data.actor,'admin')
+  assert.equal((await call('/api/users',{cookie})).status,200)
+  assert.equal((await call('/api/users',{cookie,'sec-fetch-site':'cross-site'})).status,403)
+  assert.equal((await call('/api/invites',{cookie,data:{}})).status,403)
+  assert.equal((await call('/api/invites',{cookie,csrf,requestOrigin:'https://evil.test',data:{}})).status,403)
+  const created=await call('/api/invites',{cookie,csrf,data:{operationId:crypto.randomUUID(),reason:'线上认证聚焦测试',count:1,days:7,maxUses:1,label:'synthetic'}})
+  assert.equal(created.status,200,JSON.stringify(created.data))
+  const audit=await call('/api/audit',{cookie});assert.equal(audit.data.records[0].actor,'admin')
+  assert.equal((await call('/api/bootstrap',{data:{code:'a'.repeat(64)}})).status,401)
+  const session2=await call('/api/auth/login',{data:{username:'admin',password:'synthetic-admin-password'}})
+  const changed=await call('/api/auth/password',{cookie,csrf,data:{currentPassword:'synthetic-admin-password',password:'changed-synthetic-password'}})
+  assert.equal(changed.status,200,JSON.stringify(changed.data))
+  assert.equal((await call('/api/users',{cookie})).status,401)
+  assert.equal((await call('/api/users',{cookie:session2.cookie.split(';')[0]})).status,401)
+  assert.equal((await call('/api/auth/login',{data:{username:'admin',password:'synthetic-admin-password'}})).status,401)
+  const newLogin=await call('/api/auth/login',{data:{username:'admin',password:'changed-synthetic-password'}})
+  assert.equal(newLogin.status,200)
+  const nextCookie=newLogin.cookie.split(';')[0],nextContext=await call('/api/context',{cookie:nextCookie})
+  assert.equal((await call('/api/auth/logout',{cookie:nextCookie,csrf:nextContext.data.csrf,data:{}})).status,200)
+  assert.equal((await call('/api/users',{cookie:nextCookie})).status,401)
+  for(let i=0;i<10;i++)await call('/api/auth/login',{ip:'192.0.2.99',data:{username:'nonexistent',password:'bad-password'}})
+  assert.equal((await call('/api/auth/login',{ip:'192.0.2.99',data:{username:'admin',password:'changed-synthetic-password'}})).status,429)
+  console.log('PASS 线上管理员：独立登录、客户端令牌隔离、Secure Cookie、Origin/CSRF、登录限流、审计身份、改密撤销全部设备和退出失效。')
+}finally{await mf.dispose()}

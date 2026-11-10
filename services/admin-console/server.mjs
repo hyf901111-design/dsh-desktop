@@ -21,6 +21,7 @@ export async function startAdminServer({db,actor,port=4318,assets=new URL('./dis
       const url=new URL(req.url,origin)
       if(!['GET','POST'].includes(req.method))return send(apiJson({error:'请求方法无效'},405))
       if(req.method==='POST'&&req.headers.origin!==origin)return send(apiJson({error:'来源校验失败'},403))
+      if(url.pathname==='/api/auth/mode'&&req.method==='GET')return send(apiJson({mode:'local'}))
       let body
       if(req.method==='POST'){
         if(!req.headers['content-type']?.startsWith('application/json'))return send(apiJson({error:'请求格式无效'},400))

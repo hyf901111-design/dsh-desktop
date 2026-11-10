@@ -1,6 +1,6 @@
 import { AdminError } from './repository.mjs'
 export const apiJson=(value,status=200)=>Response.json(value,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}})
-async function readBody(request) {
+export async function readAdminBody(request) {
   if(!request.headers.get('content-type')?.startsWith('application/json'))throw new AdminError('需要 JSON 请求')
   const reader=request.body?.getReader();if(!reader)throw new AdminError('请求正文为空')
   let size=0;const chunks=[]
@@ -22,7 +22,7 @@ export async function handleAdminApi(request,repo) {
       match=path.match(/^\/api\/invites\/([a-f0-9]{64})$/);if(match)return apiJson(await repo.invite(match[1]))
     }
     if(request.method==='POST'){
-      const input=await readBody(request)
+      const input=await readAdminBody(request)
       if(path==='/api/invites')return apiJson(await repo.createInvites(input))
       let match=path.match(/^\/api\/users\/([-a-zA-Z0-9]+)\/(reset-password|revoke-sessions|status|clear-login-limit)$/)
       if(match)return apiJson(await repo.userAction(match[1],match[2],input))
