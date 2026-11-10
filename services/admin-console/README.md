@@ -66,6 +66,8 @@ npm run admin
 
 ## 验证
 
+手工验收浏览器必须跟随真实窗口大小，使用 `browser-check.config.json` 中的 `viewport: null`；不要把 `page.setViewportSize` / CLI `resize` 设置的固定模拟视口留给用户。浏览器原生窗口实际高度可能小于模拟高度，导致页面底部和侧栏控件落在可见区域外。测试不同尺寸时改变原生窗口尺寸，并在交付前确认 `page.viewportSize() === null`、底部分页与说明可见、侧栏账号操作可见。按钮颜色验证需要等待悬停过渡结束，并检查浅/深色下默认、悬停、按下、键盘焦点、禁用及加载状态。
+
 ```bash
 npm run test:admin
 npm run test:admin:online
