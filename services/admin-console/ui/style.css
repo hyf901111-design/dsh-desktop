@@ -35,3 +35,24 @@ dialog{padding:24px;border:1px solid var(--border);border-radius:16px;background
 .admin-account-actions button:active:not(:disabled){background:var(--button-pressed)}
 .sidebar{min-height:0;overflow-y:auto;overscroll-behavior-y:contain}.sidebar nav,.sidebar-bottom{flex-shrink:0}
 @media(max-width:760px){.sidebar{overflow:visible;overscroll-behavior:auto}}
+
+.quota-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.quota-heading h3{margin:0}
+.quota-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,152px),1fr));gap:10px;margin-top:12px}
+.quota-tile{min-width:0;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:10px}
+.quota-tile h4{margin:0;color:var(--muted);font-size:12px;font-weight:600}
+.quota-balance{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px 8px;margin:5px 0 12px}
+.quota-balance strong{font-size:20px;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.quota-balance span,.quota-amounts dt{font-size:11px;color:var(--muted)}
+.quota-amounts{margin:0;display:grid;gap:4px}
+.quota-amounts div{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.quota-amounts dd{margin:0;font-size:12px;font-variant-numeric:tabular-nums}
+.quota-tile p{margin:10px 0 0;font-size:11px}
+.quota-feedback{margin:10px 0 0;font-size:12px}
+.quota-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,132px),1fr));gap:0 12px}
+.quota-fields input{width:100%;min-width:0}
+.quota-pause{display:flex;align-items:center;gap:8px;margin:10px 0 14px;font-size:13px}
+.quota-pause input{width:16px;height:16px;margin:0;accent-color:var(--text)}
+.quota-overview{margin-bottom:22px}
+.quota-overview-body{padding:2px 16px 0}
+.quota-overview-body .note{margin:12px 0}

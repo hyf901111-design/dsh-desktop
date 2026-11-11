@@ -1,0 +1,141 @@
+import React, { useEffect, useId, useRef, useState } from 'react'
+import { api, number, time, useResource } from './api'
+import { Badge, Button, Feedback, Modal, Note } from './components'
+
+const decimal = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
+const fractional = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 6 })
+const afp = value => (value > 0 && value < 0.01 ? fractional : decimal).format(value)
+
+function QuotaTile({ title, quota }) {
+  return <article className="quota-tile">
+    <h4>{title}</h4>
+    <div className="quota-balance"><strong>{afp(quota.remaining)}</strong><span>AFP 可用</span></div>
+    <dl className="quota-amounts">
+      <div><dt>额度</dt><dd>{afp(quota.limit)}</dd></div>
+      <div><dt>已用</dt><dd>{afp(quota.used)}</dd></div>
+      <div><dt>预留</dt><dd>{afp(quota.reserved)}</dd></div>
+    </dl>
+    <p className="secondary">{quota.resetAt ? time(quota.resetAt) + ' 更新' : '首次调用后起算'}</p>
+  </article>
+}
+
+export function UserAiQuota({ user, quota, error, loading, onRefresh }) {
+  const heading = useId()
+  const [editing, setEditing] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const status = user.disabled ? '账号已停用' : quota?.paused ? '额度已暂停' :
+    quota && (quota.fiveHourLimit !== null || quota.weekLimit !== null) ? '含手动上限' : '自动分配'
+
+  return <section className="detail-section quota-section" aria-labelledby={heading}>
+    <div className="quota-heading">
+      <h3 id={heading}>AI 额度</h3>
+      {quota && <Button disabled={loading} onClick={() => { setSaved(false); setEditing(true) }}>调整额度</Button>}
+    </div>
+    {quota ? <>
+      <Badge disabled={!quota.eligible}>{status}</Badge>
+      <div className="quota-tiles">
+        <QuotaTile title="本 5 小时" quota={quota.fiveHour}/>
+        <QuotaTile title="本周" quota={quota.week}/>
+      </div>
+      {saved && <p className="quota-feedback green" role="status">额度已保存</p>}
+      {editing && <QuotaEditor user={user} quota={quota}
+        onClose={() => setEditing(false)}
+        onReload={() => { setEditing(false); onRefresh() }}
+        onSaved={() => { setEditing(false); setSaved(true); onRefresh() }}/>}
+    </> : error ? <p className="error" role="alert">{error}</p> : <p className="secondary">AI 额度池尚未初始化。</p>}
+  </section>
+}
+
+function readLimit(value, maximum) {
+  if (value === '') return null
+  const limit = Number(value)
+  return /^\d+$/.test(value) && Number.isSafeInteger(limit) && limit <= maximum ? limit : undefined
+}
+
+function QuotaEditor({ user, quota, onClose, onReload, onSaved }) {
+  const [initial] = useState(quota)
+  const [fiveHour, setFiveHour] = useState(String(initial.fiveHourLimit ?? ''))
+  const [week, setWeek] = useState(String(initial.weekLimit ?? ''))
+  const [paused, setPaused] = useState(initial.paused)
+  const [reason, setReason] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [conflict, setConflict] = useState(false)
+  const [operationId] = useState(() => crypto.randomUUID())
+  const request = useRef(null)
+  useEffect(() => () => request.current?.abort(), [])
+
+  const fiveHourLimit = readLimit(fiveHour, initial.maxFiveHourLimit)
+  const weekLimit = readLimit(week, initial.maxWeekLimit)
+  const changed = fiveHourLimit !== initial.fiveHourLimit || weekLimit !== initial.weekLimit || paused !== initial.paused
+  const canSave = !busy && !conflict && changed && fiveHourLimit !== undefined && weekLimit !== undefined && reason.trim().length >= 2
+
+  async function save(event) {
+    event.preventDefault()
+    if (!canSave || request.current) return
+    const controller = new AbortController()
+    request.current = controller
+    setBusy(true)
+    setError('')
+    try {
+      await api(`/api/users/${user.id}/ai-quota`, {
+        version: initial.version, fiveHourLimit, weekLimit, paused, reason: reason.trim(), operationId
+      }, controller.signal)
+      if (!controller.signal.aborted) onSaved()
+    } catch (error) {
+      if (controller.signal.aborted) return
+      setError(error.message)
+      setConflict(error.status === 409)
+    } finally {
+      if (!controller.signal.aborted) setBusy(false)
+      request.current = null
+    }
+  }
+
+  return <Modal title="调整 AI 额度" busy={busy} onClose={onClose}>
+    <form onSubmit={save}>
+      <p className="dialog-description"><strong>{user.username}</strong> · 留空按剩余额度自动平分，填 0 时该窗口不可用。手动上限仍受总池和实际可分配份额限制。</p>
+      <div className="quota-fields">
+        <label className="field">5 小时上限（AFP）
+          <input type="number" min="0" max={initial.maxFiveHourLimit} step="1" placeholder="自动分配"
+            value={fiveHour} onChange={e => setFiveHour(e.target.value)} disabled={busy || conflict}/>
+        </label>
+        <label className="field">周上限（AFP）
+          <input type="number" min="0" max={initial.maxWeekLimit} step="1" placeholder="自动分配"
+            value={week} onChange={e => setWeek(e.target.value)} disabled={busy || conflict}/>
+        </label>
+      </div>
+      <label className="quota-pause"><input type="checkbox" checked={paused}
+        onChange={e => setPaused(e.target.checked)} disabled={busy || conflict}/>暂停该用户的 AI 额度</label>
+      <label className="field">操作原因
+        <textarea required minLength={2} maxLength={200} value={reason} disabled={busy || conflict}
+          onChange={e => setReason(e.target.value)} placeholder="例如：临时限制该用户的周额度"/>
+      </label>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="dialog-footer">
+        <Button disabled={busy} onClick={onClose}>取消</Button>
+        {conflict ? <Button className="primary" onClick={onReload}>刷新额度</Button> :
+          <Button type="submit" className="primary" disabled={!canSave} loading={busy}>{busy ? '正在保存…' : '保存额度'}</Button>}
+      </div>
+    </form>
+  </Modal>
+}
+
+export function AiQuotaSummary({ revision }) {
+  const resource = useResource('/api/ai-quota', revision)
+  const summary = resource.data
+  return <section className="panel quota-overview">
+    <div className="panel-toolbar"><h2>AI 总额度</h2>
+      {summary && <span className="secondary">{number(summary.eligibleUsers)} 人参与分配</span>}
+    </div>
+    <div className="quota-overview-body">
+      <Feedback {...resource}/>
+      {summary && <div className="quota-tiles">
+        <QuotaTile title="本月总池" quota={summary.month}/>
+        <QuotaTile title="本周总池" quota={summary.week}/>
+        <QuotaTile title="本 5 小时总池" quota={summary.fiveHour}/>
+      </div>}
+      {summary && <Note>按北京时间刷新。这里显示 EWork 的内部额度与预留量。</Note>}
+    </div>
+  </section>
+}

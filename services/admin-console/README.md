@@ -17,6 +17,7 @@ npm run admin:build
 npm run test:admin:online
 npm run admin:online:check
 npm run admin:online:provision  # 仅首次初始化；已有管理员不会重置
+npx wrangler d1 migrations apply sherlock-accounts --remote --config services/admin-console/wrangler.jsonc
 # 先提交并确保源码干净
 npm run admin:online:deploy
 ```
@@ -44,11 +45,18 @@ npm run admin
 ## 功能
 
 - **用户管理**：搜索用户名、用户 ID 和协作公开 ID；状态筛选、分页、CSV 导出；查看注册、登录和云端活动时间、有效会话、用量及协作关系。
+- **AI 额度**：在用户详情查看 5 小时及本周的额度、已用、预留和恢复时间。调整时填入整数 AFP 上限，留空使用自动分配，填 0 停用该窗口，也可以暂停此用户的 AI 额度。云端用量显示服务端总池。
 - **账号操作**：重置为强随机密码并撤销所有会话；强制退出；停用/恢复；清除用户名维度的登录失败限制。管理操作要求填写原因。新密码只返回一次，用户可在客户端修改密码。
 - **邀请码**：批量生成、备注、1–365 天有效期、1–10000 次可用次数；停用/恢复、查看核销用户。明文只在首次成功创建时展示，可手动复制或下载。恢复过期/耗尽的码不会重新获得使用额度。
 - **云端用量**：7/30/90 天请求总数、成功、失败、未完成，按日趋势、能力分布和用户排行。只统计当前服务实际记录的云端能力，不表示费用或个人模型用量。
 - **协作概览**：研究板、有效成员关系、待处理邀请的只读元数据。
 - **操作记录**：操作者（当前 OS 用户）、动作、目标、原因及幂等 ID。审计与写操作在同一 D1 batch 事务内提交，不保存秘密明文。
+
+### AI 额度池
+
+迁移 `0005_ai_quota.sql` 初始化 90 万 AFP 的内部月池和北京时间账期。周池按账期余量和时长分摊，5 小时窗口从首次预留开始。注册、停用、恢复和额度设置变更在 D1 内标记名单版本，下一次额度读取或预留会重分窗口余量。已结算和在途记录继续计入预算。
+
+额度账本、用户资格和审计使用现有 D1。额度预留与扣减按版本串行提交，能识别重试和未确认的扣费；跨月的未确认预留继续占用额度。后续模型网关可调用 `services/accounts/ai-quota.js` 的 `reserve` / `settle`。当前额度是 EWork 内部配置，已用量来自该账本，火山套餐额度与账单需在接入模型时单独核验。
 
 ## 登录与在线状态的含义
 
@@ -71,6 +79,7 @@ npm run admin
 ```bash
 npm run test:admin
 npm run test:admin:online
+node scripts/test-admin-ai-quota.mjs
 node scripts/test-fund-data-worker.mjs
 npm run admin:build
 ```

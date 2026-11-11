@@ -9,7 +9,8 @@ const origin='https://admin.test'
 const mf=new Miniflare(convertV4MiniflareOptions({workers:[{modules:true,script:built.outputFiles[0].text,compatibilityDate:'2026-08-27',compatibilityFlags:['nodejs_compat'],bindings:{ADMIN_ORIGIN:origin,ADMIN_CSRF_SECRET:'a'.repeat(64)},d1Databases:{ACCOUNTS_DB:'admin-online-test'}}]}))
 try{
   const db=await mf.getD1Database('ACCOUNTS_DB')
-  for(const name of ['0001_accounts.sql','0002_research_boards.sql','0003_admin_console.sql','0004_admin_auth.sql'])await db.exec(readFileSync(new URL('../services/accounts/migrations/'+name,import.meta.url),'utf8').replaceAll('\n',' '))
+  for(const name of ['0001_accounts.sql','0002_research_boards.sql','0003_admin_console.sql','0004_admin_auth.sql','0005_ai_quota.sql'])await db.exec(readFileSync(new URL('../services/accounts/migrations/'+name,import.meta.url),'utf8').replaceAll('\n',' '))
+  await db.prepare('UPDATE ai_quota_pool SET first_start=unixepoch()-3600,first_end=unixepoch()+2592000 WHERE id=1').run()
   const accountId=crypto.randomUUID()
   await db.prepare('INSERT INTO admin_accounts(id,username,password_hash,created_at) VALUES(?,?,?,?)').bind(accountId,'admin',passwordHash('synthetic-admin-password'),Math.floor(Date.now()/1000)).run()
   async function call(path,{data,cookie,csrf,ip='192.0.2.1',requestOrigin=origin,...extra}={}){
@@ -18,6 +19,7 @@ try{
   }
   assert.equal((await call('/api/users')).status,401)
   assert.equal((await call('/api/users',{authorization:'Bearer '+'a'.repeat(64)})).status,401)
+  assert.equal((await call('/api/ai-quota')).status,401)
   assert.equal((await call('/api/auth/login',{data:{username:'admin',password:'wrong-password'}})).status,401)
   assert.equal((await call('/api/auth/login',{data:{username:'admin',password:'synthetic-admin-password'},requestOrigin:'https://evil.test'})).status,403)
   const login=await call('/api/auth/login',{data:{username:'admin',password:'synthetic-admin-password'}})
@@ -30,6 +32,20 @@ try{
   assert.equal((await call('/api/invites',{cookie,csrf,requestOrigin:'https://evil.test',data:{}})).status,403)
   const created=await call('/api/invites',{cookie,csrf,data:{operationId:crypto.randomUUID(),reason:'线上认证聚焦测试',count:1,days:7,maxUses:1,label:'synthetic'}})
   assert.equal(created.status,200,JSON.stringify(created.data))
+  const clientId=crypto.randomUUID()
+  await db.prepare('INSERT INTO users(id,username,password_hash,invite_hash,created_at) VALUES(?,?,?,?,unixepoch())')
+    .bind(clientId,'quota_fixture','synthetic-hash',created.data.invites[0].id).run()
+  const quota=await call('/api/ai-quota',{cookie})
+  assert.equal(quota.status,200,JSON.stringify(quota.data))
+  assert.equal(quota.data.eligibleUsers,1)
+  assert.equal(quota.data.month.limit,900000)
+  const quotaPath='/api/users/'+clientId+'/ai-quota'
+  const quotaInput={operationId:crypto.randomUUID(),reason:'聚焦测试额度审计',fiveHourLimit:30,weekLimit:150,paused:false,version:0}
+  assert.equal((await call(quotaPath,{cookie,data:quotaInput})).status,403)
+  assert.equal((await call(quotaPath,{cookie,csrf,data:quotaInput})).status,200)
+  const quotaDetail=await call('/api/users/'+clientId,{cookie})
+  assert.equal(quotaDetail.data.aiQuota.fiveHourLimit,30)
+  assert.equal(quotaDetail.data.aiQuota.weekLimit,150)
   const audit=await call('/api/audit',{cookie});assert.equal(audit.data.records[0].actor,'admin')
   assert.equal((await call('/api/bootstrap',{data:{code:'a'.repeat(64)}})).status,401)
   const session2=await call('/api/auth/login',{data:{username:'admin',password:'synthetic-admin-password'}})
@@ -45,5 +61,5 @@ try{
   assert.equal((await call('/api/users',{cookie:nextCookie})).status,401)
   for(let i=0;i<10;i++)await call('/api/auth/login',{ip:'192.0.2.99',data:{username:'nonexistent',password:'bad-password'}})
   assert.equal((await call('/api/auth/login',{ip:'192.0.2.99',data:{username:'admin',password:'changed-synthetic-password'}})).status,429)
-  console.log('PASS 线上管理员：独立登录、客户端令牌隔离、Secure Cookie、Origin/CSRF、登录限流、审计身份、改密撤销全部设备和退出失效。')
+  console.log('PASS 线上管理员：独立登录、客户端令牌隔离、AI 额度查看与调整权限、Secure Cookie、Origin/CSRF、登录限流、审计身份、改密撤销全部设备和退出失效。')
 }finally{await mf.dispose()}

@@ -5,6 +5,12 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 const run=promisify(execFile)
 const configUrl=new URL('../fund-data/wrangler.jsonc',import.meta.url)
+function quotaConflict(errors) {
+  for(const error of errors||[]){
+    const code=error?.message?.match(/\bAI_QUOTA_(?:SETTINGS_)?STALE\b/)?.[0]
+    if(code)throw Error(code)
+  }
+}
 
 export async function createCloudflareDatabase() {
   const config=JSON.parse(await readFile(configUrl,'utf8'))
@@ -23,7 +29,7 @@ export async function createCloudflareDatabase() {
       return api(path,body,false)
     }
     const data=await response.json()
-    if(!response.ok||!data.success)throw Error('Cloudflare 数据库请求失败，请检查本机登录或稍后重试')
+    if(!response.ok||!data.success){quotaConflict(data.errors);throw Error('Cloudflare 数据库请求失败，请检查本机登录或稍后重试')}
     return data.result
   }
   const info=await api(`/d1/database/${binding.database_id}`)

@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { hash, passwordHash } from '../accounts/auth.js'
+import { AiQuotaError, AiQuotaLedger, AFP_UNITS } from '../accounts/ai-quota.js'
 
 export class AdminError extends Error {
   constructor(message, status=400) { super(message); this.status=status }
@@ -14,7 +15,7 @@ const userColumns = `u.id,u.username,u.created_at AS createdAt,u.disabled,p.publ
 const userFrom = 'FROM users u LEFT JOIN research_public_ids p ON p.user_id=u.id LEFT JOIN account_activity a ON a.user_id=u.id'
 
 export class AdminRepository {
-  constructor(db,{actor='local-admin'}={}) { this.db=db; this.actor=actor }
+  constructor(db,{actor='local-admin',quota=new AiQuotaLedger(db)}={}) { this.db=db; this.actor=actor; this.quota=quota }
   statement(sql,...params) { return this.db.prepare(sql).bind(...params) }
   async rows(sql,...params) { return (await this.statement(sql,...params).all()).results }
   async first(sql,...params) { return this.statement(sql,...params).first() }
@@ -38,7 +39,7 @@ export class AdminRepository {
     const total=(await this.first(`SELECT COUNT(*) AS total ${userFrom}${where}`,...args)).total
     return {users:await this.rows(`SELECT ${userColumns} ${userFrom}${where} ORDER BY u.created_at DESC,u.id LIMIT 25 OFFSET ?`,...args,(page-1)*25),total,page,pageSize:25}
   }
-  async user(id) {
+  async user(id,{includeQuota=false}={}) {
     idOf(id)
     const user=await this.first(`SELECT ${userColumns},substr(u.invite_hash,1,12) AS inviteLabel ${userFrom} WHERE u.id=?`,id)
     if(!user)throw new AdminError('账号不存在',404)
@@ -46,7 +47,40 @@ export class AdminRepository {
     const logins=await this.rows('SELECT created_at AS createdAt FROM account_login_events WHERE user_id=? UNION SELECT expires_at-2592000 AS createdAt FROM sessions WHERE user_id=? ORDER BY createdAt DESC LIMIT 20',id,id)
     const usage=await this.rows(`SELECT capability,COUNT(*) AS requests,SUM(CASE WHEN status BETWEEN 200 AND 299 THEN 1 ELSE 0 END) AS succeeded,SUM(CASE WHEN status IS NULL THEN 1 ELSE 0 END) AS pending FROM usage_events WHERE user_id=? AND started_at>=unixepoch()-2592000 GROUP BY capability`,id)
     const boards=await this.rows(`SELECT b.id,m.role,m.status,m.joined_at AS joinedAt FROM board_members m JOIN research_boards b ON b.id=m.board_id WHERE m.user_id=? ORDER BY m.joined_at DESC LIMIT 50`,id)
-    return {user,sessions,logins,usage,boards}
+    const detail={user,sessions,logins,usage,boards}
+    if(!includeQuota)return detail
+    try {return {...detail,aiQuota:await this.quota.ready()?await this.quota.user(id):null}}
+    catch(error){return {...detail,aiQuotaError:error instanceof AiQuotaError?error.message:'AI 额度暂时无法读取，请刷新重试'}}
+  }
+  async aiQuota() {
+    if(!await this.quota.ready())throw new AdminError('AI 额度数据尚未初始化',503)
+    return this.quota.summary()
+  }
+  async updateAiQuota(id,input) {
+    idOf(id)
+    if(!await this.quota.ready())throw new AdminError('AI 额度数据尚未初始化',503)
+    if(typeof input.paused!=='boolean')throw new AdminError('额度状态无效')
+    const version=integer(input.version,0,Number.MAX_SAFE_INTEGER-1)
+    const settings=await this.quota.settings(id)
+    if(!settings)throw new AdminError('账号不存在',404)
+    const stale=()=>new AdminError('该用户的额度设置已更新，请重新打开后再调整',409)
+    if(settings.version!==version)throw stale()
+    const limits=await this.quota.limits()
+    const short=input.fiveHourLimit===null?null:integer(input.fiveHourLimit,0,Math.floor(limits.fiveHour))
+    const week=input.weekLimit===null?null:integer(input.weekLimit,0,Math.floor(limits.week))
+    const label=units=>units===null?'自动':String(units/AFP_UNITS)
+    const target=`${settings.username} · 5 小时 ${label(settings.five_hour_limit_units)} → ${short??'自动'} · 周 ${label(settings.weekly_limit_units)} → ${week??'自动'} · ${input.paused?'暂停':'参与分配'}`
+    try {
+      await this.mutate(input,'update-ai-quota',id,target,[this.statement(`INSERT INTO ai_quota_user_settings
+        (user_id,five_hour_limit_units,weekly_limit_units,paused,version) VALUES(?,?,?,?,?)
+        ON CONFLICT(user_id) DO UPDATE SET five_hour_limit_units=excluded.five_hour_limit_units,
+        weekly_limit_units=excluded.weekly_limit_units,paused=excluded.paused,version=excluded.version`,
+        id,short===null?null:short*AFP_UNITS,week===null?null:week*AFP_UNITS,Number(input.paused),version+1)])
+    }catch(error){
+      if(String(error).includes('AI_QUOTA_SETTINGS_STALE'))throw stale()
+      throw error
+    }
+    return {ok:true,operationId:input.operationId}
   }
   auditStatement(input,action,targetId,targetLabel) {
     if(typeof input.operationId!=='string'||!/^[a-f0-9-]{36}$/.test(input.operationId))throw new AdminError('操作标识无效，请刷新重试')

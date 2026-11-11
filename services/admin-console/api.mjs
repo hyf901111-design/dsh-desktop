@@ -1,4 +1,5 @@
 import { AdminError } from './repository.mjs'
+import { AiQuotaError } from '../accounts/ai-quota.js'
 export const apiJson=(value,status=200)=>Response.json(value,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}})
 export async function readAdminBody(request) {
   if(!request.headers.get('content-type')?.startsWith('application/json'))throw new AdminError('需要 JSON 请求')
@@ -16,18 +17,24 @@ export async function handleAdminApi(request,repo) {
       if(path==='/api/users')return apiJson(await repo.users(params))
       if(path==='/api/invites')return apiJson(await repo.invites(params))
       if(path==='/api/usage')return apiJson(await repo.usage(params))
+      if(path==='/api/ai-quota')return apiJson(await repo.aiQuota())
       if(path==='/api/collaboration')return apiJson(await repo.collaboration(params))
       if(path==='/api/audit')return apiJson(await repo.audit(params))
-      let match=path.match(/^\/api\/users\/([-a-zA-Z0-9]+)$/);if(match)return apiJson(await repo.user(match[1]))
+      let match=path.match(/^\/api\/users\/([-a-zA-Z0-9]+)$/);if(match)return apiJson(await repo.user(match[1],{includeQuota:true}))
       match=path.match(/^\/api\/invites\/([a-f0-9]{64})$/);if(match)return apiJson(await repo.invite(match[1]))
     }
     if(request.method==='POST'){
       const input=await readAdminBody(request)
       if(path==='/api/invites')return apiJson(await repo.createInvites(input))
-      let match=path.match(/^\/api\/users\/([-a-zA-Z0-9]+)\/(reset-password|revoke-sessions|status|clear-login-limit)$/)
+      let match=path.match(/^\/api\/users\/([-a-zA-Z0-9]+)\/ai-quota$/)
+      if(match)return apiJson(await repo.updateAiQuota(match[1],input))
+      match=path.match(/^\/api\/users\/([-a-zA-Z0-9]+)\/(reset-password|revoke-sessions|status|clear-login-limit)$/)
       if(match)return apiJson(await repo.userAction(match[1],match[2],input))
       match=path.match(/^\/api\/invites\/([a-f0-9]{64})\/status$/);if(match)return apiJson(await repo.inviteStatus(match[1],input))
     }
     return apiJson({error:'接口不存在'},404)
-  }catch(error){return apiJson({error:error instanceof AdminError?error.message:'数据库操作未能确认完成，请刷新列表及操作记录核对后再重试'},error instanceof AdminError?error.status:503)}
+  }catch(error){
+    if(error instanceof AiQuotaError)return apiJson({error:error.message,code:error.code},error.status)
+    return apiJson({error:error instanceof AdminError?error.message:'数据库操作未能确认完成，请刷新列表及操作记录核对后再重试'},error instanceof AdminError?error.status:503)
+  }
 }
