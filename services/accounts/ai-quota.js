@@ -89,6 +89,15 @@ function userWindow(window, userId, eligible, monthlyRemaining) {
     endAt: window.kind === 'fiveHour' && !window.stored ? null : window.endAt }, remaining)
 }
 
+function userBalance(data, person) {
+  const eligible = !person.disabled && !person.paused
+  return {
+    eligible, paused: Boolean(person.paused),
+    fiveHour: userWindow(data.fiveHour, person.id, eligible, data.month.remaining),
+    week: userWindow(data.week, person.id, eligible, data.month.remaining)
+  }
+}
+
 function keyOf({ userId, requestId, step = 0 }) {
   if (typeof userId !== 'string' || userId.length < 1 || userId.length > 128 ||
       typeof requestId !== 'string' || !/^[-a-zA-Z0-9_]{1,128}$/.test(requestId) ||
@@ -240,18 +249,20 @@ export class AiQuotaLedger {
       fiveHour: { ...quotaView(data.fiveHour), resetAt: data.fiveHour.stored ? data.fiveHour.endAt : null } }
   }
 
+  async balances() {
+    const data = await this.current()
+    return new Map(data.people.map(person => [person.id, userBalance(data, person)]))
+  }
+
   async user(userId) {
     const data = await this.current()
     const person = data.people.find(item => item.id === userId)
     if (!person) throw new AiQuotaError('AI_QUOTA_USER_MISSING', '账号不存在', 404)
-    const eligible = !person.disabled && !person.paused
-    return { eligible, paused: Boolean(person.paused), version: person.version,
+    return { ...userBalance(data, person), version: person.version,
       fiveHourLimit: person.five_hour_limit_units === null ? null : person.five_hour_limit_units / AFP_UNITS,
       weekLimit: person.weekly_limit_units === null ? null : person.weekly_limit_units / AFP_UNITS,
       maxFiveHourLimit: data.pool.five_hour_limit_units / AFP_UNITS,
-      maxWeekLimit: data.pool.weekly_limit_units / AFP_UNITS,
-      fiveHour: userWindow(data.fiveHour, userId, eligible, data.month.remaining),
-      week: userWindow(data.week, userId, eligible, data.month.remaining) }
+      maxWeekLimit: data.pool.weekly_limit_units / AFP_UNITS }
   }
 
   // Call only after account authentication. A duplicate is never a new upstream admission.

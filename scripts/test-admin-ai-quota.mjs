@@ -122,7 +122,46 @@ try {
   assert.equal((await quota.summary()).month.remaining, 1)
   await assert.rejects(quota.reserve(request('user-one', 2 * AFP_UNITS)), { code: 'AI_QUOTA_MONTH' })
   assert.equal((await api('/api/ai-quota')).data.month.remaining, 1)
-  console.log('PASS AI 额度：实际注册重分、预留和结算幂等、管理员限额与审计、并发扣减、窗口重置与月度硬上限。')
+
+  await db.prepare('UPDATE ai_quota_pool SET monthly_limit_units=? WHERE id=1').bind(900000 * AFP_UNITS).run()
+  for (let index = 1; index <= 28; index++) {
+    const id = 'sort-fixture-' + String(index).padStart(2, '0')
+    await addUser(id)
+    await db.prepare('UPDATE users SET created_at=? WHERE id=?').bind(at - index, id).run()
+  }
+  assert.equal((await adjust('sort-fixture-28', { fiveHourLimit: 2, weekLimit: 20 })).status, 200)
+  assert.equal((await adjust('sort-fixture-27', { fiveHourLimit: 10, weekLimit: 100 })).status, 200)
+  const list = (sort, direction, page = 1) => api('/api/users?' + new URLSearchParams({
+    q: 'sort-fixture-', sort, direction, page
+  }))
+  const newest = await list('createdAt', 'desc')
+  assert.equal(newest.status, 200)
+  assert.equal(newest.data.total, 28)
+  assert.equal(newest.data.users[0].id, 'sort-fixture-01')
+  assert.equal(newest.data.users.some(user => user.id === 'sort-fixture-28'), false)
+
+  const cheapest = await list('fiveHour', 'asc')
+  const laterPage = await list('fiveHour', 'asc', 2)
+  assert.deepEqual(cheapest.data.users.slice(0, 2).map(user => user.id), ['sort-fixture-28', 'sort-fixture-27'])
+  assert.deepEqual(cheapest.data.users.slice(0, 2).map(user => user.aiQuota.fiveHour.remaining), [2, 10])
+  assert.equal(new Set([...cheapest.data.users, ...laterPage.data.users].map(user => user.id)).size, 28)
+  const reverse = await list('week', 'desc', 2)
+  assert.deepEqual(reverse.data.users.slice(-2).map(user => user.id), ['sort-fixture-27', 'sort-fixture-28'])
+  const row = cheapest.data.users[0]
+  const drawer = (await api('/api/users/' + row.id)).data.aiQuota
+  assert.deepEqual(row.aiQuota.week, drawer.week)
+  assert.equal((await list('username', 'desc')).data.users[0].id, 'sort-fixture-28')
+  assert.equal((await list('createdAt; DROP TABLE users', 'asc')).status, 400)
+  assert.equal((await list('createdAt', 'desc; DROP TABLE users')).status, 400)
+
+  await db.prepare('INSERT INTO sessions(hash,user_id,expires_at) VALUES(?,?,unixepoch()+2592000)')
+    .bind(hash('sort-session-fixture'), 'sort-fixture-28').run()
+  for (const direction of ['asc', 'desc']) {
+    const loginOrder = await list('lastLoginAt', direction)
+    assert.equal(loginOrder.data.users[0].id, 'sort-fixture-28')
+    assert.equal(loginOrder.data.users[1].lastLoginAt, null)
+  }
+  console.log('PASS AI 额度：注册重分、并发扣减、月度硬上限、表格与详情同源、筛选后跨页排序。')
 } finally {
   await mf.dispose()
 }

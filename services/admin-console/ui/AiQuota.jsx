@@ -4,16 +4,16 @@ import { Badge, Button, Feedback, Modal, Note } from './components'
 
 const decimal = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
 const fractional = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 6 })
-const afp = value => (value > 0 && value < 0.01 ? fractional : decimal).format(value)
+export const formatAfp = value => (value > 0 && value < 0.01 ? fractional : decimal).format(value)
 
 function QuotaTile({ title, quota }) {
   return <article className="quota-tile">
     <h4>{title}</h4>
-    <div className="quota-balance"><strong>{afp(quota.remaining)}</strong><span>AFP 可用</span></div>
+    <div className="quota-balance"><strong>{formatAfp(quota.remaining)}</strong><span>AFP 可用</span></div>
     <dl className="quota-amounts">
-      <div><dt>额度</dt><dd>{afp(quota.limit)}</dd></div>
-      <div><dt>已用</dt><dd>{afp(quota.used)}</dd></div>
-      <div><dt>预留</dt><dd>{afp(quota.reserved)}</dd></div>
+      <div><dt>额度</dt><dd>{formatAfp(quota.limit)}</dd></div>
+      <div><dt>已用</dt><dd>{formatAfp(quota.used)}</dd></div>
+      <div><dt>预留</dt><dd>{formatAfp(quota.reserved)}</dd></div>
     </dl>
     <p className="secondary">{quota.resetAt ? time(quota.resetAt) + ' 更新' : '首次调用后起算'}</p>
   </article>

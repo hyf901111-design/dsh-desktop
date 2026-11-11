@@ -1,20 +1,88 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {api,useResource,number,time,download,csv,capability} from './api'
 import {Icon,Button,Header,Stats,Feedback,Note,Pagination,Badge,Modal} from './components'
-import {UserAiQuota} from './AiQuota'
+import {formatAfp,UserAiQuota} from './AiQuota'
+
+const columns = [
+  ['username', '用户', 'asc'],
+  ['status', '账号状态', 'asc'],
+  ['fiveHour', '5 小时可用', 'desc'],
+  ['week', '本周可用', 'desc'],
+  ['lastLoginAt', '最近登录', 'desc'],
+  ['sessionCount', '有效会话', 'desc'],
+  ['requestCount', '近 30 天调用', 'desc'],
+  ['createdAt', '注册时间', 'desc']
+]
+
+function QuotaCell({quota}) {
+  return <td className="user-quota-cell">
+    {quota ? <div className="cell-stack">
+      <span className="user-quota-value">{formatAfp(quota.remaining)} <small>AFP</small></span>
+      <small>额度 {formatAfp(quota.limit)}</small>
+    </div> : <span className="secondary" aria-label="额度暂不可用">—</span>}
+  </td>
+}
+
+function UserTable({users,sort,onSort,loading,onSelect}) {
+  return <div className="table-scroll user-table-scroll" role="region" aria-label="用户列表" aria-busy={loading||undefined} tabIndex={0}>
+    <table className="users-table">
+      <thead><tr>
+        {columns.map(([field,label,initialDirection])=>{
+          const active=sort.field===field
+          const ascending=sort.direction==='asc'
+          return <th key={field} scope="col" aria-sort={active?(ascending?'ascending':'descending'):undefined}>
+            <button type="button" className="user-sort-button" onClick={()=>onSort(field,initialDirection)}>
+              <span>{label}{field==='lastLoginAt'&&<span className="subtle"> / 推算</span>}</span>
+              <span className="user-sort-direction" aria-hidden="true">{active?(ascending?'↑':'↓'):'↕'}</span>
+            </button>
+          </th>
+        })}
+        <th scope="col">操作</th>
+      </tr></thead>
+      <tbody>{users.map(user=><tr key={user.id}>
+        <td><div className="identity">
+          <span className="avatar">{user.username.slice(0,1).toUpperCase()}</span>
+          <div><strong>{user.username}</strong><small>{user.publicId||user.id.slice(0,12)}</small></div>
+        </div></td>
+        <td><div className="cell-stack">
+          <Badge disabled={user.disabled}/>
+          {!user.disabled&&user.aiQuota?.paused&&<small>AI 额度已暂停</small>}
+        </div></td>
+        <QuotaCell quota={user.aiQuota?.fiveHour}/>
+        <QuotaCell quota={user.aiQuota?.week}/>
+        <td><div className="cell-stack">{time(user.lastLoginAt)}
+          {user.lastSeenAt>Date.now()/1000-900&&!user.disabled
+            ? <small className="green"><i className="dot"/>近期云端活跃</small>
+            : <small>{user.lastSeenAt?'云端活动 '+time(user.lastSeenAt):'无云端活动记录'}</small>}
+        </div></td>
+        <td>{number(user.sessionCount)}</td>
+        <td className="tabular">{number(user.requestCount)}</td>
+        <td className="secondary">{time(user.createdAt,true)}</td>
+        <td><Button className="text-button" disabled={loading} onClick={()=>onSelect(user.id)}>查看详情<Icon name="chevron" size={13}/></Button></td>
+      </tr>)}</tbody>
+    </table>
+  </div>
+}
+
 export function Users({revision,refresh,onAction}){
   const [q,setQ]=useState(''),[search,setSearch]=useState(''),[status,setStatus]=useState('all'),[page,setPage]=useState(1),[selected,setSelected]=useState(null),[exporting,setExporting]=useState(false),[downloaded,setDownloaded]=useState(false),[error,setError]=useState('')
+  const [sort,setSort]=useState({field:'createdAt',direction:'desc'})
   const exportController=useRef(null),mounted=useRef(true)
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;exportController.current?.abort()}},[])
   useEffect(()=>{const timer=setTimeout(()=>{setSearch(q);setPage(1)},250);return()=>clearTimeout(timer)},[q])
-  const params=new URLSearchParams({q:search,status,page}),resource=useResource('/api/users?'+params,revision),overview=useResource('/api/overview',revision)
-  async function exportUsers(){if(exporting)return;const controller=new AbortController();exportController.current=controller;setExporting(true);setDownloaded(false);setError('');try{const rows=[];for(let n=1;n<=200;n++){const result=await api('/api/users?'+new URLSearchParams({q:search,status,page:n}),undefined,controller.signal);rows.push(...result.users);if(rows.length>=result.total)break;if(n===200)throw Error('筛选结果超过5000条，请缩小范围再导出')}if(controller.signal.aborted||!mounted.current)return;download('EWork-用户-'+time(Date.now(),true)+'.csv',csv([['用户名','用户ID','协作ID','状态','注册时间','最近登录（按30天会话推算）','最近云端活动','有效会话','近30天调用'],...rows.map(u=>[u.username,u.id,u.publicId,u.disabled?'停用':'正常',time(u.createdAt),time(u.lastLoginAt),time(u.lastSeenAt),u.sessionCount,u.requestCount])]),'text/csv;charset=utf-8');setDownloaded(true)}catch(e){if(mounted.current&&!controller.signal.aborted)setError(e.message)}finally{if(mounted.current)setExporting(false)}}
+  const query=currentPage=>new URLSearchParams({q:search,status,page:currentPage,sort:sort.field,direction:sort.direction})
+  const resource=useResource('/api/users?'+query(page),revision),overview=useResource('/api/overview',revision)
+  function changeSort(field,initialDirection){
+    setSort(previous=>({field,direction:previous.field===field?(previous.direction==='asc'?'desc':'asc'):initialDirection}))
+    setPage(1)
+  }
+  async function exportUsers(){if(exporting)return;const controller=new AbortController();exportController.current=controller;setExporting(true);setDownloaded(false);setError('');try{const rows=[];for(let n=1;n<=200;n++){const result=await api('/api/users?'+query(n),undefined,controller.signal);rows.push(...result.users);if(rows.length>=result.total)break;if(n===200)throw Error('筛选结果超过5000条，请缩小范围再导出')}if(controller.signal.aborted||!mounted.current)return;download('EWork-用户-'+time(Date.now(),true)+'.csv',csv([['用户名','用户ID','协作ID','状态','注册时间','最近登录（按30天会话推算）','最近云端活动','有效会话','近30天调用'],...rows.map(u=>[u.username,u.id,u.publicId,u.disabled?'停用':'正常',time(u.createdAt),time(u.lastLoginAt),time(u.lastSeenAt),u.sessionCount,u.requestCount])]),'text/csv;charset=utf-8');setDownloaded(true)}catch(e){if(mounted.current&&!controller.signal.aborted)setError(e.message)}finally{if(mounted.current)setExporting(false)}}
   const o=overview.data
   return <><Header title="用户管理" description="管理客户端账号、登录会话与云端服务使用情况。"><Button icon={downloaded?"check":"download"} loading={exporting} onClick={exportUsers} disabled={!resource.data||resource.loading}>{exporting?'正在导出…':downloaded?'已开始下载':'导出用户'}</Button></Header>
     {o?<Stats items={[["注册用户",o.totalUsers,'全部客户端注册账号','users'],['有效登录会话',o.validSessions,'未过期且账号状态正常','key'],['近 30 天活跃',o.activeUsers,'有云端服务请求的用户','cloud'],['已停用账号',o.disabledUsers,'无法登录或访问云端能力','shield']]}/>:<Feedback {...overview}/>}
     <section className="panel"><div className="panel-toolbar"><h2>全部用户 <span>{resource.data?.total??'—'}</span></h2><div className="filters"><label className="search"><Icon name="search" size={16}/><input aria-label="搜索用户" value={q} onChange={e=>setQ(e.target.value)} placeholder="搜索用户名、用户 ID 或协作 ID"/></label><select aria-label="账号状态筛选" value={status} onChange={e=>{setStatus(e.target.value);setPage(1)}}><option value="all">全部状态</option><option value="enabled">正常账号</option><option value="disabled">已停用</option><option value="sessions">有有效会话</option><option value="active">15 分钟内活跃</option></select></div></div>
+      <UserTable users={resource.data?.users??[]} sort={sort} onSort={changeSort} loading={resource.loading} onSelect={setSelected}/>
       <Feedback {...resource} empty={resource.data?.users.length===0}/>{error&&<p className="error inline-error">{error}</p>}
-      {resource.data?.users.length>0&&<div className="table-scroll"><table><thead><tr><th>用户</th><th>账号状态</th><th>最近登录 <span className="subtle">/ 推算</span></th><th>有效会话</th><th>近 30 天调用</th><th>注册时间</th><th/></tr></thead><tbody>{resource.data.users.map(u=><tr key={u.id}><td><div className="identity"><span className="avatar">{u.username.slice(0,1).toUpperCase()}</span><div><strong>{u.username}</strong><small>{u.publicId||u.id.slice(0,12)}</small></div></div></td><td><Badge disabled={u.disabled}/></td><td><div className="cell-stack">{time(u.lastLoginAt)}{u.lastSeenAt>Date.now()/1000-900&&!u.disabled?<small className="green"><i className="dot"/>近期云端活跃</small>:<small>{u.lastSeenAt?'云端活动 '+time(u.lastSeenAt):'无云端活动记录'}</small>}</div></td><td>{number(u.sessionCount)}</td><td className="tabular">{number(u.requestCount)}</td><td className="secondary">{time(u.createdAt,true)}</td><td><Button className="text-button" disabled={resource.loading} onClick={()=>setSelected(u.id)}>查看详情<Icon name="chevron" size={13}/></Button></td></tr>)}</tbody></table></div>}
       {resource.data&&<Pagination data={resource.data} onChange={setPage}/>}</section>
     <Note>有效会话不代表实时在线；近期活跃指 15 分钟内有云端请求。登录时间按现有会话的 30 天有效期推算，缺失历史显示「未记录」。</Note>
     {selected&&<UserDetail id={selected} revision={revision} onRefresh={refresh} onClose={()=>setSelected(null)} onAction={onAction}/>}

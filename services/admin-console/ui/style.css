@@ -56,3 +56,15 @@ dialog{padding:24px;border:1px solid var(--border);border-radius:16px;background
 .quota-overview{margin-bottom:22px}
 .quota-overview-body{padding:2px 16px 0}
 .quota-overview-body .note{margin:12px 0}
+
+.table-scroll .users-table{min-width:960px}
+.users-table th,.users-table td{padding-inline:13px}
+.users-table th:has(.user-sort-button){padding-block:0}
+.users-table .cell-stack>.badge{align-self:flex-start}
+.user-sort-button{display:flex;align-items:center;gap:6px;width:100%;min-height:37px;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.user-sort-button:hover,.users-table th[aria-sort] .user-sort-button{color:var(--text)}
+.user-sort-button:focus-visible,.user-table-scroll:focus-visible{outline:2px solid var(--muted);outline-offset:-2px}
+.user-sort-direction{display:inline-block;min-width:10px;text-align:center;color:var(--muted);font-size:12px}
+.users-table th[aria-sort] .user-sort-direction{color:var(--text);font-weight:650}
+.user-quota-cell .cell-stack{gap:4px}
+.user-quota-value{font-weight:600;font-variant-numeric:tabular-nums}

@@ -13,6 +13,20 @@ const userColumns = `u.id,u.username,u.created_at AS createdAt,u.disabled,p.publ
  (SELECT COUNT(*) FROM sessions s WHERE s.user_id=u.id AND s.expires_at>unixepoch() AND u.disabled=0) AS sessionCount,
  (SELECT COUNT(*) FROM usage_events e WHERE e.user_id=u.id AND e.started_at>=unixepoch()-2592000) AS requestCount`
 const userFrom = 'FROM users u LEFT JOIN research_public_ids p ON p.user_id=u.id LEFT JOIN account_activity a ON a.user_id=u.id'
+const userOrder = new Map([
+  ['username','u.username COLLATE NOCASE'], ['status','u.disabled'], ['lastLoginAt','lastLoginAt'],
+  ['sessionCount','sessionCount'], ['requestCount','requestCount'], ['createdAt','u.created_at']
+])
+const quotaOrder = new Set(['fiveHour','week'])
+const stableUserOrder = 'u.created_at DESC,u.id'
+
+function compareBalance(left, right, balances, field, direction) {
+  const a = balances.get(left.id)?.[field].remaining
+  const b = balances.get(right.id)?.[field].remaining
+  if (a === undefined) return b === undefined ? 0 : 1
+  if (b === undefined) return -1
+  return direction === 'asc' ? a - b : b - a
+}
 
 export class AdminRepository {
   constructor(db,{actor='local-admin',quota=new AiQuotaLedger(db)}={}) { this.db=db; this.actor=actor; this.quota=quota }
@@ -29,6 +43,9 @@ export class AdminRepository {
   async users(params) {
     const q=(params.get('q')||'').trim();if(q.length>128)throw new AdminError('搜索内容过长')
     const status=params.get('status')||'all';if(!['all','enabled','disabled','sessions','active'].includes(status))throw new AdminError('无效状态')
+    const sort=params.get('sort')||'createdAt',direction=params.get('direction')||'desc'
+    const byQuota=quotaOrder.has(sort)
+    if((!userOrder.has(sort)&&!byQuota)||!['asc','desc'].includes(direction))throw new AdminError('无效排序')
     const conditions=[],args=[]
     if(q){conditions.push('(instr(lower(u.username),lower(?))>0 OR instr(u.id,?)>0 OR instr(p.public_id,?)>0)');args.push(q,q,q)}
     if(status==='enabled')conditions.push('u.disabled=0')
@@ -36,8 +53,45 @@ export class AdminRepository {
     if(status==='sessions')conditions.push('u.disabled=0 AND EXISTS (SELECT 1 FROM sessions s WHERE s.user_id=u.id AND s.expires_at>unixepoch())')
     if(status==='active')conditions.push('u.disabled=0 AND a.last_seen_at>=unixepoch()-900')
     const where=conditions.length?' WHERE '+conditions.join(' AND '):'',page=pageOf(params)
-    const total=(await this.first(`SELECT COUNT(*) AS total ${userFrom}${where}`,...args)).total
-    return {users:await this.rows(`SELECT ${userColumns} ${userFrom}${where} ORDER BY u.created_at DESC,u.id LIMIT 25 OFFSET ?`,...args,(page-1)*25),total,page,pageSize:25}
+    const pageSize=25,offset=(page-1)*pageSize
+    const balancesPromise=this.listQuotaBalances()
+    let users,total,balances
+    if(byQuota){
+      const [matching,quota]=await Promise.all([
+        this.rows(`SELECT u.id ${userFrom}${where} ORDER BY ${stableUserOrder}`,...args),
+        balancesPromise
+      ])
+      balances=quota
+      total=matching.length
+      // Rank the entire filtered list using the same allocation snapshot, then fetch only the current page.
+      matching.sort((left,right)=>compareBalance(left,right,balances,sort,direction))
+      const ids=matching.slice(offset,offset+pageSize).map(row=>row.id)
+      users=[]
+      if(ids.length){
+        const rows=await this.rows(`SELECT ${userColumns} ${userFrom} WHERE u.id IN (${ids.map(()=>'?').join(',')})`,...ids)
+        const byId=new Map(rows.map(row=>[row.id,row]))
+        users=ids.map(id=>byId.get(id)).filter(Boolean)
+      }
+    }else{
+      const nulls=sort==='lastLoginAt'?' NULLS LAST':''
+      const tie=sort==='createdAt'?'u.id':stableUserOrder
+      const order=`${userOrder.get(sort)} ${direction.toUpperCase()}${nulls},${tie}`
+      const [count,rows,quota]=await Promise.all([
+        this.first(`SELECT COUNT(*) AS total ${userFrom}${where}`,...args),
+        this.rows(`SELECT ${userColumns} ${userFrom}${where} ORDER BY ${order} LIMIT ? OFFSET ?`,...args,pageSize,offset),
+        balancesPromise
+      ])
+      total=count.total
+      users=rows
+      balances=quota
+    }
+    return {users:users.map(user=>({...user,aiQuota:balances.get(user.id)??null})),total,page,pageSize}
+  }
+  async listQuotaBalances() {
+    try {
+      if(await this.quota.ready())return await this.quota.balances()
+    }catch{/* Keep the accounts available when the quota pool cannot be read. */}
+    return new Map()
   }
   async user(id,{includeQuota=false}={}) {
     idOf(id)
