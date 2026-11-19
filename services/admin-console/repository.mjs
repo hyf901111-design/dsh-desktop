@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { hash, passwordHash } from '../accounts/auth.js'
-import { AiQuotaError, AiQuotaLedger, AFP_UNITS } from '../accounts/ai-quota.js'
+import { AiQuotaError, AiQuotaLedger, AFP_UNITS, MAX_QUOTA, NORMAL_QUOTA } from '../accounts/ai-quota.js'
 
 export class AdminError extends Error {
   constructor(message, status=400) { super(message); this.status=status }
@@ -17,14 +17,18 @@ const userOrder = new Map([
   ['username','u.username COLLATE NOCASE'], ['status','u.disabled'], ['lastLoginAt','lastLoginAt'],
   ['sessionCount','sessionCount'], ['requestCount','requestCount'], ['createdAt','u.created_at']
 ])
-const quotaOrder = new Set(['fiveHour','week'])
+const quotaOrder = new Map([
+  ['fiveHour', quota => quota.fiveHour.remaining],
+  ['week', quota => quota.week.remaining],
+  ['lastUsedAt', quota => quota.lastUsedAt]
+])
 const stableUserOrder = 'u.created_at DESC,u.id'
 
-function compareBalance(left, right, balances, field, direction) {
-  const a = balances.get(left.id)?.[field].remaining
-  const b = balances.get(right.id)?.[field].remaining
-  if (a === undefined) return b === undefined ? 0 : 1
-  if (b === undefined) return -1
+function compareBalance(left, right, balances, sortValue, direction) {
+  const a = balances.has(left.id) ? sortValue(balances.get(left.id)) : null
+  const b = balances.has(right.id) ? sortValue(balances.get(right.id)) : null
+  if (a === null) return b === null ? 0 : 1
+  if (b === null) return -1
   return direction === 'asc' ? a - b : b - a
 }
 
@@ -44,7 +48,7 @@ export class AdminRepository {
     const q=(params.get('q')||'').trim();if(q.length>128)throw new AdminError('搜索内容过长')
     const status=params.get('status')||'all';if(!['all','enabled','disabled','sessions','active'].includes(status))throw new AdminError('无效状态')
     const sort=params.get('sort')||'createdAt',direction=params.get('direction')||'desc'
-    const byQuota=quotaOrder.has(sort)
+    const byQuota=quotaOrder.get(sort)
     if((!userOrder.has(sort)&&!byQuota)||!['asc','desc'].includes(direction))throw new AdminError('无效排序')
     const conditions=[],args=[]
     if(q){conditions.push('(instr(lower(u.username),lower(?))>0 OR instr(u.id,?)>0 OR instr(p.public_id,?)>0)');args.push(q,q,q)}
@@ -64,7 +68,7 @@ export class AdminRepository {
       balances=quota
       total=matching.length
       // Rank the entire filtered list using the same allocation snapshot, then fetch only the current page.
-      matching.sort((left,right)=>compareBalance(left,right,balances,sort,direction))
+      matching.sort((left,right)=>compareBalance(left,right,balances,byQuota,direction))
       const ids=matching.slice(offset,offset+pageSize).map(row=>row.id)
       users=[]
       if(ids.length){
@@ -110,6 +114,42 @@ export class AdminRepository {
     if(!await this.quota.ready())throw new AdminError('AI 额度数据尚未初始化',503)
     return this.quota.summary()
   }
+  async updateQuotaPool(input) {
+    const pool = await this.first('SELECT * FROM ai_quota_pool WHERE id=1')
+    if (!pool) throw new AdminError('AI 额度数据尚未初始化', 503)
+    const version = integer(input.version, 0, Number.MAX_SAFE_INTEGER - 1)
+    const stale = () => new AdminError('全局额度已更新，请刷新后再调整', 409)
+    if (version !== pool.settings_version) throw stale()
+
+    let fiveHourLimit, weekLimit
+    if (input.multiplier !== undefined) {
+      const multiplier = integer(input.multiplier, 1, 3)
+      fiveHourLimit = NORMAL_QUOTA.fiveHour * multiplier
+      weekLimit = NORMAL_QUOTA.week * multiplier
+    } else {
+      fiveHourLimit = integer(input.fiveHourLimit, 0, MAX_QUOTA)
+      weekLimit = integer(input.weekLimit, 0, MAX_QUOTA)
+    }
+    const target = `5 小时 ${pool.five_hour_limit_units/AFP_UNITS} → ${fiveHourLimit} AFP · 周 ${pool.weekly_limit_units/AFP_UNITS} → ${weekLimit} AFP`
+    try {
+      await this.mutate({...input, reason: '调整全局 5 小时和周额度'}, 'update-ai-quota-pool', 'ai-quota-pool', target, [
+        this.statement(`UPDATE ai_quota_pool SET five_hour_limit_units=?,weekly_limit_units=?,settings_version=? WHERE id=1`,
+          fiveHourLimit * AFP_UNITS, weekLimit * AFP_UNITS, version + 1)
+      ])
+    } catch (error) {
+      if (String(error).includes('AI_QUOTA_SETTINGS_STALE')) throw stale()
+      throw error
+    }
+    return {ok:true}
+  }
+  async resetQuotaPool(input) {
+    if (!await this.quota.ready()) throw new AdminError('AI 额度数据尚未初始化', 503)
+    await this.mutate({...input, reason: '恢复所有用户的 5 小时和周额度'}, 'reset-ai-quota-pool', 'ai-quota-pool', '所有用户', [
+      this.statement(`UPDATE ai_quota_pool SET reset_revision=revision+1, revision=revision+1,
+        roster_version=roster_version+1 WHERE id=1`)
+    ])
+    return {ok:true}
+  }
   async updateAiQuota(id,input) {
     idOf(id)
     if(!await this.quota.ready())throw new AdminError('AI 额度数据尚未初始化',503)
@@ -120,8 +160,10 @@ export class AdminRepository {
     const stale=()=>new AdminError('该用户的额度设置已更新，请重新打开后再调整',409)
     if(settings.version!==version)throw stale()
     const limits=await this.quota.limits()
-    const short=input.fiveHourLimit===null?null:integer(input.fiveHourLimit,0,Math.floor(limits.fiveHour))
-    const week=input.weekLimit===null?null:integer(input.weekLimit,0,Math.floor(limits.week))
+    const short=input.fiveHourLimit===null?null:integer(input.fiveHourLimit,0,
+      Math.floor(Math.max(limits.fiveHour,(settings.five_hour_limit_units??0)/AFP_UNITS)))
+    const week=input.weekLimit===null?null:integer(input.weekLimit,0,
+      Math.floor(Math.max(limits.week,(settings.weekly_limit_units??0)/AFP_UNITS)))
     const label=units=>units===null?'自动':String(units/AFP_UNITS)
     const target=`${settings.username} · 5 小时 ${label(settings.five_hour_limit_units)} → ${short??'自动'} · 周 ${label(settings.weekly_limit_units)} → ${week??'自动'} · ${input.paused?'暂停':'参与分配'}`
     try {

@@ -8,6 +8,7 @@ const columns = [
   ['status', '账号状态', 'asc'],
   ['fiveHour', '5 小时可用', 'desc'],
   ['week', '本周可用', 'desc'],
+  ['lastUsedAt', '最近 AI 使用', 'desc'],
   ['lastLoginAt', '最近登录', 'desc'],
   ['sessionCount', '有效会话', 'desc'],
   ['requestCount', '近 30 天调用', 'desc'],
@@ -24,6 +25,7 @@ function QuotaCell({quota}) {
 }
 
 function UserTable({users,sort,onSort,loading,onSelect}) {
+  const activeSince = Date.now()/1000 - 30*86400
   return <div className="table-scroll user-table-scroll" role="region" aria-label="用户列表" aria-busy={loading||undefined} tabIndex={0}>
     <table className="users-table">
       <thead><tr>
@@ -50,6 +52,11 @@ function UserTable({users,sort,onSort,loading,onSelect}) {
         </div></td>
         <QuotaCell quota={user.aiQuota?.fiveHour}/>
         <QuotaCell quota={user.aiQuota?.week}/>
+        <td><div className="cell-stack">
+          {user.aiQuota?.lastUsedAt ? time(user.aiQuota.lastUsedAt) :
+            <span className="secondary">{user.aiQuota ? '未使用' : '—'}</span>}
+          {user.aiQuota?.lastUsedAt >= activeSince && <Badge>活跃用户</Badge>}
+        </div></td>
         <td><div className="cell-stack">{time(user.lastLoginAt)}
           {user.lastSeenAt>Date.now()/1000-900&&!user.disabled
             ? <small className="green"><i className="dot"/>近期云端活跃</small>
@@ -84,7 +91,7 @@ export function Users({revision,refresh,onAction}){
       <UserTable users={resource.data?.users??[]} sort={sort} onSort={changeSort} loading={resource.loading} onSelect={setSelected}/>
       <Feedback {...resource} empty={resource.data?.users.length===0}/>{error&&<p className="error inline-error">{error}</p>}
       {resource.data&&<Pagination data={resource.data} onChange={setPage}/>}</section>
-    <Note>有效会话不代表实时在线；近期活跃指 15 分钟内有云端请求。登录时间按现有会话的 30 天有效期推算，缺失历史显示「未记录」。</Note>
+    <Note>活跃用户指近 30 天有 AI 额度扣减记录。近期云端活跃指 15 分钟内有云端请求。登录时间按会话的 30 天有效期推算。</Note>
     {selected&&<UserDetail id={selected} revision={revision} onRefresh={refresh} onClose={()=>setSelected(null)} onAction={onAction}/>}
   </>
 }

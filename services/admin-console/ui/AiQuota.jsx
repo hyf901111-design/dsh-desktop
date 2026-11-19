@@ -121,12 +121,108 @@ function QuotaEditor({ user, quota, onClose, onReload, onSaved }) {
   </Modal>
 }
 
-export function AiQuotaSummary({ revision }) {
+function PoolQuotaDialog({ mode, summary, onClose, onSaved, onRefresh }) {
+  const { settings } = summary
+  const [fiveHour, setFiveHour] = useState(String(summary.fiveHour.limit))
+  const [week, setWeek] = useState(String(summary.week.limit))
+  const [operationId] = useState(() => crypto.randomUUID())
+  const [pending, setPending] = useState(null)
+  const [error, setError] = useState('')
+  const [conflict, setConflict] = useState(false)
+  const request = useRef(null)
+  useEffect(() => () => request.current?.abort(), [])
+
+  const resetting = mode === 'reset'
+  const busy = pending !== null
+  const fiveHourLimit = readLimit(fiveHour, settings.maximum)
+  const weekLimit = readLimit(week, settings.maximum)
+  const valid = fiveHourLimit != null && weekLimit != null
+  const changed = fiveHourLimit !== summary.fiveHour.limit || weekLimit !== summary.week.limit
+
+  async function submit(payload, selected) {
+    if (request.current || conflict) return
+    const controller = new AbortController()
+    request.current = controller
+    setPending(selected)
+    setError('')
+    try {
+      await api(resetting ? '/api/ai-quota/reset' : '/api/ai-quota/settings', {
+        operationId, version: settings.version, ...payload
+      }, controller.signal)
+      if (!controller.signal.aborted) onSaved(resetting ? '已重置所有用户额度' : '全局额度已保存')
+    } catch (error) {
+      if (controller.signal.aborted) return
+      setError(error.message)
+      if (error.status === 409) {
+        setConflict(true)
+        onRefresh()
+      }
+    } finally {
+      if (!controller.signal.aborted) setPending(null)
+      request.current = null
+    }
+  }
+
+  return <Modal title={resetting ? '重置所有用户额度' : '全局额度设置'} busy={busy} onClose={onClose}>
+    <form onSubmit={event => {
+      event.preventDefault()
+      if (resetting || (valid && changed)) void submit(resetting ? {} : { fiveHourLimit, weekLimit }, 'submit')
+    }}>
+      {resetting ? <p className="dialog-description">
+        清零当前 5 小时和本周窗口的已用量，按现有上限重新分配。月度用量和在途预留继续计入月池，个人上限及暂停状态继续生效。
+      </p> : <>
+        <p className="dialog-description">分别设置所有用户共享的 5 小时和周上限，快捷档位点击即生效。</p>
+        <div className="quota-presets" role="group" aria-label="快捷档位">
+          {['正常额度', '2 倍额度', '3 倍额度'].map((label, index) => {
+            const multiplier = index + 1
+            const active = summary.fiveHour.limit === settings.normal.fiveHour * multiplier &&
+              summary.week.limit === settings.normal.week * multiplier
+            return <Button key={multiplier} disabled={busy || conflict || active} loading={pending === multiplier}
+              aria-pressed={active} onClick={() => submit({ multiplier }, multiplier)}>{label}</Button>
+          })}
+        </div>
+        <div className="quota-fields">
+          <label className="field">全局 5 小时上限（AFP）
+            <input type="number" required min="0" max={settings.maximum} step="1" value={fiveHour}
+              disabled={busy || conflict} onChange={event => setFiveHour(event.target.value)}/>
+          </label>
+          <label className="field">全局周上限（AFP）
+            <input type="number" required min="0" max={settings.maximum} step="1" value={week}
+              disabled={busy || conflict} onChange={event => setWeek(event.target.value)}/>
+          </label>
+        </div>
+      </>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="dialog-footer">
+        <Button disabled={busy} onClick={onClose}>{conflict ? '关闭' : '取消'}</Button>
+        {!conflict && <Button type="submit" className={resetting ? 'danger' : 'primary'}
+          loading={pending === 'submit'} disabled={busy || (!resetting && (!valid || !changed))}>
+          {resetting ? '确认重置' : '保存上限'}
+        </Button>}
+      </div>
+    </form>
+  </Modal>
+}
+
+export function AiQuotaSummary({ revision, refresh }) {
   const resource = useResource('/api/ai-quota', revision)
   const summary = resource.data
+  const [dialog, setDialog] = useState(null)
+  const [feedback, setFeedback] = useState('')
+  function open(mode) {
+    setFeedback('')
+    setDialog({mode, summary})
+  }
   return <section className="panel quota-overview">
     <div className="panel-toolbar"><h2>AI 总额度</h2>
-      {summary && <span className="secondary">{number(summary.eligibleUsers)} 人参与分配</span>}
+      {summary && <div className="quota-toolbar-actions">
+        <span className="secondary">{number(summary.eligibleUsers)} 人参与分配</span>
+        {summary.settings && <>
+          <Button disabled={resource.loading || !!resource.error} onClick={() => open('settings')}>全局额度设置</Button>
+          <Button className="danger-text" disabled={resource.loading || !!resource.error}
+            onClick={() => open('reset')}>重置所有用户额度</Button>
+        </>}
+      </div>}
     </div>
     <div className="quota-overview-body">
       <Feedback {...resource}/>
@@ -136,6 +232,9 @@ export function AiQuotaSummary({ revision }) {
         <QuotaTile title="本 5 小时总池" quota={summary.fiveHour}/>
       </div>}
       {summary && <Note>按北京时间刷新。这里显示 EWork 的内部额度与预留量。</Note>}
+      {feedback && <p className="quota-feedback green" role="status">{feedback}</p>}
     </div>
+    {dialog && <PoolQuotaDialog {...dialog} onRefresh={refresh} onClose={() => setDialog(null)}
+      onSaved={message => { setDialog(null); setFeedback(message); refresh() }}/>}
   </section>
 }

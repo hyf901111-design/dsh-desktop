@@ -1,4 +1,6 @@
 export const AFP_UNITS = 1_000_000
+export const NORMAL_QUOTA = Object.freeze({ fiveHour: 100_000, week: 350_000 })
+export const MAX_QUOTA = Math.floor(Number.MAX_SAFE_INTEGER / AFP_UNITS)
 const DAY = 86_400
 const WEEK = 7 * DAY
 const FIVE_HOURS = 5 * 3600
@@ -134,7 +136,7 @@ export class AiQuotaLedger {
     return { week: pool.weekly_limit_units / AFP_UNITS, fiveHour: pool.five_hour_limit_units / AFP_UNITS }
   }
 
-  windowUsage(kind, startAt, at) {
+  windowUsage(kind, startAt, at, resetRevision) {
     const column = kind === 'week' ? 'week' : 'five_hour'
     return this.statement(`SELECT r.user_id,
       COALESCE(SUM(r.billed_units),0) AS used,
@@ -142,7 +144,8 @@ export class AiQuotaLedger {
       COALESCE(SUM(COALESCE(r.billed_units,r.held_units)) FILTER (WHERE r.${column}_generation=w.generation),0) AS epochUnits
       FROM ai_quota_windows w JOIN ai_quota_requests r ON r.${column}_at=w.start_at
       WHERE w.kind=? AND w.start_at>=? AND w.start_at<=? AND w.end_at>?
-      GROUP BY r.user_id`, kind, startAt, at, at)
+        AND r.${column}_generation>?
+      GROUP BY r.user_id`, kind, startAt, at, at, resetRevision)
   }
 
   async snapshot(key) {
@@ -165,8 +168,8 @@ export class AiQuotaLedger {
       this.statement(`SELECT
         (SELECT COALESCE(SUM(billed_units),0) FROM ai_quota_requests WHERE charged_month_at=?) AS used,
         (SELECT COALESCE(SUM(held_units),0) FROM ai_quota_requests WHERE billed_units IS NULL) AS reserved`, cycle.startAt),
-      this.windowUsage('week', weekStart, at),
-      this.windowUsage('fiveHour', weekStart, at),
+      this.windowUsage('week', weekStart, at, pool.reset_revision ?? 0),
+      this.windowUsage('fiveHour', weekStart, at, pool.reset_revision ?? 0),
       ...(key ? [this.statement('SELECT * FROM ai_quota_requests WHERE ' + requestWhere, ...key)] : [])
     ])
     if (revision.results[0].revision !== pool.revision) throw stale()
@@ -240,13 +243,21 @@ export class AiQuotaLedger {
   async summary() {
     const data = await this.current()
     return { eligibleUsers: data.people.filter(person => !person.disabled && !person.paused).length,
+      settings: {version: data.pool.settings_version ?? 0, normal: NORMAL_QUOTA, maximum: MAX_QUOTA},
       month: { ...quotaView(data.month), startAt: data.month.startAt }, week: quotaView(data.week),
       fiveHour: { ...quotaView(data.fiveHour), resetAt: data.fiveHour.stored ? data.fiveHour.endAt : null } }
   }
 
   async balances() {
-    const data = await this.current()
-    return new Map(data.people.map(person => [person.id, userBalance(data, person)]))
+    const [data, lastUsage] = await Promise.all([
+      this.current(),
+      this.statement(`SELECT user_id, MAX(admitted_at) AS lastUsedAt FROM ai_quota_requests
+        WHERE billed_units>0 GROUP BY user_id`).all()
+    ])
+    const usedAt = new Map(lastUsage.results.map(row => [row.user_id, row.lastUsedAt]))
+    return new Map(data.people.map(person => [
+      person.id, { ...userBalance(data, person), lastUsedAt: usedAt.get(person.id) ?? null }
+    ]))
   }
 
   async user(userId) {
@@ -256,8 +267,8 @@ export class AiQuotaLedger {
     return { ...userBalance(data, person), version: person.version,
       fiveHourLimit: person.five_hour_limit_units === null ? null : person.five_hour_limit_units / AFP_UNITS,
       weekLimit: person.weekly_limit_units === null ? null : person.weekly_limit_units / AFP_UNITS,
-      maxFiveHourLimit: data.pool.five_hour_limit_units / AFP_UNITS,
-      maxWeekLimit: data.pool.weekly_limit_units / AFP_UNITS }
+      maxFiveHourLimit: Math.max(person.five_hour_limit_units ?? 0, data.pool.five_hour_limit_units) / AFP_UNITS,
+      maxWeekLimit: Math.max(person.weekly_limit_units ?? 0, data.pool.weekly_limit_units) / AFP_UNITS }
   }
 
   // Call only after account authentication. A duplicate is never a new upstream admission.

@@ -56,8 +56,12 @@ dialog{padding:24px;border:1px solid var(--border);border-radius:16px;background
 .quota-overview{margin-bottom:22px}
 .quota-overview-body{padding:2px 16px 0}
 .quota-overview-body .note{margin:12px 0}
+.quota-toolbar-actions,.quota-presets{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.quota-toolbar-actions{justify-content:flex-end}
+.quota-presets{margin-bottom:16px}
+.quota-overview-body>.quota-feedback{margin:0 0 14px}
 
-.table-scroll .users-table{min-width:960px}
+.table-scroll .users-table{min-width:1080px}
 .users-table th,.users-table td{padding-inline:13px}
 .users-table th:has(.user-sort-button){padding-block:0}
 .users-table .cell-stack>.badge{align-self:flex-start}

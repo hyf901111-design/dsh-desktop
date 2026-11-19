@@ -9,7 +9,7 @@ const origin='https://admin.test'
 const mf=new Miniflare(convertV4MiniflareOptions({workers:[{modules:true,script:built.outputFiles[0].text,compatibilityDate:'2026-08-27',compatibilityFlags:['nodejs_compat'],bindings:{ADMIN_ORIGIN:origin,ADMIN_CSRF_SECRET:'a'.repeat(64)},d1Databases:{ACCOUNTS_DB:'admin-online-test'}}]}))
 try{
   const db=await mf.getD1Database('ACCOUNTS_DB')
-  for(const name of ['0001_accounts.sql','0002_research_boards.sql','0003_admin_console.sql','0004_admin_auth.sql','0005_ai_quota.sql'])await db.exec(readFileSync(new URL('../services/accounts/migrations/'+name,import.meta.url),'utf8').replaceAll('\n',' '))
+  for(const name of ['0001_accounts.sql','0002_research_boards.sql','0003_admin_console.sql','0004_admin_auth.sql','0005_ai_quota.sql','0006_ai_quota_controls.sql'])await db.exec(readFileSync(new URL('../services/accounts/migrations/'+name,import.meta.url),'utf8').replaceAll('\n',' '))
   await db.prepare('UPDATE ai_quota_pool SET first_start=unixepoch()-3600,first_end=unixepoch()+2592000 WHERE id=1').run()
   const accountId=crypto.randomUUID()
   await db.prepare('INSERT INTO admin_accounts(id,username,password_hash,created_at) VALUES(?,?,?,?)').bind(accountId,'admin',passwordHash('synthetic-admin-password'),Math.floor(Date.now()/1000)).run()
@@ -20,6 +20,7 @@ try{
   assert.equal((await call('/api/users')).status,401)
   assert.equal((await call('/api/users',{authorization:'Bearer '+'a'.repeat(64)})).status,401)
   assert.equal((await call('/api/ai-quota')).status,401)
+  assert.equal((await call('/api/ai-quota/reset',{data:{}})).status,401)
   assert.equal((await call('/api/auth/login',{data:{username:'admin',password:'wrong-password'}})).status,401)
   assert.equal((await call('/api/auth/login',{data:{username:'admin',password:'synthetic-admin-password'},requestOrigin:'https://evil.test'})).status,403)
   const login=await call('/api/auth/login',{data:{username:'admin',password:'synthetic-admin-password'}})
@@ -39,6 +40,8 @@ try{
   assert.equal(quota.status,200,JSON.stringify(quota.data))
   assert.equal(quota.data.eligibleUsers,1)
   assert.equal(quota.data.month.limit,900000)
+  assert.equal((await call('/api/ai-quota/settings',{cookie,data:{}})).status,403)
+  assert.equal((await call('/api/ai-quota/reset',{cookie,data:{}})).status,403)
   const quotaPath='/api/users/'+clientId+'/ai-quota'
   const quotaInput={operationId:crypto.randomUUID(),reason:'聚焦测试额度审计',fiveHourLimit:30,weekLimit:150,paused:false,version:0}
   assert.equal((await call(quotaPath,{cookie,data:quotaInput})).status,403)

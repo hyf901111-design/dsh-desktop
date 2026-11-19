@@ -26,6 +26,7 @@ try {
   await addUser('user-two')
   await addUser('disabled-user', 1)
   await migrate('0005_ai_quota.sql')
+  await migrate('0006_ai_quota_controls.sql')
 
   let at = Date.parse('2026-11-16T08:00:00+08:00') / 1000
   const quota = new AiQuotaLedger(db, { clock: () => at })
@@ -161,7 +162,69 @@ try {
     assert.equal(loginOrder.data.users[0].id, 'sort-fixture-28')
     assert.equal(loginOrder.data.users[1].lastLoginAt, null)
   }
-  console.log('PASS AI 额度：注册重分、并发扣减、月度硬上限、表格与详情同源、筛选后跨页排序。')
+
+  const poolSettings = (version, values) => api('/api/ai-quota/settings', {
+    operationId: crypto.randomUUID(), version, ...values
+  })
+  for (const [step,multiplier] of [2,3,1].entries()) {
+    assert.equal((await poolSettings(step, {multiplier})).status, 200)
+    const summary = await quota.summary()
+    assert.equal(summary.fiveHour.limit, 100000 * multiplier)
+    assert.equal(summary.week.limit, 350000 * multiplier)
+    assert.equal(summary.month.limit, 900000)
+  }
+  assert.equal((await poolSettings(3,{fiveHourLimit:-1,weekLimit:640})).status, 400)
+  const poolEdits = await Promise.all([
+    poolSettings(3,{fiveHourLimit:320,weekLimit:640}),
+    poolSettings(3,{fiveHourLimit:310,weekLimit:630})
+  ])
+  assert.deepEqual(poolEdits.map(result=>result.status).sort(), [200,409])
+  const configured = await quota.summary()
+  assert.ok(configured.fiveHour.limit === 320 && configured.week.limit === 640 ||
+    configured.fiveHour.limit === 310 && configured.week.limit === 630)
+  assert.equal(configured.settings.version, 4)
+  assert.equal(configured.month.limit, 900000)
+
+  const olderUsage = request('sort-fixture-27', 2 * AFP_UNITS)
+  await quota.reserve(olderUsage)
+  await quota.settle({...olderUsage, actualUnits: AFP_UNITS})
+  at++
+  const recentUsage = request('sort-fixture-28', 2 * AFP_UNITS)
+  await quota.reserve(recentUsage)
+  await quota.settle({...recentUsage, actualUnits: AFP_UNITS})
+  const inFlight = request('sort-fixture-28', AFP_UNITS)
+  await quota.reserve(inFlight)
+  const beforeReset = await quota.summary()
+  const reset = {operationId:crypto.randomUUID()}
+  assert.equal((await api('/api/ai-quota/reset',reset)).status, 200)
+  const afterReset = await quota.summary()
+  assert.equal(afterReset.week.used, 0)
+  assert.equal(afterReset.fiveHour.used, 0)
+  assert.equal(afterReset.fiveHour.resetAt,beforeReset.fiveHour.resetAt)
+  assert.deepEqual(afterReset.month,beforeReset.month)
+  assert.equal((await quota.user('sort-fixture-28')).fiveHour.remaining, 2)
+  assert.equal((await quota.user('sort-fixture-28')).week.remaining, 20)
+  assert.equal((await quota.user(newId)).eligible, false)
+  assert.equal((await quota.user('disabled-user')).eligible, false)
+  assert.equal((await quota.reserve(inFlight)).duplicate, true)
+  const afterResetRequest = request('sort-fixture-28', AFP_UNITS)
+  await quota.reserve(afterResetRequest)
+  await quota.settle({...afterResetRequest, actualUnits: AFP_UNITS})
+  await quota.settle({...inFlight, actualUnits: AFP_UNITS})
+  assert.equal((await api('/api/ai-quota/reset',reset)).status, 409)
+  assert.equal((await quota.user('sort-fixture-28')).week.used, 1)
+  assert.equal((await quota.summary()).month.used, beforeReset.month.used + 2)
+  assert.equal((await api('/api/audit')).data.records.filter(row=>row.action==='reset-ai-quota-pool').length, 1)
+
+  for (const [direction, ids] of [
+    ['desc',['sort-fixture-28','sort-fixture-27']],
+    ['asc',['sort-fixture-27','sort-fixture-28']]
+  ]) {
+    const active = await list('lastUsedAt', direction)
+    assert.deepEqual(active.data.users.slice(0,2).map(user=>user.id), ids)
+    assert.equal(active.data.users[2].aiQuota.lastUsedAt, null)
+  }
+  console.log('PASS AI 额度：注册重分、并发扣减、月度硬上限、跨页排序、全局档位、批量重置与活跃记录。')
 } finally {
   await mf.dispose()
 }
