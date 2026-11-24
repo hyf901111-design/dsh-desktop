@@ -201,6 +201,42 @@
           "首次打开旧数据会将已标记归档的日志移到归档目录。"
         ],
         "generatedAt": "2026-11-24T22:27:09.590030+00:00"
+      },
+      "merged": {
+        "mergeCommit": "05ff37abef61b6cb98676638b4e2c5235e770e9a",
+        "verificationCommit": "05ff37abef61b6cb98676638b4e2c5235e770e9a",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "05ff37abef61b6cb98676638b4e2c5235e770e9a",
+            "completedAt": "2026-11-24T22:27:29.186Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/workspace-session-management.test.js",
+              "test/workspace-session-archive-browser.test.js",
+              "test/figma-workspace-folder-menu.test.ts",
+              "test/sidebar-recent-sessions-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/workspace-session-management.test.js test/workspace-session-archive-browser.test.js test/figma-workspace-folder-menu.test.ts test/sidebar-recent-sessions-browser.test.js",
+            "verifiedCommit": "05ff37abef61b6cb98676638b4e2c5235e770e9a",
+            "completedAt": "2026-11-24T22:27:29.186Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-11-24T22:27:29.186Z"
       }
     }
   ],
