@@ -57,6 +57,9 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
   let host: HTMLElement | null = null, background: HTMLElement | null = null
   let surface: Surface | null = null, visible = false, dark = doc.body.hasAttribute('data-ds-dark-theme')
   let disposed = false, frame = 0, previous = 0, elapsed = 0, cleanupTimer = 0
+  let focused = doc.hasFocus(), lastFrame = 0, slowFrames = 0, slowUntil = 0
+  let still: HTMLImageElement | null = null
+  const canAnimate = () => visible && focused && !doc.hidden && !reduced.matches
   const thumbs = new Map<string, string>(), listeners = new Set<() => void>()
   const previews = new Set<HomeThemePreview>()
   const transitions = new Set<Animation>()
@@ -77,7 +80,7 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
   }
   const stop = () => {
     if (frame) win.cancelAnimationFrame(frame)
-    frame = 0; previous = 0
+    frame = 0; previous = 0; lastFrame = 0; slowFrames = 0; slowUntil = 0
     if (background) background.dataset.renderState = 'paused'
   }
   const fallback = (canvas: HTMLCanvasElement): Surface | null => {
@@ -102,6 +105,7 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
     if (theme !== 'default') {
       const renderer = createHomeThemeRenderer(canvas, theme, { dark: mode, preview })
       if (renderer) return { canvas, ...renderer }
+      if (!preview) return null
       // A canvas with a failed GL context cannot be reused as a 2D canvas.
       canvas = doc.createElement('canvas'); canvas.setAttribute('aria-hidden', 'true'); canvas.dataset.homeThemeCanvas = 'default'
     }
@@ -112,33 +116,52 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
     cleanupTimer = 0; cancelAnimations(transitions)
     background?.querySelectorAll('[data-theme-freeze]').forEach(node => node.remove())
   }
+  const updateStill = () => {
+    if (!still) return
+    const src = renderedTheme === 'koi-pond' ? (dark ? koiDark : koiLight)
+      : isReactBitsTheme(renderedTheme) ? REACT_BITS_PREVIEWS[renderedTheme][dark ? 'dark' : 'light']
+      : thumbs.get(renderedTheme + ':' + dark) ?? (dark ? defaultDark : defaultLight)
+    if (still.getAttribute('src') !== src) still.src = src
+  }
+  const showStill = () => {
+    if (!background || still) return
+    stop(); clearTransition()
+    surface?.dispose(); surface?.canvas.remove(); surface = null
+    still = doc.createElement('img')
+    still.alt = ''
+    still.dataset.homeThemeFallback = ''
+    updateStill()
+    background.append(still)
+  }
+  const render = () => {
+    if (surface?.render(elapsed, dark) === false) showStill()
+  }
   const resize = () => {
     if (!surface || !host) return
     const bounds = host.getBoundingClientRect()
     surface.resize(Math.max(1, bounds.width), Math.max(1, bounds.height))
-    if (visible && !doc.hidden) surface.render(elapsed, dark)
-  }
-  const render = () => {
-    if (surface?.render(elapsed, dark) !== false || !background || !host) return
-    surface.dispose(); surface.canvas.remove()
-    surface = makeSurface('default')
-    if (surface) { background.append(surface.canvas); resize() }
-    background.dataset.renderBackend = 'fallback'
+    if (visible && !doc.hidden) render()
   }
   const tick = (now: number) => {
     frame = 0
-    if (disposed || !visible || doc.hidden || reduced.matches) return
-    if (!previous || now - previous >= 1000 / 24) {
+    if (disposed || !surface || !canAnimate()) return
+    // A delayed animation callback means the compositor or renderer missed
+    // several refreshes. Leave capacity for input and layout until it recovers.
+    slowFrames = lastFrame && now - lastFrame >= 80 ? slowFrames + 1 : 0
+    if (slowFrames >= 2) slowUntil = now + 1000
+    lastFrame = now
+    const interval = now < slowUntil ? 250 : 1000 / 24
+    if (!previous || now - previous >= interval) {
       if (previous) elapsed += Math.min(.1, (now - previous) / 1000)
       previous = now; render()
     }
-    frame = win.requestAnimationFrame(tick)
+    if (surface) frame = win.requestAnimationFrame(tick)
   }
   const resume = () => {
     stop()
-    if (!visible || !surface) return
+    if (!visible || !surface || doc.hidden) return
     render()
-    if (!doc.hidden && !reduced.matches) {
+    if (surface && canAnimate()) {
       if (background) background.dataset.renderState = 'running'
       frame = win.requestAnimationFrame(tick)
     }
@@ -169,15 +192,16 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
     }
     clearTransition()
     old?.dispose(); old?.canvas.remove()
+    still?.remove(); still = null
     surface = makeSurface(renderedTheme)
     if (surface) {
       background.append(surface.canvas); resize()
-      if (freeze) {
+      if (freeze && surface) {
         background.prepend(freeze)
         animate(surface.canvas, [{ opacity: 0 }, { opacity: 1 }], { duration: 420, easing: 'cubic-bezier(.22,.61,.36,1)' }, transitions)
         cleanupTimer = win.setTimeout(clearTransition, 460)
       }
-    }
+    } else showStill()
     background.dataset.homeThemeId = renderedTheme
     background.dataset.homeThemeSelection = selected
     background.dataset.homeThemeFamily = renderedTheme === 'koi-pond' ? 'koi' : isReactBitsTheme(renderedTheme) ? 'react-bits' : 'open-shaders'
@@ -204,10 +228,10 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
   const notify = () => { for (const listener of listeners) { try { listener() } catch {} } }
   const scheduleRotation = () => {
     win.clearTimeout(rotationTimer); rotationTimer = 0
-    if (disposed || selected !== 'random' || doc.hidden) return
+    if (disposed || selected !== 'random' || doc.hidden || !focused) return
     rotationTimer = win.setTimeout(() => {
       rotationTimer = 0
-      if (disposed || selected !== 'random' || doc.hidden) return
+      if (disposed || selected !== 'random' || doc.hidden || !focused) return
       renderedTheme = randomTheme(renderedTheme); rotateAt = Date.now() + 300000
       if (visible) replaceSurface(true)
       notify(); scheduleRotation()
@@ -245,13 +269,17 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
   const teardown = () => {
     stop(); clearTransition()
     observer.disconnect(); surface?.dispose(); surface = null
-    background?.remove(); background = null
+    background?.remove(); background = null; still = null; host = null
   }
   const attach = (next: HTMLElement) => {
-    teardown(); host = next
+    host = next
     background = doc.createElement('div'); background.dataset.odysseyHomeThemeBackground = ''; background.setAttribute('aria-hidden', 'true')
     host.prepend(background)
-    replaceSurface(false); observer.observe(host)
+    // Context loss can arrive while RAF is stopped (blur or reduced motion).
+    background.addEventListener('webglcontextlost', event => {
+      if (event.target === surface?.canvas) showStill()
+    }, true)
+    observer.observe(host)
   }
   const observer = new win.ResizeObserver(resize)
   const sync = () => {
@@ -263,20 +291,27 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
     const nextVisible = !!root && isShown(root) && !doc.body.hasAttribute('data-workspace-surface') && !settings
     const wasVisible = visible && nextHost === host, themeChanged = dark !== nextDark
     dark = nextDark
-    if (nextHost && nextHost !== host) { attach(nextHost); visible = false }
+    if (nextHost !== host) {
+      teardown()
+      if (nextHost) attach(nextHost)
+    }
     visible = nextVisible
     if (background && background.hidden === visible) background.hidden = !visible
     if (themeChanged) notify()
     if (!visible) { stop(); clearTransition(); return }
     if (background?.dataset.homeThemeId !== renderedTheme) replaceSurface(false)
-    else if (themeChanged && (doc.hidden || reduced.matches)) render()
-    if (!wasVisible || !surface) { if (!surface) replaceSurface(false); resume() }
+    else if (still && (themeChanged || !wasVisible)) updateStill()
+    else if (!wasVisible) resume()
+    else if (themeChanged && !canAnimate()) render()
   }
   const onVisibility = () => { if (doc.hidden) { stop(); clearTransition(); win.clearTimeout(rotationTimer); rotationTimer = 0 } else { sync(); resume(); scheduleRotation() } }
+  const onBlur = () => { focused = false; stop(); win.clearTimeout(rotationTimer) }
+  const onFocus = () => { focused = true; resume(); scheduleRotation() }
   const onReduced = () => { clearTransition(); resume() }
   const onStorage = (event: StorageEvent) => { if (event.key !== STORAGE_KEY) return; const value = event.newValue === null ? 'default' : event.newValue; if (isHomeThemeSelection(value)) select(value, false) }
   const changes = new win.MutationObserver(sync)
   changes.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-odyssey-page', 'data-ds-dark-theme', 'data-workspace-surface', 'hidden', 'class', 'style'] })
+  win.addEventListener('blur', onBlur); win.addEventListener('focus', onFocus)
   doc.addEventListener('visibilitychange', onVisibility)
   doc.addEventListener('sherlock:workspace-surface-change', sync)
   reduced.addEventListener('change', onReduced); win.addEventListener('storage', onStorage)
@@ -284,6 +319,7 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
   const dispose = () => {
     if (disposed) return
     disposed = true; win.clearTimeout(rotationTimer); changes.disconnect(); teardown()
+    win.removeEventListener('blur', onBlur); win.removeEventListener('focus', onFocus)
     doc.removeEventListener('visibilitychange', onVisibility); doc.removeEventListener('sherlock:workspace-surface-change', sync)
     reduced.removeEventListener('change', onReduced); win.removeEventListener('storage', onStorage)
     for (const preview of previews) preview.dispose()
