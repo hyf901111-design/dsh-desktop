@@ -146,6 +146,39 @@ describe('real homepage theme motion and interaction', () => {
     } finally { await page.close() }
   },30000)
 
+  it('replaces a lost wallpaper context even when animation is paused', async () => {
+    const page = await fixture({ theme: 'shashidhar', dark: true, reduced: true })
+    try {
+      await page.locator('textarea').fill('draft')
+      await page.locator('[data-home-theme-canvas]').evaluate(canvas => {
+        const gl = canvas.getContext('webgl2')
+        return new Promise(resolve => {
+          canvas.addEventListener('webglcontextlost', resolve, { once: true })
+          gl.getExtension('WEBGL_lose_context').loseContext()
+        })
+      })
+      const fallback = page.locator('img[data-home-theme-fallback]')
+      await expect.poll(() => fallback.evaluateAll(images => images.filter(image => image.naturalWidth > 0).length)).toBe(1)
+      expect(await page.locator('[data-home-theme-canvas]').count()).toBe(0)
+      expect(await current(page)).toBe('shashidhar')
+      expect(await page.locator('textarea').inputValue()).toBe('draft')
+    } finally { await page.close() }
+  })
+
+  it('releases the wallpaper GPU context when the main home leaves the document', async () => {
+    const page = await fixture({ theme: 'shashidhar', dark: true })
+    try {
+      await page.evaluate(() => {
+        window.oldWallpaperContext = document.querySelector('[data-home-theme-canvas]').getContext('webgl2')
+        document.querySelector('.pI_x6G_centerCol .wSkVaW_root').dataset.odysseyPage = 'conversation'
+      })
+      await expect.poll(() => page.evaluate(() => window.oldWallpaperContext.isContextLost())).toBe(true)
+      await page.evaluate(() => { document.querySelector('.wSkVaW_root').dataset.odysseyPage = 'home' })
+      await expect.poll(() => page.locator('[data-home-theme-canvas="shashidhar"]').count()).toBe(1)
+      expect(await page.locator('[data-home-theme-canvas]').evaluate(canvas => canvas.getContext('webgl2').isContextLost())).toBe(false)
+    } finally { await page.close() }
+  })
+
   it('cycles every theme, keeps rapid-switch visual and aria state aligned, and freezes the displayed blend', async () => {
     const page = await fixture({ dark: true , width: 520, height: 440 }), errors = []
     page.on('pageerror', error => errors.push(error.message))

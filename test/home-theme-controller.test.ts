@@ -17,6 +17,7 @@ const userDataDirectories: string[] = []
 function fixture({ reducedMotion = false, initial = undefined as string | undefined, storageBlocked = false, url = 'https://odyssey.test/' } = {}) {
   const win = new Window({ url })
   const frames = new Map<number, FrameRequestCallback>()
+  let drawCount = 0
   let nextFrame = 0
   const animations: unknown[] = []
   win.requestAnimationFrame = ((callback: FrameRequestCallback) => {
@@ -31,7 +32,7 @@ function fixture({ reducedMotion = false, initial = undefined as string | undefi
   // disabled GPU. The fallback canvas still receives a normal 2D surface.
   win.HTMLCanvasElement.prototype.getContext = ((kind: string) => kind === '2d' ? {
     createImageData: (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }),
-    putImageData() {}, clearRect() {}, fillRect() {}, drawImage() {},
+    putImageData() { drawCount++ }, clearRect() {}, fillRect() {}, drawImage() {},
     createLinearGradient: () => ({ addColorStop() {} }),
     createRadialGradient: () => ({ addColorStop() {} })
   } : null) as unknown as typeof win.HTMLCanvasElement.prototype.getContext
@@ -58,7 +59,7 @@ function fixture({ reducedMotion = false, initial = undefined as string | undefi
   }
   let dispose: (() => void) | undefined
   const result = {
-    win, doc, frames, animations,
+    win, doc, frames, animations, drawCount: () => drawCount,
     mount(preferences?: { get(): unknown; set(theme: string): boolean }) { return (dispose = mountHomeThemes(doc, preferences)) },
     dispose() { dispose?.() },
     async settle() {
@@ -212,7 +213,8 @@ describe('home background theme controller', () => {
         await f.settle();
         expect(c.getThumbnail('koi-pond')).toBe(koiDark);
         expect(c.getSelected()).toBe('koi-pond');
-        expect(f.frames.size).toBe(1);
+        expect(f.background()!.querySelector('img')!.getAttribute('src')).toBe(koiDark);
+        expect(f.frames.size).toBe(0);
     });
     it('switches every native key without changing the global application mode', async () => {
         const f = fixture();
@@ -230,6 +232,26 @@ describe('home background theme controller', () => {
         blocked.click('next');
         expect(blocked.current()).toBe('berber');
     });
+    it('backs off wallpaper draws on late frames and recovers after smooth frames', () => {
+        const f = fixture()
+        f.mount()
+        const before = f.drawCount()
+        for (let now = 100; now <= 1100; now += 100) f.step(now)
+        expect(f.drawCount() - before).toBeLessThanOrEqual(5)
+        const recovering = f.drawCount()
+        for (let now = 1116; now <= 3300; now += 16) f.step(now)
+        expect(f.drawCount() - recovering).toBeGreaterThan(20)
+    })
+    it('pauses an unfocused window and resumes on focus without replacing its wallpaper', () => {
+        const f = fixture()
+        f.mount()
+        const canvas = f.background()!.querySelector('canvas')
+        f.win.dispatchEvent(new f.win.Event('blur'))
+        expect(f.frames.size).toBe(0)
+        f.win.dispatchEvent(new f.win.Event('focus'))
+        expect(f.frames.size).toBe(1)
+        expect(f.background()!.querySelector('canvas')).toBe(canvas)
+    })
     it('hides and pauses behind workspaces, conversations, settings and detached homes', async () => {
         const f = fixture();
         f.mount();
