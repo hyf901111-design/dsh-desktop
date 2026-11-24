@@ -115,6 +115,101 @@
         ],
         "recordedAt": "2026-11-24T10:34:23.657Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "工作区会话删除和统一归档管理",
+        "branch": "codex/feat/workspace-session-archive-20261124",
+        "baseCommit": "98e10f41c958aaf3fa5f80285160d46d625d4486",
+        "tipCommit": "b045fcbe8b066d5530ac12b22bda9397d76491fc",
+        "commits": [
+          {
+            "commit": "b045fcbe8b066d5530ac12b22bda9397d76491fc",
+            "parents": [
+              "98e10f41c958aaf3fa5f80285160d46d625d4486"
+            ],
+            "subject": "工作区：支持删除会话并统一管理、搜索和恢复归档"
+          }
+        ],
+        "files": [
+          {
+            "status": "A",
+            "path": "scripts/lib/workspace-session-archive-ui.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/workspace-session-management.d.mts"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/workspace-session-management.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/patch-web-frontend-loading.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-refinements.css"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-workspace-folder-menu.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/workspace-session-archive-browser.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/workspace-session-management.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/workspace-session-management.test.js",
+              "test/workspace-session-archive-browser.test.js",
+              "test/figma-workspace-folder-menu.test.ts",
+              "test/sidebar-recent-sessions-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "10 项会话管理、菜单和侧栏检查通过。",
+            "verifiedCommit": "b045fcbe8b066d5530ac12b22bda9397d76491fc",
+            "completedAt": "2026-11-24T12:16:03.287304+00:00",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过。",
+            "verifiedCommit": "b045fcbe8b066d5530ac12b22bda9397d76491fc",
+            "completedAt": "2026-11-24T12:16:03.287304+00:00",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 从真实侧栏会话菜单归档、打开归档窗口、搜索并恢复，验证删除确认、取消、失败重试和空状态。"
+        },
+        "acceptanceCriteria": [
+          "工作区标题旁有归档入口，归档后可以直接查看。",
+          "可以检索历史归档并恢复到原工作区，也可确认删除活动或归档会话。"
+        ],
+        "risks": [
+          "删除为客户端逻辑删除，工作区文件和底层会话日志保留。"
+        ],
+        "generatedAt": "2026-11-24T12:17:52.500161+00:00"
+      }
     }
   ],
   "integrationChecks": [
@@ -123,6 +218,19 @@
         "npm",
         "run",
         "typecheck"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--maxWorkers=1",
+        "test/workspace-session-management.test.js",
+        "test/workspace-session-archive-browser.test.js",
+        "test/figma-workspace-folder-menu.test.ts",
+        "test/sidebar-recent-sessions-browser.test.js"
       ],
       "timeoutMs": 240000
     }
