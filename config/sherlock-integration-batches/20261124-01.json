@@ -198,6 +198,42 @@
           "删除后客户端内无法恢复，底层会话日志和工作区文件保留。"
         ],
         "generatedAt": "2026-11-24T14:52:04.710625+00:00"
+      },
+      "merged": {
+        "mergeCommit": "4ea5984f89f6a06225f631b1b810ceb5ba8102c2",
+        "verificationCommit": "4ea5984f89f6a06225f631b1b810ceb5ba8102c2",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "4ea5984f89f6a06225f631b1b810ceb5ba8102c2",
+            "completedAt": "2026-11-24T15:00:19.093Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/workspace-session-management.test.js",
+              "test/workspace-session-archive-browser.test.js",
+              "test/figma-workspace-folder-menu.test.ts",
+              "test/sidebar-recent-sessions-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/workspace-session-management.test.js test/workspace-session-archive-browser.test.js test/figma-workspace-folder-menu.test.ts test/sidebar-recent-sessions-browser.test.js",
+            "verifiedCommit": "4ea5984f89f6a06225f631b1b810ceb5ba8102c2",
+            "completedAt": "2026-11-24T15:00:19.093Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-11-24T15:00:19.093Z"
       }
     }
   ],
