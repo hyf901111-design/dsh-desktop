@@ -209,6 +209,42 @@
           "删除为客户端逻辑删除，工作区文件和底层会话日志保留。"
         ],
         "generatedAt": "2026-11-24T12:17:52.500161+00:00"
+      },
+      "merged": {
+        "mergeCommit": "da8bd8117a65bf77c55b5610301223d26c479a2d",
+        "verificationCommit": "da8bd8117a65bf77c55b5610301223d26c479a2d",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "da8bd8117a65bf77c55b5610301223d26c479a2d",
+            "completedAt": "2026-11-24T12:24:52.474Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/workspace-session-management.test.js",
+              "test/workspace-session-archive-browser.test.js",
+              "test/figma-workspace-folder-menu.test.ts",
+              "test/sidebar-recent-sessions-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/workspace-session-management.test.js test/workspace-session-archive-browser.test.js test/figma-workspace-folder-menu.test.ts test/sidebar-recent-sessions-browser.test.js",
+            "verifiedCommit": "da8bd8117a65bf77c55b5610301223d26c479a2d",
+            "completedAt": "2026-11-24T12:24:52.474Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-11-24T12:24:52.474Z"
       }
     }
   ],
