@@ -95,6 +95,25 @@
           "尚未在报告问题的设备上复测持续高负载及其他页面的整窗频闪。"
         ],
         "generatedAt": "2026-11-24T10:33:55.170717+00:00"
+      },
+      "merged": {
+        "mergeCommit": "2000bbebf36290496dded4eda56dad35732d18f2",
+        "verificationCommit": "2000bbebf36290496dded4eda56dad35732d18f2",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "2000bbebf36290496dded4eda56dad35732d18f2",
+            "completedAt": "2026-11-24T10:34:23.657Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-11-24T10:34:23.657Z"
       }
     }
   ],
