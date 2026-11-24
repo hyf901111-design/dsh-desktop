@@ -6,12 +6,12 @@ import { expect, it } from 'vitest'
 import { KnowledgeStore } from '../src/main/knowledge/store'
 import { scanKnowledgeHistory } from '../src/main/knowledge/history-backfill'
 
-it('recovers closed historical deliveries from all frames without collecting inputs, failed turns or external files', async () => {
+it.each(['sessions', 'archived_sessions'])('recovers historical deliveries from %s without collecting inputs, failed turns or external files', async logFolder => {
   const root = await mkdtemp(join(tmpdir(), 'ework-knowledge-history-'))
   try {
     const cwd = join(root, '原项目')
     const sessions = join(root, 'sessions')
-    const session = join(sessions, 'project', 'session-main')
+    const session = join(root, logFolder, 'project', 'session-main')
     await mkdir(join(cwd, 'outputs'), { recursive: true })
     await mkdir(session, { recursive: true })
     await Promise.all(['outputs/报告.pdf', 'outputs/数据.xlsx', '未交付.md', '中断.md'].map(name => writeFile(join(cwd, name), name)))

@@ -1,5 +1,5 @@
 import { readFile, readdir, realpath, stat } from 'node:fs/promises'
-import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { zstdDecompressSync } from 'node:zlib'
 import { canAutomaticallyCollect } from '../../shared/knowledge-library'
 import {
@@ -137,9 +137,11 @@ export async function scanKnowledgeHistory({ sessionRoot, store, allowSession, c
   check()
   const revisions: Record<string, string> = {}
   const result = { scanned: 0, collected: 0, missingOrExcluded: 0, failed: 0 }
-  for (const project of await entries(sessionRoot)) {
+  const archiveRoot = join(dirname(sessionRoot), 'archived_' + basename(sessionRoot))
+  const projects = await Promise.all([sessionRoot, archiveRoot].map(entries))
+  for (const project of projects.flat()) {
     if (!project.isDirectory()) continue
-    const projectDir = join(sessionRoot, project.name)
+    const projectDir = join(project.parentPath, project.name)
     for (const session of await entries(projectDir)) {
       if (!session.isDirectory() || (only && !only.has(session.name)) || !allowSession(session.name)) continue
       check()
@@ -152,7 +154,7 @@ export async function scanKnowledgeHistory({ sessionRoot, store, allowSession, c
       try {
         const info = await stat(path)
         const revision = JSON.stringify([scanVersion, artifact.name, info.size, info.mtimeMs])
-        if (previous[session.name] === revision) continue
+        if (revisions[session.name] === revision || previous[session.name] === revision) continue
         if (info.size > limit) { result.failed++; continue }
         const lines = logLines(await readFile(path), artifact.name.endsWith('.zstd'))
         const header = JSON.parse(lines.next().value ?? 'null') as SessionHeader | null
