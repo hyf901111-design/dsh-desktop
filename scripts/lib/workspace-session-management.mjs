@@ -31,12 +31,14 @@ export const sessionManagementTargets = {
   host: 'dsh-host-apiproxy/lib/index.js',
   connection: 'dsh-client-connection/lib/client.js',
   runtime: 'dsh-client-runtime/lib/client.js',
+  settings: 'dsh-client-ui-settings-general/lib/client.js',
   ui: 'dsh-client-ui-workspace/lib/client.js'
 }
 
 export function patchWorkspaceSessionManagement(source, part) {
   const marker = '/* odyssey:workspace-session-management:' + part + ' */'
-  if (source.includes(marker)) return source
+  const version = part === 'ui' ? '/* odyssey:archive-settings:v2 */' : marker
+  if (source.includes(version)) return source
   function replace(before, after, count = 1) {
     if (source.split(before).length !== count + 1) throw Error(part + ' session management anchor drifted: ' + before)
     source = source.split(before).join(after)
@@ -107,7 +109,13 @@ export function patchWorkspaceSessionManagement(source, part) {
       replace('archivedSessionIds: ' + value + ',', 'deletedSessionIds: ' + value.replace('archivedSessionIds', 'deletedSessionIds') + ', archivedSessionIds: ' + value + ',')
     }
   } else if (part === 'ui') {
-    patchArchiveUI(replace)
+    patchArchiveUI(replace, source, source.includes(marker))
+  } else if (part === 'settings') {
+    const about = 'const showAbout = () => openSection("about");'
+    replace(about, about + '\n const showArchive = () => openSection("session-archive"); document.addEventListener("ework-open-session-archive", showArchive);')
+    replace('return () => document.removeEventListener("ework-open-about", showAbout);',
+      'return () => { document.removeEventListener("ework-open-about", showAbout); document.removeEventListener("ework-open-session-archive", showArchive); };')
+    replace('function navIcon(id) {', 'function navIcon(id) { if (id === "session-archive") return react.createElement(_deepseek_ai_dsh_client_ui_primitives.IconArchiveOutline20, { className:SettingsRoot_module_css_default.navIcon, size:16 });')
   } else throw Error('Unknown workspace patch target ' + part)
-  return source + '\n' + marker + '\n'
+  return source + '\n' + version + '\n'
 }

@@ -820,12 +820,20 @@ body::-webkit-scrollbar-track, body *::-webkit-scrollbar-track, body::-webkit-sc
 [data-composer-notice-dismiss]:focus-visible{outline:1px solid currentColor;outline-offset:1px}
 
 .odyssey-session-archive { display:grid; gap:12px; min-width:0 }
-.odyssey-session-archive ul { display:grid; list-style:none; margin:0; padding:0; max-height:45vh; overflow:auto }
-.odyssey-session-archive li { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent) }
+.odyssey-session-archive ul { display:grid; list-style:none; margin:0; padding:0;  }
+.odyssey-session-archive li { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:8px; padding:10px 0; border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent) }
 .odyssey-archive-name { display:grid; gap:3px; min-width:0; flex:1 }
-.odyssey-archive-name strong,.odyssey-archive-name small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.odyssey-archive-name .odyssey-archive-preview-link,.odyssey-archive-name small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .odyssey-archive-name small { opacity:.7 }
 .odyssey-archive-notice { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:6px 10px; font-size:12px }
 .odyssey-session-archive button,.odyssey-archive-notice button { color:inherit; background:transparent; border:1px solid color-mix(in srgb,currentColor 24%,transparent); border-radius:5px; padding:3px 6px; cursor:pointer }
 .odyssey-archive-notice[data-toast] { position:fixed; z-index:1000; bottom:24px; left:50%; transform:translateX(-50%); border-radius:8px; background:var(--dsw-alias-bg-neutral,Canvas); color:var(--dsw-alias-label-primary,CanvasText); box-shadow:0 2px 12px #0003 }
-body [data-srb-section-header] .odyssey-archive-shortcut { display:inline-flex; align-items:center; gap:4px; width:auto; padding-inline:4px; font-size:12px; white-space:nowrap }
+
+.odyssey-archive-settings { display:grid; gap:20px; width:100%; min-width:0; color:var(--settings-text) }
+.odyssey-session-archive .odyssey-archive-preview-link { border:0; padding:0; text-align:start; font:inherit; font-weight:500 }
+.odyssey-session-archive .odyssey-archive-preview-link:hover { text-decoration:underline }
+.odyssey-archive-preview { grid-column:1/-1; border-inline-start:2px solid var(--settings-muted); padding:0 12px; max-height:32vh; overflow:auto }
+.odyssey-archive-preview h3,.odyssey-archive-preview p { margin:6px 0; font-size:13px }
+.odyssey-archive-preview p { white-space:pre-wrap; overflow-wrap:anywhere }
+.odyssey-archive-preview strong { display:block; color:var(--settings-muted) }
+.odyssey-archive-confirm button+button { margin-inline-start:8px }
