@@ -36,7 +36,7 @@ it('reconciles activity from current sessions without loading any cold records',
 })
 it('patches only an explicit lightweight request, preserves the ordinary list, and fails on drift',()=>{
  const f=fixture();expect(patchSessionIdentityList(f.source)).toBe(f.source)
- expect(f.source).toContain('scoped ? await sessionIdentitySummaries(request.payload, signal) : await listVisibleSessionSummaries(signal)')
+ expect(f.source).toContain('scoped ? (await sessionIdentitySummaries(request.payload, signal)).filter(item => !ctx.workspaceRegistry?.deletedSessionIds?.includes(item.sessionId)) : await listVisibleSessionSummaries(signal)')
  expect(readFileSync('src/main/index.ts','utf8')).toContain("taskRpc('session.list', { identitySessionId: sessionId })")
  expect(()=>patchSessionIdentityList('drift')).toThrow('anchor drifted')
  const persistence=patchStoredSessionIdentity(readFileSync('node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/index.js','utf8'))

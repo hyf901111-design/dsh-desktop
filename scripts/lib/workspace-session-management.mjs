@@ -1,4 +1,5 @@
-import { patchArchiveUI } from './workspace-session-archive-ui.mjs'
+import { patchSessionLogArchive } from './session-log-archive.mjs'
+import { patchArchiveUI, updateArchiveDescription } from './workspace-session-archive-ui.mjs'
 
 // The native archive list is the sidebar exclusion set. Deleted conversations stay
 // excluded for legacy clients. Only archived ids without a tombstone are restorable.
@@ -11,21 +12,50 @@ function registryMutation(sessionId, action = "archive") {
       if (action === "restore") throw new WorkspaceUnknownSessionError(sessionId)
       return
     }
-    if (action === "restore") {
-      if (archived) await this.setState({ ...state, archivedSessionIds: state.archivedSessionIds.filter(id => id !== sessionId) })
+    if (action === "delete") {
+      if (!archived && !await this.sessionKnown(sessionId)) throw new WorkspaceUnknownSessionError(sessionId)
+      await this.setState({ ...state,
+        archivedSessionIds: archived ? state.archivedSessionIds : [...state.archivedSessionIds, sessionId],
+        deletedSessionIds: [...this.deletedSessionIds, sessionId]
+      })
       return
     }
-    if (!archived && !await this.sessionKnown(sessionId)) throw new WorkspaceUnknownSessionError(sessionId)
-    if (archived && action === "archive") return
-    await this.setState({
-      ...state,
-      archivedSessionIds: archived ? state.archivedSessionIds : [...state.archivedSessionIds, sessionId],
-      deletedSessionIds: action === "delete" ? [...this.deletedSessionIds, sessionId] : this.deletedSessionIds
-    })
+    if (action === "restore" && !archived) return
+    let next
+    const plan = headers => {
+      if (action === "restore") {
+        next = state.archivedSessionIds.filter(id => id !== sessionId)
+        return new Map([[sessionId, false]])
+      }
+      const known = new Map(headers.map(header => [header.id, header]))
+      for (const live of this.ctx.get("sessions")?.list() ?? []) known.set(live.id, live.header)
+      if (!archived && !known.has(sessionId)) throw new WorkspaceUnknownSessionError(sessionId)
+      const children = new Map()
+      for (const { id, parentSession } of known.values()) {
+        if (parentSession === undefined) continue
+        if (!children.has(parentSession)) children.set(parentSession, [])
+        children.get(parentSession).push(id)
+      }
+      const subtree = new Set([sessionId])
+      for (const id of subtree) for (const child of children.get(id) ?? []) subtree.add(child)
+      const deletedIds = new Set(this.deletedSessionIds)
+      const locations = new Map()
+      for (const id of subtree) if (!deletedIds.has(id)) locations.set(id, true)
+      next = [...new Set([...state.archivedSessionIds, ...locations.keys()])]
+      return locations
+    }
+    const commit = () => this.setState({ ...state, archivedSessionIds: next })
+    const store = this.ctx.sessionPersistence
+    if (store.changeLogLocations) await store.changeLogLocations(plan, commit)
+    else {
+      plan(await store.list())
+      await commit()
+    }
   })
 }
 
 export const sessionManagementTargets = {
+  persistence: 'dsh-session-persistence-jsonl/lib/index.js',
   registry: 'dsh-workspace/lib/index.js',
   invariant: 'dsh-workspace/lib/invariant.js',
   host: 'dsh-host-apiproxy/lib/index.js',
@@ -36,12 +66,37 @@ export const sessionManagementTargets = {
 }
 
 export function patchWorkspaceSessionManagement(source, part) {
+  if (part === 'persistence') return patchSessionLogArchive(source)
   const marker = '/* odyssey:workspace-session-management:' + part + ' */'
   const version = part === 'ui' ? '/* odyssey:archive-settings:v2 */' : marker
-  if (source.includes(version)) return source
+  const registryVersion = '/* odyssey:archive-registry:v2 */'
+  if (part === 'ui' && source.includes(version)) return updateArchiveDescription(source)
+  if (source.includes(part === 'registry' ? registryVersion : version)) return source
   function replace(before, after, count = 1) {
     if (source.split(before).length !== count + 1) throw Error(part + ' session management anchor drifted: ' + before)
     source = source.split(before).join(after)
+  }
+  if (part === 'registry') {
+    const initialized = 'if (!this.state.initialized) {'
+    replace(initialized, `const store = this.ctx.sessionPersistence;
+      const headers = store.changeLogLocations ? await store.changeLogLocations(stored => {
+        const archived = new Set(this.state.archivedSessionIds);
+        const deleted = new Set(this.deletedSessionIds);
+        const desired = new Map([...archived].filter(id => !deleted.has(id)).map(id => [id, true]));
+        for (const header of stored) if (!archived.has(header.id)) desired.set(header.id, false);
+        return desired;
+      }) : undefined;
+      ${initialized}`, 1)
+    replace('const headers = await this.ctx.sessionPersistence.list();\n\t\t\tawait this.replaceHeaderIndex(headers);', 'const initial = headers ?? await store.list();\n\t\t\tawait this.replaceHeaderIndex(initial);')
+    replace('await this.bootstrap(headers);', 'await this.bootstrap(initial);')
+    replace('else if (this.table.size > 0) await this.replaceHeaderIndex(await this.ctx.sessionPersistence.list());', 'else if (this.table.size > 0) await this.replaceHeaderIndex(headers ?? await store.list());')
+    if (source.includes(marker)) {
+      const start = source.indexOf(' archiveSession(sessionId, action')
+      const end = source.indexOf('\n\t/**', start)
+      if (start < 0 || end < start) throw Error('Missing previous registry archive method')
+      replace(source.slice(start, end), ' ' + registryMutation.toString().replace('function registryMutation', 'archiveSession'))
+      return source + '\n' + registryVersion + '\n'
+    }
   }
   if (part === 'registry' || part === 'invariant') {
     const schema = 'archivedSessionIds: z.array(z.string().transform(SessionId)).default([]),'
@@ -117,5 +172,7 @@ export function patchWorkspaceSessionManagement(source, part) {
       'return () => { document.removeEventListener("ework-open-about", showAbout); document.removeEventListener("ework-open-session-archive", showArchive); };')
     replace('function navIcon(id) {', 'function navIcon(id) { if (id === "session-archive") return react.createElement(_deepseek_ai_dsh_client_ui_primitives.IconArchiveOutline20, { className:SettingsRoot_module_css_default.navIcon, size:16 });')
   } else throw Error('Unknown workspace patch target ' + part)
+  if (part === 'registry') source += '\n' + registryVersion
+  if (part === 'ui') source = updateArchiveDescription(source)
   return source + '\n' + version + '\n'
 }

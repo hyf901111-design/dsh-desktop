@@ -124,7 +124,7 @@ function ArchiveSettings({ useSessions, useWorkspaces, archiveSession, readHisto
 }
 
 const messages = {
-  title: ["会话归档", "Session archive"], description: ["归档会将会话从工作区列表收起，保留对话记录和工作区文件。点击标题可预览最近消息，恢复后可以继续对话。", "Archive a session to hide it from the workspace list and keep its conversation and files. Select a title to preview recent messages, or restore it to continue."],
+  title: ["会话归档", "Session archive"], description: ["归档会将此会话及其已有子会话的日志移入归档目录。工作区文件保留原位。点击标题可预览最近消息，恢复只影响所选会话。", "Archiving moves the logs of this session and its existing descendants into the archive. Workspace files stay in place. Select a title to preview recent messages. Restore applies to the selected session only."],
   lastActive: ["最后活动", "Last active"], preview: ["最近消息", "Recent messages"], loading: ["正在加载…", "Loading…"],
   previewFailed: ["暂时无法读取消息。", "Could not load messages."], noText: ["最近记录中没有文本消息。", "No text messages in recent history."],
   you: ["你", "You"], assistant: ["助手", "Assistant"],
@@ -191,4 +191,8 @@ export function patchArchiveUI(replace, source, legacy) {
       }})
   }, ArchiveSettings));
   ` + sidebar)
+}
+
+export function updateArchiveDescription(source) {
+  return source.replace('归档会将会话从工作区列表收起，保留对话记录和工作区文件。点击标题可预览最近消息，恢复后可以继续对话。', messages.description[0]).replace('Archive a session to hide it from the workspace list and keep its conversation and files. Select a title to preview recent messages, or restore it to continue.', messages.description[1])
 }
