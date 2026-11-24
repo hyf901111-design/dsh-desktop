@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261124-01",
+  "branch": "codex/integration/20261124-01",
+  "baseMainCommit": "98e10f41c958aaf3fa5f80285160d46d625d4486",
+  "expectedMainCommit": "98e10f41c958aaf3fa5f80285160d46d625d4486",
+  "createdAt": "2026-11-24T10:34:05.694Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "高负载时减少主页装饰绘制并恢复失效画面",
+        "branch": "codex/feat/render-pressure-20261124",
+        "baseCommit": "98e10f41c958aaf3fa5f80285160d46d625d4486",
+        "tipCommit": "23a7b8c8601067b2088a31192e51f2a070f08a97",
+        "commits": [
+          {
+            "commit": "23a7b8c8601067b2088a31192e51f2a070f08a97",
+            "parents": [
+              "98e10f41c958aaf3fa5f80285160d46d625d4486"
+            ],
+            "subject": "修复高负载下主页壁纸丢帧、图形上下文丢失后空白及跨页面资源占用"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/figma-home.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-themes.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/home-theme-controller.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/home-theme-motion-browser.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/home-theme-controller.test.ts",
+              "test/home-theme-motion-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "37 项聚焦用例通过，含浏览器主动触发 WebGL 上下文丢失及退出后资源释放。",
+            "verifiedCommit": "23a7b8c8601067b2088a31192e51f2a070f08a97",
+            "completedAt": "2026-11-24T10:33:41.858708+00:00",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/home-theme-controls.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "5 项主题偏好和轮播用例通过。",
+            "verifiedCommit": "23a7b8c8601067b2088a31192e51f2a070f08a97",
+            "completedAt": "2026-11-24T10:33:41.858708+00:00",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过。",
+            "verifiedCommit": "23a7b8c8601067b2088a31192e51f2a070f08a97",
+            "completedAt": "2026-11-24T10:33:41.858708+00:00",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 实际 WebGL 上下文丢失后显示静态图，当前输入保留，页面切换后释放并恢复图形资源。"
+        },
+        "acceptanceCriteria": [
+          "窗口失焦或非主页时停止持续绘制，重新激活后恢复。",
+          "连续慢帧时减少壁纸绘制，帧率恢复后解除限速。",
+          "静止壁纸丢失图形上下文时仍有可见背景，保留输入内容与壁纸选择。"
+        ],
+        "risks": [
+          "尚未在报告问题的设备上复测持续高负载及其他页面的整窗频闪。"
+        ],
+        "generatedAt": "2026-11-24T10:33:55.170717+00:00"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}
