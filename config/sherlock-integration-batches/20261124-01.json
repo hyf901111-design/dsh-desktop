@@ -119,43 +119,27 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "归档父子会话并移动原始日志",
+        "featureName": "归档日志与知识库历史交付物兼容",
         "branch": "codex/feat/workspace-session-archive-20261124",
-        "baseCommit": "9c6874dfad726b947f9a2bff2fb270ffe8837079",
-        "tipCommit": "70d7ca2eec1b712821d8d8d06c0bd23a9de973b7",
+        "baseCommit": "70d7ca2eec1b712821d8d8d06c0bd23a9de973b7",
+        "tipCommit": "b8300d651789e83ae6d0d5872419d2570b1a739a",
         "commits": [
           {
-            "commit": "70d7ca2eec1b712821d8d8d06c0bd23a9de973b7",
+            "commit": "b8300d651789e83ae6d0d5872419d2570b1a739a",
             "parents": [
-              "9c6874dfad726b947f9a2bff2fb270ffe8837079"
+              "70d7ca2eec1b712821d8d8d06c0bd23a9de973b7"
             ],
-            "subject": "将会话及派生子会话的日志移入归档目录并支持恢复和中断修复"
+            "subject": "归档后继续从会话历史识别已交付的工作区文件"
           }
         ],
         "files": [
           {
-            "status": "A",
-            "path": "scripts/lib/session-log-archive.mjs"
+            "status": "M",
+            "path": "src/main/knowledge/history-backfill.ts"
           },
           {
             "status": "M",
-            "path": "scripts/lib/workspace-session-archive-ui.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/workspace-session-management.d.mts"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/workspace-session-management.mjs"
-          },
-          {
-            "status": "M",
-            "path": "test/session-identity-list.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/workspace-session-management.test.js"
+            "path": "test/knowledge-history-backfill.test.ts"
           }
         ],
         "checks": [
@@ -168,12 +152,13 @@
               "test/workspace-session-management.test.js",
               "test/workspace-session-archive-browser.test.js",
               "test/figma-workspace-folder-menu.test.ts",
-              "test/session-identity-list.test.ts"
+              "test/session-identity-list.test.ts",
+              "test/knowledge-history-backfill.test.ts"
             ],
             "outcome": "passed",
-            "summary": "15 项聚焦检查通过，包括两种日志编码、递归归档、并发读写和故障恢复。",
-            "verifiedCommit": "70d7ca2eec1b712821d8d8d06c0bd23a9de973b7",
-            "completedAt": "2026-11-24T22:27:09.590030+00:00",
+            "summary": "通过 18 项聚焦检查，包含活动及归档会话交付物扫描。",
+            "verifiedCommit": "b8300d651789e83ae6d0d5872419d2570b1a739a",
+            "completedAt": "2026-11-24T22:30:32.513477+00:00",
             "timeoutMs": 240000
           },
           {
@@ -184,8 +169,8 @@
             ],
             "outcome": "passed",
             "summary": "类型检查通过。",
-            "verifiedCommit": "70d7ca2eec1b712821d8d8d06c0bd23a9de973b7",
-            "completedAt": "2026-11-24T22:27:09.590030+00:00",
+            "verifiedCommit": "b8300d651789e83ae6d0d5872419d2570b1a739a",
+            "completedAt": "2026-11-24T22:30:32.513477+00:00",
             "timeoutMs": 240000
           }
         ],
@@ -195,48 +180,13 @@
         },
         "acceptanceCriteria": [
           "归档父会话时移动已有派生后代的日志，保留工作区文件和日志内容。",
-          "恢复仅移动选中会话，支持旧归档及中断后的自动修复。"
+          "恢复仅移动选中会话，支持旧归档及中断后的自动修复。",
+          "已归档记录中的交付文件仍可被知识库收录。"
         ],
         "risks": [
           "首次打开旧数据会将已标记归档的日志移到归档目录。"
         ],
-        "generatedAt": "2026-11-24T22:27:09.590030+00:00"
-      },
-      "merged": {
-        "mergeCommit": "05ff37abef61b6cb98676638b4e2c5235e770e9a",
-        "verificationCommit": "05ff37abef61b6cb98676638b4e2c5235e770e9a",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "05ff37abef61b6cb98676638b4e2c5235e770e9a",
-            "completedAt": "2026-11-24T22:27:29.186Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "--maxWorkers=1",
-              "test/workspace-session-management.test.js",
-              "test/workspace-session-archive-browser.test.js",
-              "test/figma-workspace-folder-menu.test.ts",
-              "test/sidebar-recent-sessions-browser.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/workspace-session-management.test.js test/workspace-session-archive-browser.test.js test/figma-workspace-folder-menu.test.ts test/sidebar-recent-sessions-browser.test.js",
-            "verifiedCommit": "05ff37abef61b6cb98676638b4e2c5235e770e9a",
-            "completedAt": "2026-11-24T22:27:29.186Z",
-            "timeoutMs": 240000
-          }
-        ],
-        "recordedAt": "2026-11-24T22:27:29.186Z"
+        "generatedAt": "2026-11-24T22:30:32.513477+00:00"
       }
     }
   ],
