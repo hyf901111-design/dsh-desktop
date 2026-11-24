@@ -87,6 +87,7 @@ import {patchConversationHistoryRuntime,stripConversationHistoryRuntime,patchCon
 import { patchFigmaPermissionMenu } from './lib/figma-permission-menu.mjs'
 import { patchConversationPermissionDefault, stripConversationPermissionDefault } from './lib/conversation-permission-default.mjs'
 import { patchBrowserHoverCard, patchFigmaMenuScope, patchFigmaSettingsModeDescription, patchFigmaEnterDescription } from './lib/figma-menu-scope.mjs'
+import { patchWorkspaceSessionManagement, sessionManagementTargets } from './lib/workspace-session-management.mjs'
 import { patchFigmaWorkspaceMenus } from './lib/figma-workspace-menus.mjs'
 import { patchFigmaContainerMenu } from './lib/figma-container-menu.mjs'
 import { patchFigmaProviderMenu } from './lib/figma-provider-menu.mjs'
@@ -443,4 +444,9 @@ for (const [file, part] of [
 ]) {
   const path = join(process.cwd(), 'node_modules/@deepseek-ai', file)
   writeFileSync(path,patchTurnModeTransport(readFileSync(path,'utf8'), part))
+}
+
+for (const [part, file] of Object.entries(sessionManagementTargets)) {
+  const path = join(process.cwd(), 'node_modules/@deepseek-ai', file)
+  writeFileSync(path, patchWorkspaceSessionManagement(readFileSync(path, 'utf8'), part))
 }

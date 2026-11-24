@@ -265,9 +265,9 @@ body [role=menu]:has([data-odyssey-workspace-folder-action],[data-odyssey-sessio
 body [role=menu]:has([data-odyssey-workspace-folder-action],[data-odyssey-session-entry-action]) [role=menuitem] { width:100%; height:34px; min-height:34px; padding:7px 10px; color:#242424; font:400 13px/20px var(--odyssey-font-ui); }
 body [role=menu]:has([data-odyssey-workspace-folder-action],[data-odyssey-session-entry-action]) > [role=presentation] > :has([role=menuitem]) + :has([role=menuitem]) { margin-top:2px; }
 body [role=menu]:has([data-odyssey-workspace-folder-action],[data-odyssey-session-entry-action]) [role=separator] { flex:none; height:1px; min-height:1px; margin:6px 6px 4px; border:0; background:#e3e3e3; }
-body [role=menu]:has([data-odyssey-workspace-folder-action],[data-odyssey-session-entry-action]) [role=menuitem]:has([data-odyssey-workspace-folder-action=delete]) { color:#c23633; }
+body [role=menu]:has([data-odyssey-workspace-folder-action],[data-odyssey-session-entry-action]) [role=menuitem]:has([data-odyssey-workspace-folder-action=delete],[data-odyssey-session-entry-action=delete]) { color:#c23633; }
 body[data-ds-dark-theme] [role=menu]:has([data-odyssey-workspace-folder-action],[data-odyssey-session-entry-action]) [role=menuitem] { color:#e6e6e6; }
-body[data-ds-dark-theme] [role=menu]:has([data-odyssey-workspace-folder-action],[data-odyssey-session-entry-action]) [role=menuitem]:has([data-odyssey-workspace-folder-action=delete]) { color:#fa827a; }
+body[data-ds-dark-theme] [role=menu]:has([data-odyssey-workspace-folder-action],[data-odyssey-session-entry-action]) [role=menuitem]:has([data-odyssey-workspace-folder-action=delete],[data-odyssey-session-entry-action=delete]) { color:#fa827a; }
 body[data-ds-dark-theme] [role=menu]:has([data-odyssey-workspace-folder-action],[data-odyssey-session-entry-action]) [role=separator] { background:#424242; }
 body [data-odyssey-container-menu][role=menu] { z-index:3000; padding:5px; overflow:visible; display:flex; flex-direction:column; gap:2px; }
 body [data-odyssey-container-menu]:has([data-research-create-provenance]) { overflow:auto; }
@@ -818,3 +818,14 @@ body::-webkit-scrollbar-track, body *::-webkit-scrollbar-track, body::-webkit-sc
 [data-composer-notice-dismiss]{display:grid;place-items:center;flex:none;width:20px;height:20px;padding:0;border:0;border-radius:4px;background:transparent;color:inherit;font:18px/1 system-ui;cursor:pointer}
 [data-composer-notice-dismiss]:hover{background:color-mix(in srgb,currentColor 12%,transparent)}
 [data-composer-notice-dismiss]:focus-visible{outline:1px solid currentColor;outline-offset:1px}
+
+.odyssey-session-archive { display:grid; gap:12px; min-width:0 }
+.odyssey-session-archive ul { display:grid; list-style:none; margin:0; padding:0; max-height:45vh; overflow:auto }
+.odyssey-session-archive li { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid color-mix(in srgb,currentColor 12%,transparent) }
+.odyssey-archive-name { display:grid; gap:3px; min-width:0; flex:1 }
+.odyssey-archive-name strong,.odyssey-archive-name small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.odyssey-archive-name small { opacity:.7 }
+.odyssey-archive-notice { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:6px 10px; font-size:12px }
+.odyssey-session-archive button,.odyssey-archive-notice button { color:inherit; background:transparent; border:1px solid color-mix(in srgb,currentColor 24%,transparent); border-radius:5px; padding:3px 6px; cursor:pointer }
+.odyssey-archive-notice[data-toast] { position:fixed; z-index:1000; bottom:24px; left:50%; transform:translateX(-50%); border-radius:8px; background:var(--dsw-alias-bg-neutral,Canvas); color:var(--dsw-alias-label-primary,CanvasText); box-shadow:0 2px 12px #0003 }
+body [data-srb-section-header] .odyssey-archive-shortcut { display:inline-flex; align-items:center; gap:4px; width:auto; padding-inline:4px; font-size:12px; white-space:nowrap }

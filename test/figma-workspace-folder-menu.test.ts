@@ -2,10 +2,11 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { Window } from 'happy-dom'
 import { expect, it, vi } from 'vitest'
+import { patchWorkspaceSessionManagement } from '../scripts/lib/workspace-session-management.mjs'
 import { patchFigmaWorkspaceMenus } from '../scripts/lib/figma-workspace-menus.mjs'
 
 const raw = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-workspace/lib/client.js', 'utf8')
-const patched = patchFigmaWorkspaceMenus(raw)
+const patched = patchWorkspaceSessionManagement(patchFigmaWorkspaceMenus(raw), 'ui')
 
 it('commits the explicit native Chat intent for directory New Chat and rejects a drifted or duplicated hook',()=>{
  expect(patched).toContain('ctx.workspaces.startSession(workspaceId, Object.assign((sessionId) => {')
@@ -45,15 +46,15 @@ it('keeps session rename/fork/archive callbacks and marks archive as an ordinary
     react_jsx_runtime: { jsx: (type: unknown, props: unknown) => ({ type, props }) },
     _deepseek_ai_dsh_client_ui_primitives: {}
   })
-  expect(items.map((item: {id: string}) => item.id)).toEqual(['rename', 'fork', 'session-archive-separator', 'archive'])
+  expect(items.map((item: {id: string}) => item.id)).toEqual(['rename', 'fork', 'session-archive-separator', 'archive', 'delete'])
   for (const item of items.filter((item: {type?: string}) => !item.type)) {
     expect(item.icon).toBeUndefined()
-    expect(item.danger).toBeUndefined()
+    expect(item.danger).toBe(item.id === 'delete' ? true : undefined)
     expect(item.label.props['data-odyssey-session-entry-action']).toBe(item.id)
   }
   const selectStart = patched.indexOf('onSelect: (id) => {', end), selectEnd = patched.indexOf('\n\t\t\t\t\t\t\t\t},', selectStart)
   const callback = patched.slice(selectStart, selectEnd + 10)
-  expect(raw.includes(callback)).toBe(true)
+  expect(callback).toContain('onArchive(node.id, id, title)')
 })
 
 it('uses the folder menu dimensions and theme colors without changing another menu', async () => {
