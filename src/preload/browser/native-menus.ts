@@ -6,6 +6,8 @@ type Projected={element:HTMLElement;aria:string|null;inert:boolean}
 const hoverCardSelector='[data-odyssey-hover-card]'
 const notificationCenterSelector='.srb-notifications'
 const switcherSelector='#ework-sidebar-session-switcher'
+const sidebarActionMenuSelector='[role=menu]:has([data-odyssey-board-entry-action],[data-odyssey-workspace-folder-action],[data-odyssey-session-entry-action])'
+const glassMenuSelector=['.st-menu','.rScV5Q_contextMenu[data-browser-page-context-menu]',sidebarActionMenuSelector,switcherSelector].join(',')
 const composerMenuSelector='._3e4SsG_menu,.mufS8W_card,[data-ework-expanded-command],[data-ework-command-surface]'
 const selector='[data-browser-panel],.eb-suggestions,.eb-find,.st-menu,[popover]:popover-open,[role=menu],[role=listbox],[role=dialog],[role=alertdialog],[role=tooltip],.eb-toast,.srb-notification,[role=status],[role=alert],.odyssey-subagent-composer-popover,'+hoverCardSelector+','+notificationCenterSelector+','+composerMenuSelector+','+fullTableDialogSelector
 const passiveSurface=(element:HTMLElement)=>element.matches('[role=tooltip],.eb-toast,.srb-notification,[role=status],[role=alert]')&&!element.querySelector('button,input,select,textarea,a,[tabindex]')
@@ -149,7 +151,7 @@ export class NativeBrowserMenuProjection{
   if(group!==this.group){this.reset();this.group=group;this.id=crypto.randomUUID();this.revision++;this.ids.clear()}
   for(const previous of this.roots)if(!roots.includes(previous.element))this.restore(previous)
   const previous=new Map(this.roots.map(root=>[root.element,root]));this.roots=roots.map(element=>previous.get(element)||{element,aria:element.getAttribute('aria-hidden'),inert:element.inert})
-  this.controls.clear();this.scrollStyles=[];const boxes=roots.map(root=>root.getBoundingClientRect()),extent=candidates.filter(element=>roots.some(root=>root.contains(element))).map(element=>element.getBoundingClientRect()),win=this.document.defaultView!,material=!passive&&roots.every(root=>root.matches('.st-menu,.rScV5Q_contextMenu[data-browser-page-context-menu],[role=menu]:has([data-odyssey-workspace-folder-action],[data-odyssey-session-entry-action]),'+switcherSelector))&&/Mac/.test(win.navigator.platform)?'menu':undefined,inset=material||switcher?0:20,left=Math.max(0,Math.floor(Math.min(...extent.map(r=>r.left))-(hoverCard?8:inset))),top=Math.max(0,Math.floor(Math.min(...extent.map(r=>r.top))-inset)),right=Math.min(win.innerWidth,Math.ceil(Math.max(...extent.map(r=>r.right))+inset)),bottom=Math.min(win.innerHeight,Math.ceil(Math.max(...extent.map(r=>r.bottom))+inset))
+  this.controls.clear();this.scrollStyles=[];const boxes=roots.map(root=>root.getBoundingClientRect()),extent=candidates.filter(element=>roots.some(root=>root.contains(element))).map(element=>element.getBoundingClientRect()),win=this.document.defaultView!,material=!passive&&roots.every(root=>root.matches(glassMenuSelector))&&/Mac/.test(win.navigator.platform)?'menu':undefined,inset=material||switcher?0:20,left=Math.max(0,Math.floor(Math.min(...extent.map(r=>r.left))-(hoverCard?8:inset))),top=Math.max(0,Math.floor(Math.min(...extent.map(r=>r.top))-inset)),right=Math.min(win.innerWidth,Math.ceil(Math.max(...extent.map(r=>r.right))+inset)),bottom=Math.min(win.innerHeight,Math.ceil(Math.max(...extent.map(r=>r.bottom))+inset))
   const dark=browser.dataset.dark==='true'
   const sharedStyles=table||switcher?new Map<string,string>():undefined
   const copies=roots.map((root,index)=>{

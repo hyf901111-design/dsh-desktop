@@ -9,7 +9,7 @@ const evidence='/tmp/browser-page-context-rendered-20261110'
 // shell owns the shared geometry, typography and material overrides.
 const boardBase='.rScV5Q_contextMenu{position:absolute;min-width:136px;padding:4px;border-radius:9px}.rScV5Q_contextMenu button{box-sizing:border-box;width:100%;height:30px;padding:0 9px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary);text-align:left;font:inherit;font-size:12px;cursor:pointer;display:flex;align-items:center;gap:20px}.rScV5Q_contextMenu button:disabled{opacity:.45;cursor:default}'
 beforeAll(async()=>{
- const result=await build({stdin:{resolveDir:process.cwd(),contents:`import {mountDesktopShellStyles} from './src/preload/shell-style';import {BrowserAppView} from './src/preload/browser/view';import {NativeBrowserMenuProjection} from './src/preload/browser/native-menus';mountDesktopShellStyles(document);
+ const result=await build({stdin:{resolveDir:process.cwd(),contents:`import {installBoardUiStyles} from './src/preload/research-board-dialogs';import {mountDesktopShellStyles} from './src/preload/shell-style';import {BrowserAppView} from './src/preload/browser/view';import {NativeBrowserMenuProjection} from './src/preload/browser/native-menus';mountDesktopShellStyles(document);installBoardUiStyles(document);
 const tab={id:'A',url:'https://page.example.test/a',title:'Original webpage',private:false,pinned:false,muted:false,zoom:1.1,loading:false,canBack:false,canForward:false};const state={tabs:[tab,{...tab,id:'B',url:'https://page.example.test/b'}],activeId:'A',history:[],closed:[],bookmarks:[],folders:[],downloads:[],settings:{engine:'Google',startup:'restore',bookmarksBar:true,askDownload:false,downloadPath:''}};let receive,surface='browser';window.calls=[];window.publish=patch=>{Object.assign(state,patch);receive(structuredClone(state))};window.payload=patch=>({contextToken:'context-A',tabId:'A',url:tab.url,ownerSessionId:'owner-A',x:750,y:520,items:[{id:'copy',label:'复制',shortcut:'⌘C'},{id:'disabled',label:'不可用',enabled:false},{id:'line',separator:true},{id:'ask',label:'框选并询问AI'}],...patch});const request=async(method,input={})=>{window.calls.push([method,input]);if(method==='capture')throw Error('Menu must keep the original webpage live');if(method==='translation-restore'){state.translation={state:'idle',completed:0,total:0,canRestore:false};return structuredClone(state)}if(method==='snapshot'||method==='select')return structuredClone(state);if(method==='context-command'&&window.rejectCommand)throw Error('旧菜单已失效');return true};window.view=new BrowserAppView(document,{request,subscribe:fn=>{receive=fn;return()=>{}},source:async()=>{}},{register:(_name,el)=>document.body.append(el),open:()=>{surface='browser'},close:()=>{surface='chat'},current:()=>({surface})});window.openPageMenu=patch=>window.view.pageContextMenu(window.payload(patch));window.changeOwner=id=>document.dispatchEvent(new CustomEvent('sherlock:browser-context',{detail:{sessionId:id}}));window.leaveBrowser=()=>{surface='chat';document.dispatchEvent(new CustomEvent('sherlock:workspace-surface-change'))};window.startProjection=()=>{Object.defineProperty(navigator,'platform',{configurable:true,value:'MacIntel'});window.publish({nativeMenus:true});window.projection=new NativeBrowserMenuProjection(document,{request,subscribeAction:fn=>{window.nativeAction=fn;return()=>{}}})};window.view.open('owner-A');`},bundle:true,write:false,format:'iife',platform:'browser',logLevel:'silent',plugins:[{name:'inline',setup(b){b.onResolve({filter:/\?(inline|raw)$/},async args=>{const result=await b.resolve(args.path.replace(/\?(inline|raw)$/,''),{resolveDir:args.resolveDir,kind:args.kind});return{path:result.path,namespace:'inline'}});b.onLoad({filter:/.*/,namespace:'inline'},async args=>({contents:JSON.stringify(args.path.endsWith('.svg')?'data:image/svg+xml,'+encodeURIComponent(await readFile(args.path,'utf8')):await readFile(args.path,'utf8')),loader:'json'}))}}]})
  code=result.outputFiles[0].text;const pw=process.env.PLAYWRIGHT_MODULE_PATH?await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href):await import('playwright');browser=await pw.chromium.launch({headless:true,...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{})});await mkdir(evidence,{recursive:true})
 },20000)
@@ -66,7 +66,7 @@ it('dismisses a shell workspace menu from the active native webpage only',async(
   expect(await chooser.count()).toBe(0)
  }finally{await page.close()}
 })
-it.each(['data-odyssey-workspace-folder-action','data-odyssey-session-entry-action'])('uses native glass when a sidebar menu covers the webpage (%s)',async attribute=>{
+it.each(['data-odyssey-board-entry-action','data-odyssey-workspace-folder-action','data-odyssey-session-entry-action'])('uses native glass when a sidebar menu covers the webpage (%s)',async attribute=>{
  const {page}=await fixture({dark:true})
  try {
   await page.evaluate(attribute=>{
@@ -81,6 +81,37 @@ it.each(['data-odyssey-workspace-folder-action','data-odyssey-session-entry-acti
   },attribute)
   await expect.poll(()=>page.evaluate(()=>window.calls.filter(([method])=>method==='menu').at(-1)?.[1].material)).toBe('menu')
  }finally{await page.close()}
+})
+it('fits all four board actions inside the projected menu at fractional scale',async()=>{
+ const {page}=await fixture({dark:true,width:1200}),overlay=await browser.newPage()
+ try {
+  await page.evaluate(()=>{
+   window.startProjection()
+   const menu=document.createElement('div')
+   menu.setAttribute('role','menu')
+   menu.style.cssText='position:fixed;left:302.5px;top:182.5px'
+   const list=document.createElement('div')
+   list.setAttribute('role','presentation')
+   menu.append(list)
+   for(const [id,title] of [['rename','重命名'],['collaboration','共享协作'],['workspace','放回工作区'],['delete','删除']]){
+    const wrapper=document.createElement('div'),button=document.createElement('button'),label=document.createElement('span')
+    wrapper.className='_itemWrap_board';button.setAttribute('role','menuitem')
+    label.dataset.odysseyBoardEntryAction=id;label.textContent=title
+    button.append(label);wrapper.append(button);list.append(wrapper)
+   }
+   document.body.append(menu)
+  })
+  await expect.poll(()=>page.evaluate(()=>window.calls.filter(([method])=>method==='menu').at(-1)?.[1].material)).toBe('menu')
+  const state=await page.evaluate(()=>window.calls.filter(([method])=>method==='menu').at(-1)[1])
+  await overlay.setContent('<style>'+state.css+'</style>'+state.html)
+  await overlay.evaluate(()=>{document.body.style.zoom='1.1'})
+  const size=await overlay.locator('[role=menu]').evaluate(menu=>{
+   const viewport=menu.firstElementChild,rect=menu.getBoundingClientRect()
+   return {rows:[...viewport.querySelectorAll('button')].map(b=>b.getBoundingClientRect()).filter(r=>r.left>=rect.left&&r.right<=rect.right&&r.top>=rect.top&&r.bottom<=rect.bottom).length,
+    x:viewport.scrollWidth-viewport.clientWidth,y:viewport.scrollHeight-viewport.clientHeight,overflow:getComputedStyle(viewport).overflow}
+  })
+  expect(size).toEqual({rows:4,x:0,y:0,overflow:'visible'})
+ }finally{await overlay.close();await page.close()}
 })
 it('renders projected context-row hover feedback over the frozen base paint',async()=>{
  const{page}=await fixture({dark:true}),projectedPage=await browser.newPage({viewport:{width:320,height:280}})
