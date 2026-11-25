@@ -15,13 +15,15 @@ export function workspaceReferenceIntent(turn) {
   const tagged = turn.workspaceTagged
   const selectedOnly = onlySelection.test(authored)
   const implicit = implicitRead.test(authored) || /^(?:这(?:一?[批组]|些)|以上)(?:数据|数字|内容|材料)(?:中|里)?(?:有(?:哪些|什么)|说明了什么|反映了什么|意味着什么)[^。！？?]{0,15}[。！？?]?$/u.test(authored)
-  if (tagged || implicit || selectedOnly || turn.appRead || turn.appEdit)
+  if (turn.mode === 'presentation' && !turn.simple || tagged || implicit || selectedOnly || turn.appRead || turn.appEdit)
     return {tagged, implicit, selectedOnly, selectionRead:!turn.appEdit && (selectedOnly || selection.test(authored) && turn.appRead)}
 }
 
 export function scopedModeTurn(turn, intent, reference) {
   const sheet = turn.mode === 'spreadsheet'
   const scope = reference?.mode === turn.mode ? reference.scope : undefined
+  if (!sheet && scope === 'empty') return {...turn, appRead:false, appEdit:false, create:null,
+    scopeGuidance:'当前演示工作区为空。按普通对话处理本轮需求。用户要求制作文稿时，使用可用的 PPT 制作技能从零生成工作区内的 .pptx，完成所有核验后用 presentation_files 登记最终稿并设置 complete=true，客户端会打开交付的 PPTX。'}
   const selected = scope === (sheet ? 'ranges' : 'selection')
   const current = scope === (sheet ? 'workbook' : 'slide')
   const refCount = reference?.count

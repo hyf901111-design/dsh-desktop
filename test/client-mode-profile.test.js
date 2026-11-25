@@ -208,3 +208,12 @@ it('projects self-contained numeric discussions onto the current turn while pres
  }
  const attached=project('research',samples[1][1],[{type:'image',attachment:{attachmentId:'current'}}]);expect(attached.wire.messages).toBe(attached.request.messages)
 })
+
+it('offers file generation and registration for an empty admitted presentation',async()=>{
+ const agent={session:session('presentation','请制作一份季度经营汇报演示文稿。')},hooks={}
+ registerConversationComponentsPolicy({systemPrompt:{context:()=>()=>{}},on:(name,fn)=>{hooks[name]=fn;return()=>{}}},{readWorkspaceReference:async()=>({mode:'presentation',scope:'empty',revision:0})})
+ const request=await hooks['agent/request-context']({agent},async()=>({tools:[...schemas,{name:'presentation_files'}]}))
+ expect(names(request)).toEqual(expect.arrayContaining(['Bash','presentation_files']))
+ expect(names(request)).not.toContain('client_action')
+ expect(request.system).toContain('从零生成')
+})

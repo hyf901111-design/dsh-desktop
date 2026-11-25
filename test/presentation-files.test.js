@@ -17,15 +17,16 @@ function pdf(){
  const start=text.length;text+='xref\n0 4\n0000000000 65535 f \n'+offsets.slice(1).map(n=>String(n).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n'+start+'\n%%EOF\n'
  return Buffer.from(text)
 }
-async function fixture(){
+async function fixture(options={env:{}}){
  const root=await realpath(await mkdtemp(join(tmpdir(),'presentation-files-')));cleanups.push(()=>rm(root,{recursive:true,force:true}))
  const state={registered:true,mode:'read-only',account:{ownerAccountId:'owner-one',runtimeEpoch:'epoch-one'}}
  const agent={id:'session-one',session:{id:'session-one',header:{cwd:root},events:[{type:'turn/start',data:{turn:7}},{type:'user/message',data:{source:{kind:'user'},content:[{type:'text',text:'交付已制作的演示文稿和PDF。'}]}}]}}
  const tools=new Map(),ctx={agents:{get:id=>state.live===false?undefined:id===agent.id?agent:undefined},workspaceRegistry:{resolveByPath:async path=>{await state.resolveWorkspace?.();return state.registered&&path===(state.inputCwd??root)?{id:state.workspaceId??'workspace-one',path:root}:undefined}},get:name=>name==='eworkIntegrations'?state.bridgeMissing?undefined:{snapshot:state.account}:name==='sandboxPolicy'?state.policyMissing?undefined:{resolve:async()=>{await state.resolvePolicy?.();return{mode:state.mode,workspaceRoot:state.policyRoot??root,sessionId:state.policySession??agent.id}}}:undefined,tools:{register:tool=>{tools.set(tool.name,tool);return()=>tools.delete(tool.name)}}}
- const dispose=registerPresentationFiles(ctx,{env:{}});cleanups.push(dispose)
+ const hooks={};ctx.on=(name,fn)=>{hooks[name]=fn;return()=>delete hooks[name]}
+ const dispose=registerPresentationFiles(ctx,options);cleanups.push(dispose)
  await mkdir(join(root,'outputs'));await writeFile(join(root,'outputs','研究 (定稿).pptx'),pptx());await writeFile(join(root,'outputs','研究 (定稿).pdf'),pdf())
  const call=(args={paths:['outputs/研究 (定稿).pptx','outputs/研究 (定稿).pdf']},signal=new AbortController().signal)=>tools.get('presentation_files').execute(args,{agent,signal,callId:'publish-one'}).then(JSON.parse)
- return{root,state,ctx,agent,tools,call,dispose}
+ return{root,state,ctx,agent,tools,call,dispose,hooks}
 }
 
 it('registers the two explicitly named readable formats, preserving QA pending and literal percent names',async()=>{
@@ -110,4 +111,33 @@ it('concludes only a requested successful final publication and keeps failed pub
  expect(conclusions).toBe(0)
  await tool.execute({paths,complete:true},exec)
  expect(conclusions).toBe(1)
+})
+
+it.each([['presentation','empty',1],['presentation','slide',0],['conversation','empty',0]])('opens only the final PPTX delivered into its admitted empty presentation (%s, %s)',async(mode,scope,expected)=>{
+ const calls=[]
+ const fetch=async(_url,init)=>{
+  const body=JSON.parse(init.body);calls.push(body)
+  return Response.json(body.method==='workspace-reference'?{mode:'presentation',referenceScope:scope,revision:0}:{status:'succeeded',data:{saved:true}})
+ }
+ const f=await fixture({env:{SHERLOCK_RESEARCH_CONTEXT_URL:'http://127.0.0.1:2345',SHERLOCK_RESEARCH_CONTEXT_TOKEN:'test'},fetch})
+ Object.assign(f.agent.session.events[1].data,{id:'first',role:'user',source:{kind:'user',clientMode:mode}})
+ const result=JSON.parse(await f.tools.get('presentation_files').execute({paths:['outputs/研究 (定稿).pptx'],complete:true},{agent:f.agent,callId:'deliver',concludeTurn(){}}))
+ expect(result.status).toBe('available')
+ const opened=calls.filter(row=>row.method==='execute')
+ expect(opened).toHaveLength(expected)
+ if(expected)expect(opened[0]).toMatchObject({sessionId:f.agent.id,expectedMode:'presentation',call:{capability:'presentation.open',arguments:{revision:0,path:'outputs/研究 (定稿).pptx'}}})
+})
+
+it('opens a single linked final deck after a creation turn with no registered file',async()=>{
+ const opened=[]
+ const f=await fixture({env:{SHERLOCK_RESEARCH_CONTEXT_URL:'http://127.0.0.1:2345',SHERLOCK_RESEARCH_CONTEXT_TOKEN:'test'},fetch:async(_url,init)=>{
+  const body=JSON.parse(init.body)
+  if(body.method==='workspace-reference')return Response.json({mode:'presentation',referenceScope:'empty',revision:0})
+  opened.push(body.call.arguments.path);return Response.json({status:'succeeded',data:{saved:true}})
+ }})
+ Object.assign(f.agent.session.events[1].data,{id:'user',role:'user',source:{kind:'user',clientMode:'presentation'},content:[{type:'text',text:'请制作一份汇报PPT'}]})
+ f.agent.session.events.push({type:'assistant/message',data:{message:{content:[{type:'text',text:'[下载演示文稿](outputs/final.pptx)'}]}}},
+  {type:'assistant/chunk',data:{chunk:{type:'finish',reason:{kind:'stop'}}}})
+ await f.hooks['agent/turn-stopping']({agent:f.agent})
+ expect(opened).toEqual(['outputs/final.pptx'])
 })

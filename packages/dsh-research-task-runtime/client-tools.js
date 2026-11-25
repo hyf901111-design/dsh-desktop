@@ -59,15 +59,37 @@ export async function readWorkspaceReference(agent,signal,{env=process.env,fetch
     const value=await response.json()
     if(expectedMode){
       if(value?.mode!==undefined&&value.mode!==expectedMode||expectedMode==='presentation'&&!value?.mode)return undefined
-      const scopes=expectedMode==='presentation'?['slide','selection','none']:['workbook','ranges','none']
+      const scopes=expectedMode==='presentation'?['empty','slide','selection','none']:['workbook','ranges','none']
       if(!scopes.includes(value?.referenceScope))return undefined
       const snapshot=includeContent&&['workbook','slide'].includes(value.referenceScope)&&object(value.snapshot)&&JSON.stringify(value.snapshot).length<=24000?value.snapshot:undefined
-      return {mode:expectedMode,scope:value.referenceScope,...snapshot&&{snapshot},...Number.isInteger(value.referenceCount)&&value.referenceCount>0&&{count:value.referenceCount}}
+      return {mode:expectedMode,scope:value.referenceScope,...value.referenceScope==='empty'&&Number.isSafeInteger(value.revision)&&{revision:value.revision},...snapshot&&{snapshot},...Number.isInteger(value.referenceCount)&&value.referenceCount>0&&{count:value.referenceCount}}
     }
     if(value?.mode==='presentation'&&['none','slide','selection'].includes(value.referenceScope))return {mode:'presentation',scope:value.referenceScope}
     if(['workbook','ranges','none'].includes(value?.referenceScope)&&typeof value.guidance==='string')return {mode:'spreadsheet',guidance:value.guidance}
   }catch{}
   return undefined
+}
+
+export async function openDeliveredPresentation(agent, path, signal, options = {}) {
+  const claimed = claimedWorkspaceMessage(agent.session, 'presentation')
+  if (!claimed) return
+  const reference = await readWorkspaceReference(agent, signal, {...options, expectedMode:'presentation'})
+  if (reference?.scope !== 'empty' || reference.revision === undefined ||
+      claimedWorkspaceMessage(agent.session, 'presentation')?.message !== claimed.message) return
+  const identity = executionIdentity({agent}, claimed)
+  const env = options.env ?? process.env
+  const request = options.fetch ?? globalThis.fetch
+  const requestId = 'deliver-' + createHash('sha256').update(JSON.stringify([identity.turnId, identity.authorityId, path, reference.revision])).digest('hex')
+  const response = await request(capabilityEndpoint(env), {
+    method:'POST', redirect:'error', signal,
+    headers:{authorization:'Bearer '+env.SHERLOCK_RESEARCH_CONTEXT_TOKEN, 'content-type':'application/json'},
+    body:JSON.stringify({...identity, method:'execute', expectedMode:'presentation',
+      call:{requestId, capability:'presentation.open', arguments:{path, revision:reference.revision}}})
+  })
+  const result = await response.json()
+  if (!response.ok || result.status !== 'succeeded' || result.data?.saved !== true)
+    throw Error(result.error || result.message || '演示文稿未能自动打开。')
+  return true
 }
 
 function actionCall(args){

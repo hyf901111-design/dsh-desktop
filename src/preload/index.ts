@@ -519,10 +519,7 @@ function initializeUi(): void {
     themeController: getHomeThemeController(document)!,
     onBeforeOpen: () => { void homeGuides.reset(false) },
     onToggleAppearance: () => toggleHomeAppearance(document),
-    onAction: async (card, context) => {
-      const presentationId = card === 'ppt' ? await openSidebarDocument('presentation', context.signal) : undefined
-      await homeActions.run(card, context, presentationId)
-    },
+    onAction: (card, context) => homeActions.run(card, context),
     onExample: (kind, context) => playHomeGuideFromExplore(homeGuides, kind, context)
   }) : () => {}
   integrationView.mount()

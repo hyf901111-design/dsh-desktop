@@ -4,6 +4,9 @@ import {constants} from 'node:fs'
 import {lstat,open,realpath,stat} from 'node:fs/promises'
 import {isAbsolute,relative,resolve,sep} from 'node:path'
 import {unzipSync} from 'fflate'
+import {deliveryPathsFromFinalText} from './delivery-file-model.js'
+import {openDeliveredPresentation} from './client-tools.js'
+import {claimedWorkspaceMessage} from './client-mode-profile.js'
 import {loadPdfLibrary} from './pdf-library.js'
 
 export const PRESENTATION_FILES_TOOL='presentation_files'
@@ -81,12 +84,41 @@ async function pdfFormat(bytes,signal){
 }
 
 /** Explicit read-only publication. File availability never establishes quality acceptance. */
-export function registerPresentationFiles(ctx,{env=process.env}={}){
+export function registerPresentationFiles(ctx,{env=process.env,fetch=globalThis.fetch}={}){
  let disposed=false
  const active=new Set()
+ const pending=new WeakMap()
+ const onStop=ctx.on?.('agent/turn-stopping',async({agent,signal})=>{
+  const delivery=pending.get(agent)
+  pending.delete(agent)
+  if(disposed||signal?.aborted||ctx.agents?.get(agent.id)!==agent)return
+  const user=claimedWorkspaceMessage(agent.session,'presentation')
+  if(!user)return
+  const events=agent.session.events
+  const start=events.findLastIndex(e=>e.type==='turn/start')
+  const recent=events.slice(Math.max(start,events.indexOf(user.event))+1)
+  const finish=recent.findLast(e=>e.type==='assistant/chunk'&&e.data?.chunk?.type==='finish')
+  if(finish?.data.chunk.reason?.kind!=='stop')return
+  let path=delivery?.owner.start===events[start]&&delivery.owner.user.data===user.message?delivery.path:undefined
+  if(!path){
+   // The chat also accepts explicit file links in the final public answer.
+   // Only generation requests can open a link without a registration receipt.
+   const instruction=user.message.content?.filter(p=>p.type==='text').map(p=>p.text).join(' ')??''
+   if(!/(?:生成|制作|起草|做一份|做个|create|make|generate|build|draft)/iu.test(instruction))return
+   const parts=recent.findLast(e=>e.type==='assistant/message')?.data?.message?.content
+   const answer=parts?.filter(p=>p.type==='text').map(p=>p.text).join('\n')
+   const cwd=agent.session.header.cwd
+   if(typeof cwd!=='string'||!isAbsolute(cwd))return
+   const paths=deliveryPathsFromFinalText(answer,cwd).filter(p=>/\.pptx$/i.test(p)).map(p=>resolve(cwd,p))
+   if(paths.length!==1||!inside(cwd,paths[0]))return
+   path=relative(cwd,paths[0])
+  }
+  try{await openDeliveredPresentation(agent,path,signal,{env,fetch})}
+  catch(error){console.warn('[presentation-delivery]',error.message)}
+ })
  const unregister=ctx.tools.register(defineTool({
   name:PRESENTATION_FILES_TOOL,
-  description:'在当前用户主会话登记本轮指定的 PPTX/PDF，最终显示文件卡片。保存后调用一次，paths 指定当前工作区内一个 PPTX 和/或一个 PDF；不扫描旧稿、不写文件、不启动桌面操作。宿主核对普通文件与真实格式。登记只表示可读取，质量门禁及原生验收仍须如实说明。目标自动续轮改用最终 Markdown 文件链接，不反复调用。',
+  description:'在当前用户主会话登记本轮指定的 PPTX/PDF，最终显示文件卡片。保存后调用一次，paths 指定当前工作区内一个 PPTX 和/或一个 PDF；空白演示工作区会在完成时打开已登记的 PPTX。宿主核对普通文件与真实格式。登记只表示可读取，质量门禁及原生验收仍须如实说明。目标自动续轮改用最终 Markdown 文件链接，不反复调用。',
   parameters:{complete:{type:'boolean',description:'仅当本轮所有交付和用户要求的核验均已完成时置 true。登记成功后结束本轮，失败仍可修正；中间预览或还有其他工作时省略。'},paths:{type:'array',required:true,items:{type:'string'},description:'本轮交付文件的精确相对或绝对路径，最多一个 PPTX 和一个 PDF。'}},
   output:{schema:{type:'string'},render:(_args,value)=>[{type:'text',text:value}]},
   presentCall:()=>({card:'generic',kind:'read',title:'登记演示文稿交付文件'}),
@@ -126,10 +158,21 @@ export function registerPresentationFiles(ctx,{env=process.env}={}){
     if(await realpath(owner.cwd)!==root)throw failure()
     for(const expected of identities){const latest=await lstat(expected.path);if(!latest.isFile()||latest.isSymbolicLink()||latest.dev!==expected.dev||latest.ino!==expected.ino||latest.size!==expected.size||latest.mtimeMs!==expected.mtimeMs||await realpath(expected.path)!==expected.path)throw failure()}
     check()
-    if(args.complete===true)exec.concludeTurn()
-    return JSON.stringify({kind:'ework-presentation-files',version:1,tool:PRESENTATION_FILES_TOOL,ok:true,status:'available',...(args.complete===true && {complete:true}),sessionId:owner.agent.id,turnId:owner.turn,callId:exec.callId,qualityVerification:'not-evaluated',files})
+    let workspaceOpenError
+    const pptx=files.find(file=>file.format==='pptx')
+    if(pptx&&owner.user.data.source?.clientMode==='presentation'){
+     const path=relative(root,pptx.path)
+     if(args.complete===true){
+      pending.delete(owner.agent)
+      try{await openDeliveredPresentation(owner.agent,path,exec.signal,{env,fetch})}
+      catch(error){workspaceOpenError=error.message}
+      exec.signal?.throwIfAborted()
+     }else pending.set(owner.agent,{owner,path})
+    }
+    if(args.complete===true&&!workspaceOpenError)exec.concludeTurn()
+    return JSON.stringify({kind:'ework-presentation-files',version:1,tool:PRESENTATION_FILES_TOOL,ok:true,status:'available',...workspaceOpenError&&{workspaceOpenError},...(args.complete===true && {complete:true}),sessionId:owner.agent.id,turnId:owner.turn,callId:exec.callId,qualityVerification:'not-evaluated',files})
    }finally{clearTimeout(timer);exec.signal?.removeEventListener('abort',abort);active.delete(controller)}
   }
  }))
- return()=>{disposed=true;for(const controller of active)controller.abort();unregister()}
+ return()=>{disposed=true;onStop?.();for(const controller of active)controller.abort();unregister()}
 }

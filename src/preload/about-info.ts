@@ -28,6 +28,7 @@ const releaseNotes: Record<SherlockAboutLocale, SherlockReleaseNote[]> = {
         "对话交付卡片的「打开方式」中新增对应的客户端应用入口，例如可用「在演示中打开」查看 PPTX。只有文件名的交付记录也会按该会话的工作目录查找文件。",
         "右侧对话的添加按钮跟随当前应用。在演示中可将回复添加到演示文稿，切到表格后会隐藏添加到画布的按钮，避免内容落到之前的研究看板。",
         "可以将右侧文件目录或知识库中的文件直接拖到对话输入框引用。拖动文件时，右侧面板不再显示用于分屏的白色蒙层。",
+        "在「探索」点「制作演示文稿」会打开对话首页并填好提示词。在空白演示工作区也可以直接对话制作 PPT，完成后会在中央打开成稿。已有文稿时可以继续参考和编辑当前幻灯片。",
         "看板和工作区的更多菜单使用磨砂背景并完整显示操作项。在浏览器中点会话的更多按钮时，当前网页会保持打开。"
       ]
     },
@@ -803,6 +804,7 @@ const releaseNotes: Record<SherlockAboutLocale, SherlockReleaseNote[]> = {
         "The Open With menu on delivered files now offers the matching desktop app, including Presentations for PPTX files. Deliveries recorded with only a filename resolve against that conversation’s working directory.",
         "Reply actions in the right panel follow the active app. In Presentations you can add a reply to the deck. In Spreadsheets the canvas action is hidden so a reply cannot accidentally go to an earlier research board.",
         "Drag a file from the right-hand file tree or the knowledge library into the message composer to reference it. File drags no longer trigger the pale split-panel overlay.",
+        "Create Presentation in Explore opens a new chat with an editable prompt. In an empty Presentations workspace, ask for a deck and the finished PowerPoint opens in the center. When a deck is already open, chat can reference and edit its slides.",
         "Board and workspace menus use a frosted background and show their actions together. Opening a conversation’s menu while browsing keeps the current web page in view."
       ]
     },
