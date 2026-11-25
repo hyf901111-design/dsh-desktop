@@ -368,7 +368,7 @@ describe('GitHub release contract', () => {
     )
   })
 
-  it('routes the published download through the official website', async () => {
+  it('links both READMEs to the EWork Odyssey stable download and Homebrew cask', async () => {
     const readmes = await Promise.all(
       ['README.md', 'README.zh.md'].map((file) =>
         readFile(path.join(projectRoot, file), 'utf8')
@@ -376,7 +376,8 @@ describe('GitHub release contract', () => {
     )
 
     for (const readme of readmes) {
-      expect(readme).toContain('https://www.dshdesktop.com/#download')
+      expect(readme).toContain('https://updates.evanarts.com/download/EWork-Odyssey-mac-arm64.dmg')
+      expect(readme).toContain('brew install --cask ework-odyssey')
       expect(readme).not.toContain('| Platform | Package | Download |')
       expect(readme).not.toContain('| 平台 | 安装包 | 下载 |')
       expect(readme).not.toContain('Coming soon')

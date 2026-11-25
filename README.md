@@ -94,6 +94,8 @@ After a report is delivered, a colleague needs to know what supported the conclu
 
 ## Install and update on Mac
 
+[Download the Apple Silicon DMG](https://updates.evanarts.com/download/EWork-Odyssey-mac-arm64.dmg) for a manual installation.
+
 The Homebrew cask supports Apple Silicon Macs running macOS 12 Monterey or later. With [Homebrew](https://brew.sh/) installed, run:
 
 ```sh

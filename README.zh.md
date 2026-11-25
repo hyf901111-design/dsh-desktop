@@ -94,6 +94,8 @@ EWork Odyssey 是面向金融机构的 **AI 工作操作系统**。它为研究�
 
 ## 在 Mac 上安装和更新
 
+手动安装可[下载 Apple Silicon 版 DMG](https://updates.evanarts.com/download/EWork-Odyssey-mac-arm64.dmg)。
+
 Homebrew 版支持 Apple Silicon Mac，要求 macOS 12 Monterey 或更高版本。安装 [Homebrew](https://brew.sh/) 后执行：
 
 ```sh
