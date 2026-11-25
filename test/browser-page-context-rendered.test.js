@@ -66,6 +66,22 @@ it('dismisses a shell workspace menu from the active native webpage only',async(
   expect(await chooser.count()).toBe(0)
  }finally{await page.close()}
 })
+it.each(['data-odyssey-workspace-folder-action','data-odyssey-session-entry-action'])('uses native glass when a sidebar menu covers the webpage (%s)',async attribute=>{
+ const {page}=await fixture({dark:true})
+ try {
+  await page.evaluate(attribute=>{
+   window.startProjection()
+   const menu=document.createElement('div')
+   menu.setAttribute('role','menu')
+   menu.style.cssText='position:fixed;left:300px;top:180px;width:260px;height:140px'
+   const action=document.createElement('button')
+   action.setAttribute(attribute,'rename')
+   menu.append(action)
+   document.body.append(menu)
+  },attribute)
+  await expect.poll(()=>page.evaluate(()=>window.calls.filter(([method])=>method==='menu').at(-1)?.[1].material)).toBe('menu')
+ }finally{await page.close()}
+})
 it('renders projected context-row hover feedback over the frozen base paint',async()=>{
  const{page}=await fixture({dark:true}),projectedPage=await browser.newPage({viewport:{width:320,height:280}})
  try{await page.evaluate(()=>{window.startProjection();window.openPageMenu()});await expect.poll(()=>page.evaluate(()=>window.calls.filter(([method])=>method==='menu').length)).toBeGreaterThan(0)

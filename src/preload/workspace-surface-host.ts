@@ -211,7 +211,7 @@ export class WorkspaceSurfaceHost {
         // Account/settings entries ultimately click this existing native trigger.
         // Release inert and cancel the active surface before React mounts settings.
         if (target?.closest?.('.VOzbGW_trigger')) { if (!['notes','browser','knowledge','shared-session'].includes(this.current()?.surface ?? '')) this.closeAll(); return; }
-        if (target?.closest?.('[data-sidebar-session-search],.st-more-zone'))
+        if (target?.closest?.('[data-sidebar-session-search],.st-more-zone,[data-dsh-sidebar-root] .YDXeBa_rowActions'))
             return;
         if (this.current()?.surface !== 'notes' && !target?.closest?.('[data-sidebar-browser],[data-sidebar-knowledge],[data-sidebar-image-factory],.st-more-zone') && target?.closest?.('[data-dsh-sidebar-root] [class*="_sessionRow"],[data-dsh-sidebar-root] [role=row],.hHd-Xa_newSession'))
             this.closeAll();
