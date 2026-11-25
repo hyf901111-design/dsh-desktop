@@ -57,7 +57,7 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
     const abort=new win.AbortController()
     const dialTimeout=win.setTimeout(()=>abort.abort(),15000)
     const response=await win.fetch(endpoint,{method:'POST',signal:abort.signal,
-      headers:{'content-type':'application/json'},body:JSON.stringify({op:'open',sessionId,prompt,context:{...context,description:context.description.slice(0,24000),documents}})})
+      headers:{'content-type':'application/json'},body:JSON.stringify({op:'open',sessionId,prompt,visuals:images,context:{...context,description:context.description.slice(0,24000),documents}})})
       .finally(()=>win.clearTimeout(dialTimeout))
     const id=response.headers.get('x-app-turn')
     if (!response.ok || !id || !/^[a-f0-9-]{36}$/.test(id) || !response.body) {

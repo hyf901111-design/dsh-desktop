@@ -32,3 +32,12 @@
 .od-app-factory .af-app-glyph {width:20px;height:20px;flex:none;background:currentColor;mask-size:contain;mask-repeat:no-repeat;mask-position:center}
 .od-app-factory .af-version {color:#a2a2aa;font-size:12px}
 .od-app-factory .af-header .af-home-return {margin-left:auto}
+.od-app-factory .af-header .af-manage-link {margin-left:auto}
+.od-app-factory .af-header .af-manage-link+.af-home-return {margin-left:0}
+.od-app-factory .af-dialog.af-manager {width:min(550px,calc(100% - 40px));box-sizing:border-box}
+.od-app-factory .af-managed-row {border-top:1px solid #404046;padding:12px 0;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.od-app-factory .af-managed-name {display:flex;gap:8px;align-items:center;min-width:0}
+.od-app-factory .af-managed-name strong {overflow-wrap:anywhere;font-weight:550}
+.od-app-factory .af-managed-name small {color:#a6a6af;white-space:nowrap}
+.od-app-factory .af-managed-row button {font-size:12px;padding:5px 9px}
+.od-app-factory .af-dialog .af-destructive {color:#f3a8a3}

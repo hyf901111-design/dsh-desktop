@@ -34,7 +34,23 @@ const kindNames = {
 }
 
 export function describeFactoryBoard(data: FactoryBoardData): string {
-  return data.items.map((item, index) => {
+  if (!data.items.length) return ''
+  const frames = data.items.flatMap((item, index) => item.kind === 'frame' ? [{ item, index }] : [])
+    .sort((a, b) => a.item.width * a.item.height - b.item.width * b.item.height)
+  const layers = data.items.map((item, index) => {
+    // Prefer the innermost enclosing frame. An arrow crossing frame boundaries
+    // remains outside, with absolute endpoints matching the objects it connects.
+    const enclosing = frames.find(({ item: frame }) => frame.id !== item.id &&
+      (item.kind !== 'frame' || frame.width * frame.height > item.width * item.height) &&
+      item.x >= frame.x && item.y >= frame.y && item.x + item.width <= frame.x + frame.width &&
+      item.y + item.height <= frame.y + frame.height)
+    let location = ''
+    if (enclosing) location = '〔画框 ' + (enclosing.index + 1) + ' 内〕'
+    else if (frames.length && item.kind !== 'frame') {
+      const overlaps = frames.some(({ item: frame }) => item.x < frame.x + frame.width && frame.x < item.x + item.width &&
+        item.y < frame.y + frame.height && frame.y < item.y + item.height)
+      location = overlaps ? '〔跨画框边界〕' : '〔画框外〕'
+    }
     const geometry = [item.x, item.y, item.width, item.height].map(Math.round)
     let content = ''
     if ('text' in item) content = item.text
@@ -48,10 +64,15 @@ export function describeFactoryBoard(data: FactoryBoardData): string {
       content = points.map(p => '(' + Math.round(item.x + p.x * item.width / item.originalWidth) +
         ',' + Math.round(item.y + p.y * item.height / item.originalHeight) + ')').join(' → ')
     }
-    return [String(index + 1) + '. ' + kindNames[item.kind],
+    return [String(index + 1) + '. ' + kindNames[item.kind] + location,
       '(x=' + geometry[0] + ', y=' + geometry[1] + ', 宽=' + geometry[2] + ', 高=' + geometry[3] + ')',
       content].filter(Boolean).join(' ')
-  }).join('\n')
+  })
+  return [
+    '原型图层按从底到顶排列，使用同一坐标系。画框和其中的控件文字描述界面。连线和明确标注为交互注释的文字描述状态变化，仅用于实现行为，不作为可见文案。',
+    '按用户需求和画板中标出的操作还原界面。重置、清空等影响已有数据的额外操作需要用户明确要求。仅用于状态反馈的提示应保持其他控件可以点击。',
+    ...layers
+  ].join('\n')
 }
 
 // Store bytes separately from frequently updated geometry and text.

@@ -1,5 +1,5 @@
 import {
-  isNavigationApp, isNavigationShortcut, isFactoryAppId, sidebarShortcutCount, normalizeNavigationShortcuts, replaceNavigationShortcut,
+  isNavigationApp, isNavigationShortcut, isFactoryAppId, filterFactoryShortcuts, sidebarShortcutCount, normalizeNavigationShortcuts, replaceNavigationShortcut,
   type NavigationShortcut, type NavigationShortcuts
 } from '../shared/navigation-shortcuts'
 import { prepareBrowserOverlay } from './browser/overlay-preflight'
@@ -45,11 +45,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   const win = doc.defaultView!
   function read() {
     const saved = normalizeNavigationShortcuts(bridge.read())
-    const available = (app: NavigationShortcut | null) => !isFactoryAppId(app) || !!getFactoryApp(app)
-    return normalizeNavigationShortcuts({
-      top: saved.top.map(app => available(app) ? app : null),
-      side: saved.side.filter(available)
-    })
+    return filterFactoryShortcuts(saved, id => !!getFactoryApp(id))
   }
   let value = read()
   const style = doc.createElement('style')
@@ -226,6 +222,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   }
   function update(next: NavigationShortcuts) {
     if (next === value) return true
+    next = filterFactoryShortcuts(next, id => !!getFactoryApp(id))
     if (!bridge.save(next)) {
       status.textContent = english() ? 'Could not save shortcuts' : '快捷入口保存失败'
       return false
@@ -554,7 +551,17 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   const clearOpenStatus = () => { status.textContent = '' }
   doc.addEventListener('sherlock:sidebar-home-opened', clearOpenStatus, { signal: lifetime.signal })
   doc.addEventListener('sherlock:workspace-surface-change', clearOpenStatus, { signal: lifetime.signal })
-  win.addEventListener(factoryCatalogChanged, () => {
+  win.addEventListener(factoryCatalogChanged, event => {
+    const detail = (event as CustomEvent<{unpublishedId?: string; pinsSaved?: boolean}>).detail
+    const next = filterFactoryShortcuts(value, id => !!getFactoryApp(id))
+    if (isFactoryAppId(detail?.unpublishedId)) {
+      if (pending?.app === detail.unpublishedId) pending.controller.abort()
+      stopPointer()
+      closeMenu()
+      if (editing) setEditing(false)
+      if (next !== value && !detail.pinsSaved) bridge.save(next)
+    }
+    value = next
     sync()
     doc.dispatchEvent(new win.Event(workspaceViewsChanged))
   }, { signal: lifetime.signal })
@@ -580,6 +587,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
     openSidebar,
     sidebarFull: () => freeSlot() === undefined,
     pinSidebar(app: NavigationShortcut) {
+      if (isFactoryAppId(app) && !getFactoryApp(app)) return
       if (value.side.includes(app) || (app === 'new-chat' && rail.closest(expandedGroupSelector))) return
       const index = freeSlot()
       if (index !== undefined) update(replaceNavigationShortcut(value, 'side', index, app))

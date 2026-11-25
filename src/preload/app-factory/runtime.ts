@@ -59,7 +59,9 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   const doc = container.ownerDocument, win = doc.defaultView!
   const frame = doc.createElement('iframe')
   frame.title = '应用预览'
-  frame.setAttribute('sandbox', 'allow-scripts')
+  // Chromium suppresses local submit handlers unless forms are enabled.
+  // form-action 'none' still blocks navigation and all network submissions.
+  frame.setAttribute('sandbox', 'allow-scripts allow-forms')
   frame.referrerPolicy = 'no-referrer'
   frame.style.cssText = 'display:block;border:0;width:100%;height:100%;background:white'
   const policy = "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'"

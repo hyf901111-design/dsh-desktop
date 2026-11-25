@@ -45,7 +45,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     await load()
     const plus=page.locator('[data-home-app="app-factory"]')
     const app=page.locator('button[data-home-app^="factory-app-"]')
-    const artifact=`<!doctype html><button id="timer">开始</button><script>timer.textContent=localStorage.getItem('state') || '开始';timer.onclick=()=>{localStorage.setItem('state','运行中');timer.textContent='运行中'}<\/script>`
+    const artifact=`<!doctype html><form id="timerForm"><button id="timer" type="submit">开始</button></form><script>timer.textContent=localStorage.getItem('state') || '开始';timerForm.onsubmit=e=>{e.preventDefault();localStorage.setItem('state','运行中');timer.textContent='运行中'}<\/script>`
     await plus.click()
     await page.getByRole('button',{name:'新建原型'}).waitFor()
     // An open stream stands in for the model's save call. The real preload, draft
@@ -74,7 +74,16 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     await app.click()
     await page.frameLocator('iframe').getByRole('button',{name:'开始'}).click()
     expect(await page.frameLocator('iframe').getByText('运行中').textContent()).toBe('运行中')
-    expect(await page.locator('iframe').getAttribute('sandbox')).toBe('allow-scripts')
+    expect(await page.locator('iframe').getAttribute('sandbox')).toBe('allow-scripts allow-forms')
+    // JS can handle the local submit above, but unhandled requests still never navigate.
+    const denied=await page.frameLocator('iframe').locator('body').evaluate((el:HTMLElement)=>new Promise<string>(resolve=>{
+      el.ownerDocument.addEventListener('securitypolicyviolation',event=>resolve(event.effectiveDirective),{once:true})
+      const form=el.ownerDocument.createElement('form')
+      form.action='https://example.invalid/submit'
+      el.append(form)
+      form.requestSubmit()
+    }))
+    expect(denied).toBe('form-action')
     await page.getByRole('button',{name:'首页',exact:true}).click()
     await app.click()
     await page.frameLocator('iframe').getByRole('button',{name:'运行中'}).waitFor()
@@ -93,5 +102,25 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     await app.click()
     await page.getByText('v1',{exact:true}).waitFor()
     expect(await page.locator('.af-project-name').textContent()).toBe('测试专注钟')
+    const id=await page.locator('body').getAttribute('data-app-factory-app-id')
+    await page.getByRole('button',{name:'应用管理',exact:true}).click()
+    await page.getByRole('button',{name:'下架',exact:true}).click()
+    await page.getByRole('button',{name:'确认下架'}).click()
+    await page.getByText('已下架',{exact:true}).waitFor()
+    await page.getByRole('button',{name:'重新上架'}).click()
+    await page.getByText('已上架',{exact:true}).waitFor()
+    await page.getByRole('button',{name:'打开',exact:true}).click()
+    await page.frameLocator('iframe').getByRole('button',{name:'运行中'}).waitFor()
+    await page.getByRole('button',{name:'应用管理',exact:true}).click()
+    await page.getByRole('button',{name:'删除',exact:true}).click()
+    await page.getByRole('button',{name:'取消',exact:true}).click()
+    await page.getByRole('button',{name:'删除',exact:true}).click()
+    await page.getByRole('button',{name:'永久删除'}).click()
+    await page.getByText('发布后的应用会出现在这里。').waitFor()
+    expect(store.request('versions','browser-fixture',id)).toEqual([])
+    expect(store.request('load','browser-fixture',id)).toBeUndefined()
+    expect(store.request('readData','browser-fixture',id,{scope:'published'})).toEqual({})
+    await page.getByRole('button',{name:'首页',exact:true}).click()
+    expect(await app.count()).toBe(0)
   } finally { await browser.close(); store.close(); await rm(dir,{recursive:true,force:true}) }
 }, 30000)

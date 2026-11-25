@@ -1,5 +1,5 @@
 import { sidebarShortcutCount, type FactoryAppId, type NavigationShortcut } from '../../shared/navigation-shortcuts'
-import { listFactoryApps } from '../app-factory/catalog'
+import { factoryCatalogChanged, listFactoryApps } from '../app-factory/catalog'
 import type { IntegrationBridge, TaskCapabilitySummary } from '../../shared/integration-ui'
 import type { IntegrationBinding } from '../../shared/integrations'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
@@ -125,6 +125,9 @@ export class ScheduledTaskView {
     this.document.addEventListener('sherlock:workspace-surface-change', () => {
       this.mountMore()
       if (this.root || this.componentMode) this.syncPanel()
+    })
+    this.document.defaultView?.addEventListener(factoryCatalogChanged, () => {
+      if (this.menu?.hasAttribute('data-sidebar-more')) this.closeMenu()
     })
     this.document.addEventListener('pointerdown', this.outside, true)
     this.document.addEventListener('sherlock:workspace-pointerdown', () => this.closeMenu())

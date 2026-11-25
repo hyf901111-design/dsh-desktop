@@ -22,3 +22,11 @@ export type VersionInfo = Pick<ProjectVersion, 'versionId' | 'createdAt' | 'labe
 
 export type AppDataScope = 'draft' | 'published'
 export type ProjectInfo = Pick<ProjectDraft,'id'|'updatedAt'|'name'>
+
+export type ManagedFactoryApp = ProjectInfo & {
+  releaseId: string
+  releaseNumber: number
+  releasedName: string
+  icon: string
+  revision: number
+}
