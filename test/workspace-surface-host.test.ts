@@ -7,8 +7,9 @@ const windows: Window[] = [];
 afterEach(() => { windows.splice(0).forEach(w => w.happyDOM.abort()); });
 it('preserves the browser through settings and returns to the workspace on explicit session navigation', async () => {
     const w=new Window();windows.push(w);const doc=w.document as unknown as Document;
-    doc.body.innerHTML='<main class="pI_x6G_centerCol"></main><button class="VOzbGW_trigger">设置</button><aside data-dsh-sidebar-root><button role="row">当前会话</button></aside>';
+    doc.body.innerHTML='<main class="pI_x6G_centerCol"></main><button class="VOzbGW_trigger">设置</button><aside data-dsh-sidebar-root><div role="treeitem" class="YDXeBa_sessionRow"><span class="YDXeBa_rowActions"><button><span>更多</span></button></span></div><button role="row">当前会话</button></aside>';
     const host=new WorkspaceSurfaceHost(doc),browser=doc.createElement('section');browser.innerHTML='<input value="尚未提交的网址">';host.register('browser',browser);host.open('browser');
+    doc.querySelector<HTMLElement>('.YDXeBa_rowActions button span')!.click();expect(host.current()?.surface).toBe('browser');
     doc.querySelector<HTMLButtonElement>('.VOzbGW_trigger')!.click();expect(host.current()?.surface).toBe('browser');
     const overlay=doc.createElement('div');overlay.className='VOzbGW_overlay';doc.body.append(overlay);await new Promise(resolve=>setTimeout(resolve,20));expect(host.current()?.surface).toBe('browser');
     overlay.remove();doc.querySelector<HTMLButtonElement>('[role=row]')!.click();expect(browser.hidden).toBe(true);expect(browser.querySelector('input')!.value).toBe('尚未提交的网址');host.dispose();

@@ -18,9 +18,10 @@ function fakeModule(): any {
   return fake
 }
 function store(initial: any) { let value = initial; return { getSnapshot: () => value, set: (next: any) => { value = next }, subscribe: () => () => {} } }
+const rendererWindow = new Window()
 let descriptor: any
-runInNewContext(conversation.replace('exports.apply = apply;', 'exports.apply = apply; exports.__testInputBar = InputBar;'), { window: { __ModuleLoader__: { load: (value: any) => { descriptor = value } } }, navigator: { platform: "MacIntel" }, AbortController, TextEncoder, TextDecoder, setTimeout, clearTimeout })
-const client = descriptor.factory((id: string) => id.startsWith('react') ? require(id) : id === '@deepseek-ai/dsh-client-runtime/client' ? { createSnapshotStore: store } : id === '@deepseek-ai/dsh-client-ui-primitives' ? new Proxy({ Tooltip: ({ children }: any) => children, MessageText: ({ text }: any) => createElement('span', null, text) }, { get: (target, property) => Reflect.get(target, property) ?? (() => null) }) : id === '@deepseek-ai/dsh-client-ui-attachment' ? { DropOverlay: () => null, AttachmentRail: () => null, ImageGallery: () => null } : fakeModule())
+runInNewContext(conversation.replace('exports.apply = apply;', 'exports.apply = apply; exports.__testInputBar = InputBar;'), { document: rendererWindow.document, window: Object.assign(rendererWindow, { __ModuleLoader__: { load: (value: any) => { descriptor = value } } }), navigator: { platform: "MacIntel" }, AbortController, TextEncoder, TextDecoder, setTimeout, clearTimeout })
+const client = descriptor.factory((id: string) => id === 'react' ? { ...require('react'), useSyncExternalStore: (subscribe: any, read: any, server = read) => require('react').useSyncExternalStore(subscribe, read, server) } : id.startsWith('react') ? require(id) : id === '@deepseek-ai/dsh-client-runtime/client' ? { createSnapshotStore: store } : id === '@deepseek-ai/dsh-client-ui-primitives' ? new Proxy({ Tooltip: ({ children }: any) => children, MessageText: ({ text }: any) => createElement('span', null, text) }, { get: (target, property) => Reflect.get(target, property) ?? (() => null) }) : id === '@deepseek-ai/dsh-client-ui-attachment' ? { DropOverlay: () => null, AttachmentRail: () => null, ImageGallery: () => null } : fakeModule())
 
 function fixture(draft = '', sessionId = 'new-chat') {
   const win = new Window(), doc = win.document

@@ -1222,6 +1222,19 @@ function patchScheduledGlobalPanel(source) {
 }
 
 export function patchBetterSidebarClient(source) {
+  const patched = patchBetterSidebarLayout(source)
+  const guard = 'if (!event.dataTransfer.types.includes(TAB_DRAG_TYPE)) return;'
+  const start = patched.indexOf('function TabBar(props)')
+  const end = patched.indexOf('function NodeView(props)', start)
+  const panes = patched.slice(start, end)
+  if (panes.includes(guard)) return patched
+  // Tab reorder and split targets must leave file and knowledge drags to their destination.
+  const handler = /(on(?:DragOver|Drop): \(event\) => \{\n)([ \t]+)(event\.preventDefault\(\);)/g
+  if (start < 0 || end < 0 || [...panes.matchAll(handler)].length !== 6) throw Error('Sidebar tab drop handlers drifted')
+  return patched.slice(0, start) + panes.replace(handler, '$1$2' + guard + '\n$2$3') + patched.slice(end)
+}
+
+function patchBetterSidebarLayout(source) {
   if(source.includes('/* sherlock:native-knowledge-editor:v1 */'))
     return patchSidebarPptxToolbar(patchPendingConversationPanel(patchResidentConversationTab(source)))
   source=stripPendingConversationPanel(source)
