@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261125-01",
+  "branch": "codex/integration/20261125-01",
+  "baseMainCommit": "f25236f260dc614f6bb92e92c4156430ce7e80f7",
+  "expectedMainCommit": "f25236f260dc614f6bb92e92c4156430ce7e80f7",
+  "createdAt": "2026-11-25T05:41:50.495Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "从对话首页起草 PPT，在空白演示工作区生成并打开交付文稿",
+        "branch": "codex/feat/presentation-create-20261125",
+        "baseCommit": "f25236f260dc614f6bb92e92c4156430ce7e80f7",
+        "tipCommit": "c84186d14577d7dfa3dbe9c1bc7b5904e645ac2f",
+        "commits": [
+          {
+            "commit": "c84186d14577d7dfa3dbe9c1bc7b5904e645ac2f",
+            "parents": [
+              "f25236f260dc614f6bb92e92c4156430ce7e80f7"
+            ],
+            "subject": "演示：从对话首页起草，在空白演示工作区生成并打开成稿"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "docs/releases/sherlock-1.7.5.md"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/client-mode-reference.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/client-tools.js"
+          },
+          {
+            "status": "C100",
+            "path": "packages/dsh-research-task-runtime/delivery-file-model.js",
+            "previousPath": "scripts/lib/delivery-file-model.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/presentation-files.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/delivery-file-model.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/spreadsheet-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/presentation/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/about-info.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/presentation/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/client-mode-profile.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/presentation-files.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/presentation-reference-inspect.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/workspace-mode-welcome.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=2",
+              "test/presentation-files.test.js",
+              "test/client-mode-profile.test.js",
+              "test/home-operations-actions.test.ts",
+              "test/home-operations-navigation.test.ts",
+              "test/presentation-reference-inspect.test.ts",
+              "test/presentation-workspace.test.ts",
+              "test/workspace-mode-welcome.test.js",
+              "test/presentation-reply-action.test.js",
+              "test/delivery-file-model.test.js",
+              "test/ppt-delivery-closing.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "252 项演示及交付聚焦验证通过",
+            "verifiedCommit": "c84186d14577d7dfa3dbe9c1bc7b5904e645ac2f",
+            "completedAt": "2026-11-25T05:41:49.626092+00:00",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过",
+            "verifiedCommit": "c84186d14577d7dfa3dbe9c1bc7b5904e645ac2f",
+            "completedAt": "2026-11-25T05:41:49.626092+00:00",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 验证空白演示工作区仅显示起草操作，有文稿时恢复页面引用及编辑操作。"
+        },
+        "acceptanceCriteria": [
+          "探索的演示入口预填对话首页",
+          "空白演示允许从零生成并打开成稿",
+          "已有文稿继续使用原生引用和修改"
+        ],
+        "risks": [
+          "模型生成和外部资料耗时因任务而异"
+        ],
+        "generatedAt": "2026-11-25T05:41:49.626092+00:00"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--maxWorkers=2",
+        "test/presentation-files.test.js",
+        "test/client-mode-profile.test.js",
+        "test/home-operations-actions.test.ts",
+        "test/home-operations-navigation.test.ts",
+        "test/presentation-reference-inspect.test.ts",
+        "test/presentation-workspace.test.ts",
+        "test/workspace-mode-welcome.test.js",
+        "test/presentation-reply-action.test.js",
+        "test/delivery-file-model.test.js",
+        "test/ppt-delivery-closing.test.js"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}
