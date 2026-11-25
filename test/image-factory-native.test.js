@@ -1238,3 +1238,31 @@ it('keeps a saved image tab and its canvas name when the same native session acq
     expect(f.storage.write.mock.lastCall[0].tabs[0].title).toBe('主动有章法')
   } finally {await f.dispose()}
 })
+
+it('sends a template brief without layer chips with every admitted layer and its original image', async () => {
+  const f = fixture()
+  const prompt = '把这个宣传海报改成“易方达蓝筹基金”的宣传海报，上面要提供对应的产品代码、产品介绍信息，配图也要符合产品定位和气质。'
+  try {
+    f.doc.body.dataset.workspaceSurface = 'image-factory'
+    const targetLayers = [
+      { key: 1, kind: 'image', label: '图片', description: '' },
+      { key: 2, kind: 'text', label: '主动有章法', description: '原模板标题' },
+      { key: 3, kind: 'text', label: '〔代码〕', description: '产品代码占位符' },
+      { key: 4, kind: 'shape', label: '版式色块', description: '#082955' },
+      { key: 5, kind: 'brand', label: '品牌图形', description: 'graphic-top' },
+    ]
+    f.doc.addEventListener('sherlock:image-factory-prepare', ({ detail }) => {
+      expect(detail.prompt).toBe(prompt)
+      expect(detail.layers).toBeUndefined()
+      f.events('prepared', { id: detail.id, operation: 'layer', size: '1024x1536', width: 1008, height: 1792,
+        title: '主动有章法', wholeCanvas: true, targetLayers, reference: { data: 'AAAA', mediaType: 'image/png' } })
+    })
+    await f.binding.prompt(f.session, [{ type: 'text', text: prompt }], 'queue')
+    const [[parts]] = f.session.prompt.mock.calls
+    expect(readImageFactoryContext(parts[0].text)).toMatchObject({wholeCanvas:true, text:prompt, targetLayers})
+    expect(parts[1]).toMatchObject({type:'image',name:'图片'})
+  } finally {
+    f.binding.dispose()
+    await f.win.happyDOM.abort()
+  }
+})

@@ -91,16 +91,24 @@ function encloseLayers(boxes: Region[]): Region | undefined {
 
 function patchTargetLayer(layer: EditableLayer, patch: Record<string, unknown>): EditableLayer {
   const color = typeof patch.color === 'string' && /^#[a-f0-9]{6}$/iu.test(patch.color) ? patch.color : undefined
+  const bounded = (value: unknown, min: number, max: number, fallback: number) =>
+    typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? value : fallback
+  const position = {
+    x: bounded(patch.x, -2, 2, layer.x), y: bounded(patch.y, -2, 2, layer.y),
+    width: bounded(patch.width, .005, 2, layer.width),
+    ...(patch.rotation !== undefined && { rotation: bounded(patch.rotation, -180, 180, layer.rotation ?? 0) }),
+  }
   if (layer.kind === 'text') return {
-    ...layer, color: color ?? layer.color,
+    ...layer, ...position, color: color ?? layer.color,
     text: typeof patch.text === 'string' && patch.text.length <= 500 ? patch.text : layer.text,
     fontSize: typeof patch.fontSize === 'number' && patch.fontSize >= 8 && patch.fontSize <= 600 ? patch.fontSize : layer.fontSize,
     weight: typeof patch.weight === 'number' && [400, 500, 600, 700].includes(patch.weight) ? patch.weight : layer.weight,
     align: patch.align === 'left' || patch.align === 'center' || patch.align === 'right' ? patch.align : layer.align,
   }
-  if (layer.kind === 'shape' && color) return { ...layer, color }
-  if (layer.kind === 'brand' && brandArtworkIds.includes(patch.asset as BrandArtworkId)) return { ...layer, asset: patch.asset as BrandArtworkId }
-  return layer
+  const frame = { ...position, height: bounded(patch.height, .005, 2, layer.height) }
+  if (layer.kind === 'shape') return { ...layer, ...frame, color: color ?? layer.color }
+  const asset = brandArtworkIds.includes(patch.asset as BrandArtworkId) ? patch.asset as BrandArtworkId : layer.asset
+  return { ...layer, ...frame, asset }
 }
 
 function errorLabel(error: unknown, fallback: string) {
@@ -1109,7 +1117,8 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
           throw Error(t('当前工作区已变化。', 'The active workspace changed.'))
         const newImage = !layers && !region && !cutout && (galleryScope === requestedScope || startsNewImage(prompt))
         const base = newImage ? undefined : ready
-        const targets: CanvasJob['targets'] = layers?.map((reference: { sceneId: string; layerId: string; key: number; label: string }) => {
+        const wholeCanvas = !layers && !region && !cutout && !!base && base.layers.length > 1
+        const targets: CanvasJob['targets'] = wholeCanvas ? base.layers.map((layer, index) => ({ key: index + 1, layer })) : layers?.map((reference: { sceneId: string; layerId: string; key: number; label: string }) => {
           const layer = base?.id === reference.sceneId ? base.layers.find(item => item.id === reference.layerId) : undefined
           if (!layer) throw Error(t('引用的图层已变化，请重新选择。', 'A referenced layer changed. Select it again.'))
           return { key: reference.key, layer }
@@ -1168,10 +1177,18 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
           const description = layer.kind === 'text' ? JSON.stringify({ text: layer.text, color: layer.color,
             fontSize: layer.fontSize, weight: layer.weight, align: layer.align }) : layer.kind === 'shape' ? layer.color :
             layer.kind === 'brand' ? layer.asset : ''
-          return { key, kind: layer.kind, label: layers[index].label, description: description.slice(0, 1800) }
+          const label = layers?.[index]?.label ?? canvasLayerName(layer).replace(/[\p{Cc}]/gu, ' ').trim().slice(0, 64)
+          const details = wholeCanvas ? JSON.stringify({
+            content: layer.kind === 'text' ? layer.text : description,
+            ...(layer.kind === 'image' ? layer.frame : { x: layer.x, y: layer.y, width: layer.width }),
+            ...(layer.kind !== 'text' && layer.kind !== 'image' && { height: layer.height }),
+            ...(layer.kind === 'text' && {fontSize:layer.fontSize,color:layer.color,weight:layer.weight,align:layer.align}),
+            ...(layer.rotation && {rotation:layer.rotation}),
+          }) : description
+          return { key, kind: layer.kind, label: label || canvasLayerName(layer), description: details.slice(0, 1800) }
         })
         reply({ operation: targets ? 'layer' : cutout ? 'cutout' : edit ? 'region' : reference || uploaded ? 'edit' : 'generate', size: output,
-          width: target.width, height: target.height, title, reference, targetLayers, editBounds: edit && regionEditBounds(edit.area, edit.frame) })
+          width: target.width, height: target.height, title, reference, targetLayers, wholeCanvas, editBounds: edit && regionEditBounds(edit.area, edit.frame) })
       } catch (error) {
         if (job) release(job); else releaseSource()
         reply({ error: errorLabel(error, t('无法读取画布。', 'Could not read the canvas.')) })

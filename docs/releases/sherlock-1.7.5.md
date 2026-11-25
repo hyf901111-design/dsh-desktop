@@ -14,6 +14,7 @@
 - 看板和工作区的更多菜单使用磨砂背景并完整显示操作项。在浏览器中点会话的更多按钮时，当前网页会保持打开。
 - 图像选区的评论气泡显示在图层和品牌资产面板上方。框选提交后，右侧立即反馈处理状态，并用当前画布和框选区域执行编辑。
 - 选中底层图片即可拖动四角锚点调整尺寸。按住 Command 拖动选中元素的锚点可旋转，调整支持保存和撤销。
+- 在图像应用的右侧对话中编辑海报模板时，可识别并分别更新标题、产品资料、版式色块、品牌图形和配图，各元素仍可编辑。
 
 ## English
 
@@ -27,6 +28,7 @@
 - Board and workspace menus use a frosted background and show their actions together. Opening a conversation’s menu while browsing keeps the current web page in view.
 - Image selection comments appear above Layers and Brand Assets. Submitting a selection shows progress in chat immediately and edits the selected area using the active canvas.
 - Drag a corner handle to resize the base image. Hold Command and drag a handle to rotate a selected element. These changes can be saved and undone.
+- Chat can edit poster templates layer by layer, updating headings, product details, colors, brand artwork and imagery. Each element remains editable.
 
 ## 发布范围
 

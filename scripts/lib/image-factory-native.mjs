@@ -184,7 +184,9 @@ export function installImageFactoryContext({
       const response = await request(id, sessionId, scope, text, imageCount > 0, action?.operation, targeted ? layers : undefined)
       if (!isActive() || currentId() !== sessionId || canvasScope() !== scope) throw Error('当前会话或画布已切换，草稿已保留。')
       if (action && response.operation !== action.operation) throw Error('当前画布已变化，请重试。')
-      const { operation, size, width, height, title, reference, editBounds, targetLayers } = response
+      const { operation, size, width, height, title, reference, editBounds, targetLayers, wholeCanvas } = response
+      if (wholeCanvas && (targeted || operation !== 'layer' || !targetLayers?.length))
+        throw Error('当前海报图层尚未就绪，请重试。')
       if (targeted && (operation !== 'layer' || targetLayers?.length !== layers.length ||
           targetLayers.some((target, index) => target.key !== layers[index].key))) throw Error('引用的图层已变化，请重新选择。')
       if (reference && imageCount > 3) throw Error('编辑当前画布时，最多可再附加三张参考图。')
@@ -192,7 +194,7 @@ export function installImageFactoryContext({
       const index = next.findLastIndex(part => part.type === 'text')
       const receiptTitle = title.replace(/[\p{Cc}]/gu, ' ').trim().slice(0, 100) || '画布'
       next[index] = { type: 'text', text: encodePrompt(next[index].text, { id, operation, size, width, height,
-        title: receiptTitle, internalReference: !!reference, editBounds, targetLayers }) }
+        title: receiptTitle, internalReference: !!reference, editBounds, targetLayers, ...(wholeCanvas && { wholeCanvas: true }) }) }
       if (reference) next.push({ type: 'image', data: reference.data, mediaType: reference.mediaType, name: targetLayers?.find(layer => layer.kind === 'image')?.label ?? '当前画布' })
       jobs.set(id, { id, sessionId, targetLayers, draft: scope === null, timer: win.setTimeout(() => finish(id), 615000) })
       return { content: next, id }

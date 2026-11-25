@@ -34,6 +34,7 @@ export function readImageFactoryContext(text) {
       if (images > 1 || value.internalReference !== (images === 1)) return
     }
     if (value.operation === 'layer' && !targetLayer && !targetLayers) return
+    if (value.wholeCanvas !== undefined && (value.wholeCanvas !== true || !targetLayers || targetLayers.length < 2)) return
     let editBounds
     if (value.editBounds !== undefined) {
       if (value.operation !== 'region' || !value.internalReference || !value.editBounds) return
@@ -43,7 +44,7 @@ export function readImageFactoryContext(text) {
       editBounds = { left, top, right, bottom }
     }
     return { id: value.id, operation: value.operation, size: value.size, width: value.width, height: value.height,
-      title: value.title, internalReference: value.internalReference, ...(editBounds && { editBounds }), ...(targetLayer && { targetLayer }), ...(targetLayers && { targetLayers }), text: text.slice(0, match.index) }
+      title: value.title, internalReference: value.internalReference, ...(editBounds && { editBounds }), ...(targetLayer && { targetLayer }), ...(targetLayers && { targetLayers }), ...(value.wholeCanvas && { wholeCanvas: true }), text: text.slice(0, match.index) }
   } catch { return }
 }
 
