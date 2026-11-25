@@ -1,5 +1,6 @@
 import {afterEach, expect, it, vi} from 'vitest'
-import {registerImageGenerationTool,conversationImageReferences} from '../packages/dsh-research-task-runtime/image-generation-tool.js'
+import {markAgentLoopRequest} from '@deepseek-ai/dsh-llm'
+import {registerImageGenerationTool,registerImageRegionDispatch,conversationImageReferences} from '../packages/dsh-research-task-runtime/image-generation-tool.js'
 import {imageFactoryPrompt} from '../packages/dsh-research-task-runtime/image-factory-context.js'
 import sharp from 'sharp'
 
@@ -359,4 +360,43 @@ it('keeps the full composition and alpha when fitting mismatched attachment dime
  const fit=await fitGeneratedImage(src,{width:4,height:2})
  const pixels=await sharp(fit).ensureAlpha().raw().toBuffer()
  expect([...pixels.subarray(0,16)]).toEqual([255,0,0,0,255,0,0,0,0,0,255,255,0,0,255,255])
+})
+
+
+it('dispatches a canvas selection directly with public progress and a real image edit receipt', async () => {
+ const f = fixture({uploaded:true})
+ const user = f.agent.session.events[1].data
+ user.role = 'user'
+ user.source.clientMode = 'image'
+ const prompt = '增加一个热气球在这里'
+ const id = '11898f5e-5fab-4913-b241-267ac863be0c'
+ user.content[0].text = imageFactoryPrompt(prompt,{id,title:'山海长跑',operation:'region',size:'1536x1024',
+   width:280,height:166,internalReference:true,editBounds:{left:.2,top:.25,right:.8,bottom:.7}})
+ let dispatch
+ registerImageRegionDispatch({agents:{get:() => f.agent},on(name, callback) {
+   expect(name).toBe('llm/stream')
+   dispatch = callback
+   return () => {}
+ }})
+ const next = vi.fn()
+ const request = markAgentLoopRequest({sessionId:f.agent.id,messages:[user],tools:[{name:'image_generate'}]})
+ const stream = dispatch(request,next)
+ const chunks = []
+ for await (const chunk of stream) chunks.push(chunk)
+ expect(chunks[1]).toMatchObject({type:'text-delta',text:'已取得当前画布和选区，正在修改选区。'})
+ const tool = chunks.find(chunk => chunk.block?.type === 'tool-call').block
+ expect(tool).toMatchObject({name:'image_generate',arguments:JSON.stringify({prompt})})
+ expect(next).not.toHaveBeenCalled()
+ expect(f.request).not.toHaveBeenCalled()
+ const result = await f.call(JSON.parse(tool.arguments))
+ expect(result.factory).toMatchObject({id,operation:'region'})
+ expect(f.reads).toEqual([f.ref])
+ expect(f.request.mock.calls[0][0]).toContain('/images/edits')
+ f.agent.session.events.push({type:'tool/call',data:{name:tool.name,callId:tool.id}})
+ const after = []
+ for await (const chunk of dispatch(request,next)) after.push(chunk)
+ expect(after).not.toContainEqual(expect.objectContaining({blockType:'tool-call'}))
+ expect(after.at(-1)).toMatchObject({reason:{kind:'stop'}})
+ expect(dispatch({...request,purpose:'session-title'},next)).toBeUndefined()
+ expect(next).toHaveBeenCalledOnce()
 })

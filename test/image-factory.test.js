@@ -204,6 +204,20 @@ describe('image factory', () => {
     expect(restored.layers[0]).toBe(image)
   })
 
+  it('paints completed regions above the existing editable overlays when exporting', async () => {
+    const image = { kind:'image', raster:{image:'photo',width:200,height:100},
+      paintedRegions:[[{x:.1,y:.2},{x:.4,y:.2},{x:.4,y:.6},{x:.1,y:.6}]] }
+    const shape = {kind:'shape',x:0,y:0,width:1,height:1,color:'#004080'}
+    const operations = []
+    const context = {
+      save(){},restore(){},beginPath(){},moveTo(x,y){operations.push(['start',x,y])},
+      lineTo(){},closePath(){},clip(){operations.push('clip')},
+      drawImage(){operations.push('image')},fillRect(){operations.push('shape')},
+    }
+    await drawLayers(context,{width:200,height:100,layers:[image,shape]})
+    expect(operations).toEqual(['image','shape',['start',20,20],'clip','image'])
+  })
+
   it('composites browser-laid text in the same order as the layer list', async () => {
     const text = { id: 'heading', kind: 'text', text: '海报（限定）\n栏目\t内容 👩‍🎨 <&', x: .1, y: .2, width: .5,
       fontSize: 30, family: 'Songti SC', weight: 700, align: 'right', color: '#ff0000' }

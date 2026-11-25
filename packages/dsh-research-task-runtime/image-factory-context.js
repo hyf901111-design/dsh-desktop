@@ -11,7 +11,7 @@ export function readImageFactoryContext(text) {
         !Number.isInteger(value.width) || value.width < 1 || value.width > 4096 ||
         !Number.isInteger(value.height) || value.height < 1 || value.height > 4096 ||
         typeof value.title !== 'string' || value.title.length < 1 || value.title.length > 100 ||
-        typeof value.internalReference !== 'boolean' || value.operation === 'cutout' && !value.internalReference) return
+        typeof value.internalReference !== 'boolean' || ['region', 'cutout'].includes(value.operation) && !value.internalReference) return
     let targetLayer
     if (value.targetLayer !== undefined) {
       const { kind, label, description } = value.targetLayer ?? {}

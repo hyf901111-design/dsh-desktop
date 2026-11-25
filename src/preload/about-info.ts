@@ -29,6 +29,8 @@ const releaseNotes: Record<SherlockAboutLocale, SherlockReleaseNote[]> = {
         "右侧对话的添加按钮跟随当前应用。在演示中可将回复添加到演示文稿，切到表格后会隐藏添加到画布的按钮，避免内容落到之前的研究看板。",
         "可以将右侧文件目录或知识库中的文件直接拖到对话输入框引用。拖动文件时，右侧面板不再显示用于分屏的白色蒙层。",
         "在「探索」点「制作演示文稿」会打开对话首页并填好提示词。在空白演示工作区也可以直接对话制作 PPT，完成后会在中央打开成稿。已有文稿时可以继续参考和编辑当前幻灯片。",
+        "图像选区的评论浮在图层和品牌资产上方。提交后在右侧立即显示进度，并使用当前画布和选区执行编辑。",
+        "选中底层图片可拖动锚点调整尺寸。按住 Command 拖动锚点可旋转选中元素，支持保存和撤销。",
         "看板和工作区的更多菜单使用磨砂背景并完整显示操作项。在浏览器中点会话的更多按钮时，当前网页会保持打开。"
       ]
     },
@@ -805,6 +807,8 @@ const releaseNotes: Record<SherlockAboutLocale, SherlockReleaseNote[]> = {
         "Reply actions in the right panel follow the active app. In Presentations you can add a reply to the deck. In Spreadsheets the canvas action is hidden so a reply cannot accidentally go to an earlier research board.",
         "Drag a file from the right-hand file tree or the knowledge library into the message composer to reference it. File drags no longer trigger the pale split-panel overlay.",
         "Create Presentation in Explore opens a new chat with an editable prompt. In an empty Presentations workspace, ask for a deck and the finished PowerPoint opens in the center. When a deck is already open, chat can reference and edit its slides.",
+        "Image selection comments appear above Layers and Brand Assets. Submitting a selection shows immediate progress and uses the active canvas for the edit.",
+        "Drag the base image handles to resize it. Hold Command and drag a handle to rotate the selected element, with save and undo support.",
         "Board and workspace menus use a frosted background and show their actions together. Opening a conversation’s menu while browsing keeps the current web page in view."
       ]
     },

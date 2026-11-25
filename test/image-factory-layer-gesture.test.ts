@@ -868,3 +868,52 @@ it('marquee-selects enclosed canvas elements and adds another element with Shift
     vi.unstubAllGlobals()
   }
 })
+
+
+it('selects the bottom image, resizes by its corners and rotates with Command', async () => {
+  const layer = { kind: 'image', id: randomUUID(), assetId: randomUUID(), mediaType: 'image/png' } as const
+  const canvas: StoredCanvas = { version: 1, id: randomUUID(), title: '测试画布', width: 800, height: 1000, layers: [layer] }
+  const image = { data: Uint8Array.of(1, 2, 3), mediaType: layer.mediaType }
+  vi.spyOn(HTMLImageElement.prototype, 'decode').mockResolvedValue()
+  vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(canvas.width)
+  vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(canvas.height)
+  const host = new WorkspaceSurfaceHost(document)
+  const write = vi.fn(async (_data: CanvasWrite) => {})
+  const factory = mountImageFactory(document, host, {
+    storage: { read: async () => ({ epoch: 1, canvas, image }), write, adopt: async () => false },
+    saveProject: async () => {}, save: async () => ({})
+  })
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  try {
+    await openCanvas(factory)
+    await act(async () => document.querySelector<HTMLImageElement>('.if-image-layer')!.click())
+    const bounds = document.querySelector<HTMLElement>('[data-selected-layer-outline]')!
+    expect(bounds.querySelectorAll('button')).toHaveLength(4)
+    const corner = bounds.querySelector<HTMLButtonElement>('[data-text-resize-handle="se"]')!
+    Object.defineProperty(corner, 'setPointerCapture', { value: vi.fn() })
+    vi.spyOn(bounds, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 100, 400, 500))
+    const pointer = (type: string, x: number, y: number, metaKey = false) =>
+      corner.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 1,
+        buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y, metaKey }))
+    await act(async () => {
+      pointer('pointerdown', 500, 600)
+      pointer('pointerup', 400, 470)
+    })
+    expect(write.mock.lastCall?.[0].canvas.layers[0]).toMatchObject({id:layer.id,frame:{x:0,y:0}})
+    expect(write.mock.lastCall?.[0].image).toBeUndefined()
+    const resized = write.mock.lastCall![0].canvas.layers[0]!
+    expect(resized.kind === 'image' && resized.frame?.width).toBeLessThan(1)
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Meta', metaKey: true }))
+      pointer('pointerdown', 500, 350, true)
+      pointer('pointerup', 300, 550, true)
+    })
+    expect(write.mock.lastCall?.[0].canvas.layers[0]).toMatchObject({id:layer.id,rotation:90})
+    expect(document.querySelector<HTMLImageElement>('.if-image-layer')?.style.transform).toBe('rotate(90deg)')
+  } finally {
+    await act(async () => factory.dispose())
+    host.dispose()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  }
+})

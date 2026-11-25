@@ -20,9 +20,9 @@ import { ImageTaskTabs, type TaskAction, type TaskTabs } from './task-tabs'
 import { iconSource } from './icons'
 import { useImageViewport } from './viewport'
 import { aiWatermarkColor, aiWatermarkFamily, aiWatermarkLayout, aiWatermarkText, drawAiWatermark } from './watermark'
-import { applyRegion, between, canvasFor, canvasPoint, canvasRatioPresets, containedRasterBounds, drawContainedRaster, drawFit, encode, loadRaster, preservesRegionTransparency, providerDimensions, providerSize, ratios,
+import { applyRegion, between, canvasFor, canvasPoint, canvasRatioPresets, drawContainedRaster, drawFit, encode, loadRaster, preservesRegionTransparency, providerDimensions, providerSize, ratios,
   regionEditBounds, regionEditFrame, requestedImageSize, type Point, type Raster, type Region, type Size } from './raster'
-import { drawLayers, imageFonts, moveLayer, originalCanvasSize, resizeTextLayer, textLayerStyle, textResizeHandles, textTopInsideCanvas,
+import { drawImageLayer, drawLayers, imageFonts, imageLayerBounds, moveLayer, normalRotation, placedImageRegions, resizeImageLayer, rotateVector, rotationBetween, originalCanvasSize, resizeTextLayer, textLayerStyle, textResizeHandles, textTopInsideCanvas,
   type CanvasLayer, type ImageScene, type TextLayer, type TextResizeHandle } from './layers'
 import styles from './style.css?raw'
 
@@ -34,7 +34,7 @@ type Bridge = {
   save(value: { action: 'download'; data: Uint8Array; name: string; format: 'png' | 'jpg' }): Promise<{ cancelled?: boolean }>
 }
 type T = (zh: string, en: string) => string
-type CanvasJob = { id: string; sessionId: string; scope: CanvasScope; scene?: ImageScene; edit?: { area: Region; frame: Region; preserveTransparency: boolean; original?: Raster };
+type CanvasJob = { id: string; sessionId: string; scope: CanvasScope; scene?: ImageScene; edit?: { area: Region; frame: Region; preserveTransparency: boolean; original?: Raster; composition?: Raster };
   targets?: { key: number; layer: CanvasLayer }[]; cutout?: boolean; size: Size; title: string; delivering: boolean; release(): void }
 type SelectionDraft = { area: Region; text: string; requestId?: string; phase?: 'sending' | 'processing'; error?: string }
 type CanvasTool = 'text' | 'region'
@@ -43,9 +43,10 @@ type ToolbarCommand = CanvasToolAction & { icon?: string; title?: string; iconOn
 type ToolbarGroup = { id: string; label?: string; commands: ToolbarCommand[] }
 const overlayHandles = ['nw', 'ne', 'sw', 'se'] as const
 type CornerHandle = typeof overlayHandles[number]
-type LayerDrag = { pointer: number; start: Point; moved: boolean } & (
+type LayerDrag = { pointer: number; start: Point; moved: boolean; rotationCenter?: Point } & (
   { kind: 'group'; layers: EditableLayer[]; bounds: Region; handle: CornerHandle } |
-  { kind: 'layer'; layer: EditableLayer; moving?: EditableLayer[]; height: number; handle?: TextResizeHandle }
+  { kind: 'layer'; layer: EditableLayer; moving?: EditableLayer[]; height: number; handle?: TextResizeHandle } |
+  { kind: 'image'; layer: Extract<CanvasLayer,{kind:'image'}>; handle: CornerHandle }
 )
 const textResizeLabels: Record<TextResizeHandle, [string, string]> = {
   nw: ['左上角缩放文字', 'Scale text from top left'], ne: ['右上角缩放文字', 'Scale text from top right'],
@@ -183,6 +184,20 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
   const views = useSyncExternalStore(
     listener => observeWorkspaceViews(doc, listener), () => sessionWorkspaceViews(doc))
   const [tool, setTool] = useState<CanvasTool>()
+  const [rotateReady, setRotateReady] = useState(false)
+  useEffect(() => {
+    const update = (event: KeyboardEvent) => setRotateReady(event.metaKey)
+    const reset = () => setRotateReady(false)
+    const win = doc.defaultView
+    win?.addEventListener('keydown', update)
+    win?.addEventListener('keyup', update)
+    win?.addEventListener('blur', reset)
+    return () => {
+      win?.removeEventListener('keydown', update)
+      win?.removeEventListener('keyup', update)
+      win?.removeEventListener('blur', reset)
+    }
+  }, [doc])
   const marking = tool === 'region', placingText = tool === 'text'
   const [rubberband, setRubberband] = useState<Region>()
   const [marquee, setMarquee] = useState<Region>()
@@ -297,10 +312,10 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
   const raster = current?.layers.find((layer): layer is Extract<CanvasLayer, { kind: 'image' }> => layer.kind === 'image')
   const originalSize = current && originalCanvasSize(current)
   const atOriginalSize = current && originalSize && current.width === originalSize.width && current.height === originalSize.height
-  const imageBounds = raster && current && containedRasterBounds(raster.raster, current)
+  const imageBounds = raster && current && imageLayerBounds(raster, current)
   const imageStyle = imageBounds && current ? {
     left: imageBounds.x / current.width * 100 + '%', top: imageBounds.y / current.height * 100 + '%',
-    width: imageBounds.width / current.width * 100 + '%', height: imageBounds.height / current.height * 100 + '%',
+    width: imageBounds.width / current.width * 100 + '%', height: imageBounds.height / current.height * 100 + '%', transform: raster?.rotation ? 'rotate(' + raster.rotation + 'deg)' : undefined,
   } : undefined
   const selectedText = current?.layers.find((layer): layer is TextLayer => layer.kind === 'text' && layer.id === selectedId)
   const fit = current ? Math.max(.01, Math.min(Math.max(1, bounds.width) / current.width, Math.max(1, bounds.height) / current.height, 1)) : 1
@@ -410,7 +425,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
     const { id } = resizableText
     const element = imageFrame.current?.querySelector<HTMLElement>('[data-canvas-text-id="' + id + '"]')
     const measure = () => {
-      const height = element?.getBoundingClientRect().height || resizableText.fontSize * 1.2 * displayScale
+      const height = element?.offsetHeight ? element.offsetHeight * displayScale : element?.getBoundingClientRect().height || resizableText.fontSize * 1.2 * displayScale
       setTextBox(previous => previous?.id === id && previous.height === height ? previous : { id, height })
     }
     measure()
@@ -851,13 +866,26 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
     setSelectedIds(previous => previous.filter(id => !ids.includes(id)))
     setScene(old => old && { ...old, layers: removeLayerUnits(old.layers, ids) })
   }
+  function handleRotationCenter(event: PointerEvent<HTMLElement>) {
+    if (!event.metaKey) return
+    const box = event.currentTarget.parentElement?.getBoundingClientRect()
+    if (box) return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+  }
+  function startImageResize(event: PointerEvent<HTMLButtonElement>, handle: CornerHandle) {
+    if (!raster || !event.isPrimary || event.button !== 0) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    canvasLayerDrag.current = { kind: 'image', layer: raster, handle,
+      rotationCenter: handleRotationCenter(event), pointer: event.pointerId,
+      start: { x: event.clientX, y: event.clientY }, moved: false }
+  }
   function startGroupResize(event: PointerEvent<HTMLButtonElement>, handle: CornerHandle) {
     if (!groupBox || !event.isPrimary || event.button !== 0) return
     event.preventDefault()
     event.currentTarget.focus({ preventScroll: true })
     event.currentTarget.setPointerCapture(event.pointerId)
     canvasLayerDrag.current = { kind: 'group', layers: selection, bounds: groupBox, handle,
-      pointer: event.pointerId, start: { x: event.clientX, y: event.clientY }, moved: false }
+      rotationCenter: handleRotationCenter(event), pointer: event.pointerId, start: { x: event.clientX, y: event.clientY }, moved: false }
   }
   function canvasLayerPointer(event: PointerEvent<HTMLElement>, phase: 'start' | 'move' | 'end' | 'cancel', layer?: TextLayer | BrandOverlay, handle?: TextResizeHandle) {
     if (!current) return
@@ -879,7 +907,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
       const pixels = layer.kind !== 'text' ? layer.height * current.height * displayScale :
         handle ? textBoxHeight : event.currentTarget.getBoundingClientRect().height
       const height = Math.max(1, Math.ceil(pixels / displayScale))
-      canvasLayerDrag.current = { kind: 'layer', layer, moving, pointer: event.pointerId, start: { x: event.clientX, y: event.clientY }, moved: false, height, handle }
+      canvasLayerDrag.current = { kind: 'layer', layer, moving, pointer: event.pointerId, start: { x: event.clientX, y: event.clientY }, moved: false, height, handle, rotationCenter: handle ? handleRotationCenter(event) : undefined }
       return
     }
     const drag = canvasLayerDrag.current
@@ -898,6 +926,25 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
       return
     }
     drag.moved = true
+    if (drag.rotationCenter) {
+      const degrees = rotationBetween(drag.rotationCenter, drag.start, { x: event.clientX, y: event.clientY })
+      if (drag.kind === 'group') {
+        const center = {x:drag.bounds.x + drag.bounds.width / 2, y:drag.bounds.y + drag.bounds.height / 2}
+        replaceLayers(drag.layers.map(layer => {
+          const width = layer.width * current.width
+          const height = layer.kind === 'text' ? ((layerElement(imageFrame.current!, layer) as HTMLElement | null)?.offsetHeight || layer.fontSize * 1.2) : layer.height * current.height
+          const offset = { x: layer.x * current.width + width / 2 - center.x, y: layer.y * current.height + height / 2 - center.y }
+          const position = rotateVector(offset, degrees)
+          return {...layer, rotation: normalRotation((layer.rotation ?? 0) + degrees),
+            x: layer.x + (position.x - offset.x) / current.width, y: layer.y + (position.y - offset.y) / current.height}
+        }), released)
+      } else replaceLayers([{...drag.layer, rotation: normalRotation((drag.layer.rotation ?? 0) + degrees)}], released)
+      return
+    }
+    if (drag.kind === 'image') {
+      replaceLayers([resizeImageLayer(drag.layer, current, drag.handle, dx / displayScale, dy / displayScale)], released)
+      return
+    }
     if (drag.kind === 'group') {
       replaceLayers(scaleGroup(drag.layers, current, drag.bounds, drag.handle, dx / displayScale, dy / displayScale), released)
       return
@@ -920,7 +967,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
   function moveSelection(layers: EditableLayer[], dx: number, dy: number, persist = true) {
     replaceLayers(translateLayers(layers, dx, dy), persist)
   }
-  function replaceLayers(layers: EditableLayer[], persist = true) {
+  function replaceLayers(layers: CanvasLayer[], persist = true) {
     const replacements = new Map(layers.map(layer => [layer.id, layer]))
     setScene(old => old && { ...old, layers: old.layers.map(layer => replacements.get(layer.id) ?? layer) }, persist)
   }
@@ -1050,8 +1097,10 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
       const hold = workspace.retain(requestedScope)
       let job: CanvasJob | undefined
       let projected: Raster | undefined
+      let composition: Raster | undefined
       const releaseSource = () => {
         if (projected) URL.revokeObjectURL(projected.url)
+        if (composition) URL.revokeObjectURL(composition.url)
         hold()
       }
       try {
@@ -1076,21 +1125,31 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
         const target = selection ?? size
         const output = providerSize(target)
         const outputSize = providerDimensions[output]
-        if (selection && image && base && (image.raster.width !== base.width || image.raster.height !== base.height)) {
+        if (selection && image && base && (image.frame || image.rotation || image.raster.width !== base.width || image.raster.height !== base.height)) {
           const { canvas, context } = canvasFor(doc, base)
-          drawContainedRaster(context, image.raster, base)
+          drawImageLayer(context, image, base)
           projected = await loadRaster(doc, await encode(canvas))
           if (!mounted.current || workspace.getSnapshot().scope !== requestedScope)
             throw Error(t('当前工作区已变化。', 'The active workspace changed.'))
         }
-        const edit = selection && image ? {
+        const painted = !!selection && !!base?.layers.some(layer => layer.kind !== 'image')
+        if (selection && (image?.paintedRegions?.length ?? 0) >= 512)
+          throw Error(t('此画布的选区编辑已达上限。', 'This canvas has reached the limit for region edits.'))
+        const edit: CanvasJob['edit'] = selection && image ? {
           area: selection, frame: regionEditFrame(selection, outputSize, projected ?? image.raster),
           preserveTransparency: preservesRegionTransparency(prompt), original: projected,
         } : undefined
         job = { id, sessionId, scope: requestedScope, scene: base, edit, targets, cutout: cutout === true, size, title, delivering: false, release: releaseSource }
         active.current.set(id, job)
         let reference
-        if (cutout && image) {
+        if (edit && painted && base) {
+          const { canvas, context } = canvasFor(doc, base)
+          await drawLayers(context, base)
+          composition = await loadRaster(doc, await encode(canvas))
+          if (active.current.get(id) !== job) throw Error(t('图片编辑已经结束。', 'The edit has ended.'))
+          edit.composition = composition
+          reference = await referenceData(doc, composition, { frame: edit.frame, size: outputSize })
+        } else if (cutout && image) {
           const byteLimit = 7 * 1024 * 1024
           let blob = new Blob([new Uint8Array(image.data)], { type: image.mediaType })
           if (blob.size > byteLimit) {
@@ -1127,9 +1186,10 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
       if (draft?.requestId === job.id) setSelectionDraft(job.scene.id, { ...draft, phase: undefined, error })
     }
     const settled = (event: Event) => {
-      const job = active.current.get((event as CustomEvent).detail?.id)
+      const { id, error } = (event as CustomEvent).detail ?? {}
+      const job = active.current.get(id)
       if (!job || job.delivering) return
-      failSelection(job, t('这次没有收到可应用的图片。', 'No image was received for this edit.'))
+      failSelection(job, (typeof error === 'string' && error) || t('这次没有收到可应用的图片。', 'No image was received for this edit.'))
       if (job.cutout) finishCutout(job.id)
       release(job)
     }
@@ -1179,7 +1239,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
             drawFit(context, output, job.size)
             const next = await createImageLayer(doc, await encode(canvas), job.id, layer.id, 'image/png')
             pendingRaster = next.raster
-            replacements.set(layer, next)
+            replacements.set(layer, { ...next, frame: layer.frame, rotation: layer.rotation, paintedRegions: layer.paintedRegions })
           } catch { failedImage = true }
         }
         if (!mounted.current || active.current.get(id) !== job) return
@@ -1225,19 +1285,39 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
         output = await loadRaster(doc, await response.blob())
         const { canvas, context } = canvasFor(doc, job.size)
         const previous = job.scene?.layers.find(layer => layer.kind === 'image')
-        if (job.edit && previous) applyRegion(context, job.edit.original ?? previous.raster, output, job.edit.area, job.edit.frame, job.edit.preserveTransparency)
+        if (job.edit && previous) {
+          const { area, frame, preserveTransparency, composition } = job.edit
+          const original = job.edit.original ?? previous.raster
+          if (composition) {
+            const patch = canvasFor(doc, job.size)
+            applyRegion(patch.context, composition, output, area, frame, preserveTransparency)
+            context.drawImage(original.image, 0, 0)
+            context.clearRect(area.x, area.y, area.width, area.height)
+            context.drawImage(patch.canvas, area.x, area.y, area.width, area.height, area.x, area.y, area.width, area.height)
+          } else applyRegion(context, original, output, area, frame, preserveTransparency)
+        }
         else if (job.cutout) drawContainedRaster(context, output, job.size)
         else drawFit(context, output, job.size)
         const png = await encode(canvas)
         const layer = await createImageLayer(doc, png, job.id, previous?.id ?? crypto.randomUUID(), 'image/png')
         newRaster = layer.raster
+        if (job.edit && previous && (job.edit.composition || previous.paintedRegions?.length)) {
+          const {x,y,width,height} = job.edit.area
+          const existing = placedImageRegions(previous, job.size)
+          const added = [{x,y},{x:x+width,y},{x:x+width,y:y+height},{x,y:y+height}]
+          layer.paintedRegions = [...existing, added].map(region => region.map(point => ({x:point.x/job.size.width,y:point.y/job.size.height})))
+        }
         if (!mounted.current || active.current.get(job.id) !== job) return
         const others = job.scene?.layers ?? []
         const layers = previous ? others.map(item => item.id === previous.id ? layer : item) : [layer, ...others]
         const nextScene: ImageScene = { id: job.scene?.id ?? job.id, title: job.title, width: layer.raster.width, height: layer.raster.height, layers,
           ...(job.scene?.aiWatermark && { aiWatermark: job.scene.aiWatermark }),
         }
-        if (!workspace.change(job.sessionId, () => nextScene)) throw Error(t('图片没能放到画布。', 'Could not place the image on the canvas.'))
+        if (!workspace.change(job.sessionId, live => {
+          if (job.edit && (!live || live.id !== job.scene?.id || !previous || !live.layers.includes(previous) ||
+              live.width !== job.size.width || live.height !== job.size.height)) return live
+          return job.edit && live && previous ? { ...live, layers: live.layers.map(item => item === previous ? layer : item) } : nextScene
+        })) throw Error(t('图片没能放到画布。', 'Could not place the image on the canvas.'))
         newRaster = undefined
         emit('task-title', { scope: job.sessionId, title: nextScene.title })
         if (job.scene) setSelectionDraft(job.scene.id)
@@ -1573,7 +1653,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
             releaseText(); setSelectedId(undefined); doc.dispatchEvent(new CustomEvent('sherlock:image-factory-reference-clear')); if (area && !commentPending) clearSelection()
           }
         }}>
-          <div ref={imageFrame} className="if-raster" data-selecting={marking} data-placing-text={placingText && !busy} tabIndex={-1}
+          <div ref={imageFrame} className="if-raster" data-rotate-ready={rotateReady} data-selecting={marking} data-placing-text={placingText && !busy} tabIndex={-1}
             style={{ width: Math.max(1, current.width * displayScale), height: Math.max(1, current.height * displayScale),
               transform: 'translate(' + pan.x + 'px, ' + pan.y + 'px)' }}
             onPointerDownCapture={event => { if (event.isPrimary) canvasLayerPointer(event, 'cancel') }}
@@ -1613,10 +1693,11 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
                     }
                   }}
                   style={{ left: layer.x * 100 + '%', top: layer.y * 100 + '%', width: layer.width * 100 + '%',
-                    height: layer.height * 100 + '%', backgroundColor: layer.kind === 'shape' ? layer.color : undefined }}>
+                    height: layer.height * 100 + '%', transform: layer.rotation ? 'rotate(' + layer.rotation + 'deg)' : undefined, backgroundColor: layer.kind === 'shape' ? layer.color : undefined }}>
                   {layer.kind === 'brand' && <img draggable={false} alt="" src={brandArtwork[layer.asset].src}/>}
                 </div>
-                const style = { ...textLayerStyle(layer, current), transform: 'scale(' + displayScale + ')',
+                const style = { ...textLayerStyle(layer, current), transform: 'scale(' + displayScale + ')' +
+                  (layer.rotation ? ' translate(50%, 50%) rotate(' + layer.rotation + 'deg) translate(-50%, -50%)' : ''),
                   transformOrigin: 'top left', outlineWidth: 1 / displayScale }
                 return editing === layer.id ? <textarea key={layer.id} ref={element => {
                   if (!element) return
@@ -1638,6 +1719,9 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
                     onKeyDown={event => { if (!busy && (event.key === 'Enter' || event.key === 'F2')) { setSelectedId(layer.id); setEditing(layer.id) } }}
                     onPointerDown={event => canvasLayerPointer(event, 'start', layer)}>{layer.text}</div>
               })}
+              {raster?.paintedRegions?.map((points, index) => <img key={'painted-' + index} aria-hidden="true"
+                className="if-painted-layer" draggable={false} src={raster.raster.url} alt=""
+                style={{...imageStyle, clipPath:'polygon(' + points.map(point => (point.x * 100) + '% ' + (point.y * 100) + '%').join(',') + ')'}}/>)}
               {watermark && <span className="if-watermark" style={{
                 right: watermark.inset, bottom: watermark.inset,
                 maxWidth: `calc(100% - ${watermark.inset * 2}px)`,
@@ -1650,7 +1734,20 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
               }}>{!commentPending && <><i/><i/><i/><i/></>}</div>}
             </div>
             {raster && selectedId === raster.id && layerMenuAllowed &&
-              <div className="if-selected-layer-bounds" aria-hidden="true" data-selected-layer-outline={raster.id} style={imageStyle}/>}
+              <div className="if-text-bounds" role="group" aria-label={t('调整图片图层大小', 'Resize image layer')}
+                data-selected-layer-outline={raster.id} style={imageStyle}>
+                {overlayHandles.map(handle => <button key={handle} type="button" className="if-text-handle"
+                  data-text-resize-handle={handle} aria-label={t(overlayResizeLabels[handle][0], overlayResizeLabels[handle][1])}
+                  onPointerDown={event => startImageResize(event, handle)}
+                  onKeyDown={event => {
+                    const dx = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
+                    const dy = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0
+                    if (!dx && !dy) return
+                    event.preventDefault()
+                    const step = event.shiftKey ? 24 : 4
+                    replaceLayers([resizeImageLayer(raster, current, handle, dx * step, dy * step)])
+                  }}/>)}
+              </div>}
             {selectionBox && <>
               <div className="if-group-bounds" role={groupBox ? 'group' : undefined}
                 aria-label={groupBox ? t('调整编组大小', 'Resize group') : undefined}
@@ -1673,7 +1770,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
             </>}
             {resizableOverlay && <div className="if-text-bounds" role="group" aria-label={t('调整品牌图层大小', 'Resize brand layer')}
               style={{ left: resizableOverlay.x * 100 + '%', top: resizableOverlay.y * 100 + '%',
-                width: resizableOverlay.width * 100 + '%', height: resizableOverlay.height * 100 + '%' }}>
+                width: resizableOverlay.width * 100 + '%', height: resizableOverlay.height * 100 + '%', transform: resizableOverlay.rotation ? 'rotate(' + resizableOverlay.rotation + 'deg)' : undefined }}>
               {overlayHandles.map(handle => <button key={handle} type="button" className="if-text-handle" data-text-resize-handle={handle}
                 aria-label={t(overlayResizeLabels[handle][0], overlayResizeLabels[handle][1])} onPointerDown={event => canvasLayerPointer(event, 'start', resizableOverlay, handle)}
                 onKeyDown={event => {
@@ -1686,7 +1783,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
                 }}/>)}
             </div>}
             {resizableText && textBoxHeight > 0 && <div className="if-text-bounds" role="group" aria-label={t('调整文字图层大小', 'Resize text layer')}
-              style={{ left: resizableText.x * 100 + '%', top: resizableText.y * 100 + '%', width: resizableText.width * 100 + '%', height: textBoxHeight }}>
+              style={{ left: resizableText.x * 100 + '%', top: resizableText.y * 100 + '%', width: resizableText.width * 100 + '%', height: textBoxHeight, transform: resizableText.rotation ? 'rotate(' + resizableText.rotation + 'deg)' : undefined }}>
               {textResizeHandles.map(handle => <button key={handle} type="button" className="if-text-handle" data-text-resize-handle={handle}
                 aria-label={t(...textResizeLabels[handle])} onPointerDown={event => canvasLayerPointer(event, 'start', resizableText, handle)}
                 onKeyDown={event => {

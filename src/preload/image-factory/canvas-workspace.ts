@@ -325,7 +325,7 @@ export class CanvasWorkspace {
       ...(scene.originalSize && { originalSize: scene.originalSize }),
       ...(scene.aiWatermark && { aiWatermark: scene.aiWatermark }),
       ...(entry.editedInSession && { editedInSession: entry.editedInSession }),
-      layers: scene.layers.filter(layer => layer.kind !== 'text' || layer.text.trim()).map(layer => layer.kind === 'image' ? { kind: 'image', id: layer.id, assetId: layer.assetId, mediaType: layer.mediaType } : layer),
+      layers: scene.layers.filter(layer => layer.kind !== 'text' || layer.text.trim()).map(layer => layer.kind === 'image' ? { kind: 'image', id: layer.id, assetId: layer.assetId, mediaType: layer.mediaType, frame: layer.frame, rotation: layer.rotation, paintedRegions: layer.paintedRegions } : layer),
     }
     entry.assetId = asset?.assetId
     entry.dirty = false
