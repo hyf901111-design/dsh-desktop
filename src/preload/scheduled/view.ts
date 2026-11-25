@@ -129,7 +129,17 @@ export class ScheduledTaskView {
     this.document.defaultView?.addEventListener(factoryCatalogChanged, () => {
       if (this.menu?.hasAttribute('data-sidebar-more')) this.closeMenu()
     })
-    this.document.addEventListener('pointerdown', this.outside, true)
+    const win = this.document.defaultView
+    const eventRoot = win ?? this.document
+    for (const type of ['pointerdown', 'click', 'focusin']) {
+      eventRoot.addEventListener(type, this.outside, true)
+    }
+    win?.addEventListener('blur', () => {
+      const menu = this.menu
+      if (menu) win.setTimeout(() => {
+        if (this.menu === menu && this.document.activeElement?.localName === 'iframe') this.closeMenu()
+      }, 0)
+    })
     this.document.addEventListener('sherlock:workspace-pointerdown', () => this.closeMenu())
     this.document.addEventListener('keydown', this.keyboard)
     this.document.addEventListener('click', this.navigateAway, true)
@@ -171,12 +181,9 @@ export class ScheduledTaskView {
       this.close()
   }
   private outside = (e: Event) => {
-    if (
-      this.menu &&
-      !this.menu.contains(e.target as Node) &&
-      !this.menuAnchor?.contains(e.target as Node)
-    )
-      this.closeMenu()
+    if (!this.menu) return
+    const path = e.composedPath()
+    if (!path.includes(this.menu) && !(this.menuAnchor && path.includes(this.menuAnchor))) this.closeMenu()
   }
   private keyboard = (e: KeyboardEvent) => {
     if (this.root && e.key === 'Enter' && (e.target as Element)?.closest?.('[data-dsh-sidebar-root] [role=row][aria-selected], [data-dsh-sidebar-root] [class*="_sessionRow"]')) this.close()

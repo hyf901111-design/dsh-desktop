@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { Window } from 'happy-dom'
-import { defaultNavigationShortcuts, normalizeNavigationShortcuts, replaceNavigationShortcut } from '../src/shared/navigation-shortcuts'
+import { defaultNavigationShortcuts, filterFactoryShortcuts, normalizeNavigationShortcuts, replaceNavigationShortcut, type FactoryAppId } from '../src/shared/navigation-shortcuts'
 import { listFactoryApps, setFactoryProfile, writeFactoryApp } from '../src/preload/app-factory/catalog'
 import { mountSessionWorkspaceViewShortcuts, mountWorkspaceViewCustomization } from '../src/preload/workspace-view-shortcuts'
 import { mountHomeAppShortcuts, navigationAppIcon } from '../src/preload/home-app-shortcuts'
@@ -73,6 +73,24 @@ it('packs the top bar to the left and moves other apps when a label is inserted'
     .toEqual(['spreadsheet', 'knowledge', 'browser', 'note'])
   expect(replaceNavigationShortcut(full, 'top', 1, null).top).toEqual(['note', 'knowledge', 'browser', null])
   expect(replaceNavigationShortcut(full, 'top', 1, 'spreadsheet')).toBe(full)
+})
+
+it('puts published apps into each requested top slot, including gaps and later moves', () => {
+  const first: FactoryAppId = 'factory-app-12345678-0000-4000-8000-000000000001'
+  const second: FactoryAppId = 'factory-app-12345678-0000-4000-8000-000000000002'
+  const empty = normalizeNavigationShortcuts({top: []})
+  for (const index of [0, 1, 2, 3]) {
+    const assigned = replaceNavigationShortcut(empty, 'top', index, first)
+    expect(assigned.top[index]).toBe(first)
+    expect(normalizeNavigationShortcuts(JSON.parse(JSON.stringify(assigned)))).toEqual(assigned)
+  }
+  const last = replaceNavigationShortcut(empty, 'top', 3, first)
+  const pair = replaceNavigationShortcut(last, 'top', 1, second)
+  expect(pair.top).toEqual([null, second, null, first])
+  expect(replaceNavigationShortcut(pair, 'top', 0, first).top).toEqual([first, second, null, null])
+  expect(filterFactoryShortcuts(pair, app => app === first).top).toEqual(last.top)
+  expect(replaceNavigationShortcut(pair, 'top', 1, null).top).toEqual(last.top)
+  expect(replaceNavigationShortcut(pair, 'top', 1, 'research').top).toEqual([null, 'research', second, first])
 })
 
 it('renders six editable sidebar positions and retains hidden top preferences', async () => {
@@ -259,6 +277,107 @@ it('publishes into the home tray, both slot pickers and account-scoped storage',
     editor(); top(); nav.dispose(); home()
     bounds.mockRestore()
     setFactoryProfile(null, owner)
+    await win.happyDOM.abort()
+  }
+})
+
+it('reuses one native mode switcher on published apps and preserves the owning conversation', async () => {
+  const win = new Window({url: 'https://odyssey.test/'})
+  const doc = win.document as unknown as Document
+  const w = doc.defaultView!
+  const first = 'factory-app-12345678-0000-4000-8000-000000000001'
+  const second = 'factory-app-12345678-0000-4000-8000-000000000002'
+  const icon = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="5"/></svg>')
+  doc.body.innerHTML = `<aside data-dsh-sidebar-root><div class="hHd-Xa_newSessionGroup"></div></aside>
+    <main class="pI_x6G_centerCol"><div class="wSkVaW_root" hidden><header data-srb-session-header data-ework-notes-session="old"><div data-srb-tabs></div></header></div>
+    <article class="wSkVaW_root" data-odyssey-page="home"></article></main>
+    <section><header class="workspace-app-topbar" id="published"><div class="workspace-app-title"></div><button id="manage">管理</button></header></section>`
+  const header = doc.querySelector<HTMLElement>('#published')!
+  const resident = doc.querySelector<HTMLElement>('article')!
+  const button = (selector: string) => doc.querySelector<HTMLButtonElement>(selector)!
+  const mode = (id: string) => button(`[data-workspace-native-view="${id}"]`)
+  const notifySurface = () => doc.dispatchEvent(new w.Event('sherlock:workspace-surface-change'))
+  const enter = (id: string) => {
+    doc.body.dataset.workspaceSurface = 'app-factory'
+    doc.body.dataset.appFactoryAppId = id
+    header.dataset.workspaceAppView = id
+    notifySurface()
+  }
+  const reveal = () => {
+    delete doc.body.dataset.workspaceSurface
+    delete doc.body.dataset.appFactoryAppId
+    delete header.dataset.workspaceAppView
+    notifySurface()
+  }
+  const open = vi.fn((app: string, _signal: AbortSignal, _sessionId?: string) => {
+    if (app === first || app === second) enter(app)
+    else reveal()
+  })
+  setFactoryProfile('published-modes', w)
+  writeFactoryApp({id:first, name:'报价', icon, description:''})
+  writeFactoryApp({id:second, name:'清单', icon, description:''})
+  let prefs = normalizeNavigationShortcuts({top:[first, null, 'research', second]})
+  const nav = mountNavigationShortcuts(doc, {read:() => prefs, save: next => {prefs = next; return true}, open})
+  const top = mountSessionWorkspaceViewShortcuts(doc, reveal, open)
+  const editor = mountWorkspaceViewCustomization(doc)
+  const bounds = vi.spyOn(w.HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new w.DOMRect(0, 0, 560, 32))
+  try {
+    const controls = doc.querySelector<HTMLElement>('[data-session-workspace-controls]')!
+    const toggle = button('.eb-workspace-toggle')
+    toggle.click()
+    mode(first).click()
+    await vi.waitFor(() => expect(header.querySelector('.eb-workspace-controls')).toBe(controls))
+    expect(header.firstElementChild?.nextElementSibling).toBe(controls)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(mode(first).getAttribute('aria-current')).toBe('true')
+    expect(open).toHaveBeenLastCalledWith(first, expect.anything(), undefined)
+    mode(first).click()
+    expect(open).toHaveBeenCalledTimes(1)
+    mode(second).click()
+    await vi.waitFor(() => expect(mode(second).getAttribute('aria-current')).toBe('true'))
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+
+    const edit = button('[data-workspace-view-customize]')
+    edit.click()
+    const storedSlot = button('[data-workspace-editor-slot="3"] > button')
+    expect(storedSlot.dataset.workspaceEditorApp).toBe(second)
+    storedSlot.click()
+    button('[data-workspace-editor-slot="1"] > button').click()
+    expect(prefs.top).toEqual([first, second, 'research', null])
+    edit.click()
+    writeFactoryApp({id:second, name:'更新后的清单', icon, description:''})
+    await vi.waitFor(() => expect(mode(second).getAttribute('aria-label')).toBe('切换到更新后的清单'))
+    controls.dispatchEvent(new w.KeyboardEvent('keydown', {key:'Escape', bubbles:true}))
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(controls.querySelector<HTMLElement>('nav')?.inert).toBe(true)
+    expect(doc.activeElement).toBe(toggle)
+    toggle.click()
+    mode('chat').click()
+    await vi.waitFor(() => expect(controls.parentElement?.classList.contains('workspace-home-topbar')).toBe(true))
+    expect(open).toHaveBeenLastCalledWith('new-chat', expect.anything(), undefined)
+
+    // A real session keeps its own native tabs through app -> app -> research.
+    resident.dataset.odysseyPage = 'conversation'
+    resident.innerHTML = `<header data-srb-session-header data-ework-notes-session="session-a"><div data-srb-tabs>
+      <button data-conversation-view-id="chat" aria-selected="true"></button><button data-conversation-view-id="research"></button></div></header>`
+    const research = vi.fn()
+    button('[data-conversation-view-id=research]').addEventListener('click', research)
+    await vi.waitFor(() => expect(controls.parentElement?.dataset.eworkNotesSession).toBe('session-a'))
+    if (toggle.getAttribute('aria-expanded') === 'false') toggle.click()
+    mode(first).click()
+    await vi.waitFor(() => expect(controls.parentElement).toBe(header))
+    expect(open).toHaveBeenLastCalledWith(first, expect.anything(), 'session-a')
+    mode(second).click()
+    await vi.waitFor(() => expect(mode(second).getAttribute('aria-current')).toBe('true'))
+    expect(open).toHaveBeenLastCalledWith(second, expect.anything(), 'session-a')
+    mode('research').click()
+    expect(research).toHaveBeenCalledOnce()
+    expect(doc.body.dataset.sessionWorkspaceSwitch).toBe('session-a')
+    expect(open.mock.calls.some(([app]) => app === 'research')).toBe(false)
+  } finally {
+    bounds.mockRestore()
+    editor(); top(); nav.dispose()
+    setFactoryProfile(null, w)
     await win.happyDOM.abort()
   }
 })

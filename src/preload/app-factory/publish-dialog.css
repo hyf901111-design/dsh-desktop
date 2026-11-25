@@ -26,6 +26,15 @@ dialog.af-publish {
 .af-publish form { display: grid; gap: 18px; padding: 24px; margin: 0; }
 .af-publish h2, .af-publish h3 { margin: 0; color: inherit; }
 .af-publish h2 { font-size: 19px; font-weight: 600; letter-spacing: -.025em; }
+.af-details-heading, .af-listing-state > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.af-release-version { color: #b3b3ba; font-size: 12px; font-variant-numeric: tabular-nums; }
+.af-listing-state { padding-top: 14px; border-top: 1px solid var(--af-line); }
+.af-listing-state p { margin: 6px 0 0; font-size: 12px; color: #b3b3ba; }
+.af-publish button[role=switch] { display: flex; align-items: center; gap: 9px; height: 30px; padding: 2px 4px; font-size: 12px; }
+.af-listing-state i { position: relative; width: 28px; height: 16px; border-radius: 12px; background: #63636a; }
+.af-listing-state i::before { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #f1f1f3; }
+.af-listing-state [aria-checked=true] i { background: #e2e2e6; }
+.af-listing-state [aria-checked=true] i::before { left: 14px; background: #323235; }
 .af-publish h3, .af-publish label { font-size: 13px; font-weight: 500; }
 .af-publish label { display: grid; gap: 6px; min-width: 0; }
 .af-publish :is(input, textarea) {

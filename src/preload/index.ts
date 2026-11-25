@@ -579,19 +579,22 @@ function initializeUi(): void {
     void openSessionWorkspaceView(detail.sessionId, detail.view).catch(() => {})
   }
   document.addEventListener(sessionWorkspaceViewEvent, onSessionWorkspaceView)
-  const openNavigationApp = async (app: NavigationShortcut | 'app-factory', signal: AbortSignal, region?: NavigationRegion) => {
+  const openNavigationApp = async (app: NavigationShortcut | 'app-factory', signal: AbortSignal, region?: NavigationRegion, sessionId?: string) => {
     const request = ++workspaceViewRequest
     if (region !== 'top') {
       document.documentElement.removeAttribute(workspaceModeNavigationAttribute)
       clearWorkspaceViewsExpansion(document)
     }
-    delete document.body.dataset.sessionWorkspaceSwitch
-    const surface = workspaceSurfaceHost.current()?.surface
+    if (!sessionId) delete document.body.dataset.sessionWorkspaceSwitch
+    const origin = workspaceSurfaceHost.current()
+    const surface = origin?.surface
     const targetSurface = app === 'plugin' ? 'integrations' : app
     if (app === 'app-factory' || isFactoryAppId(app)) {
       await flushBeforeCreate()
-      if (signal.aborted || request !== workspaceViewRequest) return
+      if (signal.aborted || request !== workspaceViewRequest || workspaceSurfaceHost.current() !== origin ||
+          (sessionId && findWorkspaceSession(document)?.dataset.eworkNotesSession !== sessionId)) return
       if (isFactoryAppId(app) && !getFactoryApp(app)) throw new Error('找不到已发布应用')
+      if (sessionId) document.body.dataset.sessionWorkspaceSwitch = sessionId
       window.dispatchEvent(new CustomEvent('odyssey:open-app-factory', { detail: { appId: app === 'app-factory' ? undefined : app } }))
       return
     }
@@ -629,14 +632,16 @@ function initializeUi(): void {
     else await scheduledView.open()
   }
   const disposeSessionWorkspaceViews = mountSessionWorkspaceViewShortcuts(document,
-    () => workspaceSurfaceHost.revealConversation(), (app, signal) => openNavigationApp(app, signal, 'top'))
+    () => workspaceSurfaceHost.revealConversation(), (app, signal, sessionId) => openNavigationApp(app, signal, 'top', sessionId))
   const disposeHomeAppShortcuts = mountHomeAppShortcuts(document, openNavigationApp)
   const disposeWorkspaceContent = mountWorkspaceContentIndicators(document,
     (sessionId, views) => ipcRenderer.invoke('workspace-views:content', sessionId, views))
   setFactoryCatalogStorage({
     read: key => ipcRenderer.sendSync('app-factory:catalog-read', { key }),
     write: (key, app) => ipcRenderer.sendSync('app-factory:catalog-write', { key, app }) === true,
-    unpublish: (key, id) => ipcRenderer.sendSync('app-factory:catalog-unpublish', { key, id }) === true
+    saveListing: (key, app, expected) => ipcRenderer.sendSync('app-factory:catalog-save-listing', { key, app, expected }),
+    unpublish: (key, id) => ipcRenderer.sendSync('app-factory:catalog-unpublish', { key, id }) === true,
+    remove: (key, id) => ipcRenderer.sendSync('app-factory:catalog-remove', { key, id }) === true
   })
   let shortcutProfile: string | undefined
   navigationShortcuts = mountNavigationShortcuts(document, {

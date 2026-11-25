@@ -7,7 +7,14 @@ export type AppFactoryObservation = { text: string; controls: { ref: string; lab
 
 // This function is serialized into the opaque frame. Only the parent can request
 // an observation or activate an existing control. The frame has no host API.
-function installPreviewControls() {
+function installPreviewControls(nonce: string) {
+  // Pointer events stay inside the sandbox. Some canvas controls also keep the
+  // parent focused. Remove the bootstrap before app markup can read its nonce.
+  document.currentScript?.remove()
+  const reportPointer = parent.postMessage.bind(parent, {channel:'odyssey:app-preview-pointer', nonce}, {targetOrigin:'*'})
+  window.addEventListener('pointerdown', event => {
+    if (event.isTrusted) reportPointer()
+  }, {capture:true, passive:true})
   const refs = new WeakMap<Element, string>()
   let serial = 0
   const visible = () => [...document.querySelectorAll<HTMLElement>('button, input, textarea, select, [role=button], [contenteditable=true], a[href]')]
@@ -65,23 +72,29 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   frame.referrerPolicy = 'no-referrer'
   frame.style.cssText = 'display:block;border:0;width:100%;height:100%;background:white'
   const policy = "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'"
-  const storageNonce=win.crypto.randomUUID()
+  const frameNonce=win.crypto.randomUUID()
   let storageState:Record<string,string>=Object.create(null), storageRevision=0
   for(const [key,value] of Object.entries(storage?.initial??{}))
     storageState=applyAppFactoryStorageChange(storageState,{op:'set',key,value})
   // Treat stored values as data even when they contain HTML/script delimiters.
   const serialized=JSON.stringify(Object.entries(storageState)).replace(/</g,'\\u003c').replace(/>/g,'\\u003e')
-  const storageBootstrap='('+installAppFactoryStorage.toString()+')('+serialized+','+JSON.stringify(storageNonce)+','+applyAppFactoryStorageChange.toString()+');'
+  const storageBootstrap='('+installAppFactoryStorage.toString()+')('+serialized+','+JSON.stringify(frameNonce)+','+applyAppFactoryStorageChange.toString()+');'
   // Keep the policy, isolated storage, and control listener ahead of all app-authored markup.
-  frame.srcdoc = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"><script>'+storageBootstrap+'('+installPreviewControls.toString()+')()<\/script>' + html
+  frame.srcdoc = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"><script>'+storageBootstrap+'('+installPreviewControls.toString()+')('+JSON.stringify(frameNonce)+')<\/script>' + html
   const pending = new Map<string, {resolve:(value:AppFactoryObservation)=>void; reject:(err:Error)=>void}>()
   let loaded = false, disposed = false
   const loadedPromise = new Promise<void>(resolve => frame.addEventListener('load', () => {loaded = true; resolve()}, {once:true}))
   function receive(event: MessageEvent) {
     if (disposed || event.source !== frame.contentWindow || event.origin !== 'null') return
+    if (event.data?.channel === 'odyssey:app-preview-pointer') {
+      if (event.data.nonce === frameNonce && frame.isConnected) {
+        doc.dispatchEvent(new win.Event('sherlock:workspace-pointerdown'))
+      }
+      return
+    }
     if (event.data?.channel==='odyssey:app-storage') {
       const {nonce,revision,delta}=event.data
-      if (!storage || nonce!==storageNonce || !Number.isSafeInteger(revision) || revision!==storageRevision+1) return
+      if (!storage || nonce!==frameNonce || !Number.isSafeInteger(revision) || revision!==storageRevision+1) return
       let change:AppFactoryStorageChange
       if (delta?.op==='clear') change={op:'clear'}
       else if ((delta?.op==='set'||delta?.op==='remove') && typeof delta.key==='string' && delta.key.length<=256) {

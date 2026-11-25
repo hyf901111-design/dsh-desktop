@@ -27,6 +27,24 @@ export function showFactoryPublish(
   submit: (details: FactoryPublishDetails) => Promise<void>,
   generate: (description: string) => Promise<string>
 ): () => void {
+  return showAppDetails(host, initial, details => submit(details), generate)
+}
+
+type ListingState = { listed: boolean; releaseNumber: number }
+
+export function showFactoryManagement(
+  host: HTMLElement, initial: FactoryPublishDetails, state: ListingState,
+  save: (details: FactoryPublishDetails, listed: boolean) => Promise<void>,
+  generate: (description: string) => Promise<string>
+): () => void {
+  return showAppDetails(host, initial, save, generate, state)
+}
+
+function showAppDetails(
+  host: HTMLElement, initial: FactoryPublishDetails,
+  submit: (details: FactoryPublishDetails, listed: boolean) => Promise<void>,
+  generate: (description: string) => Promise<string>, listing?: ListingState
+): () => void {
   const doc = host.ownerDocument
   const win = doc.defaultView!
   const previousFocus = doc.activeElement instanceof win.HTMLElement ? doc.activeElement : null
@@ -42,9 +60,11 @@ export function showFactoryPublish(
   style.textContent = styles
   const dialog = doc.createElement('dialog')
   dialog.className = 'af-publish'
-  dialog.setAttribute('aria-label', '发布应用')
+  const title = listing ? '应用管理' : '发布应用'
+  const action = listing ? '保存' : '发布'
+  dialog.setAttribute('aria-label', title)
   dialog.innerHTML = `<form novalidate>
-    <h2>发布应用</h2>
+    <header class="af-details-heading"><h2>${title}</h2>${listing ? '<span class="af-release-version"></span>' : ''}</header>
     <div class="af-publish-identity"><div class="af-publish-avatar" aria-label="应用图标预览"><i></i></div>
     <label>应用名称<input name="name" required maxlength="128" autocomplete="off" placeholder="给应用起个名字"></label></div>
     <label>应用说明<textarea name="description" required maxlength="4096" rows="2" placeholder="这个应用可以做什么？"></textarea></label>
@@ -55,8 +75,13 @@ export function showFactoryPublish(
       <div class="af-publish-generator" hidden><label>图标描述<input name="iconPrompt" maxlength="512" autocomplete="off" placeholder="描述想要的图形，例如一艘帆船"></label>
       <button type="button" data-action="generate">生成图标</button></div>
     </section>
+    ${listing ? `<section class="af-listing-state">
+      <div><h3>上架状态</h3><button type="button" role="switch" aria-label="上架状态" data-action="listing">
+        <span></span><i aria-hidden="true"></i></button></div>
+      <p hidden>下架后将移除首页、顶栏和侧栏入口，项目和应用数据会保留。</p>
+    </section>` : ''}
     <p class="af-publish-error" role="alert" hidden></p>
-    <footer><button type="button" data-action="cancel">取消</button><button class="af-publish-primary" type="submit">发布</button></footer>
+    <footer><button type="button" data-action="cancel">取消</button><button class="af-publish-primary" type="submit">${action}</button></footer>
   </form>`
   const form = dialog.querySelector('form')!
   const name = form.elements.namedItem('name') as HTMLInputElement
@@ -70,13 +95,28 @@ export function showFactoryPublish(
   const cancel = dialog.querySelector<HTMLButtonElement>('[data-action=cancel]')!
   const error = dialog.querySelector<HTMLElement>('[role=alert]')!
   const sources = [...dialog.querySelectorAll<HTMLButtonElement>('[data-source]')]
+  const listingSwitch = dialog.querySelector<HTMLButtonElement>('[data-action=listing]')
   let current = normalizeFactoryIcon(initial.icon, win) ?? defaultFactoryIcon()
+  let listed = listing?.listed ?? true
   let generation = 0
   let generating = false
   let publishing = false
   let closed = false
   name.value = initial.name
   description.value = initial.description
+  if (listing && listingSwitch) {
+    const version = dialog.querySelector<HTMLElement>('.af-release-version')!
+    version.textContent = 'v' + listing.releaseNumber
+    version.title = '发布版本 ' + version.textContent
+    const hint = dialog.querySelector<HTMLElement>('.af-listing-state p')!
+    const syncListing = () => {
+      listingSwitch.setAttribute('aria-checked', String(listed))
+      listingSwitch.querySelector('span')!.textContent = listed ? '已上架' : '已下架'
+      hint.hidden = listed || !listing.listed
+    }
+    listingSwitch.onclick = () => { listed = !listed; syncListing() }
+    syncListing()
+  }
 
   function message(text = '') {
     error.textContent = text
@@ -107,7 +147,8 @@ export function showFactoryPublish(
     cancel.disabled = publishing
     generateButton.disabled = generating || publishing
     generateButton.textContent = generating ? '正在生成…' : '生成图标'
-    publish.textContent = publishing ? '正在发布…' : '发布'
+    if (listingSwitch) listingSwitch.disabled = publishing
+    publish.textContent = publishing ? (listing ? '正在保存…' : '正在发布…') : action
     for (const control of [name, description, prompt, ...sources, ...palette.querySelectorAll('button')]) control.disabled = publishing
     form.setAttribute('aria-busy', String(publishing || generating))
   }
@@ -172,13 +213,13 @@ export function showFactoryPublish(
     updateButtons()
     message()
     try {
-      await submit({name: title, description: summary, icon: current})
+      await submit({name: title, description: summary, icon: current}, listed)
       close()
     } catch (reason) {
       if (!closed) {
         publishing = false
         updateButtons()
-        message(reason instanceof Error ? reason.message : '发布失败，请重试。')
+        message(reason instanceof Error ? reason.message : action + '失败，请重试。')
         publish.focus()
       }
     }
