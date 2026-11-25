@@ -76,6 +76,41 @@
         ],
         "risks": [],
         "generatedAt": "2026-11-25T08:46:57.837864+00:00"
+      },
+      "merged": {
+        "mergeCommit": "64afea33c1e28ee3b4c65cd5ef289d9302ce06f2",
+        "verificationCommit": "64afea33c1e28ee3b4c65cd5ef289d9302ce06f2",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/image-factory-layer-gesture.test.ts",
+              "test/image-factory-canvas-workspace.test.ts",
+              "test/image-factory-canvases.test.ts",
+              "test/image-factory-native.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/image-factory-layer-gesture.test.ts test/image-factory-canvas-workspace.test.ts test/image-factory-canvases.test.ts test/image-factory-native.test.js",
+            "verifiedCommit": "64afea33c1e28ee3b4c65cd5ef289d9302ce06f2",
+            "completedAt": "2026-11-25T08:47:38.176Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "64afea33c1e28ee3b4c65cd5ef289d9302ce06f2",
+            "completedAt": "2026-11-25T08:47:38.176Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-25T08:47:38.176Z"
       }
     }
   ],
