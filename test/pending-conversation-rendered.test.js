@@ -178,14 +178,14 @@ it('provides a home drag region before the session header is mounted', async () 
   expect((await drag()).content).toBe('none')
  } finally { await page.close() }
 })
-it.each(['home','right'])('works without a project through the %s composer', async surface => {
+it.each(['home','right','app-factory'])('works without a project through the %s composer', async surface => {
  const page=await browser.newPage({viewport:{width:1180,height:800}})
  page.setDefaultTimeout(4000)
  try {
   await page.setContent('<style>'+css+'body{margin:0}#app{height:100vh;width:790px}#right{position:fixed;right:10px;top:10px;bottom:10px;width:340px}#right>.t8lSSG_workbench{height:100%}</style><div id="app" class="pI_x6G_centerCol"></div><aside id="right" class="t8lSSG_panel"><div id="right-body" class="t8lSSG_panelBody"></div></aside>')
   await page.evaluate(value=>window.pendingInput={...value,recentWorkspaceId:'A'},input)
   await page.addScriptTag({content:script})
-  if(surface==='right')await page.evaluate(()=>window.pendingFixture.openSurface('browser'))
+  if(surface!=='home')await page.evaluate(mode=>window.pendingFixture.openSurface(mode==='right'?'browser':'app-factory'),surface)
   const bar=page.locator((surface==='home'?'#app':'#right')+' [data-odyssey-composer-workspace]')
   const field=bar.locator('..').locator('textarea')
   const folder=bar.locator('.pXSMma_workspace')

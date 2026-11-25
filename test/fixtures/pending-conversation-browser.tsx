@@ -138,15 +138,15 @@ if (data.realImageTabs) {
   saveProject:async()=>{},save:async()=>({})
  })
 }
-for (const name of ['browser','image-factory','knowledge'] as const) {
+for (const name of ['browser','image-factory','knowledge','app-factory'] as const) {
  if (name==='image-factory' && images) continue
  const surface=document.createElement('section')
  surface.innerHTML='<button type="button">返回工作区</button>'
  surface.firstElementChild!.addEventListener('click',()=>surfaces.back())
  surfaces.register(name,surface)
 }
-const openSurface=(name:'browser'|'image-factory'|'knowledge')=>name==='image-factory'&&images?images.open():surfaces.open(name)
-window.pendingFixture={sidebarWorkspace,imageFactory,openViaRail(name:'browser'|'image-factory'|'knowledge'){
+const openSurface=(name:'browser'|'image-factory'|'knowledge'|'app-factory')=>name==='image-factory'&&images?images.open():surfaces.open(name)
+window.pendingFixture={sidebarWorkspace,imageFactory,openViaRail(name:'browser'|'image-factory'|'knowledge'|'app-factory'){
  document.dispatchEvent(new CustomEvent('sherlock:sidebar-launch-workspace-app',{detail:name}))
  openSurface(name)
 },openSurface,events,initialized,record,right,real,controller,openExisting(id:string){current.current=id;active.set(id)},

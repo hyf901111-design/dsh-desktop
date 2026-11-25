@@ -417,7 +417,7 @@ ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').
   ()=>imageFactoryActive && eworkImageFactory?.getSnapshot().switchingWorkspace===true,
   ()=>false
  );
- const browserAppActive=['browser','knowledge','image-factory'].includes(composerApp);
+ const browserAppActive=['browser','knowledge','image-factory','app-factory'].includes(composerApp);
  const pendingConversation=sessionId===undefined&&!subagentPanel&&!!eworkPendingConversation;
  const pendingRight=pendingConversation&&browserAppActive;`)}
 
@@ -437,7 +437,7 @@ ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').
  replace('const inert = sessionId === void 0 || hero && chipTitle === void 0;', 'const inert = imageTaskCreating || (sessionId === undefined ? !pendingConversation || pendingChatState?.workspaceId === undefined : hero && chipTitle === undefined && !cwd);')
  const inputRow='const inputBar = renderSlot("conversation.composer.bar", {';
  replace(inputRow,`const rightProjectMode=browserAppActive?composerApp:activeView??'chat';
- const locksRightProject=['notes','spreadsheet','research','presentation','image-factory'].includes(rightProjectMode);
+ const locksRightProject=['notes','spreadsheet','research','presentation','image-factory','app-factory'].includes(rightProjectMode);
  const rightProjectLocked=locksRightProject&&directoryLocked;
  const canChooseRightProject=sidebarMode&&!subagentPanel&&!rightProjectLocked&&(pendingConversation||conversationVacant);
  const sessionScopedWorkspace=sessionId!==undefined&&document.body.dataset.sessionWorkspaceSwitch===sessionId;
