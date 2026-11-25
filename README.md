@@ -1,18 +1,96 @@
 # EWork Odyssey
 
-English · [简体中文](README.zh.md)
+English · [简体中文](README.zh.md) · [Install on Mac](#install-and-update-on-mac)
 
-EWork Odyssey is an **AI work OS** that runs on your Mac. The workspace on the left keeps project conversations and files together. The application in the center is yours to edit. The conversation on the right lets you ask AI to work on the object in front of you. A research question can start with a source in the browser, move to a board to compare evidence, then to a workbook to check the numbers and a deck to present them. The project retains the question and its materials. You choose which sheet or slide the assistant should reference.
+EWork Odyssey is an **AI work OS for financial institutions**. Its shared execution environment, or **Harness**, brings project files, conversations, models, tools, and editable applications into one place. An analyst can start with a question, open a filing, check the numbers in a workbook, record a judgment, and carry it into a report or presentation.
+
+![Themed conversation home screen in dark mode, with a workspace selector, composer, and nine application shortcuts](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/home.png)
+
+## Why a financial institution needs its own Harness
+
+Before an investment committee meeting, an analyst is asked to explain a company's earnings growth. A model can read a filing. For this meeting it also needs to know the reporting period, how the team treats exceptional items, what the analyst concluded last quarter, and what the committee needs to decide. **Models will change. The institution still needs its sources, definitions, and reasoning.** Odyssey is designed to keep that context available for review and reuse as the work proceeds.
+
+**The institution-level Harness holds the common ground for a task.** A workspace identifies the project and its files. Conversations record the question, references, decisions, and deliverables. Models provide reasoning, while plugins, MCP connections, and skills supply tools and working methods. An analyst can bring the latest disclosure and last quarter's working papers into a conversation, specify a cutoff date and accounting basis, then decide which findings are sound enough to retain.
+
+**Each vertical application has its own Harness for the work it handles.** What object is in scope? Which actions apply to it? Where can a person inspect the result? Research understands securities, data widgets, and links between them. Spreadsheets work with sheets, cells, and selections. Presentations work with slides, text, and charts. The same finding can become an evidence card on a board, a paragraph in a note, or speaker notes for a selected slide.
+
+**Switching modes carries the task forward and changes the active object.** Move from Research to Spreadsheets in the same conversation and the earlier discussion and files are still available. Reference the current worksheet to check a number. In Presentation, reference the current slide instead. To resume work in a different conversation, find a collected artifact in the knowledge library and choose what to bring along. People still review the evidence and decide which methods are ready to share with a team.
 
 ## Start with the built-in stock research board
 
-On first launch, open **Boards → Personal boards → 自选研究看板** (Watchlist Research Board). The board comes with five stocks and two indices. Scan the market indices at the top, then select a row in the watchlist to change the quote panel. Here, XCMG is selected, with daily candles, trading volume, and moving averages visible beside the list.
+On first launch, open **Boards → Personal boards → 自选研究看板** (Watchlist Research Board). Five stocks and two indices are already in the watchlist. Read the market indices across the top, then select a security to compare daily candles, volume, and moving averages. XCMG is selected below. You can change the list to match your coverage, rearrange the widgets, or delete the example board.
 
-![Built-in watchlist board in the macOS client showing its sidebar entry, market indices, seven watchlist entries, and XCMG daily candles](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@27287ffd1c707513fcaa3e1174a5d6e66aeb922e/docs/odyssey/watchlist.png)
+![The built-in watchlist board with market indices, seven watchlist entries, and XCMG daily candles](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/watchlist.png)
 
-The watchlist links to quotes, news, and company announcements. Selecting a different stock changes the linked views. Open an announcement to read its source, add your own symbols, rearrange the board, or delete the example. The figures in the screenshot reflect the time of capture. Each market widget provides its source and refresh status.
+The board shows how a research Harness organizes evidence around a security. Select China Yangtze Power and the linked quote, news, and company filings follow the selection. Open a filing to check the original disclosure. The source and retrieval time under each widget help you establish what was known at the time. Prices pictured here are snapshots.
 
-![With China Yangtze Power selected, quotes, news, and company filings follow the same stock and show their data sources](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@27287ffd1c707513fcaa3e1174a5d6e66aeb922e/docs/odyssey/watchlist-sources.png)
+![Quotes, news, and company filings for China Yangtze Power, with source and retrieval information](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/watchlist-sources.png)
+
+## How the applications support a project
+
+### Conversations and workspace files
+
+Choose a workspace and drag a file from the Files panel or knowledge library into the composer. Specify the comparison, the calculation basis, and the deliverable you need. The fictional channel review below compares three channels in one table and ends with cards for an editable Excel workbook and PowerPoint deck. Returning to the conversation brings up both the files and the question that led to them.
+
+![Quarterly channel review with the question, comparison, and two deliverable cards](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/conversation.png)
+
+### Browser
+
+Keep source documents in separate browser tabs while the project conversation stays on the right. Bookmark a recurring disclosure site and use recent visits or downloads to find material again. For example, while preparing working papers, check the publication date and reporting period against the original filing and note which passage supports the argument. You can return to the same source when a later disclosure changes the comparison.
+
+![Dark browser workspace with tabs, bookmarks, recent visits, and the side conversation](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/browser.png)
+
+### Knowledge library
+
+The library makes a delivered file available for another task. Browse collected research, notes, spreadsheets, images, or favorites. Project entries show the workspace or source conversation. For next month's channel report, find the prior workbook here, inspect its origin, then drag it into a new conversation. That preserves the distinction between selecting a useful source and assuming that every old conclusion still applies.
+
+![Collected workbooks and presentations with their workspace or source conversation](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/knowledge.png)
+
+### Spreadsheets
+
+Import an existing Excel workbook, edit cells, select a range, and discuss the current worksheet or selection. In the example, organic search rises from 320 to 440 orders while total orders rise from 800 to 960. The **75% is a share of additional orders**: 120 out of the 160 gained. The reviewer can check the rows and denominator before the figure appears in a presentation.
+
+![Quarterly orders, net growth, and share of new orders in the sheet beside the conversation](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/spreadsheet.png)
+
+### Notes and documents
+
+Notes retain the reasoning behind a result. Choose “Add to note” under a reply, then edit the table and prose, record sources, or identify an open question. In the channel review, the 120 additional orders are a checked fact. Whether the channel merits more spending is a question for the next review. The side conversation can reference the current note to help examine that argument, and the author decides what to revise.
+
+![Editable channel analysis in a note with the original conversation alongside it](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/notes.png)
+
+### Company research reports
+
+Open the guided research report under Explore to follow a report from brief to delivery. The built-in Tencent example establishes an as-of date, distinguishes disclosures from calculations and scenario assumptions, and organizes the financial analysis, valuation, risks, and follow-up questions. It delivers HTML and PDF versions for review against the underlying evidence and calculations. This dated, prerecorded example illustrates the workflow and its output.
+
+![Built-in Tencent research example showing completed tasks, report deliverables, and the PDF preview](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/report.png)
+
+### Presentations
+
+Choose “Open in Presentation” on a PPTX card to inspect and edit the deck slide by slide. Decide what the audience should remember, select the slide that makes that point, and reference it when asking for speaker notes. Text and charts can also be edited directly. The example slide emphasizes the 75% contribution. Its speaker notes can explain the denominator and why conversion rates still need checking.
+
+![Channel review with the current slide, thumbnails, and a draft request for speaker notes](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/presentation.png)
+
+### Images
+
+Use the image app to turn reviewed material into a poster, event backdrop, or long-form graphic. Choose a template in the right format and open it on the canvas to edit layers, text, and layout, or start from a prompt. A research conference can have a wide stage backdrop and a separate mobile graphic, each with its own editable composition. Saved work is available under My Images in the knowledge library.
+
+![Dark image gallery with templates, aspect ratios, and actions to use a design](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/image.png)
+
+### Plugins, MCP, and skills
+
+Extensions bring an institution's tools and methods into the workflow. The plugin manager shows what is installed and enabled. MCP connections expose external tools, while skills describe how a task should be performed and what it should deliver. For example, a research skill can specify the evidence a report needs, an enabled data tool can retrieve it, and a reviewer can check the definitions and findings before delivery.
+
+![Plugin manager showing enabled capabilities and the MCP and skills entries](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/plugins.png)
+
+### Scheduled tasks
+
+Give recurring work a workspace and a dedicated conversation, then set its frequency, time zone, notification condition, and permitted tools. A research team might schedule a weekday review of company announcements and ask for a notification when something important changes. The run history and output let a reviewer trace the reason for an alert. The local scheduler runs while the client is open.
+
+![Dark task editor with the target workspace, recurrence, notification conditions, and tool permissions](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/scheduled.png)
+
+## What carries into the next review
+
+After a report is delivered, a colleague needs to know what supported the conclusion and what evidence could change it. Project files, conversations, and editable outputs provide that starting point today. The longer-term aim is for institutions to turn reviewed methods into shared templates, skills, and workflows that future models can use within the appropriate permissions. A practical test comes with the next earnings release: can the team find the original evidence, apply the same definitions, and explain why its judgment changed?
 
 ## Install and update on Mac
 
@@ -31,56 +109,6 @@ brew upgrade --cask ework-odyssey
 ```
 
 The client also offers in-app updates. If you installed it manually, follow the [Homebrew migration guide](docs/sherlock-homebrew.md).
-
-## How the applications work together
-
-Choose a workspace on Home, start a conversation, or open an application directly. Two kinds of context travel through the work. A conversation records the question, decisions, and deliverables. The active application supplies the object you can work on now. In Research you can add a reply to the canvas. In Presentation you can add content to the deck. In Spreadsheets the side conversation can reference the current sheet.
-
-![The workspace selector, composer, and application shortcuts on the client home screen](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@27287ffd1c707513fcaa3e1174a5d6e66aeb922e/docs/odyssey/home.png)
-
-### Conversation and deliverables
-
-Drag a file from the Files panel or knowledge library into the composer to ask about that material. In this fictional quarterly review, the question is which channel contributed the most new orders. The reply compares three channels and ends with cards for the editable workbook and presentation.
-
-![Quarterly review with the original question, channel comparison, and Excel and PowerPoint deliverable cards](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@27287ffd1c707513fcaa3e1174a5d6e66aeb922e/docs/odyssey/conversation.png)
-
-### Browser and knowledge library
-
-Open source material in browser tabs, bookmark pages, check downloads, and revisit browsing history. The knowledge library collects project artifacts and lets you browse research boards, notes, sheets, and images. Below, the sheet shows its workspace, and the delivered files identify their source conversation.
-
-![New browser tab with the address bar, bookmarks, history, and side conversation](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@27287ffd1c707513fcaa3e1174a5d6e66aeb922e/docs/odyssey/browser.png)
-
-![Library listing of the channel workbook and deck with their workspace or source conversation](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@27287ffd1c707513fcaa3e1174a5d6e66aeb922e/docs/odyssey/knowledge.png)
-
-### Spreadsheets and notes
-
-Organic search rose from 320 to 440 orders. Total orders rose from 800 to 960. The **75% is a share of additional orders**: 120 out of 160. Open the sheet to compare the rows, edit a cell, or ask a follow-up that references the current worksheet.
-
-![Editable workbook comparing quarterly orders, net growth, and each channel’s contribution alongside the sheet-aware conversation](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@27287ffd1c707513fcaa3e1174a5d6e66aeb922e/docs/odyssey/spreadsheet.png)
-
-Use Notes to record the reasoning behind the figures. Choose “Add to note” under a reply, then add the question that still needs evidence, such as which search terms brought in the new visitors. The table and text are available to edit when you return.
-
-![Channel analysis added to a note, with the original conversation alongside it](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@27287ffd1c707513fcaa3e1174a5d6e66aeb922e/docs/odyssey/notes.png)
-
-### Presentations and images
-
-Choose “Open in Presentation” on a PPTX card to edit the deck slide by slide. The first slide here makes one point: organic search contributed 120 additional orders. Select it and reference the current slide in the conversation to draft speaker notes.
-
-![Two-slide channel review with the opening slide selected and a draft speaker-notes request on the right](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@27287ffd1c707513fcaa3e1174a5d6e66aeb922e/docs/odyssey/presentation.png)
-
-The image app offers templates for posters, event backdrops, and long-form graphics. Open a template to edit layers and text on the canvas, or start from a prompt. Saved work can be found under My Images in the knowledge library.
-
-![Image application gallery with templates in different formats and shortcuts to use them](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@27287ffd1c707513fcaa3e1174a5d6e66aeb922e/docs/odyssey/image.png)
-
-### Plugins and scheduled tasks
-
-Plugins lists installed and enabled capabilities, with sections for apps, MCP, and skills. The Computer Control entry shown here supports work that involves other desktop applications. The switch shows whether it is enabled.
-
-![Plugin manager showing the Computer Control switch and the apps, MCP, and skills sections](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@27287ffd1c707513fcaa3e1174a5d6e66aeb922e/docs/odyssey/plugins.png)
-
-Use scheduled tasks for recurring work, such as collecting new company announcements on weekdays in a dedicated project conversation. Choose the schedule, time zone, notifications, and permitted tools. The local scheduler runs while the client is open.
-
-![Task creation with the target workspace, schedule, notification conditions, and tool permissions](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@27287ffd1c707513fcaa3e1174a5d6e66aeb922e/docs/odyssey/scheduled.png)
 
 ## Local development
 
