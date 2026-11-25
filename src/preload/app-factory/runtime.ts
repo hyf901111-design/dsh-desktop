@@ -1,9 +1,69 @@
 import { installAppFactoryStorage } from './storage'
+import { installFactoryLegacyColors } from './legacy-theme'
+import nativeUi from './native-ui.css?raw'
 import { applyAppFactoryStorageChange, type AppFactoryStorage, type AppFactoryStorageChange } from '../../shared/app-factory-storage'
 export { applyAppFactoryStorageChange, type AppFactoryStorage, type AppFactoryStorageChange } from '../../shared/app-factory-storage'
 
 export type AppFactoryAction = { kind: 'click' | 'input' | 'select'; ref: string; value?: string }
 export type AppFactoryObservation = { text: string; controls: { ref: string; label: string; kind: string; value?: string; checked?: boolean; options?: {value:string; label:string}[] }[] }
+
+type FactoryTheme = 'light' | 'dark'
+
+function clientTheme(doc: Document): FactoryTheme {
+  const root = doc.documentElement
+  const explicit = root.dataset.odysseyTheme
+  if (explicit === 'dark' || explicit === 'light') return explicit
+  return doc.body.hasAttribute('data-ds-dark-theme') || root.dataset.theme === 'dark' || root.classList.contains('dark') ? 'dark' : 'light'
+}
+
+// Runs before authored scripts in the opaque document, including after the app reloads itself.
+function installPreviewTheme(initial: FactoryTheme) {
+  const root = document.documentElement
+  const marker = 'odyssey-app-theme:'
+  let theme: FactoryTheme = window.name === marker + 'dark' ? 'dark' : window.name === marker + 'light' ? 'light' : initial
+  let followsDarkClass = false
+  function usesDarkAncestor(rules: CSSRuleList): boolean {
+    for (const rule of rules) {
+      if (rule instanceof CSSStyleRule && /(?:^|[,(]\s*)(?:(?:html|:root)\.dark(?![\w-])|\.dark(?=[\s>]))/i.test(rule.selectorText)) return true
+      if (rule instanceof CSSGroupingRule && usesDarkAncestor(rule.cssRules)) return true
+    }
+    return false
+  }
+  function apply() {
+    if (root.dataset.odysseyTheme !== theme) root.dataset.odysseyTheme = theme
+    if (root.dataset.theme !== theme) root.dataset.theme = theme
+    if (root.hasAttribute('data-bs-theme') && root.dataset.bsTheme !== theme) root.dataset.bsTheme = theme
+    if (followsDarkClass) root.classList.toggle('dark', theme === 'dark')
+    // srcdoc itself is immutable during a theme change. The browsing context name survives reloads.
+    if (!window.name || window.name === marker + 'light' || window.name === marker + 'dark') window.name = marker + theme
+  }
+  const changed = () => document.dispatchEvent(new CustomEvent('odyssey:themechange', {bubbles:true, detail:{theme}}))
+  apply()
+  // Old dashboards initialize data-theme from their own defaults while parsing.
+  // Once startup finishes, their manual controls can continue to manage their own styles.
+  const startup = new MutationObserver(() => { startup.disconnect(); apply() })
+  startup.observe(root, {attributes:true, attributeFilter:['data-theme', 'data-bs-theme', 'data-odyssey-theme']})
+  window.addEventListener('load', () => {
+    setTimeout(() => { startup.disconnect(); apply() }, 0)
+  }, {once:true})
+  document.addEventListener('DOMContentLoaded', () => {
+    followsDarkClass = [...document.styleSheets].some(sheet => {
+      if ((sheet.ownerNode as Element | null)?.hasAttribute('data-odyssey-native-ui')) return false
+      try { return usesDarkAncestor(sheet.cssRules) } catch { return false }
+    })
+    apply()
+    changed()
+  }, {once:true})
+  window.addEventListener('message', event => {
+    const next = event.data?.theme
+    if (event.source !== parent || !event.isTrusted || event.data?.channel !== 'odyssey:app-theme' ||
+        (next !== 'light' && next !== 'dark')) return
+    const notify = theme !== next
+    theme = next
+    apply()
+    if (notify) changed()
+  })
+}
 
 // This function is serialized into the opaque frame. Only the parent can request
 // an observation or activate an existing control. The frame has no host API.
@@ -70,7 +130,9 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   // form-action 'none' still blocks navigation and all network submissions.
   frame.setAttribute('sandbox', 'allow-scripts allow-forms')
   frame.referrerPolicy = 'no-referrer'
-  frame.style.cssText = 'display:block;border:0;width:100%;height:100%;background:white'
+  frame.style.cssText = 'display:block;border:0;width:100%;height:100%;background-color:light-dark(#fff,#1e1e1e)'
+  let theme = clientTheme(doc)
+  frame.style.colorScheme = theme
   const policy = "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'"
   const frameNonce=win.crypto.randomUUID()
   let storageState:Record<string,string>=Object.create(null), storageRevision=0
@@ -79,10 +141,30 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   // Treat stored values as data even when they contain HTML/script delimiters.
   const serialized=JSON.stringify(Object.entries(storageState)).replace(/</g,'\\u003c').replace(/>/g,'\\u003e')
   const storageBootstrap='('+installAppFactoryStorage.toString()+')('+serialized+','+JSON.stringify(frameNonce)+','+applyAppFactoryStorageChange.toString()+');'
-  // Keep the policy, isolated storage, and control listener ahead of all app-authored markup.
-  frame.srcdoc = '<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"><script>'+storageBootstrap+'('+installPreviewControls.toString()+')('+JSON.stringify(frameNonce)+')<\/script>' + html
+  // Keep policy, native styles and sandbox listeners ahead of all app-authored markup.
+  const bootstrap = [
+    storageBootstrap,
+    '(' + installPreviewControls.toString() + ')(' + JSON.stringify(frameNonce) + ')',
+    '(' + installFactoryLegacyColors.toString() + ')()',
+    '(' + installPreviewTheme.toString() + ')(' + JSON.stringify(theme) + ')'
+  ].join(';').replace(/<\/script/gi, '<\\/script')
+  const bootstrapTheme = /data-bs-theme/i.test(html) ? ' data-bs-theme="' + theme + '"' : ''
+  frame.srcdoc = '<!doctype html><html data-odyssey-theme="' + theme + '" data-theme="' + theme + '"' + bootstrapTheme +
+    '><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="' + policy + '">' +
+    '<style data-odyssey-native-ui>' + nativeUi.replace(/<\/style/gi, '<\\/style') + '</style><script>' + bootstrap + '<\/script>' + html
   const pending = new Map<string, {resolve:(value:AppFactoryObservation)=>void; reject:(err:Error)=>void}>()
   let loaded = false, disposed = false
+  const sendTheme = () => frame.contentWindow?.postMessage({channel:'odyssey:app-theme', theme}, '*')
+  const themes = new win.MutationObserver(() => {
+    const next = clientTheme(doc)
+    if (theme === next) return
+    theme = next
+    frame.style.colorScheme = theme
+    sendTheme()
+  })
+  themes.observe(doc.documentElement, {attributes:true, attributeFilter:['data-odyssey-theme', 'data-theme', 'class']})
+  themes.observe(doc.body, {attributes:true, attributeFilter:['data-ds-dark-theme']})
+  frame.addEventListener('load', sendTheme)
   const loadedPromise = new Promise<void>(resolve => frame.addEventListener('load', () => {loaded = true; resolve()}, {once:true}))
   function receive(event: MessageEvent) {
     if (disposed || event.source !== frame.contentWindow || event.origin !== 'null') return
@@ -136,6 +218,8 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   }
   return {observe:() => invoke(), control:(action:AppFactoryAction) => invoke(action), dispose(){
     disposed = true
+    themes.disconnect()
+    frame.removeEventListener('load', sendTheme)
     win.removeEventListener('message', receive)
     for (const job of pending.values()) job.reject(Error('应用预览已关闭。'))
     frame.remove()

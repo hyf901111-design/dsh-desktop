@@ -41,3 +41,8 @@
 .od-app-factory .af-manage-button>i { width:18px;height:18px;background:currentColor;mask: center / contain no-repeat;pointer-events:none; }
 .od-app-factory .af-project-actions { margin-top:16px;padding-top:12px;border-top:1px solid #404046; }
 .od-app-factory .af-dialog .af-destructive {color:#f3a8a3}
+
+.od-app-factory[data-dark=false]:has(> .workspace-app-topbar) { color-scheme:light;background:#fff;color:#26282c; }
+.od-app-factory[data-dark=false] > .workspace-app-topbar { background:#fff;border-color:#dedee2; }
+.od-app-factory[data-dark=false] > .workspace-app-topbar .af-manage-button { color:#656970; }
+.od-app-factory[data-dark=false] > .workspace-app-topbar .af-manage-button:is(:hover,:focus-visible) { background:#ebebed;color:#26282c; }
