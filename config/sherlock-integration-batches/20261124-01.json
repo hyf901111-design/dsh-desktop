@@ -224,6 +224,111 @@
         ],
         "recordedAt": "2026-11-24T22:30:36.277Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "交付文件应用入口与工作区会话操作",
+        "branch": "codex/feat/app-context-actions-20261125",
+        "baseCommit": "98e10f41c958aaf3fa5f80285160d46d625d4486",
+        "tipCommit": "7618de626aca86a5f43c7d3604dfdea04870ec48",
+        "commits": [
+          {
+            "commit": "7618de626aca86a5f43c7d3604dfdea04870ec48",
+            "parents": [
+              "98e10f41c958aaf3fa5f80285160d46d625d4486"
+            ],
+            "subject": "让交付文件在对应应用中打开，按当前模式显示回复操作并完整展开会话菜单"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/deliverable-cards.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/presentation-reply-action.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/spreadsheet-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/native-file-menu.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-refinements.css"
+          },
+          {
+            "status": "M",
+            "path": "test/deliverable-cards.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-workspace-folder-menu.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/native-file-menu.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/pptx-annotation-delivery.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/presentation-reply-action.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/native-file-menu.test.ts",
+              "test/deliverable-cards.test.js",
+              "test/pptx-annotation-delivery.test.js",
+              "test/presentation-reply-action.test.js",
+              "test/figma-workspace-folder-menu.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "56 项聚焦用例通过。",
+            "verifiedCommit": "7618de626aca86a5f43c7d3604dfdea04870ec48",
+            "completedAt": "2026-11-25T02:49:45.185777+00:00",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过。",
+            "verifiedCommit": "7618de626aca86a5f43c7d3604dfdea04870ec48",
+            "completedAt": "2026-11-25T02:49:45.185777+00:00",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "组件级验证原生文件菜单回调、右侧不同应用模式按钮、会话菜单自适应高度。"
+        },
+        "acceptanceCriteria": [
+          "交付卡片原生菜单根据文件类型打开内置应用。",
+          "表格侧栏隐藏添加按钮，研究、笔记和演示绑定当前应用。",
+          "会话菜单按项目数量完整展开。"
+        ],
+        "risks": [
+          "文件编辑模式沿用已有导入和会话权限检查。"
+        ],
+        "generatedAt": "2026-11-25T02:49:45.185777+00:00"
+      }
     }
   ],
   "integrationChecks": [
@@ -245,6 +350,20 @@
         "test/workspace-session-archive-browser.test.js",
         "test/figma-workspace-folder-menu.test.ts",
         "test/sidebar-recent-sessions-browser.test.js"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--maxWorkers=1",
+        "test/native-file-menu.test.ts",
+        "test/deliverable-cards.test.js",
+        "test/pptx-annotation-delivery.test.js",
+        "test/presentation-reply-action.test.js",
+        "test/figma-workspace-folder-menu.test.ts"
       ],
       "timeoutMs": 240000
     }
