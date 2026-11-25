@@ -146,7 +146,16 @@ function subscribeEWorkModeLocale(notify){
  observer.observe(document.documentElement,{attributes:true,attributeFilter:['data-odyssey-locale']});
  return()=>observer.disconnect();
 }
+ function subscribePresentationReplyTarget(listener){
+   document.addEventListener('sherlock:presentation-reply-target',listener);
+   return ()=>document.removeEventListener('sherlock:presentation-reply-target',listener);
+ }
+function usePresentationDocument(sessionId){
+ const read=()=>document.body.dataset.eworkPresentationSession===sessionId && ['editable','readonly'].includes(document.body.dataset.eworkPresentationReply);
+ return react.useSyncExternalStore(subscribePresentationReplyTarget,read,read);
+}
 function EWorkModeWelcome({sessionId,mode}){
+ const hasPresentation=usePresentationDocument(sessionId);
  const language=react.useSyncExternalStore(subscribeEWorkModeLocale,eworkModeLocale,eworkModeLocale);
  const {heading,body,labels}=eworkModeWelcome[mode][language];
  const choose=index=>window.dispatchEvent(new CustomEvent('sherlock:mode-quick-prompt',{detail:{sessionId,mode,index}}));
@@ -155,19 +164,20 @@ function EWorkModeWelcome({sessionId,mode}){
   h('div',{className:'ew-sheet-welcome-content'},
   h('h2',null,heading[0],br(),heading[1]),
   h('p',null,body[0],br(),body[1]),
-  h('div',{className:'ew-sheet-welcome-actions'},labels.map((title,i)=>h('button',{key:i,type:'button','data-prompt':i,onClick:()=>choose(i)},
+  h('div',{className:'ew-sheet-welcome-actions'},(mode==='presentation'&&!hasPresentation?labels.slice(0,1):labels).map((title,i)=>h('button',{key:i,type:'button','data-prompt':i,onClick:()=>choose(i)},
    h('svg',{width:16,height:16,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.5,strokeLinejoin:'round','aria-hidden':true},
     h('path',{d:'M12 3l2.3 6.7L21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3L12 3z'})),
    h('span',null,title))))));
 }
-function EWorkSpreadsheetContextBadge({keyboard,input,disabled,presentation=false}){
+function EWorkSpreadsheetContextBadge({sessionId,keyboard,input,disabled,presentation=false}){
+ const hasPresentation=usePresentationDocument(sessionId);
  const language=react.useSyncExternalStore(subscribeEWorkModeLocale,eworkModeLocale,eworkModeLocale);
  const preference=presentation?eworkPresentationContextOptOut:eworkSheetContextOptOut;
  const [,update]=react.useReducer(n=>n+1,0),optOut=preference.has(keyboard);
  const [open,setOpen]=react.useState(false);
  const id=react.useId(),hasRange=input?.occurrences?.some(item=>item.source===(presentation?'presentation-reference':'spreadsheet-range'));
  react.useEffect(()=>{if(hasRange)setOpen(false)},[hasRange]);
- if(!keyboard||hasRange)return null;
+ if(!keyboard||hasRange||presentation&&!hasPresentation)return null;
  const [use,skip]=presentation?(language==='en'?['Use current slide','Skip current slide']:['参考当前幻灯片内容','不参考当前幻灯片内容']):language==='en'?['Use current workbook','Skip current workbook']:['参考当前表格内容','不参考当前表格内容'];
  const toggle=()=>{
   if(optOut)preference.delete(keyboard);
@@ -199,10 +209,6 @@ ${welcomeAnchor}`,'right pane welcome component')
    'composerPortal, react.createElement(WorkbenchReplyMode.Provider,{value: rightProjectMode},researchConversationPortal),',
    'scope sidebar reply actions to the visible app')
  change(replyAction,`const WorkbenchReplyMode=react.createContext(null);
- function subscribePresentationReplyTarget(listener){
-   document.addEventListener('sherlock:presentation-reply-target',listener);
-   return ()=>document.removeEventListener('sherlock:presentation-reply-target',listener);
- }
  `+addPresentationReplyDestination(replyAction),'insert the assistant reply on the current presentation slide')
  const inputBar='function InputBar({ subagentPanel=false,'
  change(inputBar,inputBar.replace('subagentPanel=false','eworkSpreadsheet=false, eworkPresentation=false, eworkNoteContext, subagentPanel=false'),'spreadsheet context composer input')
@@ -211,7 +217,7 @@ ${welcomeAnchor}`,'right pane welcome component')
  const canvasContext='researchCanvasWorkspace: research && sessionId !== void 0 ? researchWorkspace : void 0,'
  change(canvasContext,canvasContext.replace('research &&','research && !browserAppActive && !pendingRight && !subagentPanel &&'),'research context surface')
  const badge='researchCanvasWorkspace !== void 0 && (0, react_jsx_runtime.jsx)(ResearchCanvasContextBadge, { workspace: researchCanvasWorkspace, input, keyboard, t, disabled }, sessionId),'
- change(badge,"eworkNoteContext,\n "+badge+"\n (eworkSpreadsheet||eworkPresentation) && react.createElement(EWorkSpreadsheetContextBadge,{key:sessionId+String(eworkPresentation),keyboard,input,disabled,presentation:eworkPresentation}),",'spreadsheet context badge')
+ change(badge,"eworkNoteContext,\n "+badge+"\n (eworkSpreadsheet||eworkPresentation) && react.createElement(EWorkSpreadsheetContextBadge,{key:sessionId+String(eworkPresentation),sessionId,keyboard,input,disabled,presentation:eworkPresentation}),",'spreadsheet context badge')
  for(const [before,after] of [["notes:'新笔记',trajectory:", "notes:'新笔记',spreadsheet:'新表格',presentation:'新演示',trajectory:"],["notes:'New Note',trajectory:", "notes:'New Note',spreadsheet:'New Spreadsheet',presentation:'New Presentation',trajectory:"]]){
   const nativeTitle=source.split('/* browser-app-native:v1 */')[0]
   if(nativeTitle.split(before).length===2)change(before,after,'spreadsheet blank title '+before)

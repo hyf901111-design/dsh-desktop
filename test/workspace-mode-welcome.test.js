@@ -30,13 +30,16 @@ it('renders the shared welcome and fills the matching draft, and restores sheet 
       ${client.slice(effectStart, effectEnd)}'Workspace mode composer shortcuts');
       const root=createRoot(document.querySelector('#mount')),h=react.createElement;
       window.renderMode=(mode,selection)=>{
+        document.body.dataset.eworkPresentationSession=mode==='presentation'?sessionId:'';
+        document.body.dataset.eworkPresentationReply=selection==='deck'?'editable':'empty';
+        document.dispatchEvent(new CustomEvent('sherlock:presentation-reply-target'));
         if(mode==='notes')document.body.dataset.workspaceSurface='notes';else delete document.body.dataset.workspaceSurface;
         if(mode==='spreadsheet')document.body.dataset.eworkSpreadsheetSession=sessionId;else delete document.body.dataset.eworkSpreadsheetSession;
         document.querySelector('textarea').value=(mode==='notes'?notes:draft).draft;
         root.render(h(react.Fragment,null,
           h(EWorkModeWelcome,{sessionId,mode}),
-          mode==='spreadsheet'&&h('div',{'data-composer-card':''},
-            h(EWorkSpreadsheetContextBadge,{keyboard:shell,input:{occurrences:selection==='inline'?[{source:'spreadsheet-range'}]:[]}}),
+          ['spreadsheet','presentation'].includes(mode)&&h('div',{'data-composer-card':''},
+            h(EWorkSpreadsheetContextBadge,{sessionId,presentation:mode==='presentation',keyboard:shell,input:{occurrences:selection==='inline'?[{source:'spreadsheet-range'}]:[]}}),
             selection==='pending'&&h('span',{className:'ew-sheet-pending-reference'},'Sheet1!A1:B2'))));
       };
     ` },
@@ -53,6 +56,13 @@ it('renders the shared welcome and fills the matching draft, and restores sheet 
     await page.addStyleTag({ content: await readFile('src/preload/spreadsheet/view.css', 'utf8') })
     await page.addScriptTag({ content: output.outputFiles[0].text })
 
+    await page.evaluate(()=>window.renderMode('presentation'))
+    await page.locator('[data-mode-welcome=presentation] button').first().waitFor()
+    expect(await page.locator('[data-mode-welcome=presentation] button').count()).toBe(1)
+    expect(await page.locator('[data-sheet-context-anchor]').count()).toBe(0)
+    await page.evaluate(()=>window.renderMode('presentation','deck'))
+    await page.locator('[data-sheet-context-anchor]').waitFor()
+    expect(await page.locator('[data-mode-welcome=presentation] button').count()).toBe(3)
     const examples = {
       notes: ['整理会议纪要', '把资料整理成阅读笔记', '润色当前笔记'],
       research: ['搭建行业研究看板', '跟踪公司关键指标', '梳理投资逻辑与风险'],

@@ -454,7 +454,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
     async admit(sessionId: string, prompt: string, references: unknown, useSlide = true) {
       const e = current
       if (!e?.ready || e.sessionId !== sessionId) throw Error('演示尚未就绪。')
-      await flushEditor(e)
+      if (e.documentId) await flushEditor(e)
       if (current !== e) throw Error('演示页签已切换。')
       return request(e, 'admit', {
         documentId: e.documentId,

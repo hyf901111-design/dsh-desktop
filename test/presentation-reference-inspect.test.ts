@@ -58,3 +58,29 @@ it('inspects only admitted notes, elements and marked chart values from their re
     rmSync(directory,{force:true,recursive:true})
   }
 })
+
+it('opens a generated PPTX only in the same empty workspace revision and view', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'odyssey-empty-presentation-'))
+  const store = new PresentationStore(directory)
+  try {
+    const key = {owner:'owner', sessionId:'session'}
+    const handlers = new Map(), frame = {processId:1,routingId:2}
+    const window = {isDestroyed:()=>false,webContents:{mainFrame:frame,send:vi.fn()}}
+    let generation = 'first'
+    const host = installPresentation({store, canWrite:()=>true, getWindow:()=>window as any,
+      ipcMain:{handle:(name:string,handler:any)=>handlers.set(name,handler)} as any,
+      workspaceRoot:async()=>directory, visible:()=>({mode:'presentation',sessionId:key.sessionId,ownerAccountId:key.owner,generation})})
+    const prompt='制作季度汇报'
+    await handlers.get('presentation:request')({sender:window.webContents,senderFrame:frame},'admit',
+      {sessionId:key.sessionId,documentId:null,generation,prompt,references:[]})
+    expect(host.referenceSettings(key,prompt,undefined,true)).toEqual({mode:'presentation',referenceScope:'empty',revision:0})
+    generation='reopened'
+    expect(host.referenceSettings(key,prompt)).toEqual({})
+    await expect(host.handlers(key,()=>true,prompt).openPresentation!({revision:0,path:'final.pptx'},{} as any)).rejects.toThrow('页签')
+    generation='first'
+    store.save(key,0,blankDeck('用户另行打开的文稿'),true)
+    expect(host.referenceSettings(key,prompt)).toEqual({})
+    await expect(host.handlers(key,()=>true,prompt).openPresentation!({revision:0,path:'final.pptx'},{} as any)).rejects.toThrow('切换')
+    expect(window.webContents.send).not.toHaveBeenCalled()
+  } finally { store.close(); rmSync(directory,{recursive:true,force:true}) }
+})

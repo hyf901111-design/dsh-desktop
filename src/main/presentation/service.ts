@@ -22,7 +22,7 @@ type Reference = {
   quote?: string
   start?: number
 }
-type Admission = { documentId: string | null; slideId?: string; useSlide: boolean; references: Reference[] }
+type Admission = { generation: string; revision: number; documentId: string | null; slideId?: string; useSlide: boolean; references: Reference[] }
 const who = (key: Key) => JSON.stringify([key.owner, key.sessionId])
 const hash = (s: string) => createHash('sha256').update(s.trim()).digest('hex')
 export function installPresentation(options: {
@@ -239,7 +239,7 @@ export function installPresentation(options: {
         return true
       }
       if (action === 'admit') {
-        const deck = store.read(key).deck
+        const { deck, revision } = store.read(key)
         if (
           (deck?.id ?? null) !== input.documentId ||
           typeof input.prompt !== 'string' ||
@@ -270,6 +270,7 @@ export function installPresentation(options: {
         const map = admissions.get(owner) ?? new Map<string, Admission>()
         const prompt = canvasHumanText(input.prompt) ?? input.prompt
         map.set(hash(prompt), {
+          revision, generation,
           documentId: input.documentId,
           references: refs,
           slideId: input.slideId,
@@ -288,6 +289,11 @@ export function installPresentation(options: {
     referenceSettings(key: Key, instruction: string, digest?: string, includeContent = false) {
       const ref = admissionFor(key, instruction, digest)
       if (!ref) return {}
+      if (ref.documentId === null) {
+        const record = store.read(key)
+        if (record.deck || record.revision !== ref.revision || options.visible()?.generation !== ref.generation) return {}
+        return { mode: 'presentation', referenceScope: 'empty', revision: record.revision }
+      }
       const settings = { mode: 'presentation', referenceScope: ref.references.length ? 'selection' : ref.useSlide ? 'slide' : 'none' }
       if (!includeContent || settings.referenceScope !== 'slide') return settings
       const { revision, deck } = store.read(key)
@@ -387,7 +393,7 @@ export function installPresentation(options: {
       }
       const openPresentation: CapabilityHandler<'presentation.open'> = async (args, _context, signal) => {
         guard()
-        const { generation } = scope(key.sessionId, undefined, true)
+        const { generation } = scope(key.sessionId, admitted?.documentId === null ? admitted.generation : undefined, true)
         const root = await options.workspaceRoot?.(key.sessionId)
         if (!root || isAbsolute(args.path) || extname(args.path).toLowerCase() !== '.pptx')
           throw Error('请指定此会话工作目录内的 .pptx 相对路径。')
