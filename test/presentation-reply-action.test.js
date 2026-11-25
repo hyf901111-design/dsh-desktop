@@ -2,22 +2,29 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { expect, it, vi } from 'vitest'
 import { patchSpreadsheetClient, stripSpreadsheetClient } from '../scripts/lib/spreadsheet-client.mjs'
+import { createRequire } from 'node:module'
+import { stripComposerWorkspaceBar } from '../scripts/lib/patch-figma-final-shell.mjs'
 import { stripKnowledgeSharedResearch } from '../scripts/lib/knowledge-shared-research.mjs'
+
+const require = createRequire(import.meta.url)
+const { stripTurnModeConversation } = require('../scripts/lib/turn-client-mode.mjs')
 
 it('routes a native reply only to its active editable presentation and restores the canvas action on leaving', async () => {
   const resident = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
-  const base = stripSpreadsheetClient(stripKnowledgeSharedResearch(resident))
+  const base = stripSpreadsheetClient(stripKnowledgeSharedResearch(stripComposerWorkspaceBar(stripTurnModeConversation(resident))))
   const patched = patchSpreadsheetClient(base)
   expect(stripSpreadsheetClient(patched)).toBe(base)
   const source = patched.slice(patched.indexOf('function ResearchAssistantCanvasAction('), patched.indexOf('function registerResearchAssistantActions('))
   const dataset = { eworkPresentationSession: 'target', eworkPresentationReply: 'editable' }
   const insert = vi.fn().mockResolvedValue(undefined), canvas = vi.fn()
   const jsx = (_, props) => props
+  let pane = 'presentation', noteSession = null
   const context = {
-    react: { useSyncExternalStore: (_, get) => get(), useRef: () => ({current:false}), useState: value => [value,vi.fn()], createElement: (_, __, ...children) => children.at(-1) },
+    WorkbenchReplyMode: {},
+    react: { useContext: () => pane, useSyncExternalStore: (_, get) => get(), useRef: () => ({current:false}), useState: value => [value,vi.fn()], createElement: (_, __, ...children) => children.at(-1) },
     react_jsx_runtime: { jsx, jsxs: jsx },
     useWorkbenchLocale() {}, workbenchText: s => s, subscribePresentationReplyTarget() {},
-    eworkNoteActionDestination: { snapshot: () => null },
+    eworkNoteActionDestination: { snapshot: () => noteSession },
     _deepseek_ai_dsh_client_ui_primitives: {}, MessageIconActions_module_css_default: {},
     document: { body:{dataset}, documentElement:{dataset:{}} }, window:{dshDesktop:{presentationInsertReply:insert}}
   }
@@ -37,7 +44,19 @@ it('routes a native reply only to its active editable presentation and restores 
     expect(unavailable.disabled).toBe(true)
     unavailable.onClick()
   }
+  noteSession='target'
+  for(const mode of ['spreadsheet','knowledge','browser','image-factory']){
+    pane=mode
+    expect(render(props)).toBeNull()
+  }
+  pane='notes'
+  expect(action()['aria-label']).toBe('添加到笔记')
+  pane='research'
+  expect(action()['aria-label']).toBe('添加到画布')
+  pane='presentation'
   delete dataset.eworkPresentationSession
+  expect(render(props)).toBeNull()
+  pane='research'
   expect(action()['aria-label']).toBe('添加到画布')
   action().onClick()
   expect(canvas).toHaveBeenCalledOnce()

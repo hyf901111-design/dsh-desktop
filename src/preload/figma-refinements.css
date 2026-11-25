@@ -260,6 +260,7 @@ body [role=menu]:has([data-odyssey-workspace-folder-action],[data-odyssey-sessio
   border-radius:10px; background:rgb(255 255 255 / .97); border-color:#dfe0e3;
   box-shadow:0 8px 12px rgb(0 0 0 / .14);
 }
+body [role=menu]:has([data-odyssey-session-entry-action]) { height:auto; }
 body[data-ds-dark-theme] [role=menu]:has([data-odyssey-workspace-folder-action],[data-odyssey-session-entry-action]) { background:rgb(41 42 45 / .97); border-color:#444549; }
 body [role=menu]:has([data-odyssey-workspace-folder-action],[data-odyssey-session-entry-action]) > [role=presentation] { padding:0; display:flex; flex-direction:column; gap:0; }
 body [role=menu]:has([data-odyssey-workspace-folder-action],[data-odyssey-session-entry-action]) [role=menuitem] { width:100%; height:34px; min-height:34px; padding:7px 10px; color:#242424; font:400 13px/20px var(--odyssey-font-ui); }

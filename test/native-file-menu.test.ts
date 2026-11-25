@@ -9,6 +9,14 @@ describe('native file menu', () => {
     ;(items[1]!.click as Function)()
     expect(choose).toHaveBeenCalledExactlyOnceWith('finder')
   })
+  it('offers the editor alongside all six existing file-tree actions', () => {
+    const choose = vi.fn()
+    const actions = ['open-editor', 'open-new-tab', 'open-side', 'download', 'finder', 'relative', 'absolute']
+    const menu = buildNativeFileMenu(actions.map(id => ({ id, label:id })), choose)
+    expect(menu.map(item => item.id)).toEqual(actions)
+    ;(menu[0]!.click as Function)()
+    expect(choose).toHaveBeenCalledExactlyOnceWith('open-editor')
+  })
   it('returns default-app to the caller for delivery-card opening without running a file itself', () => {
     const choose = vi.fn()
     const items = buildNativeFileMenu([{ id: 'default-app', label: '使用默认应用打开', role: 'quit' }], choose)
@@ -21,7 +29,7 @@ describe('native file menu', () => {
   })
   it('does not admit unknown or duplicate actions, arbitrary roles or invalid inputs', () => {
     expect(buildNativeFileMenu(null, vi.fn())).toEqual([])
-    expect(buildNativeFileMenu(Array(7).fill({ id: 'finder', label: 'x' }), vi.fn())).toEqual([])
+    expect(buildNativeFileMenu(Array(8).fill({ id: 'finder', label: 'x' }), vi.fn())).toEqual([])
     const items = buildNativeFileMenu([{ id: 'quit', label: '退出', role: 'quit' }, { id: 'finder', label: '显示', disabled: true }, { id: 'finder', label: '重复' }], vi.fn())
     expect(items).toHaveLength(1)
     expect(items[0]).toMatchObject({ id: 'finder', enabled: false })

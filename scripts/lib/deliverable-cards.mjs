@@ -96,7 +96,7 @@ function DeliveryFileCard({path,sessionId,sessionTitle,openFile,openSystemFile,c
    }
    if(action==='absolute'){const copied=window.dshDesktop?.copyFilePath?(await window.dshDesktop.copyFilePath(path))?.ok===true:await _deliveryIcons.writeClipboard(path);if(copied!==true)throw Error(en?'Unable to copy the path. Please try again.':'路径复制失败，请重试。');tell(en?'Path copied':'路径已复制');return}
    if(canCheck&&window.dshDesktop?.researchFilesAvailable){const values=await window.dshDesktop.researchFilesAvailable([path]);if(!active())return;setAvailable(values[0]===true);if(values[0]!==true)throw Error(en?'File moved or not found.':'文件已移动或不存在，请确认后重试。')}
-   if(gate&&['open-side','default-app'].includes(action)){const value=await gate.inspect({sendingSessionId:sessionId,path},{signal:controller.signal,force:true});if(!active())return;setAnnotationState({owner,value});if(value.kind!=='ordinary'&&value.status!=='success')throw Error(pptxAnnotationDeliveryText(value,en))}
+   if(gate&&['open-side','open-editor','default-app'].includes(action)){const value=await gate.inspect({sendingSessionId:sessionId,path},{signal:controller.signal,force:true});if(!active())return;setAnnotationState({owner,value});if(value.kind!=='ordinary'&&value.status!=='success')throw Error(pptxAnnotationDeliveryText(value,en))}
    if(!active())return
    if(action==='open-side')await openFile(path)
    else if(action==='open-editor'&&editorMode)await window.dshDesktop.openFileInEditor(path,sessionId,editorMode)

@@ -87,7 +87,7 @@ async function nativeCard(f,paths,bridge=f.bridge,strict=false){
  window.__ModuleLoader__={load:value=>descriptor=value};window.sherlockPptAnnotations=bridge
  const modules=id=>id==='react'?React:id==='react/jsx-runtime'?jsx:id.includes('primitives')?new Proxy({},{get:()=>()=>React.createElement('svg')}):fake
  new Function('window','document',patchDeliverableCards(await readFile('node_modules/@deepseek-ai/dsh-client-ui-deliverables/lib/client.js','utf8')))(window,document);const delivery=descriptor.factory(modules);let slot;const system=[]
- delivery.apply({get:()=>({isLoopback:true,hostDescription:{},openPath:path=>system.push(path)}),conversationEvents:{register:()=>{}},locale:{register:()=>{},bind:()=>()=>''},effect:fn=>fn(),provide:()=>{},slots:{inject:(_key,fn)=>fn(),register:(entry,Component)=>{slot={...entry,Component}}}})
+ delivery.apply({get:key=>key==='sessions'?{list:{getSnapshot:()=>({byId:{}})}}:({isLoopback:true,hostDescription:{},openPath:path=>system.push(path)}),conversationEvents:{register:()=>{}},locale:{register:()=>{},bind:()=>()=>''},effect:fn=>fn(),provide:()=>{},slots:{inject:(_key,fn)=>fn(),register:(entry,Component)=>{slot={...entry,Component}}}})
  const source=patchDeliveryConversation(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')).replace('exports.apply = apply;','exports.apply = apply;exports.__Tail=TurnTailNodeView;')
  new Function('window','document',source)(window,document);const native=descriptor.factory(modules),opened=[],mount=document.querySelector('main'),root=createRoot(mount)
  cleanups.push(async()=>{await act(()=>root.unmount());dom.window.close();for(const[key,value]of previous){if(value)Object.defineProperty(globalThis,key,value);else delete globalThis[key]}globalThis.IS_REACT_ACT_ENVIRONMENT=priorAct})
@@ -116,9 +116,9 @@ it('does not let a deferred old-owner classification mark or open the new sessio
  expect(ui.opened).toEqual([]);expect(ui.mount.textContent).not.toContain('已核验');await ui.click(ui.mount.querySelector('.ew-delivery-open'));expect(ui.opened).toEqual([target])
 })
 it('also gates the native default-app menu while retaining candidate copy and folder actions',async()=>{
- const f=await setup(),target=await f.output(0,f.bytes);f.finish();const ui=await nativeCard(f,[target]),folders=[],copied=[];window.dshDesktop={showItemInFolder:async path=>folders.push(path),copyFilePath:async path=>{copied.push(path);return{ok:true}}};await ui.render();await ui.wait(()=>!!ui.mount.querySelector('[data-annotation-status=failed]'))
+ const f=await setup(),target=await f.output(0,f.bytes);f.finish();const ui=await nativeCard(f,[target]),folders=[],copied=[],edited=[];window.dshDesktop={openFileInEditor:async path=>edited.push(path),showItemInFolder:async path=>folders.push(path),copyFilePath:async path=>{copied.push(path);return{ok:true}}};await ui.render();await ui.wait(()=>!!ui.mount.querySelector('[data-annotation-status=failed]'))
  const choose=async text=>{await ui.click(ui.mount.querySelector('.ew-delivery-options'));await ui.click([...ui.mount.querySelectorAll('[role=menuitem]')].find(button=>button.textContent===text))}
- await choose('用默认应用打开');expect(ui.system).toEqual([]);await choose('在文件管理器中显示');expect(folders).toEqual([target]);await choose('复制文件路径');expect(copied).toEqual([target]);expect(ui.mount.querySelector('[data-annotation-status=failed]')).not.toBeNull()
+ await choose('在演示中打开');expect(edited).toEqual([]);await choose('用默认应用打开');expect(ui.system).toEqual([]);await choose('在文件管理器中显示');expect(folders).toEqual([target]);await choose('复制文件路径');expect(copied).toEqual([target]);expect(ui.mount.querySelector('[data-annotation-status=failed]')).not.toBeNull()
 })
 it('offers retry only for the same live frozen ticket and keeps the old failed candidate distinct from a new request',async()=>{
  const f=await setup(),target=await f.output(0,f.bytes);f.finish();const ui=await nativeCard(f,[target]);await ui.wait(()=>!!ui.mount.querySelector('[data-annotation-status=failed]'));expect(ui.mount.textContent).not.toContain('重新发送修改')

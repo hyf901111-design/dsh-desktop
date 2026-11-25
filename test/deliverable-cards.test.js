@@ -1,4 +1,5 @@
 import {afterAll, afterEach, beforeAll, expect, it, vi} from 'vitest'
+import {buildNativeFileMenu} from '../src/main/native-file-menu'
 import {JSDOM} from 'jsdom'
 import * as React from 'react'
 import * as jsx from 'react/jsx-runtime'
@@ -76,11 +77,16 @@ it.each([
  ['/work/附件.zip', undefined, undefined]
 ])('offers the compatible editor for %s on the OS menu', async (path, label, mode) => {
  const openFileInEditor=vi.fn(async()=>{})
- const showFileContextMenu=vi.fn(async items=>items.some(item=>item.id==='open-editor')?'open-editor':null)
+ let offered
+ const showFileContextMenu=vi.fn(async items=>{
+  let selected=null
+  offered=buildNativeFileMenu(items,id=>{selected=id}).find(item=>item.id==='open-editor')
+  offered?.click()
+  return selected
+ })
  window.dshDesktop={openFileInEditor,showFileContextMenu}
  const el=await render({matched:[path],sessionId:'origin'})
  await click(el.querySelector('.ew-delivery-options'))
- const offered=showFileContextMenu.mock.calls[0][0].find(item=>item.id==='open-editor')
  expect(offered?.label).toBe(label)
  if(mode)expect(openFileInEditor).toHaveBeenCalledExactlyOnceWith(path,'origin',mode)
  else expect(openFileInEditor).not.toHaveBeenCalled()

@@ -193,7 +193,13 @@ ${welcomeAnchor}`,'right pane welcome component')
  const replyEnd=source.indexOf('function registerResearchAssistantActions(',replyStart)
  if(replyStart<0||replyEnd<0)throw Error('Presentation reply action missing')
  const replyAction=source.slice(replyStart,replyEnd)
- change(replyAction,`function subscribePresentationReplyTarget(listener){
+ // The conversation is portalled into a resident sidebar. React context follows
+ // the portal when switching apps, even while an earlier editor is still mounted.
+ change('composerPortal, researchConversationPortal,',
+   'composerPortal, react.createElement(WorkbenchReplyMode.Provider,{value: rightProjectMode},researchConversationPortal),',
+   'scope sidebar reply actions to the visible app')
+ change(replyAction,`const WorkbenchReplyMode=react.createContext(null);
+ function subscribePresentationReplyTarget(listener){
    document.addEventListener('sherlock:presentation-reply-target',listener);
    return ()=>document.removeEventListener('sherlock:presentation-reply-target',listener);
  }
