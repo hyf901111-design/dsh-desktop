@@ -6,7 +6,7 @@ import {createPendingConversation,EWorkPendingInputBar,EWorkPendingHomeHeader,br
 import {initializeWorkspaceSession} from './sidebar-new-note.mjs'
 /** Keep the native session and view underneath a sequence of workspace apps. */
 export function installWorkspaceAppSessions({sessions,isBoardOnly,workspaceSession,viewFor,showError,doc=document}) {
- const apps=new Set(['browser','image-factory','knowledge'])
+ const apps=new Set(['browser','image-factory','knowledge','app-factory'])
  let origin, pendingBoard, revision=0
  const current=()=>sessions.list.getSnapshot().current
  const restore=({id,view})=>{
@@ -63,11 +63,18 @@ export function installWorkspaceAppSessions({sessions,isBoardOnly,workspaceSessi
    if(detail?.back&&previous)restore(previous)
   }
  }
+ const returnFromFactory=()=>{
+  if(doc.body.dataset.workspaceSurface!=='app-factory')return
+  doc.dispatchEvent(new doc.defaultView.Event('sherlock:sidebar-home-opened'))
+  if(current()!==undefined)sessions.clear()
+ }
+ doc.addEventListener('sherlock:app-factory-return-home',returnFromFactory)
  doc.addEventListener('sherlock:workspace-surface-change',surfaceChanged,true)
  doc.addEventListener('sherlock:knowledge-identity-changed',reset)
  return()=>{
   reset()
   offSelection?.()
+  doc.removeEventListener('sherlock:app-factory-return-home',returnFromFactory)
   doc.removeEventListener('sherlock:workspace-surface-change',surfaceChanged,true)
   doc.removeEventListener('sherlock:knowledge-identity-changed',reset)
  }

@@ -15,7 +15,20 @@ import {installKnowledgeSourceNavigation} from '../scripts/lib/knowledge-client.
 import {openKnowledgeSession} from '../src/preload/knowledge/session-directory'
 import {WorkspaceSurfaceHost} from '../src/preload/workspace-surface-host'
 
-it.each(['browser','image-factory','knowledge'])('keeps %s and other apps in the selected board file workspace until back', async app => {
+it('returns from a published application to the native home even without a sidebar home shortcut', () => {
+ const doc=new Window().document, host=new WorkspaceSurfaceHost(doc)
+ const sessions={list:{getSnapshot:()=>({current:'app-chat'})},clear:vi.fn()}
+ const dispose=installWorkspaceAppSessions({sessions,doc,isBoardOnly:()=>false,viewFor:()=>({getSnapshot:()=>({view:'chat'})})})
+ try {
+  host.register('app-factory',doc.createElement('section'))
+  host.open('app-factory')
+  doc.dispatchEvent(new doc.defaultView.Event('sherlock:app-factory-return-home'))
+  expect(sessions.clear).toHaveBeenCalledOnce()
+  expect(host.current()).toBeUndefined()
+ } finally {dispose();host.dispose()}
+})
+
+it.each(['browser','image-factory','knowledge','app-factory'])('keeps %s and other apps in the selected board file workspace until back', async app => {
  const win=new Window(), doc=win.document, host=new WorkspaceSurfaceHost(doc);
  let current='pinned-board';
  const sessions={list:{getSnapshot:()=>({current})},
@@ -24,7 +37,7 @@ it.each(['browser','image-factory','knowledge'])('keeps %s and other apps in the
  const dispose=installWorkspaceAppSessions({sessions,doc,workspaceSession,viewFor:()=>({getSnapshot:()=>({view:'research'})}),
   showError:vi.fn(),isBoardOnly:id=>id==='pinned-board'||id==='notification-board'});
  try {
-  for(const surface of ['browser','image-factory','knowledge'])host.register(surface,doc.createElement('div'));
+  for(const surface of ['browser','image-factory','knowledge','app-factory'])host.register(surface,doc.createElement('div'));
   host.open(app);
   expect(doc.body.dataset.boardWorkspacePending).toBe('true');
   await Promise.resolve();
