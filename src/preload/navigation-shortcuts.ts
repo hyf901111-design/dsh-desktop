@@ -1,9 +1,10 @@
 import {
-  isNavigationApp, isNavigationShortcut, sidebarShortcutCount, normalizeNavigationShortcuts, replaceNavigationShortcut,
-  type NavigationApp, type NavigationShortcut, type NavigationShortcuts
+  isNavigationApp, isNavigationShortcut, isFactoryAppId, sidebarShortcutCount, normalizeNavigationShortcuts, replaceNavigationShortcut,
+  type NavigationShortcut, type NavigationShortcuts
 } from '../shared/navigation-shortcuts'
 import { prepareBrowserOverlay } from './browser/overlay-preflight'
 import { navigationAppIcon } from './home-app-shortcuts'
+import { factoryCatalogChanged, getFactoryApp } from './app-factory/catalog'
 import styles from './navigation-shortcuts.css?raw'
 import { setWorkspaceViewPreferences, workspaceModeNavigationAttribute, workspaceViewsChanged } from './workspace-view-shortcuts'
 
@@ -42,7 +43,15 @@ type PointerHold = {
 
 export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   const win = doc.defaultView!
-  let value = normalizeNavigationShortcuts(bridge.read())
+  function read() {
+    const saved = normalizeNavigationShortcuts(bridge.read())
+    const available = (app: NavigationShortcut | null) => !isFactoryAppId(app) || !!getFactoryApp(app)
+    return normalizeNavigationShortcuts({
+      top: saved.top.map(app => available(app) ? app : null),
+      side: saved.side.filter(available)
+    })
+  }
+  let value = read()
   const style = doc.createElement('style')
   style.textContent = styles
   doc.head.append(style)
@@ -65,7 +74,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   let shown: NavigationShortcut[] = []
   let editableSlots: number[] = []
   let editing = false
-  let picked: NavigationApp | undefined
+  let picked: NavigationShortcut | undefined
   let pointer: PointerHold | undefined
   let consumeClick = false
   let hovering: HTMLButtonElement | null = null
@@ -77,7 +86,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   let frame = 0
   const deleteButtons = new Map<HTMLButtonElement, HTMLButtonElement>()
   const english = () => doc.documentElement.dataset.odysseyLocale === 'en'
-  const label = (app: NavigationShortcut) => presentation[app][english() ? 1 : 0]
+  const label = (app: NavigationShortcut) => isFactoryAppId(app) ? getFactoryApp(app)?.name ?? '' : presentation[app][english() ? 1 : 0]
   const setAttribute = (element: Element, name: string, next: string) => {
     if (element.getAttribute(name) !== next) element.setAttribute(name, next)
   }
@@ -118,6 +127,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   function currentShortcut(): NavigationShortcut | 'home' | undefined {
     if (doc.documentElement.hasAttribute(workspaceModeNavigationAttribute)) return
     const surface = doc.body.dataset.workspaceSurface
+    if (surface === 'app-factory' && isFactoryAppId(doc.body.dataset.appFactoryAppId)) return doc.body.dataset.appFactoryAppId
     if (surface === 'integrations') return 'plugin'
     if (surface === 'notes') return 'note'
     if (surface === 'shared-session') return 'knowledge'
@@ -157,9 +167,9 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
         setAttribute(button, 'aria-label', name)
         const mask = app ? navigationAppIcon(app) : ''
         if (button.style.getPropertyValue('--navigation-glyph') !== mask) button.style.setProperty('--navigation-glyph', mask)
-        if (app) setAttribute(button, 'aria-pressed', String(app === active))
+        if (app) setAttribute(button, 'aria-pressed', String(app === (editing ? picked : active)))
         else button.removeAttribute('aria-pressed')
-        setAttribute(button, 'tabindex', app ? '0' : '-1')
+        setAttribute(button, 'tabindex', app || editing ? '0' : '-1')
         if (!existing) rail.append(button)
       }
 
@@ -230,12 +240,13 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   function apply(button: HTMLButtonElement, app: NavigationShortcut | null) {
     update(replaceNavigationShortcut(value, 'side', Number(button.dataset.navigationSlot), app))
   }
-  function setEditing(active: boolean, selection?: NavigationApp) {
+  function setEditing(active: boolean, selection?: NavigationShortcut) {
     if (active) hideTooltip()
     editing = active
     picked = selection
     doc.body.toggleAttribute('data-navigation-editing', active)
     doc.body.toggleAttribute('data-navigation-picking', Boolean(selection))
+    sync()
     if (active && !frame) frame = win.requestAnimationFrame(positionDeletes)
     if (!active) {
       win.cancelAnimationFrame(frame)
@@ -440,6 +451,18 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       '[data-sidebar-more] button[role=menuitem]:not([data-st-menu-pin], :disabled)')) {
       doc.documentElement.removeAttribute(workspaceModeNavigationAttribute)
     }
+    const source = target.closest<HTMLButtonElement>(sourceSelector)?.dataset.homeApp
+    if (editing && source === 'app-factory') setEditing(false)
+    if (editing && isNavigationApp(source)) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      setEditing(true, source)
+      if (event.detail === 0) {
+        const destination = editableSlots.find(index => value.side[index] === null) ?? editableSlots[0]
+        if (destination !== undefined) (rail.children.item(destination) as HTMLButtonElement)?.focus()
+      }
+      return
+    }
     const button = targetAt(target)
     if (!button || button.hasAttribute('data-home-guide-entry-click')) return
     event.preventDefault()
@@ -448,11 +471,15 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       if (picked && canDrop(button, picked)) {
         apply(button, picked)
         setEditing(false)
+      } else if (event.detail === 0 && isNavigationShortcut(button.dataset.navigationApp)) {
+        setEditing(true, picked === button.dataset.navigationApp ? undefined : button.dataset.navigationApp)
       }
       return
     }
     const app = button.dataset.navigationApp
-    if (!isNavigationShortcut(app)) return
+    if (isNavigationShortcut(app)) openSidebar(app)
+  }
+  function openSidebar(app: NavigationShortcut) {
     if (pending?.app === app) return
     doc.documentElement.removeAttribute(workspaceModeNavigationAttribute)
     pending?.controller.abort()
@@ -480,6 +507,16 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       event.stopImmediatePropagation()
       if (menu) closeMenu(true)
       else { stopPointer(); setEditing(false) }
+      return
+    }
+    if (editing && !menu && targetAt(event.target as Element) &&
+        ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End'].includes(event.key)) {
+      const position = editableSlots.indexOf(Number((event.target as HTMLElement).dataset.navigationSlot))
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? editableSlots.length - 1 :
+        position + (['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 : -1)
+      const index = editableSlots[Math.max(0, Math.min(next, editableSlots.length - 1))]
+      if (index !== undefined) (rail.children.item(index) as HTMLButtonElement)?.focus()
+      event.preventDefault()
       return
     }
     if (menu && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
@@ -517,10 +554,14 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   const clearOpenStatus = () => { status.textContent = '' }
   doc.addEventListener('sherlock:sidebar-home-opened', clearOpenStatus, { signal: lifetime.signal })
   doc.addEventListener('sherlock:workspace-surface-change', clearOpenStatus, { signal: lifetime.signal })
+  win.addEventListener(factoryCatalogChanged, () => {
+    sync()
+    doc.dispatchEvent(new win.Event(workspaceViewsChanged))
+  }, { signal: lifetime.signal })
   const observer = new win.MutationObserver(sync)
   observer.observe(doc.documentElement, {
     subtree: true, childList: true, attributes: true,
-    attributeFilter: ['data-dsh-sidebar-wide', 'data-workspace-surface', 'data-odyssey-locale', 'data-odyssey-page',
+    attributeFilter: ['data-dsh-sidebar-wide', 'data-workspace-surface', 'data-app-factory-app-id', 'data-odyssey-locale', 'data-odyssey-page',
       'data-srb-selected-session', 'data-ework-notes-session', 'aria-selected', 'aria-hidden', 'hidden',
       workspaceModeNavigationAttribute]
   })
@@ -536,6 +577,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   return {
     sidebar: () => value.side,
     visibleSidebar: () => shown,
+    openSidebar,
     sidebarFull: () => freeSlot() === undefined,
     pinSidebar(app: NavigationShortcut) {
       if (value.side.includes(app) || (app === 'new-chat' && rail.closest(expandedGroupSelector))) return
@@ -549,7 +591,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       stopPointer()
       closeMenu()
       setEditing(false)
-      value = normalizeNavigationShortcuts(bridge.read())
+      value = read()
       sync()
       connectWorkspaceViews()
     },

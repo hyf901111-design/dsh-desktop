@@ -9,6 +9,9 @@
   align-items:center;
   gap:clamp(4px, 1.2%, 10px);
   height:95px;
+  overflow-x:auto;
+  scrollbar-width:thin;
+  scrollbar-color:color-mix(in srgb,currentColor 24%,transparent) transparent;
   color:#15181b;
   user-select:none;
   -webkit-app-region:no-drag;
@@ -50,7 +53,7 @@
 }
 .home-app-shortcut-tooltip {
   position:absolute;
-  top:52px;
+  top:calc(50% + 16px);
   left:50%;
   transform:translateX(-50%);
   box-sizing:border-box;
@@ -59,6 +62,9 @@
   background:rgb(24 26 34 / .96);
   color:#ebeef6;
   font:400 12px/18px 'Noto Sans SC',sans-serif;
+  max-width:min(260px, calc(100vw - 24px));
+  overflow:hidden;
+  text-overflow:ellipsis;
   white-space:nowrap;
   box-shadow:0 2px 8px rgb(0 0 0 / .2);
   visibility:hidden;
@@ -66,9 +72,11 @@
   z-index:2;
 }
 [data-home-app-shortcuts] > button:is(:hover,:focus-visible) .home-app-shortcut-tooltip { visibility:visible; }
+[data-home-app-shortcuts] > button:first-of-type .home-app-shortcut-tooltip { left:0; transform:none; }
+[data-home-app-shortcuts] > button:last-of-type .home-app-shortcut-tooltip { left:auto; right:0; transform:none; }
 .home-app-shortcuts-status {
   position:absolute;
-  top:100%;
+  bottom:0;
   left:0;
   margin:0;
   font:400 12px/18px 'Noto Sans SC',sans-serif;

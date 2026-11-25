@@ -1,7 +1,8 @@
 import {
-  defaultNavigationShortcuts, isTopNavigationApp, replaceNavigationShortcut, topNavigationApps, topShortcutCount,
+  defaultNavigationShortcuts, isFactoryAppId, isTopNavigationApp, replaceNavigationShortcut, topNavigationApps, topShortcutCount,
   type NavigationShortcuts, type TopNavigationApp
 } from '../shared/navigation-shortcuts'
+import { factoryCatalogChanged, getFactoryApp, getFactoryCatalogVersion, listFactoryApps } from './app-factory/catalog'
 import { prepareBrowserOverlay } from './browser/overlay-preflight'
 
 const nativeViews = [
@@ -80,6 +81,11 @@ export function navigateGlobalWorkspace(document: Document, view: string, reveal
 }
 
 export function navigateWorkspaceView(document: Document, sessionId: string, view: string, reveal: () => void) {
+  if (isFactoryAppId(view)) {
+    if (!getFactoryApp(view) || !canNavigateGlobalWorkspace(document)) return false
+    navigateGlobalWorkspace(document, view, reveal)
+    return true
+  }
   const header = findWorkspaceSession(document, sessionId)
   if (!header?.querySelector('[data-srb-tabs]')) return false
   if (sessionWorkspaceAppViews.some(([id]) => id === view)) {
@@ -106,14 +112,21 @@ export function navigateWorkspaceView(document: Document, sessionId: string, vie
 
 const viewForApp = { research: 'research', note: 'notes', spreadsheet: 'spreadsheet', presentation: 'presentation',
   browser: 'browser', 'image-factory': 'image-factory', knowledge: 'knowledge' } as const
-type WorkspaceView = typeof workspaceViews[number]
+type WorkspaceView = readonly [string, string, string]
+function viewForShortcut(app: TopNavigationApp): WorkspaceView | undefined {
+  if (isFactoryAppId(app)) {
+    const entry = getFactoryApp(app)
+    return entry && [entry.id, entry.name, entry.name]
+  }
+  return workspaceViews.find(([view]) => view === viewForApp[app])
+}
 type WorkspaceViewPreferences = {
   get(): NavigationShortcuts['top']
   replace(index: number, app: TopNavigationApp | null): boolean
 }
 export const workspaceViewsChanged = 'sherlock:workspace-view-shortcuts-changed'
 const preferences = new WeakMap<Document, WorkspaceViewPreferences>()
-const visibleViews = new WeakMap<NavigationShortcuts['top'], readonly WorkspaceView[]>()
+const visibleViews = new WeakMap<NavigationShortcuts['top'], { version: number; views: readonly WorkspaceView[] }>()
 
 export function setWorkspaceViewPreferences(document: Document, value: WorkspaceViewPreferences | undefined) {
   if (value) preferences.set(document, value)
@@ -123,11 +136,15 @@ export function setWorkspaceViewPreferences(document: Document, value: Workspace
 
 export function sessionWorkspaceViews(document: Document) {
   const slots = preferences.get(document)?.get() ?? defaultNavigationShortcuts.top
-  let views = visibleViews.get(slots)
-  if (!views) {
-    views = [nativeViews[0], ...slots.filter(isTopNavigationApp).map(app => workspaceViews.find(([view]) => view === viewForApp[app])!)]
-    visibleViews.set(slots, views)
+  const version = getFactoryCatalogVersion()
+  const cached = visibleViews.get(slots)
+  if (cached?.version === version) return cached.views
+  const views: WorkspaceView[] = [nativeViews[0]]
+  for (const app of slots) {
+    const view = isTopNavigationApp(app) && viewForShortcut(app)
+    if (view) views.push(view)
   }
+  visibleViews.set(slots, { version, views })
   return views
 }
 
@@ -178,7 +195,7 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
   let owner: HTMLElement | undefined, ownerId: string | undefined, expanded = false, frame = 0
   let ownerOnHome = false, openingHome: AbortController | undefined
   if (openHome) globalWorkspaceNavigation.set(document, view => {
-    const app = view === 'chat' ? 'new-chat' : topNavigationApps.find(candidate => viewForApp[candidate] === view)
+    const app = isFactoryAppId(view) ? view : view === 'chat' ? 'new-chat' : topNavigationApps.find(candidate => viewForApp[candidate] === view)
     if (!app) return
     openingHome?.abort()
     const request = new win.AbortController()
@@ -190,7 +207,7 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
     })
   })
   const english = () => document.documentElement.dataset.odysseyLocale === 'en'
-  const buttons = workspaceViews.map(([view, zh, en]) => {
+  function makeButton(view: string) {
     const button = document.createElement('button')
     button.type = 'button'
     button.dataset.workspaceNativeView = view
@@ -202,8 +219,8 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
       if (id) navigateWorkspaceView(document, id, view, reveal)
       else if (ownerOnHome) navigateGlobalWorkspace(document, view, reveal)
     })
-    return { view, zh, en, button }
-  })
+    return button
+  }
   function activeHeader() {
     const surface = document.body.dataset.workspaceSurface
     if (surface && surface !== 'notes') return undefined
@@ -264,24 +281,25 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
     if (controls.parentElement !== container) container.insertBefore(controls, onHome ? homeDragArea : null)
     const language = english() ? 'en' : 'zh'
     const native = session?.querySelector('[data-srb-tabs]')
-    const availability = buttons.map(({ view }) => Boolean(onHome && !id || (native && (
-      sessionWorkspaceAppViews.some(([appView]) => appView === view) || !!native.querySelector(`button[data-conversation-view-id="${view}"]:not(:disabled)`)))))
     const views = sessionWorkspaceViews(document)
-    const signature = [id, selected, language, ...availability, ...views.map(([view]) => view)].join(',')
+    const availability = views.map(([view]) => Boolean(isFactoryAppId(view) || onHome && !id || (native && (
+      sessionWorkspaceAppViews.some(([appView]) => appView === view) || !!native.querySelector(`button[data-conversation-view-id="${view}"]:not(:disabled)`)))))
+    const signature = JSON.stringify([id, selected, language, availability, views])
     if (updated === signature) return
     updated = signature
     if (onHome) homeLabel.textContent = language === 'en' ? 'New chat' : '新对话'
     expand(expanded)
-    labels.replaceChildren(...views.map(([view]) => buttons.find(row => row.view === view)!.button))
     labelWorkspaceCustomization(edit, english())
     nav.setAttribute('aria-label', language === 'en' ? 'Workspace views' : '工作区视图')
-    buttons.forEach(({ view, zh, en, button }, index) => {
+    labels.replaceChildren(...views.map(([view, zh, en], index) => {
+      const button = makeButton(view)
       const label = language === 'en' ? en : zh
       button.textContent = label
       button.setAttribute('aria-label', (language === 'en' ? 'Switch to ' : '切换到') + label)
       button.setAttribute('aria-current', String(selected === view))
       button.disabled = !availability[index]
-    })
+      return button
+    }))
   }
   const schedule = () => { if (!frame) frame = win.requestAnimationFrame(sync) }
   const observer = new win.MutationObserver(schedule)
@@ -355,7 +373,7 @@ export function mountWorkspaceViewCustomization(document: Document) {
     const status = document.createElement('p')
     status.setAttribute('role', 'status')
     status.className = 'workspace-view-settings-status'
-    const appName = (app: TopNavigationApp) => workspaceViews.find(([view]) => view === viewForApp[app])![en ? 2 : 1]
+    const appName = (app: TopNavigationApp) => viewForShortcut(app)?.[en ? 2 : 1] ?? ''
     let picked: TopNavigationApp | undefined
     let press: { id: number; app: TopNavigationApp; button: HTMLElement; x: number; y: number; offsetX: number; offsetY: number } | undefined
     let suppressClick = false
@@ -392,7 +410,7 @@ export function mountWorkspaceViewCustomization(document: Document) {
         button.setAttribute('aria-pressed', String(button.dataset.workspaceEditorApp === app))
       }
     }
-    const choices = topNavigationApps.map(app => {
+    const choices = [...topNavigationApps, ...listFactoryApps().map(app => app.id)].map(app => {
       const button = document.createElement('button')
       button.type = 'button'
       button.dataset.workspaceEditorApp = app
@@ -400,7 +418,10 @@ export function mountWorkspaceViewCustomization(document: Document) {
       label.textContent = appName(app)
       button.title = label.textContent
       button.append(label)
-      button.addEventListener('click', () => pick(picked === app ? undefined : app))
+      button.addEventListener('click', event => {
+        pick(picked === app ? undefined : app)
+        if (picked && event.detail === 0) (slotButtons.find(slot => !slot.dataset.workspaceEditorApp) ?? slotButtons[0])?.focus()
+      })
       return button
     })
     palette.append(...choices)
@@ -562,6 +583,14 @@ export function mountWorkspaceViewCustomization(document: Document) {
       panel.style.top = bar.bottom + 4 + 'px'
     }
     const keyDown = (event: KeyboardEvent) => {
+      const index = slotButtons.indexOf(event.target as HTMLButtonElement)
+      if (index !== -1 && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? slotButtons.length - 1 :
+          index + (event.key === 'ArrowRight' ? 1 : -1)
+        event.preventDefault()
+        slotButtons[Math.max(0, Math.min(next, slotButtons.length - 1))]?.focus()
+        return
+      }
       if (event.key !== 'Escape') return
       event.preventDefault()
       event.stopImmediatePropagation()
@@ -612,8 +641,11 @@ export function mountWorkspaceViewCustomization(document: Document) {
     slotButtons[0]?.focus({ preventScroll: true })
     void prepareBrowserOverlay(document, panel)
   }
+  const onCatalogChange = () => closeEditor?.()
+  win.addEventListener(factoryCatalogChanged, onCatalogChange)
   document.addEventListener('click', onClick)
   return () => {
+    win.removeEventListener(factoryCatalogChanged, onCatalogChange)
     document.removeEventListener('click', onClick)
     closeEditor?.()
   }

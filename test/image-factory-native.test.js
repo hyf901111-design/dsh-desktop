@@ -1266,3 +1266,16 @@ it('sends a template brief without layer chips with every admitted layer and its
     await f.win.happyDOM.abort()
   }
 })
+
+it('sends the app board admission and actual board images through the original native session', async () => {
+  const f=fixture()
+  try {
+    const id='cf2653c1-4316-4f19-98ab-f817636e9240'
+    const image={ type:'image', name:'白板照片', mediaType:'image/jpeg',data:'YWJj' }
+    f.doc.body.dataset.workspaceSurface='app-factory'
+    f.win.dshDesktop={appFactoryPrepare:vi.fn(async()=>({id,images:[image]}))}
+    await f.binding.prompt(f.session,[{type:'text',text:'根据白板生成应用'}],'queue')
+    expect(f.win.dshDesktop.appFactoryPrepare).toHaveBeenCalledWith(f.session.sessionId,'根据白板生成应用')
+    expect(f.session.prompt).toHaveBeenCalledWith([{type:'text',text:'根据白板生成应用\n<odyssey-app-turn id="'+id+'"/>'},image],'queue')
+  } finally {f.binding.dispose();await f.win.happyDOM.abort()}
+})

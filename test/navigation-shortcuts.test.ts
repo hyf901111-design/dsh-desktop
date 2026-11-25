@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { Window } from 'happy-dom'
 import { defaultNavigationShortcuts, normalizeNavigationShortcuts, replaceNavigationShortcut } from '../src/shared/navigation-shortcuts'
-import { navigationAppIcon } from '../src/preload/home-app-shortcuts'
+import { listFactoryApps, setFactoryProfile, writeFactoryApp } from '../src/preload/app-factory/catalog'
+import { mountSessionWorkspaceViewShortcuts, mountWorkspaceViewCustomization } from '../src/preload/workspace-view-shortcuts'
+import { mountHomeAppShortcuts, navigationAppIcon } from '../src/preload/home-app-shortcuts'
 import { mountNavigationShortcuts } from '../src/preload/navigation-shortcuts'
 import { registerNavigationShortcutPreferences } from '../src/main/navigation-shortcut-preferences'
 import type { TrustedWindowEvent } from '../src/main/ipc-trust'
@@ -195,4 +197,68 @@ it('restores the presentation shortcut independently in the sidebar and four con
   expect(restored.top).toEqual(['research', 'note', 'spreadsheet', 'presentation'])
   expect(restored.side[1]).toBe('presentation')
   expect(navigationAppIcon('presentation')).not.toBe(navigationAppIcon('spreadsheet'))
+})
+
+it('publishes into the home tray, both slot pickers and account-scoped storage', async () => {
+  const win = new Window({url: 'https://odyssey.test/'})
+  const doc = win.document as unknown as Document
+  const owner = doc.defaultView!
+  // The top bar editor places its chooser below the rendered slot strip.
+  const bounds = vi.spyOn(owner.HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new owner.DOMRect(0, 0, 600, 32))
+  doc.body.innerHTML = `<div class="pI_x6G_centerCol"><main class="wSkVaW_root" data-odyssey-page="home">
+    <div class="wSkVaW_composerHero"><div class="uV2eYG_card"></div></div></main></div>
+    <aside data-dsh-sidebar-root data-dsh-sidebar-wide="false"><div class="hHd-Xa_newSessionGroup"></div></aside>`
+  const id = 'factory-app-45dd3841-6402-42e5-b35c-01868e8c34ce'
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/></svg>'
+  const published = { id, name: '我的工具', description: '本地测试', icon: 'data:image/svg+xml,' + encodeURIComponent(svg) }
+  const open = vi.fn()
+  let saved = normalizeNavigationShortcuts({ side: [], top: [] })
+  setFactoryProfile('account-one', owner)
+  const home = mountHomeAppShortcuts(doc, open)
+  const nav = mountNavigationShortcuts(doc, { read: () => saved, save: next => { saved = next; return true }, open })
+  const top = mountSessionWorkspaceViewShortcuts(doc, () => {}, open)
+  const editor = mountWorkspaceViewCustomization(doc)
+  const factoryButton = () => doc.querySelector<HTMLButtonElement>(`[data-home-app="${id}"]`)!
+  try {
+    expect(doc.querySelector('[data-home-app-shortcuts] button:last-of-type')?.getAttribute('aria-label')).toBe('应用工厂')
+    writeFactoryApp(published)
+    const homeButton = factoryButton()
+    expect(homeButton.getAttribute('aria-label')).toBe(published.name)
+    expect(homeButton.nextElementSibling?.getAttribute('data-home-app')).toBe('app-factory')
+    expect(homeButton.style.getPropertyValue('--home-app-icon')).toContain('data:image/svg+xml,')
+    homeButton.click()
+    await Promise.resolve()
+    expect(open).toHaveBeenCalledWith(id, expect.anything())
+
+    nav.pinSidebar(id)
+    expect(doc.querySelector(`[data-navigation-app="${id}"]`)?.getAttribute('aria-label')).toBe(published.name)
+    doc.querySelector<HTMLButtonElement>('.eb-workspace-toggle')!.click()
+    doc.querySelector<HTMLButtonElement>('[data-workspace-view-customize]')!.click()
+    doc.querySelector<HTMLButtonElement>(`.workspace-view-palette [data-workspace-editor-app="${id}"]`)!.click()
+    doc.querySelector<HTMLButtonElement>('[data-workspace-editor-slot="0"] > button')!.click()
+    expect(saved.top[0]).toBe(id)
+    expect(normalizeNavigationShortcuts(saved).side[0]).toBe(id)
+    await vi.waitFor(() => expect(doc.querySelector(`[data-workspace-native-view="${id}"]`)?.textContent).toBe(published.name))
+    writeFactoryApp({ ...published, name: '更新名称' })
+    expect(listFactoryApps()).toHaveLength(1)
+    expect(factoryButton().getAttribute('aria-label')).toBe('更新名称')
+    doc.querySelector<HTMLButtonElement>(`[data-workspace-native-view="${id}"]`)!.click()
+    await Promise.resolve()
+    expect(open.mock.calls.filter(([app]) => app === id)).toHaveLength(2)
+
+    const malformed = { ...published, id: 'factory-app-invalid' }
+    expect(() => writeFactoryApp(malformed)).toThrow()
+    expect(normalizeNavigationShortcuts({ top: [malformed.id], side: [malformed.id] }).top[0]).toBeNull()
+    expect(() => writeFactoryApp({ ...published, icon: 'data:image/svg+xml,' + encodeURIComponent(svg.replace('<path', '<path onload="alert(1)"')) })).toThrow()
+    setFactoryProfile('account-two', owner)
+    expect(factoryButton()).toBeNull()
+    setFactoryProfile('account-one', owner)
+    expect(factoryButton().getAttribute('aria-label')).toBe('更新名称')
+  } finally {
+    editor(); top(); nav.dispose(); home()
+    bounds.mockRestore()
+    setFactoryProfile(null, owner)
+    await win.happyDOM.abort()
+  }
 })

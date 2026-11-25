@@ -127,7 +127,7 @@ it('keeps each shortcut painted on first hover while new icon requests are pendi
       const filename = new URL(route.request().url()).pathname.slice(1)
       await route.fulfill({ path: resolve('build/brand', filename), contentType: 'image/svg+xml' })
     })
-    const apps = ['browser', 'plugin', 'scheduled', 'research', 'note']
+    const apps = ['browser', 'plugin', 'scheduled']
     const loaded = apps.map(app => page.waitForResponse(response =>
       response.ok() && new URL(response.url()).pathname.startsWith(`/odyssey-home-${app}-`)))
     await page.evaluate(() => window.mountShortcuts())
@@ -141,7 +141,7 @@ it('keeps each shortcut painted on first hover while new icon requests are pendi
       }
       return count
     }
-    const order = ['browser', 'knowledge', ...apps.slice(1), 'spreadsheet']
+    const order = ['browser', 'knowledge', 'image-factory', ...apps.slice(1), 'research', 'note', 'spreadsheet', 'presentation', 'app-factory']
     expect(await nav.locator('[data-home-app]').evaluateAll(buttons => buttons.map(button => button.dataset.homeApp))).toEqual(order)
     const knowledge = nav.getByRole('button', { name: '知识库', exact: true })
     await knowledge.click()

@@ -1,9 +1,9 @@
-export type WorkspaceSurface = 'scheduled' | 'integrations' | 'notes' | 'browser' | 'knowledge' | 'shared-session' | 'image-factory';
+export type WorkspaceSurface = 'scheduled' | 'integrations' | 'notes' | 'browser' | 'knowledge' | 'shared-session' | 'image-factory' | 'app-factory';
 type SurfaceLocation = {
     surface: WorkspaceSurface;
     route?: string;
 };
-const switchableApps = new Set<WorkspaceSurface>(['browser', 'image-factory', 'knowledge', 'integrations', 'scheduled']);
+const switchableApps = new Set<WorkspaceSurface>(['browser', 'image-factory', 'knowledge', 'integrations', 'scheduled', 'app-factory']);
 /** Coordinates owned workspace surfaces without unmounting their drafts or the conversation. */
 export class WorkspaceSurfaceHost {
     private surfaces = new Map<WorkspaceSurface, HTMLElement>();
@@ -51,7 +51,7 @@ export class WorkspaceSurfaceHost {
         element.dataset.workspaceSurface = surface;
         // Notes use viewport coordinates from the shared header and pane.
         // The blurred frame creates a fixed-position containing block.
-        (['notes','browser','knowledge','shared-session','image-factory'].includes(surface) ? this.document.body : this.document.querySelector('.pI_x6G_frame') || this.document.body).append(element);
+        (['notes','browser','knowledge','shared-session','image-factory','app-factory'].includes(surface) ? this.document.body : this.document.querySelector('.pI_x6G_frame') || this.document.body).append(element);
         if (this.current()?.surface === surface) this.position();
     }
     open(surface: WorkspaceSurface, route?: string) {
@@ -141,11 +141,11 @@ export class WorkspaceSurfaceHost {
         for (const [name, element] of this.surfaces) {
             if (name !== current.surface) continue;
             element.dataset.settingsOpen = String(this.settingsOpen());
-            if (name !== 'knowledge' && name !== 'shared-session' && name !== 'image-factory' && element.style.left !== left)
+            if (name !== 'knowledge' && name !== 'shared-session' && name !== 'image-factory' && name !== 'app-factory' && element.style.left !== left)
                 element.style.left = left;
             if (element.dataset.dark !== String(dark))
                 element.dataset.dark = String(dark);
-            if (name === 'knowledge' || name === 'shared-session' || name === 'image-factory') {
+            if (name === 'knowledge' || name === 'shared-session' || name === 'image-factory' || name === 'app-factory') {
                 const center = this.document.querySelector<HTMLElement>('.pI_x6G_centerCol');
                 if (center) {
                     const box = center.getBoundingClientRect();
@@ -153,7 +153,7 @@ export class WorkspaceSurfaceHost {
                     const reserved = name !== 'knowledge' ? 0 : Math.max(0, parseFloat(view?.getComputedStyle(html).getPropertyValue('--dsh-sidebar-height') || '') || 0);
                     const paneHeight = Math.max(0, Math.min(box.bottom, view?.innerHeight ?? box.bottom) - box.top);
                     // The native splitter updates this CSS variable throughout dragging.
-                    const height = name === 'image-factory'
+                    const height = name === 'image-factory' || name === 'app-factory'
                         ? `max(0px, calc(${paneHeight}px - var(--dsh-sidebar-height, 0px)))`
                         : `${Math.max(0, paneHeight - reserved)}px`;
                     const bounds = { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height };

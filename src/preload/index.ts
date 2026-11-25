@@ -1,3 +1,6 @@
+import { configureFactoryAssetStorage } from './app-factory/board'
+import { createNativeFactoryAssetStorage } from './app-factory/native-asset-storage'
+import { mountAppFactory } from './app-factory/workspace'
 import { mountKnowledgeAppDrop } from './knowledge/app-drop'
 import { showOfficeAccessNotice } from './office-access-notice'
 import { mountSharedKnowledgeSessions } from './knowledge/shared-session'
@@ -59,9 +62,10 @@ import { isPluginLoadError } from './plugin-error-view'
 import { mountDesktopShellStyles } from './shell-style'
 import { mountFigmaMotionController } from './figma-motion-controller'
 import { mountHomeFlow } from './home-flow'
+import { getFactoryProfile, getFactoryApp, setFactoryCatalogStorage, setFactoryProfile } from './app-factory/catalog'
 import { mountHomeAppShortcuts } from './home-app-shortcuts'
 import { mountNavigationShortcuts } from './navigation-shortcuts'
-import { defaultNavigationShortcuts, type NavigationRegion, type NavigationShortcut } from '../shared/navigation-shortcuts'
+import { defaultNavigationShortcuts, isFactoryAppId, type NavigationRegion, type NavigationShortcut } from '../shared/navigation-shortcuts'
 import { mountImageGenerationFlow } from './image-generation-flow'
 import { imageFactoryOpenEvent, mountImageFactory } from './image-factory/view'
 import { mountHomeThemes, getHomeThemeController } from './home-themes'
@@ -98,6 +102,7 @@ import { createResearchCanvasExportBridge } from './research-canvas-export'
 import { createResearchClipboardBridge } from './research-canvas-clipboard'
 
 if (process.isMainFrame) {
+let appFactory:ReturnType<typeof mountAppFactory>|undefined
 let presentationView:ReturnType<typeof mountPresentation>|undefined
 let spreadsheetView:ReturnType<typeof mountSpreadsheet>|undefined
 let notesComponentDataAccess:{request:(method:string,input:any)=>Promise<any>;owns:(sessionId:string,owner:string)=>boolean}|undefined
@@ -296,6 +301,9 @@ function initializeUi(): void {
   }
   sidebarUpdateControl.mount()
   const workspaceSurfaceHost = new WorkspaceSurfaceHost(document)
+  configureFactoryAssetStorage(createNativeFactoryAssetStorage(ipcRenderer, getFactoryProfile))
+  appFactory = mountAppFactory(document, workspaceSurfaceHost, file => safePathForFile(file,webUtils.getPathForFile))
+  window.addEventListener('unload',()=>appFactory?.dispose(),{once:true})
   mountResearchBoardNotifications(document, boards, () => workspaceSurfaceHost.revealConversation())
   openFileInEditor = async (source, mode, current = () => true) => {
     try {
@@ -533,6 +541,7 @@ function initializeUi(): void {
     pinnedApps: () => navigationShortcuts?.sidebar() ?? defaultNavigationShortcuts.side,
     visibleApps: () => navigationShortcuts?.visibleSidebar() ?? [],
     sidebarFull: () => navigationShortcuts?.sidebarFull() ?? true,
+    openFactoryApp: app => navigationShortcuts?.openSidebar(app),
     pinApp: app => navigationShortcuts?.pinSidebar(app)})
   scheduledView.mount()
   const imageFactory = mountImageFactory(document, workspaceSurfaceHost, {
@@ -570,8 +579,8 @@ function initializeUi(): void {
     void openSessionWorkspaceView(detail.sessionId, detail.view).catch(() => {})
   }
   document.addEventListener(sessionWorkspaceViewEvent, onSessionWorkspaceView)
-  const openNavigationApp = async (app: NavigationShortcut, signal: AbortSignal, region?: NavigationRegion) => {
-    workspaceViewRequest++
+  const openNavigationApp = async (app: NavigationShortcut | 'app-factory', signal: AbortSignal, region?: NavigationRegion) => {
+    const request = ++workspaceViewRequest
     if (region !== 'top') {
       document.documentElement.removeAttribute(workspaceModeNavigationAttribute)
       clearWorkspaceViewsExpansion(document)
@@ -579,6 +588,13 @@ function initializeUi(): void {
     delete document.body.dataset.sessionWorkspaceSwitch
     const surface = workspaceSurfaceHost.current()?.surface
     const targetSurface = app === 'plugin' ? 'integrations' : app
+    if (app === 'app-factory' || isFactoryAppId(app)) {
+      await flushBeforeCreate()
+      if (signal.aborted || request !== workspaceViewRequest) return
+      if (isFactoryAppId(app) && !getFactoryApp(app)) throw new Error('找不到已发布应用')
+      window.dispatchEvent(new CustomEvent('odyssey:open-app-factory', { detail: { appId: app === 'app-factory' ? undefined : app } }))
+      return
+    }
     if (surface && surface === targetSurface && app !== 'image-factory') return
     const inheritSidebarWorkspace = () => {
       if (region === 'side') document.dispatchEvent(new CustomEvent('sherlock:sidebar-launch-workspace-app', { detail: app }))
@@ -617,11 +633,16 @@ function initializeUi(): void {
   const disposeHomeAppShortcuts = mountHomeAppShortcuts(document, openNavigationApp)
   const disposeWorkspaceContent = mountWorkspaceContentIndicators(document,
     (sessionId, views) => ipcRenderer.invoke('workspace-views:content', sessionId, views))
+  setFactoryCatalogStorage({
+    read: key => ipcRenderer.sendSync('app-factory:catalog-read', { key }),
+    write: (key, app) => ipcRenderer.sendSync('app-factory:catalog-write', { key, app }) === true
+  })
   let shortcutProfile: string | undefined
   navigationShortcuts = mountNavigationShortcuts(document, {
     read: () => {
       const saved = ipcRenderer.sendSync('navigation-shortcuts:get')
       shortcutProfile = saved?.key
+      setFactoryProfile(shortcutProfile ?? null)
       return saved?.config
     },
     save: config => Boolean(shortcutProfile &&
@@ -689,6 +710,8 @@ contextBridge.exposeInMainWorld('sherlockPptAnnotations', Object.freeze({
 contextBridge.exposeInMainWorld(
   'dshDesktop',
   Object.freeze({
+    appFactoryPrepare:(sessionId:string,prompt:string)=>{if(!appFactory)throw Error('应用工厂尚未就绪。');return appFactory.prepare(sessionId,prompt)},
+    appFactoryCancel:(id:string)=>appFactory?.cancel(id),
     presentationAdmission:(id:string,prompt:string,refs:unknown,useSlide:boolean)=>{if(!presentationView)throw Error('演示尚未就绪。');return presentationView.admit(id,prompt,refs,useSlide)},
     presentationInsertReply:(id:string,text:string)=>{if(!presentationView)throw Error('演示尚未就绪。');return presentationView.insertReply(id,text)},
     presentationFlush:(id:string)=>presentationView?.flush(id),

@@ -1,4 +1,5 @@
-import { sidebarShortcutCount, type NavigationShortcut } from '../../shared/navigation-shortcuts'
+import { sidebarShortcutCount, type FactoryAppId, type NavigationShortcut } from '../../shared/navigation-shortcuts'
+import { listFactoryApps } from '../app-factory/catalog'
 import type { IntegrationBridge, TaskCapabilitySummary } from '../../shared/integration-ui'
 import type { IntegrationBinding } from '../../shared/integrations'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
@@ -55,6 +56,7 @@ const upcomingRun = (time: number | null) => {
 type MenuItem = {
   label: string
   icon?: keyof typeof icons
+  customIcon?: string
   danger?: boolean
   disabled?: boolean
   app?: NavigationShortcut
@@ -101,7 +103,7 @@ export class ScheduledTaskView {
     private bridge: ScheduledTaskBridge,
     private surfaceHost?: WorkspaceSurfaceHost,
     private integrationsBridge?: IntegrationBridge,
-    private sidebarActions?: {newNote:()=>Promise<unknown>;newSpreadsheet?:()=>Promise<unknown>;newPresentation?:()=>Promise<unknown>;pinnedApps?:()=>readonly (NavigationShortcut|null)[];visibleApps?:()=>readonly NavigationShortcut[];sidebarFull?:()=>boolean;pinApp?:(app:NavigationShortcut)=>void},
+    private sidebarActions?: {newNote:()=>Promise<unknown>;newSpreadsheet?:()=>Promise<unknown>;newPresentation?:()=>Promise<unknown>;pinnedApps?:()=>readonly (NavigationShortcut|null)[];visibleApps?:()=>readonly NavigationShortcut[];sidebarFull?:()=>boolean;pinApp?:(app:NavigationShortcut)=>void;openFactoryApp?:(app:FactoryAppId)=>void},
   ) {}
   mount() {
     mountWorkspaceTopbarStyles(this.document)
@@ -278,6 +280,10 @@ export class ScheduledTaskView {
         } })
       }
       entries.push({ app: 'scheduled', label: english ? 'Scheduled tasks' : '定时任务', icon: 'clock', run: () => void this.open() })
+      const openFactory = this.sidebarActions?.openFactoryApp
+      if (openFactory) for (const app of listFactoryApps()) {
+        entries.push({ app: app.id, label: app.name, customIcon: app.icon, run: () => openFactory(app.id) })
+      }
       const shown = this.sidebarActions?.visibleApps?.()
       const available = entries.filter(item => !item.app || !(shown ?? (wide ? undefined : pinned))?.includes(item.app))
       const pinApp = this.sidebarActions?.pinApp
@@ -1012,6 +1018,13 @@ export class ScheduledTaskView {
       action.disabled = Boolean(item.disabled)
       action.classList.toggle('st-danger', Boolean(item.danger))
       if (item.icon) action.innerHTML = icon(item.icon)
+      if (item.customIcon) {
+        const glyph = this.document.createElement('i')
+        glyph.className = 'st-icon'
+        glyph.setAttribute('aria-hidden', 'true')
+        glyph.style.setProperty('--icon', 'url("' + item.customIcon + '")')
+        action.append(glyph)
+      }
       action.append(item.label)
       action.onclick = event => {
         this.closeMenu()
