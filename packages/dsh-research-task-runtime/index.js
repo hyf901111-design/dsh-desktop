@@ -1,3 +1,4 @@
+import {registerAppFactory} from './app-factory.js'
 import {scalarEntityArgumentIssue} from './component-scalar-entity-arguments.js'
 import {extractDelimitedEvidence,delimitedTableIntegrityIssue} from './delimited-evidence.js'
 import {componentCohortRequest,componentDeliveryScopeIssue} from './component-delivery-scope.js'
@@ -3745,6 +3746,7 @@ export async function apply(ctx) {
     const disposeConversationComponentsPolicy = registerConversationComponentsPolicy(ctx, {readWorkspaceReference})
     const disposeModelQueue = registerWorkbenchModelQueue(ctx)
     const disposeCompletionNotifications = registerSessionCompletionNotifications(ctx)
+    const disposeAppFactory = registerAppFactory(ctx, {isTrustedRequest})
     const disposeRoutes = registerResearchTaskRoutes(ctx.webServer, runtime)
     const disposeScheduledTitle = registerScheduledTitle(ctx, {isTrustedRequest, readJsonBody})
     const disposeBrowserTranslation = registerBrowserTranslation(ctx, {isTrustedRequest})
@@ -3789,6 +3791,7 @@ export async function apply(ctx) {
       disposeImageRegionDispatch()
       disposeImageGenerationTool()
       hostedAi?.dispose()
+      disposeAppFactory()
       disposeRoutes()
       disposeScheduledTitle()
       disposeBrowserTranslation()
@@ -3825,6 +3828,7 @@ export async function apply(ctx) {
       disposeImageGenerationTool()
       hostedAi?.dispose()
       await context.dispose()
+      disposeAppFactory()
       disposeRoutes()
       disposeScheduledTitle()
       disposeBrowserTranslation()

@@ -1,15 +1,20 @@
 export const navigationApps = ['browser', 'knowledge', 'image-factory', 'plugin', 'scheduled', 'research', 'note', 'spreadsheet', 'presentation'] as const
+export type FactoryAppId = `factory-app-${string}`
+export function isFactoryAppId(value: unknown): value is FactoryAppId {
+  return typeof value === 'string' && /^factory-app-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value)
+}
 export const topShortcutCount = 4
 export const workspaceContentViews = ['research', 'notes', 'spreadsheet', 'presentation', 'image-factory'] as const
 export type WorkspaceContentView = typeof workspaceContentViews[number]
 export const topNavigationApps = ['research', 'note', 'spreadsheet', 'presentation', 'image-factory', 'browser', 'knowledge'] as const
-export type TopNavigationApp = typeof topNavigationApps[number]
+export type TopNavigationApp = typeof topNavigationApps[number] | FactoryAppId
 export function isTopNavigationApp(value: unknown): value is TopNavigationApp {
-  return topNavigationApps.some(app => app === value)
+  return isFactoryAppId(value) || topNavigationApps.some(app => app === value)
 }
 export const sidebarShortcutCount = 6
 
-export type NavigationApp = typeof navigationApps[number]
+export type NavigationApp = typeof navigationApps[number] | FactoryAppId
+export type HomeApp = NavigationApp | 'app-factory'
 const sidebarActions = ['new-workspace', 'new-chat'] as const
 export type NavigationShortcut = NavigationApp | typeof sidebarActions[number]
 export type NavigationRegion = 'top' | 'side'
@@ -21,7 +26,7 @@ export const defaultNavigationShortcuts: NavigationShortcuts = {
 }
 
 export function isNavigationApp(value: unknown): value is NavigationApp {
-  return navigationApps.some(app => app === value)
+  return isFactoryAppId(value) || navigationApps.some(app => app === value)
 }
 
 export function isNavigationShortcut(value: unknown): value is NavigationShortcut {

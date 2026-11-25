@@ -7,9 +7,11 @@ import newWorkspaceIcon from '../../build/brand/odyssey-b-workspace-add-18.svg?i
 import knowledgeApp from '../../build/brand/odyssey-knowledge-base.svg?inline'
 import factoryIcon from './image-factory/assets/factory.svg?inline'
 import styles from './home-app-shortcuts.css?raw'
-import { navigationApps as apps, type NavigationApp, type NavigationShortcut } from '../shared/navigation-shortcuts'
+import { navigationApps, isFactoryAppId, type HomeApp, type NavigationShortcut } from '../shared/navigation-shortcuts'
+import { factoryCatalogChanged, factoryPlusIcon, getFactoryApp, listFactoryApps } from './app-factory/catalog'
 
 const appIcons = {
+  'app-factory': factoryPlusIcon,
   browser: '/odyssey-home-browser-28.svg',
   knowledge: knowledgeApp,
   'image-factory': factoryIcon,
@@ -21,10 +23,11 @@ const appIcons = {
   presentation: presentationIcon,
   'new-chat': icons.chat,
   'new-workspace': newWorkspaceIcon
-} satisfies Record<NavigationShortcut, string>
+} as const
 
-export function navigationAppIcon(app: NavigationShortcut) {
-  return 'url("' + appIcons[app].replaceAll('"', '%22') + '")'
+export function navigationAppIcon(app: NavigationShortcut | 'app-factory') {
+  const icon = isFactoryAppId(app) ? getFactoryApp(app)?.icon ?? appIcons['app-factory'] : appIcons[app]
+  return 'url("' + icon.replaceAll('"', '%22') + '")'
 }
 
 const labels = {
@@ -34,7 +37,7 @@ const labels = {
 const mounted = new WeakMap<Document, () => void>()
 
 /** A projection of existing app navigation; the composer and its draft stay native. */
-export function mountHomeAppShortcuts(doc: Document, open: (app: NavigationApp, signal: AbortSignal) => Promise<void> | void): () => void {
+export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal: AbortSignal) => Promise<void> | void): () => void {
   const existing = mounted.get(doc)
   if (existing) return existing
   const win = doc.defaultView
@@ -48,7 +51,7 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: NavigationApp, 
   const status = doc.createElement('p')
   status.className = 'home-app-shortcuts-status'
   status.setAttribute('role', 'status')
-  const buttons = apps.map(app => {
+  function makeButton(app: HomeApp) {
     const button = doc.createElement('button')
     button.type = 'button'
     button.dataset.homeApp = app
@@ -61,8 +64,16 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: NavigationApp, 
     tooltip.setAttribute('aria-hidden', 'true')
     button.append(icon, tooltip)
     return button
-  })
-  nav.append(...buttons, status)
+  }
+  let buttons: HTMLButtonElement[] = []
+  function updateCatalog() {
+    const focused = buttons.find(button => button === doc.activeElement)?.dataset.homeApp
+    reset()
+    buttons = [...navigationApps, ...listFactoryApps().map(app => app.id), 'app-factory' as const].map(makeButton)
+    nav.replaceChildren(...buttons, status)
+    sync()
+    if (focused) (buttons.find(button => button.dataset.homeApp === focused) ?? buttons.at(-1))?.focus({preventScroll: true})
+  }
   let host: Element | null = null
   let pending: { controller: AbortController; button: HTMLButtonElement } | undefined
   let stopped = false
@@ -79,7 +90,9 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: NavigationApp, 
     const english = doc.documentElement.dataset.odysseyLocale === 'en'
     nav.setAttribute('aria-label', english ? 'Apps' : '应用快捷入口')
     buttons.forEach((button, index) => {
-      const label = labels[english ? 'en' : 'zh'][index]!
+      const app = button.dataset.homeApp
+      const label = isFactoryAppId(app) ? getFactoryApp(app)!.name : app === 'app-factory' ?
+        (english ? 'App Factory' : '应用工厂') : labels[english ? 'en' : 'zh'][index]!
       if (button.getAttribute('aria-label') !== label) {
         button.setAttribute('aria-label', label)
         button.lastElementChild!.textContent = label
@@ -96,7 +109,7 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: NavigationApp, 
     pending = { controller, button: target }
     target.setAttribute('aria-busy', 'true')
     void Promise.resolve().then(() => {
-      if (!controller.signal.aborted) return open(target.dataset.homeApp as NavigationApp, controller.signal)
+      if (!controller.signal.aborted) return open(target.dataset.homeApp as HomeApp, controller.signal)
     }).catch(error => {
       if (!controller.signal.aborted) status.textContent = error instanceof Error ? error.message : String(error)
     }).finally(() => {
@@ -106,8 +119,10 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: NavigationApp, 
   const observer = new win.MutationObserver(sync)
   observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-odyssey-page', 'data-workspace-surface'] })
   observer.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-odyssey-locale'] })
-  sync()
+  win.addEventListener(factoryCatalogChanged, updateCatalog)
+  updateCatalog()
   const dispose = () => {
+    win.removeEventListener(factoryCatalogChanged, updateCatalog)
     stopped = true
     observer.disconnect()
     reset()

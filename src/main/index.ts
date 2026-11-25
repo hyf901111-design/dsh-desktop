@@ -168,6 +168,8 @@ import {
   type LocalSearchRuntime
 } from './search/local-search-runtime'
 import { ResearchCanvasStorage } from './state/research-canvas-storage'
+import { registerFactoryProjects } from './app-factory-projects'
+import { registerAppFactoryAssets } from './app-factory-assets'
 import { registerNavigationShortcutPreferences } from './navigation-shortcut-preferences'
 import { initializeFirstLaunchAppearance, registerHomeThemePreferences } from './home-theme-preferences'
 import {PowerPreferenceStore, PowerSettingsController} from './power/controller'
@@ -816,8 +818,14 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage): 
     await mkdir(output)
     return output
   })
-  registerNavigationShortcutPreferences(ipcMain, () => mainWindow, app.getPath('userData'),
-    () => accountService?.authenticated ? accountService.accountId ?? null : 'local')
+  const navigationOwner = () => accountService?.authenticated ? accountService.accountId ?? null : 'local'
+  const factoryProfile = () => {
+    const owner = navigationOwner()
+    return owner === null ? null : createHash('sha256').update(owner).digest('hex')
+  }
+  registerNavigationShortcutPreferences(ipcMain, () => mainWindow, app.getPath('userData'), navigationOwner)
+  registerFactoryProjects(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
+  registerAppFactoryAssets(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
   ipcMain.removeHandler('harness:restart')
   ipcMain.handle('harness:restart', async (event) => {
     assertTrustedMainWindowEvent(event, mainWindow)

@@ -1,0 +1,97 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { FactoryProjectStore } from '../src/main/app-factory-projects'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { build } from 'esbuild'
+import { expect, it } from 'vitest'
+
+it('creates a draft from chat, publishes an immutable version before the home plus and reopens it after reload', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const source = await build({
+    stdin:{contents:`
+      import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host';
+      import {mountAppFactory} from './src/preload/app-factory/workspace';
+      import {mountHomeAppShortcuts} from './src/preload/home-app-shortcuts';
+      import {setFactoryProfile} from './src/preload/app-factory/catalog';
+      setFactoryProfile('browser-fixture');
+      const host = new WorkspaceSurfaceHost(document);
+      window.factory = mountAppFactory(document,host,()=> '');
+      mountHomeAppShortcuts(document, app=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{appId:app==='app-factory'?undefined:app}})));
+      document.querySelector('[data-sidebar-home]').onclick=()=>host.close('app-factory');
+    `,resolveDir:process.cwd()}, bundle:true,format:'iife',write:false,
+    plugins:[{name:'fixture-assets',setup(context){
+      context.onResolve({filter:/\?(raw|inline)$/},a=>({path:resolve(a.resolveDir,a.path.split('?')[0]!),namespace:a.path.endsWith('?raw')?'raw':'inline'}))
+      context.onLoad({filter:/.*/,namespace:'raw'},async a=>({contents:await readFile(a.path,'utf8'),loader:'text'}))
+      context.onLoad({filter:/.*/,namespace:'inline'},async a=>({contents:'data:image/svg+xml,'+encodeURIComponent(await readFile(a.path,'utf8')),loader:'text'}))
+      context.onResolve({filter:/^electron$/},()=>({namespace:'ipc',path:'electron'}))
+      context.onLoad({filter:/.*/,namespace:'ipc'},()=>({contents:'export const ipcRenderer={invoke:(channel,...args)=>window.factoryRequest(...args)};'}))
+    }}]
+  })
+  const browser = await pw.chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH})
+  const dir=await mkdtemp(resolve(tmpdir(),'od-app-workspace-'))
+  let store=new FactoryProjectStore(dir)
+  try {
+    const page=await browser.newPage({viewport:{width:1400,height:850}})
+    await page.exposeFunction('factoryRequest',(method:string,owner:string,id?:string,value?:unknown)=>store.request(method,owner,id,value))
+    page.setDefaultTimeout(4500)
+    page.on('pageerror',(error:Error)=>console.error(error.message))
+    const html='<body><aside data-dsh-sidebar-root><button data-sidebar-home>首页</button></aside><main class="pI_x6G_centerCol" style="position:absolute;left:80px;top:10px;width:950px;height:800px"><div class="wSkVaW_root" data-odyssey-page="home"><div class="wSkVaW_composerHero"><div class="uV2eYG_card"></div></div></div></main></body>'
+    await page.route('http://localhost/**',(route:any)=>route.fulfill({contentType:'text/html; charset=utf-8',body:html}))
+    async function load() {
+      await page.goto('http://localhost/')
+      await page.addScriptTag({content:source.outputFiles[0]!.text})
+    }
+    await load()
+    const plus=page.locator('[data-home-app="app-factory"]')
+    const app=page.locator('button[data-home-app^="factory-app-"]')
+    const artifact=`<!doctype html><button id="timer">开始</button><script>timer.textContent=localStorage.getItem('state') || '开始';timer.onclick=()=>{localStorage.setItem('state','运行中');timer.textContent='运行中'}<\/script>`
+    await plus.click()
+    await page.getByRole('button',{name:'新建原型'}).waitFor()
+    // An open stream stands in for the model's save call. The real preload, draft
+    // store, publication, app catalog, iframe and standard DOM controls run here.
+    await page.evaluate(async (artifact:string)=>{
+      window.fetch=async (_url,init)=>{
+        const input=JSON.parse(String(init!.body))
+        if(input.op==='ack')return Response.json({ok:true})
+        if(input.op!=='open')throw Error('unexpected request')
+        const messages=[{ready:true,key:'fixture'},{requestId:crypto.randomUUID(),args:{op:'save',html:artifact,title:'专注计时器'}}]
+        return new Response(messages.map(o=>JSON.stringify(o)).join('\n')+'\n',{headers:{'x-app-turn':crypto.randomUUID()}})
+      }
+      await (window as any).factory.prepare('session-1','生成一个计时器')
+    },artifact)
+    await page.frameLocator('iframe').getByText('开始').click()
+    await page.frameLocator('iframe').getByText('运行中').waitFor()
+    await page.getByRole('button',{name:'发布应用'}).click()
+    await page.locator('input[name=name]').fill('测试专注钟')
+    await page.locator('textarea[name=description]').fill('点击开始计时')
+    await page.getByRole('button',{name:'发布',exact:true}).click()
+    await page.getByRole('button',{name:'返回首页查看'}).click()
+    expect(await page.locator('button[data-home-app]').last().getAttribute('data-home-app')).toBe('app-factory')
+    expect(await app.getAttribute('aria-label')).toBe('测试专注钟')
+    store.close();store=new FactoryProjectStore(dir)
+    await load()
+    await app.click()
+    await page.frameLocator('iframe').getByRole('button',{name:'开始'}).click()
+    expect(await page.frameLocator('iframe').getByText('运行中').textContent()).toBe('运行中')
+    expect(await page.locator('iframe').getAttribute('sandbox')).toBe('allow-scripts')
+    await page.getByRole('button',{name:'首页',exact:true}).click()
+    await app.click()
+    await page.frameLocator('iframe').getByRole('button',{name:'运行中'}).waitFor()
+    await page.getByRole('button',{name:'首页',exact:true}).click()
+    await plus.click()
+    await page.getByRole('button',{name:'最近项目'}).click()
+    await page.getByRole('button',{name:/测试专注钟/}).click()
+    await page.getByRole('button',{name:'版本管理'}).click()
+    await page.getByRole('button',{name:/发布 · 测试专注钟/}).waitFor()
+    await page.getByRole('button',{name:/对话修改 · 专注计时器/}).click()
+    await page.getByRole('button',{name:'恢复此版本'}).click()
+    await page.frameLocator('iframe').getByRole('button',{name:'运行中'}).waitFor()
+    expect(await page.locator('.af-project-name').textContent()).toBe('专注计时器')
+    await page.getByRole('button',{name:'首页',exact:true}).click()
+    expect(await app.getAttribute('aria-label')).toBe('测试专注钟')
+    await app.click()
+    await page.getByText('v1',{exact:true}).waitFor()
+    expect(await page.locator('.af-project-name').textContent()).toBe('测试专注钟')
+  } finally { await browser.close(); store.close(); await rm(dir,{recursive:true,force:true}) }
+}, 30000)

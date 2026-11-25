@@ -1,0 +1,119 @@
+import { getFactoryAttachments } from './attachments'
+import type { FactoryBoardData } from './board'
+import { normalizeFactoryIcon } from './catalog'
+import type { AppFactoryAction, AppFactoryObservation } from './runtime'
+
+export type AppFactoryContext = { id:string; title:string; description:string; html:string; mode:'author'|'run' }
+export type AppFactoryArtifact = { html:string; title?:string; iconSvg?:string }
+type MaybePromise<T> = T | Promise<T>
+export interface AppFactoryAgentOptions {
+  getContext(): AppFactoryContext | undefined
+  getBoard?(): FactoryBoardData | undefined
+  onArtifact(boardId:string, artifact:AppFactoryArtifact): MaybePromise<void>
+  onControl(boardId:string, action:AppFactoryAction): MaybePromise<unknown>
+  observe?(boardId:string): MaybePromise<AppFactoryObservation | undefined>
+}
+const endpoint = '/sherlock/app-factory/turn'
+
+function monochromeIcon(doc:Document, source:string) {
+  const win=doc.defaultView!
+  const uri=normalizeFactoryIcon('data:image/svg+xml,'+encodeURIComponent(source),win)
+  if (!uri) throw Error('图标含有不支持的 SVG 内容，请重试。')
+  const xml=new win.DOMParser().parseFromString(source,'image/svg+xml')
+  for (const el of [xml.documentElement, ...xml.querySelectorAll('*')]) for (const attr of ['fill','stroke']) {
+    const color=el.getAttribute(attr)
+    if(color && !['none','transparent'].includes(color.toLowerCase()))
+      el.setAttribute(attr,/^(white|#fff|#ffffff)$/i.test(color)?'#fff':'#000')
+  }
+  return new win.XMLSerializer().serializeToString(xml.documentElement)
+}
+
+function safeIcon(doc:Document, source:unknown) {
+  if(typeof source==='string') {try{return {iconSvg:monochromeIcon(doc,source)}}catch{}}
+  return {}
+}
+
+export async function requestFactoryIcon(doc:Document,description:string):Promise<string> {
+  const response=await doc.defaultView!.fetch(endpoint,{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({op:'icon',description}),signal:AbortSignal.timeout(80000)})
+  const result=await response.json()
+  if (!response.ok || typeof result.svg!=='string') throw Error(result.error||'图标生成失败。')
+  return monochromeIcon(doc,result.svg)
+}
+export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions) {
+  const win=doc.defaultView!
+  const connections=new Map<string,{abort:AbortController;stillActive:()=>boolean}>()
+  let disposed=false
+  async function prepare(sessionId:string, prompt:string) {
+    const selection=options.getContext()
+    if (disposed || !selection) throw Error('请先选择应用画板。')
+    const context:AppFactoryContext=selection
+    let savedHtml=context.html
+    const board=context.mode==='author'?options.getBoard?.():undefined
+    const attachments=board?await getFactoryAttachments(board):[]
+    const documents=attachments.flatMap(item=>item.kind==='document'?[{name:item.name.slice(0,256),text:item.text}]:[])
+    const images=attachments.flatMap(item=>item.kind==='image'?[{type:'image' as const,name:item.name.slice(0,256),data:item.data,mediaType:item.mime}]:[])
+    if (options.getContext()?.id!==context.id || options.getContext()?.mode!==context.mode) throw Error('应用画板已切换。')
+    const abort=new win.AbortController()
+    const dialTimeout=win.setTimeout(()=>abort.abort(),15000)
+    const response=await win.fetch(endpoint,{method:'POST',signal:abort.signal,
+      headers:{'content-type':'application/json'},body:JSON.stringify({op:'open',sessionId,prompt,context:{...context,description:context.description.slice(0,24000),documents}})})
+      .finally(()=>win.clearTimeout(dialTimeout))
+    const id=response.headers.get('x-app-turn')
+    if (!response.ok || !id || !/^[a-f0-9-]{36}$/.test(id) || !response.body) {
+      const problem=await response.json().catch(()=>null)
+      throw Error(problem?.error || '未能连接应用对话。')
+    }
+    const stillActive=()=>{const active=options.getContext(); return !disposed && active?.id===context.id && active.mode===context.mode}
+    if (!stillActive()) {abort.abort();throw Error('应用画板已切换。')}
+    connections.set(id,{abort,stillActive})
+    const reader=response.body.getReader()
+    const decoder=new TextDecoder()
+    async function receive() {
+      let buffer='',key=''
+      while (!abort.signal.aborted) {
+        const {done,value}=await reader.read()
+        if (done) break
+        buffer+=decoder.decode(value,{stream:true})
+        let end=buffer.indexOf('\n')
+        while (end>=0) {
+          const message=JSON.parse(buffer.slice(0,end))
+          buffer=buffer.slice(end+1)
+          if (message.ready) key=message.key
+          else {
+            const {requestId,args}=message
+            let result:unknown,error:string|undefined
+            try {
+              if (!stillActive()) throw Error('当前应用画板已切换。')
+              if (args.op==='save') {
+                if (context.mode!=='author' || typeof args.html!=='string') throw Error('该应用未处于编辑模式。')
+                if ((options.getContext()?.html??'')!==savedHtml) throw Error('应用草稿已被其他请求更新，请重新发送。')
+                await options.onArtifact(context.id,{html:args.html,...(typeof args.title==='string' && {title:args.title.slice(0,128)}),...safeIcon(doc,args.iconSvg)})
+                savedHtml=args.html
+                result={saved:true}
+              } else if (args.op==='observe') {
+                result=await options.observe?.(context.id)
+                if (!result) throw Error('应用预览尚未就绪。')
+              } else {
+                if (!['click','input','select'].includes(args.op)) throw Error('未知的应用操作。')
+                const observation=await options.onControl(context.id,{kind:args.op,ref:args.ref,value:args.value})
+                result=observation??await options.observe?.(context.id)??{applied:true}
+              }
+            } catch(e) {error=e instanceof Error?e.message:'应用操作未完成。'}
+            const ack=await win.fetch(endpoint,{method:'POST',signal:abort.signal,headers:{'content-type':'application/json'},
+              body:JSON.stringify({op:'ack',id,key,requestId,result,error})})
+            if (!ack.ok && ack.status!==409) throw Error('应用操作回执传输失败。')
+          }
+          end=buffer.indexOf('\n')
+        }
+      }
+    }
+    void receive().catch(()=>{}).finally(()=>{connections.delete(id);abort.abort();reader.releaseLock()})
+    return {id,images}
+  }
+  function cancel(id:string) {connections.get(id)?.abort.abort();connections.delete(id)}
+  function releaseInactive(){for(const [id,connection] of connections) if(!connection.stillActive())cancel(id)}
+  doc.addEventListener('sherlock:workspace-surface-change',releaseInactive)
+  function dispose(){disposed=true;doc.removeEventListener('sherlock:workspace-surface-change',releaseInactive);for(const id of connections.keys())cancel(id)}
+  return {prepare,cancel,dispose}
+}

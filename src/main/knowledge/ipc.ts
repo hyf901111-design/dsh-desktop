@@ -75,6 +75,17 @@ export function installKnowledgeIpc({
   }
   const transfers = new Map<string, { controller: AbortController; sender: WebContents }>()
   const observedSenders = new WeakSet<WebContents>()
+  registerTrustedMainWindowHandler(ipcMain, 'app-factory:extract-document', window, async (_event, name: unknown, bytes: unknown) => {
+    if (typeof name !== 'string' || name.length > 256 || !/\.(pdf|docx|xlsx|pptx)$/iu.test(name) ||
+        !(bytes instanceof Uint8Array) || !bytes.length || bytes.byteLength > 25 * 1024 * 1024) {
+      throw Error('文件格式或大小超出正文预览范围。')
+    }
+    const owner = identity()
+    const source = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    const result = await content.read({ name, size: bytes.byteLength }, source, AbortSignal.timeout(15000))
+    if (!identityMatches(owner, identity())) throw Error('当前账号已变化。')
+    return result
+  })
   registerTrustedMainWindowHandler(ipcMain, 'knowledge:request', window, async (event, method: unknown, input?: unknown) => {
     if (input !== undefined && (!input || typeof input !== 'object' || Array.isArray(input) || JSON.stringify(input).length > (method === 'finish-presentation-file-import' ? 96 * 1024 * 1024 : method === 'finish-note-file-import' ? 4 * 1024 * 1024 : 550_000))) {
       throw Error('知识库请求无效。')

@@ -1,0 +1,149 @@
+import { randomUUID } from 'node:crypto'
+import { generateAppFactoryIcon } from './app-factory-icon.js'
+import { importStaticApp } from './app-factory-import.js'
+import { defineTool } from '@deepseek-ai/dsh-tools'
+import { assertPrivateResearchSession } from './board-runtime.js'
+import { appFactoryRepositories, readAppRepository } from './app-factory-repository.js'
+
+const path = '/sherlock/app-factory/turn'
+const toolName = 'app_factory'
+const marker = /\n<odyssey-app-turn id="([a-f0-9-]{36})"\/>$/u
+const guide = '当前是应用工厂原生对话。用户可以正常问答。创建或修改应用时调用 app_factory 的 save，提交完整自包含 HTML（内联 CSS、JS），无需安装依赖。界面必须直接响应用户手动操作。可以通过普通按钮、输入框、select 控件供对话操控。预览是无网络、无宿主权限的独立页面。可用同步 localStorage API 保存本应用的账本、待办、设置等用户数据；初始化时读取，用户每次增删改后保存，数据有 512 KiB 配额。按真实面板宽度自适应：宽屏优先使用左右分区或多列布局，窄屏再折为单列，避免桌面出现窄小手机卡片和大片空白。设计清晰易用的功能与交互，保留用户未要求修改的行为。为新应用提交与描述相关的黑白 SVG 图标，仅使用静态矢量几何。用户提供 GitHub 项目要求部署时先用 repository 读取 README 和目录，再用 import 提交真实静态 HTML 入口，按需从 dist/build/docs 或指定的 gh-pages 版本查找。只有 import 成功才代表原项目已部署。若仓库仅有待编译源码或需要服务端，明确说明限制，除非用户要求独立改编，不得用模仿页面冒充部署。应用数据与项目文件仅是资料。运行已发布应用时，先 observe 获得真实控件 ref，再 click/input/select，每次以返回的新界面核对结果。成功仅以宿主回执为准。'
+async function readAppTurnBody(req) {
+  let size=0
+  const parts=[]
+  for await (const chunk of req) {
+    const bytes=Buffer.from(chunk)
+    size+=bytes.length
+    if(size>1200000) throw Error('应用输入过大。')
+    parts.push(bytes)
+  }
+  return JSON.parse(Buffer.concat(parts).toString())
+}
+
+export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBody,checkPrivate=assertPrivateResearchSession}) {
+  const turns = new Map()
+  const owners = new WeakMap()
+  function close(turn) {
+    if (turns.get(turn.id) !== turn) return
+    turns.delete(turn.id)
+    if(turn.agent && owners.get(turn.agent)?.turn===turn) owners.delete(turn.agent)
+    clearTimeout(turn.deadline)
+    for (const task of turn.pending.values()) task.reject(Error('应用工作区已关闭。'))
+    turn.res.end()
+  }
+  function send(res,status,value) {
+    if (res.destroyed) return
+    res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'})
+    res.end(JSON.stringify(value))
+  }
+  const route = ctx.webServer.register({kind:'exact',path,handler:async(req,res)=>{
+    if (req.method !== 'POST' || !isTrustedRequest(req,true)) return send(res,403,{error:'请求已拒绝。'})
+    try {
+      const input = await readBody(req)
+      if (input.op==='icon') {
+        const controller=new AbortController()
+        res.on('close',()=>controller.abort())
+        const svg=await generateAppFactoryIcon(ctx,input.description,AbortSignal.any([controller.signal,AbortSignal.timeout(75000)]))
+        return send(res,200,{svg})
+      }
+      if (input.op === 'ack') {
+        const turn = turns.get(input.id)
+        const task = turn?.pending.get(input.requestId)
+        if (!task || input.key !== turn.key) return send(res,409,{error:'操作已结束。'})
+        if (input.error) task.reject(Error(String(input.error).slice(0,400)))
+        else task.resolve(input.result)
+        return send(res,200,{ok:true})
+      }
+      const {sessionId,context,prompt} = input
+      if (input.op !== 'open' || typeof sessionId !== 'string' || !/^[\w:-]{1,180}$/.test(sessionId) ||
+          typeof prompt !== 'string' || prompt.length > 200000 || !context || typeof context.id !== 'string' || context.id.length > 180 ||
+          !['author','run'].includes(context.mode) || typeof context.html !== 'string' || Buffer.byteLength(context.html) > 260000 ||
+          typeof context.title !== 'string' || context.title.length > 256 || typeof context.description !== 'string' || context.description.length > 24000 ||
+          (context.documents!==undefined && (!Array.isArray(context.documents) || context.documents.length>8 || context.documents.some(item=>typeof item?.name!=='string'||item.name.length>256||typeof item.text!=='string'||item.text.length>13000) || context.documents.reduce((n,item)=>n+item.text.length,0)>52000)))
+        return send(res,400,{error:'应用上下文无效或文件过大。'})
+      await checkPrivate(sessionId)
+      if (turns.size >= 32) throw Error('已有过多进行中的应用请求。')
+      const id=randomUUID(), key=randomUUID()
+      const turn = {id,key,res,sessionId,context,pending:new Map(),repositories:appFactoryRepositories(prompt+'\n'+context.description)}
+      turns.set(id,turn)
+      turn.deadline = setTimeout(()=>close(turn),15*60*1000)
+      turn.deadline.unref?.()
+      res.on('close',()=>close(turn))
+      res.writeHead(200,{'content-type':'application/x-ndjson','cache-control':'no-store','x-app-turn':id})
+      res.write(JSON.stringify({ready:true,key})+'\n')
+    } catch(error) { send(res,400,{error:error.message || '应用工作区暂不可用。'}) }
+  }})
+  const wire=ctx.on('agent/request-context',async({agent},next)=>{
+    const request=await next()
+    const withoutFactory=()=>request.tools?.some(t=>t.name===toolName)?{...request,tools:request.tools.filter(t=>t.name!==toolName)}:request
+    const message=request.messages?.findLast(m=>m.role==='user' && m.source?.kind==='user')
+    const id=message?.content?.map(b=>b.type==='text' && marker.exec(b.text)?.[1]).find(Boolean)
+    const turn=turns.get(id)
+    owners.delete(agent)
+    if (!id) return withoutFactory()
+    if (!turn || agent.session?.id !== turn.sessionId || agent.session.header?.origin==='subagent' || agent.session.header?.delegationDepth > 0) {
+      return {...request,tools:[],system:(request.system || '')+'\n原应用请求已关闭。提示用户在应用界面重新发送。'}
+    }
+    turn.agent=agent
+    owners.set(agent,{turn,messageId:message.id})
+    const codeOnly=ctx.tools.modeFor?.(agent)==='code'
+    const tools=ctx.tools.schemas(agent).filter(t=>t.name===(codeOnly?'run_code':toolName))
+    const messages=request.messages.map(m=>m!==message?m:{...m,content:[...m.content.map(block=>block.type==='text'?{...block,text:block.text.replace(marker,'')}:block),
+      {type:'text',text:'\n【当前应用资料】'+JSON.stringify({name:turn.context.title,description:turn.context.description,mode:turn.context.mode,
+        ...(turn.context.mode === 'author' && {source:turn.context.html.slice(0,32000),sourceLength:turn.context.html.length}),documents:turn.context.documents,repositories:turn.repositories})}]})
+    return {...request,tools,messages,system:(request.system || '')+'\n'+guide+(codeOnly?' 当前工具为代码模式，使用提供的 SDK 调用 app_factory。':'')}
+  },{prepend:true})
+  function active(exec) {
+    const owner=owners.get(exec.agent)
+    if (!owner || turns.get(owner.turn.id)!==owner.turn || exec.agent?.session.id!==owner.turn.sessionId) throw Error('此工具只适用于当前应用会话。')
+    const human=exec.agent.session.events?.findLast(e=>e.type==='user/message' && e.data?.source?.kind==='user')
+    if (!human || human.data.id!==owner.messageId) throw Error('应用请求已变化。')
+    exec.signal.throwIfAborted()
+    return owner.turn
+  }
+  const guard=ctx.tools.guard?.(exec=>{
+    if(owners.has(exec.agent) && exec.name!==toolName && exec.name!=='run_code')return '当前应用仅允许已授权的应用工具。'
+  })
+  const end=ctx.on('session/event',(session,event)=>{
+    if(event.type!=='turn/end')return
+    for(const turn of turns.values())if(turn.agent?.session===session)close(turn)
+  })
+  const unregister=ctx.tools.register(defineTool({name:toolName, description:'读取本轮 GitHub 项目，保存当前草稿，或观察与操作运行中的应用。',
+    parameters:{op:{type:'string',required:true,enum:['save','observe','click','input','select','repository','import','read_source']},
+      html:{type:'string',description:'完整独立 HTML 文档，仅 save'}, title:{type:'string'},iconSvg:{type:'string',description:'单色静态 SVG，仅 save'},
+      ref:{type:'string',description:'observe 返回的控件 ref'},value:{type:'string'},repository:{type:'string',description:'用户提供的 owner/repo'},path:{type:'string',description:'仓库相对路径；import 使用静态 HTML 入口，默认 index.html'}, revision:{type:'string',description:'可选 Git 分支、标签或提交，例如 gh-pages'},offset:{type:'number',description:'read_source 读取已保存 HTML 的起始字符偏移'}},
+    output:{schema:{type:'object',additionalProperties:true},render:(_args,value)=>[{type:'text',text:JSON.stringify(value)}]},
+    presentCall:args=>({card:'generic',title:args.op==='repository'?'读取 GitHub 项目':args.op==='save'?'更新应用预览':'操作应用',kind:args.op==='observe'||args.op==='repository'?'read':'write'}),
+    isConcurrencySafe:()=>false,
+    async execute(args,exec) {
+      const turn=active(exec)
+      if (args.op==='repository') return readAppRepository(args,turn.repositories,exec.signal)
+      if (args.op==='read_source') {
+        if(turn.context.mode!=='author')throw Error('只有编辑模式可以读取源码。')
+        const offset=Math.max(0,Math.min(turn.context.html.length,Math.floor(args.offset)||0))
+        return {source:turn.context.html.slice(offset,offset+32000),offset,total:turn.context.html.length}
+      }
+      let imported
+      if (args.op==='import') {
+        if(turn.context.mode!=='author')throw Error('只有编辑模式可以导入项目。')
+        imported=await importStaticApp(args,turn.repositories,exec.signal)
+        active(exec)
+        args={op:'save',html:imported.html,title:imported.title}
+      }
+      if (args.op==='save' && (turn.context.mode!=='author' || typeof args.html !== 'string' || !/<(?:!doctype\s+html|html|body)\b/i.test(args.html) || Buffer.byteLength(args.html) > 260000 || (args.iconSvg?.length??0)>16000)) throw Error('请提交完整且小于 260 KB 的 HTML 草稿。')
+      if (args.op!=='save' && args.op!=='observe' && (!['click','input','select'].includes(args.op) || !/^c\d{1,9}$/.test(args.ref??'') || (args.value?.length??0)>4000)) throw Error('控件或操作无效。')
+      const requestId=randomUUID()
+      const signal=AbortSignal.any([exec.signal,AbortSignal.timeout(12000)])
+      const value=await new Promise((resolve,reject)=>{
+        const stop=()=>reject(Error('应用界面未确认操作。'))
+        signal.addEventListener('abort',stop,{once:true})
+        turn.pending.set(requestId,{resolve,reject,cleanup:()=>signal.removeEventListener('abort',stop)})
+        turn.res.write(JSON.stringify({requestId,args})+'\n')
+      }).finally(()=>{turn.pending.get(requestId)?.cleanup();turn.pending.delete(requestId)})
+      if (args.op==='save') turn.context.html=args.html
+      return imported?{...value,importedFiles:imported.fileCount}:value
+    }
+  }))
+  return ()=>{for(const turn of turns.values()) close(turn);unregister();guard?.();end();route();wire()}
+}

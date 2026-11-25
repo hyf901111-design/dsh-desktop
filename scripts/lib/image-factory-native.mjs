@@ -162,6 +162,22 @@ export function installImageFactoryContext({
     })
   }
   async function prepare(sessionId, content, action) {
+    if (doc.body.dataset.workspaceSurface === 'app-factory') {
+      if (action || isBoardOnly(sessionId) || currentId() !== sessionId) throw Error('请在当前应用会话中发送。')
+      const last = content.findLastIndex(part => part.type === 'text')
+      if (last < 0 || !win.dshDesktop?.appFactoryPrepare) throw Error('应用工作区尚未就绪。')
+      const prompt = content.filter(part => part.type === 'text').map(part => part.text).join('\n')
+      const {id:token,images} = await win.dshDesktop.appFactoryPrepare(sessionId, prompt)
+      if (doc.body.dataset.workspaceSurface !== 'app-factory' || currentId() !== sessionId) {
+        win.dshDesktop.appFactoryCancel?.(token)
+        throw Error('应用画板已切换。')
+      }
+      const stamped = [...content]
+      stamped[last] = {...content[last], text:content[last].text + '\n<odyssey-app-turn id="' + token + '"/>'}
+      // Native transport uploads image blocks through the normal attachment service.
+      stamped.push(...images)
+      return {content:stamped, appTurn:token}
+    }
     const { parts, layers, hasInstructions } = bindImageLayerReferences(content)
     const targeted = layers.length > 0
     if (isActive() && tasks.isCreating()) throw Error('正在创建图片任务，输入已保留。')
@@ -315,10 +331,11 @@ export function installImageFactoryContext({
       }
       if (next.id) watch(session, jobs.get(next.id))
       const result = await session.prompt(next.content, mode)
+      if (!result.ok && next.appTurn) win.dshDesktop.appFactoryCancel?.(next.appTurn)
       finishAdmission(result.ok)
       if (!result.ok && next.id) finish(next.id)
       return result
-    } catch (error) { finishAdmission(false); if (next?.id) finish(next.id); throw error }
+    } catch (error) { if(next?.appTurn) win.dshDesktop.appFactoryCancel?.(next.appTurn); finishAdmission(false); if (next?.id) finish(next.id); throw error }
     finally { finishFeedback?.() }
   }
   async function submitCanvasAction(event, operation) {
@@ -510,7 +527,10 @@ export function installImageFactoryContext({
 
 function imageFactoryDisplayContent(content, context = imageFactoryContentContext(content)) {
   if (!Array.isArray(content)) return content
-  if (!context) return content
+  if (!context) {
+    if (!content.some(part=>part.type==='text' && part.text.includes('<odyssey-app-turn id="'))) return content
+    return content.map(part=>part.type==='text'?{...part,text:part.text.replace(/\n<odyssey-app-turn id="[a-f0-9-]{36}"\/>$/u,'')}:part)
+  }
   const internal = context.internalReference ? content.findLastIndex(part => part.type === 'image') : -1
   return content.filter((_, index) => index !== internal).map(part =>
     part.type === 'text' ? { ...part, text: stripImageFactoryContext(part.text) + (readImageFactoryContext(part.text)?.targetLayer ? '\n\n〔图层 ' + JSON.stringify(context.targetLayer.label) + '〕' : '') } : part)
@@ -522,7 +542,12 @@ function imageFactoryContentContext(content) {
 
 function imageFactoryQueueRow(row) {
   const context = imageFactoryContentContext(row.content)
-  if (!context) return row
+  if (!context) {
+    const visible = imageFactoryDisplayContent(row.content)
+    if (visible === row.content) return row
+    const preview = visible.filter(part=>part.type==='text').map(part=>part.text).join(' ')
+    return {...row,text:null,preview}
+  }
   const { text: _original, ...imageFactoryQueueContext } = context
   const visible = imageFactoryDisplayContent(row.content, context)
   const preview = Array.from(visible.map(part => part.type === 'text' ? part.text : '[' + part.type + ']')
