@@ -400,3 +400,41 @@ it('dispatches a canvas selection directly with public progress and a real image
  expect(dispatch({...request,purpose:'session-title'},next)).toBeUndefined()
  expect(next).toHaveBeenCalledOnce()
 })
+
+it('updates verified fund facts, colors and brand artwork separately from the matching image layer', async () => {
+ const f = fixture({uploaded:true})
+ const user = f.agent.session.events[1].data
+ user.source.clientMode = 'image'
+ const workspace = {
+   id:'29f98f5e-5fab-4913-b241-267ac863be0c',operation:'layer',size:'1024x1536',
+   width:1008,height:1792,title:'主动有章法',wholeCanvas:true,internalReference:true,
+   targetLayers:[
+    {key:1,kind:'image',label:'背景图片',description:''},
+    {key:2,kind:'text',label:'主动有章法',description:'模板标题'},
+    {key:3,kind:'text',label:'〔代码〕',description:'基金代码'},
+    {key:4,kind:'text',label:'产品介绍占位符',description:'产品介绍'},
+    {key:5,kind:'shape',label:'版式色块',description:'#083363'},
+    {key:6,kind:'brand',label:'品牌图形',description:'graphic-top'},
+   ],
+ }
+ user.content[0].text=imageFactoryPrompt('把这个宣传海报改成易方达蓝筹基金的宣传海报，提供对应的产品代码、产品介绍和配图。',workspace)
+ const tool=f.tools.get('image_edit_layer'),exec={agent:f.agent,concludeTurn:f.concludeTurn}
+ const intended=[
+   {target:2,text:'易方达蓝筹精选混合',fontSize:51},
+   {target:3,text:'005827'},
+   {target:4,text:'主动管理混合型基金，聚焦蓝筹股，可通过港股通投资香港市场。'},
+   {target:5,color:'#0E345D'},
+   {target:6,asset:'graphic-top-bright'},
+ ]
+ const patch=await tool.execute({edits:intended},exec)
+ expect(patch.edits).toHaveLength(intended.length)
+ for(const [i,{target,...properties}] of intended.entries())
+  expect(patch.edits[i]).toEqual({id:workspace.id,target,patch:properties,kind:'odyssey-image-layer-edit'})
+ expect(f.concludeTurn).not.toHaveBeenCalled()
+ await expect(tool.execute({edits:[{target:1,text:'禁止在背景上写字'}]},exec)).rejects.toThrow()
+ expect(f.prompts[0].text({agent:f.agent})).toContain('查阅基金管理人官方资料')
+ const delivered=await f.call({layer_target:1,prompt:'海军蓝和银蓝色抽象城市建筑，低饱和，左上留白。'})
+ expect(delivered.factory).toMatchObject({id:workspace.id,layerTarget:1})
+ expect(f.request.mock.calls[0][1].body.get('prompt')).toContain('只绘制图片图层')
+ expect(f.concludeTurn).not.toHaveBeenCalled()
+})

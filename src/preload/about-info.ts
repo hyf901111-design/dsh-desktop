@@ -31,6 +31,7 @@ const releaseNotes: Record<SherlockAboutLocale, SherlockReleaseNote[]> = {
         "在「探索」点「制作演示文稿」会打开对话首页并填好提示词。在空白演示工作区也可以直接对话制作 PPT，完成后会在中央打开成稿。已有文稿时可以继续参考和编辑当前幻灯片。",
         "图像选区的评论浮在图层和品牌资产上方。提交后在右侧立即显示进度，并使用当前画布和选区执行编辑。",
         "选中底层图片可拖动锚点调整尺寸。按住 Command 拖动锚点可旋转选中元素，支持保存和撤销。",
+        "在右侧对话编辑海报模板时，可分别更新标题、产品信息、色块、品牌图形与配图，并保留可编辑图层。",
         "看板和工作区的更多菜单使用磨砂背景并完整显示操作项。在浏览器中点会话的更多按钮时，当前网页会保持打开。"
       ]
     },
@@ -809,6 +810,7 @@ const releaseNotes: Record<SherlockAboutLocale, SherlockReleaseNote[]> = {
         "Create Presentation in Explore opens a new chat with an editable prompt. In an empty Presentations workspace, ask for a deck and the finished PowerPoint opens in the center. When a deck is already open, chat can reference and edit its slides.",
         "Image selection comments appear above Layers and Brand Assets. Submitting a selection shows immediate progress and uses the active canvas for the edit.",
         "Drag the base image handles to resize it. Hold Command and drag a handle to rotate the selected element, with save and undo support.",
+        "Chat can edit poster titles, product details, colors, brand artwork and imagery as separate editable layers.",
         "Board and workspace menus use a frosted background and show their actions together. Opening a conversation’s menu while browsing keeps the current web page in view."
       ]
     },
