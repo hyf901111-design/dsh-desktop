@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261125-04",
+  "branch": "codex/integration/20261125-04",
+  "baseMainCommit": "aa0d8f83c2d1542fdd4ab1f6ff656facf1db55f3",
+  "expectedMainCommit": "aa0d8f83c2d1542fdd4ab1f6ff656facf1db55f3",
+  "createdAt": "2026-11-25T08:47:03.722Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "选中背景图后可拖动",
+        "branch": "codex/feat/image-background-drag-20261125",
+        "baseCommit": "aa0d8f83c2d1542fdd4ab1f6ff656facf1db55f3",
+        "tipCommit": "177e1bd42867f276ad4ee69719f9acbd29417102",
+        "commits": [
+          {
+            "commit": "177e1bd42867f276ad4ee69719f9acbd29417102",
+            "parents": [
+              "aa0d8f83c2d1542fdd4ab1f6ff656facf1db55f3"
+            ],
+            "subject": "图像：支持在画布上拖动选中的背景图片"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/style.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/view.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/image-factory-layer-gesture.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/image-factory-layer-gesture.test.ts",
+              "test/image-factory-canvas-workspace.test.ts",
+              "test/image-factory-canvases.test.ts",
+              "test/image-factory-native.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "78 项图像画布手势、存储和原生入口聚焦检查通过",
+            "verifiedCommit": "177e1bd42867f276ad4ee69719f9acbd29417102",
+            "completedAt": "2026-11-25T08:46:57.837864+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过",
+            "verifiedCommit": "177e1bd42867f276ad4ee69719f9acbd29417102",
+            "completedAt": "2026-11-25T08:46:57.837864+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "使用 Chromium 实际鼠标拖动底图，验证缩放、Command 旋转、撤销、框选以及框选修改随底图移动。"
+        },
+        "acceptanceCriteria": [
+          "选中背景后可在画布上拖动，其他图层位置独立",
+          "底图移动可撤销，并保留既有尺寸、旋转和框选修改"
+        ],
+        "risks": [],
+        "generatedAt": "2026-11-25T08:46:57.837864+00:00"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/image-factory-layer-gesture.test.ts",
+        "test/image-factory-canvas-workspace.test.ts",
+        "test/image-factory-canvases.test.ts",
+        "test/image-factory-native.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}
