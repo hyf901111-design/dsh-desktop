@@ -1,197 +1,43 @@
-<h1 align="center">
-  <img src="docs/images/readme-logo-black-v020.png" width="64" alt="DSH Desktop logo" valign="middle" />
-  Sherlock
-</h1>
+# EWork Odyssey
 
-<p align="center">
-  A local-first, cross-platform desktop shell for
-  <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a>.
-</p>
+[English](README.md) · 简体中文
 
-<p align="center">
-  <a href="README.md">English</a> · <a href="README.zh.md">简体中文</a>
-</p>
+EWork Odyssey 是一个和 AI 一起做项目的桌面工作空间。同一项工作往往要查资料、核对数字，最后还要交付一份别人能继续修改的文件。在 Odyssey 里，工作区收拢这些材料；中央打开正在处理的表格、笔记、研究看板或演示文稿，右侧对话可以引用当前内容。你可以自己改一格数字、选中一页幻灯片，再请 AI 接着处理。
 
-<p align="center">
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-171513.svg" /></a>
-  <img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-171513.svg" />
-  <img alt="Windows" src="https://img.shields.io/badge/Windows-x64-171513.svg" />
-</p>
+![EWork Odyssey 演示工作区，中央正在编辑渠道复盘简报，右侧可引用当前幻灯片撰写讲稿](docs/images/odyssey-presentation.webp)
 
-![Sherlock 的 Preset、模型提供方与手机控制能力](docs/images/dsh-desktop-hero-v020.png)
+图中，作者正在编辑一份渠道复盘简报，并在右侧起草给 AI 的讲稿要求。下面沿着这份简报回看它用到了哪些材料。三张图均截自 macOS 客户端，使用同一组虚构的经营数据。
 
-<p align="center"><strong>除了 DeepSeek 官方模型，DSH Desktop 也支持主流第三方模型提供方。更多基于 DSH 的有趣桌面体验即将推出。</strong></p>
+## 在 Mac 上安装和更新
 
-Sherlock 把 DeepSeek Harness 的本地 Web 体验封装为桌面应用：应用会自动启动本地 Harness、管理随机回环端口、持久化 Profile/插件/会话，并在 Harness 就绪后直接进入完整界面。项目工作区在 Harness 界面中统一添加和管理。
+Homebrew 版支持 Apple Silicon Mac，系统要求为 macOS 12 Monterey 或更高版本。已安装 [Homebrew](https://brew.sh/) 的用户可以运行以下命令，然后从「应用程序」打开 EWork Odyssey。
 
-> [!IMPORTANT]
-> Sherlock 当前依赖仍在快速迭代的 `@deepseek-ai/dsh@0.1.0-rc.7`。macOS 正式包使用同一个长期稳定的 Sherlock 自签名升级身份，不依赖 Apple 公证，也不通过 Mac App Store 分发。
-
-## 下载安装
-
-Apple Silicon Mac（macOS 12 及以上）也可以通过 [Homebrew 软件源](https://github.com/awake-ai-lab/homebrew-tap)安装 EWork Odyssey：
-
-```bash
+```sh
 brew tap awake-ai-lab/tap
 brew install --cask ework-odyssey
-# 升级前先退出客户端。
+```
+
+更新前先退出 EWork Odyssey，再运行以下命令。客户端也支持应用内更新，使用 Homebrew 时请显式指定 Cask 名称。
+
+```sh
 brew update
 brew upgrade --cask ework-odyssey
 ```
 
-客户端内更新仍可使用。接管已有安装及后续软件源维护，见 [Homebrew 分发说明](docs/sherlock-homebrew.md)。
+从手动安装版迁移到 Homebrew 的步骤见[安装说明](docs/sherlock-homebrew.md)。
 
-请前往 [Sherlock 官网](https://www.dshdesktop.com/#download)下载 macOS 和 Windows 安装包。
+## 一次渠道复盘怎样完成
 
-macOS 首次安装时，请打开 DMG、把 Sherlock 拖入“应用程序”，然后在“应用程序”里右键或按住 Control 点击 **Sherlock.app**，选择 **打开**。由于本版本不使用 Apple 公证，这一步只需在首次启动时完成一次。
+**从问题找到证据。** 把季度渠道表放进工作区，从文件面板拖到输入框，问「哪个渠道带来了最多的新增订单？」示例会话把自然搜索、社群推荐和付费投放并排列出。结论下面就是 Excel 和 PowerPoint 文件卡片，可以直接打开对应的客户端应用。
 
-已安装版本会在启动后及每六小时检查更新。有新版本时，左侧边栏右下角才会出现蓝色圆形下载按钮；点击后开始下载，下载完成后再次点击并确认重启即可安装。没有更新时按钮保持隐藏。也可以从应用菜单选择 **检查更新…** 手动检查。
+![季度渠道复盘会话中的原始问题、各渠道订单对比、结论和两张交付文件卡片](docs/images/odyssey-conversation.webp)
 
-## 加入社区
+**打开表格复核分母。** 三季度订单从 800 单增加到 960 单。自然搜索从 320 单增加到 440 单，贡献了 160 单增量中的 120 单。因此简报里的 **75% 指新增订单占比**。打开工作表就能查到这几项数字，也可以在右侧选择「参考当前表格内容」继续追问。
 
-<p align="center">
-  使用微信扫描下方二维码，加入 DSH Desktop 微信交流群。<br />
-  <img src="docs/images/wechat-group-20260815.png" width="220" alt="DSH Desktop 微信群二维码" /><br />
-  也可以加入 <a href="https://discord.gg/he2gAKCpj">DSH Desktop Discord 社区</a>。
-</p>
+![表格工作区显示两个季度的渠道明细、净增订单和新增贡献，右侧对话可引用当前表格](docs/images/odyssey-spreadsheet.webp)
 
-## 为什么做这个项目
+**把结论带到汇报。** 从 PowerPoint 文件卡片选择「在演示中打开」，就能逐页编辑开头配图中的简报。先选中要讲的那一页，再让右侧对话参考当前幻灯片撰写讲稿。下一次做复盘时，可以回到项目会话查看当初的提问，也可以从知识库找到已收录的交付文件。
 
-DeepSeek Harness 本身提供完整的 Agent Runtime 与 Web UI。DSH Desktop 不重新实现 Harness，而是补上桌面产品所需的宿主能力：
+## 本地开发
 
-- 无需手动运行 CLI 或管理本地端口
-- 启动时自动创建应用专属的 Harness 启动目录
-- 通过 Harness 内置目录选择器统一添加和管理项目工作区
-- 统一管理 Harness 子进程、启动检测、日志与退出
-- 把 Profile、插件和会话保存在应用安装目录之外，升级应用不丢数据
-- 提供 macOS 与 Windows 安装包构建入口
-
-## 功能
-
-- 启动后直接进入 Harness，不设置额外首页
-- 启动时无需先选择目录，自动创建并复用应用内部启动目录
-- Harness 启动失败时支持重试、查看日志或退出
-- Harness 菜单支持重启子进程与查看日志
-- 退出桌面应用时优雅终止 Harness 子进程
-- 每次启动仅监听随机的 `127.0.0.1` 端口
-- Renderer 关闭 Node.js 权限，启用 `contextIsolation`、sandbox 与导航限制
-- 在桌面窗口与 Harness 侧栏统一使用 Sherlock 品牌 Logo
-- 可把完整的自定义 Agent 预设导入/导出为便携的 [`.dshpreset` 压缩包](docs/preset-packages.md)，安装前会检查命名冲突并提示信任风险
-- 正式 Sherlock 应用图标，支持 macOS ICNS 与 Windows ICO
-
-## 友情链接
-
-[dsh-market](https://github.com/dsh-market/dsh-market) — DeepSeek Harness 插件市场：浏览、搜索社区 900+ 插件，截图预览、一键安装 / 更新 / 启停 / 换主题，多数插件免重启即时生效。
-
-## 快速开始
-
-### 环境要求
-
-- Node.js 22 或更新版本
-- npm
-- macOS Apple Silicon/Intel，或 Windows x64
-
-### 本地开发
-
-```bash
-git clone https://github.com/dataelement/dsh-desktop.git
-cd dsh-desktop
-npm install
-npm run dev
-```
-
-`npm install` 会运行 `patch-package`，重放 DSH Desktop 对 Harness 首次模型配置、Preset 压缩包导入导出和侧栏品牌的定制，安装品牌静态资源，然后安装 Electron Runtime。
-
-### 质量检查
-
-```bash
-npm test
-npm run typecheck
-npm run build
-```
-
-### 打包
-
-```bash
-# 在当前 Mac 架构上生成未签名 DMG 与 ZIP
-npm run package:mac
-
-# 分别在对应架构的 Mac/CI Runner 上执行
-npm run package:mac:arm64
-npm run package:mac:x64
-
-# 在 Windows x64 机器/Runner 上生成 NSIS 与 Portable
-npm run package:win
-```
-
-Harness 包含架构相关原生模块。macOS ARM64、macOS Intel 与 Windows x64 应在对应平台上重新安装依赖并构建。架构专用脚本会在打包前检查当前 `platform/arch`，避免生成看似成功、实际缺少原生依赖的安装包。
-
-## 运行架构
-
-```text
-DSH Desktop (Electron Main)
-├── 应用专属启动目录
-├── Harness 子进程生命周期
-├── 随机回环端口与启动检测
-├── 原生日志/错误恢复入口
-└── 安全 BrowserWindow
-     └── http://127.0.0.1:<random>  DeepSeek Harness Web UI
-
-Electron userData
-├── launch-root/
-├── logs/harness.log
-└── harness/
-    ├── profiles/
-    ├── sessions/
-    └── 插件与用户数据
-```
-
-Harness 运行在独立的 Electron Node 子进程中。Cordis HMR 所需的 `--expose-internals` 只授予该子进程，不会授予 Web Renderer。
-
-## 项目结构
-
-```text
-src/main/             Electron 主进程、窗口与 Harness 生命周期
-src/shared/           共享运行时类型
-patches/              对固定 DSH 版本的可复现界面定制
-scripts/              品牌资源安装与目标平台打包检查
-test/                 设置、运行时、安全和 Provider 覆盖测试
-build/                应用图标资源
-```
-
-## 当前验证状态
-
-- macOS Apple Silicon：已提供开发运行、真实 Harness 启动、DMG 打包与稳定自签名代码签名链路
-- macOS Intel：打包配置与平台检查已提供，需要在 Intel Mac/Runner 上完成运行验证
-- Windows x64：NSIS/Portable 配置与平台检查已提供，需要在 Windows/Runner 上完成运行验证
-- Windows ARM64：当前不支持
-- 自动更新：已接入 Cloudflare 更新源与侧边栏显式下载/安装流程
-
-## 上游版本与补丁
-
-项目当前固定依赖 `@deepseek-ai/dsh@0.1.0-rc.7`。首启 Provider 列表与桌面端 Preset 导入导出界面由 [`patch-package`](https://github.com/ds300/patch-package) 固化在 [`patches/`](patches/) 中，而不是依赖未跟踪的 `node_modules` 修改。
-
-升级 DSH 时必须：
-
-1. 核对上游 Settings/Credentials 与 Provider Directory 契约；
-2. 重新应用或重写首启界面定制；
-3. 重新生成补丁；
-4. 完成真实 Harness 启动与 Provider 配置回归。
-
-## 贡献
-
-欢迎提交 Issue 与 Pull Request。提交前请至少运行：
-
-```bash
-npm test
-npm run typecheck
-npm run build
-```
-
-请勿在 Issue、日志、截图或测试数据中提交真实 API Key。
-
-## 许可证
-
-本项目采用 [MIT License](LICENSE) 开源。
-
-DeepSeek Harness 及其依赖仍遵循各自的上游许可证与商标规则。DSH Desktop 是独立的社区桌面封装项目。
+首次检出后运行 `npm ci` 安装依赖。在 macOS 上构建并启动本地测试版请遵循[本地测试手册](docs/sherlock-local-test-runbook.md)。源码使用 [MIT 许可证](LICENSE)。客户端集成了 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)，第三方组件遵循各自的许可证。

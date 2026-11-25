@@ -1,197 +1,43 @@
-<h1 align="center">
-  <img src="docs/images/readme-logo-black-v020.png" width="64" alt="DSH Desktop logo" valign="middle" />
-  Sherlock
-</h1>
+# EWork Odyssey
 
-<p align="center">
-  A local-first, cross-platform desktop shell for
-  <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a>.
-</p>
+English · [简体中文](README.zh.md)
 
-<p align="center">
-  <a href="README.md">English</a> · <a href="README.zh.md">简体中文</a>
-</p>
+EWork Odyssey is a desktop workspace for working on a project with AI. A single question can take you from source material to a spreadsheet you need to check, then to a presentation someone else needs to edit. Odyssey keeps those materials in one project. Open a workbook, note, research board, or deck in the center and use the conversation on the right to work with its contents. You can edit a cell yourself or select a slide before asking the assistant to help with the next step.
 
-<p align="center">
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-171513.svg" /></a>
-  <img alt="macOS" src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-171513.svg" />
-  <img alt="Windows" src="https://img.shields.io/badge/Windows-x64-171513.svg" />
-</p>
+![EWork Odyssey with an editable channel review deck in the center and a draft request for speaker notes on the right](docs/images/odyssey-presentation.webp)
 
-![Sherlock overview with portable presets, model providers, and phone control](docs/images/dsh-desktop-hero-v020.png)
+Here, the author is editing a quarterly channel review and drafting a request for speaker notes. The walkthrough below traces the headline on that slide back to its source. All three screenshots come from the macOS client and use the same fictional dataset.
 
-<p align="center"><strong>Beyond official DeepSeek models, DSH Desktop supports mainstream third-party model providers—with more DSH-powered desktop experiences coming soon.</strong></p>
+## Install and update on Mac
 
-Sherlock packages the local DeepSeek Harness web experience as a desktop application. It launches a local Harness instance automatically, manages a random loopback port, persists profiles, plugins, and sessions, and opens the full interface as soon as Harness is ready. Project workspaces are added and managed entirely in the Harness interface.
+The Homebrew cask supports Apple Silicon Macs running macOS 12 Monterey or later. With [Homebrew](https://brew.sh/) installed, run the following commands and open EWork Odyssey from Applications.
 
-> [!IMPORTANT]
-> Sherlock currently depends on the rapidly evolving `@deepseek-ai/dsh@0.1.0-rc.7`. Public macOS releases are signed with a Developer ID certificate and notarized by Apple. A stable legacy Sherlock signing identity is retained only inside the compatibility update bridge for existing 0.6.3 installations.
-
-## Download
-
-EWork Odyssey for Apple Silicon Macs (macOS 12+) is also available through our [Homebrew tap](https://github.com/awake-ai-lab/homebrew-tap):
-
-```bash
+```sh
 brew tap awake-ai-lab/tap
 brew install --cask ework-odyssey
-# Quit the app before upgrading.
+```
+
+To update, quit EWork Odyssey and run the commands below. The app also has a built-in updater, so name the cask explicitly when upgrading through Homebrew.
+
+```sh
 brew update
 brew upgrade --cask ework-odyssey
 ```
 
-In-app updates remain available. See the [Homebrew guide](docs/sherlock-homebrew.md) for migrating an existing installation and maintaining the cask.
+If you previously installed the app manually, follow the [migration instructions](docs/sherlock-homebrew.md).
 
-Download Sherlock for macOS and Windows from the [official website](https://www.dshdesktop.com/#download).
+## Follow a quarterly review from question to deck
 
-On macOS, open the DMG and drag Sherlock into Applications. The Developer ID signature and stapled Apple notarization ticket allow Gatekeeper to verify the download normally.
+**Start with the source.** Drag the quarterly workbook from the project's Files panel into the composer and ask which channel brought in the most new orders. In the example conversation, the answer compares organic search, referrals, and paid placements. The Excel and PowerPoint file cards below the answer open in their respective Odyssey editors.
 
-Installed builds check for updates after startup and every six hours. When a release is available, a compact blue 28×28 rounded-rectangle download button appears at the lower-right of the sidebar. Click it to download; once ready, click again and confirm the restart to install. The button stays hidden when no update is available. You can also choose **Check for Updates…** from the application menu.
+![Conversation showing the original question, a channel-by-channel comparison, and the two deliverable file cards](docs/images/odyssey-conversation.webp)
 
-## Community
+**Check the denominator.** Orders rose from 800 to 960. Organic search went from 320 to 440, accounting for 120 of the 160 additional orders. That is the **75% share of new orders** cited in the deck. Open the worksheet to inspect those figures side by side, or reference the current sheet in the conversation to ask a follow-up.
 
-<p align="center">
-  Scan the QR code below with WeChat to join the DSH Desktop community group.<br />
-  <img src="docs/images/wechat-group-20260815.png" width="220" alt="DSH Desktop WeChat group QR code" /><br />
-  Prefer Discord? <a href="https://discord.gg/he2gAKCpj">Join the DSH Desktop Discord community</a>.
-</p>
+![Workbook showing quarterly orders, net growth, and each channel's contribution, with the sheet-aware conversation alongside it](docs/images/odyssey-spreadsheet.webp)
 
-## Why this project exists
+**Present the finding.** Choose “Open in Presentation” on the PowerPoint card to edit the deck shown at the top. Select the slide you plan to present and reference it in the conversation when asking for speaker notes. At the next review you can revisit the original question in the project conversation or find the collected deliverables in the knowledge library.
 
-DeepSeek Harness already provides a complete agent runtime and Web UI. DSH Desktop does not reimplement Harness; it supplies the host capabilities needed for a desktop product:
+## Local development
 
-- Run without manually starting a CLI or managing local ports
-- Create an application-owned Harness launch directory automatically at startup
-- Add and manage project workspaces through Harness's built-in directory picker
-- Manage the Harness child process, readiness checks, logs, and shutdown in one place
-- Store profiles, plugins, and sessions outside the application installation directory so upgrades do not remove user data
-- Provide packaging entry points for macOS and Windows
-
-## Features
-
-- Opens directly into Harness without an additional landing page
-- Starts without an initial directory prompt by creating and reusing an internal launch directory
-- Offers retry, log viewing, and exit actions when Harness fails to start
-- Provides Harness menu actions for restarting the child process and viewing its log
-- Gracefully terminates the Harness child process when the desktop app exits
-- Listens only on a random `127.0.0.1` port for each launch
-- Removes Node.js privileges from the renderer and enables `contextIsolation`, sandboxing, and navigation restrictions
-- Uses the Sherlock brand consistently in the desktop window and Harness sidebar
-- Imports and exports complete custom Agent presets as portable [`.dshpreset` packages](docs/preset-packages.md), with conflict checks and a trust warning before installation
-- Includes a production Sherlock app icon in macOS ICNS and Windows ICO formats
-
-## Friends
-
-[dsh-market](https://github.com/dsh-market/dsh-market) — the DeepSeek Harness plugin market: browse and search 900+ community plugins, preview screenshots, and install, update, enable or disable plugins, or switch themes with one click. Most plugins take effect instantly without a restart.
-
-## Quick start
-
-### Requirements
-
-- Node.js 22 or later
-- npm
-- macOS on Apple Silicon or Intel, or Windows x64
-
-### Local development
-
-```bash
-git clone https://github.com/dataelement/dsh-desktop.git
-cd dsh-desktop
-npm install
-npm run dev
-```
-
-`npm install` runs `patch-package` to reapply DSH Desktop's model-provider onboarding, preset package transfer, and sidebar branding, installs the brand asset, and then installs the Electron runtime.
-
-### Quality checks
-
-```bash
-npm test
-npm run typecheck
-npm run build
-```
-
-### Packaging
-
-```bash
-# Generate unsigned DMG and ZIP artifacts for the current Mac architecture
-npm run package:mac
-
-# Run each command on a Mac or CI runner with the matching architecture
-npm run package:mac:arm64
-npm run package:mac:x64
-
-# Generate NSIS and Portable artifacts on a Windows x64 machine or runner
-npm run package:win
-```
-
-Harness includes architecture-specific native modules. Dependencies must be reinstalled and built on the matching platform for macOS ARM64, macOS Intel, and Windows x64. The architecture-specific scripts validate the current `platform/arch` before packaging to prevent artifacts that appear successful but are missing native dependencies.
-
-## Runtime architecture
-
-```text
-DSH Desktop (Electron Main)
-├── Application-owned launch directory
-├── Harness child-process lifecycle
-├── Random loopback port and readiness checks
-├── Native logging and recovery actions
-└── Hardened BrowserWindow
-     └── http://127.0.0.1:<random>  DeepSeek Harness Web UI
-
-Electron userData
-├── launch-root/
-├── logs/harness.log
-└── harness/
-    ├── profiles/
-    ├── sessions/
-    └── Plugins and user data
-```
-
-Harness runs in a separate Electron Node child process. The `--expose-internals` permission required by Cordis HMR is granted only to that child process and never to the web renderer.
-
-## Project structure
-
-```text
-src/main/             Electron main process, windows, and Harness lifecycle
-src/shared/           Shared runtime types
-patches/              Reproducible UI customizations for the pinned DSH version
-scripts/              Brand-asset installation and target-platform packaging checks
-test/                 Settings, runtime, security, and provider coverage tests
-build/                Application icon assets
-```
-
-## Current validation status
-
-- macOS Apple Silicon: development workflow, real Harness startup, DMG packaging, and stable self-signed code-signing path provided
-- macOS Intel: packaging configuration and platform checks provided; runtime verification still requires an Intel Mac or runner
-- Windows x64: NSIS/Portable configuration and platform checks provided; runtime verification still requires a Windows runner
-- Windows ARM64: not currently supported
-- Automatic updates: Cloudflare feed and explicit sidebar download/install flow integrated
-
-## Upstream version and patches
-
-The project currently pins `@deepseek-ai/dsh@0.1.0-rc.7`. The initial provider list and desktop preset-transfer surface are captured with [`patch-package`](https://github.com/ds300/patch-package) under [`patches/`](patches/) rather than relying on untracked changes in `node_modules`.
-
-When upgrading DSH:
-
-1. Verify the upstream Settings, Credentials, and Provider Directory contracts.
-2. Reapply or rewrite the customized onboarding interface.
-3. Regenerate the patch.
-4. Run regression checks against a real Harness startup and provider configuration flow.
-
-## Contributing
-
-Issues and pull requests are welcome. Before submitting a change, run at least:
-
-```bash
-npm test
-npm run typecheck
-npm run build
-```
-
-Never include real API keys in issues, logs, screenshots, or test data.
-
-## License
-
-This project is open source under the [MIT License](LICENSE).
-
-DeepSeek Harness and its dependencies remain subject to their respective upstream licenses and trademark policies. DSH Desktop is an independent community desktop wrapper.
+Run `npm ci` after cloning. Follow the [local test build guide](docs/sherlock-local-test-runbook.md) to build and launch the macOS client. The source is available under the [MIT License](LICENSE). The client integrates [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Third-party components retain their own licenses.
