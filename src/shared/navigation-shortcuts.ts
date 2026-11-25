@@ -54,6 +54,17 @@ export function normalizeNavigationShortcuts(value: unknown): NavigationShortcut
   return { top: slots('top'), side: compactSidebar(slots('side')) }
 }
 
+export function filterFactoryShortcuts(value: NavigationShortcuts, available: (id: FactoryAppId) => boolean): NavigationShortcuts {
+  function filter(slots: NavigationShortcuts['top']) {
+    const cleaned = slots.filter(app => !isFactoryAppId(app) || available(app))
+    if (cleaned.length === slots.length) return slots
+    const occupied = cleaned.filter(app => app !== null)
+    return Array.from({ length: slots.length }, (_, i) => occupied[i] ?? null)
+  }
+  const top = filter(value.top), side = filter(value.side)
+  return top === value.top && side === value.side ? value : { top, side }
+}
+
 export function replaceNavigationShortcut(
   value: NavigationShortcuts, region: NavigationRegion, index: number, app: NavigationShortcut | null
 ): NavigationShortcuts {

@@ -2,7 +2,8 @@ import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import { bindAppFactoryAgent, requestFactoryIcon } from './agent'
 import { emptyFactoryBoard, describeFactoryBoard, mountFactoryBoard } from './board'
 import { readFactoryDocument } from './attachments'
-import { factoryPlusIcon, factoryCatalogChanged, getFactoryProfile, getFactoryApp, writeFactoryApp, normalizeFactoryIcon } from './catalog'
+import { factoryPlusIcon, factoryCatalogChanged, getFactoryProfile, getFactoryApp, writeFactoryApp, unpublishFactoryApp, normalizeFactoryIcon } from './catalog'
+import type { ManagedFactoryApp } from '../../shared/app-factory-projects'
 import { isFactoryAppId } from '../../shared/navigation-shortcuts'
 import { factoryProjects as projects, type ProjectDraft, type ProjectVersion } from './projects'
 import { defaultFactoryIcon, showFactoryPublish } from './publish-dialog'
@@ -107,7 +108,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       const title = el('span','af-project-name',p.name)
       header.append(makeIcon(p.icon),title)
       const back=button('返回首页',returnHome,'af-home-return')
-      header.append(back)
+      header.append(button('应用管理',manage,'af-manage-link'),back)
     } else {
       const brand=button('应用工厂',()=>change('home'),'af-brand')
       brand.prepend(plus())
@@ -115,6 +116,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       if(p) header.append(el('span','af-divider','›'), el('span','af-project-name',p.name))
     }
     if(next==='home'){
+      header.append(button('应用管理',manage,'af-manage-link'))
       const welcome=el('div','af-welcome')
       const glyph=el('div','af-welcome-icon');glyph.append(plus());welcome.append(glyph,el('h1','','应用工厂'),el('p','','在右侧对话中描述你想做的应用，或先画一张原型。'))
       const actions=el('div','af-buttons')
@@ -191,6 +193,69 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       b.append(el('small','',new Date(entry.createdAt).toLocaleString()));box.append(b)
     }
   }
+  async function manage() {
+    const owner=profile
+    const box=dialog('应用管理')
+    box.classList.add('af-manager')
+    if(!owner)throw Error('当前账户尚未就绪。')
+    await queue
+    const rows=await projects.managed(owner)
+    if(!box.isConnected || !active() || profile!==owner)return
+    if(!rows.length)box.append(el('p','','发布后的应用会出现在这里。'))
+    for(const row of rows) {
+      if(!isFactoryAppId(row.id))continue
+      const manifest=getFactoryApp(row.id)
+      const entry=el('article','af-managed-row')
+      const summary=el('div','af-managed-name')
+      summary.append(makeIcon(manifest?.icon??row.icon),el('strong','',manifest?.name??row.releasedName),
+        el('small','',manifest?'已上架':'已下架'))
+      const actions=el('div','af-buttons')
+      if(manifest)actions.append(button('打开',()=>open(row.id)))
+      actions.append(button('编辑',async()=>{
+        const p=await projects.load(owner,row.id)
+        if(p && box.isConnected && active())change(p.html?'preview':'board',p)
+      }))
+      if(manifest)actions.append(button('下架',()=>confirmManagement(row,owner,'unpublish')))
+      else actions.append(button('重新上架',async()=>{
+        const release=await projects.version(owner,row.id,row.releaseId)
+        if(!release || !box.isConnected || !active() || profile!==owner)return
+        writeFactoryApp({id:row.id,releaseId:row.releaseId,name:release.name,icon:release.icon,description:release.description})
+        await manage()
+      }))
+      actions.append(button('删除',()=>confirmManagement(row,owner,'delete'),'af-destructive'))
+      entry.append(summary,actions);box.append(entry)
+    }
+  }
+  function confirmManagement(row:ManagedFactoryApp,owner:string,operation:'unpublish'|'delete') {
+    const removing=operation==='delete'
+    const box=dialog(removing?'删除应用':'下架应用')
+    box.append(el('h3','',row.releasedName),el('p','',removing?
+      '将永久删除这个应用的草稿、全部版本、专属附件和运行数据，同时移除所有快捷入口。':
+      '应用将从首页和已固定的快捷入口移除。草稿、发布版本和运行数据会保留，可以重新上架。'))
+    const actions=el('div','af-buttons')
+    const submit=button(removing?'永久删除':'确认下架',async()=>{
+      if(profile!==owner || !active())throw Error('当前账户已切换。')
+      submit.disabled=true
+      try {
+        await queue; await storageQueue
+        if(!box.isConnected || profile!==owner || !active())return
+        if(removing) {
+          const latest=await projects.load(owner,row.id)
+          if(latest && latest.revision!==row.revision)throw Error('项目已更新，请重新打开应用管理后删除。')
+          if(!box.isConnected || profile!==owner || !active())return
+        }
+        unpublishFactoryApp(row.id,owner)
+        if(removing) {
+          try { await projects.remove(owner,row.id,row.revision) }
+          catch(error) { throw Error('应用已下架。'+(error instanceof Error ? error.message : String(error))) }
+        }
+        if(profile!==owner || !active())return
+        if(project?.id===row.id && (removing||view==='run'))change('home')
+        await manage()
+      } catch(error) {submit.disabled=false;throw error}
+    },removing?'af-destructive':'af-primary')
+    actions.append(button('取消',manage),submit);box.append(actions)
+  }
   function returnHome() {
     doc.querySelector<HTMLElement>('[data-sidebar-home]')?.click()
     host.close('app-factory')
@@ -209,7 +274,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       const box=dialog('应用已发布')
       box.append(el('h3','',p.name),el('p','','应用已添加到首页输入框下方的应用栏，也可以加入顶栏和左侧快捷入口。'))
       const actions=el('div','af-buttons')
-      actions.append(button('返回首页查看',returnHome),button('打开应用',()=>open(p.id),'af-primary'));box.append(actions)
+      actions.append(button('应用管理',manage),button('返回首页查看',returnHome),button('打开应用',()=>open(p.id),'af-primary'));box.append(actions)
     },async description=>{
       const svg=await requestFactoryIcon(doc,description)
       return svg

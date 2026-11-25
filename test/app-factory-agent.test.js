@@ -38,6 +38,10 @@ it('binds a normal turn to its exact session, saves only after the UI acknowledg
  expect(JSON.stringify(result.messages)).not.toContain('odyssey-app-turn')
  const args={op:'save',html:'<!doctype html><button>计数</button>'}
  expect(await tool.execute(args,{agent,signal:abort()})).toEqual({saved:true})
+ await expect(tool.execute({op:'patch',edits:[{find:'计数',replace:'计数器'},{find:'未知锚点',replace:'其他'}]},{agent,signal:abort()})).rejects.toThrow('未唯一匹配')
+ expect((await tool.execute({op:'read_source'},{agent,signal:abort()})).source).toBe(args.html)
+ await tool.execute({op:'patch',edits:[{find:'计数',replace:'计数器'}]},{agent,signal:abort()})
+ expect((await tool.execute({op:'read_source'},{agent,signal:abort()})).source).toContain('<button>计数器</button>')
  await expect(tool.execute(args,{agent:{session:{...session,id:'other'}},signal:abort()})).rejects.toThrow()
  handlers['session/event'](session,{type:'turn/end'})
  await expect(tool.execute(args,{agent,signal:abort()})).rejects.toThrow()
@@ -94,4 +98,26 @@ it('recovers malformed icon output once and uses two bars and a fork for an expl
  expect(prompts[1]).toContain('上次结果未通过校验')
  expect(svg).toContain('M-3 -4L0 -.5L3 -4M0 -.5V4M-2.2 .1H2.2M-2.2 1.8H2.2')
  expect(svg).not.toContain('data-symbol')
+})
+
+it('embeds a real board image crop, preserves its bytes on a later edit and keeps missing assets local to the draft',async()=>{
+ const {embedFactoryVisuals,projectFactorySource,validFactoryVisuals}=await import('../packages/dsh-research-task-runtime/app-factory-visuals.js')
+ const {default:sharp}=await import('sharp')
+ const png=await sharp({create:{width:100,height:80,channels:3,background:'#f04010'}}).png().toBuffer()
+ const visuals=[{name:'reference.png',mediaType:'image/png',data:png.toString('base64')}]
+ expect(validFactoryVisuals(visuals)).toBe(true)
+ expect(validFactoryVisuals([{...visuals[0],mediaType:'text/html'}])).toBe(false)
+ const original='<html><img alt="Reference detail" src="factory-crop:1,100,200,300,250"></html>'
+ const saved=await embedFactoryVisuals(original,'',visuals,abort())
+ const url=saved.match(/data:image\/webp;base64,([^"]+)/)[1]
+ expect(await sharp(Buffer.from(url,'base64')).metadata()).toMatchObject({width:30,height:20})
+ // Large offline images are represented compactly on the next turn. Force a
+ // larger original image to cover this path independently of WebP compression.
+ const previous='<img src="data:image/png;base64,'+Buffer.alloc(900,42).toString('base64')+'">'
+ const projected=projectFactorySource(previous)
+ expect(projected.source).toMatch(/factory-image:[a-f0-9]{24}/)
+ expect(await embedFactoryVisuals(projected.source,previous,[],abort())).toBe(previous)
+ await expect(embedFactoryVisuals(projected.source,'',[],abort())).rejects.toThrow('素材')
+ await expect(embedFactoryVisuals(original.replace('1,100','2,100'),'',visuals,abort())).rejects.toThrow('范围')
+ await expect(embedFactoryVisuals(original.replace('100,200,300,250','0,0,1000,1000'),'',visuals,abort())).rejects.toThrow('范围')
 })

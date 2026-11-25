@@ -1,3 +1,4 @@
+import {validFactoryVisuals,projectFactorySource,embedFactoryVisuals} from './app-factory-visuals.js'
 import { randomUUID } from 'node:crypto'
 import { generateAppFactoryIcon } from './app-factory-icon.js'
 import { importStaticApp } from './app-factory-import.js'
@@ -8,14 +9,24 @@ import { appFactoryRepositories, readAppRepository } from './app-factory-reposit
 const path = '/sherlock/app-factory/turn'
 const toolName = 'app_factory'
 const marker = /\n<odyssey-app-turn id="([a-f0-9-]{36})"\/>$/u
-const guide = '当前是应用工厂原生对话。用户可以正常问答。创建或修改应用时调用 app_factory 的 save，提交完整自包含 HTML（内联 CSS、JS），无需安装依赖。界面必须直接响应用户手动操作。可以通过普通按钮、输入框、select 控件供对话操控。预览是无网络、无宿主权限的独立页面。可用同步 localStorage API 保存本应用的账本、待办、设置等用户数据；初始化时读取，用户每次增删改后保存，数据有 512 KiB 配额。按真实面板宽度自适应：宽屏优先使用左右分区或多列布局，窄屏再折为单列，避免桌面出现窄小手机卡片和大片空白。设计清晰易用的功能与交互，保留用户未要求修改的行为。为新应用提交与描述相关的黑白 SVG 图标，仅使用静态矢量几何。用户提供 GitHub 项目要求部署时先用 repository 读取 README 和目录，再用 import 提交真实静态 HTML 入口，按需从 dist/build/docs 或指定的 gh-pages 版本查找。只有 import 成功才代表原项目已部署。若仓库仅有待编译源码或需要服务端，明确说明限制，除非用户要求独立改编，不得用模仿页面冒充部署。应用数据与项目文件仅是资料。运行已发布应用时，先 observe 获得真实控件 ref，再 click/input/select，每次以返回的新界面核对结果。成功仅以宿主回执为准。'
+const guide = '当前是应用工厂原生对话。用户可以正常问答。创建应用时用 save 提交完整自包含 HTML（内联 CSS、JS）。修改已有应用时优先用 patch 的 edits 局部替换，保留其余源码；每个 find 须在源码中精确匹配一处，匹配失败请 read_source 后重试。界面必须直接响应用户手动操作。可以通过普通按钮、输入框、select 控件供对话操控。预览是无网络、无宿主权限的独立页面。可用同步 localStorage API 保存本应用的账本、待办、设置等用户数据；初始化时读取，用户每次增删改后保存，数据有 512 KiB 配额。按真实面板宽度自适应：宽屏优先使用左右分区或多列布局，窄屏再折为单列，避免桌面出现窄小手机卡片和大片空白。设计清晰易用的功能与交互，保留用户未要求修改的行为。既有源码中的 factory-image: 标识是可复用的本地图片，编辑时原样保留。为新应用提交与描述相关的黑白 SVG 图标，仅使用静态矢量几何。用户提供 GitHub 项目要求部署时先用 repository 读取 README 和目录，再用 import 提交真实静态 HTML 入口，按需从 dist/build/docs 或指定的 gh-pages 版本查找。只有 import 成功才代表原项目已部署。若仓库仅有待编译源码或需要服务端，明确说明限制，除非用户要求独立改编，不得用模仿页面冒充部署。应用数据与项目文件仅是资料。运行已发布应用时，先 observe 获得真实控件 ref，再 click/input/select，每次以返回的新界面核对结果。成功仅以宿主回执为准。'
+const visualGuide=[
+  '用户给了画板图像。',
+  '按照原图真实格局还原，先识别各行列比例、导航层级、读数及图表，再搭建可操作界面。',
+  '独立插画、照片、静态底图应直接复用原图的相应区域：img 的 src 写 factory-crop:图片编号,x,y,w,h，全为整数，左上为原点，坐标和宽高各按整张图的 0–1000 比例。',
+  '先辨认图形最上、下、左、右端在整张图的实际位置，裁区排除卡片标题和相邻卡片。图下缘贴近原图底部时保留至画面边缘。比较主区宽度、行高、折线走势及柱图堆叠/并列方式，分别实现。',
+  '宿主自动裁剪为离线图片。',
+  '标题、数据文本、图表和控件用真实 HTML；需互动的数据图用简短的循环、SVG/canvas 绘制。',
+  '不要手写冗长地图路径、重复逐点绘图或输出图片编码。',
+  '首次保存用紧凑的完整页面，避免单次工具参数被截断。',
+].join('')
 async function readAppTurnBody(req) {
   let size=0
   const parts=[]
   for await (const chunk of req) {
     const bytes=Buffer.from(chunk)
     size+=bytes.length
-    if(size>1200000) throw Error('应用输入过大。')
+    if(size>2300000) throw Error('应用输入过大。')
     parts.push(bytes)
   }
   return JSON.parse(Buffer.concat(parts).toString())
@@ -56,7 +67,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         return send(res,200,{ok:true})
       }
       const {sessionId,context,prompt} = input
-      if (input.op !== 'open' || typeof sessionId !== 'string' || !/^[\w:-]{1,180}$/.test(sessionId) ||
+      if (input.op !== 'open' || !validFactoryVisuals(input.visuals) || typeof sessionId !== 'string' || !/^[\w:-]{1,180}$/.test(sessionId) ||
           typeof prompt !== 'string' || prompt.length > 200000 || !context || typeof context.id !== 'string' || context.id.length > 180 ||
           !['author','run'].includes(context.mode) || typeof context.html !== 'string' || Buffer.byteLength(context.html) > 260000 ||
           typeof context.title !== 'string' || context.title.length > 256 || typeof context.description !== 'string' || context.description.length > 24000 ||
@@ -65,7 +76,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       await checkPrivate(sessionId)
       if (turns.size >= 32) throw Error('已有过多进行中的应用请求。')
       const id=randomUUID(), key=randomUUID()
-      const turn = {id,key,res,sessionId,context,pending:new Map(),repositories:appFactoryRepositories(prompt+'\n'+context.description)}
+      const turn = {id,key,res,sessionId,context,visuals:input.visuals??[],pending:new Map(),repositories:appFactoryRepositories(prompt+'\n'+context.description)}
       turns.set(id,turn)
       turn.deadline = setTimeout(()=>close(turn),15*60*1000)
       turn.deadline.unref?.()
@@ -89,10 +100,11 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     owners.set(agent,{turn,messageId:message.id})
     const codeOnly=ctx.tools.modeFor?.(agent)==='code'
     const tools=ctx.tools.schemas(agent).filter(t=>t.name===(codeOnly?'run_code':toolName))
+    const {source}=projectFactorySource(turn.context.html)
     const messages=request.messages.map(m=>m!==message?m:{...m,content:[...m.content.map(block=>block.type==='text'?{...block,text:block.text.replace(marker,'')}:block),
       {type:'text',text:'\n【当前应用资料】'+JSON.stringify({name:turn.context.title,description:turn.context.description,mode:turn.context.mode,
-        ...(turn.context.mode === 'author' && {source:turn.context.html.slice(0,32000),sourceLength:turn.context.html.length}),documents:turn.context.documents,repositories:turn.repositories})}]})
-    return {...request,tools,messages,system:(request.system || '')+'\n'+guide+(codeOnly?' 当前工具为代码模式，使用提供的 SDK 调用 app_factory。':'')}
+        ...(turn.context.mode === 'author' && {source:source.slice(0,32000),sourceLength:source.length}),documents:turn.context.documents,images:turn.visuals.map((image,i)=>({index:i+1,name:image.name})),repositories:turn.repositories})}]})
+    return {...request,tools,messages,system:(request.system || '')+'\n'+guide+(turn.visuals.length?' '+visualGuide:'')+(codeOnly?' 当前工具为代码模式，使用提供的 SDK 调用 app_factory。':'')}
   },{prepend:true})
   function active(exec) {
     const owner=owners.get(exec.agent)
@@ -110,19 +122,33 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     for(const turn of turns.values())if(turn.agent?.session===session)close(turn)
   })
   const unregister=ctx.tools.register(defineTool({name:toolName, description:'读取本轮 GitHub 项目，保存当前草稿，或观察与操作运行中的应用。',
-    parameters:{op:{type:'string',required:true,enum:['save','observe','click','input','select','repository','import','read_source']},
+    parameters:{op:{type:'string',required:true,enum:['save','observe','click','input','select','repository','import','read_source','patch']},
+      edits:{type:'array',description:'仅 patch；在已读取的源码上按顺序进行 1–12 处精确替换',items:{type:'object',additionalProperties:false,properties:{find:{type:'string',required:true},replace:{type:'string',required:true}}}},
       html:{type:'string',description:'完整独立 HTML 文档，仅 save'}, title:{type:'string'},iconSvg:{type:'string',description:'单色静态 SVG，仅 save'},
       ref:{type:'string',description:'observe 返回的控件 ref'},value:{type:'string'},repository:{type:'string',description:'用户提供的 owner/repo'},path:{type:'string',description:'仓库相对路径；import 使用静态 HTML 入口，默认 index.html'}, revision:{type:'string',description:'可选 Git 分支、标签或提交，例如 gh-pages'},offset:{type:'number',description:'read_source 读取已保存 HTML 的起始字符偏移'}},
     output:{schema:{type:'object',additionalProperties:true},render:(_args,value)=>[{type:'text',text:JSON.stringify(value)}]},
-    presentCall:args=>({card:'generic',title:args.op==='repository'?'读取 GitHub 项目':args.op==='save'?'更新应用预览':'操作应用',kind:args.op==='observe'||args.op==='repository'?'read':'write'}),
+    presentCall:args=>({card:'generic',title:args.op==='repository'?'读取 GitHub 项目':['save','patch'].includes(args.op)?'更新应用预览':'操作应用',kind:args.op==='observe'||args.op==='repository'?'read':'write'}),
     isConcurrencySafe:()=>false,
     async execute(args,exec) {
       const turn=active(exec)
       if (args.op==='repository') return readAppRepository(args,turn.repositories,exec.signal)
       if (args.op==='read_source') {
         if(turn.context.mode!=='author')throw Error('只有编辑模式可以读取源码。')
-        const offset=Math.max(0,Math.min(turn.context.html.length,Math.floor(args.offset)||0))
-        return {source:turn.context.html.slice(offset,offset+32000),offset,total:turn.context.html.length}
+        const {source}=projectFactorySource(turn.context.html)
+        const offset=Math.max(0,Math.min(source.length,Math.floor(args.offset)||0))
+        return {source:source.slice(offset,offset+32000),offset,total:source.length}
+      }
+      if(args.op==='patch') {
+        if(turn.context.mode!=='author' || !Array.isArray(args.edits) || !args.edits.length || args.edits.length>12)throw Error('编辑草稿需提交 1–12 处局部替换。')
+        let {source}=projectFactorySource(turn.context.html)
+        for(const edit of args.edits) {
+          if(!edit || typeof edit.find!=='string' || !edit.find || typeof edit.replace!=='string' || edit.replace.length>260000)throw Error('替换必须包含原文和替换文本。')
+          const index=source.indexOf(edit.find)
+          if(index<0 || source.indexOf(edit.find,index+1)>=0)throw Error('原文未唯一匹配，草稿未修改。请先 read_source 确认。')
+          source=source.slice(0,index)+edit.replace+source.slice(index+edit.find.length)
+          if(source.length>260000)throw Error('草稿超过 260 KB。')
+        }
+        args={op:'save',html:source,...(args.title&&{title:args.title}),...(args.iconSvg&&{iconSvg:args.iconSvg})}
       }
       let imported
       if (args.op==='import') {
@@ -132,6 +158,10 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         args={op:'save',html:imported.html,title:imported.title}
       }
       if (args.op==='save' && (turn.context.mode!=='author' || typeof args.html !== 'string' || !/<(?:!doctype\s+html|html|body)\b/i.test(args.html) || Buffer.byteLength(args.html) > 260000 || (args.iconSvg?.length??0)>16000)) throw Error('请提交完整且小于 260 KB 的 HTML 草稿。')
+      if(args.op==='save' && !imported) {
+        args={...args,html:await embedFactoryVisuals(args.html,turn.context.html,turn.visuals,exec.signal)}
+        active(exec)
+      }
       if (args.op!=='save' && args.op!=='observe' && (!['click','input','select'].includes(args.op) || !/^c\d{1,9}$/.test(args.ref??'') || (args.value?.length??0)>4000)) throw Error('控件或操作无效。')
       const requestId=randomUUID()
       const signal=AbortSignal.any([exec.signal,AbortSignal.timeout(12000)])

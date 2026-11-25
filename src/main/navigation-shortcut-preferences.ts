@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { isFactoryAppId, normalizeNavigationShortcuts, type FactoryAppId, type NavigationShortcuts } from '../shared/navigation-shortcuts'
+import { isFactoryAppId, filterFactoryShortcuts, normalizeNavigationShortcuts, type FactoryAppId, type NavigationShortcuts } from '../shared/navigation-shortcuts'
 import { registerTrustedMainWindowListener, type TrustedWindow, type TrustedWindowEvent } from './ipc-trust'
 
 type PreferenceIpc = {
@@ -41,19 +41,40 @@ export function registerNavigationShortcutPreferences(
   }
   const catalogDirectory = join(userData, 'app-factory-catalog')
   const catalogFile = (key: string) => join(catalogDirectory, key + '.json')
-  function readCatalog(key: string): CatalogRecord[] {
-    const file = catalogFile(key)
-    let raw: string
-    try { raw = readFileSync(file, 'utf8') }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error }
-    const values: unknown = JSON.parse(raw)
-    if (!Array.isArray(values)) throw Error('应用目录格式无效')
-    return values.map(catalogEntry).filter((row): row is CatalogRecord => !!row)
+  const fileFor = (key: string) => join(directory, key + '.json')
+  type State = { apps: CatalogRecord[]; shortcuts: NavigationShortcuts; combined: boolean }
+  function readState(key: string): State {
+    let catalog: unknown
+    try { catalog = JSON.parse(readFileSync(catalogFile(key), 'utf8')) }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
+    const stored = catalog as { version?: number; apps?: unknown; shortcuts?: Partial<NavigationShortcuts> } | undefined
+    if (stored?.version === 2 && Array.isArray(stored.apps) && Array.isArray(stored.shortcuts?.top) && Array.isArray(stored.shortcuts?.side)) {
+      return { apps: stored.apps.map(catalogEntry).filter((app): app is CatalogRecord => !!app),
+        shortcuts: normalizeNavigationShortcuts(stored.shortcuts), combined: true }
+    }
+    if (catalog !== undefined && !Array.isArray(catalog)) throw Error('应用目录格式无效')
+    let legacy: unknown
+    try {
+      const file = fileFor(key)
+      if (statSync(file).size <= 1024) legacy = JSON.parse(readFileSync(file, 'utf8'))
+    } catch (error) {
+      if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    }
+    return { apps: (catalog ?? []).map(catalogEntry).filter((app): app is CatalogRecord => !!app),
+      shortcuts: normalizeNavigationShortcuts(legacy), combined: false }
+  }
+  // A single rename commits catalog membership and both regions' pins together.
+  // Earlier versions kept these in two files. Read those until the first catalog change.
+  function saveState(key: string, apps: CatalogRecord[], shortcuts: NavigationShortcuts) {
+    const published = new Set(apps.map(app => app.id))
+    return writePreferenceFile(catalogDirectory, catalogFile(key), {
+      version: 2, apps, shortcuts: filterFactoryShortcuts(shortcuts, id => published.has(id))
+    })
   }
   registerTrustedMainWindowListener(ipc, 'app-factory:catalog-read', getWindow, (_event, value: unknown) => {
     const key = scope()
     if (!key || (value as {key?: unknown} | null)?.key !== key) return null
-    try { return readCatalog(key) } catch { return null }
+    try { return readState(key).apps } catch { return null }
   }, null)
   registerTrustedMainWindowListener(ipc, 'app-factory:catalog-write', getWindow, (_event, value: unknown) => {
     const key = scope()
@@ -62,26 +83,41 @@ export function registerNavigationShortcutPreferences(
     const app = catalogEntry(input.app)
     if (!app) return false
     try {
-      const entries = new Map(readCatalog(key).map(record => [record.id, record]))
+      const state = readState(key)
+      const entries = new Map(state.apps.map(record => [record.id, record]))
       entries.set(app.id, app)
-      return writePreferenceFile(catalogDirectory, catalogFile(key), [...entries.values()])
+      return saveState(key, [...entries.values()], state.shortcuts)
     } catch { return false }
   }, false)
-  const fileFor = (key: string) => join(directory, key + '.json')
+  registerTrustedMainWindowListener(ipc, 'app-factory:catalog-unpublish', getWindow, (_event, value: unknown) => {
+    const key = scope()
+    const input = value as { key?: unknown; id?: unknown } | null
+    if (!key || input?.key !== key || !isFactoryAppId(input.id)) return false
+    const id = input.id
+    try {
+      const {apps, shortcuts} = readState(key)
+      if (!apps.some(app => app.id === id) && !shortcuts.top.includes(id) && !shortcuts.side.includes(id)) return true
+      return saveState(key, apps.filter(app => app.id !== id), shortcuts)
+    } catch { return false }
+  }, false)
   registerTrustedMainWindowListener(ipc, 'navigation-shortcuts:get', getWindow, () => {
     const key = scope()
     if (!key) return null
-    let config: NavigationShortcuts | undefined
     try {
-      const file = fileFor(key)
-      if (statSync(file).size <= 1024) config = normalizeNavigationShortcuts(JSON.parse(readFileSync(file, 'utf8')))
-    } catch {}
-    return { key, config: config ?? normalizeNavigationShortcuts(null) }
+      const state = readState(key)
+      const published = new Set(state.apps.map(app => app.id))
+      return { key, config: filterFactoryShortcuts(state.shortcuts, id => published.has(id)) }
+    } catch { return { key, config: normalizeNavigationShortcuts(null) } }
   }, null)
   registerTrustedMainWindowListener(ipc, 'navigation-shortcuts:set', getWindow, (_event, value: unknown) => {
     const input = value as { key?: unknown; config?: Partial<NavigationShortcuts> } | null
     const key = scope()
     if (!key || input?.key !== key || !Array.isArray(input.config?.top) || !Array.isArray(input.config?.side)) return false
-    return writePreferenceFile(directory, fileFor(key), normalizeNavigationShortcuts(input.config))
+    try {
+      const state = readState(key)
+      const config = normalizeNavigationShortcuts(input.config)
+      if (state.combined || state.apps.length) return saveState(key, state.apps, config)
+      return writePreferenceFile(directory, fileFor(key), filterFactoryShortcuts(config, () => false))
+    } catch { return false }
   }, false)
 }

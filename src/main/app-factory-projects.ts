@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import type { IpcMain } from 'electron'
 import type { ProjectDraft, ProjectVersion } from '../shared/app-factory-projects'
@@ -16,7 +17,7 @@ const decode = (row?: Record<string,unknown>) => row ? JSON.parse(String(row.pay
  * userData directory; both the draft and its immutable checkpoint commit together. */
 export class FactoryProjectStore {
   private database: DatabaseSync
-  constructor(root:string) {
+  constructor(private root:string) {
     mkdirSync(root,{recursive:true,mode:0o700})
     this.database=new DatabaseSync(join(root,'projects.sqlite'))
     this.database.exec(`
@@ -29,6 +30,16 @@ export class FactoryProjectStore {
   request(method:string,owner:string,id?:string,value?:unknown): unknown {
     const db=this.database
     if(method==='list')return db.prepare('SELECT id,name,updatedAt FROM projects WHERE owner=? ORDER BY updatedAt DESC').all(owner)
+    if(method==='managed')return db.prepare(`
+      WITH released AS (
+        SELECT id,versionId,payload,row_number() OVER (PARTITION BY id ORDER BY rowid DESC) AS rank
+        FROM versions WHERE owner=? AND json_extract(payload,'$.releaseNumber') IS NOT NULL
+      )
+      SELECT p.id,p.name,p.updatedAt,p.revision,r.versionId AS releaseId,
+        json_extract(r.payload,'$.releaseNumber') AS releaseNumber,json_extract(r.payload,'$.name') AS releasedName,
+        json_extract(r.payload,'$.icon') AS icon
+      FROM projects p JOIN released r ON p.id=r.id AND r.rank=1 WHERE p.owner=? ORDER BY p.updatedAt DESC
+    `).all(owner,owner)
     if(!isFactoryAppId(id))throw Error('无效的应用项目。')
     switch(method){
       case 'load':return decode(db.prepare('SELECT payload FROM projects WHERE owner=? AND id=?').get(owner,id))
@@ -36,12 +47,14 @@ export class FactoryProjectStore {
       case 'version':
         if(typeof value!=='string'||!uuid.test(value))throw Error('无效的应用版本。')
         return decode(db.prepare('SELECT payload FROM versions WHERE owner=? AND id=? AND versionId=?').get(owner,id,value))
+      case 'remove':return this.remove(owner,id,value)
       case 'save':return this.save(owner,id,value as Save)
       case 'readData':case 'updateData':{
         const input=value as {scope?:unknown;change?:AppFactoryStorageChange}|null
         if(!input || (input.scope!=='draft' && input.scope!=='published'))throw Error('应用运行数据范围无效。')
         const entries=decode(db.prepare('SELECT payload FROM app_data WHERE owner=? AND id=? AND scope=?').get(owner,id,input.scope))??{}
         if(method==='readData')return entries
+        if(!db.prepare('SELECT 1 FROM projects WHERE owner=? AND id=?').get(owner,id))throw Error('该项目已删除。')
         if(!input.change)throw Error('无效的应用运行数据。')
         const next=applyAppFactoryStorageChange(entries,input.change)
         db.prepare('INSERT OR REPLACE INTO app_data VALUES(?,?,?,?)').run(owner,id,input.scope,JSON.stringify(next))
@@ -49,6 +62,31 @@ export class FactoryProjectStore {
       }
       default: throw Error('未知的应用项目操作。')
     }
+  }
+  private remove(owner:string,id:string,revision:unknown) {
+    const db=this.database
+    const assets=(idClause:string)=>db.prepare(`
+      SELECT DISTINCT json_extract(item.value,'$.asset.id') AS aid FROM
+        (SELECT payload FROM projects WHERE owner=? AND id ${idClause} ?
+         UNION ALL SELECT payload FROM versions WHERE owner=? AND id ${idClause} ?) docs,
+        json_each(docs.payload,'$.board.items') item
+      WHERE json_extract(item.value,'$.asset.id') IS NOT NULL
+    `).all(owner,id,owner,id).map(row=>String(row.aid))
+    db.exec('BEGIN IMMEDIATE')
+    let removable:string[]
+    try {
+      const row=db.prepare('SELECT revision FROM projects WHERE owner=? AND id=?').get(owner,id)
+      if(!row){db.exec('COMMIT');return}
+      if(row.revision!==revision)throw Error('项目已更新，请重新打开应用管理后删除。')
+      const own=assets('='),other=new Set(own.length?assets('<>'):[])
+      removable=own.filter(a=>uuid.test(a)&&!other.has(a))
+      db.prepare('DELETE FROM app_data WHERE owner=? AND id=?').run(owner,id)
+      db.prepare('DELETE FROM versions WHERE owner=? AND id=?').run(owner,id)
+      db.prepare('DELETE FROM projects WHERE owner=? AND id=?').run(owner,id)
+      db.exec('COMMIT')
+    } catch(e){db.exec('ROLLBACK');throw e}
+    const dir=join(this.root,'assets',createHash('sha256').update(owner).digest('hex'))
+    for(const asset of removable)rmSync(join(dir,asset.toLowerCase()+'.blob'),{force:true})
   }
   private save(owner:string,id:string,input:Save) {
     const p=input?.project, v=input?.snapshot

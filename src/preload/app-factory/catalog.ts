@@ -7,7 +7,7 @@ export const factoryPlusIcon = 'data:image/svg+xml,' + encodeURIComponent(
 export const factoryCatalogChanged = 'odyssey:factory-catalog-changed'
 type CatalogWindow = Window & typeof globalThis
 let profile: string | null = null
-type FactoryCatalogStorage = { read(key: string): unknown; write(key: string, app: FactoryApp): boolean }
+type FactoryCatalogStorage = { read(key: string): unknown; write(key: string, app: FactoryApp): boolean; unpublish(key: string, id: FactoryAppId): boolean }
 let nativeStorage: FactoryCatalogStorage | undefined
 let revision = 0
 let owner: CatalogWindow | undefined
@@ -66,7 +66,10 @@ function readCatalog() {
   apps = next
 }
 
-function notify() { revision++; if (owner) owner.dispatchEvent(new owner.Event(factoryCatalogChanged)) }
+function notify(unpublishedId?: FactoryAppId) {
+  revision++
+  if (owner) owner.dispatchEvent(new owner.CustomEvent(factoryCatalogChanged, {detail: {unpublishedId, pinsSaved: !!nativeStorage}}))
+}
 function onStorage(event: StorageEvent) {
   if (!nativeStorage && profile && (!event.key || event.key === storageKey(profile))) { readCatalog(); notify() }
 }
@@ -101,4 +104,16 @@ export function writeFactoryApp(input: { id: string; name: string; icon: string;
   } else owner.localStorage.setItem(storageKey(profile), JSON.stringify(Array.from(next.values())))
   apps = next
   notify()
+}
+
+export function unpublishFactoryApp(id: string, expectedProfile: string | null = profile): void {
+  if (!owner || !profile || expectedProfile !== profile) throw new Error('当前账户已切换，请重新打开应用管理。')
+  if (!isFactoryAppId(id)) throw new Error('应用 ID 无效。')
+  const next = new Map(apps)
+  next.delete(id)
+  if (nativeStorage) {
+    if (!nativeStorage.unpublish(profile, id)) throw new Error('撤回发布失败，请重试。')
+  } else owner.localStorage.setItem(storageKey(profile), JSON.stringify([...next.values()]))
+  apps = next
+  notify(id)
 }

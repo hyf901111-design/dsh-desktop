@@ -635,7 +635,8 @@ function initializeUi(): void {
     (sessionId, views) => ipcRenderer.invoke('workspace-views:content', sessionId, views))
   setFactoryCatalogStorage({
     read: key => ipcRenderer.sendSync('app-factory:catalog-read', { key }),
-    write: (key, app) => ipcRenderer.sendSync('app-factory:catalog-write', { key, app }) === true
+    write: (key, app) => ipcRenderer.sendSync('app-factory:catalog-write', { key, app }) === true,
+    unpublish: (key, id) => ipcRenderer.sendSync('app-factory:catalog-unpublish', { key, id }) === true
   })
   let shortcutProfile: string | undefined
   navigationShortcuts = mountNavigationShortcuts(document, {
