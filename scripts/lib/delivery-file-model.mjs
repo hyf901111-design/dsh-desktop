@@ -15,7 +15,7 @@ function deliveryLexicalPath(value) {
   return absolute ? `${prefix}/${segments.join('/')}` : segments.join('/')
 }
 
-function deliveryLocalPath(value, cwd, decode = false) {
+function deliveryLocalPath(value, cwd, decode = false, resolveBare = false) {
   if (typeof value !== 'string' || !value || value.length > 8192 || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value)) return undefined
   let candidate = value.trim()
   if (decode) {
@@ -27,7 +27,8 @@ function deliveryLocalPath(value, cwd, decode = false) {
   if (/^(?:\/\/|\\\\)/.test(candidate) || candidate.startsWith('~')) return undefined
   const bare = !/[\\/]/.test(candidate)
   candidate = candidate.replace(/\\/g, '/')
-  if (bare) return candidate === '.' || candidate === '..' ? undefined : candidate
+  if (bare && (candidate === '.' || candidate === '..')) return undefined
+  if (bare && !resolveBare) return candidate
   if (/^[A-Za-z]:\//.test(candidate) || candidate.startsWith('/')) return deliveryLexicalPath(candidate)
   if (typeof cwd === 'string' && /^(?:\/|[A-Za-z]:[\\/])/.test(cwd) && !/[\p{Cc}\p{Cf}]/u.test(cwd)) {
     return deliveryLexicalPath(`${cwd.replace(/\\/g, '/').replace(/\/+$/, '')}/${candidate}`)

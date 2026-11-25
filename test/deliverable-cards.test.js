@@ -73,6 +73,7 @@ it.each([
  ['/work/研究笔记.markdown', '在笔记中打开', 'notes'],
  ['/work/成本.xlsx', '在表格中打开', 'spreadsheet'],
  ['/work/会议.pptx', '在演示中打开', 'presentation'],
+ ['季度 100% 报告.pptx', '在演示中打开', 'presentation'],
  ['/work/旧演示.PPT', '在演示中打开', 'presentation'],
  ['/work/附件.zip', undefined, undefined]
 ])('offers the compatible editor for %s on the OS menu', async (path, label, mode) => {
@@ -85,10 +86,10 @@ it.each([
   return selected
  })
  window.dshDesktop={openFileInEditor,showFileContextMenu}
- const el=await render({matched:[path],sessionId:'origin'})
+ const el=await render({matched:[path],sessionId:'origin',cwd:'/work'})
  await click(el.querySelector('.ew-delivery-options'))
  expect(offered?.label).toBe(label)
- if(mode)expect(openFileInEditor).toHaveBeenCalledExactlyOnceWith(path,'origin',mode)
+ if(mode)expect(openFileInEditor).toHaveBeenCalledExactlyOnceWith(path.startsWith('/')?path:'/work/'+path,'origin',mode)
  else expect(openFileInEditor).not.toHaveBeenCalled()
 })
 it('opens the exact selected file and supports keyboard-dismissed open choices',async()=>{

@@ -50,7 +50,7 @@ function DeliveryFileCard({path,sessionId,sessionTitle,openFile,openSystemFile,c
  const current=()=>alive.current&&latest.current===owner&&!owner.abort.signal.aborted
  const absolute=/^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(path)
  const canCheck=localFiles&&absolute&&path.length<=512
- const editorMode=canCheck&&sessionId&&typeof window.dshDesktop?.openFileInEditor==='function'?fileEditorMode(name):undefined
+ const editorMode=localFiles&&absolute&&sessionId&&typeof window.dshDesktop?.openFileInEditor==='function'?fileEditorMode(name):undefined
  const collectFile=canCheck&&sessionId&&window.dshDesktop?.collectKnowledgeFile
  react.useEffect(()=>{
   setCollection(null)
@@ -146,7 +146,9 @@ function ProducedFiles({matched:paths,sessionId,getSessionTitle,openFile,openSys
  const [expanded,setExpanded]=react.useState(false)
  const explicit=new Set(deliveryPathsFromFinalText(text,cwd)),main=[],auxiliary=[]
  for(const path of paths)(explicit.has(path)||/\.(?:pdf|pptx?|odp|key|docx?|odt|pages|rtf|xlsx?|csv|tsv|ods|numbers|html?|md|markdown|txt|zip|7z|png|jpe?g|webp|svg|gif|mp[34]|wav|mov)$/i.test(path)?main:auxiliary).push(path)
- const cards=(list,collect=false)=>list.map(path=>jsx(DeliveryFileCard,{path,sessionId,sessionTitle,openFile,openSystemFile,canOpenSystem:isLoopback&&hostCanOpen,localFiles:isLoopback===true,collect},path))
+ // Keep basename aliases intact during matching. Once a card is chosen, local
+ // file actions use its session's working directory, including for old replies.
+ const cards=(list,collect=false)=>list.map(path=>jsx(DeliveryFileCard,{path:isLoopback===true?(deliveryLocalPath(path,cwd,false,true)??path):path,sessionId,sessionTitle,openFile,openSystemFile,canOpenSystem:isLoopback&&hostCanOpen,localFiles:isLoopback===true,collect},path))
  return jsxs('section',{className:'ew-delivery','aria-label':en?'Delivered files':'交付文件',children:[
   main.length?jsxs(react_jsx_runtime.Fragment,{children:[jsxs('div',{className:'ew-delivery-heading',children:[en?'Delivered files':'交付文件',jsx('span',{className:'ew-delivery-count',children:main.length})]}),jsx('div',{className:'ew-delivery-list',children:cards(main,true)})]}):null,
   auxiliary.length?jsx('div',{className:'ew-delivery-auxiliary',children:jsxs('details',{onToggle:event=>setExpanded(event.currentTarget.open),children:[jsx('summary',{children:en?'Supporting files ('+auxiliary.length+')':'辅助文件（'+auxiliary.length+'）'}),expanded?jsx('div',{className:'ew-delivery-list',children:cards(auxiliary)}):null]})}):null
