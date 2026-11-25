@@ -12,8 +12,8 @@
 - 可以将右侧文件目录或知识库中的文件直接拖到对话输入框引用。拖动文件时，右侧面板不再显示用于分屏的白色蒙层。
 - 在「探索」点「制作演示文稿」会打开对话首页并填好提示词。在空白演示工作区也可以直接对话制作 PPT，完成后会在中央打开成稿。已有文稿时可以继续参考和编辑当前幻灯片。
 - 看板和工作区的更多菜单使用磨砂背景并完整显示操作项。在浏览器中点会话的更多按钮时，当前网页会保持打开。
-- 图像选区的评论气泡显示在图层和品牌资产面板上方。框选提交后，右侧立即反馈处理状态，并用当前画布和框选区域执行编辑。
-- 选中底层图片即可拖动四角锚点调整尺寸。按住 Command 拖动选中元素的锚点可旋转，调整支持保存和撤销。
+- 图像选区的评论气泡显示在图层和品牌资产面板上方。框选提交后，右侧显示处理进度，并用当前画布和框选区域执行编辑。
+- 选中背景图片后，可以拖动图片本体来移动底图，也可以拖动四角锚点调整尺寸。文字、色块和品牌图形保持各自的位置。按住 Command 拖动选中元素的锚点可旋转，调整支持保存和撤销。
 - 在图像应用的右侧对话中编辑海报模板时，可识别并分别更新标题、产品资料、版式色块、品牌图形和配图，各元素仍可编辑。
 
 ## English
@@ -26,8 +26,8 @@
 - Drag a file from the right-hand file tree or the knowledge library into the message composer to reference it. File drags no longer trigger the pale split-panel overlay.
 - Create Presentation in Explore opens a new chat with an editable prompt. In an empty Presentations workspace, ask for a deck and the finished PowerPoint opens in the center. When a deck is already open, chat can reference and edit its slides.
 - Board and workspace menus use a frosted background and show their actions together. Opening a conversation’s menu while browsing keeps the current web page in view.
-- Image selection comments appear above Layers and Brand Assets. Submitting a selection shows progress in chat immediately and edits the selected area using the active canvas.
-- Drag a corner handle to resize the base image. Hold Command and drag a handle to rotate a selected element. These changes can be saved and undone.
+- Image selection comments appear above Layers and Brand Assets. Submitting a selection shows progress in chat and edits the selected area using the active canvas.
+- Select the background image and drag it to move it, or drag a corner handle to resize it. Text, shapes, and brand artwork keep their positions. Hold Command and drag a handle to rotate a selected element. These changes can be saved and undone.
 - Chat can edit poster templates layer by layer, updating headings, product details, colors, brand artwork and imagery. Each element remains editable.
 
 ## 发布范围
