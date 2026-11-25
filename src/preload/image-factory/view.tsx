@@ -46,7 +46,7 @@ type CornerHandle = typeof overlayHandles[number]
 type LayerDrag = { pointer: number; start: Point; moved: boolean; rotationCenter?: Point } & (
   { kind: 'group'; layers: EditableLayer[]; bounds: Region; handle: CornerHandle } |
   { kind: 'layer'; layer: EditableLayer; moving?: EditableLayer[]; height: number; handle?: TextResizeHandle } |
-  { kind: 'image'; layer: Extract<CanvasLayer,{kind:'image'}>; handle: CornerHandle }
+  { kind: 'image'; layer: Extract<CanvasLayer,{kind:'image'}>; handle?: CornerHandle }
 )
 const textResizeLabels: Record<TextResizeHandle, [string, string]> = {
   nw: ['左上角缩放文字', 'Scale text from top left'], ne: ['右上角缩放文字', 'Scale text from top right'],
@@ -72,12 +72,13 @@ function Button({ icon, label, children, onClick, active, disabled, primary, typ
     {icon && <Icon name={icon}/>} {children}
   </button>
 }
-function layerElement(frame: HTMLElement, layer: EditableLayer) {
+function layerElement(frame: HTMLElement, layer: CanvasLayer) {
+  if (layer.kind === 'image') return frame.querySelector('.if-image-layer')
   const attribute = layer.kind === 'text' ? 'data-canvas-text-id' : 'data-brand-layer-id'
   return frame.querySelector('[' + attribute + '="' + layer.id + '"]')
 }
 
-function layerBounds(frame: HTMLElement, layer: EditableLayer) {
+function layerBounds(frame: HTMLElement, layer: CanvasLayer) {
   return layerElement(frame, layer)?.getBoundingClientRect()
 }
 
@@ -591,7 +592,9 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
     suppressMarqueeClick.current = false
     if (!current || busy || area || editing || tool || event.pointerType === 'touch') return
     const target = event.target as Element
-    if (target !== event.currentTarget && target !== imageFrame.current && !target.classList.contains('if-image-layer')) return
+    const background = target.classList.contains('if-image-layer')
+    if (background && selectedId === raster?.id && !event.shiftKey) return
+    if (!background && target !== event.currentTarget && target !== imageFrame.current) return
     marqueeDrag.current = { pointer: event.pointerId, start: { x: event.clientX, y: event.clientY },
       additive: event.shiftKey, selection: selectedIds.filter(id => id !== raster?.id), moved: false }
   }
@@ -814,9 +817,9 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
     clearSelection()
     chooseSelection(id, toggle && isEditableLayer(layer))
     if (!toggle && !group) referenceLayer(layer)
-    if (layer.kind === 'image' || toggle) return
-    const selector = layer.kind === 'text' ? 'data-canvas-text-id' : 'data-brand-layer-id'
-    const box = imageFrame.current?.querySelector('[' + selector + '="' + layer.id + '"]')?.getBoundingClientRect()
+    const frame = imageFrame.current
+    if (!frame || toggle) return
+    const box = layerBounds(frame, layer)
     const viewport = scroll.current?.getBoundingClientRect()
     if (!box || !viewport?.width || !viewport.height) return
 
@@ -879,12 +882,13 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
     const box = event.currentTarget.parentElement?.getBoundingClientRect()
     if (box) return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
   }
-  function startImageResize(event: PointerEvent<HTMLButtonElement>, handle: CornerHandle) {
-    if (!raster || !event.isPrimary || event.button !== 0) return
+  function startImageDrag(event: PointerEvent<HTMLElement>, handle?: CornerHandle) {
+    if (!raster || selectedId !== raster.id || !layerMenuAllowed || !event.isPrimary || event.button !== 0 ||
+        (!handle && event.shiftKey)) return
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
     canvasLayerDrag.current = { kind: 'image', layer: raster, handle,
-      rotationCenter: handleRotationCenter(event), pointer: event.pointerId,
+      rotationCenter: handle ? handleRotationCenter(event) : undefined, pointer: event.pointerId,
       start: { x: event.clientX, y: event.clientY }, moved: false }
   }
   function startGroupResize(event: PointerEvent<HTMLButtonElement>, handle: CornerHandle) {
@@ -950,7 +954,16 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
       return
     }
     if (drag.kind === 'image') {
-      replaceLayers([resizeImageLayer(drag.layer, current, drag.handle, dx / displayScale, dy / displayScale)], released)
+      const { layer, handle } = drag
+      const xDelta = dx / displayScale, yDelta = dy / displayScale
+      if (handle) replaceLayers([resizeImageLayer(layer, current, handle, xDelta, yDelta)], released)
+      else {
+        const { x, y, width, height } = imageLayerBounds(layer, current)
+        replaceLayers([{ ...layer, frame: {
+          x: (x + xDelta) / current.width, y: (y + yDelta) / current.height,
+          width: width / current.width, height: height / current.height,
+        } }], released)
+      }
       return
     }
     if (drag.kind === 'group') {
@@ -1685,7 +1698,8 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
             <div className="if-raster-artwork">
               {current.layers.map(layer => {
                 if (layer.kind === 'image') return <img key={layer.id} className="if-image-layer" style={imageStyle} draggable={false} src={layer.raster.url} alt={current.title}
-                  onClick={event => { if (!tool && !area && !busy && !event.shiftKey) selectLayer(layer) }}/>
+                  data-selected={layerMenuAllowed && selectedId === layer.id} onPointerDown={event => startImageDrag(event)}
+                  onClick={event => { if (layerMenuAllowed && selectedId !== layer.id && !event.shiftKey) selectLayer(layer) }}/>
                 if (layer.kind !== 'text') return <div key={layer.id} className="if-brand-layer" data-brand-layer-id={layer.id} data-just-placed={placedLayerIds.includes(layer.id)}
                   data-selected={selectedIds.includes(layer.id) || selectedIds.includes(layerUnitId(layer))} tabIndex={tool || area || busy ? -1 : 0} role="button"
                   aria-label={overlayName(layer)} aria-pressed={selectedIds.includes(layer.id) || selectedIds.includes(layerUnitId(layer))}
@@ -1755,7 +1769,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
                 data-selected-layer-outline={raster.id} style={imageStyle}>
                 {overlayHandles.map(handle => <button key={handle} type="button" className="if-text-handle"
                   data-text-resize-handle={handle} aria-label={t(overlayResizeLabels[handle][0], overlayResizeLabels[handle][1])}
-                  onPointerDown={event => startImageResize(event, handle)}
+                  onPointerDown={event => startImageDrag(event, handle)}
                   onKeyDown={event => {
                     const dx = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
                     const dy = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0

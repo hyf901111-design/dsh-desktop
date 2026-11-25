@@ -870,10 +870,20 @@ it('marquee-selects enclosed canvas elements and adds another element with Shift
 })
 
 
-it('selects the bottom image, resizes by its corners and rotates with Command', async () => {
+it('moves the selected bottom image, resizes by its corners and rotates with Command', async () => {
   const layer = { kind: 'image', id: randomUUID(), assetId: randomUUID(), mediaType: 'image/png' } as const
-  const canvas: StoredCanvas = { version: 1, id: randomUUID(), title: '测试画布', width: 800, height: 1000, layers: [layer] }
+  const overlay = { id: randomUUID(), kind: 'shape', color: '#123456', x: .15, y: .2, width: .3, height: .2 } as const
+  const canvas: StoredCanvas = { version: 1, id: randomUUID(), title: '测试画布', width: 800, height: 1000, layers: [layer, overlay] }
   const image = { data: Uint8Array.of(1, 2, 3), mediaType: layer.mediaType }
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private readonly resized: ResizeObserverCallback) {}
+    observe(target: Element) {
+      this.resized([{ target, contentRect: new DOMRect(0, 0, 400, 500) } as ResizeObserverEntry],
+        this as unknown as ResizeObserver)
+    }
+    unobserve() {}
+    disconnect() {}
+  })
   vi.spyOn(HTMLImageElement.prototype, 'decode').mockResolvedValue()
   vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(canvas.width)
   vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(canvas.height)
@@ -909,7 +919,23 @@ it('selects the bottom image, resizes by its corners and rotates with Command', 
       pointer('pointerup', 300, 550, true)
     })
     expect(write.mock.lastCall?.[0].canvas.layers[0]).toMatchObject({id:layer.id,rotation:90})
-    expect(document.querySelector<HTMLImageElement>('.if-image-layer')?.style.transform).toBe('rotate(90deg)')
+    const background = document.querySelector<HTMLImageElement>('.if-image-layer')!
+    expect(background.style.transform).toBe('rotate(90deg)')
+    Object.defineProperty(background, 'setPointerCapture', { value: vi.fn() })
+    const drag = (type: string, x: number, y: number) =>
+      background.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 2,
+        buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y }))
+    await act(async () => {
+      drag('pointerdown', 240, 270)
+      drag('pointermove', 260, 295)
+      drag('pointerup', 280, 320)
+    })
+    expect(write.mock.lastCall?.[0].canvas.layers).toEqual([
+      { ...resized, rotation: 90, frame: { ...(resized.kind === 'image' && resized.frame), x: .1, y: .1 } }, overlay
+    ])
+    expect(write.mock.lastCall?.[0].image).toBeUndefined()
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="上一步"]')!.click())
+    expect(write.mock.lastCall?.[0].canvas.layers).toEqual([{ ...resized, rotation: 90 }, overlay])
   } finally {
     await act(async () => factory.dispose())
     host.dispose()

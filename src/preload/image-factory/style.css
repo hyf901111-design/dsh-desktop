@@ -338,6 +338,7 @@ body[data-workspace-surface="image-factory"]:has([data-dsh-panel-host][data-odys
 .if-raster .if-image-layer {pointer-events:auto}
 .if-raster:is([data-selecting=true],[data-placing-text=true]) .if-image-layer {pointer-events:none}
 .if-image-layer {cursor:default}
+.if-image-layer[data-selected=true] {cursor:move;touch-action:none}
 @keyframes if-panel-enter {from {opacity:.45;transform:translateX(-5px)} to {opacity:1;transform:translateX(0)}}
 @keyframes if-layer-placed {from {opacity:.42} to {opacity:1}}
 @media(prefers-reduced-motion:no-preference) {
