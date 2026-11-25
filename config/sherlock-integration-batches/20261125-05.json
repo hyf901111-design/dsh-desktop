@@ -9,24 +9,17 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "应用工厂：单应用管理、原生顶栏与生成应用的深浅主题",
+        "featureName": "应用工厂：原创图标库、原生设置按钮与默认选中样式",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "12571ee107df388b86b868015cd605e72ebf00ab",
-        "tipCommit": "db3dceac9c98e7ed7b8864598ab71934c38d9f4d",
+        "baseCommit": "db3dceac9c98e7ed7b8864598ab71934c38d9f4d",
+        "tipCommit": "2c7442df34b238bbd84f01fe5b743379a3f5aa0f",
         "commits": [
           {
-            "commit": "051e705c37bd0fe6f6992d09d0d81aae0f8fbcbc",
+            "commit": "2c7442df34b238bbd84f01fe5b743379a3f5aa0f",
             "parents": [
-              "12571ee107df388b86b868015cd605e72ebf00ab"
+              "db3dceac9c98e7ed7b8864598ab71934c38d9f4d"
             ],
-            "subject": "优化：统一自建应用顶栏切换、单应用管理和侧栏菜单交互"
-          },
-          {
-            "commit": "db3dceac9c98e7ed7b8864598ab71934c38d9f4d",
-            "parents": [
-              "051e705c37bd0fe6f6992d09d0d81aae0f8fbcbc"
-            ],
-            "subject": "新增：生成应用默认使用客户端原生样式并实时跟随深浅主题"
+            "subject": "优化：扩充自建应用图标库并统一管理按钮及选中样式"
           }
         ],
         "files": [
@@ -36,31 +29,15 @@
           },
           {
             "status": "M",
-            "path": "scripts/lib/browser-app-native.mjs"
-          },
-          {
-            "status": "M",
-            "path": "src/main/app-factory-projects.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/navigation-shortcut-preferences.ts"
-          },
-          {
-            "status": "M",
             "path": "src/preload/app-factory/catalog.ts"
           },
           {
             "status": "A",
-            "path": "src/preload/app-factory/legacy-theme.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/app-factory/native-ui.css"
+            "path": "src/preload/app-factory/icon-library.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/projects.ts"
+            "path": "src/preload/app-factory/native-ui.css"
           },
           {
             "status": "M",
@@ -72,10 +49,6 @@
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/runtime.ts"
-          },
-          {
-            "status": "M",
             "path": "src/preload/app-factory/workspace.css"
           },
           {
@@ -84,35 +57,11 @@
           },
           {
             "status": "M",
-            "path": "src/preload/index.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/scheduled/view.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/workspace-topbar.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/workspace-view-shortcuts.ts"
+            "path": "test/app-factory-agent.test.js"
           },
           {
             "status": "A",
-            "path": "src/shared/app-factory-catalog.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/shared/app-factory-projects.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/shared/navigation-shortcuts.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-agent.test.js"
+            "path": "test/app-factory-management-control-browser.test.ts"
           },
           {
             "status": "M",
@@ -120,35 +69,19 @@
           },
           {
             "status": "M",
-            "path": "test/app-factory-project-removal.test.ts"
+            "path": "test/app-factory-publish-browser.test.ts"
           },
           {
             "status": "M",
-            "path": "test/app-factory-storage-browser.test.ts"
+            "path": "test/app-factory-publish-dialog.test.ts"
           },
           {
             "status": "A",
-            "path": "test/app-factory-theme-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-unpublish.test.ts"
+            "path": "test/app-factory-selection-browser.test.ts"
           },
           {
             "status": "M",
             "path": "test/app-factory-workspace-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/browser-app-native.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/navigation-shortcuts.test.ts"
-          },
-          {
-            "status": "A",
-            "path": "test/sidebar-more-dismissal-browser.test.ts"
           }
         ],
         "checks": [
@@ -157,24 +90,19 @@
               "node",
               "node_modules/vitest/vitest.mjs",
               "run",
+              "test/app-factory-publish-dialog.test.ts",
+              "test/app-factory-publish-browser.test.ts",
               "test/app-factory-workspace-browser.test.ts",
               "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-project-removal.test.ts",
-              "test/app-factory-unpublish.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/sidebar-more-dismissal-browser.test.ts",
-              "test/browser-app-native.test.js",
-              "test/chat-workspace-switch.test.js",
+              "test/app-factory-management-control-browser.test.ts",
               "test/app-factory-agent.test.js",
+              "test/app-factory-selection-browser.test.ts",
               "test/app-factory-theme-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "13 个相关测试文件、45 项聚焦检查通过",
-            "verifiedCommit": "db3dceac9c98e7ed7b8864598ab71934c38d9f4d",
-            "completedAt": "2026-11-25T22:36:50.960Z",
+            "summary": "18 项应用工厂聚焦检查通过",
+            "verifiedCommit": "2c7442df34b238bbd84f01fe5b743379a3f5aa0f",
+            "completedAt": "2026-11-25T23:49:39.639Z",
             "timeoutMs": 200000
           },
           {
@@ -185,70 +113,24 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "db3dceac9c98e7ed7b8864598ab71934c38d9f4d",
-            "completedAt": "2026-11-25T22:36:50.960Z",
+            "verifiedCommit": "2c7442df34b238bbd84f01fe5b743379a3f5aa0f",
+            "completedAt": "2026-11-25T23:49:39.639Z",
             "timeoutMs": 200000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "真实 Chromium 验证当前应用管理、版本稳定、无刷新保存、顶栏切换与四个插槽、菜单外点击。三份既有发布源码验证实时深浅主题。"
+          "summary": "Chromium 对照演示顶栏和工作区齿轮校验深浅色、键盘打开及恢复焦点；测试两种主题选中行无彩条、窄栏图标滚动和 SVG 保存。"
         },
         "acceptanceCriteria": [
-          "自建应用顶栏右侧仅显示图标按钮，弹窗只管理自身发布信息、版本显示和上下架。",
-          "客户端共用切换器可展开并在已发布应用、原生应用之间切换，自建应用可加入顶栏插槽。",
-          "侧栏更多在应用画布和其他菜单外点击时关闭，点击的原操作继续执行。",
-          "新生成应用默认使用客户端语义样式，在预览和运行中无刷新跟随全局外观，兼容既有单色页面。"
+          "发布与当前应用管理提供 40 个原创单色图标，避开旧库、内置应用和其他已分配图标。",
+          "生成和局部编辑默认用整行浅底等状态样式，保留可见键盘焦点及用户明确提供的样式。",
+          "应用右侧管理按钮使用同一工作区设置图标，常态背景、大小、圆角和悬停色与其他模式一致。"
         ],
         "risks": [
-          "带有定制图片、图表或明确品牌色的页面保留相关配色。"
+          "修改默认生成规则前已保存的作品保留原始样式和图标。"
         ],
-        "generatedAt": "2026-11-25T22:36:50.960Z"
-      },
-      "merged": {
-        "mergeCommit": "ab4771a07d3ff2ab85b4504f276d6dcba790a542",
-        "verificationCommit": "ab4771a07d3ff2ab85b4504f276d6dcba790a542",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "ab4771a07d3ff2ab85b4504f276d6dcba790a542",
-            "completedAt": "2026-11-25T22:37:00.914Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "ab4771a07d3ff2ab85b4504f276d6dcba790a542",
-            "completedAt": "2026-11-25T22:37:00.914Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-25T22:37:00.914Z"
+        "generatedAt": "2026-11-25T23:49:39.639Z"
       }
     }
   ],
