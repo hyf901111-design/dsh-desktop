@@ -135,6 +135,48 @@
           "模型生成和外部资料耗时因任务而异"
         ],
         "generatedAt": "2026-11-25T05:41:49.626092+00:00"
+      },
+      "merged": {
+        "mergeCommit": "c6f39d5fc6fbbfeeb04f4bd8e358588b4323fb78",
+        "verificationCommit": "c6f39d5fc6fbbfeeb04f4bd8e358588b4323fb78",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=2",
+              "test/presentation-files.test.js",
+              "test/client-mode-profile.test.js",
+              "test/home-operations-actions.test.ts",
+              "test/home-operations-navigation.test.ts",
+              "test/presentation-reference-inspect.test.ts",
+              "test/presentation-workspace.test.ts",
+              "test/workspace-mode-welcome.test.js",
+              "test/presentation-reply-action.test.js",
+              "test/delivery-file-model.test.js",
+              "test/ppt-delivery-closing.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=2 test/presentation-files.test.js test/client-mode-profile.test.js test/home-operations-actions.test.ts test/home-operations-navigation.test.ts test/presentation-reference-inspect.test.ts test/presentation-workspace.test.ts test/workspace-mode-welcome.test.js test/presentation-reply-action.test.js test/delivery-file-model.test.js test/ppt-delivery-closing.test.js",
+            "verifiedCommit": "c6f39d5fc6fbbfeeb04f4bd8e358588b4323fb78",
+            "completedAt": "2026-11-25T05:42:13.149Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "c6f39d5fc6fbbfeeb04f4bd8e358588b4323fb78",
+            "completedAt": "2026-11-25T05:42:13.149Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-11-25T05:42:13.149Z"
       }
     }
   ],
