@@ -153,6 +153,47 @@
           "图像服务完成时间取决于网络和所选服务"
         ],
         "generatedAt": "2026-11-25T07:08:35.532219+00:00"
+      },
+      "merged": {
+        "mergeCommit": "9f251e81ee4eabff1d0d2ff2914de3cdbfbbf459",
+        "verificationCommit": "9f251e81ee4eabff1d0d2ff2914de3cdbfbbf459",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=2",
+              "test/image-generation-tool.test.js",
+              "test/image-factory-native.test.js",
+              "test/image-factory-layer-gesture.test.ts",
+              "test/image-factory-canvases.test.ts",
+              "test/image-factory.test.js",
+              "test/client-mode-profile.test.js",
+              "test/image-factory-canvas-workspace.test.ts",
+              "test/image-factory-fonts-rendered.test.js",
+              "test/turn-client-mode.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=2 test/image-generation-tool.test.js test/image-factory-native.test.js test/image-factory-layer-gesture.test.ts test/image-factory-canvases.test.ts test/image-factory.test.js test/client-mode-profile.test.js test/image-factory-canvas-workspace.test.ts test/image-factory-fonts-rendered.test.js test/turn-client-mode.test.js",
+            "verifiedCommit": "9f251e81ee4eabff1d0d2ff2914de3cdbfbbf459",
+            "completedAt": "2026-11-25T07:08:58.628Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "9f251e81ee4eabff1d0d2ff2914de3cdbfbbf459",
+            "completedAt": "2026-11-25T07:08:58.628Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-11-25T07:08:58.628Z"
       }
     }
   ],
