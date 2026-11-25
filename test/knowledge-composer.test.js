@@ -9,6 +9,7 @@ import { stripBrowserAppNative, patchBrowserAppNative } from '../scripts/lib/bro
 import { stripSpreadsheetClient, patchSpreadsheetClient } from '../scripts/lib/spreadsheet-client.mjs'
 import { patchResearchBoardHeaderClient, stripResearchBoardHeaderClient } from '../scripts/lib/research-board-header-client.mjs'
 import { patchConversationPermissionDefault, stripConversationPermissionDefault } from '../scripts/lib/conversation-permission-default.mjs'
+import { execFileSync } from 'node:child_process'
 import { stripComposerWorkspaceBar } from '../scripts/lib/patch-figma-final-shell.mjs'
 import { stripKnowledgeSharedResearch } from '../scripts/lib/knowledge-shared-research.mjs'
 
@@ -87,6 +88,36 @@ it('inserts a scope at the slash token while retaining adjacent text and blockin
   }
 })
 
+it.each([undefined,'current'])('drops a workspace file into its own composer with current session %s', async current=>{
+ const window=new Window(),document=window.document
+ const path='/工作区/参考.pptx'
+ document.body.innerHTML='<button draggable="true" data-sherlock-file-drag-source="/工作区/参考.pptx"></button><div class="uV2eYG_root"><textarea></textarea></div>'
+ const input=document.querySelector('textarea'),source=document.querySelector('button')
+ if(current) input.dataset.odysseyFileReferenceSession=current
+ else input.setAttribute('data-pending-conversation-input','')
+ input.value='请参考草稿';input.setSelectionRange(3,3);input.getClientRects=()=>[input.getBoundingClientRect()]
+ const shell={snapshot:{draft:input.value,draftRev:7,phase:'plain'},insertReference:vi.fn(()=>true)}
+ const tag={source:'chat-file',ref:JSON.stringify({path,name:'参考.pptx'}),label:'参考.pptx',clipboardText:'参考.pptx'}
+ const codec=vi.fn(()=>tag)
+ const app=installKnowledgeReferences({window,document,sessions:{list:{getSnapshot:()=>({current})},subagentAddress:()=>null},
+  getPending:()=>({shell}),getInput:()=>shell,chatFileReference:codec})
+ const transfer=new window.DataTransfer()
+ const dispatch=(el,name)=>{
+  const event=new window.DragEvent(name,{bubbles:true,cancelable:true})
+  Object.defineProperty(event,'dataTransfer',{value:transfer})
+  return el.dispatchEvent(event)
+ }
+ try{
+  transfer.setData('application/x-sherlock-file',JSON.stringify({path}))
+  expect(dispatch(input,'drop')).toBe(true)
+  dispatch(source,'dragstart');expect(dispatch(input,'dragover')).toBe(false)
+  expect(dispatch(input,'drop')).toBe(false)
+  expect(codec).toHaveBeenCalledExactlyOnceWith(path)
+  expect(shell.insertReference).toHaveBeenCalledExactlyOnceWith(tag,{start:3,end:3,draftRev:7})
+  dispatch(source,'dragstart');dispatch(source,'dragend');expect(dispatch(input,'drop')).toBe(true)
+ }finally{app.dispose();await window.happyDOM.abort()}
+})
+
 it('drops a sidebar file into the hovered composer, including a detached draft', async () => {
   const window = new Window(), document = window.document
   document.body.innerHTML = '<div class="uV2eYG_root"><textarea data-odyssey-file-reference-session="s1"></textarea></div>' +
@@ -161,7 +192,12 @@ it('composes with the installed native client patch sequence and keeps its resto
   const installed = source('conversation')
   const withoutOuterPatches = value =>
     stripBrowserAppNative(stripResearchBoardHeaderClient(stripConversationPermissionDefault(stripSpreadsheetClient(value))))
-  const base = stripKnowledgeConversation(withoutOuterPatches(stripKnowledgeSharedResearch(stripComposerWorkspaceBar(installed))))
+  // The packaged mode hook embeds Function.toString(). Unwind it in the same
+  // Node runtime as the packager, before Vitest transforms the helper.
+  const unwrapped = execFileSync(process.execPath, ['--input-type=module', '-e',
+    "import fs from 'node:fs'; import {stripTurnModeConversation} from './scripts/lib/turn-client-mode.mjs'; process.stdout.write(stripTurnModeConversation(fs.readFileSync(0,'utf8')))"],
+    {input: installed, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024})
+  const base = stripKnowledgeConversation(withoutOuterPatches(stripKnowledgeSharedResearch(stripComposerWorkspaceBar(unwrapped))))
   const knowledge = patchKnowledgeConversation(base)
   expect(knowledge).toContain('const {actions} = slots.resolveStore(chatStore, sessionId);')
   const patched = patchSpreadsheetClient(
