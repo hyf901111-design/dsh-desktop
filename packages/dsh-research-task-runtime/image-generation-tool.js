@@ -1,3 +1,4 @@
+import {isAgentLoopRequest} from '@deepseek-ai/dsh-llm'
 import {defineTool} from '@deepseek-ai/dsh-tools'
 import {createHash} from 'node:crypto'
 import {createOpenAIImageProvider,fitGeneratedImage,ImageGenerationError,validateGeneratedImage} from './image-generation-provider.js'
@@ -48,6 +49,42 @@ function canvasAspectRatio({width,height}){
  let a=width,b=height
  while(b)[a,b]=[b,a%b]
  return width/a+':'+height/a
+}
+
+// A submitted rectangle is already an explicit edit command. Use the
+// ordinary tool lifecycle and saved attachment while skipping text inference.
+export function registerImageRegionDispatch(ctx) {
+ return ctx.on('llm/stream',(request,next)=>{
+  if (!isAgentLoopRequest(request) || request.purpose) return next()
+  const agent = ctx.agents.get(request.sessionId)
+  const session = agent?.session
+  const turn = clientModeTurn(session)
+  if (turn?.factory?.operation !== 'region' || !turn.factory.editBounds || session.header?.origin === 'subagent'
+      || (session.header?.delegationDepth ?? 0) > 0) return next()
+  const authority = human(session)
+  if (authority?.id !== turn.messageId) return next()
+  const user = request.messages?.findLast(message => message.role === 'user' && message.source?.kind === 'user')
+  if (user?.id !== authority.id) return next()
+  const callId = 'image-region-' + turn.factory.id
+  const previous = session.events.slice(session.events.findLastIndex(event => event.type === 'turn/start') + 1)
+    .find(event => event.type === 'tool/call' && event.data?.callId === callId)
+  const available = request.tools?.some(tool => tool.name === TOOL)
+  const text = previous ? '选区修改未完成。请查看下方工具结果，或在画布中重试。' :
+    available ? '已取得当前画布和选区，正在修改选区。' : '图像编辑工具暂不可用，请稍后重试。'
+  return (async function* () {
+   request.signal?.throwIfAborted()
+   yield {type:'block-start',index:0,blockType:'text'}
+   yield {type:'text-delta',index:0,text}
+   yield {type:'block-end',index:0,block:{type:'text',text}}
+   if (!available || previous) {
+    yield {type:'finish',reason:{kind:'stop'}}
+    return
+   }
+   yield {type:'block-start',index:1,blockType:'tool-call'}
+   yield {type:'block-end',index:1,block:{type:'tool-call',id:callId,name:TOOL,arguments:JSON.stringify({prompt:turn.text})}}
+   yield {type:'finish',reason:{kind:'tool-calls'}}
+  })()
+ })
 }
 
 /** Add future built-in providers here; credentials and transport stay provider-owned. */

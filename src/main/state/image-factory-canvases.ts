@@ -45,15 +45,28 @@ function readMetadata(value: unknown): StoredCanvas {
   const layers = canvas.layers.map(layer => {
     if (!layer || !validId(layer.id) || ids.has(layer.id)) throw Error('画布图层无效。')
     ids.add(layer.id)
-    if (layer.kind === 'image' && ++images === 1 && validId(layer.assetId) && canvasImageTypes.includes(layer.mediaType))
-      return { kind: layer.kind, id: layer.id, assetId: layer.assetId, mediaType: layer.mediaType }
+    if (layer.rotation !== undefined && (!Number.isFinite(layer.rotation) || Math.abs(layer.rotation) > 180))
+      throw Error('画布图层旋转无效。')
+    const rotation = layer.rotation === undefined ? {} : { rotation: layer.rotation }
+    if (layer.kind === 'image' && ++images === 1 && validId(layer.assetId) && canvasImageTypes.includes(layer.mediaType)) {
+      const { frame, paintedRegions } = layer
+      if (paintedRegions !== undefined && (!Array.isArray(paintedRegions) || paintedRegions.length > 512 ||
+          paintedRegions.some(region => !Array.isArray(region) || region.length !== 4 ||
+            region.some(point => !point || !Number.isFinite(point.x) || !Number.isFinite(point.y)))))
+        throw Error('图片选区记录无效。')
+      if (frame !== undefined && (!frame || !Number.isFinite(frame.x) || !Number.isFinite(frame.y) || !positive(frame.width) || !positive(frame.height)))
+        throw Error('图片图层尺寸无效。')
+      return { kind: layer.kind, id: layer.id, assetId: layer.assetId, mediaType: layer.mediaType,
+        ...rotation, ...(frame && { frame: { x: frame.x, y: frame.y, width: frame.width, height: frame.height } }),
+        ...(paintedRegions && { paintedRegions: paintedRegions.map(region => region.map(({x,y}) => ({x,y}))) }) }
+    }
     const groupId = 'groupId' in layer ? layer.groupId : undefined
     if (groupId !== undefined && !validId(groupId)) throw Error('画布图层编组无效。')
     const group = groupId ? { groupId } : {}
     if (layer.kind === 'brand' || layer.kind === 'shape') {
       const { id, x, y, width, height } = layer
       if (Number.isFinite(x) && Number.isFinite(y) && positive(width) && positive(height)) {
-        const bounds = { id, x, y, width, height, ...group }
+        const bounds = { id, x, y, width, height, ...group, ...rotation }
         if (layer.kind === 'brand' && brandArtworkIds.includes(layer.asset)) return { ...bounds, kind: layer.kind, asset: layer.asset }
         if (layer.kind === 'shape' && typeof layer.color === 'string' && /^#[a-fA-F0-9]{6}$/u.test(layer.color)) return { ...bounds, kind: layer.kind, color: layer.color }
       }
@@ -66,7 +79,7 @@ function readMetadata(value: unknown): StoredCanvas {
         !['left', 'center', 'right'].includes(layer.align) || !/^#[a-fA-F0-9]{6}$/u.test(layer.color))
       throw Error('画布图层无效。')
     const { id, kind, text, x, y, width, fontSize, family, weight, align, color } = layer
-    return { id, kind, text, x, y, width, fontSize, family, weight, align, color, ...group }
+    return { id, kind, text, x, y, width, fontSize, family, weight, align, color, ...group, ...rotation }
   })
   if (layers.some(layer => 'groupId' in layer && layer.groupId && ids.has(layer.groupId))) throw Error('画布图层编组无效。')
   return { version: 1, id: canvas.id, title: canvas.title, width: canvas.width, height: canvas.height, layers,

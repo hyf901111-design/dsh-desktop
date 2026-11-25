@@ -70,7 +70,7 @@ export function installImageFactoryContext({
   const finish = (id, updateScope = true) => {
     const job = jobs.get(id)
     if (job) { win.clearTimeout(job.timer); win.clearTimeout(job.idle); job.unsubscribe?.(); jobs.delete(id) }
-    signal('settled', { id })
+    signal('settled', { id, error: job?.error })
     if (job?.draft && updateScope) syncSession()
   }
   function fill(prompt, gallery = false) {
@@ -281,6 +281,12 @@ export function installImageFactoryContext({
           finish(job.id)
         }).catch(() => finish(job.id))
         return
+      }
+      if (turnIndex >= 0) {
+        const nextTurn = nodes.findIndex((row, index) => index > turnIndex && startsTurn(row))
+        const turnNodes = nodes.slice(turnIndex + 1, nextTurn === -1 ? undefined : nextTurn)
+        const failed = imageGenerationCalls(turnNodes, running).find(call => call.state === 'failed' || call.state === 'cancelled')
+        if (failed?.error) job.error = failed.error
       }
       // The inbox may clear just before its durable turn appears. Allow that handoff,
       // but settle a removed request even while a different turn is still running.

@@ -14,6 +14,7 @@ export function registerFirstResponseEffort(ctx) {
     const config = await next()
     if (step !== 1 || config.provider?.startsWith('sherlock-home-')) return config
     const turn = clientModeTurn(agent?.session)
+    if (turn?.factory?.operation === 'region') return config
     const staged = supportsTaskOpening && wantsTaskOpening(turn)
     if (staged) allowTaskOpening(turn)
     if (config.reasoningEffort !== undefined || !suggestFirstResponseEffort || !staged && !quickFirstStep(turn)) return config

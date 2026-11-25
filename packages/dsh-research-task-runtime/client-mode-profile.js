@@ -127,7 +127,7 @@ function describeTurn(mode, text, factory) {
   // A later discussion-only instruction scopes an earlier hypothetical brief.
   // A subsequent affirmative request can still authorize an actual image.
   const discussionAt = mode === 'image' ? clauses.findLastIndex(part => /(?:只|仅)(?:需|要)?(?:讨论|聊聊|分析|给.{0,8}建议)|\b(?:only discuss|just discuss|discussion only)\b/iu.test(part)) : -1
-  const image = visualBrief || clauses.some((part,index) => {
+  const image = factory?.operation === 'region' || factory?.operation === 'cutout' || visualBrief || clauses.some((part,index) => {
     if (index < discussionAt) return false
     if (mode==='research' && dataDrawing.test(part) && !visualObject.test(part)) return false
     if (/(?:之前|刚才|以前|已经|刚刚|曾经).{0,12}(?:生成|制作|设计|画|修改|调整)|(?:翻译|复述|改写)(?:这|下|一)/u.test(part) || denied.test(part) || advice.test(part) || /(?:生图|出图|生成图片|画画|编辑图片)(?:的)?(?:功能|能力|工具|时间|费用|价格|限制|模型|需要|要多久|流程|失败|原理)|(?:能|会|可以)(?:生图|生成图片|画画|编辑图片)[吗么]$|(?:怎样|怎么样|好不好|是否合适)$|\b(?:can you|do you) (?:generate|edit|create) (?:images|pictures)\b/iu.test(part) || /(?:是否|能不能|可以).{0,28}吗$|(?:可行|怎样|怎么样|好吗|合适吗|能生成吗)$|^can (?:this|the) /iu.test(part)) return false
@@ -282,6 +282,7 @@ function independentImageMessages(request, turn) {
 
 export function routeModeTools(request, turn) {
   if (!Array.isArray(request.tools)) return request
+  if (turn.factory?.operation === 'region') return {...request, tools:request.tools.filter(tool => tool.name === 'image_generate')}
   const entries = turnCapabilities(turn)
   const wantsBrowser = turn.mode === 'browser' || /(?:浏览器|打开.{0,20}(?:网页|网址|网站|https?:)|\bbrowser\b)/iu.test(turn.text)
   const research = turn.mode === 'research' || turn.create?.kind === 'workbench'

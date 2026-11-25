@@ -262,7 +262,7 @@ ctx.effect(()=>{
    getTaskView:id=>slots.resolveStore(chatStore,id).getSnapshot().view,
    standaloneDirectory:()=>window.dshDesktop.standaloneConversationDirectory(),
    setTaskView:id=>slots.resolveStore(chatStore,id).actions.setView('chat'),taskStorage:window.dshDesktop?.imageFactoryTasks,
-   send:(session,content,mode,action)=>factory.prompt(session,content,mode,action)
+   send:(session,content,mode,action)=>factory.prompt(session,content,mode,action,'image')
  });
  eworkImageFactory=factory;
  return()=>{if(eworkImageFactory===factory)eworkImageFactory=undefined;factory.dispose()};

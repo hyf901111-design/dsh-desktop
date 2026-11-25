@@ -6,7 +6,7 @@ import { expect, it } from 'vitest'
 import { ImageFactoryCanvases } from '../src/main/state/image-factory-canvases'
 import { galleryTemplateLayers } from '../src/preload/image-factory/gallery-layout'
 import { marketingExamples } from '../src/preload/image-factory/marketing-templates'
-import type { StoredCanvas, TextLayer } from '../src/shared/image-factory-canvas'
+import type { StoredCanvas, StoredImageLayer, TextLayer } from '../src/shared/image-factory-canvas'
 
 const png = new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aP1sAAAAASUVORK5CYII=', 'base64'))
 const canvas = (): StoredCanvas => {
@@ -25,8 +25,8 @@ it('restores original pixels and editable layers after restart and stores indepe
     const original = canvas()
     const persistence = new ImageFactoryCanvases(root, identity)
     const first = persistence.write({ scope: 'studio-a', epoch: 5, canvas: original, image: png })
-    const moved = { ...original.layers[1] as TextLayer, text: '移出画框的标题', x: -.8, y: 1.25 }
-    const revised: StoredCanvas = { ...original, layers: [moved, original.layers[0]!], width: 4, height: 3, originalSize: { width: 1, height: 1 }, aiWatermark: true, editedInSession: true }
+    const moved = { ...original.layers[1] as TextLayer, text: '移出画框的标题', x: -.8, y: 1.25, rotation: 32 }
+    const revised: StoredCanvas = { ...original, layers: [moved, { ...original.layers[0] as StoredImageLayer, frame: {x:-.1,y:.2,width:.8,height:.85}, rotation:-45, paintedRegions: [[{x:0,y:0},{x:.2,y:0},{x:.2,y:.4},{x:0,y:.4}]] }], width: 4, height: 3, originalSize: { width: 1, height: 1 }, aiWatermark: true, editedInSession: true }
     const second = persistence.write({ scope: 'studio-a', epoch: 5, canvas: revised })
     const other = canvas()
     const third = persistence.write({ scope: 'studio-b', epoch: 5, canvas: other, image: png })

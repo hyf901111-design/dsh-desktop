@@ -1,12 +1,12 @@
-import { drawContainedRaster, type Raster, type Size } from './raster'
+import { containedRasterBounds, type Point, type Raster, type Size } from './raster'
 import { imageFactoryExportFonts } from './fonts'
 import { brandArtwork } from './brand-artwork'
 
-import { canvasFonts as imageFonts, type BrandOverlay, type CanvasImageType, type TextLayer } from '../../shared/image-factory-canvas'
+import { canvasFonts as imageFonts, type BrandOverlay, type StoredImageLayer, type TextLayer } from '../../shared/image-factory-canvas'
 
 export { imageFonts, type TextLayer }
 
-export type ImageLayer = { id: string; kind: 'image'; assetId: string; mediaType: CanvasImageType; data: Uint8Array; raster: Raster }
+export type ImageLayer = StoredImageLayer & { data: Uint8Array; raster: Raster }
 export type CanvasLayer = ImageLayer | TextLayer | BrandOverlay
 export type ImageScene = Size & { id: string; title: string; layers: CanvasLayer[]; aiWatermark?: true; originalSize?: Size }
 
@@ -25,6 +25,7 @@ export function textLayerStyle(layer: TextLayer, size: Size) {
     position: 'absolute', left: layer.x * 100 + '%', top: layer.y * 100 + '%', width: layer.width * size.width + 'px',
     font: layer.weight + ' ' + layer.fontSize + 'px ' + family + ', "PingFang SC", sans-serif',
     lineHeight: '1.2', minHeight: '1.2em', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', tabSize: '8',
+    transform: layer.rotation ? 'rotate(' + layer.rotation + 'deg)' : undefined,
     textAlign: layer.align, color: layer.color, boxSizing: 'border-box', letterSpacing: 'normal', wordSpacing: 'normal',
   } as const
 }
@@ -55,6 +56,58 @@ export function resizeTextLayer(layer: TextLayer, canvas: Size, height: number, 
     width: nextWidth / canvas.width,
     fontSize: Math.min(600, Math.max(8, Math.round(layer.fontSize * scale * 10) / 10)),
   }
+}
+
+export function imageLayerBounds(layer: ImageLayer, canvas: Size) {
+  const frame = layer.frame
+  return frame ? { x: frame.x * canvas.width, y: frame.y * canvas.height, width: frame.width * canvas.width, height: frame.height * canvas.height }
+    : containedRasterBounds(layer.raster, canvas)
+}
+
+export function rotateVector(point: Point, degrees: number): Point {
+  const angle = degrees * Math.PI / 180
+  const cos = Math.cos(angle), sin = Math.sin(angle)
+  return { x: point.x * cos - point.y * sin, y: point.x * sin + point.y * cos }
+}
+
+export function rotationBetween(center: Point, start: Point, end: Point) {
+  const angle = (p: Point) => Math.atan2(p.y - center.y, p.x - center.x)
+  return (angle(end) - angle(start)) * 180 / Math.PI
+}
+
+export const normalRotation = (degrees: number) => ((degrees + 180) % 360 + 360) % 360 - 180
+
+export function resizeImageLayer(layer: ImageLayer, canvas: Size, handle: string, dx: number, dy: number) {
+  const bounds = imageLayerBounds(layer, canvas)
+  const west = handle.endsWith('w'), north = handle.startsWith('n')
+  const { x, y } = rotateVector({x:dx, y:dy}, -(layer.rotation ?? 0))
+  const { width, height } = bounds
+  const requested = 1 + ((west ? -x : x) * width + (north ? -y : y) * height) / (width ** 2 + height ** 2)
+  const scale = Math.min(8 * Math.min(canvas.width / width, canvas.height / height), Math.max(Math.min(1, 8 / Math.max(width, height)), requested))
+  const centerOffset = rotateVector({x:(west ? -1 : 1) * width * (scale - 1) / 2,
+    y:(north ? -1 : 1) * height * (scale - 1) / 2}, layer.rotation ?? 0)
+  return {...layer, frame:{ x:(bounds.x + width * (1 - scale) / 2 + centerOffset.x) / canvas.width,
+    y:(bounds.y + height * (1 - scale) / 2 + centerOffset.y) / canvas.height,
+    width:width * scale / canvas.width, height:height * scale / canvas.height }}
+}
+
+function rotateContext(context: CanvasRenderingContext2D, x: number, y: number, degrees?: number) {
+  if (!degrees) return
+  context.translate(x, y)
+  context.rotate(degrees * Math.PI / 180)
+  context.translate(-x, -y)
+}
+
+export function drawImageLayer(context: CanvasRenderingContext2D, layer: ImageLayer, canvas: Size) {
+  const {x, y, width, height} = imageLayerBounds(layer, canvas)
+  if (!layer.rotation) {
+    context.drawImage(layer.raster.image, x, y, width, height)
+    return
+  }
+  context.save()
+  rotateContext(context, x + width / 2, y + height / 2, layer.rotation)
+  context.drawImage(layer.raster.image, x, y, width, height)
+  context.restore()
 }
 
 export { moveLayerUnits as moveLayer } from './layer-groups'
@@ -93,6 +146,17 @@ async function drawTextLayers(context: CanvasRenderingContext2D, size: Size, lay
   context.drawImage(raster, 0, 0)
 }
 
+// Track painted regions in image-local coordinates so the original text and
+// branding can remain editable and the painted pixels move with the image.
+export function placedImageRegions(layer: ImageLayer, canvas: Size) {
+  const box = imageLayerBounds(layer, canvas)
+  const center = {x:box.x + box.width / 2,y:box.y + box.height / 2}
+  return (layer.paintedRegions ?? []).map(region => region.map(point => {
+    const delta = rotateVector({x:(point.x - .5) * box.width,y:(point.y - .5) * box.height}, layer.rotation ?? 0)
+    return {x:center.x + delta.x,y:center.y + delta.y}
+  }))
+}
+
 export async function drawLayers(context: CanvasRenderingContext2D, scene: ImageScene) {
   const text: TextLayer[] = []
   for (const layer of scene.layers) {
@@ -101,12 +165,13 @@ export async function drawLayers(context: CanvasRenderingContext2D, scene: Image
     } else {
       if (text.length) await drawTextLayers(context, scene, text)
       text.length = 0
-      if (layer.kind === 'image') drawContainedRaster(context, layer.raster, scene)
+      if (layer.kind === 'image') drawImageLayer(context, layer, scene)
       else {
         const x = layer.x * scene.width, y = layer.y * scene.height
         const width = layer.width * scene.width, height = layer.height * scene.height
         if (layer.kind === 'shape') {
           context.save()
+          rotateContext(context, x + width / 2, y + height / 2, layer.rotation)
           context.fillStyle = layer.color
           context.fillRect(x, y, width, height)
           context.restore()
@@ -117,10 +182,27 @@ export async function drawLayers(context: CanvasRenderingContext2D, scene: Image
           await image.decode()
           const scale = Math.min(width / art.size.width, height / art.size.height)
           const w = art.size.width * scale, h = art.size.height * scale
+          context.save()
+          rotateContext(context, x + width / 2, y + height / 2, layer.rotation)
           context.drawImage(image, x + (width - w) / 2, y + (height - h) / 2, w, h)
+          context.restore()
         }
       }
     }
   }
   if (text.length) await drawTextLayers(context, scene, text)
+  const image = scene.layers.find(layer => layer.kind === 'image')
+  if (image?.paintedRegions?.length) {
+    context.save()
+    context.beginPath()
+    for (const [first, ...rest] of placedImageRegions(image, scene)) {
+      if (!first) continue
+      context.moveTo(first.x, first.y)
+      for (const point of rest) context.lineTo(point.x, point.y)
+      context.closePath()
+    }
+    context.clip()
+    drawImageLayer(context, image, scene)
+    context.restore()
+  }
 }
