@@ -228,58 +228,35 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "工作区文件拖入草稿与浏览器侧栏菜单",
+        "featureName": "看板会话菜单跨网页的模糊及滚动条修复",
         "branch": "codex/feat/app-context-actions-20261125",
-        "baseCommit": "9fc6e6774059a319a184faaeacc478854cca55c6",
-        "tipCommit": "911543b1f120421eb7ca1e883fb548865bd77ffa",
+        "baseCommit": "911543b1f120421eb7ca1e883fb548865bd77ffa",
+        "tipCommit": "571551f83c87d6b42a443e4641725deb9e907bcd",
         "commits": [
           {
-            "commit": "dd57b6e48dc88ea33bccac7133c3309ab46198dc",
+            "commit": "571551f83c87d6b42a443e4641725deb9e907bcd",
             "parents": [
-              "9fc6e6774059a319a184faaeacc478854cca55c6"
+              "911543b1f120421eb7ca1e883fb548865bd77ffa"
             ],
-            "subject": "支持工作区文件拖入对话草稿并限定分屏拖动提示"
-          },
-          {
-            "commit": "911543b1f120421eb7ca1e883fb548865bd77ffa",
-            "parents": [
-              "dd57b6e48dc88ea33bccac7133c3309ab46198dc"
-            ],
-            "subject": "修复浏览器中工作区会话菜单误跳转并恢复原生背景模糊"
+            "subject": "让看板会话菜单使用原生磨砂材质并完整展示所有操作"
           }
         ],
         "files": [
-          {
-            "status": "M",
-            "path": "scripts/lib/knowledge-client.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/patch-sherlock-better-sidebar.mjs"
-          },
           {
             "status": "M",
             "path": "src/preload/browser/native-menus.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/workspace-surface-host.ts"
+            "path": "src/preload/research-board-dialogs.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-boards-ui.ts"
           },
           {
             "status": "M",
             "path": "test/browser-page-context-rendered.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/knowledge-composer.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/sidebar-file-reference.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/workspace-surface-host.test.ts"
           }
         ],
         "checks": [
@@ -301,9 +278,9 @@
               "test/browser-page-context-rendered.test.js"
             ],
             "outcome": "passed",
-            "summary": "244 项聚焦检查通过，覆盖实际菜单投影、导航和文件引用。",
-            "verifiedCommit": "911543b1f120421eb7ca1e883fb548865bd77ffa",
-            "completedAt": "2026-11-25T03:09:07.731788+00:00",
+            "summary": "246 项聚焦检查通过，覆盖看板四个操作、非整数缩放下的投影尺寸和菜单材质。",
+            "verifiedCommit": "571551f83c87d6b42a443e4641725deb9e907bcd",
+            "completedAt": "2026-11-25T03:19:42.768666+00:00",
             "timeoutMs": 240000
           },
           {
@@ -314,80 +291,27 @@
             ],
             "outcome": "passed",
             "summary": "类型检查通过。",
-            "verifiedCommit": "911543b1f120421eb7ca1e883fb548865bd77ffa",
-            "completedAt": "2026-11-25T03:09:07.731788+00:00",
+            "verifiedCommit": "571551f83c87d6b42a443e4641725deb9e907bcd",
+            "completedAt": "2026-11-25T03:19:42.768666+00:00",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 验证两类侧栏菜单走原生模糊；已在桌面测试版点选 PPT 交付菜单进入可编辑演示。"
+          "summary": "Chromium 验证看板四项操作在非整数缩放下完整显示，原生菜单投影使用磨砂材质。"
         },
         "acceptanceCriteria": [
           "交付卡片原生菜单根据文件类型打开内置应用。",
           "表格侧栏隐藏添加按钮，研究、笔记和演示绑定当前应用。",
           "会话菜单按项目数量完整展开。",
           "文件目录拖入当前输入框成为可发送的文件引用，知识库与文件目录均不会误触发分屏提示。",
-          "浏览器中点击会话菜单保持当前页面，跨网页菜单采用原生模糊。"
+          "浏览器中点击会话菜单保持当前页面，跨网页菜单采用原生模糊。",
+          "看板会话菜单覆盖网页时使用原生磨砂，四项完整显示，无横向和纵向滚动条。"
         ],
         "risks": [
           "文件编辑模式沿用已有导入和会话权限检查。"
         ],
-        "generatedAt": "2026-11-25T03:09:07.731788+00:00"
-      },
-      "merged": {
-        "mergeCommit": "99fdeb67a2bf0a3394c17e2d0c8e6f59fafb71e7",
-        "verificationCommit": "99fdeb67a2bf0a3394c17e2d0c8e6f59fafb71e7",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "99fdeb67a2bf0a3394c17e2d0c8e6f59fafb71e7",
-            "completedAt": "2026-11-25T03:09:23.946Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "--maxWorkers=1",
-              "test/workspace-session-management.test.js",
-              "test/workspace-session-archive-browser.test.js",
-              "test/figma-workspace-folder-menu.test.ts",
-              "test/sidebar-recent-sessions-browser.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/workspace-session-management.test.js test/workspace-session-archive-browser.test.js test/figma-workspace-folder-menu.test.ts test/sidebar-recent-sessions-browser.test.js",
-            "verifiedCommit": "99fdeb67a2bf0a3394c17e2d0c8e6f59fafb71e7",
-            "completedAt": "2026-11-25T03:09:23.946Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "--maxWorkers=1",
-              "test/native-file-menu.test.ts",
-              "test/deliverable-cards.test.js",
-              "test/pptx-annotation-delivery.test.js",
-              "test/presentation-reply-action.test.js",
-              "test/figma-workspace-folder-menu.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/native-file-menu.test.ts test/deliverable-cards.test.js test/pptx-annotation-delivery.test.js test/presentation-reply-action.test.js test/figma-workspace-folder-menu.test.ts",
-            "verifiedCommit": "99fdeb67a2bf0a3394c17e2d0c8e6f59fafb71e7",
-            "completedAt": "2026-11-25T03:09:23.946Z",
-            "timeoutMs": 240000
-          }
-        ],
-        "recordedAt": "2026-11-25T03:09:23.946Z"
+        "generatedAt": "2026-11-25T03:19:42.768666+00:00"
       }
     }
   ],
