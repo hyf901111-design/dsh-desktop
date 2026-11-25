@@ -1,17 +1,27 @@
 import { isFactoryAppId, type FactoryAppId } from '../../shared/navigation-shortcuts'
+import { parseFactoryAppListing, sameFactoryListing, type FactoryApp, type FactoryAppListing,
+  type FactoryListingSaveResult } from '../../shared/app-factory-catalog'
 
-export type FactoryApp = { id: FactoryAppId; name: string; icon: string; description: string; releaseId?: string }
+export type { FactoryApp, FactoryAppListing } from '../../shared/app-factory-catalog'
+type FactoryAppInput = Omit<FactoryApp, 'id'> & { id: string }
 export const factoryPlusIcon = 'data:image/svg+xml,' + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28"><path d="M14 5v18M5 14h18" stroke="black" stroke-width="2" stroke-linecap="round"/></svg>'
 )
 export const factoryCatalogChanged = 'odyssey:factory-catalog-changed'
 type CatalogWindow = Window & typeof globalThis
 let profile: string | null = null
-type FactoryCatalogStorage = { read(key: string): unknown; write(key: string, app: FactoryApp): boolean; unpublish(key: string, id: FactoryAppId): boolean }
+type FactoryCatalogStorage = {
+  read(key: string): unknown
+  write(key: string, app: FactoryApp): boolean
+  saveListing(key: string, app: FactoryAppListing, expected: FactoryAppListing | null): FactoryListingSaveResult
+  unpublish(key: string, id: FactoryAppId): boolean
+  remove(key: string, id: FactoryAppId): boolean
+}
 let nativeStorage: FactoryCatalogStorage | undefined
 let revision = 0
 let owner: CatalogWindow | undefined
-let apps = new Map<FactoryAppId, FactoryApp>()
+type Listings = Map<FactoryAppId, FactoryAppListing>
+let listings: Listings = new Map()
 
 // Catalog icons are static SVG geometry. Return a canonical URI so no untrusted
 // URL or HTML reaches the navigation masks.
@@ -40,30 +50,22 @@ export function normalizeFactoryIcon(uri: unknown, win: CatalogWindow = window) 
   } catch { return }
 }
 
-function parseApp(input: unknown, win: CatalogWindow): FactoryApp | undefined {
-  const item = input as Partial<FactoryApp> | null
-  if (!item || !isFactoryAppId(item.id) || typeof item.name !== 'string' || !item.name.trim() ||
-      item.name.length > 128 || typeof item.description !== 'string' || item.description.length > 4096) return
-  const icon = normalizeFactoryIcon(item.icon, win)
-  const releaseId = item.releaseId
-  if (icon) return { id: item.id, name: item.name.trim(), icon, description: item.description,
-    ...(typeof releaseId === 'string' && isFactoryAppId('factory-app-' + releaseId) ? { releaseId } : {}) }
-}
-
 const storageKey = (key: string) => 'odyssey.app-factory.catalog.v1.' + key
 
-function readCatalog() {
-  const next = new Map<FactoryAppId, FactoryApp>()
-  if (owner && profile) {
-    try {
-      const values = nativeStorage ? nativeStorage.read(profile) : JSON.parse(owner.localStorage.getItem(storageKey(profile)) ?? '[]')
-      if (Array.isArray(values)) for (const value of values) {
-        const app = parseApp(value, owner)
-        if (app) next.set(app.id, app)
-      }
-    } catch {}
+function readListings(win: CatalogWindow, key: string): Listings {
+  const values = nativeStorage ? nativeStorage.read(key) : JSON.parse(win.localStorage.getItem(storageKey(key)) ?? '[]')
+  if (!Array.isArray(values)) throw Error('应用目录读取失败，请重试。')
+  const next: Listings = new Map()
+  for (const value of values) {
+    const app = parseFactoryAppListing(value, icon => normalizeFactoryIcon(icon, win))
+    if (app) next.set(app.id, app)
   }
-  apps = next
+  return next
+}
+
+function readCatalog() {
+  try { listings = owner && profile ? readListings(owner, profile) : new Map() }
+  catch { listings = new Map() }
 }
 
 function notify(unpublishedId?: FactoryAppId) {
@@ -91,29 +93,86 @@ export function setFactoryProfile(key: string | null, win: CatalogWindow = windo
 
 export function getFactoryCatalogVersion() { return revision }
 export function getFactoryProfile() { return profile }
-export function listFactoryApps(): FactoryApp[] { return Array.from(apps.values()) }
-export function getFactoryApp(id: FactoryAppId) { return apps.get(id) }
 
-export function writeFactoryApp(input: { id: string; name: string; icon: string; description: string; releaseId?: string }): void {
-  if (!owner || !profile) throw new Error('当前账户尚未就绪')
-  const app = parseApp(input, owner)
-  if (!app) throw new Error('应用名称、图标或发布信息无效')
-  const next = new Map(apps).set(app.id, app)
+function manifest({ listed: _listed, ...app }: FactoryAppListing): FactoryApp { return app }
+
+export function listFactoryApps(): FactoryApp[] { return [...listings.values()].filter(app => app.listed).map(manifest) }
+export function getFactoryApp(id: FactoryAppId): FactoryApp | undefined {
+  const app = listings.get(id)
+  return app?.listed ? manifest(app) : undefined
+}
+
+export function getFactoryAppListing(id: FactoryAppId): FactoryAppListing | undefined {
+  const app = listings.get(id)
+  return app && { ...app }
+}
+
+function catalogOwner(expected: string | null) {
+  if (!owner || !profile || expected !== profile) throw new Error('当前账户已切换，请重新打开应用管理。')
+  return { win: owner, key: profile }
+}
+
+function checkSave(result: FactoryListingSaveResult) {
+  if (result === 'changed') {
+    readCatalog()
+    notify()
+    throw Error('应用资料或上架状态已更新，请重新打开应用管理。')
+  }
+  if (result !== true) throw Error('应用目录保存失败，请重试。')
+}
+
+function saveCatalog(win: CatalogWindow, key: string, saveNative: (storage: FactoryCatalogStorage) => FactoryListingSaveResult,
+  update: (entries: Listings) => FactoryListingSaveResult, unpublishedId?: FactoryAppId) {
   if (nativeStorage) {
-    if (!nativeStorage.write(profile, app)) throw new Error('应用目录保存失败，请重试。')
-  } else owner.localStorage.setItem(storageKey(profile), JSON.stringify(Array.from(next.values())))
-  apps = next
-  notify()
+    checkSave(saveNative(nativeStorage))
+    readCatalog()
+  } else {
+    const next = readListings(win, key)
+    checkSave(update(next))
+    win.localStorage.setItem(storageKey(key), JSON.stringify([...next.values()]))
+    listings = next
+  }
+  notify(unpublishedId)
+}
+
+export function writeFactoryApp(input: FactoryAppInput): void {
+  const key = profile, win = owner
+  if (!win || !key) throw new Error('当前账户尚未就绪')
+  const app = parseFactoryAppListing({ ...input, listed: true }, icon => normalizeFactoryIcon(icon, win))
+  if (!app) throw new Error('应用名称、图标或发布信息无效')
+  saveCatalog(win, key, storage => storage.write(key, app), entries => { entries.set(app.id, app); return true })
+}
+
+export function saveFactoryAppListing(input: FactoryAppInput, listed: boolean, expected: FactoryAppListing | undefined, expectedProfile: string): void {
+  const { key, win } = catalogOwner(expectedProfile)
+  if (typeof listed !== 'boolean') throw Error('应用上架状态无效。')
+  const app = parseFactoryAppListing({ ...input, listed }, icon => normalizeFactoryIcon(icon, win))
+  if (!app?.releaseId) throw Error('应用名称、图标或发布版本无效。')
+  if (expected && (expected.id !== app.id || (expected.releaseId && expected.releaseId !== app.releaseId))) {
+    throw Error('发布版本已更新，请重新打开应用管理。')
+  }
+  saveCatalog(win, key, storage => storage.saveListing(key, app, expected ?? null), entries => {
+    if (!sameFactoryListing(entries.get(app.id), expected)) return 'changed'
+    entries.set(app.id, app)
+    return true
+  }, expected?.listed && !listed ? app.id : undefined)
+}
+
+function removeFromShelf(id: string, expectedProfile: string | null, forget: boolean) {
+  const { key, win } = catalogOwner(expectedProfile)
+  if (!isFactoryAppId(id)) throw new Error('应用 ID 无效。')
+  saveCatalog(win, key, storage => forget ? storage.remove(key, id) : storage.unpublish(key, id), entries => {
+    const app = entries.get(id)
+    if (forget) entries.delete(id)
+    else if (app) entries.set(id, { ...app, listed: false })
+    return true
+  }, id)
 }
 
 export function unpublishFactoryApp(id: string, expectedProfile: string | null = profile): void {
-  if (!owner || !profile || expectedProfile !== profile) throw new Error('当前账户已切换，请重新打开应用管理。')
-  if (!isFactoryAppId(id)) throw new Error('应用 ID 无效。')
-  const next = new Map(apps)
-  next.delete(id)
-  if (nativeStorage) {
-    if (!nativeStorage.unpublish(profile, id)) throw new Error('撤回发布失败，请重试。')
-  } else owner.localStorage.setItem(storageKey(profile), JSON.stringify([...next.values()]))
-  apps = next
-  notify(id)
+  removeFromShelf(id, expectedProfile, false)
+}
+
+export function removeFactoryAppListing(id: string, expectedProfile: string): void {
+  removeFromShelf(id, expectedProfile, true)
 }

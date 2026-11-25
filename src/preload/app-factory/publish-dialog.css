@@ -7,6 +7,9 @@ dialog.af-publish {
   --af-paper: #28282b;
   --af-ink: #eeeef0;
   --af-line: #45454a;
+  --af-muted: #b3b3ba;
+  --af-field: #202023;
+  --af-danger: #ffaba3;
   --af-tint: color-mix(in srgb, var(--af-ink) 5%, var(--af-paper));
   box-sizing: border-box;
   width: min(442px, calc(100% - 24px));
@@ -26,12 +29,21 @@ dialog.af-publish {
 .af-publish form { display: grid; gap: 18px; padding: 24px; margin: 0; }
 .af-publish h2, .af-publish h3 { margin: 0; color: inherit; }
 .af-publish h2 { font-size: 19px; font-weight: 600; letter-spacing: -.025em; }
+.af-details-heading, .af-listing-state > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.af-release-version { color: var(--af-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.af-listing-state { padding-top: 14px; border-top: 1px solid var(--af-line); }
+.af-listing-state p { margin: 6px 0 0; font-size: 12px; color: var(--af-muted); }
+.af-publish button[role=switch] { display: flex; align-items: center; gap: 9px; height: 30px; padding: 2px 4px; font-size: 12px; }
+.af-listing-state i { position: relative; width: 28px; height: 16px; border-radius: 12px; background: var(--af-muted); }
+.af-listing-state i::before { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--af-paper); }
+.af-listing-state [aria-checked=true] i { background: var(--af-ink); }
+.af-listing-state [aria-checked=true] i::before { left: 14px; background: var(--af-paper); }
 .af-publish h3, .af-publish label { font-size: 13px; font-weight: 500; }
 .af-publish label { display: grid; gap: 6px; min-width: 0; }
 .af-publish :is(input, textarea) {
   appearance: none; box-sizing: border-box; width: 100%; min-width: 0;
   margin: 0; padding: 8px 10px; border: 1px solid var(--af-line); border-radius: 7px;
-  background: #202023; color: inherit; font: inherit; font-weight: 400;
+  background: var(--af-field); color: inherit; font: inherit; font-weight: 400;
 }
 .af-publish textarea { min-height: 64px; max-height: 160px; resize: vertical; }
 .af-publish .af-publish-identity { display: grid; grid-template-columns: 60px 1fr; align-items: end; gap: 14px; }
@@ -63,8 +75,17 @@ dialog.af-publish {
 .af-publish footer { justify-content: flex-end; }
 .af-publish button.af-publish-primary { color: var(--af-paper); background: var(--af-ink); border-color: var(--af-ink); }
 .af-publish button.af-publish-primary:enabled:hover { background: color-mix(in srgb, var(--af-ink) 90%, var(--af-paper)); }
-.af-publish-error { margin: 0; color: #ffaba3; overflow-wrap: anywhere; }
+.af-publish-error { margin: 0; color: var(--af-danger); overflow-wrap: anywhere; }
 @container (max-width: 380px) {
   .af-publish form { padding: 18px; }
   .af-publish-library { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
+.od-app-factory[data-dark=false]:has(> .workspace-app-topbar) dialog.af-publish {
+  color-scheme: light;
+  --af-paper: #fff;
+  --af-ink: #26282c;
+  --af-muted: #686a70;
+  --af-field: #f8f8f8;
+  --af-line: #dedee2;
+  --af-danger: #ae323c;
 }

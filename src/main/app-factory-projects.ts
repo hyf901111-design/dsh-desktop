@@ -30,18 +30,16 @@ export class FactoryProjectStore {
   request(method:string,owner:string,id?:string,value?:unknown): unknown {
     const db=this.database
     if(method==='list')return db.prepare('SELECT id,name,updatedAt FROM projects WHERE owner=? ORDER BY updatedAt DESC').all(owner)
-    if(method==='managed')return db.prepare(`
-      WITH released AS (
-        SELECT id,versionId,payload,row_number() OVER (PARTITION BY id ORDER BY rowid DESC) AS rank
-        FROM versions WHERE owner=? AND json_extract(payload,'$.releaseNumber') IS NOT NULL
-      )
-      SELECT p.id,p.name,p.updatedAt,p.revision,r.versionId AS releaseId,
-        json_extract(r.payload,'$.releaseNumber') AS releaseNumber,json_extract(r.payload,'$.name') AS releasedName,
-        json_extract(r.payload,'$.icon') AS icon
-      FROM projects p JOIN released r ON p.id=r.id AND r.rank=1 WHERE p.owner=? ORDER BY p.updatedAt DESC
-    `).all(owner,owner)
     if(!isFactoryAppId(id))throw Error('无效的应用项目。')
     switch(method){
+      case 'release': {
+        if(value!=null && (typeof value!=='string'||!uuid.test(value)))throw Error('无效的应用版本。')
+        return db.prepare(`SELECT versionId, json_extract(payload,'$.releaseNumber') AS releaseNumber,
+          json_extract(payload,'$.name') AS name, json_extract(payload,'$.description') AS description,
+          json_extract(payload,'$.icon') AS icon FROM versions
+          WHERE owner=? AND id=? AND (? IS NULL OR versionId=?) AND json_extract(payload,'$.releaseNumber') IS NOT NULL
+          ORDER BY rowid DESC LIMIT 1`).get(owner,id,value??null,value??null)
+      }
       case 'load':return decode(db.prepare('SELECT payload FROM projects WHERE owner=? AND id=?').get(owner,id))
       case 'versions':return db.prepare("SELECT versionId,label,createdAt,json_extract(payload,'$.releaseNumber') AS releaseNumber FROM versions WHERE owner=? AND id=? ORDER BY createdAt DESC, rowid DESC").all(owner,id)
       case 'version':
@@ -77,7 +75,7 @@ export class FactoryProjectStore {
     try {
       const row=db.prepare('SELECT revision FROM projects WHERE owner=? AND id=?').get(owner,id)
       if(!row){db.exec('COMMIT');return}
-      if(row.revision!==revision)throw Error('项目已更新，请重新打开应用管理后删除。')
+      if(row.revision!==revision)throw Error('项目已更新，请重新打开项目后删除。')
       const own=assets('='),other=new Set(own.length?assets('<>'):[])
       removable=own.filter(a=>uuid.test(a)&&!other.has(a))
       db.prepare('DELETE FROM app_data WHERE owner=? AND id=?').run(owner,id)

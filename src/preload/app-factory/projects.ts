@@ -1,12 +1,12 @@
 import { ipcRenderer } from 'electron'
-import type { ProjectDraft, ProjectInfo, ManagedFactoryApp, ProjectVersion, VersionInfo, AppDataScope } from '../../shared/app-factory-projects'
+import type { ProjectDraft, ProjectInfo, FactoryReleaseInfo, ProjectVersion, VersionInfo, AppDataScope } from '../../shared/app-factory-projects'
 import type { AppFactoryStorageChange } from '../../shared/app-factory-storage'
 export type { ProjectDraft, ProjectVersion } from '../../shared/app-factory-projects'
 
 const request = <T>(method: string, owner: string, id?: string, value?: unknown): Promise<T> =>
   ipcRenderer.invoke('app-factory:project', method, owner, id, value)
 export const factoryProjects = {
-  managed: (owner:string) => request<ManagedFactoryApp[]>('managed',owner),
+  release: (owner:string,id:string,versionId?:string) => request<FactoryReleaseInfo | undefined>('release',owner,id,versionId),
   remove: (owner:string,id:string,revision:number) => request<void>('remove',owner,id,revision),
   list: (owner:string) => request<ProjectInfo[]>('list',owner),
   load: (owner:string,id:string) => request<ProjectDraft | undefined>('load',owner,id),

@@ -1,0 +1,134 @@
+/* Loaded before the app's styles so its own layout, colors and control states take precedence. */
+@layer odyssey-native {
+  :where(html[data-odyssey-theme]) {
+    --od-bg: #fff;
+    --od-surface: #f5f5f6;
+    --od-text: #26282c;
+    --od-muted: #686a70;
+    --od-border: #dedee2;
+    --od-hover: #ebebed;
+    --od-primary: #292b30;
+    --od-on-primary: #fff;
+    --od-accent: #366cc1;
+    --od-accent-soft: #dce9fb;
+    --od-danger: #ae323c;
+    --od-success: #347553;
+    --od-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    color-scheme: light;
+    color: var(--od-text);
+    font-family: var(--od-font);
+    accent-color: var(--od-accent);
+
+    &:where([data-odyssey-theme="dark"]) {
+      --od-bg: #1e1e1e;
+      --od-surface: #242424;
+      --od-text: #e6e6e6;
+      --od-muted: #a5a5a5;
+      --od-border: #404040;
+      --od-hover: #333;
+      --od-primary: #e6e6e6;
+      --od-on-primary: #212121;
+      --od-accent: #99bfff;
+      --od-accent-soft: #293647;
+      --od-danger: #f17c82;
+      --od-success: #70b49a;
+      color-scheme: dark;
+    }
+
+    :where(body) {
+      font-size: 14px;
+      line-height: 1.55;
+    }
+    /* When an app supplies CSS, let its html or body background paint the canvas.
+       The preview frame supplies the native canvas color behind transparent pages. */
+    &:where(:not([style], :has(style:not([data-odyssey-native-ui]), link[rel~="stylesheet" i]))) :where(body) {
+      background-color: var(--od-bg);
+    }
+    :where(h1, h2, h3) {
+      margin-block: .75em .4em;
+      font-weight: 600;
+      line-height: 1.35;
+    }
+    :where(h1) { font-size: 1.55em; }
+    :where(h2) { font-size: 1.25em; }
+    :where(h3) { font-size: 1.1em; }
+    :where(p, ol, ul) { margin-block: .6em; }
+    :where(a:any-link) { color: var(--od-accent); text-underline-offset: .16em; }
+    :where(.od-muted) { color: var(--od-muted); }
+
+    :where(button, input, select, textarea) {
+      box-sizing: border-box;
+      font: inherit;
+      color: inherit;
+    }
+    :where(button, input[type="button"], input[type="submit"], input[type="reset"], .od-primary) {
+      padding: 4px 10px;
+      border: 1px solid var(--od-border);
+      border-radius: 6px;
+      background-color: var(--od-surface);
+      color: var(--od-text);
+      cursor: pointer;
+    }
+    :where(button, input[type="button"], input[type="submit"], input[type="reset"]):where(:enabled:hover) {
+      background-color: var(--od-hover);
+    }
+    :where(.od-primary) {
+      background-color: var(--od-primary);
+      border-color: var(--od-primary);
+      color: var(--od-on-primary);
+    }
+    :where(.od-primary:hover:not(:disabled, [aria-disabled="true"])) {
+      background-color: color-mix(in srgb, var(--od-primary) 90%, var(--od-on-primary));
+    }
+    :where(input:not([type="button"], [type="submit"], [type="reset"], [type="image"], [type="checkbox"], [type="radio"],
+                     [type="range"], [type="color"], [type="file"], [type="hidden"]), select, textarea) {
+      max-inline-size: 100%;
+      padding: 5px 8px;
+      border: 1px solid var(--od-border);
+      border-radius: 6px;
+      background-color: var(--od-bg);
+      color: var(--od-text);
+    }
+    :where(input, select, textarea):where([aria-invalid="true"]) { border-color: var(--od-danger); }
+    :where(input, textarea)::placeholder { color: var(--od-muted); opacity: 1; }
+    :where(button, input, select, textarea):where(:disabled) { opacity: .5; cursor: default; }
+    :where(:focus-visible) { outline: 2px solid var(--od-accent); outline-offset: 2px; }
+
+    :where(table:not([role="presentation"], [role="none"])) {
+      border-collapse: collapse;
+      font-size: .95em;
+      line-height: 1.5;
+
+      & > :where(thead, tbody, tfoot) > :where(tr) > :where(th, td) {
+        padding: 6px 10px;
+        border-block-end: 1px solid var(--od-border);
+        text-align: start;
+      }
+      & > :where(thead) > :where(tr) > :where(th) {
+        background-color: var(--od-surface);
+        color: var(--od-muted);
+        font-weight: 600;
+      }
+    }
+
+    :where(body.od-app, body:has(> .od-app)) { margin: 0; }
+    :where(.od-app, .od-panel, .od-toolbar) { box-sizing: border-box; min-inline-size: 0; }
+    :where(.od-app) { padding: clamp(12px, 2.5vw, 24px); }
+    :where(.od-app table:not([role="presentation"], [role="none"])) {
+      inline-size: 100%;
+      margin-block-end: 12px;
+    }
+    :where(.od-toolbar:not([hidden])) { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    :where(.od-panel) {
+      padding: 14px;
+      border: 1px solid var(--od-border);
+      border-radius: 10px;
+      background-color: var(--od-surface);
+    }
+    :where(.od-app, .od-panel) > :where(:is(h1, h2, h3):first-child) { margin-block-start: 0; }
+    @media (forced-colors: active) {
+      :where(:focus-visible) { outline-color: Highlight; }
+      :where(.od-primary) { border-color: ButtonText; }
+    }
+  }
+}

@@ -1,5 +1,5 @@
 import {
-  defaultNavigationShortcuts, isFactoryAppId, isTopNavigationApp, replaceNavigationShortcut, topNavigationApps, topShortcutCount,
+  defaultNavigationShortcuts, editableTopNavigationSlots, isFactoryAppId, isTopNavigationApp, replaceNavigationShortcut, topNavigationApps, topShortcutCount,
   type NavigationShortcuts, type TopNavigationApp
 } from '../shared/navigation-shortcuts'
 import { factoryCatalogChanged, getFactoryApp, getFactoryCatalogVersion, listFactoryApps } from './app-factory/catalog'
@@ -22,12 +22,13 @@ const homeRoot = '.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page=home]:not([hi
 const boardOnlyRoot = '[data-home-guide-board-only="true"]'
 
 export function findWorkspaceSession(document: Document, sessionId?: string) {
-  if (!sessionId && !document.body.dataset.workspaceSurface) {
+  const surface = document.body.dataset.workspaceSurface
+  if (!sessionId && (!surface || surface === 'app-factory')) {
     const home = document.querySelector(homeRoot)
     if (home) return home.querySelector<HTMLElement>(sessionHeading) ?? undefined
   }
-  return [...document.querySelectorAll<HTMLElement>(sessionHeader)].find(header =>
-    !sessionId || header.dataset.eworkNotesSession === sessionId)
+  return [...document.querySelectorAll<HTMLElement>(sessionHeader)].find(header => sessionId ?
+    header.dataset.eworkNotesSession === sessionId : !header.closest('.wSkVaW_root')?.closest('[hidden],[aria-hidden=true]'))
 }
 
 export function workspaceViewButton(document: Document, sessionId: string, view: string) {
@@ -38,7 +39,7 @@ export function workspaceViewButton(document: Document, sessionId: string, view:
 
 // Keep the incoming switcher open without replaying the manual animation.
 const expandingView = new WeakMap<Document, { sessionId: string | null; view: string; arrived: boolean }>()
-const globalWorkspaceNavigation = new WeakMap<Document, (view: string) => void>()
+const globalWorkspaceNavigation = new WeakMap<Document, (view: string, sessionId?: string) => void>()
 
 export function keepWorkspaceViewsExpanded(document: Document, sessionId: string | null, view: string) {
   const transition = { sessionId, view, arrived: false }
@@ -46,7 +47,7 @@ export function keepWorkspaceViewsExpanded(document: Document, sessionId: string
   document.documentElement.setAttribute('data-workspace-tabs-switching', '')
   document.defaultView?.setTimeout(() => {
     if (expandingView.get(document) === transition && !transition.arrived) clearWorkspaceViewsExpansion(document)
-  }, sessionId === null ? 10000 : 2000)
+  }, sessionId === null || isFactoryAppId(view) ? 10000 : 2000)
 }
 
 export function clearWorkspaceViewsExpansion(document: Document) {
@@ -82,14 +83,15 @@ export function navigateGlobalWorkspace(document: Document, view: string, reveal
 
 export function navigateWorkspaceView(document: Document, sessionId: string, view: string, reveal: () => void) {
   if (isFactoryAppId(view)) {
-    if (!getFactoryApp(view) || !canNavigateGlobalWorkspace(document)) return false
-    navigateGlobalWorkspace(document, view, reveal)
+    const navigate = globalWorkspaceNavigation.get(document)
+    if (!getFactoryApp(view) || !navigate) return false
+    navigate(view, sessionId)
     return true
   }
   const header = findWorkspaceSession(document, sessionId)
   if (!header?.querySelector('[data-srb-tabs]')) return false
   if (sessionWorkspaceAppViews.some(([id]) => id === view)) {
-    const accepted = !document.dispatchEvent(new CustomEvent(sessionWorkspaceViewEvent, { detail: { sessionId, view }, cancelable: true }))
+    const accepted = !document.dispatchEvent(new document.defaultView!.CustomEvent(sessionWorkspaceViewEvent, { detail: { sessionId, view }, cancelable: true }))
     if (accepted) document.documentElement.setAttribute(workspaceModeNavigationAttribute, '')
     return accepted
   }
@@ -164,7 +166,7 @@ export function setWorkspaceViewsExpanded(toggle: HTMLButtonElement, nav: HTMLEl
 }
 
 export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: () => void,
-  openHome?: (app: TopNavigationApp | 'new-chat', signal: AbortSignal) => Promise<void> | void) {
+  openHome?: (app: TopNavigationApp | 'new-chat', signal: AbortSignal, sessionId?: string) => Promise<void> | void) {
   const win = document.defaultView!
   const homeTopbar = document.createElement('div')
   homeTopbar.className = 'workspace-app-topbar workspace-home-topbar'
@@ -192,17 +194,17 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
   nav.id = 'odyssey-session-workspace-views'
   nav.className = 'eb-workspace-tabs'
   controls.append(toggle, nav)
-  let owner: HTMLElement | undefined, ownerId: string | undefined, expanded = false, frame = 0
-  let ownerOnHome = false, openingHome: AbortController | undefined
-  if (openHome) globalWorkspaceNavigation.set(document, view => {
+  let owner: ReturnType<typeof activeWorkspace>, ownerId: string | undefined, expanded = false, frame = 0
+  let openingHome: AbortController | undefined
+  if (openHome) globalWorkspaceNavigation.set(document, (view, sessionId) => {
     const app = isFactoryAppId(view) ? view : view === 'chat' ? 'new-chat' : topNavigationApps.find(candidate => viewForApp[candidate] === view)
     if (!app) return
     openingHome?.abort()
     const request = new win.AbortController()
     openingHome = request
     document.documentElement.setAttribute(workspaceModeNavigationAttribute, '')
-    keepWorkspaceViewsExpanded(document, null, view)
-    void Promise.resolve().then(() => { if (!request.signal.aborted) return openHome(app, request.signal) }).catch(() => {
+    keepWorkspaceViewsExpanded(document, sessionId ?? null, view)
+    void Promise.resolve().then(() => { if (!request.signal.aborted) return openHome(app, request.signal, sessionId) }).catch(() => {
       if (openingHome === request) clearWorkspaceViewsExpansion(document)
     })
   })
@@ -212,27 +214,34 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
     button.type = 'button'
     button.dataset.workspaceNativeView = view
     button.addEventListener('click', () => {
-      if (!owner || activeHeader() !== owner) return
-      const session = ownerOnHome ? owner.querySelector<HTMLElement>(sessionHeading) : owner
-      const id = session?.dataset.eworkNotesSession
-      if (button.getAttribute('aria-current') === 'true' && !(ownerOnHome && !id && view === 'chat')) return
+      const active = activeWorkspace()
+      if (!active || active.header !== owner?.header || active.mode !== owner.mode) return
+      const id = active.session?.dataset.eworkNotesSession
+      if (button.getAttribute('aria-current') === 'true' && !(active.mode === 'home' && !id && view === 'chat')) return
       if (id) navigateWorkspaceView(document, id, view, reveal)
-      else if (ownerOnHome) navigateGlobalWorkspace(document, view, reveal)
+      else if (active.mode !== 'session') navigateGlobalWorkspace(document, view, reveal)
     })
     return button
   }
-  function activeHeader() {
+  function activeWorkspace() {
     const surface = document.body.dataset.workspaceSurface
+    if (surface === 'app-factory') {
+      const app = document.body.dataset.appFactoryAppId
+      if (!isFactoryAppId(app)) return
+      const header = document.querySelector<HTMLElement>(`[data-workspace-app-view="${app}"]`)
+      if (header) return { header, mode: app, session: findWorkspaceSession(document) }
+      return
+    }
     if (surface && surface !== 'notes') return undefined
     if (!surface && openHome) {
       const home = document.querySelector<HTMLElement>(homeRoot)
-      if (home && !home.matches(boardOnlyRoot)) return home
+      if (home && !home.matches(boardOnlyRoot)) return { header: home, mode: 'home' as const, session: home.querySelector<HTMLElement>(sessionHeading) }
     }
     const header = findWorkspaceSession(document)
     if (!header || header.closest(boardOnlyRoot) || (surface !== 'notes' && header.dataset.odysseyHomeHeader === 'true') ||
         header.getAttribute('aria-hidden') === 'true' ||
         header.closest('.wSkVaW_root')?.getAttribute('data-odyssey-page') === 'home') return undefined
-    return header
+    return { header, mode: 'session' as const, session: header }
   }
   const edit = makeWorkspaceCustomizationButton(document)
   const labels = document.createElement('div')
@@ -253,36 +262,40 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
   let updated = ''
   const sync = () => {
     frame = 0
-    const header = activeHeader()
-    const onHome = !!header?.matches(homeRoot)
+    const active = activeWorkspace()
+    const header = active?.header
+    const onHome = active?.mode === 'home'
+    const app = isFactoryAppId(active?.mode) ? active.mode : undefined
     const transition = expandingView.get(document)
-    const session = onHome ? header?.querySelector<HTMLElement>(sessionHeading) : header
+    const session = active?.session
     const id = session?.dataset.eworkNotesSession ??
       (onHome && transition?.view === 'chat' ? transition.sessionId ?? undefined : undefined)
-    const selected = onHome ? 'chat' : header?.querySelector<HTMLElement>('[data-conversation-view-id][aria-selected=true]')?.dataset.conversationViewId
-    const nextOwnerId = id
+    const selected = onHome ? 'chat' : app ?? session?.querySelector<HTMLElement>('[data-conversation-view-id][aria-selected=true]')?.dataset.conversationViewId
     const arrivingExpanded = takeWorkspaceViewsExpansion(document, id, selected)
     const enteringNativeView = !!transition && (transition.sessionId === null || transition.sessionId === id) &&
       nativeViews.some(([view]) => view === transition.view)
-    if (header !== owner || nextOwnerId !== ownerId || onHome !== ownerOnHome) {
-      const sameViewOwner = !!header && !!owner && nextOwnerId === ownerId &&
-        (nextOwnerId !== undefined || onHome === ownerOnHome)
+    if (header !== owner?.header || id !== ownerId || active?.mode !== owner?.mode) {
+      const sameViewOwner = !!active && !!owner && id === ownerId && (active.mode === owner.mode ||
+        (id !== undefined && !app && !isFactoryAppId(owner.mode)))
       controls.remove()
       homeTopbar.remove()
-      owner = header
-      ownerId = nextOwnerId
-      ownerOnHome = onHome
-      expand(arrivingExpanded || enteringNativeView || (sameViewOwner && expanded))
+      owner = active
+      ownerId = id
+      expand(arrivingExpanded || (!app && enteringNativeView) || (sameViewOwner && expanded))
       updated = ''
     } else if (arrivingExpanded) expand(true)
     if (!header) return
     if (onHome && homeTopbar.parentElement !== header) header.append(homeTopbar)
     const container = onHome ? homeTopbar : header
-    if (controls.parentElement !== container) container.insertBefore(controls, onHome ? homeDragArea : null)
+    if (controls.parentElement !== container) {
+      const next = app ? header.querySelector(':scope > .workspace-app-title')?.nextSibling : null
+      container.insertBefore(controls, onHome ? homeDragArea : next ?? null)
+    }
     const language = english() ? 'en' : 'zh'
     const native = session?.querySelector('[data-srb-tabs]')
     const views = sessionWorkspaceViews(document)
-    const availability = views.map(([view]) => Boolean(isFactoryAppId(view) || onHome && !id || (native && (
+    const availability = views.map(([view]) => Boolean((isFactoryAppId(view) && openHome) ||
+      (!id && (onHome || app) && (openHome || view === 'chat')) || (native && (
       sessionWorkspaceAppViews.some(([appView]) => appView === view) || !!native.querySelector(`button[data-conversation-view-id="${view}"]:not(:disabled)`)))))
     const signature = JSON.stringify([id, selected, language, availability, views])
     if (updated === signature) return
@@ -295,6 +308,7 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
       const button = makeButton(view)
       const label = language === 'en' ? en : zh
       button.textContent = label
+      button.title = label
       button.setAttribute('aria-label', (language === 'en' ? 'Switch to ' : '切换到') + label)
       button.setAttribute('aria-current', String(selected === view))
       button.disabled = !availability[index]
@@ -305,7 +319,7 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
   const observer = new win.MutationObserver(schedule)
   observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: [
     'data-ework-notes-session', 'data-odyssey-home-header', 'data-odyssey-page', 'data-home-guide-board-only',
-    'aria-selected', 'disabled', 'aria-hidden'
+    'data-workspace-app-view', 'data-app-factory-app-id', 'aria-selected', 'disabled', 'aria-hidden', 'hidden'
   ] })
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-odyssey-locale'] })
   document.addEventListener('sherlock:workspace-surface-change', schedule)
@@ -389,7 +403,7 @@ export function mountWorkspaceViewCustomization(document: Document) {
     const previewMove = (slot: HTMLElement | undefined, app: TopNavigationApp) => {
       const current = settings.get()
       const targetIndex = slot ? Number(slot.dataset.workspaceEditorSlot) : undefined
-      const next = targetIndex === undefined ? current.filter(isTopNavigationApp) : replaceNavigationShortcut(
+      const next = targetIndex === undefined ? editableTopNavigationSlots(current) : replaceNavigationShortcut(
         { ...defaultNavigationShortcuts, top: current }, 'top', targetIndex, app
       ).top
       for (const [index, slotButton] of slotButtons.entries()) {
@@ -428,7 +442,7 @@ export function mountWorkspaceViewCustomization(document: Document) {
 
     const slotButtons: HTMLButtonElement[] = []
     const renderSlots = () => {
-      const values = settings.get().filter(isTopNavigationApp)
+      const values = editableTopNavigationSlots(settings.get())
       for (const option of choices) {
         const app = option.dataset.workspaceEditorApp
         option.hidden = isTopNavigationApp(app) && values.includes(app)

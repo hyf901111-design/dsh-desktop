@@ -9,7 +9,7 @@ it('persists scoped app data through actual sandbox clicks and reopens, merges c
     const page=await browser.newPage()
     await page.route('https://factory.test/',(route:any)=>route.fulfill({contentType:'text/html',body:'<div id="left"></div><div id="right"></div>'}))
     await page.goto('https://factory.test/')
-    const js=await build({entryPoints:['src/preload/app-factory/runtime.ts'],bundle:true,format:'iife',globalName:'factoryApi',write:false})
+    const js=await build({entryPoints:['src/preload/app-factory/runtime.ts'],bundle:true,format:'iife',globalName:'factoryApi',loader:{'.css':'text'},write:false})
     await page.addScriptTag({content:js.outputFiles[0]!.text})
     await page.evaluate(()=>{
       const host=window as any, records=new Map<string,Record<string,string>>(),frames=new Map()

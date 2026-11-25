@@ -54,14 +54,27 @@ export function normalizeNavigationShortcuts(value: unknown): NavigationShortcut
   return { top: slots('top'), side: compactSidebar(slots('side')) }
 }
 
+/** Legacy native-only lists are packed. Published apps can occupy an explicitly chosen empty position. */
+export function editableTopNavigationSlots(slots: NavigationShortcuts['top']): (TopNavigationApp | null)[] {
+  if (slots.some(isFactoryAppId)) return slots.map(app => isTopNavigationApp(app) ? app : null)
+  return slots.filter(isTopNavigationApp)
+}
+
+function hasTopSlotGap(slots: NavigationShortcuts['top']) {
+  const empty = slots.indexOf(null)
+  return empty >= 0 && slots.slice(empty + 1).some(isTopNavigationApp)
+}
+
 export function filterFactoryShortcuts(value: NavigationShortcuts, available: (id: FactoryAppId) => boolean): NavigationShortcuts {
-  function filter(slots: NavigationShortcuts['top']) {
-    const cleaned = slots.filter(app => !isFactoryAppId(app) || available(app))
+  const keep = (app: NavigationShortcut | null) => !isFactoryAppId(app) || available(app)
+  function filter(slots: NavigationShortcuts['top'], preservePositions = false) {
+    const cleaned = slots.filter(keep)
     if (cleaned.length === slots.length) return slots
+    if (preservePositions) return slots.map(app => keep(app) ? app : null)
     const occupied = cleaned.filter(app => app !== null)
     return Array.from({ length: slots.length }, (_, i) => occupied[i] ?? null)
   }
-  const top = filter(value.top), side = filter(value.side)
+  const top = filter(value.top, hasTopSlotGap(value.top)), side = filter(value.side)
   return top === value.top && side === value.side ? value : { top, side }
 }
 
@@ -71,11 +84,25 @@ export function replaceNavigationShortcut(
   if (!Number.isInteger(index) || index < 0 || index >= (region === 'side' ? sidebarShortcutCount : topShortcutCount)) return value
   if (region === 'top') {
     if (app !== null && !isTopNavigationApp(app)) return value
-    const ordered = value.top.filter(isTopNavigationApp)
-    const from = app === null ? index : ordered.indexOf(app)
-    if (from >= 0) ordered.splice(from, 1)
-    if (app !== null) ordered.splice(index, 0, app)
-    const top = Array.from({ length: topShortcutCount }, (_, position) => ordered[position] ?? null)
+    const ordered = editableTopNavigationSlots(value.top)
+    const explicit = isFactoryAppId(app) || ordered.some(isFactoryAppId)
+    if (app === null) {
+      if (hasTopSlotGap(ordered)) ordered[index] = null
+      else ordered.splice(index, 1)
+    } else {
+      const from = ordered.indexOf(app)
+      if (explicit && !ordered[index]) {
+        if (from >= 0) ordered[from] = null
+        ordered[index] = app
+      } else {
+        // Insert at an occupied position as in the native editor. Use a free slot before evicting a tab.
+        const freeAfter = ordered.indexOf(null, index)
+        const remove = from >= 0 ? from : freeAfter >= 0 ? freeAfter : ordered.lastIndexOf(null)
+        if (remove >= 0) ordered.splice(remove, 1)
+        ordered.splice(index, 0, app)
+      }
+    }
+    const top = Array.from({length: topShortcutCount}, (_, position) => ordered[position] ?? null)
     return top.every((slot, position) => value.top[position] === slot) ? value : { ...value, top }
   }
   const slots = value.side

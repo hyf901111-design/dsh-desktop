@@ -1,4 +1,5 @@
 import {EventEmitter} from 'node:events'
+import {readFile} from 'node:fs/promises'
 import {expect,it,vi} from 'vitest'
 import {registerAppFactory} from '../packages/dsh-research-task-runtime/app-factory.js'
 import {importStaticApp} from '../packages/dsh-research-task-runtime/app-factory-import.js'
@@ -20,35 +21,73 @@ function setup() {
   const rpc=(body,res)=>handlers.route({method:'POST',body},res??response())
   return {handlers,tool:definitions[0],rpc,dispose}
 }
-it('binds a normal turn to its exact session, saves only after the UI acknowledges and expires it at turn end',async()=>{
- const {rpc,tool,handlers,dispose}=setup()
+
+async function openTurn(factory, input, acknowledge) {
  let key,id
  const res=response(packet=>{
    if(packet.ready){key=packet.key;return}
-   expect(packet.args.html).toContain('计数')
-   void rpc({op:'ack',id,key,requestId:packet.requestId,result:{saved:true}})
+   void factory.rpc({op:'ack',id,key,requestId:packet.requestId,result:acknowledge(packet.args)})
  })
- await rpc(enter(),res)
+ await factory.rpc(input,res)
  id=res.writeHead.mock.calls[0][1]['x-app-turn']
- const message={id:'human',role:'user',source:{kind:'user'},content:[{type:'text',text:'请做计数器\n<odyssey-app-turn id="'+id+'"/>'}]}
- const session={id:'native_session',header:{},events:[{type:'user/message',data:message}]},agent={session}
- const makeRequest=async()=>({messages:[message],tools:[{name:'bash'},{name:'app_factory'}]})
- const result=await handlers['agent/request-context']({agent},makeRequest)
+ const message={id:'human',role:'user',source:{kind:'user'},content:[{type:'text',text:input.prompt+'\n<odyssey-app-turn id="'+id+'"/>'}]}
+ const session={id:input.sessionId,header:{},events:[{type:'user/message',data:message}]},agent={session}
+ const request=await factory.handlers['agent/request-context']({agent},async()=>({messages:[message],tools:[{name:'bash'},{name:'app_factory'}]}))
+ return {request,exec:{agent,signal:abort()},session,res}
+}
+
+it('sends the native theme contract on an author turn and preserves the generated source through an acknowledged patch',async()=>{
+ const factory=setup()
+ const {tool,handlers,dispose}=factory
+ const {request:result,exec,session,res}=await openTurn(factory,enter(),args=>{
+   expect(args.html).toContain('计数')
+   return {saved:true}
+ })
  expect(result.tools.map(x=>x.name)).toEqual(['app_factory'])
  expect(JSON.stringify(result.messages)).not.toContain('odyssey-app-turn')
- const args={op:'save',html:'<!doctype html><button>计数</button>'}
- expect(await tool.execute(args,{agent,signal:abort()})).toEqual({saved:true})
- await expect(tool.execute({op:'patch',edits:[{find:'计数',replace:'计数器'},{find:'未知锚点',replace:'其他'}]},{agent,signal:abort()})).rejects.toThrow('未唯一匹配')
- expect((await tool.execute({op:'read_source'},{agent,signal:abort()})).source).toBe(args.html)
- await tool.execute({op:'patch',edits:[{find:'计数',replace:'计数器'}]},{agent,signal:abort()})
- expect((await tool.execute({op:'read_source'},{agent,signal:abort()})).source).toContain('<button>计数器</button>')
+ const css=await readFile(new URL('../src/preload/app-factory/native-ui.css',import.meta.url),'utf8')
+ const tokens=new Set(result.system.match(/--od-[a-z-]+/g))
+ const declared=new Set([...css.matchAll(/(--od-[a-z-]+)\s*:/g)].map(match=>match[1]))
+ expect(tokens.size).toBeGreaterThanOrEqual(13)
+ expect([...tokens].filter(token=>!declared.has(token))).toEqual([])
+ const classes=new Set(result.system.match(/\.od-[a-z-]+/g))
+ const selectors=new Set(css.match(/\.od-[a-z-]+/g))
+ expect(classes.size).toBeGreaterThanOrEqual(5)
+ expect([...classes].filter(name=>!selectors.has(name))).toEqual([])
+ for(const api of ['data-odyssey-theme','odyssey:themechange','event.detail.theme','getComputedStyle(document.documentElement)'])expect(result.system).toContain(api)
+ const args={op:'save',html:'<!doctype html><main class="od-app"><button class="od-primary">计数</button></main>'}
+ expect(await tool.execute(args,exec)).toEqual({saved:true})
+ await expect(tool.execute({op:'patch',edits:[{find:'计数',replace:'计数器'},{find:'未知锚点',replace:'其他'}]},exec)).rejects.toThrow('未唯一匹配')
+ expect((await tool.execute({op:'read_source'},exec)).source).toBe(args.html)
+ await tool.execute({op:'patch',edits:[{find:'计数',replace:'计数器'}]},exec)
+ expect((await tool.execute({op:'read_source'},exec)).source).toBe(args.html.replace('计数','计数器'))
  await expect(tool.execute(args,{agent:{session:{...session,id:'other'}},signal:abort()})).rejects.toThrow()
  handlers['session/event'](session,{type:'turn/end'})
- await expect(tool.execute(args,{agent,signal:abort()})).rejects.toThrow()
+ await expect(tool.execute(args,exec)).rejects.toThrow()
  expect(res.end).toHaveBeenCalled()
  dispose()
 })
-it('imports actual source files and asset dependencies from the allowed repo and rejects unsupported builds',async()=>{
+
+it('uses observe and live control receipts on a published run without sending authoring instructions or source',async()=>{
+ const factory=setup()
+ const context={...enter().context,mode:'run',html:'<!doctype html><button>保留原应用</button>'}
+ const received=[]
+ try {
+   const {request,exec}=await openTurn(factory,enter({prompt:'点一下按钮',context}),args=>{
+     received.push(args)
+     return args.op==='observe'?{controls:[{ref:'c1',name:'保留原应用'}]}:{text:'已更新'}
+   })
+   expect(request.system).toContain('observe')
+   expect(request.system).toContain('click/input/select')
+   expect(request.system).not.toMatch(/--od-|factory-crop:|read_source/)
+   expect(JSON.stringify(request.messages)).not.toContain(context.html)
+   expect(await factory.tool.execute({op:'observe'},exec)).toEqual({controls:[{ref:'c1',name:'保留原应用'}]})
+   expect(await factory.tool.execute({op:'click',ref:'c1'},exec)).toEqual({text:'已更新'})
+   await expect(factory.tool.execute({op:'save',html:context.html},exec)).rejects.toThrow()
+   expect(received).toEqual([{op:'observe'},{op:'click',ref:'c1'}])
+ } finally {factory.dispose()}
+})
+it('imports the allowed GitHub project with its own styles and dependencies and rejects unsupported builds',async()=>{
  const files={'docs/index.html':'<title>Counter</title><link rel=stylesheet href="./css/base.css"><button>0</button><script type="module" src="./app.js"></script>',
  'docs/css/base.css':'button{color:red;background-image:url(../dot.png)}','docs/dot.png':Buffer.from([1,2,3]),'docs/app.js':'import { inc } from "./math.js";document.querySelector("button").onclick=inc','docs/math.js':'export function inc(){this.textContent="1"}'}
  const request=vi.fn(async url=>{
@@ -58,14 +97,25 @@ it('imports actual source files and asset dependencies from the allowed repo and
  })
  const args={repository:'Example/App',path:'docs/index.html',revision:'gh-pages'}
  const repositories=appFactoryRepositories('https://github.com/Example/App')
- const imported=await importStaticApp(args,repositories,abort(),request)
- expect(imported.fileCount).toBe(5)
- expect(imported.html).toContain('data:text/javascript;base64,')
- expect(imported.html).toContain('data:text/css;base64,')
- expect(request.mock.calls.every(([url])=>new URL(url).searchParams.get('ref')==='gh-pages')).toBe(true)
- await expect(readAppRepository({repository:'Other/Repository'},repositories,abort(),request)).rejects.toThrow()
- files['docs/app.js']='import React from "react"'
- await expect(importStaticApp(args,repositories,abort(),request)).rejects.toThrow('预先打包')
+ const factory=setup(),fetch=vi.spyOn(globalThis,'fetch').mockImplementation(request)
+ try {
+   let html
+   const {request:turn,exec}=await openTurn(factory,enter({prompt:'部署 https://github.com/Example/App'}),artifact=>{
+     html=artifact.html
+     return {saved:true}
+   })
+   expect(turn.system).toContain('保留原项目界面和样式')
+   const imported=await factory.tool.execute({op:'import',...args},exec)
+   expect(imported).toEqual({saved:true,importedFiles:5})
+   expect(html).toContain('data:text/javascript;base64,')
+   const css=html.match(/href="data:text\/css;base64,([^"]+)"/)[1]
+   expect(Buffer.from(css,'base64').toString()).toContain('button{color:red;')
+   expect(html).toContain('<button>0</button>')
+   expect(request.mock.calls.every(([url])=>new URL(url).searchParams.get('ref')==='gh-pages')).toBe(true)
+   await expect(readAppRepository({repository:'Other/Repository'},repositories,abort(),request)).rejects.toThrow()
+   files['docs/app.js']='import React from "react"'
+   await expect(importStaticApp(args,repositories,abort(),request)).rejects.toThrow('预先打包')
+ } finally {fetch.mockRestore();factory.dispose()}
 })
 it('uses the configured model and returns its actual icon output',async()=>{
  const svg='<svg xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="8"/></svg>'
@@ -107,10 +157,21 @@ it('embeds a real board image crop, preserves its bytes on a later edit and keep
  const visuals=[{name:'reference.png',mediaType:'image/png',data:png.toString('base64')}]
  expect(validFactoryVisuals(visuals)).toBe(true)
  expect(validFactoryVisuals([{...visuals[0],mediaType:'text/html'}])).toBe(false)
- const original='<html><img alt="Reference detail" src="factory-crop:1,100,200,300,250"></html>'
+ const original='<html><style>figure{background:#126654}</style><figure><img alt="Reference detail" src="factory-crop:1,100,200,300,250"></figure></html>'
  const saved=await embedFactoryVisuals(original,'',visuals,abort())
  const url=saved.match(/data:image\/webp;base64,([^"]+)/)[1]
  expect(await sharp(Buffer.from(url,'base64')).metadata()).toMatchObject({width:30,height:20})
+ const factory=setup()
+ try {
+   const input=enter({prompt:'只修改图片说明',visuals,context:{...enter().context,html:saved}})
+   let updated
+   const {request,exec}=await openTurn(factory,input,artifact=>{updated=artifact.html;return {saved:true}})
+   expect(request.system).toContain('factory-crop:')
+   expect(request.system).toContain('保留真实布局、内容和品牌色')
+   expect(request.system).toContain('--od-bg')
+   await factory.tool.execute({op:'patch',edits:[{find:'Reference detail',replace:'更新说明'}]},exec)
+   expect(updated).toBe(saved.replace('Reference detail','更新说明'))
+ } finally {factory.dispose()}
  // Large offline images are represented compactly on the next turn. Force a
  // larger original image to cover this path independently of WebP compression.
  const previous='<img src="data:image/png;base64,'+Buffer.alloc(900,42).toString('base64')+'">'

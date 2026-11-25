@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isFactoryAppId, filterFactoryShortcuts, normalizeNavigationShortcuts, type FactoryAppId, type NavigationShortcuts } from '../shared/navigation-shortcuts'
+import { parseFactoryAppListing, sameFactoryListing, type FactoryAppListing } from '../shared/app-factory-catalog'
 import { registerTrustedMainWindowListener, type TrustedWindow, type TrustedWindowEvent } from './ipc-trust'
 
 type PreferenceIpc = {
@@ -21,14 +22,22 @@ function writePreferenceFile(directory: string, file: string, value: unknown) {
   }
 }
 
-type CatalogRecord = { id: FactoryAppId; name: string; description: string; icon: string; releaseId?: string }
-function catalogEntry(value: unknown): CatalogRecord | undefined {
-  const app = value as Partial<CatalogRecord> | null
-  if (!app || !isFactoryAppId(app.id) || typeof app.name !== 'string' || !app.name.trim() || app.name.length > 128 ||
-      typeof app.description !== 'string' || app.description.length > 4096 || typeof app.icon !== 'string' ||
-      !app.icon.startsWith('data:image/svg+xml,') || app.icon.length > 32768) return
-  return { id: app.id, name: app.name.trim(), description: app.description, icon: app.icon,
-    ...(typeof app.releaseId === 'string' && isFactoryAppId('factory-app-' + app.releaseId) ? {releaseId: app.releaseId} : {}) }
+function catalogIcon(value: unknown): string | undefined {
+  const prefix = 'data:image/svg+xml,'
+  if (typeof value !== 'string' || value.length > 32_768 || !value.startsWith(prefix)) return
+  try {
+    const icon = prefix + encodeURIComponent(decodeURIComponent(value.slice(prefix.length)))
+    return icon.length <= 32_768 ? icon : undefined
+  } catch { return }
+}
+
+function catalogEntries(values: unknown[]) {
+  const entries = new Map<FactoryAppId, FactoryAppListing>()
+  for (const value of values) {
+    const app = parseFactoryAppListing(value, catalogIcon)
+    if (app) entries.set(app.id, app)
+  }
+  return entries
 }
 
 export function registerNavigationShortcutPreferences(
@@ -42,15 +51,15 @@ export function registerNavigationShortcutPreferences(
   const catalogDirectory = join(userData, 'app-factory-catalog')
   const catalogFile = (key: string) => join(catalogDirectory, key + '.json')
   const fileFor = (key: string) => join(directory, key + '.json')
-  type State = { apps: CatalogRecord[]; shortcuts: NavigationShortcuts; combined: boolean }
+  type State = { apps: Map<FactoryAppId, FactoryAppListing>; shortcuts: NavigationShortcuts; combined: boolean }
   function readState(key: string): State {
     let catalog: unknown
     try { catalog = JSON.parse(readFileSync(catalogFile(key), 'utf8')) }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
     const stored = catalog as { version?: number; apps?: unknown; shortcuts?: Partial<NavigationShortcuts> } | undefined
-    if (stored?.version === 2 && Array.isArray(stored.apps) && Array.isArray(stored.shortcuts?.top) && Array.isArray(stored.shortcuts?.side)) {
-      return { apps: stored.apps.map(catalogEntry).filter((app): app is CatalogRecord => !!app),
-        shortcuts: normalizeNavigationShortcuts(stored.shortcuts), combined: true }
+    if ((stored?.version === 2 || stored?.version === 3) && Array.isArray(stored.apps) &&
+        Array.isArray(stored.shortcuts?.top) && Array.isArray(stored.shortcuts?.side)) {
+      return { apps: catalogEntries(stored.apps), shortcuts: normalizeNavigationShortcuts(stored.shortcuts), combined: true }
     }
     if (catalog !== undefined && !Array.isArray(catalog)) throw Error('应用目录格式无效')
     let legacy: unknown
@@ -60,53 +69,75 @@ export function registerNavigationShortcutPreferences(
     } catch (error) {
       if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
-    return { apps: (catalog ?? []).map(catalogEntry).filter((app): app is CatalogRecord => !!app),
-      shortcuts: normalizeNavigationShortcuts(legacy), combined: false }
+    return { apps: catalogEntries(catalog ?? []), shortcuts: normalizeNavigationShortcuts(legacy), combined: false }
   }
   // A single rename commits catalog membership and both regions' pins together.
-  // Earlier versions kept these in two files. Read those until the first catalog change.
-  function saveState(key: string, apps: CatalogRecord[], shortcuts: NavigationShortcuts) {
-    const published = new Set(apps.map(app => app.id))
+  // Arrays and v2 contained only listed records. V3 also retains the metadata of unlisted releases.
+  function visibleShortcuts({ apps, shortcuts }: State) {
+    return filterFactoryShortcuts(shortcuts, id => apps.get(id)?.listed === true)
+  }
+  function saveState(key: string, state: State) {
     return writePreferenceFile(catalogDirectory, catalogFile(key), {
-      version: 2, apps, shortcuts: filterFactoryShortcuts(shortcuts, id => published.has(id))
+      version: 3, apps: [...state.apps.values()], shortcuts: visibleShortcuts(state)
     })
+  }
+  function storeListing(key: string, state: State, app: FactoryAppListing) {
+    // A legacy shortcut to a missing entry must stay removed when that release is re-listed.
+    state.shortcuts = visibleShortcuts(state)
+    state.apps.set(app.id, app)
+    return saveState(key, state)
   }
   registerTrustedMainWindowListener(ipc, 'app-factory:catalog-read', getWindow, (_event, value: unknown) => {
     const key = scope()
     if (!key || (value as {key?: unknown} | null)?.key !== key) return null
-    try { return readState(key).apps } catch { return null }
+    try { return [...readState(key).apps.values()] } catch { return null }
   }, null)
   registerTrustedMainWindowListener(ipc, 'app-factory:catalog-write', getWindow, (_event, value: unknown) => {
     const key = scope()
     const input = value as { key?: unknown; app?: unknown } | null
     if (!key || input?.key !== key) return false
-    const app = catalogEntry(input.app)
+    const app = parseFactoryAppListing(input.app, catalogIcon)
     if (!app) return false
     try {
-      const state = readState(key)
-      const entries = new Map(state.apps.map(record => [record.id, record]))
-      entries.set(app.id, app)
-      return saveState(key, [...entries.values()], state.shortcuts)
+      return storeListing(key, readState(key), { ...app, listed: true })
     } catch { return false }
   }, false)
-  registerTrustedMainWindowListener(ipc, 'app-factory:catalog-unpublish', getWindow, (_event, value: unknown) => {
+  registerTrustedMainWindowListener(ipc, 'app-factory:catalog-save-listing', getWindow, (_event, value: unknown) => {
     const key = scope()
-    const input = value as { key?: unknown; id?: unknown } | null
-    if (!key || input?.key !== key || !isFactoryAppId(input.id)) return false
-    const id = input.id
+    const input = value as { key?: unknown; app?: Partial<FactoryAppListing>; expected?: unknown } | null
+    if (!key || input?.key !== key || typeof input.app?.listed !== 'boolean') return false
+    const app = parseFactoryAppListing(input.app, catalogIcon)
+    const expected = parseFactoryAppListing(input.expected, catalogIcon)
+    if (!app?.releaseId || (input.expected !== null && (!expected || expected.id !== app.id))) return false
     try {
-      const {apps, shortcuts} = readState(key)
-      if (!apps.some(app => app.id === id) && !shortcuts.top.includes(id) && !shortcuts.side.includes(id)) return true
-      return saveState(key, apps.filter(app => app.id !== id), shortcuts)
+      const state = readState(key)
+      const current = state.apps.get(app.id)
+      if (!sameFactoryListing(current, expected) || (current?.releaseId && current.releaseId !== app.releaseId)) return 'changed'
+      return storeListing(key, state, app)
     } catch { return false }
   }, false)
+  for (const action of ['unpublish', 'remove'] as const) {
+    registerTrustedMainWindowListener(ipc, 'app-factory:catalog-' + action, getWindow, (_event, value: unknown) => {
+      const key = scope()
+      const input = value as { key?: unknown; id?: unknown } | null
+      if (!key || input?.key !== key || !isFactoryAppId(input.id)) return false
+      const id = input.id
+      try {
+        const state = readState(key)
+        const app = state.apps.get(id)
+        const changing = action === 'remove' ? !!app : app?.listed
+        if (!changing && !state.shortcuts.top.includes(id) && !state.shortcuts.side.includes(id)) return true
+        if (action === 'remove') state.apps.delete(id)
+        else if (app) state.apps.set(id, { ...app, listed: false })
+        return saveState(key, state)
+      } catch { return false }
+    }, false)
+  }
   registerTrustedMainWindowListener(ipc, 'navigation-shortcuts:get', getWindow, () => {
     const key = scope()
     if (!key) return null
     try {
-      const state = readState(key)
-      const published = new Set(state.apps.map(app => app.id))
-      return { key, config: filterFactoryShortcuts(state.shortcuts, id => published.has(id)) }
+      return { key, config: visibleShortcuts(readState(key)) }
     } catch { return { key, config: normalizeNavigationShortcuts(null) } }
   }, null)
   registerTrustedMainWindowListener(ipc, 'navigation-shortcuts:set', getWindow, (_event, value: unknown) => {
@@ -115,9 +146,9 @@ export function registerNavigationShortcutPreferences(
     if (!key || input?.key !== key || !Array.isArray(input.config?.top) || !Array.isArray(input.config?.side)) return false
     try {
       const state = readState(key)
-      const config = normalizeNavigationShortcuts(input.config)
-      if (state.combined || state.apps.length) return saveState(key, state.apps, config)
-      return writePreferenceFile(directory, fileFor(key), filterFactoryShortcuts(config, () => false))
+      state.shortcuts = normalizeNavigationShortcuts(input.config)
+      if (state.combined || state.apps.size) return saveState(key, state)
+      return writePreferenceFile(directory, fileFor(key), visibleShortcuts(state))
     } catch { return false }
   }, false)
 }
