@@ -1,7 +1,8 @@
 import { expect, it, vi } from 'vitest'
 import { Window } from 'happy-dom'
-import { defaultFactoryIcon, showFactoryPublish, type FactoryPublishDetails } from '../src/preload/app-factory/publish-dialog'
-import { listFactoryApps, normalizeFactoryIcon, setFactoryProfile, writeFactoryApp } from '../src/preload/app-factory/catalog'
+import { defaultFactoryIcon, showFactoryManagement, showFactoryPublish, type FactoryPublishDetails } from '../src/preload/app-factory/publish-dialog'
+import { factoryIconLibrary } from '../src/preload/app-factory/icon-library'
+import { listFactoryApps, normalizeFactoryIcon, setFactoryProfile, unpublishFactoryApp, writeFactoryApp } from '../src/preload/app-factory/catalog'
 
 const details = { name: '我的表格', description: '整理数据', icon: defaultFactoryIcon() }
 const iconSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
@@ -21,13 +22,19 @@ it('allows every bundled glyph, validates the form and retries a failed publicat
     const library = [...ui.doc.querySelectorAll<HTMLButtonElement>('.af-publish-library button')]
     const publish = ui.button('[type=submit]')
     const selected = ui.button('.af-publish-avatar i')
-    expect(library).toHaveLength(8)
+    expect(library.length).toBeGreaterThanOrEqual(36)
+    const labels = new Set(library.map(button => button.getAttribute('aria-label')))
+    expect(labels.size).toBe(library.length)
+    for (const retired of ['应用', '研究', '笔记', '表格', '知识库', '星标', '文件夹', '通知']) expect(labels.has(retired)).toBe(false)
+    const masks = new Set<string>()
     for (const glyph of library) {
       glyph.click()
       const icon = selected.style.maskImage.slice(5, -2)
       expect(normalizeFactoryIcon(icon, owner)).toBe(icon)
+      masks.add(icon)
       expect(glyph.getAttribute('aria-pressed')).toBe('true')
     }
+    expect(masks.size).toBe(library.length)
     ui.input('name').value = '  '
     publish.click()
     expect(ui.doc.activeElement).toBe(ui.input('name'))
@@ -93,4 +100,71 @@ it('cancels without writing and preserves valid release pointers across account 
     writeFactoryApp({ ...app, releaseId: '../invalid' })
     expect(listFactoryApps()[0]).not.toHaveProperty('releaseId')
   } finally { ui.close(); setFactoryProfile(null, owner); await ui.win.happyDOM.abort() }
+})
+
+it('reserves other released icons even off shelf, while allowing the current app to keep its saved icon', async () => {
+  const ui = mount()
+  const owner = ui.doc.defaultView!
+  ui.close()
+  const first = { ...details, id: 'factory-app-' + owner.crypto.randomUUID(), icon: factoryIconLibrary[0]!.icon }
+  const second = { ...details, id: 'factory-app-' + owner.crypto.randomUUID(), icon: factoryIconLibrary[1]!.icon }
+  const preview = () => ui.button('.af-publish-avatar i').style.maskImage.slice(5, -2)
+  const available = () => [...ui.doc.querySelectorAll('.af-publish-library button')].map(b => b.getAttribute('aria-label'))
+  try {
+    setFactoryProfile('designer', owner)
+    writeFactoryApp(first)
+    writeFactoryApp(second)
+    unpublishFactoryApp(second.id)
+    const close = showFactoryPublish(ui.doc.body, details, ui.submit, ui.generate)
+    expect(available()).toEqual(factoryIconLibrary.slice(2).map(entry => entry.label))
+    expect(preview()).toBe(factoryIconLibrary[2]!.icon)
+    expect(defaultFactoryIcon()).toBe(preview())
+    close()
+    const state = { listed: true, releaseNumber: 1 }
+    const closeOwn = showFactoryManagement(ui.doc.body, first, state, vi.fn(), ui.generate)
+    expect(available()).toContain(factoryIconLibrary[0]!.label)
+    expect(preview()).toBe(first.icon)
+    closeOwn()
+    // Older releases could share the same symbol. A metadata edit preserves it.
+    writeFactoryApp({ ...second, icon: first.icon })
+    const save = vi.fn(async () => {})
+    showFactoryManagement(ui.doc.body, first, state, save, ui.generate)
+    expect(available()).not.toContain(factoryIconLibrary[0]!.label)
+    expect(preview()).toBe(first.icon)
+    ui.button('[type=submit]').click()
+    await vi.waitFor(() => expect(save).toHaveBeenCalledWith(details, true))
+    setFactoryProfile('another-designer', owner)
+    expect(defaultFactoryIcon()).toBe(first.icon)
+  } finally { setFactoryProfile(null, owner); await ui.win.happyDOM.abort() }
+})
+
+it('opens icon generation when all library icons are taken and keeps custom SVG editable', async () => {
+  const ui = mount()
+  const owner = ui.doc.defaultView!
+  ui.close()
+  const assigned = factoryIconLibrary.map(({icon}) => ({ ...details, icon, id: 'factory-app-' + owner.crypto.randomUUID() }))
+  try {
+    owner.localStorage.setItem('odyssey.app-factory.catalog.v1.full', JSON.stringify(assigned))
+    setFactoryProfile('full', owner)
+    expect(defaultFactoryIcon()).toBe('')
+    showFactoryPublish(ui.doc.body, details, ui.submit, ui.generate)
+    expect(ui.button('[data-source=generate]').getAttribute('aria-pressed')).toBe('true')
+    ui.button('[data-source=library]').click()
+    expect(ui.doc.querySelectorAll('.af-publish-library button')).toHaveLength(0)
+    expect(ui.doc.querySelector('.af-publish-library')?.textContent).toContain('AI 生成')
+    ui.button('[type=submit]').click()
+    expect(ui.submit).not.toHaveBeenCalled()
+    ui.button('[data-action=generate]').click()
+    await vi.waitFor(() => expect(ui.button('[type=submit]').disabled).toBe(false))
+    ui.button('[type=submit]').click()
+    const icon = 'data:image/svg+xml,' + encodeURIComponent(iconSvg)
+    await vi.waitFor(() => expect(ui.submit).toHaveBeenCalledWith({ ...details, icon }))
+    const app = { ...assigned[0]!, icon }
+    writeFactoryApp(app)
+    const save = vi.fn(async () => {})
+    showFactoryManagement(ui.doc.body, app, { listed: true, releaseNumber: 1 }, save, ui.generate)
+    expect(ui.button('.af-publish-avatar i').style.maskImage).toContain(icon)
+    ui.button('[type=submit]').click()
+    await vi.waitFor(() => expect(save).toHaveBeenCalledWith({ ...details, icon }, true))
+  } finally { setFactoryProfile(null, owner); await ui.win.happyDOM.abort() }
 })

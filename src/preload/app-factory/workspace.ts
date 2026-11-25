@@ -7,7 +7,7 @@ import { isFactoryAppId } from '../../shared/navigation-shortcuts'
 import { factoryProjects as projects, type ProjectDraft, type ProjectVersion } from './projects'
 import { defaultFactoryIcon, showFactoryManagement, showFactoryPublish } from './publish-dialog'
 import { mountAppFactoryPreview } from './runtime'
-import manageIcon from '../image-factory/assets/adjust.svg?inline'
+import workspaceSettingsIcon from '../browser/assets/settings.svg?inline'
 import styles from './workspace.css?raw'
 
 type EditorView = 'home' | 'board' | 'preview' | 'run'
@@ -91,12 +91,13 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   }
   function managementButton(p: ProjectDraft) {
     const control=button('',()=>manage(p),'af-manage-button')
-    control.setAttribute('aria-label','应用管理')
+    const label=doc.documentElement.dataset.odysseyLocale==='en'?'Manage app':'应用管理'
+    control.setAttribute('aria-label',label)
     control.setAttribute('aria-haspopup','dialog')
-    control.title='应用管理'
+    control.title=label
     const glyph=el('i')
     glyph.setAttribute('aria-hidden','true')
-    glyph.style.maskImage='url("'+manageIcon+'")'
+    glyph.style.maskImage=`url('${workspaceSettingsIcon.replaceAll("'", '%27')}')`
     control.append(glyph)
     return control
   }

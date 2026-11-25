@@ -16,6 +16,7 @@ const authorGuide = [
   '预览无网络和宿主权限。用真实 button、input、select 等支持手动和对话操作。需要持久化时启动读取同步 localStorage，每次增删改后保存，配额 512 KiB。',
   '布局随面板宽度调整，宽屏分栏、窄屏折叠。新建界面和局部补充默认沿用客户端原生 UI 的中性面板、工具栏和表单控件。既有设计依用户要求修改，有原型或品牌要求时保留真实布局、内容和品牌色。',
   '宿主在预览和发布页自动注入主题，可直接用 .od-app、.od-panel、.od-toolbar、.od-primary、.od-muted。',
+  '新建或调整选中状态时，优先在整行切换 .od-selected 淡底色，也可用四周细边框、勾选或状态文字，并同步控件的选中语义。标题、卡片、表格行和选中项默认省去装饰性左侧彩条，包括用 border-left、border-inline-start、inset 阴影、伪元素或渐变模拟的竖线。保留键盘焦点轮廓、编码数据的图表标记和用户明确指定的原型样式。',
   '自定义 CSS 用 var() 引用页面 --od-bg、面板 --od-surface、正文 --od-text、次要文字 --od-muted、边框 --od-border、悬停 --od-hover、主按钮 --od-primary 与文字 --od-on-primary、强调 --od-accent 与浅底 --od-accent-soft、成功 --od-success、危险 --od-danger、字体 --od-font。',
   '深浅色跟随客户端，无需应用内主题开关。根元素 data-odyssey-theme 为 light 或 dark。Canvas 初次绘制及 window 的 odyssey:themechange 事件（event.detail.theme）发生时，从 getComputedStyle(document.documentElement) 读取变量重绘。',
 ].join('')

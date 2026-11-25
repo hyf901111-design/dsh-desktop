@@ -1,29 +1,17 @@
-import modules from '../../../build/brand/odyssey-b-plugin-18.svg?raw'
-import board from '../../../build/brand/odyssey-app-research.svg?raw'
-import notes from '../../../build/brand/odyssey-app-note.svg?raw'
-import sheets from '../../../build/brand/odyssey-app-spreadsheet.svg?raw'
-import book from '../../../build/brand/odyssey-knowledge-base.svg?raw'
-import star from '../../../build/brand/figma-favorite-selected.svg?raw'
-import folder from '../../../build/brand/odyssey-board-folder-closed-18.svg?raw'
-import bell from '../../../build/brand/odyssey-b-notifications-20.svg?raw'
 import styles from './publish-dialog.css?raw'
-import { normalizeFactoryIcon } from './catalog'
+import { getFactoryIconAssignments, normalizeFactoryIcon } from './catalog'
+import { factoryIconLibrary } from './icon-library'
 
 export type FactoryPublishDetails = { name: string; description: string; icon: string }
+type InitialDetails = FactoryPublishDetails & { id?: string }
 
-// Drop design-tool metadata from these bundled path-only icons before storing them.
-function libraryIcon(svg: string) {
-  return 'data:image/svg+xml,' + encodeURIComponent(svg.replace(/\s(?:id|style|overflow|preserveAspectRatio)="[^"]*"/g, '').trim())
+export function defaultFactoryIcon() {
+  const { otherIcons } = getFactoryIconAssignments()
+  return factoryIconLibrary.find(entry => !otherIcons.has(entry.icon))?.icon ?? ''
 }
-const library = [
-  ['应用', modules], ['研究', board], ['笔记', notes], ['表格', sheets],
-  ['知识库', book], ['星标', star], ['文件夹', folder], ['通知', bell]
-].map(([label, svg]) => ({ label: label!, icon: libraryIcon(svg!) }))
-
-export function defaultFactoryIcon() { return library[0]!.icon }
 
 export function showFactoryPublish(
-  host: HTMLElement, initial: FactoryPublishDetails,
+  host: HTMLElement, initial: InitialDetails,
   submit: (details: FactoryPublishDetails) => Promise<void>,
   generate: (description: string) => Promise<string>
 ): () => void {
@@ -33,7 +21,7 @@ export function showFactoryPublish(
 type ListingState = { listed: boolean; releaseNumber: number }
 
 export function showFactoryManagement(
-  host: HTMLElement, initial: FactoryPublishDetails, state: ListingState,
+  host: HTMLElement, initial: InitialDetails, state: ListingState,
   save: (details: FactoryPublishDetails, listed: boolean) => Promise<void>,
   generate: (description: string) => Promise<string>
 ): () => void {
@@ -41,7 +29,7 @@ export function showFactoryManagement(
 }
 
 function showAppDetails(
-  host: HTMLElement, initial: FactoryPublishDetails,
+  host: HTMLElement, initial: InitialDetails,
   submit: (details: FactoryPublishDetails, listed: boolean) => Promise<void>,
   generate: (description: string) => Promise<string>, listing?: ListingState
 ): () => void {
@@ -96,7 +84,12 @@ function showAppDetails(
   const error = dialog.querySelector<HTMLElement>('[role=alert]')!
   const sources = [...dialog.querySelectorAll<HTMLButtonElement>('[data-source]')]
   const listingSwitch = dialog.querySelector<HTMLButtonElement>('[data-action=listing]')
-  let current = normalizeFactoryIcon(initial.icon, win) ?? defaultFactoryIcon()
+  const { ownIcon, otherIcons } = getFactoryIconAssignments(initial.id)
+  const choices = factoryIconLibrary.filter(entry => !otherIcons.has(entry.icon))
+  const initialIcon = normalizeFactoryIcon(initial.icon, win)
+  let current = initialIcon && (initialIcon === ownIcon || listing || !otherIcons.has(initialIcon))
+    ? initialIcon : choices[0]?.icon ?? ''
+  const iconButtons = new Map<string, HTMLButtonElement>()
   let listed = listing?.listed ?? true
   let generation = 0
   let generating = false
@@ -123,23 +116,30 @@ function showAppDetails(
     error.hidden = !text
   }
   function setIcon(icon: string) {
+    iconButtons.get(current)?.setAttribute('aria-pressed', 'false')
     current = icon
-    preview.style.maskImage = 'url("' + icon + '")'
-    for (const [i, button] of [...palette.children].entries()) {
-      button.setAttribute('aria-pressed', String(library[i]?.icon === current))
-    }
+    preview.hidden = !icon
+    preview.style.maskImage = icon ? 'url("' + icon + '")' : ''
+    iconButtons.get(current)?.setAttribute('aria-pressed', 'true')
   }
-  for (const { label, icon } of library) {
+  for (const { label, icon } of choices) {
     const button = doc.createElement('button')
     button.type = 'button'
     button.title = label
     button.setAttribute('aria-label', label)
+    button.setAttribute('aria-pressed', 'false')
     const glyph = doc.createElement('i')
     glyph.style.maskImage = 'url("' + icon + '")'
     glyph.setAttribute('aria-hidden', 'true')
     button.append(glyph)
     button.onclick = () => { if (!publishing) { setIcon(icon); message() } }
+    iconButtons.set(icon, button)
     palette.append(button)
+  }
+  if (!choices.length) {
+    const empty = doc.createElement('p')
+    empty.textContent = '图标库中的图标已全部使用，可通过 AI 生成新图标。'
+    palette.append(empty)
   }
   setIcon(current)
   function updateButtons() {
@@ -209,6 +209,11 @@ function showAppDetails(
     const summary = description.value.trim()
     if (!title || title.length > 128) { message('请输入 1 至 128 个字符的应用名称。'); name.focus(); return }
     if (!summary || summary.length > 4096) { message('请输入 1 至 4096 个字符的应用说明。'); description.focus(); return }
+    if (!current) {
+      dialog.querySelector<HTMLButtonElement>('[data-source=generate]')!.click()
+      message('请先生成一个应用图标。')
+      return
+    }
     publishing = true
     updateButtons()
     message()
@@ -227,6 +232,7 @@ function showAppDetails(
   overlay.append(style, dialog)
   host.append(overlay)
   dialog.show()
+  if (!current) dialog.querySelector<HTMLButtonElement>('[data-source=generate]')!.click()
   name.focus()
   name.select()
   return close

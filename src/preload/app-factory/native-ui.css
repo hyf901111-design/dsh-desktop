@@ -125,8 +125,13 @@
       border-radius: 10px;
       background-color: var(--od-surface);
     }
+    :where(.od-selected) {
+      background-color: var(--od-accent-soft);
+      color: var(--od-text);
+    }
     :where(.od-app, .od-panel) > :where(:is(h1, h2, h3):first-child) { margin-block-start: 0; }
     @media (forced-colors: active) {
+      :where(.od-selected:not(:focus-visible)) { outline: 1px solid Highlight; outline-offset: -1px; }
       :where(:focus-visible) { outline-color: Highlight; }
       :where(.od-primary) { border-color: ButtonText; }
     }

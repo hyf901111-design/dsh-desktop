@@ -214,7 +214,7 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     expect(await details.getByText(/值班日历|会议清单/).count()).toBe(0)
     await details.getByLabel('应用名称').fill('团队报价')
     await details.getByLabel('应用说明').fill('按份数计算团队报价')
-    await details.getByRole('button',{name:'通知',exact:true}).click()
+    await details.getByRole('group',{name:'图标库',exact:true}).getByRole('button',{pressed:false}).first().click()
     await details.getByRole('button',{name:'保存',exact:true}).click()
     await expect.poll(()=>page.locator('[data-navigation-slot="0"]').getAttribute('aria-label')).toBe('团队报价')
     const head=page.locator('.af-header')
