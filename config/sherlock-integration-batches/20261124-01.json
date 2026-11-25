@@ -334,6 +334,60 @@
           "文件编辑模式沿用已有导入和会话权限检查。"
         ],
         "generatedAt": "2026-11-25T03:09:07.731788+00:00"
+      },
+      "merged": {
+        "mergeCommit": "99fdeb67a2bf0a3394c17e2d0c8e6f59fafb71e7",
+        "verificationCommit": "99fdeb67a2bf0a3394c17e2d0c8e6f59fafb71e7",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "99fdeb67a2bf0a3394c17e2d0c8e6f59fafb71e7",
+            "completedAt": "2026-11-25T03:09:23.946Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/workspace-session-management.test.js",
+              "test/workspace-session-archive-browser.test.js",
+              "test/figma-workspace-folder-menu.test.ts",
+              "test/sidebar-recent-sessions-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/workspace-session-management.test.js test/workspace-session-archive-browser.test.js test/figma-workspace-folder-menu.test.ts test/sidebar-recent-sessions-browser.test.js",
+            "verifiedCommit": "99fdeb67a2bf0a3394c17e2d0c8e6f59fafb71e7",
+            "completedAt": "2026-11-25T03:09:23.946Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=1",
+              "test/native-file-menu.test.ts",
+              "test/deliverable-cards.test.js",
+              "test/pptx-annotation-delivery.test.js",
+              "test/presentation-reply-action.test.js",
+              "test/figma-workspace-folder-menu.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run --maxWorkers=1 test/native-file-menu.test.ts test/deliverable-cards.test.js test/pptx-annotation-delivery.test.js test/presentation-reply-action.test.js test/figma-workspace-folder-menu.test.ts",
+            "verifiedCommit": "99fdeb67a2bf0a3394c17e2d0c8e6f59fafb71e7",
+            "completedAt": "2026-11-25T03:09:23.946Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-11-25T03:09:23.946Z"
       }
     }
   ],
