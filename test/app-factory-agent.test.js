@@ -52,7 +52,8 @@ it('sends the native theme contract on an author turn and preserves the generate
  expect([...tokens].filter(token=>!declared.has(token))).toEqual([])
  const classes=new Set(result.system.match(/\.od-[a-z-]+/g))
  const selectors=new Set(css.match(/\.od-[a-z-]+/g))
- expect(classes.size).toBeGreaterThanOrEqual(5)
+ expect(classes.size).toBeGreaterThanOrEqual(6)
+ expect(classes).toContain('.od-selected')
  expect([...classes].filter(name=>!selectors.has(name))).toEqual([])
  for(const api of ['data-odyssey-theme','odyssey:themechange','event.detail.theme','getComputedStyle(document.documentElement)'])expect(result.system).toContain(api)
  const args={op:'save',html:'<!doctype html><main class="od-app"><button class="od-primary">计数</button></main>'}
@@ -66,6 +67,24 @@ it('sends the native theme contract on an author turn and preserves the generate
  await expect(tool.execute(args,exec)).rejects.toThrow()
  expect(res.end).toHaveBeenCalled()
  dispose()
+})
+
+it('guides order selection edits toward a row fill and keeps unrelated focus and chart styling in the saved document',async()=>{
+ const factory=setup()
+ const rail='.current{border-inline-start:3px solid blue;box-shadow:inset 2px 0 blue}.current::before{content:"";background:blue}'
+ const indicators='.chart-axis{border-left:1px solid currentColor}button:focus-visible{outline:2px solid var(--od-accent)}'
+ const source='<!doctype html><style>'+rail+indicators+'</style><main class="od-app"><table role="grid"><tr class="current" aria-selected="true"><td>订单一</td></tr></table><figure class="chart-axis"></figure></main>'
+ const input=enter({prompt:'把订单选中效果改成原生样式',context:{...enter().context,html:source}})
+ try {
+   let saved
+   const {request,exec}=await openTurn(factory,input,args=>{saved=args.html;return {saved:true}})
+   expect(request.system).toContain('.od-selected')
+   for(const form of ['装饰性左侧彩条','border-left','border-inline-start','inset','伪元素'])expect(request.system).toContain(form)
+   expect(request.system).toContain('键盘焦点')
+   expect((await factory.tool.execute({op:'read_source'},exec)).source).toBe(source)
+   await factory.tool.execute({op:'patch',edits:[{find:rail,replace:''},{find:'class="current"',replace:'class="od-selected"'}]},exec)
+   expect(saved).toBe(source.replace(rail,'').replace('class="current"','class="od-selected"'))
+ } finally {factory.dispose()}
 })
 
 it('uses observe and live control receipts on a published run without sending authoring instructions or source',async()=>{
@@ -89,7 +108,7 @@ it('uses observe and live control receipts on a published run without sending au
 })
 it('imports the allowed GitHub project with its own styles and dependencies and rejects unsupported builds',async()=>{
  const files={'docs/index.html':'<title>Counter</title><link rel=stylesheet href="./css/base.css"><button>0</button><script type="module" src="./app.js"></script>',
- 'docs/css/base.css':'button{color:red;background-image:url(../dot.png)}','docs/dot.png':Buffer.from([1,2,3]),'docs/app.js':'import { inc } from "./math.js";document.querySelector("button").onclick=inc','docs/math.js':'export function inc(){this.textContent="1"}'}
+ 'docs/css/base.css':'button{color:red;border-left:3px solid maroon;background-image:url(../dot.png)}','docs/dot.png':Buffer.from([1,2,3]),'docs/app.js':'import { inc } from "./math.js";document.querySelector("button").onclick=inc','docs/math.js':'export function inc(){this.textContent="1"}'}
  const request=vi.fn(async url=>{
    const file=decodeURIComponent(new URL(url).pathname.split('/contents/')[1])
    if(!(file in files))return new Response('',{status:404})
@@ -109,7 +128,7 @@ it('imports the allowed GitHub project with its own styles and dependencies and 
    expect(imported).toEqual({saved:true,importedFiles:5})
    expect(html).toContain('data:text/javascript;base64,')
    const css=html.match(/href="data:text\/css;base64,([^"]+)"/)[1]
-   expect(Buffer.from(css,'base64').toString()).toContain('button{color:red;')
+   expect(Buffer.from(css,'base64').toString()).toContain('button{color:red;border-left:3px solid maroon;')
    expect(html).toContain('<button>0</button>')
    expect(request.mock.calls.every(([url])=>new URL(url).searchParams.get('ref')==='gh-pages')).toBe(true)
    await expect(readAppRepository({repository:'Other/Repository'},repositories,abort(),request)).rejects.toThrow()

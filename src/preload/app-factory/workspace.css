@@ -33,16 +33,15 @@
 .od-app-factory .af-header.workspace-app-topbar { padding-inline-start:var(--odyssey-app-title-inset,14px); }
 .od-app-factory .af-header.workspace-app-topbar .workspace-app-title { min-width:0;flex:0 1 auto; }
 .od-app-factory .af-header button.af-manage-button {
-  display:grid;place-items:center;flex:0 0 30px;width:30px;height:30px;margin-inline-start:auto;padding:0;
-  border:0;border-radius:6px;background:transparent;color:#b8b8be;cursor:pointer;-webkit-app-region:no-drag;
+  display:inline-grid;place-items:center;flex:0 0 30px;width:30px;height:30px;margin-inline-start:auto;padding:0;
+  border:0;border-radius:7px;background:var(--odyssey-header-icon-bg,light-dark(#fafafa,#292929));
+  color:var(--dsw-alias-label-primary,inherit);cursor:pointer;-webkit-app-region:no-drag;
 }
-.od-app-factory .af-header button.af-manage-button:is(:hover,:focus-visible) { background:#3b3b40;color:#f3f3f6; }
+.od-app-factory .af-header button.af-manage-button:not(:disabled):is(:hover,:focus-visible) { background:var(--odyssey-header-icon-hover,light-dark(#fff,#3a3a3a)); }
 .od-app-factory .af-header button.af-manage-button:focus-visible { outline:2px solid #b7c3e7;outline-offset:1px; }
-.od-app-factory .af-manage-button>i { width:18px;height:18px;background:currentColor;mask: center / contain no-repeat;pointer-events:none; }
+.od-app-factory .af-manage-button>i { width:16px;height:16px;background:currentColor;mask:center / contain no-repeat;pointer-events:none; }
 .od-app-factory .af-project-actions { margin-top:16px;padding-top:12px;border-top:1px solid #404046; }
 .od-app-factory .af-dialog .af-destructive {color:#f3a8a3}
 
 .od-app-factory[data-dark=false]:has(> .workspace-app-topbar) { color-scheme:light;background:#fff;color:#26282c; }
 .od-app-factory[data-dark=false] > .workspace-app-topbar { background:#fff;border-color:#dedee2; }
-.od-app-factory[data-dark=false] > .workspace-app-topbar .af-manage-button { color:#656970; }
-.od-app-factory[data-dark=false] > .workspace-app-topbar .af-manage-button:is(:hover,:focus-visible) { background:#ebebed;color:#26282c; }

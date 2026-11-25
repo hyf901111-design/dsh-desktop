@@ -119,7 +119,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     expect(await details.getByRole('button',{name:/删除/}).count()).toBe(0)
     await details.getByLabel('应用名称').fill('团队专注钟')
     await details.getByLabel('应用说明').fill('团队轮流专注和休息')
-    await details.getByRole('button',{name:'通知',exact:true}).click()
+    await details.getByRole('group',{name:'图标库',exact:true}).getByRole('button',{pressed:false}).first().click()
     await details.getByRole('button',{name:'保存',exact:true}).click()
     expect(await head.locator('.af-project-name').textContent()).toBe('团队专注钟')
     expect(await head.locator('.af-app-glyph').getAttribute('style')).not.toBe(beforeIcon)

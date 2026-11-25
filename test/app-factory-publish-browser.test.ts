@@ -44,7 +44,12 @@ it('keeps publication inside a narrow central pane in a light client and leaves 
       color: getComputedStyle(el).backgroundColor, scheme: getComputedStyle(el).colorScheme,
       columns: getComputedStyle(el.querySelector('.af-publish-library')!).gridTemplateColumns.split(' ').length
     }))
-    expect(dark).toEqual({color: 'rgb(40, 40, 43)', scheme: 'dark', columns: 4})
+    expect(dark).toEqual({color: 'rgb(40, 40, 43)', scheme: 'dark', columns: 6})
+    const palette = dialog.getByRole('group', {name: '图标库', exact: true})
+    expect(await palette.evaluate((el: HTMLElement) => el.scrollHeight > el.clientHeight && el.scrollWidth === el.clientWidth)).toBe(true)
+    const lastIcon = palette.getByRole('button').last()
+    await lastIcon.click()
+    expect(await lastIcon.getAttribute('aria-pressed')).toBe('true')
     await page.getByRole('button', {name: '左侧栏'}).click()
     await page.getByLabel('右侧对话').fill('继续对话')
     expect(await dialog.isVisible()).toBe(true)

@@ -97,6 +97,16 @@ export function getFactoryProfile() { return profile }
 function manifest({ listed: _listed, ...app }: FactoryAppListing): FactoryApp { return app }
 
 export function listFactoryApps(): FactoryApp[] { return [...listings.values()].filter(app => app.listed).map(manifest) }
+export function getFactoryIconAssignments(currentId?: string) {
+  const otherIcons = new Set<string>()
+  let ownIcon: string | undefined
+  for (const app of listings.values()) {
+    if (app.id === currentId) ownIcon = app.icon
+    else otherIcons.add(app.icon)
+  }
+  return { ownIcon, otherIcons }
+}
+
 export function getFactoryApp(id: FactoryAppId): FactoryApp | undefined {
   const app = listings.get(id)
   return app?.listed ? manifest(app) : undefined
