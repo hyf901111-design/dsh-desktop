@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261125-03",
+  "branch": "codex/integration/20261125-03",
+  "baseMainCommit": "4e4bb243458829af6e05734eaa6a8df7a32ae673",
+  "expectedMainCommit": "4e4bb243458829af6e05734eaa6a8df7a32ae673",
+  "createdAt": "2026-11-25T07:17:28.327Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "通过右侧对话按图层改写海报模板",
+        "branch": "codex/feat/image-template-edit-20261125",
+        "baseCommit": "4e4bb243458829af6e05734eaa6a8df7a32ae673",
+        "tipCommit": "60154b629a84cf0345d619b73f3f7a3443b4903c",
+        "commits": [
+          {
+            "commit": "60154b629a84cf0345d619b73f3f7a3443b4903c",
+            "parents": [
+              "4e4bb243458829af6e05734eaa6a8df7a32ae673"
+            ],
+            "subject": "图像：让右侧对话按图层改写可编辑海报模板"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "docs/releases/sherlock-1.7.5.md"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/client-mode-profile.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/image-factory-context.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/image-generation-tool.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/model-task-replies.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/image-factory-native.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/about-info.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/view.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/image-factory-native.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/image-generation-tool.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers=2",
+              "test/image-generation-tool.test.js",
+              "test/image-factory-native.test.js",
+              "test/image-factory-layer-gesture.test.ts",
+              "test/image-factory-canvases.test.ts",
+              "test/image-factory.test.js",
+              "test/client-mode-profile.test.js",
+              "test/image-factory-canvas-workspace.test.ts",
+              "test/image-factory-fonts-rendered.test.js",
+              "test/turn-client-mode.test.js",
+              "test/model-task-opening-context.test.js",
+              "test/conversation-first-response-effort.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "图像模板、图层工具、模型路由、画布手势和旧工程读写的聚焦检查通过",
+            "verifiedCommit": "60154b629a84cf0345d619b73f3f7a3443b4903c",
+            "completedAt": "2026-11-25T07:17:27.514202+00:00",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过",
+            "verifiedCommit": "60154b629a84cf0345d619b73f3f7a3443b4903c",
+            "completedAt": "2026-11-25T07:17:27.514202+00:00",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "原生对话入口及多图层回执夹具通过，含产品代码、文案、色块、品牌图形和底图。"
+        },
+        "acceptanceCriteria": [
+          "在右侧对话提交模板改版后绑定全部图层",
+          "按实际要求更新可编辑文字、色块、品牌和图片图层",
+          "可用来源工具核对产品信息"
+        ],
+        "risks": [
+          "图像服务完成时间取决于网络和所选服务"
+        ],
+        "generatedAt": "2026-11-25T07:17:27.514202+00:00"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--maxWorkers=2",
+        "test/image-generation-tool.test.js",
+        "test/image-factory-native.test.js",
+        "test/image-factory-layer-gesture.test.ts",
+        "test/image-factory-canvases.test.ts",
+        "test/image-factory.test.js",
+        "test/client-mode-profile.test.js",
+        "test/image-factory-canvas-workspace.test.ts",
+        "test/image-factory-fonts-rendered.test.js",
+        "test/turn-client-mode.test.js",
+        "test/model-task-opening-context.test.js",
+        "test/conversation-first-response-effort.test.js"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}
