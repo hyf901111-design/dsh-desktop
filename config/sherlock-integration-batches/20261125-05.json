@@ -9,34 +9,74 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "应用工厂：对话创建、原型调试与本地发布",
+        "featureName": "应用工厂：单应用管理、原生顶栏与生成应用的深浅主题",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "6d5eff331bdf108d3af01dbad201c0f0231be4e2",
-        "tipCommit": "12571ee107df388b86b868015cd605e72ebf00ab",
+        "baseCommit": "12571ee107df388b86b868015cd605e72ebf00ab",
+        "tipCommit": "db3dceac9c98e7ed7b8864598ab71934c38d9f4d",
         "commits": [
           {
-            "commit": "2cffacacf0de75553efc70c241c6373eb1022b33",
+            "commit": "051e705c37bd0fe6f6992d09d0d81aae0f8fbcbc",
             "parents": [
-              "6d5eff331bdf108d3af01dbad201c0f0231be4e2"
+              "12571ee107df388b86b868015cd605e72ebf00ab"
             ],
-            "subject": "修复：首次进入应用工厂时挂载原生右侧对话输入框"
+            "subject": "优化：统一自建应用顶栏切换、单应用管理和侧栏菜单交互"
           },
           {
-            "commit": "12571ee107df388b86b868015cd605e72ebf00ab",
+            "commit": "db3dceac9c98e7ed7b8864598ab71934c38d9f4d",
             "parents": [
-              "2cffacacf0de75553efc70c241c6373eb1022b33"
+              "051e705c37bd0fe6f6992d09d0d81aae0f8fbcbc"
             ],
-            "subject": "修复：发布应用可从会话返回首页并继承看板工作区"
+            "subject": "新增：生成应用默认使用客户端原生样式并实时跟随深浅主题"
           }
         ],
         "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/app-factory.js"
+          },
           {
             "status": "M",
             "path": "scripts/lib/browser-app-native.mjs"
           },
           {
             "status": "M",
-            "path": "scripts/lib/pending-conversation.mjs"
+            "path": "src/main/app-factory-projects.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/navigation-shortcut-preferences.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/catalog.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/legacy-theme.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/native-ui.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/projects.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/publish-dialog.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/publish-dialog.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/runtime.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.css"
           },
           {
             "status": "M",
@@ -44,15 +84,71 @@
           },
           {
             "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/scheduled/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/workspace-topbar.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/workspace-view-shortcuts.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/app-factory-catalog.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/app-factory-projects.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/navigation-shortcuts.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-agent.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-multiapp-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-project-removal.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-storage-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/app-factory-theme-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-unpublish.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-workspace-browser.test.ts"
+          },
+          {
+            "status": "M",
             "path": "test/browser-app-native.test.js"
           },
           {
             "status": "M",
-            "path": "test/fixtures/pending-conversation-browser.tsx"
+            "path": "test/navigation-shortcuts.test.ts"
           },
           {
-            "status": "M",
-            "path": "test/pending-conversation-rendered.test.js"
+            "status": "A",
+            "path": "test/sidebar-more-dismissal-browser.test.ts"
           }
         ],
         "checks": [
@@ -61,29 +157,25 @@
               "node",
               "node_modules/vitest/vitest.mjs",
               "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
+              "test/app-factory-workspace-browser.test.ts",
               "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
+              "test/app-factory-project-removal.test.ts",
+              "test/app-factory-unpublish.test.ts",
               "test/app-factory-publish-browser.test.ts",
               "test/app-factory-publish-dialog.test.ts",
               "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
               "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts",
-              "test/app-factory-unpublish.test.ts",
-              "test/app-factory-project-removal.test.ts",
-              "test/browser-app-native.test.js"
+              "test/sidebar-more-dismissal-browser.test.ts",
+              "test/browser-app-native.test.js",
+              "test/chat-workspace-switch.test.js",
+              "test/app-factory-agent.test.js",
+              "test/app-factory-theme-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "17 个聚焦测试文件、109 项通过",
-            "verifiedCommit": "12571ee107df388b86b868015cd605e72ebf00ab",
-            "completedAt": "2026-11-25T16:44:16.080Z",
-            "timeoutMs": 150000
+            "summary": "13 个相关测试文件、45 项聚焦检查通过",
+            "verifiedCommit": "db3dceac9c98e7ed7b8864598ab71934c38d9f4d",
+            "completedAt": "2026-11-25T22:36:50.960Z",
+            "timeoutMs": 200000
           },
           {
             "argv": [
@@ -93,85 +185,25 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "12571ee107df388b86b868015cd605e72ebf00ab",
-            "completedAt": "2026-11-25T16:44:16.080Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/pending-conversation-rendered.test.js",
-              "-t",
-              "works without a project through"
-            ],
-            "outcome": "passed",
-            "summary": "真实渲染客户端初始对话，首页、浏览器及应用工厂右侧输入和首次发送 3 项通过",
-            "verifiedCommit": "12571ee107df388b86b868015cd605e72ebf00ab",
-            "completedAt": "2026-11-25T16:44:16.080Z",
-            "timeoutMs": 150000
+            "verifiedCommit": "db3dceac9c98e7ed7b8864598ab71934c38d9f4d",
+            "completedAt": "2026-11-25T22:36:50.960Z",
+            "timeoutMs": 200000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "实际画板绘制 62 个对象生成订单审核应用，实际拖入官方 Tabler 图片并生成可交互仪表盘；各自完成桌面与窄屏验证。三应用发布、下架、上架、删除后重启恢复验证通过。 修复无会话时原生右侧输入框，并在渲染客户端验证无项目首条消息发送。"
+          "summary": "真实 Chromium 验证当前应用管理、版本稳定、无刷新保存、顶栏切换与四个插槽、菜单外点击。三份既有发布源码验证实时深浅主题。"
         },
         "acceptanceCriteria": [
-          "首页末位使用单色加号进入应用工厂，可通过右侧原生对话或点阵原型创建应用。",
-          "草稿、版本和发布快照持久化；已发布项目进入首页并可配置顶部及左侧插槽。",
-          "已发布应用与对话可交互，附件和应用数据按账户隔离并可跨端口重启恢复。",
-          "下架移除首页和已固定入口，重新上架保留应用标识与数据，永久删除清理项目和专属数据。"
+          "自建应用顶栏右侧仅显示图标按钮，弹窗只管理自身发布信息、版本显示和上下架。",
+          "客户端共用切换器可展开并在已发布应用、原生应用之间切换，自建应用可加入顶栏插槽。",
+          "侧栏更多在应用画布和其他菜单外点击时关闭，点击的原操作继续执行。",
+          "新生成应用默认使用客户端语义样式，在预览和运行中无刷新跟随全局外观，兼容既有单色页面。"
         ],
         "risks": [
-          "GitHub 原项目导入限已有静态前端入口与可内联的同仓资源；后端应用、私有依赖及大型构建不在当前运行范围。"
+          "带有定制图片、图表或明确品牌色的页面保留相关配色。"
         ],
-        "generatedAt": "2026-11-25T16:44:16.080Z"
-      },
-      "merged": {
-        "mergeCommit": "fbeb8f8325f765d065f18f48ba16952efca48bfe",
-        "verificationCommit": "fbeb8f8325f765d065f18f48ba16952efca48bfe",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "fbeb8f8325f765d065f18f48ba16952efca48bfe",
-            "completedAt": "2026-11-25T16:44:19.586Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "fbeb8f8325f765d065f18f48ba16952efca48bfe",
-            "completedAt": "2026-11-25T16:44:19.586Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-25T16:44:19.586Z"
+        "generatedAt": "2026-11-25T22:36:50.960Z"
       }
     }
   ],
