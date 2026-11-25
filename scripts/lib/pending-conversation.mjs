@@ -116,7 +116,7 @@ export function EWorkPendingHomeHeader({pending,busy}){
 }
 /** Same native InputBar as ordinary chat, supplied by the pending draft. */
 export function EWorkPendingInputBar(props){
- if(props.rightProjectDraft||!props.subagentPanel&&['browser','image-factory'].includes(document.body.dataset.workspaceSurface)){
+ if(props.rightProjectDraft||!props.subagentPanel&&['browser','image-factory','app-factory'].includes(document.body.dataset.workspaceSurface)){
   props={...props,eworkNotes:false,eworkSpreadsheet:false,eworkNoteContext:undefined,researchCanvasWorkspace:undefined,researchFileReferences:[],researchArtifactReferences:[]};
  }
  const pending=props.rightProjectDraft?.pending??eworkPendingConversation;

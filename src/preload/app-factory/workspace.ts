@@ -257,7 +257,9 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     actions.append(button('取消',manage),submit);box.append(actions)
   }
   function returnHome() {
-    doc.querySelector<HTMLElement>('[data-sidebar-home]')?.click()
+    const home=doc.querySelector<HTMLElement>('[data-sidebar-home]')
+    if(home)home.click()
+    else doc.dispatchEvent(new win.Event('sherlock:app-factory-return-home'))
     host.close('app-factory')
   }
   function publication(p: ProjectDraft) {
