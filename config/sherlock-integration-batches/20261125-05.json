@@ -204,6 +204,51 @@
           "带有定制图片、图表或明确品牌色的页面保留相关配色。"
         ],
         "generatedAt": "2026-11-25T22:36:50.960Z"
+      },
+      "merged": {
+        "mergeCommit": "ab4771a07d3ff2ab85b4504f276d6dcba790a542",
+        "verificationCommit": "ab4771a07d3ff2ab85b4504f276d6dcba790a542",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/app-factory-agent.test.js",
+              "test/app-factory-attachments-browser.test.ts",
+              "test/app-factory-board-browser.test.ts",
+              "test/app-factory-multiapp-browser.test.ts",
+              "test/app-factory-native-assets.test.ts",
+              "test/app-factory-publish-browser.test.ts",
+              "test/app-factory-publish-dialog.test.ts",
+              "test/app-factory-storage-browser.test.ts",
+              "test/app-factory-workspace-browser.test.ts",
+              "test/figma-home-entry-spacing.test.js",
+              "test/image-factory-native.test.js",
+              "test/navigation-shortcuts.test.ts",
+              "test/turn-client-mode.test.js",
+              "test/workspace-surface-host.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
+            "verifiedCommit": "ab4771a07d3ff2ab85b4504f276d6dcba790a542",
+            "completedAt": "2026-11-25T22:37:00.914Z",
+            "timeoutMs": 150000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "ab4771a07d3ff2ab85b4504f276d6dcba790a542",
+            "completedAt": "2026-11-25T22:37:00.914Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-11-25T22:37:00.914Z"
       }
     }
   ],
