@@ -2686,7 +2686,7 @@ function ResearchBoardRow({ page, entry, time, selectedSession, skin, marker, ne
   const sessionId = shared ? entry.localSessionId : entry.sessionId
   const running = useBoardRunning(page, sessionId)
   const collaboration = shared && entry.sharingState === 'shared'
-  const items = boardEntryActions(entry).map(item => ({ ...item, icon: item.id === 'collaboration' ? boardIcon('people') : h(item.id === 'delete' ? IconTrashOutline16 : item.id === 'rename' ? IconEditOutline16 : IconFolderOpenOutline16) }))
+  const items = boardEntryActions(entry).map(item => ({ ...item, label: h('span', { 'data-odyssey-board-entry-action': item.id }, item.label), icon: item.id === 'collaboration' ? boardIcon('people') : h(item.id === 'delete' ? IconTrashOutline16 : item.id === 'rename' ? IconEditOutline16 : IconFolderOpenOutline16) }))
   return h('div', { className: ['srb-row', R.sessionRow, !nested && R.flatSessionRowWithoutStatus, selected && R.selected, open && R.menuOpen, marker === 'before' && R.dropBefore, marker === 'after' && R.dropAfter].filter(Boolean).join(' '), 'data-menu-open': open, 'aria-current': selected,
     ...drag, 'data-drop-marker': marker ?? undefined,
     onContextMenu: (event: React.MouseEvent) => { event.preventDefault(); setOpen(true) } },

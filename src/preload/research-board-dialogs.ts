@@ -386,12 +386,13 @@ body[data-ds-dark-theme]{--srb-surface:rgba(39,39,39,.97);--srb-input:#202020;--
 .srb-section.srb-section[data-section-collapsed=true]{min-height:0;padding-bottom:4px}
 .srb-section[data-section-collapsed=true] [data-srb-section-header]{margin-bottom:0}
 [data-sidebar-collapsed=true] .srb-section [aria-label='搜索研究看板'],[data-dsh-sidebar-wide=false] .srb-section [aria-label='搜索研究看板']{display:none!important}
-body:has(.srb-navigation-menu button[aria-expanded=true])>[role=menu]{box-sizing:border-box;width:min(280px,calc(100vw - 24px));min-width:0;padding:5px;border:1px solid var(--srb-border);border-radius:10px;background:var(--srb-surface);backdrop-filter:blur(12px);box-shadow:var(--srb-shadow);font:13px/20px 'Noto Sans SC',var(--dsw-font-family,system-ui);color:var(--srb-label)}
-body:has(.srb-navigation-menu button[aria-expanded=true])>[role=menu] [class*=_itemWrap_]+[class*=_itemWrap_]{margin-top:2px}
-body:has(.srb-navigation-menu button[aria-expanded=true])>[role=menu] [role=menuitem]{min-height:32px;height:32px;padding:0 10px;border-radius:6px;font:inherit;gap:8px}
-body:has(.srb-navigation-menu button[aria-expanded=true])>[role=menu] [role=menuitem]:is(:hover,:focus-visible){background:var(--srb-row-hover)}
-body:has(.srb-navigation-menu button[aria-expanded=true])>[role=menu] [role=menuitem]>svg{display:none}
-body:has(.srb-navigation-menu button[aria-expanded=true])>[role=menu] [role=menuitem]:has(>svg):after{content:'';flex:none;width:14px;height:14px;background:currentColor;mask:url(/figma-check.svg) center/contain no-repeat}
+body>[role=menu]:has([data-odyssey-board-entry-action]){box-sizing:border-box;width:min(280px,calc(100vw - 24px));min-width:0;padding:5px;border:1px solid var(--srb-border);border-radius:10px;background:var(--srb-surface);backdrop-filter:blur(12px);box-shadow:var(--srb-shadow);font:13px/20px 'Noto Sans SC',var(--dsw-font-family,system-ui);color:var(--srb-label)}
+body>[role=menu]:has([data-odyssey-board-entry-action])>[role=presentation]{flex:none;width:auto;height:auto;overflow:visible}
+body>[role=menu]:has([data-odyssey-board-entry-action]) [class*=_itemWrap_]+[class*=_itemWrap_]{margin-top:2px}
+body>[role=menu]:has([data-odyssey-board-entry-action]) [role=menuitem]{min-height:32px;height:32px;padding:0 10px;border-radius:6px;font:inherit;gap:8px}
+body>[role=menu]:has([data-odyssey-board-entry-action]) [role=menuitem]:is(:hover,:focus-visible){background:var(--srb-row-hover)}
+body>[role=menu]:has([data-odyssey-board-entry-action]) [role=menuitem]>svg{display:none}
+body>[role=menu]:has([data-odyssey-board-entry-action]) [role=menuitem]:has(>svg):after{content:'';flex:none;width:14px;height:14px;background:currentColor;mask:url(/figma-check.svg) center/contain no-repeat}
 .srb-actions{gap:6px}.srb-actions button{font-weight:400;line-height:18px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .srb-actions .srb-header-control{flex:none;width:30px;height:30px;padding:0;border:0;border-radius:7px;background:#f1f1f2;color:var(--srb-label);cursor:pointer;transition:background-color 120ms ease}
 :where(body[data-ds-dark-theme]) .srb-actions .srb-header-control{background:#292929}
