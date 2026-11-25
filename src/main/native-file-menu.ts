@@ -1,13 +1,13 @@
 import type { MenuItemConstructorOptions } from 'electron'
 
-const supported = new Set(['open-new-tab', 'open-side', 'default-app', 'download', 'finder', 'relative', 'absolute', 'save-knowledge'])
+const supported = new Set(['open-new-tab', 'open-side', 'open-editor', 'default-app', 'download', 'finder', 'relative', 'absolute', 'save-knowledge'])
 
 /** 仅展示菜单；文件树和交付卡片的动作 ID 交回调用者，菜单自身不打开文件。 */
 export function buildNativeFileMenu(
   value: unknown,
   choose: (id: string) => void
 ): MenuItemConstructorOptions[] {
-  if (!Array.isArray(value) || value.length > 6) return []
+  if (!Array.isArray(value) || value.length > 7) return []
   const seen = new Set<string>()
   return value.flatMap((item: unknown) => {
     if (item === null || typeof item !== 'object') return []

@@ -63,6 +63,9 @@ it('uses the folder menu dimensions and theme colors without changing another me
   doc.body.innerHTML = '<div role="menu" id="folder"><div role="presentation"><div><button role="menuitem"><span data-odyssey-workspace-folder-action="finder">Finder</span></button></div><div><button role="menuitem"><span data-odyssey-workspace-folder-action="rename">重命名</span></button></div><div role="separator"></div><div><button role="menuitem"><span data-odyssey-workspace-folder-action="delete">删除工作区</span></button></div></div></div><div role="menu" id="other"><button role="menuitem">Files</button></div>'
   const style = (selector: string) => win.getComputedStyle(doc.querySelector(selector)!)
   try {
+    doc.body.insertAdjacentHTML('beforeend', '<div role="menu" id="session"><button role="menuitem"><span data-odyssey-session-entry-action="archive">归档会话</span></button></div>')
+    expect(style('#session').height).toBe('auto')
+    expect(style('#folder').height).toBe('127px')
     expect(style('#folder').width).toBe('260px')
     expect(style('#folder [role=menuitem]').height).toBe('34px')
     expect(style('#folder [role=separator]').margin).toBe('6px 6px 4px')
