@@ -11,69 +11,29 @@
         "schemaVersion": 1,
         "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "bb09c83be1760cb42cdf4a60de3559011c7c7dd1",
-        "tipCommit": "38f9bb748e406c63eb6d7e7d05bccda2410c6a3d",
+        "baseCommit": "38f9bb748e406c63eb6d7e7d05bccda2410c6a3d",
+        "tipCommit": "bdd413795eaa342d8a6c9dc84cea45d24bb45367",
         "commits": [
           {
-            "commit": "38f9bb748e406c63eb6d7e7d05bccda2410c6a3d",
+            "commit": "bdd413795eaa342d8a6c9dc84cea45d24bb45367",
             "parents": [
-              "bb09c83be1760cb42cdf4a60de3559011c7c7dd1"
+              "38f9bb748e406c63eb6d7e7d05bccda2410c6a3d"
             ],
-            "subject": "按模型能力提高会话和应用生成输出上限并适配剩余额度"
+            "subject": "修复探索页会话监听导致的重复构建失败"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/app-factory.js"
-          },
-          {
-            "status": "A",
-            "path": "packages/dsh-research-task-runtime/chat-output-budget.js"
+            "path": "scripts/lib/home-guide-native.mjs"
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/hosted-ai.js"
-          },
-          {
-            "status": "A",
-            "path": "scripts/lib/direct-output-budget.mjs"
+            "path": "test/home-guide-native-strip.test.js"
           },
           {
             "status": "M",
-            "path": "scripts/lib/profile-runtime-patches.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/patch-web-frontend-loading.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/test-hosted-ai-worker.mjs"
-          },
-          {
-            "status": "M",
-            "path": "services/accounts/ai-quota.js"
-          },
-          {
-            "status": "M",
-            "path": "services/hosted-ai/ark-catalog.js"
-          },
-          {
-            "status": "M",
-            "path": "services/hosted-ai/worker.js"
-          },
-          {
-            "status": "A",
-            "path": "test/chat-output-budget.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/profile-runtime-patches.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/workbench-output-limit.test.js"
+            "path": "test/research-preview-patch-compat.test.js"
           }
         ],
         "checks": [
@@ -84,58 +44,21 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/chat-output-budget.test.js",
-              "test/profile-runtime-patches.test.js",
-              "test/workbench-output-limit.test.js",
-              "test/hosted-ark-runtime.test.js",
-              "test/hosted-quota-notice.test.js",
-              "test/hosted-chat-stream-tail.test.js",
-              "test/app-factory-generation-stream.test.js"
+              "test/home-guide-native-strip.test.js",
+              "test/research-preview-patch-compat.test.js",
+              "test/home-operations-navigation.test.ts",
+              "test/home-operations-actions.test.ts"
             ],
             "outcome": "passed",
-            "summary": "普通对话、应用生成及原生直连出站上限、短任务、上下文和断线语义。",
-            "verifiedCommit": "38f9bb748e406c63eb6d7e7d05bccda2410c6a3d",
-            "completedAt": "2026-11-26T15:27:31.214556Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-hosted-ai-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "真实 workerd 和 D1 核验 11 型号、共享及个人可用限额、并发预留及超限处理。",
-            "verifiedCommit": "38f9bb748e406c63eb6d7e7d05bccda2410c6a3d",
-            "completedAt": "2026-11-26T15:27:34.248187Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-hosted-chat-resume.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "Durable Object 保存流、续传和唯一结算。",
-            "verifiedCommit": "38f9bb748e406c63eb6d7e7d05bccda2410c6a3d",
-            "completedAt": "2026-11-26T15:27:35.295407Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "TypeScript 类型检查。",
-            "verifiedCommit": "38f9bb748e406c63eb6d7e7d05bccda2410c6a3d",
-            "completedAt": "2026-11-26T15:27:48.595981Z",
+            "summary": "原生补丁可重复安装和严格校验，探索入口完成会话导航、工作区和草稿切换。",
+            "verifiedCommit": "bdd413795eaa342d8a6c9dc84cea45d24bb45367",
+            "completedAt": "2026-11-26T15:43:12.535024Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "已在真实桌面模型配置的方舟端点用短答验证 Kimi 1,010,000 和 DeepSeek 384,000 输出上限均获 200/stop。真实客户端模型适配器连接本地 workerd 和 D1，完整接收模拟上游 40,000 token 流并只结算一次。已有签名客户端完成探索三项、浏览器及知识库六个用例和创建应用交互验证。"
+          "summary": "签名客户端在选中隔离工作区后从创建应用进入探索页，演示、报告及研究看板均落到正确的新会话，两个提示词在对话首页可编辑。复现并修复重复构建时将探索跳转的属性监听误认为残留渲染代码的问题。"
         },
         "acceptanceCriteria": [
           "进入工厂立即新建并选中新应用会话，首条消息前原生工作区可选，首条消息复用同一会话。",
@@ -168,57 +91,13 @@
           "探索页制作演示文稿、制作研究报告使用对话首页，有效保留主题选择；创建研究看板打开对应看板。",
           "新应用首页显示绘制参考原型，生成源码使用较小灰色等宽字和尊重减少动态效果的流光。",
           "套餐及官方直连对话、创建应用和多轮历史按所选型号及剩余上下文确定单次输出上限。",
-          "额度较低时兼容按可用余额缩减，保留显式小上限、旧网关和同一请求断线续传语义。"
+          "额度较低时兼容按可用余额缩减，保留显式小上限、旧网关和同一请求断线续传语义。",
+          "重复构建仍能完整保留探索跳转以及接受真实的原生渲染补丁一致性检查。"
         ],
         "risks": [
           "单次服务仍有输出限制。接续仍无草稿进展时停止，允许用户调整请求。"
         ],
-        "generatedAt": "2026-11-26T15:27:48.596028Z"
-      },
-      "merged": {
-        "mergeCommit": "8f4c9601e1244f977944717da5e6d3a79195c0fb",
-        "verificationCommit": "8f4c9601e1244f977944717da5e6d3a79195c0fb",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "8f4c9601e1244f977944717da5e6d3a79195c0fb",
-            "completedAt": "2026-11-26T15:27:57.524Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "8f4c9601e1244f977944717da5e6d3a79195c0fb",
-            "completedAt": "2026-11-26T15:27:57.524Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-26T15:27:57.524Z"
+        "generatedAt": "2026-11-26T15:43:12.536032Z"
       }
     }
   ],
