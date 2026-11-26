@@ -49,7 +49,7 @@ function fixture() {
     inputFor:id=>shells.get(id),makeDraft:(entry,local,detached)=>createPendingConversation({makeShell:shell,sessions:local,
       initialWorkspace:entry.workspaceId,workspaces,getInput:id=>shells.get(id),onCreated:()=>{},setView:()=>{},
       currentSurface:()=>doc.body.dataset.workspaceSurface,standaloneDirectory:standalone,detached})})
-  const present=(mode,overrides={})=>{doc.body.dataset.workspaceSurface=mode;route.present({mode,owner:docOwner,workspaceId:'work',vacant:false,...overrides})}
+  const present=(mode,overrides={})=>{doc.body.dataset.workspaceSurface=mode;route.present({mode,owner:list.current,workspaceId:'work',vacant:false,...overrides})}
   const emit=(name,detail)=>doc.dispatchEvent(new win.CustomEvent('sherlock:'+name,{detail,cancelable:true}))
   const project=(projectId,flags={})=>{if(projectId)doc.body.dataset.appFactoryProject=projectId;else delete doc.body.dataset.appFactoryProject;
     emit('app-factory-chat-scope',{projectId,existing:true,...flags})}
@@ -125,7 +125,7 @@ it('keeps a factory draft in its selected session if binding the replacement fai
  expect(h.sessions.create).toHaveBeenCalledTimes(2);expect(h.list.current).toBe(target)
  expect(h.shells.get(target).snapshot.draft).toBe('继续编辑');h.route.dispose()
 })
-it('keeps the selected session and restored project when creation finishes after leaving the welcome page',async()=>{
+it('keeps the restored project selected when creation finishes after leaving the welcome page',async()=>{
  const h=fixture(),create=h.sessions.create.getMockImplementation()
  let finish
  h.sessions.create.mockImplementation(options=>new Promise(resolve=>{finish=async()=>resolve(await create(options))}))
@@ -134,7 +134,7 @@ it('keeps the selected session and restored project when creation finishes after
  h.store.set('previous',[previous]);h.project('previous')
  await vi.waitFor(()=>expect(h.route.active('app-factory')).toBe(previous))
  await finish();await Promise.resolve()
- expect(h.list.current).toBe(docOwner);expect(h.sessions.open).not.toHaveBeenCalled()
+ expect(h.list.current).toBe(previous);expect(h.sessions.open).toHaveBeenCalledExactlyOnceWith(previous)
  expect(h.doc.body.dataset.appFactoryChatSession).toBe(previous);expect(h.bind).not.toHaveBeenCalled()
  h.route.dispose()
 })
@@ -155,15 +155,27 @@ it.each(modes)('starts a workspace chat in the resident %s panel while the curre
   h.route.dispose()
 })
 it('restores visible factory sessions and switches history inside the same editor',async()=>{
- const h=fixture();h.store.set('a',[hidden,previous]);h.project('a');h.present('app-factory')
+ const h=fixture();h.workspace.items.push({workspaceId:'two',path:'/two',sessionIds:[previous]})
+ h.store.set('a',[hidden,previous]);h.project('a');h.present('app-factory')
  await vi.waitFor(()=>expect(h.doc.body.dataset.appFactoryChatSession).toBe(previous))
  expect(h.win.dshDesktop.appFactoryConversations).toHaveBeenCalledWith('a',[docOwner,previous])
+ expect(h.list.current).toBe(previous)
  await h.route.start();const fresh=h.route.active('app-factory')
+ expect(h.list.current).toBe(fresh);expect(h.workspace.items[1].sessionIds).toContain(fresh)
  expect(h.bind).toHaveBeenCalledWith('a',fresh);expect(h.doc.body.dataset.appFactoryProject).toBe('a')
+ await h.bind('a',previous)
  h.emit('app-factory-open-chat',{projectId:'a',sessionId:previous})
  await vi.waitFor(()=>expect(h.doc.body.dataset.appFactoryChatSession).toBe(previous))
  h.emit('app-factory-open-chat',{projectId:'a',sessionId:docOwner})
- await Promise.resolve();expect(h.route.active('app-factory')).toBe(previous);expect(h.sessions.open).not.toHaveBeenCalled()
+ await Promise.resolve();expect(h.route.active('app-factory')).toBe(previous);expect(h.list.current).toBe(previous)
+ h.store.set('b',[docOwner]);h.project('b')
+ await vi.waitFor(()=>expect(h.list.current).toBe(docOwner))
+ expect(h.route.active('app-factory')).toBe(docOwner)
+ h.project('a')
+ await vi.waitFor(()=>expect(h.list.current).toBe(previous))
+ expect(h.route.active('app-factory')).toBe(previous)
+ expect(h.sessions.open.mock.calls.flat()).toEqual([previous,fresh,previous,docOwner,previous])
+ expect(h.sessions.create).toHaveBeenCalledTimes(1)
  let catalog
  h.doc.addEventListener('sherlock:app-factory-chat-catalog',e=>{catalog=e.detail})
  expect(h.emit('app-factory-chat-catalog-request',{requestId:'sync'})).toBe(false)
@@ -176,22 +188,39 @@ it('does not leak the previous factory history during a delayed project switch o
  h.win.dshDesktop.appFactoryConversations.mockImplementation((id)=>id==='a'?new Promise(r=>{later=r}):Promise.resolve([]))
  h.project('a');h.present('app-factory');expect(h.win.dshDesktop.appFactoryConversations).not.toHaveBeenCalled()
  h.list.phase='ready';h.sessions.list.notify();expect(later).toBeTypeOf('function')
- h.project('b');await vi.waitFor(()=>expect(h.route.read('app-factory',docOwner).pending).toBeDefined())
+ h.project('b');await vi.waitFor(()=>expect(h.route.active('app-factory')).toBeTruthy())
+ const id=h.list.current
  later([previous]);await Promise.resolve()
- expect(h.doc.body.dataset.appFactoryChatSession).toBeUndefined();expect(h.sessions.create).not.toHaveBeenCalled()
- const draft=h.route.read('app-factory',docOwner).pending
- draft.shell.setDraft('创建应用');await draft.shell.submit('queue')
- const id=h.doc.body.dataset.appFactoryChatSession
+ expect(h.doc.body.dataset.appFactoryChatSession).toBe(id);expect(h.sessions.open).toHaveBeenCalledExactlyOnceWith(id)
+ expect(h.list.byId[id].title).toBe('新应用');expect(h.sessions.create).toHaveBeenCalledTimes(1)
+ const input=h.route.input('app-factory')
+ input.setDraft('创建应用');await input.submit('queue')
  expect(h.bind).toHaveBeenCalledWith('b',id);expect(h.shells.get(id).submit).toHaveBeenCalled()
- expect(h.list.current).toBe(docOwner);expect(h.shells.get(docOwner).submit).not.toHaveBeenCalled()
+ expect(h.list.current).toBe(id);expect(h.shells.get(docOwner).submit).not.toHaveBeenCalled()
  h.route.dispose()
 })
-it('keeps both the old chat and an unsent draft recoverable if creating, opening or binding fails',async()=>{
- const h=fixture();h.project('a');h.present('app-factory');await vi.waitFor(()=>expect(h.route.input('app-factory')).toBeDefined())
- const draft=h.route.read('app-factory',docOwner).pending;draft.shell.setDraft('保留这段内容')
- h.bind.mockRejectedValueOnce(Error('断线'));await draft.shell.submit()
- expect(draft.shell.snapshot.draft).toBe('保留这段内容');expect(h.doc.body.dataset.appFactoryChatSession).toBeUndefined()
- await draft.shell.submit()
+it('selects a fresh chat on returning to a project whose only chat was archived',async()=>{
+ const h=fixture()
+ h.project('a');h.present('app-factory')
+ await vi.waitFor(()=>expect(h.route.active('app-factory')).toBeTruthy())
+ const archived=h.list.current
+ h.store.set('b',[previous]);h.project('b')
+ await vi.waitFor(()=>expect(h.list.current).toBe(previous))
+ h.workspace.archivedSessionIds.push(archived);h.project('a')
+ await vi.waitFor(()=>expect(h.list.current).not.toBe(previous))
+ const replacement=h.list.current
+ expect(replacement).not.toBe(archived);expect(h.route.active('app-factory')).toBe(replacement)
+ expect(h.list.byId[replacement].title).toBe('新应用')
+ expect(h.sessions.create).toHaveBeenCalledTimes(2);expect(h.error).not.toHaveBeenCalled()
+ h.route.dispose()
+})
+it('retries the same project chat if its first binding fails, keeping the previous session and draft',async()=>{
+ const h=fixture();h.shells.get(docOwner).setDraft('保留这段内容')
+ h.bind.mockRejectedValueOnce(Error('断线'));h.project('a');h.present('app-factory')
+ await vi.waitFor(()=>expect(h.error).toHaveBeenCalled())
+ expect(h.list.current).toBe(docOwner);expect(h.doc.body.dataset.appFactoryChatSession).toBeUndefined()
+ expect(h.shells.get(docOwner).snapshot.draft).toBe('保留这段内容')
+ await h.route.start();await vi.waitFor(()=>expect(h.route.active('app-factory')).toBeTruthy())
  expect(h.sessions.create).toHaveBeenCalledTimes(1);expect(h.bind).toHaveBeenCalledTimes(2)
  const id=h.route.active('app-factory');h.records.get(id).session.getSnapshot().queue.push('working')
  h.sessions.create.mockRejectedValueOnce(Error('创建失败'))

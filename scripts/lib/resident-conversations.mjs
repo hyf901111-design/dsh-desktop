@@ -1,5 +1,5 @@
-// Document chats keep the center selection. An explicit new factory project
-// also owns a native sidebar session from the moment its welcome screen opens.
+// A factory project selects its conversation in the native workspace sidebar.
+// Other resident panels keep the central document's session selected.
 export function createResidentConversations({sessions, workspaces, makeDraft, inputFor, prepare, standalone, isPrivate, transferFactoryWorkspaceDraft, doc, win, error}) {
   const entries = new Map(), listeners = new Set(), cleanup = []
   const initialProject = doc.body.dataset.appFactoryProject
@@ -124,26 +124,35 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   }
   const addPending = entry => {
     if (entry.pending) return entry
-    // Only the draft adapter sees this local foreground. The native session
-    // service, central document and persisted sidebar selection stay intact.
+    // Until the draft has a real id, only the draft adapter sees this foreground.
     const local = {list:{getSnapshot:() => ({current:isCurrent(entry) ? entry.id : null}),
       subscribe:fn => {listeners.add(fn);return () => listeners.delete(fn)}}, create:() => allocate(entry)}
     entry.pending = makeDraft(entry, local, {
       isActive:() => isCurrent(entry) && selected === entry,
       get sessionId() { return entry.id },
-      open(id) { install(entry,id) },
+      open(id) { selectSession(entry,id) },
       mode:entry.mode, settled() {}
     })
     return entry
   }
-  const selectFactorySession = (entry,id) => {
-    const before = view
-    view = {...view,owner:id,workspaceId:entry.workspaceId}
-    try {
-      sessions.open(id)
-      if (sessions.list.getSnapshot().current !== id) throw Error('新应用会话未能选中，请重试。')
-    } catch (failure) {view = before;throw failure}
-    entry.owner = id
+  const selectSession = (entry,id) => {
+    if (entry.mode === 'app-factory') {
+      const before = view
+      const membership = workspaceOf(id)
+      const workspaceId = membership === undefined ? entry.workspaceId : membership
+      // The native subscription can present the new owner synchronously.
+      view = {...view,owner:id,workspaceId}
+      try {
+        if (sessions.list.getSnapshot().current !== id) sessions.open(id)
+        if (sessions.list.getSnapshot().current !== id) throw Error('未能选中项目对话，请重试。')
+      } catch (failure) {view = before;throw failure}
+      entry.owner = id
+      entry.workspaceId = workspaceId
+      // A later visit may have to replace an archived or deleted association.
+      delete entry.provisional
+      delete entry.requestedId
+      delete entry.named
+    }
     install(entry,id)
   }
   const waitCatalog = entry => {
@@ -160,7 +169,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
       entry.placeholder = true
       const id = await allocate(entry)
       if (ticket !== request || !isCurrent(entry)) return
-      selectFactorySession(entry,id)
+      selectSession(entry,id)
       scope.createSession = false
       if (doc.body.dataset.appFactoryNewProject === scope.projectId) delete doc.body.dataset.appFactoryNewProject
       focus()
@@ -179,27 +188,31 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
       const ids = await win.dshDesktop.appFactoryConversations(scope.projectId, available().map(row => row.id))
       if (ticket !== request || !isCurrent(entry)) return
       const id = ids.find(listed)
-      if (id) await binding(id)
+      if (!id) return beginFactory(scope,entry,ticket)
+      await binding(id)
       if (ticket !== request || !isCurrent(entry)) return
-      if (!id) addPending(entry)
-      install(entry,id)
+      selectSession(entry,id)
     } catch (failure) { failFactory(entry,ticket,failure) }
   }
   const loadFactory = entry => {
     entry.failure = undefined
+    entry.id = undefined
     entry.loading = true
     if (factory.createSession) entry.placeholder = true
     entry.ticket = ++request
     void (factory.createSession ? beginFactory : restore)(factory,entry,entry.ticket)
   }
-  const show = () => {
+  const show = activateProject => {
     selected = view && entries.get(view.key)
     if (view?.mode === 'app-factory' && !selected) {
       const entry = makeEntry()
       entries.set(entry.key, selected = entry)
       if (factory?.projectId && (factory.createSession || factory.existing)) loadFactory(entry)
       else addPending(entry)
-    } else if (selected?.loading && view.mode === 'app-factory' && selected.ticket !== request) loadFactory(selected)
+    } else if (selected && view?.mode === 'app-factory') {
+      if ((selected.loading && selected.ticket !== request) || (activateProject && factory?.existing)) loadFactory(selected)
+      else if (activateProject && factory?.projectId && selected.id) selectSession(selected,selected.id)
+    }
     publish()
   }
   const present = context => {
@@ -209,9 +222,10 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     }
     const key = keyFor(context)
     if (key === view?.key && context.owner === view.owner) { Object.assign(view,context);return }
+    const activateProject = key !== view?.key
     request++
     view = {...context,key}
-    show()
+    show(activateProject)
   }
   const changeFactory = event => {
     const {projectId = null, existing = false, keepCurrent = false, createSession = false} = event.detail ?? {}
@@ -231,8 +245,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     }
     view = {...view,key:newKey}
     request++
-    if (entries.get(newKey)?.loading) entries.delete(newKey)
-    show()
+    show(!keepCurrent)
   }
   const blank = id => {
     if (!id) return true
@@ -267,7 +280,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
           bound = true
         }
         if (!ready()) throw Error('当前对话已变化，原草稿已保留。')
-        selectFactorySession(target,id)
+        selectSession(target,id)
       } catch (failure) {
         draft.rollback()
         if (bound && selected === source && isCurrent(source))
@@ -298,7 +311,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     const work = (async () => {
       const id = await allocate(entry)
       if (revision !== request || !isCurrent(entry)) return
-      install(entry,id)
+      selectSession(entry,id)
       if (entry.mode === 'app-factory') emit('app-factory-new-chat',{sessionId:id})
       focus()
     })()
@@ -314,7 +327,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
       const ids = await win.dshDesktop.appFactoryConversations(projectId,available().map(row => row.id))
       if (!ids.includes(sessionId) || !isCurrent(entry) || revision !== request) return
       await binding(sessionId)
-      if (isCurrent(entry) && revision === request) {install(entry,sessionId);focus()}
+      if (isCurrent(entry) && revision === request) {selectSession(entry,sessionId);focus()}
     } catch (failure) { if (isCurrent(entry) && revision === request) error(failure) }
   }
   const reset = () => {
