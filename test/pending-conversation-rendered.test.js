@@ -624,7 +624,26 @@ it('inherits the visible workspace from the app rail even when the last manual p
  } finally { await page.close() }
 },15000)
 
-it.each(['research','browser'])('continues the saved right-hand conversation in %s without a project selector', async mode => {
+it('shows the app factory welcome in the native empty chat when the workspace opens and changes mode',async()=>{
+ const page=await browser.newPage({viewport:{width:1180,height:800}})
+ try{
+  await page.route('http://workspace.test/',route=>route.fulfill({contentType:'text/html',body:'<style>'+css+'#app{height:100vh;width:64%}#right{position:fixed;right:10px;top:10px;bottom:10px;width:320px}</style><div id="app" class="pI_x6G_centerCol"></div><aside id="right" class="t8lSSG_panel"><div id="right-body"></div></aside>'}))
+  await page.goto('http://workspace.test/')
+  await page.evaluate(value=>{window.pendingInput={...value,recentWorkspaceId:'A'}},input)
+  await page.addScriptTag({content:script})
+  await page.evaluate(()=>window.pendingFixture.openSurface('app-factory'))
+  const right=page.locator('#right')
+  await right.getByRole('button',{name:'创建打砖块游戏'}).waitFor()
+  expect(await right.locator('[data-mode-welcome] button').count()).toBe(3)
+  expect(await right.locator('textarea').count()).toBe(1)
+  await page.evaluate(()=>{document.body.dataset.appFactoryAppId='factory-app-published'})
+  await right.getByRole('button',{name:'介绍这个应用'}).waitFor()
+  await page.evaluate(()=>window.pendingFixture.openSurface('browser'))
+  await right.locator('[data-mode-welcome="app-factory-run"]').waitFor({state:'detached'})
+ }finally{await page.close()}
+},15000)
+
+it.each(['research','browser','app-factory'])('continues the saved right-hand conversation in %s without a project selector', async mode => {
  const page=await browser.newPage({viewport:{width:1380,height:900}}),errors=[]
  page.setDefaultTimeout(3500)
  page.on('pageerror',error=>errors.push(error.message))
@@ -632,15 +651,17 @@ it.each(['research','browser'])('continues the saved right-hand conversation in 
   await page.route('http://127.0.0.1/right-history',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset=utf-8>'}))
   await page.goto('http://127.0.0.1/right-history')
   await page.setContent('<style>'+css+'#app{height:100vh;width:66%}#right{position:fixed;right:10px;top:10px;bottom:10px;width:340px}</style><div id="app" class="pI_x6G_centerCol"></div><aside id="right" class="t8lSSG_panel"><div id="right-body" class="t8lSSG_panelBody"></div></aside>')
-  await page.evaluate(({input,mode})=>{window.pendingInput={...input,recentWorkspaceId:'B',verifyRightProject:true,verifyHistory:true,initialView:mode==='browser'?'chat':mode}}, {input,mode})
+  const surface=mode==='browser'||mode==='app-factory'
+  await page.evaluate(({input,mode,surface})=>{window.pendingInput={...input,recentWorkspaceId:'B',verifyRightProject:true,verifyHistory:true,initialView:surface?'chat':mode}}, {input,mode,surface})
   await page.addScriptTag({content:script})
-  if(mode==='browser') await page.evaluate(()=>window.pendingFixture.openSurface('browser'))
+  if(surface) await page.evaluate(mode=>window.pendingFixture.openSurface(mode),mode)
   const right=page.locator('#right')
   const composer=right.locator('textarea')
   await composer.waitFor().catch(async error=>{
    throw Error(JSON.stringify({errors,center:(await page.locator('#app').innerText()).slice(0,500),right:(await right.innerText()).slice(0,500)}),{cause:error})
   })
   expect(await right.locator('[data-odyssey-composer-workspace]').count()).toBe(0)
+  expect(await right.locator('[data-mode-welcome]').count()).toBe(0)
   expect(await page.evaluate(()=>window.pendingFixture.right.getSnapshot())).toBeUndefined()
   await composer.fill('继续补充之前的内容')
   await right.getByRole('button',{name:'发送消息',exact:true}).click()
