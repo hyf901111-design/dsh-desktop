@@ -203,6 +203,77 @@ it('keeps the draft preview and board alive across tab clicks, keyboard navigati
   }finally{await page.close()}
 },20000)
 
+it('slides the same view thumb from its current position and keeps its track fixed in a compact header', async () => {
+  const {page,errors}=await openFactory()
+  try {
+    await page.getByRole('button',{name:'最近项目'}).click()
+    await page.getByRole('region',{name:'最近项目'}).getByRole('button',{name:/3D/}).click()
+    const tabs=page.getByRole('tablist',{name:'工作区视图'})
+    const thumb=tabs.locator('.af-tab-thumb'), board=tabs.getByRole('tab',{name:'原型'}), preview=tabs.getByRole('tab',{name:'应用预览'})
+    const geometry=()=>tabs.evaluate((root:HTMLElement)=>{
+      const rect=(selector:string)=>root.querySelector(selector)!.getBoundingClientRect()
+      const selected=rect('[aria-selected=true]'), slider=rect('.af-tab-thumb')
+      return {track:root.getBoundingClientRect().x,left:slider.x,width:slider.width,target:selected.x,targetWidth:selected.width}
+    })
+    async function settled() {
+      await thumb.evaluate(async (el:HTMLElement)=>{ await Promise.all(el.getAnimations().map(motion=>motion.finished)) })
+      const box=await geometry()
+      expect(box.left).toBeCloseTo(box.target,1)
+      expect(box.width).toBeCloseTo(box.targetWidth,1)
+      return box
+    }
+    const stopAtFrame=(event:string,fraction:number)=>thumb.evaluate((el:HTMLElement,at:{event:string;fraction:number})=>{
+      el.parentElement!.addEventListener(at.event,()=>{
+        const motion=el.getAnimations()[0]!
+        motion.pause()
+        motion.currentTime=Number(motion.effect!.getTiming().duration)*at.fraction
+      },{once:true})
+    },{event,fraction})
+    await page.setViewportSize({width:420,height:720})
+    await expect.poll(()=>page.locator('.af-header').evaluate((el:HTMLElement)=>el.clientWidth)).toBe(420)
+    const left=(await board.boundingBox()).x
+    const start=await settled()
+    expect(start.left).toBeGreaterThan(left)
+    // Freeze the real CSS transition at a repeatable interior frame, then use an
+    // actual keyboard gesture to reverse it while the thumb is between buttons.
+    await stopAtFrame('click',.26)
+    await board.click()
+    const middle=(await geometry()).left
+    expect(middle).toBeGreaterThan(left+1)
+    expect(middle).toBeLessThan(start.left-1)
+    expect((await geometry()).track).toBeCloseTo(start.track,1)
+    await stopAtFrame('keydown',0)
+    await board.press('End')
+    expect((await geometry()).left).toBeCloseTo(middle,1)
+    await thumb.evaluate((el:HTMLElement)=>el.getAnimations()[0]!.play())
+    expect((await settled()).track).toBeCloseTo(start.track,1)
+    expect(await thumb.evaluate((el:HTMLElement)=>getComputedStyle(el).backgroundColor)).toBe('rgb(255, 255, 255)')
+    await stopAtFrame('click',.26)
+    await board.click()
+    await page.setViewportSize({width:320,height:720})
+    await expect.poll(()=>page.locator('.af-header').evaluate((el:HTMLElement)=>el.clientWidth)).toBe(320)
+    const resized=await geometry()
+    expect(resized.left).toBeGreaterThan(resized.target+1)
+    expect(resized.left).toBeLessThan((await preview.boundingBox()).x-1)
+    await thumb.evaluate((el:HTMLElement)=>el.getAnimations()[0]!.play())
+    await settled()
+    await page.evaluate(()=>document.body.setAttribute('data-ds-dark-theme',''))
+    await expect.poll(()=>thumb.evaluate((el:HTMLElement)=>getComputedStyle(el).backgroundColor)).toBe('rgb(60, 60, 60)')
+    await page.emulateMedia({reducedMotion:'reduce'})
+    await board.press('End')
+    expect(await thumb.evaluate((el:HTMLElement)=>el.getAnimations().length)).toBe(0)
+    await settled()
+    expect(await preview.evaluate((el:HTMLElement)=>el===document.activeElement)).toBe(true)
+    await page.getByRole('button',{name:/项目名称很长/}).click()
+    await page.getByRole('menuitem',{name:'新建原型'}).click()
+    expect(await preview.isDisabled()).toBe(true)
+    await board.press('End')
+    expect(await board.getAttribute('aria-selected')).toBe('true')
+    await settled()
+    expect(errors).toEqual([])
+  } finally { await page.close() }
+},20000)
+
 it('opens an independent empty project from the sidebar or the project menu, and sends header drags to the client', async () => {
   const {page,errors}=await openFactory()
   try {

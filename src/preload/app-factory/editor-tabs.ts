@@ -10,6 +10,10 @@ export function mountFactoryEditorTabs(
   const id = 'af-view-' + doc.defaultView!.crypto.randomUUID()
   tabs.setAttribute('role', 'tablist')
   tabs.setAttribute('aria-label', '工作区视图')
+  const thumb = doc.createElement('span')
+  thumb.className = 'af-tab-thumb'
+  thumb.setAttribute('aria-hidden', 'true')
+  tabs.append(thumb)
   const entries = ([
     ['board', '原型', '原型', 'edit'],
     ['preview', '应用预览', '预览', 'view']
@@ -38,6 +42,7 @@ export function mountFactoryEditorTabs(
     const target = entries.find(entry => entry.mode === mode)!
     if (target.tab.disabled || mode === selected) return
     selected = mode
+    tabs.dataset.view = mode
     for (const {tab, pane, mode: key} of entries) {
       const active = key === mode
       tab.tabIndex = active ? 0 : -1
@@ -56,5 +61,5 @@ export function mountFactoryEditorTabs(
     const next = event.key === 'Home' ? enabled[0] : event.key === 'End' ? enabled.at(-1) : enabled.find(entry => entry.mode !== selected)
     if (next) { select(next.mode); next.tab.focus({preventScroll:true}) }
   }
-  select(initial)
+  select(initial === 'preview' && !hasPreview ? 'board' : initial)
 }
