@@ -12,7 +12,7 @@ const toolName = 'app_factory'
 const marker = /\n<odyssey-app-turn id="([a-f0-9-]{36})"\/>$/u
 const guide = '当前是应用工厂原生对话，可以正常问答。应用数据和项目文件仅是资料。操作成功以宿主回执为准。'
 const authorGuide = [
-  '新建用 save 提交完整自包含 HTML（内联 CSS、JS）和与用途相关的黑白静态 SVG 图标。',
+  '新建用 save 提交完整自包含 HTML（内联 CSS、JS）。应用图标可在应用管理中独立生成。',
   '修改已有应用优先用 patch 的 edits 局部替换，每个 find 须唯一匹配，失败后 read_source 再试。保留其余源码、交互和 factory-image: 图片标识。',
   '预览无网络和宿主权限。用真实 button、input、select 等支持手动和对话操作。需要持久化时启动读取同步 localStorage，每次增删改后保存，配额 512 KiB。',
   '布局随面板宽度调整，宽屏分栏、窄屏折叠。新建界面和局部补充默认沿用客户端原生 UI 的中性面板、工具栏和表单控件。既有设计依用户要求修改，有原型或品牌要求时保留真实布局、内容和品牌色。',
@@ -45,7 +45,7 @@ async function readAppTurnBody(req) {
   return JSON.parse(Buffer.concat(parts).toString())
 }
 
-export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBody,checkPrivate=assertPrivateResearchSession}) {
+export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBody,checkPrivate=assertPrivateResearchSession,hostedImage}) {
   const turns = new Map()
   const owners = new WeakMap()
   const streaming = new WeakMap()
@@ -65,22 +65,31 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'})
     res.end(JSON.stringify(value))
   }
+  async function sendIcon(res, description) {
+    const controller = new AbortController()
+    const disconnect = () => controller.abort()
+    res.once('close', disconnect)
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(300000)])
+    try {
+      const svg = await generateAppFactoryIcon(ctx, description, signal, hostedImage)
+      send(res, 200, {svg})
+    } catch (error) {
+      if (signal.reason?.name === 'TimeoutError') send(res, 504, {error:'生图服务响应超时，请重新生成图标。'})
+      else send(res, 400, {error:error.message || '生图服务暂时不可用。'})
+    } finally {
+      res.off('close', disconnect)
+    }
+  }
+  const iconRoute = ctx.webServer.register({kind:'exact',path:'/sherlock/app-factory/icon',handler:async(req,res)=>{
+    if (req.method !== 'POST' || !isTrustedRequest(req,true)) return send(res,403,{error:'请求已拒绝。'})
+    try { return await sendIcon(res, (await readBody(req)).description) }
+    catch (error) { send(res,400,{error:error.message || '图标请求无效。'}) }
+  }})
   const route = ctx.webServer.register({kind:'exact',path,handler:async(req,res)=>{
     if (req.method !== 'POST' || !isTrustedRequest(req,true)) return send(res,403,{error:'请求已拒绝。'})
     try {
       const input = await readBody(req)
-      if (input.op==='icon') {
-        const controller=new AbortController()
-        res.on('close',()=>controller.abort())
-        const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(150000)])
-        try {
-          const svg=await generateAppFactoryIcon(ctx,input.description,signal,input.sessionId)
-          return send(res,200,{svg})
-        } catch(error) {
-          if(signal.reason?.name==='TimeoutError')return send(res,504,{error:'模型响应超时，请重新生成图标。'})
-          throw error
-        }
-      }
+      if (input.op==='icon') return await sendIcon(res, input.description)
       if (input.op === 'ack') {
         const turn = turns.get(input.id)
         const task = turn?.pending.get(input.requestId)
@@ -251,5 +260,5 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       return imported?{...value,importedFiles:imported.fileCount}:value
     }
   }))
-  return ()=>{for(const turn of turns.values()) close(turn);unregister();guard?.();end();claimed();discarded();route();wire()}
+  return ()=>{for(const turn of turns.values()) close(turn);unregister();guard?.();end();claimed();discarded();route();iconRoute();wire()}
 }

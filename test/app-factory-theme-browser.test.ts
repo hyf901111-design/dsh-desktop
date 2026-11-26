@@ -80,6 +80,7 @@ it('follows the client theme in draft previews and published releases without re
     expect(await page.evaluate(()=>matchMedia('(prefers-color-scheme:dark)').matches)).toBe(true)
     const factory = page.locator('.od-app-factory')
     const paint = (selector:string) => factory.locator(selector).evaluate((node:HTMLElement) => getComputedStyle(node).backgroundColor)
+    const headerEdge = () => factory.locator('.af-header').evaluate((node:HTMLElement) => getComputedStyle(node).borderBottomWidth)
     const shellColor = () => factory.evaluate((node:HTMLElement) => [getComputedStyle(node).colorScheme, getComputedStyle(node).backgroundColor])
     const setHostDark = (dark:boolean) => page.evaluate((value:boolean) => document.body.toggleAttribute('data-ds-dark-theme', value), dark)
     const evidence = process.env.SHERLOCK_FACTORY_THEME_SCREENSHOTS
@@ -90,6 +91,7 @@ it('follows the client theme in draft previews and published releases without re
     await expect.poll(shellColor).toEqual(['light','rgb(255, 255, 255)'])
     expect(await paint('.af-header')).toBe('rgb(255, 255, 255)')
     expect(await paint('.af-welcome-icon')).toBe('rgb(241, 241, 242)')
+    expect(await headerEdge()).toBe('0px')
     const welcomeDots = factory.locator('.af-welcome > .ew-welcome-dots')
     expect(await welcomeDots.evaluate((n:HTMLElement)=>getComputedStyle(n).pointerEvents)).toBe('none')
     const dotsEvidence = process.env.WORKSPACE_WELCOME_EVIDENCE
@@ -103,6 +105,8 @@ it('follows the client theme in draft previews and published releases without re
     const welcome = await factory.locator('.af-welcome').elementHandle()
     await setHostDark(true)
     await expect.poll(shellColor).toEqual(['dark','rgb(30, 30, 30)'])
+    expect(await headerEdge()).toBe('0px')
+    expect(await paint('.af-header')).toBe('rgb(30, 30, 30)')
     expect(await paint('.af-welcome-icon')).toBe('rgb(52, 52, 52)')
     expect(await welcome.evaluate((n:HTMLElement)=>n.isConnected)).toBe(true)
     await capture('主题聚焦-深色创建新应用')

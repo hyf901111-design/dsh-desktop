@@ -39,9 +39,9 @@ function safeIcon(doc:Document, source:unknown) {
 }
 
 export async function requestFactoryIcon(doc:Document,description:string,signal?:AbortSignal):Promise<string> {
-  const timeout=AbortSignal.timeout(155000)
-  const response=await doc.defaultView!.fetch(endpoint,{method:'POST',headers:{'content-type':'application/json'},
-    body:JSON.stringify({op:'icon',description,sessionId:doc.body.dataset.appFactoryChatSession}),signal:signal?AbortSignal.any([signal,timeout]):timeout})
+  const timeout=AbortSignal.timeout(310000)
+  const response=await doc.defaultView!.fetch('/sherlock/app-factory/icon',{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({description}),signal:signal?AbortSignal.any([signal,timeout]):timeout})
     .catch(error=>{
       if(signal?.aborted)throw error
       throw Error(timeout.aborted?'图标生成超时，请重试。':'无法连接图标生成服务，请重试。')

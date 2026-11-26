@@ -16,6 +16,7 @@
 .od-app-factory[data-dark=true] { color-scheme:dark; }
 .od-app-factory .af-header { display:flex;align-items:center;gap:8px;padding:0 12px;height:44px;min-height:44px;background:var(--af-header);border-bottom:1px solid var(--af-line);box-sizing:border-box;user-select:none; }
 .od-app-factory > .af-header { -webkit-app-region:var(--odyssey-popup-window-drag,drag); }
+.od-app-factory:has(> .af-content > .af-welcome) > .af-header { background:var(--af-canvas);border-bottom:0; }
 .od-app-factory .af-header button { -webkit-app-region:no-drag; }
 html[data-odyssey-native-window-move] .od-app-factory > .af-header,
 html[data-odyssey-native-window-move] .af-header .workspace-app-title,

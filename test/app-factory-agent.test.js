@@ -156,84 +156,61 @@ it('builds the repository named in the user message, preserves the host receipt,
  } finally {factory.dispose()}
 })
 
-it('uses the configured model and returns its actual icon output',async()=>{
- const svg='<svg xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="8"/></svg>'
- async function* model(input){
-   expect(input.model).toBe('configured-model')
-   expect(input.system).toContain('单色实心剪影')
-   expect(input.system).toContain('透明切口')
-   expect(input.messages[0].content[0].text).toBe('计时器')
-   yield {type:'block-start',index:0,blockType:'text'}
-   yield {type:'text-delta',index:0,text:svg}
-   yield {type:'block-end',index:0,block:{type:'text',text:svg}}
-   yield {type:'finish',reason:{kind:'stop'}}
- }
- expect(await generateAppFactoryIcon({agentDefaultModel:{currentSelection:()=>({provider:'provider',model:'configured-model'})},llm:{stream:model}},'计时器',abort())).toBe(svg)
+it('draws the requested subject with the standalone image provider and turns its real pixels into a transparent catalog icon',async()=>{
+ const {default:sharp}=await import('sharp')
+ // White interior of the ring must remain a hole, including on dark themes.
+ const pixels=await sharp(Buffer.from('<svg width="128" height="128"><rect width="128" height="128" fill="white"/><circle cx="80" cy="75" r="34"/><circle cx="80" cy="75" r="14" fill="white"/></svg>')).png().toBuffer()
+ const generate=vi.fn(async()=>({data:pixels})), capture=vi.fn(()=>generate)
+ const hosted={available:()=>true,models:[{id:'hosted-image'}],capture}
+ const ctx={llm:{stream:vi.fn()},sessions:{get:vi.fn()},agentDefaultModel:{currentSelection:vi.fn()}}
+ const signal=abort()
+ const svg=await generateAppFactoryIcon(ctx,'带人民币符号的赛车游戏',signal,hosted)
+ expect(generate).toHaveBeenCalledTimes(1)
+ const [request,options]=generate.mock.calls[0]
+ expect(request).toMatchObject({model:'hosted-image',references:[],size:'1024x1024',background:'opaque'})
+ expect(request.prompt).toContain('纯黑实心剪影')
+ expect(request.prompt).toContain('带人民币符号的赛车游戏')
+ expect(request).not.toHaveProperty('messages')
+ expect(options).toMatchObject({signal,requestId:expect.any(String)})
+ expect(ctx.llm.stream).not.toHaveBeenCalled()
+ expect(ctx.sessions.get).not.toHaveBeenCalled()
+ expect(ctx.agentDefaultModel.currentSelection).not.toHaveBeenCalled()
+ expect(svg).toContain('viewBox="0 0 24 24"')
+ expect(('data:image/svg+xml,'+encodeURIComponent(svg)).length).toBeLessThan(32768)
+ const {data,info}=await sharp(Buffer.from(svg)).resize(48,48).ensureAlpha().raw().toBuffer({resolveWithObject:true})
+ const alpha=(x,y)=>data[(y*48+x)*info.channels+3]
+ expect(alpha(24,24)).toBe(0)
+ expect(alpha(24,9)).toBeGreaterThan(225)
+ expect(alpha(1,1)).toBe(0)
 })
 
-it('recovers malformed icon output once and uses two bars and a fork for an explicitly requested yuan symbol',async()=>{
- const prompts=[]
- async function* model(input) {
-   prompts.push(input.system)
-   const text=prompts.length===1?'<svg><path':`Here is the icon:
-\`\`\`xml
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="1" y="4" width="22" height="18" rx="2" fill="none" stroke="#000"/><g data-symbol="yuan" transform="translate(12 14) scale(1)"/></svg>
-\`\`\``
-   yield {type:'block-start',index:0,blockType:'text'}
-   yield {type:'text-delta',index:0,text}
-   yield {type:'block-end',index:0,block:{type:'text',text}}
-   yield {type:'finish',reason:{kind:'stop'}}
- }
- const svg=await generateAppFactoryIcon({agentDefaultModel:{currentSelection:()=>({provider:'provider',model:'local'})},llm:{stream:model}},'带人民币符号的差旅箱',abort())
- expect(prompts).toHaveLength(2)
- expect(prompts[1]).toContain('上次结果未通过校验')
- expect(svg).toContain('M-3 -4L0 -.5L3 -4M0 -.5V4M-2.2 .1H2.2M-2.2 1.8H2.2')
- expect(svg).not.toContain('data-symbol')
+it('reports image quota and cancellation without another generation or a chat-model fallback',async()=>{
+ const blocked=vi.fn(async()=>{throw Error('套餐生图额度不足')})
+ const hosted={available:()=>true,models:[{id:'hosted-image'}],capture:()=>blocked}
+ const chat=vi.fn(),ctx={llm:{stream:chat}}
+ await expect(generateAppFactoryIcon(ctx,'赛车游戏',abort(),hosted)).rejects.toThrow('套餐生图额度不足')
+ expect(blocked).toHaveBeenCalledTimes(1)
+ await expect(generateAppFactoryIcon(ctx,'赛车游戏',AbortSignal.abort(),hosted)).rejects.toThrow()
+ expect(blocked).toHaveBeenCalledTimes(1)
+ await expect(generateAppFactoryIcon(ctx,'赛车游戏',abort(),{available:()=>false,unavailable:()=>true})).rejects.toThrow('套餐生图服务暂时不可用')
+ expect(chat).not.toHaveBeenCalled()
 })
 
-it('uses the current application conversation for racing icons and recovers from the native max-tokens finish',async()=>{
- const sessionId='session-racing'
- const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 14h20v3H2z"/></svg>'
- const budgets=[]
- const models=vi.fn(async({payload})=>{
-   expect(payload.sessionId).toBe(sessionId)
-   return {result:{ok:true,value:{routable:true,current:{provider:'ework-ark',model:'deepseek-v4.1-flash'}}}}
- })
- async function* stream(options) {
-   expect([options.provider,options.model]).toEqual(['ework-ark','deepseek-v4.1-flash'])
-   budgets.push(options.maxTokens)
-   yield {type:'text-delta',index:0,text:budgets.length===1?'<svg':svg}
-   yield {type:'finish',reason:{kind:'max-tokens'}}
- }
- const ctx={apiProxy:{sessions:{models}},llm:{stream}}
- expect(await generateAppFactoryIcon(ctx,'赛车游戏',abort(),sessionId)).toBe(svg)
- expect(models).toHaveBeenCalledTimes(1)
- expect(budgets).toHaveLength(2)
- expect(budgets[1]).toBeGreaterThan(budgets[0])
-})
-
-it('keeps quota and unavailable-session failures actionable without retrying another model',async()=>{
- async function* stream() {yield {type:'finish',reason:{kind:'error',failure:{code:'AI_QUOTA_WEEK',message:'provider detail'}}}}
- const model=vi.fn(stream)
- const ctx={llm:{stream:model},agentDefaultModel:{currentSelection:()=>({provider:'ework-ark',model:'deepseek-v4.1-flash'})},
-   apiProxy:{sessions:{models:()=>({result:{ok:true,value:{routable:false}}})}}}
- await expect(generateAppFactoryIcon(ctx,'赛车游戏',abort(),'session-racing')).rejects.toThrow('当前会话的模型不可用')
- expect(model).not.toHaveBeenCalled()
- await expect(generateAppFactoryIcon(ctx,'赛车游戏',abort())).rejects.toThrow('本周额度不足')
- expect(model).toHaveBeenCalledTimes(1)
-})
-
-it('preserves a validated complete icon if the transport disconnects after the SVG',async()=>{
- const svg='<svg xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="7"/></svg>'
- let text=svg
- async function* stream(){
-   yield {type:'text-delta',index:0,text}
-   yield {type:'finish',reason:{kind:'error',failure:{code:'TRANSPORT'}}}
- }
- const ctx={llm:{stream},agentDefaultModel:{currentSelection:()=>({provider:'provider',model:'model'})}}
- expect(await generateAppFactoryIcon(ctx,'赛车游戏',abort())).toBe(svg)
- text='<svg><path'
- await expect(generateAppFactoryIcon(ctx,'赛车游戏',abort())).rejects.toThrow('连接中断')
+it('serves the dedicated icon action without opening a conversation or sending chat history',async()=>{
+ const routes=new Map(),{default:sharp}=await import('sharp')
+ const data=await sharp({create:{width:32,height:32,channels:3,background:'white'}}).png().toBuffer()
+ const gen=vi.fn(async()=>({data})),checkPrivate=vi.fn(),ctx={on:()=>()=>{},tools:{register:()=>()=>{}},
+  webServer:{register:({path,handler})=>{routes.set(path,handler);return ()=>routes.delete(path)}}}
+ const dispose=registerAppFactory(ctx,{isTrustedRequest:()=>true,readBody:req=>req.body,checkPrivate,hostedImage:{available:()=>true,models:[{id:'image'}],capture:()=>gen}})
+ try {
+  const res=response()
+  await routes.get('/sherlock/app-factory/icon')({method:'POST',body:{description:'赛车游戏'}},res)
+  expect(gen).toHaveBeenCalledTimes(1)
+  expect(gen.mock.calls[0][0].prompt).toContain('赛车游戏')
+  expect(JSON.parse(res.end.mock.calls[0][0]).error).toContain('没有清晰的图标轮廓')
+  expect(checkPrivate).not.toHaveBeenCalled()
+ } finally {dispose()}
+ expect(routes.size).toBe(0)
 })
 
 it('embeds a real board image crop, preserves its bytes on a later edit and keeps missing assets local to the draft',async()=>{
