@@ -17,6 +17,15 @@ function requests(text,{mode='research',other=[]}={}){
  allowTaskOpening(clientModeTurn(session))
  return {message,current,session,run:(step,request=current)=>middleware({agent:{session},turn:2,step},async()=>request)}
 }
+it('continues a native workspace goal directly with its original messages and available tools',async()=>{
+ const {current,run}=requests('先查找资料，再整理研究看板。')
+ const continuation={role:'user',source:{kind:'goal',goalId:'research',revision:1,round:2},content:[{type:'text',text:'核对资料来源'}]}
+ const request={...current,messages:[...current.messages,continuation]}
+ const first=await run(1,request)
+ expect(first.tools).toBe(request.tools)
+ expect(first.messages).toBe(request.messages)
+ expect(first.system).toContain('省去每次接续时重新介绍计划的开场')
+})
 it('sends only the real user task and column semantics for the opening, then restores the exact Treasury source, precision and tool authority',async()=>{
  const {message,current,run}=requests(treasuryLines.join('\n'))
  const first=await run(1),text=first.messages[0].content[0].text

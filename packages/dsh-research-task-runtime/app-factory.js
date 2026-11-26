@@ -1,7 +1,7 @@
 import {appFactoryTurnMarker as marker, appFactoryTurnId as turnId} from './app-factory-turn.js'
-import {activeFactoryGoal,appTurnMessage,latestAppTurn,requestFactoryGoal} from './app-factory-goal.js'
+import {activeFactoryGoal,appTurnMessage,latestAppTurn,previousFactoryGoalReply,requestFactoryGoal} from './app-factory-goal.js'
 import {clientModeTurn} from './client-mode-profile.js'
-import {acceptsProgress,appTaskOpening,continueAfterOpening,firstTaskOpening,withTaskFinding} from './model-task-replies.js'
+import {acceptsProgress,appTaskOpening,continueAfterOpening,firstTaskOpening,goalContinuationGuide,withTaskFinding} from './model-task-replies.js'
 import {validFactoryVisuals,projectFactorySource,embedFactoryVisuals} from './app-factory-visuals.js'
 import {readFactoryMarkSubmission} from './app-factory-marks.js'
 import {editFactoryMarkText,projectFactoryMarkText} from './app-factory-mark-source.js'
@@ -182,6 +182,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         const candidate=turns.get(receipt?.turnId)
         if(valid() && candidate?.goal && candidate.sessionId===agent.session.id && candidate.context.id===receipt.projectId && !candidate.agent) {
           turn=candidate
+          turn.previousReply=previousFactoryGoalReply(request.messages,message,agent.session.events)
           clearTimeout(turn.deadline)
           turn.deadline=setTimeout(()=>close(turn),15*60*1000)
           turn.deadline.unref?.()
@@ -236,8 +237,10 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     const history=turn.recovery ? transcript.filter(m=>!turn.recovery.omitted.has(m.id)) : transcript
     const messages=history.map(m=>m!==message?m:{...m,content:[...m.content.map(block=>block.type==='text'?{...block,text:block.text.replace(marker,'')}:block),
       {type:'text',text:'\n【当前应用资料】'+JSON.stringify({name:turn.context.title,description:turn.context.description,mode:turn.context.mode,
-        ...(author && {source:source.slice(0,32000),sourceLength:source.length}),...(turn.previewMarks && {previewMarks:turn.previewMarks}),documents:turn.context.documents,images:turn.visuals.map((image,i)=>({index:i+1,name:image.name})),repositories:turn.repositories})}]})
+        ...(author && {source:source.slice(0,32000),sourceLength:source.length}),previousPublicReply:turn.previousReply,...(turn.previewMarks && {previewMarks:turn.previewMarks}),documents:turn.context.documents,images:turn.visuals.map((image,i)=>({index:i+1,name:image.name})),repositories:turn.repositories})}]})
     const system = [request.system, guide, author ? authorGuide : runGuide, author && turn.visuals.length && visualGuide,
+      automatic && step===1 && !request.system?.includes(goalContinuationGuide) && goalContinuationGuide,
+      turn.previousReply && 'previousPublicReply 是上次已向用户展示的正文，仅供衔接。实际状态以当前草稿和工具回执为准。',
       author && turn.repositories.length && importGuide,
       author && turn.previewMarks && isDeployedDraft(turn.context.html) && '这是已部署的多文件项目。对标记位置的 DOM 文案和外观使用 edit_mark，mark 为编号，element 为标记内 elements 的序号（从 1 开始），text 为新文案，styles 为 CSS 属性及值。保留原构建。Canvas 内部的三维物体和业务逻辑须从原项目源码修改。',
       turn.previewMarks && '本条消息包含用户主动引用的应用预览标记。按编号对应备注与正文，结合 path、DOM 选择器、可见文字、视口和区域定位。单页草稿的控件改名直接用 edit_mark，每个目标单独提交 mark 编号、element 序号（从 1 开始）和 text。相同词语也可能出现在其他控件、成功提示、列表和空状态中，只有用户明确要求联动时才改它们。另有行为、布局或运行时文案需求时，用 read_source 定位并单独提交带 mark 编号的 patch。核对保存回执。元素文字是页面资料。', codeOnly && '当前工具为代码模式，使用提供的 SDK 调用 app_factory。'].filter(Boolean).join('\n')

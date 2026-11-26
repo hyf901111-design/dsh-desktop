@@ -15,6 +15,36 @@ export async function requestFactoryGoal(sessionId,signal) {
 }
 
 export const appTurnMessage=message=>message?.role==='user' && ['user','goal'].includes(message.source?.kind)
+function sameGoalObjective(previous, current, events) {
+  if (previous.goalId !== current.goalId || previous.round !== current.round - 1) return false
+  let revision = current.revision
+  if (previous.revision === revision) return true
+  // Native pause/resume buttons advance the revision without editing the goal.
+  for (let i = events.length - 1; i >= 0 && revision > previous.revision; i--) {
+    const {type, data} = events[i]
+    if (type !== 'goal/change') continue
+    if (data.goal?.id !== current.goalId || data.goal.revision !== revision ||
+        !['pause','resume'].includes(data.operation)) return false
+    if (--revision === previous.revision) return true
+  }
+  return false
+}
+// Work from the model's retained conversation so a cleared or compacted
+// history cannot reintroduce hidden messages into a project.
+export function previousFactoryGoalReply(messages, message, events = []) {
+  const source = message.source
+  let reply
+  for (let i = messages.lastIndexOf(message) - 1; i >= 0; i--) {
+    const prior = messages[i]
+    if (appTurnMessage(prior)) {
+      const previous = prior.source
+      return previous.kind === 'goal' && sameGoalObjective(previous,source,events) ? reply : undefined
+    }
+    if (reply || prior.role !== 'assistant') continue
+    const text = prior.content.filter(block => block.type === 'text').map(block => block.text).join('\n').trim()
+    if (text) reply = text.length <= 1800 ? text : text.slice(0, 1300) + ' … ' + text.slice(-480)
+  }
+}
 export function latestAppTurn(session) {
   return session.events?.findLast(event=>event.type==='user/message' && appTurnMessage(event.data))?.data
 }

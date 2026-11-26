@@ -9,6 +9,7 @@ const publicOpening = Symbol.for('ework.model-task-opening')
 const supported = new WeakSet()
 const opened = new WeakSet()
 const workingInOffice = new WeakSet()
+export const goalContinuationGuide = '继续用户正在进行的同一项工作，遵循用户指定的步骤和输出格式。已有待验证的改动就先验证。需要读取或试用时直接操作，有新的具体发现再在正文告诉用户。省去每次接续时重新介绍计划的开场。'
 
 // Only stage an executable request with substantial work ahead. An ordinary
 // question, tightly formatted result or small edit still takes one model call.
@@ -218,7 +219,7 @@ export function withTaskFinding(request,session,turnNumber,step,firstFinding) {
   if (!stage) return request
   const text = stage === 'retry'
     ? '根据刚才的实际错误，在回复正文里向用户说清具体哪项工作受阻以及接下来怎样修正，然后继续执行。'
-    : '根据刚才的实际结果，有值得用户知道的新发现、已落地的改动或验证结果时，在回复正文里用自己的话说清具体对象和变化。若只是重复读取，直接继续操作。有最终结果就交付。省略重复计划、模型活动统计和无实质变化的播报。'
+    : '以工具的真实回执核对刚才的实际结果。有值得用户知道的新发现、已落地的改动或验证结果时，在回复正文里用自己的话说清具体对象和变化。若只是重复读取，直接继续操作。有最终结果就交付。省略重复计划、模型活动统计和无实质变化的播报。'
   return {...request,messages:[...(request.messages ?? []),{id:'progress-'+turnNumber+'-'+step,role:'user',
     source:{kind:'plugin',plugin:'dsh-research-task-runtime',form:'instructions'},content:[{type:'text',text}]}]}
 }
@@ -230,6 +231,7 @@ export function registerModelTaskReplies(ctx) {
     const turn = clientModeTurn(agent?.session)
     if (!turn || turn.appFactory) return request
     if (request.messages?.findLast(appTurnMessage)?.source.kind==='goal') {
+      if (step===1 && acceptsProgress(turn)) return {...request,system:(request.system || '')+'\n'+goalContinuationGuide}
       return step>1 && request.tools?.length && acceptsProgress(turn)
         ? withTaskFinding(request,agent.session,turnNumber,step,step===2) : request
     }

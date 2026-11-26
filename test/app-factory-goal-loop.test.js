@@ -91,9 +91,10 @@ it('completes a goal created after an app turn by saving and verifying the same 
           yield {type:'block-end',index:0,block:{type:'tool-call',id:'call-'+index,name,arguments:JSON.stringify(args)}}
           yield {type:'finish',reason:{kind:'tool-calls'}}
         }else{
+          const text=index===0?'Private reply before the goal.':index===2?'Saved the updated title. The preview still needs verification.':'Verified the title in the saved app.'
           yield {type:'block-start',index:0,blockType:'text'}
-          yield {type:'text-delta',index:0,text:'Finished this step.'}
-          yield {type:'block-end',index:0,block:{type:'text',text:'Finished this step.'}}
+          yield {type:'text-delta',index:0,text}
+          yield {type:'block-end',index:0,block:{type:'text',text}}
           yield {type:'finish',reason:{kind:'stop'}}
         }
       }
@@ -109,6 +110,10 @@ it('completes a goal created after an app turn by saving and verifying the same 
     expect(actions).toEqual(['save','observe'])
     expect(stages).toHaveLength(7)
     expect(stages.slice(1).every(req=>!JSON.stringify(req.messages).includes('earlier private text'))).toBe(true)
+    const resumed=stages[3].messages.find(message=>message.source?.kind==='goal')
+    expect(JSON.stringify(resumed)).toContain('Saved the updated title. The preview still needs verification.')
+    expect(JSON.stringify(stages[1].messages)).not.toContain('Private reply before the goal.')
+    expect(resumed.content.filter(block=>block.text?.includes('Saved the updated title.'))).toHaveLength(1)
     expect(agent.session.events.filter(e=>e.type==='tool/result').every(e=>!e.data.error)).toBe(true)
   }finally{remove();await ctx.fiber.dispose();await bridge.stop();projects.close();vi.unstubAllEnvs();await rm(root,{recursive:true,force:true})}
 })
