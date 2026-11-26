@@ -341,12 +341,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       title: '项目切换', section: '最近项目', align: 'start',
       actions: [
         factoryMenuItem(button('新建应用', startNewApp), 'add'),
-        factoryMenuItem(button('新建原型', startDraft), 'prototype'),
-        ...(project ? [factoryMenuItem(button('项目对话', () => {
-          const p = project
-          closeDialog()
-          if (p) showProjectConversations(anchor,p)
-        }), 'conversation')] : [])
+        factoryMenuItem(button('新建原型', startDraft), 'prototype')
       ],
       footer: factoryMenuItem(button('查看全部项目', openDirectory), 'project')
     })
