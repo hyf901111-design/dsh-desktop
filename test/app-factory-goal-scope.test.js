@@ -2,7 +2,25 @@ import {EventEmitter} from 'node:events'
 import {randomUUID} from 'node:crypto'
 import {expect,it} from 'vitest'
 import {registerAppFactory} from '../packages/dsh-research-task-runtime/app-factory.js'
-import {previousFactoryGoalReply} from '../packages/dsh-research-task-runtime/app-factory-goal.js'
+import {factoryConversationHistory,previousFactoryGoalReply} from '../packages/dsh-research-task-runtime/app-factory-goal.js'
+
+it('answers a human in the original app after hundreds of goal calls while retaining manual context and current tool pairs',()=>{
+  const human = id => ({id,role:'user',source:{kind:'user'},content:[{type:'text',text:id}]})
+  const goal = {role:'user',source:{kind:'goal'},content:[]}
+  const result = {role:'user',source:{kind:'tool'},content:[{type:'tool-result'}]}
+  const call = {role:'assistant',content:[{type:'tool-call',arguments:'old draft'}]}
+  const initial = human('product brief'), current = human('fix these three issues')
+  const prior = {id:'saved',role:'assistant',source:{model:'m',provider:'p',replayState:'internal'},content:[
+    {type:'reasoning',text:'private'},{type:'text',text:'已保存角色模型。'},{type:'tool-call',arguments:'inspect'}]}
+  const fresh = [current,call,result]
+  const long = [initial,call,result,...Array.from({length:220},()=>[goal,call,result]).flat(),prior,...fresh]
+  const projected=factoryConversationHistory(long,current)
+  expect(projected.slice(0,3)).toEqual([initial,call,result])
+  expect(projected.at(3)).toEqual({role:'assistant',id:'saved',source:{model:'m',provider:'p'},content:[{type:'text',text:'已保存角色模型。'}]})
+  expect(projected.slice(4)).toEqual(fresh)
+  expect(factoryConversationHistory(fresh,current)).toBe(fresh)
+  expect(factoryConversationHistory([initial,goal,call,result],goal)).toEqual([goal,call,result])
+})
 
 it('carries only public text across adjacent continuations of the same goal',()=>{
   const source={kind:'goal',goalId:'goal-a',revision:3,round:5}

@@ -15,6 +15,32 @@ export async function requestFactoryGoal(sessionId,signal) {
 }
 
 export const appTurnMessage=message=>message?.role==='user' && ['user','goal'].includes(message.source?.kind)
+
+// A manual reply after a long-running goal needs the outcome of that work.
+// Replaying every autonomous tool exchange also replays obsolete draft snapshots.
+export function factoryConversationHistory(messages, current) {
+  const boundary = messages.lastIndexOf(current)
+  if (current.source.kind === 'goal') return messages.slice(boundary)
+  if (boundary < 0 || !messages.slice(0, boundary).some(m => appTurnMessage(m) && m.source.kind === 'goal')) return messages
+  const history = []
+  let inGoal = false, lastPublic
+  for (const message of messages.slice(0, boundary)) {
+    if (appTurnMessage(message)) {
+      if (message.source.kind === 'goal') { inGoal = true; continue }
+      if (lastPublic) history.push(lastPublic)
+      inGoal = false
+      lastPublic = undefined
+    }
+    if (!inGoal) { history.push(message); continue }
+    if (message.role !== 'assistant') continue
+    const text = message.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim()
+    if (text) lastPublic = {role:'assistant', id:message.id,
+      source:{provider:message.source?.provider, model:message.source?.model}, content:[{type:'text',text}]}
+  }
+  if (lastPublic) history.push(lastPublic)
+  return history.concat(messages.slice(boundary))
+}
+
 function sameGoalObjective(previous, current, events) {
   if (previous.goalId !== current.goalId || previous.round !== current.round - 1) return false
   let revision = current.revision
