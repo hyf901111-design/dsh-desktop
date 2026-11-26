@@ -127,7 +127,7 @@ it('recovers one empty round with actionable guidance and ends repeated paid emp
  expect(retry.next.content[0].text).toContain('no visible reply or tool action')
  expect(retry.next.source.round).toBe(2)
  expect(blocked.next).toBeUndefined()
- expect(blocked.blocks).toEqual([{ref:{id:activeGoal.id,revision:2},reason:{code:'no-model-output',message:expect.stringContaining('连续 3 个自动轮次')}}])
+ expect(blocked.blocks).toEqual([{ref:{id:activeGoal.id,revision:2},reason:{code:'no-model-output',message:expect.stringContaining('从已保存的位置继续')}}])
 })
 
 it('handles an actual LlmError at the driver boundary and resumes only an empty, untouched admission',async()=>{

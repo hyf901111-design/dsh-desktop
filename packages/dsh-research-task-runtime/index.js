@@ -3592,16 +3592,18 @@ export function createSharedBoardExecutor(ctx) {
         const now = Date.now()
         const value = publicEventFromSessionEvent(event)
         if (event?.type === 'assistant/chunk') progress.lastActivityAt = now
-        if (value?.type === 'assistant-delta') {
+        if (event?.type === 'llm/retry') {
+          progress.lastActivityAt = now
+        } else if (value?.type === 'assistant-delta') {
           progress.outputChars += value.text.length
+          const newStep = !outputPrefix
           outputPrefix = (outputPrefix + value.text).slice(0, 600)
-          const building = /\{\s*"(?:version|type|title)"|<html|```/i.test(outputPrefix)
+          const building = /^\s*[{<`]|\{\s*"(?:version|type|title)"|<html|```/i.test(outputPrefix)
           const previous = progress.events.at(-1)
-          if (request.kind === 'board' && !building) {
-            if (previous?.type === 'assistant-delta') { previous.text=(previous.text+value.text).slice(-6000);previous.at=now }
+          if ((request.kind === 'board' || request.kind === 'qa') && !building) {
+            if (!newStep && previous?.type === 'assistant-delta') { previous.text=(previous.text+value.text).slice(-6000);previous.at=now }
             else progress.events.push({seq:++progressSeq,at:now,type:'assistant-delta',text:value.text.slice(-6000)})
-          } else if (!previous || previous.type !== 'assistant-delta' || previous.text !== (building ? '{"type":"component"}' : '正在整理已取得的信息'))
-            progress.events.push({ seq: ++progressSeq, at: now, type: 'assistant-delta', text: building ? '{"type":"component"}' : '正在整理已取得的信息' })
+          }
         } else if (value) {
           progress.lastActivityAt = now
           progress.events.push({ ...value, seq: ++progressSeq, at: now })

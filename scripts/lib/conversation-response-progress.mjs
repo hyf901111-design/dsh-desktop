@@ -88,11 +88,17 @@ const sharedChanges=[
  ['const body=continued.filter(e=>!reports.includes(e)&&!tails.includes(e))','const body=continued.filter(e=>!reports.includes(e)&&!tails.includes(e))\n  const eworkSharedResponseProgress=useConversationResponseProgress(body,runningTurn,timeline,running,nativeProps.sessionId+":"+task?.taskId,nativeProps.useSession)'],
  ['activityNodes: entry.nodeKeys.map(key => nodeStore.get(key)).filter(Boolean),','activityNodes: entry.nodeKeys.map(key => nodeStore.get(key)).filter(Boolean), responseTiming:eworkSharedResponseProgress.get(entry.key),']
 ]
+export function transformSharedResponseProgress(source,inverse=false){
+ return scoped(source,'function SharedResearchRequest(',body=>{
+  for(const [before,after] of inverse?[...sharedChanges].reverse():sharedChanges)body=exact(body,inverse?after:before,inverse?before:after)
+  return body
+ })
+}
 function transform(source,inverse,legacy=false,previous=false){
  const apply=pairs=>body=>{for(const [before,after]of inverse?[...pairs].reverse():pairs)body=exact(body,inverse?after:before,inverse?before:after);return body}
  source=scoped(source,'const ExecutionStatusGroup =',apply(legacy?previousExecutionChanges.map(([before,after])=>[before,after.replace('\"data-response-progress\": responseTiming?.visible===false ? \"stage\" : \"total\",','\"data-response-progress\": \"\",')]):previous?previousExecutionChanges:executionChanges))
  source=scoped(source,'function ChatView(',apply(chatChanges))
- if(source.includes('function SharedResearchRequest('))source=scoped(source,'function SharedResearchRequest(',apply(sharedChanges))
+ if(source.includes('function SharedResearchRequest('))source=transformSharedResponseProgress(source,inverse)
  return source
 }
 export function stripConversationResponseProgress(source){

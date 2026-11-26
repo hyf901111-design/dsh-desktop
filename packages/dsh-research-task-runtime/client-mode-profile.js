@@ -67,7 +67,7 @@ export function clientModeTurn(session) {
   // Committing an inbox claim can reconstruct the same human message.
   const previous = state.parsedMessage
   state.parsedMessage = message
-  if (['spreadsheet','presentation'].includes(message?.source?.clientMode) && message?.id && message.id === previous?.id && message.source?.clientMode === previous?.source?.clientMode &&
+  if ((['spreadsheet','presentation'].includes(message?.source?.clientMode) || appFactoryTurnId(message)) && message?.id && message.id === previous?.id && message.source?.clientMode === previous?.source?.clientMode &&
       JSON.stringify(message.content) === JSON.stringify(previous.content)) return state.profile
   state.profile = undefined
   if (!Object.hasOwn(modes, message?.source?.clientMode)) return
@@ -229,7 +229,7 @@ function basisPointChange(text) {
 
 export function modeProfilePrompt(turn) {
   return '【本轮应用】' + modes[turn.mode] +
-    ' 当前界面只说明此刻能协作的对象，每种模式都能自由问答。普通问题直接作答。已给齐数据且只问一项换算时，按本轮所问对象和区间答完即止。用户要求回顾、核对或延续此前工作时才补充相关历史读数。短任务可直接处理。复杂任务先用自己的话回应具体目标，再执行并根据新发现回报进展。宿主已提供当前模式和工具协议，直接读取用户指定的对象或执行明确操作，无需先探测界面、环境、源码或目录。只在用户要求改变内容时修改，依据真实回执说明完成状态。' +
+    ' 当前界面只说明此刻能协作的对象，每种模式都能自由问答。普通问题直接作答。已给齐数据且只问一项换算时，按本轮所问对象和区间答完即止。用户要求回顾、核对或延续此前工作时才补充相关历史读数。短任务或指定格式直接交付。复杂任务先用自己的话点明正在处理的具体对象与动作，再动手。有了新的事实、改动或验证结果，就在回复正文里告诉用户它对这项工作意味着什么，随后继续执行。只报告有实质变化的进展；省略接收确认、重复计划、模型更新统计与轮次。宿主已提供当前模式和工具协议，直接读取用户指定的对象或执行明确操作，无需先探测界面、环境、源码或目录。只在用户要求改变内容时修改，依据真实回执说明完成状态。' +
     (turn.offlineShared ? '\n用户指定了离线且目标为他人共享文件。当前共享目录需要联网；如实说明该范围无法离线核实。' : '') +
     (turn.localSearch ? '\n请先用 client_action 执行 knowledge.local.search，将用户指定的标题或检索词原样作为 query，只要首条时传 limit=1。仅用成功回执中的 count 和 documents 回答匹配情况。工具报错时说明实际错误。' : '') +
     basisPointChange(turn.text)

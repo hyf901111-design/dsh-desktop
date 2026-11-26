@@ -31,20 +31,30 @@ export function conversationGoalProgress(flow, nodeStore, runningTurn) {
   for(const row of executions)for(const key of row.nodeKeys){
    const node=records.get(key)
    if(node&&(node.kind==='context'?node.data?.source?.kind==='skill-invocation':
-     node.kind==='assistant-step'?publicBlock(node.data?.blocks):true))details.add(key)
+     node.kind!=='assistant-step'))details.add(key)
   }
   return {id:goal.goalId,round:goal.round,turn,rows,visible,details:[...details],header:executions.find(row=>row.running)||executions[0]}
  }
  function emit(rounds) {
   if(!rounds.length)return
-  const last=rounds.at(-1),show=last.turn===runningTurn||rounds.some(round=>round.details.length)
-  const groups=rounds.filter(round=>round.details.length).map(({turn,round,details})=>({turn,round,keys:details}))
-  const header=show?{...last.header,responseHistory:true,running:last.turn===runningTurn,
-   nodeKeys:[...new Set(groups.flatMap(group=>group.keys))],goalRound:last.round,firstGoalRound:rounds[0].round,goalGroups:groups}:null
+  const last=rounds.at(-1)
+  if(last.visible){
+   // Keep intermediate actions on their own side of each public message.
+   const actions=new Set(last.details)
+   for(const row of last.rows){
+    if(!isExecution(row)){if(row.kind!=='node'||!goalContext(row.key))result.push(row);continue}
+    const keys=row.nodeKeys.filter(key=>actions.has(key))
+    if(keys.length)result.push({...row,nodeKeys:[...new Set(keys)],goalRound:last.round})
+   }
+   return
+  }
+  const show=last.turn===runningTurn||rounds.some(round=>round.details.length)
+  const header=show?{...last.header,running:last.turn===runningTurn,
+   nodeKeys:[...new Set(rounds.flatMap(round=>round.details))],goalRound:last.round}:null
   for(const round of rounds)for(const row of round.rows) {
    if(!isExecution(row)){
     const node=row.kind==='node'&&nodeStore.get(row.key)
-    if(node?.kind!=='turn-tail'||node.data?.closing||round.visible)result.push(row)
+    if(!goalContext(row.key)&&(node?.kind!=='turn-tail'||node.data?.closing||round.visible))result.push(row)
    }
    else if(header&&round===last&&row===last.header)result.push(header)
   }

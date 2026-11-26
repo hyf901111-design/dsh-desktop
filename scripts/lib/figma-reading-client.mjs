@@ -76,7 +76,36 @@ function OdysseyTaskSheet({children,onClose}) {
   }),document.body);
 }
 `;
+// Portal layout can settle after submission. Let the reader take over any
+// already-scheduled follow before the browser delivers the resulting scroll.
+export function patchComposerSubmissionScroll(source) {
+ const anchor='function followComposerSubmission(target) {',start=source.indexOf(anchor)
+ const end=source.indexOf('\n\t\t}',start)+4
+ if(start<0||end<=start)throw Error('Figma reading anchor drifted: composer submission')
+ let follow=source.slice(start,end)
+ follow=exact(follow,'const host = scrollports[0];',`const host = scrollports[0];
+            const reader = new AbortController();
+            const options = { capture: true, passive: true, signal: reader.signal };
+            const stop = () => reader.abort();
+            host.addEventListener("wheel", event => { if (!event.ctrlKey && event.deltaY < 0) stop(); }, options);
+            host.addEventListener("pointerdown", stop, options);
+            host.addEventListener("keydown", event => {
+                if (["PageUp", "Home", "ArrowUp"].includes(event.key) && !event.target?.closest?.("input,textarea,[contenteditable]")) stop();
+            }, options);`)
+ follow=exact(follow,'const settle = () => {','const settle = () => {\n                if (reader.signal.aborted || !host.isConnected) return;')
+ follow=exact(follow,'scheduleComposerBottomSettles(settle, requestAnimationFrame, setTimeout);',`let pending = 0;
+            const scheduleDelay = (callback, delay) => {
+                pending++;
+                setTimeout(() => {
+                    callback();
+                    if (--pending === 0) stop();
+                }, delay);
+            };
+            scheduleComposerBottomSettles(settle, requestAnimationFrame, scheduleDelay);`)
+ return source.slice(0,start)+follow+source.slice(end)
+}
 export function patchFigmaReadingConversation(source) {
+  source=patchComposerSubmissionScroll(source);
   source=exact(source,
     'if (destination === null || composerPortalHost.parentElement === destination) return;',
     'if (destination === null || !destination.isConnected) { composerPortalHost.remove(); publishComposerHeight(0); return; }\n\t\t\t\tif (composerPortalHost.parentElement === destination) return;');

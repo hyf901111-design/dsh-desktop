@@ -4,7 +4,7 @@ import {createRequire} from 'node:module'
 import {gunzipSync} from 'node:zlib'
 // Strict installation bytes must use Node's untransformed function source.
 const require=createRequire(import.meta.url)
-const {conversationLiveActivity,patchConversationLiveActivity,stripConversationLiveActivity,workbenchConversationUpdate}=require('../scripts/lib/conversation-live-activity.mjs')
+const {conversationLiveActivity,patchConversationLiveActivity,stripConversationLiveActivity}=require('../scripts/lib/conversation-live-activity.mjs')
 const {conversationActivityRecords,conversationToolFailureLabel,transformWorkbenchConversationPresentation}=require('../scripts/lib/conversation-status-presentation.mjs')
 const tool=(name,done=false,turn=2)=>({kind:'tool-call',location:{turn:{turn}},data:{root:done?{kind:'tool-call',call:{name}}:{name}}})
 const activity=(nodes=[],rest={})=>conversationLiveActivity({running:true,runningTurn:2,order:nodes.map((_,i)=>i),nodeStore:new Map(nodes.map((n,i)=>[i,n])),labelForNode:n=>'Working: '+n.data.root.name,...rest})
@@ -14,15 +14,22 @@ it('installs one reversible activity footer on both native conversation hosts',a
  expect(next.match(/react.createElement\(ConversationLiveActivity,/g)).toHaveLength(2)
  expect(()=>stripConversationLiveActivity(next.replace('2.4s linear infinite','1s linear infinite'))).toThrow(/drifted/)
 })
+function legacyLiveHooks(current,workbench) {
+ const text='(0, react_jsx_runtime.jsx)("span", {\n\t\t\t\t\t\tclassName: ChatView_module_css_default.executionText,'
+ const stamp='entry.running && liveActivity && react.createElement("span",{"data-chat-progress-evidence":"","aria-live":"off"},conversationReceiptTiming(liveActivity,now,document.documentElement.dataset.odysseyLocale==="en")), '
+ const base=transformWorkbenchConversationPresentation(current,true,false).replace(text,stamp+text)
+ return workbench?transformWorkbenchConversationPresentation(base):base
+}
 it('upgrades the exact installed calendar classifier and rejects changes elsewhere in the same layer',async()=>{
  const source=await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
  const current=patchConversationLiveActivity(source)
- const block=current.match(/\/\* ework:conversation-live-activity:v\d+ \*\/[\s\S]*?\/\* ework:conversation-live-activity:end \*\/\n/u)[0]
+ const legacy=legacyLiveHooks(current,true)
+ const block=legacy.match(/\/\* ework:conversation-live-activity:v\d+ \*\/[\s\S]*?\/\* ework:conversation-live-activity:end \*\/\n/u)[0]
  for (const version of ['v9','v10']) {
   const prior=gunzipSync(await readFile(`test/fixtures/conversation-live-activity-${version}-before-calendar.txt.gz`)).toString('utf8')
   expect(prior).not.toBe(block)
-  expect(patchConversationLiveActivity(current.replace(block,prior))).toBe(current)
-  expect(()=>stripConversationLiveActivity(current.replace(block,prior.replace('2.4s linear infinite','1s linear infinite')))).toThrow('definition drifted')
+  expect(patchConversationLiveActivity(legacy.replace(block,prior))).toBe(current)
+  expect(()=>stripConversationLiveActivity(legacy.replace(block,prior.replace('2.4s linear infinite','1s linear infinite')))).toThrow('definition drifted')
  }
 })
 it('shows immediate preparation and never mistakes old completed tools for current work',()=>{
@@ -57,18 +64,15 @@ it('retains honest note and canvas activity when those owners run without a pare
 it('upgrades the exact installed v2 status layer while rejecting a changed historical definition',async()=>{
  const source=await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'),next=patchConversationLiveActivity(source)
  const frozen=JSON.parse(await readFile('test/fixtures/conversation-live-activity-v2.json','utf8')).definition
- const compatible=transformWorkbenchConversationPresentation(next,true)
- const start=compatible.indexOf('/* ework:conversation-live-activity:v12 */'),end=compatible.indexOf('/* ework:conversation-live-activity:end */',start)+'/* ework:conversation-live-activity:end */'.length+1
+ const compatible=legacyLiveHooks(next,false)
+ const start=compatible.indexOf('/* ework:conversation-live-activity:v13 */'),end=compatible.indexOf('/* ework:conversation-live-activity:end */',start)+'/* ework:conversation-live-activity:end */'.length+1
  const previous=compatible.slice(0,start)+frozen+compatible.slice(end)
  expect(patchConversationLiveActivity(previous)).toBe(next)
  expect(()=>patchConversationLiveActivity(previous.replace('2.4s linear infinite','1s linear infinite'))).toThrow('definition drifted')
 })
 
-const request='请创建一个工作台，包含行情与公告'
-const user=(text=request,turn=4,kind='user')=>({key:'prompt',kind,location:{turn:{turn}},data:{content:[{type:'text',text}],source:{kind:'user',clientMode:'research'}}})
 const result=(key,name,root={},turn=4)=>({key,kind:'tool-call',location:{turn:{turn}},data:{root:{kind:'tool-result',call:{name,argsRaw:'{}'},...root}}})
-const update=(nodes,props={})=>workbenchConversationUpdate({running:true,runningTurn:4,openState:'open',order:nodes.map(n=>n.key),nodeStore:new Map(nodes.map(n=>[n.key,n])),flow:nodes.map(n=>({kind:'node',key:n.key})),readText:parts=>parts.map(part=>part.text).join(''),...props})
-const pending=(props={})=>({kind:'native-submitted-user',key:'submitted:r1',submission:{mode:'queue',initialImmediate:true,accepted:true,content:user().data.content,...props}})
+const pending=(props={})=>({kind:'native-submitted-user',key:'submitted:r1',submission:{mode:'queue',initialImmediate:true,accepted:true,content:[{type:'text',text:'核对资料'}],...props}})
 
 it('distinguishes transport from host acknowledgement until the real run starts',()=>{
  const options={running:false,runningTurn:null}
@@ -76,35 +80,6 @@ it('distinguishes transport from host acknowledgement until the real run starts'
  expect(activity([],{...options,flow:[pending({accepted:false})]})).toMatchObject({kind:'sending'})
  for(const state of [{initialImmediate:false},{mode:'steer'},{admitted:true}])
   expect(activity([],{...options,flow:[pending(state)]})).toBeNull()
- expect(update([],{...options,flow:[pending()]})).toBeNull()
-})
-
-it('reports actual source observations and verified plan acceptance without leaking payloads',()=>{
- const search=result('s','web_search'),old=result('old','web_fetch',{isError:true},3)
- const failure=result('failure','web_fetch',{isError:true,call:{name:'web_fetch',argsRaw:'{"url":"https://example.com?secret=123"}'}})
- const fetch=result('fetch','web_fetch',{meta:{statusCode:200,truncated:false},content:[{type:'text',text:'Fetched https://example.com/private (HTTP 200)\n\nactual source content'}]})
- const truncated=result('truncated','web_fetch',{meta:{statusCode:200,truncated:true},content:fetch.data.root.content})
- const plan=result('plan','research_workbench_create',{content:[{type:'text',text:'{"status":"accepted","planId":"id-1","panels":["private name","other"]}'}]})
- expect(update([user(),search,old])).toMatchObject({kind:'checked'})
- expect(update([user(),search,failure])).toMatchObject({kind:'sources',text:expect.stringMatching(/未能读取/)})
- expect(update([user(),fetch,truncated])).toMatchObject({kind:'sources',text:expect.stringMatching(/读取部分.*不完整/)})
- expect(update([user(),fetch])).toMatchObject({kind:'sources',text:expect.stringMatching(/已读取/)})
- expect(update([user(),{...tool('research_workbench_create',false,4),key:'creating-plan'}])).toMatchObject({kind:'submitting'})
- expect(update([user(),plan])).toMatchObject({kind:'submitted',text:expect.stringMatching(/已受理.*2 个组件/)})
- expect(update([user(),plan],{running:false,settledTurn:4})).toMatchObject({kind:'submitted'})
- expect(update([user(),plan],{running:false,settledTurn:5})).toBeNull()
- expect(update([user(),search],{running:false,settledTurn:4})).toBeNull()
- expect(update([user(),{...plan,data:{root:{...plan.data.root,isError:true}}}])).toMatchObject({kind:'plan-failed'})
- expect(update([user(),{...plan,data:{root:{...plan.data.root,content:[]}}}])).toBeNull()
- expect(JSON.stringify(update([user(),search,failure,fetch,plan]))).not.toMatch(/https|secret|private|id-1/)
-})
-
-it('distinguishes data queries from discovery calls and avoids a success claim for empty rows',()=>{
- const data=(operation,records)=>result('data','public_data_query',{call:{name:'public_data_query',argsRaw:JSON.stringify({operation})},content:[{type:'text',text:JSON.stringify({records})}]})
- expect(update([user(),data('catalog',[{value:1}])])).toMatchObject({kind:'checked'})
- expect(update([user(),data('query',[])])).toMatchObject({kind:'sources',text:expect.stringMatching(/未能读取/)})
- expect(update([user(),data('query',[{value:123456}])],{english:true})).toMatchObject({kind:'sources',text:expect.stringMatching(/Some source material was retrieved/)})
- expect(update([user(),data('query',[{value:123456}])]).text).not.toContain('123456')
 })
 
 it('groups adjacent webpage read failures and preserves each original activity record',()=>{
@@ -116,24 +91,11 @@ it('groups adjacent webpage read failures and preserves each original activity r
 })
 
 
-it.each(['conversation','research','spreadsheet','presentation','notes','image','knowledge','browser','trajectory'])('never fabricates a %s opening before the actual answer',mode=>{
- const message=user('生成一个期货衍生品研究工作台')
- message.data.source.clientMode=mode
- const step={key:'answer',kind:'assistant-step',location:{turn:{turn:4}},data:{blocks:[{kind:'reasoning',text:'private'}]}}
- expect(update([message])).toBeNull()
- expect(update([message,step])).toBeNull()
- step.data.blocks.push({kind:'text',text:'从时间看，'})
- expect(update([message,step])).toBeNull()
-})
-
 it('classifies invisible tool output from the live step without displaying partial arguments or private model data',()=>{
  const fresh=Date.now(),start=fresh-101000
  const stream={status:'running',lastActivityAt:fresh,blocks:[{kind:'reasoning',text:'private calculation'},{kind:'tool-call',name:'app_factory',argsRaw:'{"op":"save","html":"private filename'}]}
  const step={step:2,start:{time:start},data:new Map([['assistant-step',stream]])},timeline={turns:new Map([[2,{status:'open',steps:[step]}]])}
  expect(activity([],{timeline})).toEqual({kind:'preparing-tool',label:'正在生成应用草稿…',lastEventAt:fresh,startedAt:start})
- const {conversationReceiptTiming}=require('../scripts/lib/conversation-turn-receipt.mjs')
- expect(conversationReceiptTiming(activity([],{timeline}),fresh,false)).toBe('最近 15 秒内收到模型更新')
- expect(conversationReceiptTiming(activity([],{timeline}),fresh+101000,true)).toBe('Last update 1m 41s ago')
  step.data.clear()
  expect(activity([],{timeline})).toMatchObject({kind:'model-wait',lastEventAt:start})
  const action=(name,args)=>({kind:'tool-call',location:{turn:{turn:2},step:{step:2}},data:{root:{name,argsRaw:JSON.stringify(args),time:fresh}}})

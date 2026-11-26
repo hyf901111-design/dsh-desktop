@@ -5,7 +5,7 @@ export function conversationPublicReplies(order, nodeStore, closingSeqByTurn, pr
   const node=nodeStore.get(key),turn=conversationNodeTurn(node),closing=closingSeqByTurn.get(turn)
   if(node?.kind!=='assistant-step'||turn===null||typeof closing==='number'&&node.data?.finalNode?.seq===closing)continue
   // Public text is distinct from model reasoning. Show it as soon as it streams.
-  if(assistantStepText(node))result.add(key)
+  if(assistantStepText(node)||node.data?.blocks?.some(block=>block.kind==='image'))result.add(key)
  }
  return result
 }
@@ -79,7 +79,6 @@ body [data-conversation-activity-details]{display:flex;flex-direction:column;gap
 :is([data-activity-record],[data-activity-read-failures])[data-error]>summary{color:var(--dsw-alias-state-error-primary)}
 :is([data-activity-record],[data-activity-read-failures])[open]>summary{margin-bottom:6px}
 [data-activity-read-failures]>[data-activity-record]{margin-inline-start:21px}
-[data-workbench-conversation-progress]{margin:0;color:var(--dsw-alias-label-tertiary,#80858e);font-size:13px;line-height:20px;overflow-wrap:anywhere}
 [data-conversation-live-activity]{min-height:24px;padding:4px 0 12px;color:var(--dsw-alias-label-tertiary,#80858e);font-size:13px;line-height:20px}
 [data-conversation-live-activity]:not([data-conversation-live-activity=waiting])>span,
 [data-response-progress][data-state=running]:not([data-activity-kind=waiting])>.Md3f7G_executionTrigger>.Md3f7G_executionText{background-image:linear-gradient(100deg,var(--dsw-alias-label-tertiary,#80858e) 25%,var(--dsw-alias-label-primary,#eee) 48%,var(--dsw-alias-label-tertiary,#80858e) 70%);background-size:250% 100%;background-clip:text;-webkit-background-clip:text;color:transparent;animation:ework-status-shimmer 2.4s linear infinite}
@@ -152,8 +151,9 @@ const workbenchChanges=[
  ['nativeSubmittedFlow.flatMap((entry) => {','workbenchConversationFlow(nativeSubmittedFlow,{running,runningTurn:runningTurn?.turn,openState,order,nodeStore,timeline,enabled:!subagent}).flatMap((entry) => {if(entry.kind==="workbench-conversation-progress")return react.createElement(WorkbenchConversationUpdate,{key:entry.key,update:entry.update});']
 ]
 
-export function transformWorkbenchConversationPresentation(source,inverse=false){
- for(const [before,after] of inverse?[...workbenchChanges].reverse():workbenchChanges){
+export function transformWorkbenchConversationPresentation(source,inverse=false,legacyNarrative=true){
+ const pairs=legacyNarrative?workbenchChanges:workbenchChanges.slice(0,-1)
+ for(const [before,after] of inverse?[...pairs].reverse():pairs){
   const from=inverse?after:before,to=inverse?before:after
   if(source.split(from).length!==2)throw Error('Workbench conversation status anchor drifted: '+from.slice(0,80))
   source=source.replace(from,to)

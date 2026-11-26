@@ -3,6 +3,7 @@ import {EventEmitter} from 'node:events'
 import {readFile} from 'node:fs/promises'
 import {expect,it,vi} from 'vitest'
 import {registerAppFactory} from '../packages/dsh-research-task-runtime/app-factory.js'
+import {registerFirstResponseEffort} from '../packages/dsh-research-task-runtime/first-response-effort.js'
 import {importStaticApp} from '../packages/dsh-research-task-runtime/app-factory-import.js'
 import {appFactoryRepositories,readAppRepository} from '../packages/dsh-research-task-runtime/app-factory-repository.js'
 import {generateAppFactoryIcon} from '../packages/dsh-research-task-runtime/app-factory-icon.js'
@@ -57,6 +58,44 @@ async function openTurn(factory, input, acknowledge) {
  const request=await factory.handlers['agent/request-context']({agent},async()=>({messages:[message],tools:[{name:'bash'},{name:'app_factory'}]}))
  return {request,exec:{agent,signal:abort()},session,res}
 }
+
+it('streams the selected model’s app opening, restores the bound draft and asks for a finding only after a real receipt',async()=>{
+ const factory=setup(), prompt='创建一个器材借用应用，先做登记再按到期日提醒。'
+ const draft='<main>已有的内部草稿</main>', input=enter({prompt,context:{...enter().context,html:draft}})
+ try {
+   const res=response()
+   await factory.rpc(input,res)
+   const id=res.writeHead.mock.calls[0][1]['x-app-turn']
+   const message={role:'user',id:'borrower',source:{kind:'user',clientMode:'conversation'},content:[{type:'text',text:prompt+'\n<odyssey-app-turn id="'+id+'"/>'}]}
+   const events=[{type:'turn/start',time:Date.now(),data:{turn:1}},{type:'user/message',data:message}]
+   const agent={session:{id:input.sessionId,header:{},events}}
+   const original={provider:'selected',model:'selected',messages:[message],tools:[{name:'app_factory'},{name:'bash'}]}
+   let configure
+   registerFirstResponseEffort({on:(_name,hook)=>{configure=hook}})
+   await configure({agent,step:1,supportsTaskOpening:true},async()=>original)
+   const wire=(step,messages)=>factory.handlers['agent/request-context']({agent,turn:1,step},async()=>({...original,messages}))
+   const first=await wire(1,[message])
+   expect(first[Symbol.for('ework.model-task-opening')]).toBe(true)
+   expect(first.messages[0].content).toEqual([{type:'text',text:prompt}])
+   expect(first.tools).toEqual([])
+   const spoken={role:'assistant',content:[{type:'text',text:'我先把借用人和到期日连到同一条登记记录。'}]}
+   events.push({type:'assistant/message',time:Date.now(),data:{turn:1,message:spoken}})
+   const execution=await wire(2,[message,spoken])
+   expect(execution.tools.map(t=>t.name)).toEqual(['app_factory'])
+   expect(execution.messages.at(-1).source.kind).toBe('plugin')
+   expect(JSON.stringify(execution.messages)).toContain(draft)
+   expect(JSON.stringify(execution.messages)).not.toContain('odyssey-app-turn')
+   const receipt={role:'user',source:{kind:'tool'},content:[{type:'tool-result',isError:false,content:[{type:'text',text:'已保存借用清单'}]}]}
+   events.push({type:'tool/result',time:Date.now(),data:{turn:1,message:receipt}})
+   const found=await wire(3,[message,spoken,receipt])
+   expect(found.messages.at(-2)).toBe(receipt)
+   expect(found.messages.at(-1).source.form).toBe('instructions')
+   expect(found.messages.at(-1).content[0].text).toContain('回复正文')
+   events.push({type:'assistant/message',time:Date.now(),data:{turn:1,message:spoken}})
+   const quiet=await wire(4,[message,spoken,receipt,spoken])
+   expect(quiet.messages.at(-1)).toBe(spoken)
+ } finally {factory.dispose()}
+})
 
 it('reuses a confirmed repository build on automatic continuation and lets a superseding user message take over',async()=>{
  const factory=setup(), deployed=[]

@@ -345,20 +345,21 @@ it('locks while connecting, releases on a rejected admission and accepts a fresh
   }finally{await close()}
 },15000)
 
-it('reports 101 seconds of silence, real reasoning/retry/tool events and clears the clock on cancel',async()=>{
+it('keeps a quiet wait through silence and shows real retry and tool errors until cancellation',async()=>{
  const {page,start,close,errors}=await fixture()
  try{
   await page.clock.install()
   const turn=await start('创建一个测试用的行程应用')
-  const layer=page.locator('.af-generation'),time=layer.locator('.af-generation-timing')
+  const layer=page.locator('.af-generation')
   await layer.getByText('请求已收到，等待模型输出').waitFor()
   await page.clock.fastForward(101000)
-  await expect.poll(()=>time.textContent()).toMatch(/已用时 1 分 4[12] 秒.*上次更新距今 1 分 4[12] 秒/)
+  const waiting=await layer.innerText()
+  expect(waiting).toContain('请求已收到，等待模型输出')
+  expect(waiting).not.toMatch(/用时|上次更新|模型更新/)
   if(process.env.APP_FACTORY_GENERATION_SCREENSHOTS)await layer.screenshot({path:process.env.APP_FACTORY_GENERATION_SCREENSHOTS+'/app-wait-101s.png'})
   turn.chunk({type:'reasoning-delta',index:0,text:'private computation'})
   await layer.getByText('模型正在推理').waitFor()
-  expect(await time.textContent()).toContain('已收到 1 次模型更新')
-  expect(await time.textContent()).not.toContain('上次更新')
+  expect(await layer.innerText()).not.toMatch(/模型更新|上次更新/)
   expect(await layer.innerText()).not.toContain('private computation')
   turn.event('llm/retry')
   await layer.getByText('等待重试模型连接').waitFor()

@@ -37,11 +37,32 @@ export async function goalReplay(runtime:any, register:any, publish:(state:any)=
   return {result:{ok:true,value:{events:ledger.slice(start,end).map(event=>({event})),hasMore:start>0}}}
  }}},{},{events:definitions,views}).manager.get('goal-replay')
  await session.open()
- const display=()=>{const snapshot=session.getSnapshot();publish({...snapshot,running:true})}
+ const display=()=>{const snapshot=session.getSnapshot();publish({...snapshot,running:snapshot.chat.timeline.turns.get(14)?.status==='open'})}
+ session.subscribe(display)
  display()
  return {
   older:async()=>{await session.loadOlder();display()},
   resync:async()=>{await session.resync();display()},
+  progress:(phase:string)=>{
+   // Feed actual live session events, then reopen the same durable history.
+   const start=ledger.length, turn=14
+   if(phase==='first'){
+    event('assistant/chunk',{turn,step:1,chunk:{type:'text-delta',index:1,text:'先核对原始表格'}})
+   }else if(phase==='tool'){
+    event('assistant/message',{turn,step:1,message:{id:'goal-progress-first',role:'assistant',content:[
+     {type:'reasoning',text:'private goal reasoning'},{type:'text',text:'先核对原始表格。'},
+     {type:'tool-call',id:'tool-round-14',name:'read_file',arguments:'{}'}]}},'append')
+    result(turn,false)
+    event('step/end',{turn,step:1});event('step/start',{turn,step:2})
+   }else if(phase==='next'){
+    event('assistant/chunk',{turn,step:2,chunk:{type:'text-delta',index:0,text:'原表中有两处金额'}})
+   }else if(phase==='finish'){
+    event('assistant/message',{turn,step:2,message:{id:'goal-progress-last',role:'assistant',content:[{type:'text',text:'原表中有两处金额不同。'}]}},'append')
+    event('step/end',{turn,step:2});event('turn/end',{turn,reason:{kind:'completed'}})
+   }
+   for(const frame of ledger.slice(start))session.acceptLiveEvent(frame)
+   display()
+  },
   histories,snapshot:()=>session.getSnapshot()
  }
 }
