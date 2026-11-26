@@ -182,10 +182,14 @@ export function patchResidentConversationClient(input) {
 
 export function patchResidentConversationMenu(source) {
   const marker='/* ework:resident-new-chat-menu */'
-  if(source.includes(marker)) return source
   const start=source.indexOf('function TabBar(props) {'),end=source.indexOf('\n\t\t//#endregion',start)
   if(start<0||end<0) throw Error('Resident conversation tab menu missing')
   let bar=source.slice(start,end)
+  const menuIcon='icon:researchTabIcon(residentChat,react_jsx_runtime.jsx)'
+  if(bar.includes(marker)) {
+    if(bar.includes(menuIcon)) return source
+    return source.slice(0,start)+replaceOne(bar,'icon:getTabIcon(residentChat)',menuIcon)+source.slice(end)
+  }
   const anchor="const residentChat = tabs.find(tab => tab.id === 'sherlock-research-conversation');"
   bar=replaceOne(bar,anchor,anchor+`
     ${marker}
@@ -195,7 +199,7 @@ export function patchResidentConversationMenu(source) {
     },()=>document.body.dataset.eworkResidentChatMode,()=>undefined);
     const canStartResident=!!residentChat&&!!residentMode;`)
   const opts='items: newTabOptions.map((option) => ({'
-  bar=replaceOne(bar,opts,`items:(canStartResident?[{id:'sherlock-new-resident-conversation',label:systemEnglish?'New chat':'新对话',icon:getTabIcon(residentChat)},...newTabOptions]:newTabOptions).map((option) => ({`)
+  bar=replaceOne(bar,opts,`items:(canStartResident?[{id:'sherlock-new-resident-conversation',label:systemEnglish?'New chat':'新对话',${menuIcon}},...newTabOptions]:newTabOptions).map((option) => ({`)
   bar=replaceOne(bar,'onNewTab(id);',`if(id==='sherlock-new-resident-conversation'&&canStartResident){
     onActivate(residentChat.id);
     document.dispatchEvent(new CustomEvent('sherlock:resident-new-chat',{cancelable:true}));
