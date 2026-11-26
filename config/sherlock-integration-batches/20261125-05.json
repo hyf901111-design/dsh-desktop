@@ -11,46 +11,55 @@
         "schemaVersion": 1,
         "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "174720ad0e7f10a9667d76f01e866870a6d24e1a",
-        "tipCommit": "1358b28fc7daab396cd473cb49efa0b5591e0fd4",
+        "baseCommit": "1358b28fc7daab396cd473cb49efa0b5591e0fd4",
+        "tipCommit": "bba4f6b81cc8195678de1a62d7ee8d021745e6be",
         "commits": [
           {
-            "commit": "1358b28fc7daab396cd473cb49efa0b5591e0fd4",
+            "commit": "48c4ea07a9f39fd0ab3df6855f75b605510acea0",
             "parents": [
-              "174720ad0e7f10a9667d76f01e866870a6d24e1a"
+              "1358b28fc7daab396cd473cb49efa0b5591e0fd4"
             ],
-            "subject": "按图标主题复用首页实心底稿生成定制细节"
+            "subject": "加粗创建新应用加号并保持首页按钮尺寸"
+          },
+          {
+            "commit": "35df6f33c0afe4853f5518c12f1b29cf2457d7f9",
+            "parents": [
+              "48c4ea07a9f39fd0ab3df6855f75b605510acea0"
+            ],
+            "subject": "统一右侧新对话菜单与文件菜单图标的描边"
+          },
+          {
+            "commit": "bba4f6b81cc8195678de1a62d7ee8d021745e6be",
+            "parents": [
+              "35df6f33c0afe4853f5518c12f1b29cf2457d7f9"
+            ],
+            "subject": "让创建新应用的右侧欢迎页完整显示并消除空列表滚动"
           }
         ],
         "files": [
           {
-            "status": "A",
-            "path": "packages/dsh-research-task-runtime/app-factory-icon-subjects.d.ts"
-          },
-          {
-            "status": "C062",
-            "path": "packages/dsh-research-task-runtime/app-factory-icon-subjects.js",
-            "previousPath": "src/preload/app-factory/icon-library.ts"
+            "status": "M",
+            "path": "scripts/lib/resident-conversation-client.mjs"
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/app-factory-icon.js"
+            "path": "src/preload/app-factory/catalog.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/described-icon.ts"
+            "path": "src/preload/spreadsheet/view.css"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/icon-library.ts"
+            "path": "test/app-factory-resident-status-browser.test.js"
           },
           {
             "status": "M",
-            "path": "test/app-factory-agent.test.js"
+            "path": "test/fixtures/app-factory-resident-status.jsx"
           },
           {
-            "status": "A",
-            "path": "test/app-factory-icon-references.test.js"
+            "status": "M",
+            "path": "test/resident-conversations.test.js"
           }
         ],
         "checks": [
@@ -61,17 +70,16 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-icon-contours.test.js",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-release-recovery.test.ts",
-              "test/app-factory-icon-references.test.js"
+              "test/home-app-pagination-browser.test.ts",
+              "test/browser-sidebar-entry.test.ts",
+              "test/resident-conversations.test.js",
+              "test/app-factory-resident-status-browser.test.js",
+              "test/workspace-mode-welcome.test.js"
             ],
             "outcome": "passed",
-            "summary": "内置图标与新图的轮廓、专用参考图、生图接口、旧图显示与应用管理。",
-            "verifiedCommit": "1358b28fc7daab396cd473cb49efa0b5591e0fd4",
-            "completedAt": "2026-11-26T12:20:36.140305Z",
+            "summary": "原生会话欢迎、历史与输入、新对话菜单升级、创建入口及加载状态的聚焦回归。",
+            "verifiedCommit": "bba4f6b81cc8195678de1a62d7ee8d021745e6be",
+            "completedAt": "2026-11-26T12:56:08.120134Z",
             "timeoutMs": 240000
           },
           {
@@ -82,14 +90,14 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查。",
-            "verifiedCommit": "1358b28fc7daab396cd473cb49efa0b5591e0fd4",
-            "completedAt": "2026-11-26T12:20:47.965071Z",
+            "verifiedCommit": "bba4f6b81cc8195678de1a62d7ee8d021745e6be",
+            "completedAt": "2026-11-26T12:56:21.166749Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "在上一轮签名客户端实测新建、项目会话切换与定制生图。两种加载态均在消息区中心一像素内；定制的侧面货车仍偏扁。此次补上针对单一主题的实际几何参考，用聚焦测试核对参考内容与未识别或组合主题的回退。"
+          "summary": "用生产组件在 Chromium 对照首页加号与原生应用入口，新对话菜单已与文件、知识库共用 16 像素 1.25 描边。测试覆盖应用创建欢迎层、窄窗滚轮、首次发送后长消息滚动和草稿，以及新建和切换会话加载状态。实际签名客户端的镂空星形货车图形占 24×20 像素，生成约 11 秒。"
         },
         "acceptanceCriteria": [
           "进入工厂立即新建并选中新应用会话，首条消息前原生工作区可选，首条消息复用同一会话。",
@@ -111,57 +119,15 @@
           "原生预览中的静态控件文案按用户提交的点或框的 DOM 位置精确修改；重复文字、原脚本和其他提示保留原样。",
           "通用 patch 和全页 save 涉及标记改名时，仅写入标记控件文案；另有布局或功能需求可通过对应标记单独保存。",
           "首页、侧栏、菜单、工作区及提示可见名为创建新应用；真实图形参考用于定制图标，已发布的旧图获得兼容显示；新建或切换 session 时右侧加载提示在消息区居中。",
-          "有明确主体的定制绘制在同一次生图请求里附上主题原形，保留明确点名的镂空细节，同时在首页尺寸下与内置图形相称。"
+          "有明确主体的定制绘制在同一次生图请求里附上主题原形，保留明确点名的镂空细节，同时在首页尺寸下与内置图形相称。",
+          "创建新应用首页入口的加号加粗，维持原有点击区及外径。",
+          "右侧加号菜单的新对话使用与相邻菜单相同的圆角单色描边。",
+          "正常及窄窗的空会话欢迎页不随滚轮移动，全部快捷操作可点击，有聊天记录时可以正常滚动。"
         ],
         "risks": [
           "单次服务仍有输出限制。接续仍无草稿进展时停止，允许用户调整请求。"
         ],
-        "generatedAt": "2026-11-26T12:20:47.965108Z"
-      },
-      "merged": {
-        "mergeCommit": "fe4526375aa4feb984acb757fc9b0a62556aa70b",
-        "verificationCommit": "fe4526375aa4feb984acb757fc9b0a62556aa70b",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "fe4526375aa4feb984acb757fc9b0a62556aa70b",
-            "completedAt": "2026-11-26T12:20:55.778Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "fe4526375aa4feb984acb757fc9b0a62556aa70b",
-            "completedAt": "2026-11-26T12:20:55.778Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-26T12:20:55.778Z"
+        "generatedAt": "2026-11-26T12:56:21.166788Z"
       }
     }
   ],
