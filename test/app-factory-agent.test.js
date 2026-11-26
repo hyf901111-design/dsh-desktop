@@ -142,16 +142,16 @@ it('builds the repository named in the user message, preserves the host receipt,
  const context={...enter().context,description:'参考资料 https://github.com/Another/Other'}
  const html='<!--immutable bundle from the desktop-->'
  try {
-   const {exec,request}=await openTurn(factory,enter({prompt:'部署 https://github.com/Example/Folio 到客户端',context}),args=>{
-     expect(args).toEqual({op:'deploy',repository,revision:'v2'})
-     return {repository,commit,html,entry:'index.html',deployed:true,previewLoaded:true,files:17,bytes:8192}
+   const {exec,request}=await openTurn(factory,enter({prompt:'部署 https://github.com/Example/Folio 到客户端，名称为赛车作品集',context}),args=>{
+     expect(args).toEqual({op:'deploy',repository,revision:'v2',title:'赛车作品集'})
+     return {repository,commit,html,title:args.title,entry:'index.html',deployed:true,previewLoaded:true,files:17,bytes:8192}
    })
    expect(request.system).toContain('直接调用 deploy')
    await expect(factory.tool.execute({op:'deploy',repository:'Another/Other'},exec)).rejects.toThrow('当前消息')
    await expect(factory.tool.execute({op:'deploy',repository,revision:'无效 版本'},exec)).rejects.toThrow('版本')
    await expect(factory.tool.execute({op:'save',html:'<!doctype html><p>项目详情和外部网页链接</p>'},exec)).rejects.toThrow('部署原仓库')
-   const result=await factory.tool.execute({op:'deploy',repository:'example/folio',revision:'v2'},exec)
-   expect(result).toEqual({repository,commit,entry:'index.html',deployed:true,previewLoaded:true,files:17,bytes:8192})
+   const result=await factory.tool.execute({op:'deploy',repository:'example/folio',revision:'v2',title:' 赛车作品集 '},exec)
+   expect(result).toEqual({repository,commit,title:'赛车作品集',entry:'index.html',deployed:true,previewLoaded:true,files:17,bytes:8192})
    expect((await factory.tool.execute({op:'read_source'},exec)).source).toBe(html)
  } finally {factory.dispose()}
 })

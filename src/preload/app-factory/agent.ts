@@ -124,13 +124,14 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
             }
             confirmDraft()
             const html = serializeFactoryBundle({repo:built.repository,commit:built.commit,entry:built.entry})
+            const title = args.title || built.title
             generation?.update({phase:'saving'})
-            await options.onArtifact(context.id,{html,title:built.title})
+            await options.onArtifact(context.id,{html,title})
             savedHtml = html
             // The immutable build stays in the draft if its real document fails to open.
             const observation = await options.observe?.(context.id)
             if (!observation) throw Error('构建已保存，应用预览尚未打开。')
-            result = {...built,html,deployed:true,previewLoaded:true}
+            result = {...built,title,html,deployed:true,previewLoaded:true}
           } else if (args.op==='save') {
             confirmDraft()
             if (typeof args.html!=='string') throw Error('生成的应用内容无效。')

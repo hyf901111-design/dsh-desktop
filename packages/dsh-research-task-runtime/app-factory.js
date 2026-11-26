@@ -173,7 +173,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
   const unregister=ctx.tools.register(defineTool({name:toolName, description:'读取本轮 GitHub 项目，保存当前草稿，或观察与操作运行中的应用。',
     parameters:{op:{type:'string',required:true,enum:['save','observe','click','input','select','repository','import','deploy','read_source','patch']},
       edits:{type:'array',description:'仅 patch；在已读取的源码上按顺序进行 1–12 处精确替换',items:{type:'object',additionalProperties:false,properties:{find:{type:'string',required:true},replace:{type:'string',required:true}}}},
-      html:{type:'string',description:'完整独立 HTML 文档，仅 save'}, title:{type:'string'},iconSvg:{type:'string',description:'单色静态 SVG，仅 save'},
+      html:{type:'string',description:'完整独立 HTML 文档，仅 save'}, title:{type:'string',description:'应用显示名称。用户为部署的项目指定名称时，在 deploy 中直接提供。'},iconSvg:{type:'string',description:'单色静态 SVG，仅 save'},
       ref:{type:'string',description:'observe 返回的控件 ref'},value:{type:'string'},repository:{type:'string',description:'用户提供的 owner/repo'},path:{type:'string',description:'仓库相对路径；import 使用静态 HTML 入口，默认 index.html'}, revision:{type:'string',description:'可选 Git 分支、标签或提交，例如 gh-pages'},offset:{type:'number',description:'read_source 读取已保存 HTML 的起始字符偏移'}},
     output:{schema:{type:'object',additionalProperties:true},render:(_args,value)=>[{type:'text',text:JSON.stringify(value)}]},
     presentCall:args=>({card:'generic',title:args.op==='repository'?'读取 GitHub 项目':args.op==='deploy'?'构建并部署 GitHub 项目':['save','patch'].includes(args.op)?'更新应用预览':'操作应用',kind:args.op==='observe'||args.op==='repository'?'read':'write'}),
@@ -214,7 +214,8 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         const allowed = turn.deployable.find(repo => typeof args.repository === 'string' && repo.toLowerCase() === args.repository.toLowerCase())
         if (turn.context.mode !== 'author' || !allowed) throw Error('请在应用工厂当前消息中提供要部署的 GitHub 仓库地址。')
         if (args.revision !== undefined && (typeof args.revision !== 'string' || !/^[\w./-]{1,120}$/u.test(args.revision))) throw Error('Git 版本无效。')
-        args = {op:'deploy', repository:allowed, ...(args.revision && {revision:args.revision})}
+        if (args.title!==undefined && (typeof args.title!=='string'||!args.title.trim()||args.title.trim().length>128))throw Error('应用名称须为 1 至 128 个字符。')
+        args = {op:'deploy', repository:allowed, ...(args.revision && {revision:args.revision}), ...(args.title && {title:args.title.trim()})}
       }
       let imported
       if (args.op==='import') {
