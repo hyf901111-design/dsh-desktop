@@ -194,13 +194,13 @@ it('stops after an unproductive app retry and never recovers cancelled or publis
   expect(applied).toEqual([])
 })
 
-it('gives one hosted Flash recovery its larger budget and restores the normal or explicitly chosen limit',async()=>{
+it('gives the first hosted Flash draft and its recovery room, then restores the default and respects user limits',async()=>{
   const options={prompt:'创建游戏',mode:'conversation',preparePrompt:factoryPrompt([])}
   const route={provider:'ework-ark',model:'deepseek-v4.1-flash'}
   const generate=n=>[cappedDraft,call('save','app_factory',{op:'save',html:'<html>可玩草稿</html>'}),text('已保存')][n-1]
   const recovered=await run(generate,{...options,agentOptions:route})
   expect(recovered.end.kind).toBe('completed')
-  expect(recovered.requests.map(r=>r.maxTokens)).toEqual([16384,32768,16384])
+  expect(recovered.requests.map(r=>r.maxTokens)).toEqual([32768,32768,16384])
   const headers=recovered.events.filter(e=>e.type==='request/header').map(e=>e.data.header)
   expect(headers.find(h=>h.config.maxTokens===32768)?.adapterDefaults?.maxTokens).toBe(true)
   const explicit=await run(generate,{...options,agentOptions:{...route,maxTokens:2048}})
