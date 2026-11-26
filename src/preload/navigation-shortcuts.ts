@@ -33,7 +33,7 @@ const holdTime = 360
 type Bridge = {
   read(): unknown
   save(value: NavigationShortcuts): boolean
-  open(app: NavigationShortcut, signal: AbortSignal, region: 'side'): Promise<void> | void
+  open(app: NavigationShortcut | 'app-factory', signal: AbortSignal, region: 'side'): Promise<void> | void
 }
 
 type PointerHold = {
@@ -78,7 +78,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   let tooltipTimer = 0
   let menu: HTMLElement | undefined
   let menuAnchor: HTMLElement | undefined
-  let pending: { app: NavigationShortcut; controller: AbortController } | undefined
+  let pending: { app: NavigationShortcut | 'app-factory'; controller: AbortController } | undefined
   let frame = 0
   const deleteButtons = new Map<HTMLButtonElement, HTMLButtonElement>()
   const english = () => doc.documentElement.dataset.odysseyLocale === 'en'
@@ -347,7 +347,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   function openContext(target: Element | null, keyboard = false, point?: MenuPoint) {
     const tray = target?.closest<HTMLElement>(traySelector)
     if (tray) {
-      const anchor = target?.closest<HTMLButtonElement>(sourceSelector) ?? tray
+      const anchor = target?.closest<HTMLButtonElement>('button') ?? tray
       showMenu(anchor, [['manage', '快捷管理', 'Manage shortcuts', 'edit', () => setEditing(true)]], keyboard, point)
       return true
     }
@@ -383,7 +383,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
     const slot = editing ? targetAt(target) : null
     const app = isNavigationApp(homeApp) ? homeApp : slot?.dataset.navigationApp
     if (!isNavigationShortcut(app)) {
-      if (!target.closest(slotSelector + ',[data-navigation-menu],[data-navigation-delete],.st-more-zone,.st-menu[data-sidebar-more]')) setEditing(false)
+      if (!target.closest(slotSelector + ',[data-home-app-page],[data-navigation-menu],[data-navigation-delete],.st-more-zone,.st-menu[data-sidebar-more]')) setEditing(false)
       return
     }
     stopPointer()
@@ -476,7 +476,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
     const app = button.dataset.navigationApp
     if (isNavigationShortcut(app)) openSidebar(app)
   }
-  function openSidebar(app: NavigationShortcut) {
+  function openSidebar(app: NavigationShortcut | 'app-factory') {
     if (pending?.app === app) return
     doc.documentElement.removeAttribute(workspaceModeNavigationAttribute)
     pending?.controller.abort()

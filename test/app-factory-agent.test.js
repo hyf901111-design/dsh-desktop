@@ -140,6 +140,8 @@ it('uses the configured model and returns its actual icon output',async()=>{
  const svg='<svg xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="8"/></svg>'
  async function* model(input){
    expect(input.model).toBe('configured-model')
+   expect(input.system).toContain('单色实心剪影')
+   expect(input.system).toContain('透明切口')
    expect(input.messages[0].content[0].text).toBe('计时器')
    yield {type:'block-start',index:0,blockType:'text'}
    yield {type:'text-delta',index:0,text:svg}

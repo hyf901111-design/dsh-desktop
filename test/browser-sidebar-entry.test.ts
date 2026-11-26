@@ -1,17 +1,17 @@
 import {Window,HTMLButtonElement as TestButton} from 'happy-dom'
 import {it,expect,vi} from 'vitest'
 import filledResearchIcon from '../build/brand/odyssey-app-research.svg?inline'
-import filledChatIcon from '../src/preload/browser/assets/chat.svg?inline'
+import filledChatIcon from '../build/brand/odyssey-b-new-chat-20.svg?inline'
 import noteIcon from '../build/brand/odyssey-app-note.svg?inline'
 import spreadsheetIcon from '../build/brand/odyssey-app-spreadsheet.svg?inline'
 import workspaceAddIcon from '../build/brand/odyssey-b-workspace-add-18.svg?inline'
+import {factoryPlusIcon} from '../src/preload/app-factory/catalog'
 import {ScheduledTaskView} from '../src/preload/scheduled/view'
 import {createHomeGuideEntryClient,installHomeGuideEntryNative} from '../src/preload/home-guide-entry-native'
-import {createSidebarNewNoteAction} from '../src/preload/sidebar-new-note'
-const fixture=(wide:boolean)=>{
+const fixture=(wide:boolean,appFactory=false)=>{
  const w=new Window();vi.stubGlobal('MutationObserver',w.MutationObserver);vi.stubGlobal('CustomEvent',w.CustomEvent)
  w.document.body.innerHTML=`<aside data-dsh-sidebar-root data-dsh-sidebar-wide="${wide}"><div data-srb-navigation-scroll><button data-sidebar-add-workspace>添加工作区</button></div><div class="hHd-Xa_newSessionGroup"><button class="hHd-Xa_newSession" data-sidebar-home>主页</button></div></aside><main class="pI_x6G_centerCol"></main>`
- const actions={newNote:vi.fn(async()=>{}),newSpreadsheet:vi.fn(async()=>{})}
+ const actions={newNote:vi.fn(async()=>{}),newSpreadsheet:vi.fn(async()=>{}),openFactoryApp:appFactory?vi.fn():undefined}
  const host={register:vi.fn(),open:vi.fn(),close:vi.fn(),current:()=>undefined},view=new ScheduledTaskView(w.document as any,{list:async()=>[],workspaces:async()=>[],save:vi.fn(),action:vi.fn()},host as any,undefined,actions);view.mount();return {w,view,actions}
 }
 it('places browser after New Note in expanded More and uses the same open action',async()=>{
@@ -45,6 +45,21 @@ it('dismisses expanded More even when the canvas stops pointer bubbling', async 
   expect(more.getAttribute('aria-expanded')).toBe('false')
   expect(w.document.querySelector('[data-sidebar-more]')).toBeNull()
  } finally { await w.happyDOM.abort(); vi.unstubAllGlobals() }
+})
+it.each([true,false])('keeps Create app at the bottom of More and opens a fresh project (wide=%s)', async wide => {
+ const {w,actions}=fixture(wide,true)
+ const more=w.document.querySelector<TestButton>('.st-more')!
+ try {
+  more.click()
+  const menu=w.document.querySelector('[data-sidebar-more]')!
+  const create=menu.querySelector<TestButton>('button[data-st-create-app]')!
+  expect(menu.lastElementChild).toBe(create)
+  expect(create.textContent).toBe('创建应用')
+  expect(create.querySelector('i')!.style.getPropertyValue('--icon')).toContain(factoryPlusIcon)
+  create.click()
+  expect(actions.openFactoryApp).toHaveBeenCalledExactlyOnceWith('app-factory')
+  expect(more.getAttribute('aria-expanded')).toBe('false')
+ } finally { await w.happyDOM.abort();vi.unstubAllGlobals() }
 })
 it('provides a persistent collapsed browser button and keeps collapsed More focused on other actions',async()=>{
  const {w,view}=fixture(false),open=vi.fn(),openKnowledge=vi.fn();w.addEventListener('sherlock:browser-request',open);w.addEventListener('sherlock:knowledge-open',openKnowledge)
@@ -104,10 +119,6 @@ it('closes More as soon as the spreadsheet demo clicks New Spreadsheet',async()=
   document,context:()=>({owner:'owner',generation:1,identityRevision:0,sessionId:selected,input}),
   subscribe:()=>()=>{},prepare:async()=>entry,open
  })
- let release!:()=>void
- const held=new Promise<void>(resolve=>{release=resolve})
- const spreadsheet=createSidebarNewNoteAction(document,()=>held,'spreadsheet')
- actions.newSpreadsheet.mockImplementation(async () => { await spreadsheet.create() })
  const controller=new AbortController()
  let pending:Promise<unknown>|undefined
  try{
@@ -125,18 +136,15 @@ it('closes More as soon as the spreadsheet demo clicks New Spreadsheet',async()=
   expect(document.querySelector('[data-sidebar-more]')).toBeNull()
   expect(more.getAttribute('aria-expanded')).toBe('false')
   expect(selected).toBe('source')
-  release()
   await expect(pending).resolves.toMatchObject(entry)
-  expect(actions.newSpreadsheet).toHaveBeenCalledOnce()
-  await actions.newSpreadsheet.mock.results[0]!.value
+  // The prepared demo session consumes the menu click and opens exactly once.
+  expect(actions.newSpreadsheet).not.toHaveBeenCalled()
   expect(open).toHaveBeenCalledExactlyOnceWith(entry,'spreadsheet',expect.any(Function))
   expect(ordinaryRequest).not.toHaveBeenCalled()
   expect(document.querySelector('[data-sidebar-more]')).toBeNull()
  }finally{
   controller.abort()
-  release()
   await pending?.catch(()=>{})
-  spreadsheet.dispose()
   dispose()
   await w.happyDOM.abort()
   vi.unstubAllGlobals()

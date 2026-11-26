@@ -6,8 +6,8 @@ import { expect, it } from 'vitest'
 import { Window } from 'happy-dom'
 import { registerNavigationShortcutPreferences } from '../src/main/navigation-shortcut-preferences'
 import type { TrustedWindowEvent } from '../src/main/ipc-trust'
-import { getFactoryApp, getFactoryAppListing, listFactoryApps, removeFactoryAppListing, saveFactoryAppListing,
-  setFactoryCatalogStorage, setFactoryProfile, unpublishFactoryApp, writeFactoryApp } from '../src/preload/app-factory/catalog'
+import { getFactoryApp, getFactoryAppListing, listFactoryApps, publishFactoryRelease, removeFactoryAppListing, saveFactoryAppListing,
+  setFactoryCatalogStorage, setFactoryProfile, unpublishFactoryApp } from '../src/preload/app-factory/catalog'
 import { mountHomeAppShortcuts } from '../src/preload/home-app-shortcuts'
 import { mountNavigationShortcuts } from '../src/preload/navigation-shortcuts'
 import { sessionWorkspaceViews } from '../src/preload/workspace-view-shortcuts'
@@ -25,7 +25,7 @@ it('atomically stores release metadata and shelf status with both pins, across f
   type Request = TrustedWindowEvent & {returnValue:unknown}
   const listeners = new Map<string,(event:Request,value?:unknown)=>void>()
   let account = 'alpha'
-  const register = () => registerNavigationShortcutPreferences({on:(name,handler)=>listeners.set(name,handler)},()=>trusted,directory,()=>account)
+  const register = () => registerNavigationShortcutPreferences({on:(name,handler)=>listeners.set(name,handler)},()=>trusted,directory,()=>account,()=>2)
   const request = (name:string,input?:unknown,sender:unknown=webContents) => {
     const event:Request={sender,senderFrame:frame,returnValue:null}
     listeners.get(name)!(event,input)
@@ -52,6 +52,10 @@ it('atomically stores release metadata and shelf status with both pins, across f
   setFactoryCatalogStorage({
     read:key=>request('app-factory:catalog-read',{key}),
     write:(key,app)=>request('app-factory:catalog-write',{key,app})===true,
+    publishRelease:(key,app,expected)=>{
+      const result = request('app-factory:catalog-publish-release', { key, app, expected })
+      return result === 'changed' ? result : result === true
+    },
     saveListing: (key,app,expected) => {
       const result = request('app-factory:catalog-save-listing', { key, app, expected })
       return result === 'changed' ? result : result === true
@@ -72,9 +76,11 @@ it('atomically stores release metadata and shelf status with both pins, across f
     expect(request('app-factory:catalog-unpublish',{key:alpha,id},{})).toBe(false)
     const change = { key:alpha, app:{ ...edited, listed:true }, expected:original }
     expect(request('app-factory:catalog-save-listing', change, {})).toBe(false)
+    expect(request('app-factory:catalog-publish-release', change, {})).toBe(false)
     expect(()=>unpublishFactoryApp(id,beta)).toThrow('账户已切换')
     account='beta'
     expect(request('app-factory:catalog-save-listing', change)).toBe(false)
+    expect(request('app-factory:catalog-publish-release', change)).toBe(false)
     expect(()=>unpublishFactoryApp(id,alpha)).toThrow()
     expect(config()).toEqual(pins)
     account='alpha'
@@ -103,8 +109,13 @@ it('atomically stores release metadata and shelf status with both pins, across f
     expect(getFactoryApp(id)).toBeUndefined()
     const down = getFactoryAppListing(id)
     expect(down).toEqual({ ...edited, listed: false })
-    const hidden = { ...edited, name: '已调整的排班表' }
-    saveFactoryAppListing(hidden, false, down, alpha)
+    const next = { ...published, releaseId:'21111111-1234-4567-89ab-123456789abc' }
+    expect(() => saveFactoryAppListing(next, true, down, alpha)).toThrow('已更新')
+    expect(() => publishFactoryRelease(next, true, listed, alpha)).toThrow('已更新')
+    publishFactoryRelease(next, true, down, alpha)
+    expect(getFactoryAppListing(id)).toEqual({ ...edited, releaseId:next.releaseId, listed:false })
+    const hidden = { ...edited, releaseId:next.releaseId, name: '已调整的排班表' }
+    saveFactoryAppListing(hidden, false, getFactoryAppListing(id), alpha)
     expect([hasHome(),hasSide(),hasTop()]).toEqual([false,false,false])
     expect(config()).toEqual(cleanPins)
     // An older settings palette cannot restore the just-removed entry.
@@ -128,8 +139,8 @@ it('atomically stores release metadata and shelf status with both pins, across f
     expect(config()).toEqual(cleanPins)
     const priorRelease = getFactoryAppListing(id)
     const newer = { ...published, name: '发布第二版', releaseId: '22222222-1234-4567-89ab-123456789abc' }
-    writeFactoryApp(newer)
-    expect(getFactoryAppListing(id)).toEqual({ ...newer, listed:true })
+    publishFactoryRelease(newer, true, priorRelease, alpha)
+    expect(getFactoryAppListing(id)).toEqual({ ...hidden, releaseId:newer.releaseId, listed:true })
     expect(() => saveFactoryAppListing(hidden, false, priorRelease, alpha)).toThrow('已更新')
     expect(getFactoryApp(id)?.releaseId).toBe(newer.releaseId)
     const latest = getFactoryAppListing(id)
@@ -144,7 +155,10 @@ it('atomically stores release metadata and shelf status with both pins, across f
     writeFileSync(join(catalogDir,legacy+'.json'), JSON.stringify({ version:2, apps:[oldApps[1]], shortcuts:pins }))
     setFactoryProfile(legacy,owner); nav.reload()
     expect(getFactoryAppListing(id)).toBeUndefined()
-    saveFactoryAppListing(edited, true, undefined, legacy)
+    publishFactoryRelease(edited, true, undefined, legacy)
+    expect(getFactoryAppListing(id)).toEqual({ ...edited, listed:false })
+    expect(getFactoryApp(id)).toBeUndefined()
+    saveFactoryAppListing(edited, true, getFactoryAppListing(id), legacy)
     expect(getFactoryAppListing(id)).toEqual({ ...edited, listed:true })
     expect(config()).toEqual(cleanPins)
   } finally {

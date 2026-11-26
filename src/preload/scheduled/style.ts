@@ -13,6 +13,10 @@ export const scheduledStyles = `
 }
 .st-menu[data-sidebar-more] .st-icon{width:18px;height:18px}
 .st-menu[data-sidebar-more] button{gap:10px!important}
+.st-menu[data-sidebar-more]:has(> [data-st-create-app]){display:flex;flex-direction:column;max-height:calc(100vh - 16px)}
+.st-more-apps{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.st-more-apps:not(:empty){padding-bottom:4px;margin-bottom:4px;border-bottom:1px solid var(--odyssey-menu-border,var(--st-line))}
+.st-menu[data-sidebar-more] > [data-st-create-app]{flex:none}
 .st-menu-pin-row{display:grid;grid-template-columns:minmax(0,1fr) 32px;align-items:center;gap:4px}
 body .st-menu[data-sidebar-more] .st-menu-pin-row > [data-st-menu-pin]{width:32px;height:30px;min-height:30px;padding:0;justify-content:center;color:var(--st-muted);-webkit-app-region:no-drag}
 body .st-menu[data-sidebar-more] .st-menu-pin-row > [data-st-menu-pin]:enabled:is(:hover,:focus-visible){color:var(--st-ink);background:var(--odyssey-menu-row,var(--st-field))}

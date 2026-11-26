@@ -595,7 +595,9 @@ function initializeUi(): void {
           (sessionId && findWorkspaceSession(document)?.dataset.eworkNotesSession !== sessionId)) return
       if (isFactoryAppId(app) && !getFactoryApp(app)) throw new Error('找不到已发布应用')
       if (sessionId) document.body.dataset.sessionWorkspaceSwitch = sessionId
-      window.dispatchEvent(new CustomEvent('odyssey:open-app-factory', { detail: { appId: app === 'app-factory' ? undefined : app } }))
+      window.dispatchEvent(new CustomEvent('odyssey:open-app-factory', {
+        detail: { appId: app === 'app-factory' ? undefined : app, create: app === 'app-factory' && region === 'side' }
+      }))
       return
     }
     if (surface && surface === targetSurface && app !== 'image-factory') return
@@ -639,6 +641,7 @@ function initializeUi(): void {
   setFactoryCatalogStorage({
     read: key => ipcRenderer.sendSync('app-factory:catalog-read', { key }),
     write: (key, app) => ipcRenderer.sendSync('app-factory:catalog-write', { key, app }) === true,
+    publishRelease: (key, app, expected) => ipcRenderer.sendSync('app-factory:catalog-publish-release', { key, app, expected }),
     saveListing: (key, app, expected) => ipcRenderer.sendSync('app-factory:catalog-save-listing', { key, app, expected }),
     unpublish: (key, id) => ipcRenderer.sendSync('app-factory:catalog-unpublish', { key, id }) === true,
     remove: (key, id) => ipcRenderer.sendSync('app-factory:catalog-remove', { key, id }) === true

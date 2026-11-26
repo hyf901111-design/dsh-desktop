@@ -8,10 +8,13 @@ import { applyAppFactoryStorageChange, type AppFactoryStorageChange } from '../s
 import { isFactoryAppId } from '../shared/navigation-shortcuts'
 import { registerTrustedMainWindowHandler, type TrustedWindow } from './ipc-trust'
 
-type SavedVersion = Pick<ProjectVersion, 'createdAt'|'versionId'|'label'> & {publish?:boolean}
+type ReleaseDetails = Pick<ProjectDraft, 'name' | 'description' | 'icon'>
+type SavedVersion = Pick<ProjectVersion, 'createdAt'|'versionId'|'label'> & {publish?:boolean|'pending'; details?:ReleaseDetails}
 type Save = { project:ProjectDraft; expected:number; snapshot?:SavedVersion }
 const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i
 const decode = (row?: Record<string,unknown>) => row ? JSON.parse(String(row.payload)) : undefined
+const validDetails = (details: ReleaseDetails) => typeof details.name === 'string' && details.name.length <= 128 &&
+  typeof details.description === 'string' && details.description.length <= 4096 && typeof details.icon === 'string' && details.icon.length <= 32768
 
 /** The Harness port changes on restart. Store app documents under Electron's stable
  * userData directory; both the draft and its immutable checkpoint commit together. */
@@ -27,10 +30,21 @@ export class FactoryProjectStore {
       CREATE TABLE IF NOT EXISTS app_data(owner TEXT,id TEXT,scope TEXT,payload TEXT,PRIMARY KEY(owner,id,scope));
     `)
   }
-  request(method:string,owner:string,id?:string,value?:unknown): unknown {
+  request(method:string,owner:string,id?:string,value?:unknown,catalogReleaseId?:string): unknown {
     const db=this.database
-    if(method==='list')return db.prepare('SELECT id,name,updatedAt FROM projects WHERE owner=? ORDER BY updatedAt DESC').all(owner)
+    if(method==='list') {
+      const records = db.prepare(`
+        SELECT p.id, p.name, p.updatedAt, EXISTS (
+          SELECT 1 FROM versions v WHERE v.owner=p.owner AND v.id=p.id AND json_extract(v.payload,'$.releaseNumber') IS NOT NULL
+        ) AS hasRelease
+        FROM projects p WHERE p.owner=? ORDER BY p.updatedAt DESC
+      `).all(owner)
+      return records.map(record => ({...record, hasRelease: Boolean(record.hasRelease)}))
+    }
     if(!isFactoryAppId(id))throw Error('无效的应用项目。')
+    // A crash can occur after the catalog's atomic rename but before this SQLite
+    // acknowledgement. Its persisted pointer identifies the exact snapshot to recover.
+    if (catalogReleaseId && uuid.test(catalogReleaseId)) this.confirmRelease(owner,id,catalogReleaseId)
     switch(method){
       case 'release': {
         if(value!=null && (typeof value!=='string'||!uuid.test(value)))throw Error('无效的应用版本。')
@@ -41,12 +55,19 @@ export class FactoryProjectStore {
           ORDER BY rowid DESC LIMIT 1`).get(owner,id,value??null,value??null)
       }
       case 'load':return decode(db.prepare('SELECT payload FROM projects WHERE owner=? AND id=?').get(owner,id))
-      case 'versions':return db.prepare("SELECT versionId,label,createdAt,json_extract(payload,'$.releaseNumber') AS releaseNumber FROM versions WHERE owner=? AND id=? ORDER BY createdAt DESC, rowid DESC").all(owner,id)
+      case 'versions':return db.prepare("SELECT versionId,label,createdAt,json_extract(payload,'$.releaseNumber') AS releaseNumber FROM versions WHERE owner=? AND id=? AND json_extract(payload,'$.pendingReleaseNumber') IS NULL ORDER BY createdAt DESC, rowid DESC").all(owner,id)
       case 'version':
         if(typeof value!=='string'||!uuid.test(value))throw Error('无效的应用版本。')
         return decode(db.prepare('SELECT payload FROM versions WHERE owner=? AND id=? AND versionId=?').get(owner,id,value))
       case 'remove':return this.remove(owner,id,value)
       case 'save':return this.save(owner,id,value as Save)
+      case 'confirmRelease':
+      case 'discardRelease': {
+        if (typeof value !== 'string' || !uuid.test(value)) throw Error('无效的应用版本。')
+        if (method === 'confirmRelease') this.confirmRelease(owner,id,value)
+        else db.prepare("DELETE FROM versions WHERE owner=? AND id=? AND versionId=? AND json_extract(payload,'$.pendingReleaseNumber') IS NOT NULL").run(owner,id,value)
+        return
+      }
       case 'readData':case 'updateData':{
         const input=value as {scope?:unknown;change?:AppFactoryStorageChange}|null
         if(!input || (input.scope!=='draft' && input.scope!=='published'))throw Error('应用运行数据范围无效。')
@@ -60,6 +81,15 @@ export class FactoryProjectStore {
       }
       default: throw Error('未知的应用项目操作。')
     }
+  }
+  private confirmRelease(owner:string,id:string,versionId:string) {
+    this.database.prepare(`UPDATE versions SET payload = json_remove(
+      json_set(payload,'$.releaseNumber',json_extract(payload,'$.pendingReleaseNumber')),'$.pendingReleaseNumber')
+      WHERE owner=? AND id=? AND versionId=? AND json_extract(payload,'$.pendingReleaseNumber') IS NOT NULL`).run(owner,id,versionId)
+  }
+  pendingReleaseNumber(owner:string,id:string,versionId:string): number | undefined {
+    const row=this.database.prepare("SELECT json_extract(payload,'$.pendingReleaseNumber') AS n FROM versions WHERE owner=? AND id=? AND versionId=?").get(owner,id,versionId)
+    return typeof row?.n === 'number' ? row.n : undefined
   }
   private remove(owner:string,id:string,revision:unknown) {
     const db=this.database
@@ -89,10 +119,10 @@ export class FactoryProjectStore {
   private save(owner:string,id:string,input:Save) {
     const p=input?.project, v=input?.snapshot
     if(!p || p.id!==id || p.owner!==owner || !Number.isSafeInteger(input.expected) || input.expected<0 ||
-      typeof p.html!=='string' || typeof p.name!=='string' || p.name.length>128 || typeof p.description!=='string' ||
-      p.description.length>4096 || typeof p.icon!=='string' || p.icon.length>32768 ||
+      typeof p.html!=='string' || !validDetails(p) ||
       !Array.isArray(p.board?.items) || !p.board.viewport || !Number.isSafeInteger(p.updatedAt) ||
-      (v && (!uuid.test(v.versionId) || typeof v.label!=='string' || v.label.length>256 || !Number.isSafeInteger(v.createdAt))))throw Error('项目资料无效。')
+      (v && (!uuid.test(v.versionId) || typeof v.label!=='string' || v.label.length>256 || !Number.isSafeInteger(v.createdAt) ||
+        (v.details && !validDetails(v.details)))))throw Error('项目资料无效。')
     const revision=input.expected+1
     const payload=JSON.stringify({...p,revision})
     if(Buffer.byteLength(payload)>16*1024*1024)throw Error('单个项目过大，请减少画板内容。')
@@ -104,7 +134,10 @@ export class FactoryProjectStore {
       db.prepare('INSERT OR REPLACE INTO projects VALUES(?,?,?,?,?,?)').run(owner,id,p.name,p.updatedAt,revision,payload)
       if(v) {
         const releaseNumber=v.publish ? Number(db.prepare("SELECT COUNT(*) AS n FROM versions WHERE owner=? AND id=? AND json_extract(payload,'$.releaseNumber') IS NOT NULL").get(owner,id)?.n)+1 : undefined
-        const version={...p,createdAt:v.createdAt,versionId:v.versionId,label:v.label,releaseNumber}
+        const details = v.details && {name:v.details.name,description:v.details.description,icon:v.details.icon}
+        // An unacknowledged snapshot is addressable but absent from release history.
+        const number = v.publish === 'pending' ? {pendingReleaseNumber:releaseNumber, releaseNumber:undefined} : {releaseNumber}
+        const version={...p,...details,createdAt:v.createdAt,versionId:v.versionId,label:v.label,...number}
         db.prepare('INSERT INTO versions VALUES(?,?,?,?,?,?)').run(owner,id,v.versionId,v.label,v.createdAt,JSON.stringify(version))
       }
       db.exec('COMMIT')
@@ -115,9 +148,10 @@ export class FactoryProjectStore {
 }
 export function registerFactoryProjects(ipc:IpcMain,getWindow:()=>TrustedWindow|undefined,userData:string,getProfile:()=>string|null) {
   let store:FactoryProjectStore|undefined
-  registerTrustedMainWindowHandler(ipc,'app-factory:project',getWindow,(_e,method:string,owner:string,id?:string,value?:unknown)=>{
+  const projects = () => store ??= new FactoryProjectStore(join(userData,'app-factory'))
+  registerTrustedMainWindowHandler(ipc,'app-factory:project',getWindow,(_e,method:string,owner:string,id?:string,value?:unknown,catalogReleaseId?:string)=>{
     if(!owner || owner!==getProfile())throw Error('当前账户已切换，请重新打开项目。')
-    store??=new FactoryProjectStore(join(userData,'app-factory'))
-    return store.request(method,owner,id,value)
+    return projects().request(method,owner,id,value,catalogReleaseId)
   })
+  return (owner:string,id:string,versionId:string) => projects().pendingReleaseNumber(owner,id,versionId)
 }

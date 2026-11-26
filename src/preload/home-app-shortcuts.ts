@@ -8,7 +8,8 @@ import knowledgeApp from '../../build/brand/odyssey-knowledge-base.svg?inline'
 import factoryIcon from './image-factory/assets/factory.svg?inline'
 import styles from './home-app-shortcuts.css?raw'
 import { navigationApps, isFactoryAppId, type HomeApp, type NavigationShortcut } from '../shared/navigation-shortcuts'
-import { factoryCatalogChanged, factoryPlusIcon, getFactoryApp, listFactoryApps } from './app-factory/catalog'
+import { factoryCatalogChanged, factoryPlusIcon, getFactoryApp, getFactoryProfile, listFactoryApps } from './app-factory/catalog'
+import { sheetIcon } from './spreadsheet/icons'
 
 const appIcons = {
   'app-factory': factoryPlusIcon,
@@ -65,16 +66,27 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
     button.append(icon, tooltip)
     return button
   }
-  let buttons: HTMLButtonElement[] = []
-  function updateCatalog() {
-    const focused = buttons.find(button => button === doc.activeElement)?.dataset.homeApp
-    reset()
-    buttons = [...navigationApps, ...listFactoryApps().map(app => app.id), 'app-factory' as const].map(makeButton)
-    nav.replaceChildren(...buttons, status)
-    sync()
-    if (focused) (buttons.find(button => button.dataset.homeApp === focused) ?? buttons.at(-1))?.focus({preventScroll: true})
+  const viewport = doc.createElement('div')
+  viewport.className = 'home-app-viewport'
+  viewport.id = 'sherlock-home-app-pages'
+  const plus = makeButton('app-factory')
+  function pagingButton(direction: 'previous' | 'next') {
+    const button = doc.createElement('button')
+    button.type = 'button'
+    button.dataset.homeAppPage = direction
+    button.setAttribute('aria-controls', viewport.id)
+    button.innerHTML = sheetIcon(direction === 'previous' ? 'left' : 'right', 16)
+    button.onclick = () => goToPage(page + (direction === 'previous' ? -1 : 1))
+    return button
   }
+  const previous = pagingButton('previous'), nextPage = pagingButton('next')
+  nav.append(previous, viewport, nextPage, plus, status)
+  let buttons: HTMLButtonElement[] = []
+  let pages: HTMLDivElement[] = []
+  let page = 0, capacity = 0, width = -1, pagesDirty = false
+  let profile = getFactoryProfile()
   let host: Element | null = null
+  let card: HTMLElement | null = null
   let pending: { controller: AbortController; button: HTMLButtonElement } | undefined
   let stopped = false
   const reset = () => {
@@ -83,13 +95,91 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
     pending = undefined
     status.textContent = ''
   }
+  function selectPage(index: number) {
+    page = Math.max(0, Math.min(index, pages.length - 1))
+    const focused = doc.activeElement
+    pages.forEach((group, i) => { group.inert = i !== page })
+    previous.hidden = nextPage.hidden = pages.length <= 1
+    previous.disabled = page === 0
+    nextPage.disabled = page >= pages.length - 1
+    if ((focused === previous && previous.disabled) || (focused === nextPage && nextPage.disabled) ||
+        (focused?.closest('.home-app-page') && !pages[page]?.contains(focused))) {
+      buttons[page * capacity]?.focus({preventScroll: true})
+    }
+  }
+  function goToPage(index: number, animate = true) {
+    selectPage(index)
+    const smooth = animate && !win!.matchMedia('(prefers-reduced-motion: reduce)').matches
+    viewport.scrollTo({left: page * viewport.clientWidth, behavior: smooth ? 'smooth' : 'instant'})
+  }
+  // Actual input width follows both splitters and the native composer's maximum width.
+  function layout(firstIndex?: number, force = false) {
+    if (!host || !card || !nav.isConnected) { if (force) pagesDirty = true; return }
+    force ||= pagesDirty
+    pagesDirty = false
+    const composer = host.getBoundingClientRect(), input = card.getBoundingClientRect()
+    const nextWidth = input.width || composer.width
+    const left = input.width ? input.left - composer.left : 0
+    if (nav.style.left !== left + 'px') nav.style.left = left + 'px'
+    if (nextWidth && nav.style.width !== nextWidth + 'px') nav.style.width = nextWidth + 'px'
+    if (width === nextWidth && !force) return
+    width = nextWidth
+    const css = win!.getComputedStyle(nav)
+    const cell = parseFloat(css.getPropertyValue('--app-cell')) || 48
+    const gap = parseFloat(css.getPropertyValue('--app-gap')) || 12
+    const arrow = parseFloat(css.getPropertyValue('--app-arrow')) || 28
+    const padding = (parseFloat(css.paddingLeft) || 0) + (parseFloat(css.paddingRight) || 0)
+    const space = width - padding - cell - gap
+    const fit = (available: number) => Math.max(1, Math.floor((available + gap) / (cell + gap)))
+    const perPage = !width || buttons.length <= fit(space) ? buttons.length : fit(space - arrow * 2)
+    const focused = doc.activeElement as HTMLButtonElement
+    const focusIndex = buttons.indexOf(focused)
+    const first = firstIndex ?? (focusIndex >= 0 ? focusIndex : page * capacity)
+    if (perPage !== capacity || force) {
+      const groups: HTMLDivElement[] = []
+      capacity = Math.max(1, perPage)
+      for (let i = 0; i < buttons.length; i += capacity) {
+        const group = doc.createElement('div')
+        group.className = 'home-app-page'
+        group.append(...buttons.slice(i, i + capacity))
+        groups.push(group)
+      }
+      viewport.replaceChildren(...groups)
+      pages = groups
+    }
+    goToPage(Math.floor(first / capacity), false)
+    if (focusIndex >= 0 && pages[page]?.contains(focused)) focused.focus({preventScroll: true})
+  }
+  const resize = new win.ResizeObserver(() => layout())
+  viewport.addEventListener('scrollend', () => {
+    if (viewport.clientWidth) selectPage(Math.round(viewport.scrollLeft / viewport.clientWidth))
+  })
+  nav.addEventListener('keydown', event => {
+    const index = buttons.indexOf(event.target as HTMLButtonElement)
+    if (index < 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        !['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return
+    event.preventDefault()
+    const dest = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 :
+      Math.max(0, Math.min(buttons.length - 1, index + (event.key === 'ArrowRight' ? 1 : -1)))
+    const destPage = Math.floor(dest / capacity)
+    if (page !== destPage) goToPage(destPage)
+    buttons[dest]?.focus({preventScroll: true})
+  })
   const sync = () => {
     const next = doc.body.dataset.workspaceSurface ? null : [...doc.querySelectorAll('.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHero')]
       .find(el => !el.closest('[data-odyssey-subagent-panel], .sRp_composer') && el.querySelector('.uV2eYG_card')) ?? null
-    if (next !== host) { reset(); nav.remove(); host = next }
+    const input = next?.querySelector<HTMLElement>('.uV2eYG_card') ?? null
+    const moved = next !== host || input !== card
+    if (moved) {
+      reset(); resize.disconnect(); nav.remove()
+      host = next; card = input; width = -1
+      if (host && card) { host.append(nav); resize.observe(card); resize.observe(host) }
+    }
     const english = doc.documentElement.dataset.odysseyLocale === 'en'
     nav.setAttribute('aria-label', english ? 'Apps' : '应用快捷入口')
-    buttons.forEach((button, index) => {
+    previous.ariaLabel = previous.title = english ? 'Previous apps' : '上一页应用'
+    nextPage.ariaLabel = nextPage.title = english ? 'Next apps' : '下一页应用'
+    for (const [index, button] of [...buttons, plus].entries()) {
       const app = button.dataset.homeApp
       const label = isFactoryAppId(app) ? getFactoryApp(app)!.name : app === 'app-factory' ?
         (english ? 'App Factory' : '应用工厂') : labels[english ? 'en' : 'zh'][index]!
@@ -97,12 +187,32 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
         button.setAttribute('aria-label', label)
         button.lastElementChild!.textContent = label
       }
+    }
+    if (host && nav.parentElement !== host) { host.append(nav); width = -1 }
+    if (width < 0) layout()
+  }
+  function updateCatalog() {
+    const old = new Map(buttons.map(button => [button.dataset.homeApp, button]))
+    const focused = buttons.find(button => button === doc.activeElement)
+    const first = focused ?? buttons[page * capacity]
+    const previousProfile = profile
+    profile = getFactoryProfile()
+    if (previousProfile !== profile) page = 0
+    reset()
+    buttons = [...navigationApps, ...listFactoryApps().map(app => app.id)].map(app => {
+      const button = old.get(app) ?? makeButton(app)
+      button.style.setProperty('--home-app-icon', navigationAppIcon(app))
+      return button
     })
-    if (host && nav.parentElement !== host) host.append(nav)
+    sync()
+    const firstIndex = previousProfile === profile && first ? buttons.indexOf(first) : 0
+    layout(firstIndex < 0 ? page * capacity : firstIndex, true)
+    if (focused && pages[page]?.contains(focused)) focused.focus({preventScroll: true})
+    else if (focused) plus.focus({preventScroll: true})
   }
   nav.addEventListener('click', event => {
     const target = (event.target as Element).closest<HTMLButtonElement>('button[data-home-app]')
-    if (!target || pending?.button === target || !host?.isConnected || stopped) return
+    if (!target || target.closest('[inert]') || pending?.button === target || !host?.isConnected || stopped) return
     event.preventDefault()
     reset()
     const controller = new win.AbortController()
@@ -124,6 +234,7 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
   const dispose = () => {
     win.removeEventListener(factoryCatalogChanged, updateCatalog)
     stopped = true
+    resize.disconnect()
     observer.disconnect()
     reset()
     nav.remove()

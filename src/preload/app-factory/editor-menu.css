@@ -1,0 +1,97 @@
+.od-app-factory > .af-editor-menu[role=menu] {
+  position: absolute;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(304px, calc(100% - 12px));
+  max-width: calc(100% - 12px);
+  padding: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--odyssey-menu-border, light-dark(#0002, #fff2));
+  border-radius: 10px;
+  background: var(--odyssey-menu, light-dark(#fff, #292929));
+  color: var(--odyssey-text, light-dark(#252525, #e5e5e5));
+  box-shadow: var(--odyssey-menu-shadow, 0 8px 24px -4px #0005);
+  backdrop-filter: var(--odyssey-menu-blur, none);
+  font: 400 13px/20px var(--odyssey-font-ui, -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif);
+  -webkit-app-region: no-drag;
+}
+.od-app-factory[data-dark=false] > .af-editor-menu { color-scheme: light; }
+.af-editor-menu > [role=separator] {
+  flex: none;
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--odyssey-menu-border, light-dark(#0002, #fff2));
+}
+.af-editor-menu > .af-menu-heading {
+  flex: none;
+  padding: 3px 9px;
+  color: var(--odyssey-menu-muted, light-dark(#707070, #aaa));
+  font-size: 11px;
+  line-height: 18px;
+}
+.af-editor-menu > .af-menu-list {
+  min-height: 32px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.af-editor-menu .af-menu-empty {
+  margin: 0;
+  padding: 5px 9px 7px;
+  color: var(--odyssey-menu-muted, light-dark(#707070, #aaa));
+  font-size: 12px;
+  line-height: 20px;
+}
+.od-app-factory .af-editor-menu .af-menu-item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 32px;
+  margin: 0;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.od-app-factory .af-editor-menu .af-menu-item:is(:hover, :focus-visible, [aria-checked=true]) {
+  background: var(--odyssey-menu-row, light-dark(#0000000e, #ffffff13));
+  outline: none;
+}
+.af-editor-menu .af-menu-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  background: currentColor;
+  mask: center / contain no-repeat;
+}
+.af-editor-menu .af-menu-label {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.af-editor-menu .af-menu-item :is(time, .af-menu-state) {
+  flex: none;
+  color: var(--odyssey-menu-muted, light-dark(#707070, #aaa));
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.af-editor-menu .af-menu-item [aria-hidden]:last-child:not(:first-child) { width: 14px; }
+.af-editor-menu .af-menu-item[aria-checked=false]::after { content: ''; width: 14px; flex: none; }
+.od-app-factory .af-editor-menu .af-menu-danger { color: light-dark(#b73535, #fa827a); }
+.od-app-factory .af-dialog .af-recent-row { text-align: left; gap: 12px; }
+.af-dialog .af-recent-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.af-dialog .af-recent-row small { flex: none; white-space: nowrap; }
