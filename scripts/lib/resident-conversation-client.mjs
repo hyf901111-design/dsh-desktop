@@ -1,0 +1,170 @@
+import {createResidentConversations} from './resident-conversations.mjs'
+
+function ResidentMessages({sessionId,useStore,actions,renderSlot,bindDraftMirror}) {
+  const draft = useStore(s => s.draft), drafts = useStore(s => s.workspaceDrafts)
+  react.useLayoutEffect(() => bindDraftMirror(actions.setDraft,'chat',draft,drafts), [sessionId,bindDraftMirror])
+  return renderSlot('conversation.view',{}, {only:'chat'})
+}
+
+// The panel still owns both DOM hosts. Its right-hand SessionProvider supplies
+// the original chat timeline, native composer, draft, model and send actions.
+function ResidentConversation({sessionId,mode,owner,composerHost,seatResizeRef,renderSlot,renderSlotChain,useSession,useInput,t,researchWorkspaces,researchFileReferences,researchArtifactReferences}) {
+  const session = useSession(s => s), input = useInput(s => s), zone = {session,input}
+  const slot = (key, props) => renderSlot(key,props,{sessionId})
+  const chain = (key, props, options) => renderSlotChain(key,props,{...options,sessionId})
+  const vacant = !session.running && !session.queue.length && !session.chat.order.some(key => {
+    const node = session.chat.nodes.get(key)
+    return node?.kind === 'user' || node?.kind === 'steering' || node?.kind === 'assistant'
+  })
+  const workspace = mode === 'research' && owner ? researchWorkspaces.for(owner) : undefined
+  const bar = slot('conversation.composer.bar',{
+    variant:'composer',eworkSpreadsheet:mode === 'spreadsheet',eworkPresentation:mode === 'presentation',
+    eworkImageFactory:mode === 'image-factory',researchCanvasWorkspace:workspace,
+    researchFileReferences,researchArtifactReferences,
+    overlay:slot('conversation.input.overlay',zone),leftItems:slot('conversation.input.left',zone),
+    rightItems:slot('conversation.input.right',zone),footer:slot('conversation.composer.dock',zone)
+  })
+  const composer = react.createElement(ComposerSurface,{zone,hero:false,research:mode === 'research',researchEmpty:vacant,
+    inputBar:bar,pending:session.pending||[],session,renderSlot:slot,renderSlotChain:chain,seatResizeRef,t})
+  const welcome = mode === 'app-factory' ? react.createElement(EWorkFactoryWelcome,{sessionId}) :
+    mode === 'image-factory' ? react.createElement(EWorkImageFactoryWelcome) :
+    ['notes','presentation','spreadsheet','research'].includes(mode) ? react.createElement(EWorkModeWelcome,{sessionId,mode}) :
+    react.createElement('div',{className:'sRp_emptyState','data-research-empty-state':''},document.documentElement.dataset.odysseyLocale === 'en' ? 'Start a conversation' : '开始一段新对话')
+  return react.createElement(react.Fragment,null,vacant && welcome,slot('conversation.session',{residentMessagesOnly:true}),
+    react_dom.createPortal(composer,composerHost))
+}
+
+const MARKER='/* ework:resident-conversations:undo */'
+const END='/* ework:resident-conversations:end */'
+function replaceOne(source,before,after) {
+  const start=source.indexOf(before)
+  if (start<0) throw Error('Resident conversation anchor missing: '+before.slice(0,104))
+  return source.slice(0,start)+after+source.slice(start+before.length)
+}
+export function stripResidentConversationClient(source) {
+  const at=source.indexOf(MARKER)
+  if (at<0) return source
+  const end=source.indexOf(END,at)
+  if (end<0) throw Error('Resident conversation restore record missing')
+  const edits=JSON.parse(source.slice(at+MARKER.length,end))
+  source=source.slice(0,at)+source.slice(end+END.length)
+  for (const [before,after] of edits.reverse()) source=replaceOne(source,after,before)
+  return source
+}
+export function patchResidentConversationClient(input) {
+  let source=stripResidentConversationClient(input)
+  const edits=[]
+  const change=(before,after)=>{source=replaceOne(source,before,after);edits.push([before,after])}
+  const before=(marker,code)=>change(marker,code+'\n'+marker)
+  const after=(marker,code)=>change(marker,marker+'\n'+code)
+  before('function HomeGuideNativeOriginalConversationRoot(',[
+    'let eworkResidentChats;',ResidentMessages.toString(),ResidentConversation.toString()
+  ].join('\n'))
+  after('const pending=makePending(conversationOptions);',`
+ const resident=(${createResidentConversations.toString()})({
+  sessions,workspaces,doc:document,win:window,standalone:conversationOptions.standaloneDirectory,
+  inputFor:id=>inputHub.shell(id),prepare:async id=>{await preferences.apply(id)},
+  error:failure=>sherlockBoardsAdapter?.showError(failure),
+  isPrivate:id=>/^session-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)&&!sherlockShared(id)&&!sherlockBoardsAdapter?.isBoardOnly(id),
+  makeDraft(entry,local,detached){
+   const draft=makePending({...conversationOptions,sessions:local,initialWorkspace:entry.workspaceId,detached,
+    initializeWorkspaceSession:undefined,onCreated:()=>{},setView:()=>{},prepareSession:undefined,
+    getInput:id=>inputHub.shell(id)});
+   draft.preferences=preferences;return draft
+  }
+ });
+ eworkResidentChats=resident;`)
+  after('return()=>{offSettings();','resident.dispose();if(eworkResidentChats===resident)eworkResidentChats=undefined;')
+  after("const rightProjectMode=browserAppActive?composerApp:activeView??'chat';",`
+ const residentEligible=sidebarMode&&!subagentPanel&&['research','notes','spreadsheet','presentation','browser','knowledge','image-factory','app-factory'].includes(rightProjectMode);
+ react.useSyncExternalStore(eworkResidentChats?.subscribe||(()=>()=>{}),eworkResidentChats?.snapshot||(()=>0));
+ const resident=residentEligible?eworkResidentChats?.read(rightProjectMode,sessionId):undefined;
+ const scopedResident=resident?.id;
+ const awaitingResident=resident?.loading||!!resident?.failure;`)
+  change('const rightProjectDraft=rightProjectContext&&rightDraft?', 'const projectPickerDraft=rightProjectContext&&rightDraft?')
+  before('const rightPending=rightProjectDraft?.pending;',`
+ const rightProjectDraft=resident ? (!resident.id&&resident.pending?resident:undefined) : projectPickerDraft;
+ const residentWorkspace=projectPickerDraft?.workspaceId!==undefined?projectPickerDraft.workspaceId
+  :sessionId===undefined?pendingChatState?.workspaceId:sessionWorkspace?.workspaceId??workspaces.items.find(item=>cwd&&item.path===cwd)?.workspaceId??(workspaces.phase==='pending'?undefined:null);
+ react.useLayoutEffect(()=>{
+  if(subagentPanel)return;
+  eworkResidentChats?.present(residentEligible?{mode:rightProjectMode,owner:sessionId,tabId:browserTabId,
+   workspaceId:residentWorkspace,vacant:conversationVacant||pendingConversation,pending:!!projectPickerDraft}:undefined);
+ },[subagentPanel,residentEligible,rightProjectMode,sessionId,browserTabId,residentWorkspace,conversationVacant,pendingConversation,projectPickerDraft]);`)
+  change('const composerPortal = (0, react_dom.createPortal)(composerSurface, composerPortalHost);','const composerPortal = scopedResident||awaitingResident ? null : (0, react_dom.createPortal)(composerSurface, composerPortalHost);')
+  after('const researchConversationPortal = sidebarMode && researchSidebarSnapshot.conversationHost !== null ? (0, react_dom.createPortal)(',`awaitingResident ? react.createElement('div',{role:'status'},resident.loading?'正在读取项目对话…':'项目对话读取失败，请在加号菜单重试。')
+   : scopedResident ? renderSlot('conversation.resident',{mode:rightProjectMode,owner:sessionId,composerHost:composerPortalHost,seatResizeRef,renderSlot,renderSlotChain,researchFileReferences,researchArtifactReferences},{sessionId:scopedResident})
+   : resident?.pending&&rightProjectMode==='app-factory' ? react.createElement(EWorkFactoryWelcome,{pending:true})
+   : `)
+  change("children:{...odysseyConversationOptions.children,'conversation.subagent.panel':", "children:{...odysseyConversationOptions.children,'conversation.resident':{kind:'single',scope:'session'},'conversation.subagent.panel':")
+  after("slots.register({...odysseyConversationOptions,name:'conversation.subagent.panel',children:undefined},ConversationRoot);",
+    "slots.register({...odysseyConversationOptions,name:'conversation.resident',children:undefined},ResidentConversation);")
+  change('}, ConversationSession);','},props=>react.createElement(props.residentMessagesOnly?ResidentMessages:ConversationSession,props));')
+  change('}, pendingView)\n  globalThis[', '}, pendingView ?? eworkResidentChats?.modeFor(id))\n  globalThis[')
+  const capability='if(live&&current===visible()){boundMode=current;await bridge.bind({sessionId,mode:current,active:true})}'
+  change(capability,`if(live&&current===visible()){
+   const rightId=eworkResidentChats?.active(current==='image'?'image-factory':current);
+   boundMode=current;await bridge.bind({sessionId,mode:current,active:true,...rightId&&rightId!==sessionId?{conversationId:rightId}:{}});
+  }`)
+  after("document.addEventListener('sherlock:workspace-surface-change',bind);","document.addEventListener('sherlock:resident-chat-change',bind);")
+  after("document.removeEventListener('sherlock:workspace-surface-change',bind);","document.removeEventListener('sherlock:resident-chat-change',bind);")
+  const scopeAtSend="const residentSendMode=eworkResidentChats?.modeFor(session.sessionId);"
+  before('const ownsWorkspaceDraft=()',scopeAtSend)
+  change('const ownsWorkspaceDraft=()=>!admissionShell||','const ownsWorkspaceDraft=()=> (!residentSendMode||residentSendMode===eworkResidentChats?.modeFor(session.sessionId))&&(!admissionShell||')
+  change('admissionShell.snapshot.draftRev===admissionSnapshot.draftRev);','admissionShell.snapshot.draftRev===admissionSnapshot.draftRev));')
+  const canvasOwner="(eworkResidentChats?.ownerFor(session.sessionId,'research')??session.sessionId)"
+  change('const workspace = this.researchWorkspaces.for(session.sessionId);\n\t\t\t\tconst researchActive', 'const workspace = this.researchWorkspaces.for('+canvasOwner+');\n\t\t\t\tconst researchActive')
+  change("await window.dshDesktop?.researchCanvasActions?.bind({sessionId:session.sessionId,selectedIds:", "await window.dshDesktop?.researchCanvasActions?.bind({sessionId:"+canvasOwner+",selectedIds:")
+  change('=== controller && this.researchActiveSessions.has(session.sessionId) &&','=== controller && (this.researchActiveSessions.has(session.sessionId)||eworkResidentChats?.active("research")===session.sessionId) &&')
+  const browserCheck="this.rootCtx.get('sessions')?.list.getSnapshot().current"
+  const browserStart="!session.getSnapshot?.()?.subagent && "+browserCheck+"===session.sessionId"
+  change(browserStart,"!session.getSnapshot?.()?.subagent && (eworkResidentChats?.active('browser')??"+browserCheck+")===session.sessionId")
+  change("document.body.dataset.workspaceSurface!=='browser'||"+browserCheck+"!==session.sessionId","document.body.dataset.workspaceSurface!=='browser'||(eworkResidentChats?.active('browser')??"+browserCheck+")!==session.sessionId")
+  for(const [name,mode] of [['Presentation','presentation'],['Spreadsheet','spreadsheet']]) {
+    const dataset='document.body.dataset.ework'+name+'Session'
+    const owner="(eworkResidentChats?.ownerFor(session.sessionId,'"+mode+"')??session.sessionId)"
+    change("if(clientMode==='"+mode+"' && "+dataset+'===session.sessionId){',"if(clientMode==='"+mode+"' && "+dataset+'==='+owner+'){')
+    change('await window.dshDesktop.'+mode+'Admission(session.sessionId,','await window.dshDesktop.'+mode+'Admission('+owner+',')
+    const guard=dataset+'!==session.sessionId'
+    change(guard,dataset+'!=='+owner)
+  }
+  const marks="if(presentationMarks?.length && document.body.dataset.eworkPresentationSession===session.sessionId)"
+  change(marks,"if(presentationMarks?.length && document.body.dataset.eworkPresentationSession===(eworkResidentChats?.ownerFor(session.sessionId,'presentation')??session.sessionId))")
+  change('sessionId:session.sessionId,documentId:presentationMarks[0].documentId','sessionId:document.body.dataset.eworkPresentationSession,documentId:presentationMarks[0].documentId')
+  const quick='if(!detail||sessions.list.getSnapshot().current!==detail.sessionId)return;'
+  change(quick,`if(!detail)return;
+  const rightMode=detail.mode==='app-factory-run'?'app-factory':detail.mode;
+  const residentInput=eworkResidentChats?.input(rightMode);
+  if(residentInput){
+   const prompt=eworkModeWelcome[detail.mode]?.[eworkModeLocale()]?.prompts[detail.index],draft=residentInput.snapshot;
+   if(typeof prompt==='string'&&!residentInput.disposed&&draft.phase==='plain'&&!draft.researchContextPreparing&&
+    residentInput.insertText((draft.draft.trim()?'\\n':'')+prompt,{start:draft.draft.length,end:draft.draft.length,draftRev:draft.draftRev}))
+    requestAnimationFrame(()=>document.querySelector('[data-research-composer-host] textarea:not([disabled])')?.focus({preventScroll:true}));
+   return;
+  }
+  if(sessions.list.getSnapshot().current!==detail.sessionId)return;`)
+  return source+MARKER+JSON.stringify(edits).replaceAll('*/','*\\/')+END
+}
+
+export function patchResidentConversationMenu(source) {
+  const marker='/* ework:resident-new-chat-menu */'
+  if(source.includes(marker)) return source
+  const start=source.indexOf('function TabBar(props) {'),end=source.indexOf('\n\t\t//#endregion',start)
+  if(start<0||end<0) throw Error('Resident conversation tab menu missing')
+  let bar=source.slice(start,end)
+  const anchor="const residentChat = tabs.find(tab => tab.id === 'sherlock-research-conversation');"
+  bar=replaceOne(bar,anchor,anchor+`
+    ${marker}
+    const residentMode=react.useSyncExternalStore(fn=>{
+      document.addEventListener('sherlock:resident-chat-change',fn);
+      return()=>document.removeEventListener('sherlock:resident-chat-change',fn);
+    },()=>document.body.dataset.eworkResidentChatMode,()=>undefined);
+    const canStartResident=!!residentChat&&!!residentMode;`)
+  const opts='items: newTabOptions.map((option) => ({'
+  bar=replaceOne(bar,opts,`items:(canStartResident?[{id:'sherlock-new-resident-conversation',label:systemEnglish?'New chat':'新对话',icon:getTabIcon(residentChat)},...newTabOptions]:newTabOptions).map((option) => ({`)
+  bar=replaceOne(bar,'onNewTab(id);',`if(id==='sherlock-new-resident-conversation'&&canStartResident){
+    onActivate(residentChat.id);
+    document.dispatchEvent(new CustomEvent('sherlock:resident-new-chat',{cancelable:true}));
+   }else onNewTab(id);`)
+  return source.slice(0,start)+bar+source.slice(end)
+}

@@ -1534,9 +1534,9 @@ async function bootstrap(): Promise<void> {
   }, id => researchCanvasStorage.getItem('ework.session.view.v1:' + id))
   registerTrustedMainWindowListener(ipcMain, 'office-sessions:identity', () => mainWindow, () => officeSessions.identity(), null)
   registerTrustedMainWindowListener(ipcMain, 'office-sessions:check', () => mainWindow, (_event, rows) => officeSessions.check(rows), null)
-  const presentation:ReturnType<typeof installPresentation>=installPresentation({ipcMain,assertAccess:id=>officeSessions.assert(id,'presentation'),narrate:(owner,text,signal)=>accountService!.narratePresentation(owner,text,signal),getWindow:()=>mainWindow,store:presentationStore,library:knowledge,workspaceRoot:id=>new HarnessWorkspaceFileResolver(dshHome).resolveRoot(id),runtimeUrl:()=>runtime?.snapshot().url,visible:()=>clientCapabilities.currentVisibleContext(),canWrite:canWriteSpreadsheet})
+  const presentation:ReturnType<typeof installPresentation>=installPresentation({ipcMain,assertAccess:id=>officeSessions.assert(id,'presentation'),narrate:(owner,text,signal)=>accountService!.narratePresentation(owner,text,signal),getWindow:()=>mainWindow,store:presentationStore,library:knowledge,workspaceRoot:id=>new HarnessWorkspaceFileResolver(dshHome).resolveRoot(id),runtimeUrl:()=>runtime?.snapshot().url,visible:()=>clientCapabilities.currentVisibleContext('document'),canWrite:canWriteSpreadsheet})
   app.once('before-quit',()=>presentationStore.close())
-  const spreadsheet:ReturnType<typeof installSpreadsheet>=installSpreadsheet({ipcMain,assertAccess:id=>officeSessions.assert(id,'spreadsheet'),getWindow:()=>mainWindow,visible:()=>clientCapabilities.currentVisibleContext(),canWrite:canWriteSpreadsheet,dataPath:app.getPath('userData'),locale:harnessLocale,library:()=>noteComponentLibrary,runtimeUrl:()=>runtime?.snapshot().url,owner:()=>integrationOwner()||'local',
+  const spreadsheet:ReturnType<typeof installSpreadsheet>=installSpreadsheet({ipcMain,assertAccess:id=>officeSessions.assert(id,'spreadsheet'),getWindow:()=>mainWindow,visible:()=>clientCapabilities.currentVisibleContext('document'),canWrite:canWriteSpreadsheet,dataPath:app.getPath('userData'),locale:harnessLocale,library:()=>noteComponentLibrary,runtimeUrl:()=>runtime?.snapshot().url,owner:()=>integrationOwner()||'local',
     knowledgeFile:id=>id.length===32?knowledgeShared.read(id,AbortSignal.timeout(20_000)):knowledge.file(id),
     canPlayCashFlowGuide:({owner,sessionId})=>{
       const scope=owner==='local'?'local':'account:'+owner
@@ -1549,6 +1549,7 @@ async function bootstrap(): Promise<void> {
   const researchPdfRenderer = new ResearchPdfRenderer()
   app.once('before-quit', () => researchPdfRenderer.dispose())
   researchContextBridge = new ResearchContextBridge({
+    visibleDocumentFor: id => clientCapabilities.visibleDocumentFor(id, 'research'),
     researchPdf: (html, signal) => researchPdfRenderer.render(html, signal),
     scheduledTask: value => scheduledTaskRequest(value),
     clientCapability:(value,signal)=>clientCapabilities.request(value,signal),
@@ -1692,10 +1693,10 @@ async function bootstrap(): Promise<void> {
         return path
       },
       guard: sessionId => {
-        const initial = clientCapabilities.currentVisibleContext(), { owner, generation } = knowledgeIdentity()
+        const initial = clientCapabilities.currentVisibleContext('document'), { owner, generation } = knowledgeIdentity()
         const boardScope = researchBoardsService?.fileImportScope(sessionId)
         return () => {
-          const visible = clientCapabilities.currentVisibleContext(), account = knowledgeIdentity()
+          const visible = clientCapabilities.currentVisibleContext('document'), account = knowledgeIdentity()
           if (!initial || !visible || initial.generation !== visible.generation || visible.sessionId !== sessionId ||
               visible.mode !== 'research' || visible.ownerAccountId !== owner || account.owner !== owner || account.generation !== generation ||
               researchBoardsService?.fileImportScope(sessionId) !== boardScope) throw Error('画布或账号已切换，请重新拖入。')

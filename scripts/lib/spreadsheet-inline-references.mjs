@@ -31,9 +31,10 @@ export function installSpreadsheetReferences({win,doc,sessions,getInput}){
  }
  const active=d=>{
   if(!d||sessions.list.getSnapshot().current!==d.sessionId||doc.body.dataset.eworkSpreadsheetSession!==d.sessionId)return
-  const input=[...doc.querySelectorAll(selector)].find(el=>el.dataset.odysseyFileReferenceSession===d.sessionId&&
+  const chatId=doc.body.dataset.eworkResidentChatMode==='spreadsheet'&&doc.body.dataset.eworkResidentChatSession||d.sessionId
+  const input=[...doc.querySelectorAll(selector)].find(el=>el.dataset.odysseyFileReferenceSession===chatId&&
    !el.disabled&&!el.readOnly&&el.getClientRects().length&&!el.closest('[hidden],[aria-hidden="true"],[data-odyssey-subagent-panel]'))
-  const shell=getInput(d.sessionId),before=shell?.snapshot
+  const shell=getInput(chatId),before=shell?.snapshot
   if(!input||!before||shell.disposed||before.phase!=='plain'||before.researchContextPreparing)return
   return {input,shell,before}
  }
@@ -93,7 +94,7 @@ export function installSpreadsheetReferences({win,doc,sessions,getInput}){
  const observer=new win.MutationObserver(()=>{
   if(pending&&!active(pending.detail))clear()
  })
- observer.observe(doc.body,{attributes:true,attributeFilter:['data-ework-spreadsheet-session','data-ework-spreadsheet-mode','data-odyssey-global-right-open']})
+ observer.observe(doc.body,{attributes:true,attributeFilter:['data-ework-spreadsheet-session','data-ework-resident-chat-session','data-ework-spreadsheet-mode','data-odyssey-global-right-open']})
  win.addEventListener('sherlock:spreadsheet-range',onRange)
  win.addEventListener('sherlock:spreadsheet-range-clear',onClear)
  doc.addEventListener('click',confirm,true)

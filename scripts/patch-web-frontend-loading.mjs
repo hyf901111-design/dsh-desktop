@@ -1,3 +1,4 @@
+import {patchResidentConversationClient,stripResidentConversationClient} from './lib/resident-conversation-client.mjs'
 import {patchOfficeCatalogTable, patchOfficeCatalogJson, patchOfficeCatalogTransport} from './lib/office-catalog-checkpoints.mjs'
 import {patchOfficeSessionHost, patchOfficeSessionClient, patchOfficeProjectionCache} from './lib/office-session-scope.mjs'
 import { patchKnowledgeSharedResearch, stripKnowledgeSharedResearch } from './lib/knowledge-shared-research.mjs'
@@ -219,7 +220,7 @@ patchStyles(asset('.css'))
 
 // Restore just this patch before earlier passes update their exact anchors.
 const gridConversationPath=join(process.cwd(),'node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js')
-writeFileSync(gridConversationPath,stripKnowledgeSharedResearch(stripComposerWorkspaceBar(stripTurnModeConversation(readFileSync(gridConversationPath,'utf8')))))
+writeFileSync(gridConversationPath,stripKnowledgeSharedResearch(stripComposerWorkspaceBar(stripTurnModeConversation(stripResidentConversationClient(readFileSync(gridConversationPath,'utf8'))))))
 // Unwind our outer action/restore records before lifecycle and grid refreshes.
 writeFileSync(gridConversationPath,stripKnowledgeConversation(stripBrowserAppNative(stripResearchBoardHeaderClient(stripConversationPermissionDefault(stripSpreadsheetClient(readFileSync(gridConversationPath,'utf8')))))))
 const unTabbedConversationSource=stripBoardTabsClient(stripComposerVoice(stripConversationLiveActivity(stripMessageEditClient(readFileSync(gridConversationPath,'utf8')))))
@@ -432,7 +433,7 @@ writeFileSync(noteHostPath,patchMessageEditHost(readFileSync(noteHostPath,'utf8'
 writeFileSync(conversationPath,patchKnowledgeSharedResearch(patchSpreadsheetClient(patchConversationPermissionDefault(patchResearchBoardHeaderClient(patchBrowserAppNative(patchKnowledgeConversation(readFileSync(conversationPath,'utf8'))))))))
 writeFileSync(conversationPath,patchComposerWorkspaceBar(readFileSync(conversationPath,'utf8')))
 
-writeFileSync(conversationPath,patchTurnModeConversation(readFileSync(conversationPath,'utf8')))
+writeFileSync(conversationPath,patchResidentConversationClient(patchTurnModeConversation(readFileSync(conversationPath,'utf8'))))
 for (const [file, part] of [
   ['dsh-client-runtime/lib/client.js', 'runtime'],
   ['dsh-client-runtime/lib/types/client/sessions/session.d.ts', 'runtime-types'],

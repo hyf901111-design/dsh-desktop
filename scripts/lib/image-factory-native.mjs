@@ -17,12 +17,13 @@ export function installImageFactoryContext({
   const isActive = () => doc.body.dataset.workspaceSurface === 'image-factory'
   const currentId = () => sessions.list.getSnapshot().current
   const factoryChatId = () => doc.body.dataset.appFactoryChatSession ?? currentId()
+  const imageChatId = () => (isActive() && doc.body.dataset.eworkResidentChatSession) || currentId()
   const canvasScope = () => {
     const id = currentId()
     return id && id !== draftOwner && !isBoardOnly(id) ? id : null
   }
   function beginSubmission(sessionId) {
-    if (!isActive() || currentId() !== sessionId) return
+    if (!isActive() || imageChatId() !== sessionId) return
     const token = {}
     submissions.set(token, sessionId)
     for (const listener of listeners) listener()
@@ -34,7 +35,7 @@ export function installImageFactoryContext({
     // Only the first-message handoff may carry the standalone canvas into a session.
     if (isActive() && typeof detail?.sessionId === 'string') draftOwner = detail.sessionId
   }
-  const nativeInput = () => currentId() ? getInput(currentId()) : getPending()?.shell
+  const nativeInput = () => imageChatId() ? getInput(imageChatId()) : getPending()?.shell
   const signal = (name, detail) => doc.dispatchEvent(new win.CustomEvent('sherlock:image-factory-' + name, { detail }))
   const tasks = createImageFactoryTasks({ sessions, win, isActive, syncSession, getWorkspace: getTaskWorkspace, getDefaultWorkspace, standaloneDirectory,
     setView: setTaskView, storage: taskStorage, archiveTask, isBoardOnly,
@@ -184,7 +185,7 @@ export function installImageFactoryContext({
     if (isActive() && tasks.isCreating()) throw Error('正在创建图片任务，输入已保留。')
     if (isActive() && workspaceChange) throw Error('正在切换工作区，输入已保留。')
     if (isActive() && isBoardOnly(sessionId)) throw Error('看板工作区会话尚在打开，输入已保留。')
-    if (!isActive() || currentId() !== sessionId) {
+    if (!isActive() || imageChatId() !== sessionId) {
       if (action || targeted) throw Error('当前会话或画布已切换。')
       return { content }
     }
@@ -199,7 +200,7 @@ export function installImageFactoryContext({
     try {
       const imageCount = content.filter(part => part.type === 'image').length
       const response = await request(id, sessionId, scope, text, imageCount > 0, action?.operation, targeted ? layers : undefined)
-      if (!isActive() || currentId() !== sessionId || canvasScope() !== scope) throw Error('当前会话或画布已切换，草稿已保留。')
+      if (!isActive() || imageChatId() !== sessionId || canvasScope() !== scope) throw Error('当前会话或画布已切换，草稿已保留。')
       if (action && response.operation !== action.operation) throw Error('当前画布已变化，请重试。')
       const { operation, size, width, height, title, reference, editBounds, targetLayers, wholeCanvas } = response
       if (wholeCanvas && (targeted || operation !== 'layer' || !targetLayers?.length))
@@ -320,7 +321,7 @@ export function installImageFactoryContext({
     observe()
   }
   async function prompt(session, content, mode, action) {
-    const finishAdmission = tasks.admission(session.sessionId)
+    const finishAdmission = tasks.admission(isActive() && imageChatId()===session.sessionId ? canvasScope() ?? session.sessionId : session.sessionId)
     const finishFeedback = beginSubmission(session.sessionId)
     let next
     try {
@@ -346,7 +347,7 @@ export function installImageFactoryContext({
     event.preventDefault()
     const reply = error => signal(operation === 'region' ? 'comment-result' : 'cutout-result', { id, error })
     const submit = async sessionId => {
-      if (!isActive() || currentId() !== sessionId) throw Error('当前会话或画布已切换。')
+      if (!isActive() || imageChatId() !== sessionId) throw Error('当前会话或画布已切换。')
       const session = sessions.binding(sessionId)?.session
       const snapshot = session?.getSnapshot()
       if (!session || !snapshot || snapshot.running || snapshot.queue?.length || snapshot.subagent) throw Error('请等当前对话处理完成后再提交。')
@@ -354,7 +355,7 @@ export function installImageFactoryContext({
       if (!result?.ok) throw Error(result?.error?.message || '图片请求发送失败，请重试。')
     }
     try {
-      const sessionId = currentId()
+      const sessionId = imageChatId()
       if (sessionId) await submit(sessionId)
       else {
         const pending = getPending()

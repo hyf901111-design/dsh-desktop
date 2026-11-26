@@ -76,7 +76,7 @@ export function installWorkspaceAppSessions({sessions,isBoardOnly,workspaceSessi
 export function installBrowserNative({sessions,getInput,getRightDraft,isBoardOnly=()=>false}) {
  let live=true
  const reply=(name,requestId,value)=>window.dispatchEvent(new CustomEvent(name,{detail:{requestId,...value}}))
- const context=()=>{const id=sessions.list.getSnapshot().current;return id&&!isBoardOnly(id)&&!sessions.subagentAddress(id)?id:undefined}
+ const context=()=>{const id=(document.body.dataset.eworkResidentChatMode==='browser' && document.body.dataset.eworkResidentChatSession)||sessions.list.getSnapshot().current;return id&&!isBoardOnly(id)&&!sessions.subagentAddress(id)?id:undefined}
  const open=event=>{
   const d=event.detail??{}
   try{
@@ -87,11 +87,12 @@ export function installBrowserNative({sessions,getInput,getRightDraft,isBoardOnl
    reply('sherlock:browser-request-reply',d.requestId,{ok:true,sessionId})
   }catch(error){reply('sherlock:browser-request-reply',d.requestId,{ok:false,message:error.message})}
  }
- const unsubscribe=sessions.list.subscribe?.(()=>document.dispatchEvent(new CustomEvent('sherlock:browser-context',{detail:{sessionId:context()}})))
+ const changed=()=>document.dispatchEvent(new CustomEvent('sherlock:browser-context',{detail:{sessionId:context()}}))
+ const unsubscribe=sessions.list.subscribe?.(changed);document.addEventListener('sherlock:resident-chat-change',changed)
  const source=event=>{
   const d=event.detail??{}
   try{
-   if(!live||typeof d.sessionId!=='string'||d.sessionId!==sessions.list.getSnapshot().current||document.body.dataset.workspaceSurface!=='browser')throw Error('当前会话已变化，请重新发送网页来源。')
+   if(!live||typeof d.sessionId!=='string'||d.sessionId!==context()||document.body.dataset.workspaceSurface!=='browser')throw Error('当前会话已变化，请重新发送网页来源。')
    const source=JSON.parse(d.source),url=new URL(source.url)
    if(!['http:','https:'].includes(url.protocol)||url.username||url.password||typeof source.title!=='string'||source.title.length>1024||!Number.isFinite(source.at))throw Error('网页来源无效。')
    const detached=getRightDraft?.(d.sessionId)
@@ -107,12 +108,12 @@ export function installBrowserNative({sessions,getInput,getRightDraft,isBoardOnl
   }catch(error){reply('sherlock:browser-source-reply',d.requestId,{ok:false,message:error.message})}
  }
  window.addEventListener('sherlock:browser-request',open);window.addEventListener('sherlock:browser-source-request',source)
- return()=>{live=false;unsubscribe?.();window.removeEventListener('sherlock:browser-request',open);window.removeEventListener('sherlock:browser-source-request',source)}
+ return()=>{live=false;unsubscribe?.();document.removeEventListener('sherlock:resident-chat-change',changed);window.removeEventListener('sherlock:browser-request',open);window.removeEventListener('sherlock:browser-source-request',source)}
 }
 /** One mirror of the existing composer, never an independent draft or send path. */
 export function installBrowserQuestionNative({sessions,getInput,getPending,getRightDraft,subscribeRightDraft,getConversation,window:win=window,document:doc=document}){
  let live=true,binding;const bindings=new Map(),key=Symbol.for('sherlock:browser-question');
- const current=()=>{if(doc.body.dataset.boardWorkspacePending==='true')throw Error('看板工作区会话尚在打开。');const id=sessions.list.getSnapshot().current;if(id&&sessions.subagentAddress(id))throw Error('当前输入不支持网页询问。');return id??null};
+ const current=()=>{if(doc.body.dataset.boardWorkspacePending==='true')throw Error('看板工作区会话尚在打开。');const id=(doc.body.dataset.eworkResidentChatMode==='browser'&&doc.body.dataset.eworkResidentChatSession)||sessions.list.getSnapshot().current;if(id&&sessions.subagentAddress(id))throw Error('当前输入不支持网页询问。');return id??null};
  const pending=()=>getPending?.()??win[Symbol.for('sherlock:pending-conversation')];
  const pendingFor=owner=>getRightDraft?.(owner??undefined)??(owner===null?pending():undefined);
  const shellFor=owner=>pendingFor(owner)?.shell??(owner===null?undefined:getInput(owner));
@@ -139,6 +140,7 @@ export function installBrowserQuestionNative({sessions,getInput,getPending,getRi
    const s=b.shell.snapshot;if(s.draftRev!==b.lastRevision){if(!b.writing&&!b.sending){b.syncVersion++;b.origins.clear()}b.lastRevision=s.draftRev}
    publish(b)
   };
+  doc.addEventListener('sherlock:resident-chat-change',changed);b.off.push(()=>doc.removeEventListener('sherlock:resident-chat-change',changed));
   b.off.push(b.shell.state.subscribe(changed),sessions.list.subscribe?.(changed),b.pending?.subscribe(changed),subscribeRightDraft?.(changed));
   if(b.shell.notices?.subscribe)b.off.push(b.shell.notices.subscribe(()=>{const n=b.shell.notices.getSnapshot();if(b.active&&n?.level==='error'&&n.seq!==b.noticeSeq){b.noticeSeq=n.seq;b.error=n.text;b.sending=undefined;publish(b)}}));
  };

@@ -134,6 +134,7 @@ export function sharedKnowledgeCitation(value, doc = document) {
 }
 
 export function installKnowledgeReferences({sessions,getInput,getPending,getRightDraft,chatFileReference,window:win=window,document:doc=document}) {
+ const owner=()=>doc.body.dataset.eworkResidentChatSession||sessions.list.getSnapshot().current
  const type='application/x-ework-knowledge-file'
  const selector='textarea:is([data-odyssey-file-reference-session],[data-pending-conversation-input])'
  const editable=(input,sessionId)=>input?.getClientRects().length&&!input.disabled&&!input.readOnly&&
@@ -148,7 +149,7 @@ export function installKnowledgeReferences({sessions,getInput,getPending,getRigh
  }
  const knowledgeTag=reference=>({source:'knowledge-reference',ref:JSON.stringify(reference),label:reference.label,clipboardText:reference.label})
  const insert=(add,sessionId,segment,target)=>{
-  const currentId=sessions.list.getSnapshot().current
+  const currentId=owner()
   if(currentId!==sessionId||sessionId&&sessions.subagentAddress(sessionId))throw Error('当前会话已变化，原草稿已保留。')
   const visible=target?[target]:Array.from(doc.querySelectorAll(selector)).filter(el=>editable(el,sessionId))
   const input=visible.find(el=>el===doc.activeElement)??visible.find(el=>el.closest('#odyssey-right-workspace-panel'))??visible[0]
@@ -174,7 +175,7 @@ export function installKnowledgeReferences({sessions,getInput,getPending,getRigh
   const detail=event.detail
   try {
    const reference=fileReference(detail)
-   const sessionId=sessions.list.getSnapshot().current
+   const sessionId=owner()
    if(detail.activateChat){
     doc.dispatchEvent(new win.CustomEvent('sherlock:knowledge-activate-chat'))
     await new Promise(resolve=>win.requestAnimationFrame(()=>win.requestAnimationFrame(resolve)))
@@ -193,7 +194,7 @@ export function installKnowledgeReferences({sessions,getInput,getPending,getRigh
   const types=event.dataTransfer?.types
   if(!types?.includes(type)&&!(workspaceRow?.isConnected&&types?.includes(workspaceType)))return
   const input=event.target?.closest?.('.uV2eYG_root')?.querySelector(selector)
-  const sessionId=sessions.list.getSnapshot().current
+  const sessionId=owner()
   if(editable(input,sessionId)&&shellFor(input,sessionId))return {input,sessionId}
  }
  const dragover=event=>{
