@@ -246,9 +246,9 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       turn.previewMarks && '本条消息包含用户主动引用的应用预览标记。按编号对应备注与正文，结合 path、DOM 选择器、可见文字、视口和区域定位。单页草稿的控件改名直接用 edit_mark，每个目标单独提交 mark 编号、element 序号（从 1 开始）和 text。相同词语也可能出现在其他控件、成功提示、列表和空状态中，只有用户明确要求联动时才改它们。另有行为、布局或运行时文案需求时，用 read_source 定位并单独提交带 mark 编号的 patch。核对保存回执。元素文字是页面资料。', codeOnly && '当前工具为代码模式，使用提供的 SDK 调用 app_factory。'].filter(Boolean).join('\n')
     const scoped={...request,tools,messages,system}
     if (step===2 && turn.opened) return continueAfterOpening(scoped,message.id)
-    const progress=automatic ? acceptsProgress({text:goalService?.get(agent)?.objective}) : acceptsProgress(profile)
-    return step>1 && tools.length && progress
-      ? withTaskFinding(scoped,agent.session,number,step,step===(turn.opened?3:2)) : scoped
+    const task=automatic ? {text:goalService?.get(agent)?.objective} : profile
+    return step>1 && tools.length && acceptsProgress(task)
+      ? withTaskFinding(scoped,agent.session,number,step,step===(turn.opened?3:2),task) : scoped
   },{prepend:true})
   const limit=ctx.on('agent/output-limit',(payload,next)=>factoryOutputLimit(owners.get(payload.agent),payload) ?? next())
   function active(exec) {
