@@ -1,31 +1,31 @@
 /* Figma 4649:19773 + 4685:369184: keep the input's native center unchanged. */
 .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHero:has(> [data-home-app-shortcuts]) { position:relative; }
 [data-home-app-shortcuts] {
+  --app-cell:48px;
+  --app-gap:12px;
+  --app-arrow:28px;
   position:absolute;
   inset:calc(100% + 4px - var(--odyssey-home-composer-bottom-padding, 0px)) 0 auto;
   box-sizing:border-box;
   padding-inline:8px;
   display:flex;
   align-items:center;
-  gap:clamp(4px, 1.2%, 10px);
   height:95px;
-  overflow-x:auto;
-  scrollbar-width:thin;
-  scrollbar-color:color-mix(in srgb,currentColor 24%,transparent) transparent;
   color:#15181b;
   user-select:none;
   -webkit-app-region:no-drag;
 }
 [data-ds-dark-theme] [data-home-app-shortcuts] { color:#fff; }
-[data-home-app-shortcuts] > button {
+[data-home-app-shortcuts] button {
   appearance:none;
   position:relative;
   box-sizing:border-box;
   display:flex;
   align-items:center;
   justify-content:center;
-  flex:0 1 56px;
-  min-width:32px;
+  flex:0 0 var(--app-cell);
+  width:var(--app-cell);
+  min-width:0;
   height:48px;
   padding:0;
   border:0;
@@ -35,7 +35,21 @@
   cursor:pointer;
   pointer-events:auto;
 }
-[data-home-app-shortcuts] > button:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+[data-home-app-shortcuts] button:focus-visible { outline:2px solid currentColor; outline-offset:-2px; }
+[data-home-app-shortcuts] > [data-home-app=app-factory] { margin-inline-start:var(--app-gap); }
+[data-home-app-shortcuts] > [data-home-app-page] { width:var(--app-arrow); flex-basis:var(--app-arrow); height:36px; color:inherit; opacity:.65; }
+[data-home-app-shortcuts] > [data-home-app-page]:is(:hover,:focus-visible):enabled { opacity:1; background:color-mix(in srgb,currentColor 7%,transparent); }
+[data-home-app-shortcuts] > [data-home-app-page]:disabled { opacity:.22; cursor:default; }
+[data-home-app-shortcuts] > [data-home-app-page][hidden] { display:none; }
+.home-app-viewport {
+  display:flex; align-items:stretch; flex:1 1 0; min-width:0; height:100%;
+  overflow-x:auto; overflow-y:hidden; scrollbar-width:none; scroll-snap-type:x mandatory; overscroll-behavior-x:contain;
+}
+.home-app-viewport::-webkit-scrollbar { display:none; }
+.home-app-page {
+  display:flex; align-items:center; flex:0 0 100%; min-width:0; column-gap:var(--app-gap);
+  scroll-snap-align:start; scroll-snap-stop:always;
+}
 .home-app-shortcut-icon {
   display:block;
   flex:none;
@@ -47,7 +61,7 @@
   transition:transform 160ms ease,opacity 160ms ease;
 }
 /* Keep the painted mask when hover starts, including on a cold cache. */
-[data-home-app-shortcuts] > button:is(:hover,:focus-visible) .home-app-shortcut-icon {
+[data-home-app-shortcuts] button:is(:hover,:focus-visible) .home-app-shortcut-icon {
   transform:scale(1.1428571429);
   opacity:1;
 }
@@ -71,9 +85,10 @@
   pointer-events:none;
   z-index:2;
 }
-[data-home-app-shortcuts] > button:is(:hover,:focus-visible) .home-app-shortcut-tooltip { visibility:visible; }
-[data-home-app-shortcuts] > button:first-of-type .home-app-shortcut-tooltip { left:0; transform:none; }
-[data-home-app-shortcuts] > button:last-of-type .home-app-shortcut-tooltip { left:auto; right:0; transform:none; }
+[data-home-app-shortcuts] button:is(:hover,:focus-visible) .home-app-shortcut-tooltip { visibility:visible; }
+.home-app-page button:last-child .home-app-shortcut-tooltip,
+[data-home-app-shortcuts] > [data-home-app=app-factory] .home-app-shortcut-tooltip { left:auto; right:0; transform:none; }
+.home-app-page button:first-child .home-app-shortcut-tooltip { left:0; right:auto; transform:none; }
 .home-app-shortcuts-status {
   position:absolute;
   bottom:0;
