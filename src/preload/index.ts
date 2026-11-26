@@ -46,7 +46,7 @@ import { createResearchBoardsBridge } from './research-boards'
 import { contextBridge, ipcRenderer, webUtils, webFrame } from 'electron'
 import type { UpdateStatus } from '../shared/contracts'
 import { knowledgeRequestError } from '../shared/knowledge-library'
-import type { FactoryPreviewMarkSubmission } from '../shared/app-factory-preview-marks'
+import type { FactoryPreviewMarkSubmission, FactoryPreviewMarkStorageRequest } from '../shared/app-factory-preview-marks'
 import type { PptxAnnotationBridge } from '../shared/pptx-annotations'
 import { developerModeEnabledFromArguments } from '../shared/developer-mode'
 import { appVersionFromArguments } from '../shared/app-info'
@@ -721,6 +721,11 @@ contextBridge.exposeInMainWorld(
   'dshDesktop',
   Object.freeze({
     appFactoryPrepare:(sessionId:string,prompt:string,previewMarks?:FactoryPreviewMarkSubmission)=>{if(!appFactory)throw Error('应用工厂尚未就绪。');return appFactory.prepare(sessionId,prompt,previewMarks)},
+    appFactoryPreviewMarkStorage:(projectId:string,value:FactoryPreviewMarkStorageRequest)=>{
+      const owner=getFactoryProfile()
+      if(!owner)throw Error('当前账户尚未就绪。')
+      return ipcRenderer.invoke('app-factory:project','previewMarks',owner,projectId,value)
+    },
     appFactoryConversations:(projectId:string, visibleIds:string[])=>appFactory?.conversations(projectId,visibleIds) ?? Promise.resolve([]),
     appFactoryBindConversation:(projectId:string, sessionId:string)=>{
       if(!appFactory)throw Error('应用工厂尚未就绪。')

@@ -78,6 +78,49 @@ export function installFactoryPreviewMarkReferences({win,doc,sessions,getInput})
     const label = factoryMarkLabel(mark.target), ordinal = record.marks.indexOf(mark)+1
     return {source,ref:keyFor(record,mark.id),label,clipboardText:'应用标记 '+ordinal+' · '+label}
   }
+  // The host database is account-scoped and lives outside the rotating Harness origin.
+  // Load lazily and serialize local mutations so rapid comments and undo keep their order.
+  function persist(record,action) {
+    const database=win.dshDesktop?.appFactoryPreviewMarkStorage
+    if (!database) return
+    if (action) {
+      const last=record.pending.at(-1)
+      if (last && last!==record.writing && last.op==='comment' && action.op==='comment' && last.id===action.id)
+        record.pending[record.pending.length-1]=action
+      else record.pending.push(action)
+    }
+    if (record.saving || record.loaded && !record.pending.length) return
+    const key=scopeKey(record.scope), {projectId,sessionId,previewKey}=record.scope
+    const run=command=>database(projectId,{sessionId,previewKey,...command})
+    record.saving=true
+    void (async()=>{
+      if(!record.loaded) {
+        const saved=await run({op:'read'})
+        if(records.get(key)!==record)return
+        const localIds=new Set(record.marks.map(mark=>mark.id))
+        for(const {mark} of record.removed)localIds.add(mark.id)
+        const restored=saved.filter(mark=>!localIds.has(mark.id))
+        record.marks.unshift(...restored)
+        record.loaded=true
+        if(restored.length && active(record.scope)){
+          const shell=getInput(sessionId)
+          if(shell&&!shell.disposed)renumber(record,shell)
+          publish(record)
+        }
+      }
+      while(records.get(key)===record && record.pending.length) {
+        record.writing=record.pending[0]
+        await run(record.writing)
+        record.pending.shift()
+      }
+    })().catch(error=>publish(record,{error:'应用标记未能同步至本机：'+error.message}))
+      .finally(()=>{record.saving=false;record.writing=undefined})
+  }
+  function updateStoredComment(record,mark,comment) {
+    if (mark.comment===comment)return
+    mark.comment=comment
+    persist(record,{op:'comment',id:mark.id,comment})
+  }
   function bindingFor(shell,id) {
     let binding = bindings.get(shell)
     if (binding) return binding
@@ -87,8 +130,8 @@ export function installFactoryPreviewMarkReferences({win,doc,sessions,getInput})
       onReferenceState:()=>publish(records.get(activePreview)),
       onComments:changes=>{
         for (const change of changes) {
-          const {mark} = locate(change.key)
-          if (mark) mark.comment = change.comment
+          const {record,mark} = locate(change.key)
+          if (mark) updateStoredComment(record,mark,change.comment)
         }
         publish(records.get(activePreview))
       }
@@ -127,8 +170,9 @@ export function installFactoryPreviewMarkReferences({win,doc,sessions,getInput})
     let record = records.get(key)
     try {
       if (value.op === 'read') {
-        if (!record) {record={scope,marks:[],removed:[]};records.set(key,record)}
+        if (!record) {record={scope,marks:[],removed:[],pending:[],loaded:false,saving:false};records.set(key,record)}
         activePreview=key
+        persist(record)
         publish(record)
         return
       }
@@ -146,6 +190,7 @@ export function installFactoryPreviewMarkReferences({win,doc,sessions,getInput})
         record.marks.push(added)
         try {markReference(record,added,shell,input,binding)}
         catch (error) {record.marks.pop();throw error}
+        persist(record,{op:'add',id:added.id,target:added.target})
       } else if (value.op === 'undo') {
         const previous = record.removed.at(-1)
         if (!previous) return
@@ -153,6 +198,7 @@ export function installFactoryPreviewMarkReferences({win,doc,sessions,getInput})
         try {if (previous.referenced) markReference(record,previous.mark,shell,input,binding)}
         catch (error) {record.marks.splice(record.marks.indexOf(previous.mark),1);throw error}
         record.removed.pop()
+        persist(record,{op:'restore',id:previous.mark.id})
         renumber(record,shell)
         publish(record,{revealId:previous.mark.id})
         return
@@ -160,12 +206,13 @@ export function installFactoryPreviewMarkReferences({win,doc,sessions,getInput})
       else if (value.op === 'comment') {
         if (typeof value.comment !== 'string' || value.comment.length>16000 || value.comment.includes('\0')) throw Error('标记备注过长或无效。')
         binding.update(keyFor(record,mark.id),value.comment)
-        mark.comment=value.comment
+        updateStoredComment(record,mark,value.comment)
       } else if (value.op === 'reference') markReference(record,mark,shell,input,binding)
       else if (value.op === 'remove') {
         const referenced=binding.remove(keyFor(record,mark.id))
         record.removed.push({mark,index,referenced})
         record.marks.splice(index,1)
+        persist(record,{op:'remove',id:mark.id})
         renumber(record,shell)
       }
       publish(record)

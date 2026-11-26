@@ -10,6 +10,13 @@ export type FactoryPreviewMarkTarget = {
   anchor?:{selector:string; region:FactoryPreviewMarkRegion}
 }
 export type FactoryPreviewMark = {id:string; ordinal:number; target:FactoryPreviewMarkTarget; comment:string; referenced:boolean}
+export type FactorySavedPreviewMark = Pick<FactoryPreviewMark,'id'|'target'|'comment'>
+export type FactoryPreviewMarkStorageRequest = Pick<FactoryPreviewMarkSubmission,'sessionId'|'previewKey'> & (
+  | {op:'read'}
+  | {op:'add';id:string;target:FactoryPreviewMarkTarget}
+  | {op:'comment';id:string;comment:string}
+  | {op:'remove'|'restore';id:string}
+)
 export type FactoryPreviewMarkSubmission = {
   projectId:string; sessionId:string; previewKey:string
   marks:Array<Omit<FactoryPreviewMark,'referenced'>>
