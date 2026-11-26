@@ -1,12 +1,12 @@
 /** Keep transient surfaces outside pane clipping without reparenting React-owned DOM. */
-export function placeFloatingSurface(anchor: DOMRect, width: number, height: number, vw: number, vh: number, align: 'end' | 'center' = 'end') {
+export function placeFloatingSurface(anchor: DOMRect, width: number, height: number, vw: number, vh: number, align: 'end' | 'center' = 'end', preferBelow = false) {
   const margin = 12, gap = 8
   const maxWidth = Math.max(0, vw - margin * 2), maxHeight = Math.max(0, vh - margin * 2)
   width = Math.min(width, maxWidth); height = Math.min(height, maxHeight)
   const above = anchor.top - gap - margin, below = vh - anchor.bottom - gap - margin
-  const up = above >= height || above > below
+  const up = preferBelow ? below < height && above > below : above >= height || above > below
   return {
-    left: Math.max(margin, Math.min(align === 'end' ? anchor.right - width : anchor.left + anchor.width / 2 - width, vw - margin - width)),
+    left: Math.max(margin, Math.min(align === 'end' ? anchor.right - width : anchor.left + (anchor.width - width) / 2, vw - margin - width)),
     top: Math.max(margin, Math.min(up ? anchor.top - gap - height : anchor.bottom + gap, vh - margin - height)),
     maxWidth, maxHeight
   }
@@ -16,7 +16,8 @@ export function mountFloatingSurfaces(doc: Document) {
   const win = doc.defaultView!
   const customTriggers = '.rScV5Q_containerMenuTrigger,.rScV5Q_containerExpand,.srb-favorite-button,.srb-create-collaboration,.srb-preview-toggle,.srb-header-more,[data-odyssey-board-directory]'
   const truncatedTrigger = '[data-odyssey-truncated-tooltip]'
-  const triggers = customTriggers + ',' + truncatedTrigger
+  const homeAppTrigger = '[data-home-app-shortcuts] button[data-home-app]'
+  const triggers = [customTriggers, truncatedTrigger, homeAppTrigger].join(',')
   const tracked = new Map<HTMLElement, HTMLElement | null>()
   let active: HTMLElement | null = null, frame = 0
   const style = doc.createElement('style')
@@ -35,9 +36,10 @@ ${customTriggers.split(',').map(s => s + '[data-odyssey-floating-anchor]::after'
   doc.body.append(bubble)
 
   function position(el: HTMLElement, anchor: HTMLElement, center = false) {
-    const r = anchor.getBoundingClientRect()
+    const homeApp = anchor.matches(homeAppTrigger)
+    const r = (homeApp ? anchor.querySelector('.home-app-shortcut-icon') ?? anchor : anchor).getBoundingClientRect()
     if (!anchor.isConnected || r.width === 0 || r.height === 0) { el.hidePopover(); return }
-    const p = placeFloatingSurface(r, el.offsetWidth, el.offsetHeight, win.innerWidth, win.innerHeight, center ? 'center' : 'end')
+    const p = placeFloatingSurface(r, el.offsetWidth, el.offsetHeight, win.innerWidth, win.innerHeight, center ? 'center' : 'end', homeApp)
     const values = { left: `${p.left}px`, top: `${p.top}px`, maxWidth: `${p.maxWidth}px`, maxHeight: `${p.maxHeight}px` }
     for (const [key, value] of Object.entries(values)) if (el.style[key as 'left'] !== value) el.style[key as 'left'] = value
   }
@@ -53,7 +55,8 @@ ${customTriggers.split(',').map(s => s + '[data-odyssey-floating-anchor]::after'
   const schedule = () => { if (!frame) frame = win.requestAnimationFrame(refresh) }
   const resize = new win.ResizeObserver(schedule)
   function reconcile() {
-    if (active && (!active.isConnected || active.getAttribute('aria-expanded') === 'true')) hide()
+    if (active && (!active.isConnected || active.getAttribute('aria-expanded') === 'true' || active.closest('[inert]') ||
+        (active.matches(homeAppTrigger) && doc.body.hasAttribute('data-navigation-editing')))) hide()
     doc.querySelectorAll<HTMLElement>(customTriggers).forEach(el => { if (!el.hasAttribute('data-odyssey-floating-anchor')) el.dataset.odysseyFloatingAnchor = '' })
     // Locally anchored tooltips already own their coordinates and clipping policy.
     doc.querySelectorAll<HTMLElement>('.JObwrW_panel,[role=tooltip]:not([data-odyssey-local-tooltip])').forEach(el => {
@@ -80,6 +83,9 @@ ${customTriggers.split(',').map(s => s + '[data-odyssey-floating-anchor]::after'
     hide()
     const truncated = el.matches(truncatedTrigger)
     if (truncated && el.scrollWidth <= el.clientWidth) return
+    const homeApp = el.matches(homeAppTrigger)
+    if (homeApp && (el.closest('[inert]') || doc.body.hasAttribute('data-navigation-editing'))) return
+    bubble.toggleAttribute('data-home-app-tooltip', homeApp)
     bubble.toggleAttribute('data-ui-preserve', truncated)
     bubble.textContent = truncated ? el.textContent : el.hasAttribute('data-odyssey-board-directory') ? '此看板当前的文件目录\n' + el.getAttribute('data-odyssey-board-directory') : el.getAttribute('aria-label') ?? el.title
     if (!bubble.textContent) return
@@ -95,7 +101,7 @@ ${customTriggers.split(',').map(s => s + '[data-odyssey-floating-anchor]::after'
   }
   const key = (event: KeyboardEvent) => { if (event.key === 'Escape') hide() }
   const observer = new win.MutationObserver(reconcile)
-  observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-expanded'] })
+  observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-expanded', 'inert', 'data-navigation-editing'] })
   doc.addEventListener('pointerover', over); doc.addEventListener('pointerout', out)
   doc.addEventListener('focusin', over); doc.addEventListener('focusout', out)
   doc.addEventListener('pointerdown', hide, true); doc.addEventListener('keydown', key)
