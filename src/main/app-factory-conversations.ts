@@ -113,8 +113,9 @@ function recoverLog(db: DatabaseSync, owner: string, sessionId: string, lines: G
   const header = parseObject(lines.next().value)
   if (header?.type !== 'session' || header.id !== sessionId || header.parentSession || header.origin === 'subagent' ||
       header.delegationDepth || header.seedLength || header.shared || header.archived) return
-  const checkpoints = db.prepare(`SELECT id,label,rowid AS row,json_extract(payload,'$.html') AS html FROM versions
-    WHERE owner=? AND label GLOB '对话修改 · *' AND createdAt BETWEEN ? AND ?`)
+  const checkpoints = db.prepare(`SELECT v.id,v.label,v.rowid AS row,json_extract(v.payload,'$.html') AS html FROM versions v
+    JOIN legacy_factory_conversation_versions legacy ON legacy.owner=v.owner AND legacy.id=v.id AND legacy.versionId=v.versionId
+    WHERE v.owner=? AND v.label GLOB '对话修改 · *' AND v.createdAt BETWEEN ? AND ?`)
   const prior = db.prepare(`SELECT json_extract(payload,'$.html') AS html FROM versions
     WHERE owner=? AND id=? AND rowid<? ORDER BY rowid DESC LIMIT 1`)
   const projects = new Set<string>()
@@ -173,12 +174,17 @@ function recoverLog(db: DatabaseSync, owner: string, sessionId: string, lines: G
 export class FactoryConversations {
   private scanning = Promise.resolve()
   constructor(private db: DatabaseSync, private sessions: string, private checkOwner: (owner: string) => void) {
+    // CREATE ... AS SELECT enrolls only the immutable versions that already
+    // existed at upgrade. On a fresh install the table starts and stays empty.
     db.exec(`CREATE TABLE IF NOT EXISTS project_conversations(
       sessionId TEXT PRIMARY KEY, owner TEXT NOT NULL, id TEXT NOT NULL, activeAt INTEGER NOT NULL, confirmed INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS project_conversations_activity ON project_conversations(owner,id,activeAt DESC);
       CREATE TABLE IF NOT EXISTS project_conversation_scans(
         owner TEXT NOT NULL, sessionId TEXT NOT NULL, directory TEXT NOT NULL, signature TEXT NOT NULL, PRIMARY KEY(owner,sessionId));
-      CREATE INDEX IF NOT EXISTS factory_dialog_checkpoint_time ON versions(owner,createdAt) WHERE label GLOB '对话修改 · *'`)
+      CREATE INDEX IF NOT EXISTS factory_dialog_checkpoint_time ON versions(owner,createdAt) WHERE label GLOB '对话修改 · *';
+      CREATE TABLE IF NOT EXISTS legacy_factory_conversation_versions AS
+        SELECT owner,id,versionId FROM versions WHERE label GLOB '对话修改 · *';
+      CREATE UNIQUE INDEX IF NOT EXISTS legacy_factory_conversation_version ON legacy_factory_conversation_versions(owner,id,versionId)`)
   }
   bind(owner: string, id: string, sessionId: unknown) {
     if (!isSessionId(sessionId)) throw Error('应用对话无效。')
@@ -194,7 +200,7 @@ export class FactoryConversations {
     if (!Array.isArray(visibleIds)) throw Error('应用对话列表无效。')
     const visible = new Set(visibleIds.filter(isSessionId))
     if (!visible.size) return []
-    const hasLegacy = this.db.prepare("SELECT 1 FROM versions WHERE owner=? AND id=? AND label GLOB '对话修改 · *' LIMIT 1")
+    const hasLegacy = this.db.prepare('SELECT 1 FROM legacy_factory_conversation_versions WHERE owner=? AND id=? LIMIT 1')
       .get(owner, id)
     if (hasLegacy) {
       const scan = this.scanning.then(() => this.recover(owner, visible))

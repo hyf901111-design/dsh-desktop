@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { lstat, readFile, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -7,6 +8,8 @@ import { zstdCompressSync } from 'node:zlib'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { FactoryProjectStore } from '../src/main/app-factory-projects'
 import { serializeFactoryBundle } from '../src/shared/app-factory-bundle'
+
+vi.mock('node:fs/promises', { spy: true })
 
 const owner = 'private-account'
 const projectId = () => 'factory-app-' + randomUUID()
@@ -25,6 +28,15 @@ function save(id: string, time: number, html = '', title = '同名应用', accou
     project: { owner: account, id, name: title, description: '', icon: '', html,
       board: { items: [], viewport: { x: 0, y: 0, zoom: 1 } }, updatedAt: time },
     snapshot: html ? { versionId: randomUUID(), createdAt: time, label: label ?? '对话修改 · ' + title } : undefined })
+}
+function upgradeLegacyDatabase() {
+  store.close()
+  const legacy = new DatabaseSync(join(root, 'projects.sqlite'))
+  // Preserve the original projects, versions and app_data exactly as the
+  // pre-binding client wrote them, and reopen through the real migration.
+  legacy.exec('DROP TABLE project_conversations; DROP TABLE project_conversation_scans; DROP TABLE legacy_factory_conversation_versions')
+  legacy.close()
+  store = new FactoryProjectStore(root)
 }
 function writeLog(id: string, events: object[], options: { compressed?: boolean; header?: object; archived?: boolean } = {}) {
   const folder = join(directory, 'harness', options.archived ? 'archived_sessions' : 'sessions', 'project-workdir', id)
@@ -85,6 +97,7 @@ it('persists multiple confirmed conversations, enforces ownership, and drops lat
 it('recovers exact authored content and completed edits from active private sessions, and reuses indexed logs after restart', async () => {
   const app = projectId(), other = projectId(), doc = '<html>初版</html>', edited = '<html>第二版</html>'
   save(app, 101, doc); save(other, 101, '<html>不同内容</html>'); save(app, 205, edited)
+  upgradeLegacyDatabase()
   const created = sessionId(), patched = sessionId()
   const create = operation(100, 102, { op: 'save', html: doc, title: '同名应用' }, { saved: true })
   const patch = operation(203, 207, { op: 'patch', edits: [{ find: '初版', replace: '第二版' }] }, { saved: true }, false, true)
@@ -126,6 +139,7 @@ it('requires the immutable deployed bundle or a matching imported entry', async 
   writeLog(wrong, operation(790, 810, args, { ...receipt, commit: 'e'.repeat(40) }))
   const importArgs = { repository: 'example/game', path: 'game/index.html' }
   save(imported, 1400, '<html><title>迷宫</title><script src="data:text/javascript;base64,YQ=="></script></html>', '迷宫')
+  upgradeLegacyDatabase()
   writeLog(importSession, [
     ...operation(1300, 1320, {op: 'repository', ...importArgs}, { ...importArgs, text: '<title>迷宫</title><script src="./app.js"></script>', truncated: false }),
     ...operation(1390, 1420, {op: 'import', ...importArgs}, { saved: true, importedFiles: 2 }),
@@ -139,6 +153,7 @@ it('matches board crops and compact image references against the actual saved HT
   const ref = 'factory-image:' + createHash('sha256').update(uri).digest('hex').slice(0, 24)
   const document = (asset: string) => '<html><img src="' + asset + '"></html>'
   save(app, 100, document(uri)); save(app, 200, document(uri).replace('<img', '<img alt="封面"'))
+  upgradeLegacyDatabase()
   const create = sessionId(), patch = sessionId(), wrong = sessionId()
   writeLog(create, operation(99, 101, { op: 'save', html: document(crop) }, { saved: true }))
   writeLog(patch, operation(199, 202, { op: 'patch',
@@ -151,11 +166,12 @@ it('leaves ambiguous histories unassigned, including a formerly unique log that 
   const first = projectId(), second = projectId(), history = sessionId(), duplicate = sessionId()
   const doc = '<html>两份相同的初稿</html>', other = '<html>第二个项目</html>'
   save(first, 21, doc); save(second, 41, other)
+  save(first, 100, doc); save(second, 100, doc)
+  upgradeLegacyDatabase()
   const firstCall = operation(20, 23, { op: 'save', html: doc }, { saved: true })
   writeLog(history, firstCall)
   expect(await list(first, [history])).toEqual([history])
   writeLog(history, [...firstCall, ...operation(40, 42, { op: 'save', html: other }, { saved: true })])
-  save(first, 100, doc); save(second, 100, doc)
   writeLog(duplicate, operation(99, 101, { op: 'save', html: doc }, { saved: true }))
   expect(await list(first, [history, duplicate])).toEqual([])
   expect(await list(second, [history, duplicate])).toEqual([])
@@ -167,6 +183,7 @@ it('leaves ambiguous histories unassigned, including a formerly unique log that 
 it('stops an in-flight recovery when the native account changes', async () => {
   const app = projectId(), history = sessionId(), html = '<html>旧项目</html>'
   save(app, 123, html)
+  upgradeLegacyDatabase()
   writeLog(history, operation(122, 124, {op: 'save', html}, {saved: true}))
   let active = owner
   store.close(); store = new FactoryProjectStore(root, account => { if (account !== active) throw Error('账户已切换') })
@@ -178,4 +195,25 @@ it('stops an in-flight recovery when the native account changes', async () => {
   finally { inspect.close() }
   active = owner
   expect(await list(app, [history])).toEqual([history])
+})
+
+it('reads only SQLite bindings for new projects even with 2,979 visible sessions and multiple saved versions', async () => {
+  const old = projectId(), fresh = projectId(), original = sessionId(), created = sessionId()
+  const html = '<html>重复的内容</html>'
+  save(old, 100, html)
+  writeLog(original, operation(99, 101, { op: 'save', html }, { saved: true }))
+  upgradeLegacyDatabase()
+  save(fresh, 50); bind(fresh, created)
+  // Include an identical content/title/timestamp in a post-upgrade version.
+  save(fresh, 100, html); save(fresh, 150, '<html>第二版</html>')
+  const visible = [original, created, ...Array.from({length: 2977}, sessionId)]
+  vi.clearAllMocks()
+  expect(await list(fresh, visible)).toEqual([created])
+  store.close(); store = new FactoryProjectStore(root)
+  expect(await list(fresh, visible)).toEqual([created])
+  expect(readdir).not.toHaveBeenCalled()
+  expect(lstat).not.toHaveBeenCalled()
+  expect(readFile).not.toHaveBeenCalled()
+  expect(await list(old, [original, created])).toEqual([original])
+  expect(readFile).toHaveBeenCalled()
 })

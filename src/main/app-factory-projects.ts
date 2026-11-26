@@ -117,6 +117,7 @@ export class FactoryProjectStore {
       removable=own.filter(a=>uuid.test(a)&&!other.has(a))
       db.prepare('DELETE FROM app_data WHERE owner=? AND id=?').run(owner,id)
       db.prepare('DELETE FROM project_conversations WHERE owner=? AND id=?').run(owner,id)
+      db.prepare('DELETE FROM legacy_factory_conversation_versions WHERE owner=? AND id=?').run(owner,id)
       db.prepare('DELETE FROM versions WHERE owner=? AND id=?').run(owner,id)
       db.prepare('DELETE FROM projects WHERE owner=? AND id=?').run(owner,id)
       db.exec('COMMIT')
