@@ -36,6 +36,34 @@ async function openTurn(factory, input, acknowledge) {
  return {request,exec:{agent,signal:abort()},session,res}
 }
 
+it('reuses a confirmed repository build on automatic continuation and lets a superseding user message take over',async()=>{
+ const factory=setup(), deployed=[]
+ const repository='example/folio', commit='a'.repeat(40)
+ try {
+  const {request,exec,session}=await openTurn(factory,enter({prompt:'请部署 https://github.com/example/folio'}),args=>{
+   deployed.push(args)
+   return {deployed:true,repository,commit,html:'<!doctype html><title>Folio</title>'}
+  })
+  const args={op:'deploy',repository}
+  const first=await factory.tool.execute(args,exec)
+  const limit=()=>factory.handlers['agent/output-limit']({...exec,request},()=>undefined)
+  expect(limit().notice.content[0].text).toContain('原项目已经部署')
+  expect(await factory.tool.execute(args,exec)).toEqual(first)
+  expect(deployed).toHaveLength(1)
+  session.events.push({type:'user/message',data:{id:'next',source:{kind:'user'}}})
+  expect(limit()).toBeUndefined()
+ } finally {factory.dispose()}
+})
+
+it('stops automatic continuation after an unconfirmed write',async()=>{
+ const factory=setup()
+ try {
+  const run=await openTurn(factory,enter({prompt:'部署 https://github.com/example/folio'}),()=>({deployed:false}))
+  await expect(factory.tool.execute({op:'deploy',repository:'example/folio'},run.exec)).rejects.toThrow('尚未完成')
+  expect(factory.handlers['agent/output-limit']({...run.exec,request:run.request},()=>undefined)).toEqual({})
+ } finally {factory.dispose()}
+})
+
 it('sends the native theme contract on an author turn and preserves the generated source through an acknowledged patch',async()=>{
  const factory=setup()
  const {tool,handlers,dispose}=factory

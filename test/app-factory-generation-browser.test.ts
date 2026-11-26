@@ -116,6 +116,11 @@ async function fixture(){
     }
     return {
       chunk:(chunk:any,step=1)=>hooks['session/event'](session,{type:'assistant/chunk',data:{turn:item.number,step,chunk}}),
+      resumeAfterLimit:async()=>{
+        const request={messages:[item.message],tools:[{name:'app_factory'}]}
+        const {notice}=await hooks['agent/output-limit']({agent:item.agent,turn:item.number,step:1,request,signal:new AbortController().signal},()=>undefined)
+        await hooks['agent/request-context']({agent:item.agent,turn:item.number,step:2},async()=>({...request,messages:[item.message,notice]}))
+      },
       execute:(args:any)=>tool.execute(args,{agent:item.agent,signal:new AbortController().signal}),
       end:(reason='completed')=>end(item,reason)
     }
@@ -203,6 +208,25 @@ it('locks the whole editor and displays the real HTML and patch through a native
     expect(errors).toEqual([])
   } finally {await close()}
 },20000)
+
+it('replaces truncated code with continuation status until the same editor receives a complete draft',async()=>{
+  const {page,start,close}=await fixture()
+  try{
+    const turn=await start('生成一个小游戏'), layer=page.locator('.af-generation')
+    turn.chunk({type:'tool-call-delta',index:0,id:'unfinished',name:'app_factory',argumentsDelta:'{"op":"save","html":"<html>partial'})
+    await layer.getByText('<html>partial').waitFor()
+    await turn.resumeAfterLimit()
+    turn.chunk({type:'reasoning-delta',index:0,text:'private'},2)
+    await layer.getByText('正在接续应用任务',{exact:true}).waitFor()
+    expect(await layer.locator('code').textContent()).toBe('')
+    expect(await page.locator('.af-content').getAttribute('aria-busy')).toBe('true')
+    const html='<!doctype html><button>开始游戏</button>'
+    await turn.execute({op:'save',html})
+    turn.end()
+    await layer.waitFor({state:'detached'})
+    await page.frameLocator('iframe').getByRole('button',{name:'开始游戏'}).waitFor()
+  }finally{await close()}
+})
 
 it('releases a prototype on stop, prompt discard, error, session switch and workspace replacement',async()=>{
   const {page,start,close,errors}=await fixture()
