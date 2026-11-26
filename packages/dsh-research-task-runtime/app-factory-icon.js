@@ -90,12 +90,13 @@ export async function generateAppFactoryIcon(ctx,description,signal,sessionId) {
   const reasoningEffort=['off','minimal','low'].find(id=>efforts.some(level=>level.id===id))
   const yuan=needsYuan(description)
   let correction=''
-  let maxTokens=4096
+  // Reasoning models count private reasoning and visible SVG against the same limit.
+  let maxTokens=8192
   for(let attempt=0;attempt<2;attempt++) {
     signal.throwIfAborted()
     const assembler=new BlockAssembler()
     const stream=ctx.llm.stream({provider:route.provider,model:route.model,...(reasoningEffort&&{reasoningEffort}),purpose:'app-factory-icon',signal,tools:[],maxTokens,
-      system:baseGuide+(yuan?' '+symbolGuide:'')+correction,
+      system:baseGuide+' 采用一个清晰的构图和少量几何元素，直接绘制。'+(yuan?' '+symbolGuide:'')+correction,
       messages:[createUserMessage({content:[{type:'text',text:description}],source:{kind:'plugin',plugin:'dsh-research-task-runtime'}})]})
     for await(const chunk of stream){signal.throwIfAborted();assembler.push(chunk)}
     signal.throwIfAborted()
@@ -114,7 +115,7 @@ export async function generateAppFactoryIcon(ctx,description,signal,sessionId) {
     catch(error) {
       if(kind==='max-tokens') {
         if(attempt===1)throw Error('模型达到输出上限，未返回完整图标。请简化图标描述后重试。')
-        maxTokens=8192
+        maxTokens=16384
       }
       if(attempt===1)throw Error('模型未能返回可用的 SVG 图标。'+error.message)
       correction=' 上次结果未通过校验。'+error.message+' 请根据同一描述重新给出完整、可显示的 SVG。'
