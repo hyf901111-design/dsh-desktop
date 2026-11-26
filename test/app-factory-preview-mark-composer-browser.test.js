@@ -57,9 +57,7 @@ beforeAll(async()=>{
       modelRequests.push(request)
       const context=JSON.parse(request.messages[0].content.at(-1).text.split('【当前应用资料】')[1])
       // A deterministic model response uses the actual target in the delivered request.
-      const target=context.previewMarks.marks[0].target.elements[0].selector
-      const find='id="'+target.slice(1)+'">提交'
-      await tools[0].execute({op:'patch',edits:[{find,replace:find.replace('提交','确认发送')}]},{agent,signal:new AbortController().signal})
+      await tools[0].execute({op:'edit_mark',mark:context.previewMarks.marks[0].ordinal,text:'确认发送'},{agent,signal:new AbortController().signal})
       hooks['session/event'](agent.session,{type:'turn/end',data:{turn:1,reason:{kind:'completed'}}})
       res.end(JSON.stringify({ok:true,value:{accepted:true}}))
     }catch(error){res.statusCode=400;res.end(JSON.stringify({ok:false,error:{message:error.message}}))}
@@ -152,7 +150,7 @@ async function fixture(){
   return page
 }
 
-it('marks one of two identical buttons in the live preview and sends its native composer reference to a real app_factory patch',async()=>{
+it('marks one of two identical buttons and edits only the submitted label through the native composer',async()=>{
  const page=await fixture()
  try{
   const input=page.locator('#odyssey-right-workspace-panel textarea'), chip=page.locator('[data-reference-source="app-factory-mark"]')
