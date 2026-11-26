@@ -11,28 +11,25 @@
         "schemaVersion": 1,
         "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "55afe8d7e2a6c668f3cfb0c2e2cf90014c17e5b1",
-        "tipCommit": "e818ada09ea7447de2037d68a65016f5b4e8562e",
+        "baseCommit": "e818ada09ea7447de2037d68a65016f5b4e8562e",
+        "tipCommit": "5a862f4e9ca58cb622b1db62cca13fa94bf69071",
         "commits": [
           {
-            "commit": "d3d35fe906fcdacc7324e2ed8ab1e57aefad0511",
+            "commit": "5a862f4e9ca58cb622b1db62cca13fa94bf69071",
             "parents": [
-              "55afe8d7e2a6c668f3cfb0c2e2cf90014c17e5b1"
+              "e818ada09ea7447de2037d68a65016f5b4e8562e"
             ],
-            "subject": "将应用图标交给独立生图服务并自动提取透明剪影"
-          },
-          {
-            "commit": "e818ada09ea7447de2037d68a65016f5b4e8562e",
-            "parents": [
-              "d3d35fe906fcdacc7324e2ed8ab1e57aefad0511"
-            ],
-            "subject": "移除应用工厂欢迎页的顶栏分割线并统一背景"
+            "subject": "应用生成超出单次输出预算时在原会话自动接续已保存草稿"
           }
         ],
         "files": [
           {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/app-factory-output-limit.js"
+          },
+          {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/app-factory-icon.js"
+            "path": "packages/dsh-research-task-runtime/app-factory-progress.js"
           },
           {
             "status": "M",
@@ -40,15 +37,7 @@
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/index.js"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/agent.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/workspace.css"
+            "path": "src/preload/app-factory/generation.ts"
           },
           {
             "status": "M",
@@ -56,7 +45,11 @@
           },
           {
             "status": "M",
-            "path": "test/app-factory-theme-browser.test.ts"
+            "path": "test/app-factory-generation-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/workbench-output-limit.test.js"
           }
         ],
         "checks": [
@@ -67,22 +60,15 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/home-app-pagination-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/floating-surfaces.test.ts",
+              "test/workbench-output-limit.test.js",
               "test/app-factory-agent.test.js",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-management-control-browser.test.ts",
-              "test/app-factory-generation-browser.test.ts",
-              "test/panel-toggle-drag-region.test.js",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/turn-client-mode.test.js",
+              "test/app-factory-generation-stream.test.js",
               "test/hosted-ark-runtime.test.js"
             ],
             "outcome": "passed",
-            "summary": "验证首页提示的可见范围、图标生成状态、发布管理与生成中窗口拖动。",
-            "verifiedCommit": "e818ada09ea7447de2037d68a65016f5b4e8562e",
-            "completedAt": "2026-11-26T06:27:05.580872Z",
+            "summary": "验证真实执行循环的单轮续写、套餐路由、回执去重和截断源码处理。",
+            "verifiedCommit": "5a862f4e9ca58cb622b1db62cca13fa94bf69071",
+            "completedAt": "2026-11-26T07:07:17.337874Z",
             "timeoutMs": 240000
           },
           {
@@ -92,18 +78,14 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/resident-conversations.test.js",
-              "test/app-factory-workspace-picker-browser.test.js",
-              "test/browser-app-native.test.js",
+              "test/app-factory-generation-browser.test.ts",
               "test/app-factory-workspace-browser.test.ts",
-              "test/app-factory-conversations.test.ts",
-              "test/app-factory-theme-browser.test.ts",
-              "test/workspace-empty-layout-browser.test.js"
+              "test/app-factory-editor-topbar-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "验证新应用会话创建与恢复、原生工作区选择和跨应用欢迎页动效。",
-            "verifiedCommit": "e818ada09ea7447de2037d68a65016f5b4e8562e",
-            "completedAt": "2026-11-26T06:27:17.340103Z",
+            "summary": "验证原会话的继续状态、生成界面、草稿保存与可用预览。",
+            "verifiedCommit": "5a862f4e9ca58cb622b1db62cca13fa94bf69071",
+            "completedAt": "2026-11-26T07:07:21.744991Z",
             "timeoutMs": 240000
           },
           {
@@ -113,71 +95,27 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "TypeScript 类型检查通过。",
-            "verifiedCommit": "e818ada09ea7447de2037d68a65016f5b4e8562e",
-            "completedAt": "2026-11-26T06:27:30.483850Z",
+            "summary": "TypeScript 项目检查通过。",
+            "verifiedCommit": "5a862f4e9ca58cb622b1db62cca13fa94bf69071",
+            "completedAt": "2026-11-26T07:07:34.374607Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 在翻页和窗宽变化后验证了长名称气泡的完整可见性。原生工作区测试覆盖会话、输入和菜单。已在日常账户中定位到文字模型的思考耗尽预算。图标生成已通过独立生图、透明剪影、取消和真实深浅色欢迎页回归。"
+          "summary": "真实执行循环模拟了 16384 个输出 token 用尽，自动接续同一轮并基于已保存的 HTML 完成局部补充；浏览器复测未完成源码清理、状态、交互锁定及成功预览。"
         },
         "acceptanceCriteria": [
           "进入工厂立即新建并选中新应用会话，首条消息前原生工作区可选，首条消息复用同一会话。",
           "工作区欢迎背景渐隐循环波动，应用工厂欢迎顶栏与内容同色且无分割线，生成中的顶栏可拖动窗口。",
           "首页快捷入口的长名称完整可见，应用管理通过独立套餐生图服务生成并保存透明主题图标。",
-          "已发布的 Folio 使用其源仓库构建，可在日常账户中打开、驾驶、查看地图并恢复原会话。"
+          "已发布的 Folio 使用其源仓库构建，可在日常账户中打开、驾驶、查看地图并恢复原会话。",
+          "套餐模型在应用工厂首次输出截断后自动在原工作区会话接续，省略耗尽的推理、保留草稿回执和真实停止操作。"
         ],
         "risks": [
-          "原仓库商用在线服务器的功能需其外部服务可用。"
+          "单次服务仍有输出限制。接续仍无草稿进展时停止，允许用户调整请求。"
         ],
-        "generatedAt": "2026-11-26T06:27:30.483886Z"
-      },
-      "merged": {
-        "mergeCommit": "249c68b3dd4b0177240ad36d87cb3f268a2ccdb2",
-        "verificationCommit": "249c68b3dd4b0177240ad36d87cb3f268a2ccdb2",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "249c68b3dd4b0177240ad36d87cb3f268a2ccdb2",
-            "completedAt": "2026-11-26T06:27:35.667Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "249c68b3dd4b0177240ad36d87cb3f268a2ccdb2",
-            "completedAt": "2026-11-26T06:27:35.667Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-26T06:27:35.667Z"
+        "generatedAt": "2026-11-26T07:07:34.374644Z"
       }
     }
   ],
