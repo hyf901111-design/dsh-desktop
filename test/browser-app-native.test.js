@@ -258,3 +258,15 @@ it('lets an explicit Images app launch allocate its own blank session from a pin
   expect(doc.body.dataset.boardWorkspacePending).toBeUndefined()
  } finally {dispose();host.dispose()}
 })
+it('lets the new factory app own sidebar selection from a pinned board without creating a second session', () => {
+ const win=new Window(), doc=win.document, host=new WorkspaceSurfaceHost(doc)
+ const workspaceSession=vi.fn(), sessions={list:{getSnapshot:()=>({current:'pinned'})}}
+ const dispose=installWorkspaceAppSessions({sessions,isBoardOnly:()=>true,workspaceSession,doc})
+ try {
+  host.register('app-factory',doc.createElement('div'))
+  doc.body.dataset.appFactoryNewProject='factory-app-example'
+  host.open('app-factory')
+  expect(workspaceSession).not.toHaveBeenCalled()
+  expect(doc.body.dataset.boardWorkspacePending).toBeUndefined()
+ } finally {dispose();host.dispose()}
+})

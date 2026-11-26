@@ -89,14 +89,16 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     header.replaceChildren(); header.classList.remove('workspace-app-topbar','af-editor-header'); delete header.dataset.workspaceAppView
     content.replaceChildren(); status.textContent = ''
   }
-  function setChatScope(keepCurrent = false) {
+  function setChatScope(keepCurrent = false, createSession = false) {
     const projectId = project?.id ?? null
-    if (chatScope === projectId) return
+    if (chatScope === projectId && (!createSession || doc.body.dataset.appFactoryNewProject !== projectId)) return
     chatScope = projectId
     if (projectId) doc.body.dataset.appFactoryProject = projectId
     else delete doc.body.dataset.appFactoryProject
+    if (createSession && projectId) doc.body.dataset.appFactoryNewProject = projectId
+    else delete doc.body.dataset.appFactoryNewProject
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-chat-scope', {
-      detail: {projectId, existing: !!project && (project.revision > 0 || view === 'run'), keepCurrent}
+      detail: {projectId, existing: !!project && (project.revision > 0 || view === 'run'), keepCurrent, createSession}
     }))
   }
   async function conversations(projectId: string, visibleIds: string[]) {
@@ -167,9 +169,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     glyph.style.maskImage='url("'+factoryPlusIcon+'")'
     return glyph
   }
-  function startNewApp() {
-    const draft=blank('未命名应用')
-    change('home',draft)
+  function startNewApp(draft = blank('未命名应用')) {
+    change('home',draft,false,true)
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
     win.requestAnimationFrame(()=>{
       if(current(draft))doc.querySelector<HTMLTextAreaElement>('#odyssey-right-workspace-panel textarea, .sRp_composer textarea')?.focus({preventScroll:true})
@@ -177,8 +178,10 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   }
   async function startDraft() {
     const draft=view==='home' && project ? project : blank('未命名原型')
-    change('board',draft)
+    change('board',draft,false,draft!==project)
     await persist(draft)
+    const sessionId = doc.body.dataset.appFactoryChatSession
+    if (sessionId && current(draft)) await bindConversation(draft.id,sessionId)
   }
   function mountPreview(p: ProjectDraft, pane: HTMLElement, scope: 'draft'|'published') {
     const mark=epoch
@@ -250,9 +253,9 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       }
     })
   }
-  function change(next: EditorView, p?: ProjectDraft, keepCurrent = false) {
+  function change(next: EditorView, p?: ProjectDraft, keepCurrent = false, createSession = false) {
     epoch++; clearWorkspace(); project=p; view=next
-    setChatScope(keepCurrent)
+    setChatScope(keepCurrent,createSession)
     agent.releaseInactive()
     delete doc.body.dataset.appFactoryAppId
     if(next==='home'){
@@ -613,13 +616,21 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     confirmation.append(el('h3', '', existing.name), el('p', '', summary), error, actions)
   }
   async function open(appId?: string, create = false) {
+    if (!appId && create && view === 'home' && project && current(project)) {
+      setChatScope(false,true)
+      doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
+      return
+    }
     const mark=++epoch
     clearWorkspace(); project=undefined; view='home'; delete doc.body.dataset.appFactoryAppId
     agent.releaseInactive()
     profile=getFactoryProfile()
+    const draft = !appId && create ? blank('未命名应用') : undefined
+    if (draft) doc.body.dataset.appFactoryNewProject = draft.id
+    else delete doc.body.dataset.appFactoryNewProject
     host.open('app-factory',appId)
     if(appId && chatScope!==appId)setChatScope()
-    if(!appId && create){startNewApp();return}
+    if(draft){startNewApp(draft);return}
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
     if(!appId){change('home');return}
     if(!profile || !isFactoryAppId(appId))throw Error('此应用无法打开。')
@@ -674,7 +685,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   const deactivate=()=>{
     if(host.current()?.surface==='app-factory')return
     epoch++;clearWorkspace();project=undefined;view='home'
-    delete doc.body.dataset.appFactoryAppId;delete doc.body.dataset.appFactoryProject
+    delete doc.body.dataset.appFactoryAppId;delete doc.body.dataset.appFactoryProject;delete doc.body.dataset.appFactoryNewProject
     chatScope=undefined
     agent.releaseInactive()
   }
@@ -701,7 +712,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     dispose(){
       epoch++; clearWorkspace();agent.dispose();win.removeEventListener('odyssey:open-app-factory',activate)
       win.removeEventListener(factoryCatalogChanged,identity);doc.removeEventListener('sherlock:workspace-surface-change',deactivate)
-      delete doc.body.dataset.appFactoryAppId;delete doc.body.dataset.appFactoryProject;root.remove();style.remove()
+      delete doc.body.dataset.appFactoryAppId;delete doc.body.dataset.appFactoryProject;delete doc.body.dataset.appFactoryNewProject;root.remove();style.remove()
     }
   }
 }

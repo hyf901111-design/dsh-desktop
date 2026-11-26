@@ -596,7 +596,7 @@ function initializeUi(): void {
       if (isFactoryAppId(app) && !getFactoryApp(app)) throw new Error('找不到已发布应用')
       if (sessionId) document.body.dataset.sessionWorkspaceSwitch = sessionId
       window.dispatchEvent(new CustomEvent('odyssey:open-app-factory', {
-        detail: { appId: app === 'app-factory' ? undefined : app, create: app === 'app-factory' && region === 'side' }
+        detail: { appId: app === 'app-factory' ? undefined : app, create: app === 'app-factory' }
       }))
       return
     }

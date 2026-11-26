@@ -27,17 +27,19 @@ function fixture() {
     if(filled){chat.order.push('first');chat.nodes.set('first',{kind:'user'})}
     const state={openState:'open',running:false,chat,queue:[]}
     list.byId[id]={id,title:id,blank:!filled,updatedAt:4};list.ids.push(id)
-    records.set(id,{session:{open:vi.fn(async()=>{}),getSnapshot:()=>state}})
+    records.set(id,{session:{open:vi.fn(async()=>{}),rename:vi.fn(async title=>{list.byId[id].title=title;return {ok:true}}),getSnapshot:()=>state}})
     shells.set(id,shell())
     return id
   }
   add(docOwner,true);add(previous,true);add(hidden,true);workspace.archivedSessionIds.push(hidden)
-  const sessions={list:observed(list),binding:id=>records.get(id),open:vi.fn(),clear:vi.fn(),
-    create:vi.fn(async o=>{add(o.sessionId);return o.sessionId})}, workspaces={list:observed(workspace)}
+  const sessions={list:observed(list),binding:id=>records.get(id),open:vi.fn(id=>{list.current=id;sessions.list.notify()}),clear:vi.fn(),
+    create:vi.fn(async o=>{add(o.sessionId);workspace.items.find(item=>item.workspaceId===o.workspaceId)?.sessionIds.push(o.sessionId);return o.sessionId})}
+  const workspaces={list:observed(workspace),refresh:vi.fn(),archiveSession:vi.fn(async id=>workspace.archivedSessionIds.push(id))}
   const error=vi.fn(), prepare=vi.fn(async()=>{}), standalone=vi.fn(async()=>'/standalone')
   const store=new Map(),bind=vi.fn(async(project,id)=>(store.get(project)??store.set(project,[]).get(project)).unshift(id))
   win.dshDesktop={appFactoryBindConversation:bind,appFactoryConversations:vi.fn(async(project,visible)=> (store.get(project)??[]).filter(id=>visible.includes(id)))}
-  const route=createResidentConversations({sessions,workspaces,prepare,standalone,error,doc,win,isPrivate:()=>true,
+  const move=vi.fn((from,to)=>{to.setDraft(from.snapshot.draft);return {commit(){from.setDraft('');return true},rollback(){to.setDraft('')}}})
+  const route=createResidentConversations({sessions,workspaces,prepare,standalone,error,doc,win,isPrivate:()=>true,transferFactoryWorkspaceDraft:move,
     inputFor:id=>shells.get(id),makeDraft:(entry,local,detached)=>createPendingConversation({makeShell:shell,sessions:local,
       initialWorkspace:entry.workspaceId,workspaces,getInput:id=>shells.get(id),onCreated:()=>{},setView:()=>{},
       currentSurface:()=>doc.body.dataset.workspaceSurface,standaloneDirectory:standalone,detached})})
@@ -45,8 +47,96 @@ function fixture() {
   const emit=(name,detail)=>doc.dispatchEvent(new win.CustomEvent('sherlock:'+name,{detail,cancelable:true}))
   const project=(projectId,flags={})=>{if(projectId)doc.body.dataset.appFactoryProject=projectId;else delete doc.body.dataset.appFactoryProject;
     emit('app-factory-chat-scope',{projectId,existing:true,...flags})}
-  return {route,records,sessions,shells,standalone,prepare,error,workspace,list,workspaces,doc,win,present,project,emit,bind,store}
+  return {route,records,sessions,shells,standalone,prepare,error,workspace,list,workspaces,doc,win,present,project,emit,bind,store,move}
 }
+it('selects and titles the new project’s real session in the current left workspace before the first prompt',async()=>{
+ const h=fixture()
+ h.project('factory',{existing:false,createSession:true})
+ h.present('app-factory',{workspaceId:'unused-picker'})
+ await vi.waitFor(()=>expect(h.list.current).not.toBe(docOwner))
+ const id=h.list.current
+ expect(h.sessions.create).toHaveBeenCalledExactlyOnceWith({sessionId:id,workspaceId:'work'})
+ expect(h.workspace.items[0].sessionIds).toContain(id);expect(h.list.byId[id].title).toBe('新应用')
+ expect(h.doc.body.dataset.appFactoryChatSession).toBe(id);expect(h.bind).toHaveBeenCalledWith('factory',id)
+ h.present('app-factory',{owner:id});h.project('factory',{existing:false,createSession:true})
+ await h.route.start()
+ h.route.input('app-factory').setDraft('第一条消息');h.route.input('app-factory').submit()
+ expect(h.shells.get(id).submit).toHaveBeenCalledOnce();expect(h.sessions.create).toHaveBeenCalledTimes(1)
+ h.route.dispose()
+})
+it('waits for the catalog, coalesces a double launch and reuses the allocated id after a transient naming failure',async()=>{
+ const h=fixture();h.list.phase='pending';h.list.current=undefined
+ const create=h.sessions.create.getMockImplementation()
+ h.sessions.create.mockImplementation(async options=>{
+   const id=await create(options)
+   h.records.get(id).session.rename.mockResolvedValueOnce({ok:false,error:{message:'命名失败'}})
+   return id
+ })
+ h.project('factory',{existing:false,createSession:true});h.present('app-factory',{owner:undefined,workspaceId:null})
+ h.project('factory',{existing:false,createSession:true})
+ expect(h.sessions.create).not.toHaveBeenCalled()
+ h.list.phase='ready';h.sessions.list.notify()
+ await vi.waitFor(()=>expect(h.error).toHaveBeenCalled())
+ expect(h.sessions.open).not.toHaveBeenCalled()
+ await h.route.start();await vi.waitFor(()=>expect(h.list.current).toBeTruthy())
+ expect(h.sessions.create).toHaveBeenCalledExactlyOnceWith({sessionId:h.list.current,cwd:'/standalone'})
+ expect(h.list.byId[h.list.current].title).toBe('新应用')
+ h.route.dispose()
+})
+it('moves a blank factory draft to another workspace and selects the replacement session only once',async()=>{
+ const h=fixture();h.workspace.items.push({workspaceId:'two',path:'/two',sessionIds:[]})
+ h.project('factory',{existing:false,createSession:true});h.present('app-factory')
+ await vi.waitFor(()=>expect(h.list.current).not.toBe(docOwner))
+ const first=h.list.current;h.shells.get(first).setDraft('保留我的草稿')
+ const ids=await Promise.all([h.route.selectFactoryWorkspace(first,'two'),h.route.selectFactoryWorkspace(first,'two')])
+ const id=ids[0];expect(ids).toEqual([id,id]);expect(h.list.current).toBe(id);expect(h.route.active('app-factory')).toBe(id)
+ expect(h.workspace.items[1].sessionIds).toEqual([id]);expect(h.shells.get(id).snapshot.draft).toBe('保留我的草稿')
+ expect(h.move).toHaveBeenCalledOnce();expect(h.list.byId[id].title).toBe('新应用');expect(h.workspaces.archiveSession).toHaveBeenCalledExactlyOnceWith(first)
+ expect(await h.route.selectFactoryWorkspace(id,'two')).toBe(id);expect(h.sessions.create).toHaveBeenCalledTimes(2)
+ h.route.dispose()
+})
+it('reattaches a partially created factory row under the same native id when the entry button is retried',async()=>{
+ const h=fixture(),create=h.sessions.create.getMockImplementation()
+ let allocated
+ h.sessions.create.mockImplementationOnce(async options=>{
+   allocated=await create(options)
+   h.workspace.items[0].sessionIds.pop()
+   throw Error('工作区写入中断')
+ }).mockImplementation(async options=>{h.workspace.items[0].sessionIds.push(options.sessionId);return options.sessionId})
+ h.project('factory',{existing:false,createSession:true});h.present('app-factory')
+ await vi.waitFor(()=>expect(h.error).toHaveBeenCalledOnce())
+ expect(h.list.current).toBe(docOwner)
+ h.project('factory',{existing:false,createSession:true})
+ await vi.waitFor(()=>expect(h.list.current).toBe(allocated))
+ expect(h.sessions.create.mock.calls.map(([options])=>options.sessionId)).toEqual([allocated,allocated])
+ expect(h.workspace.items[0].sessionIds).toContain(allocated);h.route.dispose()
+})
+it('keeps a factory draft in its selected session if binding the replacement fails and reuses the destination on retry',async()=>{
+ const h=fixture();h.workspace.items.push({workspaceId:'two',path:'/two',sessionIds:[]})
+ h.project('factory',{existing:false,createSession:true});h.present('app-factory')
+ await vi.waitFor(()=>expect(h.list.current).not.toBe(docOwner))
+ const source=h.list.current;h.shells.get(source).setDraft('继续编辑')
+ h.bind.mockRejectedValueOnce(Error('绑定失败'))
+ await expect(h.route.selectFactoryWorkspace(source,'two')).rejects.toThrow('绑定失败')
+ expect(h.list.current).toBe(source);expect(h.shells.get(source).snapshot.draft).toBe('继续编辑')
+ expect(h.workspaces.archiveSession).not.toHaveBeenCalled()
+ const target=await h.route.selectFactoryWorkspace(source,'two')
+ expect(h.sessions.create).toHaveBeenCalledTimes(2);expect(h.list.current).toBe(target)
+ expect(h.shells.get(target).snapshot.draft).toBe('继续编辑');h.route.dispose()
+})
+it('keeps the selected session and restored project when creation finishes after leaving the welcome page',async()=>{
+ const h=fixture(),create=h.sessions.create.getMockImplementation()
+ let finish
+ h.sessions.create.mockImplementation(options=>new Promise(resolve=>{finish=async()=>resolve(await create(options))}))
+ h.project('first',{existing:false,createSession:true});h.present('app-factory')
+ await vi.waitFor(()=>expect(finish).toBeTypeOf('function'))
+ h.store.set('previous',[previous]);h.project('previous')
+ await vi.waitFor(()=>expect(h.route.active('app-factory')).toBe(previous))
+ await finish();await Promise.resolve()
+ expect(h.list.current).toBe(docOwner);expect(h.sessions.open).not.toHaveBeenCalled()
+ expect(h.doc.body.dataset.appFactoryChatSession).toBe(previous);expect(h.bind).not.toHaveBeenCalled()
+ h.route.dispose()
+})
 it.each(modes)('starts a workspace chat in the resident %s panel while the current document and old history stay selected',async mode=>{
   const h=fixture();h.present(mode)
   await Promise.all([h.route.start(),h.route.start()])
