@@ -60,35 +60,10 @@ export function conversationModelActivity(data,english) {
  return {kind,label,...Number.isFinite(data.lastActivityAt)?{lastEventAt:data.lastActivityAt}:{}}
 }
 
-export function conversationReceiptTiming(activity,now,english) {
- const at=activity?.lastEventAt
- if(!Number.isFinite(at)||!Number.isFinite(now))return ''
- const seconds=Math.floor(Math.max(0,now-at)/1000)
- if(seconds<15){
-  const activeStream=activity.kind==='thinking'||activity.kind==='preparing-tool'
-  return activeStream&&now-activity.startedAt>=15000?(english?'Model updated in the last 15s':'最近 15 秒内收到模型更新'):''
- }
- const elapsed=seconds<60?(english?seconds+'s':seconds+' 秒'):(english?Math.floor(seconds/60)+'m '+seconds%60+'s':Math.floor(seconds/60)+' 分 '+seconds%60+' 秒')
- return english?'Last update '+elapsed+' ago':'上次更新距今 '+elapsed
-}
-
 // Pending home drafts and all resident workspaces use this same native InputBar.
 export function ConversationPreparingNotice({sessionId,english}) {
  const sent=react.useSyncExternalStore(NativeConversationSubmissions.subscribe,()=>!!NativeConversationSubmissions.read(sessionId))
- const [observedAt]=react.useState(Date.now)
  if(sent)return null
  return react.createElement('div',{'data-chat-preparing-send':'',role:'status'},
-  english?'Preparing to send…':'正在准备发送…',react.createElement(ConversationReceiptTime,{activity:{lastEventAt:observedAt},english}))
-}
-
-export function ConversationReceiptTime({activity,english}) {
- const [now,setNow]=react.useState(Date.now)
- const hasTimestamp=Number.isFinite(activity.lastEventAt)
- react.useEffect(()=>{
-   if(!hasTimestamp)return
-   const id=setInterval(()=>setNow(Date.now()),1000)
-   return()=>clearInterval(id)
- },[hasTimestamp])
- const text=conversationReceiptTiming(activity,now,english)
- return text?react.createElement('span',{'data-chat-progress-evidence':'','aria-live':'off'},text):null
+  english?'Sending…':'正在发送…')
 }

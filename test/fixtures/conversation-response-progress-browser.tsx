@@ -31,12 +31,28 @@ const t=(key:string,values:any={})=>{
 const renderSlot=(name:string,props:any)=>{
  if(name!=='conversation.chat.node')return null
  const node=props.node
+ if(node.kind==='user')return h('div',null,...(node.data?.content??[]).map((block:any)=>block.text??''))
  if(node.kind==='assistant-step')return h(native.__responseAssistant,{...props,t,useTurnData:()=>undefined,fileMentions:()=>[]})
  return h('pre',{'data-response-original-detail':node.key},node.data?.root?.call?.argsRaw??node.kind)
 }
 let activeSessionId='demo',activeOwner=useSession
 function App(){return h(native.__responseChat,{sessionId:activeSessionId,useSession:activeOwner,useSessions,useStore,renderSlot,openFile:()=>{},loadOlder:()=>replay?.older(),loadImage:()=>Promise.resolve(''),inspectCall:()=>{},chatScroll:{read:()=>null,save(){}},forkAt:()=>{},fileMentions:()=>[],t})}
-function SharedApp(){const current=useSession((value:any)=>value),chat=current.chat,nodes=new Map(chat.nodes);nodes.set('shared-user',{key:'shared-user',id:'shared-board-task:shared',kind:'user',data:{content:[{type:'text',text:'共享任务原始输入'}]}});return h(native.__responseShared,{group:{rows:[{id:'request',role:'user',createdAt:start,text:'共享任务原始输入',author:{username:'成员',userId:'self'}}]},tasks:[{taskId:'shared',conversation:true,status:current.running?'running':'completed',createdAt:start}],nativeProps:{sessionId:'demo',currentUserId:'self',sharedSnapshot:{order:['shared-user',...chat.order],nodeStore:nodes,timeline:chat.timeline},useSession,renderSlot,t,openFile:()=>{},loadImage:()=>Promise.resolve(''),fileMentions:()=>[]}})}
+let peerOnly=false
+function SharedApp(){
+ const current=useSession((value:any)=>value),chat=current.chat,nodes=new Map(chat.nodes)
+ nodes.set('shared-user',{key:'shared-user',id:'shared-board-task:shared',kind:'user',data:{content:[{type:'text',text:'共享任务原始输入'}]}})
+ const order=peerOnly?[]:['shared-user',...chat.order.filter((key:string)=>nodes.get(key)?.kind!=='user')]
+ const request={id:'request',role:'user',createdAt:start,text:'共享任务原始输入',author:{username:'成员',userId:'self'}}
+ const final={id:'peer-final',role:'assistant',taskId:'shared',text:'两份数字已经核对。'}
+ const events=[
+  {seq:1,type:'assistant-delta',text:'正在整理已取得的信息'},{seq:2,type:'assistant-delta',text:'{"type":"component"}'},
+  {seq:3,type:'assistant-delta',text:'我先核对第二张表。'},{seq:4,type:'tool-started',tool:'读取表格'},
+  {seq:5,type:'tool-finished',failed:false},{seq:6,type:'assistant-delta',text:final.text}
+ ]
+ return h(native.__responseShared,{group:{rows:peerOnly&&!current.running?[request,final]:[request]},
+  tasks:[{taskId:'shared',conversation:true,status:current.running?'running':'completed',createdAt:start,...peerOnly&&{progress:{events}}}],
+  nativeProps:{sessionId:'demo',currentUserId:'self',sharedSnapshot:{order,nodeStore:nodes,timeline:chat.timeline},useSession,renderSlot,t,openFile:()=>{},loadImage:()=>Promise.resolve(''),fileMentions:()=>[]}})
+}
 function Standalone(){return h(React.Fragment,null,h(native.__responseExecution,{entry:{key:'note:1',running:true,noteTask:{status:'正在整理笔记',reasoning:'笔记任务原始详情'}},activityNodes:[],startTime:start,endTime:null,seatProps:{},t}),h(native.__responseExecution,{entry:{key:'canvas:1',running:true,canvasTask:{createdAt:start,state:'waiting',reason:'正在观察画布',history:[{reason:'画布任务原始详情'}]}},activityNodes:[],startTime:start,endTime:null,seatProps:{},t}))}
 let pendingObservedAt=0,admittedPending=false
 function PendingAfterHistory(){
@@ -64,7 +80,8 @@ w.responseFixture={
    const runtime=w.goalRuntimeDescriptor.factory((name:string)=>name==='@deepseek-ai/cordis'?ctx:moduleFor(name))
    const ui=w.responseDescriptor.factory((name:string)=>name==='@deepseek-ai/dsh-client-runtime/client'?runtime:moduleFor(name))
    replay=await goalReplay(runtime,ui.__registerActualNodes,(state:any)=>projection.set({...projection.getSnapshot(),...state}))
-  }else await replay[action]()
+  }else if(['first','tool','next','finish'].includes(action))replay.progress(action)
+  else await replay[action]()
   return {turns:replay.snapshot().chat.timeline.turns.size,histories:replay.histories}
  },
  workbenchSubmit(phase:string){
@@ -92,8 +109,8 @@ w.responseFixture={
   const position={kind:'step',turn:{turn:5,status:running?'open':'closed'}},now=Date.now()
   const reply=(key:string,text:string,seq:number)=>({key,kind:'assistant-step',location:position,data:{status:'settled',blocks:[{kind:'reasoning',text:'private hidden'},{kind:'text',text}],finalNode:{seq}}})
   const tool=(key:string,name:string)=>({key,kind:'tool-call',location:position,data:{root:running&&key==='history-read'?{name,argsRaw:'{}'}:{kind:'tool-call',call:{name,argsRaw:'真实工具参数'},status:'completed'}}})
-  const items:any[]=[{key:'history-user',kind:'user',location:position,data:{content:[{type:'text',text:'核对资料'}]}},reply('report-1','第一条实际进度回报',51),tool('history-search','web_search'),reply('report-2','第二条实际进度回报',53),tool('history-read','read_file')]
-  if(!running)items.push(reply('history-final','最终答复保留在正文',55))
+  const items:any[]=[{key:'history-user',kind:'user',location:position,data:{content:[{type:'text',text:'请核对两张预算表的差额。'}]}},reply('report-1','我先核对两张预算表。',51),tool('history-search','web_search'),reply('report-2','采购金额一致，差额出在运费。',53),tool('history-read','read_file')]
+  if(!running)items.push(reply('history-final','两张表相差 320 元，第二张表重复计入了一笔运费。',55))
   projection.set({...projection.getSnapshot(),running,chat:{order:items.map(item=>item.key),nodes:new Map(items.map(item=>[item.key,item])),timeline:{turns:new Map([[5,{turn:5,status:running?'open':'closed',start:{time:now-20000},end:running?null:{time:now}}]])}}})
  },
  firstReplyWithTools(){
@@ -147,7 +164,7 @@ w.responseFixture={
  failPending(){const previous=projection.getSnapshot();projection.set({...previous,running:false})},
  admit(){firstTurnStart=Date.now();publish()},
  completeAdmit(){firstTurnStart=Date.now();ended=true;publish()},
- shared(){root.render(h(SharedApp))},
+ shared(remote=false){peerOnly=remote;root.render(h(SharedApp))},
  standalone(){root.render(h(Standalone))},
  step(){step++;rows.push(groupNode(turn,'tool:'+turn+':'+step));publish()},
  finish(){ended=true;publish()},
