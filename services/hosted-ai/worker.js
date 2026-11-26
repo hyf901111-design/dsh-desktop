@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer'
 import { AiQuotaError, AiQuotaLedger } from '../accounts/ai-quota.js'
 import { openVikingKey, vikingMemory } from './openviking.js'
 import { ARK_TEXT_MODELS, ARK_PLAN_BASE } from './ark-catalog.js'
+import { ChatReplay, replayRetentionMs, replayStatus, streamOffset } from './chat-replay.js'
 import { hostedChatUpstreamTimeoutMs } from '../../packages/dsh-research-task-runtime/hosted-ai-timeouts.js'
 import { hostedImageModel, legacyHostedImageModels } from '../../packages/dsh-research-task-runtime/hosted-image-model.js'
 
@@ -270,8 +271,9 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
   return async function handle(request, env, ctx) {
     const url = new URL(request.url)
     const action = url.pathname.slice(ROOT.length)
-    if (url.search || !url.pathname.startsWith(ROOT) || !['catalog','quota','chat/completions','images','memory','speech'].includes(action)) return fail('NOT_FOUND', 404)
-    const readOnly = action === 'catalog' || action === 'quota'
+    if (url.search || !url.pathname.startsWith(ROOT) || !['catalog','quota','chat/completions','chat/resume','images','memory','speech'].includes(action)) return fail('NOT_FOUND', 404)
+    const resume = action === 'chat/resume'
+    const readOnly = action === 'catalog' || action === 'quota' || resume
     if (request.method !== (readOnly ? 'GET' : 'POST')) return fail('METHOD_NOT_ALLOWED', 405)
     const suppliedId = request.headers.get('x-ework-request-id')
     if (suppliedId && !/^[-a-zA-Z0-9_]{1,128}$/.test(suppliedId)) return fail('INVALID_REQUEST', 400)
@@ -289,6 +291,19 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
       if (!user) return fail('LOGIN_REQUIRED', 401, '请先登录 EWork。')
       const active = env.ARK_HOSTED_MODE === 'authorized-agent-plan' && nonempty(env.ARK_AGENT_PLAN_KEY)
       const ledger = ledgerFor(env.ACCOUNTS_DB)
+      const negotiate = action === 'chat/completions' && suppliedId && request.headers.get('x-ework-stream-resume') === '1'
+      if (resume || negotiate && env.HOSTED_CHAT_STREAMS) {
+        if (!env.HOSTED_CHAT_STREAMS) return fail('NOT_FOUND', 404)
+        if (!suppliedId) return fail('INVALID_REQUEST', 400)
+        if (!active || !(await ledger.eligible(user.id))) return fail('HOSTED_AI_NOT_ENABLED', 403)
+        if (resume && streamOffset(request) === undefined) return replayStatus(requestId, 'HOSTED_AI_STREAM_OFFSET', 416)
+        if (!env.ARK_LIMITER || !(await env.ARK_LIMITER.limit({ key: action + ':' + user.id })).success) {
+          return replayStatus(requestId, 'HOSTED_AI_STREAM_BUSY', 429)
+        }
+        stage = 'stream-route'
+        const objectId = env.HOSTED_CHAT_STREAMS.idFromName(JSON.stringify([user.id, requestId]))
+        return await env.HOSTED_CHAT_STREAMS.get(objectId).fetch(request)
+      }
       if (action === 'quota') {
         stage = 'quota'
         const { fiveHour, week, paused, monthResetAt } = await ledger.user(user.id)
@@ -383,9 +398,78 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
     } catch (error) {
       if (error instanceof AiQuotaError) return fail(error.code, error.status, error.message)
       if (request.signal.aborted) return fail('HOSTED_AI_CANCELLED', 499)
+      if (stage === 'stream-route') {
+        diagnostic('HOSTED_AI_STREAM_ROUTE_UNAVAILABLE')
+        // The object might already have admitted this POST. Recover its
+        // acknowledgement by GET instead of issuing another model request.
+        return resume ? replayStatus(requestId, 'HOSTED_AI_STREAM_ROUTE_UNAVAILABLE', 503)
+          : replayStatus(requestId, 'HOSTED_AI_STREAM_PENDING', 202)
+      }
       diagnostic('HOSTED_AI_UNAVAILABLE')
       return requestFailure('HOSTED_AI_UNAVAILABLE', 503, '云端 AI 暂时不可用。')
     }
   }
 }
-export default { fetch: createHostedAiHandler() }
+const handle = createHostedAiHandler()
+export default { fetch: handle }
+
+// The authenticated public router selects this object by account and request ID.
+// Only this object owns the Ark connection. Every HTTP response is a reader of
+// its normalized bytes, including the original POST response.
+export class HostedChatStream {
+  constructor(ctx, env) {
+    this.ctx = ctx
+    this.env = env
+  }
+
+  async fetch(request) {
+    const id = request.headers.get('x-ework-request-id')
+    const resume = request.method === 'GET'
+    const offset = resume ? streamOffset(request) : 0
+    if (this.replay?.expiresAt <= Date.now()) this.discard(this.replay)
+    if (this.replay) return this.replay.response(offset, resume)
+    if (this.opening) {
+      return offset === 0 ? replayStatus(id, 'HOSTED_AI_STREAM_PENDING', 202) : replayStatus(id, 'HOSTED_AI_STREAM_OFFSET', 416)
+    }
+    if (resume) return replayStatus(id, 'HOSTED_AI_STREAM_GONE', 410)
+    this.opening = true
+    const admission = this.start(request, id).finally(() => { this.opening = false })
+    this.ctx.waitUntil(admission.then(() => {}))
+    return await admission
+  }
+
+  async start(request, id) {
+    // Route through the same validation, rate limit and D1 admission as a legacy
+    // request, without dispatching to ourselves or attaching the accounting tee.
+    const input = new Request(request, { signal: new AbortController().signal })
+    input.headers.delete('x-ework-stream-resume')
+    const response = await handle(input, this.env)
+    if (!response.ok || !response.body || response.headers.get('content-type') !== 'text/event-stream') return response
+    const replay = this.replay = new ChatReplay(id)
+    this.ctx.waitUntil(this.drain(response.body, replay))
+    return replay.response(0, false)
+  }
+
+  async drain(body, replay) {
+    const reader = body.getReader()
+    try {
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        replay.append(value)
+      }
+      replay.finish()
+      setTimeout(() => this.discard(replay), replayRetentionMs)
+    } catch {
+      // Provider failures already have a typed SSE event. Loss of these gateway
+      // bytes makes this particular response unrecoverable.
+      this.discard(replay)
+      await reader.cancel().catch(() => {})
+    } finally { reader.releaseLock() }
+  }
+
+  discard(replay) {
+    replay.expire()
+    if (this.replay === replay) this.replay = undefined
+  }
+}
