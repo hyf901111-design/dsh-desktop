@@ -2,12 +2,12 @@ import {expect,it} from 'vitest'
 import {execFileSync} from 'node:child_process'
 import {createNativeConversationSubmissions,projectNativeConversationSubmissions} from '../scripts/lib/conversation-submission.mjs'
 
-function fixture(){
+function fixture(isResident){
  const observers=new Set(),owners=new Set(),states=new Set(),shell={disposed:false,snapshot:{draft:'用户原稿📌'}}
  let current='a',subagent=false,snapshot={blank:true,removed:false,promptError:null}
  const session={getSnapshot:()=>snapshot,subscribe:fn=>{states.add(fn);return()=>states.delete(fn)}}
  const sessions={list:{getSnapshot:()=>({current}),subscribe:fn=>{owners.add(fn);return()=>owners.delete(fn)}},binding:()=>({session}),subagentAddress:()=>subagent?{}:undefined}
- const deps={api:{subscribeEnvelopes:fn=>{observers.add(fn);return()=>observers.delete(fn)}},sessions,inputHub:{shells:new Map([['a',shell]])}}
+ const deps={api:{subscribeEnvelopes:fn=>{observers.add(fn);return()=>observers.delete(fn)}},sessions,isResident,inputHub:{shells:new Map([['a',shell]])}}
  const store=createNativeConversationSubmissions(),stop=store.watch(deps)
  const emit=(...batch)=>{for(const fn of observers)fn(batch)}
  const request=(rpcId='rpc-1',sessionId='a')=>({type:'client-request',method:'session.prompt',rpcId,payload:{sessionId,content:[{type:'text',text:'实际发出的完整正文📈'}]}})
@@ -42,7 +42,7 @@ it('releases old lifecycle listeners and cannot let an old disposer clear the ne
  expect(f.store.read('a').rpcId).toBe('rpc-2');expect(f.observers.size).toBe(1);stop();expect(f.store.read('a')).toBeNull();expect(f.observers.size).toBe(0);expect(f.owners.size).toBe(0);expect(f.states.size).toBe(0)
 })
 it('installs the actual native module twice with exact inverse and refuses drift/duplicates/orphan hooks',()=>{
- const script=`import{readFileSync}from'node:fs';import{stripConversationLiveUi}from'./test/fixtures/strip-conversation-live-ui.mjs';import{Script}from'node:vm';import assert from'node:assert/strict';import{patchConversationSubmission as patch,stripConversationSubmission as strip}from'./scripts/lib/conversation-submission.mjs';const raw=strip(stripConversationLiveUi(readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'))),one=patch(raw);assert.equal(patch(one),one);assert.equal(strip(one),raw);new Script(one);assert.throws(()=>strip(one+'\\nNativeConversationSubmissions;'));assert.throws(()=>strip(one.replace('function useNativeConversationSubmission','function invalidNativeHook')));assert.throws(()=>patch(raw+'\\nNativeConversationSubmittedUser;'));assert.throws(()=>strip(one.replace('/* sherlock:conversation-submission:v7 */','/* sherlock:conversation-submission:v7 */ /* sherlock:conversation-submission:v7 */')));console.log('strict two-pass/inverse/parse passed')`
+ const script=`import{readFileSync}from'node:fs';import{stripConversationLiveUi}from'./test/fixtures/strip-conversation-live-ui.mjs';import{Script}from'node:vm';import assert from'node:assert/strict';import{patchConversationSubmission as patch,stripConversationSubmission as strip}from'./scripts/lib/conversation-submission.mjs';const raw=strip(stripConversationLiveUi(readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'))),one=patch(raw);assert.equal(patch(one),one);assert.equal(strip(one),raw);new Script(one);assert.throws(()=>strip(one+'\\nNativeConversationSubmissions;'));assert.throws(()=>strip(one.replace('function useNativeConversationSubmission','function invalidNativeHook')));assert.throws(()=>patch(raw+'\\nNativeConversationSubmittedUser;'));assert.throws(()=>strip(one.replace('/* sherlock:conversation-submission:v8 */','/* sherlock:conversation-submission:v8 */ /* sherlock:conversation-submission:v8 */')));console.log('strict two-pass/inverse/parse passed')`
  expect(execFileSync(process.execPath,['--input-type=module','-e',script],{encoding:'utf8',maxBuffer:8*1024*1024})).toContain('strict two-pass/inverse/parse passed')
 })
 it('invalidates quietly when an actual session binding disappears during lifecycle teardown',()=>{
@@ -149,4 +149,25 @@ it('places a receipt after the newest steering bubble and pauses prior activity 
  expect(projected.map(row=>row.kind)).toEqual(['execution','native-submitted-user','native-submitted-user','native-steering-status'])
  expect(projected[0]).toMatchObject({running:false,pausedForSteering:true,nodeKeys:['tool']});expect(projected.at(-1).submission.rpcId).toBe('newer')
  expect(flow[0].running).toBe(true);expect(nodes.size).toBe(0)
+})
+
+it('uses the exact active resident identity for receipts, suppresses duplicate acknowledgements and isolates the owner',()=>{
+ let resident='panel'
+ const f=fixture(id=>id===resident)
+ f.deps.inputHub.shells.set('panel',{disposed:false,snapshot:{}})
+ f.emit(f.request('resident-1','panel'),f.request('foreign','previous-panel'))
+ expect(f.store.read('a')).toBeNull()
+ expect(f.store.read('previous-panel')).toBeNull()
+ const entry=f.store.read('panel')
+ expect(entry).toMatchObject({sessionId:'panel',rpcId:'resident-1',accepted:false})
+ const ack={type:'server-response',rpcId:'resident-1',result:{ok:true,value:{accepted:true}}}
+ f.emit(ack)
+ expect(entry.acceptedAt).toBeGreaterThanOrEqual(entry.observedAt)
+ const rev=f.store.version()
+ f.emit(ack)
+ expect(f.store.version()).toBe(rev)
+ resident='other-panel'
+ expect(f.store.read('panel')).toBeNull()
+ expect(f.store.read(resident)).toBeNull()
+ f.stop()
 })

@@ -5,7 +5,7 @@ import * as jsx from 'react/jsx-runtime'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import { patchHostedQuotaNotice } from '../scripts/lib/hosted-quota-notice.mjs'
-import { patchConversationFailureCopy } from '../scripts/lib/conversation-failure-copy.mjs'
+import { patchConversationFailureCopy, patchBlockedGoalResume } from '../scripts/lib/conversation-failure-copy.mjs'
 
 it('shows the latest quota failure and reset above the composer and clears it on dismissal or a new turn', async () => {
   const installed = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
@@ -68,6 +68,7 @@ it('shows turn interruptions in normal reply prose without leaking runtime excep
   try {
     for (const [code, expected] of [
       ['UNKNOWN', /任务在执行中中断了/],
+      ['EMPTY_RESPONSE', /模型在这一轮没有返回内容/],
       ['SERVER', /模型服务暂时出错/],
       ['HOSTED_AI_DUPLICATE', /已经受理/],
       ['TIMEOUT', /响应超时/],
@@ -151,7 +152,7 @@ it('continues only the latest interrupted conversation through its composer and 
   const actions = { setDraft: vi.fn(), submit: vi.fn() }
   const render = (change = {}, edit = {}) => react.act(() => root.render(jsx.jsx(Action, {
     useSession: select => select({ ...session, ...change }),
-    useInput: select => select({ ...input, ...edit }), inputActions: actions
+    useInput: select => select({ ...input, ...edit }), inputActions: actions, useProjection: () => change.projection
   })))
   try {
     await render()
@@ -175,9 +176,24 @@ it('continues only the latest interrupted conversation through its composer and 
     failure.data.code = 'AI_QUOTA_MONTH'
     await render()
     expect(host.querySelector('button')).toBeNull()
+    failure.data = { code: 'EMPTY_RESPONSE', turn: 12 }
+    const goalChat = { ...session.chat, locations: { getTurn: () => ['scope', 'error-1'] },
+      nodes: new Map([...session.chat.nodes, ['scope', { kind: 'context', data: { source: { kind: 'goal', goalId: 'original', round: 5 } } }]]) }
+    await render({chat: goalChat, projection: { goal: { id: 'original', phase: 'paused' } }})
+    expect(host.querySelector('button')).toBeNull()
+    await render({chat: goalChat, projection: { goal: { id: 'other', phase: 'paused' } }})
+    expect(host.textContent).toBe('继续任务')
   } finally {
     await react.act(() => root.unmount())
     vi.unstubAllGlobals()
     dom.window.close()
   }
+})
+
+it('offers the native resume RPC for a blocked goal with remaining rounds', () => {
+  const source = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-goal/lib/client.js','utf8')
+  const patched = patchBlockedGoalResume(source)
+  expect(patchBlockedGoalResume(patched)).toBe(patched)
+  expect(patched).toContain('goal.phase === "blocked" && goal.blockedReason?.code !== "round-limit"')
+  expect(patched).toContain('ctx.remote.goals.resume(sessionId, ref)')
 })

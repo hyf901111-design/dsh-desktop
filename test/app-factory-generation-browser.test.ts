@@ -115,6 +115,7 @@ async function fixture(){
       await hooks['agent/request-context']({agent:item.agent,turn:item.number,step:1},async()=>({messages:[item.message],tools:[]}))
     }
     return {
+      event:(type:string,data:any={})=>hooks['session/event'](session,{type,data:{turn:item.number,step:1,...data}}),
       chunk:(chunk:any,step=1)=>hooks['session/event'](session,{type:'assistant/chunk',data:{turn:item.number,step,chunk}}),
       resumeAfterLimit:async()=>{
         const request={messages:[item.message],tools:[{name:'app_factory'}]}
@@ -154,7 +155,7 @@ it('locks the whole editor and displays the real HTML and patch through a native
     await page.keyboard.press('Shift+Tab')
     expect(await page.evaluate(()=>!!document.activeElement?.closest('.af-header,.af-content'))).toBe(false)
     first.chunk({type:'reasoning-delta',index:0,text:'private thoughts'})
-    await layer.getByText('正在分析需求').waitFor()
+    await layer.getByText('模型正在推理').waitFor()
     expect(await terminal.isVisible()).toBe(false)
     const prefix='<!doctype html>\n<html lang="zh-CN">\n<body>\n<label>费用'
     const rows=Array.from({length:38},(_,i)=>'      <tr><td>项目 '+(i+1)+'</td><td>'+((i+1)*15)+'.00</td></tr>')
@@ -265,13 +266,13 @@ it('releases a prototype on stop, prompt discard, error, session switch and work
     await layer.waitFor({state:'detached'})
     const old=await start('第一会话')
     old.chunk({type:'reasoning-delta',text:'private',index:0})
-    await layer.getByText('正在分析需求').waitFor()
+    await layer.getByText('模型正在推理').waitFor()
     await page.evaluate(()=>(window as any).chooseSession('native-second'))
     await layer.waitFor({state:'detached'})
     await start('第二会话')
     old.chunk({type:'tool-call-delta',name:'app_factory',id:'old',index:0,argumentsDelta:JSON.stringify({op:'save',html:'old source'})})
     old.end()
-    await layer.getByText('正在请求模型').waitFor()
+    await layer.getByText('请求已收到，等待模型输出').waitFor()
     expect(await layer.locator('code').textContent()).toBe('')
     await page.evaluate(()=>(window as any).openFactory())
     await layer.waitFor({state:'detached'})
@@ -306,7 +307,7 @@ it('streams the native build log and stops the pending build when its chat turn 
     expect(await outcome).toBe(false)
     expect(await page.locator('iframe').count()).toBe(0)
     const next=await start('重新生成一个小游戏')
-    await layer.getByText('正在请求模型').waitFor()
+    await layer.getByText('请求已收到，等待模型输出').waitFor()
     next.end()
     await layer.waitFor({state:'detached'})
     expect(errors).toEqual([])
@@ -337,9 +338,36 @@ it('locks while connecting, releases on a rejected admission and accepts a fresh
     await layer.waitFor({state:'detached'})
     await page.evaluate(()=>(window as any).chooseSession('native-first'))
     const fresh=await start('重新生成')
-    await layer.getByText('正在请求模型').waitFor()
+    await layer.getByText('请求已收到，等待模型输出').waitFor()
     fresh.end()
     await layer.waitFor({state:'detached'})
     expect(errors).toEqual([])
   }finally{await close()}
 },15000)
+
+it('reports 101 seconds of silence, real reasoning/retry/tool events and clears the clock on cancel',async()=>{
+ const {page,start,close,errors}=await fixture()
+ try{
+  await page.clock.install()
+  const turn=await start('创建一个测试用的行程应用')
+  const layer=page.locator('.af-generation'),time=layer.locator('.af-generation-timing')
+  await layer.getByText('请求已收到，等待模型输出').waitFor()
+  await page.clock.fastForward(101000)
+  await expect.poll(()=>time.textContent()).toMatch(/已用时 1 分 4[12] 秒.*上次更新距今 1 分 4[12] 秒/)
+  if(process.env.APP_FACTORY_GENERATION_SCREENSHOTS)await layer.screenshot({path:process.env.APP_FACTORY_GENERATION_SCREENSHOTS+'/app-wait-101s.png'})
+  turn.chunk({type:'reasoning-delta',index:0,text:'private computation'})
+  await layer.getByText('模型正在推理').waitFor()
+  expect(await time.textContent()).toContain('已收到 1 次模型更新')
+  expect(await time.textContent()).not.toContain('上次更新')
+  expect(await layer.innerText()).not.toContain('private computation')
+  turn.event('llm/retry')
+  await layer.getByText('等待重试模型连接').waitFor()
+  turn.event('llm/retry-started')
+  await layer.getByText('正在重试模型连接').waitFor()
+  turn.event('tool/result',{message:{content:[{type:'tool-result',isError:true}]}})
+  await layer.getByText('工具返回错误，等待模型处理').waitFor()
+  turn.end('aborted')
+  await expect.poll(()=>layer.count()).toBe(0)
+  expect(errors).toEqual([])
+ }finally{await close()}
+},25000)

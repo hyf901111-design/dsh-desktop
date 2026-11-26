@@ -1,3 +1,4 @@
+import {appFactoryTurnId} from './app-factory-turn.js'
 import {isLostViewResult,isVisibleCapabilityTool} from './client-visible-binding.js'
 import {workspaceAuthoredText} from './client-mode-reference.js'
 import {canvasHumanText} from './canvas-task-routing.js'
@@ -77,7 +78,8 @@ export function clientModeTurn(session) {
   // message. Keep them on the model wire as evidence, outside action intent.
   const authored = canvasHumanText(contents.replace(/<browser-source>[\s\S]*?<\/browser-source>/gu,'')) ?? ''
   const text = workspaceAuthoredText(message.source.clientMode, authored)
-  state.profile = {...describeTurn(message.source.clientMode, text, factory), workspaceTagged:text!==authored, messageId:message.id}
+  state.profile = {...describeTurn(message.source.clientMode, text, factory), workspaceTagged:text!==authored, messageId:message.id,
+    ...(message.source.clientMode==='conversation' && appFactoryTurnId(message) ? {appFactory:true} : {})}
   return state.profile
 }
 

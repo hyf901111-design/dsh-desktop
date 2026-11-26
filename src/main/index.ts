@@ -1,3 +1,4 @@
+import {prepareFactoryGoalView} from './app-factory-goal'
 import { KnowledgeContent } from './knowledge/content'
 import { researchPdfModules } from './research/research-pdf-navigation'
 import { KnowledgeSharing } from './knowledge/sharing'
@@ -252,6 +253,7 @@ let desktopComputer: ReturnType<typeof createComputerCandidates> | undefined
 let localSearchRuntime: LocalSearchRuntime | undefined
 let researchBoardIntegration:ResearchBoardIntegration|undefined
 let researchClipboardService:ResearchCanvasClipboard|undefined
+let factoryGoalScope: ((sessionId:string)=>{owner:string;projectId:string}|undefined) | undefined
 let researchContextBridge: ResearchContextBridge | undefined
 let disposeResearchContextHandlers: (() => void) | undefined
 let launchDirectory: string
@@ -829,6 +831,7 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage): 
     return owner === null ? null : createHash('sha256').update(owner).digest('hex')
   }
   const factoryProjects = registerFactoryProjects(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
+  factoryGoalScope=factoryProjects.goalScope
   registerNavigationShortcutPreferences(ipcMain, () => mainWindow, app.getPath('userData'), navigationOwner, factoryProjects.pendingReleaseNumber)
   registerAppFactoryAssets(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
   const bundleRoot = join(app.getPath('userData'), 'app-factory', 'bundles')
@@ -1549,6 +1552,10 @@ async function bootstrap(): Promise<void> {
   const researchPdfRenderer = new ResearchPdfRenderer()
   app.once('before-quit', () => researchPdfRenderer.dispose())
   researchContextBridge = new ResearchContextBridge({
+    appFactoryGoal: (sessionId,signal)=>{
+      if(!factoryGoalScope)throw Error('应用项目服务尚未就绪。')
+      return prepareFactoryGoalView(sessionId,signal,()=>mainWindow,()=>factoryGoalScope?.(sessionId))
+    },
     visibleDocumentFor: id => clientCapabilities.visibleDocumentFor(id, 'research'),
     researchPdf: (html, signal) => researchPdfRenderer.render(html, signal),
     scheduledTask: value => scheduledTaskRequest(value),

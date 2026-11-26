@@ -3,6 +3,9 @@ function TurnErrorItem({ node }) {
   const copy = (zh, english) => en ? english : zh
   let message
   switch (node.code) {
+    case 'EMPTY_RESPONSE':
+      message = copy('模型在这一轮没有返回内容。', 'The model returned no content for this turn.')
+      break
     case 'AI_QUOTA_FIVE_HOUR':
       message = copy('当前 5 小时可用额度不足，这轮任务暂停了。恢复时间可在输入框上方查看。', 'This turn stopped because there was not enough 5-hour quota. The reset time is shown above the input.')
       break
@@ -46,7 +49,7 @@ function TurnErrorItem({ node }) {
   return react_jsx_runtime.jsx('p', { className: 'odyssey-conversation-failure', role: 'status', children: message })
 }
 
-function interruptedTurnKey(snapshot) {
+function interruptedTurnKey(snapshot, goalId) {
   if (!snapshot?.sessionId || snapshot.sessionId.startsWith('knowledge-view:') ||
       snapshot.running || snapshot.queue?.length || snapshot.subagent || !snapshot.chat) return null
   if (typeof sherlockShared === 'function' && sherlockShared(snapshot.sessionId) &&
@@ -56,6 +59,13 @@ function interruptedTurnKey(snapshot) {
     const node = nodes.get(order[index])
     if (!node || node.visibility === 'hidden') continue
     if (node.kind === 'turn-error') {
+      // A generic composer submission starts a human turn. The goal dock
+      // can resume the original goal with its revision and project scope.
+      const turnKeys = goalId && snapshot.chat.locations?.getTurn(node.data?.turn)
+      if (turnKeys && turnKeys.some(key => {
+        const source = nodes.get(key)?.data?.source
+        return source?.kind === 'goal' && source.goalId === goalId && source.round > 0
+      })) return null
       // Authentication, quota and oversized input require a change before another turn.
       if (/^(?:AI_QUOTA_|QUOTA$|AUTH$|FORBIDDEN$|(?:INVALID|MISSING)_CREDENTIAL$|CONTEXT_WINDOW_EXCEEDED$|HOSTED_AI_PAYLOAD_TOO_LARGE$)/.test(node.data?.code ?? '')) return null
       return snapshot.sessionId + ':' + node.key
@@ -65,8 +75,9 @@ function interruptedTurnKey(snapshot) {
   return null
 }
 
-function InterruptedTurnAction({ useSession, useInput, inputActions }) {
-  const key = useSession(interruptedTurnKey)
+function InterruptedTurnAction({ useSession, useInput, useProjection, inputActions }) {
+  const goalId = useProjection('goal')?.goal?.id
+  const key = useSession(snapshot => interruptedTurnKey(snapshot, goalId))
   const input = useInput(state => state)
   const submitted = react.useRef(null)
   const busy = !input || input.phase !== 'plain' || input.draft !== '' || input.imageIds?.length ||
@@ -99,18 +110,28 @@ function ConversationTaskDock(props) {
 }
 
 export function patchConversationFailureCopy(source) {
-  const marker = '/* odyssey-conversation-failure-copy:v2 */'
+  const marker = '/* odyssey-conversation-failure-copy:v3 */'
   if (source.includes(marker)) return source
-  const previous = source.indexOf('/* odyssey-conversation-failure-copy:v1 */')
+  const installed = source.includes('/* odyssey-conversation-failure-copy:v2 */')
+  const previous = source.indexOf(installed ? '/* odyssey-conversation-failure-copy:v2 */' : '/* odyssey-conversation-failure-copy:v1 */')
   const start = previous >= 0 ? previous : source.indexOf('function TurnErrorItem({ node, t }) {')
   const end = source.indexOf('/** Persistent, turn-positioned notice for a turn ended at the output-token cap. */', start)
   if (start < 0 || end < start) throw Error('Conversation failure view boundary drifted')
   const views = [TurnErrorItem, interruptedTurnKey, InterruptedTurnAction, ConversationTaskDock]
   source = source.slice(0, start) + [marker, ...views.map(view => view.toString())].join('\n') + '\n\t\t' + source.slice(end)
+  if (installed) return source
   const dock = '}, TodoDock));'
   const failure = 'return chatNode(context, "turn-error", node.seq, node);'
   const hidden = 'if (!state.hidden) ' + failure + '\n\t\t\t\tconst current = context.current.get("chat");\n\t\t\t\treturn current === void 0 || current === null ? null : chatNode(context, "turn-error", node.seq, node, { visibility: "hidden" });'
   if (source.split(dock).length !== 2 || source.split(hidden).length !== 2) throw Error('Conversation terminal recovery anchor drifted')
   // Only a recorded turn/end error reaches this projection. A previous llm/retry is not a resolution.
   return source.replace(dock, '}, ConversationTaskDock));').replace(hidden, failure)
+}
+
+export function patchBlockedGoalResume(source) {
+  const before = 'goal.phase === "paused" && (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tooltip'
+  const after = before.replace('goal.phase === "paused"', '(goal.phase === "paused" || goal.phase === "blocked" && goal.blockedReason?.code !== "round-limit")')
+  if (source.includes(after)) return source
+  if (source.split(before).length !== 2) throw Error('Goal resume control anchor drifted')
+  return source.replace(before, after)
 }

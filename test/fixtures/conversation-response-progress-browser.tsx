@@ -1,3 +1,4 @@
+import {goalReplay} from './conversation-goal-replay'
 import * as React from 'react'
 import * as jsx from 'react/jsx-runtime'
 import * as dom from 'react-dom'
@@ -34,7 +35,7 @@ const renderSlot=(name:string,props:any)=>{
  return h('pre',{'data-response-original-detail':node.key},node.data?.root?.call?.argsRaw??node.kind)
 }
 let activeSessionId='demo',activeOwner=useSession
-function App(){return h(native.__responseChat,{sessionId:activeSessionId,useSession:activeOwner,useSessions,useStore,renderSlot,openFile:()=>{},loadOlder:()=>{},loadImage:()=>Promise.resolve(''),inspectCall:()=>{},chatScroll:{read:()=>null,save(){}},forkAt:()=>{},fileMentions:()=>[],t})}
+function App(){return h(native.__responseChat,{sessionId:activeSessionId,useSession:activeOwner,useSessions,useStore,renderSlot,openFile:()=>{},loadOlder:()=>replay?.older(),loadImage:()=>Promise.resolve(''),inspectCall:()=>{},chatScroll:{read:()=>null,save(){}},forkAt:()=>{},fileMentions:()=>[],t})}
 function SharedApp(){const current=useSession((value:any)=>value),chat=current.chat,nodes=new Map(chat.nodes);nodes.set('shared-user',{key:'shared-user',id:'shared-board-task:shared',kind:'user',data:{content:[{type:'text',text:'共享任务原始输入'}]}});return h(native.__responseShared,{group:{rows:[{id:'request',role:'user',createdAt:start,text:'共享任务原始输入',author:{username:'成员',userId:'self'}}]},tasks:[{taskId:'shared',conversation:true,status:current.running?'running':'completed',createdAt:start}],nativeProps:{sessionId:'demo',currentUserId:'self',sharedSnapshot:{order:['shared-user',...chat.order],nodeStore:nodes,timeline:chat.timeline},useSession,renderSlot,t,openFile:()=>{},loadImage:()=>Promise.resolve(''),fileMentions:()=>[]}})}
 function Standalone(){return h(React.Fragment,null,h(native.__responseExecution,{entry:{key:'note:1',running:true,noteTask:{status:'正在整理笔记',reasoning:'笔记任务原始详情'}},activityNodes:[],startTime:start,endTime:null,seatProps:{},t}),h(native.__responseExecution,{entry:{key:'canvas:1',running:true,canvasTask:{createdAt:start,state:'waiting',reason:'正在观察画布',history:[{reason:'画布任务原始详情'}]}},activityNodes:[],startTime:start,endTime:null,seatProps:{},t}))}
 let pendingObservedAt=0,admittedPending=false
@@ -54,8 +55,18 @@ function historySession(id:string,duration:number,loaded=false){
  root.render(h(App))
 }
 let submittedWorkbench:(frames:any[])=>void=()=>{}
+let replay:any
 const submittedWorkbenchText='请创建一个行情工作台，展示行情与公告'
 w.responseFixture={
+ async goalRoundHistory(action='initial'){
+  if(action==='initial'){
+   const ctx={Service:class{constructor(public ctx:any){}},Context:{filter:Symbol()}}
+   const runtime=w.goalRuntimeDescriptor.factory((name:string)=>name==='@deepseek-ai/cordis'?ctx:moduleFor(name))
+   const ui=w.responseDescriptor.factory((name:string)=>name==='@deepseek-ai/dsh-client-runtime/client'?runtime:moduleFor(name))
+   replay=await goalReplay(runtime,ui.__registerActualNodes,(state:any)=>projection.set({...projection.getSnapshot(),...state}))
+  }else await replay[action]()
+  return {turns:replay.snapshot().chat.timeline.turns.size,histories:replay.histories}
+ },
  workbenchSubmit(phase:string){
   if(phase!=='accepted'){
    const shell={},list=state({current:'demo'})
@@ -100,6 +111,15 @@ w.responseFixture={
    {key:'greeting-answer',kind:'assistant-step',location:position,data:{status:'settled',blocks:[{kind:'text',text:en?'Hello! How can I help?':'你好！有什么我可以帮你的吗？'}],finalNode:{seq:41}}}
   ]
   projection.set({...current,running:false,chat:{order:items.map(item=>item.key),nodes:new Map(items.map(item=>[item.key,item])),timeline:{turns:new Map([[4,{turn:4,status:'closed',start:{time:now-6000},end:{time:now}}]])}}})
+ },
+ receiptStream(phase:string,mode='conversation'){
+  const now=Date.now(),start=now-101000,position={kind:'step',turn:{turn:42,status:'open'},step:{step:1}}
+  const blocks=phase==='fresh'?[{kind:'reasoning',text:'private stream'}]:phase==='tool'?[{kind:'tool-call',name:'app_factory',argsRaw:'{"op":"save","html":"omitted'}]:[]
+  const data={status:'running',lastActivityAt:now,blocks}
+  const step={step:1,start:{time:start},data:new Map([['assistant-step',data]])}
+  const user={key:'receipt-user',kind:'user',location:position,data:{source:{kind:'user',clientMode:mode},content:[{type:'text',text:'处理这份资料'}]}}
+  const chat={order:[user.key],nodes:new Map([[user.key,user]]),timeline:{turns:new Map([[42,{turn:42,status:'open',start:{time:start},steps:[step]}]])}}
+  projection.set({...projection.getSnapshot(),running:true,chat})
  },
  statusSequence(phase:string,clientMode='conversation'){
   const current=projection.getSnapshot(),position={kind:'step',turn:{turn:3,status:phase==='done'?'closed':'open'}},items:any[]=[{key:'status-user',kind:'user',location:position,data:{source:{kind:'user',clientMode},content:[{type:'text',text:'核对这项资料'}]}},{key:'status-reasoning',kind:'assistant-step',location:position,data:{status:'settled',blocks:[{kind:'reasoning',text:'private hidden'}]}}]

@@ -22,7 +22,7 @@ it('projects real adapter SSE deltas before the final block, including late call
     wire.enqueue(encode.encode('data: [DONE]\n\n'));wire.close()
     await run
     expect(output.at(-1)).toEqual({phase:'writing',kind:'html',source:'<!doctype html><label title="实际">费用</label>'})
-    expect(output).toContainEqual({phase:'thinking'})
+    expect(output).toContainEqual({phase:'thinking',modelUpdates:1})
     expect(JSON.stringify(output)).not.toMatch(/private scratch|should never appear/)
   }finally{progress.dispose();provider.mockRestore()}
 })

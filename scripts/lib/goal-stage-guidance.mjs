@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto'
+import {stripGoalRoundOutput,withGoalRoundOutput} from './goal-round-output.mjs'
 
 // Detailed phase/waiting policy lives only in the existing tool:goal system
 // section. The round context adds authoritative admission identity, not a second
@@ -24,6 +25,6 @@ function strip(source,kind){
 }
 function patch(source,kind){const entry=entries[kind];return replaceExactly(strip(source,kind),entry.before,entry.marker+entry.after)}
 export const stripGoalToolGuidance=source=>strip(source,'tool')
-export const stripGoalRoundGuidance=source=>strip(source,'round')
+export const stripGoalRoundGuidance=source=>strip(stripGoalRoundOutput(source),'round')
 export const patchGoalToolGuidance=source=>patch(source,'tool')
-export const patchGoalRoundGuidance=source=>patch(source,'round')
+export const patchGoalRoundGuidance=source=>withGoalRoundOutput(patch(stripGoalRoundOutput(source),'round'))

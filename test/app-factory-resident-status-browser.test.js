@@ -1,6 +1,6 @@
 import {afterAll,beforeAll,expect,it} from 'vitest'
 import {build} from 'esbuild'
-import {readFileSync} from 'node:fs'
+import {readFileSync,writeFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {pathToFileURL} from 'node:url'
 import * as composerBar from '../scripts/lib/patch-figma-final-shell.mjs'
@@ -16,12 +16,16 @@ beforeAll(async()=>{
   let source=bundle('dsh-client-ui-conversation')
   const patcher=file=>file==='patch-figma-final-shell'?composerBar:require('../scripts/lib/'+file+'.mjs')
   for(const [file,name] of layers)source=patcher(file)['strip'+name](source)
+  const live=patcher('conversation-live-activity'),submission=patcher('conversation-submission'),history=patcher('conversation-response-history')
+  source=live.stripConversationLiveActivity(source)
+  source=submission.patchConversationSubmission(source)
   source=require('../scripts/lib/figma-inline-references-client.mjs').patchFigmaInlineReferences(source)
+  source=history.patchConversationResponseHistory(live.patchConversationLiveActivity(source))
   for(const [file,name] of layers.reverse())source=patcher(file)['patch'+name](source)
   const pendingBar=require('../scripts/lib/pending-conversation.mjs').EWorkPendingInputBar
   source=source.replace('exports.apply = apply;',`exports.statusFixture={HomeGuideNativeOriginalConversationRoot,ResearchSidebarConversationTab,
-    ResidentConversation,ResidentMessages,InputBar,EWorkPendingInputBar:(conversationController=>(${pendingBar}))({draftImages:()=>[]}),
-    ChatView,UserMessageNodeView,registerConversationNodes,installModeWelcomeShortcuts,zh,setRoute:value=>eworkResidentChats=value};exports.apply = apply;`)
+    ResidentConversation,ResidentMessages,ConversationSession,InputBar,EWorkPendingInputBar:(conversationController=>(${pendingBar}))({draftImages:()=>[]}),
+    ChatView,UserMessageNodeView,registerConversationNodes,installModeWelcomeShortcuts,zh,watchReceipt:deps=>NativeConversationSubmissions.watch(deps),setRoute:value=>eworkResidentChats=value};exports.apply = apply;`)
   const app=await build({entryPoints:['test/fixtures/app-factory-resident-status.jsx'],bundle:true,write:false,format:'iife',platform:'browser',
     outfile:'resident.js',define:{'process.env.NODE_ENV':'"production"'},loader:{'.woff2':'dataurl','.woff':'dataurl','.ttf':'dataurl','.svg':'dataurl'}})
   scripts=[bundle('dsh-client-runtime'),source].map(code=>code.split('\n//# sourceMappingURL=')[0]).concat(app.outputFiles.find(file=>file.path.endsWith('.js')).text)
@@ -251,3 +255,46 @@ it('fits an unbound factory draft at the desktop minimum and keeps every prompt 
   expect(await page.evaluate(()=>document.body.dataset.appFactoryChatSession)).toBeTruthy()
   expect(await input.isVisible()).toBe(true)
 }),20000)
+
+it('acknowledges a real app-panel input before its wire response and never covers it with the welcome page',()=>withFactoryPane(async({page,pane,input,finish,evidence})=>{
+ await page.getByRole('button',{name:'创建新应用'}).click()
+ await pane.getByText('正在创建新应用会话…').waitFor()
+ await finish('create')
+ await pane.locator('[data-mode-welcome="app-factory"]').waitFor()
+ await page.evaluate(()=>window.statusProbe.holdSend())
+ await input.fill('创建一份可编辑的行程表')
+ const start=Date.now()
+ await input.press('Enter')
+ await pane.locator('[data-chat-preparing-send]').waitFor({timeout:1000})
+ const preparation=Date.now()-start
+ expect(await pane.locator('[data-mode-welcome]').count()).toBe(0)
+ await finish('prepare')
+ await pane.locator('[data-conversation-live-activity=sending]').waitFor({timeout:1000})
+ await evidence('app-panel-sending')
+ await finish('ack')
+ await pane.locator('[data-conversation-live-activity=pending]').waitFor({timeout:1000})
+ expect(await pane.locator('[data-native-submitted-user]').count()).toBe(1)
+ expect(await pane.locator('[data-chat-preparing-send]').count()).toBe(0)
+ await finish('settled')
+ await expect.poll(()=>pane.locator('[data-conversation-live-activity]').count()).toBe(0)
+ expect(await pane.getByText('创建一份可编辑的行程表',{exact:true}).count()).toBe(1)
+ if(process.env.SHERLOCK_TEST_EVIDENCE_DIR)writeFileSync(process.env.SHERLOCK_TEST_EVIDENCE_DIR+'/app-panel-receipt.json',JSON.stringify({elapsedMs:preparation,origin:'Enter to native composer preparation'}))
+}),25000)
+
+it('switches the actual empty homepage from its hero to the submitted message before any host response',()=>withFactoryPane(async({page,finish})=>{
+ await page.evaluate(()=>window.statusProbe.home())
+ const home=page.locator('main'),input=home.locator('textarea:visible')
+ await input.waitFor()
+ await page.evaluate(()=>window.statusProbe.holdSend())
+ await input.fill('主页第一条独立请求')
+ await input.press('Enter')
+ await home.locator('[data-chat-preparing-send]').waitFor({timeout:1000})
+ await finish('prepare')
+ await home.locator('[data-conversation-live-activity=sending]').waitFor({timeout:1000})
+ expect(await home.locator('[data-native-submitted-user]').count()).toBe(1)
+ await finish('ack')
+ await home.locator('[data-conversation-live-activity=pending]').waitFor({timeout:1000})
+ await finish('settled')
+ await expect.poll(()=>home.locator('[data-conversation-live-activity]').count()).toBe(0)
+ expect(await home.getByText('主页第一条独立请求',{exact:true}).count()).toBe(1)
+}),25000)
