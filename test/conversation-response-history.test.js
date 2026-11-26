@@ -30,3 +30,26 @@ it('installs and reverses the exact history layer without accepting altered patc
  expect(()=>strip(next.replace('gap:14px;margin:16px','gap:18px;margin:16px'))).toThrow(/drifted/)
  expect(()=>strip(next+'\n/* ework:conversation-response-history:v1 */')).toThrow(/drifted/)
 })
+
+it('keeps silent goal rounds bounded by goal identity, public progress, human input and terminal errors',()=>{
+ const nodes=new Map(),flow=[]
+ function add(turn,goalId,round,options={}){
+  const put=(kind,key,data)=>{nodes.set(key,{kind,key,location:{kind:'step',turn:{turn}},data});return key}
+  const input=put(goalId?'context':'user','input-'+turn, {source:goalId?{kind:'goal',goalId,round}:{kind:'user'}})
+  if(!goalId)flow.push({kind:'node',key:input})
+  const nodeKeys=goalId?[input]:[]
+  if(options.tool)nodeKeys.push(put('tool-call','tool-'+turn,{root:{kind:'tool-result',isError:options.tool==='error'}}))
+  if(options.tool)nodeKeys.push('tool-'+turn)
+  flow.push({kind:'execution',key:'group-'+turn,turn,running:turn===9,nodeKeys})
+  if(options.reply)flow.push({kind:'node',key:put('assistant-step','reply-'+turn,{blocks:[{kind:'text',text:options.reply}]})})
+  if(options.error)flow.push({kind:'node',key:put('turn-error','error-'+turn,{message:'真实模型错误'})})
+ }
+ add(1,'a',1);add(2,'a',2,{tool:'done'});add(3,'b',1,{tool:'error'})
+ add(4,'b',2,{reply:'公开阶段回复'});add(5,'b',3,{error:true});add(6,undefined,undefined,{tool:'done'})
+ add(7,'b',4);add(8,'b',5);add(9,'b',6)
+ const result=fold(flow,nodes,9)
+ expect(result.map(row=>row.key)).toEqual(['group-2','group-3','reply-4','error-5','input-6','group-6','group-9'])
+ expect(result[0].goalGroups).toEqual([{turn:2,round:2,keys:['tool-2']}])
+ expect(result[1].goalGroups).toEqual([{turn:3,round:1,keys:['tool-3']}])
+ expect(result.at(-1)).toMatchObject({running:true,firstGoalRound:4,goalRound:6,goalGroups:[]})
+})

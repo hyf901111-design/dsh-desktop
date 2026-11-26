@@ -26,8 +26,8 @@ it('upgrades the exact installed calendar classifier and rejects changes elsewhe
  }
 })
 it('shows immediate preparation and never mistakes old completed tools for current work',()=>{
- expect(activity()).toEqual({kind:'thinking',label:'正在思考…'})
- expect(activity([tool('read',true),tool('bash',false,1)])).toEqual({kind:'thinking',label:'正在思考…'})
+ expect(activity()).toEqual({kind:'model-wait',label:'请求已收到，等待模型输出…'})
+ expect(activity([tool('read',true),tool('bash',false,1)])).toMatchObject({kind:'model-wait'})
  expect(activity([tool('read',false)])).toMatchObject({kind:'tool',label:'Working: read',parallelCount:1})
  expect(activity([tool('read'),tool('bash')])).toMatchObject({kind:'tool',parallelCount:2})
 })
@@ -41,7 +41,7 @@ it('names explicit input waits, compaction and retries without a false running t
  expect(activity([tool('request_user_input')])).toEqual({kind:'waiting',label:'等待你的回答'})
  expect(activity([tool('request_permissions')],{english:true})).toEqual({kind:'waiting',label:'Waiting for your approval'})
  expect(activity([{kind:'compaction',location:{turn:{turn:2}},data:{running:true}}])).toMatchObject({kind:'compaction'})
- expect(activity([{kind:'model-retry',location:{turn:{turn:2}}}],{english:true})).toEqual({kind:'retry',label:'Retrying connection…'})
+ expect(activity([{kind:'model-retry',location:{turn:{turn:2}}}],{english:true})).toEqual({kind:'retry',label:'Retrying the model connection…'})
 })
 it('hides at termination, failure, session loading and for queued messages alone',()=>{
  for(const rest of [{running:false},{openState:'error'},{openState:'loading'}])expect(activity([tool('read')],rest)).toBeNull()
@@ -58,7 +58,7 @@ it('upgrades the exact installed v2 status layer while rejecting a changed histo
  const source=await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'),next=patchConversationLiveActivity(source)
  const frozen=JSON.parse(await readFile('test/fixtures/conversation-live-activity-v2.json','utf8')).definition
  const compatible=transformWorkbenchConversationPresentation(next,true)
- const start=compatible.indexOf('/* ework:conversation-live-activity:v11 */'),end=compatible.indexOf('/* ework:conversation-live-activity:end */',start)+'/* ework:conversation-live-activity:end */'.length+1
+ const start=compatible.indexOf('/* ework:conversation-live-activity:v12 */'),end=compatible.indexOf('/* ework:conversation-live-activity:end */',start)+'/* ework:conversation-live-activity:end */'.length+1
  const previous=compatible.slice(0,start)+frozen+compatible.slice(end)
  expect(patchConversationLiveActivity(previous)).toBe(next)
  expect(()=>patchConversationLiveActivity(previous.replace('2.4s linear infinite','1s linear infinite'))).toThrow('definition drifted')
@@ -70,10 +70,11 @@ const result=(key,name,root={},turn=4)=>({key,kind:'tool-call',location:{turn:{t
 const update=(nodes,props={})=>workbenchConversationUpdate({running:true,runningTurn:4,openState:'open',order:nodes.map(n=>n.key),nodeStore:new Map(nodes.map(n=>[n.key,n])),flow:nodes.map(n=>({kind:'node',key:n.key})),readText:parts=>parts.map(part=>part.text).join(''),...props})
 const pending=(props={})=>({kind:'native-submitted-user',key:'submitted:r1',submission:{mode:'queue',initialImmediate:true,accepted:true,content:user().data.content,...props}})
 
-it('shows a device status only after acknowledgement until the real run starts',()=>{
+it('distinguishes transport from host acknowledgement until the real run starts',()=>{
  const options={running:false,runningTurn:null}
  expect(activity([],{...options,flow:[pending()]})).toMatchObject({kind:'pending'})
- for(const state of [{accepted:false},{initialImmediate:false},{mode:'steer'},{admitted:true}])
+ expect(activity([],{...options,flow:[pending({accepted:false})]})).toMatchObject({kind:'sending'})
+ for(const state of [{initialImmediate:false},{mode:'steer'},{admitted:true}])
   expect(activity([],{...options,flow:[pending(state)]})).toBeNull()
  expect(update([],{...options,flow:[pending()]})).toBeNull()
 })
@@ -123,4 +124,24 @@ it.each(['conversation','research','spreadsheet','presentation','notes','image',
  expect(update([message,step])).toBeNull()
  step.data.blocks.push({kind:'text',text:'从时间看，'})
  expect(update([message,step])).toBeNull()
+})
+
+it('classifies invisible tool output from the live step without displaying partial arguments or private model data',()=>{
+ const fresh=Date.now(),start=fresh-101000
+ const stream={status:'running',lastActivityAt:fresh,blocks:[{kind:'reasoning',text:'private calculation'},{kind:'tool-call',name:'app_factory',argsRaw:'{"op":"save","html":"private filename'}]}
+ const step={step:2,start:{time:start},data:new Map([['assistant-step',stream]])},timeline={turns:new Map([[2,{status:'open',steps:[step]}]])}
+ expect(activity([],{timeline})).toEqual({kind:'preparing-tool',label:'正在生成应用草稿…',lastEventAt:fresh,startedAt:start})
+ const {conversationReceiptTiming}=require('../scripts/lib/conversation-turn-receipt.mjs')
+ expect(conversationReceiptTiming(activity([],{timeline}),fresh,false)).toBe('最近 15 秒内收到模型更新')
+ expect(conversationReceiptTiming(activity([],{timeline}),fresh+101000,true)).toBe('Last update 1m 41s ago')
+ step.data.clear()
+ expect(activity([],{timeline})).toMatchObject({kind:'model-wait',lastEventAt:start})
+ const action=(name,args)=>({kind:'tool-call',location:{turn:{turn:2},step:{step:2}},data:{root:{name,argsRaw:JSON.stringify(args),time:fresh}}})
+ for(const [capability,label]of [['knowledge.local.search','正在检索知识库资料…'],['presentation.apply','正在修改演示文稿…'],['spreadsheet.inspect','正在读取工作表…'],['notes.blocks.read','正在读取笔记…']])
+  expect(activity([action('client_action',{capability,private:'secret'})],{timeline})).toMatchObject({kind:'tool',label,lastEventAt:fresh})
+ expect(activity([action('browser_use',{op:'input',private:'secret'})],{timeline})).toMatchObject({label:'正在填写网页输入框…'})
+ const retry={kind:'model-retry',location:{turn:{turn:2},step:{step:2}},data:{current:{retry:2,retryState:'scheduled',time:fresh}}}
+ expect(activity([retry],{timeline})).toMatchObject({kind:'retry',label:'等待重试模型连接（第 2 次）…'})
+ timeline.turns.get(2).status='closed'
+ expect(activity([retry],{timeline})).toBeNull()
 })

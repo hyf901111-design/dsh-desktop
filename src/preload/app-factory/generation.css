@@ -67,3 +67,6 @@ html[data-odyssey-native-window-move] .af-generation-window-grip { -webkit-app-r
   .af-generation-status::before,.af-generation-caret { animation:none; }
   .af-generation-scroll { scroll-behavior:auto; }
 }
+
+.af-generation-timing { color:var(--af-muted);font-size:11px;line-height:1.5;font-variant-numeric:tabular-nums; }
+.af-generation-timing[hidden] { display:none; }

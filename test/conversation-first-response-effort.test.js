@@ -163,3 +163,17 @@ it('requests a substantive progress paragraph after a real result and a period o
   session.events.push({type:'assistant/message',time:now,data:{message:{content:[{type:'text',text:'已核对月末两个期限的观测日。'}]}}})
   expect(await run()).toBe(request)
 })
+
+it('starts a marked app task with its original model effort, messages and tools in the first call',async()=>{
+  const marked=turn('先检查来源，再创建一个带明细和比较的研究看板应用。\n<odyssey-app-turn id="12345678-1234-1234-1234-123456789abc"/>','conversation')
+  expect(clientModeTurn(marked).appFactory).toBe(true)
+  expect(wantsTaskOpening(clientModeTurn(marked))).toBe(false)
+  let choose,context
+  registerFirstResponseEffort({on:(_key,hook)=>{choose=hook}})
+  registerModelTaskReplies({on:(_key,hook)=>{context=hook}})
+  const agent={session:marked}, options={provider:'ework-ark',model:'fixture'}, request={messages:[marked.events[0].data],tools:[{name:'app_factory'}]}
+  const budgets=[]
+  expect(await choose({agent,step:1,supportsTaskOpening:true,suggestFirstResponseEffort:value=>budgets.push(value)},async()=>options)).toBe(options)
+  expect(await context({agent,step:1,turn:1},async()=>request)).toBe(request)
+  expect(budgets).toEqual([])
+})

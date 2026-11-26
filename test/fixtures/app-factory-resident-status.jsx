@@ -37,11 +37,24 @@ const sessions={list:catalog,binding:id=>({session:manager.get(id)}),open:id=>ca
     catalog.set({...state,ids:[...state.ids,sessionId],byId:{...state.byId,[sessionId]:{id:sessionId,blank:true}}})
     return sessionId
   }}
+let sendReceipt=()=>{}
 const shells=new Map()
 const shell=id=>{
   if(!shells.has(id)){
     const input=new client.SessionInputShell({actx:{get:()=>undefined},defaultSink:(text,images,_mode,admission)=>{
       const session=manager.get(id),seq=(session.windowTailSeq()??-1)+1
+      if(waits.has('prepare')){
+        input.setResearchContextPreparing(true)
+        void (async()=>{
+          await wait('prepare');sendReceipt([{type:'client-request',method:'session.prompt',rpcId:'resident-turn',payload:{sessionId:id,mode:'queue',content:[{type:'text',text}]}}])
+          input.setResearchContextPreparing(false)
+          await wait('ack');sendReceipt([{type:'server-response',rpcId:'resident-turn',result:{ok:true,value:{accepted:true}}}])
+          await wait('settled')
+          session.acceptLiveEvent({...message,seq,data:{...message.data,source:{kind:'user',rpcId:'resident-turn'},id:'user-'+seq,content:[{type:'text',text}]}})
+          input.commitSend(images,admission.draft)
+        })()
+        return
+      }
       session.acceptLiveEvent({...message,seq,data:{...message.data,id:'user-'+seq,content:[{type:'text',text}]}})
       input.commitSend(images,admission.draft)
     }})
@@ -55,6 +68,7 @@ const route=createResidentConversations({sessions,workspaces,inputFor:shell,isPr
   makeDraft:(entry,local,detached)=>createPendingConversation({sessions:local,workspaces,initialWorkspace:entry.workspaceId,detached,
     makeShell:deps=>new client.SessionInputShell({...deps,actx:{get:()=>undefined}}),getInput:shell,onCreated:noop,setView:noop,currentSurface:()=>document.body.dataset.workspaceSurface})})
 ui.setRoute(route)
+ui.watchReceipt({api:{subscribeEnvelopes(listener){sendReceipt=listener;return noop}},sessions,inputHub:{shells}})
 ui.installModeWelcomeShortcuts(sessions,{shell})
 const sidebar=new client.ResearchSidebarCoordinator(),registry=new client.ResearchWorkspaceRegistry(localStorage)
 sidebar.sessions=sessions
@@ -65,7 +79,8 @@ const useStore=select=>select({view:'chat',draft:'',workspaceDrafts:{}})
 const actions={select:noop,setResearchRightTab:noop,setResearchConversationUnread:noop}
 const t=(key,args={})=>String(ui.zh[key]??key).replace(/\{(\w+)\}/g,(_,name)=>String(args[name]??''))
 const chain=(_name,_props,options)=>options.fallback
-const owners=new Map()
+const owners=new Map(),viewsForHome={subscribe:()=>noop,version:()=>0,list:()=>[{id:'chat',title:'对话'}]}
+let ordinaryHome=false
 function owner(id) {
   if(owners.has(id))return owners.get(id)
   const session=manager.get(id), input=shell(id)
@@ -76,6 +91,8 @@ function owner(id) {
     const slot=child=><div data-slot={name} style={{display:'contents'}}>{child}</div>
     if(name==='conversation.resident')return slot(<ui.ResidentConversation {...props} {...owner(scope.sessionId)}/>)
     if(name==='conversation.session' && props.residentMessagesOnly)return slot(<ui.ResidentMessages {...owner(id)} actions={actions} bindDraftMirror={noop}/>)
+    if(ordinaryHome&&name==='conversation.session')return slot(<ui.ConversationSession {...owner(id)} {...props} views={viewsForHome} actions={actions} inputActions={input.actions}
+      bindDraftMirror={noop} releaseSessionImages={noop} releaseResearchWorkspace={noop}/>)
     if(name==='conversation.view')return slot(<ui.ChatView {...owner(id)} chatScroll={{read:()=>null,save:noop}} openFile={noop} loadImage={noop} loadOlder={noop} fileMentions={()=>[]}/>)
     if(name==='conversation.chat.node' && props.node.kind==='user')return <ui.UserMessageNodeView {...props} useSession={useSession} t={t}/>
     if(name==='conversation.composer.bar'){
@@ -111,7 +128,13 @@ document.getElementById('switch').onclick=()=>{
   hold('switch')
   dispatch('app-factory-open-chat',{projectId:'project',sessionId:'history'})
 }
-window.statusProbe={errors,finish(name,failure){const gate=waits.get(name);waits.delete(name);failure?gate.reject(Error(failure)):gate.resolve()},
+window.statusProbe={errors,async home(){
+    ordinaryHome=true;await manager.get('owner').open()
+    manager.get('owner').handleBlank(true)
+    catalog.set({...catalog.getSnapshot(),byId:{...catalog.getSnapshot().byId,owner:{id:'owner',blank:true}}})
+    delete document.body.dataset.workspaceSurface
+    dispatch('workspace-surface-change',{surface:'chat'});root.render(<Workspace/>)
+  },holdSend(){for(const name of ['prepare','ack','settled'])hold(name)},finish(name,failure){const gate=waits.get(name);waits.delete(name);failure?gate.reject(Error(failure)):gate.resolve()},
   async openFromHistory(mode){
     await manager.get('history').open()
     sessions.open('history')

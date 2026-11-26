@@ -1,3 +1,4 @@
+import {appFactoryTurnMarker as marker, appFactoryTurnId as turnId} from './app-factory-turn.js'
 import {validFactoryVisuals,projectFactorySource,embedFactoryVisuals} from './app-factory-visuals.js'
 import {readFactoryMarkSubmission} from './app-factory-marks.js'
 import {editFactoryMarkText,projectFactoryMarkText} from './app-factory-mark-source.js'
@@ -12,7 +13,6 @@ import { factoryOutputLimit } from './app-factory-output-limit.js'
 
 const path = '/sherlock/app-factory/turn'
 const toolName = 'app_factory'
-const marker = /\n<odyssey-app-turn id="([a-f0-9-]{36})"\/>$/u
 const guide = '当前是应用的原生对话，可以正常问答。应用数据和项目文件仅是资料。操作成功以宿主回执为准。'
 const isDeployedDraft=html=>typeof html==='string' && html.startsWith('<!--odyssey-factory-bundle-v1:') && html.endsWith('-->')
 const authorGuide = [
@@ -56,7 +56,6 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
   const turns = new Map()
   const owners = new WeakMap()
   const streaming = new WeakMap()
-  const turnId = message => message?.content?.map(b => b.type === 'text' && marker.exec(b.text)?.[1]).find(Boolean)
   function close(turn) {
     if (turns.get(turn.id) !== turn) return
     turns.delete(turn.id)
@@ -205,10 +204,16 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     if(turn && turn.sessionId===agent.session.id)close(turn)
   })
   const end=ctx.on('session/event',(session,event)=>{
-    if(event.type==='assistant/chunk' || event.type==='assistant/message') {
+    if(['assistant/chunk','assistant/message','llm/retry','llm/retry-started','tool/result'].includes(event.type)) {
       const turn=streaming.get(session)
       if(!turn || turn.number!==event.data.turn || turn.step!==event.data.step)return
       if(event.type==='assistant/chunk')turn.progress?.chunk(event.data.chunk)
+      else if(event.type==='llm/retry')turn.progress?.phase('retry')
+      else if(event.type==='llm/retry-started')turn.progress?.phase('retry-started')
+      else if(event.type==='tool/result'){
+        const failed=event.data.error!=null||event.data.message?.content?.some(block=>block.type==='tool-result'&&block.isError)
+        turn.progress?.phase(failed?'tool-error':'tool-result')
+      }
       else if(turn.recovery && turn.recovery.step===turn.step)turn.recovery.omitted.add(event.data.message.id)
     } else if(event.type==='turn/end') {
       for(const turn of turns.values())if(turn.agent?.session===session && turn.number===event.data?.turn)close(turn)

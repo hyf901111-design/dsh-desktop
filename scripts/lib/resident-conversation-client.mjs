@@ -38,7 +38,9 @@ function ResidentConversation({sessionId,mode,owner,composerHost,seatResizeRef,r
   const session = useSession(s => s), input = useInput(s => s), zone = {session,input}
   const slot = (key, props) => renderSlot(key,props,{sessionId})
   const chain = (key, props, options) => renderSlotChain(key,props,{...options,sessionId})
-  const vacant = session.openState !== 'loading' && session.openState !== 'error' &&
+  const submitting = react.useSyncExternalStore(NativeConversationSubmissions.subscribe,()=>!!NativeConversationSubmissions.read(sessionId))
+  const vacant = !submitting && !input.researchContextPreparing && input.phase !== 'adjudicating' && input.phase !== 'submitting' &&
+    session.openState !== 'loading' && session.openState !== 'error' &&
     !session.running && !session.queue.length && !session.chat.order.some(key => {
       const node = session.chat.nodes.get(key)
       return node?.kind === 'user' || node?.kind === 'steering' || node?.kind === 'assistant'

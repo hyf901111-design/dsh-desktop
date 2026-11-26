@@ -1,4 +1,4 @@
-import {readFile,mkdir,readdir} from 'node:fs/promises'
+import {readFile,mkdir,readdir,writeFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import {pathToFileURL} from 'node:url'
 import {build} from 'esbuild'
@@ -81,7 +81,16 @@ it('shows the pending status between native admission and the first token',async
   const update=page.locator('[data-workbench-conversation-progress]')
   await page.evaluate(()=>window.responseFixture.workbenchSubmit('queued'))
   await expect.poll(()=>update.count()).toBe(0)
-  await page.evaluate(()=>window.responseFixture.workbenchSubmit('request'))
+  const measured=await page.evaluate(async()=>{
+   const before=performance.now()
+   window.responseFixture.workbenchSubmit('request')
+   while(!document.querySelector('[data-conversation-live-activity=sending]')&&performance.now()-before<1200)await new Promise(requestAnimationFrame)
+   return {elapsedMs:Math.round(performance.now()-before),visible:!!document.querySelector('[data-conversation-live-activity=sending]')}
+  })
+  expect(measured.visible).toBe(true)
+  expect(measured.elapsedMs).toBeLessThan(1000)
+  await writeFile(evidence+'/ordinary-receipt.json',JSON.stringify(measured))
+  await page.screenshot({path:evidence+'/ordinary-sending.png'})
   await expect.poll(()=>page.locator('[data-native-submitted-user]').count()).toBe(1)
   expect(await update.count()).toBe(0)
   await page.evaluate(()=>window.responseFixture.workbenchSubmit('accepted'))
@@ -179,6 +188,27 @@ it.each(['zh','en'])('keeps the elapsed header label visible before a public rep
   expect((await trigger.innerText()).trim()).not.toMatch(/^[·•]/u)
   expect(await label.evaluate(node=>getComputedStyle(node).animationName)).toBe('none')
   await page.screenshot({path:evidence+'/elapsed-completed-'+locale+'.png'})
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+})
+
+it('distinguishes 101 seconds without a model event from an active model stream at every native mode',async()=>{
+ const{page,errors}=await fixture('zh',390);try{
+  const group=page.locator('[data-response-progress][data-state=running]')
+  for(const mode of ['conversation','research','browser','knowledge','spreadsheet','notes','presentation','image','trajectory']){
+   await page.evaluate(mode=>window.responseFixture.receiptStream('silent',mode),mode)
+   await expect.poll(()=>group.getAttribute('data-activity-kind')).toBe('model-wait')
+   expect(await group.innerText()).toMatch(/上次更新距今 1 分 4[12] 秒/)
+   await page.evaluate(mode=>window.responseFixture.receiptStream('fresh',mode),mode)
+   await expect.poll(()=>group.getAttribute('data-activity-kind')).toBe('thinking')
+   expect(await group.innerText()).toContain('最近 15 秒内收到模型更新')
+   expect(await page.locator('body').innerText()).not.toContain('private stream')
+  }
+  await page.evaluate(()=>window.responseFixture.receiptStream('tool'))
+  await expect.poll(()=>group.innerText()).toContain('正在生成应用草稿')
+  expect(await page.locator('body').innerText()).not.toContain('omitted')
+  expect(await group.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(1)
+  await page.screenshot({path:evidence+'/chat-101s-tool.png'})
   expect(errors).toEqual([])
  }finally{await page.close()}
 })

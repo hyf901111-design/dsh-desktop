@@ -9,9 +9,9 @@ const operationPhase = {
 // model reasoning, ordinary replies, patch search strings and input assets stay off this channel.
 export function factoryGenerationProgress(send) {
   const calls = new Map()
-  let timer, latest, previous, continuing=false
+  let timer, latest, previous, continuing=false, reasoningUpdates=0, lastReported=0
   function publish(value) {
-    if (value.phase === previous?.phase && value.source === previous.source && value.kind === previous.kind) return
+    if (value.phase === previous?.phase && value.source === previous.source && value.kind === previous.kind && value.modelUpdates === previous.modelUpdates) return
     previous = value
     send(value)
   }
@@ -35,7 +35,15 @@ export function factoryGenerationProgress(send) {
   function flush() { clearTimeout(timer); timer = undefined; show(latest); latest = undefined }
   function reset() { clearTimeout(timer); timer = latest = undefined; calls.clear() }
   function chunk(value) {
-    if (value?.type === 'reasoning-delta' && value.text) { phase(continuing?'continuing':'thinking'); return }
+    if (value?.type === 'reasoning-delta' && value.text) {
+      reasoningUpdates++
+      const now=Date.now()
+      if (reasoningUpdates===1 || now-lastReported>=2000) {
+        lastReported=now
+        publish({phase:continuing?'continuing':'thinking',modelUpdates:reasoningUpdates})
+      }
+      return
+    }
     if (['text-delta','tool-call-delta','block-end'].includes(value?.type) && value.block?.type !== 'reasoning') continuing=false
     if (value?.type === 'text-delta' && value.text) { phase('replying'); return }
     if (value?.type === 'block-end' && value.block?.type === 'tool-call') {
@@ -59,5 +67,5 @@ export function factoryGenerationProgress(send) {
       timer ??= setTimeout(flush,80)
     }
   }
-  return { chunk, phase, start(recovering=false) { reset(); continuing=recovering; phase(continuing?'continuing':'model') }, operation(op) { flush(); phase(operationPhase[op] ?? 'tool') }, dispose:reset }
+  return { chunk, phase, start(recovering=false) { reset(); reasoningUpdates=0; lastReported=0; continuing=recovering; phase(continuing?'continuing':'model') }, operation(op) { flush(); phase(operationPhase[op] ?? 'tool') }, dispose:reset }
 }
