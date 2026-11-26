@@ -127,6 +127,31 @@ it('edits each quoted source label by parser offsets while preserving identical 
  }finally{factory.dispose()}
 })
 
+it('confines a model-generated patch or full save that renames a marked control and unrelated status messages',async()=>{
+ const html='<!doctype html><button id="loan">登记领用</button><button id="other">登记领用</button>'+
+   '<label><input id="filter" type="checkbox"><span>只看待归还</span></label><script>hint("已登记领用"); empty="没有待归还的记录"</script>'
+ const caption=html.replace('id="loan">登记领用','id="loan">记录领用').replace('>只看待归还<','>仅看待还<')
+ const proposed=caption.replace('id="other">登记领用','id="other">记录领用').replace('已登记领用','已记录领用').replace('没有待归还的记录','没有待还的记录')
+ for(const op of ['patch','save']){
+   const factory=setup(),writes=[]
+   const input=enter({prompt:'按标记改名',context:{...enter().context,html}})
+   const target=(elements)=>({kind:'rect',region:{x:0.1,y:0.1,width:0.4,height:0.2},path:'index.html',viewport:{width:600,height:400,scrollX:0,scrollY:0},elements})
+   input.previewMarks={projectId:input.context.id,sessionId:input.sessionId,previewKey:createHash('sha256').update(html).digest('hex'),marks:[
+     {id:randomUUID(),ordinal:1,comment:'把按钮的文字改为记录领用',target:target([{tag:'button',selector:'#loan',text:'登记领用'}])},
+     {id:randomUUID(),ordinal:2,comment:'改为仅看待还',target:target([{tag:'span',selector:'label > span',text:'只看待归还'},{tag:'input',selector:'#filter',text:'只看待归还'}])}]}
+   try{
+     const {exec}=await openTurn(factory,input,args=>{writes.push(args);return {saved:true}})
+     const request=op==='save'?{op,html:proposed}:{op,edits:[{find:html,replace:proposed}]}
+     expect(await factory.tool.execute(request,exec)).toMatchObject({saved:true,marks:expect.arrayContaining([{mark:1,element:1},{mark:2,element:1}]),note:expect.any(String)})
+     expect(writes).toEqual([{op:'save',html:caption}])
+     const layout={op:'patch',edits:[{find:'<button id="loan"',replace:'<button class="wide" id="loan"'}]}
+     await expect(factory.tool.execute(layout,exec)).rejects.toThrow('mark')
+     expect(await factory.tool.execute({...layout,mark:1},exec)).toEqual({saved:true})
+     expect(writes[1].html).toBe(caption.replace('<button id="loan"','<button class="wide" id="loan"'))
+   }finally{factory.dispose()}
+ }
+})
+
 it('directs automatic checks after an authored save to a disposable copy and honours explicit live actions',async()=>{
  const factory=setup(),actions=[]
  try{
