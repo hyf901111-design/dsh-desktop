@@ -11,33 +11,48 @@
         "schemaVersion": 1,
         "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "e818ada09ea7447de2037d68a65016f5b4e8562e",
-        "tipCommit": "5a862f4e9ca58cb622b1db62cca13fa94bf69071",
+        "baseCommit": "5a862f4e9ca58cb622b1db62cca13fa94bf69071",
+        "tipCommit": "84e953734daa330e65917d622bffe852961da9f9",
         "commits": [
           {
-            "commit": "5a862f4e9ca58cb622b1db62cca13fa94bf69071",
+            "commit": "6abd0c5c2c967437a4a18ff26c171d3869b5f778",
             "parents": [
-              "e818ada09ea7447de2037d68a65016f5b4e8562e"
+              "5a862f4e9ca58cb622b1db62cca13fa94bf69071"
             ],
-            "subject": "应用生成超出单次输出预算时在原会话自动接续已保存草稿"
+            "subject": "为套餐模型自动接续应用的单次请求扩展输出预算"
+          },
+          {
+            "commit": "84e953734daa330e65917d622bffe852961da9f9",
+            "parents": [
+              "6abd0c5c2c967437a4a18ff26c171d3869b5f778"
+            ],
+            "subject": "首条提示词发送后自动命名应用会话并恢复历史占位标题"
           }
         ],
         "files": [
-          {
-            "status": "A",
-            "path": "packages/dsh-research-task-runtime/app-factory-output-limit.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/app-factory-progress.js"
-          },
           {
             "status": "M",
             "path": "packages/dsh-research-task-runtime/app-factory.js"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/generation.ts"
+            "path": "packages/dsh-research-task-runtime/hosted-ai.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/first-response-effort.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/resident-conversations.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/session-title-subject.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/patch-web-frontend-loading.mjs"
           },
           {
             "status": "M",
@@ -45,7 +60,15 @@
           },
           {
             "status": "M",
-            "path": "test/app-factory-generation-browser.test.ts"
+            "path": "test/app-factory-workspace-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/resident-conversations.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/session-title-subject.test.js"
           },
           {
             "status": "M",
@@ -63,12 +86,16 @@
               "test/workbench-output-limit.test.js",
               "test/app-factory-agent.test.js",
               "test/app-factory-generation-stream.test.js",
-              "test/hosted-ark-runtime.test.js"
+              "test/hosted-ark-runtime.test.js",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/conversation-first-response-effort.test.js",
+              "test/session-title-subject.test.js",
+              "test/resident-conversations.test.js"
             ],
             "outcome": "passed",
-            "summary": "验证真实执行循环的单轮续写、套餐路由、回执去重和截断源码处理。",
-            "verifiedCommit": "5a862f4e9ca58cb622b1db62cca13fa94bf69071",
-            "completedAt": "2026-11-26T07:07:17.337874Z",
+            "summary": "验证按步恢复输出预算、显式用户限制、旧 SDK 升级兼容、执行回执及单轮续写。 验证首条提示词命名、旧会话恢复和手动改名。",
+            "verifiedCommit": "84e953734daa330e65917d622bffe852961da9f9",
+            "completedAt": "2026-11-26T07:48:02.446489Z",
             "timeoutMs": 240000
           },
           {
@@ -84,8 +111,8 @@
             ],
             "outcome": "passed",
             "summary": "验证原会话的继续状态、生成界面、草稿保存与可用预览。",
-            "verifiedCommit": "5a862f4e9ca58cb622b1db62cca13fa94bf69071",
-            "completedAt": "2026-11-26T07:07:21.744991Z",
+            "verifiedCommit": "84e953734daa330e65917d622bffe852961da9f9",
+            "completedAt": "2026-11-26T07:48:06.778337Z",
             "timeoutMs": 240000
           },
           {
@@ -96,71 +123,28 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 项目检查通过。",
-            "verifiedCommit": "5a862f4e9ca58cb622b1db62cca13fa94bf69071",
-            "completedAt": "2026-11-26T07:07:34.374607Z",
+            "verifiedCommit": "84e953734daa330e65917d622bffe852961da9f9",
+            "completedAt": "2026-11-26T07:48:19.215873Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "真实执行循环模拟了 16384 个输出 token 用尽，自动接续同一轮并基于已保存的 HTML 完成局部补充；浏览器复测未完成源码清理、状态、交互锁定及成功预览。"
+          "summary": "真实执行循环复测套餐默认输出预算 16384、接续时 32768、后续还原 16384，并检验显式预算优先；现有会话与工具回执仍属于同一人类操作。原生服务及浏览器聚焦测试验证新应用标题来源、首条命名、兼容旧历史及手动名称优先。"
         },
         "acceptanceCriteria": [
           "进入工厂立即新建并选中新应用会话，首条消息前原生工作区可选，首条消息复用同一会话。",
           "工作区欢迎背景渐隐循环波动，应用工厂欢迎顶栏与内容同色且无分割线，生成中的顶栏可拖动窗口。",
           "首页快捷入口的长名称完整可见，应用管理通过独立套餐生图服务生成并保存透明主题图标。",
           "已发布的 Folio 使用其源仓库构建，可在日常账户中打开、驾驶、查看地图并恢复原会话。",
-          "套餐模型在应用工厂首次输出截断后自动在原工作区会话接续，省略耗尽的推理、保留草稿回执和真实停止操作。"
+          "套餐模型在应用工厂首次输出截断后自动在原工作区会话接续，省略耗尽的推理、保留草稿回执和真实停止操作。",
+          "套餐 Flash 仅在原应用续写步骤采用较大输出预算，之后恢复会话默认值并尊重手动选定的额度。",
+          "工作区新应用收到首条用户提示后更新原会话标题，恢复旧占位名，保留手动标题。"
         ],
         "risks": [
           "单次服务仍有输出限制。接续仍无草稿进展时停止，允许用户调整请求。"
         ],
-        "generatedAt": "2026-11-26T07:07:34.374644Z"
-      },
-      "merged": {
-        "mergeCommit": "b9b421bc8865693bfbd77a196001ac204eae3ca0",
-        "verificationCommit": "b9b421bc8865693bfbd77a196001ac204eae3ca0",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "b9b421bc8865693bfbd77a196001ac204eae3ca0",
-            "completedAt": "2026-11-26T07:07:40.001Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "b9b421bc8865693bfbd77a196001ac204eae3ca0",
-            "completedAt": "2026-11-26T07:07:40.001Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-26T07:07:40.001Z"
+        "generatedAt": "2026-11-26T07:48:19.215906Z"
       }
     }
   ],
