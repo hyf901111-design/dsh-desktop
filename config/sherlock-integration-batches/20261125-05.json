@@ -11,29 +11,215 @@
         "schemaVersion": 1,
         "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "38f9bb748e406c63eb6d7e7d05bccda2410c6a3d",
-        "tipCommit": "bdd413795eaa342d8a6c9dc84cea45d24bb45367",
+        "baseCommit": "bdd413795eaa342d8a6c9dc84cea45d24bb45367",
+        "tipCommit": "715c291227ebb58c616ccb9c0c5c70143f01939e",
         "commits": [
           {
-            "commit": "bdd413795eaa342d8a6c9dc84cea45d24bb45367",
+            "commit": "c2e37106c6ebce24a7223bae3da68f3623913f4d",
             "parents": [
-              "38f9bb748e406c63eb6d7e7d05bccda2410c6a3d"
+              "bdd413795eaa342d8a6c9dc84cea45d24bb45367"
             ],
-            "subject": "修复探索页会话监听导致的重复构建失败"
+            "subject": "按真实事件即时反馈各模式对话进度并折叠目标续轮"
+          },
+          {
+            "commit": "03340ee6b910b551ea8e2bac33b786103d2e30d5",
+            "parents": [
+              "c2e37106c6ebce24a7223bae3da68f3623913f4d"
+            ],
+            "subject": "修复目标空响应中断、重复续轮与恢复入口"
+          },
+          {
+            "commit": "715c291227ebb58c616ccb9c0c5c70143f01939e",
+            "parents": [
+              "03340ee6b910b551ea8e2bac33b786103d2e30d5"
+            ],
+            "subject": "修复创建应用目标续轮的原项目绑定与工具授权"
           }
         ],
         "files": [
           {
-            "status": "M",
-            "path": "scripts/lib/home-guide-native.mjs"
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/app-factory-goal.js"
           },
           {
             "status": "M",
-            "path": "test/home-guide-native-strip.test.js"
+            "path": "packages/dsh-research-task-runtime/app-factory-output-limit.js"
           },
           {
             "status": "M",
-            "path": "test/research-preview-patch-compat.test.js"
+            "path": "packages/dsh-research-task-runtime/app-factory-progress.js"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/app-factory-turn.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/app-factory.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/client-mode-profile.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/first-response-effort.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/model-task-replies.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-failure-copy.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/conversation-goal-progress.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-live-activity.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-response-history.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-submission.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/conversation-turn-receipt.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/goal-round-output.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/goal-stage-guidance.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/resident-conversation-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/patch-web-frontend-loading.mjs"
+          },
+          {
+            "status": "A",
+            "path": "src/main/app-factory-goal.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-projects.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/research-context-bridge.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/agent.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/generation.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/generation.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/goal.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-conversations.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-generation-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-generation-stream.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/app-factory-goal-loop.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/app-factory-goal-scope.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-resident-status-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/conversation-first-response-effort.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/conversation-live-activity-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/conversation-live-activity.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/conversation-response-history-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/conversation-response-history.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/conversation-submission-flow.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/conversation-submission.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/app-factory-resident-status.jsx"
+          },
+          {
+            "status": "A",
+            "path": "test/fixtures/conversation-goal-replay.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/conversation-response-progress-browser.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/goal-stage-guidance.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/hosted-quota-notice.test.js"
           }
         ],
         "checks": [
@@ -44,21 +230,56 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/home-guide-native-strip.test.js",
-              "test/research-preview-patch-compat.test.js",
-              "test/home-operations-navigation.test.ts",
-              "test/home-operations-actions.test.ts"
+              "test/goal-stage-guidance.test.js",
+              "test/goal-profile-runtime-patches.test.js",
+              "test/hosted-quota-notice.test.js",
+              "test/home-workbench-progress.test.js",
+              "test/app-factory-goal-loop.test.js",
+              "test/app-factory-goal-scope.test.js",
+              "test/app-factory-conversations.test.ts"
             ],
             "outcome": "passed",
-            "summary": "原生补丁可重复安装和严格校验，探索入口完成会话导航、工作区和草稿切换。",
-            "verifiedCommit": "bdd413795eaa342d8a6c9dc84cea45d24bb45367",
-            "completedAt": "2026-11-26T15:43:12.535024Z",
+            "summary": "目标准入、原项目读写保存、暂停、空响应恢复和会话出错入口。",
+            "verifiedCommit": "715c291227ebb58c616ccb9c0c5c70143f01939e",
+            "completedAt": "2026-11-26T18:13:45.058408Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers",
+              "2",
+              "test/conversation-response-history-browser.test.js",
+              "test/conversation-live-activity-browser.test.js",
+              "test/app-factory-resident-status-browser.test.js",
+              "test/app-factory-generation-browser.test.ts",
+              "test/conversation-first-response-effort.test.js",
+              "test/conversation-submission.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "原生对话阶段、12 轮目标回放、历史还原、发送成功和失败状态。",
+            "verifiedCommit": "715c291227ebb58c616ccb9c0c5c70143f01939e",
+            "completedAt": "2026-11-26T18:14:21.008913Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "主进程和预加载接口类型检查通过。",
+            "verifiedCommit": "715c291227ebb58c616ccb9c0c5c70143f01939e",
+            "completedAt": "2026-11-26T18:14:32.831105Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "签名客户端在选中隔离工作区后从创建应用进入探索页，演示、报告及研究看板均落到正确的新会话，两个提示词在对话首页可编辑。复现并修复重复构建时将探索跳转的属性监听误认为残留渲染代码的问题。"
+          "summary": "隔离 Chromium 验证发送回报与 12 个目标轮次折叠。真实 Electron 私有 MessagePort、SQLite 回读与独立 Chromium 预览确认恢复后修改原项目，切换会话和并发旧稿被拒。生产 Kimi 实际生成 33,280 个输出 token，单独请求断开后按字节续传。"
         },
         "acceptanceCriteria": [
           "进入工厂立即新建并选中新应用会话，首条消息前原生工作区可选，首条消息复用同一会话。",
@@ -92,57 +313,14 @@
           "新应用首页显示绘制参考原型，生成源码使用较小灰色等宽字和尊重减少动态效果的流光。",
           "套餐及官方直连对话、创建应用和多轮历史按所选型号及剩余上下文确定单次输出上限。",
           "额度较低时兼容按可用余额缩减，保留显式小上限、旧网关和同一请求断线续传语义。",
-          "重复构建仍能完整保留探索跳转以及接受真实的原生渲染补丁一致性检查。"
+          "重复构建仍能完整保留探索跳转以及接受真实的原生渲染补丁一致性检查。",
+          "应用模式及普通对话发送后即时显示真实阶段。",
+          "目标空响应限次恢复，已执行操作不重复；原项目授权可跨轮重新取得，历史不重复显示计时器。"
         ],
         "risks": [
           "单次服务仍有输出限制。接续仍无草稿进展时停止，允许用户调整请求。"
         ],
-        "generatedAt": "2026-11-26T15:43:12.536032Z"
-      },
-      "merged": {
-        "mergeCommit": "bf471a50c1beb55ad307b1d642645ff1c8672a15",
-        "verificationCommit": "bf471a50c1beb55ad307b1d642645ff1c8672a15",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "bf471a50c1beb55ad307b1d642645ff1c8672a15",
-            "completedAt": "2026-11-26T15:44:51.726Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "bf471a50c1beb55ad307b1d642645ff1c8672a15",
-            "completedAt": "2026-11-26T15:44:51.726Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-26T15:44:51.726Z"
+        "generatedAt": "2026-11-26T18:14:32.831154Z"
       }
     }
   ],
