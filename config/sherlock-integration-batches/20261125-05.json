@@ -11,42 +11,21 @@
         "schemaVersion": 1,
         "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "715c291227ebb58c616ccb9c0c5c70143f01939e",
-        "tipCommit": "157f18b2814e286fdbb955aa49054dc426bf958d",
+        "baseCommit": "157f18b2814e286fdbb955aa49054dc426bf958d",
+        "tipCommit": "088ac69d0093da6a33741897c327aaf4e09f5442",
         "commits": [
           {
-            "commit": "99ca406ff9c9859315534d815d2b6b032dd5d6ed",
+            "commit": "088ac69d0093da6a33741897c327aaf4e09f5442",
             "parents": [
-              "715c291227ebb58c616ccb9c0c5c70143f01939e"
+              "157f18b2814e286fdbb955aa49054dc426bf958d"
             ],
-            "subject": "让应用和普通对话在正文中说明实际进展并移除模型活动计数"
-          },
-          {
-            "commit": "d0b0064e4cc0382ddcd9b84a38b452d048bc7270",
-            "parents": [
-              "99ca406ff9c9859315534d815d2b6b032dd5d6ed"
-            ],
-            "subject": "按原生消息顺序流式保留助手公开进展并精简等待提示"
-          },
-          {
-            "commit": "d83379e19974309e6e065a9bb2e84333b7768d64",
-            "parents": [
-              "d0b0064e4cc0382ddcd9b84a38b452d048bc7270"
-            ],
-            "subject": "刷新共享对话组件时保留公开正文与等待组件依赖"
-          },
-          {
-            "commit": "157f18b2814e286fdbb955aa49054dc426bf958d",
-            "parents": [
-              "d83379e19974309e6e065a9bb2e84333b7768d64"
-            ],
-            "subject": "用户上滚阅读时停止发送后的延迟自动滚动"
+            "subject": "续做目标时承接上次公开成果并跳过重复开场"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/app-factory-progress.js"
+            "path": "packages/dsh-research-task-runtime/app-factory-goal.js"
           },
           {
             "status": "M",
@@ -54,131 +33,19 @@
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/client-mode-profile.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/first-response-effort.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/index.js"
-          },
-          {
-            "status": "M",
             "path": "packages/dsh-research-task-runtime/model-task-replies.js"
           },
           {
             "status": "M",
-            "path": "scripts/lib/conversation-goal-progress.mjs"
+            "path": "test/app-factory-goal-loop.test.js"
           },
           {
             "status": "M",
-            "path": "scripts/lib/conversation-live-activity.mjs"
+            "path": "test/app-factory-goal-scope.test.js"
           },
           {
             "status": "M",
-            "path": "scripts/lib/conversation-response-history.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/conversation-response-progress.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/conversation-status-presentation.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/conversation-turn-receipt.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/figma-reading-client.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/goal-round-output.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/shared-native-conversation.mjs"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/generation.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/generation.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-agent.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-generation-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-generation-stream.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-resident-status-browser.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/conversation-first-response-effort.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/conversation-live-activity-browser.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/conversation-live-activity.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/conversation-response-history-browser.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/conversation-response-history.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/figma-reading-layout.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/fixtures/app-factory-resident-status.jsx"
-          },
-          {
-            "status": "M",
-            "path": "test/fixtures/conversation-goal-replay.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/fixtures/conversation-response-progress-browser.tsx"
-          },
-          {
-            "status": "M",
-            "path": "test/fixtures/strip-conversation-live-ui.mjs"
-          },
-          {
-            "status": "M",
-            "path": "test/goal-stage-guidance.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/research-task-runtime.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/shared-native-conversation.test.js"
+            "path": "test/model-task-opening-context.test.js"
           }
         ],
         "checks": [
@@ -189,92 +56,23 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/goal-stage-guidance.test.js",
-              "test/goal-profile-runtime-patches.test.js",
-              "test/hosted-quota-notice.test.js",
-              "test/home-workbench-progress.test.js",
               "test/app-factory-goal-loop.test.js",
               "test/app-factory-goal-scope.test.js",
-              "test/app-factory-conversations.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "目标准入、原项目读写保存、暂停、空响应恢复和会话出错入口。",
-            "verifiedCommit": "157f18b2814e286fdbb955aa49054dc426bf958d",
-            "completedAt": "2026-11-26T19:16:03.464184Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "--maxWorkers",
-              "2",
-              "test/conversation-response-history-browser.test.js",
-              "test/conversation-live-activity-browser.test.js",
-              "test/app-factory-resident-status-browser.test.js",
-              "test/app-factory-generation-browser.test.ts",
-              "test/conversation-first-response-effort.test.js",
-              "test/conversation-submission.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "原生回复正文实时呈现、目标历史、右侧输入和生成状态。",
-            "verifiedCommit": "157f18b2814e286fdbb955aa49054dc426bf958d",
-            "completedAt": "2026-11-26T19:16:41.657446Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "--maxWorkers",
-              "2",
               "test/app-factory-agent.test.js",
-              "test/app-factory-generation-stream.test.js",
-              "test/conversation-response-history.test.js",
-              "test/conversation-live-activity.test.js",
-              "test/shared-native-conversation.test.js"
+              "test/model-task-opening-context.test.js",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/conversation-first-response-effort.test.js"
             ],
             "outcome": "passed",
-            "summary": "已授权应用对话开场、工具恢复、公开正文持久化与共享消息。",
-            "verifiedCommit": "157f18b2814e286fdbb955aa49054dc426bf958d",
-            "completedAt": "2026-11-26T19:16:47.103194Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "--maxWorkers",
-              "1",
-              "test/research-task-runtime.test.js",
-              "-t",
-              "reports real tool and output activity"
-            ],
-            "outcome": "passed",
-            "summary": "共享研究的运行状态与用户可见正文分开投影。",
-            "verifiedCommit": "157f18b2814e286fdbb955aa49054dc426bf958d",
-            "completedAt": "2026-11-26T19:16:50.035366Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "主进程和预加载接口类型检查通过。",
-            "verifiedCommit": "157f18b2814e286fdbb955aa49054dc426bf958d",
-            "completedAt": "2026-11-26T19:17:02.430665Z",
+            "summary": "真实代理跨步骤承接、授权边界、基础工作区第一响应与阶段发现验证。",
+            "verifiedCommit": "088ac69d0093da6a33741897c327aaf4e09f5442",
+            "completedAt": "2026-11-26T20:11:52.425110Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "通过原生消息树重放和中英文浏览器验证。模型公开段落在工具前、工具后、实时生成及重开历史均处于正文。未产生正文的内部处理不会新增回合标题或活动统计。修复前后的客户端资产升级与还原使用实际安装文件验证。"
+          "summary": "在真实会话确认连续续做重复开场，并通过原生代理、项目数据库与预览回执重放验证：接续时只携带本目标已公开的上次正文，原有工具可直接执行。"
         },
         "acceptanceCriteria": [
           "进入工厂立即新建并选中新应用会话，首条消息前原生工作区可选，首条消息复用同一会话。",
@@ -312,57 +110,13 @@
           "应用模式及普通对话发送后即时显示真实阶段。",
           "目标空响应限次恢复，已执行操作不重复；原项目授权可跨轮重新取得，历史不重复显示计时器。",
           "正文及时呈现模型针对当前任务实际撰写的阶段性回复；工具执行之后按真实结果继续。",
-          "普通、右栏及目标会话不显示模型更新统计或目标运行轮次，空等待不制造模板消息。"
+          "普通、右栏及目标会话不显示模型更新统计或目标运行轮次，空等待不制造模板消息。",
+          "自动接续之前已经向用户汇报的具体结果，去掉每段重新介绍计划的开场。"
         ],
         "risks": [
           "单次服务仍有输出限制。接续仍无草稿进展时停止，允许用户调整请求。"
         ],
-        "generatedAt": "2026-11-26T19:17:02.430709Z"
-      },
-      "merged": {
-        "mergeCommit": "22c7039b94870ed2270e3d0b07543eeb853488c8",
-        "verificationCommit": "22c7039b94870ed2270e3d0b07543eeb853488c8",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "22c7039b94870ed2270e3d0b07543eeb853488c8",
-            "completedAt": "2026-11-26T19:17:12.392Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "22c7039b94870ed2270e3d0b07543eeb853488c8",
-            "completedAt": "2026-11-26T19:17:12.392Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-26T19:17:12.392Z"
+        "generatedAt": "2026-11-26T20:11:52.425725Z"
       }
     }
   ],
