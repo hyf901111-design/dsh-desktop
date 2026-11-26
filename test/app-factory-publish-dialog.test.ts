@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { Window } from 'happy-dom'
 import { defaultFactoryIcon, showFactoryManagement, showFactoryPublish, type FactoryPublishDetails } from '../src/preload/app-factory/publish-dialog'
 import { currentFactoryLibraryIcon, factoryIconLibrary } from '../src/preload/app-factory/icon-library'
+import { describedFactoryIcon } from '../src/preload/app-factory/described-icon'
 import { legacyFactoryIconLabels } from '../src/preload/app-factory/legacy-icon-library'
 import { listFactoryApps, normalizeFactoryIcon, setFactoryProfile, unpublishFactoryApp, writeFactoryApp } from '../src/preload/app-factory/catalog'
 
@@ -65,7 +66,7 @@ it('validates generated SVG, reports failures and keeps a new library choice ove
   const ui = mount()
   try {
     ui.button('[data-source=generate]').click()
-    ui.input('iconPrompt').value = '一艘帆船'
+    ui.input('iconPrompt').value = '一艘带月牙帆的帆船'
     const generate = ui.button('[data-action=generate]')
     const publish = ui.button('[type=submit]')
     ui.generate.mockResolvedValueOnce(iconSvg.replace('<circle', '<circle onclick="run()"'))
@@ -73,7 +74,7 @@ it('validates generated SVG, reports failures and keeps a new library choice ove
     await vi.waitFor(() => expect(ui.doc.querySelector('[role=alert]')?.textContent).toContain('格式无效'))
     generate.click()
     await vi.waitFor(() => expect(publish.disabled).toBe(false))
-    expect(ui.generate).toHaveBeenLastCalledWith('一艘帆船', expect.objectContaining({aborted:false}))
+    expect(ui.generate).toHaveBeenLastCalledWith('一艘带月牙帆的帆船', expect.objectContaining({aborted:false}))
     const generated = 'data:image/svg+xml,' + encodeURIComponent(iconSvg)
     expect(ui.button('.af-publish-avatar i').style.maskImage).toContain(generated)
     let resolve!: (value: string) => void
@@ -89,6 +90,67 @@ it('validates generated SVG, reports failures and keeps a new library choice ove
     await vi.waitFor(() => expect(ui.doc.querySelector('dialog')).toBeNull())
     expect(ui.submit).toHaveBeenCalledWith(details)
   } finally { ui.close(); await ui.win.happyDOM.abort() }
+})
+
+it('previews an exact subject immediately, redraws on request and skips icons already assigned to another app', async () => {
+  const ui = mount()
+  const owner = ui.doc.defaultView!
+  try {
+    setFactoryProfile('truck-icons', owner)
+    ui.button('[data-source=generate]').click()
+    const generate = ui.button('[data-action=generate]')
+    const preview = () => ui.button('.af-publish-avatar i').style.maskImage.slice(5, -2)
+    ui.input('iconPrompt').value = '卡车'
+    generate.click()
+    const truck = preview()
+    expect(truck).toBe(describedFactoryIcon('一辆货车', new Set()))
+    expect(ui.generate).not.toHaveBeenCalled()
+    expect(generate.textContent).toBe('用 AI 重新绘制')
+    expect(ui.button('[type=submit]').disabled).toBe(false)
+
+    generate.click()
+    await vi.waitFor(() => expect(preview()).toBe('data:image/svg+xml,' + encodeURIComponent(iconSvg)))
+    expect(ui.generate).toHaveBeenCalledWith('卡车', expect.objectContaining({aborted:false}))
+
+    writeFactoryApp({ ...details, id: 'factory-app-' + owner.crypto.randomUUID(), icon: truck })
+    const cargo = factoryIconLibrary.find(entry => entry.label === '货车')!.icon
+    ui.input('iconPrompt').value = '一辆货车'
+    generate.click()
+    expect(preview()).toBe(cargo)
+    expect(ui.generate).toHaveBeenCalledTimes(1)
+    writeFactoryApp({ ...details, id: 'factory-app-' + owner.crypto.randomUUID(), icon: cargo })
+    ui.input('iconPrompt').value = 'truck icon'
+    generate.click()
+    expect(ui.generate).toHaveBeenCalledTimes(2)
+    await vi.waitFor(() => expect(ui.button('[type=submit]').disabled).toBe(false))
+  } finally { ui.close(); setFactoryProfile(null, owner); await ui.win.happyDOM.abort() }
+})
+
+it('keeps truck and race-car silhouettes full at native sizes and sends qualified or unknown subjects to the image provider', async () => {
+  const {default: sharp} = await import('sharp')
+  const available = new Set<string>()
+  const truck = describedFactoryIcon('请画一辆卡车的图标。', available)!, race = describedFactoryIcon('赛车', available)!
+  expect(truck).toBe(describedFactoryIcon('Please draw a Truck Icon', available))
+  expect(race).toBe(describedFactoryIcon('赛车游戏', available))
+  expect(truck).not.toBe(race)
+  expect(describedFactoryIcon('通用应用图标', available)).toBeTruthy()
+  expect(describedFactoryIcon('帆船', available)).toBe(factoryIconLibrary.find(entry => entry.label === '帆船')?.icon)
+  for (const description of ['带人民币符号的赛车游戏', '一辆卡车载着一棵树', '卡车侧视图', '白日梦收藏家', 'generic app with wings']) {
+    expect(describedFactoryIcon(description, available)).toBeUndefined()
+  }
+  for (const [icon, windowX] of [[truck, .67], [race, .5]] as const) {
+    const svg = Buffer.from(decodeURIComponent(icon.slice('data:image/svg+xml,'.length)))
+    for (const size of [18, 28]) {
+      const alpha = await sharp(svg).resize(size, size).ensureAlpha().extractChannel('alpha').raw().toBuffer()
+      const painted = [...alpha.keys()].filter(index => alpha[index]! >= 128)
+      const xs = painted.map(index => index % size), ys = painted.map(index => Math.floor(index / size))
+      expect(Math.max(...xs) - Math.min(...xs) + 1).toBeGreaterThanOrEqual(size * .72)
+      expect(Math.max(...ys) - Math.min(...ys) + 1).toBeGreaterThanOrEqual(size * .72)
+      expect(painted.length / (size * size)).toBeGreaterThan(.32)
+      expect(alpha[0]).toBe(0)
+      expect(alpha[Math.floor(size * .44) * size + Math.floor(size * windowX)]).toBeLessThan(45)
+    }
+  }
 })
 
 it('cancels without writing and preserves valid release pointers across account changes', async () => {

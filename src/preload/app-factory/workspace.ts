@@ -9,7 +9,10 @@ import { factoryProjects as projects, type ProjectDraft, type ProjectVersion } f
 import { defaultFactoryIcon, showFactoryDraftDetails, showFactoryManagement, showFactoryPublish } from './publish-dialog'
 import { factoryProjectSummary, mountFactoryProjectDirectory, type FactoryDirectoryTarget } from './project-directory'
 import directoryStyles from './project-directory.css?raw'
-import { mountAppFactoryPreview } from './runtime'
+import { mountAppFactoryPreview, openAppFactoryVerificationPreview } from './runtime'
+import { factoryMarkButton, mountFactoryPreviewMarks } from './preview-marks'
+import { factoryPreviewKey, type FactoryPreviewMarkSubmission } from '../../shared/app-factory-preview-marks'
+import previewMarkStyles from './preview-marks.css?raw'
 import { deployFactoryRepository, openFactoryBundle } from './deployment'
 import { mountFactoryEditorTabs, type FactoryEditorView } from './editor-tabs'
 import { mountFactoryGeneration } from './generation'
@@ -33,7 +36,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     node.textContent = text
     return node
   }
-  const style = el('style', '', [styles,editorMenuStyles,generationStyles,directoryStyles].join('\n'))
+  const style = el('style', '', [styles,editorMenuStyles,generationStyles,directoryStyles,previewMarkStyles].join('\n'))
   doc.head.append(style)
   const root = el('section', 'od-app-factory')
   root.setAttribute('aria-label', '应用工厂')
@@ -53,6 +56,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   let pendingPreview: Promise<void> = Promise.resolve()
   let clearBoard: ReturnType<typeof mountFactoryBoard> | undefined
   let preview: ReturnType<typeof mountAppFactoryPreview> | undefined
+  let previewMarks:ReturnType<typeof mountFactoryPreviewMarks>|undefined
   let dismiss: (() => void) | undefined
   const active = () => getFactoryProfile() === profile && !!profile && host.current()?.surface === 'app-factory'
   const current = (p: ProjectDraft) => active() && project === p
@@ -84,6 +88,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   function clearWorkspace() {
     closeDialog()
     clearBoard?.(); clearBoard = undefined
+    previewMarks?.dispose(); previewMarks=undefined
     preview?.dispose(); preview = undefined
     pendingPreview=Promise.resolve()
     header.replaceChildren(); header.classList.remove('workspace-app-topbar','af-editor-header'); delete header.dataset.workspaceAppView
@@ -124,6 +129,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   }
   function dialog(title: string, returnTo?: HTMLElement, canDismiss = () => true) {
     closeDialog()
+    previewMarks?.dismissComment()
     const requestClose = () => { if (canDismiss()) closeDialog() }
     const before = returnTo ?? doc.activeElement as HTMLElement | null
     const layer = el('div','af-shade'), box = el('section','af-dialog')
@@ -183,15 +189,25 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     const sessionId = doc.body.dataset.appFactoryChatSession
     if (sessionId && current(draft)) await bindConversation(draft.id,sessionId)
   }
-  function mountPreview(p: ProjectDraft, pane: HTMLElement, scope: 'draft'|'published') {
+  function mountPreview(p: ProjectDraft, pane: HTMLElement, scope: 'draft'|'published',markButton?:HTMLButtonElement) {
     const mark=epoch
     pendingPreview=storageQueue.then(async()=>{
       const initial=await projects.readData(p.owner,p.id,scope)
       if(mark!==epoch || !current(p))return
-      preview=mountAppFactoryPreview(pane,p.html,{initial,apply:change=>{
+      const html=p.html,stage=markButton?el('div','af-preview-stage'):undefined
+      const frameHost=stage?el('div','af-preview-frame'):pane
+      if(stage){pane.classList.add('af-author-preview');stage.append(frameHost);pane.replaceChildren(stage)}
+      preview=mountAppFactoryPreview(frameHost,html,{initial,apply:change=>{
         const write=storageQueue.then(()=>projects.updateData(p.owner,p.id,scope,change))
         storageQueue=write.catch(e=>{if(current(p))report(e)})
       }},{owner:p.owner,projectId:p.id,scope,open:openFactoryBundle})
+      if(stage && markButton) {
+        const previewKey=await factoryPreviewKey(html)
+        if(mark!==epoch || !current(p))return
+        previewMarks=mountFactoryPreviewMarks(stage,markButton,preview.marks,{projectId:p.id,previewKey,current:()=>mark===epoch && current(p),
+          showPreview:()=>header.querySelector<HTMLButtonElement>('.af-tabs [aria-controls$="-preview-panel"]')?.click(),report:message=>report(Error(message))})
+        previewMarks.show(view==='preview')
+      }
     })
     return pendingPreview
   }
@@ -219,7 +235,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     publish.setAttribute('aria-label','发布应用')
     publish.title=p.html?'发布应用':'生成应用后可发布'
     publish.disabled=!p.html
-    tools.append(versions,publish)
+    const markButton=factoryMarkButton(doc)
+    tools.append(markButton,versions,publish)
     header.append(switcher,tabs,tools)
     updateDraftTitle(p.name)
     function showExistingActions(name: string) {
@@ -238,6 +255,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     let opening=false
     mountFactoryEditorTabs(tabs,content,next,!!p.html,(mode,pane)=>{
       view=mode
+      markButton.hidden=mode!=='preview'
+      previewMarks?.show(mode==='preview')
       if(mode==='preview')clearBoard?.finishPen()
       if(mode==='board' && !clearBoard) {
         clearBoard=mountFactoryBoard(pane,p.board,board=>{
@@ -249,7 +268,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         },{filePath,readDocument:readFactoryDocument})
       } else if(mode==='preview' && !preview && !opening) {
         opening=true
-        void mountPreview(p,pane,'draft').catch(e=>{if(current(p))report(e)}).finally(()=>{opening=false})
+        void mountPreview(p,pane,'draft',markButton).catch(e=>{if(current(p))report(e)}).finally(()=>{opening=false})
       }
     })
   }
@@ -666,6 +685,15 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         header.querySelector<HTMLButtonElement>('.af-tabs [aria-controls$="-preview-panel"]')?.click()
       }
     },
+    openVerification:async(id,html)=>{
+      const p=project
+      if(!p || p.id!==id || !current(p) || view==='run')throw Error('请先打开应用草稿。')
+      await pendingPreview
+      await storageQueue
+      const initial=await projects.readData(p.owner,id,'draft')
+      if(!current(p) || p.html!==html)throw Error('应用草稿已切换，请重新验证。')
+      return openAppFactoryVerificationPreview(content.querySelector<HTMLElement>('.af-preview-frame iframe')??content,html,initial)
+    },
     observe:async()=>{await pendingPreview;return view==='preview'||view==='run'?preview?.observe():undefined},
     onControl:async(id,action)=>{
       await pendingPreview
@@ -690,7 +718,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   doc.addEventListener('sherlock:workspace-surface-change',deactivate)
   return {
     conversations, bindConversation,
-    async prepare(sessionId:string,prompt:string){
+    async prepare(sessionId:string,prompt:string,marks?:FactoryPreviewMarkSubmission){
       if(!active())throw Error('请先打开应用工厂。')
       let saved:Promise<unknown>|undefined
       if(view==='home' || view==='directory'){
@@ -701,7 +729,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       if(!p)throw Error('请先打开应用项目。')
       clearBoard?.prepareGeneration()
       const ready=Promise.resolve(saved).then(()=>bindConversation(p.id,sessionId))
-      return agent.prepare(sessionId,prompt,ready)
+      return agent.prepare(sessionId,prompt,ready,marks)
     },
     cancel:agent.cancel,
     dispose(){

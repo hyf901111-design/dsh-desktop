@@ -1,3 +1,5 @@
+import type {installPreviewMarkInspection} from './preview-mark-frame'
+
 export type FactoryTheme = 'light' | 'dark'
 
 // Runs before authored scripts in the opaque document, including after the app reloads itself.
@@ -51,7 +53,7 @@ export function installPreviewTheme(initial: FactoryTheme) {
 
 // This function is serialized into the opaque frame. Only the parent can request
 // an observation or activate an existing control. The frame has no host API.
-export function installPreviewControls(nonce: string) {
+export function installPreviewControls(nonce: string, installMarks?:typeof installPreviewMarkInspection) {
   // Pointer events stay inside the sandbox. Some canvas controls also keep the
   // parent focused. Remove the bootstrap before app markup can read its nonce.
   document.currentScript?.remove()
@@ -80,6 +82,32 @@ export function installPreviewControls(nonce: string) {
   window.addEventListener('pointerdown', event => {
     if (event.isTrusted && nonce) post({channel:'odyssey:app-preview-pointer',nonce},'*')
   }, {capture:true, passive:true})
+  window.addEventListener('pageshow',event=>{
+    if(event.persisted && nonce)post({channel:'odyssey:app-preview-resume',nonce},'*')
+  })
+  let releaseMarkPort:(()=>void)|undefined
+  window.addEventListener('message',event=>{
+    const port=event.ports[0]
+    if(!installMarks || !nonce || !port || !event.isTrusted || event.source!==parent || event.data?.channel!=='odyssey:app-preview-marks-bind')return
+    // The transferred port belongs only to this document. Navigation cannot transfer any outstanding target data to the next page.
+    event.stopImmediatePropagation()
+    releaseMarkPort?.()
+    const inspect=installMarks(reason=>port.postMessage({reason}))
+    port.onmessage=({data})=>{
+      try {
+        const result=inspect(data.command)
+        if(typeof data.id==='string')port.postMessage({id:data.id,result})
+      } catch {
+        if(typeof data.id==='string')port.postMessage({id:data.id,error:true})
+      }
+    }
+    const leaving=()=>port.postMessage({leaving:true})
+    window.addEventListener('pagehide',leaving,{once:true})
+    const release=()=>{window.removeEventListener('pagehide',leaving);inspect({op:'watch',enabled:false});port.close()}
+    releaseMarkPort=release
+    port.addEventListener('close',release,{once:true})
+    port.postMessage({bound:nonce})
+  },true)
   const refs = new WeakMap<Element, string>()
   let serial = 0
   const visible = () => [...document.querySelectorAll<HTMLElement>('button, input, textarea, select, [role=button], [contenteditable=true], a[href]')]

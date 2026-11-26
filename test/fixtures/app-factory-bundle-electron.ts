@@ -61,6 +61,32 @@ async function run() {
     await host('preview.control('+JSON.stringify({kind:'click',ref:control})+')')
   }
   const draft=await open(firstId,'draft')
+  const canvas=await draft.child.executeJavaScript(`(() => {
+    const r=document.querySelector('#game').getBoundingClientRect()
+    return {x:(r.x+r.width*.2)/innerWidth,y:(r.y+r.height*.2)/innerHeight,width:r.width*.4/innerWidth,height:r.height*.4/innerHeight}
+  })()`)
+  const mark=await host('preview.marks.locate("rect",'+JSON.stringify(canvas)+')')
+  assert.equal(mark.path,'index.html')
+  assert.deepEqual(mark.elements,[{tag:'canvas',selector:'#game',text:'比赛画面'}])
+  assert.deepEqual(mark.anchor,{selector:'#game',region:{x:.2,y:.2,width:.4,height:.4}})
+  await host('window.markChanges=[];window.stopMarkWatch=preview.marks.watch(value=>window.markChanges.push(value));true')
+  async function navigate(path:string) {
+    await draft.child.executeJavaScript('location.assign('+JSON.stringify(path)+');true')
+    for(let i=0;i<80;i++){
+      if(draft.child.url.endsWith('/'+path) && await draft.child.executeJavaScript('document.readyState==="complete"'))return
+      await delay(20)
+    }
+    throw Error('标注测试页面未打开。')
+  }
+  await navigate('details.html')
+  const button=await draft.child.executeJavaScript(`(() => {const r=document.querySelector('#details').getBoundingClientRect();return {x:(r.x+r.width/2)/innerWidth,y:(r.y+r.height/2)/innerHeight}})()`)
+  const nextMark=await host('preview.marks.locate("point",'+JSON.stringify(button)+')')
+  assert.equal(nextMark.path,'details.html');assert.equal(nextMark.elements[0].text,'进入排名')
+  assert.equal(await host('preview.marks.positions('+JSON.stringify([{id:'canvas',target:mark}])+').then(result=>result.size)'),0)
+  assert.equal(await host('markChanges.includes("document")'),true)
+  await navigate('index.html')
+  assert.equal(await host('preview.marks.positions('+JSON.stringify([{id:'canvas',target:mark}])+').then(result=>result.size)'),1)
+  await host('stopMarkWatch();true')
   const read=(child:typeof draft.child)=>child.executeJavaScript('localStorage.getItem("rounds")')
   const expected=phase==='write' ? null : '2'
   assert.equal(await read(draft.child),expected)

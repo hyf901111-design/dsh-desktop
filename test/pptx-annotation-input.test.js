@@ -1,11 +1,13 @@
 import {readFile} from 'node:fs/promises'
 import {runInNewContext} from 'node:vm'
 import {expect,it} from 'vitest'
+import {Window} from 'happy-dom'
 import {createPptxAnnotationShellBinding,annotationLocatorKey} from '../scripts/lib/pptx-annotation-input.mjs'
 
 async function nativeShell(){
+ const win=new Window()
  let fake;fake=new Proxy(function(){},{get:()=>fake,apply:()=>fake,construct:()=>({})})
- const load=async(name,dependencies={})=>{let descriptor;runInNewContext(await readFile('node_modules/@deepseek-ai/'+name+'/lib/client.js','utf8'),{window:{__ModuleLoader__:{load:value=>descriptor=value}},AbortController,AbortSignal,queueMicrotask,setTimeout,clearTimeout,console,crypto});return descriptor.factory(id=>dependencies[id]??fake)}
+ const load=async(name,dependencies={})=>{let descriptor;runInNewContext(await readFile('node_modules/@deepseek-ai/'+name+'/lib/client.js','utf8'),{window:Object.assign(win,{__ModuleLoader__:{load:value=>descriptor=value}}),document:win.document,AbortController,AbortSignal,queueMicrotask,setTimeout,clearTimeout,console,crypto});return descriptor.factory(id=>dependencies[id]??fake)}
  const runtime=await load('dsh-client-runtime'),native=await load('dsh-client-ui-conversation',{'@deepseek-ai/dsh-client-runtime/client':runtime})
  return new native.SessionInputShell({actx:{},defaultSink(){}})
 }

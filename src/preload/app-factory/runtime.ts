@@ -1,5 +1,7 @@
 import { workspaceColorScheme } from '../workspace-surface-host'
 import {installPreviewControls, installPreviewTheme} from './preview-frame'
+import {installPreviewMarkInspection} from './preview-mark-frame'
+import {createPreviewMarkInspector, type FactoryPreviewMarkInspector} from './preview-mark-inspector'
 import {FACTORY_BUNDLE_SCHEME,parseFactoryBundle, type FactoryBundleAddress, type FactoryBundleRequest, type FactoryBundleScope} from '../../shared/app-factory-bundle'
 import { installAppFactoryStorage } from './storage'
 import { installFactoryLegacyColors } from './legacy-theme'
@@ -10,6 +12,25 @@ export { applyAppFactoryStorageChange, type AppFactoryStorage, type AppFactorySt
 export type AppFactoryAction = { kind: 'click' | 'input' | 'select'; ref: string; value?: string }
 export type AppFactoryObservation = { text: string; controls: { ref: string; label: string; kind: string; value?: string; checked?: boolean; options?: {value:string; label:string}[] }[] }
 
+export type AppFactoryVerificationPreview = {
+  observe():Promise<AppFactoryObservation>
+  control(action:AppFactoryAction):Promise<AppFactoryObservation>
+  dispose():void
+}
+
+export function openAppFactoryVerificationPreview(view:HTMLElement, html:string, initial:Record<string,string>):AppFactoryVerificationPreview {
+  if(!html || parseFactoryBundle(html))throw Error('独立操作验证适用于应用工厂生成的页面。')
+  const doc=view.ownerDocument, host=doc.createElement('div')
+  const {width,height}=view.getBoundingClientRect()
+  host.setAttribute('aria-hidden','true')
+  host.inert=true
+  host.style.cssText='position:fixed;top:0;left:0;opacity:0;pointer-events:none;z-index:-1;contain:strict;overflow:hidden'
+  host.style.width=Math.max(1,Math.round(width))+'px'
+  host.style.height=Math.max(1,Math.round(height))+'px'
+  doc.body.append(host)
+  const frame=mountAppFactoryPreview(host,html,{initial,apply:()=>{}})
+  return {observe:frame.observe,control:frame.control,dispose(){frame.dispose();host.remove()}}
+}
 
 export type FactoryBundleHost = {owner:string; projectId:string; scope:FactoryBundleScope; open:(request:FactoryBundleRequest)=>Promise<FactoryBundleAddress>}
 export function mountAppFactoryPreview(container: HTMLElement, html: string, storage?:AppFactoryStorage, bundleHost?:FactoryBundleHost) {
@@ -37,7 +58,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
     const storageBootstrap='('+installAppFactoryStorage.toString()+')('+serialized+','+JSON.stringify(frameNonce)+','+applyAppFactoryStorageChange.toString()+');'
     const bootstrap = [
       storageBootstrap,
-      '(' + installPreviewControls.toString() + ')(' + JSON.stringify(frameNonce) + ')',
+      '(' + installPreviewControls.toString() + ')(' + JSON.stringify(frameNonce) + ',' + installPreviewMarkInspection.toString() + ')',
       '(' + installFactoryLegacyColors.toString() + ')()',
       '(' + installPreviewTheme.toString() + ')(' + JSON.stringify(theme) + ')'
     ].join(';').replace(/<\/script/gi, '<\\/script')
@@ -62,8 +83,9 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   frame.addEventListener('load', sendTheme)
   let resolveReady:()=>void
   const loadedPromise = new Promise<void>(resolve => {resolveReady=resolve})
-  const ready = () => {loaded=true; resolveReady()}
-  if(!bundle)frame.addEventListener('load', ready, {once:true})
+  let marks:FactoryPreviewMarkInspector|undefined
+  const ready = () => {loaded=true; resolveReady();marks?.loaded()}
+  if(!bundle)frame.addEventListener('load', ready)
   function receive(event: MessageEvent) {
     if (disposed || event.source !== frame.contentWindow || event.origin !== expectedOrigin) return
     if(bundle && event.data?.channel==='odyssey:app-preview-ready') {
@@ -71,6 +93,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
       ready()
       return
     }
+    if(event.data?.channel==='odyssey:app-preview-resume' && event.data.nonce===frameNonce){marks?.loaded();return}
     if (event.data?.channel === 'odyssey:app-preview-pointer') {
       if (event.data.nonce === frameNonce && frame.isConnected) {
         doc.dispatchEvent(new win.Event('sherlock:workspace-pointerdown'))
@@ -144,8 +167,9 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
       else void loadedPromise.then(send)
     })
   }
-  return {observe:() => invoke(), control:(action:AppFactoryAction) => invoke(action), dispose(){
+  return {get marks(){return marks??=createPreviewMarkInspector(frame,frameNonce,targetOrigin,loadedPromise)},observe:() => invoke(), control:(action:AppFactoryAction) => invoke(action), dispose(){
     disposed = true
+    marks?.dispose()
     themes.disconnect()
     frame.removeEventListener('load', sendTheme)
     frame.removeEventListener('load', ready)

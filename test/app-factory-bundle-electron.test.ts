@@ -18,7 +18,8 @@ it('reopens a multi-file app in separate Electron processes with its offline ass
     await mkdir(join(site,'assets'),{recursive:true})
     await writeFile(join(site,'index.html'),`<!DOCTYPE html><html data-author="local-game"><head>
       <link rel="stylesheet" href="./assets/style.css"></head><body>
-      <button>启动</button><script type="module" src="/assets/app.mjs"></script></body></html>`)
+      <button>启动</button><canvas id="game" aria-label="比赛画面" width="200" height="100"></canvas><script type="module" src="/assets/app.mjs"></script></body></html>`)
+    await writeFile(join(site,'details.html'),'<title>次页</title><button id="details">进入排名</button>')
     await writeFile(join(site,'assets','style.css'),'body{margin:0}')
     await writeFile(join(site,'assets','engine.wasm'),Buffer.from([0,97,115,109,1,0,0,0]))
     await writeFile(join(site,'assets','model.glb'),'0123456789')

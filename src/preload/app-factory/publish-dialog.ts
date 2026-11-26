@@ -1,5 +1,6 @@
 import styles from './publish-dialog.css?raw'
 import { getFactoryIconAssignments, normalizeFactoryIcon } from './catalog'
+import { describedFactoryIcon } from './described-icon'
 import { currentFactoryLibraryIcon, factoryIconLibrary } from './icon-library'
 
 export type FactoryPublishDetails = { name: string; description: string; icon: string }
@@ -104,6 +105,7 @@ function showAppDetails(
   const iconButtons = new Map<string, HTMLButtonElement>()
   let listed = listing?.listed ?? true
   let generation: AbortController | null = null
+  let lastGeneratedDescription = ''
   let publishing = false
   let closed = false
   name.value = initial.name
@@ -153,12 +155,18 @@ function showAppDetails(
     palette.append(empty)
   }
   setIcon(current)
+  const iconDescription = () => prompt.value.trim() || description.value.trim() || name.value.trim()
+  function updateGenerateLabel() {
+    const redraw = lastGeneratedDescription && iconDescription() === lastGeneratedDescription
+    generateButton.textContent = generation ? '正在生成…' : redraw ? '用 AI 重新绘制' : '生成图标'
+  }
+  form.addEventListener('input', updateGenerateLabel)
   function updateButtons() {
     const generating = generation !== null
     publish.disabled = generating || publishing
     cancel.disabled = publishing
     generateButton.disabled = generating || publishing
-    generateButton.textContent = generating ? '正在生成…' : '生成图标'
+    updateGenerateLabel()
     if (listingSwitch) listingSwitch.disabled = publishing
     publish.textContent = publishing ? (mode === 'publish' ? '正在发布…' : '正在保存…') : action
     for (const control of [name, description, prompt, ...sources, ...palette.querySelectorAll('button')]) control.disabled = publishing
@@ -197,17 +205,27 @@ function showAppDetails(
   } })
   generateButton.onclick = async () => {
     if (generation || publishing) return
-    const instruction = prompt.value.trim() || description.value.trim() || name.value.trim()
+    const instruction = iconDescription()
     if (!instruction) { message('请输入图标描述。'); prompt.focus(); return }
+    message()
+    if (instruction !== lastGeneratedDescription) {
+      const icon = describedFactoryIcon(instruction, getFactoryIconAssignments(initial.id).otherIcons)
+      if (icon) {
+        setIcon(icon)
+        lastGeneratedDescription = instruction
+        updateGenerateLabel()
+        return
+      }
+    }
     const request = generation = new win.AbortController()
     updateButtons()
-    message()
     try {
       const result = (await generate(instruction, request.signal)).trim()
       if (closed || request !== generation) return
       const icon = normalizeFactoryIcon(result.startsWith('<svg') ? 'data:image/svg+xml,' + encodeURIComponent(result) : result, win)
       if (!icon) throw new Error('生成的图标格式无效，请重试。')
       setIcon(icon)
+      lastGeneratedDescription = instruction
     } catch (reason) {
       if (!closed && request === generation) message(reason instanceof Error ? reason.message : '生成图标失败，请重试。')
     } finally {

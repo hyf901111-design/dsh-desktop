@@ -8,6 +8,7 @@ import { applyAppFactoryStorageChange, type AppFactoryStorageChange } from '../s
 import { serializeFactoryBundle, type FactoryBundleRequest } from '../shared/app-factory-bundle'
 import { isFactoryAppId } from '../shared/navigation-shortcuts'
 import { registerTrustedMainWindowHandler, type TrustedWindow } from './ipc-trust'
+import { factoryPreviewMarkStorage } from './app-factory-preview-marks'
 import { FactoryConversations } from './app-factory-conversations'
 
 type ReleaseDetails = Pick<ProjectDraft, 'name' | 'description' | 'icon'>
@@ -30,6 +31,7 @@ export class FactoryProjectStore {
       PRAGMA journal_mode=WAL;
       CREATE TABLE IF NOT EXISTS projects(owner TEXT,id TEXT,name TEXT,updatedAt INTEGER,revision INTEGER,payload TEXT,PRIMARY KEY(owner,id));
       CREATE TABLE IF NOT EXISTS versions(owner TEXT,id TEXT,versionId TEXT,label TEXT,createdAt INTEGER,payload TEXT,PRIMARY KEY(owner,id,versionId));
+      CREATE TABLE IF NOT EXISTS preview_marks(owner TEXT,projectId TEXT,sessionId TEXT,previewKey TEXT,markId TEXT,target TEXT,comment TEXT,removed INTEGER,PRIMARY KEY(owner,projectId,sessionId,previewKey,markId));
       CREATE TABLE IF NOT EXISTS app_data(owner TEXT,id TEXT,scope TEXT,payload TEXT,PRIMARY KEY(owner,id,scope));
     `)
     this.conversations = new FactoryConversations(this.database, join(dirname(root),'harness','sessions'), checkOwner)
@@ -51,6 +53,7 @@ export class FactoryProjectStore {
     // acknowledgement. Its persisted pointer identifies the exact snapshot to recover.
     if (catalogReleaseId && uuid.test(catalogReleaseId)) this.confirmRelease(owner,id,catalogReleaseId)
     switch(method){
+      case 'previewMarks': return factoryPreviewMarkStorage(db,owner,id,value)
       case 'conversations': return this.conversations.list(owner,id,value)
       case 'bindConversation': return this.conversations.bind(owner,id,value)
       case 'release': {
@@ -115,6 +118,7 @@ export class FactoryProjectStore {
       if(row.revision!==revision)throw Error('项目已更新，请重新打开项目后删除。')
       const own=assets('='),other=new Set(own.length?assets('<>'):[])
       removable=own.filter(a=>uuid.test(a)&&!other.has(a))
+      db.prepare('DELETE FROM preview_marks WHERE owner=? AND projectId=?').run(owner,id)
       db.prepare('DELETE FROM app_data WHERE owner=? AND id=?').run(owner,id)
       db.prepare('DELETE FROM project_conversations WHERE owner=? AND id=?').run(owner,id)
       db.prepare('DELETE FROM legacy_factory_conversation_versions WHERE owner=? AND id=?').run(owner,id)

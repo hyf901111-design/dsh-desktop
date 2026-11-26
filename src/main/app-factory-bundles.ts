@@ -6,6 +6,8 @@ import {Readable} from 'node:stream'
 import type {IpcMain,Protocol} from 'electron'
 import {FACTORY_BUNDLE_SCHEME,normalizeFactoryBundle,validBundlePath,type FactoryBundleAddress,type FactoryBundleRequest} from '../shared/app-factory-bundle'
 import {isFactoryAppId} from '../shared/navigation-shortcuts'
+import {installPreviewMarkInspection} from '../preload/app-factory/preview-mark-frame'
+import {installFactoryBundleEdits} from '../preload/app-factory/bundle-edits'
 import {installPreviewControls,installPreviewTheme} from '../preload/app-factory/preview-frame'
 import {registerTrustedMainWindowHandler,type TrustedWindow} from './ipc-trust'
 
@@ -49,8 +51,10 @@ function byteRange(header:string,size:number):[number,number]|undefined {
 }
 
 function withBridge(html:string,request:FactoryBundleRequest) {
-  const code='('+installPreviewControls.toString()+')("");('+installPreviewTheme.toString()+')('+JSON.stringify(request.theme)+')'
-  const tag='<script>'+code.replace(/<\/script/gi,'<\\/script')+'<\/script>'
+  const code='('+installPreviewControls.toString()+')("",'+installPreviewMarkInspection.toString()+');('+installPreviewTheme.toString()+')('+JSON.stringify(request.theme)+')'
+  const edits=request.ref.edits
+  const customization=edits?.length?';('+installFactoryBundleEdits.toString()+')('+JSON.stringify(edits).replace(/</g,'\\u003c')+')':''
+  const tag='<script>'+(code+customization).replace(/<\/script/gi,'<\\/script')+'<\/script>'
   // Insert in the document head without wrapping or replacing authored html/body attributes.
   const prologue=/^(?:\s+|<!--[^]*?-->|<!doctype\b[^>]*>|<html\b[^>]*>)*(?:<head\b[^>]*>)?/i.exec(html)![0]
   return prologue+tag+html.slice(prologue.length)

@@ -88,13 +88,22 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     await page.evaluate(async (artifact:string)=>{
       window.fetch=async (_url,init)=>{
         const input=JSON.parse(String(init!.body))
-        if(input.op==='ack')return Response.json({ok:true})
+        if(input.op==='ack'){
+          if(input.requestId==='validation')(window as any).verifiedDraft=input
+          return Response.json({ok:true})
+        }
         if(input.op!=='open')throw Error('unexpected request')
-        const messages=[{ready:true,key:'fixture'},{requestId:crypto.randomUUID(),args:{op:'save',html:artifact,title:'专注计时器'}}]
+        const messages=[{ready:true,key:'fixture'},{requestId:crypto.randomUUID(),args:{op:'save',html:artifact,title:'专注计时器'}},
+          {requestId:'inspection',args:{op:'observe',surface:'test'}},{requestId:'validation',args:{op:'click',ref:'c2',surface:'test'}}]
         return new Response(messages.map(o=>JSON.stringify(o)).join('\n')+'\n',{headers:{'x-app-turn':crypto.randomUUID()}})
       }
       await (window as any).factory.prepare(document.body.dataset.appFactoryChatSession,'生成一个计时器')
     },artifact)
+    await page.waitForFunction(()=>!!(window as any).verifiedDraft)
+    expect(await page.evaluate(()=>(window as any).verifiedDraft.result.text)).toContain('运行中')
+    await expect.poll(()=>page.locator('iframe').count()).toBe(1)
+    const idBeforeTest=await page.locator('body').getAttribute('data-app-factory-project')
+    expect(store.request('readData','browser-fixture',idBeforeTest!,{scope:'draft'})).toEqual({})
     await page.frameLocator('iframe').getByText('开始').click()
     await page.frameLocator('iframe').getByText('运行中').waitFor()
     await page.getByRole('button',{name:'发布应用'}).click()

@@ -1,9 +1,10 @@
+import { factoryPreviewKey, type FactoryPreviewMarkSubmission } from '../../shared/app-factory-preview-marks'
 import { getFactoryAttachments } from './attachments'
-import { serializeFactoryBundle } from '../../shared/app-factory-bundle'
+import { parseFactoryBundle, serializeFactoryBundle, withFactoryBundleEdit } from '../../shared/app-factory-bundle'
 import type { FactoryDeployment } from './deployment'
 import type { FactoryBoardData } from './board'
 import { normalizeFactoryIcon } from './catalog'
-import type { AppFactoryAction, AppFactoryObservation } from './runtime'
+import type { AppFactoryAction, AppFactoryObservation, AppFactoryVerificationPreview } from './runtime'
 import type { FactoryGenerationTurn } from './generation'
 
 export type AppFactoryContext = { id:string; title:string; description:string; html:string; mode:'author'|'run' }
@@ -16,6 +17,7 @@ export interface AppFactoryAgentOptions {
   deploy?(boardId:string, repository:string, revision:string|undefined, signal:AbortSignal, onProgress:(line:string)=>void): Promise<FactoryDeployment>
   onArtifact(boardId:string, artifact:AppFactoryArtifact): MaybePromise<void>
   onControl(boardId:string, action:AppFactoryAction): MaybePromise<unknown>
+  openVerification?(boardId:string, html:string):Promise<AppFactoryVerificationPreview>
   observe?(boardId:string): MaybePromise<AppFactoryObservation | undefined>
 }
 const endpoint = '/sherlock/app-factory/turn'
@@ -54,7 +56,7 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
   const win=doc.defaultView!
   const connections=new Set<{id?:string;sessionId:string;abort:AbortController;stillActive:()=>boolean}>()
   let disposed=false
-  async function prepare(sessionId:string, prompt:string, ready?:Promise<unknown>) {
+  async function prepare(sessionId:string, prompt:string, ready?:Promise<unknown>, previewMarks?:FactoryPreviewMarkSubmission) {
     const selection=options.getContext()
     if (disposed || !selection) throw Error('请先选择应用画板。')
     const context:AppFactoryContext=selection
@@ -65,23 +67,31 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
     const generation=context.mode==='author'?options.onGeneration?.(context):undefined
     let stream:ReadableStreamDefaultReader<Uint8Array>|undefined
     let receivedSource=false
+    let verification:AppFactoryVerificationPreview|undefined
+    function closeVerification(){verification?.dispose();verification=undefined}
     connections.add(connection)
     abort.signal.addEventListener('abort',()=>{
+      closeVerification()
       generation?.end()
       connections.delete(connection)
       void stream?.cancel().catch(()=>{})
     },{once:true})
     try {
       if(ready)await ready
+      if (previewMarks && (context.mode!=='author' || previewMarks.projectId!==context.id || previewMarks.sessionId!==sessionId ||
+          doc.body.dataset.appFactoryChatSession!==sessionId || previewMarks.previewKey!==await factoryPreviewKey(context.html)))
+        throw Error('应用预览或会话已变化，请移除旧引用并在当前预览重新标记。')
       if(!stillActive())throw Error('应用画板已切换。')
       const board=context.mode==='author'?options.getBoard?.():undefined
       const attachments=board?await getFactoryAttachments(board):[]
       const documents=attachments.flatMap(item=>item.kind==='document'?[{name:item.name.slice(0,256),text:item.text}]:[])
       const images=attachments.flatMap(item=>item.kind==='image'?[{type:'image' as const,name:item.name.slice(0,256),data:item.data,mediaType:item.mime}]:[])
       if (!stillActive()) throw Error('应用画板已切换。')
+      if (previewMarks && (options.getContext()?.html!==context.html || doc.body.dataset.appFactoryChatSession!==sessionId))
+        throw Error('应用预览或会话已变化，请重新核对标记。')
       const dialTimeout=win.setTimeout(()=>abort.abort(),15000)
       const response=await win.fetch(endpoint,{method:'POST',signal:abort.signal,
-        headers:{'content-type':'application/json'},body:JSON.stringify({op:'open',sessionId,prompt,progress:!!generation,visuals:images,context:{...context,description:context.description.slice(0,24000),documents}})})
+        headers:{'content-type':'application/json'},body:JSON.stringify({op:'open',sessionId,prompt,progress:!!generation,visuals:images,...(previewMarks && {previewMarks}),context:{...context,description:context.description.slice(0,24000),documents}})})
         .finally(()=>win.clearTimeout(dialTimeout))
       const id=response.headers.get('x-app-turn')
       if (!response.ok || !id || !/^[a-f0-9-]{36}$/.test(id) || !response.body) {
@@ -132,13 +142,31 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
             const observation = await options.observe?.(context.id)
             if (!observation) throw Error('构建已保存，应用预览尚未打开。')
             result = {...built,title,html,deployed:true,previewLoaded:true}
+          } else if (args.op==='edit_mark') {
+            confirmDraft()
+            const ref=parseFactoryBundle(savedHtml)
+            const target=previewMarks?.marks.find(mark=>mark.ordinal===args.mark)?.target
+            const element=target?.elements[(args.element??1)-1]
+            if(!ref || !target || !element?.selector)throw Error('请选择这条消息引用的部署页面元素。')
+            if(args.text!==undefined && element.tag==='canvas')throw Error('这个目标是画布，画布内部文案需要修改原项目绘制代码。')
+            if(args.styles && Object.entries(args.styles).some(([key,value])=>typeof value!=='string' || !win.CSS.supports(key,value)))throw Error('此样式包含不受支持的 CSS 属性或值。')
+            const html=withFactoryBundleEdit(ref,{path:target.path,selector:element.selector,tag:element.tag,text:args.text,styles:args.styles})
+            if(html!==savedHtml){await options.onArtifact(context.id,{html});savedHtml=html}
+            result={html,saved:true}
           } else if (args.op==='save') {
             confirmDraft()
             if (typeof args.html!=='string') throw Error('生成的应用内容无效。')
             generation?.update(receivedSource ? {phase:'saving'} : {phase:'saving',kind:'html',source:args.html})
             await options.onArtifact(context.id,{html:args.html,...(typeof args.title==='string' && {title:args.title.slice(0,128)}),...safeIcon(doc,args.iconSvg)})
+            closeVerification()
             savedHtml=args.html
             result={saved:true}
+          } else if (args.surface==='test' && ['observe','click','input','select'].includes(args.op)) {
+            confirmDraft()
+            if (!options.openVerification) throw Error('当前客户端不能打开独立验证预览。')
+            verification??=await options.openVerification(context.id,savedHtml)
+            if (!stillActive()){closeVerification();throw Error('验证预览已关闭。')}
+            result=args.op==='observe'?await verification.observe():await verification.control({kind:args.op,ref:args.ref,value:args.value})
           } else if (args.op==='observe') {
             result=await options.observe?.(context.id)
             if (!result) throw Error('应用预览尚未就绪。')

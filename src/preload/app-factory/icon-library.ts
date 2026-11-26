@@ -99,11 +99,15 @@ const glyphs: readonly (readonly [label: string, ...paths: string[]])[] = [
     'M8.4 3.8l0.2 -2.1l4 1.8l2.3 -0.4c5.2 2.9 7.6 8.6 4.3 14.5H5.6c0.5 -2.8 2.4 -5.4 5.1 -7.2l-3.6 1.8l-4.1 -2.8zM8.1 6.9v1.8l2.5 -1.8zM5.4 19.1h13.7l1.2 2.3H4.2z']
 ]
 
-export const factoryIconLibrary: readonly { label: string; icon: string }[] = glyphs.map(([label, ...paths]) => {
+export function filledFactoryIcon(...paths: string[]): string {
   const geometry = paths.map(path => '<path d="' + path + '"/>').join('')
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#000" fill-rule="evenodd">' + geometry + '</svg>'
-  return { label, icon: 'data:image/svg+xml,' + encodeURIComponent(svg) }
-})
+  return 'data:image/svg+xml,' + encodeURIComponent(svg)
+}
+
+export const factoryIconLibrary: readonly { label: string; icon: string }[] = glyphs.map(([label, ...paths]) => ({
+  label, icon: filledFactoryIcon(...paths)
+}))
 
 const currentIconsByLabel = new Map(factoryIconLibrary.map(entry => [entry.label, entry.icon]))
 

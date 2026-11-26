@@ -1,3 +1,5 @@
+import { readFactoryMarkTarget } from '../../packages/dsh-research-task-runtime/app-factory-marks.js'
+import { factoryMarkLocatorKey, factoryMarkLabel, factoryMarkReferenceCodec, factoryMarkMessageParts, renderFactoryMarkPin, installFactoryPreviewMarkReferences } from './app-factory-preview-marks.mjs'
 import { imageBriefText, imageFactoryNeedsCanvas } from '../../packages/dsh-research-task-runtime/image-canvas-intent.js'
 export { imageFactoryNeedsCanvas }
 import { imageLayerReferenceCodec, imageLayerReferenceParts, bindImageLayerReferences, isImageLayerPreview, readImageLayerReference, readImageLayerReceipts } from './image-factory-layer-references.mjs'
@@ -13,6 +15,7 @@ export function installImageFactoryContext({
 }) {
   const jobs = new Map(), listeners = new Set(), submissions = new Map()
   let canvasState = { current: false, busy: false }, state = { ...canvasState, creating: false, switchingWorkspace: false }
+  const previewMarks=installFactoryPreviewMarkReferences({win,doc,sessions,getInput})
   let galleryDrafts = new WeakMap(), draftOwner, workspaceChange
   const isActive = () => doc.body.dataset.workspaceSurface === 'image-factory'
   const currentId = () => sessions.list.getSnapshot().current
@@ -164,13 +167,17 @@ export function installImageFactoryContext({
     })
   }
   async function prepare(sessionId, content, action) {
+    const {parts:withMarks,submission} = previewMarks.bind(content,sessionId)
     if (doc.body.dataset.workspaceSurface === 'app-factory') {
+      content=withMarks
+      const projectId=doc.body.dataset.appFactoryProject
       if (action || isBoardOnly(sessionId) || factoryChatId() !== sessionId) throw Error('请在当前应用会话中发送。')
       const last = content.findLastIndex(part => part.type === 'text')
       if (last < 0 || !win.dshDesktop?.appFactoryPrepare) throw Error('应用工作区尚未就绪。')
       const prompt = content.filter(part => part.type === 'text').map(part => part.text).join('\n')
-      const {id:token,images} = await win.dshDesktop.appFactoryPrepare(sessionId, prompt)
-      if (doc.body.dataset.workspaceSurface !== 'app-factory' || factoryChatId() !== sessionId) {
+      const {id:token,images} = await win.dshDesktop.appFactoryPrepare(sessionId, prompt, ...(submission ? [submission] : []))
+      if (doc.body.dataset.workspaceSurface !== 'app-factory' || factoryChatId() !== sessionId ||
+          (projectId && doc.body.dataset.appFactoryProject !== projectId)) {
         win.dshDesktop.appFactoryCancel?.(token)
         throw Error('应用画板已切换。')
       }
@@ -178,7 +185,7 @@ export function installImageFactoryContext({
       stamped[last] = {...content[last], text:content[last].text + '\n<odyssey-app-turn id="' + token + '"/>'}
       // Native transport uploads image blocks through the normal attachment service.
       stamped.push(...images)
-      return {content:stamped, appTurn:token}
+      return {content:stamped, appTurn:token, previewMarks:submission}
     }
     const { parts, layers, hasInstructions } = bindImageLayerReferences(content)
     const targeted = layers.length > 0
@@ -333,6 +340,7 @@ export function installImageFactoryContext({
       }
       if (next.id) watch(session, jobs.get(next.id))
       const result = await session.prompt(next.content, mode)
+      if (result.ok) previewMarks.submitted(next.previewMarks)
       if (!result.ok && next.appTurn) win.dshDesktop.appFactoryCancel?.(next.appTurn)
       finishAdmission(result.ok)
       if (!result.ok && next.id) finish(next.id)
@@ -519,10 +527,11 @@ export function installImageFactoryContext({
   if (archiveTask && taskStorage?.hasCanvas) tasks.load()
   syncSession()
   return {
-    beginSubmission, isSubmitting: sessionId => [...submissions.values()].includes(sessionId),
+    previewMarks, beginSubmission, isSubmitting: sessionId => [...submissions.values()].includes(sessionId),
     prompt, fill, focus, switchWorkspace, confirmLayerPreview, clearLayerPreview, action: kind => { if (!tasks.isCreating()) signal('action', { kind }) },
     getSnapshot: () => state, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener) },
     dispose() {
+      previewMarks.dispose()
       offHistory()
       offSession?.()
       doc.removeEventListener('sherlock:workspace-surface-change', surfaceChange)
@@ -604,6 +613,13 @@ function EWorkImageFactoryWelcome() {
 export const imageFactoryNativeSource = `
 const imageFactoryEmpty={current:false,busy:false,creating:false};
 let eworkImageFactory;
+${readFactoryMarkTarget.toString()}
+${factoryMarkLocatorKey.toString()}
+${factoryMarkLabel.toString()}
+${factoryMarkReferenceCodec.toString()}
+${factoryMarkMessageParts.toString()}
+${renderFactoryMarkPin.toString()}
+${installFactoryPreviewMarkReferences.toString()}
 ${readImageFactoryContext.toString()}
 ${stripImageFactoryContext.toString()}
 ${imageFactoryPrompt.toString()}
