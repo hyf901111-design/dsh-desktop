@@ -217,3 +217,14 @@ it('reads only SQLite bindings for new projects even with 2,979 visible sessions
   expect(await list(old, [original, created])).toEqual([original])
   expect(readFile).toHaveBeenCalled()
 })
+
+it('resolves a goal to a confirmed project of its current owner across a restart',()=>{
+  const first=projectId(), second=projectId(), session=sessionId()
+  save(first,1);save(second,2)
+  expect(store.projectForGoal(owner,session)).toBeUndefined()
+  store.request('bindConversation',owner,first,session)
+  expect(()=>store.request('bindConversation',owner,second,session)).toThrow()
+  store.close();store=new FactoryProjectStore(root)
+  expect(store.projectForGoal(owner,session)).toBe(first)
+  expect(store.projectForGoal('other-owner',session)).toBeUndefined()
+})

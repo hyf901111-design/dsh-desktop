@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import type { IpcMain } from 'electron'
@@ -164,6 +164,10 @@ export class FactoryProjectStore {
       : "SELECT 1 FROM versions WHERE owner=? AND id=? AND json_extract(payload,'$.releaseNumber') IS NOT NULL AND json_extract(payload,'$.html')=? LIMIT 1"
     return !!this.database.prepare(sql).get(owner, projectId, marker)
   }
+  projectForGoal(owner:string,sessionId:string) {
+    const row=this.database.prepare('SELECT c.id FROM project_conversations c JOIN projects p USING(owner,id) WHERE c.owner=? AND c.sessionId=? AND c.confirmed=1').get(owner,sessionId)
+    return typeof row?.id==='string'?row.id:undefined
+  }
   close(){this.database.close()}
 }
 export function registerFactoryProjects(ipc:IpcMain,getWindow:()=>TrustedWindow|undefined,userData:string,getProfile:()=>string|null) {
@@ -177,6 +181,12 @@ export function registerFactoryProjects(ipc:IpcMain,getWindow:()=>TrustedWindow|
     return projects().request(method,owner,id,value,catalogReleaseId)
   })
   return {
+    goalScope: (sessionId:string) => {
+      const owner=getProfile()
+      if(!owner || !store && !existsSync(join(userData,'app-factory','projects.sqlite')))return
+      const projectId=projects().projectForGoal(owner,sessionId)
+      return projectId ? {owner,projectId} : undefined
+    },
     pendingReleaseNumber: (owner:string,id:string,versionId:string) => projects().pendingReleaseNumber(owner,id,versionId),
     allowsBundle: (request:FactoryBundleRequest) => request.owner === getProfile() && projects().allowsBundle(request)
   }

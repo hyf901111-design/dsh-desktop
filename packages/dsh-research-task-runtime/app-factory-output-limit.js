@@ -1,13 +1,13 @@
 import {randomUUID} from 'node:crypto'
 
 // The native loop calls this before dispatching any tool call in a truncated
-// response. A plugin notice advances the same human turn with its original model.
+// response. A plugin notice advances the same admitted turn with its original model.
 export function factoryOutputLimit(owner, {agent, turn:number, step, request, signal}) {
   const turn = owner?.turn
   if (!turn || turn.context.mode !== 'author' || turn.number !== number || turn.step !== step ||
       turn.sessionId !== agent.session.id || !request.tools?.some(tool => ['app_factory','run_code'].includes(tool.name))) return
   const events = agent.session.events
-  const boundary = events.findLastIndex(event => event.type === 'user/message' && event.data.source?.kind === 'user')
+  const boundary = events.findLastIndex(event => event.type === 'user/message' && ['user','goal'].includes(event.data.source?.kind))
   if (events[boundary]?.data.id !== owner.messageId) return
   const retry = turn.recovery
   if (signal?.aborted || turn.pending.size || turn.unconfirmedWrite ||

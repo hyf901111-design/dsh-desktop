@@ -19,6 +19,7 @@ type Canvas = { files: unknown[]; artifacts: unknown[] }
 type Capture = { sessionId: string; documentSessionId: string; createdAt: number; sources: Source[]; bytes: number }
 type Options = {
   sessionCompleted?(value: { sessionId: string; seq: number; title: string; preview: string }): void
+  appFactoryGoal?(sessionId:string,signal:AbortSignal):Promise<{projectId:string|null;turnId?:string}>
   canvasAction?(value: unknown,signal?:AbortSignal): Promise<unknown>
   clientCapability?(value:unknown,signal?:AbortSignal):Promise<unknown>
   researchPdf?(html: string, signal?: AbortSignal): Promise<unknown>
@@ -233,7 +234,7 @@ export class ResearchContextBridge {
         res.end(serialized)
       }
       if (!this.authorized(req)) return send(403, { error: '资料请求被拒绝。' })
-      if (!['/snapshot','/image-task-title','/board-authority','/canvas-actions','/client-capabilities','/session-completed','/scheduled-tasks','/research-pdf'].includes(req.url??'') || req.method !== 'POST') return send(404, { error: '资料请求无效。' })
+      if (!['/snapshot','/image-task-title','/board-authority','/app-factory-goal','/canvas-actions','/client-capabilities','/session-completed','/scheduled-tasks','/research-pdf'].includes(req.url??'') || req.method !== 'POST') return send(404, { error: '资料请求无效。' })
       const isPdf = req.url === '/research-pdf'
       // Reject concurrent uploads before collecting their potentially large HTML bodies.
       if (isPdf && this.pdfRequestActive) return send(429, { error: 'PDF 生成忙碌，请稍后重试。' })
@@ -289,6 +290,14 @@ export class ResearchContextBridge {
           catch(error){if(!res.destroyed)return send(400,{error:error instanceof Error?error.message:'画布操作失败。'})}
           finally{req.off('aborted',abort);res.off('close',close)}
           return
+        }
+        if(req.url==='/app-factory-goal') {
+          const {sessionId}=exact(raw,['sessionId'])
+          if(typeof sessionId!=='string' || !/^session-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(sessionId) ||
+              this.options.isSharedSession?.(sessionId) || !this.options.appFactoryGoal)return send(403,{error:'应用目标会话不可用。'})
+          const controller=new AbortController()
+          res.once('close',()=>controller.abort())
+          return send(200,await this.options.appFactoryGoal(sessionId,controller.signal))
         }
         if (req.url === '/image-task-title') {
           const {sessionId} = exact(raw,['sessionId'])

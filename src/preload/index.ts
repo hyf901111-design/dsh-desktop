@@ -1,3 +1,4 @@
+import {bindFactoryGoalRequests} from './app-factory/goal'
 import { configureFactoryAssetStorage } from './app-factory/board'
 import { createNativeFactoryAssetStorage } from './app-factory/native-asset-storage'
 import { mountAppFactory } from './app-factory/workspace'
@@ -304,7 +305,8 @@ function initializeUi(): void {
   const workspaceSurfaceHost = new WorkspaceSurfaceHost(document)
   configureFactoryAssetStorage(createNativeFactoryAssetStorage(ipcRenderer, getFactoryProfile))
   appFactory = mountAppFactory(document, workspaceSurfaceHost, file => safePathForFile(file,webUtils.getPathForFile))
-  window.addEventListener('unload',()=>appFactory?.dispose(),{once:true})
+  const unbindFactoryGoal=bindFactoryGoalRequests(ipcRenderer,scope=>appFactory?.prepareGoal(scope)??Promise.resolve(undefined))
+  window.addEventListener('unload',()=>{unbindFactoryGoal();appFactory?.dispose()},{once:true})
   mountResearchBoardNotifications(document, boards, () => workspaceSurfaceHost.revealConversation())
   openFileInEditor = async (source, mode, current = () => true) => {
     try {

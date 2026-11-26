@@ -1,3 +1,4 @@
+import type {FactoryGoalScope} from './goal'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots } from '../workspace-welcome'
 import { bindAppFactoryAgent, requestFactoryIcon } from './agent'
@@ -664,10 +665,10 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   }
   const agent=bindAppFactoryAgent(doc,{
     onGeneration:context=>{closeDialog();return generation.begin(!!context.html)},
-    getContext:()=>{
+    getContext:draftOnly=>{
       if(!project||!active())return
       return {id:project.id,title:project.name,html:project.html,mode:view==='run'?'run':'author',
-        description:view==='run'?project.description:[project.description,describeFactoryBoard(project.board)].filter(Boolean).join('\n')}
+        description:view==='run' || draftOnly?project.description:[project.description,describeFactoryBoard(project.board)].filter(Boolean).join('\n')}
     },
     getBoard:()=>active() && view!=='run'?project?.board:undefined,
     deploy:(id,repository,revision,signal,onProgress)=>{
@@ -724,6 +725,15 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   doc.addEventListener('sherlock:workspace-surface-change',deactivate)
   return {
     conversations, bindConversation,
+    async prepareGoal(scope:FactoryGoalScope) {
+      const p=project
+      const selected=()=>!!p && current(p) && p.owner===scope.owner && p.id===scope.projectId &&
+        doc.body.dataset.appFactoryChatSession===scope.sessionId && doc.body.dataset.appFactoryProject===p.id
+      if(!selected())return
+      await queue
+      if(!selected())return
+      return agent.prepare(scope.sessionId,'',undefined,undefined,selected)
+    },
     async prepare(sessionId:string,prompt:string,marks?:FactoryPreviewMarkSubmission){
       if(!active())throw Error(`请先打开「${createAppLabel}」。`)
       let saved:Promise<unknown>|undefined

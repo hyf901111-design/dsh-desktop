@@ -1,0 +1,32 @@
+// Resolve only a native, confirmed binding. The renderer opens a fresh control
+// channel and returns its id through a private main-frame IPC port.
+export async function requestFactoryGoal(sessionId,signal) {
+  const origin=process.env.SHERLOCK_RESEARCH_CONTEXT_URL, token=process.env.SHERLOCK_RESEARCH_CONTEXT_TOKEN
+  if(!origin)return {projectId:null}
+  if(!token)throw Error('应用目标服务不可用。')
+  const url=new URL(origin)
+  if(url.protocol!=='http:' || url.hostname!=='127.0.0.1' || url.username || url.password || url.pathname!=='/' || url.search || url.hash)throw Error('应用目标服务不可用。')
+  const timeout=AbortSignal.timeout(11000)
+  const response=await fetch(url.origin+'/app-factory-goal',{method:'POST',redirect:'error',
+    headers:{authorization:'Bearer '+token,'content-type':'application/json'},
+    signal:signal?AbortSignal.any([signal,timeout]):timeout,body:JSON.stringify({sessionId})})
+  if(!response.ok) throw Error('应用目标服务不可用。')
+  return response.json()
+}
+
+export const appTurnMessage=message=>message?.role==='user' && ['user','goal'].includes(message.source?.kind)
+export function latestAppTurn(session) {
+  return session.events?.findLast(event=>event.type==='user/message' && appTurnMessage(event.data))?.data
+}
+export function activeFactoryGoal(goals,agent,message) {
+  if(!message || message.source?.kind!=='goal' || agent.session.header?.parentSession ||
+    agent.session.header?.origin==='subagent' || agent.session.header?.delegationDepth>0)return false
+  const admitted=latestAppTurn(agent.session)
+  if(admitted?.id!==message.id || admitted.source?.kind!=='goal' || admitted.source.goalId!==message.source.goalId ||
+      admitted.source.revision!==message.source.revision || admitted.source.round!==message.source.round)return false
+  const source=message.source
+  let goal
+  try {goal=goals?.get(agent)} catch {return false}
+  return goal?.phase==='active' && goal.activation==='armed' && goal.id===source.goalId &&
+    goal.revision===source.revision && Number.isSafeInteger(source.round) && source.round>0 && goal.roundsStarted===source.round
+}

@@ -11,7 +11,7 @@ export type AppFactoryContext = { id:string; title:string; description:string; h
 export type AppFactoryArtifact = { html:string; title?:string; iconSvg?:string }
 type MaybePromise<T> = T | Promise<T>
 export interface AppFactoryAgentOptions {
-  getContext(): AppFactoryContext | undefined
+  getContext(draftOnly?:boolean): AppFactoryContext | undefined
   getBoard?(): FactoryBoardData | undefined
   onGeneration?(context:AppFactoryContext): FactoryGenerationTurn
   deploy?(boardId:string, repository:string, revision:string|undefined, signal:AbortSignal, onProgress:(line:string)=>void): Promise<FactoryDeployment>
@@ -56,13 +56,13 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
   const win=doc.defaultView!
   const connections=new Set<{id?:string;sessionId:string;abort:AbortController;stillActive:()=>boolean}>()
   let disposed=false
-  async function prepare(sessionId:string, prompt:string, ready?:Promise<unknown>, previewMarks?:FactoryPreviewMarkSubmission) {
-    const selection=options.getContext()
+  async function prepare(sessionId:string, prompt:string, ready?:Promise<unknown>, previewMarks?:FactoryPreviewMarkSubmission, goalScope?:()=>boolean) {
+    const selection=options.getContext(!!goalScope)
     if (disposed || !selection) throw Error('请先选择应用画板。')
     const context:AppFactoryContext=selection
     let savedHtml=context.html
     const abort=new win.AbortController()
-    const stillActive=()=>{const active=options.getContext(); return !disposed && !abort.signal.aborted && active?.id===context.id && active.mode===context.mode}
+    const stillActive=()=>{const active=options.getContext(); return !disposed && !abort.signal.aborted && (!goalScope || goalScope()) && active?.id===context.id && active.mode===context.mode}
     const connection={id:'',sessionId,abort,stillActive}
     const generation=context.mode==='author'?options.onGeneration?.(context):undefined
     let stream:ReadableStreamDefaultReader<Uint8Array>|undefined
@@ -82,7 +82,7 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
           doc.body.dataset.appFactoryChatSession!==sessionId || previewMarks.previewKey!==await factoryPreviewKey(context.html)))
         throw Error('应用预览或会话已变化，请移除旧引用并在当前预览重新标记。')
       if(!stillActive())throw Error('应用画板已切换。')
-      const board=context.mode==='author'?options.getBoard?.():undefined
+      const board=context.mode==='author' && !goalScope?options.getBoard?.():undefined
       const attachments=board?await getFactoryAttachments(board):[]
       const documents=attachments.flatMap(item=>item.kind==='document'?[{name:item.name.slice(0,256),text:item.text}]:[])
       const images=attachments.flatMap(item=>item.kind==='image'?[{type:'image' as const,name:item.name.slice(0,256),data:item.data,mediaType:item.mime}]:[])
@@ -91,7 +91,7 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
         throw Error('应用预览或会话已变化，请重新核对标记。')
       const dialTimeout=win.setTimeout(()=>abort.abort(),15000)
       const response=await win.fetch(endpoint,{method:'POST',signal:abort.signal,
-        headers:{'content-type':'application/json'},body:JSON.stringify({op:'open',sessionId,prompt,progress:!!generation,visuals:images,...(previewMarks && {previewMarks}),context:{...context,description:context.description.slice(0,24000),documents}})})
+        headers:{'content-type':'application/json'},body:JSON.stringify({op:'open',sessionId,prompt,...(goalScope && {goal:true}),progress:!!generation,visuals:images,...(previewMarks && {previewMarks}),context:{...context,description:context.description.slice(0,24000),documents}})})
         .finally(()=>win.clearTimeout(dialTimeout))
       const id=response.headers.get('x-app-turn')
       if (!response.ok || !id || !/^[a-f0-9-]{36}$/.test(id) || !response.body) {
