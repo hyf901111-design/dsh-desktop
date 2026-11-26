@@ -17,6 +17,7 @@ const guide = '当前是应用工厂原生对话，可以正常问答。应用�
 const isDeployedDraft=html=>typeof html==='string' && html.startsWith('<!--odyssey-factory-bundle-v1:') && html.endsWith('-->')
 const authorGuide = [
   '用户要求新建应用时，先用 save 提交包含核心交互的精简可运行 HTML（内联 CSS、JS），再分步用 patch 补齐原需求，每步保存。应用图标由应用管理单独生成。',
+  '首版直接复用宿主提供的原生表单和按钮样式，用数据和循环渲染重复项。示例数据、附加设置和长篇使用说明只在用户要求时加入。',
   '修改已有应用优先用 patch 的 edits 局部替换，每个 find 须唯一匹配，失败后 read_source 再试。保留其余源码、交互和 factory-image: 图片标识。',
   '预览无网络和宿主权限。用真实 button、input、select 等支持手动和对话操作。需要持久化时启动读取同步 localStorage，每次增删改后保存，配额 512 KiB。',
   '验证单页草稿的交互时使用 surface=test。保存后的控件操作默认在独立副本中验证，保留用户当前数据。用户明确要求实际操作应用时用 surface=current。已部署的多文件应用使用当前预览，验证时保留原有业务数据。',
@@ -183,12 +184,13 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
   const limit=ctx.on('agent/output-limit',(payload,next)=>factoryOutputLimit(owners.get(payload.agent),payload) ?? next())
   const budget=ctx.on('agent/request',async({agent,turn:number,step,suggestStepMaxTokens},next)=>{
     const config=await next()
-    const owner=owners.get(agent)
-    if (owner?.turn.recovery?.step === step - 1 && owner.turn.number === number &&
-        config.provider === HOSTED_ARK_PROVIDER && config.model === 'deepseek-v4.1-flash' && config.maxTokens === undefined) {
-      const human=agent.session.events.findLast(event=>event.type==='user/message' && event.data.source?.kind==='user')
-      if (human?.data.id===owner.messageId) suggestStepMaxTokens?.(hostedChatMaxOutputTokens)
-    }
+    if (config.provider!==HOSTED_ARK_PROVIDER || config.model!=='deepseek-v4.1-flash' || config.maxTokens!==undefined) return config
+    const human=agent.session.events.findLast(event=>event.type==='user/message' && event.data.source?.kind==='user')
+    const turn=turns.get(turnId(human?.data))
+    if (!turn || turn.sessionId!==agent.session.id || turn.context.mode!=='author' || (turn.number!==undefined && turn.number!==number))return config
+    // A single first save carries the whole HTML document. Give it the available
+    // room up front, then return ordinary verification steps to the chat default.
+    if ((!turn.context.html && !turn.requiresDeployment) || turn.recovery?.step===step-1) suggestStepMaxTokens?.(hostedChatMaxOutputTokens)
     return config
   })
   function active(exec) {
