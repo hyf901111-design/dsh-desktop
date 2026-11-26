@@ -23,7 +23,9 @@ beforeAll(async () => {
     stdin: { contents: `
       import { mountDesktopShellStyles } from './src/preload/shell-style'
       import { mountHomeAppShortcuts } from './src/preload/home-app-shortcuts'
+      import { mountFloatingSurfaces } from './src/preload/floating-surfaces'
       mountDesktopShellStyles(document)
+      mountFloatingSurfaces(document)
       window.mountShortcuts = () => mountHomeAppShortcuts(document, app => { window.openedHomeApp = app })
     `, resolveDir: process.cwd(), loader: 'ts' },
     bundle: true, platform: 'browser', format: 'iife', write: false,
@@ -148,12 +150,11 @@ it('keeps each shortcut painted on first hover while new icon requests are pendi
     expect(await page.evaluate(() => window.openedHomeApp)).toBe('knowledge')
     const spreadsheet = page.locator('[data-home-app=spreadsheet]')
     expect(await spreadsheet.getAttribute('aria-label')).toBe('表格')
-    expect(await spreadsheet.locator('.home-app-shortcut-tooltip').textContent()).toBe('表格')
+    const tip = page.locator('[data-home-app-tooltip]:popover-open')
     await page.evaluate(() => document.documentElement.dataset.odysseyLocale = 'en')
-    await spreadsheet.getByText('Spreadsheet', { exact: true }).waitFor({ state: 'attached' })
-    expect(await spreadsheet.getAttribute('aria-label')).toBe('Spreadsheet')
+    await expect.poll(() => spreadsheet.getAttribute('aria-label')).toBe('Spreadsheet')
     await page.evaluate(() => document.documentElement.dataset.odysseyLocale = 'zh')
-    await spreadsheet.getByText('表格', { exact: true }).waitFor({ state: 'attached' })
+    await expect.poll(() => spreadsheet.getAttribute('aria-label')).toBe('表格')
     holdRequests = true
     for (const app of order) {
       const button = nav.locator(`[data-home-app="${app}"]`)
@@ -161,7 +162,7 @@ it('keeps each shortcut painted on first hover while new icon requests are pendi
       const restingPixels = await brightPixels(icon)
       expect(restingPixels, app).toBeGreaterThan(40)
       await button.hover()
-      expect(await button.locator('.home-app-shortcut-tooltip').isVisible(), app).toBe(true)
+      expect(await tip.textContent(), app).toBe(await button.getAttribute('aria-label'))
       expect(await brightPixels(icon), app).toBeGreaterThanOrEqual(restingPixels)
     }
   } finally {

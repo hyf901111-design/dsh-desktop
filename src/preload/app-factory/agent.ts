@@ -38,9 +38,14 @@ function safeIcon(doc:Document, source:unknown) {
   return {}
 }
 
-export async function requestFactoryIcon(doc:Document,description:string):Promise<string> {
+export async function requestFactoryIcon(doc:Document,description:string,signal?:AbortSignal):Promise<string> {
+  const timeout=AbortSignal.timeout(155000)
   const response=await doc.defaultView!.fetch(endpoint,{method:'POST',headers:{'content-type':'application/json'},
-    body:JSON.stringify({op:'icon',description}),signal:AbortSignal.timeout(80000)})
+    body:JSON.stringify({op:'icon',description,sessionId:doc.body.dataset.appFactoryChatSession}),signal:signal?AbortSignal.any([signal,timeout]):timeout})
+    .catch(error=>{
+      if(signal?.aborted)throw error
+      throw Error(timeout.aborted?'图标生成超时，请重试。':'无法连接图标生成服务，请重试。')
+    })
   const result=await response.json()
   if (!response.ok || typeof result.svg!=='string') throw Error(result.error||'图标生成失败。')
   return monochromeIcon(doc,result.svg)
@@ -119,13 +124,14 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
             }
             confirmDraft()
             const html = serializeFactoryBundle({repo:built.repository,commit:built.commit,entry:built.entry})
+            const title = args.title || built.title
             generation?.update({phase:'saving'})
-            await options.onArtifact(context.id,{html,title:built.title})
+            await options.onArtifact(context.id,{html,title})
             savedHtml = html
             // The immutable build stays in the draft if its real document fails to open.
             const observation = await options.observe?.(context.id)
             if (!observation) throw Error('构建已保存，应用预览尚未打开。')
-            result = {...built,html,deployed:true,previewLoaded:true}
+            result = {...built,title,html,deployed:true,previewLoaded:true}
           } else if (args.op==='save') {
             confirmDraft()
             if (typeof args.html!=='string') throw Error('生成的应用内容无效。')

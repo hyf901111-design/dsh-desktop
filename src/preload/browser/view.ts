@@ -4,6 +4,7 @@ import {BrowserBookmarkManager} from './bookmark-manager'
 import {BrowserActivityPage} from './activity-page'
 import {downloadDetails,downloadIndicator} from './download-details'
 import type {WorkspaceSurfaceHost} from '../workspace-surface-host'
+import {mountWorkspaceWelcomeStyles,workspaceWelcomeDots} from '../workspace-welcome'
 import {clipWorkspaceTabs,mountWorkspaceTopbarStyles,reserveWorkspaceRightControl,revealWorkspaceTab,workspaceBackButton} from '../workspace-topbar'
 import {canNavigateGlobalWorkspace, navigateGlobalWorkspace, sessionWorkspaceViews, navigateWorkspaceView, observeWorkspaceViews, setWorkspaceViewsExpanded, takeWorkspaceViewsExpansion} from '../workspace-view-shortcuts'
 import {browserIcons} from './icons'
@@ -40,6 +41,7 @@ export class BrowserAppView {
  constructor(private document:Document,private bridge:BrowserBridge,private host:WorkspaceSurfaceHost){
   mountWorkspaceTopbarStyles(document)
   const style=document.createElement('style');style.textContent=css+pageContextCss;style.id='browser-app-style';if(!document.getElementById(style.id))document.head.append(style)
+  mountWorkspaceWelcomeStyles(document)
   this.root=document.createElement('section');this.root.className='eb-root';this.root.setAttribute('aria-label','浏览器');this.root.dataset.browserApp='';this.root.hidden=true
   host.register('browser',this.root)
   this.unobserveWorkspaceViews=observeWorkspaceViews(document,()=>this.render())
@@ -310,7 +312,7 @@ export class BrowserAppView {
   if(key&&same){const target=[...this.root.querySelectorAll<HTMLInputElement>('[data-field]')].find(el=>el.dataset.field===key);if(target){if(ownsFocus)target.focus({preventScroll:true});if(selection)try{target.setSelectionRange(selection[0]!,selection[1]!)}catch{}}}
   this.schedule()
  }
- private startHTML(t:BrowserTab){if(this.startSection&&!t.private)return this.startLibraryHTML();return `<div class="eb-start ${t.private?'eb-private':''}"><h1>${t.private?'隐私浏览':'从这里，打开一个新视野。'}</h1><p>${t.private?'关闭全部隐私标签页后，不保留本次浏览历史、Cookie 和站点数据。':'搜索网页，或直接输入网址。'}</p>${t.private?'<p>下载的文件和主动保存的收藏仍会保留。</p>':''}<div class="eb-search-form">${icon('search')}<input data-field="start-search" data-address aria-label="起始页搜索或输入网址" placeholder="搜索或输入网址"><kbd>⌘ L</kbd></div>${t.private?'<p>隐私模式不会隐藏你对网站或网络服务提供者的访问。</p>':`<div class="eb-shortcuts">${[['start-frequent','常用网站','globe'],['downloads','下载记录','download'],['start-bookmarks','我的收藏','book'],['history','最近访问','history']].map(([a,label,i])=>`<button data-action="${a}"><span class="eb-shortcut-icon">${icon(i as keyof typeof browserIcons)}</span>${label}</button>`).join('')}</div><div class="eb-section-title"><span>继续浏览</span><button data-action="history">查看全部</button></div>${this.state!.history.slice(0,3).map(row=>this.row(row)).join('')||'<p class="eb-empty">还没有浏览记录，打开网页后可在这里继续浏览。</p>'}`}</div>`}
+ private startHTML(t:BrowserTab){if(this.startSection&&!t.private)return this.startLibraryHTML();return `<div class="eb-start eb-start-home ${t.private?'eb-private':''}">${workspaceWelcomeDots}<h1>${t.private?'隐私浏览':'从这里，打开一个新视野。'}</h1><p>${t.private?'关闭全部隐私标签页后，不保留本次浏览历史、Cookie 和站点数据。':'搜索网页，或直接输入网址。'}</p>${t.private?'<p>下载的文件和主动保存的收藏仍会保留。</p>':''}<div class="eb-search-form">${icon('search')}<input data-field="start-search" data-address aria-label="起始页搜索或输入网址" placeholder="搜索或输入网址"><kbd>⌘ L</kbd></div>${t.private?'<p>隐私模式不会隐藏你对网站或网络服务提供者的访问。</p>':`<div class="eb-shortcuts">${[['start-frequent','常用网站','globe'],['downloads','下载记录','download'],['start-bookmarks','我的收藏','book'],['history','最近访问','history']].map(([a,label,i])=>`<button data-action="${a}"><span class="eb-shortcut-icon">${icon(i as keyof typeof browserIcons)}</span>${label}</button>`).join('')}</div><div class="eb-section-title"><span>继续浏览</span><button data-action="history">查看全部</button></div>${this.state!.history.slice(0,3).map(row=>this.row(row)).join('')||'<p class="eb-empty">还没有浏览记录，打开网页后可在这里继续浏览。</p>'}`}</div>`}
  private startLibraryHTML(){
   const kind=this.startSection,s=this.state!,labels:Record<string,string>={frequent:'常用网站',research:'研究资料',bookmarks:'我的收藏',history:'最近访问'},description:Record<string,string>={frequent:'按实际访问次数排列的网站。',research:'保存在“研究资料”分类中的网页。',bookmarks:'你保存的全部网页和分类。',history:'按时间排列的浏览记录。'}
   let rows=kind==='history'?s.history:kind==='research'?s.bookmarks.filter(row=>row.folder==='研究资料'):s.bookmarks

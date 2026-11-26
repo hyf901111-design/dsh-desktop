@@ -142,16 +142,16 @@ it('builds the repository named in the user message, preserves the host receipt,
  const context={...enter().context,description:'参考资料 https://github.com/Another/Other'}
  const html='<!--immutable bundle from the desktop-->'
  try {
-   const {exec,request}=await openTurn(factory,enter({prompt:'部署 https://github.com/Example/Folio 到客户端',context}),args=>{
-     expect(args).toEqual({op:'deploy',repository,revision:'v2'})
-     return {repository,commit,html,entry:'index.html',deployed:true,previewLoaded:true,files:17,bytes:8192}
+   const {exec,request}=await openTurn(factory,enter({prompt:'部署 https://github.com/Example/Folio 到客户端，名称为赛车作品集',context}),args=>{
+     expect(args).toEqual({op:'deploy',repository,revision:'v2',title:'赛车作品集'})
+     return {repository,commit,html,title:args.title,entry:'index.html',deployed:true,previewLoaded:true,files:17,bytes:8192}
    })
    expect(request.system).toContain('直接调用 deploy')
    await expect(factory.tool.execute({op:'deploy',repository:'Another/Other'},exec)).rejects.toThrow('当前消息')
    await expect(factory.tool.execute({op:'deploy',repository,revision:'无效 版本'},exec)).rejects.toThrow('版本')
    await expect(factory.tool.execute({op:'save',html:'<!doctype html><p>项目详情和外部网页链接</p>'},exec)).rejects.toThrow('部署原仓库')
-   const result=await factory.tool.execute({op:'deploy',repository:'example/folio',revision:'v2'},exec)
-   expect(result).toEqual({repository,commit,entry:'index.html',deployed:true,previewLoaded:true,files:17,bytes:8192})
+   const result=await factory.tool.execute({op:'deploy',repository:'example/folio',revision:'v2',title:' 赛车作品集 '},exec)
+   expect(result).toEqual({repository,commit,title:'赛车作品集',entry:'index.html',deployed:true,previewLoaded:true,files:17,bytes:8192})
    expect((await factory.tool.execute({op:'read_source'},exec)).source).toBe(html)
  } finally {factory.dispose()}
 })
@@ -189,6 +189,51 @@ it('recovers malformed icon output once and uses two bars and a fork for an expl
  expect(prompts[1]).toContain('上次结果未通过校验')
  expect(svg).toContain('M-3 -4L0 -.5L3 -4M0 -.5V4M-2.2 .1H2.2M-2.2 1.8H2.2')
  expect(svg).not.toContain('data-symbol')
+})
+
+it('uses the current application conversation for racing icons and recovers from the native max-tokens finish',async()=>{
+ const sessionId='session-racing'
+ const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M2 14h20v3H2z"/></svg>'
+ const budgets=[]
+ const models=vi.fn(async({payload})=>{
+   expect(payload.sessionId).toBe(sessionId)
+   return {result:{ok:true,value:{routable:true,current:{provider:'ework-ark',model:'deepseek-v4.1-flash'}}}}
+ })
+ async function* stream(options) {
+   expect([options.provider,options.model]).toEqual(['ework-ark','deepseek-v4.1-flash'])
+   budgets.push(options.maxTokens)
+   yield {type:'text-delta',index:0,text:budgets.length===1?'<svg':svg}
+   yield {type:'finish',reason:{kind:'max-tokens'}}
+ }
+ const ctx={apiProxy:{sessions:{models}},llm:{stream}}
+ expect(await generateAppFactoryIcon(ctx,'赛车游戏',abort(),sessionId)).toBe(svg)
+ expect(models).toHaveBeenCalledTimes(1)
+ expect(budgets).toHaveLength(2)
+ expect(budgets[1]).toBeGreaterThan(budgets[0])
+})
+
+it('keeps quota and unavailable-session failures actionable without retrying another model',async()=>{
+ async function* stream() {yield {type:'finish',reason:{kind:'error',failure:{code:'AI_QUOTA_WEEK',message:'provider detail'}}}}
+ const model=vi.fn(stream)
+ const ctx={llm:{stream:model},agentDefaultModel:{currentSelection:()=>({provider:'ework-ark',model:'deepseek-v4.1-flash'})},
+   apiProxy:{sessions:{models:()=>({result:{ok:true,value:{routable:false}}})}}}
+ await expect(generateAppFactoryIcon(ctx,'赛车游戏',abort(),'session-racing')).rejects.toThrow('当前会话的模型不可用')
+ expect(model).not.toHaveBeenCalled()
+ await expect(generateAppFactoryIcon(ctx,'赛车游戏',abort())).rejects.toThrow('本周额度不足')
+ expect(model).toHaveBeenCalledTimes(1)
+})
+
+it('preserves a validated complete icon if the transport disconnects after the SVG',async()=>{
+ const svg='<svg xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="7"/></svg>'
+ let text=svg
+ async function* stream(){
+   yield {type:'text-delta',index:0,text}
+   yield {type:'finish',reason:{kind:'error',failure:{code:'TRANSPORT'}}}
+ }
+ const ctx={llm:{stream},agentDefaultModel:{currentSelection:()=>({provider:'provider',model:'model'})}}
+ expect(await generateAppFactoryIcon(ctx,'赛车游戏',abort())).toBe(svg)
+ text='<svg><path'
+ await expect(generateAppFactoryIcon(ctx,'赛车游戏',abort())).rejects.toThrow('连接中断')
 })
 
 it('embeds a real board image crop, preserves its bytes on a later edit and keeps missing assets local to the draft',async()=>{

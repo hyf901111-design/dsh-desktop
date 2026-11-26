@@ -12,6 +12,7 @@ beforeAll(async()=>{
     import {mountAppFactory} from './src/preload/app-factory/workspace'
     import {setFactoryProfile} from './src/preload/app-factory/catalog'
     import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host'
+    import {mountWindowResize} from './src/preload/window-resize'
     import {installImageFactoryContext} from './scripts/lib/image-factory-native.mjs'
     const records=new Map(), listeners=new Set()
     const state={current:'native-first',byId:{}}
@@ -32,6 +33,8 @@ beforeAll(async()=>{
     const sessions={list:{getSnapshot:()=>state,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn)}},binding:()=>({session})}
     window.chooseSession=id=>{state.current=id;for(const fn of listeners)fn()}
     setFactoryProfile('author')
+    window.moveCommands=[]
+    mountWindowResize(document,command=>window.moveCommands.push(command))
     const surface=new WorkspaceSurfaceHost(document), factory=mountAppFactory(document,surface,()=> '')
     window.dshDesktop={appFactoryPrepare:factory.prepare,appFactoryCancel:factory.cancel}
     const bridge=installImageFactoryContext({sessions,getInput:()=>undefined,getPending:()=>undefined})
@@ -244,10 +247,20 @@ it('streams the native build log and stops the pending build when its chat turn 
   const {page,start,close,errors}=await fixture()
   try{
     const turn=await start('请部署 https://github.com/Example/Folio')
-    const outcome=turn.execute({op:'deploy',repository:'Example/Folio'}).then(()=>true,()=>false)
     const layer=page.locator('.af-generation')
+    const drag=async(x:number,y:number)=>{
+      await page.mouse.move(x,y);await page.mouse.down()
+      await page.mouse.move(x+25,y+16,{steps:3});await page.mouse.up()
+      return page.evaluate(()=>(window as any).moveCommands.splice(0))
+    }
+    const top=await layer.boundingBox()
+    const x=top.x+top.width/2,y=top.y+24
+    expect(await drag(x,y)).toEqual(expect.arrayContaining(['move',{dx:25,dy:16},null]))
+    const outcome=turn.execute({op:'deploy',repository:'Example/Folio'}).then(()=>true,()=>false)
     await layer.getByText('正在构建本地应用').waitFor()
     await expect.poll(()=>layer.locator('code').textContent()).toContain('正在安装仓库锁定的依赖')
+    expect(await drag(x,y)).toEqual(expect.arrayContaining(['move',{dx:25,dy:16},null]))
+    expect(await drag(x,y+100)).toEqual([])
     await page.getByRole('button',{name:'停止生成'}).click()
     await layer.waitFor({state:'detached'})
     await expect.poll(()=>page.evaluate(()=>(window as any).cancelledBuilds)).toBe(1)

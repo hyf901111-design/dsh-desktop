@@ -18,6 +18,7 @@ import { setWorkspaceSidebars, type WorkspaceSidebars } from '../workspace-sideb
 import {mountSpreadsheetKnowledgeDrop} from './knowledge-drop'
 import css from './view.css?raw'
 import workspaceEmptyCss from '../../shared/workspace-empty.css?raw'
+import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots } from '../workspace-welcome'
 
 type Recent={id:string;name:string;sheetCount:number}
 type Selection={sheetId:string;range:string}
@@ -404,7 +405,7 @@ class SpreadsheetView{
    const disabled=!this.editable||this.busy
    this.empty.innerHTML=!this.ready?
     '<div class="ew-workspace-empty-hero"><p role="status">'+text(this.notice||'正在打开表格…')+'</p>'+(this.error?button('reload','重试'):'')+'</div>':
-    '<div class="ew-workspace-empty-hero"><div class="ew-sheet-empty-icon ew-workspace-empty-icon">'+icon('grid',32)+'</div>'+
+    workspaceWelcomeDots+'<div class="ew-workspace-empty-hero"><div class="ew-sheet-empty-icon ew-workspace-empty-icon">'+icon('grid',32)+'</div>'+
     '<h1>把分析，放进表格。</h1><p>从 Excel 继续工作，或让 AI 帮你搭起第一张分析表。</p>'+
     '<div class="ew-sheet-empty-actions ew-workspace-empty-actions">'+
     button('new','新建空白工作簿',{glyph:'plus',className:'primary',withLabel:true,disabled})+
@@ -2415,6 +2416,7 @@ class SpreadsheetView{
 export function mountSpreadsheet(doc:Document,bridge:Bridge){
  let view:SpreadsheetView|undefined,anchor:HTMLElement|undefined,sessionId:string|undefined,queued=false,disposed=false
  const style=doc.createElement('style');style.id='ework-spreadsheet-style';style.textContent=css+workspaceEmptyCss;doc.head.append(style)
+ mountWorkspaceWelcomeStyles(doc)
  const scan=()=>{
   queued=false;if(disposed)return
   const next=!doc.body.dataset.workspaceSurface?doc.querySelector<HTMLElement>('[data-odyssey-page=spreadsheet] [data-ework-spreadsheet-view]')??undefined:undefined

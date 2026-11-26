@@ -46,6 +46,7 @@ export function installWorkspaceAppSessions({sessions,isBoardOnly,workspaceSessi
   }
   if(apps.has(detail?.surface)){
    if(detail.surface==='image-factory' && doc.body.dataset.imageFactoryNewSession==='true')return
+   if(detail.surface==='app-factory' && doc.body.dataset.appFactoryNewProject)return
    if(!selected||!isBoardOnly(selected))return
    pendingBoard=selected
    doc.body.dataset.boardWorkspacePending='true'

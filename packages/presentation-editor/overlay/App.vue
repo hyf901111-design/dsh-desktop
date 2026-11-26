@@ -10,6 +10,7 @@
     <input ref="fileInput" type="file" accept=".pptx" hidden @change="importFile" />
     <input ref="imageInput" type="file" accept="image/*" hidden @change="insertImage" />
     <div v-if="!docId" class="empty ew-workspace-empty">
+      <span class="ew-welcome-dots" aria-hidden="true"></span>
       <button v-if="recent.length" class="recent" :disabled="!editable" @click="toggle('recent')">
         最近使用
         <Glyph name="down" />

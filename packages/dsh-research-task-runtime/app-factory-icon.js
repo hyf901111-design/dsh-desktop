@@ -1,6 +1,8 @@
 import {BlockAssembler, createUserMessage} from '@deepseek-ai/dsh-llm'
+import {randomUUID} from 'node:crypto'
 import {load} from 'cheerio'
 import sharp from 'sharp'
+import {abortable} from './context-abort.js'
 
 const allowedTags=new Set('svg g path circle rect ellipse line polyline polygon title desc'.split(' '))
 const geometryAttrs=new Set(('xmlns viewBox width height d x y x1 x2 y1 y2 cx cy r rx ry points fill fill-rule clip-rule stroke stroke-width '+
@@ -55,27 +57,66 @@ async function iconMarkup(output,yuan) {
   return svg
 }
 
-export async function generateAppFactoryIcon(ctx,description,signal) {
+const failureMessages={
+  AUTH:'模型授权已失效，请重新登录或检查模型配置。',
+  FORBIDDEN:'当前账户无权使用所选模型。',
+  AI_QUOTA_FIVE_HOUR:'当前套餐的 5 小时额度不足。',
+  AI_QUOTA_WEEK:'当前套餐的本周额度不足。',
+  AI_QUOTA_MONTH:'当前套餐的本月额度不足。',
+  QUOTA_EXCEEDED:'当前模型的可用额度不足。',
+  RATE_LIMIT:'模型请求过于频繁，请稍后再试。',
+  TIMEOUT:'模型响应超时，请重新生成。',
+  TRANSPORT:'模型连接中断，请重新生成。',
+  HOSTED_AI_STREAM_INTERRUPTED:'模型连接中断，请重新生成。',
+  HOSTED_AI_DUPLICATE:'模型连接中断，请重新生成。',
+  EMPTY_RESPONSE:'模型没有返回图标，请重新生成。',
+  ABORTED:'图标生成已取消。'
+}
+
+export async function generateAppFactoryIcon(ctx,description,signal,sessionId) {
   if(typeof description!=='string'||!description.trim()||description.length>4000)throw Error('请输入 1 至 4000 字的图标描述。')
-  const route=ctx.agentDefaultModel.currentSelection()
+  let route
+  if(sessionId!==undefined) {
+    if(typeof sessionId!=='string'||!/^[\w:-]{1,180}$/.test(sessionId))throw Error('应用会话无效。')
+    const response=await abortable(()=>ctx.apiProxy.sessions.models({rpcId:randomUUID(),payload:{sessionId}}),signal)
+    if(!response?.result?.ok||!response.result.value.routable||!response.result.value.current)throw Error('当前会话的模型不可用，请在右侧对话区重新选择。')
+    route=response.result.value.current
+  } else {
+    route=ctx.agentDefaultModel.currentSelection()
+  }
   if(!route?.provider||!route.model)throw Error('请先配置可用的对话模型。')
-  const info=await ctx.llm.resolveModelInfo?.(route.provider,route.model,signal)
+  const info=await abortable(()=>ctx.llm.resolveModelInfo?.(route.provider,route.model,signal),signal)
   const efforts=info?.reasoning?.efforts || []
   const reasoningEffort=['off','minimal','low'].find(id=>efforts.some(level=>level.id===id))
   const yuan=needsYuan(description)
   let correction=''
+  // Reasoning models count private reasoning and visible SVG against the same limit.
+  let maxTokens=8192
   for(let attempt=0;attempt<2;attempt++) {
     signal.throwIfAborted()
     const assembler=new BlockAssembler()
-    const stream=ctx.llm.stream({provider:route.provider,model:route.model,...(reasoningEffort&&{reasoningEffort}),purpose:'app-factory-icon',signal,tools:[],maxTokens:2600,
-      system:baseGuide+(yuan?' '+symbolGuide:'')+correction,
+    const stream=ctx.llm.stream({provider:route.provider,model:route.model,...(reasoningEffort&&{reasoningEffort}),purpose:'app-factory-icon',signal,tools:[],maxTokens,
+      system:baseGuide+' 采用一个清晰的构图和少量几何元素，直接绘制。'+(yuan?' '+symbolGuide:'')+correction,
       messages:[createUserMessage({content:[{type:'text',text:description}],source:{kind:'plugin',plugin:'dsh-research-task-runtime'}})]})
     for await(const chunk of stream){signal.throwIfAborted();assembler.push(chunk)}
     signal.throwIfAborted()
-    if(!['stop','length'].includes(assembler.finish.kind))throw Error('图标生成未完成。')
+    const {kind,failure}=assembler.finish
     const output=assembler.blocks().filter(block=>block.type==='text').map(block=>block.text).join('')
+    if(kind!=='stop'&&kind!=='max-tokens') {
+      const code=failure?.code
+      if(kind==='error'&&(code==='TRANSPORT'||code==='HOSTED_AI_STREAM_INTERRUPTED')&&output.includes('</svg>')) {
+        // A dropped stream trailer can arrive after the complete icon.
+        try { return await iconMarkup(output,yuan) } catch { /* report the interrupted response below */ }
+      }
+      const diagnostic=typeof code==='string'&&/^[A-Z][A-Z0-9_]{0,60}$/.test(code)?'（'+code+'）':''
+      throw Error(failureMessages[code]??('模型未能生成图标'+diagnostic+'，请重试。'))
+    }
     try {return await iconMarkup(output,yuan)}
     catch(error) {
+      if(kind==='max-tokens') {
+        if(attempt===1)throw Error('模型达到输出上限，未返回完整图标。请简化图标描述后重试。')
+        maxTokens=16384
+      }
       if(attempt===1)throw Error('模型未能返回可用的 SVG 图标。'+error.message)
       correction=' 上次结果未通过校验。'+error.message+' 请根据同一描述重新给出完整、可显示的 SVG。'
     }

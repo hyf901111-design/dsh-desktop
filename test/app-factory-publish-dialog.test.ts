@@ -11,7 +11,7 @@ const releasedBriefcase = 'data:image/svg+xml,' + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">' +
   '<rect x="2.5" y="7.5" width="19" height="13" rx="2"/><path d="M8 7.5v-2a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M2.8 12q9.2 5 18.4 0M12 13.5v2.8"/></svg>')
 
-function mount(submit = vi.fn(async (_details: FactoryPublishDetails) => {}), generate = vi.fn(async (_description: string) => iconSvg)) {
+function mount(submit = vi.fn(async (_details: FactoryPublishDetails) => {}), generate = vi.fn(async (_description: string, _signal: AbortSignal) => iconSvg)) {
   const win = new Window({ url: 'https://odyssey.test/' })
   const doc = win.document as unknown as Document
   const close = showFactoryPublish(doc.body, details, submit, generate)
@@ -73,13 +73,15 @@ it('validates generated SVG, reports failures and keeps a new library choice ove
     await vi.waitFor(() => expect(ui.doc.querySelector('[role=alert]')?.textContent).toContain('格式无效'))
     generate.click()
     await vi.waitFor(() => expect(publish.disabled).toBe(false))
-    expect(ui.generate).toHaveBeenLastCalledWith('一艘帆船')
+    expect(ui.generate).toHaveBeenLastCalledWith('一艘帆船', expect.objectContaining({aborted:false}))
     const generated = 'data:image/svg+xml,' + encodeURIComponent(iconSvg)
     expect(ui.button('.af-publish-avatar i').style.maskImage).toContain(generated)
     let resolve!: (value: string) => void
     ui.generate.mockImplementationOnce(() => new Promise(done => { resolve = done }))
     generate.click()
+    const signal=ui.generate.mock.lastCall![1]
     ui.button('[data-source=library]').click()
+    expect(signal.aborted).toBe(true)
     ui.button('.af-publish-library button').click()
     resolve(iconSvg)
     await Promise.resolve()

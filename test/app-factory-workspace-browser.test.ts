@@ -14,10 +14,32 @@ it('creates a draft from chat, publishes an immutable version before the home pl
       import {mountAppFactory} from './src/preload/app-factory/workspace';
       import {mountHomeAppShortcuts} from './src/preload/home-app-shortcuts';
       import {setFactoryProfile} from './src/preload/app-factory/catalog';
+      import {createResidentConversations} from './scripts/lib/resident-conversations.mjs';
       setFactoryProfile('browser-fixture');
       const host = new WorkspaceSurfaceHost(document);
       window.factory = mountAppFactory(document,host,()=> '');
-      mountHomeAppShortcuts(document, app=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{appId:app==='app-factory'?undefined:app}})));
+      window.dshDesktop={appFactoryConversations:window.factory.conversations,appFactoryBindConversation:window.factory.bindConversation};
+      const saved=JSON.parse(localStorage.getItem('native-catalog') || '{}');
+      const list={phase:'ready',byId:saved,ids:Object.keys(saved),current:undefined};
+      const group={workspaceId:'workspace-one',path:'/workspace-one',sessionIds:[...list.ids]};
+      const state=value=>({getSnapshot:()=>value,subscribe:()=>()=>{}});
+      const workspaces={list:state({phase:'ready',items:[group],recentWorkspaceId:group.workspaceId})};
+      const sessions={list:state(list),binding:id=>!list.byId[id]?undefined:{session:{
+        open:async()=>{},getSnapshot:()=>({openState:'open',chat:{order:[],nodes:new Map()},queue:[]}),
+        rename:async title=>{list.byId[id].title=title;localStorage.setItem('native-catalog',JSON.stringify(list.byId));return {ok:true}}
+      }},async create({workspaceId,sessionId}){
+        if(workspaceId!==group.workspaceId)throw Error('工作区不符');
+        list.ids.push(sessionId);list.byId[sessionId]={id:sessionId,blank:true};group.sessionIds.push(sessionId);
+        return sessionId;
+      },open(id){list.current=id;sync()}};
+      const resident=createResidentConversations({sessions,workspaces,isPrivate:()=>true,doc:document,win:window,
+        prepare:async()=>{},makeDraft:()=>({}),error:e=>console.error(e)});
+      const sync=()=>resident.present(host.current()?.surface==='app-factory'
+        ? {mode:'app-factory',owner:list.current,workspaceId:group.workspaceId} : undefined);
+      document.addEventListener('sherlock:workspace-surface-change',sync);
+      window.factoryNativeList=()=>structuredClone(list);
+      mountHomeAppShortcuts(document, app=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{
+        detail:{appId:app==='app-factory'?undefined:app,create:app==='app-factory'}})));
       document.querySelector('[data-sidebar-home]').onclick=()=>host.close('app-factory');
     `,resolveDir:process.cwd()}, bundle:true,format:'iife',write:false,
     plugins:[{name:'fixture-assets',setup(context){
@@ -48,6 +70,11 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     const artifact=`<!doctype html><form id="timerForm"><label>备注<input></label><button id="timer" type="submit">开始</button></form><script>timer.textContent=localStorage.getItem('state') || '开始';timerForm.onsubmit=e=>{e.preventDefault();localStorage.setItem('state','运行中');timer.textContent='运行中'}<\/script>`
     await plus.click()
     await page.getByRole('button',{name:'新建原型'}).waitFor()
+    await page.waitForFunction(()=>!!document.body.dataset.appFactoryChatSession)
+    const first=await page.evaluate(()=>(window as any).factoryNativeList())
+    expect(first.ids).toEqual([first.current]);expect(first.byId[first.current].title).toBe('新应用')
+    await page.evaluate(()=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{create:true}})))
+    expect(await page.evaluate(()=>(window as any).factoryNativeList().ids)).toEqual(first.ids)
     expect(await page.locator('.af-welcome').getByRole('button').allTextContents()).toEqual(['新建原型','最近项目'])
     // An open stream stands in for the model's save call. The real preload, draft
     // store, publication, app catalog, iframe and standard DOM controls run here.
@@ -59,7 +86,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
         const messages=[{ready:true,key:'fixture'},{requestId:crypto.randomUUID(),args:{op:'save',html:artifact,title:'专注计时器'}}]
         return new Response(messages.map(o=>JSON.stringify(o)).join('\n')+'\n',{headers:{'x-app-turn':crypto.randomUUID()}})
       }
-      await (window as any).factory.prepare('session-7d80ce67-50da-4e7c-9f45-f9c86e326690','生成一个计时器')
+      await (window as any).factory.prepare(document.body.dataset.appFactoryChatSession,'生成一个计时器')
     },artifact)
     await page.frameLocator('iframe').getByText('开始').click()
     await page.frameLocator('iframe').getByText('运行中').waitFor()
@@ -75,6 +102,8 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     store.close();store=new FactoryProjectStore(dir)
     await load()
     await app.click()
+    await expect.poll(()=>page.locator('body').getAttribute('data-app-factory-chat-session')).toBe(first.current)
+    expect(await page.evaluate(()=>(window as any).factoryNativeList().ids)).toEqual(first.ids)
     await page.frameLocator('iframe').getByRole('button',{name:'开始'}).click()
     expect(await page.frameLocator('iframe').getByText('运行中').textContent()).toBe('运行中')
     expect(await page.locator('iframe').getAttribute('sandbox')).toBe('allow-scripts allow-forms')

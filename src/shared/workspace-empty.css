@@ -2,6 +2,7 @@
 .ew-workspace-empty {
   container: workspace-empty / inline-size;
   position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(24px, 1fr) auto minmax(24px, 1fr);

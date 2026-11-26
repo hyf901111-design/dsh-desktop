@@ -79,7 +79,7 @@ html[data-odyssey-native-window-move] .af-header .workspace-app-title * { -webki
 body[data-workspace-surface="app-factory"] [data-dsh-panel-host][data-odyssey-panel-right="closed"] { z-index:46; }
 body[data-workspace-surface="app-factory"]:has([data-dsh-panel-host][data-odyssey-panel-right="closed"]) .af-header { padding-inline-end:40px; }
 .od-app-factory .af-content { flex:1;min-width:0;min-height:0;position:relative; }
-.od-app-factory .af-welcome { height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center; }
+.od-app-factory .af-welcome { position:relative;isolation:isolate;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center; }
 .od-app-factory .af-welcome-icon { display:grid;place-items:center;width:58px;height:58px;border-radius:15px;background:var(--af-control);font-size:36px;font-weight:300;line-height:1; }
 .od-app-factory .af-welcome h1 { font-size:26px;font-weight:580;margin:18px 0 0; }
 .od-app-factory .af-welcome p,.od-app-factory .af-dialog p {color:var(--af-muted);margin:10px 0 24px;line-height:1.6}

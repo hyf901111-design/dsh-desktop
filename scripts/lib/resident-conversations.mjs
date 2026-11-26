@@ -1,8 +1,9 @@
-// The selected session owns the central document. A resident conversation owns
-// a separate native session binding and never selects it on the global stage.
-export function createResidentConversations({sessions, workspaces, makeDraft, inputFor, prepare, standalone, isPrivate, doc, win, error}) {
+// Document chats keep the center selection. An explicit new factory project
+// also owns a native sidebar session from the moment its welcome screen opens.
+export function createResidentConversations({sessions, workspaces, makeDraft, inputFor, prepare, standalone, isPrivate, transferFactoryWorkspaceDraft, doc, win, error}) {
   const entries = new Map(), listeners = new Set(), cleanup = []
-  let factory = doc.body.dataset.appFactoryProject ? {projectId:doc.body.dataset.appFactoryProject,existing:true} : undefined
+  const initialProject = doc.body.dataset.appFactoryProject
+  let factory = initialProject ? {projectId:initialProject,existing:true,createSession:doc.body.dataset.appFactoryNewProject === initialProject} : undefined
   let view, selected, version = 0, request = 0, disposed = false
   const emit = (name, detail) => doc.dispatchEvent(new win.CustomEvent('sherlock:' + name, {detail}))
   const listen = (name, callback) => {
@@ -41,12 +42,13 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   }
   const listed = id => available().some(row => row.id === id)
   const keyFor = context => JSON.stringify(context.mode === 'app-factory'
-    ? [context.mode, factory?.projectId ?? null, context.workspaceId]
+    ? [context.mode, factory?.projectId ?? null, factory?.projectId ? null : context.workspaceId]
     : [context.mode, context.owner, context.tabId, context.workspaceId])
   const makeEntry = () => ({key:view.key, workspaceId:view.workspaceId, mode:view.mode, owner:view.owner,
     projectId:view.mode === 'app-factory' ? factory?.projectId : undefined})
   const isCurrent = entry => !disposed && view?.key === entry.key && sessions.list.getSnapshot().current === view.owner &&
-    (entry.mode !== 'app-factory' || (doc.body.dataset.appFactoryProject || null) === (entry.projectId ?? null))
+    (entry.mode !== 'app-factory' || (doc.body.dataset.workspaceSurface === 'app-factory' &&
+      (doc.body.dataset.appFactoryProject || null) === (entry.projectId ?? null)))
   const install = (entry, id) => {
     entry.id = id
     entry.loading = false
@@ -68,8 +70,15 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     if (!project) throw Error('当前工作区尚未就绪，请稍后重试。')
     return {workspaceId:project.workspaceId}
   }
+  const workspaceOf = id => {
+    const state = workspaces.list.getSnapshot()
+    const cwd = sessions.list.getSnapshot().byId[id]?.cwd
+    const item = state.items.find(item=>item.sessionIds?.includes(id)) ||
+      (cwd && state.items.find(item=>item.path===cwd))
+    return item?.workspaceId ?? (cwd && state.phase !== 'pending' ? null : undefined)
+  }
   // Retain a successfully created id across a transfer, bind, or open failure.
-  const allocate = async entry => {
+  const allocate = async (entry,bindProject = true) => {
     if (!entry.prepared) {
       entry.prepared = (async () => {
         if (!isCurrent(entry)) throw Error('当前工作区已变化。')
@@ -77,14 +86,33 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
           const target = await credentials(entry)
           if (!isCurrent(entry)) throw Error('当前工作区已变化。')
           const requested = entry.requestedId ??= 'session-'+win.crypto.randomUUID()
-          entry.provisional = listed(requested) ? requested : await sessions.create({...target,sessionId:requested})
+          // The host accepts the same caller-owned id on retry and reattaches
+          // it after a partial create. A list row alone cannot confirm membership.
+          const created = await sessions.create({...target,sessionId:requested})
+          if (created !== requested) throw Error('原生会话标识不匹配，请重试。')
+          entry.provisional = created
         }
         const id = entry.provisional
-        await binding(id)
+        const session = await binding(id)
         if (!isCurrent(entry)) throw Error('当前工作区已变化。')
+        if (entry.placeholder && !entry.named) {
+          const result = await session.rename('新应用')
+          if (!result.ok) throw Error(result.error.message)
+          entry.named = true
+          if (!isCurrent(entry)) throw Error('当前工作区已变化。')
+        }
+        const joined = () => workspaces.list.getSnapshot().items.find(item=>item.workspaceId===entry.workspaceId)?.sessionIds?.includes(id)
+        if (entry.placeholder && entry.workspaceId != null && !joined()) {
+          await workspaces.refresh()
+          if (!joined()) {
+            entry.provisional = undefined
+            throw Error('新会话尚未加入当前工作区，请重试。')
+          }
+          if (!isCurrent(entry)) throw Error('当前工作区已变化。')
+        }
         await prepare(id)
         if (!isCurrent(entry)) throw Error('当前工作区已变化。')
-        if (entry.projectId)
+        if (entry.projectId && bindProject)
           await win.dshDesktop.appFactoryBindConversation(entry.projectId, id)
         if (!isCurrent(entry)) throw Error('当前工作区已变化。')
         return id
@@ -106,9 +134,46 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     })
     return entry
   }
+  const selectFactorySession = (entry,id) => {
+    const before = view
+    view = {...view,owner:id,workspaceId:entry.workspaceId}
+    try {
+      sessions.open(id)
+      if (sessions.list.getSnapshot().current !== id) throw Error('新应用会话未能选中，请重试。')
+    } catch (failure) {view = before;throw failure}
+    entry.owner = id
+    install(entry,id)
+  }
+  const waitCatalog = entry => {
+    entry.waitCatalog = sessions.list.getSnapshot().phase === 'pending' || workspaces.list.getSnapshot().phase === 'pending'
+    return entry.waitCatalog
+  }
+  const beginFactory = async (scope,entry,ticket) => {
+    try {
+      if (waitCatalog(entry)) return
+      const owner = sessions.list.getSnapshot().current
+      const current = owner === undefined ? undefined : workspaceOf(owner)
+      if (!entry.requestedId) entry.workspaceId = current !== undefined ? current :
+        view.workspaceId !== undefined ? view.workspaceId : workspaces.list.getSnapshot().recentWorkspaceId ?? null
+      entry.placeholder = true
+      const id = await allocate(entry)
+      if (ticket !== request || !isCurrent(entry)) return
+      selectFactorySession(entry,id)
+      scope.createSession = false
+      if (doc.body.dataset.appFactoryNewProject === scope.projectId) delete doc.body.dataset.appFactoryNewProject
+      focus()
+    } catch (failure) { failFactory(entry,ticket,failure) }
+  }
+  const failFactory = (entry,ticket,failure) => {
+    if (ticket !== request || !isCurrent(entry)) return
+    entry.loading = false
+    entry.failure = failure
+    publish()
+    error(failure)
+  }
   const restore = async (scope, entry, ticket) => {
     try {
-      if (sessions.list.getSnapshot().phase === 'pending' || workspaces.list.getSnapshot().phase === 'pending') {entry.waitCatalog=true;return}
+      if (waitCatalog(entry)) return
       const ids = await win.dshDesktop.appFactoryConversations(scope.projectId, available().map(row => row.id))
       if (ticket !== request || !isCurrent(entry)) return
       const id = ids.find(listed)
@@ -116,24 +181,23 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
       if (ticket !== request || !isCurrent(entry)) return
       if (!id) addPending(entry)
       install(entry,id)
-    } catch (failure) {
-      if (ticket !== request || !isCurrent(entry)) return
-      entry.loading = false
-      entry.failure = failure
-      publish()
-      error(failure)
-    }
+    } catch (failure) { failFactory(entry,ticket,failure) }
+  }
+  const loadFactory = entry => {
+    entry.failure = undefined
+    entry.loading = true
+    if (factory.createSession) entry.placeholder = true
+    entry.ticket = ++request
+    void (factory.createSession ? beginFactory : restore)(factory,entry,entry.ticket)
   }
   const show = () => {
     selected = view && entries.get(view.key)
     if (view?.mode === 'app-factory' && !selected) {
       const entry = makeEntry()
       entries.set(entry.key, selected = entry)
-      if (factory?.existing && factory.projectId) {
-        entry.loading = true
-        void restore(factory,entry,++request)
-      } else addPending(entry)
-    }
+      if (factory?.projectId && (factory.createSession || factory.existing)) loadFactory(entry)
+      else addPending(entry)
+    } else if (selected?.loading && view.mode === 'app-factory' && selected.ticket !== request) loadFactory(selected)
     publish()
   }
   const present = context => {
@@ -148,9 +212,13 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     show()
   }
   const changeFactory = event => {
-    const {projectId = null, existing = false, keepCurrent = false} = event.detail ?? {}
+    const {projectId = null, existing = false, keepCurrent = false, createSession = false} = event.detail ?? {}
     const previous = view?.mode === 'app-factory' ? selected : undefined
-    factory = {projectId,existing}
+    if (previous && factory?.projectId === projectId && previous.key === view.key && !keepCurrent) {
+      if (createSession && previous.failure) {loadFactory(previous);publish()}
+      return
+    }
+    factory = {projectId,existing,createSession}
     if (view?.mode !== 'app-factory') return
     const newKey = keyFor(view)
     if (keepCurrent && previous && previous.key !== newKey) {
@@ -173,12 +241,52 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
       return node?.kind === 'user' || node?.kind === 'steering' || node?.kind === 'assistant'
     }) : sessions.list.getSnapshot().byId[id]?.blank === true
   }
+  const selectFactoryWorkspace = (sourceId,workspaceId) => {
+    const source = selected
+    if (!sourceId || source?.id !== sourceId || view?.mode !== 'app-factory' || !isCurrent(source) || !blank(sourceId))
+      return Promise.reject(Error('当前对话已变化，请重新选择工作区。'))
+    const original = workspaceOf(sourceId)
+    if ((original === undefined ? source.workspaceId : original) === workspaceId) return Promise.resolve(sourceId)
+    if (source.switching) return source.switching
+    const target = source.replacement?.workspaceId === workspaceId ? source.replacement :
+      {...makeEntry(),workspaceId,placeholder:true}
+    source.replacement = target
+    const ready = () => selected === source && isCurrent(source) && blank(sourceId)
+    const transfer = async () => {
+      const id = await allocate(target,false)
+      if (!ready()) throw Error('当前对话已变化，原草稿已保留。')
+      const draft = transferFactoryWorkspaceDraft(inputFor(sourceId),inputFor(id),{
+        doc,win,isCurrent:()=>selected?.id===id && isCurrent(target)
+      })
+      let bound = false
+      try {
+        if (target.projectId) {
+          await win.dshDesktop.appFactoryBindConversation(target.projectId,id)
+          bound = true
+        }
+        if (!ready()) throw Error('当前对话已变化，原草稿已保留。')
+        selectFactorySession(target,id)
+      } catch (failure) {
+        draft.rollback()
+        if (bound && selected === source && isCurrent(source))
+          await win.dshDesktop.appFactoryBindConversation(target.projectId,sourceId)
+        throw failure
+      }
+      const moved = draft.commit()
+      if (moved && source.placeholder && blank(sourceId) && sessions.list.getSnapshot().current !== sourceId &&
+          sessions.list.getSnapshot().byId[sourceId]?.title === '新应用')
+        await workspaces.archiveSession(sourceId).catch(error)
+      return id
+    }
+    source.switching = transfer().finally(()=>{source.switching = undefined})
+    return source.switching
+  }
   let newAttempt
   const start = async () => {
     if (!view || view.owner !== sessions.list.getSnapshot().current) return
     const current = selected
     if (current?.loading) return
-    if (current?.failure) {entries.delete(view.key);show();return}
+    if (current?.failure) {loadFactory(current);publish();return}
     if (current ? blank(current.id) : view.vacant || view.pending) {focus();return}
     const entry = (current ? current.next : view.next) ?? makeEntry()
     if (current) current.next = entry
@@ -228,12 +336,12 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     if (selected?.loading && factory && view?.mode === 'app-factory' &&
         sessions.list.getSnapshot().phase !== 'pending' && workspaces.list.getSnapshot().phase !== 'pending' && selected.waitCatalog) {
       selected.waitCatalog = false
-      void restore(factory, selected, ++request)
+      loadFactory(selected)
     }
   }
   cleanup.push(sessions.list.subscribe(catalogChanged), workspaces.list.subscribe(catalogChanged))
   return {
-    present, start, snapshot:() => version, subscribe(fn){listeners.add(fn);return () => listeners.delete(fn)},
+    present, start, selectFactoryWorkspace, snapshot:() => version, subscribe(fn){listeners.add(fn);return () => listeners.delete(fn)},
     read(mode,owner){return mode === view?.mode && owner === view?.owner ? selected : undefined},
     active(mode){return mode === view?.mode ? selected?.id : undefined},
     modeFor(id){return id && selected?.id === id ? view?.mode : undefined},

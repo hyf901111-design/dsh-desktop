@@ -8,16 +8,18 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const bundle = await build({stdin:{resolveDir:process.cwd(),contents:`
     import {mountHomeAppShortcuts} from './src/preload/home-app-shortcuts'
+    import {mountFloatingSurfaces} from './src/preload/floating-surfaces'
     import {mountNavigationShortcuts} from './src/preload/navigation-shortcuts'
     import {setFactoryProfile, writeFactoryApp, unpublishFactoryApp} from './src/preload/app-factory/catalog'
     import {factoryIconLibrary} from './src/preload/app-factory/icon-library'
     import {normalizeNavigationShortcuts} from './src/shared/navigation-shortcuts'
     const id=n=>'factory-app-44444444-1111-4444-8888-'+String(n).padStart(12,'0')
-    window.populate=()=>{for(let n=1;n<=18;n++)writeFactoryApp({id:id(n),name:'工具 '+n,description:'本地应用',icon:factoryIconLibrary[n-1].icon})}
+    window.populate=()=>{for(let n=1;n<=18;n++)writeFactoryApp({id:id(n),name:n===18?'Bruno Simon 3D 作品集':'工具 '+n,description:'本地应用',icon:factoryIconLibrary[n-1].icon})}
     window.removeApp=n=>unpublishFactoryApp(id(n))
     window.profile=key=>setFactoryProfile(key)
     setFactoryProfile('tray')
     window.opened=[]
+    mountFloatingSurfaces(document)
     mountHomeAppShortcuts(document,app=>window.opened.push(app))
     let state=normalizeNavigationShortcuts({})
     mountNavigationShortcuts(document,{read:()=>state,save:value=>{state=value;return true},open:app=>window.opened.push(app)})
@@ -77,7 +79,8 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     const appHover=await visible.first().evaluate(iconPaint)
     await next.hover()
     expect(await next.evaluate(iconPaint)).toEqual(appHover)
-    expect(await next.locator('.home-app-shortcut-tooltip').count()).toBe(0)
+    const tip=page.locator('[data-home-app-tooltip]:popover-open')
+    expect(await tip.count()).toBe(0)
     expect(appHover[6]).toBe('rgba(0, 0, 0, 0)')
     expect(appHover[5]).not.toBe('none')
     if(evidence)await nav.screenshot({path:join(evidence,'home-app-next-hover.png')})
@@ -113,14 +116,14 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     expect(await page.evaluate(()=>(window as any).opened)).toEqual([])
     await page.emulateMedia({reducedMotion:'reduce'})
     await visible.first().press('End')
-    const last=nav.getByRole('button',{name:'工具 18',exact:true})
+    const last=nav.getByRole('button',{name:'Bruno Simon 3D 作品集',exact:true})
     expect(await last.evaluate((n:HTMLElement)=>n===document.activeElement)).toBe(true)
     expect(await next.isVisible()).toBe(false)
     expect(await visible.first().evaluate(left)).toBe(firstLeft+60)
     expect(await visible.count()).toBeLessThanOrEqual(slots)
     expect(await plus.evaluate(left)).toBe(leftOfPlus)
     await last.hover()
-    expect(await last.locator('.home-app-shortcut-tooltip').isVisible()).toBe(true)
+    expect(await tip.textContent()).toBe('Bruno Simon 3D 作品集')
     await last.press('Enter')
     expect(await page.evaluate(()=>(window as any).opened.length)).toBe(1)
     if(evidence)await nav.screenshot({path:join(evidence,'home-app-last-page.png')})
@@ -143,6 +146,23 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     await last.focus()
     await page.locator('.uV2eYG_card').evaluate((n:HTMLElement)=>{n.style.width='342px'})
     await expect.poll(()=>nav.evaluate((n:HTMLElement)=>n.clientWidth)).toBe(342)
+    await last.hover()
+    await last.press('Escape')
+    expect(await tip.count()).toBe(0)
+    await page.mouse.move(0,0)
+    await visible.first().focus()
+    await last.focus()
+    await tip.waitFor()
+    const painted=await tip.evaluate((el:HTMLElement)=>{
+      const r=el.getBoundingClientRect()
+      el.style.pointerEvents='auto'
+      const left=document.elementFromPoint(r.left+4,r.top+r.height/2)
+      const right=document.elementFromPoint(r.right-4,r.top+r.height/2)
+      el.style.removeProperty('pointer-events')
+      return {bothEdges:left===el&&right===el,fullyVisible:r.left>=0&&r.right<=innerWidth&&el.scrollWidth<=el.clientWidth,
+        inScroller:!!el.closest('.home-app-viewport')}
+    })
+    expect(painted).toEqual({bothEdges:true,fullyVisible:true,inScroller:false})
     if(evidence)await nav.screenshot({path:join(evidence,'home-app-narrow-page.png')})
     expect(await visible.count()).toBeLessThan(slots)
     expect(await last.evaluate((n:HTMLElement)=>n===document.activeElement && !n.closest('[inert]'))).toBe(true)

@@ -75,30 +75,17 @@
   transform:scale(1.1428571429);
   opacity:1;
 }
-.home-app-shortcut-tooltip {
-  position:absolute;
-  top:calc(50% + 16px);
-  left:50%;
-  transform:translateX(-50%);
-  box-sizing:border-box;
+[data-odyssey-floating-tooltip][data-home-app-tooltip] {
   padding:4px 8px;
   border-radius:6px;
   background:rgb(24 26 34 / .96);
   color:#ebeef6;
   font:400 12px/18px 'Noto Sans SC',sans-serif;
-  max-width:min(260px, calc(100vw - 24px));
-  overflow:hidden;
-  text-overflow:ellipsis;
-  white-space:nowrap;
+  max-inline-size:min(260px, calc(100vw - 24px));
+  white-space:normal;
+  text-align:center;
   box-shadow:0 2px 8px rgb(0 0 0 / .2);
-  visibility:hidden;
-  pointer-events:none;
-  z-index:2;
 }
-[data-home-app-shortcuts] button:is(:hover,:focus-visible) .home-app-shortcut-tooltip { visibility:visible; }
-.home-app-page button:last-child .home-app-shortcut-tooltip,
-[data-home-app-shortcuts] > [data-home-app=app-factory] .home-app-shortcut-tooltip { left:auto; right:0; transform:none; }
-.home-app-page button:first-child .home-app-shortcut-tooltip { left:0; right:auto; transform:none; }
 .home-app-shortcuts-status {
   position:absolute;
   bottom:0;

@@ -67,10 +67,6 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
   function makeButton(app: HomeApp) {
     const button = shortcutButton(navigationAppIcon(app))
     button.dataset.homeApp = app
-    const tooltip = doc.createElement('span')
-    tooltip.className = 'home-app-shortcut-tooltip'
-    tooltip.setAttribute('aria-hidden', 'true')
-    button.append(tooltip)
     return button
   }
   const viewport = doc.createElement('div')
@@ -199,7 +195,6 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
         (english ? 'App Factory' : '应用工厂') : labels[english ? 'en' : 'zh'][index]!
       if (button.getAttribute('aria-label') !== label) {
         button.setAttribute('aria-label', label)
-        if (app) button.lastElementChild!.textContent = label
       }
     }
     if (host && nav.parentElement !== host) { host.append(nav); width = -1 }

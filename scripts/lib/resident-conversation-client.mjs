@@ -1,4 +1,5 @@
 import {createResidentConversations} from './resident-conversations.mjs'
+import {transferFactoryWorkspaceDraft} from './factory-workspace-draft.mjs'
 
 function ResidentMessages({sessionId,useStore,actions,renderSlot,bindDraftMirror}) {
   const draft = useStore(s => s.draft), drafts = useStore(s => s.workspaceDrafts)
@@ -8,7 +9,32 @@ function ResidentMessages({sessionId,useStore,actions,renderSlot,bindDraftMirror
 
 // The panel still owns both DOM hosts. Its right-hand SessionProvider supplies
 // the original chat timeline, native composer, draft, model and send actions.
-function ResidentConversation({sessionId,mode,owner,composerHost,seatResizeRef,renderSlot,renderSlotChain,useSession,useInput,t,researchWorkspaces,researchFileReferences,researchArtifactReferences}) {
+function ResidentFactoryWorkspace({sessionId,useSessions,useWorkspaces,slot,t,disabled}) {
+  const workspaces = useWorkspaces(state => state)
+  const cwd = useSessions(state => state.byId[sessionId]?.cwd)
+  const workspace = workspaces.items.find(item => item.sessionIds.includes(sessionId)) ??
+    workspaces.items.find(item => cwd && item.path === cwd)
+  const [open, setOpen] = react.useState(false), [switching, setSwitching] = react.useState(false)
+  const anchor = react.useRef(null)
+  const busy = disabled || switching || workspaces.phase !== 'ready'
+  const pick = async workspaceId => {
+    setOpen(false)
+    anchor.current?.focus({preventScroll:true})
+    if (busy || workspaceId === (workspace?.workspaceId ?? null)) return
+    setSwitching(true)
+    try { await eworkResidentChats.selectFactoryWorkspace(sessionId, workspaceId) }
+    catch (failure) { sherlockBoardsAdapter?.showError(failure) }
+    finally { setSwitching(false) }
+  }
+  return react.createElement('div',{className:ConversationRoot_module_css_default.heroWorkspaceRow,
+    'data-odyssey-composer-workspace':'','data-research-empty-workspace-row':true},
+    react.createElement(ComposerWorkLocation),
+    react.createElement(ComposerProjectPicker,{buttonRef:anchor,label:workspace?.title,menuOpen:open,
+      disabled:busy,onClick:()=>setOpen(!open),onClear:workspace&&!busy?()=>pick(null):undefined,t}),
+    slot('conversation.hero.workspace',{open:open&&!busy,anchorRef:anchor,selectedId:workspace?.workspaceId,
+      allowStandalone:true,onPick:pick,onClose:()=>setOpen(false)}))
+}
+function ResidentConversation({sessionId,mode,owner,composerHost,seatResizeRef,renderSlot,renderSlotChain,useSession,useSessions,useWorkspaces,useInput,t,researchWorkspaces,researchFileReferences,researchArtifactReferences}) {
   const session = useSession(s => s), input = useInput(s => s), zone = {session,input}
   const slot = (key, props) => renderSlot(key,props,{sessionId})
   const chain = (key, props, options) => renderSlotChain(key,props,{...options,sessionId})
@@ -25,6 +51,9 @@ function ResidentConversation({sessionId,mode,owner,composerHost,seatResizeRef,r
     rightItems:slot('conversation.input.right',zone),footer:slot('conversation.composer.dock',zone)
   })
   const composer = react.createElement(ComposerSurface,{zone,hero:false,research:mode === 'research',researchEmpty:vacant,
+    heroWorkspaceRow:mode === 'app-factory' && vacant && !session.pending?.length &&
+      react.createElement(ResidentFactoryWorkspace,{key:sessionId,sessionId,useSessions,useWorkspaces,slot,t,
+        disabled:input.phase === 'adjudicating' || input.phase === 'submitting' || input.researchContextPreparing}),
     inputBar:bar,pending:session.pending||[],session,renderSlot:slot,renderSlotChain:chain,seatResizeRef,t})
   const welcome = mode === 'app-factory' ? react.createElement(EWorkFactoryWelcome,{sessionId}) :
     mode === 'image-factory' ? react.createElement(EWorkImageFactoryWelcome) :
@@ -58,11 +87,12 @@ export function patchResidentConversationClient(input) {
   const before=(marker,code)=>change(marker,code+'\n'+marker)
   const after=(marker,code)=>change(marker,marker+'\n'+code)
   before('function HomeGuideNativeOriginalConversationRoot(',[
-    'let eworkResidentChats;',ResidentMessages.toString(),ResidentConversation.toString()
+    'let eworkResidentChats;',ResidentMessages.toString(),ResidentFactoryWorkspace.toString(),ResidentConversation.toString()
   ].join('\n'))
   after('const pending=makePending(conversationOptions);',`
  const resident=(${createResidentConversations.toString()})({
   sessions,workspaces,doc:document,win:window,standalone:conversationOptions.standaloneDirectory,
+  transferFactoryWorkspaceDraft:${transferFactoryWorkspaceDraft.toString()},
   inputFor:id=>inputHub.shell(id),prepare:async id=>{await preferences.apply(id)},
   error:failure=>sherlockBoardsAdapter?.showError(failure),
   isPrivate:id=>/^session-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)&&!sherlockShared(id)&&!sherlockBoardsAdapter?.isBoardOnly(id),
@@ -92,7 +122,9 @@ export function patchResidentConversationClient(input) {
    workspaceId:residentWorkspace,vacant:conversationVacant||pendingConversation,pending:!!projectPickerDraft}:undefined);
  },[subagentPanel,residentEligible,rightProjectMode,sessionId,browserTabId,residentWorkspace,conversationVacant,pendingConversation,projectPickerDraft]);`)
   change('const composerPortal = (0, react_dom.createPortal)(composerSurface, composerPortalHost);','const composerPortal = scopedResident||awaitingResident ? null : (0, react_dom.createPortal)(composerSurface, composerPortalHost);')
-  after('const researchConversationPortal = sidebarMode && researchSidebarSnapshot.conversationHost !== null ? (0, react_dom.createPortal)(',`awaitingResident ? react.createElement('div',{role:'status'},resident.loading?'正在读取项目对话…':'项目对话读取失败，请在加号菜单重试。')
+  after('const researchConversationPortal = sidebarMode && researchSidebarSnapshot.conversationHost !== null ? (0, react_dom.createPortal)(',`awaitingResident ? react.createElement('div',{role:'status'},resident.placeholder
+     ? (resident.loading?'正在创建新应用会话…':'新应用会话创建失败，请在加号菜单重试。')
+     : (resident.loading?'正在读取项目对话…':'项目对话读取失败，请在加号菜单重试。'))
    : scopedResident ? renderSlot('conversation.resident',{mode:rightProjectMode,owner:sessionId,composerHost:composerPortalHost,seatResizeRef,renderSlot,renderSlotChain,researchFileReferences,researchArtifactReferences},{sessionId:scopedResident})
    : resident?.pending&&rightProjectMode==='app-factory' ? react.createElement(EWorkFactoryWelcome,{pending:true})
    : `)
