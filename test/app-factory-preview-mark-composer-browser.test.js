@@ -74,6 +74,9 @@ beforeAll(async()=>{
     import {factoryMarkReferenceCodec} from './scripts/lib/app-factory-preview-marks.mjs';
     import {bindAppFactoryAgent} from './src/preload/app-factory/agent';
     import {factoryPreviewKey} from './src/shared/app-factory-preview-marks';
+    import {mountAppFactoryPreview} from './src/preload/app-factory/runtime';
+    import {factoryMarkButton,mountFactoryPreviewMarks} from './src/preload/app-factory/preview-marks';
+    import markStyles from './src/preload/app-factory/preview-marks.css?raw';
     const fake=new Proxy(function(){},{get:()=>fake,apply:()=>fake,construct:()=>({})});
     const primitives=new Proxy({Tooltip:({children})=>children,useAnchoredMaxHeight:()=>1000},{get:(target,key)=>target[key]??fake});
     const mods=id=>id==='react'?React:id==='react/jsx-runtime'?jsx:id==='react-dom'?dom:id==='react-dom/client'?{createRoot}:id==='@deepseek-ai/dsh-client-ui-primitives'?primitives:fake;
@@ -111,6 +114,19 @@ beforeAll(async()=>{
       root.render(React.createElement(client.InputBarForTest,{useInput,useSession:sel=>sel({subagent:null,running:false,removed:false}),inputActions:shell.actions,keyboard:shell,useNotices:sel=>sel(null),useLexicon:sel=>sel(new Map()),useMenuLauncher:sel=>sel(null),useProjection:()=>undefined,sessionId:'session-A',variant:'hero',renderSlot:()=>null,t:key=>key,resolveSubmitMode:()=> 'queue',researchArtifactReferences:[],eworkNotes:true}));
       window.dshDesktop={appFactoryPrepare:(id,prompt,marks)=>agent.prepare(id,prompt,undefined,marks),appFactoryCancel:agent.cancel};
       window.probe={context,scope,notes,first,second,shell,other,add,event,select(project,session){parent.appFactoryProject=project;parent.appFactoryChatSession=state.current=session;document.dispatchEvent(new CustomEvent('sherlock:app-factory-session-change',{detail:{sessionId:session}}));}};
+      window.probe.openPreview=()=>{
+        const pane=document.createElement('section'),stage=document.createElement('div'),frameHost=document.createElement('div');
+        pane.className='af-author-preview';stage.className='af-preview-stage';frameHost.className='af-preview-frame';
+        pane.style.cssText='position:absolute;left:12px;top:55px;width:560px;height:400px';
+        document.querySelector('#odyssey-right-workspace-panel').style.cssText='position:absolute;right:12px;top:30px;width:550px';
+        const style=document.createElement('style');style.textContent=markStyles;document.head.append(style);
+        stage.append(frameHost);pane.append(stage);document.body.append(pane);
+        const button=factoryMarkButton(document);document.querySelector('#preview-editor').replaceWith(button);
+        const preview=mountAppFactoryPreview(frameHost,context.html);
+        const controls=mountFactoryPreviewMarks(stage,button,preview.marks,{...scope,current:()=>true,showPreview:()=>{},report:message=>{window.previewError=message}});
+        controls.show(true);
+        window.probe.reopenSaved=()=>{controls.dispose();preview.dispose();mountAppFactoryPreview(frameHost,context.html)};
+      };
       event({op:'read'});
     };
   `},bundle:true,write:false,format:'iife',platform:'browser',loader:{'.css':'text','.svg':'dataurl'},plugins:[{name:'isolated-electron',setup(plugin){
@@ -136,35 +152,48 @@ async function fixture(){
   return page
 }
 
-it('inserts and edits a pin in the native right composer and explicitly sends its frozen target to a real app_factory patch',async()=>{
+it('marks one of two identical buttons in the live preview and sends its native composer reference to a real app_factory patch',async()=>{
  const page=await fixture()
  try{
-  const input=page.locator('textarea'), chip=page.locator('[data-reference-source="app-factory-mark"]')
+  const input=page.locator('#odyssey-right-workspace-panel textarea'), chip=page.locator('[data-reference-source="app-factory-mark"]')
+  await page.evaluate(()=>window.probe.openPreview())
   await input.fill('请修改，保留另一个按钮')
   await input.evaluate(el=>el.setSelectionRange(3,3))
-  await page.locator('#preview-editor').focus()
-  await page.evaluate(()=>{const p=window.probe;p.add(p.first);p.event({op:'comment',id:p.first,comment:'只修改这一个'})})
+  await page.getByRole('button',{name:'标注应用预览'}).click()
+  await page.getByRole('button',{name:'点选',exact:true}).click()
+  const app=page.frameLocator('iframe'),target=app.locator('#confirm')
+  const point=await target.boundingBox()
+  const expected=await target.evaluate(el=>{const r=el.getBoundingClientRect();return{x:(r.left+r.width/2)/innerWidth,y:(r.top+r.height/2)/innerHeight,width:innerWidth,height:innerHeight}})
+  await page.mouse.click(point.x+point.width/2,point.y+point.height/2)
+  const comment=page.getByRole('textbox',{name:'标注备注'})
+  await comment.fill('只修改这一个')
   await chip.waitFor()
+  const markId=await page.evaluate(()=>window.probe.notes.at(-1).marks[0].id)
   expect(await chip.locator('[data-app-factory-mark-pin]').innerText()).toBe('1')
   expect(await chip.innerText()).toContain('提交')
-  expect(await page.evaluate(()=>document.activeElement.id)).toBe('preview-editor')
+  expect(await comment.evaluate(el=>el===document.activeElement)).toBe(true)
   expect(await page.evaluate(()=>window.probe.shell.snapshot.draft)).toBe('请修改 \uFFFC 只修改这一个 ，保留另一个按钮')
   expect(modelRequests).toHaveLength(0)
   await chip.click()
-  await expect.poll(()=>page.evaluate(()=>window.probe.notes.at(-1).revealId)).toBe(await page.evaluate(()=>window.probe.first))
+  await expect.poll(()=>page.evaluate(()=>window.probe.notes.at(-1).revealId)).toBe(markId)
   await input.evaluate(el=>el.setSelectionRange(el.value.length,el.value.length))
   await input.press('Enter')
   await expect.poll(()=>modelRequests.length).toBe(1)
   const request=modelRequests[0]
   expect(request.tools.map(t=>t.name)).toEqual(['app_factory'])
   const data=JSON.parse(request.messages[0].content.at(-1).text.split('【当前应用资料】')[1])
-  expect(data.previewMarks).toMatchObject({projectId:'project-A',sessionId:'session-A',marks:[{ordinal:1,comment:'只修改这一个',target:{path:'index.html',region:{x:.4,y:.2},viewport:{width:960,height:640,scrollY:80},elements:[{selector:'#confirm',text:'提交'}]}}]})
+  expect(data.previewMarks).toMatchObject({projectId:'project-A',sessionId:'session-A',marks:[{id:markId,ordinal:1,comment:'只修改这一个',target:{kind:'point',path:'index.html',viewport:{width:expected.width,height:expected.height},elements:[{selector:'#confirm',text:'提交'}]}}]})
+  const location=data.previewMarks.marks[0].target.region
+  expect(location.x).toBeCloseTo(expected.x,2);expect(location.y).toBeCloseTo(expected.y,2)
   expect(nativeMessages[0].content[0].text).toContain('〔应用标记 #1 "提交"〕 只修改这一个')
   expect(nativeMessages[0].content[0].text).not.toContain('odyssey-app-mark:')
   await expect.poll(()=>page.evaluate(()=>window.probe.context.html)).toBe(html.replace('id="confirm">提交','id="confirm">确认发送'))
   await expect.poll(()=>page.locator('#history [data-ref-chip="app-factory-mark"]').innerText()).toContain('提交')
-  expect(await page.evaluate(()=>window.probe.notes.some(s=>s.submittedIds?.includes(window.probe.first)))).toBe(true)
+  expect(await page.evaluate(id=>window.probe.notes.some(s=>s.submittedIds?.includes(id)),markId)).toBe(true)
   expect(await page.evaluate(()=>window.probe.notes.at(-1).marks[0].referenced)).toBe(false)
+  await page.evaluate(()=>window.probe.reopenSaved())
+  await app.getByRole('button',{name:'确认发送',exact:true}).waitFor()
+  expect(await app.locator('#other').textContent()).toBe('提交')
  }finally{await page.close()}
 })
 
