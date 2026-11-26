@@ -55,6 +55,7 @@ const route=createResidentConversations({sessions,workspaces,inputFor:shell,isPr
   makeDraft:(entry,local,detached)=>createPendingConversation({sessions:local,workspaces,initialWorkspace:entry.workspaceId,detached,
     makeShell:deps=>new client.SessionInputShell({...deps,actx:{get:()=>undefined}}),getInput:shell,onCreated:noop,setView:noop,currentSurface:()=>document.body.dataset.workspaceSurface})})
 ui.setRoute(route)
+ui.installModeWelcomeShortcuts(sessions,{shell})
 const sidebar=new client.ResearchSidebarCoordinator(),registry=new client.ResearchWorkspaceRegistry(localStorage)
 sidebar.sessions=sessions
 sidebar.sourceWorkspaces=workspaces
@@ -111,5 +112,12 @@ document.getElementById('switch').onclick=()=>{
   dispatch('app-factory-open-chat',{projectId:'project',sessionId:'history'})
 }
 window.statusProbe={errors,finish(name,failure){const gate=waits.get(name);waits.delete(name);failure?gate.reject(Error(failure)):gate.resolve()},
+  async openFromHistory(mode){
+    await manager.get('history').open()
+    sessions.open('history')
+    document.body.dataset.workspaceSurface=mode
+    dispatch('workspace-surface-change',{surface:mode})
+    root.render(<Workspace/>)
+  },
   openPending(){document.body.dataset.workspaceSurface='app-factory';dispatch('app-factory-chat-scope',{projectId:null});root.render(<Workspace/>)},
   retry(){dispatch('resident-new-chat')},reload(){hold('history');void manager.get(catalog.getSnapshot().current).resync()}}

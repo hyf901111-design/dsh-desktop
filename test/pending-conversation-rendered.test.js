@@ -31,7 +31,7 @@ const imageAssets={name:'image-assets',setup(build){
 beforeAll(async()=>{
  const installed=stripComposerWorkspaceBar(stripTurnModeConversation(await readFile(base+'dsh-client-ui-conversation/lib/client.js','utf8')))
  const baseConversation=stripResearchBoardHeaderClient(stripConversationPermissionDefault(stripSpreadsheetClient(stripKnowledgeSharedResearch(installed))))
- const raw=patchComposerWorkspaceBar(patchSpreadsheetClient(patchBrowserAppNative(baseConversation))),conversation=expose(raw,['SessionInputShell','InputBar','HomeGuideNativeOriginalConversationRoot','ResearchSidebarConversationTab']).replace('exports.apply = apply;','exports.apply = apply;exports.__testSetPending=value=>eworkPendingConversation=value;exports.__testSetRightProjects=value=>eworkRightProjects=value;exports.__testSetSidebarWorkspace=value=>eworkSidebarWorkspace=value;exports.__testSetImageFactory=value=>eworkImageFactory=value;')
+ const raw=patchComposerWorkspaceBar(patchSpreadsheetClient(patchBrowserAppNative(baseConversation))),conversation=expose(raw,['SessionInputShell','InputBar','HomeGuideNativeOriginalConversationRoot','ResearchSidebarConversationTab','installModeWelcomeShortcuts']).replace('exports.apply = apply;','exports.apply = apply;exports.__testSetPending=value=>eworkPendingConversation=value;exports.__testSetRightProjects=value=>eworkRightProjects=value;exports.__testSetSidebarWorkspace=value=>eworkSidebarWorkspace=value;exports.__testSetImageFactory=value=>eworkImageFactory=value;')
  input={panel:expose(patchPendingConversationPanel(await readFile('build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js','utf8')),['Workbench','SidebarStore']),wrapper:EWorkPendingInputBar.toString(),runtime:await readFile(base+'dsh-client-runtime/lib/client.js','utf8'),conversation,workspace:expose(patchBoardDirectoryWorkspace(await readFile(base+'dsh-client-ui-workspace/lib/client.js','utf8')),['WorkspacePicker'])}
  input.triggers=expose(await readFile(base+'dsh-client-ui-input-trigger/lib/client.js','utf8'),['MenuView'])
  const optionsStart = raw.indexOf('const odysseyConversationOptions=')
@@ -643,7 +643,75 @@ it('shows the app factory welcome in the native empty chat when the workspace op
  }finally{await page.close()}
 },15000)
 
-it.each(['research','browser','app-factory'])('continues the saved right-hand conversation in %s without a project selector', async mode => {
+it.each([true,false])('edits browser and knowledge suggestions in the visible right composer (has an existing session: %s)',async hasOwner=>{
+ const page=await browser.newPage({viewport:{width:1180,height:800}})
+ const errors=[]
+ page.on('pageerror',error=>errors.push(error.message))
+ page.setDefaultTimeout(4000)
+ try{
+  await page.route('http://workspace.test/welcome',route=>route.fulfill({contentType:'text/html;charset=utf-8',body:'<!doctype html><title>工作区对话</title><div id="app" class="pI_x6G_centerCol"></div><aside id="right" class="t8lSSG_panel"><div id="right-body" class="t8lSSG_panelBody"></div></aside>'}))
+  await page.goto('http://workspace.test/welcome')
+  await page.addStyleTag({content:css+'#app{height:100vh;width:66%}#right{position:fixed;right:10px;top:10px;bottom:10px;width:360px}'})
+  await page.addStyleTag({content:await readFile('src/preload/spreadsheet/view.css','utf8')})
+  await page.evaluate(({input,hasOwner})=>{
+   window.pendingInput={...input,recentWorkspaceId:'A',verifyModeWelcome:true,verifyRightProject:hasOwner}
+   window.addEventListener('sherlock:mode-quick-prompt',event=>{window.lastWelcomePrompt=event.detail})
+  },{input,hasOwner})
+  await page.addScriptTag({content:script})
+  const right=page.locator('#right'),field=right.locator('textarea')
+  const open=(mode,tab)=>page.evaluate(({mode,tab})=>{
+   if(tab){
+    document.body.dataset.browserActiveTab=tab
+    document.dispatchEvent(new CustomEvent('sherlock:browser-active-tab-change',{detail:{tabIds:['first','second']}}))
+   }
+   window.pendingFixture.openSurface(mode)
+  },{mode,tab})
+  const shortcuts={
+   browser:[['总结当前页面','概括主要内容'],['帮我填写表单','留给我核对'],['提取页面表格','保留表头、单位和行列顺序']],
+   knowledge:[['查找主题资料','主题相关的资料'],['比较两份资料','共同点、主要差异'],['汇总要点与来源','注明对应的文件和出处']]
+  }
+  const fillExamples=async mode=>{
+   const welcome=right.locator('[data-mode-welcome="'+mode+'"]')
+   await welcome.waitFor()
+   expect(await right.locator('[data-mode-welcome]').count()).toBe(1)
+   expect(await welcome.getByRole('button').allTextContents()).toEqual(shortcuts[mode].map(([label])=>label))
+   for(const [label,fragment] of shortcuts[mode]){
+    await field.fill('我的草稿')
+    await welcome.getByRole('button',{name:label,exact:true}).click()
+    await expect.poll(()=>field.inputValue()).toContain('我的草稿\n请')
+    expect(await field.inputValue()).toContain(fragment)
+    await expect.poll(()=>field.evaluate(node=>node===document.activeElement)).toBe(true)
+    await page.keyboard.insertText('（补充）')
+    expect(await field.inputValue()).toContain('（补充）')
+   }
+   return field.inputValue()
+  }
+  await open('browser','first')
+  const browserDraft=await fillExamples('browser')
+  const stale=await page.evaluate(()=>window.lastWelcomePrompt)
+  await open('browser','second')
+  await expect.poll(()=>page.evaluate(()=>window.pendingFixture.right.getSnapshot()?.tabId)).toBe('second')
+  await page.evaluate(detail=>window.dispatchEvent(new CustomEvent('sherlock:mode-quick-prompt',{detail})),stale)
+  expect(await field.inputValue()).toBe('')
+  await open('knowledge')
+  const knowledgeDraft=await fillExamples('knowledge')
+  await page.evaluate(detail=>window.dispatchEvent(new CustomEvent('sherlock:mode-quick-prompt',{detail})),stale)
+  expect(await field.inputValue()).toBe(knowledgeDraft)
+  await page.evaluate(()=>{document.documentElement.dataset.odysseyLocale='en'})
+  await right.getByRole('button',{name:'Compare two documents'}).click()
+  expect(await field.inputValue()).toContain('Compare two documents in my knowledge base.')
+  await open('browser','first')
+  await right.getByRole('button',{name:'Summarize this page'}).waitFor()
+  expect(await field.inputValue()).toBe(browserDraft)
+  await right.getByRole('button',{name:'Extract a table'}).click()
+  expect(await field.inputValue()).toContain('Keep the headings, units, and row and column order.')
+  expect(await page.evaluate(()=>window.pendingFixture.events)).toEqual([])
+  expect(await page.title()).toBe('工作区对话')
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+},20000)
+
+it.each(['research','browser','knowledge','app-factory'])('continues the saved right-hand conversation in %s without a project selector', async mode => {
  const page=await browser.newPage({viewport:{width:1380,height:900}}),errors=[]
  page.setDefaultTimeout(3500)
  page.on('pageerror',error=>errors.push(error.message))
@@ -651,7 +719,7 @@ it.each(['research','browser','app-factory'])('continues the saved right-hand co
   await page.route('http://127.0.0.1/right-history',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset=utf-8>'}))
   await page.goto('http://127.0.0.1/right-history')
   await page.setContent('<style>'+css+'#app{height:100vh;width:66%}#right{position:fixed;right:10px;top:10px;bottom:10px;width:340px}</style><div id="app" class="pI_x6G_centerCol"></div><aside id="right" class="t8lSSG_panel"><div id="right-body" class="t8lSSG_panelBody"></div></aside>')
-  const surface=mode==='browser'||mode==='app-factory'
+  const surface=['browser','knowledge','app-factory'].includes(mode)
   await page.evaluate(({input,mode,surface})=>{window.pendingInput={...input,recentWorkspaceId:'B',verifyRightProject:true,verifyHistory:true,initialView:surface?'chat':mode}}, {input,mode,surface})
   await page.addScriptTag({content:script})
   if(surface) await page.evaluate(mode=>window.pendingFixture.openSurface(mode),mode)

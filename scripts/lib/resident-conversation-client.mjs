@@ -58,7 +58,7 @@ function ResidentConversation({sessionId,mode,owner,composerHost,seatResizeRef,r
     inputBar:bar,pending:session.pending||[],session,renderSlot:slot,renderSlotChain:chain,seatResizeRef,t})
   const welcome = mode === 'app-factory' ? react.createElement(EWorkFactoryWelcome,{sessionId}) :
     mode === 'image-factory' ? react.createElement(EWorkImageFactoryWelcome) :
-    ['notes','presentation','spreadsheet','research'].includes(mode) ? react.createElement(EWorkModeWelcome,{sessionId,mode}) :
+    eworkModeWelcome[mode] ? react.createElement(EWorkModeWelcome,{sessionId,mode}) :
     react.createElement('div',{className:'sRp_emptyState','data-research-empty-state':''},document.documentElement.dataset.odysseyLocale === 'en' ? 'Start a conversation' : '开始一段新对话')
   return react.createElement(react.Fragment,null,vacant && welcome,slot('conversation.session',{residentMessagesOnly:true}),
     react_dom.createPortal(composer,composerHost))
@@ -165,18 +165,6 @@ export function patchResidentConversationClient(input) {
   const marks="if(presentationMarks?.length && document.body.dataset.eworkPresentationSession===session.sessionId)"
   change(marks,"if(presentationMarks?.length && document.body.dataset.eworkPresentationSession===(eworkResidentChats?.ownerFor(session.sessionId,'presentation')??session.sessionId))")
   change('sessionId:session.sessionId,documentId:presentationMarks[0].documentId','sessionId:document.body.dataset.eworkPresentationSession,documentId:presentationMarks[0].documentId')
-  const quick='if(!detail||sessions.list.getSnapshot().current!==detail.sessionId)return;'
-  change(quick,`if(!detail)return;
-  const rightMode=detail.mode==='app-factory-run'?'app-factory':detail.mode;
-  const residentInput=eworkResidentChats?.input(rightMode);
-  if(residentInput){
-   const prompt=eworkModeWelcome[detail.mode]?.[eworkModeLocale()]?.prompts[detail.index],draft=residentInput.snapshot;
-   if(typeof prompt==='string'&&!residentInput.disposed&&draft.phase==='plain'&&!draft.researchContextPreparing&&
-    residentInput.insertText((draft.draft.trim()?'\\n':'')+prompt,{start:draft.draft.length,end:draft.draft.length,draftRev:draft.draftRev}))
-    requestAnimationFrame(()=>document.querySelector('[data-research-composer-host] textarea:not([disabled])')?.focus({preventScroll:true}));
-   return;
-  }
-  if(sessions.list.getSnapshot().current!==detail.sessionId)return;`)
   return source+MARKER+JSON.stringify(edits).replaceAll('*/','*\\/')+END
 }
 
