@@ -7,6 +7,7 @@ import { assertPrivateResearchSession } from './board-runtime.js'
 import { appFactoryRepositories, readAppRepository } from './app-factory-repository.js'
 import { factoryGenerationProgress } from './app-factory-progress.js'
 import { factoryOutputLimit } from './app-factory-output-limit.js'
+import { HOSTED_ARK_PROVIDER, hostedChatMaxOutputTokens } from './hosted-ai.js'
 
 const path = '/sherlock/app-factory/turn'
 const toolName = 'app_factory'
@@ -156,6 +157,16 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     return {...request,tools,messages,system}
   },{prepend:true})
   const limit=ctx.on('agent/output-limit',(payload,next)=>factoryOutputLimit(owners.get(payload.agent),payload) ?? next())
+  const budget=ctx.on('agent/request',async({agent,turn:number,step,suggestStepMaxTokens},next)=>{
+    const config=await next()
+    const owner=owners.get(agent)
+    if (owner?.turn.recovery?.step === step - 1 && owner.turn.number === number &&
+        config.provider === HOSTED_ARK_PROVIDER && config.model === 'deepseek-v4.1-flash' && config.maxTokens === undefined) {
+      const human=agent.session.events.findLast(event=>event.type==='user/message' && event.data.source?.kind==='user')
+      if (human?.data.id===owner.messageId) suggestStepMaxTokens?.(hostedChatMaxOutputTokens)
+    }
+    return config
+  })
   function active(exec) {
     const owner=owners.get(exec.agent)
     if (!owner || turns.get(owner.turn.id)!==owner.turn || exec.agent?.session.id!==owner.turn.sessionId) throw Error('此工具只适用于当前应用会话。')
@@ -276,5 +287,5 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       return imported?{...value,importedFiles:imported.fileCount}:value
     }
   }))
-  return ()=>{for(const turn of turns.values()) close(turn);unregister();guard?.();limit();end();claimed();discarded();route();iconRoute();wire()}
+  return ()=>{for(const turn of turns.values()) close(turn);unregister();guard?.();limit();budget();end();claimed();discarded();route();iconRoute();wire()}
 }
