@@ -22,6 +22,22 @@ const modeWelcome={
    labels:['Introduce this app','Show available actions','Guide me through a first step'],
    prompts:['Read the current app and explain what it does.','Inspect the current app and list the controls I can use.','Look at the current app and guide me through one common task.']}
  },
+ browser:{
+  zh:{heading:['在这个网页上，','想做些什么？'],body:['打开要处理的网页，告诉我你的目标。','我会参考当前标签页的内容。'],
+   labels:['总结当前页面','帮我填写表单','提取页面表格'],
+   prompts:['请阅读当前网页，用几句话概括主要内容，再列出值得关注的要点。','请查看当前网页的表单，告诉我需要提供哪些信息，再根据我的回复填写。填好后留给我核对。','请提取当前网页中的表格，保留表头、单位和行列顺序，在对话中整理成可复制的表格。如果有多张表，请先让我选择。']},
+  en:{heading:['What would you like','to do on this page?'],body:['Open a webpage and tell me what you need.','I’ll use the content of your current tab.'],
+   labels:['Summarize this page','Help me fill out a form','Extract a table'],
+   prompts:['Summarize the current webpage in a few sentences, then list its key points.','Look at the form on this page, ask me for the information it needs, then fill it in with my answers. Leave the completed form for me to review.','Extract the table from this webpage into a table I can copy. Keep the headings, units, and row and column order. If there are several tables, ask which one I want.']}
+ },
+ knowledge:{
+  zh:{heading:['关于这些资料，','你想了解什么？'],body:['可以按主题查找文件，也可以对照原文，','梳理几份资料的观点和出处。'],
+   labels:['查找主题资料','比较两份资料','汇总要点与来源'],
+   prompts:['请在知识库中查找与以下主题相关的资料，列出文件名并简要说明每份资料与主题的关系。\n','请对比两份知识库资料，列出共同点、主要差异和各自的依据，并注明文件名。如果我还没指定文件，请先问我想比较哪两份。','请阅读我指定的知识库资料，按主题汇总要点，在每条要点旁注明对应的文件和出处。如果我还没指定资料，请先让我选择。']},
+  en:{heading:['What would you like','to learn from your files?'],body:['Find documents on a topic or read them side by side.','Trace each takeaway back to its source.'],
+   labels:['Find files on a topic','Compare two documents','Summarize with sources'],
+   prompts:['Find files in my knowledge base about the following topic. List the filenames and briefly explain why each one is relevant.\n','Compare two documents in my knowledge base. Identify where they agree, where they differ, and the evidence each gives. Name the source files. If I haven’t specified the documents, ask which two to compare.','Read the knowledge base files I specify and group the takeaways by topic. Cite the source file for each point. If I haven’t chosen the files, ask me which ones to use.']}
+ },
  presentation:{
   zh:{heading:['从一个主题，','开始一份演示。'],body:['描述汇报主题，或导入已有 PowerPoint。','可以编排幻灯片、修改图表，也可以撰写讲稿。'],
    labels:['起草季度经营汇报','优化当前页的标题','为当前页撰写讲稿'],
@@ -52,6 +68,51 @@ const modeWelcome={
    labels:['Build an industry research board','Track key company metrics','Map an investment thesis and its risks'],
    prompts:['Build a research board for the industry I specify. Organize market size, competitors, and key metrics, with sources and dates. Ask for the industry if I have not supplied it.','Build a tracking board for the companies I specify. Summarize key metrics, recent results, and material events with sources and dates. Ask for company names or tickers if missing.','Map the investment thesis and risks for the subject I specify. Use the board to show supporting evidence, counterevidence, and checks still needed, with sources. Ask for the subject if it is unclear.']}
  }
+}
+function installModeWelcomeShortcuts(sessions,inputHub) {
+ const inputFor=({mode,sessionId,pending,tabId})=>{
+  const surface=document.body.dataset.workspaceSurface
+  const rightMode=mode==='app-factory-run'?'app-factory':mode
+  const factory=rightMode==='app-factory'
+  const appSurface=factory||mode==='browser'||mode==='knowledge'
+  if((appSurface&&surface!==rightMode)||(factory&&mode!==eworkFactoryWelcomeMode()))return
+  if(mode==='browser'&&tabId!==document.body.dataset.browserActiveTab)return
+  // A separate right-hand session can be active while the center still owns another session.
+  const resident=typeof eworkResidentChats==='undefined'?undefined:eworkResidentChats
+  const residentInput=resident?.input(rightMode)
+  if(residentInput)return resident.active(rightMode)===sessionId?residentInput:undefined
+  if(sessions.list.getSnapshot().current!==sessionId)return
+  if(!appSurface&&(mode==='notes'?surface!=='notes':surface))return
+  if(mode==='spreadsheet'&&document.body.dataset.eworkSpreadsheetSession!==sessionId)return
+  if(mode==='presentation'&&document.body.dataset.eworkPresentationSession!==sessionId)return
+  if(appSurface&&pending){
+   const right=eworkRightProjects?.getSnapshot()
+   if(right?.mode===rightMode&&right.sessionId===sessionId&&right.tabId===tabId)return right.pending.shell
+   return !right&&sessionId===undefined?eworkPendingConversation?.shell:undefined
+  }
+  if(sessionId===undefined)return
+  const ordinary=inputHub.shell(sessionId)
+  return appSurface?ordinary:eworkActiveInput(sessionId,ordinary)
+ }
+ const fill=({detail})=>{
+  if(!detail)return
+  const prompt=eworkModeWelcome[detail.mode]?.[eworkModeLocale()]?.prompts[detail.index]
+  if(typeof prompt!=='string')return
+  const shell=inputFor(detail),draft=shell?.snapshot
+  if(!draft||shell.disposed||draft.phase!=='plain'||draft.researchContextPreparing)return
+  if(!shell.insertText((draft.draft.trim()?'\n':'')+prompt,{start:draft.draft.length,end:draft.draft.length,draftRev:draft.draftRev}))return
+  requestAnimationFrame(()=>{
+   if(inputFor(detail)!==shell)return
+   const fields=document.querySelectorAll('[data-research-composer-host] textarea:not([disabled])')
+   const field=[...fields].find(input=>{
+    const matches=detail.pending?input.hasAttribute('data-pending-conversation-input'):input.dataset.odysseyFileReferenceSession===detail.sessionId
+    return matches&&input.getClientRects().length
+   })
+   field?.focus({preventScroll:true})
+  })
+ }
+ window.addEventListener('sherlock:mode-quick-prompt',fill)
+ return ()=>window.removeEventListener('sherlock:mode-quick-prompt',fill)
 }
 const marker='/* ework:spreadsheet-client:v2 */'
 const restore='/* ework:spreadsheet-client:restore '
@@ -87,35 +148,7 @@ ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').
 ctx.effect(()=>(${installPresentationReferences.toString()})({win:window,doc:document,sessions,getInput:id=>eworkActiveInput(id,inputHub.shell(id))}),'Presentation inline references');
 slots.register({name:'conversation.view',id:'spreadsheet',order:10,label:()=>document.documentElement.dataset.odysseyLocale==='en'?'Spreadsheet':'表格',inject:sessionId=>({sessionId})},EWorkSpreadsheetView);
 ctx.effect(()=>{
- const fill=event=>{
-  const detail=event.detail;
-  if(!detail||sessions.list.getSnapshot().current!==detail.sessionId)return;
-  const {sessionId,mode,index,pending}=detail,surface=document.body.dataset.workspaceSurface;
-  const factory=mode==='app-factory'||mode==='app-factory-run';
-  if(factory ? surface!=='app-factory'||mode!==eworkFactoryWelcomeMode() : mode==='notes'?surface!=='notes':surface)return;
-  if(mode==='spreadsheet'&&document.body.dataset.eworkSpreadsheetSession!==sessionId)return;
-  if(mode==='presentation'&&document.body.dataset.eworkPresentationSession!==sessionId)return;
-  const prompt=eworkModeWelcome[mode]?.[eworkModeLocale()]?.prompts[index];
-  if(typeof prompt!=='string')return;
-  let shell;
-  if(factory&&pending){
-   const right=eworkRightProjects?.getSnapshot();
-   shell=(right?.mode==='app-factory'&&right.sessionId===sessionId?right.pending:sessionId===undefined?eworkPendingConversation:undefined)?.shell;
-  }else if(sessionId!==undefined){
-   shell=factory?inputHub.shell(sessionId):eworkActiveInput(sessionId,inputHub.shell(sessionId));
-  }
-  const draft=shell?.snapshot;
-  if(!draft||shell.disposed||draft.phase!=='plain'||draft.researchContextPreparing)return;
-  if(!shell.insertText((draft.draft.trim()?'\\n':'')+prompt,{start:draft.draft.length,end:draft.draft.length,draftRev:draft.draftRev}))return;
-  requestAnimationFrame(()=>{
-   if(sessions.list.getSnapshot().current!==sessionId)return;
-   if(factory&&(document.body.dataset.workspaceSurface!=='app-factory'||mode!==eworkFactoryWelcomeMode()))return;
-   const inputs=document.querySelectorAll('[data-research-composer-host] textarea');
-   [...inputs].find(input=>(pending?input.hasAttribute('data-pending-conversation-input'):input.dataset.odysseyFileReferenceSession===sessionId)&&input.getClientRects().length&&!input.disabled)?.focus({preventScroll:true});
-  });
- };
- window.addEventListener('sherlock:mode-quick-prompt',fill);
- return()=>window.removeEventListener('sherlock:mode-quick-prompt',fill);
+ return installModeWelcomeShortcuts(sessions,inputHub);
 },'Workspace mode composer shortcuts');
 ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').registerSource((${spreadsheetRangeCodec.toString()})()),'Spreadsheet range codec'));
 ctx.effect(()=>(${installSpreadsheetReferences.toString()})({win:window,doc:document,sessions,getInput:id=>inputHub.shell(id)}),'Spreadsheet range insertion');`,'registration')
@@ -165,6 +198,7 @@ ctx.effect(()=>(${installSpreadsheetReferences.toString()})({win:window,doc:docu
  change(page,page.replace('research ?','[\'presentation\',\'spreadsheet\'].includes(activeView)&&!subagentPanel ? activeView : research ?'),'resident layout')
  const welcomeAnchor='function HomeGuideNativeOriginalConversationRoot('
  change(welcomeAnchor,`const eworkModeWelcome=${JSON.stringify(modeWelcome)};
+${installModeWelcomeShortcuts.toString()}
 const eworkSheetContextOptOut=new WeakSet(),eworkPresentationContextOptOut=new WeakSet();
 const eworkModeLocale=()=>document.documentElement.dataset.odysseyLocale==='en'?'en':'zh';
 function subscribeEWorkModeLocale(notify){
@@ -196,9 +230,10 @@ function EWorkModeWelcome({sessionId,mode,pending=false}){
  const hasPresentation=usePresentationDocument(sessionId);
  const language=react.useSyncExternalStore(subscribeEWorkModeLocale,eworkModeLocale,eworkModeLocale);
  const {heading,body,labels}=eworkModeWelcome[mode][language];
- const choose=index=>window.dispatchEvent(new CustomEvent('sherlock:mode-quick-prompt',{detail:{sessionId,mode,index,pending}}));
+ const tabId=mode==='browser'?document.body.dataset.browserActiveTab:undefined;
+ const choose=index=>window.dispatchEvent(new CustomEvent('sherlock:mode-quick-prompt',{detail:{sessionId,mode,index,pending,tabId}}));
  const h=react.createElement,br=()=>h('br');
- return h('div',{className:'ew-sheet-welcome','data-mode-welcome':mode,'data-research-empty-state':['notes','research'].includes(mode)?'':undefined,'data-note-empty-state':mode==='notes'?'':undefined},
+ return h('div',{className:'ew-sheet-welcome','data-mode-welcome':mode,'data-fit-panel-welcome':['app-factory','browser','knowledge'].includes(mode)?'':undefined,'data-research-empty-state':['notes','research'].includes(mode)?'':undefined,'data-note-empty-state':mode==='notes'?'':undefined},
   h('div',{className:'ew-sheet-welcome-content'},
   h('h2',null,heading[0],br(),heading[1]),
   h('p',null,body[0],br(),body[1]),
@@ -236,7 +271,8 @@ ${welcomeAnchor}`,'right pane welcome component')
  const notePortal='EWorkNotesConversation,{sessionId,t,empty:conversationVacant,children:sessionPresentation.conversationView}'
  change(notePortal,"EWorkNotesConversation,{sessionId,t,empty:conversationVacant,welcomeView:react.createElement(EWorkModeWelcome,{sessionId,mode:'notes'}),children:sessionPresentation.conversationView}",'notes welcome without replacing native history')
  const researchWelcome=': researchEmpty ? (0, react_jsx_runtime.jsx)("div", {\n\t\t\t\tclassName: "sRp_emptyState",'
- change(researchWelcome,": researchEmpty && research && !browserAppActive && !subagentPanel ? react.createElement(EWorkModeWelcome,{sessionId,mode:'research'}) "+researchWelcome,'research welcome without replacing personal history')
+ change(researchWelcome,`: researchEmpty && ['browser','knowledge'].includes(composerApp) ? react.createElement(EWorkModeWelcome,{sessionId,mode:composerApp,pending:!!rightProjectDraft||pendingRight})
+  : researchEmpty && research && !browserAppActive && !subagentPanel ? react.createElement(EWorkModeWelcome,{sessionId,mode:'research'}) `+researchWelcome,'workspace welcome without replacing personal history')
  const replyStart=source.indexOf('function ResearchAssistantCanvasAction(')
  const replyEnd=source.indexOf('function registerResearchAssistantActions(',replyStart)
  if(replyStart<0||replyEnd<0)throw Error('Presentation reply action missing')

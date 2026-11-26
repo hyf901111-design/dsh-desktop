@@ -289,7 +289,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       welcome.append(glyph,el('h1','',createAppLabel),
         el('p','','在右侧对话中描述你想创建的应用。'))
       const actions=el('div','af-buttons')
-      actions.append(button('新建原型',startDraft),button('最近项目',openDirectory))
+      actions.append(button('绘制参考原型',startDraft),button('最近项目',openDirectory))
       welcome.append(actions);content.append(welcome)
     } else if(next==='run' && p) {
       doc.body.dataset.appFactoryAppId=p.id

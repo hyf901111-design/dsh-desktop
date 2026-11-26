@@ -173,10 +173,25 @@ it('locks the whole editor and displays the real HTML and patch through a native
       await expect.poll(()=>editor.evaluate((el:HTMLElement)=>Math.round(el.getBoundingClientRect().width))).toBe(size.width-300)
       const height=await editor.evaluate((el:HTMLElement)=>el.getBoundingClientRect().height)
       expect(height/size.height).toBeGreaterThan(.78)
+      const fontSize=await code.evaluate((el:HTMLElement)=>parseFloat(getComputedStyle(el).fontSize))
+      expect(fontSize).toBeGreaterThanOrEqual(12)
+      expect(fontSize).toBeLessThanOrEqual(13)
     }
     await expect.poll(()=>layer.locator('pre').evaluate((el:HTMLElement)=>el.scrollHeight-el.scrollTop-el.clientHeight)).toBeLessThan(2)
+    const paintedStyle=()=>code.evaluate((el:HTMLElement)=>{
+      const style=getComputedStyle(el)
+      return {color:style.color,clip:style.backgroundClip,position:style.backgroundPositionX,animation:style.animationName}
+    })
+    const moving=await paintedStyle()
+    expect(moving.clip).toBe('text')
+    await expect.poll(async()=>(await paintedStyle()).position).not.toBe(moving.position)
     await page.emulateMedia({reducedMotion:'reduce'})
+    expect(await paintedStyle()).toMatchObject({color:'rgb(89, 89, 89)',animation:'none'})
     expect(await layer.locator('.af-generation-caret').evaluate((el:HTMLElement)=>getComputedStyle(el).animationName)).toBe('none')
+    await page.evaluate(()=>document.documentElement.dataset.odysseyTheme='dark')
+    await expect.poll(async()=>(await paintedStyle()).color).toBe('rgb(168, 168, 168)')
+    await page.evaluate(()=>document.documentElement.dataset.odysseyTheme='light')
+    await page.emulateMedia({reducedMotion:'no-preference'})
     if(process.env.APP_FACTORY_GENERATION_SCREENSHOTS){
       await layer.screenshot({path:process.env.APP_FACTORY_GENERATION_SCREENSHOTS+'/light.png'})
       await page.evaluate(()=>document.documentElement.dataset.odysseyTheme='dark')
@@ -232,7 +247,7 @@ it('releases a prototype on stop, prompt discard, error, session switch and work
   const {page,start,close,errors}=await fixture()
   try{
     const layer=page.locator('.af-generation')
-    await page.getByRole('button',{name:'新建原型'}).click()
+    await page.getByRole('button',{name:'绘制参考原型'}).click()
     const history=page.getByRole('button',{name:'版本管理'})
     await history.click()
     await page.getByRole('menu',{name:'版本管理'}).waitFor()
@@ -260,7 +275,7 @@ it('releases a prototype on stop, prompt discard, error, session switch and work
     expect(await layer.locator('code').textContent()).toBe('')
     await page.evaluate(()=>(window as any).openFactory())
     await layer.waitFor({state:'detached'})
-    await page.getByRole('button',{name:'新建原型'}).click()
+    await page.getByRole('button',{name:'绘制参考原型'}).click()
     await history.click()
     await page.getByRole('menu',{name:'版本管理'}).waitFor()
     expect(errors).toEqual([])

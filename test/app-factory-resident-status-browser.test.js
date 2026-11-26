@@ -21,7 +21,7 @@ beforeAll(async()=>{
   const pendingBar=require('../scripts/lib/pending-conversation.mjs').EWorkPendingInputBar
   source=source.replace('exports.apply = apply;',`exports.statusFixture={HomeGuideNativeOriginalConversationRoot,ResearchSidebarConversationTab,
     ResidentConversation,ResidentMessages,InputBar,EWorkPendingInputBar:(conversationController=>(${pendingBar}))({draftImages:()=>[]}),
-    ChatView,UserMessageNodeView,registerConversationNodes,zh,setRoute:value=>eworkResidentChats=value};exports.apply = apply;`)
+    ChatView,UserMessageNodeView,registerConversationNodes,installModeWelcomeShortcuts,zh,setRoute:value=>eworkResidentChats=value};exports.apply = apply;`)
   const app=await build({entryPoints:['test/fixtures/app-factory-resident-status.jsx'],bundle:true,write:false,format:'iife',platform:'browser',
     outfile:'resident.js',define:{'process.env.NODE_ENV':'"production"'},loader:{'.woff2':'dataurl','.woff':'dataurl','.ttf':'dataurl','.svg':'dataurl'}})
   scripts=[bundle('dsh-client-runtime'),source].map(code=>code.split('\n//# sourceMappingURL=')[0]).concat(app.outputFiles.find(file=>file.path.endsWith('.js')).text)
@@ -171,6 +171,42 @@ it('fits the new app welcome and its three actions without scrolling, then scrol
   await input.fill('接着修改')
   expect(await input.inputValue()).toBe('接着修改')
 }),25000)
+
+it.each([
+  ['browser','提取页面表格','保留表头、单位和行列顺序'],
+  ['knowledge','汇总要点与来源','注明对应的文件和出处']
+])('fits the %s welcome in a new resident chat and restores the timeline after sending',async(mode,label,fragment)=>{
+  await withFactoryPane(async({page,pane,input,evidence})=>{
+    await page.evaluate(mode=>window.statusProbe.openFromHistory(mode),mode)
+    await expect.poll(()=>page.evaluate(()=>document.body.dataset.eworkResidentChatMode)).toBe(mode)
+    expect(await pane.locator('[data-mode-welcome]').count()).toBe(0)
+    await page.evaluate(()=>window.statusProbe.retry())
+    const host=pane.locator('[data-research-conversation-host]'),welcome=host.locator('[data-mode-welcome="'+mode+'"]')
+    await welcome.waitFor()
+    expect(await pane.locator('[data-mode-welcome]').count()).toBe(1)
+    const residentId=await page.evaluate(()=>document.body.dataset.eworkResidentChatSession)
+    expect(residentId).toMatch(/^session-/)
+    expect(await input.getAttribute('data-odyssey-file-reference-session')).toBe(residentId)
+    expect(await welcome.getByRole('button').count()).toBe(3)
+    await evidence(mode+'-conversation-welcome')
+    await page.setViewportSize({width:480,height:520})
+    const layout=await welcome.evaluate(node=>{
+      const port=node.closest('[data-research-conversation-host]'),r=port.getBoundingClientRect()
+      return {overflow:port.scrollHeight-port.clientHeight,visible:[...node.querySelectorAll('button')].every(button=>{
+        const b=button.getBoundingClientRect()
+        return b.top>=r.top&&b.bottom<=r.bottom+1&&button.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2))
+      })}
+    })
+    expect(layout).toEqual({overflow:0,visible:true})
+    await welcome.getByRole('button',{name:label}).click()
+    await expect.poll(()=>input.inputValue()).toContain(fragment)
+    await expect.poll(()=>input.evaluate(node=>node===document.activeElement)).toBe(true)
+    await input.fill('补充了细节的指令')
+    await input.press('Enter')
+    await host.getByText('补充了细节的指令',{exact:true}).waitFor()
+    expect(await welcome.count()).toBe(0)
+  })
+},18000)
 
 it('fits an unbound factory draft at the desktop minimum and keeps every prompt reachable in a smaller split',()=>withFactoryPane(async({page,pane,input,evidence})=>{
   await page.setViewportSize({width:800,height:640})

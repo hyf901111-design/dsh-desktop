@@ -22,7 +22,7 @@ function store<T>(initial: T) {
   return { getSnapshot: () => value, subscribe: (listener: () => void) => { listeners.add(listener); return () => listeners.delete(listener) }, set: (next: T) => { value = next; for (const listener of listeners) listener() } }
 }
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done }); return { promise, resolve } }
-function fixture(current: string | undefined = 'current') {
+function fixture(current: string | undefined = 'current', standaloneDirectory?: () => Promise<string>) {
   const win = new Window(), document = win.document as unknown as Document
   document.body.innerHTML = '<aside><button class="hHd-Xa_newSession">新会话</button><button class="hHd-Xa_newSession">新建研究看板</button></aside><div class="pI_x6G_centerCol"><div class="wSkVaW_root" data-odyssey-page="home"></div></div><div data-odyssey-subagent-panel><header data-srb-session-header data-ework-notes-session="child"><div data-srb-tabs><button data-conversation-view-id="research">研究</button></div></header></div>'
   const root = document.querySelector<HTMLElement>('.pI_x6G_centerCol .wSkVaW_root')!
@@ -52,7 +52,7 @@ function fixture(current: string | undefined = 'current') {
   const sessions = {
     list,
     create: vi.fn(async (_options: { workspaceId: string }) => 'created'),
-    open: vi.fn((id: string) => { list.set({ current: id }); render(id) }),
+    open: vi.fn((id: string) => { list.set({ current: id }); root.dataset.odysseyPage = activeView === 'chat' ? 'home' : activeView; render(id) }),
     binding: vi.fn(() => binding),
     subagentAddress: vi.fn(() => undefined as unknown)
   }
@@ -60,7 +60,7 @@ function fixture(current: string | undefined = 'current') {
   const inputHub = { shell: vi.fn(() => shell) }, composerBlocks = { storeFor: () => ({ getSnapshot: () => blocked }) }
   const sidebarClick = vi.fn(); for (const button of document.querySelectorAll('aside button')) button.addEventListener('click', sidebarClick)
   const chatStore = { create: () => ({ actions: { setView: (view: string) => { activeView = view } } }) }
-  const dispose = installHomeOperationsNavigation({ document, sessions, workspaces, inputHub, composerBlocks, chatStore })
+  const dispose = installHomeOperationsNavigation({ document, sessions, workspaces, inputHub, composerBlocks, chatStore, standaloneDirectory })
   const replies: any[] = []; win.addEventListener('sherlock:home-action-reply', (event: any) => replies.push(event.detail))
   const dispatch = (requestId: string, action: unknown) => win.dispatchEvent(new win.CustomEvent('sherlock:home-action-request', { detail: { requestId, action } }))
   const request = async (action: unknown, requestId: string = win.crypto.randomUUID()) => {
@@ -250,6 +250,49 @@ it('does not reuse a blank chat beneath an open note surface', async () => {
   const f = fixture()
   f.document.body.dataset.workspaceSurface = 'notes'
   expect(await f.request('notes')).toMatchObject({ok:true,sessionId:'created'})
+})
+
+it('leaves the resident app before opening a standalone chat and waits for its central composer to bind', async () => {
+  const f = fixture('app-session', async () => '/local/conversations')
+  f.workspaceList.set({ phase: 'ready', recentWorkspaceId: '', items: [] })
+  f.document.body.dataset.workspaceSurface = 'app-factory'
+  const right = f.document.createElement('textarea')
+  right.dataset.odysseyFileReferenceSession = 'created'
+  f.document.body.append(right)
+  f.document.addEventListener('sherlock:sidebar-document-will-open', () => { delete f.document.body.dataset.workspaceSurface })
+  f.sessions.open.mockImplementation(id => {
+    expect(f.document.body.dataset.workspaceSurface).toBeUndefined()
+    f.list.set({ current: id }); f.render(id)
+    delete f.root.querySelector('textarea')!.dataset.odysseyFileReferenceSession
+  })
+  f.dispatch('standalone', 'composer')
+  await vi.waitFor(() => expect(f.sessions.open).toHaveBeenCalledExactlyOnceWith('created'))
+  expect(f.sessions.create).toHaveBeenCalledExactlyOnceWith({ cwd: '/local/conversations' })
+  expect(f.replies).toHaveLength(0)
+  f.root.querySelector('textarea')!.dataset.odysseyFileReferenceSession = 'created'
+  await vi.waitFor(() => expect(f.replies[0]).toMatchObject({ ok: true, sessionId: 'created' }))
+  expect(right.value).toBe('')
+})
+
+it('recognizes the dedicated research board by its canvas session when the native mode tabs are absent', async () => {
+  const f = fixture()
+  f.document.body.dataset.workspaceSurface = 'app-factory'
+  const research = vi.fn()
+  f.win.addEventListener('sherlock:conversation-initial-research', research)
+  f.sessions.open.mockImplementation(id => {
+    f.list.set({ current: id }); f.render(id)
+    f.root.querySelector('[data-srb-tabs]')!.remove()
+    Object.assign(f.root.dataset, { odysseyPage: 'research', homeGuideBoardOnly: 'true', homeGuideViewSession: id })
+    const canvas = f.document.createElement('div')
+    Object.assign(canvas.dataset, { researchCanvas: '', researchPreviewSession: 'previous' })
+    f.root.append(canvas)
+  })
+  f.dispatch('board', 'research')
+  await vi.waitFor(() => expect(f.sessions.open).toHaveBeenCalledOnce())
+  expect(research).toHaveBeenCalledOnce()
+  expect(f.replies).toHaveLength(0)
+  f.root.querySelector<HTMLElement>('[data-research-canvas]')!.dataset.researchPreviewSession = 'created'
+  await vi.waitFor(() => expect(f.replies[0]).toMatchObject({ ok: true, sessionId: 'created' }))
 })
 
 it('cancels quick creation if the user selects another page while creation is pending', async () => {

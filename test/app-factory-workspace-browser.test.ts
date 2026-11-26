@@ -76,13 +76,13 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     const app=page.locator('button[data-home-app^="factory-app-"]')
     const artifact=`<!doctype html><form id="timerForm"><label>备注<input></label><button id="timer" type="submit">开始</button></form><script>timer.textContent=localStorage.getItem('state') || '开始';timerForm.onsubmit=e=>{e.preventDefault();localStorage.setItem('state','运行中');timer.textContent='运行中'}<\/script>`
     await plus.click()
-    await page.getByRole('button',{name:'新建原型'}).waitFor()
+    await page.getByRole('button',{name:'绘制参考原型'}).waitFor()
     await page.waitForFunction(()=>!!document.body.dataset.appFactoryChatSession)
     const first=await page.evaluate(()=>(window as any).factoryNativeList())
     expect(first.ids).toEqual([first.current]);expect(first.byId[first.current].title).toBe('新应用')
     await page.evaluate(()=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{create:true}})))
     expect(await page.evaluate(()=>(window as any).factoryNativeList().ids)).toEqual(first.ids)
-    expect(await page.locator('.af-welcome').getByRole('button').allTextContents()).toEqual(['新建原型','最近项目'])
+    expect(await page.locator('.af-welcome').getByRole('button').allTextContents()).toEqual(['绘制参考原型','最近项目'])
     // An open stream stands in for the model's save call. The real preload, draft
     // store, publication, app catalog, iframe and standard DOM controls run here.
     await page.evaluate(async (artifact:string)=>{
@@ -198,7 +198,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     await page.getByRole('button',{name:'取消',exact:true}).click()
     await page.getByRole('menuitem',{name:'删除项目',exact:true}).click()
     await page.getByRole('button',{name:'永久删除'}).click()
-    await page.getByRole('button',{name:'新建原型'}).waitFor()
+    await page.getByRole('button',{name:'绘制参考原型'}).waitFor()
     expect(store.request('versions','browser-fixture',id)).toEqual([])
     expect(store.request('load','browser-fixture',id)).toBeUndefined()
     expect(store.request('readData','browser-fixture',id,{scope:'published'})).toEqual({})

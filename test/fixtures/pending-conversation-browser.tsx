@@ -53,6 +53,7 @@ native.__testSetRightProjects(right)
 
 record.views={subscribe:()=>()=>{},version:()=>1,list:()=>[{id:'chat',label:'对话'},{id:'research',label:'研究'},{id:'notes',label:'笔记'},{id:'spreadsheet',label:'表格'}]}
 record.preferences=createPendingComposerPreferences({api:{llm:{models:async()=>({result:{ok:true,value:{groups:[],failures:[]}}})},settings:{describe:async()=>({result:{ok:true,value:{namespaces:[]}}})}}});native.__testSetPending(record)
+if(data.verifyModeWelcome)native.__testinstallModeWelcomeShortcuts(options.sessions,{shell:(id:string)=>imageInputs.get(id)??real})
 const NativePendingBar=new Function('eworkPendingConversation','react','react_jsx_runtime','InputBar','EWorkSharedInputBar','conversationController','return ('+data.wrapper+')')(record,React,jsx,native.__testInputBar,native.__testInputBar,{draftImages:()=>[],createDraftImages:()=>[],releaseDraftImage:()=>{},releaseDraftImages:()=>{}})
 const lexicon=new Map(),state={running:false,removed:false,subagent:null,pending:[],permissions:{}};const t=(key:string)=>({'input.send':'发送消息','input.commands':'命令','placeholder.workspace':'选择项目','workspace.select':'选择工作区','workspace.choose':'选择工作区','workspace.pick':'选择工作区','hero.chooseWorkspace':'选择项目'}[key]||key)
 const hooks={sessionId:undefined,useSession:(select:any)=>select(state),useInput:(select:any)=>select(undefined),inputActions:undefined,keyboard:undefined,useNotices:(select:any)=>select(null),useLexicon:(select:any)=>select(lexicon),useMenuLauncher:(select:any)=>select(undefined),useProjection:(_key:string,select:any)=>typeof select==='function'?select(undefined):undefined,t,resolveSubmitMode:()=> 'queue'}
@@ -93,7 +94,7 @@ function Home(){
  if(data.verifyRightCommand&&sessionId==='new-session')return null
  if(data.verifyHandoff&&sessionId==='new-session')return <ProjectComposer sessionId={sessionId}/>
  const inHistory=data.verifyHistory&&sessionId==='existing-canvas'
- const shell=sessionId==='new-session'?real:inHistory?history:data.realImageTabs?imageInputs.get(sessionId):undefined
+ const shell=sessionId==='new-session'?real:inHistory?history:data.realImageTabs||data.verifyModeWelcome?imageInputs.get(sessionId):undefined
  const sessionState=inHistory?historyState:shell?{...state,openState:'open',composerPhase:'blank'}:undefined
  const historyInput=(select:any)=>select(React.useSyncExternalStore(shell.state.subscribe,shell.state.getSnapshot))
  const historyRenderSlot=(name:string,props:any)=>name==='conversation.composer.bar'

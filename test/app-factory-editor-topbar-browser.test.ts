@@ -136,7 +136,7 @@ it('keeps drawn ink in its own draft and generation checkpoint when preview or a
     await expect.poll(()=>draft().board.items.length).toBe(4)
 
     await page.evaluate(()=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{create:true}})))
-    await page.getByRole('button',{name:'新建原型'}).click()
+    await page.getByRole('button',{name:'绘制参考原型'}).click()
     await expect.poll(()=>list().length).toBe(2)
     expect(await page.locator('[data-kind=pen]').count()).toBe(0)
     await startStroke(0);await page.mouse.up()

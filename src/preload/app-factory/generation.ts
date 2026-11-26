@@ -39,19 +39,6 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   const terminal = el('div','af-generation-terminal'), bar = el('div','af-generation-bar')
   const filename = el('span','af-generation-file'), codeView = el('pre','af-generation-scroll'), code = el('code','af-generation-code')
   const source = doc.createTextNode(''), caret = el('i','af-generation-caret')
-  const highlights = win.CSS?.highlights
-  function colorSource() {
-    if (!highlights || !win.Highlight) return
-    const syntax = new win.Highlight(), strings = new win.Highlight()
-    for (const match of source.data.matchAll(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|<!doctype\b|<\/?[\w:-]+|\b(?:async|await|const|function|let|return|class|def|import)\b/gi)) {
-      const range = doc.createRange()
-      range.setStart(source,match.index!); range.setEnd(source,match.index!+match[0].length)
-      if (match[0].startsWith('"') || match[0].startsWith("'")) strings.add(range)
-      else syntax.add(range)
-    }
-    highlights.set('af-generation-syntax',syntax)
-    highlights.set('af-generation-string',strings)
-  }
   glyph.setAttribute('aria-hidden','true')
   glyph.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m8 8-4 4 4 4m8-8 4 4-4 4m-3-11-2 14"/></svg>'
   layer.tabIndex = -1
@@ -80,8 +67,6 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
       resize.disconnect()
       if (frame) win.cancelAnimationFrame(frame)
       frame = 0; shown = undefined; source.data = ''
-      highlights?.delete('af-generation-syntax')
-      highlights?.delete('af-generation-string')
       layer.remove()
       header.inert = false; content.inert = false; content.removeAttribute('aria-busy'); delete root.dataset.generating
       return
@@ -106,7 +91,6 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
     }
     if (source.data !== next.source || shown !== next) {
       source.data = next.source
-      colorSource()
       // Follow the actual output on the next paint, without an animated scroll
       // or remounting the code block for each batch.
       followSource()
