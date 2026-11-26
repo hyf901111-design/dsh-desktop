@@ -447,6 +447,57 @@ it('draws, edits, moves, zooms and restores prototype objects and dropped files'
   } finally { await browser.close() }
 }, 30000)
 
+it('keeps old, newly drawn and selected frames below overlapping content', async () => {
+  const { browser, entry } = await launchBoardBrowser()
+  try {
+    const page = await browser.newPage({viewport:{width:1080,height:640}})
+    await page.route('http://localhost/**',(route:any)=>route.fulfill({contentType:'text/html',
+      body:'<main class="od-app-factory" style="height:600px"></main>'}))
+    await page.goto('http://localhost/')
+    await page.addScriptTag({content:entry.outputFiles[0]!.text})
+    await page.evaluate(() => {
+      const w = window as any
+      // Older projects may have raised a frame after drawing its contents.
+      const board: FactoryBoardData = {viewport:{x:0,y:0,zoom:1},items:[
+        {id:'control',kind:'button',text:'启动',x:120,y:110,width:120,height:40},
+        {id:'old',kind:'frame',text:'旧画框',x:40,y:40,width:240,height:180}
+      ]}
+      w.description = w.factoryBoard.describeFactoryBoard(board)
+      w.factoryBoard.mountFactoryBoard(document.querySelector('main'),board,(next: FactoryBoardData) => { w.board = next })
+    })
+    const stage = page.getByRole('region',{name:'原型画板'})
+    const origin = await stage.boundingBox()
+    const move = (x:number,y:number) => page.mouse.move(origin.x+x,origin.y+y)
+    const hit = () => stage.evaluate((el:HTMLElement) => {
+      const {left,top} = el.getBoundingClientRect()
+      return document.elementFromPoint(left+150,top+130)?.closest<HTMLElement>('[data-item]')?.dataset.item
+    })
+    const order = () => page.evaluate(() => (window as any).board.items.map((item: {id:string}) => item.id))
+    expect(await hit()).toBe('control')
+    expect(await page.evaluate(() => (window as any).description)).toMatch(/1\. 画框[\s\S]*2\. 按钮〔画框 1 内〕/)
+    await clickBoardTool(page,'frame')
+    await move(70,70); await page.mouse.down(); await move(315,195)
+    expect(await hit()).toBe('control')
+    await page.mouse.up()
+    const newer = await stage.locator('[data-kind=frame][data-selected]').getAttribute('data-item')
+    expect(await order()).toEqual(['old',newer,'control'])
+    await move(41,90); await page.mouse.down(); await move(49,96)
+    expect(await hit()).toBe('control')
+    await page.mouse.up()
+    expect(await stage.locator('[data-item=old]').getAttribute('data-selected')).toBe('')
+    expect(await order()).toEqual(['old',newer,'control'])
+    const handle = await stage.locator('[data-item=old] [data-resize]').boundingBox()
+    await page.mouse.move(handle.x+handle.width/2,handle.y+handle.height/2)
+    await page.mouse.down(); await move(340,260); await page.mouse.up()
+    expect(await stage.locator('[data-item=old]').evaluate((el:HTMLElement)=>el.offsetWidth)).toBeGreaterThan(260)
+    expect(await hit()).toBe('control')
+    await page.keyboard.press('Control+z'); await page.keyboard.press('Control+Shift+z')
+    expect(await order()).toEqual(['old',newer,'control'])
+    await move(150,130); await page.mouse.down(); await page.mouse.up()
+    expect(await stage.locator('[data-kind=button]').getAttribute('data-selected')).toBe('')
+  } finally { await browser.close() }
+})
+
 it('selects across a frame, moves a mixed selection as one edit, and pans independently of the tools', async () => {
   const { browser, entry } = await launchBoardBrowser()
   try {
