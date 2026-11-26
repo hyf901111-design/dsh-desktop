@@ -78,8 +78,8 @@ body:has([data-odyssey-panel-right="closed"]) .wSkVaW_header { padding-right:56p
 .t8lSSG_panel .t8lSSG_tabClose,.t8lSSG_panel .t8lSSG_tabClose>svg { width:12px; height:12px; }
 .sRp_conversation { padding-inline:16px; }
 /* Only a standalone loading or error message takes the centre of the reading pane. */
-[data-research-conversation-host]:has(> [data-resident-conversation-status]:only-child,
-  > .Md3f7G_root:only-child [data-chat-flow] > :is(.Md3f7G_hint,.Md3f7G_openError):only-child) {
+[data-research-conversation-host]:has([data-resident-conversation-status]:only-child,
+  .Md3f7G_root:only-child [data-chat-flow] > :is(.Md3f7G_hint,.Md3f7G_openError):only-child) {
   display:grid;
   grid-template-columns:minmax(0,1fr);
   align-content:safe center;

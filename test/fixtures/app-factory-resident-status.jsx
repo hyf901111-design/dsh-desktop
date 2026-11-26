@@ -71,9 +71,11 @@ function owner(id) {
   const useSession=select=>select(React.useSyncExternalStore(fn=>session.subscribe(fn),()=>session.getSnapshot()))
   const useInput=select=>select(React.useSyncExternalStore(input.state.subscribe,input.state.getSnapshot))
   function renderSlot(name,props,scope){
-    if(name==='conversation.resident')return <ui.ResidentConversation {...props} {...owner(scope.sessionId)}/>
-    if(name==='conversation.session' && props.residentMessagesOnly)return <ui.ResidentMessages {...owner(id)} actions={actions} bindDraftMirror={noop}/>
-    if(name==='conversation.view')return <ui.ChatView {...owner(id)} chatScroll={{read:()=>null,save:noop}} openFile={noop} loadImage={noop} loadOlder={noop} fileMentions={()=>[]}/>
+    // The native slot host renders a display:contents element at each of these boundaries.
+    const slot=child=><div data-slot={name} style={{display:'contents'}}>{child}</div>
+    if(name==='conversation.resident')return slot(<ui.ResidentConversation {...props} {...owner(scope.sessionId)}/>)
+    if(name==='conversation.session' && props.residentMessagesOnly)return slot(<ui.ResidentMessages {...owner(id)} actions={actions} bindDraftMirror={noop}/>)
+    if(name==='conversation.view')return slot(<ui.ChatView {...owner(id)} chatScroll={{read:()=>null,save:noop}} openFile={noop} loadImage={noop} loadOlder={noop} fileMentions={()=>[]}/>)
     if(name==='conversation.chat.node' && props.node.kind==='user')return <ui.UserMessageNodeView {...props} useSession={useSession} t={t}/>
     if(name==='conversation.composer.bar'){
       const Bar=props.rightProjectDraft?ui.EWorkPendingInputBar:ui.InputBar
