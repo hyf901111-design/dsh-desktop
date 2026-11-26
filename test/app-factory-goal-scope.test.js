@@ -2,6 +2,27 @@ import {EventEmitter} from 'node:events'
 import {randomUUID} from 'node:crypto'
 import {expect,it} from 'vitest'
 import {registerAppFactory} from '../packages/dsh-research-task-runtime/app-factory.js'
+import {previousFactoryGoalReply} from '../packages/dsh-research-task-runtime/app-factory-goal.js'
+
+it('carries only public text across adjacent continuations of the same goal',()=>{
+  const source={kind:'goal',goalId:'goal-a',revision:3,round:5}
+  const current={role:'user',source}
+  const prior={role:'user',source:{...source,round:4}}
+  const shown={role:'assistant',content:[{type:'reasoning',text:'private'},{type:'text',text:'已修正鞋底朝向。'}]}
+  const tool={role:'assistant',content:[{type:'tool-call',name:'app_factory',arguments:'internal'}]}
+  const continuation=messages=>previousFactoryGoalReply([...messages,current],current)
+  expect(continuation([prior,shown,tool])).toBe('已修正鞋底朝向。')
+  expect(continuation([prior,tool])).toBeUndefined()
+  expect(continuation([shown])).toBeUndefined()
+  for(const boundary of [{kind:'user'},{...prior.source,goalId:'other'},{...prior.source,revision:2},{...prior.source,round:2}]) {
+    expect(continuation([prior,shown,{role:'user',source:boundary},shown])).toBeUndefined()
+  }
+  const priorActivation={role:'user',source:{...prior.source,revision:1}}
+  const changes=['pause','resume'].map((operation,i)=>({type:'goal/change',data:{operation,goal:{id:'goal-a',revision:i+2}}}))
+  expect(previousFactoryGoalReply([priorActivation,shown,current],current,changes)).toBe('已修正鞋底朝向。')
+  changes[0].data.operation='update'
+  expect(previousFactoryGoalReply([priorActivation,shown,current],current,changes)).toBeUndefined()
+})
 
 function scenario({unbound=false}={}) {
   const hooks={}, routes={}, names=['app_factory','get_goal','update_goal','create_goal','bash']
