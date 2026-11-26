@@ -615,6 +615,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     agent.releaseInactive()
     profile=getFactoryProfile()
     host.open('app-factory',appId)
+    if(appId && chatScope!==appId)setChatScope()
     if(!appId && create){startNewApp();return}
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
     if(!appId){change('home');return}
@@ -667,7 +668,13 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     const request=(event as CustomEvent<{appId?: string; create?: boolean}>).detail
     void open(request?.appId,request?.create).catch(report)
   }
-  const deactivate=()=>{if(host.current()?.surface!=='app-factory'){epoch++;clearWorkspace();project=undefined;view='home';delete doc.body.dataset.appFactoryAppId;delete doc.body.dataset.appFactoryProject;chatScope=undefined}}
+  const deactivate=()=>{
+    if(host.current()?.surface==='app-factory')return
+    epoch++;clearWorkspace();project=undefined;view='home'
+    delete doc.body.dataset.appFactoryAppId;delete doc.body.dataset.appFactoryProject
+    chatScope=undefined
+    agent.releaseInactive()
+  }
   const identity=()=>{if(profile!==getFactoryProfile()){host.close('app-factory');profile=getFactoryProfile()}}
   win.addEventListener('odyssey:open-app-factory',activate)
   win.addEventListener(factoryCatalogChanged,identity)
@@ -676,9 +683,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     conversations, bindConversation,
     async prepare(sessionId:string,prompt:string){
       if(!active())throw Error('请先打开应用工厂。')
-      if(view==='directory')throw Error('请先打开要继续对话的项目。')
       let saved:Promise<unknown>|undefined
-      if(view==='home'){
+      if(view==='home' || view==='directory'){
         const p=project??blank('未命名应用')
         change('board',p,true);saved=persist(p)
       }
