@@ -11,28 +11,200 @@
         "schemaVersion": 1,
         "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "4ca5b6644b17d5d057cc2a62dca74aa3c87dbb0a",
-        "tipCommit": "d83a21f571402fba72a8bd0da9c25f74fddd633e",
+        "baseCommit": "d83a21f571402fba72a8bd0da9c25f74fddd633e",
+        "tipCommit": "5b96fef5ec77d5fd05c99b03ab833ced07ed92b2",
         "commits": [
           {
-            "commit": "546fb22f0aacaa4908dede7e17d784ef2c15afe4",
+            "commit": "da55da0e0b82d727041b6f93b5b997d4a8c35e93",
             "parents": [
-              "4ca5b6644b17d5d057cc2a62dca74aa3c87dbb0a"
+              "d83a21f571402fba72a8bd0da9c25f74fddd633e"
             ],
-            "subject": "修复原型元素拖动回弹和画框内部框选失效"
+            "subject": "按完整描述即时生成清晰的应用图标并保留专用生图重绘"
           },
           {
-            "commit": "d83a21f571402fba72a8bd0da9c25f74fddd633e",
+            "commit": "31398b29ed9161d7f2b1c8fce2ce8daba888d0d0",
             "parents": [
-              "546fb22f0aacaa4908dede7e17d784ef2c15afe4"
+              "da55da0e0b82d727041b6f93b5b997d4a8c35e93"
             ],
-            "subject": "移除应用项目切换菜单中的项目对话选项"
+            "subject": "应用工厂预览复用演示标注并定位沙箱中的界面和画布"
+          },
+          {
+            "commit": "1e6a8d9e1ba0dca15d9ff781c8edf73704de4916",
+            "parents": [
+              "31398b29ed9161d7f2b1c8fce2ce8daba888d0d0"
+            ],
+            "subject": "将应用预览标记和备注从原生输入框定向交给应用代理"
+          },
+          {
+            "commit": "f5924adf2a3eadfb3107a4336a2be3669ea04f44",
+            "parents": [
+              "1e6a8d9e1ba0dca15d9ff781c8edf73704de4916"
+            ],
+            "subject": "贯通真实预览点选、原生输入与同名按钮定向修改验证"
+          },
+          {
+            "commit": "1341c491178c3dbbb017a52c390a64ec1350080b",
+            "parents": [
+              "f5924adf2a3eadfb3107a4336a2be3669ea04f44"
+            ],
+            "subject": "为原型和预览视图切换添加连续滑块过渡"
+          },
+          {
+            "commit": "15e6e4225b225ff8eee07580b0b778ca4e20eb6a",
+            "parents": [
+              "1341c491178c3dbbb017a52c390a64ec1350080b"
+            ],
+            "subject": "让预览标注随实际页面导航重新绑定并恢复正确位置"
+          },
+          {
+            "commit": "fffefdfe36a609088763b9c628ba942668e782ce",
+            "parents": [
+              "15e6e4225b225ff8eee07580b0b778ca4e20eb6a"
+            ],
+            "subject": "按账户、项目、会话和预览版本保存应用标记备注"
+          },
+          {
+            "commit": "8c260343ac3093b0483fbbe3791292a2f465eaa4",
+            "parents": [
+              "fffefdfe36a609088763b9c628ba942668e782ce"
+            ],
+            "subject": "保留发送失败时的原预览评论和焦点状态"
+          },
+          {
+            "commit": "979f3eec2af8945f5a80754cf1a1fc949b9bc4fb",
+            "parents": [
+              "8c260343ac3093b0483fbbe3791292a2f465eaa4"
+            ],
+            "subject": "保留部署应用的原构建并支持按预览标记修改文案和样式"
+          },
+          {
+            "commit": "5b96fef5ec77d5fd05c99b03ab833ced07ed92b2",
+            "parents": [
+              "979f3eec2af8945f5a80754cf1a1fc949b9bc4fb"
+            ],
+            "subject": "在独立预览中验证生成的应用以保留用户业务数据"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/preload/app-factory/board.ts"
+            "path": "packages/dsh-research-task-runtime/app-factory-icon.js"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/app-factory-marks.d.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/app-factory-marks.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/app-factory.js"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/app-factory-preview-marks.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/browser-app-native.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/figma-inline-references-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/image-factory-native.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/pptx-annotation-input.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/pptx-annotation-native.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/pptx-annotation-ranges.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/pptx-annotation-viewer.d.mts"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/pptx-annotation-viewer.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/spreadsheet-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-bundles.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/app-factory-preview-marks.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-projects.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/agent.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/bundle-edits.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/described-icon.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/editor-tabs.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/icon-library.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/preview-frame.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/preview-mark-frame.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/preview-mark-inspector.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/preview-marks.css"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/preview-marks.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/publish-dialog.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/runtime.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.css"
           },
           {
             "status": "M",
@@ -40,11 +212,67 @@
           },
           {
             "status": "M",
-            "path": "test/app-factory-board-browser.test.ts"
+            "path": "src/preload/figma-inline-references.css"
           },
           {
             "status": "M",
-            "path": "test/app-factory-editor-menus-browser.test.ts"
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/app-factory-bundle.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/app-factory-preview-marks.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-agent.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-bundle-electron.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/app-factory-bundle-mark-edits-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-editor-topbar-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/app-factory-preview-mark-composer-browser.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/app-factory-preview-mark-storage.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/app-factory-preview-marks-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-publish-dialog.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-workspace-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/app-factory-bundle-electron.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/pptx-annotation-input.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/pptx-annotation-install.test.js"
           }
         ],
         "checks": [
@@ -55,13 +283,14 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-editor-menus-browser.test.ts"
+              "test/app-factory-editor-topbar-browser.test.ts",
+              "test/app-factory-publish-dialog.test.ts",
+              "test/app-factory-agent.test.js"
             ],
             "outcome": "passed",
-            "summary": "浏览器覆盖捕获转移、元素拖放持久化、画框中的框选和项目切换菜单。",
-            "verifiedCommit": "d83a21f571402fba72a8bd0da9c25f74fddd633e",
-            "completedAt": "2026-11-26T08:55:39.284318Z",
+            "summary": "图标、滑动顶栏与工具协议检查通过。",
+            "verifiedCommit": "5b96fef5ec77d5fd05c99b03ab833ced07ed92b2",
+            "completedAt": "2026-11-26T10:08:19.419078Z",
             "timeoutMs": 240000
           },
           {
@@ -71,14 +300,33 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/resident-conversations.test.js",
-              "test/app-factory-conversations.test.ts",
-              "test/app-factory-project-directory-browser.test.ts"
+              "test/app-factory-preview-marks-browser.test.ts",
+              "test/app-factory-preview-mark-composer-browser.test.js",
+              "test/app-factory-preview-mark-storage.test.ts",
+              "test/app-factory-bundle-electron.test.ts",
+              "test/app-factory-bundle-mark-edits-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "验证切换关联会话及各项目入口。",
-            "verifiedCommit": "d83a21f571402fba72a8bd0da9c25f74fddd633e",
-            "completedAt": "2026-11-26T08:55:41.607445Z",
+            "summary": "预览标记、右侧输入框、存储和离线部署的点选修改检查通过。",
+            "verifiedCommit": "5b96fef5ec77d5fd05c99b03ab833ced07ed92b2",
+            "completedAt": "2026-11-26T10:08:26.774609Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers",
+              "2",
+              "test/app-factory-workspace-browser.test.ts",
+              "test/app-factory-storage-browser.test.ts",
+              "test/app-factory-bundles.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "用户操作持久化、独立验证副本与项目文件检查通过。",
+            "verifiedCommit": "5b96fef5ec77d5fd05c99b03ab833ced07ed92b2",
+            "completedAt": "2026-11-26T10:08:28.939569Z",
             "timeoutMs": 240000
           },
           {
@@ -88,15 +336,15 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "TypeScript 检查通过。",
-            "verifiedCommit": "d83a21f571402fba72a8bd0da9c25f74fddd633e",
-            "completedAt": "2026-11-26T08:55:54.983322Z",
+            "summary": "项目类型检查通过。",
+            "verifiedCommit": "5b96fef5ec77d5fd05c99b03ab833ced07ed92b2",
+            "completedAt": "2026-11-26T10:08:40.760096Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 实际鼠标回归验证捕获转移后跨画布松手仍保留坐标、重新加载和双向框选即时高亮，已验证项目切换菜单和会话关联入口。"
+          "summary": "真实浏览器验证快速切换共享滑块、图标尺寸与响应时间、点选框选进入原生输入框并精确修改同名控件、已部署项目标注与验证副本。原账户从画板生成器材借还应用并核实登记、归还、筛选与持久化。"
         },
         "acceptanceCriteria": [
           "进入工厂立即新建并选中新应用会话，首条消息前原生工作区可选，首条消息复用同一会话。",
@@ -109,57 +357,16 @@
           "切换应用项目时同步选中所属工作区的最近会话；新项目创建、项目内切换及没有可见历史时，新会话和右侧对话一致。",
           "画框位于前景控件之下；选中、拖动、缩放及重新打开历史原型均维持画框顺序。",
           "项目切换菜单移除“项目对话”，选择已有项目可继续恢复其原有会话。",
-          "拖动释放后坐标可持久化，鼠标捕获转移时也能完成编辑。已选画框内部可以开始框选并实时看到命中对象。"
+          "拖动释放后坐标可持久化，鼠标捕获转移时也能完成编辑。已选画框内部可以开始框选并实时看到命中对象。",
+          "常见完整图标题材即时呈现，自定义描述继续走专用生图服务。",
+          "应用预览复用 PPT 点选、框选、评论与右侧原生引用。",
+          "原型和预览的选中底板连续滑动，快速反向时保持当前位置。",
+          "生成后操作验证保护作者的真实业务数据。"
         ],
         "risks": [
           "单次服务仍有输出限制。接续仍无草稿进展时停止，允许用户调整请求。"
         ],
-        "generatedAt": "2026-11-26T08:55:54.983354Z"
-      },
-      "merged": {
-        "mergeCommit": "e0469318a02ada7a06856fa81f118cfed7b386be",
-        "verificationCommit": "e0469318a02ada7a06856fa81f118cfed7b386be",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "e0469318a02ada7a06856fa81f118cfed7b386be",
-            "completedAt": "2026-11-26T08:56:00.836Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "e0469318a02ada7a06856fa81f118cfed7b386be",
-            "completedAt": "2026-11-26T08:56:00.836Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-26T08:56:00.836Z"
+        "generatedAt": "2026-11-26T10:08:40.760132Z"
       }
     }
   ],
