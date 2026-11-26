@@ -11,105 +11,69 @@
         "schemaVersion": 1,
         "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "b8032272d0437cbd24d580f6910862e7d336e3e0",
-        "tipCommit": "bb09c83be1760cb42cdf4a60de3559011c7c7dd1",
+        "baseCommit": "bb09c83be1760cb42cdf4a60de3559011c7c7dd1",
+        "tipCommit": "38f9bb748e406c63eb6d7e7d05bccda2410c6a3d",
         "commits": [
           {
-            "commit": "a31a3c96ad477717ec2f92cd1c03dc9d52ff7dae",
+            "commit": "38f9bb748e406c63eb6d7e7d05bccda2410c6a3d",
             "parents": [
-              "b8032272d0437cbd24d580f6910862e7d336e3e0"
+              "bb09c83be1760cb42cdf4a60de3559011c7c7dd1"
             ],
-            "subject": "缩小应用生成源码字号并以灰阶流光显示"
-          },
-          {
-            "commit": "1898d5f0f72fa9203ae6a51aa563cbd6af7a28d5",
-            "parents": [
-              "a31a3c96ad477717ec2f92cd1c03dc9d52ff7dae"
-            ],
-            "subject": "将创建新应用欢迎页的入口命名为绘制参考原型"
-          },
-          {
-            "commit": "042d8cbb79d320262e98451119d978bba3d5ba05",
-            "parents": [
-              "1898d5f0f72fa9203ae6a51aa563cbd6af7a28d5"
-            ],
-            "subject": "为浏览器和知识库的空对话添加可编辑快捷用例"
-          },
-          {
-            "commit": "081aee8aa183a32a42b3d3b018e5dc196c93ee85",
-            "parents": [
-              "042d8cbb79d320262e98451119d978bba3d5ba05"
-            ],
-            "subject": "修复探索页快速开始的会话跳转与研究看板定位"
-          },
-          {
-            "commit": "bb09c83be1760cb42cdf4a60de3559011c7c7dd1",
-            "parents": [
-              "081aee8aa183a32a42b3d3b018e5dc196c93ee85"
-            ],
-            "subject": "让首次打开浏览器工作区的回归验证覆盖新欢迎页入口"
+            "subject": "按模型能力提高会话和应用生成输出上限并适配剩余额度"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "scripts/lib/resident-conversation-client.mjs"
+            "path": "packages/dsh-research-task-runtime/app-factory.js"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/chat-output-budget.js"
           },
           {
             "status": "M",
-            "path": "scripts/lib/spreadsheet-client.mjs"
+            "path": "packages/dsh-research-task-runtime/hosted-ai.js"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/direct-output-budget.mjs"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/generation.css"
+            "path": "scripts/lib/profile-runtime-patches.mjs"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/generation.ts"
+            "path": "scripts/patch-web-frontend-loading.mjs"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/workspace.ts"
+            "path": "scripts/test-hosted-ai-worker.mjs"
           },
           {
             "status": "M",
-            "path": "src/preload/home-operations-navigation.ts"
+            "path": "services/accounts/ai-quota.js"
           },
           {
             "status": "M",
-            "path": "src/preload/spreadsheet/view.css"
+            "path": "services/hosted-ai/ark-catalog.js"
           },
           {
             "status": "M",
-            "path": "test/app-factory-editor-topbar-browser.test.ts"
+            "path": "services/hosted-ai/worker.js"
+          },
+          {
+            "status": "A",
+            "path": "test/chat-output-budget.test.js"
           },
           {
             "status": "M",
-            "path": "test/app-factory-generation-browser.test.ts"
+            "path": "test/profile-runtime-patches.test.js"
           },
           {
             "status": "M",
-            "path": "test/app-factory-resident-status-browser.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-workspace-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/fixtures/app-factory-resident-status.jsx"
-          },
-          {
-            "status": "M",
-            "path": "test/fixtures/pending-conversation-browser.tsx"
-          },
-          {
-            "status": "M",
-            "path": "test/home-operations-navigation.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/pending-conversation-rendered.test.js"
+            "path": "test/workbench-output-limit.test.js"
           }
         ],
         "checks": [
@@ -120,49 +84,40 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/home-operations-actions.test.ts",
-              "test/home-operations-navigation.test.ts",
-              "test/app-factory-generation-browser.test.ts",
-              "test/app-factory-generation-stream.test.js",
-              "test/app-factory-editor-topbar-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts"
+              "test/chat-output-budget.test.js",
+              "test/profile-runtime-patches.test.js",
+              "test/workbench-output-limit.test.js",
+              "test/hosted-ark-runtime.test.js",
+              "test/hosted-quota-notice.test.js",
+              "test/hosted-chat-stream-tail.test.js",
+              "test/app-factory-generation-stream.test.js"
             ],
             "outcome": "passed",
-            "summary": "探索快捷入口目标会话、技能草稿、画板入口和灰阶流光。",
-            "verifiedCommit": "bb09c83be1760cb42cdf4a60de3559011c7c7dd1",
-            "completedAt": "2026-11-26T14:49:32.078070Z",
+            "summary": "普通对话、应用生成及原生直连出站上限、短任务、上下文和断线语义。",
+            "verifiedCommit": "38f9bb748e406c63eb6d7e7d05bccda2410c6a3d",
+            "completedAt": "2026-11-26T15:27:31.214556Z",
             "timeoutMs": 240000
           },
           {
             "argv": [
               "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "--maxWorkers",
-              "2",
-              "test/resident-conversations.test.js",
-              "test/app-factory-resident-status-browser.test.js",
-              "test/workspace-mode-welcome.test.js"
+              "scripts/test-hosted-ai-worker.mjs"
             ],
             "outcome": "passed",
-            "summary": "知识库和浏览器欢迎页、原生会话状态、历史显示与滚动。",
-            "verifiedCommit": "bb09c83be1760cb42cdf4a60de3559011c7c7dd1",
-            "completedAt": "2026-11-26T14:49:44.570768Z",
+            "summary": "真实 workerd 和 D1 核验 11 型号、共享及个人可用限额、并发预留及超限处理。",
+            "verifiedCommit": "38f9bb748e406c63eb6d7e7d05bccda2410c6a3d",
+            "completedAt": "2026-11-26T15:27:34.248187Z",
             "timeoutMs": 240000
           },
           {
             "argv": [
               "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/pending-conversation-rendered.test.js",
-              "-t",
-              "welcome|history|draft|switch"
+              "scripts/test-hosted-chat-resume.mjs"
             ],
             "outcome": "passed",
-            "summary": "待建立会话实际组件的快捷用例、草稿和页面切换。",
-            "verifiedCommit": "bb09c83be1760cb42cdf4a60de3559011c7c7dd1",
-            "completedAt": "2026-11-26T14:50:09.388694Z",
+            "summary": "Durable Object 保存流、续传和唯一结算。",
+            "verifiedCommit": "38f9bb748e406c63eb6d7e7d05bccda2410c6a3d",
+            "completedAt": "2026-11-26T15:27:35.295407Z",
             "timeoutMs": 240000
           },
           {
@@ -173,14 +128,14 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查。",
-            "verifiedCommit": "bb09c83be1760cb42cdf4a60de3559011c7c7dd1",
-            "completedAt": "2026-11-26T14:50:21.449648Z",
+            "verifiedCommit": "38f9bb748e406c63eb6d7e7d05bccda2410c6a3d",
+            "completedAt": "2026-11-26T15:27:48.595981Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器及知识库六个提示词在实际右侧组件中完成点击和编辑，验证了已有历史与切换会话。确认生成源码在真实浏览器浅深主题中使用动态灰阶并尊重减少动态效果。签名客户端复现了探索卡片在创建新应用内停留的问题，修复通过会话导航和草稿定向回归。"
+          "summary": "已在真实桌面模型配置的方舟端点用短答验证 Kimi 1,010,000 和 DeepSeek 384,000 输出上限均获 200/stop。真实客户端模型适配器连接本地 workerd 和 D1，完整接收模拟上游 40,000 token 流并只结算一次。已有签名客户端完成探索三项、浏览器及知识库六个用例和创建应用交互验证。"
         },
         "acceptanceCriteria": [
           "进入工厂立即新建并选中新应用会话，首条消息前原生工作区可选，首条消息复用同一会话。",
@@ -211,57 +166,14 @@
           "在原生插槽 DOM 中欢迎区静止且加载提示居中。创建加号采用 2.5 的中等线宽。",
           "知识库、浏览器右侧空对话各显示三个可编辑快捷用例，原有会话正确加载。",
           "探索页制作演示文稿、制作研究报告使用对话首页，有效保留主题选择；创建研究看板打开对应看板。",
-          "新应用首页显示绘制参考原型，生成源码使用较小灰色等宽字和尊重减少动态效果的流光。"
+          "新应用首页显示绘制参考原型，生成源码使用较小灰色等宽字和尊重减少动态效果的流光。",
+          "套餐及官方直连对话、创建应用和多轮历史按所选型号及剩余上下文确定单次输出上限。",
+          "额度较低时兼容按可用余额缩减，保留显式小上限、旧网关和同一请求断线续传语义。"
         ],
         "risks": [
           "单次服务仍有输出限制。接续仍无草稿进展时停止，允许用户调整请求。"
         ],
-        "generatedAt": "2026-11-26T14:50:21.449685Z"
-      },
-      "merged": {
-        "mergeCommit": "8750c3e8a7795cb7e6d940ebcda33e5225cd9f8f",
-        "verificationCommit": "8750c3e8a7795cb7e6d940ebcda33e5225cd9f8f",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "8750c3e8a7795cb7e6d940ebcda33e5225cd9f8f",
-            "completedAt": "2026-11-26T14:50:29.198Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "8750c3e8a7795cb7e6d940ebcda33e5225cd9f8f",
-            "completedAt": "2026-11-26T14:50:29.198Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-26T14:50:29.198Z"
+        "generatedAt": "2026-11-26T15:27:48.596028Z"
       }
     }
   ],
