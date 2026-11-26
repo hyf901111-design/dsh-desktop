@@ -11,36 +11,32 @@
         "schemaVersion": 1,
         "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "84e953734daa330e65917d622bffe852961da9f9",
-        "tipCommit": "4ca5b6644b17d5d057cc2a62dca74aa3c87dbb0a",
+        "baseCommit": "4ca5b6644b17d5d057cc2a62dca74aa3c87dbb0a",
+        "tipCommit": "d83a21f571402fba72a8bd0da9c25f74fddd633e",
         "commits": [
           {
-            "commit": "d2919b3aed512b8ecb71e1723b603c769816e7bf",
+            "commit": "546fb22f0aacaa4908dede7e17d784ef2c15afe4",
             "parents": [
-              "84e953734daa330e65917d622bffe852961da9f9"
+              "4ca5b6644b17d5d057cc2a62dca74aa3c87dbb0a"
             ],
-            "subject": "将原型画框固定在内容底层并统一旧画板的图层顺序"
+            "subject": "修复原型元素拖动回弹和画框内部框选失效"
           },
           {
-            "commit": "4ca5b6644b17d5d057cc2a62dca74aa3c87dbb0a",
+            "commit": "d83a21f571402fba72a8bd0da9c25f74fddd633e",
             "parents": [
-              "d2919b3aed512b8ecb71e1723b603c769816e7bf"
+              "546fb22f0aacaa4908dede7e17d784ef2c15afe4"
             ],
-            "subject": "切换应用项目时同步选中所属工作区和原生对话"
+            "subject": "移除应用项目切换菜单中的项目对话选项"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "scripts/lib/resident-conversations.mjs"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/board-selection.ts"
-          },
-          {
-            "status": "M",
             "path": "src/preload/app-factory/board.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
           },
           {
             "status": "M",
@@ -48,7 +44,7 @@
           },
           {
             "status": "M",
-            "path": "test/resident-conversations.test.js"
+            "path": "test/app-factory-editor-menus-browser.test.ts"
           }
         ],
         "checks": [
@@ -59,14 +55,13 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/resident-conversations.test.js",
-              "test/app-factory-conversations.test.ts",
-              "test/sidebar-session-recency.test.ts"
+              "test/app-factory-board-browser.test.ts",
+              "test/app-factory-editor-menus-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "验证跨工作区恢复原生当前会话、项目内历史与新对话、快速切换和已归档关联。",
-            "verifiedCommit": "4ca5b6644b17d5d057cc2a62dca74aa3c87dbb0a",
-            "completedAt": "2026-11-26T08:23:29.361586Z",
+            "summary": "浏览器覆盖捕获转移、元素拖放持久化、画框中的框选和项目切换菜单。",
+            "verifiedCommit": "d83a21f571402fba72a8bd0da9c25f74fddd633e",
+            "completedAt": "2026-11-26T08:55:39.284318Z",
             "timeoutMs": 240000
           },
           {
@@ -76,15 +71,14 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-project-directory-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/app-factory-workspace-picker-browser.test.js"
+              "test/resident-conversations.test.js",
+              "test/app-factory-conversations.test.ts",
+              "test/app-factory-project-directory-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "用 Chromium 的真实鼠标命中验证历史和新画框底层、拖移缩放、撤销重做、项目入口与工作区选择栏。",
-            "verifiedCommit": "4ca5b6644b17d5d057cc2a62dca74aa3c87dbb0a",
-            "completedAt": "2026-11-26T08:23:35.595207Z",
+            "summary": "验证切换关联会话及各项目入口。",
+            "verifiedCommit": "d83a21f571402fba72a8bd0da9c25f74fddd633e",
+            "completedAt": "2026-11-26T08:55:41.607445Z",
             "timeoutMs": 240000
           },
           {
@@ -94,15 +88,15 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "TypeScript 类型检查通过。",
-            "verifiedCommit": "4ca5b6644b17d5d057cc2a62dca74aa3c87dbb0a",
-            "completedAt": "2026-11-26T08:23:48.494432Z",
+            "summary": "TypeScript 检查通过。",
+            "verifiedCommit": "d83a21f571402fba72a8bd0da9c25f74fddd633e",
+            "completedAt": "2026-11-26T08:55:54.983322Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "原型浏览器测试验证实际重叠命中、绘制中、拖动和缩放、旧画板恢复及撤销重做；原生会话路由和项目目录测试验证跨工作区历史选择。"
+          "summary": "Chromium 实际鼠标回归验证捕获转移后跨画布松手仍保留坐标、重新加载和双向框选即时高亮，已验证项目切换菜单和会话关联入口。"
         },
         "acceptanceCriteria": [
           "进入工厂立即新建并选中新应用会话，首条消息前原生工作区可选，首条消息复用同一会话。",
@@ -113,57 +107,14 @@
           "套餐 Flash 仅在原应用续写步骤采用较大输出预算，之后恢复会话默认值并尊重手动选定的额度。",
           "工作区新应用收到首条用户提示后更新原会话标题，恢复旧占位名，保留手动标题。",
           "切换应用项目时同步选中所属工作区的最近会话；新项目创建、项目内切换及没有可见历史时，新会话和右侧对话一致。",
-          "画框位于前景控件之下；选中、拖动、缩放及重新打开历史原型均维持画框顺序。"
+          "画框位于前景控件之下；选中、拖动、缩放及重新打开历史原型均维持画框顺序。",
+          "项目切换菜单移除“项目对话”，选择已有项目可继续恢复其原有会话。",
+          "拖动释放后坐标可持久化，鼠标捕获转移时也能完成编辑。已选画框内部可以开始框选并实时看到命中对象。"
         ],
         "risks": [
           "单次服务仍有输出限制。接续仍无草稿进展时停止，允许用户调整请求。"
         ],
-        "generatedAt": "2026-11-26T08:23:48.494476Z"
-      },
-      "merged": {
-        "mergeCommit": "f90efb880c6ed4a7560efd67a309a7b497e77631",
-        "verificationCommit": "f90efb880c6ed4a7560efd67a309a7b497e77631",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "f90efb880c6ed4a7560efd67a309a7b497e77631",
-            "completedAt": "2026-11-26T08:23:55.010Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "f90efb880c6ed4a7560efd67a309a7b497e77631",
-            "completedAt": "2026-11-26T08:23:55.010Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-26T08:23:55.010Z"
+        "generatedAt": "2026-11-26T08:55:54.983354Z"
       }
     }
   ],
