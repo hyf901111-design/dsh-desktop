@@ -11,25 +11,33 @@
         "schemaVersion": 1,
         "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "5b96fef5ec77d5fd05c99b03ab833ced07ed92b2",
-        "tipCommit": "e135c8cf2ff913fd7a5db52f83b293b83c31a195",
+        "baseCommit": "e135c8cf2ff913fd7a5db52f83b293b83c31a195",
+        "tipCommit": "1dab205a5ef30e30a56400a9a17e922d509f1971",
         "commits": [
           {
-            "commit": "e135c8cf2ff913fd7a5db52f83b293b83c31a195",
+            "commit": "1dab205a5ef30e30a56400a9a17e922d509f1971",
             "parents": [
-              "5b96fef5ec77d5fd05c99b03ab833ced07ed92b2"
+              "e135c8cf2ff913fd7a5db52f83b293b83c31a195"
             ],
-            "subject": "为套餐模型首次生成应用预留完整输出空间并精简首版"
+            "subject": "按预览标记精确更新控件文案并保留其他提示"
           }
         ],
         "files": [
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/app-factory-mark-source.js"
+          },
           {
             "status": "M",
             "path": "packages/dsh-research-task-runtime/app-factory.js"
           },
           {
             "status": "M",
-            "path": "test/workbench-output-limit.test.js"
+            "path": "test/app-factory-agent.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-preview-mark-composer-browser.test.js"
           }
         ],
         "checks": [
@@ -40,13 +48,13 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/workbench-output-limit.test.js",
-              "test/app-factory-agent.test.js"
+              "test/app-factory-agent.test.js",
+              "test/workbench-output-limit.test.js"
             ],
             "outcome": "passed",
-            "summary": "真实代理循环首份源码预算、同轮续写和普通请求回退。",
-            "verifiedCommit": "e135c8cf2ff913fd7a5db52f83b293b83c31a195",
-            "completedAt": "2026-11-26T10:37:24.190509Z",
+            "summary": "单页标记源码的精确替换、重复编辑和真实配置。",
+            "verifiedCommit": "1dab205a5ef30e30a56400a9a17e922d509f1971",
+            "completedAt": "2026-11-26T10:51:27.464108Z",
             "timeoutMs": 240000
           },
           {
@@ -56,13 +64,13 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/app-factory-generation-browser.test.ts"
+              "test/app-factory-preview-mark-composer-browser.test.js",
+              "test/app-factory-bundle-mark-edits-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "首版保存、验证副本和生成状态回归。",
-            "verifiedCommit": "e135c8cf2ff913fd7a5db52f83b293b83c31a195",
-            "completedAt": "2026-11-26T10:37:28.019147Z",
+            "summary": "点选同名元素、输入框引用、部署页面标记编辑。",
+            "verifiedCommit": "1dab205a5ef30e30a56400a9a17e922d509f1971",
+            "completedAt": "2026-11-26T10:51:35.678724Z",
             "timeoutMs": 240000
           },
           {
@@ -73,14 +81,14 @@
             ],
             "outcome": "passed",
             "summary": "类型检查通过。",
-            "verifiedCommit": "e135c8cf2ff913fd7a5db52f83b293b83c31a195",
-            "completedAt": "2026-11-26T10:37:40.956398Z",
+            "verifiedCommit": "1dab205a5ef30e30a56400a9a17e922d509f1971",
+            "completedAt": "2026-11-26T10:51:48.446338Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "签名客户端已验证两处标记同时定向修改、CSV 解析与数据持久化。在真实输出触顶的会话中确认仅一条用户消息且自动续写；使用实际代理循环聚焦回归验证首份源码预算、恢复默认及保留显式配置。"
+          "summary": "浏览器点选两个同名按钮中的一个，经右侧原生引用修改对应元素并重新打开。运行时验证复选框关联文字、图标子节点、同名按钮及脚本中的成功与空状态提示，未引用部分逐字节一致。"
         },
         "acceptanceCriteria": [
           "进入工厂立即新建并选中新应用会话，首条消息前原生工作区可选，首条消息复用同一会话。",
@@ -98,57 +106,13 @@
           "应用预览复用 PPT 点选、框选、评论与右侧原生引用。",
           "原型和预览的选中底板连续滑动，快速反向时保持当前位置。",
           "生成后操作验证保护作者的真实业务数据。",
-          "套餐 DeepSeek Flash 在有待生成的首份应用源码时可直接使用 32768 输出预算，已保存后的普通步骤恢复默认，用户显式设置优先。"
+          "套餐 DeepSeek Flash 在有待生成的首份应用源码时可直接使用 32768 输出预算，已保存后的普通步骤恢复默认，用户显式设置优先。",
+          "原生预览中的静态控件文案按用户提交的点或框的 DOM 位置精确修改；重复文字、原脚本和其他提示保留原样。"
         ],
         "risks": [
           "单次服务仍有输出限制。接续仍无草稿进展时停止，允许用户调整请求。"
         ],
-        "generatedAt": "2026-11-26T10:37:40.956431Z"
-      },
-      "merged": {
-        "mergeCommit": "f658396beb957bf8ac5e5ec45406471963b9df6d",
-        "verificationCommit": "f658396beb957bf8ac5e5ec45406471963b9df6d",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "f658396beb957bf8ac5e5ec45406471963b9df6d",
-            "completedAt": "2026-11-26T10:37:46.720Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "f658396beb957bf8ac5e5ec45406471963b9df6d",
-            "completedAt": "2026-11-26T10:37:46.720Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-26T10:37:46.720Z"
+        "generatedAt": "2026-11-26T10:51:48.446382Z"
       }
     }
   ],
