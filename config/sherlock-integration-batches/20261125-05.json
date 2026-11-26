@@ -11,68 +11,44 @@
         "schemaVersion": 1,
         "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "5a862f4e9ca58cb622b1db62cca13fa94bf69071",
-        "tipCommit": "84e953734daa330e65917d622bffe852961da9f9",
+        "baseCommit": "84e953734daa330e65917d622bffe852961da9f9",
+        "tipCommit": "4ca5b6644b17d5d057cc2a62dca74aa3c87dbb0a",
         "commits": [
           {
-            "commit": "6abd0c5c2c967437a4a18ff26c171d3869b5f778",
+            "commit": "d2919b3aed512b8ecb71e1723b603c769816e7bf",
             "parents": [
-              "5a862f4e9ca58cb622b1db62cca13fa94bf69071"
+              "84e953734daa330e65917d622bffe852961da9f9"
             ],
-            "subject": "为套餐模型自动接续应用的单次请求扩展输出预算"
+            "subject": "将原型画框固定在内容底层并统一旧画板的图层顺序"
           },
           {
-            "commit": "84e953734daa330e65917d622bffe852961da9f9",
+            "commit": "4ca5b6644b17d5d057cc2a62dca74aa3c87dbb0a",
             "parents": [
-              "6abd0c5c2c967437a4a18ff26c171d3869b5f778"
+              "d2919b3aed512b8ecb71e1723b603c769816e7bf"
             ],
-            "subject": "首条提示词发送后自动命名应用会话并恢复历史占位标题"
+            "subject": "切换应用项目时同步选中所属工作区和原生对话"
           }
         ],
         "files": [
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/app-factory.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/hosted-ai.js"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/first-response-effort.mjs"
-          },
           {
             "status": "M",
             "path": "scripts/lib/resident-conversations.mjs"
           },
           {
             "status": "M",
-            "path": "scripts/lib/session-title-subject.mjs"
+            "path": "src/preload/app-factory/board-selection.ts"
           },
           {
             "status": "M",
-            "path": "scripts/patch-web-frontend-loading.mjs"
+            "path": "src/preload/app-factory/board.ts"
           },
           {
             "status": "M",
-            "path": "test/app-factory-agent.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-workspace-browser.test.ts"
+            "path": "test/app-factory-board-browser.test.ts"
           },
           {
             "status": "M",
             "path": "test/resident-conversations.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/session-title-subject.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/workbench-output-limit.test.js"
           }
         ],
         "checks": [
@@ -83,19 +59,14 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/workbench-output-limit.test.js",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-generation-stream.test.js",
-              "test/hosted-ark-runtime.test.js",
-              "test/task-opening-sdk-recovery.test.js",
-              "test/conversation-first-response-effort.test.js",
-              "test/session-title-subject.test.js",
-              "test/resident-conversations.test.js"
+              "test/resident-conversations.test.js",
+              "test/app-factory-conversations.test.ts",
+              "test/sidebar-session-recency.test.ts"
             ],
             "outcome": "passed",
-            "summary": "验证按步恢复输出预算、显式用户限制、旧 SDK 升级兼容、执行回执及单轮续写。 验证首条提示词命名、旧会话恢复和手动改名。",
-            "verifiedCommit": "84e953734daa330e65917d622bffe852961da9f9",
-            "completedAt": "2026-11-26T07:48:02.446489Z",
+            "summary": "验证跨工作区恢复原生当前会话、项目内历史与新对话、快速切换和已归档关联。",
+            "verifiedCommit": "4ca5b6644b17d5d057cc2a62dca74aa3c87dbb0a",
+            "completedAt": "2026-11-26T08:23:29.361586Z",
             "timeoutMs": 240000
           },
           {
@@ -105,14 +76,15 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/app-factory-generation-browser.test.ts",
+              "test/app-factory-board-browser.test.ts",
+              "test/app-factory-project-directory-browser.test.ts",
               "test/app-factory-workspace-browser.test.ts",
-              "test/app-factory-editor-topbar-browser.test.ts"
+              "test/app-factory-workspace-picker-browser.test.js"
             ],
             "outcome": "passed",
-            "summary": "验证原会话的继续状态、生成界面、草稿保存与可用预览。",
-            "verifiedCommit": "84e953734daa330e65917d622bffe852961da9f9",
-            "completedAt": "2026-11-26T07:48:06.778337Z",
+            "summary": "用 Chromium 的真实鼠标命中验证历史和新画框底层、拖移缩放、撤销重做、项目入口与工作区选择栏。",
+            "verifiedCommit": "4ca5b6644b17d5d057cc2a62dca74aa3c87dbb0a",
+            "completedAt": "2026-11-26T08:23:35.595207Z",
             "timeoutMs": 240000
           },
           {
@@ -122,15 +94,15 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "TypeScript 项目检查通过。",
-            "verifiedCommit": "84e953734daa330e65917d622bffe852961da9f9",
-            "completedAt": "2026-11-26T07:48:19.215873Z",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "4ca5b6644b17d5d057cc2a62dca74aa3c87dbb0a",
+            "completedAt": "2026-11-26T08:23:48.494432Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "真实执行循环复测套餐默认输出预算 16384、接续时 32768、后续还原 16384，并检验显式预算优先；现有会话与工具回执仍属于同一人类操作。原生服务及浏览器聚焦测试验证新应用标题来源、首条命名、兼容旧历史及手动名称优先。"
+          "summary": "原型浏览器测试验证实际重叠命中、绘制中、拖动和缩放、旧画板恢复及撤销重做；原生会话路由和项目目录测试验证跨工作区历史选择。"
         },
         "acceptanceCriteria": [
           "进入工厂立即新建并选中新应用会话，首条消息前原生工作区可选，首条消息复用同一会话。",
@@ -139,57 +111,14 @@
           "已发布的 Folio 使用其源仓库构建，可在日常账户中打开、驾驶、查看地图并恢复原会话。",
           "套餐模型在应用工厂首次输出截断后自动在原工作区会话接续，省略耗尽的推理、保留草稿回执和真实停止操作。",
           "套餐 Flash 仅在原应用续写步骤采用较大输出预算，之后恢复会话默认值并尊重手动选定的额度。",
-          "工作区新应用收到首条用户提示后更新原会话标题，恢复旧占位名，保留手动标题。"
+          "工作区新应用收到首条用户提示后更新原会话标题，恢复旧占位名，保留手动标题。",
+          "切换应用项目时同步选中所属工作区的最近会话；新项目创建、项目内切换及没有可见历史时，新会话和右侧对话一致。",
+          "画框位于前景控件之下；选中、拖动、缩放及重新打开历史原型均维持画框顺序。"
         ],
         "risks": [
           "单次服务仍有输出限制。接续仍无草稿进展时停止，允许用户调整请求。"
         ],
-        "generatedAt": "2026-11-26T07:48:19.215906Z"
-      },
-      "merged": {
-        "mergeCommit": "3551ecd56f6a52672b8f9f3ffb60cf0f875eb6f2",
-        "verificationCommit": "3551ecd56f6a52672b8f9f3ffb60cf0f875eb6f2",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "3551ecd56f6a52672b8f9f3ffb60cf0f875eb6f2",
-            "completedAt": "2026-11-26T07:48:24.485Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "3551ecd56f6a52672b8f9f3ffb60cf0f875eb6f2",
-            "completedAt": "2026-11-26T07:48:24.485Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-26T07:48:24.485Z"
+        "generatedAt": "2026-11-26T08:23:48.494476Z"
       }
     }
   ],
