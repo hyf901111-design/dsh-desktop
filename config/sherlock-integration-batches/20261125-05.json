@@ -9,23 +9,68 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "应用工厂：原创图标库、原生设置按钮与默认选中样式",
+        "featureName": "应用工厂顶栏、原型多选、首页分页和当前应用发布管理",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "db3dceac9c98e7ed7b8864598ab71934c38d9f4d",
-        "tipCommit": "2c7442df34b238bbd84f01fe5b743379a3f5aa0f",
+        "baseCommit": "2c7442df34b238bbd84f01fe5b743379a3f5aa0f",
+        "tipCommit": "65143f8a99535c9cc859f01acb0cd824d3eefb35",
         "commits": [
           {
-            "commit": "2c7442df34b238bbd84f01fe5b743379a3f5aa0f",
+            "commit": "9280f0e9440718bfce7ebc8699578bc412298444",
             "parents": [
-              "db3dceac9c98e7ed7b8864598ab71934c38d9f4d"
+              "2c7442df34b238bbd84f01fe5b743379a3f5aa0f"
             ],
-            "subject": "优化：扩充自建应用图标库并统一管理按钮及选中样式"
+            "subject": "原型画布支持研究看板式框选拖动和中性灰具名工具栏"
+          },
+          {
+            "commit": "eea3f77dc42364fe7d439f4dedae53d0c08107ba",
+            "parents": [
+              "9280f0e9440718bfce7ebc8699578bc412298444"
+            ],
+            "subject": "按客户端首页尺寸重绘应用图标库并兼容已发布图标"
+          },
+          {
+            "commit": "284e7330824e15e98e5118fc35db55e5f69379c1",
+            "parents": [
+              "eea3f77dc42364fe7d439f4dedae53d0c08107ba"
+            ],
+            "subject": "首页应用栏采用固定间距并支持整页滑动和键盘快捷管理"
+          },
+          {
+            "commit": "65143f8a99535c9cc859f01acb0cd824d3eefb35",
+            "parents": [
+              "284e7330824e15e98e5118fc35db55e5f69379c1"
+            ],
+            "subject": "理清应用创建和现有应用发版，统一可拖动顶栏、版本菜单与侧栏入口"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/app-factory.js"
+            "path": "packages/dsh-research-task-runtime/app-factory-icon.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-projects.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/navigation-shortcut-preferences.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/board-selection.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/board.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/board.ts"
           },
           {
             "status": "M",
@@ -33,11 +78,28 @@
           },
           {
             "status": "A",
-            "path": "src/preload/app-factory/icon-library.ts"
+            "path": "src/preload/app-factory/editor-menu.css"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/editor-menu.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/editor-tabs.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/native-ui.css"
+            "path": "src/preload/app-factory/icon-library.ts"
+          },
+          {
+            "status": "C094",
+            "path": "src/preload/app-factory/legacy-icon-library.ts",
+            "previousPath": "src/preload/app-factory/icon-library.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/projects.ts"
           },
           {
             "status": "M",
@@ -57,11 +119,51 @@
           },
           {
             "status": "M",
+            "path": "src/preload/home-app-shortcuts.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-app-shortcuts.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/navigation-shortcuts.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/scheduled/style.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/scheduled/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/app-factory-catalog.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/app-factory-projects.ts"
+          },
+          {
+            "status": "M",
             "path": "test/app-factory-agent.test.js"
           },
           {
+            "status": "M",
+            "path": "test/app-factory-board-browser.test.ts"
+          },
+          {
             "status": "A",
-            "path": "test/app-factory-management-control-browser.test.ts"
+            "path": "test/app-factory-editor-menus-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/app-factory-editor-topbar-browser.test.ts"
           },
           {
             "status": "M",
@@ -77,11 +179,27 @@
           },
           {
             "status": "A",
-            "path": "test/app-factory-selection-browser.test.ts"
+            "path": "test/app-factory-release-recovery.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-unpublish.test.ts"
           },
           {
             "status": "M",
             "path": "test/app-factory-workspace-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/browser-sidebar-entry.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/home-app-pagination-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/navigation-shortcuts.test.ts"
           }
         ],
         "checks": [
@@ -90,19 +208,33 @@
               "node",
               "node_modules/vitest/vitest.mjs",
               "run",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-publish-browser.test.ts",
+              "--maxWorkers",
+              "4",
+              "test/app-factory-editor-topbar-browser.test.ts",
+              "test/app-factory-editor-menus-browser.test.ts",
+              "test/app-factory-board-browser.test.ts",
+              "test/app-factory-attachments-browser.test.ts",
               "test/app-factory-workspace-browser.test.ts",
               "test/app-factory-multiapp-browser.test.ts",
               "test/app-factory-management-control-browser.test.ts",
+              "test/app-factory-publish-dialog.test.ts",
+              "test/app-factory-publish-browser.test.ts",
+              "test/app-factory-unpublish.test.ts",
+              "test/app-factory-project-removal.test.ts",
+              "test/app-factory-release-recovery.test.ts",
+              "test/app-factory-theme-browser.test.ts",
+              "test/app-factory-storage-browser.test.ts",
+              "test/home-app-pagination-browser.test.ts",
+              "test/browser-sidebar-entry.test.ts",
+              "test/navigation-shortcuts.test.ts",
+              "test/window-resize.test.ts",
               "test/app-factory-agent.test.js",
-              "test/app-factory-selection-browser.test.ts",
-              "test/app-factory-theme-browser.test.ts"
+              "test/figma-home-entry-spacing.test.js"
             ],
             "outcome": "passed",
-            "summary": "18 项应用工厂聚焦检查通过",
-            "verifiedCommit": "2c7442df34b238bbd84f01fe5b743379a3f5aa0f",
-            "completedAt": "2026-11-25T23:49:39.639Z",
+            "summary": "60 项聚焦交互和存储回归通过",
+            "verifiedCommit": "65143f8a99535c9cc859f01acb0cd824d3eefb35",
+            "completedAt": "2026-11-26T01:11:21.263Z",
             "timeoutMs": 200000
           },
           {
@@ -112,70 +244,26 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "2c7442df34b238bbd84f01fe5b743379a3f5aa0f",
-            "completedAt": "2026-11-25T23:49:39.639Z",
+            "summary": "TypeScript 检查通过",
+            "verifiedCommit": "65143f8a99535c9cc859f01acb0cd824d3eefb35",
+            "completedAt": "2026-11-26T01:11:21.263Z",
             "timeoutMs": 200000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 对照演示顶栏和工作区齿轮校验深浅色、键盘打开及恢复焦点；测试两种主题选中行无彩条、窄栏图标滚动和 SVG 保存。"
+          "summary": "Chromium 键鼠验证固定节距分页、侧栏创建、手势多选、顶栏拖动消息、原型与预览保活、版本菜单及首次和再次发布；深浅色图标在首页与发布界面比较。"
         },
         "acceptanceCriteria": [
-          "发布与当前应用管理提供 40 个原创单色图标，避开旧库、内置应用和其他已分配图标。",
-          "生成和局部编辑默认用整行浅底等状态样式，保留可见键盘焦点及用户明确提供的样式。",
-          "应用右侧管理按钮使用同一工作区设置图标，常态背景、大小、圆角和悬停色与其他模式一致。"
+          "首页图标固定节距，应用多时整组滑动，加号固定。左右两种侧栏的更多菜单底部可创建独立应用。",
+          "原型图标具名、中性灰点阵、框选与群组拖动，窗口顶栏空白可拖动。",
+          "编辑器切换视图保留上下文，版本菜单锚定于顶栏，折叠侧栏展开控件可点。",
+          "首次发布填写资料，已有应用的更新保留身份、上下架与用户数据，图库风格随客户端应用图标。"
         ],
         "risks": [
-          "修改默认生成规则前已保存的作品保留原始样式和图标。"
+          "屏幕闪烁专项检查仅覆盖已复现的预览重载、面板点击路径及本机空闲采样。"
         ],
-        "generatedAt": "2026-11-25T23:49:39.639Z"
-      },
-      "merged": {
-        "mergeCommit": "bec3b6ac991680e0095cc7349e34e9e38ad47197",
-        "verificationCommit": "bec3b6ac991680e0095cc7349e34e9e38ad47197",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "bec3b6ac991680e0095cc7349e34e9e38ad47197",
-            "completedAt": "2026-11-25T23:50:00.835Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "bec3b6ac991680e0095cc7349e34e9e38ad47197",
-            "completedAt": "2026-11-25T23:50:00.835Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-25T23:50:00.835Z"
+        "generatedAt": "2026-11-26T01:11:21.263Z"
       }
     }
   ],
