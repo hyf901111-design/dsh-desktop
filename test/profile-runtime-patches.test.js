@@ -9,7 +9,7 @@ const {patchOpenAIResponsesToolOptionals}=createRequire(import.meta.url)('../scr
 it('ships patched runtime into the independent plugin profile and verifies parity',async()=>{
  const root=await mkdtemp(path.join(os.tmpdir(),'profile-patches-'))
  try{
-  for(const name of ['dsh-agent-loop','dsh-llm','dsh-tool-fs','dsh-subagent','dsh-skill','dsh-message-feedback','dsh-tool-bash','dsh-tool-todo','dsh-plan-mode','dsh-tool-goal']){
+  for(const name of ['dsh-agent-loop','dsh-llm','dsh-tool-fs','dsh-subagent','dsh-skill','dsh-message-feedback','dsh-tool-bash','dsh-tool-todo','dsh-plan-mode','dsh-tool-goal','dsh-llm-deepseek']){
    const source=JSON.parse(await readFile(`node_modules/@deepseek-ai/${name}/package.json`,'utf8'))
    const dir=path.join(root,'node_modules/@deepseek-ai',name)
    await mkdir(path.join(dir,'lib'),{recursive:true})
@@ -54,6 +54,8 @@ it('ships patched runtime into the independent plugin profile and verifies parit
   for(const target of piTargets)expect(await readFile(path.join(target,piEntry),'utf8')).toBe(expectedProvider)
   for(const target of piTargets)expect(await readFile(path.join(target,'dist/api/openai-completions.js'),'utf8')).toContain('sherlock:hosted-chat-completion-tail:v1')
   for(const target of adapterTargets)expect(await readFile(path.join(target,adapterEntry),'utf8')).toContain('SHERLOCK_GLM_53_REASONING_V2')
+  for(const target of adapterTargets)expect(await readFile(path.join(target,adapterEntry),'utf8')).toContain('sherlock:pi-output-budget:v1')
+  expect(await readFile(path.join(root,'node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js'),'utf8')).toContain('sherlock:deepseek-output-budget:v1')
   expect(await readFile(path.join(root,'node_modules/@deepseek-ai/dsh-subagent/lib/index.js'),'utf8')).toContain('CANVAS_TASK_OWNED_SETTLEMENT')
   expect(await readFile(path.join(root,'node_modules/@deepseek-ai/dsh-message-feedback/lib/index.js'),'utf8')).toContain('ework:note-feedback-target:v1')
   expect(await readFile(path.join(root,'node_modules/@deepseek-ai/dsh-skill/lib/index.js'),'utf8')).toContain('registerCandidatePolicy(policy)')

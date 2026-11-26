@@ -64,6 +64,7 @@ import { patchCanvasUseClient } from './lib/canvas-use-client.mjs'
 import { patchCanvasTaskNotices } from './lib/canvas-task-notices.mjs'
 import { patchComponentWheelZoom } from './lib/component-wheel-zoom.mjs'
 import { patchQuestionCountdown } from './lib/question-countdown.mjs'
+import { patchDeepSeekOutputBudget, patchPiOutputBudget } from './lib/direct-output-budget.mjs'
 import { patchGlmReasoningCapabilities } from './lib/glm-reasoning-capabilities.mjs'
 import { patchHostedChatStreamTail } from './lib/hosted-chat-stream-tail.mjs'
 import { patchOpenAIResponsesToolOptionals } from './lib/openai-responses-tool-optionals.mjs'
@@ -122,7 +123,9 @@ for(const [name,patch] of [['dsh-session-title',source=>patchFactorySessionTitle
 }
 writeFileSync(historyRuntimeBundlePath,stripConversationHistoryRuntime(readFileSync(historyRuntimeBundlePath,'utf8')))
 const llmAdapterPath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js')
-writeFileSync(llmAdapterPath, patchGlmReasoningCapabilities(readFileSync(llmAdapterPath, 'utf8')))
+writeFileSync(llmAdapterPath, patchPiOutputBudget(patchGlmReasoningCapabilities(readFileSync(llmAdapterPath, 'utf8'))))
+const deepSeekAdapterPath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js')
+writeFileSync(deepSeekAdapterPath, patchDeepSeekOutputBudget(readFileSync(deepSeekAdapterPath, 'utf8')))
 const openaiResponsesPath = join(process.cwd(), 'node_modules/@earendil-works/pi-ai/dist/api/openai-responses.js')
 writeFileSync(openaiResponsesPath, patchOpenAIResponsesToolOptionals(readFileSync(openaiResponsesPath, 'utf8')))
 const hostedCompletionPath = join(process.cwd(), 'node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js')

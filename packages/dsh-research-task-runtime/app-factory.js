@@ -9,7 +9,6 @@ import { assertPrivateResearchSession } from './board-runtime.js'
 import { appFactoryRepositories, readAppRepository } from './app-factory-repository.js'
 import { factoryGenerationProgress } from './app-factory-progress.js'
 import { factoryOutputLimit } from './app-factory-output-limit.js'
-import { HOSTED_ARK_PROVIDER, hostedChatMaxOutputTokens } from './hosted-ai.js'
 
 const path = '/sherlock/app-factory/turn'
 const toolName = 'app_factory'
@@ -184,18 +183,6 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     return {...request,tools,messages,system}
   },{prepend:true})
   const limit=ctx.on('agent/output-limit',(payload,next)=>factoryOutputLimit(owners.get(payload.agent),payload) ?? next())
-  const budget=ctx.on('agent/request',async({agent,turn:number,step,suggestStepMaxTokens},next)=>{
-    const config=await next()
-    if (config.provider!==HOSTED_ARK_PROVIDER || config.maxTokens!==undefined ||
-        !['deepseek-v4.1-flash','kimi-k3.1-pro'].includes(config.model)) return config
-    const human=agent.session.events.findLast(event=>event.type==='user/message' && event.data.source?.kind==='user')
-    const turn=turns.get(turnId(human?.data))
-    if (!turn || turn.sessionId!==agent.session.id || turn.context.mode!=='author' || (turn.number!==undefined && turn.number!==number))return config
-    // A single first save carries the whole HTML document. Give it the available
-    // room up front, then return ordinary verification steps to the chat default.
-    if ((!turn.context.html && !turn.requiresDeployment) || turn.recovery?.step===step-1) suggestStepMaxTokens?.(hostedChatMaxOutputTokens)
-    return config
-  })
   function active(exec) {
     const owner=owners.get(exec.agent)
     if (!owner || turns.get(owner.turn.id)!==owner.turn || exec.agent?.session.id!==owner.turn.sessionId) throw Error('此工具只适用于当前应用会话。')
@@ -366,5 +353,5 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       return imported?{...value,importedFiles:imported.fileCount}:value
     }
   }))
-  return ()=>{for(const turn of turns.values()) close(turn);unregister();guard?.();limit();budget();end();claimed();discarded();route();iconRoute();wire()}
+  return ()=>{for(const turn of turns.values()) close(turn);unregister();guard?.();limit();end();claimed();discarded();route();iconRoute();wire()}
 }

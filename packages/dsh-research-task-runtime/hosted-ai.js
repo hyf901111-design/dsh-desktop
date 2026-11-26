@@ -8,7 +8,8 @@ import { hostedChatIdleTimeoutMs } from './hosted-ai-timeouts.js'
 import { hostedImageModel, legacyHostedImageModels } from './hosted-image-model.js'
 
 export const HOSTED_ARK_PROVIDER = 'ework-ark'
-export const hostedChatMaxOutputTokens = 32768
+// Catalogs from older gateways accept up to 32,768 output tokens.
+const legacyMaxOutputTokens = 32768
 const displayName = 'EWork'
 const hostedRequestBytes = 12_000_000
 const retryPolicy = resolveRetryPolicy({ mode: 'normal', maxRetries: 0 }, HOSTED_ARK_PROVIDER)
@@ -68,6 +69,8 @@ class HostedPiAiAdapter extends PiAiAdapter {
       if (quotaWindow) {
         const label = { FIVE_HOUR: '5 小时', WEEK: '本周', MONTH: '本月' }[quotaWindow]
         visibleFailure = { ...failure, code: 'AI_QUOTA_' + quotaWindow, message: `${label}剩余额度不足以开始本次模型调用。` }
+      } else if (/\bCONTEXT_WINDOW_EXCEEDED\b/.test(failure.message)) {
+        visibleFailure = { ...failure, code: 'CONTEXT_WINDOW_EXCEEDED', message: '当前对话已达到模型的上下文上限。' }
       } else if (/\bHOSTED_AI_DUPLICATE\b/.test(failure.message)) {
         visibleFailure = { ...failure, code: 'HOSTED_AI_DUPLICATE', message: '云端已受理本次请求，连接中断后未能取回结果。' }
       } else if (failure.message.includes('HOSTED_AI_PAYLOAD_TOO_LARGE') || failure.message.includes('本次消息和图片过大') ||
@@ -87,8 +90,9 @@ function adapterFor(ctx, base, apiKey, models) {
   const piProvider = createProvider({
     id: provider, name: displayName, baseUrl: base,
     auth: { apiKey: { name: displayName, resolve: ({ credential }) => Promise.resolve({ auth: { apiKey: credential?.key }, source: displayName }) } },
-    models: models.map(({ id, name, contextWindow, supportsImageInput }) => ({
-      id, name, provider, api: 'openai-completions', baseUrl: base, input: supportsImageInput === true ? ['text', 'image'] : ['text'], contextWindow, maxTokens: hostedChatMaxOutputTokens,
+    models: models.map(({ id, name, contextWindow, maxOutputTokens, supportsImageInput }) => ({
+      id, name, provider, api: 'openai-completions', baseUrl: base, input: supportsImageInput === true ? ['text', 'image'] : ['text'], contextWindow,
+      maxTokens: Math.min(contextWindow, Number.isSafeInteger(maxOutputTokens) && maxOutputTokens > 0 ? maxOutputTokens : legacyMaxOutputTokens),
       reasoning: false, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       compat: { supportsDeveloperRole: false, supportsReasoningEffort: false, maxTokensField: 'max_tokens',
         ...(id.startsWith('deepseek-') ? { requiresThinkingAsText: false, thinkingFormat: 'deepseek' } : {}) }
@@ -98,13 +102,14 @@ function adapterFor(ctx, base, apiKey, models) {
       streamSimple: (model, context, options) =>
         api.streamSimple(model, context, {
           ...options,
+          maxTokens: Math.min(options?.maxTokens ?? model.maxTokens, model.maxTokens),
           headers: { ...options?.headers, 'x-ework-request-id': randomUUID() },
           onPayload: fitHostedChatPayload
         })
     }
   })
   const profiles = new Map([[provider, { displayName, piProvider, streamIdleTimeoutMs: hostedChatIdleTimeoutMs,
-    configuredMaxTokens: new Map(models.map(({ id }) => [id, 16384])), retryPolicy }]])
+    configuredMaxTokens: new Map(), retryPolicy }]])
   return new HostedPiAiAdapter({ profiles: () => profiles, resolveApiKey: async () => apiKey, resolveAttachments: () => ctx.get?.('attachments') })
 }
 
