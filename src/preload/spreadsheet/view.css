@@ -219,9 +219,9 @@ html:not([data-odyssey-theme=light]) body[data-ds-dark-theme] .ew-sheet-welcome{
 .ew-sheet-welcome .ew-sheet-welcome-actions button{width:100%;min-height:36px;display:flex;align-items:center;justify-content:flex-start;gap:8px;border-radius:6px;padding:7px;text-align:start}
 .ew-sheet-welcome .ew-sheet-welcome-actions button:is(:hover,:focus-visible){background:var(--ss-hover)}
 /* An empty native timeline stays mounted beside the factory welcome to observe the first message. */
-[data-research-conversation-host] > [data-mode-welcome="app-factory"] + .Md3f7G_root:has(> .Md3f7G_scroll > [data-chat-flow]:empty) { display:none; }
-[data-research-conversation-panel]:has([data-research-conversation-host] > [data-mode-welcome="app-factory"]) { container:factory-welcome-panel / size; }
-[data-research-conversation-host]:has(> [data-mode-welcome="app-factory"]) {
+[data-research-conversation-host]:has([data-mode-welcome="app-factory"]) .Md3f7G_root:has(> .Md3f7G_scroll > [data-chat-flow]:empty) { display:none; }
+[data-research-conversation-panel]:has([data-research-conversation-host] [data-mode-welcome="app-factory"]) { container:factory-welcome-panel / size; }
+[data-research-conversation-host]:has([data-mode-welcome="app-factory"]) {
   container:factory-welcome / size;
   overscroll-behavior-y:none;
 }
@@ -240,8 +240,8 @@ html:not([data-odyssey-theme=light]) body[data-ds-dark-theme] .ew-sheet-welcome{
 /* A split shorter than the composer needs one scrollport for the prompts and input together. */
 @container factory-welcome-panel (max-height: 220px) {
   .sRp_body.sRp_conversation { overflow-y:auto; overscroll-behavior-y:contain; padding-block:0; }
-  [data-research-conversation-host]:has(> [data-mode-welcome="app-factory"]) { container:none; flex:none; overflow:visible; }
-  .sRp_messages > [data-mode-welcome="app-factory"] { min-height:0; padding-block:8px; }
+  [data-research-conversation-host]:has([data-mode-welcome="app-factory"]) { container:none; flex:none; overflow:visible; }
+  .sRp_messages [data-mode-welcome="app-factory"] { min-height:0; padding-block:8px; }
   .sRp_conversation > [data-research-composer-host] { position:relative; bottom:auto; }
 }
 [data-composer-card] [data-sheet-context-anchor]{position:relative;min-width:0}

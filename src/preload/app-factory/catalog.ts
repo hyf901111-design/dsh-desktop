@@ -6,7 +6,7 @@ import { displayFactoryIcon } from './display-icon'
 export type { FactoryApp, FactoryAppListing } from '../../shared/app-factory-catalog'
 type FactoryAppInput = Omit<FactoryApp, 'id'> & { id: string }
 export const factoryPlusIcon = 'data:image/svg+xml,' + encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28"><path d="M14 6v16M6 14h16" stroke="black" stroke-width="4" stroke-linecap="round"/></svg>'
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28"><path d="M14 5.25v17.5M5.25 14h17.5" stroke="black" stroke-width="2.5" stroke-linecap="round"/></svg>'
 )
 export const factoryCatalogChanged = 'odyssey:factory-catalog-changed'
 type CatalogWindow = Window & typeof globalThis

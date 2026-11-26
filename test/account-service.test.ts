@@ -1,8 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import * as timers from 'node:timers/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+vi.mock('node:timers/promises', { spy: true })
 vi.mock('electron', () => ({
   safeStorage: {
     isEncryptionAvailable: () => true,
@@ -11,6 +15,7 @@ vi.mock('electron', () => ({
   }
 }))
 import { AccountService } from '../src/main/account-service'
+import { requestHostedChat } from '../src/main/hosted-chat-connection'
 const directories: string[] = []
 const services: AccountService[] = []
 afterEach(async () => {
@@ -493,16 +498,19 @@ it('recovers a failed chat connection at the same step and keeps its admission I
     cloud.mockClear()
     if (failure instanceof Error) cloud.mockRejectedValueOnce(failure)
     else cloud.mockResolvedValueOnce(failure)
-    cloud.mockResolvedValueOnce(success())
+    cloud.mockResolvedValueOnce(new Response(null, { status: 404 })).mockResolvedValueOnce(success())
     const supplied = failure instanceof Error ? undefined : id
     expect(await (await chat(supplied)).text()).toBe('data: completed\n\n')
-    expect(cloud).toHaveBeenCalledTimes(2)
+    expect(cloud).toHaveBeenCalledTimes(3)
     const first = cloud.mock.calls[0]![1]!
     const retriedId = new Headers(first.headers).get('x-ework-request-id')
     expect(retriedId).toMatch(/^[a-f0-9-]{36}$/)
     if (supplied) expect(retriedId).toBe(supplied)
     expect(first.body?.toString()).toBe(body)
-    expect(cloud.mock.calls[1]).toEqual(cloud.mock.calls[0])
+    expect(cloud.mock.calls[1]![1]).toMatchObject({ method: 'GET', headers: {
+      'x-ework-request-id': retriedId, 'x-ework-stream-offset': '0', authorization: 'Bearer ' + 'a'.repeat(64)
+    } })
+    expect(cloud.mock.calls[2]).toEqual(cloud.mock.calls[0])
   }
   // A lost acknowledgement may mean the gateway already admitted the request.
   cloud.mockClear()
@@ -511,7 +519,7 @@ it('recovers a failed chat connection at the same step and keeps its admission I
   )
   expect((await chat(id)).status).toBe(409)
   expect(cloud).toHaveBeenCalledTimes(2)
-  expect(cloud.mock.calls[1]).toEqual(cloud.mock.calls[0])
+  expect(cloud.mock.calls[1]![1]).toMatchObject({method:'GET',headers:{'x-ework-request-id':id,'x-ework-stream-offset':'0'}})
   // An upstream rejection identified by the gateway, quota exhaustion and an already
   // streaming reply must each finish with their original status and body.
   for (const response of [
@@ -528,6 +536,204 @@ it('recovers a failed chat connection at the same step and keeps its admission I
     expect(await result.text()).toBe(expected)
     expect(cloud).toHaveBeenCalledTimes(1)
   }
+})
+
+const chatAdmission = '01234567-89ab-4cde-8fed-9876543210ab'
+const chatResponseHeaders = { 'content-type':'text/event-stream; charset=utf-8', 'x-ework-request-id':chatAdmission, 'x-ework-stream-resume':'1' }
+function fixtureChat(send: typeof fetch, signal = new AbortController().signal) {
+  return requestHostedChat({send, origin:'http://127.0.0.1:6789', authorization:'Bearer fixture',
+    requestId:chatAdmission, body:new TextEncoder().encode('{}'), signal})
+}
+
+it('continues the same paid stream across a physical socket break in UTF-8 tool arguments and a missing SSE tail', async () => {
+  const frame = {choices:[{delta:{tool_calls:[{function:{name:'save',arguments:JSON.stringify({html:'雪地里的按钮'})}}]}}]}
+  const wire = Buffer.from('data: '+JSON.stringify(frame)+'\r\n\r\ndata: [DONE]\r\n\r\n')
+  const first = wire.indexOf(Buffer.from('雪')) + 1, second = wire.indexOf('[DONE]') + 3
+  const requests: {path?:string; method?:string; offset?:string; authorization?:string; id?:string; cap?:string}[] = []
+  let disconnect!: () => void
+  const worker = createServer((req, res) => {
+    req.resume()
+    if (req.url === '/v1/account/login') {
+      res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({user:{id:'a'},token:'a'.repeat(64)}))
+      return
+    }
+    const offset = req.headers['x-ework-stream-offset']?.toString()
+    requests.push({path:req.url, method:req.method, offset, authorization:req.headers.authorization,
+      id:req.headers['x-ework-request-id']?.toString(), cap:req.headers['x-ework-stream-resume']?.toString()})
+    if (req.method === 'POST') {
+      res.writeHead(200,chatResponseHeaders).write(wire.subarray(0,first))
+      disconnect = () => res.destroy()
+    } else {
+      res.writeHead(200,{...chatResponseHeaders,'x-ework-stream-offset':offset!})
+      res.end(wire.subarray(Number(offset), Number(offset) === first ? second : undefined))
+    }
+  })
+  await new Promise<void>(resolve=>worker.listen(0,'127.0.0.1',resolve))
+  try {
+    const {service,endpoint} = await setup({origin:'http://127.0.0.1:'+(worker.address() as AddressInfo).port})
+    await service.invoke('login',{})
+    const response = await fetch(new URL('/hosted-ai/chat/completions',endpoint.url),{method:'POST',body:'{}',
+      headers:{authorization:'Bearer '+endpoint.token+'.'+service.generation,'x-ework-request-id':chatAdmission}})
+    const reader = response.body!.getReader(), chunks:Uint8Array[] = []
+    chunks.push((await reader.read()).value!)
+    disconnect()
+    for (;;) {
+      const part = await reader.read()
+      if (part.done) break
+      chunks.push(part.value)
+    }
+    expect(Buffer.concat(chunks)).toEqual(wire)
+    expect(requests.map(r=>[r.method,r.path,r.offset])).toEqual([
+      ['POST','/v1/hosted-ai/chat/completions',undefined], ['GET','/v1/hosted-ai/chat/resume',String(first)],
+      ['GET','/v1/hosted-ai/chat/resume',String(second)]
+    ])
+    expect(requests.every(r=>r.id===chatAdmission&&r.cap==='1'&&r.authorization==='Bearer '+'a'.repeat(64))).toBe(true)
+  } finally {
+    worker.closeAllConnections()
+    await new Promise<void>(resolve=>worker.close(()=>resolve()))
+  }
+})
+
+it('gets the admitted stream at offset zero when its POST acknowledgement was lost or pending', async () => {
+  for (const pending of [false,true]) {
+    const cloud = vi.fn<typeof fetch>()
+    if (pending) cloud.mockResolvedValueOnce(new Response(null,{status:202,headers:chatResponseHeaders}))
+    else cloud.mockRejectedValueOnce(new TypeError('fetch failed'))
+    cloud.mockResolvedValueOnce(new Response('data: [DONE]\n\n',{headers:{...chatResponseHeaders,'x-ework-stream-offset':'0'}}))
+    expect(await (await fixtureChat(cloud)).text()).toBe('data: [DONE]\n\n')
+    expect(cloud.mock.calls.map(([,init])=>init?.method)).toEqual(['POST','GET'])
+    expect(cloud.mock.calls[1]![1]).toMatchObject({headers:{authorization:'Bearer fixture','x-ework-request-id':chatAdmission,'x-ework-stream-offset':'0'}})
+  }
+})
+
+it('reconnects with the original admission if the POST never arrived and its offset-zero lookup is gone', async () => {
+  const waits=vi.mocked(timers.setTimeout).mockResolvedValue(undefined)
+  const gone=()=>Response.json({error:{code:'HOSTED_AI_STREAM_GONE'}},{status:410,headers:chatResponseHeaders})
+  try {
+    for (const accepted of [false,true]) {
+      const cloud=vi.fn<typeof fetch>().mockRejectedValueOnce(new TypeError('fetch failed')).mockResolvedValueOnce(gone())
+      const result=accepted?Response.json({error:{code:'HOSTED_AI_DUPLICATE'}},{status:409}):
+        new Response('data: [DONE]\n\n',{headers:chatResponseHeaders})
+      cloud.mockResolvedValueOnce(result)
+      const response=await fixtureChat(cloud)
+      expect(response.status).toBe(accepted?409:200)
+      await response.text()
+      expect(cloud.mock.calls.map(([,init])=>init?.method)).toEqual(['POST','GET','POST'])
+      expect(cloud.mock.calls[2]).toEqual(cloud.mock.calls[0])
+      expect(cloud.mock.calls[1]![1]).toMatchObject({headers:{'x-ework-request-id':chatAdmission,'x-ework-stream-offset':'0'}})
+    }
+    // A positive admission acknowledgement (from the POST or a subsequent GET)
+    // and an already-started body are each enough to forbid another POST.
+    const queued=()=>new Response(null,{status:202,headers:chatResponseHeaders})
+    for (const fromPost of [false,true]) {
+      const cloud=vi.fn<typeof fetch>()
+      if(!fromPost)cloud.mockRejectedValueOnce(new TypeError('fetch failed'))
+      cloud.mockResolvedValueOnce(queued()).mockResolvedValueOnce(gone())
+      expect((await fixtureChat(cloud)).status).toBe(410)
+      expect(cloud.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1)
+    }
+    const started=vi.fn<typeof fetch>().mockResolvedValueOnce(new Response('partial',{headers:chatResponseHeaders})).mockResolvedValueOnce(gone())
+    await expect((await fixtureChat(started)).text()).rejects.toThrow('410')
+    expect(started.mock.calls.map(([,init])=>init?.method)).toEqual(['POST','GET'])
+  } finally {waits.mockRestore()}
+})
+
+it('waits on a busy authenticated resume reader and keeps model quota or cancellation terminal', async () => {
+  const error=(code:string,seconds:string)=>Response.json({error:{code,requestId:chatAdmission}},
+    {status:429,headers:{...chatResponseHeaders,'retry-after':seconds}})
+  const partial='data: partial\n\n', finish='data: [DONE]\n\n'
+  const open=()=>new Response(partial,{headers:chatResponseHeaders})
+  const waits=vi.mocked(timers.setTimeout).mockResolvedValue(undefined)
+  try {
+    const cloud=vi.fn<typeof fetch>().mockResolvedValueOnce(open()).mockResolvedValueOnce(error('HOSTED_AI_STREAM_BUSY','18'))
+      .mockResolvedValueOnce(new Response(finish,{headers:{...chatResponseHeaders,'x-ework-stream-offset':String(Buffer.byteLength(partial))}}))
+    expect(await (await fixtureChat(cloud)).text()).toBe(partial+finish)
+    expect(waits.mock.calls.map(([ms])=>ms)).toContain(18_000)
+    expect(cloud.mock.calls.map(([,init])=>init?.method)).toEqual(['POST','GET','GET'])
+    expect(cloud.mock.calls[1]).toEqual(cloud.mock.calls[2])
+    const quota=vi.fn<typeof fetch>().mockResolvedValueOnce(open()).mockResolvedValueOnce(error('AI_QUOTA_WEEK','1'))
+    await expect((await fixtureChat(quota)).text()).rejects.toThrow('429')
+    expect(quota).toHaveBeenCalledTimes(2)
+    const denied=vi.fn<typeof fetch>().mockResolvedValueOnce(error('HOSTED_AI_STREAM_BUSY','1'))
+    expect((await fixtureChat(denied)).status).toBe(429)
+    expect(denied).toHaveBeenCalledTimes(1)
+  } finally {waits.mockRestore()}
+  const busy=vi.fn<typeof fetch>().mockResolvedValueOnce(open()).mockResolvedValueOnce(error('HOSTED_AI_STREAM_BUSY','3600'))
+  await expect((await fixtureChat(busy,AbortSignal.timeout(30))).text()).rejects.toThrow()
+  expect(busy.mock.calls.map(([,init])=>init?.method)).toEqual(['POST','GET'])
+})
+
+it('checks the resume media type, ID, capability and byte offset and stops on terminal HTTP errors', async () => {
+  const partial = 'data: partial\n\n', offset = String(Buffer.byteLength(partial))
+  for (const invalid of [
+    ...[400,401,403,404,409,410,416].map(status=>new Response('denied',{status})),
+    new Response('wrong range',{status:206,headers:{...chatResponseHeaders,'x-ework-stream-offset':offset}}),
+    ...[{'x-ework-stream-resume':'0'},{'x-ework-request-id':'unrelated'},{'x-ework-stream-offset':'0'},
+      {'content-type':'application/json'}].map(override=>new Response('private',{headers:{...chatResponseHeaders,'x-ework-stream-offset':offset,...override}}))
+  ]) {
+    const cloud = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(partial,{headers:chatResponseHeaders})).mockResolvedValueOnce(invalid)
+    await expect((await fixtureChat(cloud)).text()).rejects.toThrow(/resume/)
+    expect(cloud.mock.calls.map(([,init])=>init?.method)).toEqual(['POST','GET'])
+  }
+  for (const headers of [{'content-type':'text/event-stream'}, {...chatResponseHeaders,'x-ework-request-id':'old-id'},
+    {...chatResponseHeaders,'content-type':'application/json'}]) {
+    const cloud = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(partial,{headers}))
+    expect(await (await fixtureChat(cloud)).text()).toBe(partial)
+    expect(cloud).toHaveBeenCalledTimes(1)
+  }
+  const terminalError='data: '+JSON.stringify({error:{code:'HOSTED_AI_STREAM_INTERRUPTED',requestId:chatAdmission}})+'\n\n'
+  const cloud=vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(terminalError,{headers:chatResponseHeaders}))
+  expect(await (await fixtureChat(cloud)).text()).toBe(terminalError)
+  expect(cloud).toHaveBeenCalledTimes(1)
+})
+
+it('waits for the existing admission past four minutes through pending, offline and gateway responses', async () => {
+  let elapsed=0
+  const waits=vi.mocked(timers.setTimeout).mockImplementation(async (duration,value)=>{elapsed+=Number(duration);return value!})
+  try {
+    const partial='data: waiting\n\n', finish='data: [DONE]\n\n'
+    const cloud=vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(partial,{headers:chatResponseHeaders}))
+    cloud.mockImplementation(async (_url,init)=>{
+      expect(init).toMatchObject({method:'GET',headers:{'x-ework-stream-offset':String(Buffer.byteLength(partial))}})
+      if(elapsed>=245_000)return new Response(finish,{headers:{...chatResponseHeaders,'x-ework-stream-offset':String(Buffer.byteLength(partial))}})
+      if(cloud.mock.calls.length%3===0)throw new TypeError('fetch failed')
+      return new Response(null,{status:cloud.mock.calls.length%3===1?503:202,headers:{'retry-after':'1'}})
+    })
+    expect(await (await fixtureChat(cloud)).text()).toBe(partial+finish)
+    expect(cloud.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1)
+    expect(cloud.mock.calls.length).toBeGreaterThan(24)
+    expect(cloud.mock.calls.length).toBeLessThan(40)
+    const stalled=vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(partial,{headers:chatResponseHeaders}))
+    stalled.mockImplementation(async()=>new Response(null,{status:202}))
+    await expect((await fixtureChat(stalled)).text()).rejects.toThrow('resume limit')
+    expect(stalled.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1)
+    expect(stalled.mock.calls.length).toBeLessThan(100)
+  } finally {waits.mockRestore()}
+})
+
+it.each(['client stop','account change'])('cancels a pending resume GET on %s without contacting another account', async reason => {
+  const cloud=vi.fn<typeof fetch>(), resumed=deferred<void>(), cancelled=deferred<void>()
+  const login=(id:string)=>Response.json({user:{id},token:id.repeat(64)})
+  const {service,endpoint}=await setup({fetch:cloud})
+  cloud.mockResolvedValueOnce(login('a'))
+  await service.invoke('login',{})
+  cloud.mockResolvedValueOnce(new Response('data: partial\n\n',{headers:chatResponseHeaders}))
+  cloud.mockImplementationOnce((_url,init)=>new Promise((_resolve,reject)=>{
+    init!.signal!.addEventListener('abort',()=>{cancelled.resolve();reject(init!.signal!.reason)},{once:true})
+    resumed.resolve()
+  }))
+  const stop=new AbortController()
+  const result=await fetch(new URL('/hosted-ai/chat/completions',endpoint.url),{method:'POST',body:'{}',signal:stop.signal,
+    headers:{authorization:'Bearer '+endpoint.token+'.'+service.generation,'x-ework-request-id':chatAdmission}})
+  const body=result.text().catch(()=>undefined)
+  await resumed.promise
+  if(reason==='client stop')stop.abort()
+  else {cloud.mockResolvedValueOnce(login('b'));await service.invoke('login',{})}
+  await cancelled.promise
+  expect(await body).toBeUndefined()
+  const requests=cloud.mock.calls.filter(([url])=>String(url).includes('/hosted-ai/'))
+  expect(requests.map(([,init])=>init?.method)).toEqual(['POST','GET'])
+  expect(requests.every(([,init])=>new Headers(init?.headers).get('authorization')==='Bearer '+'a'.repeat(64))).toBe(true)
 })
 
 it('cancels chat recovery when the captured account changes before reconnect', async () => {
