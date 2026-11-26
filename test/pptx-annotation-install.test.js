@@ -1,10 +1,16 @@
-import {readFileSync} from 'node:fs'
+import {readFileSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {pathToFileURL} from 'node:url'
 import {createHash} from 'node:crypto'
 import {spawnSync,execFileSync} from 'node:child_process'
 import {runInNewContext} from 'node:vm'
 import {Window} from 'happy-dom'
 import {expect,it} from 'vitest'
-const file='node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js',resident=readFileSync(file,'utf8')
+import {createRequire} from 'node:module'
+import {stripConversationOuterUi} from './fixtures/strip-conversation-transient-ui.mjs'
+const {stripResidentConversationClient}=createRequire(import.meta.url)('../scripts/lib/resident-conversation-client.mjs')
+const file='node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js',resident=stripConversationOuterUi(stripResidentConversationClient(readFileSync(file,'utf8')))
 // Use the production Node loader: Vite reformats Function.toString source bytes.
 const patch=(value,strip=false)=>{const child=spawnSync(process.execPath,['--input-type=module','-e',`import{${strip?'strip':'patch'}PptxAnnotationInput as apply}from'./scripts/lib/pptx-annotation-native.mjs';process.stdin.setEncoding('utf8');let text='';for await(const chunk of process.stdin)text+=chunk;process.stdout.write(apply(text));`],{input:value,encoding:'utf8',maxBuffer:32*1024*1024});if(child.status!==0)throw Error(child.stderr);return child.stdout}
 // A full pipeline may already have installed the coordinator in the resident module.
@@ -16,21 +22,24 @@ it('strictly installs once, strips exactly and rejects native hook, definition, 
  expect(()=>patch(result.replace('/* sherlock:pptx-annotation-input:start:v1 */','/* sherlock:pptx-annotation-input:start:v1 *//* sherlock:pptx-annotation-input:start:v1 */'))).toThrow(/drifted/)
  expect(()=>patch(result.replaceAll('sherlock:pptx-annotation-input:start:v1','sherlock:pptx-annotation-input:start:v999'))).toThrow(/drifted/)
 })
-it('upgrades the complete installed multiline-remark runtime to inline spacing without accepting altered legacy source',()=>{
- const current=patch(source),previous=execFileSync('git',['show','4fd41562db607e662d217c67393945acc7a664de:scripts/lib/pptx-annotation-coordinator.mjs'],{encoding:'utf8'}),coordinator=previous.slice(previous.indexOf('export function createPptxAnnotationCoordinator')).replace('export ','').trimEnd(),native=execFileSync('git',['show','4fd41562db607e662d217c67393945acc7a664de:scripts/lib/pptx-annotation-native.mjs'],{encoding:'utf8'}),runtime=native.slice(native.indexOf('export function createPptxAnnotationNativeRuntime('),native.indexOf('\nfunction PptxAnnotationNativePortal(')).replace('export ',''),prior=current.replace(/function createPptxAnnotationCoordinator\(deps\)\{[\s\S]*?\nfunction createPptxAnnotationRevealController/,()=>coordinator+'\nfunction createPptxAnnotationRevealController').replace(/function createPptxAnnotationNativeRuntime\(options\)\{[\s\S]*?\nfunction PptxAnnotationNativePortal/,()=>runtime+'\nfunction PptxAnnotationNativePortal'),legacy=prior.replace(/function annotationBlock\(before,comment\)\{[\s\S]*?\n\}/,String.raw`function annotationBlock(before,comment){
- if(typeof before!=='string'||typeof comment!=='string')throw Error('标注文本无效。')
- const prefix=before?(before.endsWith('\n')?'\n':'\n\n'):'',token='@pptx',tagOffset=prefix.length,start=tagOffset+2
- return {text:prefix+token+'\n'+comment+'\n\n',inserted:prefix+'\uFFFC\n'+comment+'\n\n',componentStart:tagOffset,componentEnd:tagOffset+token.length,tagOffset,start,end:start+comment.length}
-}`).replace(/function augmentAnnotationDeletion\(before,next,ranges,selection\)\{[\s\S]*?\n\}/,String.raw`function augmentAnnotationDeletion(before,next,ranges,selection){
- const edit=annotationEdit(before,next,selection),removed=ranges.filter(range=>annotationRangeValid(before,range)&&edit.start<=range.tagOffset&&edit.end>range.tagOffset)
- if(!removed.length)return {draft:next,removed:[],editRange:{start:edit.start,end:edit.end,insertedLength:edit.text.length}}
- const start=Math.min(edit.start,...removed.map(range=>range.blockStart)),end=Math.max(edit.end,...removed.map(range=>range.blockEnd))
- return {draft:before.slice(0,start)+edit.text+before.slice(end),removed:removed.map(range=>range.key),editRange:{start,end,insertedLength:edit.text.length}}
-}`).replace('trackAnnotationRanges(before.draft,expanded.draft,ranges,expanded.removed?.length?expanded.editRange:captured)','trackAnnotationRanges(before.draft,expanded.draft,ranges,captured)').replace('  if(expanded.retainedSeparator){const next=tracked.ranges.find(range=>range.key===expanded.retainedSeparator.key);if(next)next.blockStart=expanded.retainedSeparator.start}\n','')
+it('upgrades the complete installed multiline-remark runtime to inline spacing without accepting altered legacy source',async()=>{
+ const current=patch(source),dir=mkdtempSync(join(tmpdir(),'ppt-annotation-migration-'))
+ let legacy
+ try{
+  // Load the exact installed functions from the revision immediately before the spacing migration.
+  for(const name of ['ranges','input','coordinator','reveal','native']){
+   const path='pptx-annotation-'+name+'.mjs'
+   writeFileSync(join(dir,path),execFileSync('git',['show','691003766^:scripts/lib/'+path]))
+  }
+  const script='import{patchPptxAnnotationInput as patch}from '+JSON.stringify(pathToFileURL(join(dir,'pptx-annotation-native.mjs')).href)+';let value="";for await(const chunk of process.stdin)value+=chunk;process.stdout.write(patch(value))'
+  legacy=execFileSync(process.execPath,['--input-type=module','-e',script],{input:source,encoding:'utf8',maxBuffer:32*1024*1024})
+ }finally{rmSync(dir,{recursive:true,force:true})}
  const begin=legacy.indexOf('\n/* sherlock:pptx-annotation-input:start:v1 */'),end=legacy.indexOf('/* sherlock:pptx-annotation-input:end:v1 */',begin)+'/* sherlock:pptx-annotation-input:end:v1 */'.length+1
  expect(createHash('sha256').update(legacy.slice(begin,end)).digest('hex')).toBe('4aeef32cf0bb0c909e8a9d8a85c877211d5d1873b290c36781d2b9ae0b981a2b')
  expect(legacy.includes("inserted:prefix+'\\uFFFC\\n'+comment+'\\n\\n'")).toBe(true)
- expect(current.includes("inserted:prefix+'\\uFFFC '+comment+'\\n'")).toBe(true)
+ expect(current.includes("inserted:prefix+'\\uFFFC '+comment+separator")).toBe(true)
+ const currentBegin=current.indexOf('\n/* sherlock:pptx-annotation-input:start:v1 */'), currentEnd=current.indexOf('/* sherlock:pptx-annotation-input:end:v1 */',currentBegin)+'/* sherlock:pptx-annotation-input:end:v1 */'.length+1
+ legacy=current.slice(0,currentBegin)+legacy.slice(begin,end)+current.slice(currentEnd)
  expect(patch(legacy)).toBe(current);expect(patch(legacy,true)).toBe(source);expect(patch(current)).toBe(current);expect(patch(current,true)).toBe(source)
  expect(()=>patch(legacy.replace("inserted:prefix+'\\uFFFC\\n'+comment+'\\n\\n'","inserted:prefix+'\\uFFFC\\n'+comment+'\\n'"))).toThrow(/drifted/)
 })
@@ -42,7 +51,7 @@ it('upgrades only the exact previous notice implementation and keeps legacy drif
 })
 async function fixture(){
  let fake;fake=new Proxy(function(){},{get:()=>fake,apply:()=>fake,construct:()=>({})});const win=new Window({url:'https://native.local'}),descriptors=[];win.__ModuleLoader__={load:descriptor=>descriptors.push(descriptor)}
- const load=(name,text=readFileSync('node_modules/@deepseek-ai/'+name+'/lib/client.js','utf8'),deps={})=>{runInNewContext(text,{window:win,AbortController,AbortSignal,DOMException,queueMicrotask,setTimeout,clearTimeout,console,crypto,Response,URL});return descriptors.at(-1).factory(id=>deps[id]??fake)}
+ const load=(name,text=readFileSync('node_modules/@deepseek-ai/'+name+'/lib/client.js','utf8'),deps={})=>{runInNewContext(text,{window:win,document:win.document,CustomEvent:win.CustomEvent,localStorage:win.localStorage,AbortController,AbortSignal,DOMException,queueMicrotask,setTimeout,clearTimeout,setInterval:(fn,ms)=>setInterval(fn,ms).unref(),clearInterval,console,crypto,Response,URL});return descriptors.at(-1).factory(id=>deps[id]??fake)}
  const runtime=load('dsh-client-runtime'),connection=load('dsh-client-connection'),native=load('dsh-client-ui-conversation',patch(source).replace('exports.apply = apply;','exports.apply = apply;exports.__InputHub=InputHub;exports.__Conversation=ConversationController;'),{'@deepseek-ai/dsh-client-runtime/client':runtime})
  const requests=[],envelopes=[];let reject=false,late
  class Api extends connection.AbstractApiClient{async doFetch(path,init){const request=JSON.parse(init.body);requests.push({path:path.pathname,request});if(late)await late;return new Response(JSON.stringify({type:'server-response',rpcId:request.rpcId,result:reject?{ok:false,error:{code:'internal',message:'拒绝提交'}}:{ok:true,value:{accepted:true}}}),{status:200,headers:{'content-type':'application/json'}})}}

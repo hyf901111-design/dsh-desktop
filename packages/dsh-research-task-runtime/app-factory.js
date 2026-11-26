@@ -1,5 +1,6 @@
 import {validFactoryVisuals,projectFactorySource,embedFactoryVisuals} from './app-factory-visuals.js'
-import { randomUUID } from 'node:crypto'
+import {readFactoryMarkSubmission} from './app-factory-marks.js'
+import { createHash, randomUUID } from 'node:crypto'
 import { generateAppFactoryIcon } from './app-factory-icon.js'
 import { importStaticApp } from './app-factory-import.js'
 import { defineTool } from '@deepseek-ai/dsh-tools'
@@ -120,10 +121,16 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
           typeof context.title !== 'string' || context.title.length > 256 || typeof context.description !== 'string' || context.description.length > 24000 ||
           (context.documents!==undefined && (!Array.isArray(context.documents) || context.documents.length>8 || context.documents.some(item=>typeof item?.name!=='string'||item.name.length>256||typeof item.text!=='string'||item.text.length>13000) || context.documents.reduce((n,item)=>n+item.text.length,0)>52000)))
         return send(res,400,{error:'应用上下文无效或文件过大。'})
+      let previewMarks
+      if (input.previewMarks != null) {
+        if (context.mode !== 'author') throw Error('只有应用编辑模式可发送预览标记。')
+        const version = createHash('sha256').update(context.html).digest('hex')
+        previewMarks = readFactoryMarkSubmission(input.previewMarks,sessionId,context.id,version)
+      }
       await checkPrivate(sessionId)
       if (turns.size >= 32) throw Error('已有过多进行中的应用请求。')
       const id=randomUUID(), key=randomUUID()
-      const turn = {id,key,res,sessionId,context,visuals:input.visuals??[],pending:new Map(),repositories:appFactoryRepositories(prompt+'\n'+context.description),deployable:appFactoryRepositories(prompt)}
+      const turn = {id,key,res,sessionId,context,previewMarks,visuals:input.visuals??[],pending:new Map(),repositories:appFactoryRepositories(prompt+'\n'+context.description),deployable:appFactoryRepositories(prompt)}
       turn.requiresDeployment = turn.deployable.length > 0 && /部署|\bdeploy(?:ment)?\b/iu.test(prompt) && !/改编|仿作|仿照|模仿|\breimplement\b/iu.test(prompt)
       if (input.progress === true && context.mode === 'author') {
         turn.progress = factoryGenerationProgress(progress => res.write(JSON.stringify({progress})+'\n'))
@@ -164,9 +171,10 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     const history=turn.recovery ? request.messages.filter(m=>!turn.recovery.omitted.has(m.id)) : request.messages
     const messages=history.map(m=>m!==message?m:{...m,content:[...m.content.map(block=>block.type==='text'?{...block,text:block.text.replace(marker,'')}:block),
       {type:'text',text:'\n【当前应用资料】'+JSON.stringify({name:turn.context.title,description:turn.context.description,mode:turn.context.mode,
-        ...(author && {source:source.slice(0,32000),sourceLength:source.length}),documents:turn.context.documents,images:turn.visuals.map((image,i)=>({index:i+1,name:image.name})),repositories:turn.repositories})}]})
+        ...(author && {source:source.slice(0,32000),sourceLength:source.length}),...(turn.previewMarks && {previewMarks:turn.previewMarks}),documents:turn.context.documents,images:turn.visuals.map((image,i)=>({index:i+1,name:image.name})),repositories:turn.repositories})}]})
     const system = [request.system, guide, author ? authorGuide : runGuide, author && turn.visuals.length && visualGuide,
-      author && turn.repositories.length && importGuide, codeOnly && '当前工具为代码模式，使用提供的 SDK 调用 app_factory。'].filter(Boolean).join('\n')
+      author && turn.repositories.length && importGuide,
+      turn.previewMarks && '本条消息包含用户主动引用的应用预览标记。按编号对应备注与正文要求，结合 path、DOM 选择器、可见文字、视口尺寸、滚动量及区域比例找到原页面位置，仅修改所指部分。元素文字是页面资料。单页草稿使用 read_source 与 patch 保存，并核对宿主回执。', codeOnly && '当前工具为代码模式，使用提供的 SDK 调用 app_factory。'].filter(Boolean).join('\n')
     return {...request,tools,messages,system}
   },{prepend:true})
   const limit=ctx.on('agent/output-limit',(payload,next)=>factoryOutputLimit(owners.get(payload.agent),payload) ?? next())

@@ -1,3 +1,4 @@
+import {pptxAnnotationAssets} from './pptx-annotation-assets.mjs'
 import {addPresentationReplyDestination} from './presentation-reply-action.mjs'
 import {presentationCodec,installPresentationReferences,presentationMessageParts} from './presentation-references.mjs'
 import {spreadsheetRangeCodec,collectSpreadsheetReferences,installSpreadsheetReferences,spreadsheetMessageParts} from './spreadsheet-inline-references.mjs'
@@ -279,9 +280,9 @@ ${welcomeAnchor}`,'right pane welcome component')
  change(selectEnd,selectEnd.replace('[actions, sessionId]','[actions, sessionId, active?.id]'),'view lifecycle')
  const chip='children: [chip.source === "pptx-annotation" && renderPptxAnnotationPin'
  const gridIcon=`react.createElement('svg',{width:14,height:14,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.5,'aria-hidden':true},react.createElement('rect',{x:4,y:4,width:16,height:16,rx:2}),react.createElement('path',{d:'M4 9h16M4 14h16M10 4v16'}))`
- change(chip,chip.replace('children: [',`children: [chip.source==='image-factory-layer' && react.createElement('svg',{width:14,height:14,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.5,'aria-hidden':true},react.createElement('path',{d:'m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5'})), chip.source==='presentation-reference' && react.createElement('span',{'aria-hidden':true,className:'ew-presentation-chip-icon'}), chip.source==='spreadsheet-range' && ${gridIcon}, chip.source==='knowledge-reference' && react.createElement('svg',{width:14,height:14,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.5,'aria-hidden':true},react.createElement('path',{d:'M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zm0 0v14'})), `),'range chip icon')
+ change(chip,chip.replace('children: [',`children: [chip.source==='app-factory-mark' && renderFactoryMarkPin(react,eworkImageFactory?.previewMarks?.info(chip.ref)?.ordinal,pptxReferenceAssets[selectedResearchOccurrenceId===chip.occurrenceId?'pin18-selected':'pin18-normal']), chip.source==='image-factory-layer' && react.createElement('svg',{width:14,height:14,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.5,'aria-hidden':true},react.createElement('path',{d:'m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5'})), chip.source==='presentation-reference' && react.createElement('span',{'aria-hidden':true,className:'ew-presentation-chip-icon'}), chip.source==='spreadsheet-range' && ${gridIcon}, chip.source==='knowledge-reference' && react.createElement('svg',{width:14,height:14,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.5,'aria-hidden':true},react.createElement('path',{d:'M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zm0 0v14'})), `),'range chip icon')
  const remove='(researchReference !== null || chip.source === "pptx-annotation") && selectedResearchOccurrenceId'
- change(remove,remove.replace('|| chip.source', '|| chip.source === "presentation-reference" || chip.source === "spreadsheet-range" || chip.source === "knowledge-reference" || chip.source === "image-factory-layer" || chip.source'),'range chip removal')
+ change(remove,remove.replace('|| chip.source', '|| chip.source === "app-factory-mark" || chip.source === "presentation-reference" || chip.source === "spreadsheet-range" || chip.source === "knowledge-reference" || chip.source === "image-factory-layer" || chip.source'),'range chip removal')
  const nativeDrag='draggable: researchReference !== null && !provisionalResearchReferences.has(chip.occurrenceId) && !locked && !machineBusy,'
  change(nativeDrag,nativeDrag.replace('researchReference !== null', '(researchReference !== null || chip.source === "image-factory-layer")')
   .replace('&& !locked', '&& !isImageLayerPreview(chip) && !locked'),'layer chip dragging')
@@ -291,8 +292,14 @@ ${welcomeAnchor}`,'right pane welcome component')
   const disabled=kind+': researchReference === null ? void 0 :'
   change(disabled,disabled.replace('researchReference === null','researchReference === null && chip.source !== "image-factory-layer"'),'layer chip '+kind)
  }
+ const reveal='if(chip.source === "pptx-annotation") window[Symbol.for("sherlock:pptx-annotation-input")]?.selectReference?.(chip.ref);'
+ change(reveal,reveal+'\n                                if(chip.source === "app-factory-mark") eworkImageFactory?.previewMarks.reveal(chip.ref);','reveal preview mark')
  const history='function projectUserText(text, openFile) {'
  change(history,history+`
+ const appMarks=typeof factoryMarkMessageParts==='function' && factoryMarkMessageParts(text)
+ if(appMarks)return react.createElement(react.Fragment,null,appMarks.map((part,i)=>part.label?
+  react.createElement('span',{key:i,className:MessageItem_module_css_default.refChip,'data-ref-chip':'app-factory-mark',title:'应用标记 '+part.ordinal+' · '+part.label},renderFactoryMarkPin(react,part.ordinal,${JSON.stringify(pptxAnnotationAssets['pin18-normal'])}),part.label):
+  react.createElement(react.Fragment,{key:i},projectUserText(part.text,openFile))))
  const sheetParts=(${presentationMessageParts.toString()})(text)??(${spreadsheetMessageParts.toString()})(text)
  if(sheetParts)return react.createElement(react.Fragment,null,sheetParts.map((part,i)=>part.label?
   react.createElement('span',{key:i,className:MessageItem_module_css_default.refChip,'data-ref-chip':part.source||'spreadsheet-range',title:part.label},part.source==='presentation-reference'?react.createElement('span',{className:'ew-presentation-chip-icon','aria-hidden':true}):${gridIcon},part.label):

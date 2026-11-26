@@ -280,7 +280,7 @@ ctx.effect(()=>{
  const deleteSelected='const provisional = provisionalResearchReferencesRef.current.get(occurrenceId);';
  replace(deleteSelected,'const imagePreviewRemoved = eworkImageFactory?.clearLayerPreview(keyboard, occurrenceId);\n                    '+deleteSelected)
  const caret='const caret = provisional === void 0 ? deleteInlineReferenceOccurrence(keyboard, occurrenceId) : provisionalDeletion?.caret ?? null;';
- replace(caret,'const caret = imagePreviewRemoved?.caret ?? (provisional === void 0 ? deleteInlineReferenceOccurrence(keyboard, occurrenceId) : provisionalDeletion?.caret ?? null);');
+ replace(caret,'const caret = imagePreviewRemoved?.caret ?? eworkImageFactory?.previewMarks.removeReference(keyboard,occurrenceId) ?? (provisional === void 0 ? deleteInlineReferenceOccurrence(keyboard, occurrenceId) : provisionalDeletion?.caret ?? null);');
  const bubbleStart=source.indexOf('function UserStyleBubble(')
  const bubbleEnd=source.indexOf('function PendingSteeringBubble(',bubbleStart)
  const bubble=source.slice(bubbleStart,bubbleEnd)
@@ -368,7 +368,8 @@ ctx.effect(()=>{
  return()=>{offSettings();document.removeEventListener('sherlock:browser-active-tab-change',pruneBrowserTabs);sidebarWorkspace.dispose();if(eworkSidebarWorkspace===sidebarWorkspace)eworkSidebarWorkspace=null;document.removeEventListener('sherlock:knowledge-identity-changed',resetRightProjects);right.reset();if(eworkRightProjects===right)eworkRightProjects=null;if(eworkPendingConversation===pending)eworkPendingConversation=null;if(window[Symbol.for('sherlock:pending-conversation')]===pending)delete window[Symbol.for('sherlock:pending-conversation')];pending.dispose()}
 },'Pending first-message conversation');
 ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').registerSource((${browserSourceCodec.toString()})()),'Browser source codec'));
-ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').registerSource(imageLayerReferenceCodec()),'Image factory layer codec'));`)
+ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').registerSource(imageLayerReferenceCodec()),'Image factory layer codec'));
+ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').registerSource(factoryMarkReferenceCodec(()=>eworkImageFactory?.previewMarks)),'App factory preview mark codec'));`)
  const sharedSubmit='if (this.deps.sharedSubmit?.(mode)) return;'
  replace(sharedSubmit,`if(document.body.dataset.boardWorkspacePending==='true'){
    this.notify('error','看板工作区会话尚在打开，输入已保留。');return;

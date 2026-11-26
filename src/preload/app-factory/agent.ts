@@ -1,3 +1,4 @@
+import { factoryPreviewKey, type FactoryPreviewMarkSubmission } from '../../shared/app-factory-preview-marks'
 import { getFactoryAttachments } from './attachments'
 import { serializeFactoryBundle } from '../../shared/app-factory-bundle'
 import type { FactoryDeployment } from './deployment'
@@ -54,7 +55,7 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
   const win=doc.defaultView!
   const connections=new Set<{id?:string;sessionId:string;abort:AbortController;stillActive:()=>boolean}>()
   let disposed=false
-  async function prepare(sessionId:string, prompt:string, ready?:Promise<unknown>) {
+  async function prepare(sessionId:string, prompt:string, ready?:Promise<unknown>, previewMarks?:FactoryPreviewMarkSubmission) {
     const selection=options.getContext()
     if (disposed || !selection) throw Error('请先选择应用画板。')
     const context:AppFactoryContext=selection
@@ -73,15 +74,20 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
     },{once:true})
     try {
       if(ready)await ready
+      if (previewMarks && (context.mode!=='author' || previewMarks.projectId!==context.id || previewMarks.sessionId!==sessionId ||
+          doc.body.dataset.appFactoryChatSession!==sessionId || previewMarks.previewKey!==await factoryPreviewKey(context.html)))
+        throw Error('应用预览或会话已变化，请移除旧引用并在当前预览重新标记。')
       if(!stillActive())throw Error('应用画板已切换。')
       const board=context.mode==='author'?options.getBoard?.():undefined
       const attachments=board?await getFactoryAttachments(board):[]
       const documents=attachments.flatMap(item=>item.kind==='document'?[{name:item.name.slice(0,256),text:item.text}]:[])
       const images=attachments.flatMap(item=>item.kind==='image'?[{type:'image' as const,name:item.name.slice(0,256),data:item.data,mediaType:item.mime}]:[])
       if (!stillActive()) throw Error('应用画板已切换。')
+      if (previewMarks && (options.getContext()?.html!==context.html || doc.body.dataset.appFactoryChatSession!==sessionId))
+        throw Error('应用预览或会话已变化，请重新核对标记。')
       const dialTimeout=win.setTimeout(()=>abort.abort(),15000)
       const response=await win.fetch(endpoint,{method:'POST',signal:abort.signal,
-        headers:{'content-type':'application/json'},body:JSON.stringify({op:'open',sessionId,prompt,progress:!!generation,visuals:images,context:{...context,description:context.description.slice(0,24000),documents}})})
+        headers:{'content-type':'application/json'},body:JSON.stringify({op:'open',sessionId,prompt,progress:!!generation,visuals:images,...(previewMarks && {previewMarks}),context:{...context,description:context.description.slice(0,24000),documents}})})
         .finally(()=>win.clearTimeout(dialTimeout))
       const id=response.headers.get('x-app-turn')
       if (!response.ok || !id || !/^[a-f0-9-]{36}$/.test(id) || !response.body) {
