@@ -1,5 +1,5 @@
 import {appFactoryTurnMarker as marker, appFactoryTurnId as turnId} from './app-factory-turn.js'
-import {activeFactoryGoal,appTurnMessage,latestAppTurn,previousFactoryGoalReply,requestFactoryGoal} from './app-factory-goal.js'
+import {activeFactoryGoal,appTurnMessage,factoryConversationHistory,latestAppTurn,previousFactoryGoalReply,requestFactoryGoal} from './app-factory-goal.js'
 import {clientModeTurn} from './client-mode-profile.js'
 import {acceptsProgress,appTaskOpening,continueAfterOpening,firstTaskOpening,goalContinuationGuide,withTaskFinding} from './model-task-replies.js'
 import {validFactoryVisuals,projectFactorySource,embedFactoryVisuals} from './app-factory-visuals.js'
@@ -233,7 +233,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     const source=author?projectFactorySource(turn.context.html).source:''
     // Keep the full transcript and usage on disk. Send the original request,
     // confirmed tool receipts and latest draft instead of replaying an exhausted step.
-    const transcript=automatic?request.messages.slice(request.messages.indexOf(message)):request.messages
+    const transcript=factoryConversationHistory(request.messages,message)
     const history=turn.recovery ? transcript.filter(m=>!turn.recovery.omitted.has(m.id)) : transcript
     const messages=history.map(m=>m!==message?m:{...m,content:[...m.content.map(block=>block.type==='text'?{...block,text:block.text.replace(marker,'')}:block),
       {type:'text',text:'\n【当前应用资料】'+JSON.stringify({name:turn.context.title,description:turn.context.description,mode:turn.context.mode,
