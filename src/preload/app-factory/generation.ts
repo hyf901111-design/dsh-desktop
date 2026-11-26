@@ -4,6 +4,7 @@ const phases = {
   preparing: ['正在准备应用资料', 'Preparing app materials'],
   waiting: ['等待生成开始', 'Waiting for generation to start'],
   model: ['正在请求模型', 'Requesting the model'],
+  continuing: ['正在接续应用任务', 'Continuing the app task'],
   thinking: ['正在分析需求', 'Analyzing the request'],
   replying: ['正在生成回复', 'Writing a response'],
   tool: ['正在准备工具调用', 'Preparing a tool call'],
@@ -124,6 +125,7 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
         update(update) {
           if (!turns.has(turn) || !Object.hasOwn(phases,update.phase)) return
           turn.phase = update.phase
+          if (update.phase === 'continuing') { turn.kind=undefined; turn.source='' }
           if (update.phase !== 'waiting' && update.phase !== 'preparing') turn.running = true
           if (update.kind && Object.hasOwn(formats,update.kind) && typeof update.source === 'string' && update.source.length) {
             turn.kind=update.kind; turn.source=update.source.slice(-4200)

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
+import { EventEmitter } from 'node:events'
 import { Context } from '@deepseek-ai/cordis'
 import { SessionStore } from '@deepseek-ai/dsh-session'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
@@ -11,6 +12,7 @@ import LlmRuntime, { LlmAdapter, createUserMessage } from '@deepseek-ai/dsh-llm'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { registerWorkbenchExecutionPolicy } from '../packages/dsh-research-task-runtime/workbench-execution-policy.js'
+import { registerAppFactory } from '../packages/dsh-research-task-runtime/app-factory.js'
 
 const require = createRequire(import.meta.url)
 const { patchMemoryRequestContext } = require('../scripts/lib/memory-request-context.mjs')
@@ -40,7 +42,7 @@ const limited = [{ type: 'tool-call-delta', index: 0, id: 'unfinished', name: cr
   { ...finish('max-tokens'), replayState: { partial: 'unsafe-tool-replay' } }]
 const notices = events => events.filter(e => e.type === 'user/message' && e.data.source?.plugin === 'sherlock-workbench-output-limit')
 
-async function run(generate, { prompt = '请建立一个显示披露数据的工作台', mode = 'research', onEvent } = {}) {
+async function run(generate, { prompt = '请建立一个显示披露数据的工作台', mode = 'research', onEvent, preparePrompt } = {}) {
   const ctx = new Context(), requests = [], calls = [], errors = []
   try {
     new SessionStore(ctx); new AgentRegistry(ctx); new LlmRuntime(ctx); new SystemPrompt(ctx, {})
@@ -63,6 +65,7 @@ async function run(generate, { prompt = '请建立一个显示披露数据的工
     ctx.llm.registerAdapter(['fixture'], new Adapter())
     const { agent } = await ctx.agents.create({ sessionId: 'board-test', agentOptions: { provider: 'fixture', model: 'selected', maxTokens: 16384 } })
     if (onEvent) ctx.on('session/event', (session, event) => { if (session === agent.session) onEvent(agent, event) })
+    if (preparePrompt) prompt = await preparePrompt(ctx, agent, prompt)
     agent.followup(createUserMessage({ source: { kind: 'user', clientMode: mode }, content: [{ type: 'text', text: prompt }] }))
     await agent.whenIdle()
     const events = agent.session.events
@@ -119,4 +122,73 @@ it('never automatically continues ordinary chat or a user cancellation', async (
   expect(stopped.end.kind).toBe('aborted')
   expect(notices(stopped.events)).toHaveLength(0)
   expect(stopped.requests).toHaveLength(1)
+})
+
+function factoryPrompt(applied, mode='author') {
+  return async (ctx, agent, prompt) => {
+    let route, id, key
+    const webServer = {register(spec) {
+      if (spec.path.endsWith('/turn')) route = spec.handler
+      return () => {}
+    }}
+    const off = registerAppFactory({on:ctx.on.bind(ctx),tools:ctx.tools,webServer}, {
+      isTrustedRequest:()=>true, checkPrivate:()=>{}, readBody:req=>req.body,
+    })
+    ctx.on('dispose',off)
+    const response = new EventEmitter()
+    response.writeHead = (_status, headers) => { id = headers['x-app-turn'] }
+    response.end = () => {}
+    response.write = value => {
+      const packet = JSON.parse(value)
+      if (packet.ready) key = packet.key
+      if (!packet.args) return
+      applied.push(packet.args)
+      const body = {op:'ack',id,key,requestId:packet.requestId,result:{saved:true}}
+      void route({method:'POST',body},{writeHead(){},end(){}})
+    }
+    const context = {id:'project',title:'新应用',html:'',description:'',mode}
+    await route({method:'POST',body:{op:'open',sessionId:agent.session.id,prompt,context}},response)
+    return prompt+'\n<odyssey-app-turn id="'+id+'"/>'
+  }
+}
+
+const factoryNotices = events => events.filter(event =>
+  event.type === 'user/message' && event.data.source?.plugin === 'sherlock-app-factory-output-limit')
+const cappedDraft = [{type:'tool-call-delta',index:0,id:'unfinished-save',name:'app_factory',
+  argumentsDelta:'{"op":"save","html":"unsaved-fragment'}, {...finish('max-tokens'),replayState:{partial:'partial-draft'}}]
+
+it('recovers an app draft in one human turn, omits exhausted reasoning, and continues from the saved HTML',async()=>{
+  const applied=[], html='<!doctype html><button>开始游戏</button>'
+  const thinking=[{type:'block-end',index:1,block:{type:'reasoning',text:'oversized-thought'.repeat(512)}},
+    {type:'usage',usage:{outputTokens:16384}},...text('正在创建。','max-tokens')]
+  const result=await run(n=>[thinking,call('saved','app_factory',{op:'save',html}),cappedDraft,
+    call('edit','app_factory',{op:'patch',edits:[{find:'开始游戏',replace:'重新开始'}]}),text('草稿已保存。')][n-1],
+    {prompt:'请创建一个打砖块游戏',mode:'conversation',preparePrompt:factoryPrompt(applied)})
+  expect(result.end.kind).toBe('completed')
+  expect(applied.map(action=>action.html)).toEqual([html,html.replace('开始游戏','重新开始')])
+  expect(result.events.filter(e=>e.type==='turn/start')).toHaveLength(1)
+  expect(result.events.filter(e=>e.type==='user/message'&&e.data.source?.kind==='user')).toHaveLength(1)
+  expect(result.events.some(e=>e.type==='assistant/message'&&e.data.usage?.outputTokens===16384)).toBe(true)
+  expect(factoryNotices(result.events)).toHaveLength(2)
+  expect(JSON.stringify(result.requests.slice(1))).not.toMatch(/oversized-thought|unsaved-fragment|partial-draft/)
+  expect(result.requests[3].messages.some(m=>m.source?.callId==='saved')).toBe(true)
+  expect(JSON.stringify(result.requests[3].messages)).toContain(html)
+  expect(result.requests.every(req=>req.maxTokens===16384 && req.model==='selected')).toBe(true)
+})
+
+it('stops after an unproductive app retry and never recovers cancelled or published-app turns',async()=>{
+  const applied=[], options={prompt:'做一个小游戏',mode:'conversation',preparePrompt:factoryPrompt(applied)}
+  const result=await run(()=>cappedDraft,options)
+  expect(result.end.kind).toBe('max-tokens')
+  expect(result.requests).toHaveLength(2)
+  expect(factoryNotices(result.events)).toHaveLength(1)
+  const cancelled=await run(()=>cappedDraft,{...options,onEvent:(agent,event)=>{
+    if(event.type==='assistant/chunk' && event.data.chunk.type==='finish')agent.cancel({kind:'user'})
+  }})
+  expect(cancelled.end.kind).toBe('aborted')
+  expect(factoryNotices(cancelled.events)).toHaveLength(0)
+  const published=await run(()=>cappedDraft,{...options,preparePrompt:factoryPrompt(applied,'run')})
+  expect(published.requests).toHaveLength(1)
+  expect(factoryNotices(published.events)).toHaveLength(0)
+  expect(applied).toEqual([])
 })
