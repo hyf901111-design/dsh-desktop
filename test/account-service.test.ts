@@ -606,6 +606,63 @@ it('gets the admitted stream at offset zero when its POST acknowledgement was lo
   }
 })
 
+it('reconnects with the original admission if the POST never arrived and its offset-zero lookup is gone', async () => {
+  const waits=vi.mocked(timers.setTimeout).mockResolvedValue(undefined)
+  const gone=()=>Response.json({error:{code:'HOSTED_AI_STREAM_GONE'}},{status:410,headers:chatResponseHeaders})
+  try {
+    for (const accepted of [false,true]) {
+      const cloud=vi.fn<typeof fetch>().mockRejectedValueOnce(new TypeError('fetch failed')).mockResolvedValueOnce(gone())
+      const result=accepted?Response.json({error:{code:'HOSTED_AI_DUPLICATE'}},{status:409}):
+        new Response('data: [DONE]\n\n',{headers:chatResponseHeaders})
+      cloud.mockResolvedValueOnce(result)
+      const response=await fixtureChat(cloud)
+      expect(response.status).toBe(accepted?409:200)
+      await response.text()
+      expect(cloud.mock.calls.map(([,init])=>init?.method)).toEqual(['POST','GET','POST'])
+      expect(cloud.mock.calls[2]).toEqual(cloud.mock.calls[0])
+      expect(cloud.mock.calls[1]![1]).toMatchObject({headers:{'x-ework-request-id':chatAdmission,'x-ework-stream-offset':'0'}})
+    }
+    // A positive admission acknowledgement (from the POST or a subsequent GET)
+    // and an already-started body are each enough to forbid another POST.
+    const queued=()=>new Response(null,{status:202,headers:chatResponseHeaders})
+    for (const fromPost of [false,true]) {
+      const cloud=vi.fn<typeof fetch>()
+      if(!fromPost)cloud.mockRejectedValueOnce(new TypeError('fetch failed'))
+      cloud.mockResolvedValueOnce(queued()).mockResolvedValueOnce(gone())
+      expect((await fixtureChat(cloud)).status).toBe(410)
+      expect(cloud.mock.calls.filter(([,init])=>init?.method==='POST')).toHaveLength(1)
+    }
+    const started=vi.fn<typeof fetch>().mockResolvedValueOnce(new Response('partial',{headers:chatResponseHeaders})).mockResolvedValueOnce(gone())
+    await expect((await fixtureChat(started)).text()).rejects.toThrow('410')
+    expect(started.mock.calls.map(([,init])=>init?.method)).toEqual(['POST','GET'])
+  } finally {waits.mockRestore()}
+})
+
+it('waits on a busy authenticated resume reader and keeps model quota or cancellation terminal', async () => {
+  const error=(code:string,seconds:string)=>Response.json({error:{code,requestId:chatAdmission}},
+    {status:429,headers:{...chatResponseHeaders,'retry-after':seconds}})
+  const partial='data: partial\n\n', finish='data: [DONE]\n\n'
+  const open=()=>new Response(partial,{headers:chatResponseHeaders})
+  const waits=vi.mocked(timers.setTimeout).mockResolvedValue(undefined)
+  try {
+    const cloud=vi.fn<typeof fetch>().mockResolvedValueOnce(open()).mockResolvedValueOnce(error('HOSTED_AI_STREAM_BUSY','18'))
+      .mockResolvedValueOnce(new Response(finish,{headers:{...chatResponseHeaders,'x-ework-stream-offset':String(Buffer.byteLength(partial))}}))
+    expect(await (await fixtureChat(cloud)).text()).toBe(partial+finish)
+    expect(waits.mock.calls.map(([ms])=>ms)).toContain(18_000)
+    expect(cloud.mock.calls.map(([,init])=>init?.method)).toEqual(['POST','GET','GET'])
+    expect(cloud.mock.calls[1]).toEqual(cloud.mock.calls[2])
+    const quota=vi.fn<typeof fetch>().mockResolvedValueOnce(open()).mockResolvedValueOnce(error('AI_QUOTA_WEEK','1'))
+    await expect((await fixtureChat(quota)).text()).rejects.toThrow('429')
+    expect(quota).toHaveBeenCalledTimes(2)
+    const denied=vi.fn<typeof fetch>().mockResolvedValueOnce(error('HOSTED_AI_STREAM_BUSY','1'))
+    expect((await fixtureChat(denied)).status).toBe(429)
+    expect(denied).toHaveBeenCalledTimes(1)
+  } finally {waits.mockRestore()}
+  const busy=vi.fn<typeof fetch>().mockResolvedValueOnce(open()).mockResolvedValueOnce(error('HOSTED_AI_STREAM_BUSY','3600'))
+  await expect((await fixtureChat(busy,AbortSignal.timeout(30))).text()).rejects.toThrow()
+  expect(busy.mock.calls.map(([,init])=>init?.method)).toEqual(['POST','GET'])
+})
+
 it('checks the resume media type, ID, capability and byte offset and stops on terminal HTTP errors', async () => {
   const partial = 'data: partial\n\n', offset = String(Buffer.byteLength(partial))
   for (const invalid of [

@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
+import { hostedChatBridgeTimeoutMs } from '../../packages/dsh-research-task-runtime/hosted-ai-timeouts.js'
 
 type ChatRequest = {
   send: typeof fetch
@@ -28,10 +29,14 @@ function discard(response: Response) {
   void response.body?.cancel().catch(() => {})
 }
 
+function confirmsResume(response: Response, id: string) {
+  return response.headers.get(resumeHeader) === '1' && response.headers.get(idHeader) === id
+}
+
 function resumable(response: Response, id: string) {
   return response.status === 200 && response.body !== null &&
     /^text\/event-stream(?:\s*;|$)/i.test(response.headers.get('content-type')?.trim() ?? '') &&
-    response.headers.get(resumeHeader) === '1' && response.headers.get(idHeader) === id
+    confirmsResume(response, id)
 }
 
 // The Worker emits canonical single-line SSE events. Track only the short terminal
@@ -51,6 +56,7 @@ export async function requestHostedChat({ send, origin, body, authorization, req
   const post = () => send(base + 'completions', { method: 'POST', redirect: 'error', signal,
     headers: { ...headers, 'content-type': 'application/json' }, body })
   let offset = 0, attemptsWithoutBytes = 0, totalAttempts = 0, waitMs = 0
+  let admissionPending = false
 
   async function resume(lifetime: AbortSignal) {
     for (;;) {
@@ -70,8 +76,12 @@ export async function requestHostedChat({ send, origin, body, authorization, req
         if (!(error instanceof TypeError)) throw error
         continue
       }
-      if (response.status === 202 || response.status >= 500) {
-        waitMs = Math.max(waitMs, Math.min(maximumBackoff, retryAfter(response)))
+      if (response.status === 202 && confirmsResume(response, requestId)) admissionPending = true
+      const busy = response.status === 429 && confirmsResume(response, requestId) && response.headers.has('retry-after') &&
+        (await response.clone().json().catch(() => undefined))?.error?.code === 'HOSTED_AI_STREAM_BUSY'
+      if (busy || response.status === 202 || response.status >= 500) {
+        // The captured signal interrupts a busy reader's Retry-After at the original deadline.
+        waitMs = Math.max(waitMs, Math.min(busy ? hostedChatBridgeTimeoutMs : maximumBackoff, retryAfter(response)))
         discard(response)
         continue
       }
@@ -98,15 +108,17 @@ export async function requestHostedChat({ send, origin, body, authorization, req
   }
   if (!response) {
     response = await resume(signal)
-    // Only before any acknowledged response, keep the legacy gateway's one
-    // same-admission reconnect when it explicitly lacks the resume endpoint.
-    if ([404, 405].includes(response.status) && response.headers.get(resumeHeader) !== '1') {
+    // A lost initial POST may never have reached the gateway. Keep its original ID
+    // so the ledger rejects a second admission even if a prior stream has expired.
+    const noEndpoint = [404, 405].includes(response.status) && response.headers.get(resumeHeader) !== '1'
+    const noStream = response.status === 410 && confirmsResume(response, requestId)
+    if (!admissionPending && (noEndpoint || noStream)) {
       discard(response)
       signal.throwIfAborted()
       response = await post()
     }
   }
-  if (response.status === 202 && response.headers.get(resumeHeader) === '1' && response.headers.get(idHeader) === requestId) {
+  if (response.status === 202 && confirmsResume(response, requestId)) {
     waitMs = Math.min(maximumBackoff, retryAfter(response))
     discard(response)
     response = await resume(signal)
