@@ -162,7 +162,7 @@ it('follows the client theme in draft previews and published releases without re
     await page.evaluate(()=>{document.documentElement.dataset.odysseyTheme='light'})
     await expectTheme('light')
     expect(await page.evaluate(()=>getComputedStyle(document.body).getPropertyValue('--workspace-editor-surface').trim())).toBe('#262626')
-    expect(await paint('.af-header')).toBe('rgb(255, 255, 255)')
+    await expect.poll(()=>paint('.af-header')).toBe('rgb(255, 255, 255)')
     await expect.poll(()=>frame.locator('#media').evaluate((node:HTMLElement)=>getComputedStyle(node).fontStyle)).toBe('normal')
     await page.evaluate(()=>{delete document.documentElement.dataset.odysseyTheme})
     await expectTheme('dark')
