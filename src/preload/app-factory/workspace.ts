@@ -214,10 +214,9 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       const welcome=el('div','af-welcome')
       const glyph=el('div','af-welcome-icon');glyph.append(plus())
       welcome.append(glyph,el('h1','',p?'创建新应用':'应用工厂'),
-        el('p','',p?'在右侧对话中描述新应用，或先绘制原型。':'在右侧描述需求即可创建应用。已有项目可以从最近项目继续开发。'))
+        el('p','','在右侧对话中描述你想创建的应用。'))
       const actions=el('div','af-buttons')
-      if(!p)actions.append(button('新建应用',startNewApp,'af-primary'))
-      actions.append(button('新建原型',startDraft,p?'af-primary':''),button('最近项目',()=>recent()))
+      actions.append(button('新建原型',startDraft),button('最近项目',()=>recent()))
       welcome.append(actions);content.append(welcome)
     } else if(next==='run' && p) {
       doc.body.dataset.appFactoryAppId=p.id
