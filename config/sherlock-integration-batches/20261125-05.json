@@ -282,6 +282,51 @@
           "缺少项目标识和确证回执的旧对话通过项目对话菜单手动关联。"
         ],
         "generatedAt": "2026-11-26T04:26:13.117902Z"
+      },
+      "merged": {
+        "mergeCommit": "3ecd231c08e50b9fdc3ad54398492ac54cb3e6a6",
+        "verificationCommit": "3ecd231c08e50b9fdc3ad54398492ac54cb3e6a6",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/app-factory-agent.test.js",
+              "test/app-factory-attachments-browser.test.ts",
+              "test/app-factory-board-browser.test.ts",
+              "test/app-factory-multiapp-browser.test.ts",
+              "test/app-factory-native-assets.test.ts",
+              "test/app-factory-publish-browser.test.ts",
+              "test/app-factory-publish-dialog.test.ts",
+              "test/app-factory-storage-browser.test.ts",
+              "test/app-factory-workspace-browser.test.ts",
+              "test/figma-home-entry-spacing.test.js",
+              "test/image-factory-native.test.js",
+              "test/navigation-shortcuts.test.ts",
+              "test/turn-client-mode.test.js",
+              "test/workspace-surface-host.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
+            "verifiedCommit": "3ecd231c08e50b9fdc3ad54398492ac54cb3e6a6",
+            "completedAt": "2026-11-26T04:26:19.087Z",
+            "timeoutMs": 150000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "3ecd231c08e50b9fdc3ad54398492ac54cb3e6a6",
+            "completedAt": "2026-11-26T04:26:19.087Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-11-26T04:26:19.087Z"
       }
     }
   ],
