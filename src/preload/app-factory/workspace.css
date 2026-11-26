@@ -88,8 +88,6 @@ body[data-workspace-surface="app-factory"]:has([data-dsh-panel-host][data-odysse
 .od-app-factory .af-dialog { padding:20px 24px;min-width:min(340px,80%);max-width:min(490px,90%);max-height:76%;overflow:auto;border-radius:10px;border:1px solid var(--af-line);background:light-dark(#fff, #282828);box-shadow:var(--odyssey-menu-shadow,0 8px 30px #0003); }
 .od-app-factory .af-dialog-title { display:flex;align-items:center;justify-content:space-between;gap:22px;margin-bottom:17px; }
 .od-app-factory .af-dialog h2 { margin:0;font-size:18px; }
-.od-app-factory .af-dialog .af-list-row { display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;margin:6px 0; }
-.od-app-factory .af-list-row small {color:var(--af-muted);}
 .od-app-factory .af-plus {display:inline-block;width:18px;height:18px;background:currentColor;mask-size:contain;mask-repeat:no-repeat;mask-position:center}
 .od-app-factory .af-welcome-icon .af-plus {width:36px;height:36px}
 .od-app-factory .af-header.workspace-app-topbar { padding-inline-start:var(--odyssey-app-title-inset,14px); }
@@ -103,4 +101,4 @@ body[data-workspace-surface="app-factory"]:has([data-dsh-panel-host][data-odysse
 .od-app-factory .af-header button.af-manage-button:focus-visible { outline:2px solid var(--af-focus);outline-offset:1px; }
 .od-app-factory .af-manage-button>i { width:16px;height:16px;background:currentColor;mask:center / contain no-repeat;pointer-events:none; }
 .od-app-factory .af-project-actions { margin-top:16px;padding-top:12px;border-top:1px solid var(--af-line); }
-.od-app-factory .af-dialog .af-destructive {color:var(--af-danger)}
+.od-app-factory .af-dialog :is(.af-destructive,.af-delete-error) {color:var(--af-danger)}

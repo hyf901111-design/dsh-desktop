@@ -91,7 +91,7 @@ it('keeps drawn ink in its own draft and generation checkpoint when preview or a
     const draft=(id=original)=>store.request('load',owner,id) as ProjectDraft
     const list=()=>store.request('list',owner) as ProjectInfo[]
     await page.getByRole('button',{name:'最近项目'}).click()
-    await page.getByRole('dialog',{name:'最近项目'}).getByRole('button',{name:/3D/}).click()
+    await page.getByRole('region',{name:'最近项目'}).getByRole('button',{name:/3D/}).click()
     const board=page.getByRole('tab',{name:'原型',exact:true}), preview=page.getByRole('tab',{name:'应用预览'})
     await board.click()
     async function startStroke(offset:number) {
@@ -151,7 +151,7 @@ it('keeps drawn ink in its own draft and generation checkpoint when preview or a
     await page.addScriptTag({content:script})
     await connect()
     await page.getByRole('button',{name:'最近项目'}).click()
-    await page.getByRole('dialog',{name:'最近项目'}).getByRole('button',{name:/3D/}).click()
+    await page.getByRole('region',{name:'最近项目'}).getByRole('button',{name:/3D/}).click()
     await board.click()
     expect(await page.locator('[data-kind=pen]').count()).toBe(4)
     expect(errors).toEqual([])
@@ -162,7 +162,7 @@ it('keeps the draft preview and board alive across tab clicks, keyboard navigati
   const {page,errors}=await openFactory()
   try {
     await page.getByRole('button',{name:'最近项目'}).click()
-    await page.getByRole('dialog',{name:'最近项目'}).getByRole('button',{name:/3D/}).click()
+    await page.getByRole('region',{name:'最近项目'}).getByRole('button',{name:/3D/}).click()
     const input=page.frameLocator('iframe').getByLabel('物体名称')
     await input.fill('旋转中的圆柱')
     const tabs=page.locator('.af-tabs button'), preview=tabs.nth(1), board=tabs.first()
@@ -215,7 +215,7 @@ it('opens an independent empty project from the sidebar or the project menu, and
     expect(await commands()).toEqual(expect.arrayContaining(['move',{dx:32,dy:20},null]))
 
     await page.getByRole('button',{name:'最近项目'}).click()
-    await page.getByRole('dialog',{name:'最近项目'}).getByRole('button',{name:/3D/}).click()
+    await page.getByRole('region',{name:'最近项目'}).getByRole('button',{name:/3D/}).click()
     await page.frameLocator('iframe').getByLabel('物体名称').fill('原项目')
     const previous=await page.evaluate(()=>(window as any).projects())
     const trigger=page.locator('.af-project-switch')

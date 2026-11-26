@@ -5,7 +5,9 @@ import { readFactoryDocument } from './attachments'
 import { factoryPlusIcon, factoryCatalogChanged, getFactoryProfile, getFactoryApp, getFactoryAppListing, readFactoryReleaseListing, saveFactoryAppListing, removeFactoryAppListing, publishFactoryRelease, unpublishFactoryApp, normalizeFactoryIcon } from './catalog'
 import { isFactoryAppId } from '../../shared/navigation-shortcuts'
 import { factoryProjects as projects, type ProjectDraft, type ProjectVersion } from './projects'
-import { defaultFactoryIcon, showFactoryManagement, showFactoryPublish } from './publish-dialog'
+import { defaultFactoryIcon, showFactoryDraftDetails, showFactoryManagement, showFactoryPublish } from './publish-dialog'
+import { factoryProjectSummary, mountFactoryProjectDirectory, type FactoryDirectoryTarget } from './project-directory'
+import directoryStyles from './project-directory.css?raw'
 import { mountAppFactoryPreview } from './runtime'
 import { deployFactoryRepository, openFactoryBundle } from './deployment'
 import { mountFactoryEditorTabs, type FactoryEditorView } from './editor-tabs'
@@ -18,7 +20,7 @@ import editorMenuStyles from './editor-menu.css?raw'
 import workspaceSettingsIcon from '../browser/assets/settings.svg?inline'
 import styles from './workspace.css?raw'
 
-type EditorView = 'home' | 'board' | 'preview' | 'run'
+type EditorView = 'home' | 'directory' | 'board' | 'preview' | 'run'
 
 export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, filePath: (file: File) => string) {
   const win = doc.defaultView!
@@ -28,7 +30,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     node.textContent = text
     return node
   }
-  const style = el('style', '', [styles,editorMenuStyles,generationStyles].join('\n'))
+  const style = el('style', '', [styles,editorMenuStyles,generationStyles,directoryStyles].join('\n'))
   doc.head.append(style)
   const root = el('section', 'od-app-factory')
   root.setAttribute('aria-label', '应用工厂')
@@ -83,18 +85,19 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     header.replaceChildren(); header.classList.remove('workspace-app-topbar','af-editor-header'); delete header.dataset.workspaceAppView
     content.replaceChildren(); status.textContent = ''
   }
-  function dialog(title: string, returnTo?: HTMLElement) {
+  function dialog(title: string, returnTo?: HTMLElement, canDismiss = () => true) {
     closeDialog()
+    const requestClose = () => { if (canDismiss()) closeDialog() }
     const before = returnTo ?? doc.activeElement as HTMLElement | null
     const layer = el('div','af-shade'), box = el('section','af-dialog')
     box.setAttribute('role','dialog'); box.setAttribute('aria-label', title); box.setAttribute('aria-modal','false')
     const previousInert=[header.inert,content.inert] as const
     header.inert=true;content.inert=true
     const row = el('div','af-dialog-title')
-    const close = button('关闭',closeDialog)
+    const close = button('关闭',requestClose)
     row.append(el('h2','',title),close); box.append(row); layer.append(box); root.append(layer)
-    layer.onclick = e => {if (e.target === layer) closeDialog()}
-    const key = (e: KeyboardEvent) => { if(e.key==='Escape') {e.preventDefault();closeDialog()} }
+    layer.onclick = e => {if (e.target === layer) requestClose()}
+    const key = (e: KeyboardEvent) => { if(e.key==='Escape') {e.preventDefault();requestClose()} }
     layer.addEventListener('keydown',key)
     dismiss = () => { layer.remove(); [header.inert,content.inert]=previousInert; if(before?.isConnected)before.focus() }
     close.focus()
@@ -224,7 +227,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       welcome.append(glyph,el('h1','',p?'创建新应用':'应用工厂'),
         el('p','','在右侧对话中描述你想创建的应用。'))
       const actions=el('div','af-buttons')
-      actions.append(button('新建原型',startDraft),button('最近项目',()=>recent()))
+      actions.append(button('新建原型',startDraft),button('最近项目',openDirectory))
       welcome.append(actions);content.append(welcome)
     } else if(next==='run' && p) {
       doc.body.dataset.appFactoryAppId=p.id
@@ -250,45 +253,75 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     return menu
   }
 
-  async function recent(anchor?: HTMLButtonElement) {
+  function openDirectory() {
+    if (!profile) throw Error('当前账户尚未就绪。')
+    const owner = profile, previous = project, previousView = view
+    change('directory')
+    const mark = epoch
+    const isOpen = () => mark === epoch && active() && profile === owner
+    const back = button('', async () => {
+      await queue
+      if (!isOpen()) return
+      const draft = previous?.revision ? await projects.load(owner, previous.id) : previous
+      if (isOpen()) change(draft ? previousView : 'home', draft)
+    }, 'af-directory-back')
+    back.title = previousView === 'board' || previousView === 'preview' ? '返回编辑器' : '返回应用工厂'
+    back.setAttribute('aria-label', back.title)
+    back.innerHTML = sheetIcon('left', 17)
+    const brand = el('span', 'af-factory-title', '应用工厂')
+    brand.prepend(plus())
+    header.append(back, brand)
+    mountFactoryProjectDirectory(content, {
+      read: async () => {
+        await queue
+        if (!isOpen()) return []
+        return (await projects.list(owner)).map(entry => factoryProjectSummary(entry, listingFor(entry.id)))
+      },
+      async select(action, entry, anchor, target) {
+        await queue
+        if (!isOpen() || !target.active()) return
+        const draft = await projects.load(owner, entry.id)
+        if (!isOpen() || !target.active()) return
+        if (!draft) { await target.refresh(); return }
+        if (action === 'edit') change(draft.html ? 'preview' : 'board', draft)
+        else if (action === 'manage') await manage(draft, target)
+        else confirmDelete(draft, anchor, target)
+      },
+      create: startDraft, report
+    })
+  }
+
+  async function recent(anchor: HTMLButtonElement) {
     if(!profile)throw Error('当前账户尚未就绪。')
     const owner = profile
-    const menu = anchor && editorMenu(anchor, {
+    const menu = editorMenu(anchor, {
       title: '项目切换', section: '最近项目', align: 'start',
       actions: [
         factoryMenuItem(button('新建应用', startNewApp), 'add'),
         factoryMenuItem(button('新建原型', startDraft), 'prototype')
-      ]
+      ],
+      footer: factoryMenuItem(button('查看全部项目', openDirectory), 'project')
     })
-    if (anchor && !menu) return
-    const list = menu?.list ?? dialog('最近项目')
+    if (!menu) return
+    const list = menu.list
     let selection = 0
     await queue
     const records = await projects.list(owner)
     if (!list.isConnected || !active() || profile !== owner) return
-    if (!records.length) list.append(el('p', menu ? 'af-menu-empty' : '', '还没有项目。'))
+    if (!records.length) list.append(el('p', 'af-menu-empty', '还没有项目。'))
     for (const entry of records) {
       const selected = project?.id === entry.id
-      const listing = listingFor(entry.id)
-      const state = listing?.listed ? '已上架' : listing || entry.hasRelease ? '已下架' : '草稿'
-      const name = listing?.name ?? entry.name
+      const {name, state} = factoryProjectSummary(entry, listingFor(entry.id))
       const row = button(name, async () => {
-        if (menu && selected) { closeDialog(); return }
+        if (selected) { closeDialog(); return }
         const mark = ++selection
         const result = await projects.load(owner, entry.id)
         if (mark === selection && list.isConnected && result && active() && owner === profile) {
           change(result.html ? 'preview' : 'board', result)
         }
-      }, 'af-list-row')
-      if (menu) {
-        factoryMenuItem(row, 'project', {status: state, checked: selected})
-        row.title = name + ' · ' + state
-      } else {
-        const label = el('span', 'af-recent-name', name)
-        label.setAttribute('data-ui-preserve', '')
-        row.classList.add('af-recent-row')
-        row.replaceChildren(label, el('small', 'af-menu-state', state), el('small', '', new Date(entry.updatedAt).toLocaleString()))
-      }
+      })
+      factoryMenuItem(row, 'project', {status: state, checked: selected})
+      row.title = name + ' · ' + state
       list.append(row)
     }
   }
@@ -352,27 +385,38 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     box.append(el('h3', '', label), el('p', '', '恢复此版本前会保存当前草稿。已发布的应用继续使用发布版本。'), actions)
   }
 
-  async function manage(p: ProjectDraft) {
+  async function manage(p: ProjectDraft, directory?: FactoryDirectoryTarget) {
     const id=p.id, mark=epoch
-    if(!isFactoryAppId(id)||!current(p))return
+    const selected = () => mark === epoch && active() && profile === p.owner && (directory ? directory.active() : current(p))
+    if(!isFactoryAppId(id)||!selected())return
     await queue
-    if(mark!==epoch || !current(p))return
-    const expected=getFactoryAppListing(id)
+    if(!selected())return
+    const expected=readFactoryReleaseListing(id,p.owner)
     const release=await projects.release(p.owner,id,expected?.releaseId)
-    if(mark!==epoch || !current(p))return
-    if(!release)throw Error('未找到这个应用的发布版本。')
+    if(!selected())return
     closeDialog()
-    const initial=expected??release
+    const generateIcon = (description: string) => requestFactoryIcon(doc,description)
+    if(!release) {
+      if(!directory || expected)throw Error('未找到这个应用的发布版本。')
+      dismiss=showFactoryDraftDetails(root,p,async details=>{
+        if(!selected())throw Error('当前项目已切换。')
+        await persist({...p,...details})
+        if(selected())void directory.refresh().catch(report)
+      },generateIcon)
+      return
+    }
+    const initial=expected??{...release,id}
     dismiss=showFactoryManagement(root,initial,{releaseNumber:release.releaseNumber,listed:expected?.listed??false},async(details,listed)=>{
-      if(mark!==epoch || !current(p))throw Error('当前应用已切换。')
+      if(!selected())throw Error('当前应用已切换。')
       const draft=view==='run' && !listed ? await projects.load(p.owner,id) : undefined
       if(view==='run' && !listed && !draft)throw Error('未找到这个应用的项目。')
       if(!expected) {
         const latest=await projects.release(p.owner,id)
         if(latest?.versionId!==release.versionId)throw Error('发布版本已更新，请重新打开应用管理。')
       }
-      if(mark!==epoch || !current(p))throw Error('当前应用已切换。')
+      if(!selected())throw Error('当前应用已切换。')
       saveFactoryAppListing({id,releaseId:release.versionId,...details},listed,expected,p.owner)
+      if(directory) { void directory.refresh().catch(report); return }
       if(draft) {
         change(draft.html?'preview':'board',draft)
         return
@@ -384,31 +428,48 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       const icon=header.querySelector<HTMLElement>('.af-app-glyph')
       if(name)name.textContent=details.name
       if(icon)icon.style.maskImage='url("'+details.icon+'")'
-    },description=>requestFactoryIcon(doc,description))
+    },generateIcon)
   }
 
-  function confirmDelete(p:ProjectDraft, anchor:HTMLButtonElement) {
-    const box=dialog('删除项目', anchor)
+  function confirmDelete(p:ProjectDraft, anchor:HTMLButtonElement, directory?:FactoryDirectoryTarget) {
+    let deleting=false
+    const box=dialog('删除项目', anchor, ()=>!deleting)
+    const selected=()=>active() && profile===p.owner && box.isConnected && (directory ? directory.active() : current(p))
     const revision=p.revision
     box.append(el('h3','',listingFor(p.id)?.name??p.name),
       el('p','','将永久删除这个项目的草稿、全部版本、专属附件和运行数据，同时移除所有应用入口。'))
     const actions=el('div','af-buttons')
+    const errorMessage=el('p','af-delete-error')
+    errorMessage.setAttribute('role','alert')
+    errorMessage.hidden=true
     const submit=button('永久删除',async()=>{
-      submit.disabled=true
+      if(deleting || !selected()) return
+      deleting=true
+      for(const control of box.querySelectorAll('button'))control.disabled=true
+      errorMessage.hidden=true
       try {
         await queue; await storageQueue
-        if(!current(p)||!box.isConnected)return
+        if(!selected())return
         const latest=await projects.load(p.owner,p.id)
-        if(!current(p)||!box.isConnected)return
+        if(!selected())return
         if(latest && latest.revision!==revision)throw Error('项目已更新，请重新打开后删除。')
         unpublishFactoryApp(p.id,p.owner)
         await projects.remove(p.owner,p.id,revision)
         removeFactoryAppListing(p.id,p.owner)
-        if(current(p))change('home')
-      } catch(error) {submit.disabled=false;throw error}
+        if(!selected())return
+        if(directory) { closeDialog(); await directory.refresh() }
+        else change('home')
+      } catch(error) {
+        if(!selected())return
+        errorMessage.textContent=error instanceof Error?error.message:String(error)
+        errorMessage.hidden=false
+      } finally {
+        deleting=false
+        for(const control of box.querySelectorAll('button'))control.disabled=false
+      }
     },'af-destructive')
-    actions.append(button('取消',()=>history(p,anchor)),submit)
-    box.append(actions)
+    actions.append(button('取消',directory ? closeDialog : ()=>history(p,anchor)),submit)
+    box.append(errorMessage,actions)
   }
   async function publication(p: ProjectDraft, anchor: HTMLButtonElement) {
     if (anchor.disabled || !current(p) || !p.html) return

@@ -147,7 +147,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     await page.getByRole('button',{name:'首页',exact:true}).click()
     await plus.click()
     await page.getByRole('button',{name:'最近项目'}).click()
-    await page.getByRole('dialog',{name:'最近项目'}).getByRole('button',{name:/团队专注钟/}).click()
+    await page.getByRole('region',{name:'最近项目'}).getByRole('button',{name:/团队专注钟/}).click()
     await head.getByRole('button',{name:'版本管理'}).click()
     await page.getByRole('menuitem',{name:'删除项目',exact:true}).click()
     await page.getByRole('button',{name:'取消',exact:true}).click()

@@ -91,6 +91,3 @@
 .af-editor-menu .af-menu-item [aria-hidden]:last-child:not(:first-child) { width: 14px; }
 .af-editor-menu .af-menu-item[aria-checked=false]::after { content: ''; width: 14px; flex: none; }
 .od-app-factory .af-editor-menu .af-menu-danger { color: light-dark(#b73535, #fa827a); }
-.od-app-factory .af-dialog .af-recent-row { text-align: left; gap: 12px; }
-.af-dialog .af-recent-name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.af-dialog .af-recent-row small { flex: none; white-space: nowrap; }

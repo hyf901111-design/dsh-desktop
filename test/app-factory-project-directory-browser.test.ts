@@ -1,0 +1,158 @@
+import { randomUUID } from 'node:crypto'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { build } from 'esbuild'
+import { expect, it } from 'vitest'
+import { FactoryProjectStore } from '../src/main/app-factory-projects'
+import type { ProjectDraft } from '../src/shared/app-factory-projects'
+
+it('opens the central project directory and edits, manages and confirms deletion for the chosen row', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const source = await build({
+    stdin: {resolveDir:process.cwd(),contents:`
+      import {mountAppFactory} from './src/preload/app-factory/workspace'
+      import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host'
+      import {getFactoryAppListing,setFactoryProfile,writeFactoryApp} from './src/preload/app-factory/catalog'
+      setFactoryProfile('directory-fixture')
+      window.installListing=writeFactoryApp
+      window.listing=getFactoryAppListing
+      mountAppFactory(document,new WorkspaceSurfaceHost(document),()=> '')
+      window.dispatchEvent(new CustomEvent('odyssey:open-app-factory'))
+    `},bundle:true,write:false,format:'iife',loader:{'.css':'text','.svg':'dataurl'},
+    plugins:[{name:'project-store',setup(context) {
+      context.onResolve({filter:/^electron$/},()=>({path:'electron',namespace:'fixture'}))
+      context.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export const ipcRenderer={invoke:(_channel,...args)=>window.requestProject(...args)}'}))
+    }}]
+  })
+  const browser = await pw.chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH})
+  const directory = await mkdtemp(join(tmpdir(),'factory-directory-'))
+  const store = new FactoryProjectStore(directory), owner = 'directory-fixture'
+  const icon = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5"/></svg>')
+  function seed(name: string, description: string, released: boolean) {
+    const id = 'factory-app-' + randomUUID(), versionId = randomUUID()
+    const p: ProjectDraft = {id, owner, name, description, icon, revision:0, html:'<p>项目预览</p>',
+      board:{viewport:{x:0,y:0,zoom:1},items:[]},updatedAt:Date.now()}
+    store.request('save',owner,id,{project:p,expected:0,snapshot:{versionId,label:'原有版本',createdAt:p.updatedAt,publish:released}})
+    return {...p, releaseId:versionId}
+  }
+  try {
+    const draft = seed('项目进度追踪','个人草稿',false)
+    const released = seed('项目进度追踪','团队发布版',true)
+    const legacy = seed('季度复盘','旧版本项目',true)
+    const load = (id: string) => store.request('load',owner,id) as ProjectDraft
+    const versions = (id: string) => store.request('versions',owner,id)
+    const [draftVersions,releaseVersions,legacyVersions] = [draft,released,legacy].map(p=>versions(p.id))
+    const page = await browser.newPage({viewport:{width:1300,height:800}})
+    page.setDefaultTimeout(4000)
+    const errors: string[] = []
+    page.on('pageerror',(error: Error)=>errors.push(error.message))
+    page.on('console',(message: {type(): string; text(): string})=>{ if(message.type()==='error')errors.push(message.text()) })
+    let delay: Promise<void> | undefined
+    await page.exposeFunction('requestProject',async(method:string,account:string,id?:string,value?:unknown,pointer?:string)=>{
+      if(method==='load' && id===draft.id)await delay
+      return store.request(method,account,id,value,pointer)
+    })
+    await page.route('https://factory.test/',(route:any)=>route.fulfill({contentType:'text/html; charset=utf-8',
+      body:'<title>应用工厂</title><style>body{margin:0}main{position:fixed;inset:14px 270px 20px 90px}</style><main class="pI_x6G_centerCol"><section class="wSkVaW_root"></section></main>'}))
+    await page.goto('https://factory.test/')
+    await page.addScriptTag({content:source.outputFiles[0]!.text})
+    await page.evaluate((app:unknown)=>(window as any).installListing(app),released)
+    expect(await page.title()).toBe('应用工厂')
+    await page.getByRole('button',{name:'最近项目'}).click()
+    const recent = page.getByRole('region',{name:'最近项目'})
+    const row = (id:string) => recent.locator('li[data-project-id="'+id+'"]')
+    const control = (id:string, name:string) => row(id).getByRole('button',{name,exact:true})
+    await row(draft.id).getByText('个人草稿',{exact:true}).waitFor()
+    await row(legacy.id).getByText('已下架',{exact:true}).waitFor()
+    expect(await recent.getByRole('button',{name:'编辑',exact:true}).count()).toBe(3)
+    expect(await page.getByRole('dialog').count()).toBe(0)
+    expect(await recent.evaluate((el:HTMLElement)=>{
+      const parent = el.parentElement!.getBoundingClientRect(), content = el.getBoundingClientRect()
+      return content.width===parent.width && content.height===parent.height
+    })).toBe(true)
+    const evidence = process.env.SHERLOCK_TEST_EVIDENCE_DIR
+    if(evidence){ await mkdir(evidence,{recursive:true}); await recent.screenshot({path:join(evidence,'factory-directory-light.png')}) }
+    const main = page.locator('main')
+    await main.evaluate((el:HTMLElement)=>{el.style.width='264px'})
+    await expect.poll(()=>recent.evaluate((el:HTMLElement)=>el.clientWidth)).toBe(264)
+    expect(await row(released.id).evaluate((el:HTMLElement)=>{
+      const row=el.getBoundingClientRect()
+      return [...el.querySelectorAll('button')].every(button=>{
+        const b=button.getBoundingClientRect(); return b.width>0 && b.left>=row.left && b.right<=row.right
+      }) && el.scrollWidth<=el.clientWidth
+    })).toBe(true)
+    await page.evaluate(()=>document.body.setAttribute('data-ds-dark-theme',''))
+    await expect.poll(()=>recent.evaluate((el:HTMLElement)=>getComputedStyle(el).backgroundColor)).toBe('rgb(30, 30, 30)')
+    if(evidence)await recent.screenshot({path:join(evidence,'factory-directory-narrow-dark.png')})
+    await main.evaluate((el:HTMLElement)=>el.style.removeProperty('width'))
+
+    // A delayed load for one of two identically named projects cannot open over the other row's confirmation.
+    let resume!: () => void
+    delay = new Promise(resolve=>{resume=resolve})
+    await control(draft.id,'管理').click()
+    await control(released.id,'删除').click()
+    const confirm = page.getByRole('dialog',{name:'删除项目'})
+    await confirm.waitFor()
+    resume(); delay=undefined
+    await confirm.getByRole('button',{name:'取消'}).click()
+    expect(await page.getByRole('dialog').count()).toBe(0)
+    expect(load(released.id).name).toBe(released.name)
+
+    await control(draft.id,'管理').click()
+    const draftForm = page.getByRole('dialog',{name:'项目管理'})
+    await draftForm.getByLabel('应用名称').fill('个人进度')
+    await draftForm.getByLabel('应用说明').fill('')
+    await draftForm.getByRole('group',{name:'图标库',exact:true}).getByRole('button').last().click()
+    await draftForm.getByRole('button',{name:'保存'}).click()
+    await row(draft.id).getByText('个人进度',{exact:true}).waitFor()
+    expect(load(draft.id)).toMatchObject({name:'个人进度',description:'',html:draft.html,board:draft.board})
+    expect(load(draft.id).icon).not.toBe(icon)
+    expect(versions(draft.id)).toEqual(draftVersions)
+    expect(load(released.id)).toMatchObject({name:released.name,icon,description:released.description})
+
+    const listing = () => page.evaluate((id:string)=>(window as any).listing(id),released.id)
+    await control(released.id,'管理').click()
+    const form = page.getByRole('dialog',{name:'应用管理'})
+    await form.getByText('v1',{exact:true}).waitFor()
+    await form.getByLabel('应用名称').fill('团队进度')
+    await form.getByLabel('应用说明').fill('团队共享说明')
+    await form.getByRole('switch',{name:'上架状态'}).click()
+    await form.getByRole('button',{name:'保存'}).click()
+    await row(released.id).getByText('已下架',{exact:true}).waitFor()
+    await row(released.id).getByText('团队共享说明',{exact:true}).waitFor()
+    expect(await listing()).toMatchObject({id:released.id,name:'团队进度',listed:false,releaseId:released.releaseId})
+    expect(versions(released.id)).toEqual(releaseVersions)
+    await control(released.id,'管理').click()
+    await form.getByRole('switch',{name:'上架状态'}).click()
+    await form.getByRole('button',{name:'保存'}).click()
+    await row(released.id).getByText('已上架',{exact:true}).waitFor()
+
+    await control(released.id,'删除').click()
+    await confirm.getByText('团队进度',{exact:true}).waitFor()
+    const newer = load(released.id)
+    store.request('save',owner,released.id,{project:{...newer,description:'另一个窗口刚刚保存的修改'},expected:newer.revision})
+    await confirm.getByRole('button',{name:'永久删除'}).click()
+    await expect.poll(()=>confirm.getByRole('alert').textContent()).toContain('项目已更新')
+    expect((await listing()).listed).toBe(true)
+    expect(versions(released.id)).toEqual(releaseVersions)
+    await confirm.getByRole('button',{name:'取消'}).click()
+    await control(released.id,'删除').click()
+    await confirm.getByRole('button',{name:'永久删除'}).click()
+    await row(released.id).waitFor({state:'detached'})
+    expect(await listing()).toBeUndefined()
+    expect(versions(released.id)).toEqual([])
+    expect(versions(draft.id)).toEqual(draftVersions)
+    expect(versions(legacy.id)).toEqual(legacyVersions)
+
+    await control(draft.id,'编辑').click()
+    const switcher = page.getByRole('button',{name:'切换项目，个人进度'})
+    await switcher.click()
+    await page.getByRole('menuitem',{name:'查看全部项目'}).click()
+    await recent.getByRole('heading',{name:'最近项目'}).waitFor()
+    await page.getByRole('button',{name:'返回编辑器'}).click()
+    await switcher.waitFor()
+    expect(errors).toEqual([])
+  } finally { await browser.close(); store.close(); await rm(directory,{recursive:true,force:true}) }
+},25000)
