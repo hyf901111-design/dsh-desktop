@@ -307,7 +307,7 @@ it('draws the requested subject with the standalone image provider and turns its
  expect(generate).toHaveBeenCalledTimes(1)
  const [request,options]=generate.mock.calls[0]
  expect(request).toMatchObject({model:'hosted-image',references:[{mediaType:'image/png',data:expect.any(Uint8Array)}],size:'1024x1024',quality:'low',background:'opaque'})
- expect(await sharp(request.references[0].data).metadata()).toMatchObject({format:'png',width:576,height:192})
+ expect(await sharp(request.references[0].data).metadata()).toMatchObject({format:'png',width:384,height:384})
  expect(request.prompt).toContain('纯黑实心剪影')
  expect(request.prompt).toContain('带人民币符号的赛车游戏')
  expect(request).not.toHaveProperty('messages')
