@@ -194,9 +194,9 @@ it('stops after an unproductive app retry and never recovers cancelled or publis
   expect(applied).toEqual([])
 })
 
-it('gives the first hosted Flash draft and its recovery room, then restores the default and respects user limits',async()=>{
+it.each(['deepseek-v4.1-flash','kimi-k3.1-pro'])('gives the first hosted %s draft and its recovery room, then restores the default and respects user limits',async(model)=>{
   const options={prompt:'创建游戏',mode:'conversation',preparePrompt:factoryPrompt([])}
-  const route={provider:'ework-ark',model:'deepseek-v4.1-flash'}
+  const route={provider:'ework-ark',model}
   const generate=n=>[cappedDraft,call('save','app_factory',{op:'save',html:'<html>可玩草稿</html>'}),text('已保存')][n-1]
   const recovered=await run(generate,{...options,agentOptions:route})
   expect(recovered.end.kind).toBe('completed')
