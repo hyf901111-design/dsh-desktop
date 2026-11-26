@@ -12,7 +12,7 @@
         "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
         "branch": "codex/feat/app-factory-20261125",
         "baseCommit": "cc03a2129cd360d222c9dbaac70e381ae74d2491",
-        "tipCommit": "2c6706bd9db939880d1c924da8d708e1ad337f8a",
+        "tipCommit": "55afe8d7e2a6c668f3cfb0c2e2cf90014c17e5b1",
         "commits": [
           {
             "commit": "b75ee6ba7b5f42d43bbd53249db3edd3c13a55e3",
@@ -62,6 +62,20 @@
               "e0429bef8c1f75646acf1799e6318cfc666f4afb"
             ],
             "subject": "部署 GitHub 原项目时采用对话指定的应用名称"
+          },
+          {
+            "commit": "ef3f5a70e9f35967333b7f9a73c9f56760b3138f",
+            "parents": [
+              "2c6706bd9db939880d1c924da8d708e1ad337f8a"
+            ],
+            "subject": "验证图标生成取消和原生对话补丁的实际装配顺序"
+          },
+          {
+            "commit": "55afe8d7e2a6c668f3cfb0c2e2cf90014c17e5b1",
+            "parents": [
+              "ef3f5a70e9f35967333b7f9a73c9f56760b3138f"
+            ],
+            "subject": "为推理模型生成赛车等图标保留足够的绘制额度"
           }
         ],
         "files": [
@@ -179,6 +193,10 @@
           },
           {
             "status": "M",
+            "path": "test/app-factory-publish-dialog.test.ts"
+          },
+          {
+            "status": "M",
             "path": "test/app-factory-theme-browser.test.ts"
           },
           {
@@ -211,6 +229,10 @@
           },
           {
             "status": "M",
+            "path": "test/turn-client-mode.test.js"
+          },
+          {
+            "status": "M",
             "path": "test/workspace-empty-layout-browser.test.js"
           }
         ],
@@ -229,12 +251,14 @@
               "test/app-factory-publish-browser.test.ts",
               "test/app-factory-management-control-browser.test.ts",
               "test/app-factory-generation-browser.test.ts",
-              "test/panel-toggle-drag-region.test.js"
+              "test/panel-toggle-drag-region.test.js",
+              "test/app-factory-publish-dialog.test.ts",
+              "test/turn-client-mode.test.js"
             ],
             "outcome": "passed",
             "summary": "验证首页提示的可见范围、图标生成状态、发布管理与生成中窗口拖动。",
-            "verifiedCommit": "2c6706bd9db939880d1c924da8d708e1ad337f8a",
-            "completedAt": "2026-11-26T05:28:53.689628Z",
+            "verifiedCommit": "55afe8d7e2a6c668f3cfb0c2e2cf90014c17e5b1",
+            "completedAt": "2026-11-26T05:37:17.682023Z",
             "timeoutMs": 240000
           },
           {
@@ -254,8 +278,8 @@
             ],
             "outcome": "passed",
             "summary": "验证新应用会话创建与恢复、原生工作区选择和跨应用欢迎页动效。",
-            "verifiedCommit": "2c6706bd9db939880d1c924da8d708e1ad337f8a",
-            "completedAt": "2026-11-26T05:29:06.147980Z",
+            "verifiedCommit": "55afe8d7e2a6c668f3cfb0c2e2cf90014c17e5b1",
+            "completedAt": "2026-11-26T05:37:30.356422Z",
             "timeoutMs": 240000
           },
           {
@@ -266,8 +290,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过。",
-            "verifiedCommit": "2c6706bd9db939880d1c924da8d708e1ad337f8a",
-            "completedAt": "2026-11-26T05:29:19.180007Z",
+            "verifiedCommit": "55afe8d7e2a6c668f3cfb0c2e2cf90014c17e5b1",
+            "completedAt": "2026-11-26T05:37:44.158950Z",
             "timeoutMs": 240000
           }
         ],
@@ -284,7 +308,7 @@
         "risks": [
           "原仓库商用在线服务器的功能需其外部服务可用。"
         ],
-        "generatedAt": "2026-11-26T05:29:19.180040Z"
+        "generatedAt": "2026-11-26T05:37:44.158988Z"
       }
     }
   ],
