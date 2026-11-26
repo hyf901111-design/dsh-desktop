@@ -1,6 +1,11 @@
 import {pathToFileURL} from 'node:url'
+import {mkdtemp, rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {build} from 'esbuild'
 import {afterAll, beforeAll, expect, it} from 'vitest'
+import {FactoryProjectStore} from '../src/main/app-factory-projects'
+import type {ProjectDraft, ProjectInfo, VersionInfo} from '../src/shared/app-factory-projects'
 
 let browser: any
 let script: string
@@ -39,7 +44,8 @@ beforeAll(async () => {
         return new Response('',{headers:{'x-app-turn':crypto.randomUUID()}})
       }
       setFactoryProfile(owner)
-      window.factory=mountAppFactory(document,new WorkspaceSurfaceHost(document),()=> '')
+      window.factoryHost=new WorkspaceSurfaceHost(document)
+      window.factory=mountAppFactory(document,window.factoryHost,()=> '')
       window.dispatchEvent(new CustomEvent('odyssey:open-app-factory'))
     `},bundle:true,write:false,format:'iife',loader:{'.css':'text','.svg':'dataurl'},
     plugins:[{name:'project-storage',setup(ctx){
@@ -69,6 +75,88 @@ async function openFactory() {
   await page.addScriptTag({content:script})
   return {page,errors}
 }
+
+it('keeps drawn ink in its own draft and generation checkpoint when preview or another surface takes over', async () => {
+  const {page,errors}=await openFactory()
+  const dir=await mkdtemp(join(tmpdir(),'factory-pen-'))
+  let store=new FactoryProjectStore(dir)
+  try {
+    const seed:ProjectDraft=await page.evaluate(()=>(window as any).projects()[0])
+    const {id:original,owner}=seed
+    const released=crypto.randomUUID()
+    store.request('save',owner,original,{project:seed,expected:0,snapshot:{versionId:released,createdAt:1,label:'既有发布',publish:true}})
+    await page.exposeFunction('inkStore',(method:string,profile:string,id?:string,value?:unknown)=>store.request(method,profile,id,value))
+    const connect=()=>page.evaluate(()=>{ (window as any).projectRequest=(window as any).inkStore })
+    await connect()
+    const draft=(id=original)=>store.request('load',owner,id) as ProjectDraft
+    const list=()=>store.request('list',owner) as ProjectInfo[]
+    await page.getByRole('button',{name:'最近项目'}).click()
+    await page.getByRole('dialog',{name:'最近项目'}).getByRole('button',{name:/3D/}).click()
+    const board=page.getByRole('tab',{name:'原型',exact:true}), preview=page.getByRole('tab',{name:'应用预览'})
+    await board.click()
+    async function startStroke(offset:number) {
+      await page.getByRole('button',{name:'画笔 (P)'}).click()
+      const stage=await page.locator('.af-board-stage').boundingBox()
+      const x=stage.x+60+offset, y=stage.y+70+offset
+      await page.mouse.move(x,y);await page.mouse.down()
+      await page.mouse.move(x+36,y+12,{steps:4})
+    }
+    await page.evaluate(()=>{
+      const scope=window as any
+      window.fetch=async (_url,init)=>{
+        const input=JSON.parse(String(init!.body))
+        if(input.op==='ack')return Response.json({ok:true})
+        scope.lastTurn=input
+        const messages=[{ready:true,key:'ink'}, {requestId:crypto.randomUUID(),args:{op:'save',html:'<p>笔迹预览</p>'}}]
+        return new Response(messages.map(message=>JSON.stringify(message)).join('\n')+'\n',
+          {headers:{'x-app-turn':crypto.randomUUID()}})
+      }
+    })
+    await startStroke(0);await page.mouse.up()
+    await startStroke(25)
+    await page.evaluate(()=>(window as any).factory.prepare('pen-checkpoint','根据原型生成应用'))
+    await page.frameLocator('iframe').getByText('笔迹预览').waitFor()
+    await page.mouse.up()
+    expect((await page.evaluate(()=>(window as any).lastTurn.context.description)).match(/\. 画笔/g)).toHaveLength(2)
+    const versions=store.request('versions',owner,original) as VersionInfo[]
+    const snapshot=store.request('version',owner,original,versions[0]!.versionId) as ProjectDraft
+    expect(snapshot.id).toBe(original)
+    expect(snapshot.board.items.map(item=>[item.kind,item.width,item.height])).toEqual([['pen',36,12],['pen',36,12]])
+    await board.click()
+    expect(await page.locator('[data-kind=pen]').count()).toBe(2)
+
+    await startStroke(50)
+    await preview.press('Enter')
+    await page.mouse.up()
+    await expect.poll(()=>draft().board.items.length).toBe(3)
+    await board.click()
+    await startStroke(75)
+    await page.evaluate(()=>(window as any).factoryHost.close('app-factory'))
+    await page.mouse.up()
+    await expect.poll(()=>draft().board.items.length).toBe(4)
+
+    await page.evaluate(()=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{create:true}})))
+    await page.getByRole('button',{name:'新建原型'}).click()
+    await expect.poll(()=>list().length).toBe(2)
+    expect(await page.locator('[data-kind=pen]').count()).toBe(0)
+    await startStroke(0);await page.mouse.up()
+    const other=list().find(p=>p.id!==original)!.id
+    await expect.poll(()=>draft(other).board.items.length).toBe(1)
+    store.close()
+    store=new FactoryProjectStore(dir)
+    expect(draft().board.items).toHaveLength(4)
+    expect(draft(other).board.items).toHaveLength(1)
+    expect((store.request('version',owner,original,released) as ProjectDraft).board.items).toHaveLength(0)
+    await page.reload()
+    await page.addScriptTag({content:script})
+    await connect()
+    await page.getByRole('button',{name:'最近项目'}).click()
+    await page.getByRole('dialog',{name:'最近项目'}).getByRole('button',{name:/3D/}).click()
+    await board.click()
+    expect(await page.locator('[data-kind=pen]').count()).toBe(4)
+    expect(errors).toEqual([])
+  } finally { await page.close();store.close();await rm(dir,{recursive:true,force:true}) }
+},30000)
 
 it('keeps the draft preview and board alive across tab clicks, keyboard navigation and compact layouts', async () => {
   const {page,errors}=await openFactory()

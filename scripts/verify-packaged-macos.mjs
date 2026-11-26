@@ -1,7 +1,7 @@
 import { verifyBundledTaskTools } from './lib/verify-bundled-task-tools.mjs'
 import { verifyHomePresentationAssets } from './lib/home-presentation-assets.mjs'
 import { verifyProfileRuntimePatches } from './lib/profile-runtime-patches.mjs'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { localDependencyProblems } from './ensure-local-dependencies.mjs'
@@ -44,6 +44,17 @@ function verifyRuntime(runtimeNode, runtimeRoot) {
   if (!existsSync(path.join(runtimeRoot, 'package.json'))) {
     throw new Error(`runtime package root not found: ${runtimeRoot}`)
   }
+
+  const npmRoot = path.join(runtimeRoot, 'node_modules', 'npm')
+  const packageManager = path.join(npmRoot, 'bin', 'npm-cli.js')
+  const expected = JSON.parse(readFileSync(path.join(runtimeRoot, 'package.json'), 'utf8')).dependencies.npm
+  const version = execFileSync(runtimeNode, [packageManager, '--version'], {cwd:runtimeRoot, encoding:'utf8'}).trim()
+  if (version !== expected) throw Error('Packaged app factory npm version does not match its dependency')
+  const bundled = JSON.parse(readFileSync(path.join(npmRoot, 'package.json'), 'utf8')).bundleDependencies
+  if (!bundled?.length || bundled.some(name => !existsSync(path.join(npmRoot, 'node_modules', name, 'package.json')))) {
+    throw Error('Packaged app factory npm is missing its bundled dependencies')
+  }
+  console.log('app factory npm:', version)
 
   const missing = localDependencyProblems(runtimeRoot, { packaged: true })
   if (missing.length) throw new Error(`packaged local dependencies missing: ${missing.join(', ')}`)

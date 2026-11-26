@@ -4,6 +4,16 @@ type SurfaceLocation = {
     route?: string;
 };
 const switchableApps = new Set<WorkspaceSurface>(['browser', 'image-factory', 'knowledge', 'integrations', 'scheduled', 'app-factory']);
+/** Native theme markers precede the text-color fallback for older client shells. */
+export function workspaceColorScheme(doc: Document): 'light' | 'dark' {
+    const html = doc.documentElement;
+    const explicit = html.dataset.odysseyTheme;
+    if (explicit === 'light' || explicit === 'dark') return explicit;
+    if (doc.body.hasAttribute('data-ds-dark-theme') || html.dataset.theme === 'dark' || html.classList.contains('dark')) return 'dark';
+    if (html.dataset.theme === 'light') return 'light';
+    const color = doc.defaultView?.getComputedStyle(doc.body).color || '';
+    return Number(color.match(/\d+/)?.[0] || 0) > 180 ? 'dark' : 'light';
+}
 /** Coordinates owned workspace surfaces without unmounting their drafts or the conversation. */
 export class WorkspaceSurfaceHost {
     private surfaces = new Map<WorkspaceSurface, HTMLElement>();
@@ -35,7 +45,7 @@ export class WorkspaceSurfaceHost {
         const Observer = document.defaultView?.MutationObserver;
         if (Observer) {
             this.observer = new Observer(this.onDomChanged);
-            this.observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-dsh-sidebar-wide', 'data-theme', 'data-ds-dark-theme', 'class', 'data-odyssey-panel-right'] });
+            this.observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-dsh-sidebar-wide', 'data-odyssey-theme', 'data-theme', 'data-ds-dark-theme', 'class', 'data-odyssey-panel-right'] });
         }
         const Resize = document.defaultView?.ResizeObserver;
         const sidebar = document.querySelector('[data-dsh-sidebar-root]');
@@ -136,8 +146,7 @@ export class WorkspaceSurfaceHost {
         const sidebar = sidebarElement?.getBoundingClientRect();
         const left = `${Math.max(10, sidebar?.right || 10)}px`;
         const html = this.document.documentElement;
-        const color = this.document.defaultView?.getComputedStyle(this.document.body).color || '';
-        const dark = this.document.body.hasAttribute('data-ds-dark-theme') || html.dataset.theme === 'dark' || html.classList.contains('dark') || Number(color.match(/\d+/)?.[0] || 0) > 180;
+        const dark = workspaceColorScheme(this.document) === 'dark';
         for (const [name, element] of this.surfaces) {
             if (name !== current.surface) continue;
             element.dataset.settingsOpen = String(this.settingsOpen());

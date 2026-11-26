@@ -1,0 +1,359 @@
+import {spawn} from 'node:child_process'
+import {closeSync, mkdirSync, openSync, writeSync} from 'node:fs'
+import {lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile} from 'node:fs/promises'
+import {createRequire} from 'node:module'
+import {tmpdir} from 'node:os'
+import {basename, dirname, isAbsolute, join, resolve} from 'node:path'
+import {Unzip, UnzipInflate} from 'fflate'
+import {parse as parseYaml} from 'yaml'
+
+const MiB = 1024 * 1024
+const archiveLimit = 640 * MiB, sourceLimit = 1280 * MiB, siteLimit = 640 * MiB, fileLimit = 128 * MiB
+const filesLimit = 18000
+const shaPattern = /^[a-f\d]{40}$/
+const registry = 'https://registry.npmjs.org'
+const headers = {accept:'application/vnd.github.sha','user-agent':'EWork-Odyssey-App-Factory'}
+
+export interface FactoryRepositoryBuild {
+  repository:string
+  commit:string
+  entry:'index.html'
+  title:string
+  files:number
+  bytes:number
+}
+export interface FactoryBuildInput {
+  repository:string
+  revision?:string
+  bundleRoot:string
+  signal:AbortSignal
+  onProgress?:(line:string)=>void
+  nodePath?:string
+}
+type BuildTools = {request?:typeof fetch; npmCliPath?:string; pnpmCliPath?:string}
+const missing = (e:unknown) => (e as NodeJS.ErrnoException)?.code === 'ENOENT'
+const present = async (file:string) => lstat(file).then(()=>true,e=>{if(missing(e))return false;throw e})
+
+function repositoryName(value:string) {
+  if (typeof value!=='string' || !/^[a-z\d][a-z\d-]{0,38}\/[a-z\d_.-]{1,100}$/i.test(value) || ['.','..'].includes(value.split('/')[1]!)) throw Error('GitHub 仓库地址无效。')
+  return value.toLowerCase()
+}
+
+async function responseBytes(response:Response,limit:number) {
+  if(!response.body)throw Error('GitHub 返回的数据为空。')
+  const reader=response.body.getReader(),parts:Buffer[]=[]
+  let bytes=0
+  try {
+    for(;;){
+      const {done,value}=await reader.read();if(done)break
+      bytes+=value.length
+      if(bytes>limit)throw Error('GitHub 版本信息过大。')
+      parts.push(Buffer.from(value))
+    }
+    return Buffer.concat(parts)
+  }finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
+}
+
+async function resolveCommit(repository:string,ref:string,request:typeof fetch,signal:AbortSignal) {
+  if(shaPattern.test(ref))return ref // codeload confirms the commit in both its directory and archive comment.
+  const api=await request('https://api.github.com/repos/'+repository+'/commits/'+encodeURIComponent(ref),{headers,signal,redirect:'error'}).catch(()=>undefined)
+  signal.throwIfAborted()
+  if(api?.ok){
+    const sha=(await responseBytes(api,80)).toString('ascii').trim()
+    if(!shaPattern.test(sha))throw Error('GitHub 返回的提交版本无效。')
+    return sha
+  }
+  await api?.body?.cancel()
+  if(api && api.status!==403 && api.status!==429 && api.status<500)throw Error('GitHub 版本读取失败（HTTP '+api.status+'）。')
+  // Public Git transport is independent of the REST quota and uses no account credentials.
+  const git=await request('https://github.com/'+repository+'.git/info/refs?service=git-upload-pack',{signal,redirect:'error',headers:{'user-agent':headers['user-agent'],accept:'application/x-git-upload-pack-advertisement'}})
+  if(!git.ok){await git.body?.cancel();throw Error('GitHub 公开版本读取失败（HTTP '+git.status+'）。')}
+  const bytes=await responseBytes(git,6*MiB),refs=new Map<string,string>()
+  for(let at=0;at<bytes.length;){
+    const prefix=bytes.toString('ascii',at,at+4)
+    if(!/^[0-9a-f]{4}$/i.test(prefix))break
+    const size=parseInt(prefix,16);at+=4
+    if(!size)continue
+    if(size<4 || at+size-4>bytes.length)break
+    const line=bytes.toString('utf8',at,at+size-4).split('\0',1)[0]!.trim()
+    at+=size-4
+    const space=line.indexOf(' '), sha=line.slice(0,space)
+    if(shaPattern.test(sha))refs.set(line.slice(space+1),sha)
+  }
+  const tag=ref.startsWith('refs/tags/')?ref:'refs/tags/'+ref
+  const sha=refs.get(tag+'^{}')??refs.get(ref)??refs.get('refs/heads/'+ref)??refs.get(tag)
+  if(!sha)throw Error('未找到此 GitHub 分支或标签。')
+  return sha
+}
+async function cached(dir:string,repository:string,commit:string):Promise<FactoryRepositoryBuild|undefined> {
+  try {
+    const result=JSON.parse(await readFile(join(dir,'bundle.json'),'utf8'))
+    if(result.repository!==repository || result.commit!==commit || result.entry!=='index.html' ||
+      typeof result.title!=='string' || !Number.isSafeInteger(result.files) || !Number.isSafeInteger(result.bytes) ||
+      !(await lstat(join(dir,'site','index.html'))).isFile()) throw Error('本地构建记录不完整。')
+    return result
+  } catch(error) {if(missing(error))return;throw error}
+}
+
+async function download(repository:string,commit:string,src:string,request:typeof fetch,signal:AbortSignal,progress:(line:string)=>void) {
+  const response=await request('https://codeload.github.com/'+repository+'/zip/'+commit,{signal,redirect:'error',headers:{'user-agent':headers['user-agent']}})
+  if(!response.ok || !response.body)throw Error('GitHub 源码下载失败（HTTP '+response.status+'）。')
+  if(Number(response.headers.get('content-length'))>archiveLimit){await response.body.cancel();throw Error('源码压缩包过大。')}
+  const root=repository.split('/')[1]+'-'+commit
+  let bytes=0, expanded=0, count=0, nextNotice=16*MiB, tail=Buffer.alloc(0)
+  const handles=new Set<number>()
+  const zip=new Unzip(file=>{
+    const parts=file.name.split('/'), top=parts.shift()
+    if(top?.toLowerCase()!==root || file.name.length>1100 || ++count>filesLimit)throw Error('源码压缩包的目录或文件数量无效。')
+    const dir=parts.at(-1)===''
+    if(dir)parts.pop()
+    if(parts.some(p=>!p || p==='.' || p==='..' || p.length>255 || /[\\:\x00-\x1f]/.test(p)))throw Error('源码压缩包含有无效路径。')
+    if(!parts.length)return
+    const omit=parts.some(p=>['.git','node_modules','.npmrc','.pnpmfile.cjs','pnpmfile.cjs','.yarnrc.yml'].includes(p.toLowerCase()))
+    const path=join(src,...parts)
+    if(dir){if(!omit)mkdirSync(path,{recursive:true,mode:0o700});return}
+    if((file.originalSize??0)>fileLimit)throw Error('源码中有超过大小限制的文件。')
+    let fd:number|undefined, written=0
+    if(!omit){mkdirSync(dirname(path),{recursive:true,mode:0o700});fd=openSync(path,'wx',0o600);handles.add(fd)}
+    file.ondata=(error,chunk,done)=>{
+      if(error)throw error
+      written+=chunk.length;expanded+=chunk.length
+      if(written>fileLimit || expanded>sourceLimit)throw Error('源码展开后超出大小限制。')
+      if(fd!==undefined) {
+        let at=0
+        while(at<chunk.length)at+=writeSync(fd,chunk,at,chunk.length-at)
+        if(done){closeSync(fd);handles.delete(fd);fd=undefined}
+      }
+    }
+    file.start()
+  })
+  zip.register(UnzipInflate)
+  const reader=response.body.getReader()
+  try {
+    for (;;) {
+      signal.throwIfAborted()
+      const {done,value}=await reader.read()
+      if(done)break
+      bytes+=value.length
+      if(bytes>archiveLimit)throw Error('源码压缩包过大。')
+      for(let at=0;at<value.length;at+=16384)zip.push(value.subarray(at,at+16384))
+      tail=Buffer.concat([tail,value]).subarray(-62)
+      if(bytes>=nextNotice){progress('已下载源码 '+Math.floor(bytes/MiB)+' MiB');nextNotice=bytes+16*MiB}
+    }
+    zip.push(new Uint8Array(),true)
+    // git archive embeds its exact commit in the ZIP end-of-central-directory comment.
+    if(!count || handles.size || tail.length!==62 || tail.readUInt32LE(0)!==0x06054b50 ||
+       tail.readUInt16LE(10)!==count || tail.readUInt16LE(20)!==40 || tail.toString('ascii',22)!==commit)
+      throw Error('GitHub 源码归档不完整或提交版本不符。')
+  } finally {
+    await reader.cancel().catch(()=>{});reader.releaseLock()
+    for(const fd of handles)closeSync(fd)
+  }
+}
+
+async function jsonFile(file:string,max:number) {
+  if((await stat(file)).size>max)throw Error('项目依赖清单过大。')
+  return JSON.parse(await readFile(file,'utf8'))
+}
+
+// The installer can contact the public registry. No project lifecycle scripts,
+// project npmrc, git transports, arbitrary tarball URLs, or workstation configs participate.
+async function packageManager(src:string) {
+  const pkg=await jsonFile(join(src,'package.json'),MiB)
+  if(typeof (pkg.devDependencies?.vite??pkg.dependencies?.vite)!=='string')throw Error('此仓库未声明 Vite 前端依赖。')
+  const lockName=await present(join(src,'npm-shrinkwrap.json'))?'npm-shrinkwrap.json':'package-lock.json'
+  if(await present(join(src,lockName))) {
+    const lock=await jsonFile(join(src,lockName),16*MiB)
+    if(![2,3].includes(lock.lockfileVersion)||!lock.packages||Object.keys(lock.packages).length>filesLimit)throw Error('需要 npm v2/v3 的完整 package-lock.json。')
+    for(const [path,entry] of Object.entries(lock.packages) as [string,{resolved?:string;integrity?:string;inBundle?:boolean;link?:boolean}][]) {
+      if(!path)continue
+      if(!path.startsWith('node_modules/') || path.split('/').some(p=>!p || p==='.' || p==='..' || p.includes('\\')) ||
+        entry.link || (!entry.inBundle && (!entry.resolved?.startsWith(registry+'/') || !/^sha(?:256|384|512)-/.test(entry.integrity??''))))
+        throw Error('仅支持锁定在公共 npm registry、附带完整性校验的依赖。')
+    }
+    return 'npm'
+  }
+  const pnpm=join(src,'pnpm-lock.yaml')
+  if(await present(pnpm)){
+    if((await stat(pnpm)).size>16*MiB)throw Error('项目依赖清单过大。')
+    const lock=parseYaml(await readFile(pnpm,'utf8'),{maxAliasCount:0})
+    if(!lock || Number(lock.lockfileVersion)!==9 || Object.keys(lock.importers??{}).length!==1 ||
+       !lock.importers['.'] || !lock.packages || Object.keys(lock.packages).length>filesLimit || pkg.pnpm?.configDependencies)
+      throw Error('需要单项目的 pnpm v9 完整锁文件。')
+    for(const entry of Object.values(lock.packages) as {resolution?:{integrity?:string;tarball?:string}}[]) {
+      const resolved=entry.resolution
+      if(!/^sha(?:256|384|512)-/.test(resolved?.integrity??'') || (resolved?.tarball && !resolved.tarball.startsWith(registry+'/')))
+        throw Error('pnpm 依赖需要公共 npm registry 和完整性校验。')
+    }
+    return 'pnpm'
+  }
+  throw Error('此仓库需要提交 npm 或 pnpm 的依赖锁文件才能构建。')
+}
+
+function sandbox(work:string,node:string,cliDir:string,online:boolean,writeRoot:string) {
+  const quote=JSON.stringify
+  // sandbox-exec applies these permissions to the compiler and every descendant,
+  // including native Vite/Rolldown plugins. No home directory or parent process environment is exposed.
+  return [
+    '(version 1)','(deny default)','(import "system.sb")','(allow file-read-metadata)','(allow sysctl-read)',
+    '(allow process-fork)','(allow signal (target same-sandbox))',
+    '(deny syscall-unix (syscall-number SYS_setsid) (syscall-number SYS_setpgid))',
+    '(allow file-read* (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random") (subpath '+quote(work)+') (literal '+quote(node)+') (subpath '+quote(cliDir)+'))',
+    '(allow file-read* (subpath '+quote(writeRoot)+'))',
+    '(allow file-write* (literal "/dev/null") (subpath '+quote(writeRoot)+'))',
+    '(allow file-map-executable (literal '+quote(node)+') (subpath '+quote(work)+'))',
+    '(allow process-exec (literal '+quote(node)+')'+(online?'':' (subpath '+quote(work)+')')+')',
+    ...(online?['(allow file-read* (literal "/private/etc/hosts") (literal "/private/etc/resolv.conf") (literal "/private/var/run/resolv.conf"))',
+      '(allow system-socket)','(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo") (global-name "com.apple.dnssd.service") (global-name "com.apple.SystemConfiguration.DNSConfiguration") (global-name "com.apple.SystemConfiguration.configd"))',
+      '(allow network-outbound (remote tcp "*:443") (remote udp "*:53") (remote tcp "*:53") (literal "/private/var/run/mDNSResponder"))']:[])
+  ].join('\n')
+}
+
+async function command(work:string,src:string,node:string,cliDir:string,args:string[],online:boolean,signal:AbortSignal,progress:(line:string)=>void,writeRoot=work) {
+  signal.throwIfAborted()
+  const profile=sandbox(work,node,cliDir,online,writeRoot)
+  const env={PATH:dirname(node)+':/usr/bin:/bin',HOME:join(work,'home'),TMPDIR:join(work,'tmp'),
+    CI:'1',NO_COLOR:'1',NPM_CONFIG_USERCONFIG:join(work,'home','user.npmrc'),NPM_CONFIG_GLOBALCONFIG:join(work,'home','global.npmrc')}
+  const child=spawn('/usr/bin/sandbox-exec',['-p',profile,node,...args],{cwd:src,env,stdio:['ignore','pipe','pipe'],detached:true})
+  const kill=()=>{if(child.pid)try{process.kill(-child.pid,'SIGKILL')}catch{}}
+  let checking:ReturnType<typeof spawn>|undefined,tooLarge=false
+  const quota=setInterval(()=>{
+    if(checking)return
+    const usage=spawn('/usr/bin/du',['-skx',work],{stdio:['ignore','pipe','ignore']})
+    checking=usage
+    let line=''
+    usage.stdout.on('data',part=>{line=(line+part).slice(0,100)})
+    usage.on('error',()=>{checking=undefined})
+    usage.on('close',()=>{checking=undefined;if(parseInt(line,10)>2.5*1024*1024){tooLarge=true;kill()}})
+  },2500)
+  quota.unref()
+  signal.addEventListener('abort',kill,{once:true})
+  let tail='',last=0
+  function output(chunk:Buffer) {
+    const value=chunk.toString('utf8').replace(/\x1b\[[0-9;]*[A-Za-z]/g,'').replace(/[^\S\n]+/g,' ')
+    tail=(tail+value).slice(-3200)
+    const line=value.split(/[\r\n]/).map(s=>s.trim()).filter(Boolean).at(-1)
+    if(line && Date.now()-last>800){progress(line.slice(0,160));last=Date.now()}
+  }
+  child.stdout.on('data',output);child.stderr.on('data',output)
+  try {
+    const code=await new Promise<number|null>((ok,fail)=>{child.once('error',fail);child.once('close',ok)})
+    signal.throwIfAborted()
+    if(tooLarge)throw Error('临时构建文件超出 2.5 GiB。')
+    if(code!==0)throw Error((online?'安装依赖失败':'Vite 构建失败')+'。'+tail.trim().slice(-1400))
+  } finally {clearInterval(quota);checking?.kill();signal.removeEventListener('abort',kill);kill()}
+}
+
+// This trusted function runs in a second, networkless Node process. It is the
+// only process permitted to write the publication staging directory. Even if a
+// build plugin changes an output path during traversal, the exporter cannot
+// read workstation files and the compiler cannot alter the published snapshot.
+function exportSite() {
+  const fs=process.getBuiltinModule('fs') as typeof import('node:fs')
+  const path=process.getBuiltinModule('path') as typeof import('node:path')
+  const [source,stage,byteLimit,singleLimit,countLimit]=process.argv.slice(1) as [string,string,string,string,string]
+  let bytes=0,files=0,entries=0
+  function visit(from:string,to:string) {
+    if(++entries>Number(countLimit))throw Error('静态产物文件数过多。')
+    const info=fs.lstatSync(from)
+    if(info.isDirectory()) {
+      fs.mkdirSync(to,{mode:0o700})
+      for(const name of fs.readdirSync(from))visit(path.join(from,name),path.join(to,name))
+    }else{
+      if(!info.isFile() || info.nlink!==1 || info.size>Number(singleLimit))throw Error('构建产物包含不支持的文件。')
+      bytes+=info.size;files++
+      if(bytes>Number(byteLimit))throw Error('静态产物超过大小限制。')
+      fs.copyFileSync(from,to,fs.constants.COPYFILE_EXCL)
+    }
+  }
+  const target=path.join(stage,'site')
+  visit(source,target)
+  const index=path.join(target,'index.html')
+  if(fs.lstatSync(index).size>4*1024*1024)throw Error('构建入口过大。')
+  const html=fs.readFileSync(index,'utf8')
+  if(!/<(?:!doctype\s+html|html)\b/i.test(html))throw Error('构建目录缺少有效的 index.html。')
+  const title=html.match(/<title\b[^>]*>([^<]*)<\/title\s*>/i)?.[1]?.trim().slice(0,128)
+  fs.writeFileSync(path.join(stage,'bundle.json'),JSON.stringify({bytes,files,title}),{mode:0o600})
+}
+
+async function build(input:FactoryBuildInput,tools:BuildTools,repository:string,commit:string,dir:string,signal:AbortSignal,progress:(s:string)=>void) {
+  if(process.platform!=='darwin')throw Error('此系统尚未提供受隔离的前端构建环境。')
+  const work=await realpath(await mkdtemp(join(tmpdir(),'odyssey-app-build-')))
+  let stage:string|undefined
+  try {
+    const src=join(work,'source'),out=join(work,'output')
+    await Promise.all(['source','home','tmp'].map(p=>mkdir(join(work,p),{mode:0o700})))
+    progress('正在下载 '+repository+' @ '+commit.slice(0,8))
+    await download(repository,commit,src,tools.request??fetch,signal,progress)
+    const manager=await packageManager(src)
+    const require=createRequire(join(process.cwd(),'package.json'))
+    const node=await realpath(input.nodePath??join(dirname(require.resolve('node/package.json')),'bin','node'))
+    const modules=join(dirname(node),'..','..')
+    const cli=await realpath(manager==='npm'?(tools.npmCliPath??join(modules,'npm','bin','npm-cli.js')):(tools.pnpmCliPath??join(modules,'pnpm','bin','pnpm.cjs')))
+    const cliDir=dirname(dirname(cli))
+    // Use the project's documented public, scalar defaults without importing
+    // URLs, workstation files, or secrets into the browser's build environment.
+    const example=join(src,'.env.example')
+    if(!(await present(join(src,'.env'))) && await present(example) && (await stat(example)).size<64*1024) {
+      const rows=(await readFile(example,'utf8')).split(/\r?\n/).filter(l=>/^VITE_[A-Z\d_]+=(?:[\d.-]+|true|false)?$/.test(l))
+      if(rows.length)await writeFile(join(src,'.env'),rows.join('\n')+'\n',{flag:'wx',mode:0o600})
+    }
+    progress('正在安装锁定的 '+manager+' 依赖')
+    const install=manager==='npm'?['ci','--ignore-scripts','--legacy-peer-deps','--no-audit','--no-fund','--update-notifier=false','--registry='+registry,'--cache='+join(work,'cache')]:
+      ['install','--frozen-lockfile','--ignore-scripts','--ignore-pnpmfile','--ignore-workspace','--config.manage-package-manager-versions=false','--config.registry='+registry,'--store-dir='+join(work,'cache')]
+    await command(work,src,node,cliDir,[cli,...install],true,signal,progress)
+    progress('正在离线构建 Vite 静态站点')
+    await command(work,src,node,cliDir,[join(src,'node_modules','vite','bin','vite.js'),'build','--mode','production','--base','./','--outDir',out],false,signal,progress)
+    signal.throwIfAborted()
+    await mkdir(dirname(dir),{recursive:true,mode:0o700})
+    stage=await realpath(await mkdtemp(join(dirname(dir),'.build-')))
+    progress('正在检查并保存静态产物')
+    await command(work,src,node,cliDir,['-e','('+exportSite.toString()+')()',out,stage,String(siteLimit),String(fileLimit),String(filesLimit)],false,signal,progress,stage)
+    const site=await jsonFile(join(stage,'bundle.json'),4096)
+    const result:FactoryRepositoryBuild={repository,commit,entry:'index.html',title:site.title||basename(repository),files:site.files,bytes:site.bytes}
+    await writeFile(join(stage,'bundle.json'),JSON.stringify(result),{mode:0o600})
+    signal.throwIfAborted()
+    try{await rename(stage,dir);stage=undefined}catch(error){
+      const winner=await cached(dir,repository,commit)
+      if(winner)return winner
+      throw error
+    }
+    progress('已构建 '+result.files+' 个静态文件')
+    return result
+  } finally {await Promise.all([rm(work,{recursive:true,force:true}),...(stage?[rm(stage,{recursive:true,force:true})]:[])])}
+}
+
+type BuildJob={controller:AbortController;listeners:Set<(s:string)=>void>;result:Promise<FactoryRepositoryBuild>}
+const builds=new Map<string,BuildJob>()
+export async function buildFactoryRepository(input:FactoryBuildInput,tools:BuildTools={}):Promise<FactoryRepositoryBuild> {
+  const repository=repositoryName(input.repository),revision=input.revision??'HEAD'
+  if(typeof revision!=='string'||!revision||revision.length>180||!/^[\w./-]+$/.test(revision)||revision.includes('..')||revision.startsWith('/'))throw Error('GitHub 版本无效。')
+  if(!isAbsolute(input.bundleRoot))throw Error('本地应用存储路径无效。')
+  const signal=AbortSignal.any([input.signal,AbortSignal.timeout(25*60*1000)])
+  signal.throwIfAborted()
+  const repoDir=resolve(input.bundleRoot,repository)
+  if(shaPattern.test(revision)) {
+    const hit=await cached(join(repoDir,revision),repository,revision)
+    if(hit){input.onProgress?.('已复用相同提交的本地构建');return hit}
+  }
+  input.onProgress?.('正在解析 GitHub 提交')
+  const commit=await resolveCommit(repository,revision,tools.request??fetch,signal)
+  const dir=join(repoDir,commit),hit=await cached(dir,repository,commit)
+  if(hit){input.onProgress?.('已复用相同提交的本地构建');return hit}
+  signal.throwIfAborted()
+  let job=builds.get(dir)
+  if(!job || job.controller.signal.aborted) {
+    const controller=new AbortController(),listeners=new Set<(s:string)=>void>()
+    const result=build(input,tools,repository,commit,dir,controller.signal,line=>{for(const fn of listeners)fn(line)})
+    job={controller,listeners,result}; builds.set(dir,job)
+    void result.finally(()=>{if(builds.get(dir)===job)builds.delete(dir)}).catch(()=>{})
+  }
+  const current=job,update=(line:string)=>input.onProgress?.(line)
+  current.listeners.add(update)
+  return new Promise((ok,fail)=>{
+    const stop=()=>{detach();fail(signal.reason);if(!current.listeners.size)current.controller.abort()}
+    const detach=()=>{signal.removeEventListener('abort',stop);current.listeners.delete(update)}
+    signal.addEventListener('abort',stop,{once:true})
+    current.result.then(value=>{detach();ok(value)},error=>{detach();fail(error)})
+  })
+}

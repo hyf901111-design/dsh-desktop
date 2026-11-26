@@ -40,17 +40,20 @@ it('keeps publication inside a narrow central pane in a light client and leaves 
     expect(box.x + box.width).toBeLessThan(area.x + area.width)
     expect(box.y).toBeGreaterThan(area.y)
     expect(box.y + box.height).toBeLessThan(area.y + area.height)
-    const dark = await dialog.evaluate((el: HTMLDialogElement) => ({
+    const appearance = () => dialog.evaluate((el: HTMLDialogElement) => ({
       color: getComputedStyle(el).backgroundColor, scheme: getComputedStyle(el).colorScheme,
       columns: getComputedStyle(el.querySelector('.af-publish-library')!).gridTemplateColumns.split(' ').length
     }))
-    expect(dark).toEqual({color: 'rgb(40, 40, 43)', scheme: 'dark', columns: 6})
+    expect(await appearance()).toEqual({color: 'rgb(255, 255, 255)', scheme: 'light', columns: 6})
     const palette = dialog.getByRole('group', {name: '图标库', exact: true})
     const idleGlyph = palette.getByRole('button', {name: '公章'}).locator('i')
     expect(await idleGlyph.evaluate((el: HTMLElement) => {
       const style = getComputedStyle(el)
       return [style.width, style.height, style.opacity, style.backgroundColor]
-    })).toEqual(['28px', '28px', '0.6', 'rgb(255, 255, 255)'])
+    })).toEqual(['28px', '28px', '0.6', 'rgb(21, 24, 27)'])
+    await page.evaluate(() => { document.documentElement.style.colorScheme = 'dark' })
+    expect(await appearance()).toEqual({color: 'rgb(40, 40, 43)', scheme: 'dark', columns: 6})
+    expect(await idleGlyph.evaluate((el: HTMLElement) => getComputedStyle(el).backgroundColor)).toBe('rgb(255, 255, 255)')
     expect(await palette.evaluate((el: HTMLElement) => el.scrollHeight > el.clientHeight && el.scrollWidth === el.clientWidth)).toBe(true)
     const lastIcon = palette.getByRole('button').last()
     await lastIcon.click()

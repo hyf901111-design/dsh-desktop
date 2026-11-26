@@ -7,7 +7,10 @@ import { isFactoryAppId } from '../../shared/navigation-shortcuts'
 import { factoryProjects as projects, type ProjectDraft, type ProjectVersion } from './projects'
 import { defaultFactoryIcon, showFactoryManagement, showFactoryPublish } from './publish-dialog'
 import { mountAppFactoryPreview } from './runtime'
+import { deployFactoryRepository, openFactoryBundle } from './deployment'
 import { mountFactoryEditorTabs, type FactoryEditorView } from './editor-tabs'
+import { mountFactoryGeneration } from './generation'
+import generationStyles from './generation.css?raw'
 import { sheetIcon } from '../spreadsheet/icons'
 import historyIcon from '../browser/assets/history.svg?inline'
 import { configureFactoryMenuButton, factoryMenuItem, showFactoryEditorMenu, type FactoryEditorMenuOptions } from './editor-menu'
@@ -25,7 +28,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     node.textContent = text
     return node
   }
-  const style = el('style', '', styles + '\n' + editorMenuStyles)
+  const style = el('style', '', [styles,editorMenuStyles,generationStyles].join('\n'))
   doc.head.append(style)
   const root = el('section', 'od-app-factory')
   root.setAttribute('aria-label', '应用工厂')
@@ -33,6 +36,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   header.dataset.odysseyWindowMove = ''
   status.setAttribute('role', 'status')
   root.append(header, content, status)
+  const generation = mountFactoryGeneration(root,header,content)
   host.register('app-factory', root)
   let project: ProjectDraft | undefined
   let profile = getFactoryProfile()
@@ -41,7 +45,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   let queue: Promise<void> = Promise.resolve()
   let storageQueue: Promise<void> = Promise.resolve()
   let pendingPreview: Promise<void> = Promise.resolve()
-  let clearBoard: (() => void) | undefined
+  let clearBoard: ReturnType<typeof mountFactoryBoard> | undefined
   let preview: ReturnType<typeof mountAppFactoryPreview> | undefined
   let dismiss: (() => void) | undefined
   const active = () => getFactoryProfile() === profile && !!profile && host.current()?.surface === 'app-factory'
@@ -146,7 +150,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       preview=mountAppFactoryPreview(pane,p.html,{initial,apply:change=>{
         const write=storageQueue.then(()=>projects.updateData(p.owner,p.id,scope,change))
         storageQueue=write.catch(e=>{if(current(p))report(e)})
-      }})
+      }},{owner:p.owner,projectId:p.id,scope,open:openFactoryBundle})
     })
     return pendingPreview
   }
@@ -193,9 +197,12 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     let opening=false
     mountFactoryEditorTabs(tabs,content,next,!!p.html,(mode,pane)=>{
       view=mode
+      if(mode==='preview')clearBoard?.finishPen()
       if(mode==='board' && !clearBoard) {
         clearBoard=mountFactoryBoard(pane,p.board,board=>{
-          if(!current(p))return
+          // The host changes surfaces before disposing the old board. Its final
+          // visible stroke still belongs to this draft and account.
+          if(project!==p || getFactoryProfile()!==p.owner)return
           p.board=board
           void persist(p).catch(e=>{if(current(p))report(e)})
         },{filePath,readDocument:readFactoryDocument})
@@ -207,6 +214,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   }
   function change(next: EditorView, p?: ProjectDraft) {
     epoch++; clearWorkspace(); project=p; view=next
+    agent.releaseInactive()
     delete doc.body.dataset.appFactoryAppId
     if(next==='home'){
       const brand=el('span','af-factory-title','应用工厂')
@@ -214,10 +222,9 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       const welcome=el('div','af-welcome')
       const glyph=el('div','af-welcome-icon');glyph.append(plus())
       welcome.append(glyph,el('h1','',p?'创建新应用':'应用工厂'),
-        el('p','',p?'在右侧对话中描述新应用，或先绘制原型。':'在右侧描述需求即可创建应用。已有项目可以从最近项目继续开发。'))
+        el('p','','在右侧对话中描述你想创建的应用。'))
       const actions=el('div','af-buttons')
-      if(!p)actions.append(button('新建应用',startNewApp,'af-primary'))
-      actions.append(button('新建原型',startDraft,p?'af-primary':''),button('最近项目',()=>recent()))
+      actions.append(button('新建原型',startDraft),button('最近项目',()=>recent()))
       welcome.append(actions);content.append(welcome)
     } else if(next==='run' && p) {
       doc.body.dataset.appFactoryAppId=p.id
@@ -502,6 +509,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   async function open(appId?: string, create = false) {
     const mark=++epoch
     clearWorkspace(); project=undefined; view='home'; delete doc.body.dataset.appFactoryAppId
+    agent.releaseInactive()
     profile=getFactoryProfile()
     host.open('app-factory',appId)
     if(!appId && create){startNewApp();return}
@@ -517,15 +525,21 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     change('run',{...snapshot,name:manifest.name,description:manifest.description,icon:manifest.icon,revision:0,updatedAt:snapshot.createdAt})
   }
   const agent=bindAppFactoryAgent(doc,{
+    onGeneration:context=>{closeDialog();return generation.begin(!!context.html)},
     getContext:()=>{
       if(!project||!active())return
       return {id:project.id,title:project.name,html:project.html,mode:view==='run'?'run':'author',
         description:view==='run'?project.description:[project.description,describeFactoryBoard(project.board)].filter(Boolean).join('\n')}
     },
     getBoard:()=>active() && view!=='run'?project?.board:undefined,
+    deploy:(id,repository,revision,signal,onProgress)=>{
+      if (!project || project.id!==id || !current(project) || view==='run') throw Error('请重新打开要部署的应用草稿。')
+      return deployFactoryRepository(project.owner,id,repository,revision,signal,onProgress)
+    },
     onArtifact:async(id,artifact)=>{
       const p=project
       if(!p||p.id!==id||!current(p)||view==='run')throw Error('项目已切换。')
+      clearBoard?.finishPen()
       const updated={...p, html:artifact.html, name:artifact.title?.trim() || p.name}
       if(artifact.iconSvg)updated.icon=normalizeFactoryIcon('data:image/svg+xml,'+encodeURIComponent(artifact.iconSvg))||p.icon
       const previous={html:p.html,name:p.name,icon:p.icon}
@@ -558,12 +572,13 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   return {
     async prepare(sessionId:string,prompt:string){
       if(!active())throw Error('请先打开应用工厂。')
+      let ready:Promise<unknown>|undefined
       if(view==='home'){
         const p=project??blank('未命名应用')
-        change('board',p);await persist(p)
-        if(!current(p))throw Error('当前项目已切换。')
+        change('board',p);ready=persist(p)
       }
-      return agent.prepare(sessionId,prompt)
+      clearBoard?.prepareGeneration()
+      return agent.prepare(sessionId,prompt,ready)
     },
     cancel:agent.cancel,
     dispose(){

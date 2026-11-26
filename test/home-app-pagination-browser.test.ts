@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -28,8 +28,13 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     page.setDefaultTimeout(4000)
     const errors:string[]=[]
     page.on('pageerror',(e:Error)=>errors.push(e.message))
+    page.on('console',(message:{type():string;text():string})=>{if(message.type()==='error')errors.push(message.text())})
+    await page.route(/^https:\/\/tray\.test\/odyssey-home-[a-z]+-28\.svg$/,async(route:any)=>{
+      const file=new URL(route.request().url()).pathname.slice(1)
+      await route.fulfill({contentType:'image/svg+xml',body:await readFile(join('build','brand',file))})
+    })
     await page.route('https://tray.test/',(route:any)=>route.fulfill({contentType:'text/html; charset=utf-8',body:`
-      <title>首页</title><style>body{margin:0;background:#202020;color:#eee}.wSkVaW_composerHero{margin:155px 0 0 95px;width:780px}
+      <!doctype html><title>首页</title><link rel="icon" href="data:,"><style>body{margin:0;background:#202020;color:#eee}.wSkVaW_composerHero{margin:155px 0 0 95px;width:780px}
       .uV2eYG_card{height:100px;width:100%;border-radius:14px;background:#303030}aside{position:absolute;left:7px;top:50px}</style>
       <body data-ds-dark-theme><main class="pI_x6G_centerCol"><article class="wSkVaW_root" data-odyssey-page="home">
       <div class="wSkVaW_composerHero"><div class="uV2eYG_card"></div></div></article></main>
@@ -44,19 +49,38 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     const next=nav.getByRole('button',{name:'下一页应用',includeHidden:true})
     const groupIndex=()=>nav.locator('.home-app-page').evaluateAll((groups:HTMLElement[])=>groups.findIndex(g=>!g.inert))
     const left=(node:HTMLElement)=>node.getBoundingClientRect().left
+    const iconPaint=(button:HTMLElement)=>{
+      const icon=button.querySelector<HTMLElement>('.home-app-shortcut-icon')!
+      const style=getComputedStyle(icon)
+      return [button.clientWidth,button.clientHeight,icon.clientWidth,icon.clientHeight,style.opacity,style.transform,
+        getComputedStyle(button).backgroundColor,style.backgroundColor]
+    }
     const leftOfPlus=await plus.evaluate(left)
     expect(await previous.isVisible()).toBe(false)
     expect(await next.isVisible()).toBe(false)
     expect(await visible.count()).toBe(9)
     expect(await visible.nth(1).evaluate(left)-await visible.first().evaluate(left)).toBe(60)
     expect(await visible.first().locator('.home-app-shortcut-icon').evaluate((n:HTMLElement)=>n.clientWidth)).toBe(28)
-    await page.evaluate(()=>(window as any).populate())
-    expect(await previous.isDisabled()).toBe(true)
-    expect(await next.isEnabled()).toBe(true)
-    const slots=await visible.count()
     const firstLeft=await visible.first().evaluate(left)
+    await page.evaluate(()=>(window as any).populate())
+    expect(await previous.isVisible()).toBe(false)
+    expect(await next.isEnabled()).toBe(true)
+    expect(await visible.first().evaluate(left)).toBe(firstLeft)
+    expect(await plus.evaluate(left)-await next.evaluate(left)).toBe(60)
+    expect(await next.evaluate(iconPaint)).toEqual(await visible.first().evaluate(iconPaint))
+    expect(await next.locator('.home-app-shortcut-icon').evaluate((icon:HTMLElement)=>getComputedStyle(icon).maskImage)).toContain('data:image/svg+xml')
+    const slots=await visible.count()
     const evidence=process.env.SHERLOCK_TEST_EVIDENCE_DIR
     if(evidence)await mkdir(evidence,{recursive:true})
+    if(evidence)await nav.screenshot({path:join(evidence,'home-app-first-page.png')})
+    await visible.first().hover()
+    const appHover=await visible.first().evaluate(iconPaint)
+    await next.hover()
+    expect(await next.evaluate(iconPaint)).toEqual(appHover)
+    expect(await next.locator('.home-app-shortcut-tooltip').count()).toBe(0)
+    expect(appHover[6]).toBe('rgba(0, 0, 0, 0)')
+    expect(appHover[5]).not.toBe('none')
+    if(evidence)await nav.screenshot({path:join(evidence,'home-app-next-hover.png')})
     expect(await plus.evaluate(left)).toBe(leftOfPlus)
     await page.emulateMedia({reducedMotion:'no-preference'})
     await viewport.evaluate((v:HTMLElement)=>{
@@ -66,8 +90,19 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     await next.click()
     await expect.poll(()=>viewport.evaluate((n:HTMLElement)=>Math.abs(n.scrollLeft-n.clientWidth))).toBeLessThan(1)
     expect(await page.evaluate(()=>(window as any).samples.some((x:number)=>x>0&&x<document.querySelector('.home-app-viewport')!.clientWidth))).toBe(true)
-    expect(await visible.first().evaluate(left)).toBe(firstLeft)
-    expect(await visible.count()).toBe(slots)
+    expect(await previous.isVisible()).toBe(true)
+    expect(await previous.evaluate(left)).toBe(firstLeft)
+    expect(await visible.first().evaluate(left)).toBe(firstLeft+60)
+    expect(await visible.count()).toBe(slots-1)
+    // Reversing a transition before its first frame still lands on the requested group.
+    await nav.evaluate((el:HTMLElement)=>{
+      el.querySelector<HTMLButtonElement>('[data-home-app-page=previous]')!.click()
+      el.querySelector<HTMLButtonElement>('[data-home-app-page=next]')!.click()
+    })
+    await expect.poll(()=>viewport.evaluate((n:HTMLElement)=>Math.abs(n.scrollLeft-n.clientWidth))).toBeLessThan(1)
+    expect(await groupIndex()).toBe(1)
+    await page.mouse.move(0,0)
+    if(evidence)await nav.screenshot({path:join(evidence,'home-app-next-page.png')})
     await next.press('Shift+F10')
     await page.getByRole('menuitem',{name:'快捷管理'}).press('Escape')
     expect(await next.evaluate((button:HTMLElement)=>document.activeElement===button)).toBe(true)
@@ -75,27 +110,27 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     await page.keyboard.press('Enter')
     expect(await next.evaluate((button:HTMLElement)=>document.activeElement===button)).toBe(true)
     await page.keyboard.press('Escape')
-    if(evidence)await page.screenshot({path:join(evidence,'home-app-next-page.png')})
     expect(await page.evaluate(()=>(window as any).opened)).toEqual([])
     await page.emulateMedia({reducedMotion:'reduce'})
     await visible.first().press('End')
     const last=nav.getByRole('button',{name:'工具 18',exact:true})
     expect(await last.evaluate((n:HTMLElement)=>n===document.activeElement)).toBe(true)
-    expect(await next.isDisabled()).toBe(true)
-    expect(await visible.first().evaluate(left)).toBe(firstLeft)
-    expect(await visible.count()).toBeLessThan(slots)
+    expect(await next.isVisible()).toBe(false)
+    expect(await visible.first().evaluate(left)).toBe(firstLeft+60)
+    expect(await visible.count()).toBeLessThanOrEqual(slots)
     expect(await plus.evaluate(left)).toBe(leftOfPlus)
     await last.hover()
     expect(await last.locator('.home-app-shortcut-tooltip').isVisible()).toBe(true)
     await last.press('Enter')
     expect(await page.evaluate(()=>(window as any).opened.length)).toBe(1)
-    if(evidence)await page.screenshot({path:join(evidence,'home-app-last-page.png')})
+    if(evidence)await nav.screenshot({path:join(evidence,'home-app-last-page.png')})
 
     // Opening shortcut management on this page keeps both navigation arrows and drag targets usable.
     await last.press('Shift+F10')
     await page.getByRole('menuitem',{name:'快捷管理'}).click()
     await previous.click()
-    await next.click()
+    await next.press('Enter')
+    expect(await visible.first().evaluate((node:HTMLElement)=>node===document.activeElement)).toBe(true)
     expect(await page.locator('body').getAttribute('data-navigation-editing')).not.toBeNull()
     const id=await last.getAttribute('data-home-app'), slot=page.locator('[data-navigation-slot="0"]')
     const from=await last.boundingBox(),to=await slot.boundingBox()
@@ -108,6 +143,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     await last.focus()
     await page.locator('.uV2eYG_card').evaluate((n:HTMLElement)=>{n.style.width='342px'})
     await expect.poll(()=>nav.evaluate((n:HTMLElement)=>n.clientWidth)).toBe(342)
+    if(evidence)await nav.screenshot({path:join(evidence,'home-app-narrow-page.png')})
     expect(await visible.count()).toBeLessThan(slots)
     expect(await last.evaluate((n:HTMLElement)=>n===document.activeElement && !n.closest('[inert]'))).toBe(true)
     await page.evaluate(()=>(window as any).removeApp(18))
@@ -117,14 +153,36 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     const cdp=await page.context().newCDPSession(page)
     const y=box.y+box.height/2
     const touch=async(type:string,x:number)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x,y}]})
-    await touch('touchStart',box.x+box.width-12)
-    for(let step=1;step<=6;step++)await touch('touchMove',box.x+box.width-12-(box.width-24)*step/6)
+    const swipeStart=(await next.boundingBox()).x-8
+    await touch('touchStart',swipeStart)
+    for(let step=1;step<=6;step++)await touch('touchMove',swipeStart-(swipeStart-box.x-12)*step/6)
     await touch('touchEnd',0)
     await expect.poll(groupIndex).toBeGreaterThan(0)
     expect(await page.evaluate(()=>(window as any).opened.length)).toBe(1)
     await page.evaluate(()=>(window as any).profile('other'))
     expect(await groupIndex()).toBe(0)
     expect(await nav.locator('[data-home-app^="factory-app-"]').count()).toBe(0)
+    await page.locator('html').evaluate((el:HTMLElement)=>{el.dir='rtl'})
+    await next.click()
+    await expect.poll(()=>viewport.evaluate((el:HTMLElement)=>Math.abs(el.scrollLeft+el.clientWidth))).toBeLessThan(1)
+    await visible.first().press('ArrowLeft')
+    expect(await visible.nth(1).evaluate((el:HTMLElement)=>document.activeElement===el)).toBe(true)
+    await page.locator('html').evaluate((el:HTMLElement)=>{el.dir='ltr'})
+    await page.evaluate(()=>{
+      document.body.removeAttribute('data-ds-dark-theme')
+      document.body.style.background='#fff'
+      const input=document.querySelector<HTMLElement>('.uV2eYG_card')!
+      input.style.background='#f3f3f3'
+      input.style.width='206px'
+    })
+    await expect.poll(()=>nav.evaluate((n:HTMLElement)=>n.clientWidth)).toBe(206)
+    await visible.first().press('Home')
+    await next.click()
+    expect(await visible.count()).toBe(1)
+    const buttonBoxes=await Promise.all([previous.boundingBox(),visible.first().boundingBox(),next.boundingBox(),plus.boundingBox()])
+    for(let i=1;i<buttonBoxes.length;i++)expect(buttonBoxes[i-1].x+buttonBoxes[i-1].width).toBeLessThanOrEqual(buttonBoxes[i].x+0.1)
+    await page.mouse.move(0,0)
+    if(evidence)await nav.screenshot({path:join(evidence,'home-app-compact-light.png')})
     await page.locator('.uV2eYG_card').evaluate((n:HTMLElement)=>{n.style.width='780px'})
     await expect.poll(()=>next.isVisible()).toBe(false)
     await plus.click()

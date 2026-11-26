@@ -5,6 +5,7 @@ import { importStaticApp } from './app-factory-import.js'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { assertPrivateResearchSession } from './board-runtime.js'
 import { appFactoryRepositories, readAppRepository } from './app-factory-repository.js'
+import { factoryGenerationProgress } from './app-factory-progress.js'
 
 const path = '/sherlock/app-factory/turn'
 const toolName = 'app_factory'
@@ -20,7 +21,7 @@ const authorGuide = [
   '自定义 CSS 用 var() 引用页面 --od-bg、面板 --od-surface、正文 --od-text、次要文字 --od-muted、边框 --od-border、悬停 --od-hover、主按钮 --od-primary 与文字 --od-on-primary、强调 --od-accent 与浅底 --od-accent-soft、成功 --od-success、危险 --od-danger、字体 --od-font。',
   '深浅色跟随客户端，无需应用内主题开关。根元素 data-odyssey-theme 为 light 或 dark。Canvas 初次绘制及 window 的 odyssey:themechange 事件（event.detail.theme）发生时，从 getComputedStyle(document.documentElement) 读取变量重绘。',
 ].join('')
-const importGuide = '部署 GitHub 项目先用 repository 读 README 和目录，再用 import 导入真实静态入口（如 dist/build/docs 或指定的 gh-pages），保留原项目界面和样式。只有 import 成功才代表已部署。若仅有待编译源码或需要服务端，说明限制，只有用户要求时才独立改编。'
+const importGuide = '保留原项目界面和样式。用户要求部署 GitHub 源码时，直接调用 deploy，repository 为本轮用户提供的 owner/repo。桌面客户端会下载固定提交，安装锁定依赖并构建原项目的 Vite 多文件站点，完成后在中央运行本地产物。只有已构建的独立小型 HTML 可以使用 import。部署成功以 deploy 或 import 回执为准，失败在对话中报告原因和可重试项，保留原草稿。'
 const runGuide = '当前正在运行已发布应用。按用户要求先 observe 获取真实控件 ref，再 click/input/select，每次以返回的新界面核对结果。'
 const visualGuide=[
   '用户给了画板图像。',
@@ -47,10 +48,14 @@ async function readAppTurnBody(req) {
 export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBody,checkPrivate=assertPrivateResearchSession}) {
   const turns = new Map()
   const owners = new WeakMap()
+  const streaming = new WeakMap()
+  const turnId = message => message?.content?.map(b => b.type === 'text' && marker.exec(b.text)?.[1]).find(Boolean)
   function close(turn) {
     if (turns.get(turn.id) !== turn) return
     turns.delete(turn.id)
     if(turn.agent && owners.get(turn.agent)?.turn===turn) owners.delete(turn.agent)
+    if(turn.agent && streaming.get(turn.agent.session)===turn) streaming.delete(turn.agent.session)
+    turn.progress?.dispose()
     clearTimeout(turn.deadline)
     for (const task of turn.pending.values()) task.reject(Error('应用工作区已关闭。'))
     turn.res.end()
@@ -88,7 +93,11 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       await checkPrivate(sessionId)
       if (turns.size >= 32) throw Error('已有过多进行中的应用请求。')
       const id=randomUUID(), key=randomUUID()
-      const turn = {id,key,res,sessionId,context,visuals:input.visuals??[],pending:new Map(),repositories:appFactoryRepositories(prompt+'\n'+context.description)}
+      const turn = {id,key,res,sessionId,context,visuals:input.visuals??[],pending:new Map(),repositories:appFactoryRepositories(prompt+'\n'+context.description),deployable:appFactoryRepositories(prompt)}
+      turn.requiresDeployment = turn.deployable.length > 0 && /部署|\bdeploy(?:ment)?\b/iu.test(prompt) && !/改编|仿作|仿照|模仿|\breimplement\b/iu.test(prompt)
+      if (input.progress === true && context.mode === 'author') {
+        turn.progress = factoryGenerationProgress(progress => res.write(JSON.stringify({progress})+'\n'))
+      }
       turns.set(id,turn)
       turn.deadline = setTimeout(()=>close(turn),15*60*1000)
       turn.deadline.unref?.()
@@ -97,19 +106,24 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       res.write(JSON.stringify({ready:true,key})+'\n')
     } catch(error) { send(res,400,{error:error.message || '应用工作区暂不可用。'}) }
   }})
-  const wire=ctx.on('agent/request-context',async({agent},next)=>{
+  const wire=ctx.on('agent/request-context',async({agent,turn:number,step},next)=>{
     const request=await next()
     const withoutFactory=()=>request.tools?.some(t=>t.name===toolName)?{...request,tools:request.tools.filter(t=>t.name!==toolName)}:request
     const message=request.messages?.findLast(m=>m.role==='user' && m.source?.kind==='user')
-    const id=message?.content?.map(b=>b.type==='text' && marker.exec(b.text)?.[1]).find(Boolean)
+    const id=turnId(message)
     const turn=turns.get(id)
+    const previous=streaming.get(agent.session)
+    if(previous && previous!==turn)close(previous)
     owners.delete(agent)
     if (!id) return withoutFactory()
     if (!turn || agent.session?.id !== turn.sessionId || agent.session.header?.origin==='subagent' || agent.session.header?.delegationDepth > 0) {
       return {...request,tools:[],system:(request.system || '')+'\n原应用请求已关闭。提示用户在应用界面重新发送。'}
     }
     turn.agent=agent
+    turn.number=number
+    turn.step=step
     owners.set(agent,{turn,messageId:message.id})
+    if(turn.progress) {streaming.set(agent.session,turn);turn.progress.start()}
     const codeOnly=ctx.tools.modeFor?.(agent)==='code'
     const tools=ctx.tools.schemas(agent).filter(t=>t.name===(codeOnly?'run_code':toolName))
     const author=turn.context.mode==='author'
@@ -132,26 +146,50 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
   const guard=ctx.tools.guard?.(exec=>{
     if(owners.has(exec.agent) && exec.name!==toolName && exec.name!=='run_code')return '当前应用仅允许已授权的应用工具。'
   })
+  // A discarded queue entry, or a claimed step rejected before model assembly,
+  // never reaches request-context. Both still own a live renderer connection.
+  const claimed=ctx.on('agent/inbox/claimed',({agent,message,turn:number})=>{
+    const turn=turns.get(turnId(message))
+    if(turn && turn.sessionId===agent.session.id) {turn.agent=agent;turn.number=number}
+  })
+  const discarded=ctx.on('agent/inbox/discarded',({agent,message})=>{
+    const turn=turns.get(turnId(message))
+    if(turn && turn.sessionId===agent.session.id)close(turn)
+  })
   const end=ctx.on('session/event',(session,event)=>{
-    if(event.type!=='turn/end')return
-    for(const turn of turns.values())if(turn.agent?.session===session)close(turn)
+    if(event.type==='assistant/chunk') {
+      const turn=streaming.get(session)
+      if(turn && turn.number===event.data.turn && turn.step===event.data.step)turn.progress.chunk(event.data.chunk)
+    } else if(event.type==='turn/end') {
+      for(const turn of turns.values())if(turn.agent?.session===session && turn.number===event.data?.turn)close(turn)
+    }
   })
   const unregister=ctx.tools.register(defineTool({name:toolName, description:'读取本轮 GitHub 项目，保存当前草稿，或观察与操作运行中的应用。',
-    parameters:{op:{type:'string',required:true,enum:['save','observe','click','input','select','repository','import','read_source','patch']},
+    parameters:{op:{type:'string',required:true,enum:['save','observe','click','input','select','repository','import','deploy','read_source','patch']},
       edits:{type:'array',description:'仅 patch；在已读取的源码上按顺序进行 1–12 处精确替换',items:{type:'object',additionalProperties:false,properties:{find:{type:'string',required:true},replace:{type:'string',required:true}}}},
       html:{type:'string',description:'完整独立 HTML 文档，仅 save'}, title:{type:'string'},iconSvg:{type:'string',description:'单色静态 SVG，仅 save'},
       ref:{type:'string',description:'observe 返回的控件 ref'},value:{type:'string'},repository:{type:'string',description:'用户提供的 owner/repo'},path:{type:'string',description:'仓库相对路径；import 使用静态 HTML 入口，默认 index.html'}, revision:{type:'string',description:'可选 Git 分支、标签或提交，例如 gh-pages'},offset:{type:'number',description:'read_source 读取已保存 HTML 的起始字符偏移'}},
     output:{schema:{type:'object',additionalProperties:true},render:(_args,value)=>[{type:'text',text:JSON.stringify(value)}]},
-    presentCall:args=>({card:'generic',title:args.op==='repository'?'读取 GitHub 项目':['save','patch'].includes(args.op)?'更新应用预览':'操作应用',kind:args.op==='observe'||args.op==='repository'?'read':'write'}),
+    presentCall:args=>({card:'generic',title:args.op==='repository'?'读取 GitHub 项目':args.op==='deploy'?'构建并部署 GitHub 项目':['save','patch'].includes(args.op)?'更新应用预览':'操作应用',kind:args.op==='observe'||args.op==='repository'?'read':'write'}),
     isConcurrencySafe:()=>false,
     async execute(args,exec) {
       const turn=active(exec)
-      if (args.op==='repository') return readAppRepository(args,turn.repositories,exec.signal)
+      turn.progress?.operation(args.op)
+      if (args.op==='repository') {
+        try { return await readAppRepository(args,turn.repositories,exec.signal) }
+        catch(error) {
+          if(turn.requiresDeployment && /HTTP (403|429)/.test(error.message)) throw Error('GitHub 暂时限制了目录读取。请直接用 deploy 构建当前请求中的仓库。')
+          throw error
+        }
+      }
       if (args.op==='read_source') {
         if(turn.context.mode!=='author')throw Error('只有编辑模式可以读取源码。')
         const {source}=projectFactorySource(turn.context.html)
         const offset=Math.max(0,Math.min(source.length,Math.floor(args.offset)||0))
         return {source:source.slice(offset,offset+32000),offset,total:source.length}
+      }
+      if (turn.requiresDeployment && (args.op==='save' || args.op==='patch')) {
+        throw Error('当前请求是部署原仓库。请用 deploy 构建项目或用 import 导入原始静态入口，部署问题直接反馈到对话。')
       }
       if(args.op==='patch') {
         if(turn.context.mode!=='author' || !Array.isArray(args.edits) || !args.edits.length || args.edits.length>12)throw Error('编辑草稿需提交 1–12 处局部替换。')
@@ -165,6 +203,13 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         }
         args={op:'save',html:source,...(args.title&&{title:args.title}),...(args.iconSvg&&{iconSvg:args.iconSvg})}
       }
+      const deploying = args.op === 'deploy'
+      if (deploying) {
+        const allowed = turn.deployable.find(repo => typeof args.repository === 'string' && repo.toLowerCase() === args.repository.toLowerCase())
+        if (turn.context.mode !== 'author' || !allowed) throw Error('请在应用工厂当前消息中提供要部署的 GitHub 仓库地址。')
+        if (args.revision !== undefined && (typeof args.revision !== 'string' || !/^[\w./-]{1,120}$/u.test(args.revision))) throw Error('Git 版本无效。')
+        args = {op:'deploy', repository:allowed, ...(args.revision && {revision:args.revision})}
+      }
       let imported
       if (args.op==='import') {
         if(turn.context.mode!=='author')throw Error('只有编辑模式可以导入项目。')
@@ -177,18 +222,27 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         args={...args,html:await embedFactoryVisuals(args.html,turn.context.html,turn.visuals,exec.signal)}
         active(exec)
       }
-      if (args.op!=='save' && args.op!=='observe' && (!['click','input','select'].includes(args.op) || !/^c\d{1,9}$/.test(args.ref??'') || (args.value?.length??0)>4000)) throw Error('控件或操作无效。')
+      if (!deploying && args.op!=='save' && args.op!=='observe' && (!['click','input','select'].includes(args.op) || !/^c\d{1,9}$/.test(args.ref??'') || (args.value?.length??0)>4000)) throw Error('控件或操作无效。')
       const requestId=randomUUID()
-      const signal=AbortSignal.any([exec.signal,AbortSignal.timeout(12000)])
+      const signal=AbortSignal.any([exec.signal,AbortSignal.timeout(deploying ? 14*60*1000 : 12000)])
       const value=await new Promise((resolve,reject)=>{
-        const stop=()=>reject(Error('应用界面未确认操作。'))
+        const stop=()=>{
+          if (deploying && !turn.res.destroyed && !turn.res.writableEnded) turn.res.write(JSON.stringify({cancelRequest:requestId})+'\n')
+          reject(Error(signal.aborted && deploying ? '项目部署已停止。' : '应用界面未确认操作。'))
+        }
         signal.addEventListener('abort',stop,{once:true})
         turn.pending.set(requestId,{resolve,reject,cleanup:()=>signal.removeEventListener('abort',stop)})
         turn.res.write(JSON.stringify({requestId,args})+'\n')
       }).finally(()=>{turn.pending.get(requestId)?.cleanup();turn.pending.delete(requestId)})
+      if (deploying) {
+        if (value?.deployed !== true || typeof value.html !== 'string' || !/^[0-9a-f]{40}$/.test(value.commit) || value.repository?.toLowerCase() !== args.repository.toLowerCase()) throw Error('项目尚未完成本地部署。')
+        const {html, ...receipt} = value
+        turn.context.html = html
+        return receipt
+      }
       if (args.op==='save') turn.context.html=args.html
       return imported?{...value,importedFiles:imported.fileCount}:value
     }
   }))
-  return ()=>{for(const turn of turns.values()) close(turn);unregister();guard?.();end();route();wire()}
+  return ()=>{for(const turn of turns.values()) close(turn);unregister();guard?.();end();claimed();discarded();route();wire()}
 }

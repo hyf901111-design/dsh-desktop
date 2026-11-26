@@ -123,6 +123,7 @@
     "mdast-util-gfm": "3.1.0",
     "micromark-extension-gfm": "3.0.0",
     "node": "24.9.0",
+    "npm": "11.6.2",
     "onnxruntime-node": "1.31.1",
     "pnpm": "10.34.5",
     "qrcode": "^1.5.4",
@@ -133,6 +134,7 @@
     "sqlite-vec": "0.1.9",
     "y-prosemirror": "1.3.7",
     "y-protocols": "1.0.6",
+    "yaml": "^2.8.3",
     "yjs": "13.6.32"
   },
   "devDependencies": {
@@ -150,8 +152,7 @@
     "pdfjs-dist": "4.10.38",
     "typescript": "5.9.3",
     "vitest": "^4.1.10",
-    "wrangler": "4.125.0",
-    "yaml": "^2.8.3"
+    "wrangler": "4.125.0"
   },
   "overrides": {
     "koffi": "3.1.5"

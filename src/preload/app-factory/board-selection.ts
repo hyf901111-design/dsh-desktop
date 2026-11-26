@@ -1,10 +1,11 @@
 import type { FactoryBoardItem } from './board'
+import {connectorInBounds} from './board-connections'
 
 type Point = { x: number; y: number }
 export type SelectionMode = 'replace' | 'add' | 'toggle'
 
 export function boardSelectionMode(event: PointerEvent): SelectionMode {
-  return event.metaKey || event.ctrlKey ? 'toggle' : event.shiftKey ? 'add' : 'replace'
+  return event.metaKey ? 'toggle' : event.shiftKey ? 'add' : 'replace'
 }
 
 export function selectBoardItems(previous: ReadonlySet<string>, ids: string[], mode: SelectionMode) {
@@ -17,6 +18,20 @@ export function selectBoardItems(previous: ReadonlySet<string>, ids: string[], m
   return next
 }
 
+/** Move the selection to the front, keeping its stacking order except for the item picked last. */
+export function raiseBoardItems(items: FactoryBoardItem[], selected: ReadonlySet<string>, last?: string) {
+  if (!selected.size) return items
+  const front: FactoryBoardItem[] = [], back: FactoryBoardItem[] = []
+  let picked: FactoryBoardItem | undefined
+  for (const item of items) {
+    if (!selected.has(item.id)) back.push(item)
+    else if (item.id === last) picked = item
+    else front.push(item)
+  }
+  if (picked) front.push(picked)
+  return front.every((item, index) => item === items[back.length + index]) ? items : back.concat(front)
+}
+
 export function boardMarqueeBounds(start: Point, end: Point) {
   return { x: Math.min(start.x, end.x), y: Math.min(start.y, end.y),
     width: Math.abs(start.x - end.x), height: Math.abs(start.y - end.y) }
@@ -25,6 +40,7 @@ export function boardMarqueeBounds(start: Point, end: Point) {
 export function itemsInBoardMarquee(items: FactoryBoardItem[], bounds: ReturnType<typeof boardMarqueeBounds>, startingFrame?: string) {
   const right = bounds.x + bounds.width, bottom = bounds.y + bounds.height
   return items.filter(item => {
+    if(item.kind==='connector') return connectorInBounds(item,bounds)
     const endX = item.x + item.width, endY = item.y + item.height
     // An enclosing frame is workspace when selecting its contents. Crossing
     // its edge from outside still selects it, like any other object.

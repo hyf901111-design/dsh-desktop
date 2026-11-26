@@ -2,9 +2,17 @@ import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { expect, it } from 'vitest'
+import { createRequire } from 'node:module'
+import { stripComposerWorkspaceBar } from '../scripts/lib/patch-figma-final-shell.mjs'
+
+const require = createRequire(import.meta.url)
+const { patchSpreadsheetClient, stripSpreadsheetClient } = require('../scripts/lib/spreadsheet-client.mjs')
+const { stripTurnModeConversation } = require('../scripts/lib/turn-client-mode.mjs')
+const { stripKnowledgeSharedResearch } = require('../scripts/lib/knowledge-shared-research.mjs')
 
 it('renders the shared welcome and fills the matching draft, and restores sheet scope after references clear', async () => {
-  const client = await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
+  const installed = await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
+  const client = patchSpreadsheetClient(stripSpreadsheetClient(stripKnowledgeSharedResearch(stripComposerWorkspaceBar(stripTurnModeConversation(installed)))))
   const start = client.indexOf('const eworkModeWelcome=')
   const end = client.indexOf('function HomeGuideNativeOriginalConversationRoot(', start)
   const effectEnd = client.indexOf("'Workspace mode composer shortcuts');")
@@ -24,11 +32,26 @@ it('renders the shared welcome and fills the matching draft, and restores sheet 
         data.draft+=text;data.draftRev++;document.querySelector('textarea').value=data.draft;return true;
       }});
       const shell=makeShell(draft),noteShell=makeShell(notes),sessionId='sample';
-      const sessions={list:{getSnapshot:()=>({current:sessionId})}},inputHub={shell:()=>shell};
+      let current=sessionId;
+      const sessions={list:{getSnapshot:()=>({current})}},inputHub={shell:()=>shell};
+      const pending={...draft,draft:'',draftRev:0},rightDraft={...pending};
+      const eworkPendingConversation={shell:makeShell(pending)};
+      const eworkRightProjects={getSnapshot:()=>window.rightProjectDraft};
       const eworkActiveInput=(_id,ordinary)=>document.body.dataset.workspaceSurface==='notes'?noteShell:ordinary;
       const ctx={effect:fn=>fn()};
       ${client.slice(effectStart, effectEnd)}'Workspace mode composer shortcuts');
       const root=createRoot(document.querySelector('#mount')),h=react.createElement;
+      window.openFactory=(kind)=>{
+        document.body.dataset.workspaceSurface='app-factory';
+        const provisional=kind!=='session';
+        current=kind==='pending'?undefined:sessionId;
+        window.rightProjectDraft=kind==='project'?{mode:'app-factory',sessionId,pending:{shell:makeShell(rightDraft)}}:undefined;
+        const input=document.querySelector('textarea');
+        input.toggleAttribute('data-pending-conversation-input',provisional);
+        if(provisional)delete input.dataset.odysseyFileReferenceSession;else input.dataset.odysseyFileReferenceSession=sessionId;
+        input.value=(kind==='pending'?pending:kind==='project'?rightDraft:draft).draft;
+        root.render(h(EWorkFactoryWelcome,{sessionId:current,pending:provisional}));
+      };
       window.renderMode=(mode,selection)=>{
         document.body.dataset.eworkPresentationSession=mode==='presentation'?sessionId:'';
         document.body.dataset.eworkPresentationReply=selection==='deck'?'editable':'empty';
@@ -93,6 +116,35 @@ it('renders the shared welcome and fills the matching draft, and restores sheet 
     await badge.click()
     await page.getByRole('button', { name: '参考当前表格内容', exact: true }).click()
     expect(await badge.textContent()).toBe('参考当前表格内容')
+    const editor = page.getByRole('textbox')
+    for (const kind of ['pending', 'project', 'session']) {
+      await page.evaluate(value=>window.openFactory(value), kind)
+      const welcome = page.locator('[data-mode-welcome="app-factory"]')
+      const labels = ['部署 GitHub 项目', '创建打砖块游戏', '根据当前原型生成应用']
+      await welcome.waitFor()
+      expect(await welcome.getByRole('button').allTextContents()).toEqual(labels)
+      const existingText = await editor.inputValue()
+      await welcome.getByRole('button',{name:labels[0]}).click()
+      await expect.poll(()=>editor.inputValue()).toBe(existingText+(existingText?'\n':'')+'请构建并部署下面的 GitHub 项目，在中间工作区预览原项目并验证主要交互。\n')
+      await expect.poll(()=>editor.evaluate(node=>node===document.activeElement)).toBe(true)
+      await welcome.getByRole('button',{name:labels[1]}).click()
+      expect(await editor.inputValue()).toContain('左右方向键移动挡板')
+    }
+    await page.evaluate(()=>{document.body.dataset.appFactoryAppId='published-app'})
+    const published = page.locator('[data-mode-welcome="app-factory-run"]')
+    await published.waitFor()
+    expect(await published.getByRole('button').allTextContents()).toEqual(['介绍这个应用','查看当前可用操作','带我完成第一步'])
+    await published.getByRole('button',{name:'查看当前可用操作'}).click()
+    expect(await editor.inputValue()).toContain('有哪些可以操作的控件')
+    await page.evaluate(()=>{document.documentElement.dataset.odysseyLocale='en'})
+    await published.getByRole('button',{name:'Introduce this app'}).waitFor()
+    await page.evaluate(()=>{delete document.body.dataset.appFactoryAppId})
+    const factory=page.locator('[data-mode-welcome="app-factory"]')
+    await factory.getByRole('button',{name:'Build a brick-breaker game'}).waitFor()
+    await page.evaluate(()=>{document.body.setAttribute('data-ds-dark-theme','');document.documentElement.dataset.odysseyTheme='light'})
+    expect(await factory.evaluate(el=>getComputedStyle(el).color)).toBe('rgb(38, 40, 44)')
+    await page.evaluate(()=>{delete document.body.dataset.dsDarkTheme;document.documentElement.dataset.odysseyTheme='dark'})
+    expect(await factory.evaluate(el=>getComputedStyle(el).color)).toBe('rgb(230, 230, 230)')
     expect(errors).toEqual([])
   } finally {
     await browser.close()

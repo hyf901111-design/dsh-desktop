@@ -468,7 +468,15 @@ export function installImageFactoryContext({
     signal('session', { sessionId })
   }
   const offHistory = installImageHistoryNavigation({ doc, win, sessions, storage:taskStorage, historyTab:tasks.historyTab, isBoardOnly, viewFor:getTaskView })
-  const offSession = sessions.list.subscribe?.(() => { tasks.observe(); syncSession(); syncLayerPreview() })
+  let factorySession = currentId()
+  const offSession = sessions.list.subscribe?.(() => {
+    const sessionId = currentId()
+    if (sessionId !== factorySession) {
+      factorySession = sessionId
+      doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-session-change',{detail:{sessionId}}))
+    }
+    tasks.observe(); syncSession(); syncLayerPreview()
+  })
   const reset = () => {
     for (const id of jobs.keys()) finish(id, false)
     submissions.clear()

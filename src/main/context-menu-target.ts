@@ -18,6 +18,7 @@ export function contextMenuTargetScript(x: number, y: number): string {
       const origin = captured && performance.now() - captured.time < 2000 && captured.element?.isConnected
         ? captured.element : hit;
       if (!(origin instanceof Element)) return { values: [] };
+      if (origin.closest('[data-factory-board-context]') && !origin.closest('textarea')) return { values: [], suppressMenu: true };
       if (origin.closest(trayMenu + ', [data-knowledge-file-context-menu], [data-image-factory-layer-menu]')) return { values: [], suppressMenu: true };
       // The atmospheric background is a sibling of the home page and ignores
       // pointer events, so blank clicks can land on either the page or its column.

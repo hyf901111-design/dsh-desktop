@@ -5,6 +5,22 @@ import {SPREADSHEET_QUICK_PROMPTS} from '../../packages/dsh-research-task-runtim
 import {eworkWorkspaceDraftText,eworkWorkspaceDraftRevision,eworkBindWorkspaceDraft,eworkRestoreWorkspaceDraft,eworkWorkspaceDraftImages} from './workspace-draft-state.mjs'
 
 const modeWelcome={
+ 'app-factory':{
+  zh:{heading:['从一个想法，','开始创建应用。'],body:['说说你想做什么，或在中间画板绘制原型。','生成后可以在工作区试玩、修改和发布。'],
+   labels:['部署 GitHub 项目','创建打砖块游戏','根据当前原型生成应用'],
+   prompts:['请构建并部署下面的 GitHub 项目，在中间工作区预览原项目并验证主要交互。\n','请创建一个打砖块游戏。用左右方向键移动挡板，击碎砖块得分，游戏结束后可以重新开始。','请读取中间画板上的原型，根据布局、按钮和连接关系生成可交互的应用，并在中间工作区预览。']},
+  en:{heading:['Start with an idea,','build an app.'],body:['Describe what you want or sketch it on the canvas.','Try the app in the workspace, refine it, and publish it.'],
+   labels:['Deploy a GitHub project','Build a brick-breaker game','Build from this prototype'],
+   prompts:['Build and deploy the following GitHub project. Preview the original project in the workspace and verify its main interactions.\n','Build a brick-breaker game with arrow-key paddle controls, scoring, and a restart button.','Read the current prototype and build an interactive app from its layout, controls, and connections. Show it in the workspace.']}
+ },
+ 'app-factory-run':{
+  zh:{heading:['打开了应用，','想先做什么？'],body:['可以直接操作中间的应用，','也可以让我帮你找到入口、完成操作。'],
+   labels:['介绍这个应用','查看当前可用操作','带我完成第一步'],
+   prompts:['请根据当前应用实际呈现的内容，介绍它的主要用途。','请查看当前应用，告诉我现在有哪些可以操作的控件。','请查看当前应用能做什么，带我完成一个常用操作。']},
+  en:{heading:['Your app is open.','What would you like to do?'],body:['Use the app in the workspace,','or ask for help with what’s on screen.'],
+   labels:['Introduce this app','Show available actions','Guide me through a first step'],
+   prompts:['Read the current app and explain what it does.','Inspect the current app and list the controls I can use.','Look at the current app and guide me through one common task.']}
+ },
  presentation:{
   zh:{heading:['从一个主题，','开始一份演示。'],body:['描述汇报主题，或导入已有 PowerPoint。','可以编排幻灯片、修改图表，也可以撰写讲稿。'],
    labels:['起草季度经营汇报','优化当前页的标题','为当前页撰写讲稿'],
@@ -73,19 +89,28 @@ ctx.effect(()=>{
  const fill=event=>{
   const detail=event.detail;
   if(!detail||sessions.list.getSnapshot().current!==detail.sessionId)return;
-  const {sessionId,mode,index}=detail,surface=document.body.dataset.workspaceSurface;
-  if(mode==='notes'?surface!=='notes':surface)return;
+  const {sessionId,mode,index,pending}=detail,surface=document.body.dataset.workspaceSurface;
+  const factory=mode==='app-factory'||mode==='app-factory-run';
+  if(factory ? surface!=='app-factory'||mode!==eworkFactoryWelcomeMode() : mode==='notes'?surface!=='notes':surface)return;
   if(mode==='spreadsheet'&&document.body.dataset.eworkSpreadsheetSession!==sessionId)return;
   if(mode==='presentation'&&document.body.dataset.eworkPresentationSession!==sessionId)return;
   const prompt=eworkModeWelcome[mode]?.[eworkModeLocale()]?.prompts[index];
   if(typeof prompt!=='string')return;
-  const shell=eworkActiveInput(sessionId,inputHub.shell(sessionId)),draft=shell?.snapshot;
+  let shell;
+  if(factory&&pending){
+   const right=eworkRightProjects?.getSnapshot();
+   shell=(right?.mode==='app-factory'&&right.sessionId===sessionId?right.pending:sessionId===undefined?eworkPendingConversation:undefined)?.shell;
+  }else if(sessionId!==undefined){
+   shell=factory?inputHub.shell(sessionId):eworkActiveInput(sessionId,inputHub.shell(sessionId));
+  }
+  const draft=shell?.snapshot;
   if(!draft||shell.disposed||draft.phase!=='plain'||draft.researchContextPreparing)return;
   if(!shell.insertText((draft.draft.trim()?'\\n':'')+prompt,{start:draft.draft.length,end:draft.draft.length,draftRev:draft.draftRev}))return;
   requestAnimationFrame(()=>{
    if(sessions.list.getSnapshot().current!==sessionId)return;
-   const inputs=document.querySelectorAll('[data-research-composer-host] textarea[data-odyssey-file-reference-session]');
-   [...inputs].find(input=>input.dataset.odysseyFileReferenceSession===sessionId&&input.getClientRects().length&&!input.disabled)?.focus({preventScroll:true});
+   if(factory&&(document.body.dataset.workspaceSurface!=='app-factory'||mode!==eworkFactoryWelcomeMode()))return;
+   const inputs=document.querySelectorAll('[data-research-composer-host] textarea');
+   [...inputs].find(input=>(pending?input.hasAttribute('data-pending-conversation-input'):input.dataset.odysseyFileReferenceSession===sessionId)&&input.getClientRects().length&&!input.disabled)?.focus({preventScroll:true});
   });
  };
  window.addEventListener('sherlock:mode-quick-prompt',fill);
@@ -154,11 +179,23 @@ function usePresentationDocument(sessionId){
  const read=()=>document.body.dataset.eworkPresentationSession===sessionId && ['editable','readonly'].includes(document.body.dataset.eworkPresentationReply);
  return react.useSyncExternalStore(subscribePresentationReplyTarget,read,read);
 }
-function EWorkModeWelcome({sessionId,mode}){
+function eworkFactoryWelcomeMode(){
+ return document.body.dataset.appFactoryAppId?'app-factory-run':'app-factory';
+}
+function subscribeFactoryWelcomeMode(notify){
+ const observer=new MutationObserver(notify);
+ observer.observe(document.body,{attributes:true,attributeFilter:['data-app-factory-app-id']});
+ return()=>observer.disconnect();
+}
+function EWorkFactoryWelcome({sessionId,pending}){
+ const mode=react.useSyncExternalStore(subscribeFactoryWelcomeMode,eworkFactoryWelcomeMode,eworkFactoryWelcomeMode);
+ return react.createElement(EWorkModeWelcome,{sessionId,mode,pending});
+}
+function EWorkModeWelcome({sessionId,mode,pending=false}){
  const hasPresentation=usePresentationDocument(sessionId);
  const language=react.useSyncExternalStore(subscribeEWorkModeLocale,eworkModeLocale,eworkModeLocale);
  const {heading,body,labels}=eworkModeWelcome[mode][language];
- const choose=index=>window.dispatchEvent(new CustomEvent('sherlock:mode-quick-prompt',{detail:{sessionId,mode,index}}));
+ const choose=index=>window.dispatchEvent(new CustomEvent('sherlock:mode-quick-prompt',{detail:{sessionId,mode,index,pending}}));
  const h=react.createElement,br=()=>h('br');
  return h('div',{className:'ew-sheet-welcome','data-mode-welcome':mode,'data-research-empty-state':['notes','research'].includes(mode)?'':undefined,'data-note-empty-state':mode==='notes'?'':undefined},
   h('div',{className:'ew-sheet-welcome-content'},
