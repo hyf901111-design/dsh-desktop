@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { sharedTaskNativeSlice, patchSharedNativeConversation } from '../scripts/lib/shared-native-conversation.mjs'
+import {createRequire} from 'node:module'
+const {sharedTaskNativeSlice,patchSharedNativeConversation}=createRequire(import.meta.url)('../scripts/lib/shared-native-conversation.mjs')
 import { readFile } from 'node:fs/promises'
 const nodes = new Map([
  ['before',{id:'other',kind:'user'}],
@@ -26,6 +27,10 @@ it('patches the actual conversation renderer using its native flow and node seat
  expect(patched).toContain('NativeGroup: SharedResearchRequest')
  expect(patched).not.toContain('sessionId,MarkdownText:_deepseek_ai_dsh_client_ui_primitives.MarkdownText}) : researchEmpty ?')
  expect(patchSharedNativeConversation(patched)).toBe(patched)
+ if(raw.includes('/* ework:conversation-live-activity:')){
+  expect(patched.match(/function conversationPublicReplies\(/g)).toHaveLength(1)
+  expect(patched.match(/function ConversationLiveActivity\(/g)).toHaveLength(1)
+ }
 })
 
 it('mounts the actual native execution group and streams real commentary instead of a summary label', async()=>{
@@ -38,7 +43,7 @@ it('mounts the actual native execution group and streams real commentary instead
  let module
  w.__ModuleLoader__={load:value=>module=value}
  const raw=await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
- const source=patchSharedNativeConversation(raw).replace('exports.apply = apply;','exports.__NativeRequest = SharedResearchRequest; exports.apply = apply;')
+ const source=patchSharedNativeConversation(raw).replace('exports.apply = apply;','exports.__NativeRequest = SharedResearchRequest; exports.__NativeAssistant = AssistantNodeView; exports.apply = apply;')
  runInNewContext(source,{window:w,document:w.document,navigator:w.navigator,localStorage:w.localStorage,sessionStorage:w.sessionStorage,setTimeout,clearTimeout,setInterval,clearInterval,queueMicrotask,console,AbortController,TextEncoder,TextDecoder})
  const empty=function(){return null}; const fallback=new Proxy(empty,{get:(target,key)=>key==='prototype'?target.prototype:fallback,construct:()=>({})})
  const primitives=new Proxy({MarkdownText:({text})=>React.createElement('p',null,text),Tooltip:({children})=>children},{get:(target,key)=>target[key]??empty})
@@ -48,11 +53,12 @@ it('mounts the actual native execution group and streams real commentary instead
  const nodeStore=new Map([['u',{id:'shared-board-task:native',kind:'user',data:{content:[{type:'text',text:'PRIVATE FROZEN PROMPT'}]}}],['a',{id:'a',key:'a',kind:'assistant-step',location:loc,data:{status:'running',blocks:[{kind:'text',text:'正在核对两份资料中的日期与口径'}]}}]])
  const snapshot={order:['u','a'],nodeStore,timeline:{turns:new Map()},cwd:'/tmp'}
  const group={rows:[{id:'request',role:'user',createdAt:Date.now(),text:'核对资料',author:{username:'甲',userId:'self'}}]}
- const props={currentUserId:'self',sharedSnapshot:snapshot,useSession:select=>select({chat:{nodes:nodeStore}}),renderSlot:()=>null,t:key=>key}
+ const props={currentUserId:'self',sharedSnapshot:snapshot,useSession:select=>select({chat:{nodes:nodeStore}}),renderSlot:(name,seat)=>name==='conversation.chat.node'&&seat.node?.kind==='assistant-step'?
+  React.createElement(exports.__NativeAssistant,{...seat,t:key=>key,useTurnData:()=>undefined,fileMentions:()=>[]}):null,t:key=>key}
  const host=w.document.createElement('div');w.document.body.append(host);const root=createRoot(host)
  try {
  await React.act(async()=>root.render(React.createElement(exports.__NativeRequest,{group,tasks:[task],nativeProps:props})))
- expect(host.querySelector('[data-chat-flow-kind="execution"]')).not.toBeNull()
+ expect(host.querySelector('[data-conversation-actions]')).toBeNull()
  expect(host.textContent).toContain('正在核对两份资料中的日期与口径')
  expect(host.textContent).not.toContain('PRIVATE FROZEN PROMPT')
  expect(host.querySelector('[data-shared-native-message="user"]')?.dataset.self).toBe('true')

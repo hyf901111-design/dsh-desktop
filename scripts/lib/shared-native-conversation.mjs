@@ -1,3 +1,7 @@
+import {patchConversationLiveActivity,stripConversationLiveActivity} from './conversation-live-activity.mjs'
+import {patchConversationResponseHistory} from './conversation-response-history.mjs'
+import {transformSharedResponseProgress} from './conversation-response-progress.mjs'
+
 /** Bind only the exact durable native user input for this shared task attempt. */
 export function sharedTaskNativeSlice(order, nodes, task) {
   if (!task?.conversation) return { keys: [], hasClosing: false }
@@ -93,10 +97,19 @@ export function patchSharedNativeConversation(source) {
   // Reuse the existing session slot's owner and injection context.
   source = source.replace('renderSlot("conversation.view", {}, { entryKey: "chat" }) : researchEmpty ?', 'sessionPresentation.conversationView : researchEmpty ?')
   if (source.includes(marker)) {
+    // A standalone refresh can receive a fully installed client. Detach the
+    // owned outer layers before replacing this adapter and restore their hooks.
+    const live=source.includes('/* ework:conversation-live-activity:'),history=source.includes('/* ework:conversation-response-history:')
+    if(live||history)source=stripConversationLiveActivity(source)
+    const timing=source.includes('const eworkSharedResponseProgress=useConversationResponseProgress(')
     const start = source.indexOf('function sharedTaskNativeSlice(', source.indexOf(marker));
     const end = source.indexOf('function ChatView({', start);
     if(start < 0 || end < start) throw Error('Shared native adapter boundary missing');
-    return source.slice(0,start) + [sharedTaskNativeSlice, SharedResearchMessage, SharedResearchRequest, SharedResearchChatView, SharedResearchDiscussion].map(fn=>fn.toString()).join('\n') + '\n' + source.slice(end);
+    source=source.slice(0,start) + [sharedTaskNativeSlice, SharedResearchMessage, SharedResearchRequest, SharedResearchChatView, SharedResearchDiscussion].map(fn=>fn.toString()).join('\n') + '\n' + source.slice(end)
+    if(timing)source=transformSharedResponseProgress(source)
+    if(live)source=patchConversationLiveActivity(source)
+    if(history)source=patchConversationResponseHistory(source)
+    return source
   }
   const old = 'sessionId !== void 0 && sherlockShared(sessionId) && sherlockBoardsAdapter ? (0, react_jsx_runtime.jsx)(sherlockBoardsPage.ResearchBoardDiscussion,{page:sherlockBoardsAdapter,sessionId,MarkdownText:_deepseek_ai_dsh_client_ui_primitives.MarkdownText}) : researchEmpty ?'
   if (!source.includes(old) || !source.includes('}, ChatView);')) throw Error('Native shared conversation anchor missing')
