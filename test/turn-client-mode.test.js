@@ -6,6 +6,7 @@ import {describe, expect, it} from 'vitest'
 
 const require = createRequire(import.meta.url)
 const {currentTurnMode, patchTurnModeConversation, stripTurnModeConversation, patchTurnModeTransport} = require('../scripts/lib/turn-client-mode.mjs')
+const {stripResidentConversationClient} = require('../scripts/lib/resident-conversation-client.mjs')
 const key = Symbol.for('sherlock:turn-client-mode')
 const bundle = file => readFileSync('node_modules/@deepseek-ai/' + file, 'utf8')
 const original = bundle('dsh-client-ui-conversation/lib/client.js')
@@ -136,7 +137,9 @@ describe('workspace mode at admission', () => {
 
   it('reapplies and removes the exact production renderer and transport patches', () => {
     expect(patchTurnModeConversation(ui)===ui).toBe(true)
-    expect(stripTurnModeConversation(ui)===stripTurnModeConversation(original)).toBe(true)
+    // The resident composer is applied last and owns a few of the same send hooks.
+    const inner = stripResidentConversationClient(ui)
+    expect(patchTurnModeConversation(stripTurnModeConversation(inner))===inner).toBe(true)
     expect(patchTurnModeTransport(host,'host')===host).toBe(true)
     expect(patchTurnModeTransport(runtime,'runtime')===runtime).toBe(true)
   })
