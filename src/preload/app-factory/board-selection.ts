@@ -18,13 +18,20 @@ export function selectBoardItems(previous: ReadonlySet<string>, ids: string[], m
   return next
 }
 
-/** Move the selection to the front, keeping its stacking order except for the item picked last. */
+/** Frame order is independent of object selection, including in older saved boards. */
+export function framesBelowContent(items: FactoryBoardItem[]): FactoryBoardItem[] {
+  const frames = items.filter(item => item.kind === 'frame')
+  return frames.every((frame, index) => items[index] === frame)
+    ? items : [...frames, ...items.filter(item => item.kind !== 'frame')]
+}
+
+/** Raise selected foreground objects, with the item picked last in front. */
 export function raiseBoardItems(items: FactoryBoardItem[], selected: ReadonlySet<string>, last?: string) {
   if (!selected.size) return items
   const front: FactoryBoardItem[] = [], back: FactoryBoardItem[] = []
   let picked: FactoryBoardItem | undefined
   for (const item of items) {
-    if (!selected.has(item.id)) back.push(item)
+    if (item.kind === 'frame' || !selected.has(item.id)) back.push(item)
     else if (item.id === last) picked = item
     else front.push(item)
   }

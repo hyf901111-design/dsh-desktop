@@ -5,7 +5,7 @@ import { sheetIcon } from '../spreadsheet/icons'
 import { connectorRoute, copyBoardItems, makeConnector, moveBoardItems, resolveBoardConnections, snapConnectorEnd,
   type BoardConnector, type ConnectorEnd } from './board-connections'
 import type { FactoryAssetStorage } from '../../shared/app-factory-assets'
-import { boardMarqueeBounds, boardSelectionMode, itemsInBoardMarquee, raiseBoardItems, selectBoardItems, type SelectionMode } from './board-selection'
+import { boardMarqueeBounds, boardSelectionMode, framesBelowContent, itemsInBoardMarquee, raiseBoardItems, selectBoardItems, type SelectionMode } from './board-selection'
 import { marqueeScreenStyle } from '../../shared/canvas-marquee.mjs'
 
 type Point = { x: number; y: number }
@@ -50,7 +50,7 @@ const kindNames = {
 
 export function describeFactoryBoard(data: FactoryBoardData): string {
   if (!data.items.length) return ''
-  const items=resolveBoardConnections(data.items)
+  const items=resolveBoardConnections(framesBelowContent(data.items))
   const frames = items.flatMap((item, index) => item.kind === 'frame' ? [{ item, index }] : [])
     .sort((a, b) => a.item.width * a.item.height - b.item.width * b.item.height)
   const layers = items.map((item, index) => {
@@ -242,7 +242,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   root.append(bar, stage, notice, picker)
   host.append(root)
 
-  let items = resolveBoardConnections(initial.items.slice()), viewport = { ...initial.viewport }
+  let items = resolveBoardConnections(framesBelowContent(initial.items.slice())), viewport = { ...initial.viewport }
   let selected = new Set<string>(), selectionAtStart = selected, tool: Tool = 'select', spaceDown = false
   let gesture: Gesture | undefined, pointer = -1, transient: FactoryBoardItem | undefined
   let pendingConnection:BoardConnector|undefined
@@ -446,8 +446,11 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   }
   function renderItems() {
     let visibleItems = items
-    if (transient) visibleItems = items.some(i => i.id === transient!.id)
-      ? items.map(i => i.id === transient!.id ? transient! : i) : [...items, transient]
+    if (transient) {
+      visibleItems = items.some(i => i.id === transient!.id)
+        ? items.map(i => i.id === transient!.id ? transient! : i) : [...items, transient]
+      if (transient.kind === 'frame') visibleItems = framesBelowContent(visibleItems)
+    }
     if (gesture?.kind === 'move' || gesture?.kind === 'resize') {
       const front = gesture.kind === 'move' ? gesture.front : gesture.source.id
       visibleItems = raiseBoardItems(visibleItems, selected, front)
@@ -492,7 +495,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     before.push({ items, selected: previousSelection })
     if (before.length > 60) before.shift()
     after.length = 0
-    items = resolveBoardConnections(next)
+    items = resolveBoardConnections(framesBelowContent(next))
     selected = nextSelection
     renderItems()
     emit()
