@@ -5,6 +5,7 @@ import { importStaticApp } from './app-factory-import.js'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { assertPrivateResearchSession } from './board-runtime.js'
 import { appFactoryRepositories, readAppRepository } from './app-factory-repository.js'
+import { factoryGenerationProgress } from './app-factory-progress.js'
 
 const path = '/sherlock/app-factory/turn'
 const toolName = 'app_factory'
@@ -47,10 +48,14 @@ async function readAppTurnBody(req) {
 export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBody,checkPrivate=assertPrivateResearchSession}) {
   const turns = new Map()
   const owners = new WeakMap()
+  const streaming = new WeakMap()
+  const turnId = message => message?.content?.map(b => b.type === 'text' && marker.exec(b.text)?.[1]).find(Boolean)
   function close(turn) {
     if (turns.get(turn.id) !== turn) return
     turns.delete(turn.id)
     if(turn.agent && owners.get(turn.agent)?.turn===turn) owners.delete(turn.agent)
+    if(turn.agent && streaming.get(turn.agent.session)===turn) streaming.delete(turn.agent.session)
+    turn.progress?.dispose()
     clearTimeout(turn.deadline)
     for (const task of turn.pending.values()) task.reject(Error('应用工作区已关闭。'))
     turn.res.end()
@@ -89,6 +94,9 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       if (turns.size >= 32) throw Error('已有过多进行中的应用请求。')
       const id=randomUUID(), key=randomUUID()
       const turn = {id,key,res,sessionId,context,visuals:input.visuals??[],pending:new Map(),repositories:appFactoryRepositories(prompt+'\n'+context.description)}
+      if (input.progress === true && context.mode === 'author') {
+        turn.progress = factoryGenerationProgress(progress => res.write(JSON.stringify({progress})+'\n'))
+      }
       turns.set(id,turn)
       turn.deadline = setTimeout(()=>close(turn),15*60*1000)
       turn.deadline.unref?.()
@@ -97,19 +105,24 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       res.write(JSON.stringify({ready:true,key})+'\n')
     } catch(error) { send(res,400,{error:error.message || '应用工作区暂不可用。'}) }
   }})
-  const wire=ctx.on('agent/request-context',async({agent},next)=>{
+  const wire=ctx.on('agent/request-context',async({agent,turn:number,step},next)=>{
     const request=await next()
     const withoutFactory=()=>request.tools?.some(t=>t.name===toolName)?{...request,tools:request.tools.filter(t=>t.name!==toolName)}:request
     const message=request.messages?.findLast(m=>m.role==='user' && m.source?.kind==='user')
-    const id=message?.content?.map(b=>b.type==='text' && marker.exec(b.text)?.[1]).find(Boolean)
+    const id=turnId(message)
     const turn=turns.get(id)
+    const previous=streaming.get(agent.session)
+    if(previous && previous!==turn)close(previous)
     owners.delete(agent)
     if (!id) return withoutFactory()
     if (!turn || agent.session?.id !== turn.sessionId || agent.session.header?.origin==='subagent' || agent.session.header?.delegationDepth > 0) {
       return {...request,tools:[],system:(request.system || '')+'\n原应用请求已关闭。提示用户在应用界面重新发送。'}
     }
     turn.agent=agent
+    turn.number=number
+    turn.step=step
     owners.set(agent,{turn,messageId:message.id})
+    if(turn.progress) {streaming.set(agent.session,turn);turn.progress.start()}
     const codeOnly=ctx.tools.modeFor?.(agent)==='code'
     const tools=ctx.tools.schemas(agent).filter(t=>t.name===(codeOnly?'run_code':toolName))
     const author=turn.context.mode==='author'
@@ -132,9 +145,23 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
   const guard=ctx.tools.guard?.(exec=>{
     if(owners.has(exec.agent) && exec.name!==toolName && exec.name!=='run_code')return '当前应用仅允许已授权的应用工具。'
   })
+  // A discarded queue entry, or a claimed step rejected before model assembly,
+  // never reaches request-context. Both still own a live renderer connection.
+  const claimed=ctx.on('agent/inbox/claimed',({agent,message,turn:number})=>{
+    const turn=turns.get(turnId(message))
+    if(turn && turn.sessionId===agent.session.id) {turn.agent=agent;turn.number=number}
+  })
+  const discarded=ctx.on('agent/inbox/discarded',({agent,message})=>{
+    const turn=turns.get(turnId(message))
+    if(turn && turn.sessionId===agent.session.id)close(turn)
+  })
   const end=ctx.on('session/event',(session,event)=>{
-    if(event.type!=='turn/end')return
-    for(const turn of turns.values())if(turn.agent?.session===session)close(turn)
+    if(event.type==='assistant/chunk') {
+      const turn=streaming.get(session)
+      if(turn && turn.number===event.data.turn && turn.step===event.data.step)turn.progress.chunk(event.data.chunk)
+    } else if(event.type==='turn/end') {
+      for(const turn of turns.values())if(turn.agent?.session===session && turn.number===event.data?.turn)close(turn)
+    }
   })
   const unregister=ctx.tools.register(defineTool({name:toolName, description:'读取本轮 GitHub 项目，保存当前草稿，或观察与操作运行中的应用。',
     parameters:{op:{type:'string',required:true,enum:['save','observe','click','input','select','repository','import','read_source','patch']},
@@ -146,6 +173,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     isConcurrencySafe:()=>false,
     async execute(args,exec) {
       const turn=active(exec)
+      turn.progress?.operation(args.op)
       if (args.op==='repository') return readAppRepository(args,turn.repositories,exec.signal)
       if (args.op==='read_source') {
         if(turn.context.mode!=='author')throw Error('只有编辑模式可以读取源码。')
@@ -190,5 +218,5 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       return imported?{...value,importedFiles:imported.fileCount}:value
     }
   }))
-  return ()=>{for(const turn of turns.values()) close(turn);unregister();guard?.();end();route();wire()}
+  return ()=>{for(const turn of turns.values()) close(turn);unregister();guard?.();end();claimed();discarded();route();wire()}
 }

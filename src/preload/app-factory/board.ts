@@ -977,5 +977,11 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     for (const url of urls) win.URL.revokeObjectURL(url)
     root.remove()
   }
-  return Object.assign(dispose, { finishPen })
+  function prepareGeneration() {
+    interruptInteraction()
+    endEdit?.()
+    preview?.close()
+    menu.close()
+  }
+  return Object.assign(dispose, { finishPen, prepareGeneration })
 }

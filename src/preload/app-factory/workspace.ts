@@ -8,6 +8,8 @@ import { factoryProjects as projects, type ProjectDraft, type ProjectVersion } f
 import { defaultFactoryIcon, showFactoryManagement, showFactoryPublish } from './publish-dialog'
 import { mountAppFactoryPreview } from './runtime'
 import { mountFactoryEditorTabs, type FactoryEditorView } from './editor-tabs'
+import { mountFactoryGeneration } from './generation'
+import generationStyles from './generation.css?raw'
 import { sheetIcon } from '../spreadsheet/icons'
 import historyIcon from '../browser/assets/history.svg?inline'
 import { configureFactoryMenuButton, factoryMenuItem, showFactoryEditorMenu, type FactoryEditorMenuOptions } from './editor-menu'
@@ -25,7 +27,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     node.textContent = text
     return node
   }
-  const style = el('style', '', styles + '\n' + editorMenuStyles)
+  const style = el('style', '', [styles,editorMenuStyles,generationStyles].join('\n'))
   doc.head.append(style)
   const root = el('section', 'od-app-factory')
   root.setAttribute('aria-label', '应用工厂')
@@ -33,6 +35,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   header.dataset.odysseyWindowMove = ''
   status.setAttribute('role', 'status')
   root.append(header, content, status)
+  const generation = mountFactoryGeneration(root,header,content)
   host.register('app-factory', root)
   let project: ProjectDraft | undefined
   let profile = getFactoryProfile()
@@ -210,6 +213,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   }
   function change(next: EditorView, p?: ProjectDraft) {
     epoch++; clearWorkspace(); project=p; view=next
+    agent.releaseInactive()
     delete doc.body.dataset.appFactoryAppId
     if(next==='home'){
       const brand=el('span','af-factory-title','应用工厂')
@@ -504,6 +508,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   async function open(appId?: string, create = false) {
     const mark=++epoch
     clearWorkspace(); project=undefined; view='home'; delete doc.body.dataset.appFactoryAppId
+    agent.releaseInactive()
     profile=getFactoryProfile()
     host.open('app-factory',appId)
     if(!appId && create){startNewApp();return}
@@ -519,6 +524,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     change('run',{...snapshot,name:manifest.name,description:manifest.description,icon:manifest.icon,revision:0,updatedAt:snapshot.createdAt})
   }
   const agent=bindAppFactoryAgent(doc,{
+    onGeneration:context=>{closeDialog();return generation.begin(!!context.html)},
     getContext:()=>{
       if(!project||!active())return
       return {id:project.id,title:project.name,html:project.html,mode:view==='run'?'run':'author',
@@ -561,13 +567,13 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   return {
     async prepare(sessionId:string,prompt:string){
       if(!active())throw Error('请先打开应用工厂。')
+      let ready:Promise<unknown>|undefined
       if(view==='home'){
         const p=project??blank('未命名应用')
-        change('board',p);await persist(p)
-        if(!current(p))throw Error('当前项目已切换。')
+        change('board',p);ready=persist(p)
       }
-      clearBoard?.finishPen()
-      return agent.prepare(sessionId,prompt)
+      clearBoard?.prepareGeneration()
+      return agent.prepare(sessionId,prompt,ready)
     },
     cancel:agent.cancel,
     dispose(){

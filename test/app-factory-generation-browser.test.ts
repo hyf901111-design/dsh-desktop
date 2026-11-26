@@ -1,0 +1,256 @@
+import {createServer} from 'node:http'
+import {pathToFileURL} from 'node:url'
+import {build} from 'esbuild'
+import {afterAll,beforeAll,expect,it} from 'vitest'
+const {registerAppFactory}=await import(new URL('../packages/dsh-research-task-runtime/app-factory.js',import.meta.url).href)
+
+let browser:any, script:string
+
+beforeAll(async()=>{
+  const pw=await import(process.env.PLAYWRIGHT_MODULE_PATH?pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href:'playwright')
+  const result=await build({stdin:{resolveDir:process.cwd(),contents:`
+    import {mountAppFactory} from './src/preload/app-factory/workspace'
+    import {setFactoryProfile} from './src/preload/app-factory/catalog'
+    import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host'
+    import {installImageFactoryContext} from './scripts/lib/image-factory-native.mjs'
+    const records=new Map(), listeners=new Set()
+    const state={current:'native-first',byId:{}}
+    window.projectRequest=async(method,owner,id,value)=>{
+      if(method==='versions') return []
+      if(method==='list') return [...records.values()]
+      if(method==='readData') return {}
+      if(method==='save'){
+        if((records.get(id)?.revision??0)!==value.expected)throw Error('revision changed')
+        const revision=value.expected+1
+        records.set(id,structuredClone({...value.project,revision}))
+        return revision
+      }
+      return records.get(id)
+    }
+    const send=async(path,value)=>fetch(path,{method:'POST',body:JSON.stringify(value)}).then(res=>res.json())
+    const session={get sessionId(){return state.current},getSnapshot:()=>({running:false}),prompt:content=>send('/native/prompt',{id:state.current,content})}
+    const sessions={list:{getSnapshot:()=>state,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn)}},binding:()=>({session})}
+    window.chooseSession=id=>{state.current=id;for(const fn of listeners)fn()}
+    setFactoryProfile('author')
+    const surface=new WorkspaceSurfaceHost(document), factory=mountAppFactory(document,surface,()=> '')
+    window.dshDesktop={appFactoryPrepare:factory.prepare,appFactoryCancel:factory.cancel}
+    const bridge=installImageFactoryContext({sessions,getInput:()=>undefined,getPending:()=>undefined})
+    window.openFactory=()=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory'))
+    window.openFactory()
+    document.querySelector('#send').onclick=()=>{void bridge.prompt(session,[{type:'text',text:document.querySelector('textarea').value}],'queue').catch(e=>window.failure=e.message)}
+    document.querySelector('#stop').onclick=()=>send('/native/stop',{id:state.current})
+  `},bundle:true,format:'iife',write:false,loader:{'.css':'text','.svg':'dataurl'},plugins:[{name:'project-storage',setup(ctx){
+    ctx.onResolve({filter:/^electron$/},()=>({path:'ipc',namespace:'fixture'}))
+    ctx.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export const ipcRenderer={invoke:(_channel,...args)=>window.projectRequest(...args)}'}))
+  }}]})
+  script=result.outputFiles[0]!.text
+  browser=await pw.chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH})
+})
+afterAll(async()=>browser?.close())
+
+async function fixture(){
+  const hooks:Record<string,any>={}, admissions:any[]=[], sessions=new Map<string,any>()
+  let route:any,tool:any,number=0
+  const dispose=registerAppFactory({
+    on:(name:string,fn:any)=>{hooks[name]=fn;return ()=>{}},
+    tools:{register:(def:any)=>{tool=def;return ()=>{}},guard:()=>()=>{},schemas:()=>[{name:'app_factory'}]},
+    webServer:{register:({handler}:any)=>{route=handler;return ()=>{}}}
+  },{isTrustedRequest:()=>true,checkPrivate:()=>{}})
+  const end=(item:any,kind='completed')=>{
+    if(item.number)hooks['session/event'](item.agent.session,{type:'turn/end',data:{turn:item.number,reason:{kind}}})
+    else hooks['agent/inbox/discarded']({agent:item.agent,message:item.message})
+  }
+  const server=createServer(async(req,res)=>{
+    if(req.url==='/sherlock/app-factory/turn')return route(req,res)
+    if(req.url?.startsWith('/native/')){
+      const parts:Buffer[]=[];for await(const part of req)parts.push(part)
+      const body=JSON.parse(Buffer.concat(parts).toString())
+      if(req.url==='/native/prompt'){
+        let agent=sessions.get(body.id)
+        if(!agent){agent={session:{id:body.id,header:{},events:[]}};sessions.set(body.id,agent)}
+        const message={id:crypto.randomUUID(),role:'user',source:{kind:'user'},content:body.content}
+        admissions.push({agent,message,number:0})
+      }else {const active=admissions.filter(item=>item.agent.session.id===body.id).at(-1);if(active)end(active,'aborted')}
+      res.end(JSON.stringify({ok:true}));return
+    }
+    res.writeHead(200,{'content-type':'text/html;charset=utf-8'})
+    res.end('<meta charset=utf-8><style>body{margin:0;font:14px system-ui}.pI_x6G_centerCol{width:calc(100vw - 300px);height:100vh}#odyssey-right-workspace-panel{position:fixed;inset:0 0 0 auto;width:280px;display:flex;flex-direction:column;justify-content:flex-end;gap:6px;padding:8px}textarea{height:72px}</style><main class="pI_x6G_centerCol"></main><aside id="odyssey-right-workspace-panel"><textarea aria-label="聊天"></textarea><button id="send">发送</button><button id="stop">停止生成</button></aside>')
+  })
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve))
+  const page=await browser.newPage({viewport:{width:1080,height:680}})
+  page.setDefaultTimeout(4000)
+  const errors:string[]=[]
+  page.on('pageerror',(error:Error)=>errors.push(error.message))
+  await page.goto('http://127.0.0.1:'+(server.address() as {port:number}).port)
+  await page.addScriptTag({content:script})
+  async function start(prompt:string,claim=true) {
+    const before=admissions.length
+    await page.getByLabel('聊天').fill(prompt)
+    await page.getByRole('button',{name:'发送',exact:true}).click()
+    await expect.poll(()=>admissions.length).toBe(before+1)
+    const item=admissions[before], session=item.agent.session
+    if(claim){
+      item.number=++number
+      hooks['agent/inbox/claimed']({agent:item.agent,message:item.message,turn:item.number})
+      session.events.push({type:'user/message',data:item.message})
+      await hooks['agent/request-context']({agent:item.agent,turn:item.number,step:1},async()=>({messages:[item.message],tools:[]}))
+    }
+    return {
+      chunk:(chunk:any,step=1)=>hooks['session/event'](session,{type:'assistant/chunk',data:{turn:item.number,step,chunk}}),
+      execute:(args:any)=>tool.execute(args,{agent:item.agent,signal:new AbortController().signal}),
+      end:(reason='completed')=>end(item,reason)
+    }
+  }
+  const close=async()=>{await page.close();dispose();server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()))}
+  return {page,start,close,errors}
+}
+
+it('locks the whole editor and displays the real HTML and patch through a native chat admission, save acknowledgement and turn end',async()=>{
+  const {page,start,close,errors}=await fixture()
+  try{
+    const layer=page.locator('.af-generation'), code=layer.locator('code'), terminal=layer.locator('.af-generation-terminal')
+    const first=await start('直接创建一个费用工具')
+    await layer.getByRole('heading',{name:'正在创建应用'}).waitFor()
+    expect(await terminal.isVisible()).toBe(false)
+    const locking=await layer.evaluate((el:HTMLElement)=>{
+      const box=el.getBoundingClientRect(),root=el.parentElement!,bounds=root.getBoundingClientRect()
+      ;(window as any).firstLayer=el;(window as any).firstCode=el.querySelector('code')
+      return {covers:box.top===bounds.top&&box.left===bounds.left&&box.width===bounds.width&&box.height===bounds.height,
+        inert:root.querySelector<HTMLElement>('.af-header')!.inert&&root.querySelector<HTMLElement>('.af-content')!.inert}
+    })
+    expect(locking).toEqual({covers:true,inert:true})
+    await page.mouse.click(48,20)
+    expect(await page.getByRole('menu').count()).toBe(0)
+    const blocked=await layer.evaluate((el:HTMLElement)=>{
+      const ev=new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:new DataTransfer()})
+      return !el.dispatchEvent(ev)
+    })
+    expect(blocked).toBe(true)
+    await page.getByLabel('聊天').fill('尚未发送的新消息')
+    await page.keyboard.press('Shift+Tab')
+    expect(await page.evaluate(()=>!!document.activeElement?.closest('.af-header,.af-content'))).toBe(false)
+    first.chunk({type:'reasoning-delta',index:0,text:'private thoughts'})
+    await layer.getByText('正在分析需求').waitFor()
+    expect(await terminal.isVisible()).toBe(false)
+    const prefix='<!doctype html>\n<html lang="zh-CN">\n<body>\n<label>费用'
+    const rows=Array.from({length:38},(_,i)=>'      <tr><td>项目 '+(i+1)+'</td><td>'+((i+1)*15)+'.00</td></tr>')
+    const html=[prefix+'<input name="amount"></label>','  <table class="od-panel">','    <tbody>',...rows,
+      '    </tbody>','  </table>','  <button class="od-primary">核对</button>','</body>','</html>'].join('\n')
+    const a=JSON.stringify({op:'save',html:prefix}).slice(0,-2)
+    first.chunk({type:'tool-call-delta',index:1,id:'write',name:'app_factory',argumentsDelta:a})
+    await expect.poll(()=>code.textContent()).toBe(prefix)
+    first.chunk({type:'block-end',index:1,block:{type:'tool-call',id:'write',name:'app_factory',arguments:JSON.stringify({op:'save',html})}})
+    await expect.poll(()=>code.textContent()).toBe(html)
+    expect(await layer.evaluate((el:HTMLElement)=>el===(window as any).firstLayer&&el.querySelector('code')===(window as any).firstCode)).toBe(true)
+    expect(await layer.textContent()).not.toContain('private thoughts')
+    for (const size of [{width:1320,height:800},{width:670,height:480},{width:1080,height:680}]) {
+      await page.setViewportSize(size)
+      const editor=layer.locator('pre')
+      await expect.poll(()=>editor.evaluate((el:HTMLElement)=>Math.round(el.getBoundingClientRect().width))).toBe(size.width-300)
+      const height=await editor.evaluate((el:HTMLElement)=>el.getBoundingClientRect().height)
+      expect(height/size.height).toBeGreaterThan(.78)
+    }
+    await expect.poll(()=>layer.locator('pre').evaluate((el:HTMLElement)=>el.scrollHeight-el.scrollTop-el.clientHeight)).toBeLessThan(2)
+    await page.emulateMedia({reducedMotion:'reduce'})
+    expect(await layer.locator('.af-generation-caret').evaluate((el:HTMLElement)=>getComputedStyle(el).animationName)).toBe('none')
+    if(process.env.APP_FACTORY_GENERATION_SCREENSHOTS){
+      await layer.screenshot({path:process.env.APP_FACTORY_GENERATION_SCREENSHOTS+'/light.png'})
+      await page.evaluate(()=>document.documentElement.dataset.odysseyTheme='dark')
+      await expect.poll(()=>layer.evaluate((el:HTMLElement)=>getComputedStyle(el).colorScheme)).toBe('dark')
+      await layer.screenshot({path:process.env.APP_FACTORY_GENERATION_SCREENSHOTS+'/dark.png'})
+    }
+    expect(await first.execute({op:'save',html,title:'费用核对'})).toEqual({saved:true})
+    await layer.getByText('正在保存应用草稿').waitFor()
+    expect(await page.getByLabel('聊天').inputValue()).toBe('尚未发送的新消息')
+    first.end()
+    await layer.waitFor({state:'detached'})
+    await page.frameLocator('iframe').getByLabel('费用').waitFor()
+    const updating=await start('将费用改为应付金额')
+    await layer.getByRole('heading',{name:'正在修改应用'}).waitFor()
+    await updating.execute({op:'read_source'})
+    await layer.getByText('正在读取现有源码').waitFor()
+    expect(await terminal.isVisible()).toBe(false)
+    const patch={op:'patch',edits:[{find:'费用',replace:'应付金额'}]}
+    updating.chunk({type:'block-end',index:0,block:{type:'tool-call',id:'p',name:'app_factory',arguments:JSON.stringify(patch)}},7)
+    expect(await terminal.isVisible()).toBe(false)
+    updating.chunk({type:'tool-call-delta',index:0,id:'p',name:'app_factory',argumentsDelta:JSON.stringify(patch)})
+    await expect.poll(()=>code.textContent()).toBe('应付金额')
+    await updating.execute(patch)
+    updating.end()
+    await layer.waitFor({state:'detached'})
+    await page.frameLocator('iframe').getByLabel('应付金额').waitFor()
+    await page.getByRole('button',{name:'版本管理'}).click()
+    await page.getByRole('menu',{name:'版本管理'}).waitFor()
+    expect(errors).toEqual([])
+  } finally {await close()}
+},20000)
+
+it('releases a prototype on stop, prompt discard, error, session switch and workspace replacement',async()=>{
+  const {page,start,close,errors}=await fixture()
+  try{
+    const layer=page.locator('.af-generation')
+    await page.getByRole('button',{name:'新建原型'}).click()
+    const history=page.getByRole('button',{name:'版本管理'})
+    await history.click()
+    await page.getByRole('menu',{name:'版本管理'}).waitFor()
+    await start('根据原型创建')
+    await layer.waitFor()
+    expect(await page.getByRole('menu').count()).toBe(0)
+    await page.getByRole('button',{name:'停止生成'}).click()
+    await layer.waitFor({state:'detached'})
+    await start('随后取消排队',false)
+    await layer.getByText('等待生成开始').waitFor()
+    await page.getByRole('button',{name:'停止生成'}).click()
+    await layer.waitFor({state:'detached'})
+    const failed=await start('模型失败')
+    failed.end('error')
+    await layer.waitFor({state:'detached'})
+    const old=await start('第一会话')
+    old.chunk({type:'reasoning-delta',text:'private',index:0})
+    await layer.getByText('正在分析需求').waitFor()
+    await page.evaluate(()=>(window as any).chooseSession('native-second'))
+    await layer.waitFor({state:'detached'})
+    await start('第二会话')
+    old.chunk({type:'tool-call-delta',name:'app_factory',id:'old',index:0,argumentsDelta:JSON.stringify({op:'save',html:'old source'})})
+    old.end()
+    await layer.getByText('正在请求模型').waitFor()
+    expect(await layer.locator('code').textContent()).toBe('')
+    await page.evaluate(()=>(window as any).openFactory())
+    await layer.waitFor({state:'detached'})
+    await page.getByRole('button',{name:'新建原型'}).click()
+    await history.click()
+    await page.getByRole('menu',{name:'版本管理'}).waitFor()
+    expect(errors).toEqual([])
+  } finally {await close()}
+},20000)
+
+it('locks while connecting, releases on a rejected admission and accepts a fresh request after returning to the same session',async()=>{
+  const {page,start,close,errors}=await fixture()
+  try{
+    let release!:()=>void
+    const gate=new Promise<void>(resolve=>{release=resolve})
+    const path='**/sherlock/app-factory/turn'
+    await page.route(path,async(route:any)=>{
+      await gate
+      await route.fulfill({status:403,contentType:'application/json',body:JSON.stringify({error:'请求已拒绝。'})})
+    })
+    await page.getByLabel('聊天').fill('创建应用')
+    await page.getByRole('button',{name:'发送',exact:true}).click()
+    const layer=page.locator('.af-generation')
+    await layer.getByText('正在准备应用资料').waitFor()
+    expect(await page.getByRole('button',{name:'停止生成'}).isEnabled()).toBe(true)
+    release()
+    await layer.waitFor({state:'detached'})
+    await expect.poll(()=>page.evaluate(()=>(window as any).failure)).toBe('请求已拒绝。')
+    await page.unroute(path)
+    await start('继续')
+    await page.evaluate(()=>(window as any).chooseSession('native-second'))
+    await layer.waitFor({state:'detached'})
+    await page.evaluate(()=>(window as any).chooseSession('native-first'))
+    const fresh=await start('重新生成')
+    await layer.getByText('正在请求模型').waitFor()
+    fresh.end()
+    await layer.waitFor({state:'detached'})
+    expect(errors).toEqual([])
+  }finally{await close()}
+},15000)
