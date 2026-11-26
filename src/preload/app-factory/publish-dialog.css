@@ -1,16 +1,16 @@
 .af-publish-overlay {
   position: absolute; inset: 0; z-index: 25; display: flex; overflow: hidden;
-  background: rgb(12 12 14 / .63); container-type: size; -webkit-app-region: no-drag;
+  background: var(--af-scrim, light-dark(rgb(0 0 0 / .24), rgb(0 0 0 / .56))); container-type: size; -webkit-app-region: no-drag;
 }
 dialog.af-publish {
-  position: relative; inset: auto; flex: none; color-scheme: dark;
-  --af-paper: #28282b;
-  --af-ink: #eeeef0;
-  --af-glyph-ink: #fff;
-  --af-line: #45454a;
-  --af-muted: #b3b3ba;
-  --af-field: #202023;
-  --af-danger: #ffaba3;
+  position: relative; inset: auto; flex: none; color-scheme: inherit;
+  --af-paper: light-dark(#fff, #28282b);
+  --af-ink: var(--af-text, light-dark(#26282c, #eeeef0));
+  --af-glyph-ink: light-dark(#15181b, #fff);
+  --af-field-line: var(--af-line, light-dark(#dedee2, #45454a));
+  --af-help: var(--af-muted, light-dark(#686a70, #b3b3ba));
+  --af-field: light-dark(#f8f8f8, #202023);
+  --af-error: var(--af-danger, light-dark(#ae323c, #ffaba3));
   --af-tint: color-mix(in srgb, var(--af-ink) 5%, var(--af-paper));
   box-sizing: border-box;
   width: min(442px, calc(100% - 24px));
@@ -20,7 +20,7 @@ dialog.af-publish {
   overflow: auto;
   color: var(--af-ink);
   background: var(--af-paper);
-  border: 1px solid var(--af-line);
+  border: 1px solid var(--af-field-line);
   border-radius: 16px;
   box-shadow: 0 16px 64px #0003;
   font: 13px/1.5 var(--odyssey-font-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif);
@@ -31,11 +31,11 @@ dialog.af-publish {
 .af-publish h2, .af-publish h3 { margin: 0; color: inherit; }
 .af-publish h2 { font-size: 19px; font-weight: 600; letter-spacing: -.025em; }
 .af-details-heading, .af-listing-state > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.af-release-version { color: var(--af-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.af-listing-state { padding-top: 14px; border-top: 1px solid var(--af-line); }
-.af-listing-state p { margin: 6px 0 0; font-size: 12px; color: var(--af-muted); }
+.af-release-version { color: var(--af-help); font-size: 12px; font-variant-numeric: tabular-nums; }
+.af-listing-state { padding-top: 14px; border-top: 1px solid var(--af-field-line); }
+.af-listing-state p { margin: 6px 0 0; font-size: 12px; color: var(--af-help); }
 .af-publish button[role=switch] { display: flex; align-items: center; gap: 9px; height: 30px; padding: 2px 4px; font-size: 12px; }
-.af-listing-state i { position: relative; width: 28px; height: 16px; border-radius: 12px; background: var(--af-muted); }
+.af-listing-state i { position: relative; width: 28px; height: 16px; border-radius: 12px; background: var(--af-help); }
 .af-listing-state i::before { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--af-paper); }
 .af-listing-state [aria-checked=true] i { background: var(--af-ink); }
 .af-listing-state [aria-checked=true] i::before { left: 14px; background: var(--af-paper); }
@@ -43,7 +43,7 @@ dialog.af-publish {
 .af-publish label { display: grid; gap: 6px; min-width: 0; }
 .af-publish :is(input, textarea) {
   appearance: none; box-sizing: border-box; width: 100%; min-width: 0;
-  margin: 0; padding: 8px 10px; border: 1px solid var(--af-line); border-radius: 7px;
+  margin: 0; padding: 8px 10px; border: 1px solid var(--af-field-line); border-radius: 7px;
   background: var(--af-field); color: inherit; font: inherit; font-weight: 400;
 }
 .af-publish textarea { min-height: 64px; max-height: 160px; resize: vertical; }
@@ -58,7 +58,7 @@ dialog.af-publish {
   color: inherit; background: transparent; font: inherit; cursor: pointer; -webkit-app-region: no-drag;
 }
 .af-publish button:enabled:hover { background: var(--af-tint); }
-.af-publish :is(input, textarea, button):focus-visible { outline: 2px solid #aaa1e3; outline-offset: 2px; }
+.af-publish :is(input, textarea, button):focus-visible { outline: 2px solid var(--af-focus, light-dark(#366cc1, #99bfff)); outline-offset: 2px; }
 .af-publish button:disabled { cursor: default; opacity: .5; }
 .af-publish-icons-heading, .af-publish footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .af-publish-source { display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--af-tint); }
@@ -70,7 +70,7 @@ dialog.af-publish {
   padding: 4px; overflow-y: auto; overscroll-behavior: contain;
 }
 .af-publish:has(.af-listing-state) .af-publish-library { max-height: clamp(82px, calc(100cqh - 448px), 214px); }
-.af-publish-library p { grid-column: 1 / -1; margin: 2px 0; font-size: 12px; color: var(--af-muted); }
+.af-publish-library p { grid-column: 1 / -1; margin: 2px 0; font-size: 12px; color: var(--af-help); }
 .af-publish-library button { display: grid; place-items: center; min-width: 0; height: 38px; padding: 0; }
 .af-publish-library i { opacity: .6; transition: transform 160ms ease, opacity 160ms ease; }
 .af-publish-library button[aria-pressed=true] {
@@ -82,26 +82,16 @@ dialog.af-publish {
 .af-publish-generator { display: flex; align-items: end; gap: 8px; margin-top: 10px; }
 .af-publish-generator label { flex: 1; }
 .af-publish [data-action=generate], .af-publish footer button {
-  height: 36px; padding: 0 14px; border-color: var(--af-line); white-space: nowrap;
+  height: 36px; padding: 0 14px; border-color: var(--af-field-line); white-space: nowrap;
 }
 .af-publish footer { justify-content: flex-end; }
 .af-publish button.af-publish-primary { color: var(--af-paper); background: var(--af-ink); border-color: var(--af-ink); }
 .af-publish button.af-publish-primary:enabled:hover { background: color-mix(in srgb, var(--af-ink) 90%, var(--af-paper)); }
-.af-publish-error { margin: 0; color: var(--af-danger); overflow-wrap: anywhere; }
+.af-publish-error { margin: 0; color: var(--af-error); overflow-wrap: anywhere; }
 @container (max-width: 380px) {
   .af-publish form { padding: 18px; }
   .af-publish-library { grid-template-columns: repeat(6,minmax(0,1fr)); }
 }
 @container (max-width: 280px) {
   .af-publish-library { grid-template-columns: repeat(4,minmax(0,1fr)); }
-}
-.od-app-factory[data-dark=false]:has(> .workspace-app-topbar) dialog.af-publish {
-  color-scheme: light;
-  --af-paper: #fff;
-  --af-ink: #26282c;
-  --af-glyph-ink: #15181b;
-  --af-muted: #686a70;
-  --af-field: #f8f8f8;
-  --af-line: #dedee2;
-  --af-danger: #ae323c;
 }

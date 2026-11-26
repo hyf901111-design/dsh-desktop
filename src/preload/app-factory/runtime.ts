@@ -1,3 +1,4 @@
+import { workspaceColorScheme } from '../workspace-surface-host'
 import { installAppFactoryStorage } from './storage'
 import { installFactoryLegacyColors } from './legacy-theme'
 import nativeUi from './native-ui.css?raw'
@@ -8,13 +9,6 @@ export type AppFactoryAction = { kind: 'click' | 'input' | 'select'; ref: string
 export type AppFactoryObservation = { text: string; controls: { ref: string; label: string; kind: string; value?: string; checked?: boolean; options?: {value:string; label:string}[] }[] }
 
 type FactoryTheme = 'light' | 'dark'
-
-function clientTheme(doc: Document): FactoryTheme {
-  const root = doc.documentElement
-  const explicit = root.dataset.odysseyTheme
-  if (explicit === 'dark' || explicit === 'light') return explicit
-  return doc.body.hasAttribute('data-ds-dark-theme') || root.dataset.theme === 'dark' || root.classList.contains('dark') ? 'dark' : 'light'
-}
 
 // Runs before authored scripts in the opaque document, including after the app reloads itself.
 function installPreviewTheme(initial: FactoryTheme) {
@@ -131,7 +125,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   frame.setAttribute('sandbox', 'allow-scripts allow-forms')
   frame.referrerPolicy = 'no-referrer'
   frame.style.cssText = 'display:block;border:0;width:100%;height:100%;background-color:light-dark(#fff,#1e1e1e)'
-  let theme = clientTheme(doc)
+  let theme = workspaceColorScheme(doc)
   frame.style.colorScheme = theme
   const policy = "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'"
   const frameNonce=win.crypto.randomUUID()
@@ -156,7 +150,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   let loaded = false, disposed = false
   const sendTheme = () => frame.contentWindow?.postMessage({channel:'odyssey:app-theme', theme}, '*')
   const themes = new win.MutationObserver(() => {
-    const next = clientTheme(doc)
+    const next = workspaceColorScheme(doc)
     if (theme === next) return
     theme = next
     frame.style.colorScheme = theme

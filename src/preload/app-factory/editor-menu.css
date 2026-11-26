@@ -18,7 +18,6 @@
   font: 400 13px/20px var(--odyssey-font-ui, -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif);
   -webkit-app-region: no-drag;
 }
-.od-app-factory[data-dark=false] > .af-editor-menu { color-scheme: light; }
 .af-editor-menu > [role=separator] {
   flex: none;
   height: 1px;
