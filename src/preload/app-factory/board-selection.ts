@@ -4,7 +4,7 @@ type Point = { x: number; y: number }
 export type SelectionMode = 'replace' | 'add' | 'toggle'
 
 export function boardSelectionMode(event: PointerEvent): SelectionMode {
-  return event.metaKey || event.ctrlKey ? 'toggle' : event.shiftKey ? 'add' : 'replace'
+  return event.metaKey ? 'toggle' : event.shiftKey ? 'add' : 'replace'
 }
 
 export function selectBoardItems(previous: ReadonlySet<string>, ids: string[], mode: SelectionMode) {

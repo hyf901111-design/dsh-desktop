@@ -1,6 +1,7 @@
 import styles from './board.css?raw'
 import type { FactoryAssetStorage } from '../../shared/app-factory-assets'
 import { boardMarqueeBounds, boardSelectionMode, itemsInBoardMarquee, selectBoardItems, type SelectionMode } from './board-selection'
+import { marqueeScreenStyle } from '../../shared/canvas-marquee.mjs'
 
 type Point = { x: number; y: number }
 type Bounds = Point & { width: number; height: number }
@@ -157,7 +158,7 @@ function shapeAt(kind: Drawing, start: Point, end: Point, trail: Point[], id: st
 
 type Gesture =
   | { kind: 'pan'; start: Point; viewport: Viewport }
-  | { kind: 'marquee'; start: Point; mode: SelectionMode; frame?: string }
+  | { kind: 'marquee'; start: Point; end: Point; mode: SelectionMode; frame?: string }
   | { kind: 'move'; start: Point; sources: FactoryBoardItem[]; delta?: Point }
   | { kind: 'resize'; start: Point; source: FactoryBoardItem }
   | { kind: 'draw'; start: Point; tool: Drawing; id: string; trail: Point[]; frameName: string }
@@ -208,7 +209,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   let gesture: Gesture | undefined, pointer = -1, transient: FactoryBoardItem | undefined
   let editor: HTMLTextAreaElement | undefined, endEdit: ((cancel?: boolean) => void) | undefined
   let preview: HTMLDialogElement | undefined
-  let disposed = false, notifyTimer = 0, viewTimer = 0
+  let disposed = false, notifyTimer = 0, viewTimer = 0, marqueeFrame = 0
   type EditState = { items: FactoryBoardItem[]; selected: Set<string> }
   const before: EditState[] = [], after: EditState[] = []
   const nodes = new Map<string, { element: HTMLElement; model: FactoryBoardItem }>()
@@ -643,6 +644,17 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     if (item && 'text' in item) editText(item)
     else if (item && 'asset' in item) void showPreview(item)
   })
+  function paintMarquee() {
+    marqueeFrame = 0
+    if (gesture?.kind !== 'marquee') return
+    const bounds = boardMarqueeBounds(gesture.start, gesture.end)
+    const screen = marqueeScreenStyle({
+      left: bounds.x * viewport.zoom + viewport.x, top: bounds.y * viewport.zoom + viewport.y,
+      width: bounds.width * viewport.zoom, height: bounds.height * viewport.zoom
+    }, stage)
+    position(marquee, {x: screen.left, y: screen.top, width: screen.width, height: screen.height})
+    marquee.style.setProperty('--odyssey-marquee-stroke', screen['--odyssey-marquee-stroke'])
+  }
   stage.addEventListener('pointerdown', event => {
     if (gesture || event.button > 1 || (event.target as Element).closest('textarea')) return
     endEdit?.()
@@ -664,14 +676,18 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
         start.x > source.x + inset && start.x < source.x + source.width - inset &&
         start.y > source.y + inset && start.y < source.y + source.height - inset
       if (!source || frameInterior) {
-        gesture = { kind: 'marquee', start, mode, frame: source?.id }
+        gesture = { kind: 'marquee', start, end: start, mode, frame: source?.id }
         if (mode === 'replace') selected = new Set()
+        paintMarquee()
+        marquee.hidden = false
       } else if (target.closest('[data-resize]')) {
         selected = new Set([source.id])
         gesture = { kind: 'resize', start, source }
+      } else if (event.shiftKey || event.metaKey) {
+        selected = selectBoardItems(selected, [source.id], 'toggle')
       } else {
-        if (mode !== 'replace' || !selected.has(source.id)) selected = selectBoardItems(selected, [source.id], mode)
-        if (selected.has(source.id)) gesture = { kind: 'move', start, sources: items.filter(item => selected.has(item.id)) }
+        if (!selected.has(source.id)) selected = new Set([source.id])
+        gesture = { kind: 'move', start, sources: items.filter(item => selected.has(item.id)) }
       }
       renderSelection()
     } else {
@@ -699,18 +715,13 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       return
     }
     const point = scenePoint(screen)
-    const dx = point.x - gesture.start.x, dy = point.y - gesture.start.y
-    const distance = Math.hypot(dx, dy) * viewport.zoom
     if (gesture.kind === 'marquee') {
-      const bounds = boardMarqueeBounds(gesture.start, point)
-      if (distance < 3 && marquee.hidden) return
-      position(marquee, { x: bounds.x * viewport.zoom + viewport.x, y: bounds.y * viewport.zoom + viewport.y,
-        width: bounds.width * viewport.zoom, height: bounds.height * viewport.zoom })
-      marquee.hidden = false
-      selected = selectBoardItems(selectionAtStart, itemsInBoardMarquee(items, bounds, gesture.frame), gesture.mode)
-      renderSelection()
+      gesture.end = point
+      if (!marqueeFrame) marqueeFrame = win.requestAnimationFrame(paintMarquee)
       return
     }
+    const dx = point.x - gesture.start.x, dy = point.y - gesture.start.y
+    const distance = Math.hypot(dx, dy) * viewport.zoom
     if (gesture.kind === 'move') {
       if (!gesture.delta && distance < 2) return
       gesture.delta = { x: dx, y: dy }
@@ -742,14 +753,21 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       for (const source of done.sources) nodes.get(source.id)?.element.style.removeProperty('translate')
     }
     if (done.kind === 'marquee') {
-      if (marquee.hidden) selected = selectBoardItems(selectionAtStart, done.frame ? [done.frame] : [], done.mode)
+      if (marqueeFrame) win.cancelAnimationFrame(marqueeFrame)
+      marqueeFrame = 0
       marquee.hidden = true
+      if (!cancel) {
+        const bounds = boardMarqueeBounds(done.start, done.end)
+        const hits = done.frame && !bounds.width && !bounds.height ? [done.frame] : itemsInBoardMarquee(items, bounds, done.frame)
+        selected = selectBoardItems(selectionAtStart, hits, done.mode)
+      }
     }
     let result = transient
     transient = gesture = undefined
     pointer = -1
     delete stage.dataset.gesture
     if (stage.hasPointerCapture(captured)) stage.releasePointerCapture(captured)
+    if (done.kind === 'marquee') { renderSelection(); return }
     if (cancel) {
       if (done.kind === 'pan') { viewport = done.viewport; applyViewport() }
       selected = selectionAtStart
@@ -757,7 +775,6 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       return
     }
     if (done.kind === 'pan') { emit(); return }
-    if (done.kind === 'marquee') { renderSelection(); return }
     if (done.kind === 'move') {
       const delta = done.delta
       if (delta && (delta.x || delta.y)) {
@@ -813,7 +830,12 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     if (editor || preview || event.isComposing || event.altKey) return
     const key = event.key.toLowerCase()
     if (gesture) {
-      if (key === 'escape') { event.preventDefault(); event.stopPropagation(); finishGesture(undefined, true) }
+      if (key === 'escape') {
+        event.preventDefault(); event.stopPropagation()
+        const moving = gesture.kind === 'move'
+        finishGesture(undefined, true)
+        if (moving) { selected = new Set(); renderSelection() }
+      }
       return
     }
     const modifier = event.metaKey || event.ctrlKey
