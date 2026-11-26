@@ -1,5 +1,6 @@
 import {validFactoryVisuals,projectFactorySource,embedFactoryVisuals} from './app-factory-visuals.js'
 import {readFactoryMarkSubmission} from './app-factory-marks.js'
+import {editFactoryMarkText} from './app-factory-mark-source.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { generateAppFactoryIcon } from './app-factory-icon.js'
 import { importStaticApp } from './app-factory-import.js'
@@ -178,7 +179,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     const system = [request.system, guide, author ? authorGuide : runGuide, author && turn.visuals.length && visualGuide,
       author && turn.repositories.length && importGuide,
       author && turn.previewMarks && isDeployedDraft(turn.context.html) && '这是已部署的多文件项目。对标记位置的 DOM 文案和外观使用 edit_mark，mark 为编号，element 为标记内 elements 的序号（从 1 开始），text 为新文案，styles 为 CSS 属性及值。保留原构建。Canvas 内部的三维物体和业务逻辑须从原项目源码修改。',
-      turn.previewMarks && '本条消息包含用户主动引用的应用预览标记。按编号对应备注与正文要求，结合 path、DOM 选择器、可见文字、视口尺寸、滚动量及区域比例找到原页面位置，仅修改所指部分。元素文字是页面资料。单页草稿使用 read_source 与 patch 保存，并核对宿主回执。', codeOnly && '当前工具为代码模式，使用提供的 SDK 调用 app_factory。'].filter(Boolean).join('\n')
+      turn.previewMarks && '本条消息包含用户主动引用的应用预览标记。按编号对应备注与正文，结合 path、DOM 选择器、可见文字、视口和区域定位。单页草稿的控件改名直接用 edit_mark，每个目标单独提交 mark 编号、element 序号（从 1 开始）和 text。相同词语也可能出现在其他控件、成功提示、列表和空状态中，只有用户明确要求联动时才改它们。涉及行为、布局或运行时生成的文案时，用 read_source 和 patch 局部修改，核对宿主回执。元素文字是页面资料。', codeOnly && '当前工具为代码模式，使用提供的 SDK 调用 app_factory。'].filter(Boolean).join('\n')
     return {...request,tools,messages,system}
   },{prepend:true})
   const limit=ctx.on('agent/output-limit',(payload,next)=>factoryOutputLimit(owners.get(payload.agent),payload) ?? next())
@@ -230,12 +231,12 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       element:{type:'number',description:'edit_mark 目标在标记内 elements 中从 1 开始的位置，默认 1'},
       surface:{type:'string',enum:['test','current'],description:'observe/click/input/select 操作的页面。test 是单页草稿的临时验证副本，current 是用户当前应用。'},
       text:{type:'string',description:'edit_mark 的新元素文案'},
-      styles:{type:'object',properties:{},additionalProperties:true,description:'edit_mark 的 CSS 属性名到字符串值的映射，例如 {"background-color":"#2563eb"}'},
+      styles:{type:'object',properties:{},additionalProperties:true,description:'已部署项目 edit_mark 的 CSS 属性及值，例如 {"background-color":"#2563eb"}'},
       edits:{type:'array',description:'仅 patch；在已读取的源码上按顺序进行 1–12 处精确替换',items:{type:'object',additionalProperties:false,properties:{find:{type:'string',required:true},replace:{type:'string',required:true}}}},
       html:{type:'string',description:'完整独立 HTML 文档，仅 save'}, title:{type:'string',description:'应用显示名称。用户为部署的项目指定名称时，在 deploy 中直接提供。'},
       ref:{type:'string',description:'observe 返回的控件 ref'},value:{type:'string'},repository:{type:'string',description:'用户提供的 owner/repo'},path:{type:'string',description:'仓库相对路径；import 使用静态 HTML 入口，默认 index.html'}, revision:{type:'string',description:'可选 Git 分支、标签或提交，例如 gh-pages'},offset:{type:'number',description:'read_source 读取已保存 HTML 的起始字符偏移'}},
     output:{schema:{type:'object',additionalProperties:true},render:(_args,value)=>[{type:'text',text:JSON.stringify(value)}]},
-    presentCall:args=>({card:'generic',title:args.op==='repository'?'读取 GitHub 项目':args.op==='deploy'?'构建并部署 GitHub 项目':['save','patch'].includes(args.op)?'更新应用预览':'操作应用',kind:args.op==='observe'||args.op==='repository'?'read':'write'}),
+    presentCall:args=>({card:'generic',title:args.op==='repository'?'读取 GitHub 项目':args.op==='deploy'?'构建并部署 GitHub 项目':['save','patch','edit_mark'].includes(args.op)?'更新应用预览':'操作应用',kind:args.op==='observe'||args.op==='repository'?'read':'write'}),
     isConcurrencySafe:()=>false,
     async execute(args,exec) {
       const turn=active(exec)
@@ -258,13 +259,22 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       }
       if (turn.previewMarks && isDeployedDraft(turn.context.html) && ['save','patch'].includes(args.op))
         throw Error('请使用 edit_mark 在原部署页面上调整引用的元素。')
+      let sourceMark
       if (args.op==='edit_mark') {
         const mark=turn.previewMarks?.marks.find(m=>m.ordinal===args.mark)
         const index=args.element??1
-        if(turn.context.mode!=='author' || !isDeployedDraft(turn.context.html) || !mark || !Number.isSafeInteger(index) ||
-           index<1 || !mark.target.elements[index-1]?.selector)throw Error('请选择本条消息所引用的已部署应用标记元素。')
+        const target=mark?.target.elements[index-1]
+        if(turn.context.mode!=='author' || !Number.isSafeInteger(index) || index<1 || !target?.selector)
+          throw Error('请选择本条消息所引用的应用标记元素。')
         if(args.text===undefined && !args.styles)throw Error('请提供要调整的文案或样式。')
-        args={op:'edit_mark',mark:args.mark,element:index,text:args.text,styles:args.styles}
+        if(isDeployedDraft(turn.context.html)){
+          args={op:'edit_mark',mark:args.mark,element:index,text:args.text,styles:args.styles}
+        }else{
+          if(args.styles)throw Error('单页草稿的样式请用 patch 调整标记位置对应的 CSS。')
+          sourceMark={mark:args.mark,element:index}
+          args={op:'save',html:editFactoryMarkText(turn.context.html,target,args.text)}
+          if(args.html===turn.context.html)return {saved:true,...sourceMark}
+        }
       }
       if(args.op==='patch') {
         if(turn.context.mode!=='author' || !Array.isArray(args.edits) || !args.edits.length || args.edits.length>12)throw Error('编辑草稿需提交 1–12 处局部替换。')
@@ -295,7 +305,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         args={op:'save',html:imported.html,title:imported.title}
       }
       if (args.op==='save' && (turn.context.mode!=='author' || typeof args.html !== 'string' || !/<(?:!doctype\s+html|html|body)\b/i.test(args.html) || Buffer.byteLength(args.html) > 260000 || (args.iconSvg?.length??0)>16000)) throw Error('请提交完整且小于 260 KB 的 HTML 草稿。')
-      if(args.op==='save' && !imported) {
+      if(args.op==='save' && !imported && !sourceMark) {
         args={...args,html:await embedFactoryVisuals(args.html,turn.context.html,turn.visuals,exec.signal)}
         active(exec)
       }
@@ -334,7 +344,11 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         turn.context.html=value.html
         return {saved:true,mark:args.mark,element:args.element}
       }
-      if (args.op==='save') {turn.context.html=args.html;turn.savedArtifact=true}
+      if (args.op==='save') {
+        if(sourceMark && !value?.saved){turn.unconfirmedWrite=true;throw Error('草稿中的标记修改未获保存回执。')}
+        turn.context.html=args.html;turn.savedArtifact=true
+        if(sourceMark)return {saved:true,...sourceMark}
+      }
       return imported?{...value,importedFiles:imported.fileCount}:value
     }
   }))

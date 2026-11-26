@@ -101,6 +101,32 @@ it('addresses only the DOM elements quoted by the user when editing a deployed p
  } finally {factory.dispose()}
 })
 
+it('edits each quoted source label by parser offsets while preserving identical controls, event handlers and feedback strings',async()=>{
+ const html='<!doctype html><main><button id="first"><svg><title>图标</title></svg><span> 登记借出 </span></button>'+
+   '<button id="other">登记借出</button><label for="pending"><span>仅看未归还</span></label><input id="pending" type="checkbox">'+
+   '<input id="item" placeholder="器材名"><button id="mixed"><b>登记</b><i>借出</i></button></main>'+
+   '<script>first.onclick=()=>showHint("已登记借出"); const empty="当前没有未归还的记录";</script>'
+ const factory=setup(),saved=[]
+ const input=enter({context:{...enter().context,html}})
+ const elements=[['button','#first','登记借出'],['input','#pending','仅看未归还'],['input','#item','器材名'],
+   ['button','#mixed','登记借出'],['button','#dynamic','登记借出'],['button','#other','此刻显示的不同文案']]
+ input.previewMarks={projectId:input.context.id,sessionId:input.sessionId,previewKey:createHash('sha256').update(html).digest('hex'),
+   marks:elements.map(([tag,selector,text],i)=>({id:randomUUID(),ordinal:i+1,comment:'修改控件文案',
+     target:{kind:'point',region:{x:0.3,y:0.4},path:'index.html',viewport:{width:600,height:500,scrollX:0,scrollY:0},elements:[{tag,selector,text}]}}))}
+ try{
+   const {exec}=await openTurn(factory,input,args=>{saved.push(args);return {saved:true}})
+   for(const [i,text] of ['登记领用','只看待归还','输入 "型号" <A&B>'].entries())
+     expect(await factory.tool.execute({op:'edit_mark',mark:i+1,text},exec)).toEqual({saved:true,mark:i+1,element:1})
+   const expected=html.replace('<span> 登记借出 </span>','<span> 登记领用 </span>').replace('<span>仅看未归还</span>','<span>只看待归还</span>')
+     .replace('placeholder="器材名"','placeholder="输入 &quot;型号&quot; &lt;A&amp;B&gt;"')
+   expect(saved.at(-1)).toEqual({op:'save',html:expected})
+   expect(await factory.tool.execute({op:'edit_mark',mark:1,text:'登记领用'},exec)).toEqual({saved:true,mark:1,element:1})
+   for (const mark of [4,5,6]) await expect(factory.tool.execute({op:'edit_mark',mark,text:'猜测替换'},exec)).rejects.toThrow('唯一的静态文案')
+   expect(saved).toHaveLength(3)
+   expect((await factory.tool.execute({op:'read_source'},exec)).source).toBe(expected)
+ }finally{factory.dispose()}
+})
+
 it('directs automatic checks after an authored save to a disposable copy and honours explicit live actions',async()=>{
  const factory=setup(),actions=[]
  try{
