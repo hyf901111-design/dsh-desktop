@@ -218,6 +218,32 @@ html:not([data-odyssey-theme=light]) body[data-ds-dark-theme] .ew-sheet-welcome{
 .ew-sheet-welcome-actions{display:flex;flex-direction:column;gap:2px;margin-inline:-7px}
 .ew-sheet-welcome .ew-sheet-welcome-actions button{width:100%;min-height:36px;display:flex;align-items:center;justify-content:flex-start;gap:8px;border-radius:6px;padding:7px;text-align:start}
 .ew-sheet-welcome .ew-sheet-welcome-actions button:is(:hover,:focus-visible){background:var(--ss-hover)}
+/* An empty native timeline stays mounted beside the factory welcome to observe the first message. */
+[data-research-conversation-host] > [data-mode-welcome="app-factory"] + .Md3f7G_root:has(> .Md3f7G_scroll > [data-chat-flow]:empty) { display:none; }
+[data-research-conversation-panel]:has([data-research-conversation-host] > [data-mode-welcome="app-factory"]) { container:factory-welcome-panel / size; }
+[data-research-conversation-host]:has(> [data-mode-welcome="app-factory"]) {
+  container:factory-welcome / size;
+  overscroll-behavior-y:none;
+}
+@container factory-welcome (max-height: 340px) or (max-width: 240px) {
+  .ew-sheet-welcome { padding:clamp(2px,2cqh - 2px,6px) 6px; }
+  .ew-sheet-welcome h2 { font-size:clamp(16px,7cqh,21px); line-height:1.25; }
+  .ew-sheet-welcome p { margin:4px 0 6px; font-size:clamp(12px,5cqh,13px); line-height:1.35; }
+  .ew-sheet-welcome-actions { gap:0; }
+  .ew-sheet-welcome .ew-sheet-welcome-actions button { min-height:clamp(24px,10cqh,32px); padding-block:3px; }
+}
+@container factory-welcome (max-height: 220px) {
+  .ew-sheet-welcome { padding-inline:0; }
+  .ew-sheet-welcome-actions { margin-inline:-2px; }
+  .ew-sheet-welcome .ew-sheet-welcome-actions button { gap:5px; padding-inline:2px; }
+}
+/* A split shorter than the composer needs one scrollport for the prompts and input together. */
+@container factory-welcome-panel (max-height: 220px) {
+  .sRp_body.sRp_conversation { overflow-y:auto; overscroll-behavior-y:contain; padding-block:0; }
+  [data-research-conversation-host]:has(> [data-mode-welcome="app-factory"]) { container:none; flex:none; overflow:visible; }
+  .sRp_messages > [data-mode-welcome="app-factory"] { min-height:0; padding-block:8px; }
+  .sRp_conversation > [data-research-composer-host] { position:relative; bottom:auto; }
+}
 [data-composer-card] [data-sheet-context-anchor]{position:relative;min-width:0}
 [data-composer-card]:has(.ew-sheet-pending-reference) [data-sheet-context-anchor]{display:none}
 [data-sheet-context-anchor] button{border:0;border-radius:8px;background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;line-height:20px;padding:3px 8px;cursor:pointer}

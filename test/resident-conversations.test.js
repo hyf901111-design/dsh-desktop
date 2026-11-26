@@ -266,5 +266,9 @@ it('replays the native resident menu and renderer patches against the installed 
  expect(()=>new Script(updated)).not.toThrow()
  const sidebar=patchResidentConversationMenu(readFileSync('build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js','utf8'))
  expect(patchResidentConversationMenu(sidebar)===sidebar).toBe(true);expect(()=>new Script(sidebar)).not.toThrow()
+ const menuIcon='icon:researchTabIcon(residentChat,react_jsx_runtime.jsx)'
+ expect(sidebar).toContain(menuIcon)
+ const previousMenu=sidebar.replace(menuIcon,'icon:getTabIcon(residentChat)')
+ expect(patchResidentConversationMenu(previousMenu)===sidebar).toBe(true)
  expect(sidebar).toContain('onActivate(residentChat.id)')
 })

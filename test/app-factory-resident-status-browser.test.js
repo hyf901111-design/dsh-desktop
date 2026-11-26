@@ -18,8 +18,10 @@ beforeAll(async()=>{
   for(const [file,name] of layers)source=patcher(file)['strip'+name](source)
   source=require('../scripts/lib/figma-inline-references-client.mjs').patchFigmaInlineReferences(source)
   for(const [file,name] of layers.reverse())source=patcher(file)['patch'+name](source)
+  const pendingBar=require('../scripts/lib/pending-conversation.mjs').EWorkPendingInputBar
   source=source.replace('exports.apply = apply;',`exports.statusFixture={HomeGuideNativeOriginalConversationRoot,ResearchSidebarConversationTab,
-    ResidentConversation,ResidentMessages,InputBar,ChatView,UserMessageNodeView,registerConversationNodes,zh,setRoute:value=>eworkResidentChats=value};exports.apply = apply;`)
+    ResidentConversation,ResidentMessages,InputBar,EWorkPendingInputBar:(conversationController=>(${pendingBar}))({draftImages:()=>[]}),
+    ChatView,UserMessageNodeView,registerConversationNodes,zh,setRoute:value=>eworkResidentChats=value};exports.apply = apply;`)
   const app=await build({entryPoints:['test/fixtures/app-factory-resident-status.jsx'],bundle:true,write:false,format:'iife',platform:'browser',
     outfile:'resident.js',define:{'process.env.NODE_ENV':'"production"'},loader:{'.woff2':'dataurl','.woff':'dataurl','.ttf':'dataurl','.svg':'dataurl'}})
   scripts=[bundle('dsh-client-runtime'),source].map(code=>code.split('\n//# sourceMappingURL=')[0]).concat(app.outputFiles.find(file=>file.path.endsWith('.js')).text)
@@ -45,7 +47,7 @@ async function centered(hint){
   expect(layout.y).toBeLessThanOrEqual(2)
   expect(layout.overflow).toBeLessThanOrEqual(1)
 }
-it('centers new app, session switch and native history statuses in the available right pane, then restores the composer and messages',async()=>{
+async function withFactoryPane(run){
   const page=await browser.newPage({viewport:{width:1140,height:760},reducedMotion:'reduce'})
   page.setDefaultTimeout(4000)
   const errors=[]
@@ -60,7 +62,7 @@ it('centers new app, session switch and native history statuses in the available
     await page.evaluate(()=>{window.descriptors=[];window.__ModuleLoader__={load:descriptor=>window.descriptors.push(descriptor)}})
     for(const script of scripts)await page.addScriptTag({content:script})
     await page.addStyleTag({content:styles+`
-      body{margin:0;font-family:system-ui,sans-serif} nav{position:relative;z-index:8;width:max-content}
+      body{margin:0;font-family:system-ui,sans-serif} nav{position:relative;z-index:8;display:grid;justify-items:start;width:max-content}
       #fixture main{width:50vw;height:70vh}
       #odyssey-right-workspace-panel{position:fixed;inset:10px 10px 10px auto;width:min(420px,56vw);display:flex;flex-direction:column;background:#eee;border-radius:16px;overflow:hidden}
       #odyssey-right-workspace-panel>header{box-sizing:border-box;flex:0 0 44px;padding:12px 18px;border-bottom:1px solid #ddd;font-size:13px}
@@ -68,6 +70,14 @@ it('centers new app, session switch and native history statuses in the available
     const pane=page.locator('#odyssey-right-workspace-panel'),status=pane.locator('[data-resident-conversation-status]'),input=pane.locator('textarea')
     const finish=(name,failure)=>page.evaluate(([name,failure])=>window.statusProbe.finish(name,failure),[name,failure])
     const evidence=async name=>{if(process.env.SHERLOCK_TEST_EVIDENCE_DIR)await pane.screenshot({path:process.env.SHERLOCK_TEST_EVIDENCE_DIR+'/'+name+'.png'})}
+    await run({page,pane,status,input,finish,evidence})
+    expect(errors).toEqual([])
+  }catch(error){throw Error([error.message,...errors,await page.locator('body').innerText()].join('\n'),{cause:error})}
+  finally{await page.close()}
+}
+
+it('centers new app, session switch and native history statuses in the available right pane, then restores the composer and messages',async()=>{
+  await withFactoryPane(async({page,pane,status,input,finish,evidence})=>{
     await page.getByRole('button',{name:'创建新应用'}).click()
     await centered(pane.getByText('正在创建新应用会话…',{exact:true}))
     await evidence('factory-session-creating')
@@ -108,7 +118,100 @@ it('centers new app, session switch and native history statuses in the available
     expect(await input.inputValue()).toBe('在选中的会话继续')
     expect(await page.title()).toBe('创建新应用对话')
     expect(await page.evaluate(()=>document.body.dataset.appFactoryChatSession)).toBe('history')
-    expect(errors).toEqual([])
-  }catch(error){throw Error([error.message,...errors,await page.locator('body').innerText()].join('\n'),{cause:error})}
-  finally{await page.close()}
+  })
 },25000)
+
+it('fits the new app welcome and its three actions without scrolling, then scrolls the first real conversation',()=>withFactoryPane(async({page,pane,input,finish,evidence})=>{
+  await page.getByRole('button',{name:'创建新应用'}).click()
+  await pane.getByText('正在创建新应用会话…').waitFor()
+  await finish('create')
+  const host=pane.locator('[data-research-conversation-host]'),welcome=host.locator('[data-mode-welcome="app-factory"]')
+  for(const [width,height,locale] of [[1140,760,'zh'],[800,640,'en'],[480,520,'zh'],[390,460,'en']]){
+    await page.setViewportSize({width,height})
+    await page.evaluate(lang=>{document.documentElement.dataset.odysseyLocale=lang},locale)
+    await welcome.getByRole('button',{name:locale==='en'?'Deploy a GitHub project':'部署 GitHub 项目'}).waitFor()
+    const layout=await host.evaluate(node=>{
+      const port=node.getBoundingClientRect(),items=[...node.querySelectorAll('.ew-sheet-welcome :is(h2,p,button)')]
+      return {extra:node.scrollHeight-node.clientHeight,extraWidth:node.scrollWidth-node.clientWidth,
+        allVisible:items.length===5&&items.every(el=>{
+          const r=el.getBoundingClientRect()
+          return r.height>0&&r.top>=port.top&&r.bottom<=port.bottom+1&&r.left>=port.left&&r.right<=port.right+1
+        }),hits:items.filter(el=>el.tagName==='BUTTON').every(button=>{
+          const r=button.getBoundingClientRect()
+          return button.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))
+        })}
+    })
+    expect(layout).toEqual({extra:0,extraWidth:0,allVisible:true,hits:true})
+    await host.hover({position:{x:8,y:8}})
+    const before=await host.screenshot()
+    await page.mouse.wheel(0,360)
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))))
+    expect(await host.evaluate(el=>el.scrollTop)).toBe(0)
+    expect((await host.screenshot()).equals(before)).toBe(true)
+    if(width===1140||width===390)await evidence('factory-welcome-'+locale+'-'+width)
+  }
+  await page.evaluate(()=>{
+    window.clickedPrompts=[]
+    window.addEventListener('sherlock:mode-quick-prompt',event=>window.clickedPrompts.push(event.detail.index))
+  })
+  for(const action of await welcome.getByRole('button').all())await action.click()
+  expect(await page.evaluate(()=>window.clickedPrompts)).toEqual([0,1,2])
+
+  const text='请按这些要求创建应用。'.repeat(130)
+  await input.fill(text)
+  await input.press('Enter')
+  await host.getByText(text,{exact:true}).waitFor()
+  expect(await welcome.count()).toBe(0)
+  expect(await host.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeGreaterThan(200)
+  await host.hover({position:{x:8,y:8}})
+  await page.mouse.wheel(0,-10000)
+  await expect.poll(()=>host.evaluate(el=>el.scrollTop)).toBe(0)
+  await page.mouse.wheel(0,180)
+  await expect.poll(()=>host.evaluate(el=>el.scrollTop)).toBeGreaterThan(0)
+  await input.fill('接着修改')
+  expect(await input.inputValue()).toBe('接着修改')
+}),25000)
+
+it('fits an unbound factory draft at the desktop minimum and keeps every prompt reachable in a smaller split',()=>withFactoryPane(async({page,pane,input,evidence})=>{
+  await page.setViewportSize({width:800,height:640})
+  await page.evaluate(()=>window.statusProbe.openPending())
+  await pane.evaluate(el=>el.style.width='280px')
+  const host=pane.locator('[data-research-conversation-host]'),welcome=host.locator('[data-mode-welcome="app-factory"]')
+  await welcome.waitFor()
+  expect(await page.evaluate(()=>document.body.dataset.appFactoryChatSession)).toBeUndefined()
+  expect(await host.locator('.Md3f7G_root').count()).toBe(0)
+  expect(await host.evaluate(el=>el.scrollHeight-el.clientHeight)).toBe(0)
+  await evidence('factory-welcome-pending-min')
+  await pane.evaluate(el=>el.style.height='310px')
+  expect(await host.evaluate(el=>el.scrollHeight)).toBeGreaterThan(await host.evaluate(el=>el.clientHeight))
+  for(const button of await welcome.getByRole('button').all()){
+    await button.focus()
+    expect(await button.evaluate(el=>{
+      const r=el.getBoundingClientRect(),port=el.closest('[data-research-conversation-host]').getBoundingClientRect()
+      return r.top>=port.top-1&&r.bottom<=port.bottom+1&&el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))
+    })).toBe(true)
+  }
+  // At the native split divider's 8% minimum, the composer and prompts share one scrollport.
+  await pane.evaluate(el=>el.style.height='50px')
+  const split=pane.locator('.sRp_conversation')
+  expect(await split.evaluate(el=>el.clientHeight)).toBeLessThan(20)
+  expect(await split.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeGreaterThan(200)
+  expect(await host.evaluate(el=>el.scrollHeight-el.clientHeight)).toBe(0)
+  await split.hover({position:{x:20,y:2}})
+  await page.mouse.wheel(0,-1000)
+  await expect.poll(()=>split.evaluate(el=>el.scrollTop)).toBe(0)
+  for(const control of [...await welcome.getByRole('button').all(),input]){
+    await control.focus()
+    await expect.poll(()=>control.evaluate(el=>{
+      const r=el.getBoundingClientRect(),port=el.closest('.sRp_conversation').getBoundingClientRect()
+      return document.activeElement===el&&r.bottom>port.top&&r.top<port.bottom
+    })).toBe(true)
+  }
+  await pane.evaluate(el=>el.style.removeProperty('height'))
+  await input.fill('从未绑定的草稿创建应用')
+  await input.press('Enter')
+  await host.getByText('从未绑定的草稿创建应用',{exact:true}).waitFor()
+  expect(await welcome.count()).toBe(0)
+  expect(await page.evaluate(()=>document.body.dataset.appFactoryChatSession)).toBeTruthy()
+  expect(await input.isVisible()).toBe(true)
+}),20000)
