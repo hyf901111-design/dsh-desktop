@@ -1,0 +1,99 @@
+import React from 'react'
+import * as jsx from 'react/jsx-runtime'
+import * as dom from 'react-dom'
+import {createRoot} from 'react-dom/client'
+import * as primitives from '@deepseek-ai/dsh-client-ui-primitives'
+import {createResidentConversations} from '../../scripts/lib/resident-conversations.mjs'
+
+const other = new Proxy(function(){},{get:()=>other,apply:()=>other,construct:()=>({})})
+const modules = name => ({react:React,'react/jsx-runtime':jsx,'react-dom':dom,'@deepseek-ai/dsh-client-ui-primitives':primitives,
+  '@deepseek-ai/dsh-client-ui-attachment':{ImageGallery:()=>null},
+  '@deepseek-ai/cordis':{Context:{filter:Symbol()},Service:class{constructor(ctx){this.ctx=ctx}}}})[name] ?? other
+const [runtimeModule,clientModule]=window.descriptors
+const runtime=runtimeModule.factory(modules)
+const client=clientModule.factory(name=>name==='@deepseek-ai/dsh-client-runtime/client'?runtime:modules(name))
+const ui=client.statusFixture
+const noop=()=>{}
+const ctx={get:()=>undefined,reflect:{provide(){}},effect:fn=>fn()??noop}
+const events=new runtime.ConversationEventRegistry(ctx), views=new runtime.ConversationViewRegistry(ctx)
+ui.registerConversationNodes({...ctx,conversationEvents:events,conversationViews:views})
+const waits=new Map()
+const hold=name=>{const gate=Promise.withResolvers();waits.set(name,gate);return gate}
+const wait=async name=>{const gate=waits.get(name);if(gate)await gate.promise}
+const workspace={workspaceId:'work',title:'项目',path:'/work',sessionIds:['owner','history']}
+const catalog=runtime.createSnapshotStore({current:'owner',phase:'ready',byId:{owner:{id:'owner'},history:{id:'history'}},ids:['owner','history']})
+const workspaces={list:runtime.createSnapshotStore({items:[workspace],phase:'ready'})}
+const message={seq:0,time:1,type:'user/message',surfaceOp:'append',data:{id:'first',role:'user',source:{kind:'user'},content:[{type:'text',text:'原有项目对话'}]}}
+const manager=new runtime.SessionRuntime(ctx,{sessions:{async history({sessionId}){
+  await wait('history')
+  return {result:{ok:true,value:{events:sessionId==='history'?[{event:message}]:[],hasMore:false}}}
+}}},{},{events,views}).manager
+const sessions={list:catalog,binding:id=>({session:manager.get(id)}),open:id=>catalog.set({...catalog.getSnapshot(),current:id}),
+  async create({sessionId}){
+    await wait('create')
+    const state=catalog.getSnapshot()
+    workspace.sessionIds.push(sessionId)
+    catalog.set({...state,ids:[...state.ids,sessionId],byId:{...state.byId,[sessionId]:{id:sessionId,blank:true}}})
+    return sessionId
+  }}
+const shells=new Map()
+const shell=id=>{
+  if(!shells.has(id))shells.set(id,new client.SessionInputShell({actx:{get:()=>undefined},defaultSink:noop}))
+  return shells.get(id)
+}
+const errors=[]
+window.dshDesktop={async appFactoryConversations(){await wait('switch');return ['history']},appFactoryBindConversation:async()=>{}}
+const route=createResidentConversations({sessions,workspaces,inputFor:shell,isPrivate:()=>true,prepare:async()=>{},doc:document,win:window,error:e=>errors.push(e.message)})
+ui.setRoute(route)
+const sidebar=new client.ResearchSidebarCoordinator(),registry=new client.ResearchWorkspaceRegistry(localStorage)
+sidebar.sessions=sessions
+sidebar.sourceWorkspaces=workspaces
+const useCatalog=select=>select(React.useSyncExternalStore(catalog.subscribe,catalog.getSnapshot))
+const useWorkspaces=select=>select(workspaces.list.getSnapshot())
+const useStore=select=>select({view:'chat',draft:'',workspaceDrafts:{}})
+const actions={select:noop,setResearchRightTab:noop,setResearchConversationUnread:noop}
+const t=(key,args={})=>String(ui.zh[key]??key).replace(/\{(\w+)\}/g,(_,name)=>String(args[name]??''))
+const chain=(_name,_props,options)=>options.fallback
+const owners=new Map()
+function owner(id) {
+  if(owners.has(id))return owners.get(id)
+  const session=manager.get(id), input=shell(id)
+  const useSession=select=>select(React.useSyncExternalStore(fn=>session.subscribe(fn),()=>session.getSnapshot()))
+  const useInput=select=>select(React.useSyncExternalStore(input.state.subscribe,input.state.getSnapshot))
+  function renderSlot(name,props,scope){
+    if(name==='conversation.resident')return <ui.ResidentConversation {...props} {...owner(scope.sessionId)}/>
+    if(name==='conversation.session' && props.residentMessagesOnly)return <ui.ResidentMessages {...owner(id)} actions={actions} bindDraftMirror={noop}/>
+    if(name==='conversation.view')return <ui.ChatView {...owner(id)} chatScroll={{read:()=>null,save:noop}} openFile={noop} loadImage={noop} loadOlder={noop} fileMentions={()=>[]}/>
+    if(name==='conversation.chat.node' && props.node.kind==='user')return <ui.UserMessageNodeView {...props} useSession={useSession} t={t}/>
+    if(name==='conversation.composer.bar')return <ui.InputBar {...props} {...owner(id)} inputActions={input.actions} keyboard={input}
+      useNotices={()=>null} useLexicon={()=>new Map()} useMenuLauncher={()=>null} useProjection={noop} resolveSubmitMode={()=> 'queue'}/>
+    return null
+  }
+  const props={sessionId:id,useSession,useSessions:useCatalog,useWorkspaces,useInput,useStore,t,renderSlot,renderSlotChain:chain}
+  owners.set(id,props)
+  return props
+}
+function Workspace(){
+  const id=useCatalog(value=>value.current)
+  return <>
+    <main><ui.HomeGuideNativeOriginalConversationRoot {...owner(id)} useComposerBlock={noop} useProjection={noop}
+      actions={actions} researchSidebar={sidebar} researchWorkspaces={registry}/></main>
+    <aside id="odyssey-right-workspace-panel"><header>对话</header><div className="panel-body">
+      <ui.ResearchSidebarConversationTab scope={{sessionId:id}} visible coordinator={sidebar}/>
+    </div></aside>
+  </>
+}
+const root=createRoot(document.getElementById('fixture'))
+const dispatch=(action,detail)=>document.dispatchEvent(new CustomEvent('sherlock:'+action,{detail,cancelable:true}))
+document.getElementById('create').onclick=()=>{
+  hold('create')
+  Object.assign(document.body.dataset,{workspaceSurface:'app-factory',appFactoryProject:'project',appFactoryNewProject:'project'})
+  dispatch('app-factory-chat-scope',{projectId:'project',createSession:true})
+  root.render(<Workspace/>)
+}
+document.getElementById('switch').onclick=()=>{
+  hold('switch')
+  dispatch('app-factory-open-chat',{projectId:'project',sessionId:'history'})
+}
+window.statusProbe={errors,finish(name,failure){const gate=waits.get(name);waits.delete(name);failure?gate.reject(Error(failure)):gate.resolve()},
+  retry(){dispatch('resident-new-chat')},reload(){hold('history');void manager.get(catalog.getSnapshot().current).resync()}}

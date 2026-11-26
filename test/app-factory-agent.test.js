@@ -181,6 +181,7 @@ it('sends the native theme contract on an author turn and preserves the generate
    return {saved:true}
  })
  expect(result.tools.map(x=>x.name)).toEqual(['app_factory'])
+ expect(result.system).toContain('「创建新应用」')
  expect(JSON.stringify(result.messages)).not.toContain('odyssey-app-turn')
  const css=await readFile(new URL('../src/preload/app-factory/native-ui.css',import.meta.url),'utf8')
  const tokens=new Set(result.system.match(/--od-[a-z-]+/g))
@@ -235,6 +236,7 @@ it('uses observe and live control receipts on a published run without sending au
    })
    expect(request.system).toContain('observe')
    expect(request.system).toContain('click/input/select')
+   expect(request.system).not.toContain('「创建新应用」')
    expect(request.system).not.toMatch(/--od-|factory-crop:|read_source/)
    expect(JSON.stringify(request.messages)).not.toContain(context.html)
    expect(await factory.tool.execute({op:'observe'},exec)).toEqual({controls:[{ref:'c1',name:'保留原应用'}]})
@@ -304,7 +306,8 @@ it('draws the requested subject with the standalone image provider and turns its
  const svg=await generateAppFactoryIcon(ctx,'带人民币符号的赛车游戏',signal,hosted)
  expect(generate).toHaveBeenCalledTimes(1)
  const [request,options]=generate.mock.calls[0]
- expect(request).toMatchObject({model:'hosted-image',references:[],size:'1024x1024',quality:'low',background:'opaque'})
+ expect(request).toMatchObject({model:'hosted-image',references:[{mediaType:'image/png',data:expect.any(Uint8Array)}],size:'1024x1024',quality:'low',background:'opaque'})
+ expect(await sharp(request.references[0].data).metadata()).toMatchObject({format:'png',width:576,height:192})
  expect(request.prompt).toContain('纯黑实心剪影')
  expect(request.prompt).toContain('带人民币符号的赛车游戏')
  expect(request).not.toHaveProperty('messages')
@@ -313,6 +316,9 @@ it('draws the requested subject with the standalone image provider and turns its
  expect(ctx.sessions.get).not.toHaveBeenCalled()
  expect(ctx.agentDefaultModel.currentSelection).not.toHaveBeenCalled()
  expect(svg).toContain('viewBox="0 0 24 24"')
+ expect(svg).toContain('fill-rule="evenodd"')
+ expect(svg.match(/M/g)).toHaveLength(2)
+ expect(svg).toContain('Q')
  expect(('data:image/svg+xml,'+encodeURIComponent(svg)).length).toBeLessThan(32768)
  const {data,info}=await sharp(Buffer.from(svg)).resize(48,48).ensureAlpha().raw().toBuffer({resolveWithObject:true})
  const alpha=(x,y)=>data[(y*48+x)*info.channels+3]

@@ -1,6 +1,7 @@
 import type { ProjectInfo } from '../../shared/app-factory-projects'
 import { browserIcons } from '../browser/icons'
 import { normalizeFactoryIcon, type FactoryAppListing } from './catalog'
+import { displayFactoryIcon } from './display-icon'
 
 export function factoryProjectSummary(entry: ProjectInfo, listing?: FactoryAppListing) {
   return {
@@ -72,7 +73,8 @@ export function mountFactoryProjectDirectory(pane: HTMLElement, actions: Directo
       open.setAttribute('aria-label', '打开项目，' + next.name)
       description.textContent = next.description
       description.hidden = !next.description
-      const icon = normalizeFactoryIcon(next.icon, doc.defaultView!) ?? browserIcons.folder
+      const savedIcon = normalizeFactoryIcon(next.icon, doc.defaultView!)
+      const icon = savedIcon ? displayFactoryIcon(savedIcon) : browserIcons.folder
       glyph.style.maskImage = 'url("' + icon.replaceAll('"', '%22') + '")'
       status.textContent = next.state
       status.dataset.listed = String(next.state === '已上架')

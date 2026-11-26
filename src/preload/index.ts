@@ -720,7 +720,7 @@ contextBridge.exposeInMainWorld('sherlockPptAnnotations', Object.freeze({
 contextBridge.exposeInMainWorld(
   'dshDesktop',
   Object.freeze({
-    appFactoryPrepare:(sessionId:string,prompt:string,previewMarks?:FactoryPreviewMarkSubmission)=>{if(!appFactory)throw Error('应用工厂尚未就绪。');return appFactory.prepare(sessionId,prompt,previewMarks)},
+    appFactoryPrepare:(sessionId:string,prompt:string,previewMarks?:FactoryPreviewMarkSubmission)=>{if(!appFactory)throw Error('「创建新应用」尚未就绪。');return appFactory.prepare(sessionId,prompt,previewMarks)},
     appFactoryPreviewMarkStorage:(projectId:string,value:FactoryPreviewMarkStorageRequest)=>{
       const owner=getFactoryProfile()
       if(!owner)throw Error('当前账户尚未就绪。')
@@ -728,7 +728,7 @@ contextBridge.exposeInMainWorld(
     },
     appFactoryConversations:(projectId:string, visibleIds:string[])=>appFactory?.conversations(projectId,visibleIds) ?? Promise.resolve([]),
     appFactoryBindConversation:(projectId:string, sessionId:string)=>{
-      if(!appFactory)throw Error('应用工厂尚未就绪。')
+      if(!appFactory)throw Error('「创建新应用」尚未就绪。')
       return appFactory.bindConversation(projectId,sessionId)
     },
     appFactoryCancel:(id:string)=>appFactory?.cancel(id),

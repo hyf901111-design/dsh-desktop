@@ -322,13 +322,22 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     const {projectId,sessionId} = event.detail ?? {}
     if (!projectId || projectId !== factory?.projectId || view?.mode !== 'app-factory' || !listed(sessionId)) return
     event.preventDefault()
-    const entry = makeEntry(), revision = ++request
+    const revision = ++request
+    if (selected?.id === sessionId) {focus();return}
+    const entry = makeEntry()
+    // Keep the committed entry in the map until the requested session opens.
+    entry.loading = true
+    selected = entry
+    publish()
     try {
       const ids = await win.dshDesktop.appFactoryConversations(projectId,available().map(row => row.id))
       if (!ids.includes(sessionId) || !isCurrent(entry) || revision !== request) return
       await binding(sessionId)
       if (isCurrent(entry) && revision === request) {selectSession(entry,sessionId);focus()}
     } catch (failure) { if (isCurrent(entry) && revision === request) error(failure) }
+    finally {
+      if (selected === entry && entry.loading && revision === request && isCurrent(entry)) show(false)
+    }
   }
   const reset = () => {
     request++

@@ -38,10 +38,11 @@ function ResidentConversation({sessionId,mode,owner,composerHost,seatResizeRef,r
   const session = useSession(s => s), input = useInput(s => s), zone = {session,input}
   const slot = (key, props) => renderSlot(key,props,{sessionId})
   const chain = (key, props, options) => renderSlotChain(key,props,{...options,sessionId})
-  const vacant = !session.running && !session.queue.length && !session.chat.order.some(key => {
-    const node = session.chat.nodes.get(key)
-    return node?.kind === 'user' || node?.kind === 'steering' || node?.kind === 'assistant'
-  })
+  const vacant = session.openState !== 'loading' && session.openState !== 'error' &&
+    !session.running && !session.queue.length && !session.chat.order.some(key => {
+      const node = session.chat.nodes.get(key)
+      return node?.kind === 'user' || node?.kind === 'steering' || node?.kind === 'assistant'
+    })
   const workspace = mode === 'research' && owner ? researchWorkspaces.for(owner) : undefined
   const bar = slot('conversation.composer.bar',{
     variant:'composer',eworkSpreadsheet:mode === 'spreadsheet',eworkPresentation:mode === 'presentation',
@@ -122,7 +123,8 @@ export function patchResidentConversationClient(input) {
    workspaceId:residentWorkspace,vacant:conversationVacant||pendingConversation,pending:!!projectPickerDraft}:undefined);
  },[subagentPanel,residentEligible,rightProjectMode,sessionId,browserTabId,residentWorkspace,conversationVacant,pendingConversation,projectPickerDraft]);`)
   change('const composerPortal = (0, react_dom.createPortal)(composerSurface, composerPortalHost);','const composerPortal = scopedResident||awaitingResident ? null : (0, react_dom.createPortal)(composerSurface, composerPortalHost);')
-  after('const researchConversationPortal = sidebarMode && researchSidebarSnapshot.conversationHost !== null ? (0, react_dom.createPortal)(',`awaitingResident ? react.createElement('div',{role:'status'},resident.placeholder
+  after('const researchConversationPortal = sidebarMode && researchSidebarSnapshot.conversationHost !== null ? (0, react_dom.createPortal)(',`awaitingResident ? react.createElement('div',{role:'status','data-resident-conversation-status':'',
+     className:resident.loading?ChatView_module_css_default.hint:ChatView_module_css_default.openError},resident.placeholder
      ? (resident.loading?'正在创建新应用会话…':'新应用会话创建失败，请在加号菜单重试。')
      : (resident.loading?'正在读取项目对话…':'项目对话读取失败，请在加号菜单重试。'))
    : scopedResident ? renderSlot('conversation.resident',{mode:rightProjectMode,owner:sessionId,composerHost:composerPortalHost,seatResizeRef,renderSlot,renderSlotChain,researchFileReferences,researchArtifactReferences},{sessionId:scopedResident})

@@ -54,7 +54,7 @@ it.each([true,false])('keeps Create app at the bottom of More and opens a fresh 
   const menu=w.document.querySelector('[data-sidebar-more]')!
   const create=menu.querySelector<TestButton>('button[data-st-create-app]')!
   expect(menu.lastElementChild).toBe(create)
-  expect(create.textContent).toBe('创建应用')
+  expect(create.textContent).toBe('创建新应用')
   expect(create.querySelector('i')!.style.getPropertyValue('--icon')).toContain(factoryPlusIcon)
   create.click()
   expect(actions.openFactoryApp).toHaveBeenCalledExactlyOnceWith('app-factory')

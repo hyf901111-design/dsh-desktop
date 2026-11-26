@@ -7,6 +7,7 @@ import { factoryPlusIcon, factoryCatalogChanged, getFactoryProfile, getFactoryAp
 import { isFactoryAppId } from '../../shared/navigation-shortcuts'
 import { factoryProjects as projects, type ProjectDraft, type ProjectVersion } from './projects'
 import { defaultFactoryIcon, showFactoryDraftDetails, showFactoryManagement, showFactoryPublish } from './publish-dialog'
+import { displayFactoryIcon } from './display-icon'
 import { factoryProjectSummary, mountFactoryProjectDirectory, type FactoryDirectoryTarget } from './project-directory'
 import directoryStyles from './project-directory.css?raw'
 import { mountAppFactoryPreview, openAppFactoryVerificationPreview } from './runtime'
@@ -26,6 +27,7 @@ import workspaceSettingsIcon from '../browser/assets/settings.svg?inline'
 import styles from './workspace.css?raw'
 
 type EditorView = 'home' | 'directory' | 'board' | 'preview' | 'run'
+const createAppLabel = '创建新应用'
 
 export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, filePath: (file: File) => string) {
   mountWorkspaceWelcomeStyles(doc)
@@ -39,7 +41,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   const style = el('style', '', [styles,editorMenuStyles,generationStyles,directoryStyles,previewMarkStyles].join('\n'))
   doc.head.append(style)
   const root = el('section', 'od-app-factory')
-  root.setAttribute('aria-label', '应用工厂')
+  root.setAttribute('aria-label', createAppLabel)
   const header = el('header', 'af-header'), content = el('div', 'af-content'), status = el('div', 'af-status')
   header.dataset.odysseyWindowMove = ''
   status.setAttribute('role', 'status')
@@ -91,6 +93,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     previewMarks?.dispose(); previewMarks=undefined
     preview?.dispose(); preview = undefined
     pendingPreview=Promise.resolve()
+    root.removeAttribute('aria-labelledby')
     header.replaceChildren(); header.classList.remove('workspace-app-topbar','af-editor-header'); delete header.dataset.workspaceAppView
     content.replaceChildren(); status.textContent = ''
   }
@@ -278,12 +281,12 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     agent.releaseInactive()
     delete doc.body.dataset.appFactoryAppId
     if(next==='home'){
-      const brand=el('span','af-factory-title','应用工厂')
+      const brand=el('span','af-factory-title',createAppLabel)
       brand.prepend(plus());header.append(brand)
       const welcome=el('div','af-welcome')
       welcome.insertAdjacentHTML('afterbegin',workspaceWelcomeDots)
       const glyph=el('div','af-welcome-icon');glyph.append(plus())
-      welcome.append(glyph,el('h1','',p?'创建新应用':'应用工厂'),
+      welcome.append(glyph,el('h1','',createAppLabel),
         el('p','','在右侧对话中描述你想创建的应用。'))
       const actions=el('div','af-buttons')
       actions.append(button('新建原型',startDraft),button('最近项目',openDirectory))
@@ -298,8 +301,11 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       configureFactoryMenuButton(heading)
       const icon=el('i','af-app-glyph')
       icon.setAttribute('aria-hidden','true')
-      icon.style.maskImage='url("'+p.icon+'")'
-      heading.append(icon,el('span','af-project-name',p.name))
+      icon.style.maskImage='url("'+displayFactoryIcon(p.icon)+'")'
+      const title=el('span','af-project-name',p.name)
+      title.id='af-running-app-title'
+      root.setAttribute('aria-labelledby',title.id)
+      heading.append(icon,title)
       header.append(heading,managementButton(p))
       if(p.html)void mountPreview(p,content,'published').catch(e=>{if(current(p))report(e)})
     } else if(p && (next==='board' || next==='preview')) {
@@ -327,10 +333,10 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       const draft = previous?.revision ? await projects.load(owner, previous.id) : previous
       if (isOpen()) change(draft ? previousView : 'home', draft)
     }, 'af-directory-back')
-    back.title = previousView === 'board' || previousView === 'preview' ? '返回编辑器' : '返回应用工厂'
+    back.title = previousView === 'board' || previousView === 'preview' ? '返回编辑器' : `返回「${createAppLabel}」`
     back.setAttribute('aria-label', back.title)
     back.innerHTML = sheetIcon('left', 17)
-    const brand = el('span', 'af-factory-title', '应用工厂')
+    const brand = el('span', 'af-factory-title', createAppLabel)
     brand.prepend(plus())
     header.append(back, brand)
     mountFactoryProjectDirectory(content, {
@@ -359,7 +365,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     const menu = editorMenu(anchor, {
       title: '项目切换', section: '最近项目', align: 'start',
       actions: [
-        factoryMenuItem(button('新建应用', startNewApp), 'add'),
+        factoryMenuItem(button(createAppLabel, startNewApp), 'add'),
         factoryMenuItem(button('新建原型', startDraft), 'prototype')
       ],
       footer: factoryMenuItem(button('查看全部项目', openDirectory), 'project')
@@ -489,7 +495,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       const name=header.querySelector<HTMLElement>('.af-project-name')
       const icon=header.querySelector<HTMLElement>('.af-app-glyph')
       if(name)name.textContent=details.name
-      if(icon)icon.style.maskImage='url("'+details.icon+'")'
+      if(icon)icon.style.maskImage='url("'+displayFactoryIcon(details.icon)+'")'
     },generateIcon)
   }
 
@@ -719,7 +725,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   return {
     conversations, bindConversation,
     async prepare(sessionId:string,prompt:string,marks?:FactoryPreviewMarkSubmission){
-      if(!active())throw Error('请先打开应用工厂。')
+      if(!active())throw Error(`请先打开「${createAppLabel}」。`)
       let saved:Promise<unknown>|undefined
       if(view==='home' || view==='directory'){
         const p=project??blank('未命名应用')

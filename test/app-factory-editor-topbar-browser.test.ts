@@ -64,7 +64,7 @@ async function openFactory() {
   const errors:string[]=[]
   page.on('pageerror',(error:Error)=>errors.push(error.message))
   await page.route('https://factory.test/',(route:any)=>route.fulfill({contentType:'text/html; charset=utf-8',body:`
-    <title>应用工厂</title><style>
+    <title>创建新应用</title><style>
     body{margin:0}.pI_x6G_centerCol{width:100vw;height:100vh}
     [data-dsh-panel-host]{position:fixed;right:10px;top:8px;z-index:40}
     #odyssey-right-workspace-panel{position:fixed;bottom:0;right:0}
@@ -299,7 +299,7 @@ it('opens an independent empty project from the sidebar or the project menu, and
     expect(await page.frameLocator('iframe').getByLabel('物体名称').inputValue()).toBe('原项目')
     await panel.evaluate((node:HTMLElement)=>{delete node.dataset.odysseyPanelRight})
     await trigger.click()
-    await page.getByRole('menuitem',{name:'新建应用'}).click()
+    await page.getByRole('menuitem',{name:'创建新应用',exact:true}).click()
     await page.getByRole('heading',{name:'创建新应用'}).waitFor()
     await expect.poll(()=>page.getByLabel('对话').evaluate((n:HTMLElement)=>n===document.activeElement)).toBe(true)
     expect(await page.evaluate(()=>(window as any).projects())).toEqual(previous)

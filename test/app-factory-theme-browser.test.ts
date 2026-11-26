@@ -99,7 +99,7 @@ it('follows the client theme in draft previews and published releases without re
       await mkdir(dotsEvidence,{recursive:true})
       await factory.screenshot({path:join(dotsEvidence,'app-factory-light.png')})
     }
-    await capture('主题聚焦-浅色应用工厂')
+    await capture('主题聚焦-浅色创建新应用')
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{create:true}})))
     await factory.getByRole('heading',{name:'创建新应用'}).waitFor()
     const welcome = await factory.locator('.af-welcome').elementHandle()

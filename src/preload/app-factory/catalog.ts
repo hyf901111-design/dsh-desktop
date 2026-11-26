@@ -1,7 +1,7 @@
 import { isFactoryAppId, type FactoryAppId } from '../../shared/navigation-shortcuts'
 import { listingForFactoryRelease, parseFactoryAppListing, sameFactoryListing, type FactoryApp, type FactoryAppListing,
   type FactoryListingSaveResult } from '../../shared/app-factory-catalog'
-import { currentFactoryLibraryIcon } from './icon-library'
+import { displayFactoryIcon } from './display-icon'
 
 export type { FactoryApp, FactoryAppListing } from '../../shared/app-factory-catalog'
 type FactoryAppInput = Omit<FactoryApp, 'id'> & { id: string }
@@ -96,7 +96,9 @@ export function setFactoryProfile(key: string | null, win: CatalogWindow = windo
 export function getFactoryCatalogVersion() { return revision }
 export function getFactoryProfile() { return profile }
 
-function manifest({ listed: _listed, ...app }: FactoryAppListing): FactoryApp { return app }
+function manifest({ listed: _listed, ...app }: FactoryAppListing): FactoryApp {
+  return { ...app, icon: displayFactoryIcon(app.icon) }
+}
 
 export function listFactoryApps(): FactoryApp[] { return [...listings.values()].filter(app => app.listed).map(manifest) }
 export function getFactoryIconAssignments(currentId?: string) {
@@ -104,7 +106,7 @@ export function getFactoryIconAssignments(currentId?: string) {
   let ownIcon: string | undefined
   for (const app of listings.values()) {
     if (app.id === currentId) ownIcon = app.icon
-    else otherIcons.add(currentFactoryLibraryIcon(app.icon))
+    else otherIcons.add(displayFactoryIcon(app.icon))
   }
   return { ownIcon, otherIcons }
 }

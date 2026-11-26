@@ -61,7 +61,7 @@ it('switches drafts and manages versions from anchored native menus while keepin
       return store.request(method,account,id,value)
     })
     await page.route('https://factory.test/',(route:any)=>route.fulfill({contentType:'text/html',body:`
-      <title>应用工厂</title><style>body{margin:0;--odyssey-font-ui:system-ui}
+      <title>创建新应用</title><style>body{margin:0;--odyssey-font-ui:system-ui}
       main{position:fixed;inset:20px 22% 36px 8%}#reference{position:absolute;right:16px;bottom:8px}</style>
       <body data-ds-dark-theme><main class="pI_x6G_centerCol"><section class="wSkVaW_root"></section></main>
       <aside id="reference"></aside></body>`}))
@@ -85,7 +85,7 @@ it('switches drafts and manages versions from anchored native menus while keepin
     if (evidence) await mkdir(evidence,{recursive:true})
 
     await projects.press('ArrowDown')
-    const newApp = projectMenu.getByRole('menuitem',{name:'新建应用'})
+    const newApp = projectMenu.getByRole('menuitem',{name:'创建新应用',exact:true})
     const newBoard = projectMenu.getByRole('menuitem',{name:'新建原型'})
     expect(await projectMenu.getByRole('menuitem',{name:'项目对话',exact:true}).count()).toBe(0)
     expect(await newApp.evaluate(focused)).toBe(true)

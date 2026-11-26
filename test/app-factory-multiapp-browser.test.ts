@@ -163,7 +163,7 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
       await page.locator('.af-publish-library button').nth(index).click()
       await page.getByRole('button',{name:'发布',exact:true}).press('Enter')
       await page.getByRole('button',{name:'打开应用',exact:true}).click()
-      await page.locator('header[data-workspace-app-view]').waitFor()
+      await page.getByRole('region',{name,exact:true}).locator('header[data-workspace-app-view]').waitFor()
       await home()
     }
     for (const [index,example] of examples.entries()){
@@ -173,7 +173,7 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     }
     const homeApps=()=>page.locator('button[data-home-app^="factory-app-"]').evaluateAll((nodes:HTMLElement[])=>nodes.map(n=>n.dataset.homeApp))
     expect(await homeApps()).toEqual(ids)
-    expect(await page.locator('button[data-home-app]').last().getAttribute('aria-label')).toBe('应用工厂')
+    expect(await page.locator('button[data-home-app]').last().getAttribute('aria-label')).toBe('创建新应用')
     await page.setViewportSize({width:435,height:730})
     const tray=page.locator('[data-home-app-shortcuts]')
     await expect.poll(()=>tray.locator('.home-app-page').count()).toBeGreaterThan(1)

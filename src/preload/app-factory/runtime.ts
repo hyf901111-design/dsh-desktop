@@ -19,7 +19,7 @@ export type AppFactoryVerificationPreview = {
 }
 
 export function openAppFactoryVerificationPreview(view:HTMLElement, html:string, initial:Record<string,string>):AppFactoryVerificationPreview {
-  if(!html || parseFactoryBundle(html))throw Error('独立操作验证适用于应用工厂生成的页面。')
+  if(!html || parseFactoryBundle(html))throw Error('独立操作验证适用于通过「创建新应用」生成的单页应用。')
   const doc=view.ownerDocument, host=doc.createElement('div')
   const {width,height}=view.getBoundingClientRect()
   host.setAttribute('aria-hidden','true')
