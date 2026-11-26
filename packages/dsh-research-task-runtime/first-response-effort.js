@@ -1,5 +1,6 @@
 import {allowTaskOpening,wantsTaskOpening} from './model-task-replies.js'
 import {clientModeTurn} from './client-mode-profile.js'
+import {latestAppTurn} from './app-factory-goal.js'
 
 // Keep analytical work at the selected model's normal depth. The short first
 // pass serves conversational questions and mechanical edits with a clear target.
@@ -14,9 +15,10 @@ export function registerFirstResponseEffort(ctx) {
     const config = await next()
     if (step !== 1 || config.provider?.startsWith('sherlock-home-')) return config
     const turn = clientModeTurn(agent?.session)
-    if (turn?.appFactory || turn?.factory?.operation === 'region') return config
+    if (latestAppTurn(agent?.session ?? {})?.source.kind==='goal' || turn?.factory?.operation === 'region') return config
     const staged = supportsTaskOpening && wantsTaskOpening(turn)
     if (staged) allowTaskOpening(turn)
+    if (turn?.appFactory && !staged) return config
     if (config.reasoningEffort !== undefined || !suggestFirstResponseEffort || !staged && !quickFirstStep(turn)) return config
     try {
       const info = await ctx.llm.resolveModelInfo(config.provider, config.model, signal)

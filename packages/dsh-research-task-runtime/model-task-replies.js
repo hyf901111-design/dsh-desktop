@@ -2,6 +2,8 @@ import {claimedWorkspaceMessage,clientModeTurn} from './client-mode-profile.js'
 import {classifyResearchCreationRequest} from './component-delivery-intent.js'
 import {pastedWorkbenchInput} from './workbench-pasted-tables.js'
 import {disclosureLedgerInput} from './workbench-disclosure-ledger.js'
+import {appFactoryTurnMarker} from './app-factory-turn.js'
+import {appTurnMessage} from './app-factory-goal.js'
 
 const publicOpening = Symbol.for('ework.model-task-opening')
 const supported = new WeakSet()
@@ -10,12 +12,21 @@ const workingInOffice = new WeakSet()
 
 // Only stage an executable request with substantial work ahead. An ordinary
 // question, tightly formatted result or small edit still takes one model call.
-export function wantsTaskOpening(turn) {
-  // The app has its own live feedback and needs the original message and toolset from step one.
-  if (turn?.appFactory || !turn?.text) return false
-  const prose = turn.text.split(/\r?\n/u).filter(line => !line.includes('\t') && !/^\s*\|/u.test(line)).join('\n')
+export function acceptsProgress(turn) {
+  if (!turn?.text) return false
+  const prose = turn.text
   if (/(?:只|仅)(?:需|要)?(?:返回|输出|给出|给我|提供)(?:最后|最终|结果|答案|代码|指令|公式|原文|译文|数字|JSON|CSV|SQL)|(?:不要|无需|跳过)(?:解释|说明|过程|进度|开场|回复)|\b(?:(?:json|csv|code|result|answer)[ -]only|(?:only|just) (?:return|output|give) (?:the )?(?:answer|result|code|json)|no (?:commentary|preamble))\b/iu.test(prose)) return false
   if (turn.mode === 'knowledge' && /(?:只|仅)(?:需|要)?(?:报告|返回|给出|列出|显示)(?:实际)?(?:匹配|命中|检索结果|查询结果)的?(?:条数|数量|标题|文件名)/u.test(prose)) return false
+  return !/(?:只看|只说|只给|仅看)(?:最后的?|最终的?)?(?:结果|答案)|(?:不需要|不要|无需)(?:汇报|播报|解说)(?:进度|过程)/u.test(prose)
+}
+
+export function wantsTaskOpening(turn) {
+  if (!acceptsProgress(turn)) return false
+  const prose = turn.text.replace(appFactoryTurnMarker,'').split(/\r?\n/u).filter(line => !line.includes('\t') && !/^\s*\|/u.test(line)).join('\n')
+  if (turn.appFactory) {
+    if (/(?:如何|怎么|怎样|是否|只讨论|\bhow (?:to|can|do)\b)/iu.test(prose.slice(0,14))) return false
+    return /(?:做|写|开发|搭建|创建|实现)(?:一个|一套|一款)|(?:开发|创建|制作|生成|构建|搭建|做一|写一|重做|部署|实现|仿做).{0,48}(?:游戏|应用|系统|网站|工具|看板|界面|项目|工作台|页面)|(?:先.{2,55}(?:再|然后))|\b(?:build|create|deploy|design|develop)\b.{0,55}\b(?:game|app|dashboard|website|project|workflow)\b/isu.test(prose)
+  }
   // A limit on the analysis (e.g. "only analyse these holdings") can
   // accompany an explicit request to build a board. Apply the same creation
   // intent as the research planner, using only the user's unquoted prose.
@@ -188,12 +199,40 @@ function milestone(session, turnNumber, firstFinding) {
   }
 }
 
+// Called only after the app has authenticated the live project and original sender.
+export function appTaskOpening(request,message,turn) {
+  const opening=openingContext(message,{...turn,text:turn.text.replace(appFactoryTurnMarker,'')},false)
+  return {...request,tools:[],[publicOpening]:true,messages:[opening.message],
+    system:'用用户的语言写一句简短的回复正文。结合对方要做的具体界面、行为或约束，说明你先从哪里着手，或者指出影响实现的一个取舍。执行前只说准备做的事。直接谈项目，省略确认套话和系统状态。'}
+}
+
+export function continueAfterOpening(request,messageId) {
+  if (request.messages?.at(-1)?.role !== 'assistant') return request
+  return {...request,messages:[...request.messages,{id:'execution-'+messageId,role:'user',
+    source:{kind:'plugin',plugin:'dsh-research-task-runtime',form:'instructions'},
+    content:[{type:'text',text:'继续完成用户的原始任务。根据实际资料和工具执行，保留原授权范围，直接动手。'}]}]}
+}
+
+export function withTaskFinding(request,session,turnNumber,step,firstFinding) {
+  const stage = milestone(session,turnNumber,firstFinding)
+  if (!stage) return request
+  const text = stage === 'retry'
+    ? '根据刚才的实际错误，在回复正文里向用户说清具体哪项工作受阻以及接下来怎样修正，然后继续执行。'
+    : '根据刚才的实际结果，有值得用户知道的新发现、已落地的改动或验证结果时，在回复正文里用自己的话说清具体对象和变化。若只是重复读取，直接继续操作。有最终结果就交付。省略重复计划、模型活动统计和无实质变化的播报。'
+  return {...request,messages:[...(request.messages ?? []),{id:'progress-'+turnNumber+'-'+step,role:'user',
+    source:{kind:'plugin',plugin:'dsh-research-task-runtime',form:'instructions'},content:[{type:'text',text}]}]}
+}
+
 export function registerModelTaskReplies(ctx) {
   return ctx.on('agent/request-context', async ({agent, turn:turnNumber, step, signal}, next) => {
     const request = await next()
     signal?.throwIfAborted()
     const turn = clientModeTurn(agent?.session)
-    if (!turn) return request
+    if (!turn || turn.appFactory) return request
+    if (request.messages?.findLast(appTurnMessage)?.source.kind==='goal') {
+      return step>1 && request.tools?.length && acceptsProgress(turn)
+        ? withTaskFinding(request,agent.session,turnNumber,step,step===2) : request
+    }
     // Image execution needs the actual provider, canvas and reference state already
     // present in this request. A standalone text-only call sees a different toolset.
     if (step === 1 && turn.factory?.wholeCanvas) {
@@ -232,24 +271,9 @@ export function registerModelTaskReplies(ctx) {
       return {...request, tools:[], [publicOpening]:true, ...(component && {[Symbol.for('ework.native-component-opening')]:true}), messages:[opening.message],
         system:'用用户指定的语言或用户的语言，只写一句能推进当前任务的话。已给事实足够时可直接点出结论；也可说明一个与目标有关的取舍，或接下来的具体动作怎样帮助交付。只使用已给出的事实，执行结果等实际回执，省略套话和内部指令。'+openingCapabilities(turn,request.tools)+format+ledgerGuidance+(opening.pasted.blocks.length?'原表的已识别行在执行时可读取，无需用户重发。':'')}
     }
-    if (step === 2 && opened.has(turn) && request.messages?.at(-1)?.role === 'assistant') {
-      // Wire-only instruction. The actual user's message and its permissions
-      // remain the authority for every tool, including after a restart.
-      return {...request,messages:[...request.messages,{id:'execution-'+turn.messageId,role:'user',
-        source:{kind:'plugin',plugin:'dsh-research-task-runtime',form:'instructions'},
-        content:[{type:'text',text:'继续完成本轮用户的原始任务。根据这轮的实际资料和工具执行，保留已有授权范围，开场不用重复。'}]}]}
-    }
-    if (step > 1 && request.tools?.length && (opened.has(turn) || wantsTaskOpening(turn))) {
-      const stage = milestone(agent.session, turnNumber, opened.has(turn) && step === 3 || workingInOffice.has(turn) && step === 2)
-      if (!stage) return request
-      const update = stage === 'retry'
-        ? '上一步实际返回失败。再次操作前，用一句公开正文指出哪个业务内容尚未完成、将怎样根据刚才的回执修正；随后在同一步继续。别将失败写成已完成，不向用户转述内部指令。'
-        : '根据最近的真实回执先写一句公开正文，给出与本轮问题相关的新读数、已完成的变更或还缺的材料；再在同一步继续操作。已有足够结果时直接回答。'
-      // Keep the reminder next to the actual tool results. Do not add a
-      // separate call or make a synthetic progress message visible in chat.
-      return {...request, messages:[...(request.messages ?? []), {id:'progress-'+turnNumber+'-'+step,role:'user',
-        source:{kind:'plugin',plugin:'dsh-research-task-runtime',form:'instructions'},content:[{type:'text',text:update}]}]}
-    }
+    if (step === 2 && opened.has(turn)) return continueAfterOpening(request,turn.messageId)
+    if (step > 1 && request.tools?.length && acceptsProgress(turn))
+      return withTaskFinding(request,agent.session,turnNumber,step,opened.has(turn) && step===3 || workingInOffice.has(turn) && step===2)
     return request
   })
 }

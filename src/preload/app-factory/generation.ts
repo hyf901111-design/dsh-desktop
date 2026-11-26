@@ -24,7 +24,7 @@ const phases = {
   testing: ['正在验证预览交互', 'Checking preview controls']
 } as const
 const formats = {build:['构建输出','Build output'], html:['HTML','HTML'], patch:['修改片段','Source change'], script:['工具脚本','Tool script']} as const
-export type FactoryGenerationUpdate = {phase:keyof typeof phases; kind?:keyof typeof formats; source?:string; modelUpdates?:number}
+export type FactoryGenerationUpdate = {phase:keyof typeof phases; kind?:keyof typeof formats; source?:string}
 export type FactoryGenerationTurn = {update(update:FactoryGenerationUpdate):void; end():void}
 
 export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, content:HTMLElement) {
@@ -40,8 +40,6 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   windowGrip.dataset.odysseyWindowMove = ''
   windowGrip.setAttribute('aria-hidden','true')
   const heading = el('h2','af-generation-title'), status = el('p','af-generation-status')
-  const timing = el('span','af-generation-timing')
-  timing.setAttribute('aria-live','off')
   const terminal = el('div','af-generation-terminal'), bar = el('div','af-generation-bar')
   const filename = el('span','af-generation-file'), codeView = el('pre','af-generation-scroll'), code = el('code','af-generation-code')
   const source = doc.createTextNode(''), caret = el('i','af-generation-caret')
@@ -54,26 +52,11 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   codeView.setAttribute('aria-live','off')
   caret.setAttribute('aria-hidden','true')
   code.append(source,caret); codeView.append(code); bar.append(filename); terminal.append(bar,codeView)
-  summary.append(glyph,heading,windowGrip,status,timing); body.append(summary,terminal); layer.insertAdjacentHTML('afterbegin',workspaceWelcomeDots); layer.append(body)
+  summary.append(glyph,heading,windowGrip,status); body.append(summary,terminal); layer.insertAdjacentHTML('afterbegin',workspaceWelcomeDots); layer.append(body)
   const locale = () => doc.documentElement.dataset.odysseyLocale === 'en' ? 1 : 0
-  type State = {editing:boolean; phase:keyof typeof phases; kind?:keyof typeof formats; source:string; running:boolean; startedAt:number; updatedAt:number; modelUpdates:number}
+  type State = {editing:boolean; phase:keyof typeof phases; kind?:keyof typeof formats; source:string; running:boolean}
   const turns = new Set<State>()
-  let shown:State|undefined, frame=0, clock:number|undefined
-  function renderTiming() {
-    if (!shown) return
-    const en=locale()===1, now=Date.now()
-    const since=(start:number)=>{
-      const seconds=Math.max(0,Math.floor((now-start)/1000))
-      return seconds<60?(en?seconds+'s':seconds+' 秒'):(en?Math.floor(seconds/60)+'m '+seconds%60+'s':Math.floor(seconds/60)+' 分 '+seconds%60+' 秒')
-    }
-    const facts:string[]=[]
-    if (now-shown.startedAt>=10000) facts.push(en?'Elapsed '+since(shown.startedAt):'已用时 '+since(shown.startedAt))
-    if (shown.phase==='thinking' && shown.modelUpdates>0) facts.push(en?shown.modelUpdates+' model update'+(shown.modelUpdates===1?'':'s')+' received':'已收到 '+shown.modelUpdates+' 次模型更新')
-    if (now-shown.updatedAt>=15000) facts.push(en?'Last update '+since(shown.updatedAt)+' ago':'上次更新距今 '+since(shown.updatedAt))
-    const value=facts.join(' · ')
-    timing.hidden=!value
-    if (timing.textContent!==value) timing.textContent=value
-  }
+  let shown:State|undefined, frame=0
   function followSource() {
     if (!frame && !terminal.hidden) frame = win.requestAnimationFrame(() => { frame=0; codeView.scrollTop=codeView.scrollHeight })
   }
@@ -87,7 +70,6 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
     if (!next) {
       resize.disconnect()
       if (frame) win.cancelAnimationFrame(frame)
-      win.clearInterval(clock); clock=undefined
       frame = 0; shown = undefined; source.data = ''
       layer.remove()
       header.inert = false; content.inert = false; content.removeAttribute('aria-busy'); delete root.dataset.generating
@@ -118,8 +100,6 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
       followSource()
     }
     shown = next
-    renderTiming()
-    clock ??= win.setInterval(renderTiming,1000)
   }
 
   // Inert takes keyboard focus and the embedded preview out of the tab order.
@@ -127,14 +107,11 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   for (const name of ['dragover','drop','contextmenu']) layer.addEventListener(name,e=>{e.preventDefault();e.stopPropagation()})
   return {
     begin(editing:boolean):FactoryGenerationTurn {
-      const start=Date.now()
-      const turn:State = {editing,phase:'preparing',source:'',running:false,startedAt:start,updatedAt:start,modelUpdates:0}
+      const turn:State = {editing,phase:'preparing',source:'',running:false}
       turns.add(turn); render()
       return {
         update(update) {
           if (!turns.has(turn) || !Object.hasOwn(phases,update.phase)) return
-          turn.updatedAt=Date.now()
-          turn.modelUpdates=typeof update.modelUpdates==='number'&&Number.isSafeInteger(update.modelUpdates)&&update.modelUpdates>0?update.modelUpdates:0
           turn.phase = update.phase
           if (update.phase === 'continuing') { turn.kind=undefined; turn.source='' }
           if (update.phase !== 'waiting' && update.phase !== 'preparing') turn.running = true

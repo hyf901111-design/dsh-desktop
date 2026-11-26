@@ -50,15 +50,19 @@ export function consecutiveEmptyGoalRounds(events, goal, limit, pendingErrorTurn
 
 const marker = '/* sherlock:goal-empty-output:v1 */'
 const before = 'const content = renderGoalRoundPrompt(goal, round);'
+const previousBlockMessage = '连续 3 个自动轮次没有返回可见回复或调用工具，已停止自动重试。可检查应用与模型后继续此目标。'
+const blockMessage = '这项目标未取得新的执行结果，自动重试已停止。可以从已保存的位置继续。'
+const progressGuidance = 'When there is a concrete new finding, saved change or verification result, describe it in your own words in the public reply and keep working. Keep internal round, response and activity counts out of the conversation unless the user requests them. Honor requested output formats.'
 const after = `const emptyRounds = consecutiveEmptyGoalRounds(agent.session.events, goal, 3);
 		if (emptyRounds >= 3) {
 			ctx.goals.block(agent, goalRef(goal), {
 				code: "no-model-output",
-				message: "连续 3 个自动轮次没有返回可见回复或调用工具，已停止自动重试。可检查应用与模型后继续此目标。"
+				message: "${blockMessage}"
 			});
 			return;
 		}
 		` + before + `
+		content[0].text += "\\n${progressGuidance}";
 		if (emptyRounds > 0) content[0].text += "\\nThe last automatic round produced no visible reply or tool action. Use an available tool for the next authorized step, or report a concrete result or blocker in the conversation.";
 `
 const errorBefore = `ctx.on("agent/error", ({ agent }) => {
@@ -87,7 +91,9 @@ function once(source, original, replacement) {
 
 export function stripGoalRoundOutput(source) {
   if (!source.includes(marker)) return source
-  return once(once(once(source, binding, ''), after, before), errorAfter, errorBefore)
+  const installed = source.includes(previousBlockMessage)
+    ? after.replace(blockMessage,previousBlockMessage).replace(`\t\tcontent[0].text += "\\n${progressGuidance}";\n`, '') : after
+  return once(once(once(source, binding, ''), installed, before), errorAfter, errorBefore)
 }
 
 export function withGoalRoundOutput(source) {

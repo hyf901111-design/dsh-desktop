@@ -150,11 +150,11 @@ it('requests a substantive progress paragraph after a real result and a period o
   session.events.push({type:'tool/result',time:now,data:{}})
   const next = await run()
   expect(next.messages.at(-1).source.kind).toEqual('plugin')
-  expect(next.messages.at(-1).content[0].text).toContain('真实回执')
+  expect(next.messages.at(-1).content[0].text).toContain('刚才的实际结果')
   expect(next.tools).toBe(request.tools)
   session.events.push({type:'tool/result',time:now,data:{message:{content:[{type:'tool-result',isError:true,content:[{type:'text',text:'Error: 列键或数值列声明无效。'}]}]}}})
   const retry = await run()
-  expect(retry.messages.at(-1).content[0].text).toContain('上一步实际返回失败')
+  expect(retry.messages.at(-1).content[0].text).toContain('刚才的实际错误')
   expect(retry.messages.at(-1).content[0].text).not.toContain('列键或数值列声明无效')
   const strict = turn(curveReview+'只返回最终结果。')
   strict.events.unshift(session.events[0])
@@ -164,10 +164,12 @@ it('requests a substantive progress paragraph after a real result and a period o
   expect(await run()).toBe(request)
 })
 
-it('starts a marked app task with its original model effort, messages and tools in the first call',async()=>{
+it('leaves the first public app reply to the authenticated project handler',async()=>{
   const marked=turn('先检查来源，再创建一个带明细和比较的研究看板应用。\n<odyssey-app-turn id="12345678-1234-1234-1234-123456789abc"/>','conversation')
   expect(clientModeTurn(marked).appFactory).toBe(true)
-  expect(wantsTaskOpening(clientModeTurn(marked))).toBe(false)
+  expect(wantsTaskOpening(clientModeTurn(marked))).toBe(true)
+  expect(wantsTaskOpening({appFactory:true,text:'把保存按钮改名为完成'})).toBe(false)
+  expect(wantsTaskOpening({appFactory:true,text:'创建一个键盘游戏。只返回代码'})).toBe(false)
   let choose,context
   registerFirstResponseEffort({on:(_key,hook)=>{choose=hook}})
   registerModelTaskReplies({on:(_key,hook)=>{context=hook}})

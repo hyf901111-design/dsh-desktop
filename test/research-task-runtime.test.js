@@ -3551,6 +3551,7 @@ it('reports real tool and output activity without copying code, arguments or rea
  expect(updates[0].lastActivityAt).toBe(0)
  const progress=updates.at(-1);expect(progress.outputChars).toBeGreaterThan(0);expect(progress.events.some(e=>e.tool==='查询金融数据')).toBe(true)
  expect(JSON.stringify(updates)).not.toMatch(/PRIVATE_REASONING|PRIVATE_TOKEN|PRIVATE_RAW_HTML/)
+ expect(progress.events.filter(e=>e.type==='assistant-delta')).toEqual([])
  result.resolve({stopReason:'completed',output:[{type:'text',text:'{"version":1,"type":"markdown","title":"结果","content":"已完成"}'}]})
  await pending;await executor.dispose()
 })

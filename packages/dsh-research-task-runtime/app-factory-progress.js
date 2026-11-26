@@ -9,9 +9,9 @@ const operationPhase = {
 // model reasoning, ordinary replies, patch search strings and input assets stay off this channel.
 export function factoryGenerationProgress(send) {
   const calls = new Map()
-  let timer, latest, previous, continuing=false, reasoningUpdates=0, lastReported=0
+  let timer, latest, previous, continuing=false
   function publish(value) {
-    if (value.phase === previous?.phase && value.source === previous.source && value.kind === previous.kind && value.modelUpdates === previous.modelUpdates) return
+    if (value.phase === previous?.phase && value.source === previous.source && value.kind === previous.kind) return
     previous = value
     send(value)
   }
@@ -36,12 +36,7 @@ export function factoryGenerationProgress(send) {
   function reset() { clearTimeout(timer); timer = latest = undefined; calls.clear() }
   function chunk(value) {
     if (value?.type === 'reasoning-delta' && value.text) {
-      reasoningUpdates++
-      const now=Date.now()
-      if (reasoningUpdates===1 || now-lastReported>=2000) {
-        lastReported=now
-        publish({phase:continuing?'continuing':'thinking',modelUpdates:reasoningUpdates})
-      }
+      phase(continuing?'continuing':'thinking')
       return
     }
     if (['text-delta','tool-call-delta','block-end'].includes(value?.type) && value.block?.type !== 'reasoning') continuing=false
@@ -67,5 +62,5 @@ export function factoryGenerationProgress(send) {
       timer ??= setTimeout(flush,80)
     }
   }
-  return { chunk, phase, start(recovering=false) { reset(); reasoningUpdates=0; lastReported=0; continuing=recovering; phase(continuing?'continuing':'model') }, operation(op) { flush(); phase(operationPhase[op] ?? 'tool') }, dispose:reset }
+  return { chunk, phase, start(recovering=false) { reset(); continuing=recovering; phase(continuing?'continuing':'model') }, operation(op) { flush(); phase(operationPhase[op] ?? 'tool') }, dispose:reset }
 }
