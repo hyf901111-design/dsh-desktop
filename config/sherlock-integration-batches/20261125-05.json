@@ -11,20 +11,20 @@
         "schemaVersion": 1,
         "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "e135c8cf2ff913fd7a5db52f83b293b83c31a195",
-        "tipCommit": "1dab205a5ef30e30a56400a9a17e922d509f1971",
+        "baseCommit": "1dab205a5ef30e30a56400a9a17e922d509f1971",
+        "tipCommit": "26a5f113bb971463ba2ba5321cd086c76ba6cb1e",
         "commits": [
           {
-            "commit": "1dab205a5ef30e30a56400a9a17e922d509f1971",
+            "commit": "26a5f113bb971463ba2ba5321cd086c76ba6cb1e",
             "parents": [
-              "e135c8cf2ff913fd7a5db52f83b293b83c31a195"
+              "1dab205a5ef30e30a56400a9a17e922d509f1971"
             ],
-            "subject": "按预览标记精确更新控件文案并保留其他提示"
+            "subject": "在保存时限定预览标记改名的范围并校验通用编辑"
           }
         ],
         "files": [
           {
-            "status": "A",
+            "status": "M",
             "path": "packages/dsh-research-task-runtime/app-factory-mark-source.js"
           },
           {
@@ -34,10 +34,6 @@
           {
             "status": "M",
             "path": "test/app-factory-agent.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-preview-mark-composer-browser.test.js"
           }
         ],
         "checks": [
@@ -53,8 +49,8 @@
             ],
             "outcome": "passed",
             "summary": "单页标记源码的精确替换、重复编辑和真实配置。",
-            "verifiedCommit": "1dab205a5ef30e30a56400a9a17e922d509f1971",
-            "completedAt": "2026-11-26T10:51:27.464108Z",
+            "verifiedCommit": "26a5f113bb971463ba2ba5321cd086c76ba6cb1e",
+            "completedAt": "2026-11-26T11:15:21.917459Z",
             "timeoutMs": 240000
           },
           {
@@ -69,8 +65,8 @@
             ],
             "outcome": "passed",
             "summary": "点选同名元素、输入框引用、部署页面标记编辑。",
-            "verifiedCommit": "1dab205a5ef30e30a56400a9a17e922d509f1971",
-            "completedAt": "2026-11-26T10:51:35.678724Z",
+            "verifiedCommit": "26a5f113bb971463ba2ba5321cd086c76ba6cb1e",
+            "completedAt": "2026-11-26T11:15:29.284497Z",
             "timeoutMs": 240000
           },
           {
@@ -81,14 +77,14 @@
             ],
             "outcome": "passed",
             "summary": "类型检查通过。",
-            "verifiedCommit": "1dab205a5ef30e30a56400a9a17e922d509f1971",
-            "completedAt": "2026-11-26T10:51:48.446338Z",
+            "verifiedCommit": "26a5f113bb971463ba2ba5321cd086c76ba6cb1e",
+            "completedAt": "2026-11-26T11:15:40.996439Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器点选两个同名按钮中的一个，经右侧原生引用修改对应元素并重新打开。运行时验证复选框关联文字、图标子节点、同名按钮及脚本中的成功与空状态提示，未引用部分逐字节一致。"
+          "summary": "真实模型两次提出跨标记修改，复现了同时改写按钮、筛选项、成功提示与空状态。用 TEST 里保留的实际调用形式分别通过整页 save 与 patch 验证引用范围，保留逐字节一致的周边代码，另有布局需求仍可分步保存。"
         },
         "acceptanceCriteria": [
           "进入工厂立即新建并选中新应用会话，首条消息前原生工作区可选，首条消息复用同一会话。",
@@ -107,57 +103,13 @@
           "原型和预览的选中底板连续滑动，快速反向时保持当前位置。",
           "生成后操作验证保护作者的真实业务数据。",
           "套餐 DeepSeek Flash 在有待生成的首份应用源码时可直接使用 32768 输出预算，已保存后的普通步骤恢复默认，用户显式设置优先。",
-          "原生预览中的静态控件文案按用户提交的点或框的 DOM 位置精确修改；重复文字、原脚本和其他提示保留原样。"
+          "原生预览中的静态控件文案按用户提交的点或框的 DOM 位置精确修改；重复文字、原脚本和其他提示保留原样。",
+          "通用 patch 和全页 save 涉及标记改名时，仅写入标记控件文案；另有布局或功能需求可通过对应标记单独保存。"
         ],
         "risks": [
           "单次服务仍有输出限制。接续仍无草稿进展时停止，允许用户调整请求。"
         ],
-        "generatedAt": "2026-11-26T10:51:48.446382Z"
-      },
-      "merged": {
-        "mergeCommit": "126cbc204d9bccfe3045a5155a0ad2d2324a1aa3",
-        "verificationCommit": "126cbc204d9bccfe3045a5155a0ad2d2324a1aa3",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "126cbc204d9bccfe3045a5155a0ad2d2324a1aa3",
-            "completedAt": "2026-11-26T10:51:55.346Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "126cbc204d9bccfe3045a5155a0ad2d2324a1aa3",
-            "completedAt": "2026-11-26T10:51:55.346Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-26T10:51:55.346Z"
+        "generatedAt": "2026-11-26T11:15:40.996477Z"
       }
     }
   ],
