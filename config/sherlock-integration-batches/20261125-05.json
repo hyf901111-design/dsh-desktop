@@ -11,71 +11,22 @@
         "schemaVersion": 1,
         "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "cc03a2129cd360d222c9dbaac70e381ae74d2491",
-        "tipCommit": "55afe8d7e2a6c668f3cfb0c2e2cf90014c17e5b1",
+        "baseCommit": "55afe8d7e2a6c668f3cfb0c2e2cf90014c17e5b1",
+        "tipCommit": "e818ada09ea7447de2037d68a65016f5b4e8562e",
         "commits": [
           {
-            "commit": "b75ee6ba7b5f42d43bbd53249db3edd3c13a55e3",
+            "commit": "d3d35fe906fcdacc7324e2ed8ab1e57aefad0511",
             "parents": [
-              "cc03a2129cd360d222c9dbaac70e381ae74d2491"
+              "55afe8d7e2a6c668f3cfb0c2e2cf90014c17e5b1"
             ],
-            "subject": "为中央工作区欢迎页加入渐隐波动点阵"
+            "subject": "将应用图标交给独立生图服务并自动提取透明剪影"
           },
           {
-            "commit": "861a039ed9ef7134ec5f22bd00466c1fdd613072",
+            "commit": "e818ada09ea7447de2037d68a65016f5b4e8562e",
             "parents": [
-              "b75ee6ba7b5f42d43bbd53249db3edd3c13a55e3"
+              "d3d35fe906fcdacc7324e2ed8ab1e57aefad0511"
             ],
-            "subject": "让应用生成等待与构建日志顶栏的空白区域可拖动窗口"
-          },
-          {
-            "commit": "f09780c44a9c2d07d7b18bc22057530affd3a718",
-            "parents": [
-              "861a039ed9ef7134ec5f22bd00466c1fdd613072"
-            ],
-            "subject": "进入应用工厂时在当前工作区新建并选中应用会话"
-          },
-          {
-            "commit": "38f0962f728498526b1ef68d82bab14b4c5260fa",
-            "parents": [
-              "f09780c44a9c2d07d7b18bc22057530affd3a718"
-            ],
-            "subject": "修复首页应用翻页后长名称提示被裁切"
-          },
-          {
-            "commit": "ca41cafc47b76f5b28b0f5574e8688f9949e9e11",
-            "parents": [
-              "38f0962f728498526b1ef68d82bab14b4c5260fa"
-            ],
-            "subject": "让应用图标沿用会话模型并恢复被截断的生成结果"
-          },
-          {
-            "commit": "e0429bef8c1f75646acf1799e6318cfc666f4afb",
-            "parents": [
-              "ca41cafc47b76f5b28b0f5574e8688f9949e9e11"
-            ],
-            "subject": "在应用工厂首次发送前显示原生工作区选择栏并保留输入草稿"
-          },
-          {
-            "commit": "2c6706bd9db939880d1c924da8d708e1ad337f8a",
-            "parents": [
-              "e0429bef8c1f75646acf1799e6318cfc666f4afb"
-            ],
-            "subject": "部署 GitHub 原项目时采用对话指定的应用名称"
-          },
-          {
-            "commit": "ef3f5a70e9f35967333b7f9a73c9f56760b3138f",
-            "parents": [
-              "2c6706bd9db939880d1c924da8d708e1ad337f8a"
-            ],
-            "subject": "验证图标生成取消和原生对话补丁的实际装配顺序"
-          },
-          {
-            "commit": "55afe8d7e2a6c668f3cfb0c2e2cf90014c17e5b1",
-            "parents": [
-              "ef3f5a70e9f35967333b7f9a73c9f56760b3138f"
-            ],
-            "subject": "为推理模型生成赛车等图标保留足够的绘制额度"
+            "subject": "移除应用工厂欢迎页的顶栏分割线并统一背景"
           }
         ],
         "files": [
@@ -89,31 +40,7 @@
           },
           {
             "status": "M",
-            "path": "packages/presentation-editor/build.mjs"
-          },
-          {
-            "status": "M",
-            "path": "packages/presentation-editor/overlay/App.vue"
-          },
-          {
-            "status": "M",
-            "path": "packages/presentation-editor/overlay/odyssey.css"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/browser-app-native.mjs"
-          },
-          {
-            "status": "A",
-            "path": "scripts/lib/factory-workspace-draft.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/resident-conversation-client.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/resident-conversations.mjs"
+            "path": "packages/dsh-research-task-runtime/index.js"
           },
           {
             "status": "M",
@@ -121,67 +48,7 @@
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/generation.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/generation.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/publish-dialog.ts"
-          },
-          {
-            "status": "M",
             "path": "src/preload/app-factory/workspace.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/workspace.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/browser/style.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/browser/view.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/floating-surfaces.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/home-app-shortcuts.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/home-app-shortcuts.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/index.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/navigation-shortcuts.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/spreadsheet/view.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/workspace-welcome.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/shared/workspace-empty.css"
-          },
-          {
-            "status": "A",
-            "path": "src/shared/workspace-welcome-dots.css"
           },
           {
             "status": "M",
@@ -189,51 +56,7 @@
           },
           {
             "status": "M",
-            "path": "test/app-factory-generation-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-publish-dialog.test.ts"
-          },
-          {
-            "status": "M",
             "path": "test/app-factory-theme-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-workspace-browser.test.ts"
-          },
-          {
-            "status": "A",
-            "path": "test/app-factory-workspace-picker-browser.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/browser-app-native.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/browser-app-rendered.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/figma-home-entry-spacing.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/home-app-pagination-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/resident-conversations.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/turn-client-mode.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/workspace-empty-layout-browser.test.js"
           }
         ],
         "checks": [
@@ -253,12 +76,13 @@
               "test/app-factory-generation-browser.test.ts",
               "test/panel-toggle-drag-region.test.js",
               "test/app-factory-publish-dialog.test.ts",
-              "test/turn-client-mode.test.js"
+              "test/turn-client-mode.test.js",
+              "test/hosted-ark-runtime.test.js"
             ],
             "outcome": "passed",
             "summary": "验证首页提示的可见范围、图标生成状态、发布管理与生成中窗口拖动。",
-            "verifiedCommit": "55afe8d7e2a6c668f3cfb0c2e2cf90014c17e5b1",
-            "completedAt": "2026-11-26T05:37:17.682023Z",
+            "verifiedCommit": "e818ada09ea7447de2037d68a65016f5b4e8562e",
+            "completedAt": "2026-11-26T06:27:05.580872Z",
             "timeoutMs": 240000
           },
           {
@@ -278,8 +102,8 @@
             ],
             "outcome": "passed",
             "summary": "验证新应用会话创建与恢复、原生工作区选择和跨应用欢迎页动效。",
-            "verifiedCommit": "55afe8d7e2a6c668f3cfb0c2e2cf90014c17e5b1",
-            "completedAt": "2026-11-26T05:37:30.356422Z",
+            "verifiedCommit": "e818ada09ea7447de2037d68a65016f5b4e8562e",
+            "completedAt": "2026-11-26T06:27:17.340103Z",
             "timeoutMs": 240000
           },
           {
@@ -290,70 +114,25 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过。",
-            "verifiedCommit": "55afe8d7e2a6c668f3cfb0c2e2cf90014c17e5b1",
-            "completedAt": "2026-11-26T05:37:44.158950Z",
+            "verifiedCommit": "e818ada09ea7447de2037d68a65016f5b4e8562e",
+            "completedAt": "2026-11-26T06:27:30.483850Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 在翻页和窗宽变化后验证了长名称气泡的完整可见性。原生工作区测试覆盖会话、输入和菜单。已在日常账户套餐模型上复现赛车游戏图标失败。"
+          "summary": "Chromium 在翻页和窗宽变化后验证了长名称气泡的完整可见性。原生工作区测试覆盖会话、输入和菜单。已在日常账户中定位到文字模型的思考耗尽预算。图标生成已通过独立生图、透明剪影、取消和真实深浅色欢迎页回归。"
         },
         "acceptanceCriteria": [
           "进入工厂立即新建并选中新应用会话，首条消息前原生工作区可选，首条消息复用同一会话。",
-          "工作区欢迎背景渐隐循环波动，生成中的顶栏可以拖动整个窗口。",
-          "首页快捷入口的长名称完整可见，应用图标使用会话模型生成并可以保存。",
+          "工作区欢迎背景渐隐循环波动，应用工厂欢迎顶栏与内容同色且无分割线，生成中的顶栏可拖动窗口。",
+          "首页快捷入口的长名称完整可见，应用管理通过独立套餐生图服务生成并保存透明主题图标。",
           "已发布的 Folio 使用其源仓库构建，可在日常账户中打开、驾驶、查看地图并恢复原会话。"
         ],
         "risks": [
           "原仓库商用在线服务器的功能需其外部服务可用。"
         ],
-        "generatedAt": "2026-11-26T05:37:44.158988Z"
-      },
-      "merged": {
-        "mergeCommit": "c7aac04f8e2d45aa623a06b21514c0c4ba516036",
-        "verificationCommit": "c7aac04f8e2d45aa623a06b21514c0c4ba516036",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "c7aac04f8e2d45aa623a06b21514c0c4ba516036",
-            "completedAt": "2026-11-26T05:37:51.226Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "c7aac04f8e2d45aa623a06b21514c0c4ba516036",
-            "completedAt": "2026-11-26T05:37:51.226Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-26T05:37:51.226Z"
+        "generatedAt": "2026-11-26T06:27:30.483886Z"
       }
     }
   ],
