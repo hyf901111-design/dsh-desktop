@@ -1,3 +1,4 @@
+import { availableChatOutput } from '../../packages/dsh-research-task-runtime/chat-output-budget.js'
 import { authenticate } from '../accounts/auth.js'
 import { Buffer } from 'node:buffer'
 import { AiQuotaError, AiQuotaLedger } from '../accounts/ai-quota.js'
@@ -45,6 +46,16 @@ async function readBounded(message, maxBytes, signal) {
   } finally { signal.removeEventListener('abort', cancel); cancel() }
 }
 
+async function isChatContextRejection(response) {
+  // Return a stable error to the agent loop without exposing upstream request data.
+  try {
+    const bytes = await readBounded(response, 8192, AbortSignal.timeout(3000))
+    const { error } = JSON.parse(bytes.toString('utf8'))
+    const detail = [error?.code, error?.type, error?.message].filter(value => typeof value === 'string').join(' ')
+    return /context[_ -](?:window|length)[_ -]exceeded|maximum context length|(?:input|prompt|request).{0,100}exceeds?.{0,40}context (?:length|window)/i.test(detail)
+  } catch { return false }
+}
+
 async function readJson(message, maxBytes) {
   if (!message.headers.get('content-type')?.toLowerCase().startsWith('application/json')) throw Error('content-type')
   const body = await readBounded(message, maxBytes, AbortSignal.timeout(10000))
@@ -85,13 +96,12 @@ function chatInput(input) {
   if (!object(input) || !modelMap.has(input.model) || input.stream !== true ||
     !Array.isArray(input.messages) || !input.messages.length || input.messages.length > 512) throw Error('input')
   const model = modelMap.get(input.model)
-  const max = input.max_completion_tokens ?? input.max_tokens ?? 8192
+  const max = input.max_completion_tokens ?? input.max_tokens ?? model.maxOutputTokens
   if (!validCount(max) || max === 0) throw Error('max_tokens')
   let imageCount = 0
   let encodedImageBytes = 0
   const out = {
     model: model.id, stream: true, stream_options: { include_usage: true },
-    max_tokens: Math.min(max, 32768),
     // Preserve multi-turn tool calls and inline images. The gateway never fetches caller URLs.
     messages: input.messages.map(msg => {
       if (!object(msg) || !['system', 'developer', 'user', 'assistant', 'tool'].includes(msg.role)) throw Error('role')
@@ -144,13 +154,28 @@ function chatInput(input) {
     })
     if (out.tools.length) out.tool_choice = 'auto'
   }
-  const wire = JSON.stringify(out)
-  const textBytes = encoder.encode(wire).length - encodedImageBytes
+  const requested = Math.min(max, model.maxOutputTokens)
+  // Serialize images and history once. The final token count is available after quota admission.
+  const wirePrefix = JSON.stringify(out).slice(0, -1) + ',"max_tokens":'
+  const suffixLength = String(requested).length + 1
+  const textBytes = Buffer.byteLength(wirePrefix, 'utf8') - encodedImageBytes + suffixLength
   if (textBytes > 2_000_000) throw Error('limit')
-  // Base64 bytes are transport overhead. Reserve image tokens separately and settle from provider usage.
+  // Allow for chat framing, tools and vision without counting base64 as model input.
   const imageTokens = imageCount * (model.id.startsWith('doubao-') ? 5120 : 32768)
-  const inputBound = Math.min(model.contextWindow, textBytes + imageTokens + 4096 + out.messages.length * 24)
-  return { wire, amountUnits: (inputBound + out.max_tokens) * model.unitsPerToken,
+  const overhead = imageTokens + 4096 + out.messages.length * 24
+  const textChars = wirePrefix.length - encodedImageBytes + suffixLength
+  const maxOutput = availableChatOutput(model.contextWindow, requested, textBytes, textChars, out.messages.length, imageTokens)
+  // Billing uses a separate worst-case byte bound. A completed call can never consume
+  // more than the combined context window, even when its exact tokenization is unknown.
+  const inputBound = Math.min(model.contextWindow, textBytes + overhead)
+  const contextUnits = model.contextWindow * model.unitsPerToken
+  return {
+    amountUnits: Math.min(contextUnits, (inputBound + maxOutput) * model.unitsPerToken),
+    minimumUnits: Math.min(contextUnits, (inputBound + 1) * model.unitsPerToken),
+    wireForUnits(heldUnits) {
+      const affordable = heldUnits >= contextUnits ? maxOutput : Math.floor(heldUnits / model.unitsPerToken) - inputBound
+      return wirePrefix + Math.min(maxOutput, affordable) + '}'
+    },
     billed: usage => (usage.prompt_tokens + usage.completion_tokens) * model.unitsPerToken }
 }
 
@@ -332,7 +357,7 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
       catch { return fail('INVALID_REQUEST', 400, '方舟请求参数无效或超出大小限制。') }
       const key = { userId: user.id, requestId }
       stage = 'reserve'
-      const { duplicate } = await ledger.reserve({ ...key, amountUnits: input.amountUnits })
+      const { duplicate, heldUnits } = await ledger.reserve({ ...key, amountUnits: input.amountUnits, minimumUnits: input.minimumUnits })
       if (duplicate) return requestFailure('HOSTED_AI_DUPLICATE', 409, '请求已受理，请勿重复提交。')
       const settle = actualUnits => {
         stage = 'settle'
@@ -349,13 +374,15 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
         headers: speech ? { 'content-type': 'application/json', 'X-Api-Key': env.ARK_AGENT_PLAN_KEY,
           'X-Api-Resource-Id': speechProfile.resource, 'X-Api-Request-Id': crypto.randomUUID(), 'X-Control-Require-Usage-Tokens-Return': '*'
         } : { 'content-type': 'application/json', authorization: 'Bearer ' + env.ARK_AGENT_PLAN_KEY },
-        body: input.wire
+        body: input.wireForUnits ? input.wireForUnits(heldUnits) : input.wire
       })
       if (!response.ok) {
         diagnostic('HOSTED_AI_UPSTREAM', { upstreamStatus: response.status })
-        await response.body?.cancel()
+        const contextExceeded = !image && !speech && [400, 422].includes(response.status) && await isChatContextRejection(response)
+        if (!response.body?.locked) await response.body?.cancel()
         // On a definitive validation/auth/rate-limit rejection no generation occurred.
         if ([400, 401, 403, 404, 422, 429].includes(response.status)) await settle(0)
+        if (contextExceeded) return requestFailure('CONTEXT_WINDOW_EXCEEDED', 400, '当前对话已达到模型的上下文上限。')
         return requestFailure('HOSTED_AI_UPSTREAM', response.status === 429 ? 429 : 502, '方舟暂时未能完成请求。')
       }
       if (speech) {

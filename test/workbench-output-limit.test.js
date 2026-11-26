@@ -43,7 +43,7 @@ const limited = [{ type: 'tool-call-delta', index: 0, id: 'unfinished', name: cr
 const notices = events => events.filter(e => e.type === 'user/message' && e.data.source?.plugin === 'sherlock-workbench-output-limit')
 
 async function run(generate, { prompt = '请建立一个显示披露数据的工作台', mode = 'research', onEvent, preparePrompt,
-  agentOptions = {provider:'fixture',model:'selected',maxTokens:16384} } = {}) {
+  agentOptions = {provider:'fixture',model:'selected',maxTokens:16384}, adapterMaxTokens = 16384 } = {}) {
   const ctx = new Context(), requests = [], calls = [], errors = []
   try {
     new SessionStore(ctx); new AgentRegistry(ctx); new LlmRuntime(ctx); new SystemPrompt(ctx, {})
@@ -56,7 +56,7 @@ async function run(generate, { prompt = '请建立一个显示披露数据的工
     }))
     registerWorkbenchExecutionPolicy(ctx)
     class Adapter extends LlmAdapter {
-      async resolveModel(provider, id) { return { provider, id, name: id, defaultMaxTokens: 16384 } }
+      async resolveModel(provider, id) { return { provider, id, name: id, ...(adapterMaxTokens ? { defaultMaxTokens: adapterMaxTokens } : {}) } }
       async *stream(request) {
         requests.push(request)
         if (requests.length > 9) throw Error('Unexpected extra request')
@@ -194,15 +194,15 @@ it('stops after an unproductive app retry and never recovers cancelled or publis
   expect(applied).toEqual([])
 })
 
-it.each(['deepseek-v4.1-flash','kimi-k3.1-pro'])('gives the first hosted %s draft and its recovery room, then restores the default and respects user limits',async(model)=>{
-  const options={prompt:'创建游戏',mode:'conversation',preparePrompt:factoryPrompt([])}
+it.each(['deepseek-v4.1-flash','kimi-k3.1-pro','glm-5.3'])('uses the hosted %s adapter budget for the first draft, recovery and final reply and honors explicit caps',async(model)=>{
+  const options={prompt:'创建游戏',mode:'conversation',preparePrompt:factoryPrompt([]),adapterMaxTokens:null}
   const route={provider:'ework-ark',model}
   const generate=n=>[cappedDraft,call('save','app_factory',{op:'save',html:'<html>可玩草稿</html>'}),text('已保存')][n-1]
   const recovered=await run(generate,{...options,agentOptions:route})
   expect(recovered.end.kind).toBe('completed')
-  expect(recovered.requests.map(r=>r.maxTokens)).toEqual([32768,32768,16384])
+  expect(recovered.requests.map(r=>r.maxTokens)).toEqual([undefined,undefined,undefined])
   const headers=recovered.events.filter(e=>e.type==='request/header').map(e=>e.data.header)
-  expect(headers.find(h=>h.config.maxTokens===32768)?.adapterDefaults?.maxTokens).toBe(true)
+  expect(headers.every(h=>h.config.maxTokens===undefined)).toBe(true)
   const explicit=await run(generate,{...options,agentOptions:{...route,maxTokens:2048}})
   expect(explicit.requests.map(r=>r.maxTokens)).toEqual([2048,2048,2048])
 })

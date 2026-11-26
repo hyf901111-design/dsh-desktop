@@ -17,6 +17,7 @@ const redirectUrl = 'https://ark-acg-cn-beijing.tos-cn-beijing.volces.com/redire
 const retryUrl = 'https://ark-acg-cn-beijing.tos-cn-beijing.volces.com/retry.png?signature=fixture'
 const truncatedUrl = 'https://ark-acg-cn-beijing.tos-cn-beijing.volces.com/truncated.png?signature=fixture'
 let calls = 0, memoryCalls = 0, downloads = 0
+const chatWires = []
 let retryDownloads = 0
 const mf = new Miniflare(convertV4MiniflareOptions({ workers: [{
   modules: true, script: built.text, compatibilityDate: '2026-08-27', compatibilityFlags: ['nodejs_compat'],
@@ -83,6 +84,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [{
       return Response.json({ data: [{ url }] })
     }
     assert.equal(request.url, ARK_PLAN_BASE + '/chat/completions')
+    chatWires.push(input)
     assert.equal(input.stream_options.include_usage, true)
     assert.equal(input.messages[0].role, 'user')
     assert.equal(input.upstream, undefined)
@@ -96,6 +98,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [{
         {type:'image_url',image_url:{url:'data:image/png;base64,' + pngFixture}}
       ])
     }
+    if (input.messages[0].content === 'context-rejected') return Response.json({error:{code:'context_length_exceeded',message:key}},{status:400})
     if (input.messages[0].content === 'redirect') return Response.redirect('https://untrusted.invalid/collect')
     if (input.messages[0].content === 'reject') return Response.json({ error: key }, { status: 400 })
     const frames = [
@@ -238,11 +241,11 @@ try {
   // Expected factors and modalities are taken from the Agent Plan documentation,
   // independently of the service catalog and its billing implementation.
   const matrix = [
-    ['doubao-seed-2.1-pro', 250, true], ['doubao-seed-evolving', 250, true],
-    ['doubao-seed-2.1-lite', 50, true], ['doubao-seed-2.0-mini', 25, true],
-    ['kimi-k3.1-pro', 700, true], ['deepseek-v4.1-flash', 250, true],
-    ['deepseek-v4.1-flash-economy', 200, true], ['deepseek-v4-flash', 50, false],
-    ['glm-5.3', 450, false], ['glm-5.3-flash', 50, true], ['deepseek-v4-pro', 550, false]
+    ['doubao-seed-2.1-pro', 250, true, 256000], ['doubao-seed-evolving', 250, true, 256000],
+    ['doubao-seed-2.1-lite', 50, true, 256000], ['doubao-seed-2.0-mini', 25, true, 128000],
+    ['kimi-k3.1-pro', 700, true, 1024000], ['deepseek-v4.1-flash', 250, true, 384000],
+    ['deepseek-v4.1-flash-economy', 200, true, 384000], ['deepseek-v4-flash', 50, false, 384000],
+    ['glm-5.3', 450, false, 128000], ['glm-5.3-flash', 50, true, 128000], ['deepseek-v4-pro', 550, false, 384000]
   ]
   const inline = [{type:'text',text:'读图'},{type:'image_url',image_url:{
     url:'data:image/png;base64,' + pngFixture, file_id:'untrusted-file-id'
@@ -250,12 +253,16 @@ try {
   const admin = new AiQuotaLedger(db)
   const beforeMatrix = (await (await send('quota',token)).json()).quota
   let billedUnits = Math.round(beforeMatrix.fiveHour.used * 1_000_000)
-  for (const [id, unitsPerToken, vision] of matrix) {
+  for (const [id, unitsPerToken, vision, maxOutputTokens] of matrix) {
+    assert.equal(catalog.models.find(model=>model.id===id)?.maxOutputTokens,maxOutputTokens)
     assert.equal(catalog.models.find(model=>model.id===id)?.supportsImageInput,vision)
     const requestSuffix = id.replaceAll('.', '-')
-    const textReply = await send('chat/completions',token,{...chat(),model:id},'text-'+requestSuffix)
+    const textReply = await send('chat/completions',token,{...chat(),model:id, ...(id.endsWith('-pro') ? {max_tokens:2_000_000} : {})},'text-'+requestSuffix)
     assert.equal(textReply.status,200,id)
     assert.match(await textReply.text(), /你好[\s\S]*\[DONE\]/,id)
+    const outboundLimit = chatWires.at(-1).max_tokens
+    if (id === 'kimi-k3.1-pro') assert.ok(outboundLimit > 1_010_000 && outboundLimit < maxOutputTokens)
+    else assert.equal(outboundLimit, maxOutputTokens, id)
     billedUnits += 30 * unitsPerToken
     const imageReply = await send('chat/completions',token,{...chat(inline),model:id},'vision-'+requestSuffix)
     assert.equal(imageReply.status,vision?200:400,id)
@@ -327,6 +334,25 @@ try {
     assert.equal((await response.json()).error.code,'AI_QUOTA_INELIGIBLE')
   }
   assert.equal(calls,outboundBefore+1)
+  const quotaLimited = await send('chat/completions', token, {...chat(), model:'kimi-k3.1-pro'}, 'affordable-kimi')
+  assert.equal(quotaLimited.status, 200)
+  assert.match(await quotaLimited.text(), /\[DONE\]/)
+  const clipped = chatWires.at(-1).max_tokens
+  assert.ok(clipped > 32768 && clipped < 300000, 'Kimi uses the affordable share of the five-hour allowance')
+  const exact = await send('chat/completions', token, {...chat(), max_completion_tokens: 384}, 'explicit-small')
+  assert.equal(exact.status, 200)
+  await exact.text()
+  assert.equal(chatWires.at(-1).max_tokens, 384)
+  const duplicateLimited = await send('chat/completions', token, {...chat(), model:'kimi-k3.1-pro'}, 'affordable-kimi')
+  assert.equal(duplicateLimited.status, 409)
+  const beforeParallel = (await admin.user('alice')).fiveHour
+  const availableUnits = Math.floor(beforeParallel.remaining * 1_000_000)
+  const parallel = ['parallel-one', 'parallel-two'].map(requestId => ({userId:'alice', requestId,
+    amountUnits:Math.ceil(availableUnits * 0.7), minimumUnits:100}))
+  const admissions = await Promise.all(parallel.map(input => admin.reserve(input)))
+  assert.equal(admissions.reduce((sum, row) => sum + row.heldUnits, 0), availableUnits)
+  await assert.rejects(admin.reserve({...parallel[0],requestId:'parallel-three'}), {code:'AI_QUOTA_FIVE_HOUR'})
+  await Promise.all(parallel.map(key => admin.settle({...key, actualUnits:0})))
   assert.equal(capped.week.limit,300)
   await db.prepare('UPDATE ai_quota_user_settings SET five_hour_limit_units=?,weekly_limit_units=?,version=version+1 WHERE user_id=?')
     .bind(1_000_000_000, 1_000_000_000, 'alice').run()
@@ -355,7 +381,7 @@ try {
   assert.equal(downloads - beforeDownloads, 2)
   const afterDelivery = (await (await send('quota',token)).json()).quota.fiveHour
   assert.equal(afterDelivery.used, beforeDelivery.used)
-  assert.equal(afterDelivery.reserved - beforeDelivery.reserved, 129.9)
+  assert.equal(Math.round((afterDelivery.reserved - beforeDelivery.reserved) * 1_000_000), 129_900_000)
   const beforeRetry = calls
   const recovered = await send('images', token, { model: 'doubao-seedream-5.5', prompt: '下载暂时不可用', size: 'auto' }, 'image-download-retry')
   assert.equal(recovered.status, 200)
@@ -397,11 +423,27 @@ try {
   assert.deepEqual(await db.prepare('SELECT billed_units FROM ai_quota_requests WHERE request_id=?').bind(burstId).first(),
     { billed_units: 1500 })
   assert.ok(chunks < 16, `Expected the relay to combine small frames, received ${chunks} chunks`)
+  const fullContext = await send('chat/completions', token, chat('context-rejected'), 'actual-context-rejection')
+  assert.equal(fullContext.status, 400)
+  const contextFault = await fullContext.json()
+  assert.equal(contextFault.error.code, 'CONTEXT_WINDOW_EXCEEDED')
+  assert.ok(!JSON.stringify(contextFault).includes(key))
+  assert.equal((await db.prepare('SELECT billed_units FROM ai_quota_requests WHERE request_id=?').bind('actual-context-rejection').first()).billed_units, 0)
+  const longConversation = await send('chat/completions', token, {
+    ...chat(), model:'doubao-seed-2.0-mini', messages:[
+      {role:'user',content:'start'}, {role:'assistant',content:'a'.repeat(440000)}, {role:'user', content:'继续'}]
+  }, 'remaining-context')
+  assert.equal(longConversation.status, 200)
+  await longConversation.text()
+  assert.ok(chatWires.at(-1).max_tokens > 95000 && chatWires.at(-1).max_tokens < 115000,
+    'long history reduces the 128k cap without counting each transport byte as one token')
   await db.prepare('UPDATE ai_quota_pool SET monthly_limit_units=? WHERE id=1').bind(0).run()
   assert.equal((await admin.user('alice')).fiveHour.remaining,0)
   await assert.rejects(admin.reserve({userId:'alice',requestId:'month-hard-limit',amountUnits:1}),{code:'AI_QUOTA_MONTH'})
   await db.prepare('UPDATE users SET disabled=1 WHERE id=?').bind('alice').run()
   assert.equal((await send('catalog',token)).status,401)
   assert.equal((await send('chat/completions',token,chat())).status,401)
+  const observedLimits = Object.fromEntries(matrix.map(([id]) => [id, chatWires.find(body => body.model === id && body.messages[0].content === 'chat').max_tokens]))
+  console.log('Observed chat output ceilings:', JSON.stringify({models:observedLimits, quotaLimitedKimi:clipped, longMini:chatWires.at(-1).max_tokens}))
   console.log('hosted AI: workerd + D1 auth, catalog, no-key response, streaming settlement, quota, duplicate, failed stream, Seedream')
 } finally { await mf.dispose() }

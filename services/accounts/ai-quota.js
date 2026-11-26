@@ -272,28 +272,30 @@ export class AiQuotaLedger {
   // Call only after account authentication. A duplicate is never a new upstream admission.
   async reserve(input) {
     const key = keyOf(input)
-    const { userId, amountUnits } = input
-    if (!Number.isSafeInteger(amountUnits) || amountUnits <= 0) {
+    const { userId, amountUnits, minimumUnits = amountUnits } = input
+    if (!Number.isSafeInteger(amountUnits) || !Number.isSafeInteger(minimumUnits) || minimumUnits <= 0 || minimumUnits > amountUnits) {
       throw new AiQuotaError('AI_QUOTA_AMOUNT_INVALID', '预留额度无效', 400)
     }
     return this.retry(async () => {
       const data = await this.snapshot(key)
       if (data.existing) {
-        if (data.existing.held_units !== amountUnits) throw new AiQuotaError('AI_QUOTA_REQUEST_CONFLICT', '请求已使用其他预留额度')
+        if (data.existing.held_units < minimumUnits || data.existing.held_units > amountUnits) throw new AiQuotaError('AI_QUOTA_REQUEST_CONFLICT', '请求已使用其他预留额度')
         return { duplicate: true, state: data.existing.billed_units === null ? 'reserved' : 'settled' }
       }
       const person = data.people.find(item => item.id === userId)
       if (!person || person.disabled || person.paused) {
         throw new AiQuotaError('AI_QUOTA_INELIGIBLE', '账号的 AI 额度已暂停', 403)
       }
-      if (amountUnits > data.month.remaining) throw new AiQuotaError('AI_QUOTA_MONTH', '月度总池可用量不足', 429)
+      let heldUnits = Math.min(amountUnits, data.month.remaining)
+      if (heldUnits < minimumUnits) throw new AiQuotaError('AI_QUOTA_MONTH', '月度总池可用量不足', 429)
       for (const [kind, code, message] of [
         ['week', 'AI_QUOTA_WEEK', '本周可用额度不足'],
         ['fiveHour', 'AI_QUOTA_FIVE_HOUR', '本 5 小时可用额度不足']
       ]) {
         const window = data[kind]
         const usedInEpoch = window.reallocate ? 0 : (window.usage.get(userId)?.epochUnits ?? 0)
-        if (amountUnits > Math.min(window.remaining, (window.grants.get(userId) ?? 0) - usedInEpoch)) {
+        heldUnits = Math.min(heldUnits, window.remaining, (window.grants.get(userId) ?? 0) - usedInEpoch)
+        if (heldUnits < minimumUnits) {
           throw new AiQuotaError(code, message, 429)
         }
       }
@@ -302,9 +304,9 @@ export class AiQuotaLedger {
         this.statement(`INSERT INTO ai_quota_requests(user_id,request_id,step,admitted_at,month_at,week_at,five_hour_at,
           week_generation,five_hour_generation,held_units) VALUES(?,?,?,?,?,?,?,?,?,?)`,
           ...key, data.at, data.month.startAt, data.week.startAt, data.fiveHour.startAt,
-          data.week.generation, data.fiveHour.generation, amountUnits)
+          data.week.generation, data.fiveHour.generation, heldUnits)
       ])
-      return { duplicate: false, state: 'reserved' }
+      return { duplicate: false, state: 'reserved', ...(input.minimumUnits === undefined ? {} : { heldUnits }) }
     })
   }
 
