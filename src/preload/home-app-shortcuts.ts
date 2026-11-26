@@ -9,7 +9,7 @@ import factoryIcon from './image-factory/assets/factory.svg?inline'
 import styles from './home-app-shortcuts.css?raw'
 import { navigationApps, isFactoryAppId, type HomeApp, type NavigationShortcut } from '../shared/navigation-shortcuts'
 import { factoryCatalogChanged, factoryPlusIcon, getFactoryApp, getFactoryProfile, listFactoryApps } from './app-factory/catalog'
-import { sheetIcon } from './spreadsheet/icons'
+import forwardIcon from './browser/assets/forward.svg?inline'
 
 const appIcons = {
   'app-factory': factoryPlusIcon,
@@ -26,9 +26,11 @@ const appIcons = {
   'new-workspace': newWorkspaceIcon
 } as const
 
+const iconMask = (uri: string) => 'url("' + uri.replaceAll('"', '%22') + '")'
+
 export function navigationAppIcon(app: NavigationShortcut | 'app-factory') {
   const icon = isFactoryAppId(app) ? getFactoryApp(app)?.icon ?? appIcons['app-factory'] : appIcons[app]
-  return 'url("' + icon.replaceAll('"', '%22') + '")'
+  return iconMask(icon)
 }
 
 const labels = {
@@ -52,18 +54,23 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
   const status = doc.createElement('p')
   status.className = 'home-app-shortcuts-status'
   status.setAttribute('role', 'status')
-  function makeButton(app: HomeApp) {
+  function shortcutButton(mask: string) {
     const button = doc.createElement('button')
     button.type = 'button'
-    button.dataset.homeApp = app
-    button.style.setProperty('--home-app-icon', navigationAppIcon(app))
+    button.style.setProperty('--home-app-icon', mask)
     const icon = doc.createElement('span')
     icon.className = 'home-app-shortcut-icon'
     icon.setAttribute('aria-hidden', 'true')
+    button.append(icon)
+    return button
+  }
+  function makeButton(app: HomeApp) {
+    const button = shortcutButton(navigationAppIcon(app))
+    button.dataset.homeApp = app
     const tooltip = doc.createElement('span')
     tooltip.className = 'home-app-shortcut-tooltip'
     tooltip.setAttribute('aria-hidden', 'true')
-    button.append(icon, tooltip)
+    button.append(tooltip)
     return button
   }
   const viewport = doc.createElement('div')
@@ -71,11 +78,9 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
   viewport.id = 'sherlock-home-app-pages'
   const plus = makeButton('app-factory')
   function pagingButton(direction: 'previous' | 'next') {
-    const button = doc.createElement('button')
-    button.type = 'button'
+    const button = shortcutButton(iconMask(forwardIcon))
     button.dataset.homeAppPage = direction
     button.setAttribute('aria-controls', viewport.id)
-    button.innerHTML = sheetIcon(direction === 'previous' ? 'left' : 'right', 16)
     button.onclick = () => goToPage(page + (direction === 'previous' ? -1 : 1))
     return button
   }
@@ -83,7 +88,7 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
   nav.append(previous, viewport, nextPage, plus, status)
   let buttons: HTMLButtonElement[] = []
   let pages: HTMLDivElement[] = []
-  let page = 0, capacity = 0, width = -1, pagesDirty = false
+  let page = 0, edgeCapacity = 0, middleCapacity = 0, width = -1, pagesDirty = false
   let profile = getFactoryProfile()
   let host: Element | null = null
   let card: HTMLElement | null = null
@@ -95,25 +100,26 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
     pending = undefined
     status.textContent = ''
   }
+  const firstApp = () => pages[page]?.firstElementChild as HTMLButtonElement | undefined
   function selectPage(index: number) {
     page = Math.max(0, Math.min(index, pages.length - 1))
     const focused = doc.activeElement
     pages.forEach((group, i) => { group.inert = i !== page })
-    previous.hidden = nextPage.hidden = pages.length <= 1
-    previous.disabled = page === 0
-    nextPage.disabled = page >= pages.length - 1
+    previous.disabled = previous.hidden = page === 0
+    nextPage.disabled = nextPage.hidden = page >= pages.length - 1
     if ((focused === previous && previous.disabled) || (focused === nextPage && nextPage.disabled) ||
         (focused?.closest('.home-app-page') && !pages[page]?.contains(focused))) {
-      buttons[page * capacity]?.focus({preventScroll: true})
+      firstApp()?.focus({preventScroll: true})
     }
   }
   function goToPage(index: number, animate = true) {
     selectPage(index)
     const smooth = animate && !win!.matchMedia('(prefers-reduced-motion: reduce)').matches
-    viewport.scrollTo({left: page * viewport.clientWidth, behavior: smooth ? 'smooth' : 'instant'})
+    const offset = page * viewport.clientWidth
+    viewport.scrollTo({left: win!.getComputedStyle(viewport).direction === 'rtl' ? -offset : offset, behavior: smooth ? 'smooth' : 'instant'})
   }
   // Actual input width follows both splitters and the native composer's maximum width.
-  function layout(firstIndex?: number, force = false) {
+  function layout(preferred?: HTMLButtonElement, force = false) {
     if (!host || !card || !nav.isConnected) { if (force) pagesDirty = true; return }
     force ||= pagesDirty
     pagesDirty = false
@@ -127,41 +133,49 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
     const css = win!.getComputedStyle(nav)
     const cell = parseFloat(css.getPropertyValue('--app-cell')) || 48
     const gap = parseFloat(css.getPropertyValue('--app-gap')) || 12
-    const arrow = parseFloat(css.getPropertyValue('--app-arrow')) || 28
     const padding = (parseFloat(css.paddingLeft) || 0) + (parseFloat(css.paddingRight) || 0)
     const space = width - padding - cell - gap
     const fit = (available: number) => Math.max(1, Math.floor((available + gap) / (cell + gap)))
-    const perPage = !width || buttons.length <= fit(space) ? buttons.length : fit(space - arrow * 2)
+    // A very narrow split still leaves one full app between the paging controls.
+    const inset = Math.min(cell + gap, Math.max(0, (space - cell) / 2))
+    nav.style.setProperty('--app-page-inset', inset + 'px')
+    const edge = !width || buttons.length <= fit(space) ? buttons.length : fit(space - inset)
+    const middle = fit(space - inset * 2)
     const focused = doc.activeElement as HTMLButtonElement
-    const focusIndex = buttons.indexOf(focused)
-    const first = firstIndex ?? (focusIndex >= 0 ? focusIndex : page * capacity)
-    if (perPage !== capacity || force) {
+    const focusedApp = buttons.includes(focused) ? focused : undefined
+    const first = preferred ?? focusedApp ?? firstApp()
+    if (edge !== edgeCapacity || middle !== middleCapacity || force) {
       const groups: HTMLDivElement[] = []
-      capacity = Math.max(1, perPage)
-      for (let i = 0; i < buttons.length; i += capacity) {
+      edgeCapacity = edge
+      middleCapacity = middle
+      for (let i = 0; i < buttons.length;) {
+        const count = i === 0 || buttons.length - i <= edge ? edge : middle
         const group = doc.createElement('div')
         group.className = 'home-app-page'
-        group.append(...buttons.slice(i, i + capacity))
+        group.append(...buttons.slice(i, i + count))
         groups.push(group)
+        i += count
       }
       viewport.replaceChildren(...groups)
       pages = groups
     }
-    goToPage(Math.floor(first / capacity), false)
-    if (focusIndex >= 0 && pages[page]?.contains(focused)) focused.focus({preventScroll: true})
+    const target = pages.findIndex(group => first && group.contains(first))
+    goToPage(target < 0 ? page : target, false)
+    if (focusedApp && pages[page]?.contains(focusedApp)) focusedApp.focus({preventScroll: true})
   }
   const resize = new win.ResizeObserver(() => layout())
   viewport.addEventListener('scrollend', () => {
-    if (viewport.clientWidth) selectPage(Math.round(viewport.scrollLeft / viewport.clientWidth))
+    if (viewport.clientWidth) selectPage(Math.round(Math.abs(viewport.scrollLeft) / viewport.clientWidth))
   })
   nav.addEventListener('keydown', event => {
     const index = buttons.indexOf(event.target as HTMLButtonElement)
     if (index < 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
         !['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return
     event.preventDefault()
+    const forward = win!.getComputedStyle(viewport).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight'
     const dest = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 :
-      Math.max(0, Math.min(buttons.length - 1, index + (event.key === 'ArrowRight' ? 1 : -1)))
-    const destPage = Math.floor(dest / capacity)
+      Math.max(0, Math.min(buttons.length - 1, index + (event.key === forward ? 1 : -1)))
+    const destPage = pages.findIndex(group => group.contains(buttons[dest]!))
     if (page !== destPage) goToPage(destPage)
     buttons[dest]?.focus({preventScroll: true})
   })
@@ -177,15 +191,15 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
     }
     const english = doc.documentElement.dataset.odysseyLocale === 'en'
     nav.setAttribute('aria-label', english ? 'Apps' : '应用快捷入口')
-    previous.ariaLabel = previous.title = english ? 'Previous apps' : '上一页应用'
-    nextPage.ariaLabel = nextPage.title = english ? 'Next apps' : '下一页应用'
-    for (const [index, button] of [...buttons, plus].entries()) {
+    for (const [index, button] of [...buttons, plus, previous, nextPage].entries()) {
       const app = button.dataset.homeApp
-      const label = isFactoryAppId(app) ? getFactoryApp(app)!.name : app === 'app-factory' ?
+      const label = button === previous ? (english ? 'Previous apps' : '上一页应用') :
+        button === nextPage ? (english ? 'Next apps' : '下一页应用') :
+        isFactoryAppId(app) ? getFactoryApp(app)!.name : app === 'app-factory' ?
         (english ? 'App Factory' : '应用工厂') : labels[english ? 'en' : 'zh'][index]!
       if (button.getAttribute('aria-label') !== label) {
         button.setAttribute('aria-label', label)
-        button.lastElementChild!.textContent = label
+        if (app) button.lastElementChild!.textContent = label
       }
     }
     if (host && nav.parentElement !== host) { host.append(nav); width = -1 }
@@ -194,7 +208,7 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
   function updateCatalog() {
     const old = new Map(buttons.map(button => [button.dataset.homeApp, button]))
     const focused = buttons.find(button => button === doc.activeElement)
-    const first = focused ?? buttons[page * capacity]
+    const first = focused ?? firstApp()
     const previousProfile = profile
     profile = getFactoryProfile()
     if (previousProfile !== profile) page = 0
@@ -205,8 +219,7 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
       return button
     })
     sync()
-    const firstIndex = previousProfile === profile && first ? buttons.indexOf(first) : 0
-    layout(firstIndex < 0 ? page * capacity : firstIndex, true)
+    layout(previousProfile === profile ? first : buttons[0], true)
     if (focused && pages[page]?.contains(focused)) focused.focus({preventScroll: true})
     else if (focused) plus.focus({preventScroll: true})
   }
