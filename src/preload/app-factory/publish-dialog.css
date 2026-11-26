@@ -6,6 +6,7 @@ dialog.af-publish {
   position: relative; inset: auto; flex: none; color-scheme: dark;
   --af-paper: #28282b;
   --af-ink: #eeeef0;
+  --af-glyph-ink: #fff;
   --af-line: #45454a;
   --af-muted: #b3b3ba;
   --af-field: #202023;
@@ -49,10 +50,9 @@ dialog.af-publish {
 .af-publish .af-publish-identity { display: grid; grid-template-columns: 60px 1fr; align-items: end; gap: 14px; }
 .af-publish-avatar { display: grid; place-items: center; height: 60px; background: var(--af-tint); border-radius: 14px; }
 .af-publish :is(.af-publish-avatar,.af-publish-library) i {
-  display: block; width: 20px; height: 20px; mask-position: center; mask-repeat: no-repeat; mask-size: contain;
-  background: currentColor; pointer-events: none;
+  display: block; width: 28px; height: 28px; mask-position: center; mask-repeat: no-repeat; mask-size: contain;
+  background: var(--af-glyph-ink); pointer-events: none;
 }
-.af-publish .af-publish-avatar i { width: 30px; height: 30px; }
 .af-publish button {
   appearance: none; box-sizing: border-box; border: 1px solid transparent; border-radius: 7px;
   color: inherit; background: transparent; font: inherit; cursor: pointer; -webkit-app-region: no-drag;
@@ -72,7 +72,13 @@ dialog.af-publish {
 .af-publish:has(.af-listing-state) .af-publish-library { max-height: clamp(82px, calc(100cqh - 448px), 214px); }
 .af-publish-library p { grid-column: 1 / -1; margin: 2px 0; font-size: 12px; color: var(--af-muted); }
 .af-publish-library button { display: grid; place-items: center; min-width: 0; height: 38px; padding: 0; }
-.af-publish-library button[aria-pressed=true] { border-color: currentColor; background: var(--af-tint); }
+.af-publish-library i { opacity: .6; transition: transform 160ms ease, opacity 160ms ease; }
+.af-publish-library button[aria-pressed=true] {
+  border-color: color-mix(in srgb, var(--af-glyph-ink) 35%, transparent); background: var(--af-tint);
+}
+.af-publish-library button[aria-pressed=true] i { opacity: 1; }
+.af-publish-library button:enabled:is(:hover, :focus-visible) i { opacity: 1; transform: scale(1.1428571429); }
+@media (prefers-reduced-motion: reduce) { .af-publish-library i { transition: none; } }
 .af-publish-generator { display: flex; align-items: end; gap: 8px; margin-top: 10px; }
 .af-publish-generator label { flex: 1; }
 .af-publish [data-action=generate], .af-publish footer button {
@@ -93,6 +99,7 @@ dialog.af-publish {
   color-scheme: light;
   --af-paper: #fff;
   --af-ink: #26282c;
+  --af-glyph-ink: #15181b;
   --af-muted: #686a70;
   --af-field: #f8f8f8;
   --af-line: #dedee2;

@@ -1,11 +1,15 @@
 import { expect, it, vi } from 'vitest'
 import { Window } from 'happy-dom'
 import { defaultFactoryIcon, showFactoryManagement, showFactoryPublish, type FactoryPublishDetails } from '../src/preload/app-factory/publish-dialog'
-import { factoryIconLibrary } from '../src/preload/app-factory/icon-library'
+import { currentFactoryLibraryIcon, factoryIconLibrary } from '../src/preload/app-factory/icon-library'
+import { legacyFactoryIconLabels } from '../src/preload/app-factory/legacy-icon-library'
 import { listFactoryApps, normalizeFactoryIcon, setFactoryProfile, unpublishFactoryApp, writeFactoryApp } from '../src/preload/app-factory/catalog'
 
 const details = { name: '我的表格', description: '整理数据', icon: defaultFactoryIcon() }
 const iconSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
+const releasedBriefcase = 'data:image/svg+xml,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">' +
+  '<rect x="2.5" y="7.5" width="19" height="13" rx="2"/><path d="M8 7.5v-2a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M2.8 12q9.2 5 18.4 0M12 13.5v2.8"/></svg>')
 
 function mount(submit = vi.fn(async (_details: FactoryPublishDetails) => {}), generate = vi.fn(async (_description: string) => iconSvg)) {
   const win = new Window({ url: 'https://odyssey.test/' })
@@ -22,7 +26,9 @@ it('allows every bundled glyph, validates the form and retries a failed publicat
     const library = [...ui.doc.querySelectorAll<HTMLButtonElement>('.af-publish-library button')]
     const publish = ui.button('[type=submit]')
     const selected = ui.button('.af-publish-avatar i')
-    expect(library.length).toBeGreaterThanOrEqual(36)
+    expect(library).toHaveLength(40)
+    expect([...legacyFactoryIconLabels].map(([icon, label]) => ({ label, icon: currentFactoryLibraryIcon(icon) })))
+      .toEqual(factoryIconLibrary)
     const labels = new Set(library.map(button => button.getAttribute('aria-label')))
     expect(labels.size).toBe(library.length)
     for (const retired of ['应用', '研究', '笔记', '表格', '知识库', '星标', '文件夹', '通知']) expect(labels.has(retired)).toBe(false)
@@ -106,7 +112,8 @@ it('reserves other released icons even off shelf, while allowing the current app
   const ui = mount()
   const owner = ui.doc.defaultView!
   ui.close()
-  const first = { ...details, id: 'factory-app-' + owner.crypto.randomUUID(), icon: factoryIconLibrary[0]!.icon }
+  const first = { ...details, id: 'factory-app-' + owner.crypto.randomUUID(), icon: releasedBriefcase }
+  const solidBriefcase = factoryIconLibrary[0]!
   const second = { ...details, id: 'factory-app-' + owner.crypto.randomUUID(), icon: factoryIconLibrary[1]!.icon }
   const preview = () => ui.button('.af-publish-avatar i').style.maskImage.slice(5, -2)
   const available = () => [...ui.doc.querySelectorAll('.af-publish-library button')].map(b => b.getAttribute('aria-label'))
@@ -121,20 +128,28 @@ it('reserves other released icons even off shelf, while allowing the current app
     expect(defaultFactoryIcon()).toBe(preview())
     close()
     const state = { listed: true, releaseNumber: 1 }
-    const closeOwn = showFactoryManagement(ui.doc.body, first, state, vi.fn(), ui.generate)
-    expect(available()).toContain(factoryIconLibrary[0]!.label)
+    const upgrade = vi.fn(async () => {})
+    showFactoryManagement(ui.doc.body, first, state, upgrade, ui.generate)
+    const briefcase = ui.button('.af-publish-library [aria-label="公文包"]')
+    expect(briefcase.getAttribute('aria-pressed')).toBe('true')
     expect(preview()).toBe(first.icon)
-    closeOwn()
+    briefcase.click()
+    expect(preview()).toBe(solidBriefcase.icon)
+    ui.button('[type=submit]').click()
+    await vi.waitFor(() => expect(upgrade).toHaveBeenCalledWith({ ...details, icon: solidBriefcase.icon }, true))
     // Older releases could share the same symbol. A metadata edit preserves it.
-    writeFactoryApp({ ...second, icon: first.icon })
+    writeFactoryApp({ ...second, icon: solidBriefcase.icon })
     const save = vi.fn(async () => {})
     showFactoryManagement(ui.doc.body, first, state, save, ui.generate)
-    expect(available()).not.toContain(factoryIconLibrary[0]!.label)
+    expect(available()).not.toContain(solidBriefcase.label)
     expect(preview()).toBe(first.icon)
     ui.button('[type=submit]').click()
-    await vi.waitFor(() => expect(save).toHaveBeenCalledWith(details, true))
+    await vi.waitFor(() => expect(save).toHaveBeenCalledWith({ ...details, icon: first.icon }, true))
     setFactoryProfile('another-designer', owner)
-    expect(defaultFactoryIcon()).toBe(first.icon)
+    expect(defaultFactoryIcon()).toBe(solidBriefcase.icon)
+    const closeDraft = showFactoryPublish(ui.doc.body, { ...details, icon: releasedBriefcase }, ui.submit, ui.generate)
+    expect(preview()).toBe(solidBriefcase.icon)
+    closeDraft()
   } finally { setFactoryProfile(null, owner); await ui.win.happyDOM.abort() }
 })
 

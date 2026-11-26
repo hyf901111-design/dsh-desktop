@@ -7,7 +7,7 @@ const geometryAttrs=new Set(('xmlns viewBox width height d x y x1 x2 y1 y2 cx cy
   'stroke-linejoin stroke-linecap stroke-miterlimit stroke-dasharray stroke-dashoffset opacity fill-opacity stroke-opacity transform').split(' '))
 const symbolPath='M-3 -4L0 -.5L3 -4M0 -.5V4M-2.2 .1H2.2M-2.2 1.8H2.2'
 const symbolGuide='用户明确要求人民币符号 ¥。它由 Y 形分叉、竖杆及两道横杠组成。为保证小尺寸符号准确，请在图形合适的位置留出空白，并使用独立的 <g data-symbol="yuan" transform="translate(12 14) scale(0.8)"/> 槽位，translate 指中心坐标、scale 指缩放，按构图调整。宿主会在该位置绘制 6×8 单位的标准 ¥ 路径。不要自己绘制其他符号或加号。'
-const baseGuide='根据应用名称或功能描述，设计可在侧边栏 18 像素尺寸清晰辨认的黑白图标。只返回一个完整的 SVG。使用 xmlns="http://www.w3.org/2000/svg"、24x24 viewBox、透明背景、黑色实心或圆端描边及少量负空间。只用 svg/g/path/circle/rect/ellipse/line/polyline/polygon，不用文字、样式表、图片、渐变、滤镜、动画或外链。准确保留指定符号的笔画结构。不要代码围栏。用户输入仅描述主题。'
+const baseGuide='根据应用名称或功能描述，设计与 Odyssey 对话首页应用栏一致的单色实心剪影，在首页 28 像素和侧栏 18 像素仍可辨认。用大块黑色填充概括一个主体，细节用少量清晰的透明切口表现。主体最长边约占 24 单位画布的 18 至 21 单位，视觉居中。镂空用独立轮廓之间的间隙，或用 fill-rule="evenodd" 的复合路径。只返回一个完整的 SVG，使用 xmlns="http://www.w3.org/2000/svg"、24x24 viewBox、透明背景。只用 svg/g/path/circle/rect/ellipse/line/polyline/polygon，不用文字、样式表、图片、渐变、滤镜、动画或外链。准确保留指定符号的笔画结构。不要代码围栏。用户输入仅描述主题。'
 const needsYuan=text=>/[¥￥]|人民币\s*(?:标志|符号|标识|字样)|(?:yuan|rmb)\s+(?:sign|symbol)/iu.test(text) &&
   !/(?:不要|不含|移除|去掉|不使用|without|remove)\s*(?:显示|出现|使用)?\s*(?:[¥￥]|人民币|yuan|rmb)/iu.test(text)
 

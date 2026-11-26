@@ -1,6 +1,7 @@
 import { isFactoryAppId, type FactoryAppId } from '../../shared/navigation-shortcuts'
 import { parseFactoryAppListing, sameFactoryListing, type FactoryApp, type FactoryAppListing,
   type FactoryListingSaveResult } from '../../shared/app-factory-catalog'
+import { currentFactoryLibraryIcon } from './icon-library'
 
 export type { FactoryApp, FactoryAppListing } from '../../shared/app-factory-catalog'
 type FactoryAppInput = Omit<FactoryApp, 'id'> & { id: string }
@@ -102,7 +103,7 @@ export function getFactoryIconAssignments(currentId?: string) {
   let ownIcon: string | undefined
   for (const app of listings.values()) {
     if (app.id === currentId) ownIcon = app.icon
-    else otherIcons.add(app.icon)
+    else otherIcons.add(currentFactoryLibraryIcon(app.icon))
   }
   return { ownIcon, otherIcons }
 }
