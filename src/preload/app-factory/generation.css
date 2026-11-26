@@ -30,10 +30,11 @@ html[data-odyssey-native-window-move] .af-generation-window-grip { -webkit-app-r
 .af-generation-file { color:var(--af-muted);font:500 11px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace; }
 .af-generation-scroll {
   flex:1;margin:0;min-height:0;padding:clamp(14px,3cqw,27px) clamp(16px,3.5cqw,36px);overflow:hidden;box-sizing:border-box;
-  color:var(--af-text);font:clamp(13px,1.9cqw,15px)/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2;
+  --af-source-ink:light-dark(#595959,#a8a8a8);
+  color:var(--af-source-ink);font:clamp(12px,1.4cqw,13px)/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2;
 }
-.af-generation-code { font:inherit; }
-.af-generation-caret { display:inline-block;width:2px;height:1.05em;background:currentColor;vertical-align:-.13em;animation:af-generation-pulse 1s ease-in-out infinite; }
+.af-generation-code { display:block;font:inherit; }
+.af-generation-caret { display:inline-block;width:2px;height:1.05em;background:var(--af-source-ink);vertical-align:-.13em;animation:af-generation-pulse 1s ease-in-out infinite; }
 .af-generation[data-source] { display:flex;padding:0; }
 .af-generation[data-source] > .ew-welcome-dots { display:none; }
 .af-generation[data-source] .af-generation-body { width:100%;height:100%;max-height:none;gap:0; }
@@ -49,8 +50,18 @@ html[data-odyssey-native-window-move] .af-generation-window-grip { -webkit-app-r
 .af-generation[data-source] .af-generation-glyph svg { width:20px;height:20px; }
 .af-generation[data-source] .af-generation-title { font-size:14px;letter-spacing:0; }
 .af-generation[data-source] .af-generation-status { margin-inline-start:auto;font-size:12px; }
-.af-generation-code::highlight(af-generation-syntax) { color:light-dark(#47539c,#acbaff); }
-.af-generation-code::highlight(af-generation-string) { color:light-dark(#326855,#99d2b7); }
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  .af-generation-code {
+    color:transparent;
+    background-image:linear-gradient(102deg,var(--af-source-ink) 40%,light-dark(#747474,#dfdfdf) 50%,var(--af-source-ink) 60%);
+    background-size:240% 100%;background-clip:text;
+    animation:af-generation-light-sweep 4.8s ease-in-out infinite;
+  }
+}
+@keyframes af-generation-light-sweep {
+  from { background-position:100% 0; }
+  to { background-position:0 0; }
+}
 @keyframes af-generation-pulse { 50% { opacity:.28; } }
 @media (prefers-reduced-motion:reduce) {
   .af-generation-status::before,.af-generation-caret { animation:none; }
