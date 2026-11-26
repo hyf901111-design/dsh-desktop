@@ -17,7 +17,7 @@ const require=createRequire(import.meta.url)
 const {patchHumanSteeringYield}=require('../scripts/lib/human-steering-yield.mjs')
 const {patchMemoryRequestContext}=require('../scripts/lib/memory-request-context.mjs')
 const {patchFirstResponseEffort}=require('../scripts/lib/first-response-effort.mjs')
-const {boundedTaskOpeningStream,publicTaskOpeningStream}=require('../scripts/lib/task-opening-stream.mjs')
+const {boundedTaskFindingStream,boundedTaskOpeningStream,publicTaskOpeningStream}=require('../scripts/lib/task-opening-stream.mjs')
 const closing='已核对实际工作簿。'
 const intro=sample.deltas.join('').split('\n\n')[0]
 const marker='<｜｜DSML｜｜ calls>'
@@ -62,6 +62,46 @@ async function fullTurn(prompt,produce, toolName = 'inspect_workbook') {
 }
 const endOf=events=>events.findLast(e=>e.type==='turn/end').data.reason
 const publicChunks=events=>events.filter(e=>e.type==='assistant/chunk'&&e.data.chunk.type==='text-delta').map(e=>e.data.chunk.text).join('')
+it('publishes a concrete finding from an admitted read before continuing a repair on the original model and toolset',async()=>{
+ const prompt='先核对这张表的日期，再修复明细表引用了休市日的问题，最后验证公式。'
+ const finding='表中只有实际观测日，我在核对明细公式是否引用了休市日。'
+ const {events,requests,actions,errors}=await fullTurn(prompt,(_n,req)=>{
+   if (req.system.includes('本次实际观察')) {
+     const data=JSON.parse(req.messages[0].content[0].text)
+     expect(data.task).toContain('休市日')
+     expect(data.evidence).toBe('工作表包含真实观测日。')
+     expect(req.tools??[]).toEqual([])
+     return textStream([finding])
+   }
+   if (!req.tools?.length) return textStream(['我先看明细表的日期引用。'])
+   return req.messages.some(m=>m.source?.kind==='tool') ? textStream([closing]) : callStream()
+ })
+ expect(errors).toEqual([]);expect(endOf(events).kind).toBe('completed')
+ expect(actions).toEqual(['inspect_workbook'])
+ expect(publicChunks(events)).toContain(finding+closing)
+ expect(requests.map(req=>req.maxTokens)).toEqual([384,1000,384,1000])
+ expect(requests.every(req=>req.model==='selected')).toBe(true)
+ expect(requests.at(-1).messages.some(m=>m.source?.callId==='inspect-sheet')).toBe(true)
+ expect(requests.at(-1).tools.map(t=>t.name)).toContain('inspect_workbook')
+})
+it('drops a partial optional finding at its deadline and respects user cancellation',async()=>{
+ const signal=new AbortController()
+ const idle={async *stream(req){
+   yield* textStream(['未完成的一句']).slice(0,2)
+   await new Promise(resolve=>req.signal.addEventListener('abort',resolve,{once:true}))
+   req.signal.throwIfAborted()
+ }}
+ const collect=async (controller,timeout)=>{
+   const chunks=[]
+   try {
+     for await(const c of boundedTaskFindingStream(idle,undefined,{model:'selected'},controller.signal,x=>x,x=>x,timeout)) chunks.push(c)
+   } finally {expect(chunks).toEqual([])}
+ }
+ await expect(collect(signal,10)).rejects.toThrow()
+ const cancelled=collect(signal,10000)
+ signal.abort(new Error('user stopped'))
+ await expect(cancelled).rejects.toThrow('user stopped')
+})
 it('replays the public DeepSeek wire chunks through the actual steering-enabled SDK and executes the next model step',async()=>{
  const {events,requests,actions,errors}=await fullTurn(sample.request,n=>[textStream(sample.deltas),callStream(),textStream([closing])][n-1])
  expect(errors).toEqual([]);expect(endOf(events)).toEqual({kind:'completed'});expect(requests).toHaveLength(3)

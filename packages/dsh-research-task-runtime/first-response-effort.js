@@ -1,4 +1,4 @@
-import {allowTaskOpening,wantsTaskOpening} from './model-task-replies.js'
+import {allowTaskFindings,allowTaskOpening,wantsTaskOpening} from './model-task-replies.js'
 import {clientModeTurn} from './client-mode-profile.js'
 import {latestAppTurn} from './app-factory-goal.js'
 
@@ -11,9 +11,11 @@ function quickFirstStep(profile) {
 }
 
 export function registerFirstResponseEffort(ctx) {
-  return ctx.on('agent/request', async ({agent, step, signal, suggestFirstResponseEffort, supportsTaskOpening}, next) => {
+  return ctx.on('agent/request', async ({agent, step, signal, suggestFirstResponseEffort, supportsTaskOpening, supportsTaskFindings}, next) => {
     const config = await next()
-    if (step !== 1 || config.provider?.startsWith('sherlock-home-')) return config
+    if (config.provider?.startsWith('sherlock-home-')) return config
+    if (agent?.session && supportsTaskFindings) allowTaskFindings(agent.session)
+    if (step !== 1) return config
     const turn = clientModeTurn(agent?.session)
     if (latestAppTurn(agent?.session ?? {})?.source.kind==='goal' || turn?.factory?.operation === 'region') return config
     const staged = supportsTaskOpening && wantsTaskOpening(turn)

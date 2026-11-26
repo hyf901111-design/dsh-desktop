@@ -202,3 +202,44 @@ export async function* boundedTaskOpeningStream(llm, prepared, request, signal, 
     }
   }
 }
+
+// A progress paragraph is optional. A slow provider must not delay the
+// underlying edit indefinitely or leave a half sentence in the conversation.
+export async function* boundedTaskFindingStream(llm, prepared, request, signal, mark, freeze, timeoutMs = 16000) {
+  const controller = new AbortController()
+  const deadline = AbortSignal.any([signal,controller.signal])
+  const timer = setTimeout(() => controller.abort(),timeoutMs)
+  let onAbort
+  const aborted = new Promise((_,reject) => {
+    onAbort = () => reject(deadline.reason)
+    deadline.addEventListener('abort',onAbort,{once:true})
+  })
+  async function collect() {
+    deadline.throwIfAborted()
+    let config = prepared?.config
+    if (prepared && llm.resolveModelInfo) {
+      const info = await llm.resolveModelInfo(request.provider,request.model,deadline)
+      const effort = ['minimal','low'].find(id => info.reasoning?.efforts?.some(option => option.id===id))
+      if (effort && effort!==config.reasoningEffort) {
+        prepared = await llm.prepareCall({...config,reasoningEffort:effort},deadline)
+        config = prepared.config
+      }
+    }
+    const scoped = mark(freeze({...request,...config,signal:deadline}))
+    const chunks = []
+    for await (const chunk of boundedTaskOpeningStream(llm,prepared,scoped,deadline,mark,freeze)) {
+      deadline.throwIfAborted()
+      if (chunk.type==='finish' && chunk.reason.kind!=='stop') throw Error('Optional finding did not finish')
+      chunks.push(chunk)
+    }
+    return chunks
+  }
+  try {
+    const chunks = await Promise.race([collect(),aborted])
+    signal.throwIfAborted()
+    yield* chunks
+  } finally {
+    clearTimeout(timer)
+    deadline.removeEventListener('abort',onAbort)
+  }
+}

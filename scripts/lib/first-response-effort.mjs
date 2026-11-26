@@ -1,7 +1,14 @@
 import {createHash} from 'node:crypto'
-import {boundedTaskOpeningStream,publicTaskOpeningStream,taskOpeningText,toolExecutionStream} from './task-opening-stream.mjs'
+import {boundedTaskFindingStream,boundedTaskOpeningStream,publicTaskOpeningStream,taskOpeningText,toolExecutionStream} from './task-opening-stream.mjs'
 
 const openingFilter = '\n/* ework:public-task-opening:v8 */\n'+toolExecutionStream.toString()+'\n'+taskOpeningText.toString()+'\n'+publicTaskOpeningStream.toString()+'\n'+boundedTaskOpeningStream.toString()+'\n'
+const findingFilter = '\n/* ework:public-task-finding:v1 */\n'+boundedTaskFindingStream.toString()+'\n'
+const findingScope = [
+  ['supportsTaskOpening: true,','supportsTaskOpening: true,\n\t\t\tsupportsTaskFindings: true,'],
+  ['opening = step === 1 && request[Symbol.for("ework.model-task-opening")] === true && request.tools?.length === 0;',
+   'const finding = step > 1 && request[Symbol.for("ework.model-task-finding")] === true && request.tools?.length === 0;\n\t\t\topening = finding || step === 1 && request[Symbol.for("ework.model-task-opening")] === true && request.tools?.length === 0;'],
+  ['opening ? boundedTaskOpeningStream(', 'opening ? (finding ? boundedTaskFindingStream : boundedTaskOpeningStream)('],
+]
 const openAttempt = 'const system = renderPrompt(assembly);\n\t\twhile (true) {'
 const oldOpeningScope = [
   [openAttempt,openAttempt+'\n\t\t\tlet opening = false;'],
@@ -33,6 +40,10 @@ function transformOpeningScope(source, inverse, scope = openingScope) {
 // A plugin can suggest an initial reasoning default only if the selected route
 // has no explicit effort. Like an adapter default, it expires before the next step.
 export function patchFirstResponseEffort(source) {
+  if (source.includes('/* ework:public-task-finding:v1 */')) {
+    if (source.split(findingFilter).length!==2) throw Error('Task finding stream definition drifted')
+    source=transformOpeningScope(source.replace(findingFilter,''),true,findingScope)
+  }
   // Recognize only historical bytes produced by our own installer.
   for (const [version,length,digest] of [
     [3,3895,'ecdf392e35e052b5b630d0a5e2cf4f5e1518306c1e4fa1b18ae4b527fcf39c29'],
@@ -99,5 +110,5 @@ export function patchFirstResponseEffort(source) {
     if (source.split(hasOpening ? replacement : original).length !== 2) throw Error('Model task opening anchor drifted')
     if (!hasOpening) source = source.replace(original, replacement)
   }
-  return transformOpeningScope(source,false)+openingFilter
+  return transformOpeningScope(transformOpeningScope(source,false),false,findingScope)+openingFilter+findingFilter
 }

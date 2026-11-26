@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest'
-import {allowTaskOpening,registerModelTaskReplies} from '../packages/dsh-research-task-runtime/model-task-replies.js'
+import {allowTaskFindings,allowTaskOpening,registerModelTaskReplies} from '../packages/dsh-research-task-runtime/model-task-replies.js'
 import {clientModeTurn} from '../packages/dsh-research-task-runtime/client-mode-profile.js'
 
 // Raw public Treasury observations used by the real offline-workbench request.
@@ -17,6 +17,27 @@ function requests(text,{mode='research',other=[]}={}){
  allowTaskOpening(clientModeTurn(session))
  return {message,current,session,run:(step,request=current)=>middleware({agent:{session},turn:2,step},async()=>request)}
 }
+it.each(['conversation','research','notes','spreadsheet','presentation','browser','knowledge','image','trajectory'])(
+ 'grounds a delayed %s progress paragraph in the current tool result and honors a final-only request',async mode=>{
+   for (const strict of [false,true]) {
+     const prompt='请核对导出按钮在小窗口时的位置并排查点击问题。'+(strict?'只给最终结果。':'')
+     const h=requests(prompt,{mode})
+     allowTaskFindings(h.session)
+     const receipt={id:'read-1',role:'tool',source:{kind:'tool',callId:'layout-1'},content:[
+       {type:'tool-result',content:[{type:'text',text:'按钮底部 395px，可见高度 320px。'},{type:'image',data:'binary-secret'}]}]}
+     h.session.events.push({type:'assistant/message',time:Date.now()-20000,data:{turn:2,message:{content:[{type:'text',text:'我先量按钮边界。'}]}}},
+       {type:'tool/call',data:{turn:2,callId:'layout-1',name:'inspect_view'}},
+       {type:'tool/result',data:{turn:2,message:receipt}})
+     const normal={...h.current,messages:[...h.current.messages,receipt]}
+     const first=await h.run(2,normal)
+     if(strict){expect(first).toBe(normal);continue}
+     expect(first[Symbol.for('ework.model-task-finding')]).toBe(true)
+     const data=JSON.parse(first.messages[0].content[0].text)
+     expect(data).toMatchObject({task:prompt,previous:'我先量按钮边界。',evidence:'按钮底部 395px，可见高度 320px。'})
+     expect(JSON.stringify(first)).not.toMatch(/binary-secret|UNRELATED HISTORY|INTERNAL CATALOG/)
+     expect((await h.run(3,normal)).tools).toBe(normal.tools)
+   }
+ })
 it('continues a native workspace goal directly with its original messages and available tools',async()=>{
  const {current,run}=requests('先查找资料，再整理研究看板。')
  const continuation={role:'user',source:{kind:'goal',goalId:'research',revision:1,round:2},content:[{type:'text',text:'核对资料来源'}]}
