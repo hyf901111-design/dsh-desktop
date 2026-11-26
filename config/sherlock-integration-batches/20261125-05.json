@@ -11,88 +11,69 @@
         "schemaVersion": 1,
         "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "734861e9b6e5345cc81fb6740b5674409cc951e6",
-        "tipCommit": "b8032272d0437cbd24d580f6910862e7d336e3e0",
+        "baseCommit": "b8032272d0437cbd24d580f6910862e7d336e3e0",
+        "tipCommit": "bb09c83be1760cb42cdf4a60de3559011c7c7dd1",
         "commits": [
           {
-            "commit": "4e82fffc7599a0060232fa0000a33594cfb4b629",
+            "commit": "a31a3c96ad477717ec2f92cd1c03dc9d52ff7dae",
             "parents": [
-              "734861e9b6e5345cc81fb6740b5674409cc951e6"
+              "b8032272d0437cbd24d580f6910862e7d336e3e0"
             ],
-            "subject": "桌面端按原请求字节位置续传中断的模型输出"
+            "subject": "缩小应用生成源码字号并以灰阶流光显示"
           },
           {
-            "commit": "ef9570f4d361b3c270d849800212080e2f1c518a",
+            "commit": "1898d5f0f72fa9203ae6a51aa563cbd6af7a28d5",
             "parents": [
-              "4e82fffc7599a0060232fa0000a33594cfb4b629"
+              "a31a3c96ad477717ec2f92cd1c03dc9d52ff7dae"
             ],
-            "subject": "调细创建新应用加号以协调顶栏和欢迎页字重"
+            "subject": "将创建新应用欢迎页的入口命名为绘制参考原型"
           },
           {
-            "commit": "4650874791905f52e8ba351e78fafd9c09ad15b6",
+            "commit": "042d8cbb79d320262e98451119d978bba3d5ba05",
             "parents": [
-              "ef9570f4d361b3c270d849800212080e2f1c518a"
+              "1898d5f0f72fa9203ae6a51aa563cbd6af7a28d5"
             ],
-            "subject": "恢复未送达的首包并等待繁忙的续传连接"
+            "subject": "为浏览器和知识库的空对话添加可编辑快捷用例"
           },
           {
-            "commit": "8678b1272287f6416a1c0999b8152900722284a6",
+            "commit": "081aee8aa183a32a42b3d3b018e5dc196c93ee85",
             "parents": [
-              "4650874791905f52e8ba351e78fafd9c09ad15b6"
+              "042d8cbb79d320262e98451119d978bba3d5ba05"
             ],
-            "subject": "让托管模型断线后按字节续取同一次响应"
+            "subject": "修复探索页快速开始的会话跳转与研究看板定位"
           },
           {
-            "commit": "f6f94d94bea0391fc6bb0b1a85b74cd80fc89709",
+            "commit": "bb09c83be1760cb42cdf4a60de3559011c7c7dd1",
             "parents": [
-              "8678b1272287f6416a1c0999b8152900722284a6"
+              "081aee8aa183a32a42b3d3b018e5dc196c93ee85"
             ],
-            "subject": "适配原生会话插槽的欢迎页滚动与加载提示居中"
-          },
-          {
-            "commit": "b8032272d0437cbd24d580f6910862e7d336e3e0",
-            "parents": [
-              "f6f94d94bea0391fc6bb0b1a85b74cd80fc89709"
-            ],
-            "subject": "记录托管模型续传窗口与单次结算验收方式"
+            "subject": "让首次打开浏览器工作区的回归验证覆盖新欢迎页入口"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "docs/sherlock-hosted-ai.md"
-          },
-          {
-            "status": "A",
-            "path": "scripts/test-hosted-chat-resume.mjs"
-          },
-          {
-            "status": "A",
-            "path": "services/hosted-ai/chat-replay.js"
+            "path": "scripts/lib/resident-conversation-client.mjs"
           },
           {
             "status": "M",
-            "path": "services/hosted-ai/worker.js"
+            "path": "scripts/lib/spreadsheet-client.mjs"
           },
           {
             "status": "M",
-            "path": "services/hosted-ai/wrangler.jsonc"
+            "path": "src/preload/app-factory/generation.css"
           },
           {
             "status": "M",
-            "path": "src/main/account-service.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/main/hosted-chat-connection.ts"
+            "path": "src/preload/app-factory/generation.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/catalog.ts"
+            "path": "src/preload/app-factory/workspace.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/figma-panels.css"
+            "path": "src/preload/home-operations-navigation.ts"
           },
           {
             "status": "M",
@@ -100,11 +81,35 @@
           },
           {
             "status": "M",
-            "path": "test/account-service.test.ts"
+            "path": "test/app-factory-editor-topbar-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-generation-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-resident-status-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-workspace-browser.test.ts"
           },
           {
             "status": "M",
             "path": "test/fixtures/app-factory-resident-status.jsx"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/pending-conversation-browser.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/home-operations-navigation.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/pending-conversation-rendered.test.js"
           }
         ],
         "checks": [
@@ -115,39 +120,49 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/account-service.test.ts",
-              "test/hosted-chat-stream-tail.test.js",
-              "test/hosted-ark-runtime.test.js",
+              "test/home-operations-actions.test.ts",
+              "test/home-operations-navigation.test.ts",
+              "test/app-factory-generation-browser.test.ts",
+              "test/app-factory-generation-stream.test.js",
+              "test/app-factory-editor-topbar-browser.test.ts",
+              "test/app-factory-workspace-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "探索快捷入口目标会话、技能草稿、画板入口和灰阶流光。",
+            "verifiedCommit": "bb09c83be1760cb42cdf4a60de3559011c7c7dd1",
+            "completedAt": "2026-11-26T14:49:32.078070Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers",
+              "2",
+              "test/resident-conversations.test.js",
               "test/app-factory-resident-status-browser.test.js",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/navigation-shortcuts.test.ts"
+              "test/workspace-mode-welcome.test.js"
             ],
             "outcome": "passed",
-            "summary": "托管文本续传认证、计费边界、工具流尾帧、原生插槽加载与滚动、创建入口。",
-            "verifiedCommit": "b8032272d0437cbd24d580f6910862e7d336e3e0",
-            "completedAt": "2026-11-26T13:50:15.324722Z",
+            "summary": "知识库和浏览器欢迎页、原生会话状态、历史显示与滚动。",
+            "verifiedCommit": "bb09c83be1760cb42cdf4a60de3559011c7c7dd1",
+            "completedAt": "2026-11-26T14:49:44.570768Z",
             "timeoutMs": 240000
           },
           {
             "argv": [
               "node",
-              "scripts/test-hosted-ai-worker.mjs"
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "welcome|history|draft|switch"
             ],
             "outcome": "passed",
-            "summary": "既有本地网关推理和额度契约。",
-            "verifiedCommit": "b8032272d0437cbd24d580f6910862e7d336e3e0",
-            "completedAt": "2026-11-26T13:50:17.928221Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-hosted-chat-resume.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "真实 workerd、D1 与 Durable Object 的字节续传、鉴权、窗口范围、故障与唯一结算。",
-            "verifiedCommit": "b8032272d0437cbd24d580f6910862e7d336e3e0",
-            "completedAt": "2026-11-26T13:50:19.049405Z",
+            "summary": "待建立会话实际组件的快捷用例、草稿和页面切换。",
+            "verifiedCommit": "bb09c83be1760cb42cdf4a60de3559011c7c7dd1",
+            "completedAt": "2026-11-26T14:50:09.388694Z",
             "timeoutMs": 240000
           },
           {
@@ -158,14 +173,14 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查。",
-            "verifiedCommit": "b8032272d0437cbd24d580f6910862e7d336e3e0",
-            "completedAt": "2026-11-26T13:50:32.416024Z",
+            "verifiedCommit": "bb09c83be1760cb42cdf4a60de3559011c7c7dd1",
+            "completedAt": "2026-11-26T14:50:21.449648Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "本机真实桌面 AccountService、Worker、D1、原生模型和应用保存整链注入 5 次实际断线，返回相同字节、原轮完成、模型未重复调用、草稿只保存一次。复现签名客户端欢迎页插槽额外 64px 并用真实结构的聚焦浏览器测试核验，创建加号调整为 2.5。"
+          "summary": "浏览器及知识库六个提示词在实际右侧组件中完成点击和编辑，验证了已有历史与切换会话。确认生成源码在真实浏览器浅深主题中使用动态灰阶并尊重减少动态效果。签名客户端复现了探索卡片在创建新应用内停留的问题，修复通过会话导航和草稿定向回归。"
         },
         "acceptanceCriteria": [
           "进入工厂立即新建并选中新应用会话，首条消息前原生工作区可选，首条消息复用同一会话。",
@@ -193,57 +208,15 @@
           "正常及窄窗的空会话欢迎页不随滚轮移动，全部快捷操作可点击，有聊天记录时可以正常滚动。",
           "Kimi K3.1 Pro 创建新应用的初次保存及自动接续默认使用套餐已有的 32768 输出额度，后续普通模型步骤和用户自设限额保持原值。",
           "托管模型连接中断后在同一请求上自动按字节接回，不重复模型预留、结算或执行工具。",
-          "在原生插槽 DOM 中欢迎区静止且加载提示居中。创建加号采用 2.5 的中等线宽。"
+          "在原生插槽 DOM 中欢迎区静止且加载提示居中。创建加号采用 2.5 的中等线宽。",
+          "知识库、浏览器右侧空对话各显示三个可编辑快捷用例，原有会话正确加载。",
+          "探索页制作演示文稿、制作研究报告使用对话首页，有效保留主题选择；创建研究看板打开对应看板。",
+          "新应用首页显示绘制参考原型，生成源码使用较小灰色等宽字和尊重减少动态效果的流光。"
         ],
         "risks": [
           "单次服务仍有输出限制。接续仍无草稿进展时停止，允许用户调整请求。"
         ],
-        "generatedAt": "2026-11-26T13:50:32.416055Z"
-      },
-      "merged": {
-        "mergeCommit": "8b3543e68bfb7d7f46e6bb15649b0707287a5fd4",
-        "verificationCommit": "8b3543e68bfb7d7f46e6bb15649b0707287a5fd4",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "8b3543e68bfb7d7f46e6bb15649b0707287a5fd4",
-            "completedAt": "2026-11-26T13:50:42.087Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "8b3543e68bfb7d7f46e6bb15649b0707287a5fd4",
-            "completedAt": "2026-11-26T13:50:42.087Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-26T13:50:42.087Z"
+        "generatedAt": "2026-11-26T14:50:21.449685Z"
       }
     }
   ],
