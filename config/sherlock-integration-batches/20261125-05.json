@@ -11,55 +11,25 @@
         "schemaVersion": 1,
         "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "1358b28fc7daab396cd473cb49efa0b5591e0fd4",
-        "tipCommit": "bba4f6b81cc8195678de1a62d7ee8d021745e6be",
+        "baseCommit": "bba4f6b81cc8195678de1a62d7ee8d021745e6be",
+        "tipCommit": "734861e9b6e5345cc81fb6740b5674409cc951e6",
         "commits": [
           {
-            "commit": "48c4ea07a9f39fd0ab3df6855f75b605510acea0",
+            "commit": "734861e9b6e5345cc81fb6740b5674409cc951e6",
             "parents": [
-              "1358b28fc7daab396cd473cb49efa0b5591e0fd4"
+              "bba4f6b81cc8195678de1a62d7ee8d021745e6be"
             ],
-            "subject": "加粗创建新应用加号并保持首页按钮尺寸"
-          },
-          {
-            "commit": "35df6f33c0afe4853f5518c12f1b29cf2457d7f9",
-            "parents": [
-              "48c4ea07a9f39fd0ab3df6855f75b605510acea0"
-            ],
-            "subject": "统一右侧新对话菜单与文件菜单图标的描边"
-          },
-          {
-            "commit": "bba4f6b81cc8195678de1a62d7ee8d021745e6be",
-            "parents": [
-              "35df6f33c0afe4853f5518c12f1b29cf2457d7f9"
-            ],
-            "subject": "让创建新应用的右侧欢迎页完整显示并消除空列表滚动"
+            "subject": "为 Kimi 创建应用首版和自动接续提供完整输出额度"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "scripts/lib/resident-conversation-client.mjs"
+            "path": "packages/dsh-research-task-runtime/app-factory.js"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/catalog.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/spreadsheet/view.css"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-resident-status-browser.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/fixtures/app-factory-resident-status.jsx"
-          },
-          {
-            "status": "M",
-            "path": "test/resident-conversations.test.js"
+            "path": "test/workbench-output-limit.test.js"
           }
         ],
         "checks": [
@@ -70,16 +40,12 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/home-app-pagination-browser.test.ts",
-              "test/browser-sidebar-entry.test.ts",
-              "test/resident-conversations.test.js",
-              "test/app-factory-resident-status-browser.test.js",
-              "test/workspace-mode-welcome.test.js"
+              "test/workbench-output-limit.test.js"
             ],
             "outcome": "passed",
-            "summary": "原生会话欢迎、历史与输入、新对话菜单升级、创建入口及加载状态的聚焦回归。",
-            "verifiedCommit": "bba4f6b81cc8195678de1a62d7ee8d021745e6be",
-            "completedAt": "2026-11-26T12:56:08.120134Z",
+            "summary": "Kimi 和 DeepSeek 初次生成、触顶自动接续、草稿状态和自设限额。",
+            "verifiedCommit": "734861e9b6e5345cc81fb6740b5674409cc951e6",
+            "completedAt": "2026-11-26T13:08:19.655789Z",
             "timeoutMs": 240000
           },
           {
@@ -90,14 +56,14 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查。",
-            "verifiedCommit": "bba4f6b81cc8195678de1a62d7ee8d021745e6be",
-            "completedAt": "2026-11-26T12:56:21.166749Z",
+            "verifiedCommit": "734861e9b6e5345cc81fb6740b5674409cc951e6",
+            "completedAt": "2026-11-26T13:08:31.581640Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "用生产组件在 Chromium 对照首页加号与原生应用入口，新对话菜单已与文件、知识库共用 16 像素 1.25 描边。测试覆盖应用创建欢迎层、窄窗滚轮、首次发送后长消息滚动和草稿，以及新建和切换会话加载状态。实际签名客户端的镂空星形货车图形占 24×20 像素，生成约 11 秒。"
+          "summary": "在已签名客户端实际选择 Kimi K3.1 Pro，真实 request/header 和 usage 记录证实首次保存耗尽默认 16384，还未能提交可玩关卡。聚焦测试验证扩容、自动接续恢复和显式上限，游戏后续从同一项目进行。"
         },
         "acceptanceCriteria": [
           "进入工厂立即新建并选中新应用会话，首条消息前原生工作区可选，首条消息复用同一会话。",
@@ -122,57 +88,13 @@
           "有明确主体的定制绘制在同一次生图请求里附上主题原形，保留明确点名的镂空细节，同时在首页尺寸下与内置图形相称。",
           "创建新应用首页入口的加号加粗，维持原有点击区及外径。",
           "右侧加号菜单的新对话使用与相邻菜单相同的圆角单色描边。",
-          "正常及窄窗的空会话欢迎页不随滚轮移动，全部快捷操作可点击，有聊天记录时可以正常滚动。"
+          "正常及窄窗的空会话欢迎页不随滚轮移动，全部快捷操作可点击，有聊天记录时可以正常滚动。",
+          "Kimi K3.1 Pro 创建新应用的初次保存及自动接续默认使用套餐已有的 32768 输出额度，后续普通模型步骤和用户自设限额保持原值。"
         ],
         "risks": [
           "单次服务仍有输出限制。接续仍无草稿进展时停止，允许用户调整请求。"
         ],
-        "generatedAt": "2026-11-26T12:56:21.166788Z"
-      },
-      "merged": {
-        "mergeCommit": "38da5970154b44fd2e193d0d6320433905dea34a",
-        "verificationCommit": "38da5970154b44fd2e193d0d6320433905dea34a",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "38da5970154b44fd2e193d0d6320433905dea34a",
-            "completedAt": "2026-11-26T12:56:28.761Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "38da5970154b44fd2e193d0d6320433905dea34a",
-            "completedAt": "2026-11-26T12:56:28.761Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-26T12:56:28.761Z"
+        "generatedAt": "2026-11-26T13:08:31.581677Z"
       }
     }
   ],
