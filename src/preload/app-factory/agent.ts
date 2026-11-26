@@ -4,7 +4,7 @@ import { parseFactoryBundle, serializeFactoryBundle, withFactoryBundleEdit } fro
 import type { FactoryDeployment } from './deployment'
 import type { FactoryBoardData } from './board'
 import { normalizeFactoryIcon } from './catalog'
-import type { AppFactoryAction, AppFactoryObservation } from './runtime'
+import type { AppFactoryAction, AppFactoryObservation, AppFactoryVerificationPreview } from './runtime'
 import type { FactoryGenerationTurn } from './generation'
 
 export type AppFactoryContext = { id:string; title:string; description:string; html:string; mode:'author'|'run' }
@@ -17,6 +17,7 @@ export interface AppFactoryAgentOptions {
   deploy?(boardId:string, repository:string, revision:string|undefined, signal:AbortSignal, onProgress:(line:string)=>void): Promise<FactoryDeployment>
   onArtifact(boardId:string, artifact:AppFactoryArtifact): MaybePromise<void>
   onControl(boardId:string, action:AppFactoryAction): MaybePromise<unknown>
+  openVerification?(boardId:string, html:string):Promise<AppFactoryVerificationPreview>
   observe?(boardId:string): MaybePromise<AppFactoryObservation | undefined>
 }
 const endpoint = '/sherlock/app-factory/turn'
@@ -66,8 +67,11 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
     const generation=context.mode==='author'?options.onGeneration?.(context):undefined
     let stream:ReadableStreamDefaultReader<Uint8Array>|undefined
     let receivedSource=false
+    let verification:AppFactoryVerificationPreview|undefined
+    function closeVerification(){verification?.dispose();verification=undefined}
     connections.add(connection)
     abort.signal.addEventListener('abort',()=>{
+      closeVerification()
       generation?.end()
       connections.delete(connection)
       void stream?.cancel().catch(()=>{})
@@ -154,8 +158,15 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
             if (typeof args.html!=='string') throw Error('生成的应用内容无效。')
             generation?.update(receivedSource ? {phase:'saving'} : {phase:'saving',kind:'html',source:args.html})
             await options.onArtifact(context.id,{html:args.html,...(typeof args.title==='string' && {title:args.title.slice(0,128)}),...safeIcon(doc,args.iconSvg)})
+            closeVerification()
             savedHtml=args.html
             result={saved:true}
+          } else if (args.surface==='test' && ['observe','click','input','select'].includes(args.op)) {
+            confirmDraft()
+            if (!options.openVerification) throw Error('当前客户端不能打开独立验证预览。')
+            verification??=await options.openVerification(context.id,savedHtml)
+            if (!stillActive()){closeVerification();throw Error('验证预览已关闭。')}
+            result=args.op==='observe'?await verification.observe():await verification.control({kind:args.op,ref:args.ref,value:args.value})
           } else if (args.op==='observe') {
             result=await options.observe?.(context.id)
             if (!result) throw Error('应用预览尚未就绪。')

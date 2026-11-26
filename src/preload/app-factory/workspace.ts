@@ -9,7 +9,7 @@ import { factoryProjects as projects, type ProjectDraft, type ProjectVersion } f
 import { defaultFactoryIcon, showFactoryDraftDetails, showFactoryManagement, showFactoryPublish } from './publish-dialog'
 import { factoryProjectSummary, mountFactoryProjectDirectory, type FactoryDirectoryTarget } from './project-directory'
 import directoryStyles from './project-directory.css?raw'
-import { mountAppFactoryPreview } from './runtime'
+import { mountAppFactoryPreview, openAppFactoryVerificationPreview } from './runtime'
 import { factoryMarkButton, mountFactoryPreviewMarks } from './preview-marks'
 import { factoryPreviewKey, type FactoryPreviewMarkSubmission } from '../../shared/app-factory-preview-marks'
 import previewMarkStyles from './preview-marks.css?raw'
@@ -684,6 +684,15 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         updateDraftTitle(listingFor(p.id)?.name??p.name)
         header.querySelector<HTMLButtonElement>('.af-tabs [aria-controls$="-preview-panel"]')?.click()
       }
+    },
+    openVerification:async(id,html)=>{
+      const p=project
+      if(!p || p.id!==id || !current(p) || view==='run')throw Error('请先打开应用草稿。')
+      await pendingPreview
+      await storageQueue
+      const initial=await projects.readData(p.owner,id,'draft')
+      if(!current(p) || p.html!==html)throw Error('应用草稿已切换，请重新验证。')
+      return openAppFactoryVerificationPreview(content.querySelector<HTMLElement>('.af-preview-frame iframe')??content,html,initial)
     },
     observe:async()=>{await pendingPreview;return view==='preview'||view==='run'?preview?.observe():undefined},
     onControl:async(id,action)=>{

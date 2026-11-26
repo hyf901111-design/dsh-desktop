@@ -101,6 +101,18 @@ it('addresses only the DOM elements quoted by the user when editing a deployed p
  } finally {factory.dispose()}
 })
 
+it('directs automatic checks after an authored save to a disposable copy and honours explicit live actions',async()=>{
+ const factory=setup(),actions=[]
+ try{
+   const run=await openTurn(factory,enter(),args=>{actions.push(args);return args.op==='save'?{saved:true}:{text:'当前页面',controls:[]}})
+   await factory.tool.execute({op:'save',html:'<!doctype html><button>登记</button>'},run.exec)
+   await factory.tool.execute({op:'observe'},run.exec)
+   await factory.tool.execute({op:'click',ref:'c1'},run.exec)
+   await factory.tool.execute({op:'click',ref:'c1',surface:'current'},run.exec)
+   expect(actions.slice(1)).toEqual([{op:'observe',surface:'test'},{op:'click',ref:'c1',surface:'test'},{op:'click',ref:'c1',surface:'current'}])
+ }finally{factory.dispose()}
+})
+
 it('stops automatic continuation after an unconfirmed write',async()=>{
  const factory=setup()
  try {

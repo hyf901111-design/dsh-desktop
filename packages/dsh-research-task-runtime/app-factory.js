@@ -19,6 +19,7 @@ const authorGuide = [
   '用户要求新建应用时，先用 save 提交包含核心交互的精简可运行 HTML（内联 CSS、JS），再分步用 patch 补齐原需求，每步保存。应用图标由应用管理单独生成。',
   '修改已有应用优先用 patch 的 edits 局部替换，每个 find 须唯一匹配，失败后 read_source 再试。保留其余源码、交互和 factory-image: 图片标识。',
   '预览无网络和宿主权限。用真实 button、input、select 等支持手动和对话操作。需要持久化时启动读取同步 localStorage，每次增删改后保存，配额 512 KiB。',
+  '验证单页草稿的交互时使用 surface=test。保存后的控件操作默认在独立副本中验证，保留用户当前数据。用户明确要求实际操作应用时用 surface=current。已部署的多文件应用使用当前预览，验证时保留原有业务数据。',
   '布局随面板宽度调整，宽屏分栏、窄屏折叠。新建界面和局部补充默认沿用客户端原生 UI 的中性面板、工具栏和表单控件。既有设计依用户要求修改，有原型或品牌要求时保留真实布局、内容和品牌色。',
   '宿主在预览和发布页自动注入主题，可直接用 .od-app、.od-panel、.od-toolbar、.od-primary、.od-muted。',
   '新建或调整选中状态时，优先在整行切换 .od-selected 淡底色，也可用四周细边框、勾选或状态文字，并同步控件的选中语义。标题、卡片、表格行和选中项默认省去装饰性左侧彩条，包括用 border-left、border-inline-start、inset 阴影、伪元素或渐变模拟的竖线。保留键盘焦点轮廓、编码数据的图表标记和用户明确指定的原型样式。',
@@ -225,6 +226,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     parameters:{op:{type:'string',required:true,enum:['save','observe','click','input','select','repository','import','deploy','read_source','patch','edit_mark']},
       mark:{type:'number',description:'edit_mark 使用本次引用中的标记编号'},
       element:{type:'number',description:'edit_mark 目标在标记内 elements 中从 1 开始的位置，默认 1'},
+      surface:{type:'string',enum:['test','current'],description:'observe/click/input/select 操作的页面。test 是单页草稿的临时验证副本，current 是用户当前应用。'},
       text:{type:'string',description:'edit_mark 的新元素文案'},
       styles:{type:'object',properties:{},additionalProperties:true,description:'edit_mark 的 CSS 属性名到字符串值的映射，例如 {"background-color":"#2563eb"}'},
       edits:{type:'array',description:'仅 patch；在已读取的源码上按顺序进行 1–12 处精确替换',items:{type:'object',additionalProperties:false,properties:{find:{type:'string',required:true},replace:{type:'string',required:true}}}},
@@ -296,6 +298,11 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         active(exec)
       }
       if (!deploying && !['save','observe','edit_mark'].includes(args.op) && (!['click','input','select'].includes(args.op) || !/^c\d{1,9}$/.test(args.ref??'') || (args.value?.length??0)>4000)) throw Error('控件或操作无效。')
+      if(['observe','click','input','select'].includes(args.op)){
+        const canTest=turn.context.mode==='author' && !!turn.context.html && !isDeployedDraft(turn.context.html)
+        if(args.surface==='test' && !canTest)throw Error('独立验证仅适用于已保存的单页应用草稿。')
+        if(canTest && turn.savedArtifact && !args.surface)args={...args,surface:'test'}
+      }
       const requestId=randomUUID()
       const signal=AbortSignal.any([exec.signal,AbortSignal.timeout(deploying ? 14*60*1000 : 12000)])
       const value=await new Promise((resolve,reject)=>{
@@ -325,7 +332,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         turn.context.html=value.html
         return {saved:true,mark:args.mark,element:args.element}
       }
-      if (args.op==='save') turn.context.html=args.html
+      if (args.op==='save') {turn.context.html=args.html;turn.savedArtifact=true}
       return imported?{...value,importedFiles:imported.fileCount}:value
     }
   }))
