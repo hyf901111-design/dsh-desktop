@@ -90,6 +90,13 @@ it('follows the client theme in draft previews and published releases without re
     await expect.poll(shellColor).toEqual(['light','rgb(255, 255, 255)'])
     expect(await paint('.af-header')).toBe('rgb(255, 255, 255)')
     expect(await paint('.af-welcome-icon')).toBe('rgb(241, 241, 242)')
+    const welcomeDots = factory.locator('.af-welcome > .ew-welcome-dots')
+    expect(await welcomeDots.evaluate((n:HTMLElement)=>getComputedStyle(n).pointerEvents)).toBe('none')
+    const dotsEvidence = process.env.WORKSPACE_WELCOME_EVIDENCE
+    if (dotsEvidence) {
+      await mkdir(dotsEvidence,{recursive:true})
+      await factory.screenshot({path:join(dotsEvidence,'app-factory-light.png')})
+    }
     await capture('主题聚焦-浅色应用工厂')
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{create:true}})))
     await factory.getByRole('heading',{name:'创建新应用'}).waitFor()
@@ -99,7 +106,9 @@ it('follows the client theme in draft previews and published releases without re
     expect(await paint('.af-welcome-icon')).toBe('rgb(52, 52, 52)')
     expect(await welcome.evaluate((n:HTMLElement)=>n.isConnected)).toBe(true)
     await capture('主题聚焦-深色创建新应用')
+    if (dotsEvidence) await factory.screenshot({path:join(dotsEvidence,'app-factory-dark.png')})
     await page.getByRole('button',{name:'最近项目'}).click()
+    expect(await factory.locator('.ew-welcome-dots').count()).toBe(0)
     expect(await paint('.af-directory')).toBe('rgb(30, 30, 30)')
     await setHostDark(false)
     await expect.poll(()=>paint('.af-directory')).toBe('rgb(255, 255, 255)')

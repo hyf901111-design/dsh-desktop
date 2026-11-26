@@ -140,6 +140,7 @@
 
 .eb-menu-item,.eb-zoom,.eb-menu hr{flex:none}
 
+.eb-start-home{isolation:isolate}
 .eb-start-library{padding-top:40px;gap:16px}
 .eb-library-back{display:flex;align-items:center;align-self:flex-start;gap:6px;color:var(--eb-muted)!important;font-size:14px!important;height:32px;padding:0 8px!important}
 .eb-library-heading{display:flex;align-items:center;gap:12px}

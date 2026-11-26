@@ -1,4 +1,5 @@
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
+import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots } from '../workspace-welcome'
 import { bindAppFactoryAgent, requestFactoryIcon } from './agent'
 import { emptyFactoryBoard, describeFactoryBoard, mountFactoryBoard } from './board'
 import { readFactoryDocument } from './attachments'
@@ -24,6 +25,7 @@ import styles from './workspace.css?raw'
 type EditorView = 'home' | 'directory' | 'board' | 'preview' | 'run'
 
 export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, filePath: (file: File) => string) {
+  mountWorkspaceWelcomeStyles(doc)
   const win = doc.defaultView!
   const el = (tag: string, className = '', text = '') => {
     const node = doc.createElement(tag)
@@ -257,6 +259,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       const brand=el('span','af-factory-title','应用工厂')
       brand.prepend(plus());header.append(brand)
       const welcome=el('div','af-welcome')
+      welcome.insertAdjacentHTML('afterbegin',workspaceWelcomeDots)
       const glyph=el('div','af-welcome-icon');glyph.append(plus())
       welcome.append(glyph,el('h1','',p?'创建新应用':'应用工厂'),
         el('p','','在右侧对话中描述你想创建的应用。'))

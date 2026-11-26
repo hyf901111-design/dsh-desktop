@@ -224,6 +224,7 @@ edit('src/main.ts', [
   ['const app = createApp(App)', "const app = createApp(location.search === '?archive' ? ArchiveSurface : App)"],
   ["import '@/assets/styles/font.scss'", "import './odyssey.css'"]])
 cpSync(join(project, 'src/shared/workspace-empty.css'), join(work, 'src/workspace-empty.css'))
+cpSync(join(project, 'src/shared/workspace-welcome-dots.css'), join(work, 'src/workspace-welcome-dots.css'))
 cpSync(join(project, 'src/shared/presentation-slide-title.ts'), join(work, 'src/presentation-slide-title.ts'))
 cpSync(join(source, 'overlay'), join(work, 'src'), { recursive: true })
 const appIcon = 'build/brand/odyssey-app-presentation.svg'
@@ -254,6 +255,8 @@ execFileSync('tar', [
   project,
   'packages/presentation-editor',
   appIcon,
+  'src/shared/workspace-empty.css',
+  'src/shared/workspace-welcome-dots.css',
   'src/shared/presentation-slide-title.ts',
   'scripts/lib/pptx-annotation-viewer.mjs',
   'scripts/lib/image-factory-web-font.mjs',

@@ -211,8 +211,12 @@ it('keeps adaptive tabs reachable beside the native pane button in a crowded nar
 
 it('gives home shortcuts distinct frequent, saved and internal activity content',async()=>{
  const {page}=await fixture(1440,900,false);try{
+  const dots=page.locator('.eb-start-home .ew-welcome-dots')
+  expect(await dots.evaluate(node=>getComputedStyle(node).pointerEvents)).toBe('none')
+  if(process.env.WORKSPACE_WELCOME_EVIDENCE)await page.locator('.eb-start-home').screenshot({path:resolve(process.env.WORKSPACE_WELCOME_EVIDENCE,'browser-light.png')})
   await page.evaluate(()=>window.setBrowserState({history:[{id:'h1',title:'经常访问的站点',url:'https://frequent.example/',at:300},{id:'h2',title:'经常访问的站点',url:'https://frequent.example/',at:200},{id:'h3',title:'最新访问',url:'https://recent.example/',at:400}],bookmarks:[{id:'b1',title:'研究报告',url:'https://research.example/',folder:'研究资料',at:1},{id:'b2',title:'其他收藏',url:'https://saved.example/',at:2}]}))
   await page.getByRole('button',{name:'常用网站',exact:true}).click();await page.getByRole('heading',{name:'常用网站',exact:true}).waitFor();expect(await page.locator('.eb-library-list .eb-list-row').count()).toBe(2);expect(await page.locator('.eb-library-list .eb-list-row').first().innerText()).toContain('经常访问的站点');expect(await page.locator('.eb-popover').count()).toBe(0)
+  expect(await page.locator('.eb-content .ew-welcome-dots').count()).toBe(0)
   await page.getByRole('button',{name:'返回首页'}).click();await page.getByRole('button',{name:'我的收藏',exact:true}).click();expect(await page.locator('.eb-library-list .eb-list-row').count()).toBe(2);await page.getByRole('button',{name:'返回首页'}).click();await page.getByRole('button',{name:'下载记录',exact:true}).click();await page.getByRole('heading',{name:'下载内容',exact:true}).waitFor();expect(await page.locator('[data-browser-panel=downloads]').count()).toBe(0)
   await page.locator('.eb-tab[data-id=tab0]').click();await page.getByRole('button',{name:'最近访问',exact:true}).click();await page.getByRole('heading',{name:'历史记录',exact:true}).waitFor();await page.getByRole('button',{name:'打开 经常访问的站点',exact:true}).first().click();await expect.poll(()=>page.evaluate(()=>window.snapshot().tabs.find(t=>t.id===window.snapshot().activeId)?.url)).toBe('https://frequent.example/');expect(await page.evaluate(()=>window.snapshot().tabs.some(t=>t.page==='history'))).toBe(true)
  }finally{await page.close()}

@@ -1,3 +1,5 @@
+import {workspaceWelcomeDots} from '../workspace-welcome'
+
 const phases = {
   preparing: ['正在准备应用资料', 'Preparing app materials'],
   waiting: ['等待生成开始', 'Waiting for generation to start'],
@@ -55,7 +57,7 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   codeView.setAttribute('aria-live','off')
   caret.setAttribute('aria-hidden','true')
   code.append(source,caret); codeView.append(code); bar.append(filename); terminal.append(bar,codeView)
-  summary.append(glyph,heading,status); body.append(summary,terminal); layer.append(body)
+  summary.append(glyph,heading,status); body.append(summary,terminal); layer.insertAdjacentHTML('afterbegin',workspaceWelcomeDots); layer.append(body)
   const locale = () => doc.documentElement.dataset.odysseyLocale === 'en' ? 1 : 0
   type State = {editing:boolean; phase:keyof typeof phases; kind?:keyof typeof formats; source:string; running:boolean}
   const turns = new Set<State>()
