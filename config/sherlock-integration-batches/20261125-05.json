@@ -11,15 +11,15 @@
         "schemaVersion": 1,
         "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "157f18b2814e286fdbb955aa49054dc426bf958d",
-        "tipCommit": "088ac69d0093da6a33741897c327aaf4e09f5442",
+        "baseCommit": "088ac69d0093da6a33741897c327aaf4e09f5442",
+        "tipCommit": "ded9eb7192a1c2d4aa3ea73909a7bef5b716f998",
         "commits": [
           {
-            "commit": "088ac69d0093da6a33741897c327aaf4e09f5442",
+            "commit": "ded9eb7192a1c2d4aa3ea73909a7bef5b716f998",
             "parents": [
-              "157f18b2814e286fdbb955aa49054dc426bf958d"
+              "088ac69d0093da6a33741897c327aaf4e09f5442"
             ],
-            "subject": "续做目标时承接上次公开成果并跳过重复开场"
+            "subject": "压缩目标续做历史以恢复长会话中的应用修改"
           }
         ],
         "files": [
@@ -33,19 +33,7 @@
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/model-task-replies.js"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-goal-loop.test.js"
-          },
-          {
-            "status": "M",
             "path": "test/app-factory-goal-scope.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/model-task-opening-context.test.js"
           }
         ],
         "checks": [
@@ -56,23 +44,20 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/app-factory-goal-loop.test.js",
               "test/app-factory-goal-scope.test.js",
               "test/app-factory-agent.test.js",
-              "test/model-task-opening-context.test.js",
-              "test/task-opening-sdk-recovery.test.js",
-              "test/conversation-first-response-effort.test.js"
+              "test/app-factory-goal-loop.test.js"
             ],
             "outcome": "passed",
-            "summary": "真实代理跨步骤承接、授权边界、基础工作区第一响应与阶段发现验证。",
-            "verifiedCommit": "088ac69d0093da6a33741897c327aaf4e09f5442",
-            "completedAt": "2026-11-26T20:11:52.425110Z",
+            "summary": "长会话追问、目标边界和应用工具授权。",
+            "verifiedCommit": "ded9eb7192a1c2d4aa3ea73909a7bef5b716f998",
+            "completedAt": "2026-11-26T23:10:22.377512Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "在真实会话确认连续续做重复开场，并通过原生代理、项目数据库与预览回执重放验证：接续时只携带本目标已公开的上次正文，原有工具可直接执行。"
+          "summary": "已在原游戏右侧对话复现普通消息和插话均因长历史被退回，聚焦用例已验证历史压缩与权限保留；安装后使用同一会话复验。"
         },
         "acceptanceCriteria": [
           "进入工厂立即新建并选中新应用会话，首条消息前原生工作区可选，首条消息复用同一会话。",
@@ -111,57 +96,13 @@
           "目标空响应限次恢复，已执行操作不重复；原项目授权可跨轮重新取得，历史不重复显示计时器。",
           "正文及时呈现模型针对当前任务实际撰写的阶段性回复；工具执行之后按真实结果继续。",
           "普通、右栏及目标会话不显示模型更新统计或目标运行轮次，空等待不制造模板消息。",
-          "自动接续之前已经向用户汇报的具体结果，去掉每段重新介绍计划的开场。"
+          "自动接续之前已经向用户汇报的具体结果，去掉每段重新介绍计划的开场。",
+          "执行长期目标后的普通追问可以回到原游戏并继续修改。"
         ],
         "risks": [
           "单次服务仍有输出限制。接续仍无草稿进展时停止，允许用户调整请求。"
         ],
-        "generatedAt": "2026-11-26T20:11:52.425725Z"
-      },
-      "merged": {
-        "mergeCommit": "cece451acff02e272263bcbc8f38b1b039a29918",
-        "verificationCommit": "cece451acff02e272263bcbc8f38b1b039a29918",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "cece451acff02e272263bcbc8f38b1b039a29918",
-            "completedAt": "2026-11-26T20:14:07.804Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "cece451acff02e272263bcbc8f38b1b039a29918",
-            "completedAt": "2026-11-26T20:14:07.804Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-26T20:14:07.804Z"
+        "generatedAt": "2026-11-26T23:10:22.378051Z"
       }
     }
   ],
