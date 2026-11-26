@@ -1,0 +1,9 @@
+.af-author-preview { display:flex;flex-direction:column;--ppt-control:var(--af-control);--ppt-bg:var(--af-header);--ppt-ink:var(--af-text);--ppt-border:var(--af-line); }
+.af-preview-stage { flex:1;position:relative;overflow:hidden;min-width:0;min-height:0; }
+.af-preview-frame,.af-preview-mark-page { position:absolute;inset:0; }
+.af-preview-mark-page { touch-action:none;cursor:crosshair;user-select:none; }
+.af-preview-mark-page[hidden],.af-editor-header .af-mark-button[hidden] { display:none; }
+.af-editor-header .af-mark-button { gap:4px;padding-inline:6px; }
+.af-editor-header .af-mark-button img { width:16px;height:16px; }
+.af-editor-header .af-mark-button[aria-pressed=true] { background:var(--af-control); }
+@container (max-width:650px) { .af-mark-button span { display:none; } }

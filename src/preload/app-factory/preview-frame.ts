@@ -1,3 +1,5 @@
+import type {installPreviewMarkInspection} from './preview-mark-frame'
+
 export type FactoryTheme = 'light' | 'dark'
 
 // Runs before authored scripts in the opaque document, including after the app reloads itself.
@@ -51,7 +53,7 @@ export function installPreviewTheme(initial: FactoryTheme) {
 
 // This function is serialized into the opaque frame. Only the parent can request
 // an observation or activate an existing control. The frame has no host API.
-export function installPreviewControls(nonce: string) {
+export function installPreviewControls(nonce: string, installMarks?:typeof installPreviewMarkInspection) {
   // Pointer events stay inside the sandbox. Some canvas controls also keep the
   // parent focused. Remove the bootstrap before app markup can read its nonce.
   document.currentScript?.remove()
@@ -80,6 +82,20 @@ export function installPreviewControls(nonce: string) {
   window.addEventListener('pointerdown', event => {
     if (event.isTrusted && nonce) post({channel:'odyssey:app-preview-pointer',nonce},'*')
   }, {capture:true, passive:true})
+  let inspect:ReturnType<typeof installPreviewMarkInspection>|undefined
+  window.addEventListener('message',event=>{
+    const data=event.data
+    if(!installMarks || !nonce || !event.isTrusted || event.source!==parent || data?.channel!=='odyssey:app-preview-marks')return
+    // This private channel is bound before authored handlers, including in an isolated bundle origin.
+    event.stopImmediatePropagation()
+    inspect??=installMarks(reason=>post({channel:'odyssey:app-preview-mark-layout',nonce,reason},'*'))
+    try {
+      const result=inspect(data.command)
+      if(typeof data.id==='string')post({channel:'odyssey:app-preview-mark-result',nonce,id:data.id,result},'*')
+    } catch {
+      if(typeof data.id==='string')post({channel:'odyssey:app-preview-mark-result',nonce,id:data.id,error:true},'*')
+    }
+  },true)
   const refs = new WeakMap<Element, string>()
   let serial = 0
   const visible = () => [...document.querySelectorAll<HTMLElement>('button, input, textarea, select, [role=button], [contenteditable=true], a[href]')]

@@ -36,7 +36,7 @@ export function attachPptxAnnotationViewer(host,options){
  const validMark=mark=>!mark.stale&&mark.fileVersion===snapshot().basis?.fileVersion
  const markById=id=>snapshot().marks.find(mark=>mark.id===id)
  const clamp=(v,min,max)=>Math.max(min,Math.min(max,v))
- const label=mark=>{const slide=snapshot().scene?.slides.find(s=>s.index===mark.slideIndex),target=slide?.nodes?.find(n=>mark.nodeIds?.includes(n.id));return '第'+(mark.slideIndex+1)+'页 · '+(target?.name||(mark.kind==='rect'?'框选区域':'位置'))}
+ const label=mark=>{if(options.markLabel)return options.markLabel(mark);const slide=snapshot().scene?.slides.find(s=>s.index===mark.slideIndex),target=slide?.nodes?.find(n=>mark.nodeIds?.includes(n.id));return '第'+(mark.slideIndex+1)+'页 · '+(target?.name||(mark.kind==='rect'?'框选区域':'位置'))}
  const run=async operation=>{if(!current())return false;try{await operation();if(!current())return false;localError='';render();return true}catch(failure){if(current()){localError=failure?.message||'标注操作失败，原备注已保留。';render()}return false}}
  const editable=element=>!!element?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"]')
  // Separate DOM instances can preview the same source and share its viewerKey.
@@ -71,14 +71,16 @@ export function attachPptxAnnotationViewer(host,options){
  }
  const closeBubble=()=>{bubbleId=null;pendingReveal=null;bubble.hidden=true;menu.hidden=true;closeMarkList()}
  const setTool=value=>{cancelGesture();closeMarkList();tool=value;render();options.onTool?.(value)}
+ const pages=()=>options.singlePage?[options.singlePage]:host.querySelectorAll('[data-slide-index]')
+ const indexOf=item=>options.singlePage?0:Number(item.dataset.slideIndex)
  const slideFor=target=>{
-  const item=target?.closest?.('[data-slide-index]');if(!item||!host.contains(item)||item.dataset.pptxThumbnail==='true')return null
-  const mapped=options.slideElements?.(item),wrapper=mapped?.wrapper??item.firstElementChild,content=mapped?.content??wrapper?.firstElementChild,index=Number(item.dataset.slideIndex),slide=snapshot().scene?.slides.find(s=>s.index===index)
+  const item=options.singlePage?.contains(target)?options.singlePage:target?.closest?.('[data-slide-index]');if(!item||!host.contains(item)||item.dataset.pptxThumbnail==='true')return null
+  const mapped=options.slideElements?.(item),wrapper=mapped?.wrapper??item.firstElementChild,content=mapped?.content??wrapper?.firstElementChild,index=indexOf(item),slide=snapshot().scene?.slides.find(s=>s.index===index)
   if(!wrapper||!content||(!mapped&&wrapper.dataset.mounted!=='1')||!slide)return null
   const rect=content.getBoundingClientRect();if(rect.width<=0||rect.height<=0)return null
   return{item,wrapper,content,index,slide,rect}
  }
- const locate=index=>{for(const item of host.querySelectorAll('[data-slide-index]'))if(Number(item.dataset.slideIndex)===index){const value=slideFor(item.firstElementChild?.firstElementChild);if(value)return value}return null}
+ const locate=index=>{for(const item of pages())if(indexOf(item)===index){const value=slideFor(item);if(value)return value}return null}
  const regionPoint=(slide,event)=>({x:clamp((event.clientX-slide.rect.left)/slide.rect.width,0,1),y:clamp((event.clientY-slide.rect.top)/slide.rect.height,0,1)})
  const cancelGesture=()=>{
   const prior=gesture;gesture=null;if(!prior)return
@@ -117,8 +119,8 @@ export function attachPptxAnnotationViewer(host,options){
  const positionBubble=()=>{
   if(bubble.hidden)return;const mark=markById(bubbleId);if(!mark)return
   const viewport=host.getBoundingClientRect(),slide=validMark(mark)&&locate(mark.slideIndex),r=slide?.rect
-  const width=Math.min(320,Math.max(160,win.innerWidth-16)),height=bubble.getBoundingClientRect().height||132
-  const anchor=r?{x:r.left+mark.region.x*r.width,y:r.top+(mark.region.y+(mark.region.height||0))*r.height}:{x:viewport.right-width-8,y:viewport.top+8}
+  const width=Math.min(320,options.singlePage?Math.max(80,viewport.width-16):Math.max(160,win.innerWidth-16)),height=bubble.getBoundingClientRect().height||132
+  const anchor=r&&mark.slidePart===slide?.slide.part?{x:r.left+mark.region.x*r.width,y:r.top+(mark.region.y+(mark.region.height||0))*r.height}:{x:viewport.right-width-8,y:viewport.top+8}
   bubble.style.width=width+'px';bubble.style.left=clamp(anchor.x,Math.max(8,viewport.left+8),Math.min(win.innerWidth-width-8,Math.max(viewport.left+8,viewport.right-width-8)))+'px'
   bubble.style.top=clamp(anchor.y+10,Math.max(8,viewport.top+8),Math.max(8,Math.min(win.innerHeight-height-8,viewport.bottom-height-8)))+'px'
  }
@@ -138,8 +140,8 @@ export function attachPptxAnnotationViewer(host,options){
   if(!current()){cancelGesture();return}
   const s=snapshot();if(s.active===false||basisKey()!==initialBasis){cancelGesture();closeBubble();options.onInactive?.(s.error||(basisKey()!==initialBasis?'文件版本已变化，请重新打开标注以核对位置。':'实际会话或输入已切换，请重新开启标注。'));return}count.textContent=s.marks.length+' 处标注';count.disabled=s.marks.length===0;renderMarkList();rectTool.setAttribute('aria-pressed',String(tool==='rect'));pointTool.setAttribute('aria-pressed',String(tool==='point'))
   const wrappers=new Set()
-  for(const item of host.querySelectorAll('[data-slide-index]')){
-   const slide=slideFor(item.firstElementChild?.firstElementChild);if(!slide)continue;wrappers.add(slide.wrapper)
+  for(const item of pages()){
+   const slide=slideFor(item);if(!slide)continue;wrappers.add(slide.wrapper)
    let layer=layers.get(slide.wrapper)
    if(!layer){const position=slide.item.style.position;if(win.getComputedStyle(slide.item).position==='static')slide.item.style.position='relative';layer={element:node('div','pptxa-layer',slide.item),parent:slide.item,items:new Map(),position};layers.set(slide.wrapper,layer)}
    const parentRect=slide.item.getBoundingClientRect();Object.assign(layer.element.style,{inset:'auto',left:(slide.rect.left-parentRect.left)+'px',top:(slide.rect.top-parentRect.top)+'px',width:slide.rect.width+'px',height:slide.rect.height+'px'})
@@ -149,7 +151,7 @@ export function attachPptxAnnotationViewer(host,options){
     if(!view){const group=node('div','',layer.element),region=node('div','pptxa-region',group),pin=action('',()=>{if(current()){closeMarkList();handle.select(mark.id)}},group,'pptxa-pin');pin.dataset.pptxAnnotationPin=mark.id;const icon=image('pin28-normal',pin,28);const number=node('span','pptxa-pin-number',pin);pin.addEventListener('contextmenu',event=>{if(!current())return;event.preventDefault();closeMarkList();menu.dataset.markId=mark.id;menu.hidden=false;menu.style.left=clamp(event.clientX,8,win.innerWidth-120)+'px';menu.style.top=clamp(event.clientY,8,win.innerHeight-50)+'px'});view={group,region,pin,icon,number};layer.items.set(mark.id,view)}
     const selected=s.selectedId===mark.id,x=mark.region.x*slide.rect.width,y=mark.region.y*slide.rect.height
     view.region.hidden=mark.kind!=='rect';Object.assign(view.region.style,{left:x+'px',top:y+'px',width:(mark.region.width||0)*slide.rect.width+'px',height:(mark.region.height||0)*slide.rect.height+'px'})
-    view.region.toggleAttribute('data-selected',selected);view.pin.style.left=x-(mark.kind==='rect'?(selected?2:1):0)+'px';view.pin.style.top=y-(mark.kind==='rect'&&selected?1:0)+'px'
+    view.region.toggleAttribute('data-selected',selected);view.pin.style.left=(options.singlePage?clamp(x,14,slide.rect.width-14):x)-(mark.kind==='rect'?(selected?2:1):0)+'px';view.pin.style.top=(options.singlePage?clamp(y,28,slide.rect.height):y)-(mark.kind==='rect'&&selected?1:0)+'px'
     view.pin.setAttribute('aria-label','标注'+mark.ordinal+'，'+label(mark));view.pin.setAttribute('title','标注'+mark.ordinal+' · 右键可删除');view.pin.setAttribute('aria-pressed',String(selected));const src=assets[selected?'pin28-selected':'pin28-normal'];if(view.icon.src!==src)view.icon.src=src;view.number.textContent=String(mark.ordinal)
    }
    for(const[id,view]of layer.items)if(!valid.has(id)){view.group.remove();layer.items.delete(id)}
@@ -185,5 +187,5 @@ export function attachPptxAnnotationViewer(host,options){
  const destroy=()=>{if(disposed)return;options.signal?.removeEventListener('abort',destroy);cancelGesture();disposed=true;stop.abort();if(frame)win.cancelAnimationFrame(frame);off?.();observer.disconnect();resize?.disconnect();host.removeEventListener('pointerdown',down,true);host.removeEventListener('pointermove',move,true);host.removeEventListener('pointerup',up,true);host.removeEventListener('pointercancel',cancel,true);host.removeEventListener('lostpointercapture',cancel,true);doc.removeEventListener('pointerdown',outside,true);doc.removeEventListener('focusin',focusChanged,true);doc.removeEventListener('keydown',key);win.removeEventListener('blur',cancel);win.removeEventListener('blur',focusChanged);win.removeEventListener('resize',geometryChanged);doc.removeEventListener('scroll',geometryChanged,true);for(const[wrapper,layer]of layers){layer.element.remove();if(layer.parent.style.position==='relative'&&layer.position!=='relative')layer.parent.style.position=layer.position}layers.clear();listItems.clear();toolbar.remove();bubble.remove();menu.remove();list.remove();style.remove()}
  if(options.signal){if(options.signal.aborted)destroy();else options.signal.addEventListener('abort',destroy,{once:true})}
  if(!disposed)render()
- return{destroy,setTool,closeBubble,dismissSubmitted(ids){if(bubbleId && ids.includes(bubbleId))closeBubble()}}
+ return{destroy,setTool,closeBubble,geometryChanged,dismissSubmitted(ids){if(bubbleId && ids.includes(bubbleId))closeBubble()}}
 }

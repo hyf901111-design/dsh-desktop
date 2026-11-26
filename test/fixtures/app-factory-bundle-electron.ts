@@ -61,6 +61,14 @@ async function run() {
     await host('preview.control('+JSON.stringify({kind:'click',ref:control})+')')
   }
   const draft=await open(firstId,'draft')
+  const canvas=await draft.child.executeJavaScript(`(() => {
+    const r=document.querySelector('#game').getBoundingClientRect()
+    return {x:(r.x+r.width*.2)/innerWidth,y:(r.y+r.height*.2)/innerHeight,width:r.width*.4/innerWidth,height:r.height*.4/innerHeight}
+  })()`)
+  const mark=await host('preview.marks.locate("rect",'+JSON.stringify(canvas)+')')
+  assert.equal(mark.path,'index.html')
+  assert.deepEqual(mark.elements,[{tag:'canvas',selector:'#game',text:'比赛画面'}])
+  assert.deepEqual(mark.anchor,{selector:'#game',region:{x:.2,y:.2,width:.4,height:.4}})
   const read=(child:typeof draft.child)=>child.executeJavaScript('localStorage.getItem("rounds")')
   const expected=phase==='write' ? null : '2'
   assert.equal(await read(draft.child),expected)
