@@ -74,7 +74,18 @@ export function installHomeOperationsNavigation(deps: Dependencies): () => void 
   const openCreated = (id: string, ticket: Ticket, action: Action) => {
     current(ticket)
     if (!id || id === ticket.sessionId || !sessionAvailable(id)) throw Error('新会话尚未就绪，请稍后重试。')
-    deps.chatStore?.create(id).actions.setView(action === 'composer' ? 'chat' : action)
+    const view = action === 'composer' ? 'chat' : action
+    // Release the old app's resident composer before its selection listener
+    // sees the new session. The sidebar uses the same handoff.
+    document.dispatchEvent(new win.CustomEvent('sherlock:sidebar-document-will-open', { detail: { view } }))
+    current(ticket)
+    deps.chatStore?.create(id).actions.setView(view)
+    if (view === 'research') {
+      try { win.sessionStorage.setItem('sherlock.conversation.initial-research-session.v1', id) } catch {}
+      win.dispatchEvent(new win.CustomEvent('sherlock:conversation-initial-research', { detail: { sessionId: id, newResearch: true } }))
+    } else if (view === 'chat') {
+      win.dispatchEvent(new win.CustomEvent('sherlock:conversation-initial-chat', { detail: { sessionId: id } }))
+    }
     ticket.sessionId = id
     opening = ticket
     try { deps.sessions.open(id) } finally { opening = undefined }
@@ -96,7 +107,7 @@ export function installHomeOperationsNavigation(deps: Dependencies): () => void 
     const target = manual === undefined
       ? sessionWorkspace ?? workspace.items.find(item => item.workspaceId === workspace.recentWorkspaceId) ?? workspace.items[0]
       : workspace.items.find(item => item.workspaceId === manual)
-    if (manual === null) {
+    if (manual === null || (manual === undefined && !target && deps.standaloneDirectory)) {
       if (!deps.standaloneDirectory) throw Error('本地对话目录暂不可用。')
       const cwd = await deps.standaloneDirectory()
       current(ticket)
@@ -121,13 +132,8 @@ export function installHomeOperationsNavigation(deps: Dependencies): () => void 
     }
     const id = await connection.promise
     current(ticket)
-    if (!id || typeof id !== 'string' || !sessionAvailable(id)) throw Error('对话尚未就绪，请稍后重试。')
     if (!deps.workspaces.list.getSnapshot().items.some(item => item.workspaceId === target.workspaceId)) throw Error('工作区已变化，请重新选择工作区。')
-    ticket.sessionId = id
-    opening = ticket
-    try { deps.sessions.open(id) } finally { opening = undefined }
-    current(ticket)
-    return id
+    return openCreated(id, ticket, action)
   }
   const waitFor = <T>(ticket: Ticket, probe: () => T | undefined) => new Promise<T>((resolve, reject) => {
     const done = (error?: unknown, value?: T) => {
@@ -141,7 +147,7 @@ export function installHomeOperationsNavigation(deps: Dependencies): () => void 
     const observer = new win.MutationObserver(check)
     const timer = win.setTimeout(() => done(Error('原生对话尚未就绪，请稍后重试。')), 4000)
     ticket.controller.signal.addEventListener('abort', abort, { once: true })
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected', 'data-ework-notes-session', 'disabled', 'readonly', 'inert', 'hidden', 'data-odyssey-page', 'data-ework-presentation-view'] })
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-selected', 'data-ework-notes-session', 'disabled', 'readonly', 'inert', 'hidden', 'data-workspace-surface', 'data-odyssey-page', 'data-ework-presentation-view', 'data-odyssey-file-reference-session', 'data-home-guide-view-session', 'data-home-guide-board-only', 'data-research-preview-session'] })
     check()
   })
   const activate = async (ticket: Ticket, action: Action, presentationId?: string) => {
@@ -157,7 +163,10 @@ export function installHomeOperationsNavigation(deps: Dependencies): () => void 
         )).some(view => view.dataset.eworkPresentationView === id)) return
         const shell = deps.inputHub.shell(id), snapshot = shell.snapshot
         if (shell.disposed || snapshot.phase !== 'plain' || snapshot.researchContextPreparing || deps.composerBlocks.storeFor(id).getSnapshot() !== undefined) throw Error('对话输入暂不可编辑，请完成当前操作后重试。')
-        const inputs = [...document.querySelectorAll<HTMLTextAreaElement>('textarea[data-odyssey-file-reference-session]')].filter(input => input.dataset.odysseyFileReferenceSession === id && !input.closest('[data-odyssey-subagent-panel]'))
+        const selector = presentationId ? 'textarea[data-odyssey-file-reference-session]' :
+          '.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] textarea[data-odyssey-file-reference-session]'
+        const inputs = [...document.querySelectorAll<HTMLTextAreaElement>(selector)].filter(input =>
+          input.dataset.odysseyFileReferenceSession === id && !input.closest('[data-odyssey-subagent-panel], [inert], [hidden], [aria-hidden="true"], [data-workspace-surface-hidden="true"]'))
         if (!inputs.length) return
         if (!inputs.some(input => !input.disabled && !input.readOnly)) throw Error('对话输入框暂不可编辑，请先打开可编辑的对话。')
         if (!Number.isSafeInteger(snapshot.draftRev) || snapshot.draftRev < 0) throw Error('对话草稿尚未就绪，请稍后重试。')
@@ -168,6 +177,9 @@ export function installHomeOperationsNavigation(deps: Dependencies): () => void 
       await waitFor(ticket, () => {
         if (!sessionAvailable(id)) return
         const header = [...document.querySelectorAll<HTMLElement>('.pI_x6G_centerCol .wSkVaW_root [data-srb-session-header][data-ework-notes-session]')].find(element => element.dataset.eworkNotesSession === id && !element.closest('[data-odyssey-subagent-panel]'))
+        const board = action === 'research' && header?.closest<HTMLElement>('.wSkVaW_root[data-odyssey-page="research"][data-home-guide-board-only="true"]')
+        if (board && board.dataset.homeGuideViewSession === id &&
+            board.querySelector<HTMLElement>('[data-research-canvas]')?.dataset.researchPreviewSession === id) return true
         const tab = header?.querySelector<HTMLButtonElement>(`[data-srb-tabs] button[data-conversation-view-id="${action}"]`)
         if (!tab) return
         if (tab.disabled) throw Error('此视图暂不可用，请稍后重试。')
