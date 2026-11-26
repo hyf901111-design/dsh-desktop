@@ -833,10 +833,17 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     else { selected = new Set(); renderSelection() }
     showMenu({x: event.clientX, y: event.clientY})
   })
+  function marqueeSelection(drag: Extract<Gesture, {kind:'marquee'}>, bounds: Bounds, released: boolean) {
+    const ids = Math.hypot(bounds.width,bounds.height) * viewport.zoom >= 3
+      ? itemsInBoardMarquee(items,bounds,drag.frame) : released && drag.frame ? [drag.frame] : []
+    return selectBoardItems(selectionAtStart,ids,drag.mode)
+  }
   function paintMarquee() {
     marqueeFrame = 0
     if (gesture?.kind !== 'marquee') return
     const bounds = boardMarqueeBounds(gesture.start, gesture.end)
+    selected = marqueeSelection(gesture,bounds,false)
+    renderSelection()
     const screen = marqueeScreenStyle({
       left: bounds.x * viewport.zoom + viewport.x, top: bounds.y * viewport.zoom + viewport.y,
       width: bounds.width * viewport.zoom, height: bounds.height * viewport.zoom
@@ -871,15 +878,14 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       const hit = target.closest<HTMLElement>('[data-item]')?.dataset.item
       const source = items.find(item => item.id === hit)
       const mode = boardSelectionMode(event)
-      // A frame's interior is usable canvas. Its caption, edge or an already
-      // selected frame can still start a normal move.
+      // The interior remains usable canvas even when its frame is selected.
+      // Its caption and edge move the frame, and its handle resizes it.
       const inset = 5 / viewport.zoom
-      const frameInterior = source?.kind === 'frame' && !selected.has(source.id) &&
+      const frameInterior = source?.kind === 'frame' && !target.closest('[data-resize]') &&
         start.x > source.x + inset && start.x < source.x + source.width - inset &&
         start.y > source.y + inset && start.y < source.y + source.height - inset
       if (!source || frameInterior) {
         gesture = { kind: 'marquee', start, end: start, mode, frame: source?.id }
-        if (mode === 'replace') selected = new Set()
         paintMarquee()
         marquee.hidden = false
       } else if (source.kind==='connector' && target.closest('[data-connector-end]')) {
@@ -927,8 +933,9 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       return
     }
     if (!gesture || event.pointerId !== pointer) return
-    if (drawingPen() && event.type === 'pointermove' && !(event.buttons & 1)) {
-      // The release may have gone to an iframe or another window.
+    if (keepsPointerGesture() && event.type === 'pointermove' && !(event.buttons & 1)) {
+      // The release may have gone to an iframe or another window. A subsequent
+      // hover is not part of the drag.
       finishGesture(undefined, false)
       return
     }
@@ -1002,9 +1009,8 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       marquee.hidden = true
       if (!cancel) {
         const bounds = boardMarqueeBounds(done.start, done.end)
-        const hits = done.frame && !bounds.width && !bounds.height ? [done.frame] : itemsInBoardMarquee(items, bounds, done.frame)
-        selected = selectBoardItems(selectionAtStart, hits, done.mode)
-      }
+        selected = marqueeSelection(done,bounds,true)
+      } else selected = done.mode === 'replace' ? new Set() : selectionAtStart
     }
     let result = transient
     transient = gesture = undefined
@@ -1079,27 +1085,29 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     changeItem(result, selected, selectionAtStart)
   }
   function drawingPen() { return gesture?.kind === 'draw' && gesture.tool === 'pen' }
+  function keepsPointerGesture() {
+    return gesture?.kind === 'move' || gesture?.kind === 'resize' || gesture?.kind === 'marquee' || drawingPen()
+  }
   function finishPen() { if (drawingPen()) finishGesture(undefined, false) }
   stage.addEventListener('pointerup', event => finishGesture(event, false))
   stage.addEventListener('pointercancel', event => finishGesture(event, true))
   stage.addEventListener('lostpointercapture', event => {
     if (event.target !== stage || event.pointerId !== pointer) return
-    if (!drawingPen()) finishGesture(event, true)
-    else if (!(event.buttons & 1)) finishPen()
+    if (!keepsPointerGesture()) finishGesture(undefined, true)
   })
-  // Chromium can transfer capture before delivering the release. Continue the
-  // same stroke outside the stage, and never append the next hover position.
-  function followPen(event: PointerEvent) {
-    if (!drawingPen() || event.pointerId !== pointer) return
+  // Losing capture changes where Chromium delivers subsequent events. Follow
+  // this pointer through the document until release, cancellation or blur.
+  function followPointer(event: PointerEvent) {
+    if (!keepsPointerGesture() || event.pointerId !== pointer) return
     if (event.type === 'pointerdown') {
-      if (event.button === 0) finishPen()
+      if (event.button === 0) finishGesture(undefined, false)
     } else if (!stage.contains(event.target as Node)) {
       if (event.type === 'pointermove') updateGesture(event)
       else finishGesture(event, event.type === 'pointercancel')
     }
   }
-  const penEvents = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const
-  for (const name of penEvents) doc.addEventListener(name, followPen, true)
+  const pointerEvents = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const
+  for (const name of pointerEvents) doc.addEventListener(name, followPointer, true)
   stage.addEventListener('wheel', event => {
     if (editor) return
     event.preventDefault()
@@ -1167,7 +1175,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   }
   function clearSpace() { if (spaceDown) { spaceDown = false; updateControls() } }
   function onKeyUp(event: KeyboardEvent) { if (event.code === 'Space') clearSpace() }
-  function interruptInteraction() { finishGesture(undefined, !drawingPen()); clearPendingConnection(); clearSpace() }
+  function interruptInteraction() { finishGesture(undefined, !keepsPointerGesture()); clearPendingConnection(); clearSpace() }
   function visibilityChanged() { if (doc.hidden) interruptInteraction() }
   win.addEventListener('keydown', onSpaceDown, true)
   win.addEventListener('keyup', onKeyUp)
@@ -1188,7 +1196,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     win.removeEventListener('blur', interruptInteraction)
     win.removeEventListener('pagehide', interruptInteraction)
     doc.removeEventListener('visibilitychange', visibilityChanged)
-    for (const name of penEvents) doc.removeEventListener(name, followPen, true)
+    for (const name of pointerEvents) doc.removeEventListener(name, followPointer, true)
     toolbar.dispose()
     menu.dispose()
     preview?.close()

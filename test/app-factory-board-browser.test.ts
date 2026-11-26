@@ -498,6 +498,57 @@ it('keeps old, newly drawn and selected frames below overlapping content', async
   } finally { await browser.close() }
 })
 
+it.each(['drag','marquee'])('finishes a %s from inside a frame when capture changes before release', async kind => {
+  const {browser,entry} = await launchBoardBrowser()
+  try {
+    const page = await browser.newPage({viewport:{width:850,height:600}, deviceScaleFactor:2.2})
+    await page.route('http://localhost/**',(route:any)=>route.fulfill({contentType:'text/html',
+      body:'<main class="od-app-factory" style="width:580px;height:460px"></main><aside>对话</aside>'}))
+    async function mount() {
+      await page.goto('http://localhost/')
+      await page.addScriptTag({content:entry.outputFiles[0]!.text})
+      await page.evaluate(() => {
+        const board = JSON.parse(localStorage.getItem('board') || 'null') ?? {viewport:{x:13,y:20,zoom:1.25},items:[
+          {id:'frame',kind:'frame',text:'画框',x:15,y:18,width:280,height:175},
+          {id:'rect',kind:'rect',x:52,y:56,width:74,height:45}
+        ]}
+        ;(window as any).factoryBoard.mountFactoryBoard(document.querySelector('main'),board,
+          (next:FactoryBoardData)=>localStorage.setItem('board', JSON.stringify(next)))
+      })
+    }
+    await mount()
+    const stage=page.locator('.af-board-stage'), frame=stage.locator('[data-item=frame]'), rect=stage.locator('[data-item=rect]')
+    const start=await stage.boundingBox()
+    const point=(x:number,y:number)=>({x:start.x+13+1.25*x,y:start.y+20+1.25*y})
+    const mouse=async (x:number,y:number)=>{const p=point(x,y);await page.mouse.move(p.x,p.y)}
+    const loseCapture=()=>stage.evaluate((el:HTMLElement)=>el.releasePointerCapture(1))
+    const selected=()=>stage.locator('[data-selected]').evaluateAll((ns:HTMLElement[])=>ns.map(n=>n.dataset.item))
+    if(kind==='drag'){
+      const original=await rect.boundingBox()
+      await mouse(80,75); await page.mouse.down(); await mouse(100,83); await loseCapture()
+      const end=point(520,135) // outside the board, in the same client window
+      await page.mouse.move(end.x,end.y,{steps:4}); await page.mouse.up()
+      const saved=await rect.boundingBox()
+      expect(saved.x-original.x).toBeCloseTo(550,0)
+      expect(saved.y-original.y).toBeCloseTo(75,0)
+      await mount()
+      expect((await rect.boundingBox()).x).toBeCloseTo(saved.x,0)
+    }else{
+      // A small wobble on clicking blank frame space still selects the frame.
+      await mouse(32,31);await page.mouse.down();await mouse(32.8,31.8);await page.mouse.up()
+      expect(await selected()).toEqual(['frame'])
+      const original=await frame.boundingBox()
+      await mouse(36,42);await page.mouse.down();await mouse(74,78)
+      await expect.poll(selected).toEqual(['rect'])
+      await loseCapture();await mouse(154,115);await page.mouse.up()
+      expect(await selected()).toEqual(['rect'])
+      expect(await frame.boundingBox()).toEqual(original)
+      await mouse(168,125);await page.mouse.down();await mouse(44,46);await page.mouse.up()
+      expect(await selected()).toEqual(['rect'])
+    }
+  }finally{await browser.close()}
+})
+
 it('selects across a frame, moves a mixed selection as one edit, and pans independently of the tools', async () => {
   const { browser, entry } = await launchBoardBrowser()
   try {
@@ -551,7 +602,7 @@ it('selects across a frame, moves a mixed selection as one edit, and pans indepe
     const marquee = stage.locator('.af-board-marquee')
     expect(await marquee.isVisible()).toBe(true)
     expect(await marquee.evaluate((el: HTMLElement) => getComputedStyle(el).borderTopStyle)).toBe('dashed')
-    expect(new Set(await selected())).toEqual(new Set([]))
+    expect(new Set(await selected())).toEqual(new Set(['rect','text']))
     await page.mouse.up()
     expect(new Set(await selected())).toEqual(new Set(['rect','text']))
     expect(await marquee.isVisible()).toBe(false)
