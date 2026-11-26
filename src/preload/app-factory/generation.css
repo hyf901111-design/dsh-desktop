@@ -6,6 +6,11 @@
 }
 .af-generation-body { width:min(100%,620px);min-height:0;max-height:100%;display:flex;flex-direction:column;gap:clamp(14px,3vh,28px); }
 .af-generation-summary { display:grid;justify-items:center;gap:7px;text-align:center; }
+.af-generation-window-grip {
+  position:absolute;inset:0 0 auto;height:var(--odyssey-workspace-header-height,44px);
+  -webkit-app-region:var(--odyssey-popup-window-drag,drag);user-select:none;touch-action:none;
+}
+html[data-odyssey-native-window-move] .af-generation-window-grip { -webkit-app-region:no-drag; }
 .af-generation-glyph {
   display:grid;place-items:center;width:46px;height:46px;margin-bottom:7px;border-radius:14px;
   background:var(--af-header);border:1px solid var(--af-line);box-shadow:0 2px 6px light-dark(#0000000a,#00000024);
@@ -36,6 +41,9 @@
   display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px;box-sizing:border-box;
   min-height:48px;padding:8px clamp(12px,3cqw,28px);text-align:start;
   background:var(--af-header);border-bottom:1px solid var(--af-line);
+}
+.af-generation[data-source] .af-generation-window-grip {
+  position:static;flex:1 1 0;align-self:stretch;height:auto;margin:-8px -10px;
 }
 .af-generation[data-source] .af-generation-glyph { width:24px;height:24px;margin:0;background:none;box-shadow:none;border:0; }
 .af-generation[data-source] .af-generation-glyph svg { width:20px;height:20px; }
