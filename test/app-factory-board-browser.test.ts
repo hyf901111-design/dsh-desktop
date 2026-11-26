@@ -1,9 +1,12 @@
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 import type { FactoryBoardData } from '../src/preload/app-factory/board'
+import type { ProjectDraft } from '../src/shared/app-factory-projects'
+import { FactoryProjectStore } from '../src/main/app-factory-projects'
 
 async function launchBoardBrowser() {
   const playwright = await import(process.env.PLAYWRIGHT_MODULE_PATH
@@ -19,6 +22,140 @@ async function launchBoardBrowser() {
   const browser = await playwright.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   return { browser, entry }
 }
+
+it('edits prototype controls and keeps straight and elbow ports attached across movement, copies and reload', async () => {
+  const {browser,entry}=await launchBoardBrowser()
+  const directory=await mkdtemp(resolve(tmpdir(),'board-connections-'))
+  let store=new FactoryProjectStore(directory)
+  try {
+    const page=await browser.newPage({viewport:{width:1024,height:720}})
+    page.setDefaultTimeout(3500)
+    const owner='prototype-test',id='factory-app-'+crypto.randomUUID()
+    const oldArrow={id:'legacy-arrow',kind:'arrow' as const,x:870,y:470,width:50,height:12,originalWidth:50,originalHeight:12,
+      points:[{x:0,y:0},{x:50,y:12}]}
+    const seed:ProjectDraft={id,owner,name:'控件原型',description:'',icon:'',html:'',revision:0,updatedAt:1,
+      board:{items:[oldArrow],viewport:{x:0,y:0,zoom:1}}}
+    store.request('save',owner,id,{project:seed,expected:0})
+    const read=()=>store.request('load',owner,id) as ProjectDraft
+    await page.exposeFunction('loadBoard',()=>read().board)
+    await page.exposeFunction('saveBoard',(board:FactoryBoardData)=>{
+      const previous=read()
+      store.request('save',owner,id,{project:{...previous,board},expected:previous.revision})
+    })
+    await page.route('http://localhost/**',(r:any)=>r.fulfill({contentType:'text/html; charset=utf-8',
+      body:'<body style="margin:0"><main style="height:680px"></main></body>'}))
+    const model=():Promise<FactoryBoardData>=>page.evaluate(()=>(window as any).currentBoard)
+    async function mount() {
+      await page.goto('http://localhost/')
+      await page.addScriptTag({content:entry.outputFiles[0]!.text})
+      await page.evaluate(async()=>{
+        const scope=window as any
+        scope.currentBoard=await scope.loadBoard()
+        scope.saving=Promise.resolve()
+        scope.factoryBoard.mountFactoryBoard(document.querySelector('main'),scope.currentBoard,(data:FactoryBoardData)=>{
+          scope.currentBoard=data
+          scope.saving=scope.saving.then(()=>scope.saveBoard(data))
+        })
+      })
+    }
+    await mount()
+    const stage=page.locator('.af-board-stage'), base=await stage.boundingBox()
+    const move=(x:number,y:number)=>page.mouse.move(base.x+x,base.y+y)
+    const click=(x:number,y:number)=>page.mouse.click(base.x+x,base.y+y)
+    const drag=async(x:number,y:number,tx:number,ty:number)=>{await move(x,y);await page.mouse.down();await move(tx,ty);await page.mouse.up()}
+    const choose=async(group:string,tool:string)=>{
+      await page.getByRole('button',{name:group,exact:true}).click()
+      await page.getByRole('menuitemradio',{name:tool,exact:true}).click()
+    }
+    const find=(kind:string)=>stage.locator('[data-kind="'+kind+'"]')
+    for(const [kind,tool,label,text,x,y] of [
+      ['button','按钮','按钮标签','提交申请',100,92],['input','输入框','输入框占位文字','请输入工号',400,190],
+      ['checkbox','复选框','复选框标签','保存副本',670,365]
+    ] as const) {
+      await choose('组件',tool);await click(x,y)
+      await find(kind).dblclick()
+      const editor=page.getByRole('textbox',{name:label})
+      await editor.fill(text);await editor.press('Enter')
+      expect(await find(kind).innerText()).toContain(text)
+    }
+    await find('checkbox').click({button:'right'})
+    await page.getByRole('menuitem',{name:'设为勾选'}).click()
+    expect(await find('checkbox').getAttribute('data-checked')).toBe('true')
+    const controls=(await model()).items
+    const button=controls.find(i=>i.kind==='button')!,input=controls.find(i=>i.kind==='input')!,checkbox=controls.find(i=>i.kind==='checkbox')!
+    expect([button.width,button.height,input.width,input.height]).toEqual([112,38,204,38])
+    await choose('连接线','直线')
+    await move(213,111)
+    expect(await stage.locator('.af-board-port-hint').isVisible()).toBe(true)
+    await drag(213,111,399,209)
+    await choose('连接线','折线')
+    await click(502,228);await move(670,381);await click(670,381)
+    const connectors=async()=>(await model()).items.filter(i=>i.kind==='connector')
+    let [line,elbow]=await connectors()
+    expect(line).toMatchObject({style:'straight',start:{x:212,y:111,anchor:{itemId:button.id,side:'right',fraction:.5}},
+      end:{x:400,y:209,anchor:{itemId:input.id,side:'left',fraction:.5}}})
+    expect(elbow).toMatchObject({style:'elbow',start:{anchor:{itemId:input.id,side:'bottom'}},end:{anchor:{itemId:checkbox.id,side:'left'}}})
+    const lineId=line!.id,elbowId=elbow!.id
+    const lineNode=stage.locator('[data-item="'+lineId+'"]')
+    const renderedStart=()=>lineNode.locator('[data-connector-part=line]').evaluate((el:SVGPolylineElement)=>{
+      const p=el.getPointAtLength(0).matrixTransform(el.getScreenCTM()!),r=el.closest('.af-board-stage')!.getBoundingClientRect()
+      return [Math.round(p.x-r.left),Math.round(p.y-r.top)]
+    })
+    await move(156,110);await page.mouse.down();await move(186,126)
+    expect(await renderedStart()).toEqual([242,127])
+    await page.mouse.up()
+    const handle=await find('button').locator('[data-resize]').boundingBox()
+    await page.mouse.move(handle.x+handle.width/2,handle.y+handle.height/2);await page.mouse.down()
+    await page.mouse.move(handle.x+handle.width/2+40,handle.y+handle.height/2+12)
+    expect(await renderedStart()).toEqual([282,133])
+    await page.mouse.up()
+    line=(await connectors()).find(i=>i.id===lineId)!
+    expect(line.start).toMatchObject({x:282,y:133,anchor:{itemId:button.id}})
+    const description=await page.evaluate(()=>(window as any).factoryBoard.describeFactoryBoard((window as any).currentBoard))
+    expect(description).toContain('输入占位文字「请输入工号」')
+    expect(description).toMatch(/复选框.*已勾选/)
+    expect(description).toMatch(/直线，从图层 \d+ 按钮「提交申请」的右边连接到图层 \d+ 输入框「请输入工号」的左边/)
+
+    await page.keyboard.press('Control+a');await page.keyboard.press('Control+d')
+    const copies=(await model()).items.filter(i=>!controls.some(c=>c.id===i.id) && i.id!==lineId && i.id!==elbowId)
+    const copyLine=copies.filter(i=>i.kind==='connector').find(i=>i.style==='straight')!
+    expect(copyLine.start.anchor?.itemId).toBe(copies.find(i=>i.kind==='button')!.id)
+    expect(copyLine.end.anchor?.itemId).toBe(copies.find(i=>i.kind==='input')!.id)
+    expect(copyLine.start.x).toBe(line.start.x+16)
+    await page.keyboard.press('Control+z')
+    await drag(175,133,195,145)
+    const movedGroup=(await connectors()).find(i=>i.id===lineId)!
+    expect(movedGroup.start).toMatchObject({x:302,y:145,anchor:{itemId:button.id}})
+    expect(movedGroup.end).toMatchObject({x:420,y:221,anchor:{itemId:input.id}})
+    await page.keyboard.press('Control+z')
+    await click(32,500)
+    await find('input').click()
+    await page.keyboard.press('Delete')
+    const detached=(await connectors()).find(i=>i.id===lineId)!
+    expect(detached.end).toEqual({x:400,y:209})
+    await page.keyboard.press('Control+z')
+    expect((await connectors()).find(i=>i.id===lineId)!.end.anchor?.itemId).toBe(input.id)
+    // Select the painted line, move its end to a different port, then reopen the persisted document.
+    await click(341,171)
+    const endpoint=await lineNode.locator('[data-connector-end=end]').boundingBox()
+    await page.mouse.move(endpoint.x+endpoint.width/2,endpoint.y+endpoint.height/2);await page.mouse.down()
+    await move(734,365);await page.mouse.up()
+    expect((await connectors()).find(i=>i.id===lineId)!.end.anchor).toEqual({itemId:checkbox.id,side:'top',fraction:.5})
+    await page.getByRole('button',{name:'放大',exact:true}).click()
+    const before=await model()
+    const expected=[Math.round(before.viewport.x+282*before.viewport.zoom),Math.round(before.viewport.y+133*before.viewport.zoom)]
+    expect(await renderedStart()).toEqual(expected)
+    await page.evaluate(()=>(window as any).saving)
+    store.close()
+    store=new FactoryProjectStore(directory)
+    await mount()
+    expect(await model()).toEqual(before)
+    expect((await model()).items.find(i=>i.id===oldArrow.id)).toEqual(oldArrow)
+    expect(await find('connector').count()).toBe(2)
+    expect(await renderedStart()).toEqual(expected)
+    expect(await find('checkbox').getAttribute('data-checked')).toBe('true')
+  } finally {await browser.close();store.close();await rm(directory,{recursive:true,force:true})}
+},30000)
 
 it('retains taps, short and interrupted pen strokes with their real endpoints across a reload', async () => {
   const { browser, entry } = await launchBoardBrowser()
@@ -192,7 +329,7 @@ it('draws, edits, moves, zooms and restores prototype objects and dropped files'
       buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64')
     })
     await item('image').waitFor()
-    const saved = await model()
+    const saved:FactoryBoardData = await model()
     expect(JSON.stringify(saved)).not.toContain('base64')
     await mount()
     expect(await item('text').innerText()).toBe('产品首页')
@@ -205,7 +342,10 @@ it('draws, edits, moves, zooms and restores prototype objects and dropped files'
     expect(description).toMatch(/文档〔跨画框边界〕[^\n]+需求.md/u)
     expect(description).toContain('需求.md')
     expect(description).toContain('表单需要姓名和编号')
-    expect(await model()).toEqual(saved)
+    const reopened = await model()
+    // Opening the document selects its layer and brings it in front of the image.
+    expect(reopened.items).toEqual([...saved.items.filter(i => i.kind !== 'document'), saved.items.find(i => i.kind === 'document')])
+    expect(reopened.viewport).toEqual(saved.viewport)
   } finally { await browser.close() }
 }, 30000)
 
@@ -250,7 +390,7 @@ it('selects across a frame, moves a mixed selection as one edit, and pans indepe
       await pointer(endX, endY)
     }
     const names = await toolbar.getByRole('button').allTextContents()
-    expect(names).toEqual(['菜单', '选择', '平移', '画框', '矩形', '文字', '箭头', '画笔', '图片', '文档', '撤销', '重做', '缩小', '100%', '放大'])
+    expect(names).toEqual(['菜单', '选择', '平移', '画框', '矩形', '文字', '组件', '连接线', '箭头', '画笔', '图片', '文档', '撤销', '重做', '缩小', '100%', '放大'])
     for (const [dark, background, active] of [['true','rgb(27, 27, 27)','rgb(72, 72, 72)'], ['false','rgb(248, 248, 248)','rgb(220, 220, 220)']]) {
       await page.locator('main').evaluate((el: HTMLElement, value: string) => { el.dataset.dark = value }, dark)
       expect(await stage.evaluate((el: HTMLElement) => getComputedStyle(el).backgroundColor)).toBe(background)
@@ -262,37 +402,39 @@ it('selects across a frame, moves a mixed selection as one edit, and pans indepe
     const marquee = stage.locator('.af-board-marquee')
     expect(await marquee.isVisible()).toBe(true)
     expect(await marquee.evaluate((el: HTMLElement) => getComputedStyle(el).borderTopStyle)).toBe('dashed')
-    expect(await selected()).toEqual([])
+    expect(new Set(await selected())).toEqual(new Set([]))
     await page.mouse.up()
-    expect(await selected()).toEqual(['rect','text'])
+    expect(new Set(await selected())).toEqual(new Set(['rect','text']))
     expect(await marquee.isVisible()).toBe(false)
     expect(await stage.locator('[data-item=rect]').evaluate((el: HTMLElement) => getComputedStyle(el).outline)).toBe('rgb(36, 155, 250) solid 2px')
-    expect(await writes()).toBe(0)
+    expect(await writes()).toBe(1)
+    expect((await model()).items.slice(-2).map(i => i.id)).toEqual(['rect','text'])
     await page.keyboard.down('Shift')
     await stage.locator('[data-item=text]').click()
-    expect(await selected()).toEqual(['rect'])
+    expect(new Set(await selected())).toEqual(new Set(['rect']))
     await stage.locator('[data-item=text]').click()
     await stage.locator('[data-item=image]').click()
     await page.keyboard.up('Shift')
-    expect(await selected()).toEqual(['rect','text','image'])
+    expect(new Set(await selected())).toEqual(new Set(['rect','text','image']))
     await page.keyboard.down('Meta')
     await drag(247, 136, 154, 62)
     await page.mouse.up()
     await page.keyboard.up('Meta')
-    expect(await selected()).toEqual(['rect','image'])
+    expect(new Set(await selected())).toEqual(new Set(['rect','image']))
     await page.keyboard.down('Meta')
     await stage.locator('[data-item=image]').click()
     await page.keyboard.up('Meta')
-    expect(await selected()).toEqual(['rect'])
+    expect(new Set(await selected())).toEqual(new Set(['rect']))
     await page.keyboard.down('Shift')
     await drag(245, 147, 356, 65)
     await page.mouse.up()
     await stage.locator('[data-item=text]').click()
     await page.keyboard.up('Shift')
-    expect(await selected()).toEqual(['rect','text','image'])
+    expect(new Set(await selected())).toEqual(new Set(['rect','text','image']))
 
+    const beforeDrag = await model(), beforeWrites = await writes()
     await drag(85, 81, 111, 98)
-    expect(await writes()).toBe(0)
+    expect(await writes()).toBe(beforeWrites)
     expect(await stage.locator('[data-item=image]').evaluate((el: HTMLElement) => el.style.translate)).toBe('26px 17px')
     await page.mouse.up()
     const moved = await model()
@@ -300,29 +442,30 @@ it('selects across a frame, moves a mixed selection as one edit, and pans indepe
       const moving = ['rect','text','image'].includes(item.id)
       expect(moved.items.find(i => i.id === item.id)).toEqual({ ...item, x: item.x + (moving ? 26 : 0), y: item.y + (moving ? 17 : 0) })
     }
-    expect(await writes()).toBe(1)
+    expect(await writes()).toBe(beforeWrites + 1)
+    expect(moved.items.at(-1)?.id).toBe('rect')
     await page.keyboard.press('Control+z')
-    expect((await model()).items).toEqual(initial.items)
+    expect((await model()).items).toEqual(beforeDrag.items)
     await page.keyboard.press('Control+Shift+z')
     expect((await model()).items).toEqual(moved.items)
     await page.keyboard.press('Control+d')
     const copies = (await model()).items.slice(initial.items.length)
-    expect(copies.map(item => item.kind)).toEqual(['rect','text','image'])
-    expect(copies.at(-1)).toMatchObject({ asset: { id: 'picture' } })
-    expect(await selected()).toEqual(copies.map(item => item.id))
+    expect(copies.map(item => item.kind)).toEqual(moved.items.slice(-3).map(item => item.kind))
+    expect(copies.find(item => item.kind === 'image')).toMatchObject({ asset: { id: 'picture' } })
+    expect(new Set(await selected())).toEqual(new Set(copies.map(item => item.id)))
     await page.keyboard.press('Control+z')
     await page.keyboard.press('Delete')
     expect((await model()).items.map(item => item.id)).toEqual(['frame','doc'])
     await page.keyboard.press('Control+z')
     expect((await model()).items).toEqual(moved.items)
-    expect(await selected()).toEqual(['rect','text','image'])
+    expect(new Set(await selected())).toEqual(new Set(['rect','text','image']))
 
     const count = await writes()
     await drag(114, 104, 180, 150)
     await page.keyboard.press('Escape')
     await page.mouse.up()
     expect(await stage.locator('[data-item=image]').evaluate((el: HTMLElement) => el.style.translate)).toBe('')
-    expect(await selected()).toEqual([])
+    expect(new Set(await selected())).toEqual(new Set([]))
     await drag(55, 57, 346, 145)
     await page.mouse.up()
     await page.keyboard.down('Shift')
@@ -330,11 +473,11 @@ it('selects across a frame, moves a mixed selection as one edit, and pans indepe
     await page.keyboard.press('Escape')
     await page.mouse.up()
     await page.keyboard.up('Shift')
-    expect(await selected()).toEqual(['rect','text','image'])
+    expect(new Set(await selected())).toEqual(new Set(['rect','text','image']))
     await drag(435, 210, 330, 119)
     await page.keyboard.press('Escape')
     await page.mouse.up()
-    expect(await selected()).toEqual([])
+    expect(new Set(await selected())).toEqual(new Set([]))
     expect(await writes()).toBe(count)
     await page.keyboard.down('Space')
     await drag(114, 104, 145, 122)
@@ -361,11 +504,11 @@ it('selects across a frame, moves a mixed selection as one edit, and pans indepe
     await page.keyboard.press('Control+a')
     expect(new Set(await selected())).toEqual(new Set(initial.items.map(item => item.id)))
     await page.keyboard.press('Escape')
-    expect(await selected()).toEqual([])
+    expect(new Set(await selected())).toEqual(new Set([]))
     // After a pan and zoom, both the hit-test and the delta still use scene coordinates.
     await drag(55, 57, 346, 145)
     await page.mouse.up()
-    expect(await selected()).toEqual(['rect','text','image'])
+    expect(new Set(await selected())).toEqual(new Set(['rect','text','image']))
 
     await page.setViewportSize({ width: 335, height: 650 })
     const narrow = await toolbar.evaluate((el: HTMLElement) => ({
@@ -421,7 +564,7 @@ it('offers pointer and keyboard menus for the canvas, individual objects and a m
     await a.click()
     await b.click({modifiers:['Shift']})
     await a.click({button:'right'})
-    expect(await selection()).toEqual(['a','b'])
+    expect(new Set(await selection())).toEqual(new Set(['a','b']))
     await row('创建所选对象的副本').click()
     expect((await model()).items.length).toBe(4)
     await stage.press('Control+z')
@@ -429,10 +572,10 @@ it('offers pointer and keyboard menus for the canvas, individual objects and a m
     await row('删除所选对象').click()
     expect((await model()).items).toEqual([])
     await stage.press('Control+z')
-    expect(await selection()).toEqual(['a','b'])
+    expect(new Set(await selection())).toEqual(new Set(['a','b']))
     await a.click({modifiers:['Shift']})
     await a.click({button:'right'})
-    expect(await selection()).toEqual(['a'])
+    expect(new Set(await selection())).toEqual(new Set(['a']))
     expect(await row('创建副本').isVisible()).toBe(true)
     await page.getByRole('button',{name:'外部'}).click()
     expect(await menu.count()).toBe(0)
@@ -444,7 +587,7 @@ it('offers pointer and keyboard menus for the canvas, individual objects and a m
     const box = await stage.boundingBox()
     const x = box.x + 327, y = box.y + 208
     await page.mouse.click(x, y, {button:'right'})
-    expect(await selection()).toEqual([])
+    expect(new Set(await selection())).toEqual(new Set([]))
     const chooser = page.waitForEvent('filechooser')
     await row('插入文档…').click()
     await (await chooser).setFiles({name:'需求.md', mimeType:'text/markdown', buffer:Buffer.from('画布参考')})
@@ -464,3 +607,55 @@ it('offers pointer and keyboard menus for the canvas, individual objects and a m
     expect(await page.evaluate(()=>document.activeElement?.getAttribute('aria-label'))).toBe('画板菜单')
   } finally { await browser.close() }
 }, 30000)
+
+it('brings the last picked layer forward and restores its order after undo or reopening the draft', async () => {
+  const {browser, entry} = await launchBoardBrowser()
+  try {
+    const page = await browser.newPage()
+    page.setDefaultTimeout(5000)
+    await page.route('http://localhost/**',(r:any)=>r.fulfill({contentType:'text/html',body:'<body style="margin:0"><main style="width:680px;height:420px"></main></body>'}))
+    async function mount() {
+      await page.goto('http://localhost/')
+      await page.addScriptTag({content:entry.outputFiles[0]!.text})
+      await page.evaluate(()=>{
+        const w=window as any
+        const board = JSON.parse(localStorage.getItem('layers') || 'null') ?? {
+          viewport:{x:0,y:0,zoom:1}, items:[35,85,135].map((x,i)=>({
+            id:['a','b','c'][i], kind:'rect', x, y:60, width:170, height:80
+          }))
+        }
+        localStorage.setItem('layers',JSON.stringify(board))
+        w.factoryBoard.mountFactoryBoard(document.querySelector('main'),board,
+          (value:FactoryBoardData)=>localStorage.setItem('layers',JSON.stringify(value)))
+      })
+    }
+    await mount()
+    const stage=page.getByRole('region',{name:'原型画板'})
+    const bounds=await stage.boundingBox(), y=bounds.y+100
+    const top=()=>page.evaluate((y:number)=>document.elementFromPoint(161,y)?.closest<HTMLElement>('[data-item]')?.dataset.item,y)
+    const order=()=>page.evaluate(()=>(JSON.parse(localStorage.getItem('layers')!) as FactoryBoardData).items.map(i=>i.id))
+    expect(await top()).toBe('c')
+    await page.mouse.move(55,y);await page.mouse.down()
+    expect(await top()).toBe('a')
+    await page.keyboard.press('Escape');await page.mouse.up()
+    expect(await top()).toBe('c')
+    expect(await order()).toEqual(['a','b','c'])
+    await page.mouse.click(55,y)
+    expect(await order()).toEqual(['b','c','a'])
+    expect(await top()).toBe('a')
+    await stage.press('Control+z')
+    expect(await top()).toBe('c')
+    await page.mouse.click(55,y)
+    await page.keyboard.down('Shift');await page.mouse.click(285,y);await page.keyboard.up('Shift')
+    expect(await order()).toEqual(['b','a','c'])
+    await page.mouse.click(161,y,{button:'right'})
+    const menu=page.getByRole('menu',{name:'原型画板操作'})
+    await menu.getByRole('menuitem',{name:'选择重叠对象…'}).click()
+    await menu.getByRole('menuitem',{name:'矩形 · 图层 1',exact:true}).click()
+    expect(await top()).toBe('b')
+    expect(await order()).toEqual(['a','c','b'])
+    await mount()
+    expect(await top()).toBe('b')
+    expect(await order()).toEqual(['a','c','b'])
+  } finally {await browser.close()}
+},30000)

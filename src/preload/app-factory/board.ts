@@ -1,14 +1,21 @@
 import styles from './board.css?raw'
 import { mountBoardMenu } from './board-menu'
+import { connectorRoute, copyBoardItems, makeConnector, moveBoardItems, resolveBoardConnections, snapConnectorEnd,
+  type BoardConnector, type ConnectorEnd } from './board-connections'
 import type { FactoryAssetStorage } from '../../shared/app-factory-assets'
-import { boardMarqueeBounds, boardSelectionMode, itemsInBoardMarquee, selectBoardItems, type SelectionMode } from './board-selection'
+import { boardMarqueeBounds, boardSelectionMode, itemsInBoardMarquee, raiseBoardItems, selectBoardItems, type SelectionMode } from './board-selection'
 import { marqueeScreenStyle } from '../../shared/canvas-marquee.mjs'
 
 type Point = { x: number; y: number }
 type Bounds = Point & { width: number; height: number }
 type Viewport = Point & { zoom: number }
-type Drawing = 'frame' | 'rect' | 'text' | 'arrow' | 'pen'
-type Tool = 'select' | 'pan' | Drawing
+type Component = 'button' | 'input' | 'checkbox'
+type Drawing = 'frame' | 'rect' | 'text' | 'arrow' | 'pen' | Component
+type Tool = 'select' | 'pan' | 'straight' | 'elbow' | Drawing
+const components = { button: {label:'按钮',text:'按钮',width:112,height:38},
+  input: {label:'输入框',text:'请输入内容',width:204,height:38},
+  checkbox: {label:'复选框',text:'选项',width:128,height:32} } as const
+function isComponent(tool: string): tool is Component { return Object.hasOwn(components,tool) }
 
 export type FactoryBoardAsset = {
   id: string
@@ -22,9 +29,11 @@ export type FactoryBoardAsset = {
 export type FactoryBoardItem = Bounds & { id: string } & (
   | { kind: 'rect' }
   | { kind: 'text' | 'frame'; text: string }
+  | { kind: 'button' | 'input'; text: string }
+  | { kind: 'checkbox'; text: string; checked: boolean }
   | { kind: 'pen' | 'arrow'; points: Point[]; originalWidth: number; originalHeight: number }
   | { kind: 'image' | 'document'; asset: FactoryBoardAsset }
-)
+) | BoardConnector
 
 export type FactoryBoardData = { items: FactoryBoardItem[]; viewport: Viewport }
 
@@ -33,14 +42,16 @@ export function emptyFactoryBoard(): FactoryBoardData {
 }
 
 const kindNames = {
-  frame: '画框', rect: '矩形', text: '文字', pen: '画笔', arrow: '箭头', image: '图片', document: '文档'
+  frame: '画框', rect: '矩形', text: '文字', pen: '画笔', arrow: '箭头', image: '图片', document: '文档',
+  button:'按钮', input:'输入框', checkbox:'复选框', connector:'连接线'
 }
 
 export function describeFactoryBoard(data: FactoryBoardData): string {
   if (!data.items.length) return ''
-  const frames = data.items.flatMap((item, index) => item.kind === 'frame' ? [{ item, index }] : [])
+  const items=resolveBoardConnections(data.items)
+  const frames = items.flatMap((item, index) => item.kind === 'frame' ? [{ item, index }] : [])
     .sort((a, b) => a.item.width * a.item.height - b.item.width * b.item.height)
-  const layers = data.items.map((item, index) => {
+  const layers = items.map((item, index) => {
     // Prefer the innermost enclosing frame. An arrow crossing frame boundaries
     // remains outside, with absolute endpoints matching the objects it connects.
     const enclosing = frames.find(({ item: frame }) => frame.id !== item.id &&
@@ -57,6 +68,18 @@ export function describeFactoryBoard(data: FactoryBoardData): string {
     const geometry = [item.x, item.y, item.width, item.height].map(Math.round)
     let content = ''
     if ('text' in item) content = item.text
+    if (item.kind==='button') content='按钮标签「'+item.text+'」'
+    if (item.kind==='input') content='输入占位文字「'+item.text+'」'
+    if (item.kind==='checkbox') content='选项「'+item.text+'」，'+(item.checked?'已勾选':'未勾选')
+    if (item.kind==='connector') {
+      const port=(end:ConnectorEnd)=>{
+        const index=items.findIndex(owner=>owner.id===end.anchor?.itemId)
+        if(index<0 || !end.anchor)return '('+Math.round(end.x)+','+Math.round(end.y)+')'
+        const owner=items[index]!, side={top:'上',bottom:'下',left:'左',right:'右'}[end.anchor.side]
+        return '图层 '+(index+1)+' '+kindNames[owner.kind]+('text' in owner?'「'+owner.text+'」':'')+'的'+side+'边'
+      }
+      content=(item.style==='straight'?'直线':'折线')+'，从'+port(item.start)+'连接到'+port(item.end)
+    }
     if ('asset' in item) {
       content = [item.asset.name, item.asset.excerpt].filter(Boolean).join('\n')
     }
@@ -114,6 +137,8 @@ export async function readFactoryBoardAsset(id: string): Promise<Blob | undefine
 }
 
 const icons = {
+  components:'M3 4h8v7H3zm10 9h8v7h-8zM14 4h7v6h-7zM3 14h7v6H3z',
+  connections:'M4 18h7V6h8M2.5 16.5h3v3h-3zM18 4.5h3v3h-3z',
   menu: 'M4 6h16M4 12h16M4 18h16',
   select: 'M5 3l14 10-6.8 1-3.6 6.3L5 3Z',
   pan: 'M8 13V6.5a1.5 1.5 0 0 1 3 0V12 4.5a1.5 1.5 0 0 1 3 0V12 6a1.5 1.5 0 0 1 3 0v7-4a1.5 1.5 0 0 1 3 0v5c0 4.1-2.5 7-6.5 7-2.4 0-4.3-.8-5.9-2.9l-4.3-5.4a1.5 1.5 0 0 1 2.2-2L8 13Z',
@@ -143,6 +168,8 @@ function shapeAt(kind: Drawing, start: Point, end: Point, trail: Point[], id: st
   const bounds = { x: Math.min(start.x, end.x), y: Math.min(start.y, end.y),
     width: Math.max(1, Math.abs(end.x - start.x)), height: Math.max(1, Math.abs(end.y - start.y)) }
   if (kind === 'rect') return { ...bounds, kind, id }
+  if (kind==='checkbox') return {...bounds,kind,id,text:components.checkbox.text,checked:false}
+  if (isComponent(kind)) return {...bounds,kind,id,text:components[kind].text}
   if (kind === 'text' || kind === 'frame') return { ...bounds, kind, id, text: kind === 'frame' ? frameName : '' }
   const points = kind === 'arrow' ? [start, end] : trail
   let x = start.x, y = start.y, right = x, bottom = y
@@ -160,8 +187,9 @@ function shapeAt(kind: Drawing, start: Point, end: Point, trail: Point[], id: st
 type Gesture =
   | { kind: 'pan'; start: Point; viewport: Viewport }
   | { kind: 'marquee'; start: Point; end: Point; mode: SelectionMode; frame?: string }
-  | { kind: 'move'; start: Point; sources: FactoryBoardItem[]; delta?: Point }
+  | { kind: 'move'; start: Point; sources: FactoryBoardItem[]; front: string; delta?: Point }
   | { kind: 'resize'; start: Point; source: FactoryBoardItem }
+  | { kind: 'connect'; source: BoardConnector; end:'start'|'end'; creating:boolean; secondClick?:boolean }
   | { kind: 'draw'; start: Point; tool: Drawing; id: string; trail: Point[]; frameName: string }
 
 export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
@@ -192,6 +220,10 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   stage.setAttribute('aria-label', '原型画板')
   stage.tabIndex = 0
   const plane = el('div', 'af-board-plane')
+  const portHint=el('span','af-board-port-hint')
+  portHint.hidden=true
+  portHint.setAttribute('aria-hidden','true')
+  plane.append(portHint)
   const marquee = el('div', 'af-board-marquee')
   marquee.hidden = true
   marquee.setAttribute('aria-hidden', 'true')
@@ -206,9 +238,10 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   root.append(bar, stage, notice, picker)
   host.append(root)
 
-  let items = initial.items.slice(), viewport = { ...initial.viewport }
+  let items = resolveBoardConnections(initial.items.slice()), viewport = { ...initial.viewport }
   let selected = new Set<string>(), selectionAtStart = selected, tool: Tool = 'select', spaceDown = false
   let gesture: Gesture | undefined, pointer = -1, transient: FactoryBoardItem | undefined
+  let pendingConnection:BoardConnector|undefined
   let editor: HTMLTextAreaElement | undefined, endEdit: ((cancel?: boolean) => void) | undefined
   let preview: HTMLDialogElement | undefined
   let disposed = false, notifyTimer = 0, viewTimer = 0, marqueeFrame = 0
@@ -258,10 +291,22 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   }
   const menuButton = button('menu', '画板菜单', 'menu', '菜单')
   const menu = mountBoardMenu(root, stage, menuButton)
+  const componentButton=button('components','组件','components')
+  const connectorButton=button('connections','连接线','connections')
+  componentButton.title='插入按钮、输入框或复选框'
+  connectorButton.title='拖拽或依次点击起点和终点，组件边缘可吸附'
+  for(const trigger of [componentButton,connectorButton]) {
+    trigger.setAttribute('aria-haspopup','menu')
+    trigger.setAttribute('aria-expanded','false')
+    trigger.addEventListener('keydown',event=>{
+      if(event.key==='ArrowDown'){event.preventDefault();trigger.click()}
+    })
+  }
   group(menuButton)
   group(button('select', '选择 (V)', 'select'), button('pan', '平移 (H)', 'pan'))
   group(button('frame', '画框 (F)', 'frame'), button('rect', '矩形 (R)', 'rect'),
-    button('text', '文字 (T)', 'text'), button('arrow', '箭头 (A)', 'arrow'), button('pen', '画笔 (P)', 'pen'))
+    button('text', '文字 (T)', 'text'), componentButton, connectorButton,
+    button('arrow', '箭头 (A)', 'arrow'), button('pen', '画笔 (P)', 'pen'))
   group(button('image', '插入图片', 'image', '图片'), button('document', '插入文档', 'document', '文档'))
   group(button('undo', '撤销', 'undo'), button('redo', '重做', 'redo'))
   const percent = button('reset', '重置为 100%')
@@ -269,6 +314,8 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
 
   function updateControls() {
     for (const key of persistentTools) buttons.get(key)!.setAttribute('aria-pressed', String(key === tool))
+    componentButton.setAttribute('aria-pressed',String(isComponent(tool)))
+    connectorButton.setAttribute('aria-pressed',String(tool==='straight' || tool==='elbow'))
     stage.dataset.tool = spaceDown ? 'pan' : tool
     percent.textContent = Math.round(viewport.zoom * 100) + '%'
     buttons.get('undo')!.disabled = !before.length
@@ -294,6 +341,30 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     position(node, item)
     const content = el('div', 'af-board-item-content')
     if ('text' in item) content.textContent = item.text
+    if(item.kind==='checkbox')node.dataset.checked=String(item.checked)
+    if(item.kind==='connector') {
+      const svg=doc.createElementNS('http://www.w3.org/2000/svg','svg')
+      svg.setAttribute('viewBox','0 0 '+item.width+' '+item.height)
+      svg.setAttribute('preserveAspectRatio','none')
+      const local=connectorRoute(item).map(p=>[p.x-item.x,p.y-item.y].join(',')).join(' ')
+      for(const type of ['hit','line']) {
+        const path=doc.createElementNS('http://www.w3.org/2000/svg','polyline')
+        path.dataset.connectorPart=type
+        path.setAttribute('points',local)
+        path.setAttribute('vector-effect','non-scaling-stroke')
+        svg.append(path)
+      }
+      content.append(svg)
+      for(const end of ['start','end'] as const) {
+        const handle=el('span','af-board-connector-end')
+        handle.dataset.connectorEnd=end
+        handle.style.left=(item[end].x-item.x)+'px'
+        handle.style.top=(item[end].y-item.y)+'px'
+        content.append(handle)
+      }
+      node.replaceChildren(content)
+      return
+    }
     if ('asset' in item) {
       const { asset } = item
       const caption = el('div', 'af-board-caption')
@@ -350,6 +421,15 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     let visibleItems = items
     if (transient) visibleItems = items.some(i => i.id === transient!.id)
       ? items.map(i => i.id === transient!.id ? transient! : i) : [...items, transient]
+    if (gesture?.kind === 'move' || gesture?.kind === 'resize') {
+      const front = gesture.kind === 'move' ? gesture.front : gesture.source.id
+      visibleItems = raiseBoardItems(visibleItems, selected, front)
+    }
+    if(gesture?.kind==='move' && gesture.delta && visibleItems.some(item=>item.kind==='connector')) {
+      const {x,y}=gesture.delta
+      const projected=moveBoardItems(visibleItems,selected,x,y)
+      visibleItems=visibleItems.map((item,i)=>item.kind==='connector'?projected[i]!:item)
+    } else if(transient) visibleItems=resolveBoardConnections(visibleItems)
     const present = new Set<string>()
     visibleItems.forEach((item, index) => {
       present.add(item.id)
@@ -385,7 +465,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     before.push({ items, selected: previousSelection })
     if (before.length > 60) before.shift()
     after.length = 0
-    items = next
+    items = resolveBoardConnections(next)
     selected = nextSelection
     renderItems()
     emit()
@@ -394,8 +474,15 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     commit(items.some(item => item.id === value.id)
       ? items.map(item => item.id === value.id ? value : item) : [...items, value], nextSelection, previousSelection)
   }
+  function raiseSelection(next: Set<string>, last?: string, previous = selected) {
+    const order = raiseBoardItems(items, next, last)
+    if (order !== items) commit(order, next, previous)
+    else { selected = next; renderSelection() }
+  }
   function setTool(value: Tool) {
+    clearPendingConnection()
     tool = value
+    portHint.hidden=true
     updateControls()
     stage.focus({ preventScroll: true })
   }
@@ -434,7 +521,8 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     endEdit?.()
     const input = el('textarea', 'af-board-editor')
     editor = input
-    input.setAttribute('aria-label', item.kind === 'frame' ? '画框名称' : '画板文字')
+    const editorLabels={frame:'画框名称',text:'画板文字',button:'按钮标签',input:'输入框占位文字',checkbox:'复选框标签'}
+    input.setAttribute('aria-label',editorLabels[item.kind])
     input.value = item.text
     position(input, item.kind === 'frame' ? { x: item.x, y: item.y - 29, width: Math.max(146, item.width), height: 27 } :
       { ...item, height: Math.max(42, item.height) })
@@ -449,7 +537,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       const text = input.value.trimEnd()
       const height = Math.max(item.height, input.scrollHeight)
       input.remove()
-      if (!cancel && text.trim() && text !== item.text) {
+      if (!cancel && (text.trim() || isComponent(item.kind)) && text !== item.text) {
         changeItem({ ...item, text, height: item.kind === 'text' ? height : item.height }, selected, previousSelection)
       } else {
         if (!items.some(existing => existing.id === item.id)) selected = previousSelection
@@ -461,7 +549,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     input.addEventListener('keydown', event => {
       event.stopPropagation()
       if (event.isComposing) return
-      if (event.key === 'Escape' || (event.key === 'Enter' && (item.kind === 'frame' || event.ctrlKey || event.metaKey))) {
+      if (event.key === 'Escape' || (event.key === 'Enter' && (item.kind !== 'text' || event.ctrlKey || event.metaKey))) {
         event.preventDefault()
         finish(event.key === 'Escape')
         stage.focus()
@@ -569,9 +657,15 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     const multiple = selected.size > 1
     const target = selected.size === 1 ? items.find(item => selected.has(item.id)) : undefined
     const specific = []
-    if (target && 'text' in target) specific.push({action: 'edit-text', label: target.kind === 'frame' ? '重命名画框' : '编辑文字'})
+    if (target && 'text' in target) specific.push({action: 'edit-text', label: {frame:'重命名画框',text:'编辑文字',button:'编辑按钮标签',input:'编辑占位文字',checkbox:'编辑选项标签'}[target.kind]})
+    if (target?.kind==='checkbox') specific.push({action:'toggle-check',label:target.checked?'取消勾选':'设为勾选'})
+    if (target?.kind==='connector') specific.push({action:'change-route',label:target.style==='straight'?'改为折线':'改为直线'})
     if (target && 'asset' in target) specific.push({action: 'preview-file', label: target.kind === 'image' ? '预览图片' : '预览文档'})
     const location = cursor && scenePoint(cursor)
+    const hitIds = new Set(cursor && doc.elementsFromPoint(cursor.x, cursor.y).flatMap(node => {
+      const id = node.closest<HTMLElement>('[data-item]')?.dataset.item
+      return id && stage.contains(node) ? [id] : []
+    }))
     menu.open([
       specific,
       !cursor || !selected.size ? [{action: 'image', label: '插入图片…'}, {action: 'document', label: '插入文档…'}] : [],
@@ -579,19 +673,40 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
         {action: 'duplicate', label: multiple ? '创建所选对象的副本' : '创建副本', shortcut: modifier + 'D'},
         {action: 'delete', label: multiple ? '删除所选对象' : '删除对象', shortcut: '⌫'}
       ] : [],
+      hitIds.size > 1 ? [{action: 'layers', label: '选择重叠对象…'}] : [],
       [{action: 'undo', label: '撤销', shortcut: modifier + 'Z', disabled: !before.length},
        {action: 'redo', label: '重做', shortcut: modifier + 'Shift+Z', disabled: !after.length}],
       [{action: 'select-all', label: '全选', shortcut: modifier + 'A', disabled: !items.length},
        {action: 'fit', label: '缩放至全部内容', shortcut: '1', disabled: !items.length}]
     ], action => {
-      if (action === 'edit-text' && target && 'text' in target) editText(target)
+      if (action === 'layers') {
+        const layers = items.flatMap((item, index) => {
+          if (!hitIds.has(item.id)) return []
+          const name = 'text' in item ? item.text : 'asset' in item ? item.asset.name : ''
+          return [{action:item.id, label:[kindNames[item.kind], name.trim().slice(0,38), '图层 ' + (index + 1)].filter(Boolean).join(' · ')}]
+        }).reverse()
+        menu.open([layers], id => raiseSelection(new Set([id]), id), cursor)
+      }
+      else if (action === 'edit-text' && target && 'text' in target) editText(target)
+      else if (action==='toggle-check' && target?.kind==='checkbox')changeItem({...target,checked:!target.checked})
+      else if (action==='change-route' && target?.kind==='connector')
+        changeItem(makeConnector(target.id,target.style==='straight'?'elbow':'straight',target.start,target.end))
       else if (action === 'preview-file' && target && 'asset' in target) void showPreview(target)
       else run(action, location)
     }, cursor)
   }
   function run(action: string, location?: Point) {
     if (gesture) return
+    clearPendingConnection()
     endEdit?.()
+    if(action==='components' || action==='connections') {
+      const trigger=action==='components'?componentButton:connectorButton
+      if(trigger.getAttribute('aria-expanded')==='true'){menu.close(true);return}
+      const choices: [Tool,string][]=action==='components'?[['button','按钮'],['input','输入框'],['checkbox','复选框']]:
+        [['straight','直线'],['elbow','折线']]
+      menu.open([choices.map(([action,label])=>({action,label,checked:tool===action}))],value=>setTool(value as Tool),undefined,trigger)
+      return
+    }
     if (action === 'menu') {
       if (menuButton.getAttribute('aria-expanded') === 'true') menu.close(true)
       else showMenu()
@@ -621,7 +736,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     } else if (action === 'delete' && selected.size) {
       commit(items.filter(item => !selected.has(item.id)), new Set())
     } else if (action === 'duplicate' && selected.size) {
-      const copies = items.filter(item => selected.has(item.id)).map(item => ({ ...item, id: id(), x: item.x + 16, y: item.y + 16 }))
+      const copies = copyBoardItems(items,selected,id)
       commit([...items, ...copies], new Set(copies.map(item => item.id)))
     } else if (['plus', 'minus', 'reset', 'fit'].includes(action)) {
       if (action === 'fit') fit()
@@ -683,8 +798,8 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     }
     endEdit?.()
     const id = origin.closest<HTMLElement>('[data-item]')?.dataset.item
-    if (!id || !selected.has(id)) selected = new Set(id ? [id] : [])
-    renderSelection()
+    if (id) raiseSelection(selected.has(id) ? selected : new Set([id]), id)
+    else { selected = new Set(); renderSelection() }
     showMenu({x: event.clientX, y: event.clientY})
   })
   function paintMarquee() {
@@ -697,6 +812,19 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     }, stage)
     position(marquee, {x: screen.left, y: screen.top, width: screen.width, height: screen.height})
     marquee.style.setProperty('--odyssey-marquee-stroke', screen['--odyssey-marquee-stroke'])
+  }
+  function clearPendingConnection() {
+    if(!pendingConnection)return
+    pendingConnection=undefined
+    transient=undefined
+    portHint.hidden=true
+    renderItems()
+  }
+  function portAt(point:Point) {
+    const end=snapConnectorEnd(point,items,12/viewport.zoom)
+    portHint.hidden=!end.anchor
+    if(end.anchor){portHint.style.left=end.x+'px';portHint.style.top=end.y+'px'}
+    return end
   }
   stage.addEventListener('pointerdown', event => {
     if (gesture || event.button > 1 || (event.target as Element).closest('textarea')) return
@@ -723,16 +851,29 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
         if (mode === 'replace') selected = new Set()
         paintMarquee()
         marquee.hidden = false
+      } else if (source.kind==='connector' && target.closest('[data-connector-end]')) {
+        const end=target.closest<HTMLElement>('[data-connector-end]')!.dataset.connectorEnd as 'start'|'end'
+        gesture={kind:'connect',source,end,creating:false}
       } else if (target.closest('[data-resize]')) {
         selected = new Set([source.id])
         gesture = { kind: 'resize', start, source }
       } else if (event.shiftKey || event.metaKey) {
-        selected = selectBoardItems(selected, [source.id], 'toggle')
+        const next = selectBoardItems(selected, [source.id], 'toggle')
+        if (next.has(source.id)) raiseSelection(next, source.id)
+        else selected = next
       } else {
         if (!selected.has(source.id)) selected = new Set([source.id])
-        gesture = { kind: 'move', start, sources: items.filter(item => selected.has(item.id)) }
+        gesture = { kind: 'move', start, sources: items.filter(item => selected.has(item.id)), front: source.id }
       }
-      renderSelection()
+      if (gesture?.kind === 'move' || gesture?.kind === 'resize') renderItems()
+      else renderSelection()
+    } else if(tool==='straight' || tool==='elbow') {
+      const at=portAt(start), source=pendingConnection??makeConnector(id(),tool,at,at)
+      gesture={kind:'connect',source,end:'end',creating:true,secondClick:!!pendingConnection}
+      pendingConnection=undefined
+      selected=new Set([source.id])
+      transient=makeConnector(source.id,source.style,source.start,at)
+      renderItems()
     } else {
       const key = id()
       const frameName = '画框 ' + (items.filter(item => item.kind === 'frame').length + 1)
@@ -749,6 +890,11 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     event.preventDefault()
   })
   function updateGesture(event: PointerEvent) {
+    if(!gesture && (tool==='straight' || tool==='elbow')) {
+      const end=portAt(scenePoint({x:event.clientX,y:event.clientY}))
+      if(pendingConnection){transient=makeConnector(pendingConnection.id,pendingConnection.style,pendingConnection.start,end);renderItems()}
+      return
+    }
     if (!gesture || event.pointerId !== pointer) return
     if (drawingPen() && event.type === 'pointermove' && !(event.buttons & 1)) {
       // The release may have gone to an iframe or another window.
@@ -763,6 +909,12 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       return
     }
     const point = scenePoint(screen)
+    if(gesture.kind==='connect') {
+      const {source,end}=gesture, at=portAt(point)
+      transient=makeConnector(source.id,source.style,end==='start'?at:source.start,end==='end'?at:source.end)
+      renderItems()
+      return
+    }
     if (gesture.kind === 'marquee') {
       gesture.end = point
       if (!marqueeFrame) marqueeFrame = win.requestAnimationFrame(paintMarquee)
@@ -774,9 +926,11 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       if (!gesture.delta && distance < 2) return
       gesture.delta = { x: dx, y: dy }
       for (const source of gesture.sources) {
+        if(source.kind==='connector')continue
         const node = nodes.get(source.id)?.element
         if (node) node.style.translate = dx + 'px ' + dy + 'px'
       }
+      if(items.some(item=>item.kind==='connector'))renderItems()
       return
     }
     if (gesture.kind === 'draw') {
@@ -802,6 +956,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     renderItems()
   }
   stage.addEventListener('pointermove', updateGesture)
+  stage.addEventListener('pointerleave',()=>{portHint.hidden=true})
   function finishGesture(event: PointerEvent | undefined, cancel: boolean) {
     if (!gesture || (event && event.pointerId !== pointer)) return
     if (!cancel && event) updateGesture(event)
@@ -823,9 +978,15 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     let result = transient
     transient = gesture = undefined
     pointer = -1
+    portHint.hidden=true
     delete stage.dataset.gesture
     if (stage.hasPointerCapture(captured)) stage.releasePointerCapture(captured)
-    if (done.kind === 'marquee') { renderSelection(); return }
+    if (done.kind === 'marquee') {
+      if (!cancel && (done.mode === 'replace' || [...selected].some(id => !selectionAtStart.has(id)))) {
+        raiseSelection(selected, undefined, selectionAtStart)
+      } else renderSelection()
+      return
+    }
     if (cancel) {
       if (done.kind === 'pan') { viewport = done.viewport; applyViewport() }
       selected = selectionAtStart
@@ -835,14 +996,38 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     if (done.kind === 'pan') { emit(); return }
     if (done.kind === 'move') {
       const delta = done.delta
+      let order = raiseBoardItems(items, selected, done.front)
       if (delta && (delta.x || delta.y)) {
         const moving = new Set(done.sources.map(item => item.id))
-        commit(items.map(item => moving.has(item.id) ? { ...item, x: item.x + delta.x, y: item.y + delta.y } : item))
+        order = moveBoardItems(order,moving,delta.x,delta.y)
       }
+      if (order !== items) commit(order, selected, selectionAtStart)
+      return
+    }
+    if (done.kind === 'resize') {
+      const order = raiseBoardItems(items, selected, done.source.id)
+      if (result) commit(order.map(item => item.id === result!.id ? result! : item), selected, selectionAtStart)
+      else if (order !== items) commit(order, selected, selectionAtStart)
       return
     }
     if (!result) return
+    if(done.kind==='connect' && result.kind==='connector') {
+      if(done.creating && Math.hypot(result.start.x-result.end.x,result.start.y-result.end.y)*viewport.zoom<2) {
+        selected=selectionAtStart
+        if(!done.secondClick)pendingConnection=done.source
+        renderItems()
+        return
+      }
+      if(done.creating)setTool('select')
+      changeItem(result,selected,selectionAtStart)
+      return
+    }
     if (done.kind === 'draw') {
+      if(isComponent(done.tool)) {
+        const defaults=components[done.tool]
+        result={...result,width:result.width<4?defaults.width:Math.max(30,result.width),
+          height:result.height<4?defaults.height:Math.max(22,result.height)}
+      }
       if (done.tool !== 'pen' && result.width < 4 && result.height < 4) {
         if (done.tool === 'arrow') {
           result = shapeAt('arrow', done.start, { x: done.start.x + 90, y: done.start.y - 40 }, [], done.id, '')
@@ -951,7 +1136,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   }
   function clearSpace() { if (spaceDown) { spaceDown = false; updateControls() } }
   function onKeyUp(event: KeyboardEvent) { if (event.code === 'Space') clearSpace() }
-  function interruptInteraction() { finishGesture(undefined, !drawingPen()); clearSpace() }
+  function interruptInteraction() { finishGesture(undefined, !drawingPen()); clearPendingConnection(); clearSpace() }
   function visibilityChanged() { if (doc.hidden) interruptInteraction() }
   win.addEventListener('keydown', onSpaceDown, true)
   win.addEventListener('keyup', onKeyUp)

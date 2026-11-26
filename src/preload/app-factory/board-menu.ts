@@ -1,6 +1,6 @@
 import { positionFigmaCanvasContextMenu } from '../../shared/canvas-context-menu.mjs'
 
-type MenuAction = { action: string; label: string; disabled?: boolean; shortcut?: string }
+type MenuAction = { action: string; label: string; disabled?: boolean; shortcut?: string; checked?:boolean }
 type Point = { x: number; y: number }
 
 /** Both board menus share the same actions, keyboard behavior and client menu surface. */
@@ -15,33 +15,34 @@ export function mountBoardMenu(root: HTMLElement, stage: HTMLElement, trigger: H
   root.append(menu)
   trigger.setAttribute('aria-haspopup', 'menu')
   trigger.setAttribute('aria-expanded', 'false')
-  let anchor: HTMLElement = trigger, point: Point | undefined
+  let anchor: HTMLElement = trigger, source=trigger, point: Point | undefined
   let choose: ((action: string) => void) | undefined
   function close(restore = false) {
     if (menu.hidden) return
     menu.hidden = true
     menu.replaceChildren()
-    trigger.setAttribute('aria-expanded', 'false')
-    trigger.removeAttribute('aria-controls')
+    source.setAttribute('aria-expanded', 'false')
+    source.removeAttribute('aria-controls')
     choose = undefined
     if (restore && anchor.isConnected) anchor.focus({preventScroll: true})
   }
   function position() {
     if (menu.hidden) return
     const parent = root.getBoundingClientRect()
-    const button = trigger.getBoundingClientRect()
+    const button = source.getBoundingClientRect()
     const location = point || { x: button.left, y: button.bottom + 4 }
     positionFigmaCanvasContextMenu(menu, {left: location.x - parent.left, top: location.y - parent.top}, root)
   }
-  function open(groups: MenuAction[][], onChoose: (action: string) => void, cursor?: Point) {
+  function open(groups: MenuAction[][], onChoose: (action: string) => void, cursor?: Point, button=trigger) {
     close()
-    anchor = cursor ? stage : trigger
+    source=button
+    anchor = cursor ? stage : source
     point = cursor
     choose = onChoose
-    menu.setAttribute('aria-label', cursor ? '原型画板操作' : '画板菜单')
+    menu.setAttribute('aria-label', cursor ? '原型画板操作' : source.getAttribute('aria-label') || '画板菜单')
     if (!cursor) {
-      trigger.setAttribute('aria-expanded', 'true')
-      trigger.setAttribute('aria-controls', menu.id)
+      source.setAttribute('aria-expanded', 'true')
+      source.setAttribute('aria-controls', menu.id)
     }
     for (const group of groups.filter(entries => entries.length)) {
       if (menu.childElementCount) {
@@ -49,10 +50,11 @@ export function mountBoardMenu(root: HTMLElement, stage: HTMLElement, trigger: H
         rule.role = 'separator'
         menu.append(rule)
       }
-      for (const {action, label, disabled, shortcut} of group) {
+      for (const {action, label, disabled, shortcut, checked} of group) {
         const item = doc.createElement('button')
         item.type = 'button'
-        item.role = 'menuitem'
+        item.role = checked===undefined?'menuitem':'menuitemradio'
+        if(checked!==undefined){item.setAttribute('aria-checked',String(checked));item.setAttribute('aria-label',label)}
         item.tabIndex = -1
         item.dataset.action = action
         item.disabled = !!disabled
@@ -99,7 +101,7 @@ export function mountBoardMenu(root: HTMLElement, stage: HTMLElement, trigger: H
   function outside(event: Event) {
     if (menu.hidden) return
     const target = event.target as Node
-    if (!menu.contains(target) && (point || !trigger.contains(target))) close()
+    if (!menu.contains(target) && (point || !source.contains(target))) close()
   }
   const lifetime = new win.AbortController()
   const signal = lifetime.signal
