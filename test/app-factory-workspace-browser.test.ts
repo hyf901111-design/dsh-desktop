@@ -21,12 +21,19 @@ it('creates a draft from chat, publishes an immutable version before the home pl
       window.dshDesktop={appFactoryConversations:window.factory.conversations,appFactoryBindConversation:window.factory.bindConversation};
       const saved=JSON.parse(localStorage.getItem('native-catalog') || '{}');
       const list={phase:'ready',byId:saved,ids:Object.keys(saved),current:undefined};
+      const fetchResource=window.fetch.bind(window);
+      window.fetch=(url,init)=>{
+        if(url!=='/sherlock/app-factory/turn'||!init?.body)return fetchResource(url,init);
+        const {op,sessionId}=JSON.parse(init.body);
+        if(op!=='seed-title')return fetchResource(url,init);
+        list.byId[sessionId].title='新应用';localStorage.setItem('native-catalog',JSON.stringify(list.byId));
+        return Promise.resolve(Response.json({ok:true}));
+      };
       const group={workspaceId:'workspace-one',path:'/workspace-one',sessionIds:[...list.ids]};
       const state=value=>({getSnapshot:()=>value,subscribe:()=>()=>{}});
       const workspaces={list:state({phase:'ready',items:[group],recentWorkspaceId:group.workspaceId})};
       const sessions={list:state(list),binding:id=>!list.byId[id]?undefined:{session:{
-        open:async()=>{},getSnapshot:()=>({openState:'open',chat:{order:[],nodes:new Map()},queue:[]}),
-        rename:async title=>{list.byId[id].title=title;localStorage.setItem('native-catalog',JSON.stringify(list.byId));return {ok:true}}
+        open:async()=>{},getSnapshot:()=>({openState:'open',chat:{order:[],nodes:new Map()},queue:[]})
       }},async create({workspaceId,sessionId}){
         if(workspaceId!==group.workspaceId)throw Error('工作区不符');
         list.ids.push(sessionId);list.byId[sessionId]={id:sessionId,blank:true};group.sessionIds.push(sessionId);

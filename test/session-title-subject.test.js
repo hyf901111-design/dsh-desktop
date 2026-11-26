@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises'
 import {runInNewContext} from 'node:vm'
 import {parse} from '@babel/parser'
 import {it,expect} from 'vitest'
-import {sessionTitleSubject,sessionTitleFallbackSubject,sessionTitleFramedMessages,sessionTitlePrompt,patchSessionTitleSubject,patchSessionTitleLlmSubject,patchResearchSessionTitle,patchImageSessionTitle} from '../scripts/lib/session-title-subject.mjs'
+import {sessionTitleSubject,sessionTitleFallbackSubject,sessionTitleFramedMessages,sessionTitlePrompt,patchSessionTitleSubject,patchSessionTitleLlmSubject,patchResearchSessionTitle,patchImageSessionTitle,patchFactorySessionTitle} from '../scripts/lib/session-title-subject.mjs'
 
 it('summarizes a supplied subject without skill commands, paths and opaque attachment IDs taking over',()=>{
  const prompt='/efund-ppt-maker 📎文件: "/Users/test/Downloads/events_jxp26_sessions_jxp26_11a_4977122_15812636.pdf" 把这个pdf材料做成符合公司模板要求的ppt，目的是我下周的分享要用'
@@ -22,7 +22,7 @@ it('keeps meaningful topic words, quotes and endpoint notation while limiting on
 })
 
 async function core(){
- const patch=source=>patchImageSessionTitle(patchResearchSessionTitle(patchSessionTitleSubject(source)))
+ const patch=source=>patchFactorySessionTitle(patchImageSessionTitle(patchResearchSessionTitle(patchSessionTitleSubject(source))))
  const source=patch(await readFile('node_modules/@deepseek-ai/dsh-session-title/lib/index.js','utf8'))
  parse(source,{sourceType:'module'});expect(patch(source)).toBe(source)
  let schema;schema=new Proxy(()=>schema,{get:()=>schema,apply:()=>schema})
@@ -210,9 +210,9 @@ it('defers the first topic beyond the SDK publication guard and backfills a reta
   seed(old);const prior=appendUser(old)
   seed(manual);appendUser(manual)
   seed(reused);appendUser(reused);appendUser(reused,'research')
-  service.restoreImageTitle(old);service.restoreImageTitle(old)
-  service.restoreImageTitle(manual);service.rename(manual,'我给封面起的名称')
-  service.restoreImageTitle(reused)
+  service.restorePlaceholderTitle(old);service.restorePlaceholderTitle(old)
+  service.restorePlaceholderTitle(manual);service.rename(manual,'我给封面起的名称')
+  service.restorePlaceholderTitle(reused)
   await service.drain(service.inFlight)
   expect(service.get(old).messageSeqs).toEqual([prior.seq])
   expect(old.events.filter(e=>e.type==='session/title')).toHaveLength(2)
@@ -250,9 +250,39 @@ it('repairs only an automatic seed followed by ordinary human conversation and r
   if(variant==='late-seed')seed()
   if(variant==='previous-topic')session.append('session/title',{title:'主动有章法',messageSeqs:[prompt.seq],source:{kind:'fallback'}})
   if(variant==='changed-before-write'){const pending=service.ensureFallback(session);human('research');await pending}
-  const start=session.events.length;service.restoreImageTitle(session);service.restoreImageTitle(session);await service.drain(service.inFlight)
+  const start=session.events.length;service.restorePlaceholderTitle(session);service.restorePlaceholderTitle(session);await service.drain(service.inFlight)
   expect(session.events.length-start).toBe(variant==='retained'?1:0)
   expect(service.get(session).title).toBe(variant==='retained'?'季报持仓比例换算':'主动有章法')
   if(variant==='retained')expect(service.get(session).messageSeqs).toEqual([prompt.seq])
  }
+})
+
+it('titles new and retained factory chats from the first accepted prompt and honors explicit renames',async()=>{
+ const {SessionTitleService,collectSessionTitleMessages}=await core()
+ const appTurn='\n<odyssey-app-turn id="0c8ceaaa-f89f-413b-b4fb-a5d21d0daed4"/>'
+ for(const variant of ['new','restored','plain','manual','same-name','ordinary-chat','rename-during-update','no-human']){
+  const session={id:'session-53d93933-0450-4dee-adb6-f6825d80340e',header:{},events:[],
+   append(type,data){const e={seq:this.events.length,type,data};this.events.push(e);return e}}
+  const service=Object.create(SessionTitleService.prototype)
+  Object.assign(service,{ctx:{sessions:{get:()=>session}},serviceActive:()=>true,config:{fallbackMaxWords:12,fallbackMaxBytes:128,maxTitleBytes:256},
+   work:new Map(),inFlight:new Set(),registration:{closing:false,provider:{automatic:'first-prompt'}}})
+  session.append('session/title',{title:'新应用',messageSeqs:[],source:{kind:['restored','ordinary-chat'].includes(variant)?'user':'fallback'}})
+  if(variant==='manual'||variant==='same-name')service.rename(session,variant==='manual'?'自定标题':'新应用')
+  session.append('user/message',{source:{kind:'plugin'},content:[{type:'text',text:'上下文'}]})
+  const text=variant==='plain'?'制作合规台账':'请创建一个名叫「方砖球场」的打砖块游戏。支持得分和重开。'
+  const raw=text+(['plain','ordinary-chat'].includes(variant)?'':appTurn)
+  const human=variant==='no-human'?undefined:session.append('user/message',{source:{kind:'user',clientMode:'conversation'},content:[{type:'text',text:raw}]})
+  if(variant==='new'||variant==='plain')service.onUserMessage(session,human)
+  else {service.restorePlaceholderTitle(session);service.restorePlaceholderTitle(session)}
+  if(variant==='rename-during-update')service.rename(session,'自己的主题')
+  await service.drain(service.inFlight)
+  const expected={new:'方砖球场',restored:'方砖球场',plain:'制作合规台账',manual:'自定标题','same-name':'新应用','ordinary-chat':'新应用','rename-during-update':'自己的主题','no-human':'新应用'}
+  const current=service.get(session)
+  expect(current.title).toBe(expected[variant])
+  if(['new','plain','restored'].includes(variant))expect(current.messageSeqs).toEqual([human.seq])
+  if(variant==='new'||variant==='plain')expect(service.stateFor(session).pending?.throughSeq).toBe(human.seq)
+  if(human){expect(collectSessionTitleMessages([human])[0].text).toBe(text);expect(human.data.content[0].text).toBe(raw)}
+ }
+ const deploy={seq:8,type:'user/message',data:{source:{kind:'user'},content:[{type:'text',text:'请部署 https://github.com/brunosimon/folio-2025'+appTurn}]}}
+ expect(collectSessionTitleMessages([deploy])).toEqual([{seq:8,text:'请部署 brunosimon/folio-2025'}])
 })

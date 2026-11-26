@@ -303,3 +303,60 @@ export function patchImageSessionTitle(source) {
  source=source.replaceAll(call,'imageMessageFallbackTitle(session, first, this.config)')
  return once(source,'function collectSessionTitleMessages(',marker+'\n'+imageMessageFallbackTitle.toString()+'\nfunction collectSessionTitleMessages(')
 }
+
+// Factory turns carry a host correlation id. Neither the immediate title nor
+// the title provider needs it. Keep the project name when a URL is the subject.
+function factoryPromptSubject(text) {
+ const marker = /\n<odyssey-app-turn id="[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"\/>$/iu
+ if (!marker.test(text)) return
+ return text.replace(marker,'').replace(/https?:\/\/github\.com\/([\w.-]+\/[\w.-]+)(?:\/[^\s，。；、]*)?/giu,
+  (_, repo)=>repo.replace(/\.git$/iu,''))
+}
+
+function isFactoryPromptSeed(session, title) {
+ if (title?.title !== '新应用' || title.messageSeqs.length || !['fallback','user'].includes(title.source.kind) ||
+     session.header?.parentSession || session.header?.origin === 'subagent' ||
+     !/^session-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(session.id)) return false
+ const initial = session.events.find(e=>e.type === 'session/title')
+ if (initial?.seq !== title.eventSeq) return false
+ const human = session.events.find(e=>e.type === 'user/message' && e.data.source?.kind === 'user')
+ if (!human || human.seq <= initial.seq) return false
+ if (title.source.kind === 'fallback') return true
+ // Older clients used a manual rename during creation. Only recover the
+ // factory's original seed when its very first prompt carries an app turn.
+ const text = human.data.content.filter(b=>b.type === 'text').map(b=>b.text).join('\n')
+ return factoryPromptSubject(text) !== undefined &&
+  session.events.every(e=>e.seq >= initial.seq || ['permission/preset','sandbox/mode','approval/policy'].includes(e.type))
+}
+
+function promptFallbackTitle(session, first, config) {
+ const event = session.events.find(e=>e.seq === first.seq)
+ if (event?.type === 'user/message') {
+  const raw = event.data.content.filter(b=>b.type === 'text').map(b=>b.text).join('\n')
+  const prompt = factoryPromptSubject(raw)
+  if (prompt && /^(?:请(?:帮我)?|帮我)?\s*(?:创[建作]|制作|做|生成|设计|开发|搭建|build\b|create\b)/iu.test(prompt.trim())) {
+   const name = /(?:命名为|名(?:称)?(?:叫|为)|\b(?:named|called))\s*[「“"'‘]([^」”"'’\n]{1,64})[」”"'’]/iu.exec(prompt)?.[1]?.trim()
+   if (name) return normalizeSessionTitle(name,config.fallbackMaxBytes)
+  }
+ }
+ return imageMessageFallbackTitle(session, first, config)
+}
+
+export function patchFactorySessionTitle(source) {
+ const marker='/* ework:factory-prompt-title:v1 */'
+ if (source.includes(marker)) return source
+ const collection='const rawText = event.data.content.filter((block) => block.type === "text").map((block) => block.text).join("\\n");'
+ source=once(source,collection,collection.replace('const rawText =','const contentText =')+'\n\t\tconst rawText = factoryPromptSubject(contentText) ?? contentText;')
+ source=once(source,'function collectSessionTitleMessages(',marker+'\n'+[factoryPromptSubject,isFactoryPromptSeed,promptFallbackTitle].map(fn=>fn.toString()).join('\n')+'\nfunction collectSessionTitleMessages(')
+ source=source.replaceAll('restoreImageTitle(session)','restorePlaceholderTitle(session)')
+ source=once(source,'if (this.isImageTitleSeed(session)) this.defer(() => this.ensureFallback(session));',
+  'const title = this.get(session);\n  if (this.isImageTitleSeed(session,title) || isFactoryPromptSeed(session,title)) this.defer(() => this.ensureFallback(session));')
+ const pin='if (this.get(session)?.source.kind === "user") return;\n\t\tconst imageSeed ='
+ source=once(source,pin,'const title = this.get(session);\n\t\tconst factorySeed = isFactoryPromptSeed(session,title);\n\t\tif (title?.source.kind === "user" && !factorySeed) return;\n\t\tconst imageSeed =')
+ source=once(source,'(this.get(session) === void 0 || imageSeed)','(title === void 0 || imageSeed || factorySeed)')
+ source=once(source,'if (current !== void 0 && !this.isImageTitleSeed(session, current)) return current;',
+  'const canReplace = title => isFactoryPromptSeed(session,title) || Boolean(imageSeedTopicMode(session,title));\n\t\tif (current !== void 0 && !canReplace(current)) return current;')
+ source=once(source,'if (!first || !imageSeedTopicMode(session, current)) return current;', 'if (!first) return current;')
+ source=once(source,'accepted.eventSeq !== current?.eventSeq || !imageSeedTopicMode(session, accepted)','accepted.eventSeq !== current?.eventSeq || !canReplace(accepted)')
+ return source.replaceAll('imageMessageFallbackTitle(session, first, this.config)','promptFallbackTitle(session, first, this.config)')
+}

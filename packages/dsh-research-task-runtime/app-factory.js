@@ -91,6 +91,19 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     if (req.method !== 'POST' || !isTrustedRequest(req,true)) return send(res,403,{error:'请求已拒绝。'})
     try {
       const input = await readBody(req)
+      if (input.op === 'seed-title') {
+        const {sessionId} = input
+        if (typeof sessionId !== 'string' || !/^session-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(sessionId))
+          return send(res,400,{error:'应用会话标识无效。'})
+        await checkPrivate(sessionId)
+        const session = ctx.sessions.get(sessionId)
+        if (!session || session.header?.parentSession || session.header?.origin === 'subagent')
+          return send(res,404,{error:'应用会话不可用。'})
+        const used = session.events.some(e=>e.type === 'session/title' || e.type === 'user/message' && e.data.source?.kind === 'user' || e.type.startsWith('workspace-'))
+        if (!used) session.append('session/title',{title:'新应用',messageSeqs:[],source:{kind:'fallback'}})
+        if (await ctx.sessions.flush(session) !== true) throw Error('新应用会话标题未能保存。')
+        return send(res,200,{ok:true})
+      }
       if (input.op==='icon') return await sendIcon(res, input.description)
       if (input.op === 'ack') {
         const turn = turns.get(input.id)
