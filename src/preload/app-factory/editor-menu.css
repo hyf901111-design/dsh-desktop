@@ -38,6 +38,10 @@
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
+.af-editor-menu > .af-conversation-search {
+  flex:none; margin:2px 5px 6px; padding:6px 8px; min-width:0; border:1px solid var(--af-line);
+  border-radius:6px; background:var(--af-control); color:inherit; font:inherit;
+}
 .af-editor-menu .af-menu-empty {
   margin: 0;
   padding: 5px 9px 7px;

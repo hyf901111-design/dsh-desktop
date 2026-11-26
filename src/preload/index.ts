@@ -720,6 +720,11 @@ contextBridge.exposeInMainWorld(
   'dshDesktop',
   Object.freeze({
     appFactoryPrepare:(sessionId:string,prompt:string)=>{if(!appFactory)throw Error('应用工厂尚未就绪。');return appFactory.prepare(sessionId,prompt)},
+    appFactoryConversations:(projectId:string, visibleIds:string[])=>appFactory?.conversations(projectId,visibleIds) ?? Promise.resolve([]),
+    appFactoryBindConversation:(projectId:string, sessionId:string)=>{
+      if(!appFactory)throw Error('应用工厂尚未就绪。')
+      return appFactory.bindConversation(projectId,sessionId)
+    },
     appFactoryCancel:(id:string)=>appFactory?.cancel(id),
     presentationAdmission:(id:string,prompt:string,refs:unknown,useSlide:boolean)=>{if(!presentationView)throw Error('演示尚未就绪。');return presentationView.admit(id,prompt,refs,useSlide)},
     presentationInsertReply:(id:string,text:string)=>{if(!presentationView)throw Error('演示尚未就绪。');return presentationView.insertReply(id,text)},

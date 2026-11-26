@@ -12,6 +12,7 @@ import { mountAppFactoryPreview } from './runtime'
 import { deployFactoryRepository, openFactoryBundle } from './deployment'
 import { mountFactoryEditorTabs, type FactoryEditorView } from './editor-tabs'
 import { mountFactoryGeneration } from './generation'
+import { factoryConversationMenu } from './conversation-menu'
 import generationStyles from './generation.css?raw'
 import { sheetIcon } from '../spreadsheet/icons'
 import historyIcon from '../browser/assets/history.svg?inline'
@@ -41,6 +42,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   const generation = mountFactoryGeneration(root,header,content)
   host.register('app-factory', root)
   let project: ProjectDraft | undefined
+  let chatScope: string | null | undefined
   let profile = getFactoryProfile()
   let view: EditorView = 'home'
   let epoch = 0
@@ -84,6 +86,37 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     pendingPreview=Promise.resolve()
     header.replaceChildren(); header.classList.remove('workspace-app-topbar','af-editor-header'); delete header.dataset.workspaceAppView
     content.replaceChildren(); status.textContent = ''
+  }
+  function setChatScope(keepCurrent = false) {
+    const projectId = project?.id ?? null
+    if (chatScope === projectId) return
+    chatScope = projectId
+    if (projectId) doc.body.dataset.appFactoryProject = projectId
+    else delete doc.body.dataset.appFactoryProject
+    doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-chat-scope', {
+      detail: {projectId, existing: !!project && (project.revision > 0 || view === 'run'), keepCurrent}
+    }))
+  }
+  async function conversations(projectId: string, visibleIds: string[]) {
+    const p = project
+    if (!p || p.id !== projectId || !current(p)) return []
+    await queue
+    if (!current(p) || (!p.revision && view !== 'run')) return []
+    const result = await projects.conversations(p.owner, p.id, visibleIds)
+    return current(p) ? result : []
+  }
+  async function bindConversation(projectId: string, sessionId: string) {
+    const p = project
+    if (!p || p.id !== projectId || !current(p)) throw Error('当前应用已切换。')
+    await queue
+    if (!current(p)) throw Error('当前应用已切换。')
+    if (p.revision || view === 'run') await projects.bindConversation(p.owner, p.id, sessionId)
+  }
+  function showProjectConversations(anchor: HTMLButtonElement, p: ProjectDraft) {
+    return factoryConversationMenu(doc, anchor, {
+      projectId:p.id, current:()=>current(p), editorMenu, close:closeDialog,
+      conversations:ids=>conversations(p.id,ids), bind:id=>bindConversation(p.id,id), report
+    })
   }
   function dialog(title: string, returnTo?: HTMLElement, canDismiss = () => true) {
     closeDialog()
@@ -215,8 +248,9 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       }
     })
   }
-  function change(next: EditorView, p?: ProjectDraft) {
+  function change(next: EditorView, p?: ProjectDraft, keepCurrent = false) {
     epoch++; clearWorkspace(); project=p; view=next
+    setChatScope(keepCurrent)
     agent.releaseInactive()
     delete doc.body.dataset.appFactoryAppId
     if(next==='home'){
@@ -233,7 +267,10 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       doc.body.dataset.appFactoryAppId=p.id
       header.classList.add('workspace-app-topbar')
       header.dataset.workspaceAppView=p.id
-      const heading=el('div','workspace-app-title')
+      const heading=button('',()=>showProjectConversations(heading,p),'workspace-app-title af-run-conversations')
+      heading.setAttribute('aria-label','项目对话，'+p.name)
+      heading.title='项目对话'
+      configureFactoryMenuButton(heading)
       const icon=el('i','af-app-glyph')
       icon.setAttribute('aria-hidden','true')
       icon.style.maskImage='url("'+p.icon+'")'
@@ -298,7 +335,12 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       title: '项目切换', section: '最近项目', align: 'start',
       actions: [
         factoryMenuItem(button('新建应用', startNewApp), 'add'),
-        factoryMenuItem(button('新建原型', startDraft), 'prototype')
+        factoryMenuItem(button('新建原型', startDraft), 'prototype'),
+        ...(project ? [factoryMenuItem(button('项目对话', () => {
+          const p = project
+          closeDialog()
+          if (p) showProjectConversations(anchor,p)
+        }), 'conversation')] : [])
       ],
       footer: factoryMenuItem(button('查看全部项目', openDirectory), 'project')
     })
@@ -625,27 +667,32 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     const request=(event as CustomEvent<{appId?: string; create?: boolean}>).detail
     void open(request?.appId,request?.create).catch(report)
   }
-  const deactivate=()=>{if(host.current()?.surface!=='app-factory'){epoch++;clearWorkspace();project=undefined;view='home';delete doc.body.dataset.appFactoryAppId}}
+  const deactivate=()=>{if(host.current()?.surface!=='app-factory'){epoch++;clearWorkspace();project=undefined;view='home';delete doc.body.dataset.appFactoryAppId;delete doc.body.dataset.appFactoryProject;chatScope=undefined}}
   const identity=()=>{if(profile!==getFactoryProfile()){host.close('app-factory');profile=getFactoryProfile()}}
   win.addEventListener('odyssey:open-app-factory',activate)
   win.addEventListener(factoryCatalogChanged,identity)
   doc.addEventListener('sherlock:workspace-surface-change',deactivate)
   return {
+    conversations, bindConversation,
     async prepare(sessionId:string,prompt:string){
       if(!active())throw Error('请先打开应用工厂。')
-      let ready:Promise<unknown>|undefined
+      if(view==='directory')throw Error('请先打开要继续对话的项目。')
+      let saved:Promise<unknown>|undefined
       if(view==='home'){
         const p=project??blank('未命名应用')
-        change('board',p);ready=persist(p)
+        change('board',p,true);saved=persist(p)
       }
+      const p=project
+      if(!p)throw Error('请先打开应用项目。')
       clearBoard?.prepareGeneration()
+      const ready=Promise.resolve(saved).then(()=>bindConversation(p.id,sessionId))
       return agent.prepare(sessionId,prompt,ready)
     },
     cancel:agent.cancel,
     dispose(){
       epoch++; clearWorkspace();agent.dispose();win.removeEventListener('odyssey:open-app-factory',activate)
       win.removeEventListener(factoryCatalogChanged,identity);doc.removeEventListener('sherlock:workspace-surface-change',deactivate)
-      delete doc.body.dataset.appFactoryAppId;root.remove();style.remove()
+      delete doc.body.dataset.appFactoryAppId;delete doc.body.dataset.appFactoryProject;root.remove();style.remove()
     }
   }
 }

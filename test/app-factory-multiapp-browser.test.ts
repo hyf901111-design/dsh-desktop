@@ -153,7 +153,7 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     const ids:string[]=[]
     const artifact=async(example:{title:string;button:string;html:string})=>{
       payload={title:example.title,html:'<!doctype html>'+example.html}
-      await page.evaluate(()=> (window as any).factory.prepare('local-fixture','按原型修改'))
+      await page.evaluate(()=> (window as any).factory.prepare('session-'+crypto.randomUUID(),'按原型修改'))
       await page.frameLocator('iframe').getByRole('button',{name:example.button}).waitFor()
     }
     const publish=async(name:string,index:number)=>{

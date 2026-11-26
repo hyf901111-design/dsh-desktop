@@ -114,7 +114,7 @@ it('keeps drawn ink in its own draft and generation checkpoint when preview or a
     })
     await startStroke(0);await page.mouse.up()
     await startStroke(25)
-    await page.evaluate(()=>(window as any).factory.prepare('pen-checkpoint','根据原型生成应用'))
+    await page.evaluate(()=>(window as any).factory.prepare('session-6f2a9d42-c031-4d78-bafd-577672121e7a','根据原型生成应用'))
     await page.frameLocator('iframe').getByText('笔迹预览').waitFor()
     await page.mouse.up()
     expect((await page.evaluate(()=>(window as any).lastTurn.context.description)).match(/\. 画笔/g)).toHaveLength(2)

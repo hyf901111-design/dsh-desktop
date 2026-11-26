@@ -547,7 +547,7 @@ ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').
  `+browserSendAnchor)
  replace('const researchActive = this.researchActiveSessions.has(session.sessionId);',"const researchActive = this.researchActiveSessions.has(session.sessionId) && !['browser','image-factory'].includes(document.body.dataset.workspaceSurface);")
  replace('const researchConversationPortal = sidebarMode && researchSidebarSnapshot.conversationHost !== null ? (0, react_dom.createPortal)(', `const researchConversationPortal = sidebarMode && researchSidebarSnapshot.conversationHost !== null ? (0, react_dom.createPortal)(composerApp==='app-factory'
-  ? (rightProjectDraft||pendingRight||conversationVacant ? react.createElement(EWorkFactoryWelcome,{sessionId,pending:!!rightProjectDraft||pendingRight}) : sessionPresentation.conversationView)
+  ? (!sessionId||conversationVacant ? react.createElement(EWorkFactoryWelcome,{sessionId,pending:!!rightProjectDraft||pendingRight}) : sessionPresentation.conversationView)
   : rightProjectDraft
   ? (imageFactoryActive ? react.createElement(EWorkImageFactoryWelcome) : ['research','notes','spreadsheet','presentation'].includes(rightProjectMode) ? react.createElement(EWorkModeWelcome,{sessionId,mode:rightProjectMode}) : researchConversationView)
   : imageFactoryActive ? (imageTaskCreating || pendingRight || conversationVacant ? react.createElement(EWorkImageFactoryWelcome) : researchConversationView) : `)

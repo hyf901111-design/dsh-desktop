@@ -92,6 +92,8 @@ body[data-workspace-surface="app-factory"]:has([data-dsh-panel-host][data-odysse
 .od-app-factory .af-welcome-icon .af-plus {width:36px;height:36px}
 .od-app-factory .af-header.workspace-app-topbar { padding-inline-start:var(--odyssey-app-title-inset,14px); }
 .od-app-factory .af-header.workspace-app-topbar .workspace-app-title { min-width:0;flex:0 1 auto; }
+.od-app-factory .af-header .af-run-conversations { border:0; padding:3px 5px; border-radius:6px; background:transparent; color:inherit; font:inherit; cursor:pointer; }
+.od-app-factory .af-run-conversations:is(:hover,:focus-visible,[aria-expanded=true]) { background:var(--af-hover); }
 .od-app-factory .af-header button.af-manage-button {
   display:inline-grid;place-items:center;flex:0 0 30px;width:30px;height:30px;margin-inline-start:auto;padding:0;
   border:0;border-radius:7px;background:var(--odyssey-header-icon-bg,light-dark(#fafafa,#292929));

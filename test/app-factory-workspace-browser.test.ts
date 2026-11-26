@@ -59,7 +59,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
         const messages=[{ready:true,key:'fixture'},{requestId:crypto.randomUUID(),args:{op:'save',html:artifact,title:'专注计时器'}}]
         return new Response(messages.map(o=>JSON.stringify(o)).join('\n')+'\n',{headers:{'x-app-turn':crypto.randomUUID()}})
       }
-      await (window as any).factory.prepare('session-1','生成一个计时器')
+      await (window as any).factory.prepare('session-7d80ce67-50da-4e7c-9f45-f9c86e326690','生成一个计时器')
     },artifact)
     await page.frameLocator('iframe').getByText('开始').click()
     await page.frameLocator('iframe').getByText('运行中').waitFor()

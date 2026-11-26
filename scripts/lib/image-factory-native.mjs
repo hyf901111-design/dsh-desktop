@@ -16,6 +16,7 @@ export function installImageFactoryContext({
   let galleryDrafts = new WeakMap(), draftOwner, workspaceChange
   const isActive = () => doc.body.dataset.workspaceSurface === 'image-factory'
   const currentId = () => sessions.list.getSnapshot().current
+  const factoryChatId = () => doc.body.dataset.appFactoryChatSession ?? currentId()
   const canvasScope = () => {
     const id = currentId()
     return id && id !== draftOwner && !isBoardOnly(id) ? id : null
@@ -163,12 +164,12 @@ export function installImageFactoryContext({
   }
   async function prepare(sessionId, content, action) {
     if (doc.body.dataset.workspaceSurface === 'app-factory') {
-      if (action || isBoardOnly(sessionId) || currentId() !== sessionId) throw Error('请在当前应用会话中发送。')
+      if (action || isBoardOnly(sessionId) || factoryChatId() !== sessionId) throw Error('请在当前应用会话中发送。')
       const last = content.findLastIndex(part => part.type === 'text')
       if (last < 0 || !win.dshDesktop?.appFactoryPrepare) throw Error('应用工作区尚未就绪。')
       const prompt = content.filter(part => part.type === 'text').map(part => part.text).join('\n')
       const {id:token,images} = await win.dshDesktop.appFactoryPrepare(sessionId, prompt)
-      if (doc.body.dataset.workspaceSurface !== 'app-factory' || currentId() !== sessionId) {
+      if (doc.body.dataset.workspaceSurface !== 'app-factory' || factoryChatId() !== sessionId) {
         win.dshDesktop.appFactoryCancel?.(token)
         throw Error('应用画板已切换。')
       }
@@ -471,7 +472,7 @@ export function installImageFactoryContext({
   let factorySession = currentId()
   const offSession = sessions.list.subscribe?.(() => {
     const sessionId = currentId()
-    if (sessionId !== factorySession) {
+    if (sessionId !== factorySession && !doc.body.dataset.appFactoryChatSession) {
       factorySession = sessionId
       doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-session-change',{detail:{sessionId}}))
     }

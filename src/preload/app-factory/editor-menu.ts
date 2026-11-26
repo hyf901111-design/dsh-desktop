@@ -5,6 +5,7 @@ const icons = {
   add: browserIcons.plus,
   prototype: browserIcons.file,
   project: browserIcons.folder,
+  conversation: browserIcons.chat,
   save: bookmarkIcon,
   version: browserIcons.history,
   delete: browserIcons.trash,
