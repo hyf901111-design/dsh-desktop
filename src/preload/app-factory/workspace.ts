@@ -443,7 +443,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     const release=await projects.release(p.owner,id,expected?.releaseId)
     if(!selected())return
     closeDialog()
-    const generateIcon = (description: string) => requestFactoryIcon(doc,description)
+    const generateIcon = (description: string, signal: AbortSignal) => requestFactoryIcon(doc,description,signal)
     if(!release) {
       if(!directory || expected)throw Error('未找到这个应用的发布版本。')
       dismiss=showFactoryDraftDetails(root,p,async details=>{
@@ -595,7 +595,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     }
 
     if (!existing) {
-      dismiss = showFactoryPublish(root, p, publish, description => requestFactoryIcon(doc, description))
+      dismiss = showFactoryPublish(root, p, publish, (description, signal) => requestFactoryIcon(doc, description, signal))
       return
     }
     confirmation = dialog('发布新版本', anchor)

@@ -72,8 +72,14 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       if (input.op==='icon') {
         const controller=new AbortController()
         res.on('close',()=>controller.abort())
-        const svg=await generateAppFactoryIcon(ctx,input.description,AbortSignal.any([controller.signal,AbortSignal.timeout(75000)]))
-        return send(res,200,{svg})
+        const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(150000)])
+        try {
+          const svg=await generateAppFactoryIcon(ctx,input.description,signal,input.sessionId)
+          return send(res,200,{svg})
+        } catch(error) {
+          if(signal.reason?.name==='TimeoutError')return send(res,504,{error:'模型响应超时，请重新生成图标。'})
+          throw error
+        }
       }
       if (input.op === 'ack') {
         const turn = turns.get(input.id)

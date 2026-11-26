@@ -4,6 +4,7 @@ import { currentFactoryLibraryIcon, factoryIconLibrary } from './icon-library'
 
 export type FactoryPublishDetails = { name: string; description: string; icon: string }
 type InitialDetails = FactoryPublishDetails & { id?: string }
+type GenerateIcon = (description: string, signal: AbortSignal) => Promise<string>
 
 export function defaultFactoryIcon() {
   const { otherIcons } = getFactoryIconAssignments()
@@ -13,7 +14,7 @@ export function defaultFactoryIcon() {
 export function showFactoryPublish(
   host: HTMLElement, initial: InitialDetails,
   submit: (details: FactoryPublishDetails) => Promise<void>,
-  generate: (description: string) => Promise<string>
+  generate: GenerateIcon
 ): () => void {
   return showAppDetails(host, initial, details => submit(details), generate, 'publish')
 }
@@ -23,7 +24,7 @@ type ListingState = { listed: boolean; releaseNumber: number }
 export function showFactoryDraftDetails(
   host: HTMLElement, initial: InitialDetails,
   save: (details: FactoryPublishDetails) => Promise<void>,
-  generate: (description: string) => Promise<string>
+  generate: GenerateIcon
 ): () => void {
   return showAppDetails(host, initial, details => save(details), generate, 'draft')
 }
@@ -31,7 +32,7 @@ export function showFactoryDraftDetails(
 export function showFactoryManagement(
   host: HTMLElement, initial: InitialDetails, state: ListingState,
   save: (details: FactoryPublishDetails, listed: boolean) => Promise<void>,
-  generate: (description: string) => Promise<string>
+  generate: GenerateIcon
 ): () => void {
   return showAppDetails(host, initial, save, generate, state)
 }
@@ -39,7 +40,7 @@ export function showFactoryManagement(
 function showAppDetails(
   host: HTMLElement, initial: InitialDetails,
   submit: (details: FactoryPublishDetails, listed: boolean) => Promise<void>,
-  generate: (description: string) => Promise<string>, mode: 'publish' | 'draft' | ListingState
+  generate: GenerateIcon, mode: 'publish' | 'draft' | ListingState
 ): () => void {
   const doc = host.ownerDocument
   const win = doc.defaultView!
@@ -102,8 +103,7 @@ function showAppDetails(
   let current = draft ? initialIcon ?? '' : savedIcon || (initialChoice && !otherIcons.has(initialChoice) ? initialChoice : choices[0]?.icon ?? '')
   const iconButtons = new Map<string, HTMLButtonElement>()
   let listed = listing?.listed ?? true
-  let generation = 0
-  let generating = false
+  let generation: AbortController | null = null
   let publishing = false
   let closed = false
   name.value = initial.name
@@ -154,6 +154,7 @@ function showAppDetails(
   }
   setIcon(current)
   function updateButtons() {
+    const generating = generation !== null
     publish.disabled = generating || publishing
     cancel.disabled = publishing
     generateButton.disabled = generating || publishing
@@ -166,7 +167,8 @@ function showAppDetails(
   function close() {
     if (closed) return
     closed = true
-    generation++
+    generation?.abort()
+    generation = null
     const restoreFocus = overlay.contains(doc.activeElement) || doc.activeElement === doc.body
     if (dialog.open) dialog.close()
     overlay.remove()
@@ -189,20 +191,19 @@ function showAppDetails(
     palette.hidden = showGenerator
     generator.hidden = !showGenerator
     for (const button of sources) button.setAttribute('aria-pressed', String(button === source))
-    if (!showGenerator) { generation++; generating = false; updateButtons() }
+    if (!showGenerator) { generation?.abort(); generation = null; updateButtons() }
     if (showGenerator) prompt.focus()
     message()
   } })
   generateButton.onclick = async () => {
-    if (generating || publishing) return
+    if (generation || publishing) return
     const instruction = prompt.value.trim() || description.value.trim() || name.value.trim()
     if (!instruction) { message('请输入图标描述。'); prompt.focus(); return }
-    const request = ++generation
-    generating = true
+    const request = generation = new win.AbortController()
     updateButtons()
     message()
     try {
-      const result = (await generate(instruction)).trim()
+      const result = (await generate(instruction, request.signal)).trim()
       if (closed || request !== generation) return
       const icon = normalizeFactoryIcon(result.startsWith('<svg') ? 'data:image/svg+xml,' + encodeURIComponent(result) : result, win)
       if (!icon) throw new Error('生成的图标格式无效，请重试。')
@@ -210,12 +211,12 @@ function showAppDetails(
     } catch (reason) {
       if (!closed && request === generation) message(reason instanceof Error ? reason.message : '生成图标失败，请重试。')
     } finally {
-      if (!closed && request === generation) { generating = false; updateButtons() }
+      if (!closed && request === generation) { generation = null; updateButtons() }
     }
   }
   form.onsubmit = async event => {
     event.preventDefault()
-    if (publishing || generating || closed) return
+    if (publishing || generation || closed) return
     const title = name.value.trim()
     const summary = description.value.trim()
     if (!title || title.length > 128) { message('请输入 1 至 128 个字符的应用名称。'); name.focus(); return }
