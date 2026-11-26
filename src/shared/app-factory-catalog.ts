@@ -30,3 +30,10 @@ export function sameFactoryListing(left: FactoryAppListing | undefined, right: F
   return left.id === right.id && left.releaseId === right.releaseId && left.listed === right.listed &&
     left.name === right.name && left.icon === right.icon && left.description === right.description
 }
+
+export function listingForFactoryRelease(current: FactoryAppListing | undefined, expected: FactoryAppListing | undefined,
+  release: FactoryAppListing): FactoryAppListing | undefined {
+  if (current && current.releaseId === release.releaseId) return current
+  if (!sameFactoryListing(current, expected)) return
+  return current ? { ...current, releaseId: release.releaseId } : release
+}

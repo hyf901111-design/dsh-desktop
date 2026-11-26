@@ -1,5 +1,5 @@
 import { sidebarShortcutCount, type FactoryAppId, type NavigationShortcut } from '../../shared/navigation-shortcuts'
-import { factoryCatalogChanged, listFactoryApps } from '../app-factory/catalog'
+import { factoryCatalogChanged, factoryPlusIcon, listFactoryApps } from '../app-factory/catalog'
 import type { IntegrationBridge, TaskCapabilitySummary } from '../../shared/integration-ui'
 import type { IntegrationBinding } from '../../shared/integrations'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
@@ -103,7 +103,7 @@ export class ScheduledTaskView {
     private bridge: ScheduledTaskBridge,
     private surfaceHost?: WorkspaceSurfaceHost,
     private integrationsBridge?: IntegrationBridge,
-    private sidebarActions?: {newNote:()=>Promise<unknown>;newSpreadsheet?:()=>Promise<unknown>;newPresentation?:()=>Promise<unknown>;pinnedApps?:()=>readonly (NavigationShortcut|null)[];visibleApps?:()=>readonly NavigationShortcut[];sidebarFull?:()=>boolean;pinApp?:(app:NavigationShortcut)=>void;openFactoryApp?:(app:FactoryAppId)=>void},
+    private sidebarActions?: {newNote:()=>Promise<unknown>;newSpreadsheet?:()=>Promise<unknown>;newPresentation?:()=>Promise<unknown>;pinnedApps?:()=>readonly (NavigationShortcut|null)[];visibleApps?:()=>readonly NavigationShortcut[];sidebarFull?:()=>boolean;pinApp?:(app:NavigationShortcut)=>void;openFactoryApp?:(app:FactoryAppId|'app-factory')=>void},
   ) {}
   mount() {
     mountWorkspaceTopbarStyles(this.document)
@@ -299,7 +299,8 @@ export class ScheduledTaskView {
       const pinApp = this.sidebarActions?.pinApp
       const full = this.sidebarFull()
       const pins = pinApp ? { add: pinApp, full } : undefined
-      this.showMenu(more, available, pins)
+      const create = openFactory && {label:english?'Create app':'创建应用',customIcon:factoryPlusIcon,run:()=>openFactory('app-factory')}
+      this.showMenu(more, available, pins, create)
       const opened=this.menu as HTMLElement|undefined
       if (opened) {
         opened.dataset.sidebarMore = 'true'
@@ -1003,7 +1004,7 @@ export class ScheduledTaskView {
       { label: '删除任务', danger: true, run: () => this.confirmDelete(t) },
     ])
   }
-  private showMenu(anchor: HTMLElement, items: MenuItem[], pins?: { add(app: NavigationShortcut): void; full: boolean }) {
+  private showMenu(anchor: HTMLElement, items: MenuItem[], pins?: { add(app: NavigationShortcut): void; full: boolean }, footer?: MenuItem) {
     if (this.menu && this.menuAnchor === anchor) {
       this.closeMenu()
       anchor.focus()
@@ -1020,8 +1021,16 @@ export class ScheduledTaskView {
     menu.style.visibility = 'hidden'
     menu.dataset.dark = String(this.dark())
     menu.role = 'menu'
+    let list = menu
+    if (footer) {
+      menu.dataset.sidebarMore = 'true'
+      list = this.document.createElement('div')
+      list.className = 'st-more-apps'
+      list.role = 'presentation'
+      menu.append(list)
+    }
     const english = this.document.documentElement.dataset.odysseyLocale === 'en'
-    for (const item of items) {
+    for (const item of footer ? [...items, footer] : items) {
       const action = this.document.createElement('button')
       action.type = 'button'
       action.role = 'menuitem'
@@ -1041,8 +1050,13 @@ export class ScheduledTaskView {
         if (!event.defaultPrevented) item.run()
       }
       const app = item.app
-      if (!pins || !app) {
+      if (item === footer) {
+        action.dataset.stCreateApp = ''
         menu.append(action)
+        continue
+      }
+      if (!pins || !app) {
+        list.append(action)
         continue
       }
       const row = this.document.createElement('div')
@@ -1061,7 +1075,7 @@ export class ScheduledTaskView {
         if (!event.defaultPrevented) pins.add(app)
       }
       row.append(action, pin)
-      menu.append(row)
+      list.append(row)
     }
     this.document.body.append(menu)
     this.menu = menu
@@ -1075,10 +1089,10 @@ export class ScheduledTaskView {
         ),
       ) + 'px'
     menu.style.top =
-      Math.min(
+      Math.max(8, Math.min(
         r.bottom + 6,
         (this.document.defaultView?.innerHeight || 900) - menu.offsetHeight - 8,
-      ) + 'px'
+      )) + 'px'
     if (anchor === this.more) this.more.setAttribute('aria-expanded', 'true')
     const present = () => {
       if (this.menu !== menu || !menu.isConnected) return

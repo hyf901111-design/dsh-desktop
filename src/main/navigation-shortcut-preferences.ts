@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isFactoryAppId, filterFactoryShortcuts, normalizeNavigationShortcuts, type FactoryAppId, type NavigationShortcuts } from '../shared/navigation-shortcuts'
-import { parseFactoryAppListing, sameFactoryListing, type FactoryAppListing } from '../shared/app-factory-catalog'
+import { listingForFactoryRelease, parseFactoryAppListing, sameFactoryListing, type FactoryAppListing } from '../shared/app-factory-catalog'
 import { registerTrustedMainWindowListener, type TrustedWindow, type TrustedWindowEvent } from './ipc-trust'
 
 type PreferenceIpc = {
@@ -41,7 +41,8 @@ function catalogEntries(values: unknown[]) {
 }
 
 export function registerNavigationShortcutPreferences(
-  ipc: PreferenceIpc, getWindow: () => TrustedWindow | undefined, userData: string, getOwner: () => string | null
+  ipc: PreferenceIpc, getWindow: () => TrustedWindow | undefined, userData: string, getOwner: () => string | null,
+  pendingReleaseNumber?: (key: string, id: FactoryAppId, versionId: string) => number | undefined
 ) {
   const directory = join(userData, 'navigation-shortcuts')
   const scope = () => {
@@ -100,6 +101,25 @@ export function registerNavigationShortcutPreferences(
     if (!app) return false
     try {
       return storeListing(key, readState(key), { ...app, listed: true })
+    } catch { return false }
+  }, false)
+  registerTrustedMainWindowListener(ipc, 'app-factory:catalog-publish-release', getWindow, (_event, value: unknown) => {
+    const key = scope()
+    const input = value as { key?: unknown; app?: Partial<FactoryAppListing>; expected?: unknown } | null
+    if (!key || input?.key !== key || typeof input.app?.listed !== 'boolean') return false
+    const release = parseFactoryAppListing(input.app, catalogIcon)
+    const expected = parseFactoryAppListing(input.expected, catalogIcon)
+    if (!release?.releaseId || (input.expected !== null && (!expected || expected.id !== release.id))) return false
+    try {
+      const state = readState(key)
+      const current = state.apps.get(release.id)
+      if (current?.releaseId === release.releaseId) return true
+      // The snapshot must still exist when the catalog is committed. A project
+      // with earlier releases but no listing is an older off-shelf app.
+      const number = pendingReleaseNumber?.(key, release.id, release.releaseId)
+      if (!number) return 'changed'
+      const next = listingForFactoryRelease(current, expected, { ...release, listed: number === 1 })
+      return next ? storeListing(key, state, next) : 'changed'
     } catch { return false }
   }, false)
   registerTrustedMainWindowListener(ipc, 'app-factory:catalog-save-listing', getWindow, (_event, value: unknown) => {

@@ -1,5 +1,5 @@
 import { isFactoryAppId, type FactoryAppId } from '../../shared/navigation-shortcuts'
-import { parseFactoryAppListing, sameFactoryListing, type FactoryApp, type FactoryAppListing,
+import { listingForFactoryRelease, parseFactoryAppListing, sameFactoryListing, type FactoryApp, type FactoryAppListing,
   type FactoryListingSaveResult } from '../../shared/app-factory-catalog'
 import { currentFactoryLibraryIcon } from './icon-library'
 
@@ -14,6 +14,7 @@ let profile: string | null = null
 type FactoryCatalogStorage = {
   read(key: string): unknown
   write(key: string, app: FactoryApp): boolean
+  publishRelease(key: string, app: FactoryAppListing, expected: FactoryAppListing | null): FactoryListingSaveResult
   saveListing(key: string, app: FactoryAppListing, expected: FactoryAppListing | null): FactoryListingSaveResult
   unpublish(key: string, id: FactoryAppId): boolean
   remove(key: string, id: FactoryAppId): boolean
@@ -123,23 +124,33 @@ function catalogOwner(expected: string | null) {
   return { win: owner, key: profile }
 }
 
-function checkSave(result: FactoryListingSaveResult) {
+export function readFactoryReleaseListing(id: string, expectedProfile: string) {
+  const {key, win} = catalogOwner(expectedProfile)
+  if (!isFactoryAppId(id)) throw Error('应用 ID 无效。')
+  const fresh = readListings(win, key)
+  const changed = fresh.size !== listings.size || [...fresh].some(([key, app]) => !sameFactoryListing(listings.get(key), app))
+  listings = fresh
+  if (changed) notify()
+  return getFactoryAppListing(id)
+}
+
+function checkSave(result: FactoryListingSaveResult, conflictMessage?: string) {
   if (result === 'changed') {
     readCatalog()
     notify()
-    throw Error('应用资料或上架状态已更新，请重新打开应用管理。')
+    throw Error(conflictMessage ?? '应用资料或上架状态已更新，请重新打开应用管理。')
   }
   if (result !== true) throw Error('应用目录保存失败，请重试。')
 }
 
 function saveCatalog(win: CatalogWindow, key: string, saveNative: (storage: FactoryCatalogStorage) => FactoryListingSaveResult,
-  update: (entries: Listings) => FactoryListingSaveResult, unpublishedId?: FactoryAppId) {
+  update: (entries: Listings) => FactoryListingSaveResult, unpublishedId?: FactoryAppId, conflictMessage?: string) {
   if (nativeStorage) {
-    checkSave(saveNative(nativeStorage))
+    checkSave(saveNative(nativeStorage), conflictMessage)
     readCatalog()
   } else {
     const next = readListings(win, key)
-    checkSave(update(next))
+    checkSave(update(next), conflictMessage)
     win.localStorage.setItem(storageKey(key), JSON.stringify([...next.values()]))
     listings = next
   }
@@ -152,6 +163,18 @@ export function writeFactoryApp(input: FactoryAppInput): void {
   const app = parseFactoryAppListing({ ...input, listed: true }, icon => normalizeFactoryIcon(icon, win))
   if (!app) throw new Error('应用名称、图标或发布信息无效')
   saveCatalog(win, key, storage => storage.write(key, app), entries => { entries.set(app.id, app); return true })
+}
+
+export function publishFactoryRelease(input: FactoryAppInput, listed: boolean, expected: FactoryAppListing | undefined, expectedProfile: string) {
+  const { key, win } = catalogOwner(expectedProfile)
+  const release = parseFactoryAppListing({ ...input, listed }, icon => normalizeFactoryIcon(icon, win))
+  if (!release?.releaseId || (expected && expected.id !== release.id)) throw Error('应用资料或发布版本无效。')
+  saveCatalog(win, key, storage => storage.publishRelease(key, release, expected ?? null), entries => {
+    const next = listingForFactoryRelease(entries.get(release.id), expected, release)
+    if (!next) return 'changed'
+    entries.set(release.id, next)
+    return true
+  }, undefined, '应用资料、上架状态或版本已更新，请重新打开发布窗口。')
 }
 
 export function saveFactoryAppListing(input: FactoryAppInput, listed: boolean, expected: FactoryAppListing | undefined, expectedProfile: string): void {

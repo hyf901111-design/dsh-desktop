@@ -823,8 +823,8 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage): 
     const owner = navigationOwner()
     return owner === null ? null : createHash('sha256').update(owner).digest('hex')
   }
-  registerNavigationShortcutPreferences(ipcMain, () => mainWindow, app.getPath('userData'), navigationOwner)
-  registerFactoryProjects(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
+  const pendingFactoryRelease = registerFactoryProjects(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
+  registerNavigationShortcutPreferences(ipcMain, () => mainWindow, app.getPath('userData'), navigationOwner, pendingFactoryRelease)
   registerAppFactoryAssets(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
   ipcMain.removeHandler('harness:restart')
   ipcMain.handle('harness:restart', async (event) => {

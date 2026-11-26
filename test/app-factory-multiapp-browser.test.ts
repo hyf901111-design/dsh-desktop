@@ -1,6 +1,7 @@
 import { createServer } from 'node:http'
+import { createHash } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -31,6 +32,7 @@ window.native = (channel, value) => {
 setFactoryCatalogStorage({
   read:key=>window.native('app-factory:catalog-read',{key}),
   write:(key,app)=>window.native('app-factory:catalog-write',{key,app}),
+  publishRelease:(key,app,expected)=>window.native('app-factory:catalog-publish-release',{key,app,expected}),
   unpublish:(key,id)=>window.native('app-factory:catalog-unpublish',{key,id}),
   saveListing:(key,app,expected)=>window.native('app-factory:catalog-save-listing',{key,app,expected}),
   remove:(key,id)=>window.native('app-factory:catalog-remove',{key,id})
@@ -69,11 +71,13 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
   const source = await bundle()
   let owner = 'first'
   let payload = {title:'',html:''}
+  let losePublishReply = false
   const start = async () => {
     const frame={processId:1,routingId:1}, webContents={mainFrame:frame}, trusted={webContents,isDestroyed:()=>false}
     const routes = new Map<string,(event:TrustedWindowEvent & {returnValue:unknown},value?:unknown)=>void>()
     const store = new FactoryProjectStore(join(directory,'app-factory'))
-    registerNavigationShortcutPreferences({on:(k,v)=>routes.set(k,v)},()=>trusted,directory,()=>owner)
+    registerNavigationShortcutPreferences({on:(k,v)=>routes.set(k,v)},()=>trusted,directory,()=>owner,
+      (key,id,versionId)=>store.pendingReleaseNumber(key,id,versionId))
     const server = createServer(async (req,res)=>{
       try {
         if(req.url==='/'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(pageHtml);return}
@@ -89,8 +93,12 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
         if(req.url!=='/ipc'){res.statusCode=404;res.end();return}
         const [channel,input]=data
         const event={sender:webContents,senderFrame:frame,returnValue:undefined as unknown}
-        if(channel==='app-factory:project')event.returnValue=store.request(input[0],input[1],input[2],input[3])
+        if(channel==='app-factory:project')event.returnValue=store.request(input[0],input[1],input[2],input[3],input[4])
         else routes.get(channel)!(event,input)
+        if (channel==='app-factory:catalog-publish-release' && event.returnValue===true && losePublishReply) {
+          losePublishReply=false
+          throw Error('fixture: lost the response after the catalog rename')
+        }
         res.end(JSON.stringify(event.returnValue??null))
       } catch(error){res.statusCode=500;res.end(String(error))}
     })
@@ -115,8 +123,28 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     let page = instance.page
     const home=()=>page.getByRole('button',{name:'首页',exact:true}).click()
     const plus=()=>page.locator('[data-home-app=app-factory]').click()
+    const revealShortcut=async(id:string)=>{
+      const app=page.locator(`[data-home-app="${id}"]`)
+      // A resize can already have changed the input width while the previous
+      // page groups are still mounted until the ResizeObserver delivers.
+      await expect.poll(()=>app.evaluate((button:HTMLElement)=>{
+        const tray=button.closest<HTMLElement>('[data-home-app-shortcuts]')!
+        const input=tray.parentElement!.querySelector('.uV2eYG_card')!
+        return Math.abs(tray.getBoundingClientRect().width-input.getBoundingClientRect().width)
+      })).toBeLessThan(1)
+      const distance=await app.evaluate((button:HTMLElement)=>{
+        const group=button.closest<HTMLElement>('.home-app-page')!
+        const groups=[...group.parentElement!.children]
+        return groups.indexOf(group)-groups.findIndex(item=>!(item as HTMLElement).inert)
+      })
+      const arrow=page.locator(distance>0?'[data-home-app-page=next]':'[data-home-app-page=previous]')
+      for(let i=0;i<Math.abs(distance);i++)await arrow.click()
+      expect(await app.evaluate((button:HTMLElement)=>!button.closest('[inert]'))).toBe(true)
+      return app
+    }
     const quote=(name:string,price:number)=>`<label>份数<input type="number" value="1"></label>
-      <button onclick="document.querySelector('output').value='合计 '+document.querySelector('input').value*${price}+' 元'">${name}</button><output></output>`
+      <button onclick="const quantity=document.querySelector('input').value;localStorage.setItem('quantity',quantity);document.querySelector('output').value='合计 '+quantity*${price}+' 元'">${name}</button><output></output>
+      <script>document.querySelector('input').value=localStorage.getItem('quantity')||'1'</script>`
     const examples=[
       {title:'值班日历',button:'查看明日', html:`<output>周一 · 徐峰</output><button onclick="document.querySelector('output').value='周二 · 李林'">查看明日</button>`},
       {title:'报价计算器',button:'计算报价', html:quote('计算报价',25)},
@@ -141,16 +169,17 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     for (const [index,example] of examples.entries()){
       const title=example.title
       await plus();await artifact(example);await publish(title,index)
-      ids.push(await page.locator('[data-home-app-shortcuts]').getByRole('button',{name:title,exact:true}).getAttribute('data-home-app'))
+      ids.push(await page.locator('[data-home-app-shortcuts]').getByRole('button',{name:title,exact:true,includeHidden:true}).getAttribute('data-home-app'))
     }
     const homeApps=()=>page.locator('button[data-home-app^="factory-app-"]').evaluateAll((nodes:HTMLElement[])=>nodes.map(n=>n.dataset.homeApp))
     expect(await homeApps()).toEqual(ids)
     expect(await page.locator('button[data-home-app]').last().getAttribute('aria-label')).toBe('应用工厂')
     await page.setViewportSize({width:435,height:730})
     const tray=page.locator('[data-home-app-shortcuts]')
-    expect(await tray.evaluate((n:HTMLElement)=>n.scrollWidth>n.offsetWidth)).toBe(true)
+    await expect.poll(()=>tray.locator('.home-app-page').count()).toBeGreaterThan(1)
+    expect(await tray.evaluate((n:HTMLElement)=>n.scrollWidth<=n.clientWidth)).toBe(true)
     for (const [i,id] of ids.entries()){
-      const app=page.locator(`[data-home-app="${id}"]`)
+      const app=await revealShortcut(id)
       await app.press('Shift+F10');await page.getByRole('menuitem',{name:'快捷管理'}).press('Enter')
       await app.press('Enter')
       // Select a side slot from the keyboard even when all six are occupied.
@@ -173,11 +202,39 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
       await page.keyboard.press('Enter')
     }
     await page.keyboard.press('Escape')
+    await firstSlot.click()
+    await page.frameLocator('iframe').getByLabel('份数').fill('2')
+    await page.frameLocator('iframe').getByRole('button',{name:'计算报价'}).click()
+    await home()
     await plus()
     await page.getByRole('button',{name:'最近项目'}).click()
     await page.getByRole('dialog',{name:'最近项目'}).getByRole('button',{name:/报价计算器/}).click()
     await artifact({title:'高级报价',button:'更新报价',html:quote('更新报价',30)})
-    await publish('高级报价',5)
+    const update=()=>page.locator('.af-header').getByRole('button',{name:'发布新版本',exact:true}).click()
+    const confirmation=()=>page.getByRole('dialog',{name:'发布新版本',exact:true})
+    const confirm=()=>confirmation().getByRole('button',{name:'发布新版本',exact:true}).click()
+    const success=()=>page.getByRole('dialog',{name:'新版本已发布',exact:true})
+    await update()
+    expect(await confirmation().getByLabel('应用名称').count()).toBe(0)
+    await confirmation().getByText(/保持上架/).waitFor()
+    const blockedWrite=join(directory,'app-factory-catalog',createHash('sha256').update(owner).digest('hex')+'.json.tmp')
+    await mkdir(blockedWrite)
+    await confirm()
+    await confirmation().getByRole('alert').filter({hasText:/保存失败/}).waitFor()
+    await rm(blockedWrite,{recursive:true})
+    await confirm()
+    await success().getByRole('button',{name:'打开应用'}).click()
+    const quoteApp=page.frameLocator('iframe')
+    await quoteApp.getByRole('button',{name:'更新报价'}).waitFor()
+    expect(await quoteApp.getByLabel('份数').inputValue()).toBe('2')
+    expect(await page.locator('.af-project-name').textContent()).toBe('报价计算器')
+    const settings=page.getByRole('dialog',{name:'应用管理',exact:true})
+    await page.getByRole('button',{name:'应用管理',exact:true}).click()
+    await settings.getByText('v2',{exact:true}).waitFor()
+    expect(await settings.getByLabel('应用说明').inputValue()).toBe('报价计算器的工作台')
+    await settings.getByLabel('应用名称').fill('高级报价')
+    await settings.getByRole('button',{name:'保存',exact:true}).click()
+    await home()
     expect(await homeApps()).toEqual(ids)
     expect(await firstSlot.getAttribute('aria-label')).toBe('高级报价')
     const origin=instance.origin
@@ -188,7 +245,7 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     const topIds=()=>page.locator('[data-workspace-native-view^="factory-app-"]').evaluateAll((buttons:HTMLElement[])=>buttons.map(b=>b.dataset.workspaceNativeView))
     expect(await topIds()).toEqual(ids)
     for(const [i,id] of ids.entries()){
-      const entry=i===0?page.locator(`[data-home-app="${id}"]`):i===1?page.locator(`[data-navigation-app="${id}"]`):page.locator(`[data-workspace-native-view="${id}"]`)
+      const entry=i===0?await revealShortcut(id):i===1?page.locator(`[data-navigation-app="${id}"]`):page.locator(`[data-workspace-native-view="${id}"]`)
       if(i===2)await page.locator('.eb-workspace-toggle').click()
       await entry.press('Enter')
       const frame=page.frameLocator('iframe')
@@ -222,18 +279,31 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     await listed.click();await details.getByRole('button',{name:'保存',exact:true}).click()
     await head.getByRole('button',{name:'版本管理'}).waitFor()
     expect(await sidebarIds()).toEqual([ids[0],ids[2]])
-    await home();await plus()
+    await update()
+    await confirmation().getByText(/保持下架/).waitFor()
+    losePublishReply=true
+    await confirmation().getByRole('button',{name:'发布新版本',exact:true}).evaluate((button:HTMLButtonElement)=>{
+      button.click();button.click()
+    })
+    await success().getByText(/保持下架/).waitFor()
+    expect(await success().getByRole('button',{name:'打开应用'}).count()).toBe(0)
+    await success().getByRole('button',{name:'完成'}).click()
+    expect(await sidebarIds()).toEqual([ids[0],ids[2]])
+    await home()
+    expect(await homeApps()).toEqual([ids[0],ids[2]])
+    await plus()
     await page.getByRole('button',{name:'最近项目'}).click()
     await page.getByRole('dialog',{name:'最近项目'}).getByRole('button',{name:/团队报价/}).click()
     await head.getByRole('button',{name:'应用管理'}).click()
     expect(await details.getByLabel('应用名称').inputValue()).toBe('团队报价')
+    await details.getByText('v3',{exact:true}).waitFor()
     expect(await listed.getAttribute('aria-checked')).toBe('false')
     await listed.click();await details.getByRole('button',{name:'保存',exact:true}).click()
     await home();await plus()
     await page.getByRole('button',{name:'最近项目'}).click()
     await page.getByRole('dialog',{name:'最近项目'}).getByRole('button',{name:/值班日历/}).click()
     await head.getByRole('button',{name:'版本管理'}).click()
-    await page.getByRole('button',{name:'删除项目',exact:true}).click()
+    await page.getByRole('menuitem',{name:'删除项目',exact:true}).click()
     await page.getByRole('button',{name:'永久删除'}).click()
     await page.getByRole('button',{name:'最近项目'}).waitFor()
     await home()
@@ -244,7 +314,33 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     expect((await homeApps()).sort()).toEqual([ids[1],ids[2]].sort())
     await expect.poll(topIds).toEqual([ids[2]])
     expect(await sidebarIds()).toEqual([ids[2]])
-    await page.locator(`[data-home-app="${ids[1]}"]`).click()
+    await (await revealShortcut(ids[1]!)).click()
     await page.frameLocator('iframe').getByRole('button',{name:'更新报价'}).waitFor()
+    expect(await page.frameLocator('iframe').getByLabel('份数').inputValue()).toBe('3')
+    // Early catalogs removed the entire listing on unpublish. Its release history
+    // still distinguishes this project from a brand-new app after a restart.
+    await instance.close()
+    const catalogFile=join(directory,'app-factory-catalog',createHash('sha256').update(owner).digest('hex')+'.json')
+    const legacy=JSON.parse(await readFile(catalogFile,'utf8'))
+    legacy.version=2
+    legacy.apps=legacy.apps.filter((app:{id:string})=>app.id!==ids[1])
+    await writeFile(catalogFile,JSON.stringify(legacy))
+    instance=await start();page=instance.page
+    await plus()
+    await page.getByRole('button',{name:'最近项目'}).click()
+    await page.getByRole('dialog',{name:'最近项目'}).getByRole('button',{name:/已下架/}).click()
+    await update()
+    await confirmation().getByText(/保持下架/).waitFor()
+    await confirm()
+    await success().getByText('团队报价',{exact:true}).waitFor()
+    expect(await success().getByRole('button',{name:'打开应用'}).count()).toBe(0)
+    await success().getByRole('button',{name:'完成'}).click()
+    await page.locator('.af-header').getByRole('button',{name:'应用管理'}).click()
+    const recovered=page.getByRole('dialog',{name:'应用管理',exact:true})
+    await recovered.getByText('v4',{exact:true}).waitFor()
+    expect(await recovered.getByRole('switch',{name:'上架状态'}).getAttribute('aria-checked')).toBe('false')
+    expect(await recovered.getByLabel('应用说明').inputValue()).toBe('按份数计算团队报价')
+    await recovered.getByRole('button',{name:'取消'}).click();await home()
+    expect(await homeApps()).toEqual([ids[2]])
   } finally {await instance.close();await rm(directory,{recursive:true,force:true})}
 },45000)
