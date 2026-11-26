@@ -1,5 +1,7 @@
 import styles from './board.css?raw'
 import { mountBoardMenu } from './board-menu'
+import { mountBoardToolbar } from './board-toolbar'
+import { sheetIcon } from '../spreadsheet/icons'
 import { connectorRoute, copyBoardItems, makeConnector, moveBoardItems, resolveBoardConnections, snapConnectorEnd,
   type BoardConnector, type ConnectorEnd } from './board-connections'
 import type { FactoryAssetStorage } from '../../shared/app-factory-assets'
@@ -212,6 +214,8 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   }
   const root = el('div', 'af-board')
   const bar = el('div', 'af-board-bar')
+  const tools = el('div', 'af-board-tools')
+  bar.append(tools)
   bar.setAttribute('role', 'toolbar')
   bar.setAttribute('aria-label', '原型画板工具')
   const stage = el('div', 'af-board-stage')
@@ -287,15 +291,19 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   function group(...children: HTMLElement[]) {
     const node = el('div', 'af-board-group')
     node.append(...children)
-    bar.append(node)
+    tools.append(node)
   }
   const menuButton = button('menu', '画板菜单', 'menu', '菜单')
   const menu = mountBoardMenu(root, stage, menuButton)
   const componentButton=button('components','组件','components')
   const connectorButton=button('connections','连接线','connections')
+  const more = button('overflow', '更多工具')
+  more.innerHTML = sheetIcon('more')
+  more.hidden = true
+  bar.append(more)
   componentButton.title='插入按钮、输入框或复选框'
   connectorButton.title='拖拽或依次点击起点和终点，组件边缘可吸附'
-  for(const trigger of [componentButton,connectorButton]) {
+  for(const trigger of [componentButton,connectorButton,more]) {
     trigger.setAttribute('aria-haspopup','menu')
     trigger.setAttribute('aria-expanded','false')
     trigger.addEventListener('keydown',event=>{
@@ -311,6 +319,25 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   group(button('undo', '撤销', 'undo'), button('redo', '重做', 'redo'))
   const percent = button('reset', '重置为 100%')
   group(button('minus', '缩小', 'minus'), percent, button('plus', '放大', 'plus'))
+  const toolbar = mountBoardToolbar(tools, more, (focused, firstReturned) => {
+    const trigger = menu.trigger
+    if (trigger?.hidden) {
+      const restore = menu.element.contains(focused) || focused === trigger
+      menu.close()
+      if (restore) (more.hidden ? firstReturned || menuButton : more).focus({preventScroll:true})
+    } else if (trigger === more && menu.element.getAttribute('aria-label') === '更多工具') {
+      showOverflow(focused?.dataset.action)
+    } else if (focused === more && more.hidden) {
+      const returned = firstReturned || menuButton
+      returned.focus({preventScroll:true})
+    } else if (focused?.hidden && tools.contains(focused)) {
+      more.focus({preventScroll:true})
+    }
+  })
+
+  function showOverflow(focusAction?: string) {
+    menu.open(toolbar.overflowItems(), action => run(action, undefined, more), undefined, more, {focusAction})
+  }
 
   function updateControls() {
     for (const key of persistentTools) buttons.get(key)!.setAttribute('aria-pressed', String(key === tool))
@@ -651,7 +678,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       }
     }
   }
-  function showMenu(cursor?: Point) {
+  function showMenu(cursor?: Point, toolbarAnchor=menuButton) {
     endEdit?.()
     const modifier = /Mac|iPad|iPhone/.test(win.navigator.platform) ? '⌘' : 'Ctrl+'
     const multiple = selected.size > 1
@@ -685,7 +712,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
           const name = 'text' in item ? item.text : 'asset' in item ? item.asset.name : ''
           return [{action:item.id, label:[kindNames[item.kind], name.trim().slice(0,38), '图层 ' + (index + 1)].filter(Boolean).join(' · ')}]
         }).reverse()
-        menu.open([layers], id => raiseSelection(new Set([id]), id), cursor)
+        menu.open([layers], id => raiseSelection(new Set([id]), id), cursor, toolbarAnchor)
       }
       else if (action === 'edit-text' && target && 'text' in target) editText(target)
       else if (action==='toggle-check' && target?.kind==='checkbox')changeItem({...target,checked:!target.checked})
@@ -693,23 +720,31 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
         changeItem(makeConnector(target.id,target.style==='straight'?'elbow':'straight',target.start,target.end))
       else if (action === 'preview-file' && target && 'asset' in target) void showPreview(target)
       else run(action, location)
-    }, cursor)
+    }, cursor, toolbarAnchor, toolbarAnchor === more ? {label:'画板菜单', back: () => showOverflow('menu')} : undefined)
   }
-  function run(action: string, location?: Point) {
+  function run(action: string, location?: Point, overflowTrigger?: HTMLButtonElement) {
     if (gesture) return
     clearPendingConnection()
     endEdit?.()
+    if (action === 'overflow') {
+      if (menu.trigger === more) menu.close(true)
+      else showOverflow()
+      return
+    }
     if(action==='components' || action==='connections') {
       const trigger=action==='components'?componentButton:connectorButton
-      if(trigger.getAttribute('aria-expanded')==='true'){menu.close(true);return}
+      if(menu.trigger === trigger){menu.close(true);return}
       const choices: [Tool,string][]=action==='components'?[['button','按钮'],['input','输入框'],['checkbox','复选框']]:
         [['straight','直线'],['elbow','折线']]
-      menu.open([choices.map(([action,label])=>({action,label,checked:tool===action}))],value=>setTool(value as Tool),undefined,trigger)
+      menu.open([choices.map(([action,label])=>({action,label,checked:tool===action}))],value=>setTool(value as Tool),
+        undefined, overflowTrigger || trigger, overflowTrigger ? {
+          label: trigger.getAttribute('aria-label')!, back: () => showOverflow(action)
+        } : undefined)
       return
     }
     if (action === 'menu') {
       if (menuButton.getAttribute('aria-expanded') === 'true') menu.close(true)
-      else showMenu()
+      else showMenu(undefined, overflowTrigger)
       return
     }
     menu.close()
@@ -750,13 +785,6 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     if (action) run(action)
   }
   bar.addEventListener('click', handleToolbar)
-  bar.addEventListener('wheel', event => {
-    if (event.ctrlKey || event.metaKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY) || bar.scrollWidth <= bar.clientWidth) return
-    const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? bar.clientWidth : 1
-    bar.scrollLeft += event.deltaY * unit
-    event.preventDefault()
-    event.stopPropagation()
-  }, { passive: false })
   picker.onchange = () => {
     const midpoint = scenePoint(center())
     void insertFiles(Array.from(picker.files || []), insertPoint ?? { x: midpoint.x - 100, y: midpoint.y - 55 })
@@ -1145,6 +1173,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   doc.addEventListener('visibilitychange', visibilityChanged)
   applyViewport()
   renderItems()
+  toolbar.fit()
   function dispose() {
     interruptInteraction()
     endEdit?.()
@@ -1157,6 +1186,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     win.removeEventListener('pagehide', interruptInteraction)
     doc.removeEventListener('visibilitychange', visibilityChanged)
     for (const name of penEvents) doc.removeEventListener(name, followPen, true)
+    toolbar.dispose()
     menu.dispose()
     preview?.close()
     for (const url of urls) win.URL.revokeObjectURL(url)

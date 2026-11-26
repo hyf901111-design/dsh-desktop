@@ -23,6 +23,104 @@ async function launchBoardBrowser() {
   return { browser, entry }
 }
 
+async function clickBoardTool(page: any, action: string) {
+  const bar = page.getByRole('toolbar', {name:'原型画板工具'})
+  const button = bar.locator('[data-action="'+action+'"]')
+  if (await button.isVisible()) await button.click()
+  else {
+    await bar.getByRole('button', {name:'更多工具'}).click()
+    await page.getByRole('menu', {name:'更多工具'}).locator('[data-action="'+action+'"]').click()
+  }
+}
+
+it('fits a single toolbar to the center pane and keeps overflow, its submenus and keyboard focus usable', async () => {
+  const {browser, entry} = await launchBoardBrowser()
+  try {
+    const page = await browser.newPage({viewport:{width:1200,height:700}})
+    page.setDefaultTimeout(3500)
+    await page.route('http://localhost/**',(route:any)=>route.fulfill({contentType:'text/html; charset=utf-8',body:`
+      <style>html{--left:64px;--right:0px}main{position:fixed;inset:8px var(--right) 8px var(--left)}
+      aside{position:fixed;right:0;top:300px;width:var(--right);overflow:hidden}textarea{width:95%}</style>
+      <main class="od-app-factory" data-dark="false"></main><aside><textarea aria-label="对话"></textarea></aside>`}))
+    await page.goto('http://localhost/')
+    await page.addScriptTag({content:entry.outputFiles[0]!.text})
+    await page.evaluate(()=>{
+      const scope=window as any, model=scope.factoryBoard.emptyFactoryBoard()
+      scope.factoryBoard.mountFactoryBoard(document.querySelector('main'),model,(value:FactoryBoardData)=>{scope.data=value})
+    })
+    const bar=page.getByRole('toolbar'), stage=page.getByRole('region',{name:'原型画板'})
+    const more=bar.getByRole('button',{name:'更多工具'})
+    const popup=page.getByRole('menu',{name:'更多工具'})
+    async function panes(left:number,right:number) {
+      await page.evaluate(([a,b]:number[])=>{
+        document.documentElement.style.setProperty('--left',a+'px')
+        document.documentElement.style.setProperty('--right',b+'px')
+      },[left,right])
+      await expect.poll(()=>bar.evaluate((node:HTMLElement)=>node.clientWidth)).toBe(1200-left-right)
+    }
+    const hidden=()=>bar.locator('.af-board-group button[hidden]').evaluateAll((rows:HTMLElement[])=>rows.map(row=>row.dataset.action))
+    const focused=()=>page.evaluate(()=>document.activeElement?.getAttribute('aria-label'))
+
+    expect(await more.isVisible()).toBe(false)
+    await bar.getByRole('button',{name:'放大'}).focus()
+    await panes(240,370)
+    await expect.poll(focused).toBe('更多工具')
+    await more.press('ArrowDown')
+    const hiddenAt590=await hidden()
+    expect(await popup.locator('button[data-action]').evaluateAll((rows:HTMLElement[])=>rows.map(row=>row.dataset.action))).toEqual(hiddenAt590)
+    expect(await popup.getByRole('menuitem',{name:'撤销'}).isDisabled()).toBe(true)
+    expect(await popup.getByRole('menuitem',{name:'重置为 100%'}).innerText()).toContain('100%')
+    await popup.getByRole('menuitem',{name:'放大',exact:true}).click()
+    expect(await page.evaluate(()=>(window as any).data.viewport.zoom)).toBe(1.25)
+    await more.click()
+    await panes(64,370)
+    await expect.poll(async()=>(await hidden()).length).toBeLessThan(hiddenAt590.length)
+    expect(await popup.locator('button[data-action]').evaluateAll((rows:HTMLElement[])=>rows.map(row=>row.dataset.action))).toEqual(await hidden())
+    await popup.press('Escape')
+    expect(await focused()).toBe('更多工具')
+
+    await panes(240,630)
+    await more.press('ArrowDown')
+    const components=popup.getByRole('menuitem',{name:'组件',exact:true})
+    await components.press('ArrowRight')
+    const child=page.getByRole('menu',{name:'组件',exact:true})
+    expect(await focused()).toBe('按钮')
+    await child.press('ArrowLeft')
+    expect(await focused()).toBe('组件')
+    await components.press('Enter')
+    await child.getByRole('menuitemradio',{name:'输入框'}).click()
+    expect(await stage.getAttribute('data-tool')).toBe('input')
+    await clickBoardTool(page,'connections')
+    const connections=page.getByRole('menu',{name:'连接线',exact:true})
+    await connections.getByRole('menuitemradio',{name:'折线'}).focus()
+    await page.keyboard.press('Escape')
+    expect(await focused()).toBe('更多工具')
+    await more.click()
+    await popup.getByRole('menuitem',{name:'连接线',exact:true}).click()
+    await connections.getByRole('menuitem',{name:'返回更多工具'}).click()
+    expect(await focused()).toBe('连接线')
+    await popup.press('End')
+    expect(await focused()).toBe('放大')
+    await page.keyboard.press('Home')
+    await more.click()
+    expect(await popup.isVisible()).toBe(false)
+    await more.click()
+    await page.getByRole('textbox',{name:'对话'}).click()
+    expect(await popup.isVisible()).toBe(false)
+    expect(await focused()).toBe('对话')
+    await stage.press('p')
+    expect(await stage.getAttribute('data-tool')).toBe('pen')
+    await more.click()
+    expect(await popup.getByRole('menuitemradio',{name:'画笔'}).getAttribute('aria-checked')).toBe('true')
+    await panes(64,0)
+    await expect.poll(()=>more.isVisible()).toBe(false)
+    expect(await popup.isVisible()).toBe(false)
+    expect(await focused()).toBeTruthy()
+    expect(await hidden()).toEqual([])
+    expect(await bar.evaluate((node:HTMLElement)=>[node.scrollWidth,node.clientWidth])).toEqual([1136,1136])
+  } finally { await browser.close() }
+},20000)
+
 it('edits prototype controls and keeps straight and elbow ports attached across movement, copies and reload', async () => {
   const {browser,entry}=await launchBoardBrowser()
   const directory=await mkdtemp(resolve(tmpdir(),'board-connections-'))
@@ -141,7 +239,7 @@ it('edits prototype controls and keeps straight and elbow ports attached across 
     await page.mouse.move(endpoint.x+endpoint.width/2,endpoint.y+endpoint.height/2);await page.mouse.down()
     await move(734,365);await page.mouse.up()
     expect((await connectors()).find(i=>i.id===lineId)!.end.anchor).toEqual({itemId:checkbox.id,side:'top',fraction:.5})
-    await page.getByRole('button',{name:'放大',exact:true}).click()
+    await clickBoardTool(page,'plus')
     const before=await model()
     const expected=[Math.round(before.viewport.x+282*before.viewport.zoom),Math.round(before.viewport.y+133*before.viewport.zoom)]
     expect(await renderedStart()).toEqual(expected)
@@ -276,7 +374,7 @@ it('draws, edits, moves, zooms and restores prototype objects and dropped files'
     await mount()
     const model = () => page.evaluate(() => JSON.parse(localStorage.getItem('board') || '{}') as FactoryBoardData)
     const item = (kind: string) => page.locator('[data-kind="' + kind + '"]')
-    const action = (name: string) => page.locator('[data-action="' + name + '"]').click()
+    const action = (name: string) => clickBoardTool(page, name)
     async function drag(x: number, y: number, endX: number, endY: number) {
       await page.mouse.move(x, y)
       await page.mouse.down()
@@ -389,7 +487,7 @@ it('selects across a frame, moves a mixed selection as one edit, and pans indepe
       await page.mouse.down()
       await pointer(endX, endY)
     }
-    const names = await toolbar.getByRole('button').allTextContents()
+    const names = await toolbar.locator('.af-board-group button').allTextContents()
     expect(names).toEqual(['菜单', '选择', '平移', '画框', '矩形', '文字', '组件', '连接线', '箭头', '画笔', '图片', '文档', '撤销', '重做', '缩小', '100%', '放大'])
     for (const [dark, background, active] of [['true','rgb(27, 27, 27)','rgb(72, 72, 72)'], ['false','rgb(248, 248, 248)','rgb(220, 220, 220)']]) {
       await page.locator('main').evaluate((el: HTMLElement, value: string) => { el.dataset.dark = value }, dark)
@@ -511,15 +609,17 @@ it('selects across a frame, moves a mixed selection as one edit, and pans indepe
     expect(new Set(await selected())).toEqual(new Set(['rect','text','image']))
 
     await page.setViewportSize({ width: 335, height: 650 })
+    await toolbar.getByRole('button', {name:'更多工具'}).waitFor()
     const narrow = await toolbar.evaluate((el: HTMLElement) => ({
-      width: el.clientWidth, content: el.scrollWidth, y: new Set([...el.querySelectorAll('button')].map(b => Math.round(b.getBoundingClientRect().top))).size
+      width: el.clientWidth, content: el.scrollWidth,
+      y: new Set([...el.querySelectorAll('button:not([hidden])')].map(b => Math.round(b.getBoundingClientRect().top))).size
     }))
-    expect(narrow.content).toBeGreaterThan(narrow.width)
+    expect(narrow.content).toBe(narrow.width)
     expect(narrow.y).toBe(1)
     await toolbar.hover()
     await page.mouse.wheel(0, 1200)
-    await expect.poll(() => toolbar.evaluate((el: HTMLElement) => el.scrollLeft)).toBeGreaterThan(300)
-    await toolbar.getByRole('button', { name: '放大' }).click()
+    expect(await toolbar.evaluate((el: HTMLElement) => el.scrollLeft)).toBe(0)
+    await clickBoardTool(page,'plus')
     expect((await model()).viewport.zoom).toBeCloseTo(zoomed.zoom * 1.25)
   } finally { await browser.close() }
 }, 30000)

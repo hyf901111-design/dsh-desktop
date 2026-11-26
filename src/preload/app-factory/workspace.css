@@ -1,7 +1,7 @@
 .od-app-factory {
   color-scheme: light;
   --af-canvas: light-dark(#fff, #1e1e1e);
-  --af-header: var(--workspace-editor-surface, light-dark(#fff, #262626));
+  --af-header: light-dark(#fff, #262626);
   --af-text: var(--dsw-alias-label-primary, light-dark(#26282c, #e6e6e6));
   --af-muted: var(--dsw-alias-label-secondary, light-dark(#686a70, #a5a5a5));
   --af-line: var(--dsw-alias-border-l2, light-dark(#dedee2, #404040));

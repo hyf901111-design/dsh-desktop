@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -34,14 +34,19 @@ it('follows the client theme in draft previews and published releases without re
   const source = await build({
     stdin: { resolveDir: process.cwd(), contents: `
       import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host'
+      import {mountWorkspaceTopbarStyles} from './src/preload/workspace-topbar'
       import {mountAppFactory} from './src/preload/app-factory/workspace'
       import {setFactoryProfile,writeFactoryApp} from './src/preload/app-factory/catalog'
       setFactoryProfile('theme-fixture')
+      mountWorkspaceTopbarStyles(document)
       mountAppFactory(document,new WorkspaceSurfaceHost(document),()=> '')
       window.installListing=writeFactoryApp
       window.openFactory=appId=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{appId}}))
     ` }, bundle: true, write: false, format:'iife', loader:{'.css':'text','.svg':'dataurl'},
-    plugins: [{name:'project-ipc',setup(context){
+    plugins: [{name:'inline-client-glyphs',setup(context){
+      context.onLoad({filter:/\.svg$/},async args=>({loader:'text',
+        contents:'data:image/svg+xml;base64,'+(await readFile(args.path)).toString('base64')}))
+    }},{name:'project-ipc',setup(context){
       context.onResolve({filter:/^electron$/},()=>({path:'electron',namespace:'ipc'}))
       context.onLoad({filter:/.*/,namespace:'ipc'},()=>({contents:'export const ipcRenderer={invoke:(_channel,...args)=>window.projectRequest(...args)}'}))
     }}]
@@ -101,6 +106,24 @@ it('follows the client theme in draft previews and published releases without re
     await page.getByRole('button',{name:/运营仪表盘/}).click()
     await factory.getByRole('tab',{name:'原型',exact:true}).click()
     expect(await paint('.af-board-stage')).toBe('rgb(248, 248, 248)')
+    await page.setViewportSize({width:1200,height:760})
+    const center=page.locator('.pI_x6G_centerCol'), more=factory.getByRole('button',{name:'更多工具'})
+    const pane=async(left:number,right:number)=> {
+      await center.evaluate((node:HTMLElement,[l,r]:number[])=>{node.style.inset='8px '+r+'px 8px '+l+'px'},[left,right])
+      await expect.poll(()=>factory.evaluate((node:HTMLElement)=>node.clientWidth)).toBe(1200-left-right)
+    }
+    await pane(240,370)
+    await more.click()
+    if (evidence) await factory.screenshot({path:join(evidence,'画板聚焦-浅色-590像素更多工具.png')})
+    await setHostDark(true)
+    await expect.poll(()=>paint('.af-header')).toBe('rgb(38, 38, 38)')
+    if (evidence) await factory.screenshot({path:join(evidence,'画板聚焦-深色-590像素更多工具.png')})
+    await pane(64,8)
+    await expect.poll(()=>more.isVisible()).toBe(false)
+    if (evidence) await factory.screenshot({path:join(evidence,'画板聚焦-深色-宽工具栏.png')})
+    await setHostDark(false)
+    await expect.poll(()=>paint('.af-header')).toBe('rgb(255, 255, 255)')
+    if (evidence) await factory.screenshot({path:join(evidence,'画板聚焦-浅色-宽工具栏.png')})
     await factory.getByRole('button',{name:'版本管理'}).click()
     const menu = factory.getByRole('menu',{name:'版本管理'})
     const menuColor = () => menu.evaluate((n:HTMLElement)=>getComputedStyle(n).backgroundColor)
@@ -138,6 +161,8 @@ it('follows the client theme in draft previews and published releases without re
     expect(store.request('readData',owner,modern,{scope:'draft'})).toEqual({count:'1'})
     await page.evaluate(()=>{document.documentElement.dataset.odysseyTheme='light'})
     await expectTheme('light')
+    expect(await page.evaluate(()=>getComputedStyle(document.body).getPropertyValue('--workspace-editor-surface').trim())).toBe('#262626')
+    expect(await paint('.af-header')).toBe('rgb(255, 255, 255)')
     await expect.poll(()=>frame.locator('#media').evaluate((node:HTMLElement)=>getComputedStyle(node).fontStyle)).toBe('normal')
     await page.evaluate(()=>{delete document.documentElement.dataset.odysseyTheme})
     await expectTheme('dark')
