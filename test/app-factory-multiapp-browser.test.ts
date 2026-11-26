@@ -153,7 +153,7 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     const ids:string[]=[]
     const artifact=async(example:{title:string;button:string;html:string})=>{
       payload={title:example.title,html:'<!doctype html>'+example.html}
-      await page.evaluate(()=> (window as any).factory.prepare('local-fixture','按原型修改'))
+      await page.evaluate(()=> (window as any).factory.prepare('session-'+crypto.randomUUID(),'按原型修改'))
       await page.frameLocator('iframe').getByRole('button',{name:example.button}).waitFor()
     }
     const publish=async(name:string,index:number)=>{
@@ -208,7 +208,7 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     await home()
     await plus()
     await page.getByRole('button',{name:'最近项目'}).click()
-    await page.getByRole('dialog',{name:'最近项目'}).getByRole('button',{name:/报价计算器/}).click()
+    await page.getByRole('region',{name:'最近项目'}).getByRole('button',{name:/报价计算器/}).click()
     await artifact({title:'高级报价',button:'更新报价',html:quote('更新报价',30)})
     const update=()=>page.locator('.af-header').getByRole('button',{name:'发布新版本',exact:true}).click()
     const confirmation=()=>page.getByRole('dialog',{name:'发布新版本',exact:true})
@@ -324,7 +324,7 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     expect(await homeApps()).toEqual([ids[0],ids[2]])
     await plus()
     await page.getByRole('button',{name:'最近项目'}).click()
-    await page.getByRole('dialog',{name:'最近项目'}).getByRole('button',{name:/团队报价/}).click()
+    await page.getByRole('region',{name:'最近项目'}).getByRole('button',{name:/团队报价/}).click()
     await head.getByRole('button',{name:'应用管理'}).click()
     expect(await details.getByLabel('应用名称').inputValue()).toBe('团队报价')
     await details.getByText('v3',{exact:true}).waitFor()
@@ -332,7 +332,7 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     await listed.click();await details.getByRole('button',{name:'保存',exact:true}).click()
     await home();await plus()
     await page.getByRole('button',{name:'最近项目'}).click()
-    await page.getByRole('dialog',{name:'最近项目'}).getByRole('button',{name:/值班日历/}).click()
+    await page.getByRole('region',{name:'最近项目'}).getByRole('button',{name:/值班日历/}).click()
     await head.getByRole('button',{name:'版本管理'}).click()
     await page.getByRole('menuitem',{name:'删除项目',exact:true}).click()
     await page.getByRole('button',{name:'永久删除'}).click()
@@ -359,7 +359,7 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     instance=await start();page=instance.page
     await plus()
     await page.getByRole('button',{name:'最近项目'}).click()
-    await page.getByRole('dialog',{name:'最近项目'}).getByRole('button',{name:/已下架/}).click()
+    await page.getByRole('region',{name:'最近项目'}).getByRole('listitem').filter({hasText:'已下架'}).getByRole('button',{name:'编辑',exact:true}).click()
     await update()
     await confirmation().getByText(/保持下架/).waitFor()
     await confirm()

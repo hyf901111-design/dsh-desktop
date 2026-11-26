@@ -15,10 +15,18 @@ export function showFactoryPublish(
   submit: (details: FactoryPublishDetails) => Promise<void>,
   generate: (description: string) => Promise<string>
 ): () => void {
-  return showAppDetails(host, initial, details => submit(details), generate)
+  return showAppDetails(host, initial, details => submit(details), generate, 'publish')
 }
 
 type ListingState = { listed: boolean; releaseNumber: number }
+
+export function showFactoryDraftDetails(
+  host: HTMLElement, initial: InitialDetails,
+  save: (details: FactoryPublishDetails) => Promise<void>,
+  generate: (description: string) => Promise<string>
+): () => void {
+  return showAppDetails(host, initial, details => save(details), generate, 'draft')
+}
 
 export function showFactoryManagement(
   host: HTMLElement, initial: InitialDetails, state: ListingState,
@@ -31,7 +39,7 @@ export function showFactoryManagement(
 function showAppDetails(
   host: HTMLElement, initial: InitialDetails,
   submit: (details: FactoryPublishDetails, listed: boolean) => Promise<void>,
-  generate: (description: string) => Promise<string>, listing?: ListingState
+  generate: (description: string) => Promise<string>, mode: 'publish' | 'draft' | ListingState
 ): () => void {
   const doc = host.ownerDocument
   const win = doc.defaultView!
@@ -48,14 +56,16 @@ function showAppDetails(
   style.textContent = styles
   const dialog = doc.createElement('dialog')
   dialog.className = 'af-publish'
-  const title = listing ? '应用管理' : '发布应用'
-  const action = listing ? '保存' : '发布'
+  const listing = typeof mode === 'object' ? mode : undefined
+  const draft = mode === 'draft'
+  const title = listing ? '应用管理' : draft ? '项目管理' : '发布应用'
+  const action = mode === 'publish' ? '发布' : '保存'
   dialog.setAttribute('aria-label', title)
   dialog.innerHTML = `<form novalidate>
     <header class="af-details-heading"><h2>${title}</h2>${listing ? '<span class="af-release-version"></span>' : ''}</header>
     <div class="af-publish-identity"><div class="af-publish-avatar" aria-label="应用图标预览"><i></i></div>
     <label>应用名称<input name="name" required maxlength="128" autocomplete="off" placeholder="给应用起个名字"></label></div>
-    <label>应用说明<textarea name="description" required maxlength="4096" rows="2" placeholder="这个应用可以做什么？"></textarea></label>
+    <label>应用说明<textarea name="description" ${draft ? '' : 'required'} maxlength="4096" rows="2" placeholder="${draft ? '选填' : '这个应用可以做什么？'}"></textarea></label>
     <section aria-label="应用图标"><div class="af-publish-icons-heading"><h3>应用图标</h3>
       <div class="af-publish-source" role="group" aria-label="图标来源">
         <button type="button" data-source="library" aria-pressed="true">图标库</button><button type="button" data-source="generate" aria-pressed="false">AI 生成</button>
@@ -87,9 +97,9 @@ function showAppDetails(
   const { ownIcon, otherIcons } = getFactoryIconAssignments(initial.id)
   const choices = factoryIconLibrary.filter(entry => !otherIcons.has(entry.icon))
   const initialIcon = normalizeFactoryIcon(initial.icon, win)
-  const savedIcon = listing || initialIcon === ownIcon ? initialIcon : undefined
+  const savedIcon = draft || listing || initialIcon === ownIcon ? initialIcon : undefined
   const initialChoice = initialIcon && currentFactoryLibraryIcon(initialIcon)
-  let current = savedIcon || (initialChoice && !otherIcons.has(initialChoice) ? initialChoice : choices[0]?.icon ?? '')
+  let current = draft ? initialIcon ?? '' : savedIcon || (initialChoice && !otherIcons.has(initialChoice) ? initialChoice : choices[0]?.icon ?? '')
   const iconButtons = new Map<string, HTMLButtonElement>()
   let listed = listing?.listed ?? true
   let generation = 0
@@ -149,7 +159,7 @@ function showAppDetails(
     generateButton.disabled = generating || publishing
     generateButton.textContent = generating ? '正在生成…' : '生成图标'
     if (listingSwitch) listingSwitch.disabled = publishing
-    publish.textContent = publishing ? (listing ? '正在保存…' : '正在发布…') : action
+    publish.textContent = publishing ? (mode === 'publish' ? '正在发布…' : '正在保存…') : action
     for (const control of [name, description, prompt, ...sources, ...palette.querySelectorAll('button')]) control.disabled = publishing
     form.setAttribute('aria-busy', String(publishing || generating))
   }
@@ -209,8 +219,12 @@ function showAppDetails(
     const title = name.value.trim()
     const summary = description.value.trim()
     if (!title || title.length > 128) { message('请输入 1 至 128 个字符的应用名称。'); name.focus(); return }
-    if (!summary || summary.length > 4096) { message('请输入 1 至 4096 个字符的应用说明。'); description.focus(); return }
-    if (!current) {
+    if ((!draft && !summary) || summary.length > 4096) {
+      message(draft ? '应用说明最多可填写 4096 个字符。' : '请输入 1 至 4096 个字符的应用说明。')
+      description.focus()
+      return
+    }
+    if (!draft && !current) {
       dialog.querySelector<HTMLButtonElement>('[data-source=generate]')!.click()
       message('请先生成一个应用图标。')
       return
@@ -237,7 +251,7 @@ function showAppDetails(
   overlay.append(style, dialog)
   host.append(overlay)
   dialog.show()
-  if (!current) dialog.querySelector<HTMLButtonElement>('[data-source=generate]')!.click()
+  if (!draft && !current) dialog.querySelector<HTMLButtonElement>('[data-source=generate]')!.click()
   name.focus()
   name.select()
   return close

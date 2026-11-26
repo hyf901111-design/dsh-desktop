@@ -1,5 +1,6 @@
 import { readFile, readdir, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
 import { zstdDecompressSync } from 'node:zlib'
 import { canAutomaticallyCollect } from '../../shared/knowledge-library'
 import {
@@ -32,22 +33,27 @@ function within(root: string, path: string) {
   return Boolean(part) && !isAbsolute(part) && part !== '..' && !part.startsWith('..' + sep)
 }
 
-function* logLines(bytes: Buffer, compressed: boolean) {
+export function* logLines(bytes: Buffer, compressed: boolean, remaining = Infinity) {
   if (!compressed) {
+    if (bytes.length > remaining) throw Error('Historical session is too large')
     yield* bytes.toString('utf8').split('\n')
     return
   }
   let pending = ''
+  const decoder = new StringDecoder('utf8')
   while (bytes.length) {
-    const decoded = zstdDecompressSync(bytes, { info: true, maxOutputLength: limit }) as unknown as {
+    if (remaining <= 0) throw Error('Historical session is too large')
+    const decoded = zstdDecompressSync(bytes, { info: true, maxOutputLength: Math.min(limit, remaining) }) as unknown as {
       buffer: Buffer; engine: { bytesWritten: number }
     }
     if (!decoded.engine.bytesWritten) throw Error('Invalid historical session frame')
+    remaining -= decoded.buffer.length
     bytes = bytes.subarray(decoded.engine.bytesWritten)
-    const lines = (pending + decoded.buffer.toString('utf8')).split('\n')
+    const lines = (pending + decoder.write(decoded.buffer)).split('\n')
     pending = lines.pop()!
     yield* lines
   }
+  pending += decoder.end()
   if (pending) yield pending
 }
 

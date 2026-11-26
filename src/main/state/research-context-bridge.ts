@@ -16,7 +16,7 @@ type Node = Record<string, unknown>
 export type ResearchContextSource = { id: string; title: string; kind: string; text: string; status: string; path?: string; revision?: { size: number; mtimeMs: number }; truncated?: boolean; sourceNodeIds?: string[]; sourceUrl?: string }
 type Source = ResearchContextSource
 type Canvas = { files: unknown[]; artifacts: unknown[] }
-type Capture = { sessionId: string; createdAt: number; sources: Source[]; bytes: number }
+type Capture = { sessionId: string; documentSessionId: string; createdAt: number; sources: Source[]; bytes: number }
 type Options = {
   sessionCompleted?(value: { sessionId: string; seq: number; title: string; preview: string }): void
   canvasAction?(value: unknown,signal?:AbortSignal): Promise<unknown>
@@ -24,6 +24,7 @@ type Options = {
   researchPdf?(html: string, signal?: AbortSignal): Promise<unknown>
   scheduledTask?(value: unknown): Promise<unknown>
   imageTitleEvidence?(sessionId: string): Promise<{owned:boolean;tabTitle?:string;canvasTitle?:string}>
+  visibleDocumentFor?(sessionId: string): string | undefined
   canReadSession?(sessionId: string): boolean
   isSharedSession?(sessionId:string):boolean
   additionalSources?(sessionId:string):Source[]|Promise<Source[]>
@@ -299,7 +300,7 @@ export class ResearchContextBridge {
         const input = exact(raw, ['sessionId', 'captureId'])
         this.purge()
         const capture = this.captures.get(input.captureId as string)
-        if (!capture || capture.sessionId !== input.sessionId || this.stopped || this.options.canReadSession?.(capture.sessionId) === false) return send(404, { error: '资料捕获已失效。' })
+        if (!capture || capture.sessionId !== input.sessionId || this.stopped || this.options.canReadSession?.(capture.sessionId) === false || this.options.canReadSession?.(capture.documentSessionId) === false) return send(404, { error: '资料捕获已失效。' })
         send(200, { sources: capture.sources })
       } catch { if (!res.destroyed) send(400, { error: '资料请求无效。' }) }
       finally { if (isPdf) this.pdfRequestActive = false }
@@ -320,14 +321,15 @@ export class ResearchContextBridge {
 
   private async captureStored(value: unknown): Promise<{ captureId: string; totalSources: number }> {
     const { sessionId } = exact(value, ['sessionId']) as { sessionId: string }
-    if (this.options.canReadSession?.(sessionId) === false) throw new Error('资料捕获已失效。')
+    const documentSessionId = this.options.visibleDocumentFor?.(sessionId) ?? sessionId
+    if (this.options.canReadSession?.(sessionId) === false || this.options.canReadSession?.(documentSessionId) === false) throw new Error('资料捕获已失效。')
     if (this.stopped) throw new Error('资料服务已停止。')
     const createdAt = this.now()
-    const raw = await this.options.readCanvas(sessionId)
+    const raw = await this.options.readCanvas(documentSessionId)
     // Freeze the entire stored canvas before the first asynchronous file check.
     const canvas: Canvas = JSON.parse(JSON.stringify(raw))
     if (!Array.isArray(canvas.files) || !Array.isArray(canvas.artifacts) || canvas.files.length + canvas.artifacts.length > 1000) throw new Error('画板资料过多。')
-    const sources: Source[] = await this.options.additionalSources?.(sessionId)??[]
+    const sources: Source[] = await this.options.additionalSources?.(documentSessionId)??[]
     const seen = new Set<string>()
     for (const rawNode of [...canvas.files, ...canvas.artifacts]) {
       if (!rawNode || typeof rawNode !== 'object' || Array.isArray(rawNode)) continue
@@ -338,7 +340,7 @@ export class ResearchContextBridge {
       const source: Source = { id: node.id, title: text(isFile ? node.displayName ?? node.name : node.title, 512) || '未命名资料', kind: isFile ? 'file' : text(node.kind, 128) || 'artifact', text: '', status: 'unavailable' }
       if (isFile && id(node.authorizationId)) {
         try {
-          const authorized = await this.options.resolveFile({ sessionId, nodeId: node.id, authorizationId: node.authorizationId })
+          const authorized = await this.options.resolveFile({ sessionId:documentSessionId, nodeId: node.id, authorizationId: node.authorizationId })
           if (authorized) {
             const file = await stat(authorized.path)
             if (file.isFile() && file.size <= 64 * 1024 * 1024) {
@@ -369,11 +371,11 @@ export class ResearchContextBridge {
       }
       sources.push(source)
     }
-    return this.captureSources(sessionId,sources,createdAt)
+    return this.captureSources(sessionId,sources,createdAt,documentSessionId)
   }
 
   /** Trusted main-process callers can freeze note-owned files without reading the research canvas. */
-  captureSources(sessionId:string,input:Source[],createdAt=this.now()):{captureId:string;totalSources:number}{
+  captureSources(sessionId:string,input:Source[],createdAt=this.now(),documentSessionId=sessionId):{captureId:string;totalSources:number}{
     if(!id(sessionId)||!Array.isArray(input)||input.length>1000)throw Error('资料参数无效。')
     const sources:Source[]=JSON.parse(JSON.stringify(input))
     if (this.stopped || this.options.canReadSession?.(sessionId) === false || this.now() - createdAt > CAPTURE_TTL_MS) throw new Error('资料捕获已失效。')
@@ -382,7 +384,7 @@ export class ResearchContextBridge {
     if (bytes > this.maxStoredBytes) throw new Error('画板资料超过存储上限。')
     while (this.captures.size >= this.maxCaptures || [...this.captures.values()].reduce((sum, item) => sum + item.bytes, 0) + bytes > this.maxStoredBytes) this.captures.delete(this.captures.keys().next().value!)
     const captureId = randomUUID()
-    this.captures.set(captureId, { sessionId, createdAt, sources, bytes })
+    this.captures.set(captureId, { sessionId, documentSessionId, createdAt, sources, bytes })
     return { captureId, totalSources: sources.length }
   }
 

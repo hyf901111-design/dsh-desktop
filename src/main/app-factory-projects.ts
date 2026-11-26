@@ -1,13 +1,14 @@
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync, rmSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { IpcMain } from 'electron'
 import type { ProjectDraft, ProjectVersion } from '../shared/app-factory-projects'
 import { applyAppFactoryStorageChange, type AppFactoryStorageChange } from '../shared/app-factory-storage'
 import { serializeFactoryBundle, type FactoryBundleRequest } from '../shared/app-factory-bundle'
 import { isFactoryAppId } from '../shared/navigation-shortcuts'
 import { registerTrustedMainWindowHandler, type TrustedWindow } from './ipc-trust'
+import { FactoryConversations } from './app-factory-conversations'
 
 type ReleaseDetails = Pick<ProjectDraft, 'name' | 'description' | 'icon'>
 type SavedVersion = Pick<ProjectVersion, 'createdAt'|'versionId'|'label'> & {publish?:boolean|'pending'; details?:ReleaseDetails}
@@ -21,7 +22,8 @@ const validDetails = (details: ReleaseDetails) => typeof details.name === 'strin
  * userData directory; both the draft and its immutable checkpoint commit together. */
 export class FactoryProjectStore {
   private database: DatabaseSync
-  constructor(private root:string) {
+  private conversations: FactoryConversations
+  constructor(private root:string, checkOwner: (owner: string) => void = () => {}) {
     mkdirSync(root,{recursive:true,mode:0o700})
     this.database=new DatabaseSync(join(root,'projects.sqlite'))
     this.database.exec(`
@@ -30,12 +32,14 @@ export class FactoryProjectStore {
       CREATE TABLE IF NOT EXISTS versions(owner TEXT,id TEXT,versionId TEXT,label TEXT,createdAt INTEGER,payload TEXT,PRIMARY KEY(owner,id,versionId));
       CREATE TABLE IF NOT EXISTS app_data(owner TEXT,id TEXT,scope TEXT,payload TEXT,PRIMARY KEY(owner,id,scope));
     `)
+    this.conversations = new FactoryConversations(this.database, join(dirname(root),'harness','sessions'), checkOwner)
   }
   request(method:string,owner:string,id?:string,value?:unknown,catalogReleaseId?:string): unknown {
     const db=this.database
     if(method==='list') {
       const records = db.prepare(`
-        SELECT p.id, p.name, p.updatedAt, EXISTS (
+        SELECT p.id, p.name, p.updatedAt, json_extract(p.payload,'$.description') AS description,
+          json_extract(p.payload,'$.icon') AS icon, EXISTS (
           SELECT 1 FROM versions v WHERE v.owner=p.owner AND v.id=p.id AND json_extract(v.payload,'$.releaseNumber') IS NOT NULL
         ) AS hasRelease
         FROM projects p WHERE p.owner=? ORDER BY p.updatedAt DESC
@@ -47,6 +51,8 @@ export class FactoryProjectStore {
     // acknowledgement. Its persisted pointer identifies the exact snapshot to recover.
     if (catalogReleaseId && uuid.test(catalogReleaseId)) this.confirmRelease(owner,id,catalogReleaseId)
     switch(method){
+      case 'conversations': return this.conversations.list(owner,id,value)
+      case 'bindConversation': return this.conversations.bind(owner,id,value)
       case 'release': {
         if(value!=null && (typeof value!=='string'||!uuid.test(value)))throw Error('无效的应用版本。')
         return db.prepare(`SELECT versionId, json_extract(payload,'$.releaseNumber') AS releaseNumber,
@@ -110,6 +116,8 @@ export class FactoryProjectStore {
       const own=assets('='),other=new Set(own.length?assets('<>'):[])
       removable=own.filter(a=>uuid.test(a)&&!other.has(a))
       db.prepare('DELETE FROM app_data WHERE owner=? AND id=?').run(owner,id)
+      db.prepare('DELETE FROM project_conversations WHERE owner=? AND id=?').run(owner,id)
+      db.prepare('DELETE FROM legacy_factory_conversation_versions WHERE owner=? AND id=?').run(owner,id)
       db.prepare('DELETE FROM versions WHERE owner=? AND id=?').run(owner,id)
       db.prepare('DELETE FROM projects WHERE owner=? AND id=?').run(owner,id)
       db.exec('COMMIT')
@@ -156,9 +164,12 @@ export class FactoryProjectStore {
 }
 export function registerFactoryProjects(ipc:IpcMain,getWindow:()=>TrustedWindow|undefined,userData:string,getProfile:()=>string|null) {
   let store:FactoryProjectStore|undefined
-  const projects = () => store ??= new FactoryProjectStore(join(userData,'app-factory'))
-  registerTrustedMainWindowHandler(ipc,'app-factory:project',getWindow,(_e,method:string,owner:string,id?:string,value?:unknown,catalogReleaseId?:string)=>{
+  const checkOwner = (owner: string) => {
     if(!owner || owner!==getProfile())throw Error('当前账户已切换，请重新打开项目。')
+  }
+  const projects = () => store ??= new FactoryProjectStore(join(userData,'app-factory'),checkOwner)
+  registerTrustedMainWindowHandler(ipc,'app-factory:project',getWindow,(_e,method:string,owner:string,id?:string,value?:unknown,catalogReleaseId?:string)=>{
+    checkOwner(owner)
     return projects().request(method,owner,id,value,catalogReleaseId)
   })
   return {

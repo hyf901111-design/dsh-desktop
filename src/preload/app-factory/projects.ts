@@ -12,6 +12,10 @@ const readProject = <T>(method: string, owner: string, id: string, value?: unkno
   return ipcRenderer.invoke('app-factory:project', method, owner, id, value, releaseId)
 }
 export const factoryProjects = {
+  conversations: (owner: string, id: string, visibleIds: string[]) =>
+    request<string[]>('conversations', owner, id, visibleIds),
+  bindConversation: (owner: string, id: string, sessionId: string) =>
+    request<void>('bindConversation', owner, id, sessionId),
   release: (owner:string,id:string,versionId?:string) => readProject<FactoryReleaseInfo | undefined>('release',owner,id,versionId),
   remove: (owner:string,id:string,revision:number) => request<void>('remove',owner,id,revision),
   list: (owner:string) => request<ProjectInfo[]>('list',owner),

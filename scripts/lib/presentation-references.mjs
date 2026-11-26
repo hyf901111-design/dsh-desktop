@@ -58,13 +58,14 @@ export function installPresentationReferences({ win, doc, sessions, getInput }) 
       doc.body.dataset.eworkPresentationSession !== ref.sessionId
     )
       return
+    const chatId = doc.body.dataset.eworkResidentChatMode === 'presentation' && doc.body.dataset.eworkResidentChatSession || ref.sessionId
     const input = [
       ...doc.querySelectorAll('[data-research-composer-host] textarea[data-odyssey-file-reference-session]')
     ].find(
       (el) =>
-        el.dataset.odysseyFileReferenceSession === ref.sessionId && el.getClientRects().length && !el.disabled
+        el.dataset.odysseyFileReferenceSession === chatId && el.getClientRects().length && !el.disabled
     )
-    const shell = getInput(ref.sessionId)
+    const shell = getInput(chatId)
     if (input && shell && !shell.disposed && shell.snapshot.phase === 'plain') {
       observe(shell)
       return { input, shell }

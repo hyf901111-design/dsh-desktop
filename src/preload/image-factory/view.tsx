@@ -1109,7 +1109,8 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
       if (doc.body.dataset.workspaceSurface !== 'image-factory' || typeof id !== 'string' ||
           typeof sessionId !== 'string' || !validCanvasScope(sessionId) || typeof prompt !== 'string') return
       const reply = (data: object) => emit('prepared', { id, ...data })
-      if ((requestedScope !== null && requestedScope !== sessionId) || requestedScope !== workspace.getSnapshot().scope)
+      const resident = doc.body.dataset.eworkResidentChatMode === 'image-factory' && doc.body.dataset.eworkResidentChatSession === sessionId
+      if ((requestedScope !== null && requestedScope !== sessionId && !resident) || requestedScope !== workspace.getSnapshot().scope)
         return reply({ error: t('当前工作区已变化。', 'The active workspace changed.') })
       const pendingCutout = cutouts.current.get(requestedScope)
       if (isBusy(requestedScope) || pendingCutout && (!cutout || pendingCutout !== id))
@@ -1246,13 +1247,14 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
         return
       }
       job.delivering = true
-      const holdTarget = workspace.retain(job.sessionId)
+      const target = job.scope ?? job.sessionId
+      const holdTarget = workspace.retain(target)
       const replacements = new Map<CanvasLayer, CanvasLayer>()
       let output: Raster | undefined
       let pendingRaster: Raster | undefined
       let failedImage = imageError === true
       try {
-        await workspace.ready(job.sessionId)
+        await workspace.ready(target)
         const patches = new Map<number, Record<string, unknown>>(edits.map(({ key, patch }: { key: number; patch: Record<string, unknown> }) => [key, patch]))
         for (const { key, layer } of job.targets) {
           const patch = patches.get(key)
@@ -1273,12 +1275,12 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
           } catch { failedImage = true }
         }
         if (!mounted.current || active.current.get(id) !== job) return
-        const changed = workspace.change(job.sessionId, live => {
+        const changed = workspace.change(target, live => {
           if (!replacements.size || !live || live.id !== job.scene?.id || job.targets!.some(({ layer }) => !live.layers.includes(layer))) return live
           return { ...live, layers: live.layers.map(layer => replacements.get(layer) ?? layer) }
         })
         if (changed) pendingRaster = undefined
-        if (workspace.getSnapshot().scope === job.sessionId) {
+        if (workspace.getSnapshot().scope === target) {
           setToast(failedImage ? changed
             ? t('其他图层已更新。图片修改未完成，已保留原图。', 'Other layers updated. The image edit did not complete, so the original was kept.')
             : t('图片修改未完成，已保留原图。', 'The image edit did not complete, so the original was kept.')
@@ -1286,7 +1288,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
             : t('图层已变化或没有可应用的修改。', 'Layers changed or no applicable edits were returned.'))
         }
       } catch (error) {
-        if (mounted.current && workspace.getSnapshot().scope === job.sessionId)
+        if (mounted.current && workspace.getSnapshot().scope === target)
           setToast(errorLabel(error, t('图层未能更新。', 'Could not update the layers.')))
       } finally {
         if (blobUrl) URL.revokeObjectURL(blobUrl)
@@ -1305,11 +1307,12 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
         return
       }
       job.delivering = true
-      const holdTarget = workspace.retain(job.sessionId)
+      const target = job.scope ?? job.sessionId
+      const holdTarget = workspace.retain(target)
       let output: Raster | undefined
       let newRaster: Raster | undefined
       try {
-        await workspace.ready(job.sessionId)
+        await workspace.ready(target)
         const response = await fetch(url)
         if (!response.ok) throw Error(t('图片结果无法读取。', 'Could not read the generated image.'))
         output = await loadRaster(doc, await response.blob())
@@ -1343,21 +1346,21 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
         const nextScene: ImageScene = { id: job.scene?.id ?? job.id, title: job.title, width: layer.raster.width, height: layer.raster.height, layers,
           ...(job.scene?.aiWatermark && { aiWatermark: job.scene.aiWatermark }),
         }
-        if (!workspace.change(job.sessionId, live => {
+        if (!workspace.change(target, live => {
           if (job.edit && (!live || live.id !== job.scene?.id || !previous || !live.layers.includes(previous) ||
               live.width !== job.size.width || live.height !== job.size.height)) return live
           return job.edit && live && previous ? { ...live, layers: live.layers.map(item => item === previous ? layer : item) } : nextScene
         })) throw Error(t('图片没能放到画布。', 'Could not place the image on the canvas.'))
         newRaster = undefined
-        emit('task-title', { scope: job.sessionId, title: nextScene.title })
+        emit('task-title', { scope: target, title: nextScene.title })
         if (job.scene) setSelectionDraft(job.scene.id)
-        if (workspace.getSnapshot().scope === job.sessionId) {
+        if (workspace.getSnapshot().scope === target) {
           resetSelectionGesture(); setGalleryScope(undefined); if (!job.scene) resetViewport()
         }
       } catch (error) {
         const reason = errorLabel(error, t('图片没能放到画布。', 'Could not place the image on the canvas.'))
         if (job.edit) failSelection(job, reason)
-        else if (mounted.current && workspace.getSnapshot().scope === job.sessionId) setToast(reason)
+        else if (mounted.current && workspace.getSnapshot().scope === target) setToast(reason)
       } finally {
         if (info.revoke) URL.revokeObjectURL(url)
         if (output) URL.revokeObjectURL(output.url)

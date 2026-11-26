@@ -9,7 +9,7 @@ import {registerTrustedMainWindowHandler,type TrustedWindow} from '../ipc-trust'
 const validId=(v:any)=>typeof v==='string'&&v.length>0&&v.length<=256
 import type {SpreadsheetService} from '../spreadsheet/service'
 const modes=['conversation','research','notes','spreadsheet','presentation','knowledge','image','browser','trajectory']
-type Binding={sessionId:string;mode:ClientCapabilityContext['mode'];owner:string;generation:string;expires:number;controller:AbortController;windowIdentity:unknown}
+type Binding={sessionId:string;documentSessionId:string;mode:ClientCapabilityContext['mode'];owner:string;generation:string;expires:number;controller:AbortController;windowIdentity:unknown}
 type CapabilityHandlers=NonNullable<Parameters<typeof createClientCapabilityHost>[0]['handlers']>
 type Options={presentation?:ReturnType<typeof import('../presentation/service').installPresentation>;spreadsheet?:SpreadsheetService;sharedKnowledge?(current:()=>boolean,sessionId:string):CapabilityHandlers;knowledge?(current:()=>boolean,sessionId:string):NonNullable<Parameters<typeof createClientCapabilityHost>[0]['handlers']>;conversationComponents?:ConversationComponentCapabilityAdapter;notes?():NoteDocumentAdapter|undefined;owner():string;canRead(id:string):boolean;canWrite?(id:string):boolean;windowIdentity?():unknown;scheduled(id:string):boolean;send(value:any):void;canvasAvailable(id:string):boolean;canvas(id:string,method:string,args:any,signal?:AbortSignal):Promise<any>;window(action:string,args:any):Promise<any>;now?():number}
 /** A fresh visible-header binding is distinct from the long-lived canvas data
@@ -23,19 +23,24 @@ export class ClientCapabilityService{
  private now:()=>number
  constructor(private options:Options){this.now=options.now??Date.now}
  bind(input:any){
-  if(!input||Object.keys(input).some(k=>!['sessionId','mode','active'].includes(k))||!validId(input.sessionId)||!modes.includes(input.mode)||typeof input.active!=='boolean')throw Error('客户端上下文无效。')
-  if(!input.active){const old=this.binding;if(old&&old.sessionId===input.sessionId&&old.mode===input.mode){old.controller.abort();for(const turn of this.turns.values())if(turn.generation===old.generation)turn.notes?.dispose();this.binding=undefined}return{ok:true}}
-  if(!this.options.canRead(input.sessionId)||this.options.scheduled(input.sessionId))throw Error('当前会话不可用。')
+  if(!input||Object.keys(input).some(k=>!['sessionId','conversationId','mode','active'].includes(k))||!validId(input.sessionId)||input.conversationId!==undefined&&(!validId(input.conversationId)||!/^session-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(input.conversationId))||!modes.includes(input.mode)||typeof input.active!=='boolean')throw Error('客户端上下文无效。')
+  if(!input.active){const old=this.binding;if(old&&old.documentSessionId===input.sessionId&&old.mode===input.mode){old.controller.abort();for(const turn of this.turns.values())if(turn.generation===old.generation)turn.notes?.dispose();this.binding=undefined}return{ok:true}}
+  const sessionId=input.conversationId??input.sessionId
+  if(!this.options.canRead(input.sessionId)||this.options.scheduled(input.sessionId)||!this.options.canRead(sessionId)||this.options.scheduled(sessionId))throw Error('当前会话不可用。')
   const owner=this.options.owner(),old=this.binding
-  const same=old&&old.sessionId===input.sessionId&&old.mode===input.mode&&old.owner===owner&&old.windowIdentity===this.options.windowIdentity?.()
+  const same=old&&old.sessionId===sessionId&&old.documentSessionId===input.sessionId&&old.mode===input.mode&&old.owner===owner&&old.windowIdentity===this.options.windowIdentity?.()
   if(old&&!same){old.controller.abort();for(const turn of this.turns.values())if(turn.generation===old.generation)turn.notes?.dispose()}
-  this.binding={windowIdentity:this.options.windowIdentity?.(),controller:same?old.controller:new AbortController(),sessionId:input.sessionId,mode:input.mode,owner,generation:same?old.generation:randomUUID(),expires:this.now()+90000}
+  this.binding={windowIdentity:this.options.windowIdentity?.(),controller:same?old.controller:new AbortController(),sessionId,documentSessionId:input.sessionId,mode:input.mode,owner,generation:same?old.generation:randomUUID(),expires:this.now()+90000}
   return{ok:true}
  }
- private current(sessionId:string){const b=this.binding;return b&&b.sessionId===sessionId&&b.owner===this.options.owner()&&b.windowIdentity===this.options.windowIdentity?.()&&b.expires>this.now()&&this.options.canRead(sessionId)&&!this.options.scheduled(sessionId)?b:undefined}
- currentVisibleContext():ConversationComponentVisibleContext|undefined{
+ private current(sessionId:string){const b=this.binding;return b&&b.sessionId===sessionId&&b.owner===this.options.owner()&&b.windowIdentity===this.options.windowIdentity?.()&&b.expires>this.now()&&this.options.canRead(sessionId)&&this.options.canRead(b.documentSessionId)&&!this.options.scheduled(b.documentSessionId)&&!this.options.scheduled(sessionId)?b:undefined}
+ visibleDocumentFor(sessionId:string,mode:ClientCapabilityContext['mode']){
+  const binding=this.current(sessionId)
+  return binding?.mode===mode?binding.documentSessionId:undefined
+ }
+ currentVisibleContext(subject: 'conversation'|'document' = 'conversation'):ConversationComponentVisibleContext|undefined{
   const binding=this.binding&&this.current(this.binding.sessionId)
-  return binding?{ownerAccountId:binding.owner,sessionId:binding.sessionId,mode:binding.mode,generation:binding.generation}:undefined
+  return binding?{ownerAccountId:binding.owner,sessionId:subject==='document'?binding.documentSessionId:binding.sessionId,mode:binding.mode,generation:binding.generation}:undefined
  }
  async request(input:any,signal?:AbortSignal):Promise<any>{
   if(!input||Object.keys(input).some(k=>!['sessionId','turnId','method','call','expectedMode','includeContent','sourceInstruction','sourceInstructionDigest','authorityId','authoritySeq'].includes(k))||!validId(input.sessionId)||!validId(input.turnId)||!['catalog','execute','receipt','spreadsheet-reference','workspace-reference'].includes(input.method)||['catalog','spreadsheet-reference','workspace-reference'].includes(input.method)&&input.call!==undefined)throw Error('客户端操作请求无效。')
@@ -48,10 +53,10 @@ export class ClientCapabilityService{
    const binding=this.current(input.sessionId)
    if(!binding||input.authorityId===undefined||input.expectedMode!==undefined&&binding.mode!==input.expectedMode)return {}
    if(input.method==='workspace-reference'&&binding.mode==='presentation'){
-    return this.options.presentation?.referenceSettings({owner:binding.owner,sessionId:binding.sessionId},input.sourceInstruction,input.sourceInstructionDigest,input.includeContent===true)??{}
+    return this.options.presentation?.referenceSettings({owner:binding.owner,sessionId:binding.documentSessionId},input.sourceInstruction,input.sourceInstructionDigest,input.includeContent===true)??{}
    }
    if(binding.mode!=='spreadsheet')return {}
-   return this.options.spreadsheet?.referenceSettings({owner:binding.owner,sessionId:binding.sessionId},input.sourceInstruction,input.sourceInstructionDigest,input.includeContent===true)??{}
+   return this.options.spreadsheet?.referenceSettings({owner:binding.owner,sessionId:binding.documentSessionId},input.sourceInstruction,input.sourceInstructionDigest,input.includeContent===true)??{}
   }
   if(input.method==='receipt')return this.recoverReceipt(input,signal)
   const binding=this.current(input.sessionId);if(!binding)throw Error(NO_VISIBLE_CLIENT)
@@ -88,23 +93,23 @@ export class ClientCapabilityService{
   }
   if(input.method==='catalog'){
    const sheetService=binding.mode==='spreadsheet'?this.options.spreadsheet:undefined
-   const sheetKey={owner:binding.owner,sessionId:binding.sessionId}
+   const sheetKey={owner:binding.owner,sessionId:binding.documentSessionId}
    const sheetIdentity=sheetService?.identity(sheetKey)
-   const adapter=binding.mode==='notes'?this.options.notes?.():undefined,notesIdentity=adapter?.identity(binding.sessionId)
-   if(!turn||turn.catalogRequired||turn.generation!==binding.generation||turn.canvasAvailable!==(binding.mode==='research'&&this.options.canvasAvailable(binding.sessionId))||turn.editable!==(this.options.canWrite?.(binding.sessionId)??true)||turn.sheet?.identity!==sheetIdentity||turn.notesIdentity!==notesIdentity||binding.mode==='notes'&&!!adapter&&!turn.notes){
+   const adapter=binding.mode==='notes'?this.options.notes?.():undefined,notesIdentity=adapter?.identity(binding.documentSessionId)
+   if(!turn||turn.catalogRequired||turn.generation!==binding.generation||turn.canvasAvailable!==(binding.mode==='research'&&this.options.canvasAvailable(binding.documentSessionId))||turn.editable!==(this.options.canWrite?.(binding.documentSessionId)??true)||turn.sheet?.identity!==sheetIdentity||turn.notesIdentity!==notesIdentity||binding.mode==='notes'&&!!adapter&&!turn.notes){
     if(this.turns.size>=100&&!turn)throw Error('客户端操作历史已达上限，请重启客户端后继续。')
     turn?.notes?.dispose()
     const leaseCurrent=()=>this.current(binding.sessionId)?.generation===binding.generation&&authorityCurrent()
-    const notes=adapter?await adapter.acquire({sessionId:binding.sessionId,turnId:input.turnId,sourceInstruction:input.sourceInstruction??'',current:leaseCurrent,signal:signal??new AbortController().signal}):undefined
-    const sheet=await sheetService?.acquire({key:sheetKey,turnId:input.turnId,authorityId,instruction:input.sourceInstruction,instructionDigest:input.sourceInstructionDigest,current:leaseCurrent,canWrite:()=>this.options.canWrite?.(binding.sessionId)??true,signal})
+    const notes=adapter?await adapter.acquire({sessionId:binding.documentSessionId,turnId:input.turnId,sourceInstruction:input.sourceInstruction??'',current:leaseCurrent,signal:signal??new AbortController().signal}):undefined
+    const sheet=await sheetService?.acquire({key:sheetKey,turnId:input.turnId,authorityId,instruction:input.sourceInstruction,instructionDigest:input.sourceInstructionDigest,current:leaseCurrent,canWrite:()=>this.options.canWrite?.(binding.documentSessionId)??true,signal})
     if(!leaseCurrent()){notes?.dispose();throw Error('客户端请求已被较新用户输入替代，请重新读取能力目录。')}
-    const context:ClientCapabilityContext={owner:binding.owner,sessionId:binding.sessionId,documentId:binding.generation,mode:binding.mode,editable:this.options.canWrite?.(binding.sessionId)??true,selectedBlockIds:[],canvasAvailable:binding.mode==='research'&&this.options.canvasAvailable(binding.sessionId),...notes?.context}
+    const context:ClientCapabilityContext={owner:binding.owner,sessionId:binding.sessionId,documentId:binding.generation,mode:binding.mode,editable:this.options.canWrite?.(binding.documentSessionId)??true,selectedBlockIds:[],canvasAvailable:binding.mode==='research'&&this.options.canvasAvailable(binding.documentSessionId),...notes?.context}
     const current=()=>leaseCurrent()&&(!notes||notes.current())?context:undefined
     const conversationComponents=this.options.conversationComponents
     const conversationIdentity:ConversationComponentExecutionIdentity|undefined=context.mode==='conversation'&&conversationComponents?{
      ownerAccountId:binding.owner,sessionId:binding.sessionId,turnId:input.turnId,mode:'conversation',
      ...(authorityId?{authorityId,authoritySeq:sequence}:{}),windowGeneration:binding.generation,
-     current:()=>!!current()&&(this.options.canWrite?.(binding.sessionId)??true)
+     current:()=>!!current()&&(this.options.canWrite?.(binding.documentSessionId)??true)
     }:undefined
     const host=createClientCapabilityHost({current,handlers:{...sheet?.handlers,...(binding.mode==='presentation'?this.options.presentation?.handlers(sheetKey,leaseCurrent,instruction,input.sourceInstructionDigest):undefined),...notes?.handlers,...this.options.sharedKnowledge?.(()=>!!current(),binding.sessionId),...(binding.mode==='knowledge'?this.options.knowledge?.(()=>!!current(),binding.sessionId):undefined),...conversationIdentity&&conversationComponents?{
      createConversationComponent:async(args,_context,signal,requestId)=>{
@@ -112,11 +117,11 @@ export class ClientCapabilityService{
       signal.throwIfAborted();return conversationComponents.create(args,conversationIdentity,signal,requestId)
      }
     }:{}},
-     canvas:context.canvasAvailable?async(method,args,_context,signal)=>{if(!current())throw Error('当前会话已变化。');return this.options.canvas(binding.sessionId,method,args,signal)}:undefined,
+     canvas:context.canvasAvailable?async(method,args,_context,signal)=>{if(!current())throw Error('当前会话已变化。');return this.options.canvas(binding.documentSessionId,method,args,signal)}:undefined,
      window:async(action,args,_context,signal)=>{signal?.throwIfAborted();if(!current())throw Error('当前会话已变化。');return this.options.window(action,args)},
      navigate:async(mode,_context,signal)=>{
       if(!current())throw Error('当前会话已变化。');if(mode===binding.mode)return{mode}
-      this.options.send({sessionId:binding.sessionId,mode})
+      this.options.send({sessionId:binding.documentSessionId,mode})
       const deadline=Date.now()+4000
       while(Date.now()<deadline){if(signal&&this.callers.get(signal)?.aborted)throw Error('视图切换请求已发出；后续操作已取消，请查看当前视图。');const actual=this.current(binding.sessionId);if(actual?.mode===mode)return{mode};if(this.options.owner()!==binding.owner||this.binding&&this.binding.sessionId!==binding.sessionId)throw Error('当前会话已变化。');await new Promise(r=>setTimeout(r,20))}
       throw Error('会话视图切换未确认，请查看当前界面。')

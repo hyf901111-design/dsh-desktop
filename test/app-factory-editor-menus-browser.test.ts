@@ -69,10 +69,10 @@ it('switches drafts and manages versions from anchored native menus while keepin
     await page.addScriptTag({content:bundle.outputFiles[0]!.text})
     await page.evaluate((entry:unknown)=>(window as any).listApp(entry), listed)
     await page.getByRole('button',{name:'最近项目'}).click()
-    const recent = page.getByRole('dialog',{name:'最近项目'})
-    await recent.getByRole('button',{name:/上架项目.*已上架/}).waitFor()
-    await recent.getByRole('button',{name:/无目录的历史项目.*已下架/}).waitFor()
-    await recent.getByRole('button',{name:/交互草稿.*草稿/}).click()
+    const recent = page.getByRole('region',{name:'最近项目'})
+    await recent.getByRole('listitem').filter({hasText:'上架项目'}).getByText('已上架',{exact:true}).waitFor()
+    await recent.getByRole('listitem').filter({hasText:'无目录的历史项目'}).getByText('已下架',{exact:true}).waitFor()
+    await recent.getByRole('button',{name:/交互草稿/}).click()
     const frame = page.frameLocator('.od-app-factory iframe')
     const input = frame.getByLabel('筛选词')
     await input.fill('尚未保存')
@@ -102,6 +102,27 @@ it('switches drafts and manages versions from anchored native menus while keepin
     await projects.click()
     await projects.click()
     expect(await projectMenu.count()).toBe(0)
+
+    const authorSession = 'session-'+randomUUID(), runSession = 'session-'+randomUUID()
+    const entries = [{id:authorSession,title:'部署原始仓库',updatedAt:1},{id:runSession,title:'运行时检查地图',updatedAt:2}]
+    store.request('bindConversation',owner,draft.id,authorSession)
+    await page.evaluate((entries:unknown)=>{
+      document.addEventListener('sherlock:app-factory-chat-catalog-request',event=>{
+        event.preventDefault()
+        document.dispatchEvent(new CustomEvent('sherlock:app-factory-chat-catalog',{detail:{requestId:(event as CustomEvent).detail.requestId,entries}}))
+      })
+      document.addEventListener('sherlock:app-factory-open-chat',event=>{document.body.dataset.appFactoryChatSession=(event as CustomEvent).detail.sessionId})
+    },entries)
+    const chatMenu = page.getByRole('menu',{name:'项目对话'})
+    await projects.click()
+    await projectMenu.getByRole('menuitem',{name:'项目对话'}).click()
+    await chatMenu.getByRole('menuitemradio',{name:/部署原始仓库/}).waitFor()
+    await chatMenu.getByRole('menuitem',{name:'关联已有对话'}).click()
+    await chatMenu.getByRole('searchbox').fill('地图')
+    await chatMenu.getByRole('menuitemradio',{name:/运行时检查地图/}).click()
+    await expect.poll(()=>page.locator('body').getAttribute('data-app-factory-chat-session')).toBe(runSession)
+    expect(await store.request('conversations',owner,draft.id,entries.map(entry=>entry.id))).toEqual([runSession,authorSession])
+    expect(await input.inputValue()).toBe('尚未保存')
 
     const material = (element:HTMLElement) => {
       const css = getComputedStyle(element)

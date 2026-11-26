@@ -59,7 +59,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
         const messages=[{ready:true,key:'fixture'},{requestId:crypto.randomUUID(),args:{op:'save',html:artifact,title:'专注计时器'}}]
         return new Response(messages.map(o=>JSON.stringify(o)).join('\n')+'\n',{headers:{'x-app-turn':crypto.randomUUID()}})
       }
-      await (window as any).factory.prepare('session-1','生成一个计时器')
+      await (window as any).factory.prepare('session-7d80ce67-50da-4e7c-9f45-f9c86e326690','生成一个计时器')
     },artifact)
     await page.frameLocator('iframe').getByText('开始').click()
     await page.frameLocator('iframe').getByText('运行中').waitFor()
@@ -147,7 +147,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     await page.getByRole('button',{name:'首页',exact:true}).click()
     await plus.click()
     await page.getByRole('button',{name:'最近项目'}).click()
-    await page.getByRole('dialog',{name:'最近项目'}).getByRole('button',{name:/团队专注钟/}).click()
+    await page.getByRole('region',{name:'最近项目'}).getByRole('button',{name:/团队专注钟/}).click()
     await head.getByRole('button',{name:'版本管理'}).click()
     await page.getByRole('menuitem',{name:'删除项目',exact:true}).click()
     await page.getByRole('button',{name:'取消',exact:true}).click()

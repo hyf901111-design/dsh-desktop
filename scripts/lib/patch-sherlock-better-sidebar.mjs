@@ -1,3 +1,4 @@
+import {patchResidentConversationMenu} from './resident-conversation-client.mjs'
 import {patchPendingConversationPanel,stripPendingConversationPanel} from './pending-conversation-panel.mjs'
 import { patchResearchTabIcons } from './research-tab-icons.mjs'
 import { patchSidebarSystemTitles } from './sidebar-system-titles.mjs'
@@ -1222,7 +1223,7 @@ function patchScheduledGlobalPanel(source) {
 }
 
 export function patchBetterSidebarClient(source) {
-  const patched = patchBetterSidebarLayout(source)
+  const patched = patchResidentConversationMenu(patchBetterSidebarLayout(source))
   const guard = 'if (!event.dataTransfer.types.includes(TAB_DRAG_TYPE)) return;'
   const start = patched.indexOf('function TabBar(props)')
   const end = patched.indexOf('function NodeView(props)', start)

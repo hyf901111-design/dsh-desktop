@@ -172,3 +172,17 @@ it('reads only the active admitted workspace metadata and leaves its execute lea
  expect(h.o.presentation.handlers).not.toHaveBeenCalled()
  await expect(h.action('ui.zoom.in')).rejects.toThrow('目录')
 })
+
+it('routes a resident conversation to the visible spreadsheet without granting the old session access',async()=>{
+ const h=harness(),chat='session-00000000-0000-4000-8000-000000000001'
+ h.o.canRead=(id:string)=>id==='s'||id===chat
+ h.o.spreadsheet={referenceSettings:vi.fn(()=>({referenceScope:'workbook'}))}
+ h.service.bind({sessionId:'s',conversationId:chat,mode:'spreadsheet',active:true})
+ const query={turnId:'right-turn',method:'workspace-reference',expectedMode:'spreadsheet',authorityId:'right-user',authoritySeq:1,sourceInstruction:'查当前表格'}
+ await expect(h.service.request({...query,sessionId:chat})).resolves.toEqual({referenceScope:'workbook'})
+ expect(h.o.spreadsheet.referenceSettings).toHaveBeenCalledExactlyOnceWith({owner:'alice',sessionId:'s'},'查当前表格',undefined,false)
+ await expect(h.service.request({...query,sessionId:'s'})).resolves.toEqual({})
+ h.service.bind({sessionId:'s',mode:'research',active:true})
+ await expect(h.service.request({...query,sessionId:chat})).resolves.toEqual({})
+ h.service.dispose()
+})
