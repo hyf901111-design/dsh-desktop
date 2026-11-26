@@ -299,7 +299,7 @@ export class ScheduledTaskView {
       const pinApp = this.sidebarActions?.pinApp
       const full = this.sidebarFull()
       const pins = pinApp ? { add: pinApp, full } : undefined
-      const create = openFactory && {label:english?'Create app':'创建应用',customIcon:factoryPlusIcon,run:()=>openFactory('app-factory')}
+      const create = openFactory && {label:english?'Create new app':'创建新应用',customIcon:factoryPlusIcon,run:()=>openFactory('app-factory')}
       this.showMenu(more, available, pins, create)
       const opened=this.menu as HTMLElement|undefined
       if (opened) {
