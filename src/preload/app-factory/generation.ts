@@ -8,6 +8,7 @@ const phases = {
   reading: ['正在读取现有源码', 'Reading the existing source'],
   repository: ['正在读取项目仓库', 'Reading the repository'],
   importing: ['正在导入项目文件', 'Importing project files'],
+  building: ['正在构建本地应用', 'Building the local app'],
   writing: ['正在编写应用源码', 'Writing app source'],
   patching: ['正在编写修改片段', 'Writing source changes'],
   scripting: ['正在编写工具脚本', 'Writing the tool script'],
@@ -15,7 +16,7 @@ const phases = {
   observing: ['正在检查应用预览', 'Inspecting the app preview'],
   testing: ['正在验证预览交互', 'Checking preview controls']
 } as const
-const formats = {html:['HTML','HTML'], patch:['修改片段','Source change'], script:['工具脚本','Tool script']} as const
+const formats = {build:['构建输出','Build output'], html:['HTML','HTML'], patch:['修改片段','Source change'], script:['工具脚本','Tool script']} as const
 export type FactoryGenerationUpdate = {phase:keyof typeof phases; kind?:keyof typeof formats; source?:string}
 export type FactoryGenerationTurn = {update(update:FactoryGenerationUpdate):void; end():void}
 

@@ -170,6 +170,9 @@ import {
 import { ResearchCanvasStorage } from './state/research-canvas-storage'
 import { registerFactoryProjects } from './app-factory-projects'
 import { registerAppFactoryAssets } from './app-factory-assets'
+import { FACTORY_BUNDLE_SCHEME } from '../shared/app-factory-bundle'
+import { registerFactoryBundles } from './app-factory-bundles'
+import { registerFactoryDeployments } from './app-factory-deployment'
 import { registerNavigationShortcutPreferences } from './navigation-shortcut-preferences'
 import { initializeFirstLaunchAppearance, registerHomeThemePreferences } from './home-theme-preferences'
 import {PowerPreferenceStore, PowerSettingsController} from './power/controller'
@@ -213,7 +216,7 @@ import {
   researchCanvasExportFileOperations
 } from './state/research-canvas-export'
 
-protocol.registerSchemesAsPrivileged([{scheme:'odyssey-presentation',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true}}, {
+protocol.registerSchemesAsPrivileged([{scheme:FACTORY_BUNDLE_SCHEME, privileges:{standard:true, secure:true, supportFetchAPI:true, corsEnabled:true, stream:true}}, {scheme:'odyssey-presentation',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true}}, {
   scheme: RESEARCH_PREVIEW_SCHEME,
   privileges: {
     standard: true,
@@ -236,6 +239,7 @@ let accountService: AccountService | undefined
 let researchBoardsService: ResearchBoardsService | undefined
 let disposeResearchBoardsHandlers: (() => void) | undefined
 let mainWindow: BrowserWindow | undefined
+let factoryBundles: ReturnType<typeof registerFactoryBundles> | undefined
 let componentDataService: Awaited<ReturnType<typeof createComponentDataService>> | undefined
 let noteComponentDataService: Awaited<ReturnType<typeof createComponentDataService>> | undefined
 let integrationService: IntegrationService | undefined
@@ -704,6 +708,7 @@ function createWindow(): BrowserWindow {
   secureWindow(window, {
     openWebLink:url=>{void openClientLink(window,url).catch(()=>{})},
     youtubeAppId: app.isPackaged ? desktopChannel === 'notarized' ? 'com.evanarts.sherlock' : developmentBuild ? 'io.dsh.desktop.dev' : 'io.dsh.desktop' : undefined,
+    allowsFactoryBundleUrl: url => factoryBundles?.allowsNavigation(url) ?? false,
     allowsResearchFrameUrl: (url) => researchLinkFrameRegistry.allows(url),
     ownsResearchFrame: (frame) => researchLinkFrameRegistry.ownsFrame(frame),
     researchFrameUrl: (frame) => researchLinkFrameRegistry.authorizedFrameUrl(frame)
@@ -823,9 +828,12 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage): 
     const owner = navigationOwner()
     return owner === null ? null : createHash('sha256').update(owner).digest('hex')
   }
-  const pendingFactoryRelease = registerFactoryProjects(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
-  registerNavigationShortcutPreferences(ipcMain, () => mainWindow, app.getPath('userData'), navigationOwner, pendingFactoryRelease)
+  const factoryProjects = registerFactoryProjects(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
+  registerNavigationShortcutPreferences(ipcMain, () => mainWindow, app.getPath('userData'), navigationOwner, factoryProjects.pendingReleaseNumber)
   registerAppFactoryAssets(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
+  const bundleRoot = join(app.getPath('userData'), 'app-factory', 'bundles')
+  factoryBundles = registerFactoryBundles(ipcMain, protocol, () => mainWindow, bundleRoot, factoryProfile, factoryProjects.allowsBundle)
+  registerFactoryDeployments(ipcMain, () => mainWindow, factoryProfile, bundleRoot, bundledNodePath())
   ipcMain.removeHandler('harness:restart')
   ipcMain.handle('harness:restart', async (event) => {
     assertTrustedMainWindowEvent(event, mainWindow)

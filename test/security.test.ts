@@ -19,7 +19,7 @@ type NavigationEvent = {
   frame?: { url: string; parent?: { processId: number; routingId: number } | null }
 }
 
-function secureWindowFixture(allowsResearchFrameUrl: (url: string) => boolean = () => false, ownsResearchFrame?: (frame: any) => boolean, researchFrameUrl?: (frame: any) => string | null, youtubeAppId?: string,openWebLink?:(url:string)=>void) {
+function secureWindowFixture(allowsResearchFrameUrl: (url: string) => boolean = () => false, ownsResearchFrame?: (frame: any) => boolean, researchFrameUrl?: (frame: any) => string | null, youtubeAppId?: string,openWebLink?:(url:string)=>void,allowsFactoryBundleUrl?:(url:string)=>boolean) {
   const listeners = new Map<string, (event: NavigationEvent, url?: string) => void>()
   const permissionCheck = vi.fn()
   const permissionRequest = vi.fn()
@@ -37,7 +37,7 @@ function secureWindowFixture(allowsResearchFrameUrl: (url: string) => boolean = 
       setPermissionRequestHandler: permissionRequest
     }
   }
-  secureWindow({ webContents } as never, { allowsResearchFrameUrl, ownsResearchFrame, researchFrameUrl, youtubeAppId,openWebLink })
+  secureWindow({ webContents } as never, { allowsResearchFrameUrl, ownsResearchFrame, researchFrameUrl, youtubeAppId,openWebLink,allowsFactoryBundleUrl })
   return { listeners, mainFrame, webContents }
 }
 
@@ -152,6 +152,23 @@ describe('main-window navigation security', () => {
       expect(nested).toHaveBeenCalledOnce()
     }
     expect(shellOpenExternal).not.toHaveBeenCalled()
+  })
+
+  it('mounts a registered factory bundle from the main window and keeps its own links in that project',()=>{
+    const origin='odyssey-factory://app-one/', other='odyssey-factory://app-two/'
+    const allows=(url:string)=>url.startsWith(origin)||url.startsWith(other)
+    const {listeners,mainFrame}=secureWindowFixture(undefined,undefined,undefined,undefined,undefined,allows)
+    const navigate=listeners.get('will-frame-navigate')!
+    const child={url:origin+'index.html',parent:mainFrame,processId:2,routingId:8}
+    for(const [url,initiator,allowed] of [
+      [origin+'index.html',mainFrame,true], [origin+'info.html',child,true], [other+'index.html',child,false],
+      [mainFrame.url,child,false], ['https://example.com/',child,false],
+      [origin+'index.html',{...child,url:'https://example.com/'},false]
+    ] as const) {
+      const preventDefault=vi.fn()
+      navigate({url,frame:child,initiator,isMainFrame:false,preventDefault})
+      expect(preventDefault.mock.calls.length).toBe(allowed?0:1)
+    }
   })
 
   it('loads the packaged presentation editor as a direct child of its own shell', () => {

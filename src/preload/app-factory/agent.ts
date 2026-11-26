@@ -1,4 +1,6 @@
 import { getFactoryAttachments } from './attachments'
+import { serializeFactoryBundle } from '../../shared/app-factory-bundle'
+import type { FactoryDeployment } from './deployment'
 import type { FactoryBoardData } from './board'
 import { normalizeFactoryIcon } from './catalog'
 import type { AppFactoryAction, AppFactoryObservation } from './runtime'
@@ -11,6 +13,7 @@ export interface AppFactoryAgentOptions {
   getContext(): AppFactoryContext | undefined
   getBoard?(): FactoryBoardData | undefined
   onGeneration?(context:AppFactoryContext): FactoryGenerationTurn
+  deploy?(boardId:string, repository:string, revision:string|undefined, signal:AbortSignal, onProgress:(line:string)=>void): Promise<FactoryDeployment>
   onArtifact(boardId:string, artifact:AppFactoryArtifact): MaybePromise<void>
   onControl(boardId:string, action:AppFactoryAction): MaybePromise<unknown>
   observe?(boardId:string): MaybePromise<AppFactoryObservation | undefined>
@@ -85,6 +88,65 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
       const reader=stream=response.body.getReader()
       generation?.update({phase:'waiting'})
       const decoder=new TextDecoder()
+      const builds = new Map<string, AbortController>()
+      function confirmDraft() {
+        if (context.mode !== 'author' || !stillActive()) throw Error('当前应用画板已切换。')
+        if ((options.getContext()?.html ?? '') !== savedHtml) throw Error('应用草稿已被其他请求更新，请重新发送。')
+      }
+      async function handleRequest(requestId:string, args:Record<string,any>, key:string) {
+        let result:unknown, error:string|undefined
+        try {
+          if (!stillActive()) throw Error('当前应用画板已切换。')
+          if (args.op === 'deploy') {
+            confirmDraft()
+            if (!options.deploy) throw Error('当前客户端不支持构建项目。')
+            const controller = new win.AbortController()
+            builds.set(requestId,controller)
+            const stop = () => controller.abort()
+            abort.signal.addEventListener('abort',stop,{once:true})
+            let log = ''
+            let built:FactoryDeployment
+            try {
+              built = await options.deploy(context.id,args.repository,args.revision,controller.signal,line=>{
+                if (!stillActive() || controller.signal.aborted) return
+                log = (log + line + '\n').slice(-4200)
+                generation?.update({phase:'building',kind:'build',source:log})
+              })
+              controller.signal.throwIfAborted()
+            } finally {
+              abort.signal.removeEventListener('abort',stop)
+              builds.delete(requestId)
+            }
+            confirmDraft()
+            const html = serializeFactoryBundle({repo:built.repository,commit:built.commit,entry:built.entry})
+            generation?.update({phase:'saving'})
+            await options.onArtifact(context.id,{html,title:built.title})
+            savedHtml = html
+            // The immutable build stays in the draft if its real document fails to open.
+            const observation = await options.observe?.(context.id)
+            if (!observation) throw Error('构建已保存，应用预览尚未打开。')
+            result = {...built,html,deployed:true,previewLoaded:true}
+          } else if (args.op==='save') {
+            confirmDraft()
+            if (typeof args.html!=='string') throw Error('生成的应用内容无效。')
+            generation?.update(receivedSource ? {phase:'saving'} : {phase:'saving',kind:'html',source:args.html})
+            await options.onArtifact(context.id,{html:args.html,...(typeof args.title==='string' && {title:args.title.slice(0,128)}),...safeIcon(doc,args.iconSvg)})
+            savedHtml=args.html
+            result={saved:true}
+          } else if (args.op==='observe') {
+            result=await options.observe?.(context.id)
+            if (!result) throw Error('应用预览尚未就绪。')
+          } else {
+            if (!['click','input','select'].includes(args.op)) throw Error('未知的应用操作。')
+            const observation=await options.onControl(context.id,{kind:args.op,ref:args.ref,value:args.value})
+            result=observation??await options.observe?.(context.id)??{applied:true}
+          }
+        } catch(e) {error=e instanceof Error?e.message:'应用操作未完成。'}
+        if (abort.signal.aborted) return
+        const ack=await win.fetch(endpoint,{method:'POST',signal:abort.signal,headers:{'content-type':'application/json'},
+          body:JSON.stringify({op:'ack',id,key,requestId,result,error})})
+        if (!ack.ok && ack.status!==409) throw Error('应用操作回执传输失败。')
+      }
       async function receive() {
         let buffer='',key=''
         while (!abort.signal.aborted) {
@@ -96,36 +158,17 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
             const message=JSON.parse(buffer.slice(0,end))
             buffer=buffer.slice(end+1)
             if (message.ready) key=message.key
+            else if (message.cancelRequest) builds.get(message.cancelRequest)?.abort()
             else if (message.progress) {
               if (!stillActive()) return
               const update=message.progress
               if (update.source && ['html','patch'].includes(update.kind)) receivedSource=true
               generation?.update(update)
-            }
-            else {
-              const {requestId,args}=message
-              let result:unknown,error:string|undefined
-              try {
-                if (!stillActive()) throw Error('当前应用画板已切换。')
-                if (args.op==='save') {
-                  if (context.mode!=='author' || typeof args.html!=='string') throw Error('该应用未处于编辑模式。')
-                  if ((options.getContext()?.html??'')!==savedHtml) throw Error('应用草稿已被其他请求更新，请重新发送。')
-                  generation?.update(receivedSource ? {phase:'saving'} : {phase:'saving',kind:'html',source:args.html})
-                  await options.onArtifact(context.id,{html:args.html,...(typeof args.title==='string' && {title:args.title.slice(0,128)}),...safeIcon(doc,args.iconSvg)})
-                  savedHtml=args.html
-                  result={saved:true}
-                } else if (args.op==='observe') {
-                  result=await options.observe?.(context.id)
-                  if (!result) throw Error('应用预览尚未就绪。')
-                } else {
-                  if (!['click','input','select'].includes(args.op)) throw Error('未知的应用操作。')
-                  const observation=await options.onControl(context.id,{kind:args.op,ref:args.ref,value:args.value})
-                  result=observation??await options.observe?.(context.id)??{applied:true}
-                }
-              } catch(e) {error=e instanceof Error?e.message:'应用操作未完成。'}
-              const ack=await win.fetch(endpoint,{method:'POST',signal:abort.signal,headers:{'content-type':'application/json'},
-                body:JSON.stringify({op:'ack',id,key,requestId,result,error})})
-              if (!ack.ok && ack.status!==409) throw Error('应用操作回执传输失败。')
+            } else {
+              const task = handleRequest(message.requestId,message.args,key)
+              // A build may outlive several reads. Continue reading to receive a stop or closed turn immediately.
+              if (message.args.op === 'deploy') void task.catch(()=>abort.abort())
+              else await task
             }
             end=buffer.indexOf('\n')
           }

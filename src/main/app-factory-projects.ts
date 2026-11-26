@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { IpcMain } from 'electron'
 import type { ProjectDraft, ProjectVersion } from '../shared/app-factory-projects'
 import { applyAppFactoryStorageChange, type AppFactoryStorageChange } from '../shared/app-factory-storage'
+import { serializeFactoryBundle, type FactoryBundleRequest } from '../shared/app-factory-bundle'
 import { isFactoryAppId } from '../shared/navigation-shortcuts'
 import { registerTrustedMainWindowHandler, type TrustedWindow } from './ipc-trust'
 
@@ -144,6 +145,13 @@ export class FactoryProjectStore {
       return revision
     }catch(error){db.exec('ROLLBACK');throw error}
   }
+  allowsBundle({owner, projectId, scope, ref}: FactoryBundleRequest) {
+    const marker = serializeFactoryBundle(ref)
+    const sql = scope === 'draft'
+      ? "SELECT 1 FROM projects WHERE owner=? AND id=? AND json_extract(payload,'$.html')=?"
+      : "SELECT 1 FROM versions WHERE owner=? AND id=? AND json_extract(payload,'$.releaseNumber') IS NOT NULL AND json_extract(payload,'$.html')=? LIMIT 1"
+    return !!this.database.prepare(sql).get(owner, projectId, marker)
+  }
   close(){this.database.close()}
 }
 export function registerFactoryProjects(ipc:IpcMain,getWindow:()=>TrustedWindow|undefined,userData:string,getProfile:()=>string|null) {
@@ -153,5 +161,8 @@ export function registerFactoryProjects(ipc:IpcMain,getWindow:()=>TrustedWindow|
     if(!owner || owner!==getProfile())throw Error('当前账户已切换，请重新打开项目。')
     return projects().request(method,owner,id,value,catalogReleaseId)
   })
-  return (owner:string,id:string,versionId:string) => projects().pendingReleaseNumber(owner,id,versionId)
+  return {
+    pendingReleaseNumber: (owner:string,id:string,versionId:string) => projects().pendingReleaseNumber(owner,id,versionId),
+    allowsBundle: (request:FactoryBundleRequest) => request.owner === getProfile() && projects().allowsBundle(request)
+  }
 }

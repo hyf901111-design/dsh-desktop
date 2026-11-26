@@ -136,6 +136,26 @@ it('imports the allowed GitHub project with its own styles and dependencies and 
    await expect(importStaticApp(args,repositories,abort(),request)).rejects.toThrow('预先打包')
  } finally {fetch.mockRestore();factory.dispose()}
 })
+it('builds the repository named in the user message, preserves the host receipt, and refuses a stand-in page', async()=>{
+ const factory=setup()
+ const repository='Example/Folio', commit='0123456789abcdef0123456789abcdef01234567'
+ const context={...enter().context,description:'参考资料 https://github.com/Another/Other'}
+ const html='<!--immutable bundle from the desktop-->'
+ try {
+   const {exec,request}=await openTurn(factory,enter({prompt:'部署 https://github.com/Example/Folio 到客户端',context}),args=>{
+     expect(args).toEqual({op:'deploy',repository,revision:'v2'})
+     return {repository,commit,html,entry:'index.html',deployed:true,previewLoaded:true,files:17,bytes:8192}
+   })
+   expect(request.system).toContain('直接调用 deploy')
+   await expect(factory.tool.execute({op:'deploy',repository:'Another/Other'},exec)).rejects.toThrow('当前消息')
+   await expect(factory.tool.execute({op:'deploy',repository,revision:'无效 版本'},exec)).rejects.toThrow('版本')
+   await expect(factory.tool.execute({op:'save',html:'<!doctype html><p>项目详情和外部网页链接</p>'},exec)).rejects.toThrow('部署原仓库')
+   const result=await factory.tool.execute({op:'deploy',repository:'example/folio',revision:'v2'},exec)
+   expect(result).toEqual({repository,commit,entry:'index.html',deployed:true,previewLoaded:true,files:17,bytes:8192})
+   expect((await factory.tool.execute({op:'read_source'},exec)).source).toBe(html)
+ } finally {factory.dispose()}
+})
+
 it('uses the configured model and returns its actual icon output',async()=>{
  const svg='<svg xmlns="http://www.w3.org/2000/svg"><circle cx="12" cy="12" r="8"/></svg>'
  async function* model(input){

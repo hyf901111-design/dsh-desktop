@@ -2,7 +2,7 @@ import { parseStreamingJson } from '@earendil-works/pi-ai'
 
 const operationPhase = {
   save: 'writing', patch: 'patching', read_source: 'reading', repository: 'repository',
-  import: 'importing', observe: 'observing', click: 'testing', input: 'testing', select: 'testing'
+  import: 'importing', deploy: 'building', observe: 'observing', click: 'testing', input: 'testing', select: 'testing'
 }
 
 // Only project the incoming tool argument that is actually source. In particular,

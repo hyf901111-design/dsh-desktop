@@ -7,6 +7,7 @@ import { isFactoryAppId } from '../../shared/navigation-shortcuts'
 import { factoryProjects as projects, type ProjectDraft, type ProjectVersion } from './projects'
 import { defaultFactoryIcon, showFactoryManagement, showFactoryPublish } from './publish-dialog'
 import { mountAppFactoryPreview } from './runtime'
+import { deployFactoryRepository, openFactoryBundle } from './deployment'
 import { mountFactoryEditorTabs, type FactoryEditorView } from './editor-tabs'
 import { mountFactoryGeneration } from './generation'
 import generationStyles from './generation.css?raw'
@@ -149,7 +150,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       preview=mountAppFactoryPreview(pane,p.html,{initial,apply:change=>{
         const write=storageQueue.then(()=>projects.updateData(p.owner,p.id,scope,change))
         storageQueue=write.catch(e=>{if(current(p))report(e)})
-      }})
+      }},{owner:p.owner,projectId:p.id,scope,open:openFactoryBundle})
     })
     return pendingPreview
   }
@@ -531,6 +532,10 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         description:view==='run'?project.description:[project.description,describeFactoryBoard(project.board)].filter(Boolean).join('\n')}
     },
     getBoard:()=>active() && view!=='run'?project?.board:undefined,
+    deploy:(id,repository,revision,signal,onProgress)=>{
+      if (!project || project.id!==id || !current(project) || view==='run') throw Error('请重新打开要部署的应用草稿。')
+      return deployFactoryRepository(project.owner,id,repository,revision,signal,onProgress)
+    },
     onArtifact:async(id,artifact)=>{
       const p=project
       if(!p||p.id!==id||!current(p)||view==='run')throw Error('项目已切换。')

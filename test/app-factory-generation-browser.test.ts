@@ -41,7 +41,23 @@ beforeAll(async()=>{
     document.querySelector('#stop').onclick=()=>send('/native/stop',{id:state.current})
   `},bundle:true,format:'iife',write:false,loader:{'.css':'text','.svg':'dataurl'},plugins:[{name:'project-storage',setup(ctx){
     ctx.onResolve({filter:/^electron$/},()=>({path:'ipc',namespace:'fixture'}))
-    ctx.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export const ipcRenderer={invoke:(_channel,...args)=>window.projectRequest(...args)}'}))
+    ctx.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:`
+      const progress=new Set(),builds=new Map();
+      export const ipcRenderer={
+        on:(_name,fn)=>progress.add(fn),removeListener:(_name,fn)=>progress.delete(fn),
+        async invoke(channel,...args){
+          if(channel==='app-factory:deploy'){
+            const {jobId}=args[0];
+            for(const fn of progress)fn({},jobId,'正在安装仓库锁定的依赖');
+            return new Promise((_resolve,reject)=>builds.set(jobId,reject));
+          }
+          if(channel==='app-factory:deploy-cancel'){
+            const jobId=args[0];window.cancelledBuilds=(window.cancelledBuilds||0)+1;
+            builds.get(jobId)?.(Error('项目部署已停止。'));builds.delete(jobId);return;
+          }
+          return window.projectRequest(...args);
+        }
+      }`}))
   }}]})
   script=result.outputFiles[0]!.text
   browser=await pw.chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH})
@@ -223,6 +239,27 @@ it('releases a prototype on stop, prompt discard, error, session switch and work
     expect(errors).toEqual([])
   } finally {await close()}
 },20000)
+
+it('streams the native build log and stops the pending build when its chat turn ends',async()=>{
+  const {page,start,close,errors}=await fixture()
+  try{
+    const turn=await start('请部署 https://github.com/Example/Folio')
+    const outcome=turn.execute({op:'deploy',repository:'Example/Folio'}).then(()=>true,()=>false)
+    const layer=page.locator('.af-generation')
+    await layer.getByText('正在构建本地应用').waitFor()
+    await expect.poll(()=>layer.locator('code').textContent()).toContain('正在安装仓库锁定的依赖')
+    await page.getByRole('button',{name:'停止生成'}).click()
+    await layer.waitFor({state:'detached'})
+    await expect.poll(()=>page.evaluate(()=>(window as any).cancelledBuilds)).toBe(1)
+    expect(await outcome).toBe(false)
+    expect(await page.locator('iframe').count()).toBe(0)
+    const next=await start('重新生成一个小游戏')
+    await layer.getByText('正在请求模型').waitFor()
+    next.end()
+    await layer.waitFor({state:'detached'})
+    expect(errors).toEqual([])
+  }finally{await close()}
+},15000)
 
 it('locks while connecting, releases on a rejected admission and accepts a fresh request after returning to the same session',async()=>{
   const {page,start,close,errors}=await fixture()

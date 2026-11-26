@@ -1,10 +1,11 @@
 import { shell, type BrowserWindow, type WebFrameMain } from 'electron'
+import { FACTORY_BUNDLE_SCHEME } from '../shared/app-factory-bundle'
 import { canGrantWindowPermission, isTrustedAppUrl } from './security-policy'
 import { youtubeSignInUrl } from '../../packages/dsh-research-task-runtime/youtube-template-contract.js'
 
 export function secureWindow(
   window: BrowserWindow,
-  options: { openWebLink?(url:string):void; allowsResearchFrameUrl?(url: string): boolean; ownsResearchFrame?(frame: WebFrameMain | null | undefined): boolean; researchFrameUrl?(frame: WebFrameMain | null | undefined): string | null; youtubeAppId?: string } = {}
+  options: { allowsFactoryBundleUrl?(url:string):boolean; openWebLink?(url:string):void; allowsResearchFrameUrl?(url: string): boolean; ownsResearchFrame?(frame: WebFrameMain | null | undefined): boolean; researchFrameUrl?(frame: WebFrameMain | null | undefined): string | null; youtubeAppId?: string } = {}
 ): void {
   const openWebLink=(url:string)=>{if(options.openWebLink)options.openWebLink(url);else void shell.openExternal(url)}
   // Desktop embeds identify the installed application, not the loopback shell.
@@ -69,6 +70,20 @@ export function secureWindow(
       }
       return
     }
+    const mainFrame = window.webContents.mainFrame
+    const initiatorUrl = event.initiator?.url ?? ''
+    const bundleTarget = options.allowsFactoryBundleUrl?.(event.url)
+    const bundleScheme = FACTORY_BUNDLE_SCHEME + ':'
+    if (bundleTarget || initiatorUrl.startsWith(bundleScheme) || event.frame?.url?.startsWith(bundleScheme)) {
+      // Only the shell may mount a project. A project frame may follow its own local links.
+      if (bundleTarget && sameFrame(event.frame?.parent, mainFrame)) {
+        if (sameFrame(event.initiator, mainFrame)) return
+        if (event.frame && sameFrame(event.initiator, event.frame) && options.allowsFactoryBundleUrl?.(initiatorUrl) &&
+            new URL(initiatorUrl).host === new URL(event.url).host) return
+      }
+      event.preventDefault()
+      return
+    }
     if (options.ownsResearchFrame?.(event.frame)) {
       const browserSignIn = youtubeBrowserSignIn(event.url, options.researchFrameUrl?.(event.frame))
       if (browserSignIn) { event.preventDefault(); openWebLink(browserSignIn); return }
@@ -80,7 +95,6 @@ export function secureWindow(
     // Sidebar documents are direct child frames created by the trusted shell.
     // Keep this separate from document-initiated navigation: an embedded page
     // must not inherit the shell's access to local document routes.
-    const mainFrame = window.webContents.mainFrame
     if (sameFrame(event.initiator, mainFrame) && sameFrame(event.frame?.parent, mainFrame) &&
       (isSidebarPreviewUrl(event.url, mainFrame.url) || isPresentationEditorUrl(event.url, mainFrame.url))) return
     try {

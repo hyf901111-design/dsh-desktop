@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { FactoryProjectStore } from '../src/main/app-factory-projects'
+import { serializeFactoryBundle } from '../src/shared/app-factory-bundle'
 
 it('counts only cataloged releases and recovers an interrupted acknowledgement after restart', () => {
   const dir = mkdtempSync(join(tmpdir(), 'factory-release-'))
@@ -36,4 +37,26 @@ it('counts only cataloged releases and recovers an interrupted acknowledgement a
     expect(store.request('versions',owner,id)).toMatchObject([{versionId:second,releaseNumber:2},{versionId:first,releaseNumber:1}])
     expect(store.request('load',owner,id)).toMatchObject({name:project.name,description:project.description,icon:project.icon})
   } finally { store.close(); rmSync(dir,{recursive:true,force:true}) }
+})
+
+it('opens only the bundle saved to this draft or a confirmed release of this app',()=>{
+  const dir=mkdtempSync(join(tmpdir(),'factory-bundle-project-'))
+  const store=new FactoryProjectStore(dir)
+  const owner='author',projectId='factory-app-'+randomUUID(),versionId=randomUUID()
+  const ref={repo:'example/folio',commit:'a'.repeat(40),entry:'index.html'}
+  const request={owner,projectId,ref,scope:'draft' as const,nonce:'nonce',theme:'light' as const}
+  const project={id:projectId,owner,name:'作品集',icon:'cube',description:'',html:serializeFactoryBundle(ref),updatedAt:10,board:{items:[],viewport:{x:0,y:0,zoom:1}}}
+  try{
+    expect(store.allowsBundle(request)).toBe(false)
+    store.request('save',owner,projectId,{project,expected:0,snapshot:{versionId,label:'发布作品集',createdAt:10,publish:'pending',details:project}})
+    expect(store.allowsBundle(request)).toBe(true)
+    expect(store.allowsBundle({...request,owner:'another-account'})).toBe(false)
+    expect(store.allowsBundle({...request,projectId:'factory-app-'+randomUUID()})).toBe(false)
+    expect(store.allowsBundle({...request,scope:'published'})).toBe(false)
+    store.request('confirmRelease',owner,projectId,versionId)
+    store.request('save',owner,projectId,{expected:1,project:{...project,html:'<main>草稿</main>'}})
+    expect(store.allowsBundle(request)).toBe(false)
+    expect(store.allowsBundle({...request,scope:'published'})).toBe(true)
+    expect(store.allowsBundle({...request,scope:'published',ref:{...ref,commit:'b'.repeat(40)}})).toBe(false)
+  }finally{store.close();rmSync(dir,{recursive:true,force:true})}
 })
