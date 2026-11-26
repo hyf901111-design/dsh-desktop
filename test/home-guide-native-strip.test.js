@@ -29,6 +29,15 @@ it('exposes a strict inverse that leaves an unpatched native source unchanged',(
  expect(guide.stripHomeGuideNative('function ConversationRoot() {}')).toBe('function ConversationRoot() {}')
  expect(()=>guide.stripHomeGuideNative('const x = HomeGuideNativeFinancialContext;')).toThrow(/partial|drift/i)
 })
+it('retains navigation observers and selectors for the rendered session across a reinstall',()=>{
+ const navigation = `observer.observe(root, {attributeFilter: ["data-home-guide-view-session", "data-home-guide-board-only"]});
+root.closest('[data-home-guide-board-only="true"]');`
+ const patched = guide.patchHomeGuideNative(withoutPresentation(installed)) + '\n' + navigation
+ const native = guide.stripHomeGuideNative(patched)
+ expect(native).toContain(navigation)
+ expect(guide.stripHomeGuideNative(native)).toBe(native)
+ expect(guide.patchHomeGuideNative(native)).toBe(patched)
+})
 it('restores the exact native source before earlier patches refresh and is a no-op without its own patch',()=>{
  const board=guide.patchHomeGuideNative(withoutPresentation(installed))
  const native=guide.stripHomeGuideNative(board)
@@ -88,7 +97,8 @@ it('supports repeated strip, original subagent/grid refresh and tutorial reapply
   expect(source.split('/* odyssey:home-guide-presentation:start:v1 */')).toHaveLength(2)
   expect(source.split('const homeGuideProvider = react.useContext(HomeGuideNativeFinancialContext);')).toHaveLength(4)
   expect(source).toContain('const bridge=homeGuideProvider??window.dshDesktop?.financialWidget;')
-  expect(source).toContain("await (homeGuideProvider??window.dshDesktop?.financialWidget)?.request({action:'search',query:text.trim(),...(variant==='quote'?{includeCrypto:true}:{})})")
+  expect(source).toContain("const includeCrypto=arguments[0].includeCrypto??(variant==='quote')")
+  expect(source).toContain("await (homeGuideProvider??window.dshDesktop?.financialWidget)?.request({action:'search',query:text.trim(),...(includeCrypto?{includeCrypto:true}:{})})")
  }
 },30000)
 
@@ -106,7 +116,7 @@ it('strips and reapplies the native owner bridge beside a real managed preview g
 it('publishes the actual resident render session and dedicated membership, upgrades older SDKs and strictly strips its owned marker',()=>{
  const current=guide.patchHomeGuideNative(withoutPresentation(installed)),marker='/* odyssey:home-guide-render-owner:v1 */\n                "data-home-guide-view-session": sessionId, "data-home-guide-board-only": boardOnly || void 0,'
  expect(current.split(marker)).toHaveLength(2);expect(current.indexOf(marker)).toBeGreaterThan(current.indexOf('function HomeGuideNativeOriginalConversationRoot('));expect(current.slice(current.indexOf(marker)+marker.length,current.indexOf(marker)+marker.length+200)).toContain('"data-odyssey-page": research ? "research"')
- const native=guide.stripHomeGuideNative(current);expect(native).not.toContain('data-home-guide-view-session');expect(native).not.toContain('data-home-guide-board-only');expect(guide.patchHomeGuideNative(current.replace('\n'+marker,''))).toBe(current)
+ const native=guide.stripHomeGuideNative(current);expect(native).not.toMatch(/["']data-home-guide-(?:view-session|board-only)["']\s*:/);expect(guide.patchHomeGuideNative(current.replace('\n'+marker,''))).toBe(current)
  for(const broken of [current.replace('"data-home-guide-view-session": sessionId','"data-home-guide-view-session": otherSession'),current.replace(marker,marker+'\n'+marker),current.replace('/* odyssey:home-guide-render-owner:v1 */','')])expect(()=>guide.stripHomeGuideNative(broken)).toThrow(/anchor|partial|drift/i)
  new Script(current);new Script(native)
 })
@@ -115,7 +125,7 @@ it('preserves the strict shell rebuild anchor and migrates the previous render-o
  // Normalize the currently owned shell CSS before comparing complete SDK
  // bytes: an installed SDK can legitimately contain an older style payload.
  const current=patchFigmaFinalConversation(guide.patchHomeGuideNative(withoutPresentation(installed))),marker='/* odyssey:home-guide-render-owner:v1 */\n                "data-home-guide-view-session": sessionId, "data-home-guide-board-only": boardOnly || void 0,',page='"data-odyssey-page": research ? "research" : hero ? "home" : "conversation",'
- expect(current).toContain('body .lXshSW_root:has([data-task-continuation])')
+ expect(current).toContain('--odyssey-workspace:')
  expect(current).toContain('"data-phase": phase,\n\t\t\t\t'+page+'\n\t\t\t\tonClickCapture:');expect(patchFigmaFinalConversation(current)).toBe(current);expect(guide.patchHomeGuideNative(patchFigmaFinalConversation(current))).toBe(current)
  const previous=current.replace('\n'+marker,'').replace(page,page+'\n'+marker)
  expect(()=>patchFigmaFinalConversation(previous)).toThrow(/anchor drifted/);expect(guide.patchHomeGuideNative(previous)).toBe(current);expect(guide.stripHomeGuideNative(previous)).toBe(guide.stripHomeGuideNative(current));expect(patchFigmaFinalConversation(guide.patchHomeGuideNative(previous))).toBe(current)

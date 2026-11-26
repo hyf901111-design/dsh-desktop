@@ -1,12 +1,13 @@
 import {readFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {expect,it} from 'vitest'
+import {stripConversationGridOverlays} from './fixtures/strip-conversation-transient-ui.mjs'
 const require=createRequire(import.meta.url)
 const connectionCalls=['(FinancialConnections,{rootRef,workspace,sessionId,snapshot,readOnly:sharedReadOnly})',"(FinancialConnections,{rootRef,workspace,sessionId,snapshot,readOnly:sharedReadOnly,surface:'research'})"]
 function residentConnection(source){const matches=connectionCalls.filter(call=>source.includes(call));expect(matches).toHaveLength(1);expect(source.split(matches[0])).toHaveLength(2);return matches[0]}
 function resident(){
  let source=readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
- source=require('./fixtures/strip-conversation-transient-ui.mjs').stripConversationGridOverlays(source)
+ source=stripConversationGridOverlays(source)
  for(const[file,strip]of [['home-guide-presentation-native','stripHomeGuidePresentationNative'],['home-guide-native','stripHomeGuideNative']])source=require('../scripts/lib/'+file+'.mjs')[strip](source)
  return require('../scripts/lib/research-grid-workbench.mjs').restoreResearchGridWorkbench(source)
 }

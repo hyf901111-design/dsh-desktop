@@ -17,7 +17,8 @@ const RESIDENT_V4 = '/* odyssey:home-guide-resident-isolation:v4 */'
 const RESIDENT = '/* odyssey:home-guide-resident-isolation:v5 */'
 const PERSISTENT = '/* odyssey:home-guide-persistent-board:v1 */'
 const CANVAS = '/* odyssey:home-guide-shared-workspace-canvas:v1 */'
-const RENDER_OWNER = '/* odyssey:home-guide-render-owner:v1 */\n                "data-home-guide-view-session": sessionId, "data-home-guide-board-only": boardOnly || void 0,'
+const RENDER_OWNER_MARKER = '/* odyssey:home-guide-render-owner:v1 */'
+const RENDER_OWNER = RENDER_OWNER_MARKER + '\n                "data-home-guide-view-session": sessionId, "data-home-guide-board-only": boardOnly || void 0,'
 const COMPLETE_DRAFT = '/* odyssey:home-guide-complete-draft:v1 */\nuseHomeGuideNativeCompleteDraft(rootRef,sessionId,workspace,canvasToolRef,selectCanvasTool);'
 const SELECT_TOOL = '\n      const selectCanvasTool=tool=>{canvasToolRef.current=tool;setCanvasTool(tool);};'
 
@@ -902,9 +903,12 @@ function residentChanges(legacy = false, priorV2 = false, priorV3 = false, prior
 
 /** Restore the native anchors before older source patches run again. */
 export function stripHomeGuideNative(source) {
-  const owned = [START, END, RESIDENT, RESIDENT_V1, RESIDENT_V2, RESIDENT_V3, RESIDENT_V4, PERSISTENT, CANVAS, RENDER_OWNER, 'data-home-guide-view-session', 'data-home-guide-board-only', 'HomeGuideNativeOriginalResearchCanvas', 'HomeGuideNativeOriginalFinancialWidget', 'HomeGuideNativeOriginalFinancialLibrary', 'useHomeGuideNativeResearchActivation', 'HomeGuideNativeOriginalConversationRoot', 'NativeHomeGuidePortal', 'NativeHomeNotesGuidePortal', 'homeGuideNativeSmartPath', 'homeGuideNativeSmartPrompt', 'HomeGuideNativeFinancialContext', 'homeGuideNativeSharedResource', 'homeGuideProvider', 'homeGuideResident', 'useHomeGuideNativeResident', 'odyssey:home-guide-complete-draft', 'useHomeGuideNativeCompleteDraft','function homeGuideNativePreviewOwner(','function subscribeHomeGuideNativePreviewOwner(','createHomeGuideNativeOwnedResource','homeGuideNativePreviewOwnerListeners']
+  const owned = [START, END, RESIDENT, RESIDENT_V1, RESIDENT_V2, RESIDENT_V3, RESIDENT_V4, PERSISTENT, CANVAS, RENDER_OWNER_MARKER, 'HomeGuideNativeOriginalResearchCanvas', 'HomeGuideNativeOriginalFinancialWidget', 'HomeGuideNativeOriginalFinancialLibrary', 'useHomeGuideNativeResearchActivation', 'HomeGuideNativeOriginalConversationRoot', 'NativeHomeGuidePortal', 'NativeHomeNotesGuidePortal', 'homeGuideNativeSmartPath', 'homeGuideNativeSmartPrompt', 'HomeGuideNativeFinancialContext', 'homeGuideNativeSharedResource', 'homeGuideProvider', 'homeGuideResident', 'useHomeGuideNativeResident', 'odyssey:home-guide-complete-draft', 'useHomeGuideNativeCompleteDraft','function homeGuideNativePreviewOwner(','function subscribeHomeGuideNativePreviewOwner(','createHomeGuideNativeOwnedResource','homeGuideNativePreviewOwnerListeners']
+  // Navigation can observe these attributes after the render patch is removed.
+  const hasOwnedCode = () => owned.some(token => source.includes(token)) ||
+    /["']data-home-guide-(?:view-session|board-only)["']\s*:/.test(source)
   if (!source.includes(START)) {
-    if (owned.some(token => source.includes(token))) throw Error('Home guide native partial patch drifted')
+    if (hasOwnedCode()) throw Error('Home guide native partial patch drifted')
     return source
   }
   if (source.split(START).length !== 2 || source.split(END).length !== 2) throw Error('Home guide native runtime anchor drifted')
@@ -949,7 +953,7 @@ export function stripHomeGuideNative(source) {
     if (matches.some(item=>item.count>1) || matches.reduce((sum,item)=>sum+item.count,0)!==1) throw Error('Home guide native inverse anchor drifted')
     source = replaceOne(source, matches.find(item=>item.count===1).value, native)
   }
-  if (owned.some(token => source.includes(token))) throw Error('Home guide native partial references remain after strip')
+  if (hasOwnedCode()) throw Error('Home guide native partial references remain after strip')
   return source
 }
 
