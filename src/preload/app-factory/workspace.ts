@@ -41,7 +41,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   let queue: Promise<void> = Promise.resolve()
   let storageQueue: Promise<void> = Promise.resolve()
   let pendingPreview: Promise<void> = Promise.resolve()
-  let clearBoard: (() => void) | undefined
+  let clearBoard: ReturnType<typeof mountFactoryBoard> | undefined
   let preview: ReturnType<typeof mountAppFactoryPreview> | undefined
   let dismiss: (() => void) | undefined
   const active = () => getFactoryProfile() === profile && !!profile && host.current()?.surface === 'app-factory'
@@ -193,9 +193,12 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     let opening=false
     mountFactoryEditorTabs(tabs,content,next,!!p.html,(mode,pane)=>{
       view=mode
+      if(mode==='preview')clearBoard?.finishPen()
       if(mode==='board' && !clearBoard) {
         clearBoard=mountFactoryBoard(pane,p.board,board=>{
-          if(!current(p))return
+          // The host changes surfaces before disposing the old board. Its final
+          // visible stroke still belongs to this draft and account.
+          if(project!==p || getFactoryProfile()!==p.owner)return
           p.board=board
           void persist(p).catch(e=>{if(current(p))report(e)})
         },{filePath,readDocument:readFactoryDocument})
@@ -525,6 +528,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     onArtifact:async(id,artifact)=>{
       const p=project
       if(!p||p.id!==id||!current(p)||view==='run')throw Error('项目已切换。')
+      clearBoard?.finishPen()
       const updated={...p, html:artifact.html, name:artifact.title?.trim() || p.name}
       if(artifact.iconSvg)updated.icon=normalizeFactoryIcon('data:image/svg+xml,'+encodeURIComponent(artifact.iconSvg))||p.icon
       const previous={html:p.html,name:p.name,icon:p.icon}
@@ -562,6 +566,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         change('board',p);await persist(p)
         if(!current(p))throw Error('当前项目已切换。')
       }
+      clearBoard?.finishPen()
       return agent.prepare(sessionId,prompt)
     },
     cancel:agent.cancel,

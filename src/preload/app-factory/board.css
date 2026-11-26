@@ -212,10 +212,43 @@
 .af-board-caption { flex: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .af-board-menu {
   -webkit-app-region: no-drag;
-  position: absolute; z-index: 5; top: 39px; left: 8px; min-width: 154px; padding: 4px; border: 1px solid var(--af-board-line);
-  border-radius: 8px; background: var(--af-board-panel); box-shadow: 0 6px 20px #0004;
+  position: absolute;
+  z-index: 5;
+  width: 208px;
+  padding: 5px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--odyssey-menu-border, var(--af-board-line));
+  border-radius: 9px;
+  background: var(--odyssey-menu, var(--af-board-panel));
+  color: var(--odyssey-text, var(--af-board-ink));
+  box-shadow: var(--odyssey-menu-shadow, 0 8px 24px -4px #0005);
+  backdrop-filter: var(--odyssey-menu-blur, none);
 }
-.af-board-menu .af-board-button { display: flex; width: 100%; justify-content: flex-start; padding: 0 9px; }
+.af-board-menu > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 5px;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.af-board-menu > button:enabled:is(:hover,:focus-visible) {
+  outline: none;
+  background: var(--odyssey-menu-row, var(--af-board-hover));
+}
+.af-board-menu > button:disabled { opacity: .43; cursor: default; }
+.af-board-menu > button[data-action=delete] { color: var(--af-danger, light-dark(#ae323c,#f17c82)); }
+.af-board-menu kbd { margin-inline-start: auto; color: var(--af-board-muted); font-family: inherit; font-size: 11px; }
+.af-board-menu > [role=separator] { height: 1px; background: var(--odyssey-menu-border,var(--af-board-line)); margin: 4px 5px; }
 .af-board-notice { position: absolute; z-index: 6; bottom: 18px; left: 50%; transform: translateX(-50%); max-width: 80%; border-radius: 6px; padding: 7px 12px; background: var(--af-board-raised); }
 .af-board-preview { width: min(720px,80vw); max-height: 82vh; margin: auto; padding: 0; border: 1px solid var(--af-board-line); border-radius: 12px; background: var(--af-board-panel); color: var(--af-board-ink); }
 .af-board-preview::backdrop { background: #0008; }

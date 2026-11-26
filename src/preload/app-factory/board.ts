@@ -1,4 +1,5 @@
 import styles from './board.css?raw'
+import { mountBoardMenu } from './board-menu'
 import type { FactoryAssetStorage } from '../../shared/app-factory-assets'
 import { boardMarqueeBounds, boardSelectionMode, itemsInBoardMarquee, selectBoardItems, type SelectionMode } from './board-selection'
 import { marqueeScreenStyle } from '../../shared/canvas-marquee.mjs'
@@ -167,7 +168,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   onChange: (data: FactoryBoardData) => void, options: {
     filePath?: (file: File) => string
     readDocument?: (blob: Blob, name: string, limit: number) => Promise<{ text: string; truncated: boolean }>
-  } = {}): () => void {
+  } = {}) {
   const doc = host.ownerDocument
   const win = doc.defaultView!
   if (!doc.getElementById('ew-app-factory-board-css')) {
@@ -186,6 +187,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   bar.setAttribute('role', 'toolbar')
   bar.setAttribute('aria-label', '原型画板工具')
   const stage = el('div', 'af-board-stage')
+  stage.dataset.factoryBoardContext = ''
   stage.setAttribute('role', 'region')
   stage.setAttribute('aria-label', '原型画板')
   stage.tabIndex = 0
@@ -193,15 +195,15 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   const marquee = el('div', 'af-board-marquee')
   marquee.hidden = true
   marquee.setAttribute('aria-hidden', 'true')
-  const menu = el('div', 'af-board-menu')
   const notice = el('div', 'af-board-notice')
   notice.setAttribute('role', 'status')
   const picker = el('input')
+  let insertPoint: Point | undefined
   picker.type = 'file'
   picker.multiple = true
-  picker.hidden = menu.hidden = notice.hidden = true
+  picker.hidden = notice.hidden = true
   stage.append(plane, marquee)
-  root.append(bar, stage, menu, notice, picker)
+  root.append(bar, stage, notice, picker)
   host.append(root)
 
   let items = initial.items.slice(), viewport = { ...initial.viewport }
@@ -255,7 +257,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     bar.append(node)
   }
   const menuButton = button('menu', '画板菜单', 'menu', '菜单')
-  menuButton.setAttribute('aria-expanded', 'false')
+  const menu = mountBoardMenu(root, stage, menuButton)
   group(menuButton)
   group(button('select', '选择 (V)', 'select'), button('pan', '平移 (H)', 'pan'))
   group(button('frame', '画框 (F)', 'frame'), button('rect', '矩形 (R)', 'rect'),
@@ -264,11 +266,6 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   group(button('undo', '撤销', 'undo'), button('redo', '重做', 'redo'))
   const percent = button('reset', '重置为 100%')
   group(button('minus', '缩小', 'minus'), percent, button('plus', '放大', 'plus'))
-  for (const [action, label] of [['fit', '缩放至全部内容'], ['duplicate', '复制选中对象'], ['delete', '删除选中对象']]) {
-    const entry = button(action!, label!)
-    entry.textContent = label!
-    menu.append(entry)
-  }
 
   function updateControls() {
     for (const key of persistentTools) buttons.get(key)!.setAttribute('aria-pressed', String(key === tool))
@@ -276,7 +273,6 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     percent.textContent = Math.round(viewport.zoom * 100) + '%'
     buttons.get('undo')!.disabled = !before.length
     buttons.get('redo')!.disabled = !after.length
-    buttons.get('delete')!.disabled = buttons.get('duplicate')!.disabled = selected.size === 0
     buttons.get('plus')!.disabled = viewport.zoom >= 4
     buttons.get('minus')!.disabled = viewport.zoom <= .1
   }
@@ -327,7 +323,11 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       svg.setAttribute('viewBox', '0 0 ' + item.originalWidth + ' ' + item.originalHeight)
       svg.setAttribute('preserveAspectRatio', 'none')
       const line = doc.createElementNS(svg.namespaceURI!, 'polyline')
-      line.setAttribute('points', item.points.map(p => p.x + ',' + p.y).join(' '))
+      const points = item.points.map(p => p.x + ',' + p.y)
+      // A round-capped segment of zero length paints a dot. A one-vertex SVG
+      // polyline paints nothing, including when reloading an older tap.
+      if (item.kind === 'pen' && points.length === 1) points.push(points[0]!)
+      line.setAttribute('points', points.join(' '))
       line.setAttribute('vector-effect', 'non-scaling-stroke')
       svg.append(line)
       if (item.kind === 'arrow' && item.points.length === 2) {
@@ -393,10 +393,6 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   function changeItem(value: FactoryBoardItem, nextSelection = selected, previousSelection = selected) {
     commit(items.some(item => item.id === value.id)
       ? items.map(item => item.id === value.id ? value : item) : [...items, value], nextSelection, previousSelection)
-  }
-  function hideMenu() {
-    menu.hidden = true
-    menuButton.setAttribute('aria-expanded', 'false')
   }
   function setTool(value: Tool) {
     tool = value
@@ -488,7 +484,11 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     const body = el('div', 'af-board-preview-body')
     box.append(header, body)
     root.append(box)
-    box.addEventListener('close', () => { if (preview === box) preview = undefined; box.remove(); stage.focus() }, { once: true })
+    box.addEventListener('close', () => {
+      if (preview === box) preview = undefined
+      box.remove()
+      if (doc.activeElement === doc.body) stage.focus({preventScroll: true})
+    }, { once: true })
     box.showModal()
     const url = await assetUrl(item.asset)
     if (preview !== box || disposed) return
@@ -563,17 +563,44 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       }
     }
   }
-  function run(action: string) {
+  function showMenu(cursor?: Point) {
+    endEdit?.()
+    const modifier = /Mac|iPad|iPhone/.test(win.navigator.platform) ? '⌘' : 'Ctrl+'
+    const multiple = selected.size > 1
+    const target = selected.size === 1 ? items.find(item => selected.has(item.id)) : undefined
+    const specific = []
+    if (target && 'text' in target) specific.push({action: 'edit-text', label: target.kind === 'frame' ? '重命名画框' : '编辑文字'})
+    if (target && 'asset' in target) specific.push({action: 'preview-file', label: target.kind === 'image' ? '预览图片' : '预览文档'})
+    const location = cursor && scenePoint(cursor)
+    menu.open([
+      specific,
+      !cursor || !selected.size ? [{action: 'image', label: '插入图片…'}, {action: 'document', label: '插入文档…'}] : [],
+      selected.size ? [
+        {action: 'duplicate', label: multiple ? '创建所选对象的副本' : '创建副本', shortcut: modifier + 'D'},
+        {action: 'delete', label: multiple ? '删除所选对象' : '删除对象', shortcut: '⌫'}
+      ] : [],
+      [{action: 'undo', label: '撤销', shortcut: modifier + 'Z', disabled: !before.length},
+       {action: 'redo', label: '重做', shortcut: modifier + 'Shift+Z', disabled: !after.length}],
+      [{action: 'select-all', label: '全选', shortcut: modifier + 'A', disabled: !items.length},
+       {action: 'fit', label: '缩放至全部内容', shortcut: '1', disabled: !items.length}]
+    ], action => {
+      if (action === 'edit-text' && target && 'text' in target) editText(target)
+      else if (action === 'preview-file' && target && 'asset' in target) void showPreview(target)
+      else run(action, location)
+    }, cursor)
+  }
+  function run(action: string, location?: Point) {
     if (gesture) return
     endEdit?.()
     if (action === 'menu') {
-      menu.hidden = !menu.hidden
-      menuButton.setAttribute('aria-expanded', String(!menu.hidden))
+      if (menuButton.getAttribute('aria-expanded') === 'true') menu.close(true)
+      else showMenu()
       return
     }
-    hideMenu()
+    menu.close()
     if (persistentTools.includes(action as Tool)) { setTool(action as Tool); return }
     if (action === 'image' || action === 'document') {
+      insertPoint = location
       picker.accept = action === 'image' ? 'image/*' : ''
       picker.value = ''
       picker.click()
@@ -615,10 +642,10 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     event.preventDefault()
     event.stopPropagation()
   }, { passive: false })
-  menu.addEventListener('click', handleToolbar)
   picker.onchange = () => {
-    const point = scenePoint(center())
-    void insertFiles(Array.from(picker.files || []), { x: point.x - 100, y: point.y - 55 })
+    const midpoint = scenePoint(center())
+    void insertFiles(Array.from(picker.files || []), insertPoint ?? { x: midpoint.x - 100, y: midpoint.y - 55 })
+    insertPoint = undefined
   }
   stage.addEventListener('dragover', event => {
     if (!event.dataTransfer?.types.includes('Files')) return
@@ -644,6 +671,22 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     if (item && 'text' in item) editText(item)
     else if (item && 'asset' in item) void showPreview(item)
   })
+  stage.addEventListener('contextmenu', event => {
+    const origin = event.target as Element
+    if (origin.closest('textarea')) return
+    event.preventDefault()
+    event.stopPropagation()
+    if (gesture) {
+      if (!event.ctrlKey) return
+      // macOS can begin a primary-button gesture before delivering Control-click.
+      finishGesture(undefined, true)
+    }
+    endEdit?.()
+    const id = origin.closest<HTMLElement>('[data-item]')?.dataset.item
+    if (!id || !selected.has(id)) selected = new Set(id ? [id] : [])
+    renderSelection()
+    showMenu({x: event.clientX, y: event.clientY})
+  })
   function paintMarquee() {
     marqueeFrame = 0
     if (gesture?.kind !== 'marquee') return
@@ -658,7 +701,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   stage.addEventListener('pointerdown', event => {
     if (gesture || event.button > 1 || (event.target as Element).closest('textarea')) return
     endEdit?.()
-    hideMenu()
+    menu.close()
     stage.focus({ preventScroll: true })
     const screen = { x: event.clientX, y: event.clientY }, start = scenePoint(screen)
     selectionAtStart = selected
@@ -707,6 +750,11 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   })
   function updateGesture(event: PointerEvent) {
     if (!gesture || event.pointerId !== pointer) return
+    if (drawingPen() && event.type === 'pointermove' && !(event.buttons & 1)) {
+      // The release may have gone to an iframe or another window.
+      finishGesture(undefined, false)
+      return
+    }
     const screen = { x: event.clientX, y: event.clientY }
     if (gesture.kind === 'pan') {
       viewport = { ...gesture.viewport, x: gesture.viewport.x + screen.x - gesture.start.x,
@@ -733,8 +781,18 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     }
     if (gesture.kind === 'draw') {
       if (gesture.tool === 'pen') {
-        const last = gesture.trail.at(-1)!
-        if (Math.hypot(last.x - point.x, last.y - point.y) * viewport.zoom >= 1) gesture.trail.push(point)
+        const trail = gesture.trail
+        const sample = (p: Point, exact: boolean) => {
+          const last = trail.at(-1)!
+          const dx = p.x - last.x, dy = p.y - last.y
+          if (exact ? dx !== 0 || dy !== 0 : Math.hypot(dx, dy) * viewport.zoom >= 1) trail.push(p)
+        }
+        // Fast pen input can provide several real positions in one pointermove.
+        for (const e of event.getCoalescedEvents?.() ?? []) {
+          sample({ x: point.x + (e.clientX - screen.x) / viewport.zoom,
+            y: point.y + (e.clientY - screen.y) / viewport.zoom }, false)
+        }
+        sample(point, event.type === 'pointerup')
       }
       transient = shapeAt(gesture.tool, gesture.start, point, gesture.trail, gesture.id, gesture.frameName)
     } else {
@@ -785,10 +843,8 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     }
     if (!result) return
     if (done.kind === 'draw') {
-      if (result.width < 4 && result.height < 4) {
-        if (done.tool === 'pen') {
-          result = shapeAt('pen', done.start, done.start, [done.start, { x: done.start.x + 1, y: done.start.y + 1 }], done.id, '')
-        } else if (done.tool === 'arrow') {
+      if (done.tool !== 'pen' && result.width < 4 && result.height < 4) {
+        if (done.tool === 'arrow') {
           result = shapeAt('arrow', done.start, { x: done.start.x + 90, y: done.start.y - 40 }, [], done.id, '')
         } else {
           const size = done.tool === 'frame' ? [320, 220] : done.tool === 'text' ? [180, 36] : [140, 84]
@@ -806,9 +862,28 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     }
     changeItem(result, selected, selectionAtStart)
   }
+  function drawingPen() { return gesture?.kind === 'draw' && gesture.tool === 'pen' }
+  function finishPen() { if (drawingPen()) finishGesture(undefined, false) }
   stage.addEventListener('pointerup', event => finishGesture(event, false))
   stage.addEventListener('pointercancel', event => finishGesture(event, true))
-  stage.addEventListener('lostpointercapture', event => finishGesture(event, true))
+  stage.addEventListener('lostpointercapture', event => {
+    if (event.target !== stage || event.pointerId !== pointer) return
+    if (!drawingPen()) finishGesture(event, true)
+    else if (!(event.buttons & 1)) finishPen()
+  })
+  // Chromium can transfer capture before delivering the release. Continue the
+  // same stroke outside the stage, and never append the next hover position.
+  function followPen(event: PointerEvent) {
+    if (!drawingPen() || event.pointerId !== pointer) return
+    if (event.type === 'pointerdown') {
+      if (event.button === 0) finishPen()
+    } else if (!stage.contains(event.target as Node)) {
+      if (event.type === 'pointermove') updateGesture(event)
+      else finishGesture(event, event.type === 'pointercancel')
+    }
+  }
+  const penEvents = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const
+  for (const name of penEvents) doc.addEventListener(name, followPen, true)
   stage.addEventListener('wheel', event => {
     if (editor) return
     event.preventDefault()
@@ -838,12 +913,20 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       }
       return
     }
+    if (event.target === stage && (key === 'contextmenu' || (key === 'f10' && event.shiftKey))) {
+      event.preventDefault()
+      event.stopPropagation()
+      const first = items.find(item => selected.has(item.id))
+      const rect = first && nodes.get(first.id)?.element.getBoundingClientRect()
+      showMenu(rect ? {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2} : center())
+      return
+    }
     const modifier = event.metaKey || event.ctrlKey
     let action: string | undefined
     if (modifier) action = key === 'z' ? event.shiftKey ? 'redo' : 'undo' :
       key === 'y' ? 'redo' : key === 'd' ? 'duplicate' : key === 'a' ? 'select-all' : undefined
     else if (key === 'escape') {
-      hideMenu()
+      menu.close()
       selected = new Set()
       setTool('select')
       renderItems()
@@ -868,26 +951,31 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   }
   function clearSpace() { if (spaceDown) { spaceDown = false; updateControls() } }
   function onKeyUp(event: KeyboardEvent) { if (event.code === 'Space') clearSpace() }
-  function cancelInteraction() { finishGesture(undefined, true); clearSpace() }
-  function outside(event: PointerEvent) { if (!menu.hidden && !root.contains(event.target as Node)) hideMenu() }
-  doc.addEventListener('pointerdown', outside, true)
+  function interruptInteraction() { finishGesture(undefined, !drawingPen()); clearSpace() }
+  function visibilityChanged() { if (doc.hidden) interruptInteraction() }
   win.addEventListener('keydown', onSpaceDown, true)
   win.addEventListener('keyup', onKeyUp)
-  win.addEventListener('blur', cancelInteraction)
+  win.addEventListener('blur', interruptInteraction)
+  win.addEventListener('pagehide', interruptInteraction)
+  doc.addEventListener('visibilitychange', visibilityChanged)
   applyViewport()
   renderItems()
-  return () => {
-    cancelInteraction()
+  function dispose() {
+    interruptInteraction()
     endEdit?.()
     disposed = true
     if (viewTimer) { win.clearTimeout(viewTimer); emit() }
     win.clearTimeout(notifyTimer)
     win.removeEventListener('keydown', onSpaceDown, true)
     win.removeEventListener('keyup', onKeyUp)
-    win.removeEventListener('blur', cancelInteraction)
-    doc.removeEventListener('pointerdown', outside, true)
+    win.removeEventListener('blur', interruptInteraction)
+    win.removeEventListener('pagehide', interruptInteraction)
+    doc.removeEventListener('visibilitychange', visibilityChanged)
+    for (const name of penEvents) doc.removeEventListener(name, followPen, true)
+    menu.dispose()
     preview?.close()
     for (const url of urls) win.URL.revokeObjectURL(url)
     root.remove()
   }
+  return Object.assign(dispose, { finishPen })
 }

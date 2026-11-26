@@ -1,16 +1,5 @@
-/** 12C context menus retain their existing canvas actions and clipboard state. */
-export function positionFigmaCanvasContextMenu(element, point, canvas) {
-  if (!element || !canvas) return;
-  const bounds = canvas.getBoundingClientRect();
-  const view = canvas.ownerDocument.defaultView;
-  const inset = 12;
-  const width = Math.max(0, Math.min(bounds.width, view.innerWidth - bounds.left));
-  const height = Math.max(0, Math.min(bounds.height, view.innerHeight - bounds.top));
-  element.style.maxWidth = Math.max(0, width - inset * 2) + 'px';
-  element.style.maxHeight = Math.max(0, height - inset * 2) + 'px';
-  element.style.left = Math.max(inset, Math.min(point.left, width - element.offsetWidth - inset)) + 'px';
-  element.style.top = Math.max(inset, Math.min(point.top, height - element.offsetHeight - inset)) + 'px';
-}
+import { positionFigmaCanvasContextMenu } from '../../src/shared/canvas-context-menu.mjs'
+export { positionFigmaCanvasContextMenu }
 export function patchFigmaCanvasContextMenu(source) {
   const downloadGroup='className: "rScV5Q_contextDownloadGroup",';
   if(!source.includes('/* odyssey:download-hover:v1 */')) {

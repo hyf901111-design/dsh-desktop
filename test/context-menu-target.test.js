@@ -66,3 +66,14 @@ it('lets the image canvas own right-clicks on editable layers and the pasteboard
     document, window: dom.window, performance: dom.window.performance, Element: dom.window.Element,
   })).toEqual({ values: [], suppressMenu: true })
 })
+
+it('gives the prototype board its own menu and preserves native text editing', () => {
+  const dom = new JSDOM('<main data-factory-board-context><img alt="原型"><textarea>编辑文字</textarea></main>')
+  const document = dom.window.document
+  let hit = document.querySelector('img')
+  Object.defineProperty(document, 'elementFromPoint', {value: () => hit})
+  const ctx = {document, window: dom.window, performance: dom.window.performance, Element: dom.window.Element}
+  expect(runInNewContext(contextMenuTargetScript(2, 2), ctx)).toEqual({values: [], suppressMenu: true})
+  hit = document.querySelector('textarea')
+  expect(runInNewContext(contextMenuTargetScript(2, 2), ctx).suppressMenu).toBeUndefined()
+})
