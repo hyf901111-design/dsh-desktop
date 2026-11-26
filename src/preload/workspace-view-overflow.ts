@@ -111,6 +111,9 @@ export function installWorkspaceViewOverflow(document: Document) {
       if (anchor === trigger) close()
       return
     }
+    // A wide header passes through narrow widths while opening. Repartitioning
+    // during those frames briefly shows More and removes keyboard focus from tabs.
+    if (nav.getAnimations?.().some(animation => 'transitionProperty' in animation && animation.transitionProperty === 'width' && animation.playState !== 'finished')) return
     const available = nav.getBoundingClientRect().width
     let visible = 0
     if (available + 0.5 >= total) visible = buttons.length
@@ -157,6 +160,11 @@ export function installWorkspaceViewOverflow(document: Document) {
   observer.observe(document.body, { childList: true, subtree: true, attributes: true,
     attributeFilter: ['aria-hidden', 'aria-current', 'data-customizing', 'data-workspace-surface'] })
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-odyssey-locale', 'data-workspace-view-content'] })
+  const widthSettled = (event: TransitionEvent) => {
+    if (event.propertyName === 'width' && event.target instanceof win.Element && event.target.matches(selector)) schedule()
+  }
+  document.addEventListener('transitionend', widthSettled)
+  document.addEventListener('transitioncancel', widthSettled)
   win.addEventListener('resize', schedule)
   document.addEventListener('sherlock:workspace-surface-change', () => { close(); schedule() })
   document.addEventListener('pointerdown', event => {

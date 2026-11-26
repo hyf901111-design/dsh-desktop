@@ -246,7 +246,38 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
     expect(await topIds()).toEqual(ids)
     for(const [i,id] of ids.entries()){
       const entry=i===0?await revealShortcut(id):i===1?page.locator(`[data-navigation-app="${id}"]`):page.locator(`[data-workspace-native-view="${id}"]`)
-      if(i===2)await page.locator('.eb-workspace-toggle').click()
+      if(i===2){
+        const bar=page.locator('.workspace-home-topbar')
+        const views=bar.locator('.eb-workspace-tabs')
+        // Inspect a real early animation frame even under parallel test load.
+        await bar.locator('.eb-workspace-controls').evaluate((el:HTMLElement)=>el.style.setProperty('--workspace-switch-duration','8s'))
+        await bar.getByRole('button',{name:'展开工作区页签'}).click()
+        const opening=await views.evaluate(async (nav:HTMLElement)=>{
+          const transition=nav.getAnimations().find(a=>(a as CSSTransition).transitionProperty==='width')!
+          transition.pause()
+          transition.currentTime=100
+          await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))
+          return {width:nav.offsetWidth,full:parseFloat(nav.style.getPropertyValue('--workspace-view-width')),
+            more:!nav.querySelector<HTMLButtonElement>('.eb-workspace-overflow')!.hidden}
+        })
+        expect(opening.width).toBeLessThan(opening.full)
+        expect(opening.more).toBe(false)
+        await page.keyboard.press('Tab')
+        expect(await page.evaluate(()=> (document.activeElement as HTMLElement).dataset.workspaceNativeView)).toBe('chat')
+        await views.evaluate((nav:HTMLElement)=>{
+          nav.getAnimations().forEach(animation=>animation.finish())
+          nav.closest<HTMLElement>('.eb-workspace-controls')!.style.removeProperty('--workspace-switch-duration')
+        })
+        // A genuinely narrow header still exposes the same destinations through More.
+        await page.setViewportSize({width:320,height:760})
+        const more=bar.getByRole('button',{name:'更多工作区页签'})
+        await more.waitFor({state:'visible'});await more.press('Enter')
+        const overflow=page.getByRole('menu',{name:'更多工作区页签'})
+        await overflow.getByRole('menuitem',{name:'会议清单'}).waitFor()
+        await page.keyboard.press('Escape')
+        await page.setViewportSize({width:1050,height:760})
+        await bar.getByRole('button',{name:'切换到会议清单'}).waitFor({state:'visible'})
+      }
       await entry.press('Enter')
       const frame=page.frameLocator('iframe')
       if(i===1)await frame.getByLabel('份数').fill('3')
