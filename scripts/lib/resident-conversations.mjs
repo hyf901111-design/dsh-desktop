@@ -93,11 +93,13 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
           entry.provisional = created
         }
         const id = entry.provisional
-        const session = await binding(id)
+        await binding(id)
         if (!isCurrent(entry)) throw Error('当前工作区已变化。')
         if (entry.placeholder && !entry.named) {
-          const result = await session.rename('新应用')
-          if (!result.ok) throw Error(result.error.message)
+          const response = await win.fetch('/sherlock/app-factory/turn', {
+            method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'seed-title',sessionId:id})
+          })
+          if (!response.ok) throw Error((await response.json()).error || '新应用会话标题未能保存。')
           entry.named = true
           if (!isCurrent(entry)) throw Error('当前工作区已变化。')
         }

@@ -8,6 +8,7 @@ import { hostedChatIdleTimeoutMs } from './hosted-ai-timeouts.js'
 import { hostedImageModel, legacyHostedImageModels } from './hosted-image-model.js'
 
 export const HOSTED_ARK_PROVIDER = 'ework-ark'
+export const hostedChatMaxOutputTokens = 32768
 const displayName = 'EWork'
 const hostedRequestBytes = 12_000_000
 const retryPolicy = resolveRetryPolicy({ mode: 'normal', maxRetries: 0 }, HOSTED_ARK_PROVIDER)
@@ -87,7 +88,7 @@ function adapterFor(ctx, base, apiKey, models) {
     id: provider, name: displayName, baseUrl: base,
     auth: { apiKey: { name: displayName, resolve: ({ credential }) => Promise.resolve({ auth: { apiKey: credential?.key }, source: displayName }) } },
     models: models.map(({ id, name, contextWindow, supportsImageInput }) => ({
-      id, name, provider, api: 'openai-completions', baseUrl: base, input: supportsImageInput === true ? ['text', 'image'] : ['text'], contextWindow, maxTokens: 32768,
+      id, name, provider, api: 'openai-completions', baseUrl: base, input: supportsImageInput === true ? ['text', 'image'] : ['text'], contextWindow, maxTokens: hostedChatMaxOutputTokens,
       reasoning: false, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       compat: { supportsDeveloperRole: false, supportsReasoningEffort: false, maxTokensField: 'max_tokens',
         ...(id.startsWith('deepseek-') ? { requiresThinkingAsText: false, thinkingFormat: 'deepseek' } : {}) }

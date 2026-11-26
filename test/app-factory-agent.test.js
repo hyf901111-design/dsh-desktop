@@ -13,14 +13,34 @@ function response(onWrite) {
   res.writeHead=vi.fn();res.write=value=>onWrite?.(JSON.parse(value));res.end=vi.fn()
   return res
 }
-function setup() {
+function setup(sessions) {
   const handlers={},definitions=[]
-  const ctx={on(name,fn){handlers[name]=fn;return vi.fn()},tools:{schemas:()=>[{name:'app_factory'}],register(def){definitions.push(def);return vi.fn()},guard:()=>vi.fn()},
+  const ctx={sessions,on(name,fn){handlers[name]=fn;return vi.fn()},tools:{schemas:()=>[{name:'app_factory'}],register(def){definitions.push(def);return vi.fn()},guard:()=>vi.fn()},
     webServer:{register({handler}){handlers.route=handler;return vi.fn()}}}
   const dispose=registerAppFactory(ctx,{isTrustedRequest:()=>true,checkPrivate:()=>{},readBody:req=>req.body})
   const rpc=(body,res)=>handlers.route({method:'POST',body},res??response())
   return {handlers,tool:definitions[0],rpc,dispose}
 }
+
+it('seeds an automatic title exactly once, even when persistence must be retried',async()=>{
+ const sessionId='session-53d93933-0450-4dee-adb6-f6825d80340e'
+ const session={header:{},events:[],append(type,data){this.events.push({type,data})}}
+ const flush=vi.fn().mockResolvedValue(true).mockResolvedValueOnce(false)
+ const factory=setup({get:id=>id===sessionId?session:undefined,flush})
+ try {
+  const seed=async()=>{
+   const res=response()
+   await factory.rpc({op:'seed-title',sessionId},res)
+   return res.writeHead.mock.calls[0][0]
+  }
+  expect(await seed()).toBe(400);expect(await seed()).toBe(200)
+  expect(session.events).toEqual([{type:'session/title',data:{title:'新应用',source:{kind:'fallback'},messageSeqs:[]}}])
+  session.append('session/title',{title:'我自己的名字',source:{kind:'user'},messageSeqs:[]})
+  expect(await seed()).toBe(200);expect(session.events).toHaveLength(2)
+  session.events=[{type:'user/message',data:{source:{kind:'user'}}}]
+  expect(await seed()).toBe(200);expect(session.events).toHaveLength(1)
+ }finally{factory.dispose()}
+})
 
 async function openTurn(factory, input, acknowledge) {
  let key,id

@@ -54,7 +54,7 @@ export function patchFirstResponseEffort(source) {
     if (source.split(openingFilter).length!==2) throw Error('Task opening public stream definition drifted')
     source=transformOpeningScope(source.replace(openingFilter,''),true)
   }
-  const changes = [
+  const previousSuggestions = [
     ['const proposedConfig = await this.dispatch.waterfall("agent/request", {\n\t\t\tturn,',
      'let firstResponseEffort;\n\t\tconst proposedConfig = await this.dispatch.waterfall("agent/request", {\n\t\t\tsuggestFirstResponseEffort: effort => { firstResponseEffort = effort; },\n\t\t\tturn,'],
     ['preparedCall = await this.loopCtx.llm.prepareCall(proposedConfig, signal);',
@@ -62,11 +62,21 @@ export function patchFirstResponseEffort(source) {
     ['{ adapterDefaults: preparedCall.adapterDefaults }',
      '{ adapterDefaults: proposedConfig.reasoningEffort === void 0 && firstResponseEffort ? { ...preparedCall.adapterDefaults, reasoningEffort: true } : preparedCall.adapterDefaults }']
   ]
+  // A workflow may request extra room for one recovery step. Mark the resolved
+  // value as a default so requestProposal drops it before the next step or resume.
+  const stepSuggestions = [
+    previousSuggestions[0][1].replace('let firstResponseEffort;', 'let firstResponseEffort;\n\t\tlet stepMaxTokens;')
+      .replace('suggestFirstResponseEffort: effort', 'suggestStepMaxTokens: value => { if (Number.isSafeInteger(value) && value > 0) stepMaxTokens = value; },\n\t\t\tsuggestFirstResponseEffort: effort'),
+    'preparedCall = await this.loopCtx.llm.prepareCall({ ...proposedConfig, ...(proposedConfig.reasoningEffort === void 0 && firstResponseEffort ? { reasoningEffort: firstResponseEffort } : {}), ...(proposedConfig.maxTokens === void 0 && stepMaxTokens ? { maxTokens: stepMaxTokens } : {}) }, signal);',
+    '{ adapterDefaults: { ...preparedCall.adapterDefaults, ...(proposedConfig.reasoningEffort === void 0 && firstResponseEffort ? { reasoningEffort: true } : {}), ...(proposedConfig.maxTokens === void 0 && stepMaxTokens ? { maxTokens: true } : {}) } }'
+  ]
   const installed = source.includes('let firstResponseEffort;')
-  for (const [original, replacement] of changes) {
-    const expected = installed ? replacement : original
+  const hasStepSuggestions = source.includes('suggestStepMaxTokens: value')
+  for (const [i,[original, previous]] of previousSuggestions.entries()) {
+    const replacement = stepSuggestions[i]
+    const expected = hasStepSuggestions ? replacement : installed ? previous : original
     if (source.split(expected).length !== 2) throw Error('First response reasoning default anchor drifted')
-    if (!installed) source = source.replace(original, replacement)
+    if (!hasStepSuggestions) source = source.replace(expected, replacement)
   }
   // A model-authored introduction is an intermediate step. Only the host can
   // flag its own empty-tool request; a tool result or user message cannot.

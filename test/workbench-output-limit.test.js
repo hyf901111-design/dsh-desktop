@@ -42,7 +42,8 @@ const limited = [{ type: 'tool-call-delta', index: 0, id: 'unfinished', name: cr
   { ...finish('max-tokens'), replayState: { partial: 'unsafe-tool-replay' } }]
 const notices = events => events.filter(e => e.type === 'user/message' && e.data.source?.plugin === 'sherlock-workbench-output-limit')
 
-async function run(generate, { prompt = '请建立一个显示披露数据的工作台', mode = 'research', onEvent, preparePrompt } = {}) {
+async function run(generate, { prompt = '请建立一个显示披露数据的工作台', mode = 'research', onEvent, preparePrompt,
+  agentOptions = {provider:'fixture',model:'selected',maxTokens:16384} } = {}) {
   const ctx = new Context(), requests = [], calls = [], errors = []
   try {
     new SessionStore(ctx); new AgentRegistry(ctx); new LlmRuntime(ctx); new SystemPrompt(ctx, {})
@@ -62,8 +63,8 @@ async function run(generate, { prompt = '请建立一个显示披露数据的工
         yield* generate(requests.length, request)
       }
     }
-    ctx.llm.registerAdapter(['fixture'], new Adapter())
-    const { agent } = await ctx.agents.create({ sessionId: 'board-test', agentOptions: { provider: 'fixture', model: 'selected', maxTokens: 16384 } })
+    ctx.llm.registerAdapter([agentOptions.provider], new Adapter())
+    const { agent } = await ctx.agents.create({ sessionId: 'board-test', agentOptions })
     if (onEvent) ctx.on('session/event', (session, event) => { if (session === agent.session) onEvent(agent, event) })
     if (preparePrompt) prompt = await preparePrompt(ctx, agent, prompt)
     agent.followup(createUserMessage({ source: { kind: 'user', clientMode: mode }, content: [{ type: 'text', text: prompt }] }))
@@ -191,4 +192,17 @@ it('stops after an unproductive app retry and never recovers cancelled or publis
   expect(published.requests).toHaveLength(1)
   expect(factoryNotices(published.events)).toHaveLength(0)
   expect(applied).toEqual([])
+})
+
+it('gives one hosted Flash recovery its larger budget and restores the normal or explicitly chosen limit',async()=>{
+  const options={prompt:'创建游戏',mode:'conversation',preparePrompt:factoryPrompt([])}
+  const route={provider:'ework-ark',model:'deepseek-v4.1-flash'}
+  const generate=n=>[cappedDraft,call('save','app_factory',{op:'save',html:'<html>可玩草稿</html>'}),text('已保存')][n-1]
+  const recovered=await run(generate,{...options,agentOptions:route})
+  expect(recovered.end.kind).toBe('completed')
+  expect(recovered.requests.map(r=>r.maxTokens)).toEqual([16384,32768,16384])
+  const headers=recovered.events.filter(e=>e.type==='request/header').map(e=>e.data.header)
+  expect(headers.find(h=>h.config.maxTokens===32768)?.adapterDefaults?.maxTokens).toBe(true)
+  const explicit=await run(generate,{...options,agentOptions:{...route,maxTokens:2048}})
+  expect(explicit.requests.map(r=>r.maxTokens)).toEqual([2048,2048,2048])
 })

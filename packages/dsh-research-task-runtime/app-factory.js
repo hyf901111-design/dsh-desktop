@@ -7,6 +7,7 @@ import { assertPrivateResearchSession } from './board-runtime.js'
 import { appFactoryRepositories, readAppRepository } from './app-factory-repository.js'
 import { factoryGenerationProgress } from './app-factory-progress.js'
 import { factoryOutputLimit } from './app-factory-output-limit.js'
+import { HOSTED_ARK_PROVIDER, hostedChatMaxOutputTokens } from './hosted-ai.js'
 
 const path = '/sherlock/app-factory/turn'
 const toolName = 'app_factory'
@@ -90,6 +91,19 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     if (req.method !== 'POST' || !isTrustedRequest(req,true)) return send(res,403,{error:'请求已拒绝。'})
     try {
       const input = await readBody(req)
+      if (input.op === 'seed-title') {
+        const {sessionId} = input
+        if (typeof sessionId !== 'string' || !/^session-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(sessionId))
+          return send(res,400,{error:'应用会话标识无效。'})
+        await checkPrivate(sessionId)
+        const session = ctx.sessions.get(sessionId)
+        if (!session || session.header?.parentSession || session.header?.origin === 'subagent')
+          return send(res,404,{error:'应用会话不可用。'})
+        const used = session.events.some(e=>e.type === 'session/title' || e.type === 'user/message' && e.data.source?.kind === 'user' || e.type.startsWith('workspace-'))
+        if (!used) session.append('session/title',{title:'新应用',messageSeqs:[],source:{kind:'fallback'}})
+        if (await ctx.sessions.flush(session) !== true) throw Error('新应用会话标题未能保存。')
+        return send(res,200,{ok:true})
+      }
       if (input.op==='icon') return await sendIcon(res, input.description)
       if (input.op === 'ack') {
         const turn = turns.get(input.id)
@@ -156,6 +170,16 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     return {...request,tools,messages,system}
   },{prepend:true})
   const limit=ctx.on('agent/output-limit',(payload,next)=>factoryOutputLimit(owners.get(payload.agent),payload) ?? next())
+  const budget=ctx.on('agent/request',async({agent,turn:number,step,suggestStepMaxTokens},next)=>{
+    const config=await next()
+    const owner=owners.get(agent)
+    if (owner?.turn.recovery?.step === step - 1 && owner.turn.number === number &&
+        config.provider === HOSTED_ARK_PROVIDER && config.model === 'deepseek-v4.1-flash' && config.maxTokens === undefined) {
+      const human=agent.session.events.findLast(event=>event.type==='user/message' && event.data.source?.kind==='user')
+      if (human?.data.id===owner.messageId) suggestStepMaxTokens?.(hostedChatMaxOutputTokens)
+    }
+    return config
+  })
   function active(exec) {
     const owner=owners.get(exec.agent)
     if (!owner || turns.get(owner.turn.id)!==owner.turn || exec.agent?.session.id!==owner.turn.sessionId) throw Error('此工具只适用于当前应用会话。')
@@ -276,5 +300,5 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       return imported?{...value,importedFiles:imported.fileCount}:value
     }
   }))
-  return ()=>{for(const turn of turns.values()) close(turn);unregister();guard?.();limit();end();claimed();discarded();route();iconRoute();wire()}
+  return ()=>{for(const turn of turns.values()) close(turn);unregister();guard?.();limit();budget();end();claimed();discarded();route();iconRoute();wire()}
 }

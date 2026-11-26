@@ -38,6 +38,12 @@ function fixture() {
   const error=vi.fn(), prepare=vi.fn(async()=>{}), standalone=vi.fn(async()=>'/standalone')
   const store=new Map(),bind=vi.fn(async(project,id)=>(store.get(project)??store.set(project,[]).get(project)).unshift(id))
   win.dshDesktop={appFactoryBindConversation:bind,appFactoryConversations:vi.fn(async(project,visible)=> (store.get(project)??[]).filter(id=>visible.includes(id)))}
+  win.fetch=vi.fn(async(url,init)=>{
+    const {sessionId,op}=JSON.parse(init.body)
+    expect([url,op]).toEqual(['/sherlock/app-factory/turn','seed-title'])
+    list.byId[sessionId].title='新应用'
+    return Response.json({ok:true})
+  })
   const move=vi.fn((from,to)=>{to.setDraft(from.snapshot.draft);return {commit(){from.setDraft('');return true},rollback(){to.setDraft('')}}})
   const route=createResidentConversations({sessions,workspaces,prepare,standalone,error,doc,win,isPrivate:()=>true,transferFactoryWorkspaceDraft:move,
     inputFor:id=>shells.get(id),makeDraft:(entry,local,detached)=>createPendingConversation({makeShell:shell,sessions:local,
@@ -66,12 +72,7 @@ it('selects and titles the new project’s real session in the current left work
 })
 it('waits for the catalog, coalesces a double launch and reuses the allocated id after a transient naming failure',async()=>{
  const h=fixture();h.list.phase='pending';h.list.current=undefined
- const create=h.sessions.create.getMockImplementation()
- h.sessions.create.mockImplementation(async options=>{
-   const id=await create(options)
-   h.records.get(id).session.rename.mockResolvedValueOnce({ok:false,error:{message:'命名失败'}})
-   return id
- })
+ h.win.fetch.mockResolvedValueOnce(Response.json({error:'命名失败'},{status:503}))
  h.project('factory',{existing:false,createSession:true});h.present('app-factory',{owner:undefined,workspaceId:null})
  h.project('factory',{existing:false,createSession:true})
  expect(h.sessions.create).not.toHaveBeenCalled()
