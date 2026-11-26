@@ -306,7 +306,8 @@ it('draws the requested subject with the standalone image provider and turns its
  const svg=await generateAppFactoryIcon(ctx,'带人民币符号的赛车游戏',signal,hosted)
  expect(generate).toHaveBeenCalledTimes(1)
  const [request,options]=generate.mock.calls[0]
- expect(request).toMatchObject({model:'hosted-image',references:[],size:'1024x1024',quality:'low',background:'opaque'})
+ expect(request).toMatchObject({model:'hosted-image',references:[{mediaType:'image/png',data:expect.any(Uint8Array)}],size:'1024x1024',quality:'low',background:'opaque'})
+ expect(await sharp(request.references[0].data).metadata()).toMatchObject({format:'png',width:576,height:192})
  expect(request.prompt).toContain('纯黑实心剪影')
  expect(request.prompt).toContain('带人民币符号的赛车游戏')
  expect(request).not.toHaveProperty('messages')
@@ -315,6 +316,9 @@ it('draws the requested subject with the standalone image provider and turns its
  expect(ctx.sessions.get).not.toHaveBeenCalled()
  expect(ctx.agentDefaultModel.currentSelection).not.toHaveBeenCalled()
  expect(svg).toContain('viewBox="0 0 24 24"')
+ expect(svg).toContain('fill-rule="evenodd"')
+ expect(svg.match(/M/g)).toHaveLength(2)
+ expect(svg).toContain('Q')
  expect(('data:image/svg+xml,'+encodeURIComponent(svg)).length).toBeLessThan(32768)
  const {data,info}=await sharp(Buffer.from(svg)).resize(48,48).ensureAlpha().raw().toBuffer({resolveWithObject:true})
  const alpha=(x,y)=>data[(y*48+x)*info.channels+3]

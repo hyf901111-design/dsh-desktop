@@ -51,3 +51,19 @@ export const legacyFactoryIconLabels: ReadonlyMap<string, string> = new Map(glyp
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">' + geometry + '</svg>'
   return ['data:image/svg+xml,' + encodeURIComponent(svg), label]
 }))
+
+// Exact factory-issued vehicles, in the format saved by earlier releases.
+export const legacyFactoryVehiclePaths: readonly (readonly [string, ...string[]])[] = [
+  ['卡车',
+  'M2 4.3 10.1 2l5.4 1.5v2.2h-3.6c-1.1 0-1.9.8-2.1 1.9L9 13.9l-7-2z',
+  'M2 13.7l7.1 2v2.4l-2.2-.6c-.2 1-.8 1.7-1.6 1.7-1.2 0-2-1.4-2.1-2.9L2 16z',
+  'M11.5 8.3c.1-.8.7-1.3 1.5-1.3h5.8c.6 0 1.1.3 1.4.9l1.9 4.2v6.1c0 .7-.5 1.3-1.2 1.5v.9a1.5 1.5 0 0 1-3 0v-.8h-3.7v.8a1.5 1.5 0 0 1-3 0v-1c-.7-.2-1.1-.8-1.1-1.5v-4.8z M13.3 9l-.6 3.9h7.6L18.6 9z M13.6 15.4v1.7h5.1v-1.7z'],
+  ['赛车',
+  'M4.8 2h14.4v2.6H4.8z',
+  'M9 4.1h6l.6 2.9 1.8 2.6v3.1l-2.7 2.4-.9 4h-3.6l-.9-4-2.7-2.4V9.6L8.4 7z M10 9.8c0-3 4-3 4 0v1.4c0 1.3-1.2 2.2-2 3-.8-.8-2-1.7-2-3z',
+  'M3.1 5.2h1.7c.6 0 1 .4 1 1v1h2.7v2H5.8v1c0 .6-.4 1-1 1H3.1c-.6 0-1-.4-1-1v-4c0-.6.4-1 1-1z M19.2 5.2h1.7c.6 0 1 .4 1 1v4c0 .6-.4 1-1 1h-1.7c-.6 0-1-.4-1-1v-1h-2.7v-2h2.7v-1c0-.6.4-1 1-1z',
+  'M3.6 13.1h1.3c.7 0 1.1.4 1.1 1.1v.6l4.2.8-.4 2.1-3.8-.8v.9c0 .7-.4 1.1-1.1 1.1H3.6c-.7 0-1.1-.4-1.1-1.1v-3.6c0-.7.4-1.1 1.1-1.1z M19.1 13.1h1.3c.7 0 1.1.4 1.1 1.1v3.6c0 .7-.4 1.1-1.1 1.1h-1.3c-.7 0-1.1-.4-1.1-1.1v-.9l-3.8.8-.4-2.1 4.2-.8v-.6c0-.7.4-1.1 1.1-1.1z',
+  'M6.1 18.9h3.4l1.7-.8h1.6l1.7.8h3.4v2.8h-4.7l-1.2-.8-1.2.8H6.1z'],
+  ['货车',
+    'M2 3.9h12.2v3.5h4.1l3.6 5.3v5.2h-1.3a3.4 3.8 0 0 0 -6.8 0H9.6a3.4 3.8 0 0 0 -6.8 0H2zM15.8 9.7v3.5H20L17.6 9.7zM8.3 18.4a2.1 2.4 0 1 1 -4.2 0a2.1 2.4 0 1 1 4.2 0zM19.3 18.4a2.1 2.4 0 1 1 -4.2 0a2.1 2.4 0 1 1 4.2 0z']
+]

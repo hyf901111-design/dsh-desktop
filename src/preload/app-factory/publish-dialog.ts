@@ -1,7 +1,8 @@
 import styles from './publish-dialog.css?raw'
 import { getFactoryIconAssignments, normalizeFactoryIcon } from './catalog'
 import { describedFactoryIcon } from './described-icon'
-import { currentFactoryLibraryIcon, factoryIconLibrary } from './icon-library'
+import { factoryIconLibrary } from './icon-library'
+import { displayFactoryIcon } from './display-icon'
 
 export type FactoryPublishDetails = { name: string; description: string; icon: string }
 type InitialDetails = FactoryPublishDetails & { id?: string }
@@ -100,7 +101,7 @@ function showAppDetails(
   const choices = factoryIconLibrary.filter(entry => !otherIcons.has(entry.icon))
   const initialIcon = normalizeFactoryIcon(initial.icon, win)
   const savedIcon = draft || listing || initialIcon === ownIcon ? initialIcon : undefined
-  const initialChoice = initialIcon && currentFactoryLibraryIcon(initialIcon)
+  const initialChoice = initialIcon && displayFactoryIcon(initialIcon)
   let current = draft ? initialIcon ?? '' : savedIcon || (initialChoice && !otherIcons.has(initialChoice) ? initialChoice : choices[0]?.icon ?? '')
   const iconButtons = new Map<string, HTMLButtonElement>()
   let listed = listing?.listed ?? true
@@ -129,11 +130,12 @@ function showAppDetails(
     error.hidden = !text
   }
   function setIcon(icon: string) {
-    iconButtons.get(currentFactoryLibraryIcon(current))?.setAttribute('aria-pressed', 'false')
+    iconButtons.get(displayFactoryIcon(current))?.setAttribute('aria-pressed', 'false')
     current = icon
     preview.hidden = !icon
-    preview.style.maskImage = icon ? 'url("' + icon + '")' : ''
-    iconButtons.get(currentFactoryLibraryIcon(current))?.setAttribute('aria-pressed', 'true')
+    const artwork = displayFactoryIcon(icon)
+    preview.style.maskImage = artwork ? 'url("' + artwork + '")' : ''
+    iconButtons.get(artwork)?.setAttribute('aria-pressed', 'true')
   }
   for (const { label, icon } of choices) {
     const button = doc.createElement('button')
@@ -248,7 +250,7 @@ function showAppDetails(
       message('请先生成一个应用图标。')
       return
     }
-    if (current !== savedIcon && getFactoryIconAssignments(initial.id).otherIcons.has(currentFactoryLibraryIcon(current))) {
+    if (current !== savedIcon && getFactoryIconAssignments(initial.id).otherIcons.has(displayFactoryIcon(current))) {
       message('这个图标已被其他应用使用，请选择其他图标。')
       return
     }

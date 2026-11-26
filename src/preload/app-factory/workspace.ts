@@ -7,6 +7,7 @@ import { factoryPlusIcon, factoryCatalogChanged, getFactoryProfile, getFactoryAp
 import { isFactoryAppId } from '../../shared/navigation-shortcuts'
 import { factoryProjects as projects, type ProjectDraft, type ProjectVersion } from './projects'
 import { defaultFactoryIcon, showFactoryDraftDetails, showFactoryManagement, showFactoryPublish } from './publish-dialog'
+import { displayFactoryIcon } from './display-icon'
 import { factoryProjectSummary, mountFactoryProjectDirectory, type FactoryDirectoryTarget } from './project-directory'
 import directoryStyles from './project-directory.css?raw'
 import { mountAppFactoryPreview, openAppFactoryVerificationPreview } from './runtime'
@@ -300,7 +301,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       configureFactoryMenuButton(heading)
       const icon=el('i','af-app-glyph')
       icon.setAttribute('aria-hidden','true')
-      icon.style.maskImage='url("'+p.icon+'")'
+      icon.style.maskImage='url("'+displayFactoryIcon(p.icon)+'")'
       const title=el('span','af-project-name',p.name)
       title.id='af-running-app-title'
       root.setAttribute('aria-labelledby',title.id)
@@ -494,7 +495,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       const name=header.querySelector<HTMLElement>('.af-project-name')
       const icon=header.querySelector<HTMLElement>('.af-app-glyph')
       if(name)name.textContent=details.name
-      if(icon)icon.style.maskImage='url("'+details.icon+'")'
+      if(icon)icon.style.maskImage='url("'+displayFactoryIcon(details.icon)+'")'
     },generateIcon)
   }
 

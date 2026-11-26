@@ -3,8 +3,9 @@ import { Window } from 'happy-dom'
 import { defaultFactoryIcon, showFactoryManagement, showFactoryPublish, type FactoryPublishDetails } from '../src/preload/app-factory/publish-dialog'
 import { currentFactoryLibraryIcon, factoryIconLibrary } from '../src/preload/app-factory/icon-library'
 import { describedFactoryIcon } from '../src/preload/app-factory/described-icon'
+import { displayFactoryIcon } from '../src/preload/app-factory/display-icon'
 import { legacyFactoryIconLabels } from '../src/preload/app-factory/legacy-icon-library'
-import { listFactoryApps, normalizeFactoryIcon, setFactoryProfile, unpublishFactoryApp, writeFactoryApp } from '../src/preload/app-factory/catalog'
+import { getFactoryAppListing, listFactoryApps, normalizeFactoryIcon, setFactoryProfile, unpublishFactoryApp, writeFactoryApp } from '../src/preload/app-factory/catalog'
 
 const details = { name: '我的表格', description: '整理数据', icon: defaultFactoryIcon() }
 const iconSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/></svg>'
@@ -196,7 +197,7 @@ it('reserves other released icons even off shelf, while allowing the current app
     showFactoryManagement(ui.doc.body, first, state, upgrade, ui.generate)
     const briefcase = ui.button('.af-publish-library [aria-label="公文包"]')
     expect(briefcase.getAttribute('aria-pressed')).toBe('true')
-    expect(preview()).toBe(first.icon)
+    expect(preview()).toBe(solidBriefcase.icon)
     briefcase.click()
     expect(preview()).toBe(solidBriefcase.icon)
     ui.button('[type=submit]').click()
@@ -206,7 +207,7 @@ it('reserves other released icons even off shelf, while allowing the current app
     const save = vi.fn(async () => {})
     showFactoryManagement(ui.doc.body, first, state, save, ui.generate)
     expect(available()).not.toContain(solidBriefcase.label)
-    expect(preview()).toBe(first.icon)
+    expect(preview()).toBe(solidBriefcase.icon)
     ui.button('[type=submit]').click()
     await vi.waitFor(() => expect(save).toHaveBeenCalledWith({ ...details, icon: first.icon }, true))
     setFactoryProfile('another-designer', owner)
@@ -215,6 +216,33 @@ it('reserves other released icons even off shelf, while allowing the current app
     expect(preview()).toBe(solidBriefcase.icon)
     closeDraft()
   } finally { setFactoryProfile(null, owner); await ui.win.happyDOM.abort() }
+})
+
+it('displays saved scanline art as a solid contour, preserves its cutout and compares the original release', async () => {
+  const {default: sharp} = await import('sharp')
+  const uri = (svg: string) => 'data:image/svg+xml,' + encodeURIComponent(svg)
+  const rows = Array.from({length: 12}, (_, i) => i >= 4 && i < 8 ?
+    `M3 ${i + 3}h4v1H3zM11 ${i + 3}h4v1H11z` : `M3 ${i + 3}h12v1H3z`).join('')
+  const original = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path transform="matrix(1.66667 0 0 1.66667 -3.000 -3.000)" d="${rows}"/></svg>`
+  const old = uri(original), updated = displayFactoryIcon(old)
+  expect(updated).not.toBe(old)
+  expect(displayFactoryIcon(updated)).toBe(updated)
+  const alpha = await sharp(Buffer.from(decodeURIComponent(updated.split(',')[1]!))).resize(24,24)
+    .ensureAlpha().extractChannel('alpha').raw().toBuffer()
+  expect(alpha[12 * 24 + 12]).toBe(0)
+  expect(alpha[5 * 24 + 12]).toBe(255)
+  for (const other of [uri(original.replace('-3.000', '-8.000')), uri(original.replace('h12', 'h115')), uri(iconSvg)]) {
+    expect(displayFactoryIcon(other)).toBe(other)
+  }
+  const win = new Window({url:'https://odyssey.test/'})
+  const owner = (win.document as unknown as Document).defaultView!
+  const id = `factory-app-${owner.crypto.randomUUID()}` as const
+  try {
+    setFactoryProfile('saved-scanlines', owner)
+    writeFactoryApp({...details, id, icon:old})
+    expect(listFactoryApps()[0]?.icon).toBe(updated)
+    expect(getFactoryAppListing(id)?.icon).toBe(old)
+  } finally { setFactoryProfile(null, owner); await win.happyDOM.abort() }
 })
 
 it('opens icon generation when all library icons are taken and keeps custom SVG editable', async () => {

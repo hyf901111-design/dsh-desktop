@@ -1,4 +1,4 @@
-import { legacyFactoryIconLabels } from './legacy-icon-library'
+import { legacyFactoryIconLabels, legacyFactoryVehiclePaths } from './legacy-icon-library'
 
 // Original silhouettes on a 24-unit canvas. Multiple paths join solid parts;
 // counterforms within each path stay transparent on every navigation surface.
@@ -25,7 +25,7 @@ const glyphs: readonly (readonly [label: string, ...paths: string[]])[] = [
   ['包裹',
     'M12 2.1l8.3 4.4-3.4 1.8-8.3-4.4z M6.6 4.9l8.3 4.4-2.9 1.6-8.3-4.4z M2.4 8.3l8.6 4.5v9l-8.6-4.6z M13 12.8l8.6-4.5v8.9L13 21.8z'],
   ['货车',
-    'M2 3.9h12.2v3.5h4.1l3.6 5.3v5.2h-1.3a3.4 3.8 0 0 0 -6.8 0H9.6a3.4 3.8 0 0 0 -6.8 0H2zM15.8 9.7v3.5H20L17.6 9.7zM8.3 18.4a2.1 2.4 0 1 1 -4.2 0a2.1 2.4 0 1 1 4.2 0zM19.3 18.4a2.1 2.4 0 1 1 -4.2 0a2.1 2.4 0 1 1 4.2 0z'],
+    'M2 3.25h12.5v4H18a2 2 0 0 1 1.65.87l2.6 3.85V17a1 1 0 0 1-1 1h-.6a3.45 3.45 0 0 1-6.85 0H10a3.45 3.45 0 0 1-6.85 0H2z M15.5 9.4v3.75h4.75l-2.55-3.75z M5.3 17.5a1.3 1.3 0 1 0 2.6 0 1.3 1.3 0 1 0-2.6 0z M15.9 17.5a1.3 1.3 0 1 0 2.6 0 1.3 1.3 0 1 0-2.6 0z'],
   ['叉车',
     'M2.1 9.8h1.1V3.5h8.3l2.9 7V14h1.1V2.8h2.7v13H22v2.7h-6.5v-2.2h-1.7c-1.5-2-4.7-1.8-5.9.5-1.3-2.2-4.5-2.1-5.8.1z M5.6 5.9v4.3h6L9.8 5.9z M7.1 18.8a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 1 1 4.6 0z M13.8 18.8a2.3 2.3 0 1 1-4.6 0 2.3 2.3 0 1 1 4.6 0z'],
   ['安全帽',
@@ -109,9 +109,19 @@ export const factoryIconLibrary: readonly { label: string; icon: string }[] = gl
   label, icon: filledFactoryIcon(...paths)
 }))
 
+// Flat views keep the windows legible alongside the native 18–28 px glyphs.
+export const headOnTruckIcon = filledFactoryIcon(
+  'M6.5 2h11a2 2 0 0 1 2 2v2.4H22v5h-2.5v7.35c0 .82-.5 1.5-1.25 1.8V22H15v-1.5H9V22H5.75v-1.45c-.75-.3-1.25-.98-1.25-1.8V11.4H2v-5h2.5V4a2 2 0 0 1 2-2z M6.8 5.5V12h10.4V5.5z M7.25 15v2.3h3V15z M13.75 15v2.3h3V15z'
+)
+export const raceCarIcon = filledFactoryIcon(
+  'M4 2h16v3h-5.3l1 2.7h2.05V6.2H22v6.3h-4.25v-1.7h-1.2l-.85 3.7h1.8v-1.1H22v5.8h-4.5v-1.8h-2.7l-.65 1.8H20v2.6H4v-2.6h5.85l-.65-1.8H6.5v1.8H2v-5.8h4.5v1.1h1.8l-.85-3.7h-1.2v1.7H2V6.2h4.25v1.5H8.3l1-2.7H4z M9.45 9.5c0-4 5.1-4 5.1 0v1.4c0 1.9-1.4 3.3-2.55 4.25-1.15-.95-2.55-2.35-2.55-4.25z'
+)
+
 const currentIconsByLabel = new Map(factoryIconLibrary.map(entry => [entry.label, entry.icon]))
+currentIconsByLabel.set('卡车', headOnTruckIcon).set('赛车', raceCarIcon)
+const previousVehicleLabels = new Map(legacyFactoryVehiclePaths.map(([label, ...paths]) => [filledFactoryIcon(...paths), label]))
 
 export function currentFactoryLibraryIcon(icon: string): string {
-  const label = legacyFactoryIconLabels.get(icon)
+  const label = legacyFactoryIconLabels.get(icon) ?? previousVehicleLabels.get(icon)
   return label ? currentIconsByLabel.get(label) ?? icon : icon
 }
