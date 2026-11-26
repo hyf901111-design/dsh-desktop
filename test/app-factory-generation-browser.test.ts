@@ -247,7 +247,7 @@ it('releases a prototype on stop, prompt discard, error, session switch and work
   const {page,start,close,errors}=await fixture()
   try{
     const layer=page.locator('.af-generation')
-    await page.getByRole('button',{name:'新建原型'}).click()
+    await page.getByRole('button',{name:'绘制参考原型'}).click()
     const history=page.getByRole('button',{name:'版本管理'})
     await history.click()
     await page.getByRole('menu',{name:'版本管理'}).waitFor()
@@ -275,7 +275,7 @@ it('releases a prototype on stop, prompt discard, error, session switch and work
     expect(await layer.locator('code').textContent()).toBe('')
     await page.evaluate(()=>(window as any).openFactory())
     await layer.waitFor({state:'detached'})
-    await page.getByRole('button',{name:'新建原型'}).click()
+    await page.getByRole('button',{name:'绘制参考原型'}).click()
     await history.click()
     await page.getByRole('menu',{name:'版本管理'}).waitFor()
     expect(errors).toEqual([])
