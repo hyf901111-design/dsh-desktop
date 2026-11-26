@@ -95,6 +95,8 @@ function owner(id) {
       bindDraftMirror={noop} releaseSessionImages={noop} releaseResearchWorkspace={noop}/>)
     if(name==='conversation.view')return slot(<ui.ChatView {...owner(id)} chatScroll={{read:()=>null,save:noop}} openFile={noop} loadImage={noop} loadOlder={noop} fileMentions={()=>[]}/>)
     if(name==='conversation.chat.node' && props.node.kind==='user')return <ui.UserMessageNodeView {...props} useSession={useSession} t={t}/>
+    if(name==='conversation.chat.node'&&props.node.kind==='assistant-step')
+      return <ui.AssistantNodeView {...props} useTurnData={()=>undefined} fileMentions={()=>[]} t={t}/>
     if(name==='conversation.composer.bar'){
       const Bar=props.rightProjectDraft?ui.EWorkPendingInputBar:ui.InputBar
       return <Bar {...props} {...owner(id)} inputActions={input.actions} keyboard={input}
@@ -134,6 +136,12 @@ window.statusProbe={errors,async home(){
     catalog.set({...catalog.getSnapshot(),byId:{...catalog.getSnapshot().byId,owner:{id:'owner',blank:true}}})
     delete document.body.dataset.workspaceSurface
     dispatch('workspace-surface-change',{surface:'chat'});root.render(<Workspace/>)
+  },modelReport(text){
+    const session=manager.get(catalog.getSnapshot().current)
+    const append=(type,data)=>session.acceptLiveEvent({seq:(session.windowTailSeq()??-1)+1,time:Date.now(),type,data})
+    const turn=1,step=1
+    append('turn/start',{turn});append('step/start',{turn,step})
+    append('assistant/chunk',{turn,step,chunk:{type:'text-delta',index:0,text}})
   },holdSend(){for(const name of ['prepare','ack','settled'])hold(name)},finish(name,failure){const gate=waits.get(name);waits.delete(name);failure?gate.reject(Error(failure)):gate.resolve()},
   async openFromHistory(mode){
     await manager.get('history').open()

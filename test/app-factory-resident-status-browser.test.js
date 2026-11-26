@@ -18,6 +18,7 @@ beforeAll(async()=>{
   for(const [file,name] of layers)source=patcher(file)['strip'+name](source)
   const live=patcher('conversation-live-activity'),submission=patcher('conversation-submission'),history=patcher('conversation-response-history')
   source=live.stripConversationLiveActivity(source)
+  source=patcher('figma-reading-client').patchComposerSubmissionScroll(source)
   source=submission.patchConversationSubmission(source)
   source=require('../scripts/lib/figma-inline-references-client.mjs').patchFigmaInlineReferences(source)
   source=history.patchConversationResponseHistory(live.patchConversationLiveActivity(source))
@@ -25,7 +26,7 @@ beforeAll(async()=>{
   const pendingBar=require('../scripts/lib/pending-conversation.mjs').EWorkPendingInputBar
   source=source.replace('exports.apply = apply;',`exports.statusFixture={HomeGuideNativeOriginalConversationRoot,ResearchSidebarConversationTab,
     ResidentConversation,ResidentMessages,ConversationSession,InputBar,EWorkPendingInputBar:(conversationController=>(${pendingBar}))({draftImages:()=>[]}),
-    ChatView,UserMessageNodeView,registerConversationNodes,installModeWelcomeShortcuts,zh,watchReceipt:deps=>NativeConversationSubmissions.watch(deps),setRoute:value=>eworkResidentChats=value};exports.apply = apply;`)
+    ChatView,UserMessageNodeView,AssistantNodeView,registerConversationNodes,installModeWelcomeShortcuts,zh,watchReceipt:deps=>NativeConversationSubmissions.watch(deps),setRoute:value=>eworkResidentChats=value};exports.apply = apply;`)
   const app=await build({entryPoints:['test/fixtures/app-factory-resident-status.jsx'],bundle:true,write:false,format:'iife',platform:'browser',
     outfile:'resident.js',define:{'process.env.NODE_ENV':'"production"'},loader:{'.woff2':'dataurl','.woff':'dataurl','.ttf':'dataurl','.svg':'dataurl'}})
   scripts=[bundle('dsh-client-runtime'),source].map(code=>code.split('\n//# sourceMappingURL=')[0]).concat(app.outputFiles.find(file=>file.path.endsWith('.js')).text)
@@ -170,6 +171,21 @@ it('fits the new app welcome and its three actions without scrolling, then scrol
   await host.hover({position:{x:8,y:8}})
   await page.mouse.wheel(0,-10000)
   await expect.poll(()=>host.evaluate(el=>el.scrollTop)).toBe(0)
+  const progress='我已核对输入字段，接下来检查导出按钮。'
+  await page.evaluate(text=>window.statusProbe.modelReport(text),progress)
+  await host.getByText(progress,{exact:true}).waitFor()
+  // Cover the last deferred composer settle and a content resize with the
+  // native assistant still streaming; even a one-frame jump interrupts reading.
+  const maxScrollWhileReading=await host.evaluate(async node=>{
+    let top=node.scrollTop
+    const deadline=performance.now()+1250
+    while(performance.now()<deadline){
+      await new Promise(requestAnimationFrame)
+      top=Math.max(top,node.scrollTop)
+    }
+    return top
+  })
+  expect(maxScrollWhileReading).toBe(0)
   await page.mouse.wheel(0,180)
   await expect.poll(()=>host.evaluate(el=>el.scrollTop)).toBeGreaterThan(0)
   await input.fill('接着修改')

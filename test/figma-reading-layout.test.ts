@@ -31,6 +31,30 @@ describe('Figma long-content reading contract',()=>{
     }
     expect(follow({appendedUser:true,atBottom:false})).toBe(true)
   })
+  it.each(['none','zoom','wheel','keyboard','pointer'])('respects %s input during the composer layout settles',intent=>{
+    const frames:Array<()=>void>=[],delays:Array<()=>void>=[]
+    class Port extends EventTarget {
+      scrollHeight=800
+      scrollTop=0
+      isConnected=true
+      querySelector(){return null}
+    }
+    const port=new Port()
+    const follow=runInNewContext(fn('scheduleComposerBottomSettles')+'\n'+fn('followComposerSubmission')+'\nfollowComposerSubmission',{
+      AbortController,HTMLElement:Port,composerScrollTargets:()=>[port],
+      requestAnimationFrame:(callback:()=>void)=>frames.push(callback),setTimeout:(callback:()=>void)=>delays.push(callback)
+    })
+    follow({})
+    expect(port.scrollTop).toBe(800)
+    port.scrollTop=150;port.scrollHeight=1100
+    if(intent!=='none'){
+      const event=new Event(intent==='keyboard'?'keydown':intent==='pointer'?'pointerdown':'wheel')
+      Object.assign(event,{deltaY:-30,ctrlKey:intent==='zoom',key:'PageUp'})
+      port.dispatchEvent(event)
+    }
+    for(const callbacks of [frames,delays])while(callbacks.length)callbacks.shift()!()
+    expect(port.scrollTop).toBe(['none','zoom'].includes(intent)?1100:150)
+  })
   it('uses the inner Research message viewport for follow and the central sibling viewport on send',()=>{
     const scroller=runInNewContext(fn('scrollerOf')+'\nscrollerOf')
     const messages={}, outer={}
