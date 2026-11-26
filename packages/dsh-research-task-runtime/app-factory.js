@@ -186,7 +186,8 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
   const limit=ctx.on('agent/output-limit',(payload,next)=>factoryOutputLimit(owners.get(payload.agent),payload) ?? next())
   const budget=ctx.on('agent/request',async({agent,turn:number,step,suggestStepMaxTokens},next)=>{
     const config=await next()
-    if (config.provider!==HOSTED_ARK_PROVIDER || config.model!=='deepseek-v4.1-flash' || config.maxTokens!==undefined) return config
+    if (config.provider!==HOSTED_ARK_PROVIDER || config.maxTokens!==undefined ||
+        !['deepseek-v4.1-flash','kimi-k3.1-pro'].includes(config.model)) return config
     const human=agent.session.events.findLast(event=>event.type==='user/message' && event.data.source?.kind==='user')
     const turn=turns.get(turnId(human?.data))
     if (!turn || turn.sessionId!==agent.session.id || turn.context.mode!=='author' || (turn.number!==undefined && turn.number!==number))return config
