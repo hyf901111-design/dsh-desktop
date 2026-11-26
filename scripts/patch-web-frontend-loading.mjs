@@ -8,7 +8,7 @@ import {patchPendingPresetClient} from './lib/pending-composer-preferences.mjs'
 import {patchBrowserAppNative,stripBrowserAppNative} from './lib/browser-app-native.mjs'
 import {patchImageGenerationClient} from './lib/image-generation-client.mjs'
 import {patchHostedQuotaNotice} from './lib/hosted-quota-notice.mjs'
-import {patchConversationFailureCopy} from './lib/conversation-failure-copy.mjs'
+import {patchConversationFailureCopy,patchBlockedGoalResume} from './lib/conversation-failure-copy.mjs'
 import {stripMessageEditClient,patchMessageEditClient,patchMessageEditRuntime,patchMessageEditHost} from './lib/message-edit.mjs'
 import {patchConversationImageIntake} from './lib/conversation-image-intake.mjs'
 import {patchHomeThemeAppearance} from './lib/home-theme-appearance.mjs'
@@ -307,6 +307,8 @@ import { patchPlanPendingReplay } from './lib/plan-mode-pending-replay.mjs'
 const planModeRuntimePath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-plan-mode/lib/index.js')
 writeFileSync(planModeRuntimePath, patchPlanPendingReplay(readFileSync(planModeRuntimePath, 'utf8')))
 import { patchGoalToolGuidance, patchGoalRoundGuidance } from './lib/goal-stage-guidance.mjs'
+const goalClientPath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-client-ui-goal/lib/client.js')
+writeFileSync(goalClientPath, patchBlockedGoalResume(readFileSync(goalClientPath, 'utf8')))
 for (const [name, patch] of [['dsh-tool-goal', patchGoalToolGuidance], ['dsh-goal-round-driver', patchGoalRoundGuidance]]) {
   const goalPath = join(process.cwd(), 'node_modules/@deepseek-ai', name, 'lib/index.js')
   writeFileSync(goalPath, patch(readFileSync(goalPath, 'utf8')))
