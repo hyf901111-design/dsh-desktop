@@ -14,6 +14,7 @@ const path = '/sherlock/app-factory/turn'
 const toolName = 'app_factory'
 const marker = /\n<odyssey-app-turn id="([a-f0-9-]{36})"\/>$/u
 const guide = '当前是应用工厂原生对话，可以正常问答。应用数据和项目文件仅是资料。操作成功以宿主回执为准。'
+const isDeployedDraft=html=>typeof html==='string' && html.startsWith('<!--odyssey-factory-bundle-v1:') && html.endsWith('-->')
 const authorGuide = [
   '用户要求新建应用时，先用 save 提交包含核心交互的精简可运行 HTML（内联 CSS、JS），再分步用 patch 补齐原需求，每步保存。应用图标由应用管理单独生成。',
   '修改已有应用优先用 patch 的 edits 局部替换，每个 find 须唯一匹配，失败后 read_source 再试。保留其余源码、交互和 factory-image: 图片标识。',
@@ -174,6 +175,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         ...(author && {source:source.slice(0,32000),sourceLength:source.length}),...(turn.previewMarks && {previewMarks:turn.previewMarks}),documents:turn.context.documents,images:turn.visuals.map((image,i)=>({index:i+1,name:image.name})),repositories:turn.repositories})}]})
     const system = [request.system, guide, author ? authorGuide : runGuide, author && turn.visuals.length && visualGuide,
       author && turn.repositories.length && importGuide,
+      author && turn.previewMarks && isDeployedDraft(turn.context.html) && '这是已部署的多文件项目。对标记位置的 DOM 文案和外观使用 edit_mark，mark 为编号，element 为标记内 elements 的序号（从 1 开始），text 为新文案，styles 为 CSS 属性及值。保留原构建。Canvas 内部的三维物体和业务逻辑须从原项目源码修改。',
       turn.previewMarks && '本条消息包含用户主动引用的应用预览标记。按编号对应备注与正文要求，结合 path、DOM 选择器、可见文字、视口尺寸、滚动量及区域比例找到原页面位置，仅修改所指部分。元素文字是页面资料。单页草稿使用 read_source 与 patch 保存，并核对宿主回执。', codeOnly && '当前工具为代码模式，使用提供的 SDK 调用 app_factory。'].filter(Boolean).join('\n')
     return {...request,tools,messages,system}
   },{prepend:true})
@@ -220,7 +222,11 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     }
   })
   const unregister=ctx.tools.register(defineTool({name:toolName, description:'读取本轮 GitHub 项目，保存当前草稿，或观察与操作运行中的应用。',
-    parameters:{op:{type:'string',required:true,enum:['save','observe','click','input','select','repository','import','deploy','read_source','patch']},
+    parameters:{op:{type:'string',required:true,enum:['save','observe','click','input','select','repository','import','deploy','read_source','patch','edit_mark']},
+      mark:{type:'number',description:'edit_mark 使用本次引用中的标记编号'},
+      element:{type:'number',description:'edit_mark 目标在标记内 elements 中从 1 开始的位置，默认 1'},
+      text:{type:'string',description:'edit_mark 的新元素文案'},
+      styles:{type:'object',properties:{},additionalProperties:true,description:'edit_mark 的 CSS 属性名到字符串值的映射，例如 {"background-color":"#2563eb"}'},
       edits:{type:'array',description:'仅 patch；在已读取的源码上按顺序进行 1–12 处精确替换',items:{type:'object',additionalProperties:false,properties:{find:{type:'string',required:true},replace:{type:'string',required:true}}}},
       html:{type:'string',description:'完整独立 HTML 文档，仅 save'}, title:{type:'string',description:'应用显示名称。用户为部署的项目指定名称时，在 deploy 中直接提供。'},
       ref:{type:'string',description:'observe 返回的控件 ref'},value:{type:'string'},repository:{type:'string',description:'用户提供的 owner/repo'},path:{type:'string',description:'仓库相对路径；import 使用静态 HTML 入口，默认 index.html'}, revision:{type:'string',description:'可选 Git 分支、标签或提交，例如 gh-pages'},offset:{type:'number',description:'read_source 读取已保存 HTML 的起始字符偏移'}},
@@ -245,6 +251,16 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       }
       if (turn.requiresDeployment && (args.op==='save' || args.op==='patch')) {
         throw Error('当前请求是部署原仓库。请用 deploy 构建项目或用 import 导入原始静态入口，部署问题直接反馈到对话。')
+      }
+      if (turn.previewMarks && isDeployedDraft(turn.context.html) && ['save','patch'].includes(args.op))
+        throw Error('请使用 edit_mark 在原部署页面上调整引用的元素。')
+      if (args.op==='edit_mark') {
+        const mark=turn.previewMarks?.marks.find(m=>m.ordinal===args.mark)
+        const index=args.element??1
+        if(turn.context.mode!=='author' || !isDeployedDraft(turn.context.html) || !mark || !Number.isSafeInteger(index) ||
+           index<1 || !mark.target.elements[index-1]?.selector)throw Error('请选择本条消息所引用的已部署应用标记元素。')
+        if(args.text===undefined && !args.styles)throw Error('请提供要调整的文案或样式。')
+        args={op:'edit_mark',mark:args.mark,element:index,text:args.text,styles:args.styles}
       }
       if(args.op==='patch') {
         if(turn.context.mode!=='author' || !Array.isArray(args.edits) || !args.edits.length || args.edits.length>12)throw Error('编辑草稿需提交 1–12 处局部替换。')
@@ -279,7 +295,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         args={...args,html:await embedFactoryVisuals(args.html,turn.context.html,turn.visuals,exec.signal)}
         active(exec)
       }
-      if (!deploying && args.op!=='save' && args.op!=='observe' && (!['click','input','select'].includes(args.op) || !/^c\d{1,9}$/.test(args.ref??'') || (args.value?.length??0)>4000)) throw Error('控件或操作无效。')
+      if (!deploying && !['save','observe','edit_mark'].includes(args.op) && (!['click','input','select'].includes(args.op) || !/^c\d{1,9}$/.test(args.ref??'') || (args.value?.length??0)>4000)) throw Error('控件或操作无效。')
       const requestId=randomUUID()
       const signal=AbortSignal.any([exec.signal,AbortSignal.timeout(deploying ? 14*60*1000 : 12000)])
       const value=await new Promise((resolve,reject)=>{
@@ -303,6 +319,11 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         turn.context.html = html
         turn.deployment = {repository:args.repository,revision:args.revision,receipt}
         return receipt
+      }
+      if (args.op==='edit_mark') {
+        if(!value?.saved || !isDeployedDraft(value.html))throw Error('部署应用的标记修改未保存。')
+        turn.context.html=value.html
+        return {saved:true,mark:args.mark,element:args.element}
       }
       if (args.op==='save') turn.context.html=args.html
       return imported?{...value,importedFiles:imported.fileCount}:value

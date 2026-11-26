@@ -1,6 +1,6 @@
 import { factoryPreviewKey, type FactoryPreviewMarkSubmission } from '../../shared/app-factory-preview-marks'
 import { getFactoryAttachments } from './attachments'
-import { serializeFactoryBundle } from '../../shared/app-factory-bundle'
+import { parseFactoryBundle, serializeFactoryBundle, withFactoryBundleEdit } from '../../shared/app-factory-bundle'
 import type { FactoryDeployment } from './deployment'
 import type { FactoryBoardData } from './board'
 import { normalizeFactoryIcon } from './catalog'
@@ -138,6 +138,17 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
             const observation = await options.observe?.(context.id)
             if (!observation) throw Error('构建已保存，应用预览尚未打开。')
             result = {...built,title,html,deployed:true,previewLoaded:true}
+          } else if (args.op==='edit_mark') {
+            confirmDraft()
+            const ref=parseFactoryBundle(savedHtml)
+            const target=previewMarks?.marks.find(mark=>mark.ordinal===args.mark)?.target
+            const element=target?.elements[(args.element??1)-1]
+            if(!ref || !target || !element?.selector)throw Error('请选择这条消息引用的部署页面元素。')
+            if(args.text!==undefined && element.tag==='canvas')throw Error('这个目标是画布，画布内部文案需要修改原项目绘制代码。')
+            if(args.styles && Object.entries(args.styles).some(([key,value])=>typeof value!=='string' || !win.CSS.supports(key,value)))throw Error('此样式包含不受支持的 CSS 属性或值。')
+            const html=withFactoryBundleEdit(ref,{path:target.path,selector:element.selector,tag:element.tag,text:args.text,styles:args.styles})
+            if(html!==savedHtml){await options.onArtifact(context.id,{html});savedHtml=html}
+            result={html,saved:true}
           } else if (args.op==='save') {
             confirmDraft()
             if (typeof args.html!=='string') throw Error('生成的应用内容无效。')

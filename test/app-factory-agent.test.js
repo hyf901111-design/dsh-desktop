@@ -1,3 +1,4 @@
+import {createHash,randomUUID} from 'node:crypto'
 import {EventEmitter} from 'node:events'
 import {readFile} from 'node:fs/promises'
 import {expect,it,vi} from 'vitest'
@@ -5,6 +6,7 @@ import {registerAppFactory} from '../packages/dsh-research-task-runtime/app-fact
 import {importStaticApp} from '../packages/dsh-research-task-runtime/app-factory-import.js'
 import {appFactoryRepositories,readAppRepository} from '../packages/dsh-research-task-runtime/app-factory-repository.js'
 import {generateAppFactoryIcon} from '../packages/dsh-research-task-runtime/app-factory-icon.js'
+import {serializeFactoryBundle,withFactoryBundleEdit} from '../src/shared/app-factory-bundle'
 
 const abort=()=>new AbortController().signal
 const enter=(body={})=>({op:'open',sessionId:'native_session',prompt:'请做计数器',context:{id:'board',title:'应用',description:'说明',mode:'author',html:''},...body})
@@ -72,6 +74,30 @@ it('reuses a confirmed repository build on automatic continuation and lets a sup
   expect(deployed).toHaveLength(1)
   session.events.push({type:'user/message',data:{id:'next',source:{kind:'user'}}})
   expect(limit()).toBeUndefined()
+ } finally {factory.dispose()}
+})
+
+it('addresses only the DOM elements quoted by the user when editing a deployed project',async()=>{
+ const factory=setup()
+ const project={repo:'example/game',commit:'a'.repeat(40),entry:'index.html'}
+ const html=serializeFactoryBundle(project)
+ const captured={tag:'button',text:'提交',selector:'#first'}
+ const target={kind:'point',region:{x:0.5,y:0.3},viewport:{width:600,height:500,scrollX:0,scrollY:0},path:'index.html',elements:[captured]}
+ const input=enter({prompt:'按标记修改',context:{...enter().context,html}})
+ input.previewMarks={projectId:input.context.id,sessionId:input.sessionId,previewKey:createHash('sha256').update(html).digest('hex'),
+   marks:[{id:randomUUID(),ordinal:2,comment:'把这个按钮改为保存',target}]}
+ try {
+   const forwarded=[]
+   const run=await openTurn(factory,input,args=>{
+     forwarded.push(args)
+     return {saved:true,html:withFactoryBundleEdit(project,{...captured,path:target.path,text:args.text})}
+   })
+   expect(run.request.system).toContain('edit_mark')
+   await expect(factory.tool.execute({op:'edit_mark',mark:1,text:'保存'},run.exec)).rejects.toThrow('引用')
+   await expect(factory.tool.execute({op:'patch',edits:[{find:'提交',replace:'保存'}]},run.exec)).rejects.toThrow('edit_mark')
+   await expect(factory.tool.execute({op:'edit_mark',mark:2,element:2,text:'保存'},run.exec)).rejects.toThrow('引用')
+   expect(await factory.tool.execute({op:'edit_mark',mark:2,text:'保存'},run.exec)).toEqual({saved:true,mark:2,element:1})
+   expect(forwarded).toEqual([{op:'edit_mark',mark:2,element:1,text:'保存'}])
  } finally {factory.dispose()}
 })
 
