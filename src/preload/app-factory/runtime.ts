@@ -74,7 +74,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
       ready()
       return
     }
-    if (event.data?.channel==='odyssey:app-preview-mark-result' || event.data?.channel==='odyssey:app-preview-mark-layout') {marks?.receive(event.data);return}
+    if(event.data?.channel==='odyssey:app-preview-resume' && event.data.nonce===frameNonce){marks?.loaded();return}
     if (event.data?.channel === 'odyssey:app-preview-pointer') {
       if (event.data.nonce === frameNonce && frame.isConnected) {
         doc.dispatchEvent(new win.Event('sherlock:workspace-pointerdown'))

@@ -1,12 +1,13 @@
 import type { FactoryPreviewMarkRegion as Region, FactoryPreviewMarkTarget as Target } from '../../shared/app-factory-preview-marks'
 
 export type MarkLayoutChange = 'viewport'|'content'
-type LocatedMark = {id:string; target:Target}
+export type MarkPlacement = Pick<Target,'kind'|'path'|'region'|'viewport'|'anchor'>
+type LocatedMark = {id:string; target:MarkPlacement}
 export type MarkFrameCommand =
   | {op:'watch'; enabled:boolean}
   | {op:'locate'; kind:Target['kind']; region:Region}
   | {op:'positions'; marks:LocatedMark[]}
-  | {op:'reveal'; target:Target}
+  | {op:'reveal'; target:MarkPlacement}
   | {op:'scroll'; x:number; y:number; dx:number; dy:number}
 
 /** Serialized into both kinds of sandboxed preview; it has access only to this document. */
@@ -84,11 +85,11 @@ export function installPreviewMarkInspection(changed:(reason:MarkLayoutChange)=>
     }
     return target
   }
-  function anchorElement(target:Target) {
+  function anchorElement(target:MarkPlacement) {
     if(!target.anchor?.selector)return null
     try{return document.querySelector(target.anchor.selector)}catch{return null}
   }
-  function position(target:Target):Region|null {
+  function position(target:MarkPlacement):Region|null {
     if(target.path!==route() || !innerWidth || !innerHeight)return null
     let {x,y,width=0,height=0}=target.region
     let left=0,top=0,right=innerWidth,bottom=innerHeight

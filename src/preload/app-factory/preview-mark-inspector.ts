@@ -1,5 +1,5 @@
 import type { FactoryPreviewMarkRegion as Region, FactoryPreviewMarkTarget as Target } from '../../shared/app-factory-preview-marks'
-import type { MarkFrameCommand, MarkLayoutChange } from './preview-mark-frame'
+import type { MarkFrameCommand, MarkLayoutChange, MarkPlacement } from './preview-mark-frame'
 
 function region(value:unknown):value is Region {
   if(!value || typeof value!=='object')return false
@@ -18,10 +18,30 @@ function target(value:unknown):value is Target {
 
 export function createPreviewMarkInspector(frame:HTMLIFrameElement,nonce:string,origin:()=>string,ready:Promise<void>) {
   const win=frame.ownerDocument.defaultView!
-  const jobs=new Map<string,{finish:(value:unknown)=>void; fail:(e:Error)=>void}>()
-  let onChange:((reason:MarkLayoutChange)=>void)|undefined,disposed=false
-  const send=(command:MarkFrameCommand,id?:string)=>{
-    if(!disposed && origin())frame.contentWindow?.postMessage({channel:'odyssey:app-preview-marks',command,id},origin())
+  const jobs=new Map<string,{transmit:()=>void; finish:(value:unknown)=>void; fail:(e:Error)=>void}>()
+  let onChange:((reason:MarkLayoutChange|'document')=>void)|undefined,disposed=false,verified=false,leaving=false,port:MessagePort|undefined
+  const send=(command:MarkFrameCommand,id?:string)=>{if(verified)port?.postMessage({command,id})}
+  function bind() {
+    if(port || disposed || leaving || !origin() || !frame.contentWindow || (!onChange && !jobs.size))return
+    const channel=new win.MessageChannel(),local=channel.port1
+    port=local
+    local.onmessage=({data})=>{
+      if(disposed || port!==local)return
+      if(!verified) {
+        if(data?.bound!==nonce)return
+        verified=true
+        if(onChange)send({op:'watch',enabled:true})
+        for(const job of jobs.values())job.transmit()
+      } else if(data?.leaving) {
+        leaving=true;disconnect('应用预览页面已变化，请重新标注。');onChange?.('document')
+      } else if(data?.reason==='viewport' || data?.reason==='content')onChange?.(data.reason)
+      else {
+        const job=jobs.get(data?.id)
+        if(data?.error)job?.fail(Error('无法读取该标注位置。'))
+        else job?.finish(data?.result)
+      }
+    }
+    frame.contentWindow.postMessage({channel:'odyssey:app-preview-marks-bind'},origin(),[channel.port2])
   }
   function request(command:MarkFrameCommand) {
     if(disposed)return Promise.reject(Error('应用预览已关闭。'))
@@ -29,8 +49,8 @@ export function createPreviewMarkInspector(frame:HTMLIFrameElement,nonce:string,
       const id=win.crypto.randomUUID()
       const timeout=win.setTimeout(()=>{jobs.delete(id);reject(Error('应用预览未响应标注，请重试。'))},3500)
       const finish=()=>{win.clearTimeout(timeout);jobs.delete(id)}
-      jobs.set(id,{finish:value=>{finish();resolve(value)},fail:e=>{finish();reject(e)}})
-      void ready.then(()=>{if(jobs.has(id))send(command,id)})
+      jobs.set(id,{transmit:()=>send(command,id),finish:value=>{finish();resolve(value)},fail:e=>{finish();reject(e)}})
+      void ready.then(()=>{if(verified)jobs.get(id)?.transmit();else bind()})
     })
   }
   async function locate(kind:Target['kind'],area:Region) {
@@ -39,31 +59,32 @@ export function createPreviewMarkInspector(frame:HTMLIFrameElement,nonce:string,
     return data
   }
   async function positions(marks:Array<{id:string;target:Target}>) {
-    const data=await request({op:'positions',marks})
+    const data=await request({op:'positions',marks:marks.map(({id,target})=>({id,target:placement(target)}))})
     const result=new Map<string,Region>()
     if(Array.isArray(data))for(const item of data)if(item && typeof item.id==='string' && region(item.region))result.set(item.id,item.region)
     return result
   }
-  function watch(listener:(reason:MarkLayoutChange)=>void) {
+  function placement({kind,path,region,viewport,anchor}:Target):MarkPlacement {
+    return {kind,path,region,viewport,anchor}
+  }
+  function watch(listener:(reason:MarkLayoutChange|'document')=>void) {
     onChange=listener
-    void ready.then(()=>{if(onChange===listener)send({op:'watch',enabled:true})})
+    void ready.then(()=>{if(onChange===listener){if(verified)send({op:'watch',enabled:true});else bind()}})
     return ()=>{if(onChange===listener){onChange=undefined;send({op:'watch',enabled:false})}}
   }
+  function disconnect(message:string) {
+    port?.close();port=undefined;verified=false
+    for(const job of jobs.values())job.fail(Error(message))
+  }
   return {locate,positions,watch,
-    reveal:(target:Target)=>send({op:'reveal',target}),
+    reveal:(target:Target)=>send({op:'reveal',target:placement(target)}),
     scroll:(x:number,y:number,dx:number,dy:number)=>send({op:'scroll',x,y,dx,dy}),
-    loaded(){if(onChange){send({op:'watch',enabled:true});onChange('viewport')}},
-    receive(data:MessageEvent['data']) {
-      if(data?.nonce!==nonce)return
-      if(data.channel==='odyssey:app-preview-mark-layout') {
-        if(data.reason==='viewport' || data.reason==='content')onChange?.(data.reason)
-      } else if(data.channel==='odyssey:app-preview-mark-result') {
-        const job=jobs.get(data.id)
-        if(data.error)job?.fail(Error('无法读取该标注位置。'))
-        else job?.finish(data.result)
-      }
+    loaded(){
+      leaving=false
+      if(port)disconnect('应用预览页面已变化，请重新标注。')
+      onChange?.('document');bind()
     },
-    dispose(){disposed=true;onChange=undefined;for(const job of jobs.values())job.fail(Error('应用预览已关闭。'))}
+    dispose(){disposed=true;onChange=undefined;disconnect('应用预览已关闭。')}
   }
 }
 export type FactoryPreviewMarkInspector=ReturnType<typeof createPreviewMarkInspector>

@@ -99,7 +99,8 @@ export function mountFactoryPreviewMarks(stage:HTMLElement,button:HTMLButtonElem
       onState:({error}:{error:string})=>{if(error)scope.report(error)}
     })
     unwatch=inspector.watch(reason=>{
-      if(reason==='viewport'){viewRevision++;layer?.geometryChanged()}
+      if(reason==='document'){positions.clear();layer?.closeBubble()}
+      if(reason!=='content'){viewRevision++;layer?.geometryChanged()}
       syncPositions()
     })
     syncPositions();emit({op:'read'})

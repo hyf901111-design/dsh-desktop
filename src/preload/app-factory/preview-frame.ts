@@ -82,19 +82,31 @@ export function installPreviewControls(nonce: string, installMarks?:typeof insta
   window.addEventListener('pointerdown', event => {
     if (event.isTrusted && nonce) post({channel:'odyssey:app-preview-pointer',nonce},'*')
   }, {capture:true, passive:true})
-  let inspect:ReturnType<typeof installPreviewMarkInspection>|undefined
+  window.addEventListener('pageshow',event=>{
+    if(event.persisted && nonce)post({channel:'odyssey:app-preview-resume',nonce},'*')
+  })
+  let releaseMarkPort:(()=>void)|undefined
   window.addEventListener('message',event=>{
-    const data=event.data
-    if(!installMarks || !nonce || !event.isTrusted || event.source!==parent || data?.channel!=='odyssey:app-preview-marks')return
-    // This private channel is bound before authored handlers, including in an isolated bundle origin.
+    const port=event.ports[0]
+    if(!installMarks || !nonce || !port || !event.isTrusted || event.source!==parent || event.data?.channel!=='odyssey:app-preview-marks-bind')return
+    // The transferred port belongs only to this document. Navigation cannot transfer any outstanding target data to the next page.
     event.stopImmediatePropagation()
-    inspect??=installMarks(reason=>post({channel:'odyssey:app-preview-mark-layout',nonce,reason},'*'))
-    try {
-      const result=inspect(data.command)
-      if(typeof data.id==='string')post({channel:'odyssey:app-preview-mark-result',nonce,id:data.id,result},'*')
-    } catch {
-      if(typeof data.id==='string')post({channel:'odyssey:app-preview-mark-result',nonce,id:data.id,error:true},'*')
+    releaseMarkPort?.()
+    const inspect=installMarks(reason=>port.postMessage({reason}))
+    port.onmessage=({data})=>{
+      try {
+        const result=inspect(data.command)
+        if(typeof data.id==='string')port.postMessage({id:data.id,result})
+      } catch {
+        if(typeof data.id==='string')port.postMessage({id:data.id,error:true})
+      }
     }
+    const leaving=()=>port.postMessage({leaving:true})
+    window.addEventListener('pagehide',leaving,{once:true})
+    const release=()=>{window.removeEventListener('pagehide',leaving);inspect({op:'watch',enabled:false});port.close()}
+    releaseMarkPort=release
+    port.addEventListener('close',release,{once:true})
+    port.postMessage({bound:nonce})
   },true)
   const refs = new WeakMap<Element, string>()
   let serial = 0
