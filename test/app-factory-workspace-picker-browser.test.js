@@ -63,7 +63,7 @@ it('uses the native work location and workspace menu for an unsent factory conve
     page.on('pageerror',e=>errors.push(e.message))
     page.on('console',msg=>{if(msg.type()==='error')errors.push(msg.location().url+' '+msg.text())})
     await page.route('https://factory-workspace.test/',route=>route.fulfill({contentType:'text/html;charset=utf-8',
-      body:'<!doctype html><html data-odyssey-locale="zh"><title>应用工厂原生对话</title><div id="timeline"></div><aside id="odyssey-right-workspace-panel"><div id="factory-composer" data-research-composer-host></div></aside></html>'}))
+      body:'<!doctype html><html data-odyssey-locale="zh"><title>创建新应用 · 原生对话</title><div id="timeline"></div><aside id="odyssey-right-workspace-panel"><div id="factory-composer" data-research-composer-host></div></aside></html>'}))
     await page.route('**/api/research/canvas-tasks',route=>route.fulfill({json:{tasks:[]}}))
     await page.goto('https://factory-workspace.test/')
     await page.addScriptTag({content:bootstrap.outputFiles.find(f=>f.path.endsWith('.js')).text})
@@ -94,7 +94,7 @@ it('uses the native work location and workspace menu for an unsent factory conve
     await page.evaluate(()=>window.submitPrompt())
     await row.waitFor({state:'detached'})
     expect(await editor.isVisible()).toBe(true)
-    expect(await page.title()).toBe('应用工厂原生对话')
+    expect(await page.title()).toBe('创建新应用 · 原生对话')
     expect(errors).toEqual([])
   } finally {await browser.close()}
 },20000)

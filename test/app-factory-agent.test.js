@@ -181,6 +181,7 @@ it('sends the native theme contract on an author turn and preserves the generate
    return {saved:true}
  })
  expect(result.tools.map(x=>x.name)).toEqual(['app_factory'])
+ expect(result.system).toContain('「创建新应用」')
  expect(JSON.stringify(result.messages)).not.toContain('odyssey-app-turn')
  const css=await readFile(new URL('../src/preload/app-factory/native-ui.css',import.meta.url),'utf8')
  const tokens=new Set(result.system.match(/--od-[a-z-]+/g))
@@ -235,6 +236,7 @@ it('uses observe and live control receipts on a published run without sending au
    })
    expect(request.system).toContain('observe')
    expect(request.system).toContain('click/input/select')
+   expect(request.system).not.toContain('「创建新应用」')
    expect(request.system).not.toMatch(/--od-|factory-crop:|read_source/)
    expect(JSON.stringify(request.messages)).not.toContain(context.html)
    expect(await factory.tool.execute({op:'observe'},exec)).toEqual({controls:[{ref:'c1',name:'保留原应用'}]})

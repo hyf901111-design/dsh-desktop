@@ -239,7 +239,7 @@ it('publishes into the home tray, both slot pickers and account-scoped storage',
   const editor = mountWorkspaceViewCustomization(doc)
   const factoryButton = () => doc.querySelector<HTMLButtonElement>(`[data-home-app="${id}"]`)!
   try {
-    expect(doc.querySelector('[data-home-app-shortcuts] > [data-home-app=app-factory]')?.getAttribute('aria-label')).toBe('应用工厂')
+    expect(doc.querySelector('[data-home-app-shortcuts] > [data-home-app=app-factory]')?.getAttribute('aria-label')).toBe('创建新应用')
     writeFactoryApp(published)
     const homeButton = factoryButton()
     expect(homeButton.getAttribute('aria-label')).toBe(published.name)

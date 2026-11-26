@@ -192,7 +192,7 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
       const label = button === previous ? (english ? 'Previous apps' : '上一页应用') :
         button === nextPage ? (english ? 'Next apps' : '下一页应用') :
         isFactoryAppId(app) ? getFactoryApp(app)!.name : app === 'app-factory' ?
-        (english ? 'App Factory' : '应用工厂') : labels[english ? 'en' : 'zh'][index]!
+        (english ? 'Create new app' : '创建新应用') : labels[english ? 'en' : 'zh'][index]!
       if (button.getAttribute('aria-label') !== label) {
         button.setAttribute('aria-label', label)
       }

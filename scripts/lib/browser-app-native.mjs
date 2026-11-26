@@ -369,7 +369,7 @@ ctx.effect(()=>{
 },'Pending first-message conversation');
 ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').registerSource((${browserSourceCodec.toString()})()),'Browser source codec'));
 ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').registerSource(imageLayerReferenceCodec()),'Image factory layer codec'));
-ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').registerSource(factoryMarkReferenceCodec(()=>eworkImageFactory?.previewMarks)),'App factory preview mark codec'));`)
+ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').registerSource(factoryMarkReferenceCodec(()=>eworkImageFactory?.previewMarks)),'App preview mark codec'));`)
  const sharedSubmit='if (this.deps.sharedSubmit?.(mode)) return;'
  replace(sharedSubmit,`if(document.body.dataset.boardWorkspacePending==='true'){
    this.notify('error','看板工作区会话尚在打开，输入已保留。');return;
