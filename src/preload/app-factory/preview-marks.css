@@ -7,3 +7,6 @@
 .af-editor-header .af-mark-button img { width:16px;height:16px; }
 .af-editor-header .af-mark-button[aria-pressed=true] { background:var(--af-control); }
 @container (max-width:650px) { .af-mark-button span { display:none; } }
+body:has(.od-app-factory[data-generating=true]) :is(.pptxa-bubble,.pptxa-menu)[data-pptx-annotation-owner^="factory-preview-"] {
+  visibility:hidden;pointer-events:none;
+}

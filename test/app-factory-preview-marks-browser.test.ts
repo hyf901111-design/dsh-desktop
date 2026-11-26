@@ -66,6 +66,16 @@ it('reuses PPT pins and comments against an opaque preview while leaving the liv
     const initial=await snapshot()
     expect(initial).toMatchObject({projectId,sessionId:'first',previewKey:expect.stringMatching(/^[a-f0-9]{64}$/),marks:[{ordinal:1,comment:'把按钮移到左上角',target:{path:'index.html',kind:'point',elements:[{tag:'button',selector:'#toggle',text:'已启动'}],anchor:{selector:'#toggle'}}}]})
     expect(await page.locator('.pptxa-pin-number').textContent()).toBe('1')
+    await page.evaluate(()=>{
+      const w=window as any
+      window.fetch=()=>new Promise(resolve=>{w.rejectPreviewTurn=()=>resolve(Response.json({error:'服务暂时不可用'},{status:503}))})
+      w.pendingTurn=w.factory.prepare('first','调整按钮').catch((error:Error)=>error.message)
+    })
+    await expect.poll(()=>page.locator('.od-app-factory').getAttribute('data-generating')).toBe('true')
+    expect(await comment.isVisible()).toBe(false)
+    await page.evaluate(()=>{(window as any).rejectPreviewTurn()})
+    expect(await page.evaluate(()=>(window as any).pendingTurn)).toBe('服务暂时不可用')
+    await comment.waitFor();expect(await comment.inputValue()).toBe('把按钮移到左上角')
     await page.getByRole('button',{name:'删除标记',exact:true}).click();await expect.poll(async()=>(await snapshot()).marks.length).toBe(0)
     await page.keyboard.press('Control+z');await expect.poll(async()=>(await snapshot()).marks.length).toBe(1)
     await toggle.click();expect(await page.locator('.pptxa-toolbar,.pptxa-pin,.pptxa-bubble').count()).toBe(0)

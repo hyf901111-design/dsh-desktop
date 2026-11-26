@@ -657,7 +657,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     change('run',{...snapshot,name:manifest.name,description:manifest.description,icon:manifest.icon,revision:0,updatedAt:snapshot.createdAt})
   }
   const agent=bindAppFactoryAgent(doc,{
-    onGeneration:context=>{closeDialog();previewMarks?.dismissComment();return generation.begin(!!context.html)},
+    onGeneration:context=>{closeDialog();return generation.begin(!!context.html)},
     getContext:()=>{
       if(!project||!active())return
       return {id:project.id,title:project.name,html:project.html,mode:view==='run'?'run':'author',
