@@ -37,7 +37,7 @@ const renderSlot=(name:string,props:any)=>{
  return h('pre',{'data-response-original-detail':node.key},node.data?.root?.call?.argsRaw??node.kind)
 }
 let activeSessionId='demo',activeOwner=useSession
-function App(){return h(native.__responseChat,{sessionId:activeSessionId,useSession:activeOwner,useSessions,useStore,renderSlot,openFile:()=>{},loadOlder:()=>replay?.older(),loadImage:()=>Promise.resolve(''),inspectCall:()=>{},chatScroll:{read:()=>null,save(){}},forkAt:()=>{},fileMentions:()=>[],t})}
+function App(){return h(native.__responseChat,{sessionId:activeSessionId,useSession:activeOwner,useSessions,useStore,renderSlot,openFile:(path:string)=>{w.openedNoteAttachment=path},loadOlder:()=>replay?.older(),loadImage:()=>Promise.resolve(''),inspectCall:()=>{},chatScroll:{read:()=>null,save(){}},forkAt:()=>{},fileMentions:()=>[],t})}
 let peerOnly=false
 function SharedApp(){
  const current=useSession((value:any)=>value),chat=current.chat,nodes=new Map(chat.nodes)

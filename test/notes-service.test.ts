@@ -25,7 +25,21 @@ it('relays progress to the trusted request and separates it from the final docum
  const s=service('http://127.0.0.1:9999'),wire=[{type:'progress',stage:'thinking',reasoning:'先整理段落。',outputChars:0},{type:'result',result:{kind:'text',markdown:'结果正文'}}].map(v=>JSON.stringify(v)+'\n').join('')
  vi.stubGlobal('fetch',async()=>new Response(wire))
  expect(await s.call('generate',{requestId:'r',markdown:'正文',prompt:'写作',selection:''})).toEqual({kind:'text',markdown:'结果正文'})
- expect(s.progress).toEqual([{channel:'notes:progress',value:{sessionId:'session',requestId:'r',owner:'alice',stage:'thinking',reasoning:'先整理段落。',outputChars:0}}]);s.dispose()
+ expect(s.progress).toEqual([{channel:'notes:progress',value:{sessionId:'session',requestId:'r',owner:'alice',stage:'thinking',reasoning:'',outputChars:0}}]);s.dispose()
+})
+it('returns the same host attachment on IPC completion and replay even when the model only returns prose',async()=>{
+ const s=service('http://127.0.0.1:9999'),file={kind:'workspace-attachment',saved:true,path:'/workspace/附件/数据.csv',name:'数据.csv',bytes:25,sha256:'a'.repeat(64),source:'https://publisher.example/data.csv',mimeType:'text/csv'}
+ const request={requestId:'note-file',entryPoint:'composer',mode:'write',markdown:'',selection:'',prompt:'请下载数据文件。'}
+ const events=[{type:'progress',stage:'thinking',reasoning:'',outputChars:0,workspaceAttachments:[file]},{type:'result',result:{kind:'conversation',markdown:'来源已核对。'}}]
+ const backend=vi.fn(async()=>new Response(events.map(event=>JSON.stringify(event)).join('\n')))
+ vi.stubGlobal('fetch',backend)
+ try{
+  const result=await s.call('generate',request)
+  expect(result).toEqual({kind:'conversation',markdown:'来源已核对。',workspaceAttachments:[file]})
+  expect(s.progress[0].value.workspaceAttachments).toEqual([file])
+  expect(await s.call('generate',request)).toEqual(result);expect(backend).toHaveBeenCalledTimes(1)
+  await expect(s.call('generate',{...request,prompt:'另一份文件'})).rejects.toThrow('不同生成请求')
+ }finally{s.dispose()}
 })
 it('forwards the exact note reference scope through the real generation request',async()=>{
  const s=service('http://127.0.0.1:9999'),context={scope:'selection',components:[{blockId:'chart',title:'收入表',type:'research',content:'123'}]};let body:any

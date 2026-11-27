@@ -159,6 +159,26 @@ it('shows the direct Notes request’s public summary in its sole native status 
  }finally{await page.close()}
 })
 
+it('delivers the verified Notes file during generation and keeps its native open action with the final answer',async()=>{
+ const {page,errors}=await fixture()
+ try{
+  const path='/workspace/资料/附件-928b16/作者数据.csv'
+  await page.evaluate(path=>{
+   window.responseFixture.activity('done')
+   const send=(phase,body={})=>document.dispatchEvent(new CustomEvent('sherlock:notes-task-state',{detail:{sessionId:'demo',requestId:'note-file',phase,...body}}))
+   send('preparing',{prompt:'下载作者公布的数据。'})
+   send('generating',{workspaceAttachments:[{kind:'workspace-attachment',saved:true,source:'https://publisher.example/data.csv',mimeType:'text/csv',path,name:'作者数据.csv',bytes:25,sha256:'a'.repeat(64)}]})
+  },path)
+  const owner=page.locator('[data-note-task="note-file"]'),file=owner.getByRole('button',{name:'作者数据.csv'})
+  await file.click()
+  expect(await page.evaluate(()=>window.openedNoteAttachment)).toBe(path)
+  await page.evaluate(()=>document.dispatchEvent(new CustomEvent('sherlock:notes-task-state',{detail:{sessionId:'demo',requestId:'note-file',phase:'replied',result:{kind:'conversation',markdown:'作者公布的数值为 317。'}}})))
+  await expect.poll(()=>owner.getByText('作者公布的数值为 317。',{exact:true}).count()).toBe(1)
+  expect(await file.count()).toBe(1)
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+})
+
 it('routes the standalone local canvas executor’s own progress into a single native status row',async()=>{
  const {page,errors}=await fixture()
  try{

@@ -36,3 +36,13 @@ it('does not promote model-stream fields into host operation receipts',async()=>
  await readNoteGenerationStream(new Response(wire),value=>seen.push(value))
  expect(seen).toEqual([{stage:'thinking',reasoning:'',outputChars:0}])
 })
+
+it('rejects an unconfirmed or partial workspace attachment in progress and in a terminal reply',async()=>{
+ const file={kind:'workspace-attachment',saved:true,path:'/workspace/files/out.csv',name:'out.csv',bytes:27,sha256:'a'.repeat(64),source:'https://publisher.example/data.csv',mimeType:'text/csv'}
+ for(const changed of [{path:'relative.csv'},{saved:false},{sha256:'incomplete'},{bytes:0}]){
+  const files=[{...file,...changed}]
+  for(const frame of [{type:'progress',stage:'thinking',reasoning:'',outputChars:0,workspaceAttachments:files},{type:'result',result:{kind:'conversation',markdown:'',workspaceAttachments:files}}]){
+   await expect(readNoteGenerationStream(new Response(JSON.stringify(frame)),()=>{})).rejects.toThrow('附件回执')
+  }
+ }
+})

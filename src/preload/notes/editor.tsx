@@ -953,6 +953,7 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
         ...value.publicModelSummary===undefined?{}:{publicModelSummary:value.publicModelSummary},
         ...value.outputChars===undefined?{}:{outputChars:value.outputChars},
         ...value.capabilityProgress===undefined?{}:{capabilityProgress:value.capabilityProgress},
+        ...Array.isArray(value.workspaceAttachments)?{workspaceAttachments:value.workspaceAttachments}:{},
         ...value.seq===undefined?{}:{seq:value.seq,startedAt:value.startedAt}
       })
       if(value.documentIntent===true)setDocumentWriting(true)
