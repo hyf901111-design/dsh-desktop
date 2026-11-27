@@ -28,6 +28,39 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
+it('uses the workspace shown on a new task even if the list arrives after the form opens', async () => {
+  const w = new Window()
+  windows.push(w)
+  vi.stubGlobal('MutationObserver', w.MutationObserver)
+  vi.stubGlobal('CustomEvent', w.CustomEvent)
+  const doc = w.document as unknown as Document
+  doc.body.innerHTML = '<main class="pI_x6G_centerCol"></main><div data-scheduled-panel-slot></div>'
+  const workspaces = [{workspaceId: 'test-workspace', path: '/tmp/task-test'}]
+  let finishLoading = () => {}
+  const loading = new Promise<typeof workspaces>(resolve => { finishLoading = () => resolve(workspaces) })
+  const tasks: import('../src/shared/scheduled-tasks').ScheduledTask[] = []
+  const save = vi.fn(async (input: import('../src/shared/scheduled-tasks').TaskInput) => {
+    const task = {...input,id:'task',state:'enabled' as const,nextRun:Date.now()+60000,createdAt:Date.now(),runs:[]}
+    tasks.push(task)
+    return task
+  })
+  const view = new ScheduledTaskView(doc,{list:async()=>tasks,workspaces:()=>loading,save,action:vi.fn()})
+  view.mount()
+  const opening = view.open()
+  doc.querySelector<HTMLButtonElement>('.st-new')!.click()
+  const prompt = doc.querySelector<HTMLTextAreaElement>('.st-prompt')!
+  prompt.value = '只返回一条测试消息'
+  prompt.dispatchEvent(new w.Event('input',{bubbles:true}) as unknown as Event)
+  finishLoading()
+  await opening
+  try {
+    expect(doc.querySelector<HTMLSelectElement>('.st-workspace')!.value).toBe('test-workspace')
+    expect(doc.querySelector('.st-prompt')).toBe(prompt)
+    doc.querySelector<HTMLButtonElement>('.st-save')!.click()
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({prompt:'只返回一条测试消息',workspaceId:'test-workspace'}),undefined)
+    await vi.waitFor(() => expect(doc.querySelector('.st-save')?.textContent).toContain('保存'))
+  } finally { view.close() }
+})
 it('provides only scheduled tasks in More, closes on Escape, and preserves the workspace on return', async () => {
   vi.useFakeTimers()
   const w = new Window()
