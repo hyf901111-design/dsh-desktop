@@ -4,15 +4,16 @@ import {pathToFileURL} from 'node:url'
 import {build} from 'esbuild'
 import {beforeAll,afterAll,it,expect} from 'vitest'
 import {patchFigmaReadingConversation} from '../scripts/lib/figma-reading-client.mjs'
-let browser,source,bundle,css,runtimeSource
+let browser,source,bundle,css,runtimeSource,toolSource
 const liveSelector='[data-conversation-live-activity]'
 const evidence=process.env.SHERLOCK_LIVE_ACTIVITY_EVIDENCE||'/tmp/conversation-response-history-20261106',require=createRequire(import.meta.url)
 const {patchConversationLiveActivity,stripConversationLiveActivity}=require('../scripts/lib/conversation-live-activity.mjs')
 beforeAll(async()=>{
  runtimeSource=await readFile('node_modules/@deepseek-ai/dsh-client-runtime/lib/client.js','utf8')
+ toolSource=await readFile('node_modules/@deepseek-ai/dsh-client-ui-tool/lib/client.js','utf8')
  let native=stripConversationLiveActivity(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'))
  native=require('../scripts/lib/conversation-response-history.mjs').patchConversationResponseHistory(patchConversationLiveActivity(patchFigmaReadingConversation(native)))
- source=native.replace(/^\s*exports\.\w+ = [^;\n]+;$/gm,'').replace('\n\t\treturn module.exports;','\n\t\texports.__registerActualNodes=registerConversationNodes;exports.__responseChat=ChatView;exports.__responseAssistant=AssistantNodeView;exports.__responseExecution=ExecutionStatusGroup;exports.__responseUseProgress=useConversationResponseProgress;exports.__responseShared=SharedResearchRequest;exports.__responseDictionaries={zh,en};exports.__responseBind=()=>{sherlockBoardsPage.PersonalResearchHistory=()=>null;sherlockBoardsAdapter=null};return module.exports;')
+ source=native.replace(/^\s*exports\.\w+ = [^;\n]+;$/gm,'').replace('\n\t\treturn module.exports;','\n\t\texports.__registerActualNodes=registerConversationNodes;exports.__responseChat=ChatView;exports.__responseAssistant=AssistantNodeView;exports.__responseTail=TurnTailNodeView;exports.__responseExecution=ExecutionStatusGroup;exports.__responseUseProgress=useConversationResponseProgress;exports.__responseShared=SharedResearchRequest;exports.__responseDictionaries={zh,en};exports.__responseBind=()=>{sherlockBoardsPage.PersonalResearchHistory=()=>null;sherlockBoardsAdapter=null};return module.exports;')
  bundle=(await build({entryPoints:['test/fixtures/conversation-response-progress-browser.tsx'],bundle:true,platform:'browser',format:'iife',write:false,loader:{'.svg':'dataurl','.css':'empty'},define:{'process.env.NODE_ENV':'"development"'}})).outputFiles[0].text
  const assets='node_modules/@deepseek-ai/dsh-web-frontend/dist/assets',names=(await readdir(assets)).filter(name=>/^index-.*\.css$/.test(name));css=(await Promise.all(names.map(name=>readFile(assets+'/'+name,'utf8')))).join('\n')+'\n'+await readFile('src/preload/figma-reading.css','utf8')
  const pw=await import(pathToFileURL('/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href);browser=await(pw.default??pw).chromium.launch({headless:true,executablePath:'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
@@ -24,8 +25,9 @@ async function fixture(locale='zh',width=980){
  await page.setContent('<html lang="'+locale+'"><div class="sRp_root"><div class="sRp_messages" data-conversation-scroll><div id="app"></div></div><div data-odyssey-reading-status></div></div></html>')
  await page.evaluate(locale=>{window.responseLocale=locale;document.documentElement.dataset.odysseyLocale=locale;if(locale==='en')document.body.dataset.dsDarkTheme='';window.__ModuleLoader__={load:descriptor=>window.responseDescriptor=descriptor}},locale)
  await page.addScriptTag({content:runtimeSource});await page.evaluate(()=>{window.goalRuntimeDescriptor=window.responseDescriptor});
+ await page.addScriptTag({content:toolSource});await page.evaluate(()=>{window.historyToolDescriptor=window.responseDescriptor});
  await page.addScriptTag({content:source});await page.addStyleTag({content:css+'\nbody{margin:0;font-family:system-ui;background:'+(locale==='en'?'#1f1f1f':'#fafafa')+'}.sRp_root{position:relative;width:100%;height:700px}.sRp_messages{height:600px;overflow:auto;display:block}#app{max-width:760px;margin:auto}.Md3f7G_scroll{overflow:visible}.Md3f7G_column{min-height:0}[data-odyssey-reading-status]{position:absolute;bottom:10px;left:45%}'});await page.addScriptTag({content:bundle})
- await expect.poll(()=>page.locator(liveSelector).count()).toBe(1);expect(errors).toEqual([]);return{page,errors}
+ await expect.poll(()=>page.locator(liveSelector).count()).toBe(1);expect(errors).toEqual([]);page.setDefaultTimeout(3000);return{page,errors}
 }
 
 const actions='[data-conversation-actions]'
@@ -36,9 +38,18 @@ it.each(['zh','en'])('keeps each public message before and after tools, live and
   await page.evaluate(()=>window.responseFixture.historyReports(true))
   const rows=page.locator('[data-chat-flow-kind=assistant-step],'+actions)
   await expect.poll(()=>rows.evaluateAll(nodes=>nodes.map(node=>node.dataset.chatFlowKey))).toEqual(['report-1','execution:5','report-2','execution:5:1'])
-  expect(await page.locator('[data-conversation-live-activity] [data-activity-prefix]').innerText()).toBe(locale==='en'?'Working…':'处理中…')
+  expect(await page.locator('[data-conversation-live-operation]').innerText()).toBe(locale==='en'?'Reading relevant content':'正在读取相关内容')
+  expect(await page.locator(liveSelector).count()).toBe(0)
   expect(await page.locator('[data-activity-record]').count()).toBe(0)
   await page.evaluate(()=>window.responseFixture.historyReports(false))
+  const total=page.locator('button[data-response-total-time]')
+  await expect.poll(()=>total.count()).toBe(1)
+  expect(await total.innerText()).toMatch(/20/)
+  expect(await total.getAttribute('aria-expanded')).toBe('false')
+  expect(await rows.evaluateAll(nodes=>nodes.map(node=>node.dataset.chatFlowKey))).toEqual(['history-final'])
+  expect(await page.locator('[data-response-time-divider]').count()).toBe(0)
+  await page.screenshot({path:evidence+'/history-collapsed-'+locale+'.png'})
+  await total.click()
   await expect.poll(()=>rows.evaluateAll(nodes=>nodes.map(node=>node.dataset.chatFlowKey))).toEqual(['report-1','execution:5','report-2','execution:5:1','history-final'])
   await expect.poll(()=>page.locator(actions+'>button').allTextContents()).toEqual(locale==='en'
    ?['Completed: search the web','Completed: read files']:['已检索网页','已读取文件'])
@@ -46,6 +57,12 @@ it.each(['zh','en'])('keeps each public message before and after tools, live and
   for(const label of labels)expect(await page.getByText(label,{exact:true}).isVisible()).toBe(true)
   await page.screenshot({path:evidence+'/public-messages-'+locale+'.png'})
   const buttons=page.locator(actions+'> button')
+  const arrow=buttons.first().locator('[data-conversation-disclosure-arrow]')
+  expect(await arrow.evaluate(node=>getComputedStyle(node).opacity)).toBe('0')
+  const box=await buttons.first().boundingBox()
+  await buttons.first().hover()
+  expect(await arrow.evaluate(node=>getComputedStyle(node).opacity)).toBe('1')
+  expect(await buttons.first().boundingBox()).toEqual(box)
   await buttons.first().focus();await page.keyboard.press('Enter')
   expect(await buttons.first().getAttribute('aria-expanded')).toBe('true')
   expect(await page.locator('[data-activity-record]').getAttribute('data-activity-record')).toBe('history-search')
@@ -56,9 +73,7 @@ it.each(['zh','en'])('keeps each public message before and after tools, live and
   for(const label of labels)expect(await page.getByText(label,{exact:true}).count()).toBe(1)
   expect(await page.locator('body').innerText()).not.toMatch(forbidden)
   expect(await page.locator('[data-conversation-live-activity],[data-chat-progress-evidence]').count()).toBe(0)
-  const total=page.locator('[data-response-time-divider]')
   expect(await total.count()).toBe(1)
-  expect(await total.innerText()).toMatch(/20/)
   expect((await total.boundingBox()).y).toBeLessThan((await rows.first().boundingBox()).y)
   expect(errors).toEqual([])
  }finally{await page.close()}
@@ -69,18 +84,19 @@ it('shows elapsed time above a simple answer and lets a streaming first sentence
   await page.evaluate(()=>window.responseFixture.simpleAnswer())
   expect(await page.getByText('你好！有什么我可以帮你的吗？',{exact:true}).isVisible()).toBe(true)
   expect(await page.locator(actions+',[data-conversation-live-activity]').count()).toBe(0)
-  const total=page.locator('[data-response-time-divider]')
+  const total=page.locator('[data-response-total-time]')
   expect(await total.innerText()).toBe('用时 6秒')
-  expect(await total.evaluate(node=>getComputedStyle(node,'::after').height)).toBe('1px')
+  expect(await total.getAttribute('aria-expanded')).toBeNull()
   await page.evaluate(()=>window.responseFixture.statusSequence('initial'))
-  expect(await page.locator('[data-conversation-live-activity]').innerText()).toBe('处理中…')
+  expect(await page.locator('[data-conversation-live-activity]').innerText()).toBe('正在思考')
   await page.evaluate(()=>window.responseFixture.statusSequence('partial'))
   await expect.poll(()=>page.getByText('我先',{exact:true}).isVisible()).toBe(true)
   expect(await page.locator('[data-conversation-live-activity]').count()).toBe(0)
   await page.evaluate(()=>window.responseFixture.firstReplyWithTools())
   const reply=page.getByText('我先查京津冀三地的数据。',{exact:true})
   expect(await reply.isVisible()).toBe(true)
-  expect(await page.locator('[data-conversation-live-activity]').count()).toBe(1)
+  expect(await page.locator('[data-conversation-live-activity]').count()).toBe(0)
+  expect(await page.locator('[data-conversation-live-operation]').innerText()).toBe('正在检索网页资料')
   expect((await reply.boundingBox()).y).toBeLessThan((await page.locator(actions).boundingBox()).y)
   expect(await page.locator('body').innerText()).not.toMatch(forbidden)
  }finally{await page.close()}
@@ -89,6 +105,8 @@ it('preserves each failed webpage read in execution details',async()=>{
  const {page,errors}=await fixture()
  try{
   await page.evaluate(()=>window.responseFixture.workbenchPhase('done'))
+  const total=page.locator('button[data-response-total-time]')
+  if(await total.count())await total.click()
   expect(await page.locator(actions+'>button').first().innerText()).toContain('未完成：读取网页 ×2')
   await page.locator(actions+'>button').first().click()
   const failed=page.locator('[data-activity-read-failures]')
@@ -113,7 +131,9 @@ it('folds silent goal history into actual actions with no turn labels, including
   await button.click()
   expect(await goal.locator('[data-activity-record][data-error]').count()).toBe(1)
   await page.getByRole('button',{name:'加载更早'}).click()
-  await expect.poll(()=>page.locator(actions).count()).toBe(3)
+  await expect.poll(()=>page.locator('button[data-response-total-time]').count()).toBe(2)
+  for(const header of await page.locator('button[data-response-total-time]').all())await header.click()
+  expect(await page.locator(actions).count()).toBe(3)
   if(await button.getAttribute('aria-expanded')!=='true')await button.click()
   expect(await goal.locator('[data-activity-record]').count()).toBe(2)
   expect(await page.locator('body').innerText()).not.toMatch(forbidden)
@@ -130,6 +150,7 @@ it('names the saved app operations and nested Code Mode calls in the collapsed r
  const {page,errors}=await fixture('zh',390)
  try{
   await page.evaluate(()=>window.responseFixture.factoryActionHistory())
+  await page.locator('button[data-response-total-time]').click()
   const buttons=page.locator(actions+'>button')
   await expect.poll(()=>buttons.allTextContents()).toEqual([
    '已读取文件 · 已读取应用源码 · 已修改应用源码','已保存应用草稿 · 未完成：检查应用预览'
@@ -158,6 +179,8 @@ it('streams real public deltas across goal tool calls and keeps the complete mes
   for(const action of ['settled','resync']){
    if(action==='resync')await step(action)
    await expect.poll(()=>page.locator('[data-conversation-live-activity]').count()).toBe(0)
+   const closed=page.locator('button[data-response-total-time][aria-expanded=false]')
+   for(let remaining=await closed.count();remaining>0;remaining--)await closed.first().click()
    for(const text of ['先核对原始表格。','原表中有两处金额不同。'])
     expect(await page.getByText(text,{exact:true}).isVisible()).toBe(true)
    expect(await page.locator('body').innerText()).not.toMatch(forbidden)
@@ -165,3 +188,49 @@ it('streams real public deltas across goal tool calls and keeps the complete mes
   expect(errors).toEqual([])
  }finally{await page.close()}
 })
+
+it('shows thinking, then the actual running command, and opens its native terminal from the saved history',async()=>{
+ const {page,errors}=await fixture('zh',420)
+ try{
+  await page.evaluate(()=>window.responseFixture.commandHistory('initial'))
+  expect(await page.locator(liveSelector).innerText()).toBe('正在思考')
+  await page.evaluate(()=>window.responseFixture.commandHistory('running'))
+  const live=page.locator('[data-conversation-live-operation]')
+  expect(await live.innerText()).toBe('正在运行 git status --short --branch')
+  expect(await live.locator('svg').count()).toBe(1)
+  expect(await page.locator(liveSelector).count()).toBe(0)
+  await page.screenshot({path:evidence+'/history-running-command.png'})
+  await page.evaluate(()=>window.responseFixture.commandHistory('done'))
+  const header=page.locator('button[data-response-total-time]')
+  await header.click()
+  await page.locator(actions+'>button').click()
+  const command=page.locator('[data-activity-record="command-execution"] summary')
+  expect(await command.innerText()).toBe('git status --short --branch')
+  expect(await page.getByText('## codex/feature-tail',{exact:true}).isVisible()).toBe(false)
+  await command.click()
+  expect(await page.getByText('## codex/feature-tail',{exact:true}).isVisible()).toBe(true)
+  const terminal=page.locator('[data-conversation-terminal]')
+  expect(await terminal.evaluate(node=>node.getBoundingClientRect().right<=node.closest('[data-conversation-scroll]').getBoundingClientRect().right)).toBe(true)
+  await page.screenshot({path:evidence+'/history-terminal-expanded.png'})
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+},10000)
+
+it('keeps the generated image and its dimensions above the native message buttons after folding the run',async()=>{
+ const {page,errors}=await fixture()
+ try{
+  await page.evaluate(()=>window.responseFixture.imageResultHistory(true))
+  expect(await page.locator('[data-image-call-id="poster"]').getAttribute('data-state')).toBe('running')
+  await page.evaluate(()=>window.responseFixture.imageResultHistory(false))
+  const image=page.locator('[data-image-call-id="poster"][data-state="completed"]')
+  const buttons=page.locator('[data-turn-tail="27"] button')
+  expect(await image.locator('figcaption').textContent()).toBe('832 × 1248 像素 · 2:3')
+  expect(await buttons.count()).toBeGreaterThan(0)
+  expect((await image.boundingBox()).y).toBeLessThan((await buttons.first().boundingBox()).y)
+  const header=page.locator('button[data-response-total-time]')
+  await header.click()
+  expect(await image.count()).toBe(1)
+  expect((await image.boundingBox()).y).toBeLessThan((await buttons.first().boundingBox()).y)
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+},10000)

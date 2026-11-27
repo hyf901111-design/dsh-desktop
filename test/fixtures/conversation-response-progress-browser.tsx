@@ -7,8 +7,9 @@ import * as primitives from '@deepseek-ai/dsh-client-ui-primitives'
 
 const w=window as any
 let fallback:any;fallback=new Proxy(function(){},{get:()=>fallback,apply:()=>fallback,construct:()=>({})})
-const moduleFor=(id:string)=>id==='react'?React:id==='react/jsx-runtime'?jsx:id==='react-dom'?dom:id==='@deepseek-ai/dsh-client-ui-primitives'?primitives:id==='@deepseek-ai/dsh-client-ui-attachment'?{ImageGallery:()=>null}:id==='@deepseek-ai/cordis'?{Service:class{constructor(public ctx:any){}}}:fallback
+const moduleFor=(id:string)=>id==='react'?React:id==='react/jsx-runtime'?jsx:id==='react-dom'?dom:id==='@deepseek-ai/dsh-client-ui-primitives'?primitives:id==='@deepseek-ai/dsh-client-ui-attachment'?{ImageGallery:({images}:any)=>images?.length?h('div',{'data-fixture-images':images.length}):null}:id==='@deepseek-ai/cordis'?{Service:class{constructor(public ctx:any){}}}:fallback
 const native=w.responseDescriptor.factory(moduleFor)
+const nativeTool=w.historyToolDescriptor?.factory(moduleFor)
 native.__responseBind()
 const h=React.createElement,root=createRoot(document.getElementById('app')!)
 const state=(initial:any)=>{let value=initial;const listeners=new Set<()=>void>();return{subscribe:(fn:()=>void)=>{listeners.add(fn);return()=>listeners.delete(fn)},getSnapshot:()=>value,set:(next:any)=>{value=next;for(const fn of listeners)fn()}}}
@@ -28,12 +29,16 @@ const t=(key:string,values:any={})=>{
  const labels=native.__responseDictionaries[en?'en':'zh']
  return String(labels[key]??key).replace(/\{(\w+)\}/g,(_all,name)=>String(values[name]??''))
 }
-const renderSlot=(name:string,props:any)=>{
+const renderSlot=(name:string,props:any,options?:any)=>{
+ if(name==='conversation.details.tool')return nativeTool&&props.block.resultView?.card==='terminal'?h(nativeTool.ToolDetails,{...props,t}):options?.fallback
  if(name!=='conversation.chat.node')return null
  const node=props.node
  if(node.kind==='note-conversation'&&native.__responseNote)return h(native.__responseNote,{...props,row:node.data,t,UserBubble:()=>null})
  if(node.kind==='user')return h('div',null,...(node.data?.content??[]).map((block:any)=>block.text??''))
  if(node.kind==='assistant-step')return h(native.__responseAssistant,{...props,t,useTurnData:()=>undefined,fileMentions:()=>[]})
+ if(node.kind==='turn-tail'&&native.__responseTail&&node.data?.closing?.finalNode)return h(native.__responseTail,{
+  ...props,t,renderSlot,renderSlotChain:()=>null,useSession:()=>false,forkAt:()=>{}
+ })
  return h('pre',{'data-response-original-detail':node.key},node.data?.root?.call?.argsRaw??node.kind)
 }
 let activeSessionId='demo',activeOwner=useSession
@@ -128,6 +133,40 @@ w.responseFixture={
    reply('factory-final','草稿已保存。')
   ]
   projection.set({...current,running:false,chat:{order:items.map(item=>item.key),nodes:new Map(items.map(item=>[item.key,item])),timeline:{turns:new Map([[24,{turn:24,status:'closed',start:{time:now-2000},end:{time:now}}]])}}})
+ },
+ commandHistory(phase:string){
+  const prior=projection.getSnapshot(),running=phase!=='done',now=Date.now()
+  const position={kind:'step',turn:{turn:26,status:running?'open':'closed'}}
+  const command='git status --short --branch'
+  const node=(key:string,kind:string,data:any)=>({key,kind,location:position,data})
+  const items=[node('command-user','user',{content:[{type:'text',text:'检查分支'}]})]
+  if(phase!=='initial'){
+   items.push(node('command-progress','assistant-step',{status:'settled',blocks:[{kind:'text',text:'我先检查当前分支。'}]}))
+   const argsRaw=JSON.stringify({command}),callView={card:'terminal',title:command}
+   const root=running?{name:'bash',argsRaw,callView}:{kind:'tool-result',call:{name:'bash',argsRaw},callView,
+    resultView:{card:'terminal',output:'## codex/feature-tail',exitCode:0},content:[{type:'text',text:'## codex/feature-tail'}]}
+   items.push(node('command-execution','tool-call',{root}))
+  }
+  if(!running)items.push(node('command-final','assistant-step',{status:'settled',blocks:[{kind:'text',text:'当前分支已核对。'}]}))
+  projection.set({...prior,running,chat:{order:items.map(item=>item.key),nodes:new Map(items.map(item=>[item.key,item])),timeline:{turns:new Map([[26,{turn:26,status:position.turn.status,start:{time:now-4500},end:running?null:{time:now}}]])}}})
+ },
+ imageResultHistory(running=false){
+  const prior=projection.getSnapshot(),now=Date.now(),turn=27
+  const lifecycle={turn,status:running?'open':'closed',start:{time:now-7000},end:running?null:{time:now}}
+  const position={kind:'step',turn:lifecycle}
+  const node=(key:string,kind:string,data:any)=>({key,kind,location:position,data})
+  const blocks=[{kind:'text',text:'这张海报已按指定尺寸完成。'}],finalNode={seq:11,messageId:'image-answer'}
+  const image={attachmentId:'fixture-generated',mediaType:'image/png',bytes:10,width:832,height:1248}
+  const receipt={kind:'odyssey-image-generation',ok:true,image}
+  const root=running?{name:'image_generate',callId:'poster',argsRaw:'{}'}:{kind:'tool-result',callId:'poster',call:{name:'image_generate',argsRaw:'{}'},
+   content:[{type:'text',text:JSON.stringify(receipt)},{type:'image',attachment:image}]}
+  const items=[
+   node('image-user','user',{content:[{type:'text',text:'设计海报'}]}),
+   node('image-answer','assistant-step',{status:'settled',blocks,finalNode}),
+   node('image-call','tool-call',{root})
+  ]
+  if(!running)items.push(node('image-tail','turn-tail',{turn,closing:{blocks,finalNode,time:now},seq:12}))
+  projection.set({...prior,running,chat:{order:items.map(item=>item.key),nodes:new Map(items.map(item=>[item.key,item])),timeline:{turns:new Map([[turn,lifecycle]])}}})
  },
  firstReplyWithTools(){
   const position={kind:'step',turn:{turn:6,status:'open'}},now=Date.now(),items:any[]=[
