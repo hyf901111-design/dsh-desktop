@@ -9,144 +9,51 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "对齐对话执行摘要并优化应用创建和提问",
+        "featureName": "对齐对话并在应用创建中保留输入框提问",
         "branch": "codex/feat/app-factory-run-feedback-20261127",
-        "baseCommit": "fccbbf93d75ebfd8b3f7c2f23b66b44958eba339",
-        "tipCommit": "de4850a4413290b502a03798f1a9b5b41641a0c7",
+        "baseCommit": "de4850a4413290b502a03798f1a9b5b41641a0c7",
+        "tipCommit": "0c09b8f748dcc415bd22e8855fd398acf87511ac",
         "commits": [
           {
-            "commit": "3477a7f23746ff54d9e25ccdbdd935199e16c91b",
+            "commit": "0c09b8f748dcc415bd22e8855fd398acf87511ac",
             "parents": [
-              "fccbbf93d75ebfd8b3f7c2f23b66b44958eba339"
+              "de4850a4413290b502a03798f1a9b5b41641a0c7"
             ],
-            "subject": "对齐对话执行摘要与回复正文"
-          },
-          {
-            "commit": "d067b3a681e3f5ae87bb611ff4367b55648b13c0",
-            "parents": [
-              "3477a7f23746ff54d9e25ccdbdd935199e16c91b"
-            ],
-            "subject": "应用工厂发送消息后留在创建页"
-          },
-          {
-            "commit": "de4850a4413290b502a03798f1a9b5b41641a0c7",
-            "parents": [
-              "d067b3a681e3f5ae87bb611ff4367b55648b13c0"
-            ],
-            "subject": "应用对话用输入框选项等候用户回答"
+            "subject": "保留应用创建会话的原生提问工具"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/app-factory.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/first-response-effort.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/model-task-replies.js"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/question-countdown.mjs"
-          },
-          {
-            "status": "M",
-            "path": "src/main/app-factory-conversations.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/workspace.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/figma-reading.css"
-          },
-          {
-            "status": "M",
-            "path": "src/shared/app-factory-projects.ts"
+            "path": "packages/dsh-research-task-runtime/client-mode-profile.js"
           },
           {
             "status": "M",
             "path": "test/app-factory-agent.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-conversations.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-generation-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/conversation-response-history-browser.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/model-task-opening-context.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/question-countdown-interaction.test.js"
           }
         ],
         "checks": [
           {
             "argv": [
-              "node",
-              "scripts/patch-web-frontend-loading.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "刷新对话样式并安装仅在应用会话等待明确回答的提问面板。",
-            "verifiedCommit": "de4850a4413290b502a03798f1a9b5b41641a0c7",
-            "completedAt": "2026-11-27T11:00:54.214Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "TypeScript 类型检查通过。",
-            "verifiedCommit": "de4850a4413290b502a03798f1a9b5b41641a0c7",
-            "completedAt": "2026-11-27T11:00:54.214Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
               "npm",
               "test",
               "--",
               "--maxWorkers=2",
-              "test/conversation-response-history-browser.test.js",
-              "test/app-factory-generation-browser.test.ts",
-              "test/app-factory-conversations.test.ts",
               "test/app-factory-agent.test.js",
-              "test/app-factory-goal-scope.test.js",
-              "test/model-task-opening-context.test.js",
-              "test/question-countdown-interaction.test.js",
+              "test/client-mode-profile.test.js",
               "test/question-countdown.test.js",
-              "test/hosted-ark-runtime.test.js"
+              "test/question-countdown-interaction.test.js"
             ],
             "outcome": "passed",
-            "summary": "9 个聚焦测试文件共 122 项通过。",
-            "verifiedCommit": "de4850a4413290b502a03798f1a9b5b41641a0c7",
-            "completedAt": "2026-11-27T11:00:54.214Z",
-            "timeoutMs": 240000
+            "summary": "复现通用工具路由误判真实应用创建需求，并验证原生及代码模式中的提问工具与真实答案接续，110 项通过。",
+            "verifiedCommit": "0c09b8f748dcc415bd22e8855fd398acf87511ac",
+            "completedAt": "2026-11-27T11:38:39.936Z",
+            "timeoutMs": 180000
           }
         ],
         "uiVerification": {
-          "outcome": "passed",
-          "summary": "Chromium 验证历史海报左边缘、创建页保留和原生生成蒙版。提问面板验证超过 60 秒仍等待实际提交。"
+          "outcome": "not-applicable",
+          "summary": "后续改动仅在运行时工具路由，签名包实测在构建后进行。"
         },
         "acceptanceCriteria": [
           "生成图片操作图标、用时、正文和图片使用同一左边界。",
@@ -154,73 +61,9 @@
           "应用对话首步可使用原生提问工具。需要用户决定时输入区显示选项并等候真实提交，任务依据原始请求、正文和真实工具回执接续。"
         ],
         "risks": [
-          "本次样式与交互尚未打入签名版本。真实 DeepSeek 应用生成观察为一次采样。"
+          "路由修正需要重新构建签名客户端并用真实模型复验。"
         ],
-        "generatedAt": "2026-11-27T11:00:54.214Z"
-      },
-      "merged": {
-        "mergeCommit": "928dae56c52887edbc0aade5dffab84a9518ebae",
-        "verificationCommit": "928dae56c52887edbc0aade5dffab84a9518ebae",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "scripts/patch-web-frontend-loading.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/patch-web-frontend-loading.mjs",
-            "verifiedCommit": "928dae56c52887edbc0aade5dffab84a9518ebae",
-            "completedAt": "2026-11-27T11:01:08.777Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "928dae56c52887edbc0aade5dffab84a9518ebae",
-            "completedAt": "2026-11-27T11:01:08.777Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
-              "npm",
-              "test",
-              "--",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-goal-scope.test.js",
-              "test/app-factory-goal-loop.test.js",
-              "test/app-factory-generation-stream.test.js",
-              "test/app-factory-generation-browser.test.ts",
-              "test/browser-page-reader.test.ts",
-              "test/conversation-response-history.test.js",
-              "test/conversation-response-history-browser.test.js",
-              "test/conversation-live-activity.test.js",
-              "test/hosted-quota-notice.test.js",
-              "test/browser-sidebar-entry.test.ts",
-              "test/app-factory-project-directory-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/app-factory-editor-menus-browser.test.ts",
-              "test/resident-conversations.test.js",
-              "test/app-factory-conversations.test.ts",
-              "test/app-factory-preview-mark-storage.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-origin-back-browser.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell npm test -- test/app-factory-agent.test.js test/app-factory-goal-scope.test.js test/app-factory-goal-loop.test.js test/app-factory-generation-stream.test.js test/app-factory-generation-browser.test.ts test/browser-page-reader.test.ts test/conversation-response-history.test.js test/conversation-response-history-browser.test.js test/conversation-live-activity.test.js test/hosted-quota-notice.test.js test/browser-sidebar-entry.test.ts test/app-factory-project-directory-browser.test.ts test/app-factory-workspace-browser.test.ts test/app-factory-editor-menus-browser.test.ts test/resident-conversations.test.js test/app-factory-conversations.test.ts test/app-factory-preview-mark-storage.test.ts test/navigation-shortcuts.test.ts test/workspace-origin-back-browser.test.ts",
-            "verifiedCommit": "928dae56c52887edbc0aade5dffab84a9518ebae",
-            "completedAt": "2026-11-27T11:01:08.777Z",
-            "timeoutMs": 240000
-          }
-        ],
-        "recordedAt": "2026-11-27T11:01:08.777Z"
+        "generatedAt": "2026-11-27T11:38:39.936Z"
       }
     }
   ],
