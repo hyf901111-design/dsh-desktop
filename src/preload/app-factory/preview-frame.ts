@@ -2,6 +2,7 @@ import type {installPreviewMarkInspection} from './preview-mark-frame'
 
 export type FactoryTheme = 'light' | 'dark'
 
+export type FactoryPreviewDiagnostic = {kind:'policy'|'script'|'promise'|'resource';message:string}
 // Runs before authored scripts in the opaque document, including after the app reloads itself.
 export function installPreviewTheme(initial: FactoryTheme) {
   const root = document.documentElement
@@ -129,6 +130,38 @@ export function installPreviewControls(nonce: string, installMarks?:typeof insta
   },true)
   const refs = new WeakMap<Element, string>()
   let serial = 0
+  const diagnostics:FactoryPreviewDiagnostic[]=[]
+  function resourceLabel(value:string) {
+    if(!value || /^(inline|eval|wasm-eval)$/u.test(value))return value
+    try{
+      const url=new URL(value,location.href)
+      if(!['http:','https:'].includes(url.protocol))return url.protocol
+      return url.origin+url.pathname
+    }catch{return ''}
+  }
+  function report(kind:FactoryPreviewDiagnostic['kind'],detail:string) {
+    const message=detail.slice(0,2048).replace(/(?:https?:\/\/|blob:|data:)[^\s<>"']+/giu,resourceLabel).replace(/\s+/gu,' ').trim().slice(0,240)
+    if(!message || diagnostics.some(issue=>issue.kind===kind && issue.message===message))return
+    if(diagnostics.length===8)diagnostics.shift()
+    diagnostics.push({kind,message})
+  }
+  window.addEventListener('securitypolicyviolation',event=>{
+    if(event.isTrusted && event.disposition==='enforce')report('policy',event.effectiveDirective+' · '+resourceLabel(event.blockedURI))
+  })
+  window.addEventListener('error',(event:Event)=>{
+    if(!event.isTrusted)return
+    if(event instanceof ErrorEvent){report('script',event.message);return}
+    const el=event.target
+    if(el instanceof HTMLScriptElement || el instanceof HTMLImageElement || el instanceof HTMLMediaElement || el instanceof HTMLLinkElement){
+      const url=el instanceof HTMLLinkElement?el.href:el.src
+      report('resource',el.localName+' · '+resourceLabel(url))
+    }
+  },true)
+  window.addEventListener('unhandledrejection',event=>{
+    if(!event.isTrusted)return
+    const reason=event.reason
+    report('promise',reason instanceof Error?reason.message:typeof reason==='string'?reason:'未处理的异步错误')
+  })
   const visible = () => [...document.querySelectorAll<HTMLElement>('button, input, textarea, select, [role=button], [contenteditable=true], a[href]')]
     .filter(el => el.getClientRects().length && !el.matches(':disabled, [aria-disabled=true], input[type=hidden], input[type=password], input[type=file]') && el.checkVisibility({checkVisibilityCSS:true})).slice(0, 100)
   function ref(el: HTMLElement) {
@@ -143,7 +176,7 @@ export function installPreviewControls(nonce: string, installMarks?:typeof insta
       ...('value' in el ? {value:String(el.value).slice(0, 400)} : {}),
       ...(el instanceof HTMLInputElement && ['radio','checkbox'].includes(el.type) ? {checked:el.checked} : {}),
       ...(el instanceof HTMLSelectElement ? {options:[...el.options].filter(o=>!o.disabled).slice(0,40).map(o=>({value:o.value.slice(0,120),label:o.label.slice(0,120)}))} : {})
-    })) }
+    })),...(diagnostics.length?{diagnostics}: {}) }
   }
   window.addEventListener('message', event => {
     const data = event.data

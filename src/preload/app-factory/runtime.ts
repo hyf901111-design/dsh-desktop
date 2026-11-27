@@ -1,5 +1,5 @@
 import { workspaceColorScheme } from '../workspace-surface-host'
-import {installPreviewControls, installPreviewTheme} from './preview-frame'
+import {installPreviewControls, installPreviewTheme,type FactoryPreviewDiagnostic} from './preview-frame'
 import {installPreviewMarkInspection} from './preview-mark-frame'
 import {createPreviewMarkInspector, type FactoryPreviewMarkInspector} from './preview-mark-inspector'
 import {FACTORY_BUNDLE_SCHEME,parseFactoryBundle, type FactoryBundleAddress, type FactoryBundleRequest, type FactoryBundleScope} from '../../shared/app-factory-bundle'
@@ -11,7 +11,7 @@ import { applyAppFactoryStorageChange, type AppFactoryStorage, type AppFactorySt
 export { applyAppFactoryStorageChange, type AppFactoryStorage, type AppFactoryStorageChange } from '../../shared/app-factory-storage'
 
 export type AppFactoryAction = { kind: 'click' | 'input' | 'select'; ref: string; value?: string }
-export type AppFactoryObservation = { text: string; controls: { ref: string; label: string; kind: string; value?: string; checked?: boolean; options?: {value:string; label:string}[] }[] }
+export type AppFactoryObservation = { text: string; controls: { ref: string; label: string; kind: string; value?: string; checked?: boolean; options?: {value:string; label:string}[] }[]; diagnostics?: FactoryPreviewDiagnostic[] }
 
 export type AppFactoryVerificationPreview = {
   observe():Promise<AppFactoryObservation>
@@ -143,7 +143,10 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
     if (!request) return
     if (typeof error === 'string') request.reject(Error(error.slice(0, 400)))
     else if (observation && typeof observation.text === 'string' && Array.isArray(observation.controls)) {
-      request.resolve({text:observation.text.slice(0,6000), controls:observation.controls.slice(0,100).flatMap((el: Record<string, unknown>) =>
+      const diagnostics:FactoryPreviewDiagnostic[]=Array.isArray(observation.diagnostics)?observation.diagnostics.slice(0,8).flatMap((item:FactoryPreviewDiagnostic|null)=>
+        item && ['policy','script','promise','resource'].includes(item.kind) && typeof item.message==='string'
+          ? [{kind:item.kind,message:item.message.slice(0,240)}] : []):[]
+      request.resolve({text:observation.text.slice(0,6000),...(diagnostics.length?{diagnostics}:{}), controls:observation.controls.slice(0,100).flatMap((el: Record<string, unknown>) =>
         el && typeof el.ref === 'string' && /^c\d{1,9}$/.test(el.ref) && typeof el.label === 'string' && typeof el.kind === 'string'
           ? [{ref:el.ref,label:el.label.slice(0,140),kind:el.kind.slice(0,40),...(typeof el.value === 'string'?{value:el.value.slice(0,400)}:{}),
             ...(typeof el.checked==='boolean'?{checked:el.checked}:{}),
