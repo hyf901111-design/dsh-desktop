@@ -1,5 +1,5 @@
 import {appFactoryTurnId} from './app-factory-turn.js'
-import {assetLookupGuidance, authoredInstruction, isExternalLookup, permittedWebReferences, permitsWebCall, publicWebTools, requestsPublicAssetLookup, scopedWebTool, requestsWebLookup, restrictsWebLookup} from './client-web-scope.js'
+import {allowsWorkspaceAttachment,workspaceAttachmentTool,assetLookupGuidance, authoredInstruction, isExternalLookup, permittedWebReferences, permitsWebCall, publicWebTools, requestsPublicAssetLookup, scopedWebTool, requestsWebLookup, restrictsWebLookup} from './client-web-scope.js'
 import {isLostViewResult,isVisibleCapabilityTool} from './client-visible-binding.js'
 import {workspaceAuthoredText} from './client-mode-reference.js'
 import {canvasHumanText} from './canvas-task-routing.js'
@@ -291,6 +291,7 @@ export function routeModeTools(request, turn) {
   const exclusiveBrowser = turn.mode === 'browser' && (turn.appRead || turn.appEdit || /(?:打开|访问).{0,24}https?:|\bopen https?:/iu.test(turn.text)) && !additionalEvidence.test(turn.text)
   const exclusiveImage = turn.image && !research && !turn.shared && !(turn.appEdit && turn.mode !== 'image') && !turn.hasFile && !additionalEvidence.test(turn.text)
   const tools = request.tools.flatMap(tool => {
+    if(tool.name===workspaceAttachmentTool)return !turn.localOnly&&!turn.offlineLocal&&!turn.offlineShared&&allowsWorkspaceAttachment(turn.text,turn.appFactory)?[tool]:[]
     if (publicWebTools.includes(tool.name)) {
       const web = !turn.localOnly && !turn.offlineLocal && !turn.offlineShared && scopedWebTool(tool,turn)
       return web ? [web] : []
@@ -326,6 +327,7 @@ export function routeModeTools(request, turn) {
 }
 
 export function disallowedModeTool(turn, name, args) {
+  if(name===workspaceAttachmentTool && (turn.localOnly||turn.offline||!allowsWorkspaceAttachment(turn.text,turn.appFactory)))return '本轮没有授予在会话工作区保存公开文件的权限。'
   if (turn.offline && isExternalLookup(name) && !permitsWebCall(turn,name,args)) return '本轮按用户限定的本地资料作答。'
   if (turn.offlineShared) return '他人共享文件需要联网，本轮只允许离线。'
   if ((turn.localOnly || turn.offlineLocal) && !['client_action','run_code'].includes(name)) return '请用本轮的本机知识库检索能力取得真实匹配回执。'

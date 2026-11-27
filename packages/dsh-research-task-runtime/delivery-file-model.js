@@ -334,17 +334,42 @@ export function presentationDelivery(message,toolName,turn) {
   return{turnId:value.turnId,paths,...(value.complete===true && {complete:true})}
 }
 
-/** Code Mode settlements are host events, not text printed by run_code. */
-export function presentationCodeDelivery(event) {
-  const data=event?.data
-  if(event?.type!=='tool/code-dispatch'||data?.name!=='presentation_files'||data.isError!==false||typeof data.rootCallId!=='string'||!data.rootCallId||typeof data.parentCallId!=='string'||!data.parentCallId||typeof data.subCallId!=='string'||!data.subCallId)return
-  return presentationDelivery({source:{kind:'tool',callId:data.subCallId},content:[{type:'tool-result',toolCallId:data.subCallId,isError:false,content:data.content}]},data.name)
+export function workspaceAttachmentName(path) {
+  if(typeof path!=='string')return
+  return /[\\/]附件-[a-f0-9]{16}[\\/][a-f0-9]{16}-([^\\/]+)$/u.exec(path)?.[1]
 }
+
+/** Bind an attachment to the actual host call and its owning conversation turn. */
+export function verifiedFileDelivery(message,toolName,turn) {
+  if(toolName==='presentation_files')return presentationDelivery(message,toolName,turn)
+  if(toolName!=='web_download'||message?.source?.kind!=='tool'||!message.source.callId||message?.content?.length!==1)return
+  const block=message.content[0],part=block?.content?.[0]
+  if(block?.type!=='tool-result'||block.isError!==false||block.toolCallId!==message.source.callId||block.content.length!==1||
+    part?.type!=='text'||typeof part.text!=='string'||part.text.length>32768)return
+  let file
+  try{file=JSON.parse(part.text)}catch{return}
+  if(file?.kind!=='workspace-attachment'||file.saved!==true||typeof file.name!=='string'||!file.name||file.callId!==message.source.callId||typeof file.sessionId!=='string'||
+    !file.sessionId||typeof file.turnId!=='string'||!file.turnId||turn!==undefined&&file.turnId!==String(turn)||
+    !Number.isSafeInteger(file.bytes)||file.bytes<=0||file.bytes>64*1024*1024||typeof file.sha256!=='string'||!/^[a-f0-9]{64}$/.test(file.sha256))return
+  const path=deliveryLocalPath(file.path)
+  if(!path||!/^(?:\/|[A-Z]:\/)/.test(path)||/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(file.path)||workspaceAttachmentName(path)!==file.name||
+    !path.endsWith('/'+file.sha256.slice(0,16)+'-'+file.name))return
+  return {turnId:file.turnId,paths:[path]}
+}
+
+/** Code Mode settlements are host events, not text printed by run_code. */
+export function verifiedCodeFileDelivery(event) {
+  const data=event?.data
+  if(event?.type!=='tool/code-dispatch'||!['presentation_files','web_download'].includes(data?.name)||data.isError!==false||typeof data.rootCallId!=='string'||!data.rootCallId||typeof data.parentCallId!=='string'||!data.parentCallId||typeof data.subCallId!=='string'||!data.subCallId)return
+  return verifiedFileDelivery({source:{kind:'tool',callId:data.subCallId},content:[{type:'tool-result',toolCallId:data.subCallId,isError:false,content:data.content}]},data.name)
+}
+
+export const presentationCodeDelivery=event=>event?.data?.name==='presentation_files'?verifiedCodeFileDelivery(event):undefined
 
 /** Dependency-complete plain functions for injection into the upstream bundle. */
 export const deliveryModelSource = [
   deliveryLexicalPath, deliveryLocalPath, normaliseDeliveryPath, deliveryFilePath, deliveryWithoutFences,
   deliveryUnescapeMarkdown, deliveryReadDestination, deliveryReadTitle,
   deliveryPathsFromMarkdown, deliveryPathsFromFinalInlineCode, deliveryPathsFromFinalText,
-  mergeDeliveryPaths, verifiedResearchDeliveryPaths, homeGuideDeliveryPaths,presentationDelivery,presentationCodeDelivery
+  mergeDeliveryPaths, verifiedResearchDeliveryPaths, homeGuideDeliveryPaths,presentationDelivery,workspaceAttachmentName,verifiedFileDelivery,verifiedCodeFileDelivery
 ].map(fn => fn.toString()).join('\n')

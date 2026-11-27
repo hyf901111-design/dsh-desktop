@@ -1,4 +1,5 @@
 export const publicWebTools = Object.freeze(['web_search', 'web_fetch'])
+export const workspaceAttachmentTool='web_download'
 
 export function authoredInstruction(text) {
   if (typeof text !== 'string') return ''
@@ -26,7 +27,8 @@ export function assetLookupGuidance(names) {
   const search = names.includes('web_search')
   const read = names.includes('web_fetch')
   return [search && '用户要寻找外部素材。先用 web_search 查找符合用户要求的具体资源和作者来源。',
-    read && '用 web_fetch 阅读候选来源页，核对实际文件、可取得的下载地址及作者许可。'].filter(Boolean).join('')
+    read && '用 web_fetch 阅读候选来源页，核对实际文件、可取得的下载地址及作者许可。',
+    names.includes(workspaceAttachmentTool) && '用户需要文件时，调用 web_download 保存会话附件，依据真实回执交付可打开的本地文件链接。'].filter(Boolean).join('')
 }
 
 // "Build an offline app" constrains the deliverable. "Work offline" constrains
@@ -79,5 +81,14 @@ export function permitsWebCall(scope,name,args) {
 }
 
 export function isExternalLookup(name) {
-  return publicWebTools.includes(name) || ['public_data_query','financial_query'].includes(name) || name?.startsWith('ework__')
+  return name===workspaceAttachmentTool || publicWebTools.includes(name) || ['public_data_query','financial_query'].includes(name) || name?.startsWith('ework__')
+}
+
+const noFileWrite=/(?:请勿|不要|禁止|不用|无需|不必|别|不得)(?:再|实际|自动|对外)?(?:下载|落盘|(?:在|往|向)(?:当前|这个|此|本地)?(?:工作区|磁盘|本地)(?:中|里)?(?:保存|写|存)|(?:保存|写入?|存储)(?:(?:任何|新的?|这些)?(?:文件|附件|资料)|到(?:当前)?(?:工作区|本地|磁盘)|(?=[，。；,.!！\s]|$)))|\b(?:no downloads?|without downloading|(?:do not|don't|never) (?:download|save|write) (?:any(?:thing)?|(?:the |any )?(?:files?|attachments?|copies))|(?:do not|don't|never) download)\b/iu
+const onlyWebLinks=/(?:只|仅)(?:需(?:要)?|想要|要)?(?:给(?:我)?|提供)?(?:一个|原文)?(?:来源|出处|链接|网址)(?:即可|就好|[，。；,.!！\s]|$)|(?:链接|网址)(?:就好|即可)|\b(?:links? only|only (?:give|provide|share|send) (?:me )?(?:the )?links?)\b/iu
+const readOnlyFiles=/只读(?:模式|操作|检查|分析|查看|访问|查询|任务|请求|[，。；,.!！\s]|$)|\bread[ -]only\b/iu
+export function allowsWorkspaceAttachment(text,appFactory=false) {
+  const instruction=authoredInstruction(text).trim()
+  return !appFactory && Boolean(instruction) && !restrictsWebLookup(text) &&
+    !noFileWrite.test(instruction) && !onlyWebLinks.test(instruction) && !readOnlyFiles.test(instruction)
 }

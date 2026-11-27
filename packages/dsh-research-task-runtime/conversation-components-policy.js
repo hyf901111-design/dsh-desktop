@@ -1,6 +1,7 @@
 import {interruptedBoardRequest} from './workbench-resume-request.js'
-import {permittedWebReferences, permitsWebCall, publicWebTools, restrictsWebLookup, scopedWebTool} from './client-web-scope.js'
-import {appTurnMessage,latestAppTurn} from './app-factory-goal.js'
+import {allowsWorkspaceAttachment,workspaceAttachmentTool,permittedWebReferences, permitsWebCall, publicWebTools, restrictsWebLookup, scopedWebTool} from './client-web-scope.js'
+import {activeFactoryGoal,appTurnMessage,latestAppTurn} from './app-factory-goal.js'
+import {directWorkspaceAttachmentScope} from './workspace-attachment-scope.js'
 import {classifyResearchCreationRequest} from './component-delivery-intent.js'
 import {isAdmittedResearchMessage} from './workbench-webpage-delivery.js'
 import {workbenchPlanningSession} from './workbench-prototype-evidence.js'
@@ -170,16 +171,26 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
   const session=agent?.session
   if(!session || session.header?.origin==='subagent' || session.header?.delegationDepth>0)return false
   const boundary=messages?.findLast(appTurnMessage)??latestAppTurn(session)
+  if(boundary?.source.kind==='goal'&&!activeFactoryGoal(ctx.get?.('goals'),agent,boundary))return {offline:true,webReferences:[],attachment:false}
   const text=boundary?.source.kind==='goal' ? ctx.get?.('goals')?.get(agent)?.objective :
    boundary ? canvasHumanRequest({events:[{type:'user/message',data:boundary}]})?.text : planningHumanRequest(session)?.text
-  return restrictsWebLookup(text) ? {offline:true,webReferences:permittedWebReferences(text)} : undefined
+  return {offline:restrictsWebLookup(text),webReferences:permittedWebReferences(text),attachment:allowsWorkspaceAttachment(text)}
  }
  const referenceReads=new WeakMap(),effectiveTurns=new WeakMap()
  const disposeGuard=ctx.tools?.guard?.(exec=>{
+  const direct=directWorkspaceAttachmentScope(exec.agent)
+  if(direct){
+   if(exec.name==='run_code')return
+   if(exec.name===workspaceAttachmentTool)return allowsWorkspaceAttachment(direct.prompt)?undefined:'本轮未授权保存会话附件。'
+   if(!publicWebTools.includes(exec.name))return '此工具不在本轮对话的授权范围内。'
+   const scope={offline:restrictsWebLookup(direct.prompt),webReferences:permittedWebReferences(direct.prompt)}
+   return permitsWebCall(scope,exec.name,exec.arguments)?undefined:'本轮按用户限定的资料作答。'
+  }
   const original=clientModeTurn(exec.agent?.session)
   if(isVisibleCapabilityTool(exec.name)&&lostVisibleClientView(exec.agent?.session,original))return LOST_VIEW_GUIDANCE
   const turn=effectiveTurns.get(original)??original
   const unsupported=turn&&(disallowedModeTool(turn,exec.name,exec.arguments)??(exec.name==='client_action'?selectedReadIssue(turn,exec.arguments):undefined))
+  if(!turn && exec.name===workspaceAttachmentTool && !legacyWebScope(exec.agent)?.attachment)return '本轮未授权保存会话附件。'
   if(!turn && publicWebTools.includes(exec.name)){
    const scope=legacyWebScope(exec.agent)
    if(scope && !permitsWebCall(scope,exec.name,exec.arguments))return '本轮按用户限定的资料作答。'
@@ -233,11 +244,12 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
   }
   const webScope=legacyWebScope(agent,request.messages)
   if(webScope && request.tools)request={...request,tools:request.tools.flatMap(tool=>{
+   if(tool.name===workspaceAttachmentTool)return webScope.attachment?[tool]:[]
    if(!publicWebTools.includes(tool.name))return [tool]
    const web=scopedWebTool(tool,webScope)
    return web?[web]:[]
   })}
-  const catalogOrWeb=tool=>tool.name==='client_capabilities'||publicWebTools.includes(tool.name)
+  const catalogOrWeb=tool=>tool.name==='client_capabilities'||tool.name===workspaceAttachmentTool||publicWebTools.includes(tool.name)
   if(readWorkspaceReference&&request.tools?.some(tool=>tool.name==='client_capabilities')){
    const reference=await readWorkspaceReference(agent,signal)
    signal?.throwIfAborted()

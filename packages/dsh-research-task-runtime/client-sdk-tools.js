@@ -1,4 +1,6 @@
 import {renderToolsSdk,renderToolsSdkPy} from '@deepseek-ai/dsh-tools'
+import {directWorkspaceAttachmentScope} from './workspace-attachment-scope.js'
+import {publicWebTools,workspaceAttachmentTool} from './client-web-scope.js'
 
 export const clientSdkTools = Symbol('client-scoped-sdk-tools')
 
@@ -57,6 +59,7 @@ export function registerClientSdkTools(ctx) {
   // The worker uses the live registry for each nested call. Guessing an
   // omitted SDK member must not grant it, even if it is registered globally.
   const guard=ctx.tools.guard?.(exec=>{
+    if((exec.name==='run_code'||exec.name===workspaceAttachmentTool||publicWebTools.includes(exec.name))&&directWorkspaceAttachmentScope(exec.agent))return
     const scope=dispatch.get(exec.agent)
     if (!scope || (exec.name==='run_code' ? scope.transport : scope.names.has(exec.name))) return
     if (exec.parent!==undefined || exec.name==='run_code') return '该工具不在本轮已授权的范围内。'

@@ -1,4 +1,5 @@
 import type { BrowserWindowConstructorOptions } from 'electron'
+import {readPublicAttachment} from './public-file-attachment'
 import {
   BrowserSearchController,
   type BrowserSearchWindow
@@ -10,6 +11,7 @@ import {
 } from './local-search-bridge'
 
 export interface LocalSearchRuntimeOptions {
+  downloadFile?: LocalSearchBridgeOptions['downloadFile']
   readPage?(url: string, signal: AbortSignal): Promise<unknown>
   computerUse?(input: unknown, signal: AbortSignal): Promise<unknown>
   browserUse?(input: unknown, signal: AbortSignal): Promise<unknown>
@@ -31,6 +33,7 @@ export async function startLocalSearchRuntime(
     search: options.search ?? ((query, maxResults, signal) => browser!.search(query, maxResults, signal)),
     searchHosted: options.searchHosted,
     readPage: options.readPage,
+    downloadFile:options.downloadFile??readPublicAttachment,
     computerUse: options.computerUse,
     browserUse: options.browserUse
   })
