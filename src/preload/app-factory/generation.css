@@ -26,7 +26,7 @@ html[data-odyssey-native-window-move] .af-generation-window-grip { -webkit-app-r
   position:relative;display:grid;place-items:center;width:54px;height:54px;margin-bottom:6px;
   background:
     radial-gradient(ellipse 45% 14% at 50% 52%,#fff 0%,#a0a0a0 30%,transparent 100%),
-    radial-gradient(circle at 44% 40%,#343434 0%,#161616 52%,#656565 61%,transparent 64%);
+    radial-gradient(circle at 44% 40%,#555 0%,#3b3b3b 55%,#4e4e4e 61%,transparent 64%);
 }
 .af-generation-glyph:has(.af-generation-strands[data-rendered]) { background:none; }
 .af-generation-strands { display:block;width:100%;height:100%; }

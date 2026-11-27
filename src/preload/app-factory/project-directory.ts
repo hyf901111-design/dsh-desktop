@@ -50,7 +50,7 @@ export function mountFactoryProjectDirectory(pane: HTMLElement, actions: Directo
     node.dataset.projectId = project.id
     node.innerHTML = `<button type="button" class="af-directory-open"><span class="af-directory-avatar"><i aria-hidden="true"></i></span>
       <span class="af-directory-identity"><strong data-ui-preserve></strong><small data-ui-preserve></small></span></button>
-      <span class="af-directory-state"></span><time></time>
+      <div class="af-directory-meta"><span class="af-directory-state"></span><time></time></div>
       <div class="af-directory-actions"><button type="button" data-action="edit">编辑</button>
       <button type="button" data-action="manage" aria-haspopup="dialog">管理</button>
       <button type="button" data-action="delete" aria-haspopup="dialog">删除</button></div>`

@@ -34,24 +34,26 @@
 .af-directory-state::before { content: ''; display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--af-muted); }
 .af-directory-state[data-listed=true]::before { background: var(--dsw-alias-label-positive,light-dark(#28784c,#78bc90)); }
 .af-directory time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.af-directory-meta { display: contents; }
 .af-directory-actions { display: flex; justify-content: end; align-items: center; gap: 1px; }
 .af-directory-actions button { padding: 5px 6px; font-size: 13px; line-height: 18px; white-space: nowrap; }
 .af-directory-actions [data-action=delete] { color: var(--af-danger); }
 .af-directory-empty { margin: 34px 0; text-align: center; color: var(--af-muted); }
 .af-directory-back { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; -webkit-app-region: no-drag; }
 @container (max-width: 680px) {
-  .af-directory-inner { --af-directory-grid: auto minmax(0,1fr) auto; }
+  .af-directory-inner { --af-directory-grid: minmax(0,1fr) max-content; padding-inline: clamp(14px,4cqw,28px); }
   .af-directory-columns { display: none; }
   .af-directory-heading { margin-bottom: 16px; }
   .af-directory ul { border-top: 1px solid var(--af-line); }
-  .af-directory-row { row-gap: 3px; column-gap: 10px; }
-  .af-directory-open { grid-column: 1 / 3; padding-inline: 0; }
-  .af-directory-actions { grid-column: 3; grid-row: 1 / 3; }
-  .af-directory-state { grid-column: 1; grid-row: 2; margin-inline-start: 44px; }
-  .af-directory time { grid-column: 2; grid-row: 2; }
+  .af-directory-row { row-gap: 1px; column-gap: 10px; padding-inline: 6px; }
+  .af-directory-row:has(.af-directory-open:hover) { background: color-mix(in srgb,var(--af-hover) 48%,transparent); }
+  .af-directory .af-directory-open:hover { background: transparent; }
+  .af-directory-open { padding: 0; }
+  .af-directory-meta { grid-column: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 0 10px; min-width: 0; padding-inline-start: 44px; }
+  .af-directory-actions { grid-column: 2; grid-row: 1 / 3; }
 }
 @container (max-width: 420px) {
-  .af-directory-inner { --af-directory-grid: auto minmax(0,1fr); padding: 19px 14px; }
+  .af-directory-inner { --af-directory-grid: minmax(0,1fr); padding: 19px 14px; }
   .af-directory-row { padding-block: 9px; }
-  .af-directory-actions { grid-column: 1 / -1; grid-row: 3; justify-content: start; margin-inline-start: 38px; }
+  .af-directory-actions { grid-column: 1; grid-row: 3; justify-content: start; flex-wrap: wrap; margin-inline-start: 38px; }
 }

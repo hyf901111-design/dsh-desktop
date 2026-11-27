@@ -70,6 +70,24 @@ it('selects and titles the new project’s real session in the current left work
  expect(h.shells.get(id).submit).toHaveBeenCalledOnce();expect(h.sessions.create).toHaveBeenCalledTimes(1)
  h.route.dispose()
 })
+it('opens a session history selection in its saved app view and keeps the exact selected conversation',async()=>{
+ const h=fixture(), location={projectId:'factory',view:'run'}
+ h.store.set('factory',[docOwner,previous])
+ h.win.dshDesktop.appFactoryConversationLocation=vi.fn(async id=>id===previous?location:undefined)
+ h.win.dshDesktop.appFactoryRestoreConversation=vi.fn(async id=>{
+   h.doc.body.dataset.appFactoryConversationScope='published'
+   h.project('factory',{scope:'published',restoreSession:id})
+   h.present('app-factory')
+ })
+ h.sessions.open(previous)
+ h.emit('history-session-selected',{sessionId:previous})
+ await vi.waitFor(()=>expect(h.route.active('app-factory')).toBe(previous))
+ expect(h.win.dshDesktop.appFactoryRestoreConversation).toHaveBeenCalledExactlyOnceWith(previous,location)
+ expect(h.win.dshDesktop.appFactoryConversations).toHaveBeenCalledWith('factory',[previous])
+ expect(h.list.current).toBe(previous)
+ expect(h.sessions.create).not.toHaveBeenCalled()
+ h.route.dispose()
+})
 it('waits for the catalog, coalesces a double launch and reuses the allocated id after a transient naming failure',async()=>{
  const h=fixture();h.list.phase='pending';h.list.current=undefined
  h.win.fetch.mockResolvedValueOnce(Response.json({error:'命名失败'},{status:503}))

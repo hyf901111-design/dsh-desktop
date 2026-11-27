@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { lstat, readFile, readdir } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
-import type { FactoryConversationScope } from '../shared/app-factory-projects'
+import type { FactoryConversationLocation, FactoryConversationScope } from '../shared/app-factory-projects'
 import { parseFactoryBundle } from '../shared/app-factory-bundle'
 import { logLines } from './knowledge/history-backfill'
 
@@ -189,6 +189,23 @@ export class FactoryConversations {
         SELECT owner,id,versionId FROM versions WHERE label GLOB '对话修改 · *';
       CREATE UNIQUE INDEX IF NOT EXISTS legacy_factory_conversation_version ON legacy_factory_conversation_versions(owner,id,versionId)`)
     this.migrateConversationScopes()
+    if(!db.prepare("SELECT 1 FROM pragma_table_info('project_conversations') WHERE name='lastView'").get())
+      db.exec('ALTER TABLE project_conversations ADD COLUMN lastView TEXT')
+  }
+
+  location(owner:string,sessionId:unknown):FactoryConversationLocation|undefined {
+    if(!isSessionId(sessionId))return
+    return this.db.prepare(`SELECT c.id AS projectId,COALESCE(c.lastView,CASE
+      WHEN c.publishedActiveAt IS NOT NULL AND c.publishedActiveAt>=COALESCE(c.draftActiveAt,0) THEN 'run'
+      WHEN json_extract(p.payload,'$.html')<>'' THEN 'preview' ELSE 'board' END) AS view
+      FROM project_conversations c JOIN projects p ON c.owner=p.owner AND c.id=p.id
+      WHERE c.owner=? AND c.sessionId=?`).get(owner,sessionId) as FactoryConversationLocation|undefined
+  }
+  rememberView(owner:string,id:string,value:unknown) {
+    const {sessionId,view}=object(value)??{}
+    if(!isSessionId(sessionId) || (view!=='board' && view!=='preview' && view!=='run'))return
+    this.db.prepare('UPDATE project_conversations SET lastView=? WHERE owner=? AND id=? AND sessionId=?')
+      .run(view,owner,id,sessionId)
   }
 
   private migrateConversationScopes() {

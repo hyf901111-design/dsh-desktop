@@ -77,7 +77,12 @@ function interruptedTurnKey(snapshot, goalId, modelFailure = false) {
       })) return null
       // Authentication, quota and oversized input require a change before another turn.
       if (/^(?:AI_QUOTA_|QUOTA$|AUTH$|FORBIDDEN$|(?:INVALID|MISSING)_CREDENTIAL$|CONTEXT_WINDOW_EXCEEDED$|HOSTED_AI_PAYLOAD_TOO_LARGE$)/.test(node.data?.code ?? '')) return null
-      if (modelFailure) return ['HOSTED_AI_UPSTREAM_TIMEOUT', 'HOSTED_AI_UPSTREAM'].includes(node.data?.code) ? snapshot.sessionId : null
+      if (modelFailure) {
+        const {code,message}=node.data ?? {}
+        const upstream=code==='HOSTED_AI_UPSTREAM_TIMEOUT'||code==='HOSTED_AI_UPSTREAM'||
+          code==='SERVER' && /\bHOSTED_AI_UPSTREAM(?:_TIMEOUT)?\b/.test(message ?? '')
+        return upstream?snapshot.sessionId:null
+      }
       return snapshot.sessionId + ':' + node.key
     }
     if (node.kind === 'user' || node.kind === 'steering') break
@@ -91,15 +96,20 @@ function InterruptedTurnAction({ useSession, useInput, useProjection, inputActio
   const modelSession = useSession(snapshot => interruptedTurnKey(snapshot, goalId, true))
   const input = useInput(state => state)
   const submitted = react.useRef(null)
+  const switching = react.useRef(null)
+  const [changing, setChanging] = react.useState(false)
   const busy = !input || input.phase !== 'plain' || input.draft !== '' || input.imageIds?.length ||
     input.occurrences?.length || input.queue?.length || input.paste
+  const latest = react.useRef(null)
+  latest.current = { key, modelSession, busy, revision: input?.draftRev }
+  react.useEffect(() => () => { switching.current = null }, [])
   react.useEffect(() => {
     if (!key || submitted.current?.key === key && !busy && submitted.current.revision !== input.draftRev) submitted.current = null
   }, [key, busy, input?.draftRev])
   if (!key || !inputActions?.setDraft || !inputActions?.submit) return null
   const en = document.documentElement.dataset.odysseyLocale === 'en'
   const resume = () => {
-    if (busy || submitted.current?.key === key) return
+    if (busy || switching.current || submitted.current?.key === key) return
     submitted.current = { key, revision: input.draftRev }
     try {
       inputActions.setDraft(en
@@ -111,11 +121,30 @@ function InterruptedTurnAction({ useSession, useInput, useProjection, inputActio
     }
   }
   const continuation = react_jsx_runtime.jsx('button', { type: 'button', className: 'odyssey-interrupted-turn-action',
-    disabled: !!busy, onClick: resume, children: en ? 'Continue task' : '继续任务' })
+    disabled: !!busy || changing, onClick: resume, children: en ? 'Continue task' : '继续任务' })
   if (!modelSession || typeof eworkOpenComposerModel !== 'function') return continuation
+  const chooseAlternate = window[Symbol.for('sherlock:hosted-recovery-model')]
+  const changeAndResume = async () => {
+    if (!chooseAlternate) { eworkOpenComposerModel(modelSession); return }
+    if (busy || switching.current || submitted.current?.key === key) return
+    const attempt = {}
+    switching.current = attempt
+    setChanging(true)
+    const canContinue = () => switching.current === attempt && latest.current.key === key &&
+      latest.current.modelSession === modelSession && !latest.current.busy && latest.current.revision === input.draftRev
+    const switched = await chooseAlternate(modelSession, canContinue)
+    if (switching.current !== attempt) return
+    const current = canContinue()
+    switching.current = null
+    setChanging(false)
+    if (!current) return
+    if (switched) resume()
+    else eworkOpenComposerModel(modelSession)
+  }
   return react_jsx_runtime.jsxs('div', { className: 'odyssey-interrupted-turn-actions', children: [
     react_jsx_runtime.jsx('button', { type: 'button', className: 'odyssey-interrupted-turn-action',
-      onClick: () => eworkOpenComposerModel(modelSession), children: en ? 'Switch model' : '切换模型' }),
+      disabled: changing || !!chooseAlternate && !!busy, onClick: changeAndResume,
+      children: chooseAlternate ? (en ? 'Switch model and continue' : '换模型继续') : (en ? 'Switch model' : '切换模型') }),
     continuation
   ] })
 }
@@ -127,9 +156,9 @@ function ConversationTaskDock(props) {
 }
 
 export function patchConversationFailureCopy(source) {
-  const marker = '/* odyssey-conversation-failure-copy:v6 */'
+  const marker = '/* odyssey-conversation-failure-copy:v8 */'
   if (source.includes(marker)) return source
-  const installed = ['/* odyssey-conversation-failure-copy:v5 */', '/* odyssey-conversation-failure-copy:v4 */', '/* odyssey-conversation-failure-copy:v3 */', '/* odyssey-conversation-failure-copy:v2 */']
+  const installed = ['/* odyssey-conversation-failure-copy:v7 */', '/* odyssey-conversation-failure-copy:v6 */', '/* odyssey-conversation-failure-copy:v5 */', '/* odyssey-conversation-failure-copy:v4 */', '/* odyssey-conversation-failure-copy:v3 */', '/* odyssey-conversation-failure-copy:v2 */']
     .find(version => source.includes(version))
   const previous = source.indexOf(installed ?? '/* odyssey-conversation-failure-copy:v1 */')
   const start = previous >= 0 ? previous : source.indexOf('function TurnErrorItem({ node, t }) {')

@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 import { FactoryProjectStore } from '../src/main/app-factory-projects'
+import { factoryManagementIcon } from '../src/preload/app-factory/catalog'
 import type { ProjectDraft } from '../src/shared/app-factory-projects'
 
 it('opens the central project directory and edits, manages and confirms deletion for the chosen row', async () => {
@@ -21,7 +22,8 @@ it('opens the central project directory and edits, manages and confirms deletion
       window.installListing=writeFactoryApp
       window.listing=getFactoryAppListing
       const host=new WorkspaceSurfaceHost(document)
-      mountAppFactory(document,host,()=> '')
+      window.factory=mountAppFactory(document,host,()=> '')
+      document.addEventListener('sherlock:app-factory-chat-scope',event=>{window.scope=event.detail})
       const shortcuts=mountNavigationShortcuts(document,{read:()=>({side:[]}),save:()=>true,open:action=>{
         window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{manage:action==='manage-apps',create:action==='app-factory'}}))
       }})
@@ -88,6 +90,15 @@ it('opens the central project directory and edits, manages and confirms deletion
     const evidence = process.env.SHERLOCK_TEST_EVIDENCE_DIR
     if(evidence){ await mkdir(evidence,{recursive:true}); await recent.screenshot({path:join(evidence,'factory-directory-light.png')}) }
     const main = page.locator('main')
+    await main.evaluate((el:HTMLElement)=>{el.style.width='565px'})
+    await expect.poll(()=>recent.evaluate((el:HTMLElement)=>el.clientWidth)).toBe(565)
+    expect(await row(released.id).evaluate((el:HTMLElement)=>{
+      const box=(selector:string)=>el.querySelector(selector)!.getBoundingClientRect()
+      const identity=box('.af-directory-identity'), state=box('.af-directory-state'), date=box('time'), actions=box('.af-directory-actions')
+      return {indent:state.left-identity.left, verticalOffset:state.top-date.top, room:date.right<actions.left, overflow:el.scrollWidth-el.clientWidth}
+    })).toMatchObject({indent:0,verticalOffset:0,room:true,overflow:0})
+    await row(released.id).locator('.af-directory-open').hover()
+    expect(await row(released.id).evaluate((el:HTMLElement)=>getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
     await main.evaluate((el:HTMLElement)=>{el.style.width='264px'})
     await expect.poll(()=>recent.evaluate((el:HTMLElement)=>el.clientWidth)).toBe(264)
     expect(await row(released.id).evaluate((el:HTMLElement)=>{
@@ -172,12 +183,28 @@ it('opens the central project directory and edits, manages and confirms deletion
     const manager=page.getByRole('region',{name:'管理我的应用',exact:true})
     await manager.getByRole('heading',{name:'最近项目',exact:true}).waitFor()
     expect(await manager.locator('.af-factory-title').textContent()).toBe('管理我的应用')
+    expect(await manager.locator('.af-factory-title .af-plus').evaluate((el:HTMLElement)=>el.style.maskImage)).toContain(factoryManagementIcon)
     await row(draft.id).getByText('个人进度',{exact:true}).waitFor()
     expect(await manager.getByRole('button',{name:'编辑',exact:true}).count()).toBe(2)
     expect(await sidebarMenu.count()).toBe(0)
     if(evidence)await manager.screenshot({path:join(evidence,'factory-manage-apps-dark.png')})
     await manager.getByRole('button',{name:'返回上一页'}).click()
     await switcher.waitFor()
+    const runSession='session-'+randomUUID(), editSession='session-'+randomUUID()
+    store.request('bindConversation',owner,legacy.id,{sessionId:runSession,scope:'published'})
+    store.request('bindConversation',owner,draft.id,{sessionId:editSession,scope:'draft'})
+    store.request('rememberConversationView',owner,draft.id,{sessionId:editSession,view:'board'})
+    await page.evaluate((app:unknown)=>(window as any).installListing(app),legacy)
+    const restore = (sessionId:string)=>page.evaluate((id:string)=>{
+      const {factory}=window as any
+      return factory.conversationLocation(id).then((location:unknown)=>factory.restoreConversation(id,location))
+    },sessionId)
+    await restore(runSession)
+    await page.getByRole('button',{name:'项目对话，季度复盘'}).waitFor()
+    expect(await page.evaluate(()=>(window as any).scope)).toMatchObject({scope:'published',restoreSession:runSession})
+    await restore(editSession)
+    await page.getByRole('tab',{name:'原型',selected:true}).waitFor()
+    expect(await page.evaluate(()=>(window as any).scope)).toMatchObject({scope:'draft',restoreSession:editSession})
     expect(errors).toEqual([])
   } finally { await browser.close(); store.close(); await rm(directory,{recursive:true,force:true}) }
 },25000)

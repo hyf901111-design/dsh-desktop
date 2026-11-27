@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest'
 import { factoryGenerationProgress } from '../packages/dsh-research-task-runtime/app-factory-progress.js'
 
 it('projects real adapter SSE deltas before the final block, including late call ids, escaped HTML and private reasoning', async () => {
-  const output=[], progress=factoryGenerationProgress(value=>output.push(value))
+  const output=[], progress=factoryGenerationProgress(value=>output.push(value),()=>true)
   let wire
   const stream=new ReadableStream({start(controller){wire=controller}})
   const provider=vi.spyOn(globalThis,'fetch').mockResolvedValue(new Response(stream,{headers:{'content-type':'text/event-stream'}}))
@@ -21,14 +21,15 @@ it('projects real adapter SSE deltas before the final block, including late call
     tool('>费用</label>"}')
     wire.enqueue(encode.encode('data: [DONE]\n\n'));wire.close()
     await run
-    expect(output.at(-1)).toEqual({phase:'writing',kind:'html',source:'<!doctype html><label title="实际">费用</label>'})
+    expect(output.at(-1)).toEqual({phase:'writing',kind:'html',source:'<!doctype html><label title="实际">费用</label>',mutation:true})
     expect(output).toContainEqual({phase:'thinking'})
     expect(JSON.stringify(output)).not.toMatch(/private scratch|should never appear/)
   }finally{progress.dispose();provider.mockRestore()}
 })
 
 it('streams only the replacement in a patch and labels actual Code Mode program text independently',async()=>{
-  const output=[], progress=factoryGenerationProgress(value=>output.push(value))
+  let allowsSourceChange=true
+  const output=[], progress=factoryGenerationProgress(value=>output.push(value),()=>allowsSourceChange)
   try{
     const part=(index,delta)=>progress.chunk({type:'tool-call-delta',index,...delta})
     const reset=(name,raw)=>progress.chunk({type:'block-end',index:9,block:{type:'tool-call',id:'last',name,arguments:JSON.stringify(raw)}})
@@ -38,6 +39,7 @@ it('streams only the replacement in a patch and labels actual Code Mode program 
     part(1,{id:'other',name:'unrelated',argumentsDelta:'{"html":"other context"}'})
     part(0,{argumentsDelta:' value"}]}'})
     await expect.poll(()=>output.at(-1)?.source).toBe('new value')
+    expect(output.at(-1).mutation).toBe(true)
     progress.operation('read_source')
     reset('app_factory',{op:'read_source',offset:0})
     reset('app_factory',{op:'repository',repository:'private/repo'})
@@ -48,5 +50,8 @@ it('streams only the replacement in a patch and labels actual Code Mode program 
     reset('app_factory',{op:'save',html:'x'.repeat(7000)+'actual tail'})
     expect(output.at(-1).source.length).toBeLessThan(5000)
     expect(output.at(-1).source.endsWith('actual tail')).toBe(true)
+    allowsSourceChange=false
+    reset('app_factory',{op:'save',html:'<!doctype html><button>Forbidden write</button>'})
+    expect(output.at(-1)).not.toHaveProperty('mutation')
   }finally{progress.dispose()}
 })

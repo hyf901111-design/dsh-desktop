@@ -41,6 +41,7 @@ export class FactoryProjectStore {
   }
   request(method:string,owner:string,id?:string,value?:unknown,catalogReleaseId?:string): unknown {
     const db=this.database
+    if(method==='conversationLocation')return this.conversations.location(owner,id)
     if(method==='list') {
       const records = db.prepare(`
         SELECT p.id, p.name, p.updatedAt, json_extract(p.payload,'$.description') AS description,
@@ -76,6 +77,7 @@ export class FactoryProjectStore {
       case 'previewMarks': return factoryPreviewMarkStorage(db,owner,id,value)
       case 'conversations': return this.conversations.list(owner,id,value)
       case 'bindConversation': return this.conversations.bind(owner,id,value)
+      case 'rememberConversationView': return this.conversations.rememberView(owner,id,value)
       case 'release': {
         if(value!=null && (typeof value!=='string'||!uuid.test(value)))throw Error('无效的应用版本。')
         return db.prepare(`SELECT versionId, json_extract(payload,'$.releaseNumber') AS releaseNumber,

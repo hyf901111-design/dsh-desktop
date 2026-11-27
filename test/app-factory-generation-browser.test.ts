@@ -40,6 +40,9 @@ beforeAll(async()=>{
     window.moveCommands=[]
     mountWindowResize(document,command=>window.moveCommands.push(command))
     const surface=new WorkspaceSurfaceHost(document), factory=mountAppFactory(document,surface,()=> '')
+    surface.register('browser',document.createElement('section'))
+    window.leaveFactory=()=>surface.open('browser',undefined,'visit')
+    window.returnToFactory=()=>surface.back()
     window.dshDesktop={appFactoryPrepare:factory.prepare,appFactoryCancel:factory.cancel}
     const bridge=installImageFactoryContext({sessions,getInput:()=>undefined,getPending:()=>undefined})
     window.openFactory=()=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory'))
@@ -143,6 +146,8 @@ async function fixture(){
     return {
       event:(type:string,data:any={})=>hooks['session/event'](session,{type,data:{turn:item.number,step:1,...data}}),
       chunk:(chunk:any,step=1)=>hooks['session/event'](session,{type:'assistant/chunk',data:{turn:item.number,step,chunk}}),
+      writeSource:()=>hooks['session/event'](session,{type:'assistant/chunk',data:{turn:item.number,step:1,
+        chunk:{type:'tool-call-delta',index:0,id:'source',name:'app_factory',argumentsDelta:'{"op":"save","html":"<!doctype html>'}}}),
       resumeAfterLimit:async()=>{
         const request={messages:[item.message],tools:[{name:'app_factory'}]}
         const {notice}=await hooks['agent/output-limit']({agent:item.agent,turn:item.number,step:1,request,signal:new AbortController().signal},()=>undefined)
@@ -161,8 +166,11 @@ it('locks the whole editor and displays the real HTML and patch through a native
   try{
     const layer=page.locator('.af-generation'), code=layer.locator('code'), terminal=layer.locator('.af-generation-terminal')
     const first=await start('直接创建一个费用工具')
+    first.chunk({type:'reasoning-delta',index:0,text:'private thoughts'})
+    expect(await layer.count()).toBe(0)
+    first.writeSource()
     await layer.getByRole('heading',{name:'正在创建应用'}).waitFor()
-    expect(await terminal.isVisible()).toBe(false)
+    expect(await terminal.isVisible()).toBe(true)
     const locking=await layer.evaluate((el:HTMLElement)=>{
       const box=el.getBoundingClientRect(),root=el.parentElement!,bounds=root.getBoundingClientRect()
       ;(window as any).firstLayer=el;(window as any).firstCode=el.querySelector('code')
@@ -182,7 +190,6 @@ it('locks the whole editor and displays the real HTML and patch through a native
     expect(await page.evaluate(()=>!!document.activeElement?.closest('.af-header,.af-content'))).toBe(false)
     first.chunk({type:'reasoning-delta',index:0,text:'private thoughts'})
     await layer.getByText('模型正在推理').waitFor()
-    expect(await terminal.isVisible()).toBe(false)
     const prefix='<!doctype html>\n<html lang="zh-CN">\n<body>\n<label>费用'
     const rows=Array.from({length:38},(_,i)=>'      <tr><td>项目 '+(i+1)+'</td><td>'+((i+1)*15)+'.00</td></tr>')
     const html=[prefix+'<input name="amount"></label>','  <table class="od-panel">','    <tbody>',...rows,
@@ -231,7 +238,21 @@ it('locks the whole editor and displays the real HTML and patch through a native
     first.end()
     await layer.waitFor({state:'detached'})
     await page.frameLocator('iframe').getByLabel('费用').waitFor()
+    const discussion=await start('聊聊费用页面还能有哪些功能')
+    discussion.chunk({type:'reasoning-delta',index:0,text:'reasoning'})
+    await expect(discussion.execute({op:'read_source'})).resolves.toMatchObject({source:expect.stringContaining('费用')})
+    discussion.chunk({type:'block-end',index:1,block:{type:'tool-call',id:'read',name:'run_code',
+      arguments:JSON.stringify({code:'await app_factory({op:"observe"})'})}})
+    await expect(discussion.execute({op:'observe'})).resolves.toMatchObject({text:expect.stringContaining('费用')})
+    discussion.chunk({type:'text-delta',index:0,text:'可以添加导出功能'})
+    expect(await layer.count()).toBe(0)
+    await page.frameLocator('iframe').getByLabel('费用').fill('36')
+    expect(await page.frameLocator('iframe').getByLabel('费用').inputValue()).toBe('36')
+    discussion.end()
     const updating=await start('将费用改为应付金额')
+    await updating.execute({op:'read_source'})
+    expect(await layer.count()).toBe(0)
+    updating.writeSource()
     await layer.getByRole('heading',{name:'正在修改应用'}).waitFor()
     expect(await layer.locator('.af-generation-backdrop').evaluate((el:HTMLElement)=>getComputedStyle(el).backdropFilter)).toBe('blur(12px)')
     expect(await layer.locator('.ew-welcome-dots').isVisible()).toBe(true)
@@ -338,7 +359,7 @@ it('hands keyboard focus from the side composer to the app even when a canvas ca
   }finally{await close()}
 })
 
-it('releases a prototype on stop, prompt discard, error, session switch and workspace replacement',async()=>{
+it('releases a prototype on stop, prompt discard and error, and scopes the overlay to the active session',async()=>{
   const {page,start,close,errors}=await fixture()
   try{
     const layer=page.locator('.af-generation')
@@ -346,36 +367,72 @@ it('releases a prototype on stop, prompt discard, error, session switch and work
     const history=page.getByRole('button',{name:'版本管理'})
     await history.click()
     await page.getByRole('menu',{name:'版本管理'}).waitFor()
-    await start('根据原型创建')
+    const drawing=await start('根据原型创建')
+    expect(await layer.count()).toBe(0)
+    drawing.writeSource()
     await layer.getByRole('heading',{name:'正在修改应用'}).waitFor()
     expect(await layer.locator('.af-generation-backdrop').evaluate((el:HTMLElement)=>getComputedStyle(el).backdropFilter)).toBe('blur(12px)')
     expect(await page.getByRole('menu').count()).toBe(0)
     await page.getByRole('button',{name:'停止生成'}).click()
     await layer.waitFor({state:'detached'})
     await start('随后取消排队',false)
-    await layer.getByText('等待生成开始').waitFor()
+    expect(await layer.count()).toBe(0)
     await page.getByRole('button',{name:'停止生成'}).click()
     await layer.waitFor({state:'detached'})
     const failed=await start('模型失败')
     failed.end('error')
     await layer.waitFor({state:'detached'})
     const old=await start('第一会话')
+    old.writeSource()
+    await layer.getByText('正在编写应用源码').waitFor()
     old.chunk({type:'reasoning-delta',text:'private',index:0})
     await layer.getByText('模型正在推理').waitFor()
     await page.evaluate(()=>(window as any).chooseSession('native-second'))
     await layer.waitFor({state:'detached'})
-    await start('第二会话')
-    old.chunk({type:'tool-call-delta',name:'app_factory',id:'old',index:0,argumentsDelta:JSON.stringify({op:'save',html:'old source'})})
-    old.end()
-    await layer.getByText('请求已收到，等待模型输出').waitFor()
-    expect(await layer.locator('code').textContent()).toBe('')
+    const second=await start('第二会话')
+    expect(await layer.count()).toBe(0)
+    second.end()
+    await layer.waitFor({state:'detached'})
+    await page.evaluate(()=>(window as any).chooseSession('native-first'))
+    await layer.getByText('模型正在推理').waitFor()
     await page.evaluate(()=>(window as any).openFactory())
     await layer.waitFor({state:'detached'})
+    old.end()
     await page.getByRole('button',{name:'绘制参考原型'}).click()
     await history.click()
     await page.getByRole('menu',{name:'版本管理'}).waitFor()
     expect(errors).toEqual([])
   } finally {await close()}
+},20000)
+
+it('restores in-progress masking when returning from another page and routes background writes to the original draft',async()=>{
+  const {page,start,close,errors}=await fixture()
+  try{
+    await page.getByRole('button',{name:'绘制参考原型'}).click()
+    const first=await start('建立计数器')
+    const html='<!doctype html><html><body><button>旧草稿</button></body></html>'
+    expect(await first.execute({op:'save',html})).toEqual({saved:true})
+    first.end()
+    const layer=page.locator('.af-generation')
+    await layer.waitFor({state:'detached'})
+    await page.frameLocator('iframe').getByText('旧草稿').waitFor()
+
+    const updating=await start('更新计数器')
+    updating.writeSource()
+    await layer.getByRole('heading',{name:'正在修改应用'}).waitFor()
+    await page.evaluate(()=>(window as any).leaveFactory())
+    await layer.waitFor({state:'detached'})
+    expect(await updating.execute({op:'patch',edits:[{find:'旧草稿',replace:'新草稿'}]})).toEqual({saved:true})
+    expect(await updating.execute({op:'observe',surface:'test'})).toMatchObject({text:'新草稿',viewport:{fullscreenEnabled:false}})
+    expect(await layer.count()).toBe(0)
+    await page.evaluate(()=>(window as any).returnToFactory())
+    await layer.getByRole('heading',{name:'正在修改应用'}).waitFor()
+    expect(await layer.locator('.af-generation-backdrop').evaluate((element:HTMLElement)=>getComputedStyle(element).backdropFilter)).toBe('blur(12px)')
+    await page.frameLocator('.od-app-factory iframe').getByText('新草稿').waitFor()
+    updating.end()
+    await layer.waitFor({state:'detached'})
+    expect(errors).toEqual([])
+  }finally{await close()}
 },20000)
 
 it('streams the native build log and stops the pending build when its chat turn ends',async()=>{
@@ -388,11 +445,11 @@ it('streams the native build log and stops the pending build when its chat turn 
       await page.mouse.move(x+25,y+16,{steps:3});await page.mouse.up()
       return page.evaluate(()=>(window as any).moveCommands.splice(0))
     }
+    const outcome=turn.execute({op:'deploy',repository:'Example/Folio'}).then(()=>true,()=>false)
+    await layer.getByText('正在构建本地应用').waitFor()
     const top=await layer.boundingBox()
     const x=top.x+top.width/2,y=top.y+24
     expect(await drag(x,y)).toEqual(expect.arrayContaining(['move',{dx:25,dy:16},null]))
-    const outcome=turn.execute({op:'deploy',repository:'Example/Folio'}).then(()=>true,()=>false)
-    await layer.getByText('正在构建本地应用').waitFor()
     await expect.poll(()=>layer.locator('code').textContent()).toContain('正在安装仓库锁定的依赖')
     expect(await drag(x,y)).toEqual(expect.arrayContaining(['move',{dx:25,dy:16},null]))
     expect(await drag(x,y+100)).toEqual([])
@@ -402,14 +459,14 @@ it('streams the native build log and stops the pending build when its chat turn 
     expect(await outcome).toBe(false)
     expect(await page.locator('iframe').count()).toBe(0)
     const next=await start('重新生成一个小游戏')
-    await layer.getByText('请求已收到，等待模型输出').waitFor()
+    expect(await layer.count()).toBe(0)
     next.end()
     await layer.waitFor({state:'detached'})
     expect(errors).toEqual([])
   }finally{await close()}
 },15000)
 
-it('locks while connecting, releases on a rejected admission and accepts a fresh request after returning to the same session',async()=>{
+it('keeps the editor usable during admission and accepts a fresh request after returning to the same session',async()=>{
   const {page,start,close,errors}=await fixture()
   try{
     let release!:()=>void
@@ -422,8 +479,8 @@ it('locks while connecting, releases on a rejected admission and accepts a fresh
     await page.getByLabel('聊天').fill('创建应用')
     await page.getByRole('button',{name:'发送',exact:true}).click()
     const layer=page.locator('.af-generation')
-    await layer.getByText('正在准备应用资料').waitFor()
     expect(await page.getByRole('button',{name:'停止生成'}).isEnabled()).toBe(true)
+    expect(await layer.count()).toBe(0)
     release()
     await layer.waitFor({state:'detached'})
     await expect.poll(()=>page.evaluate(()=>(window as any).failure)).toBe('请求已拒绝。')
@@ -433,25 +490,24 @@ it('locks while connecting, releases on a rejected admission and accepts a fresh
     await layer.waitFor({state:'detached'})
     await page.evaluate(()=>(window as any).chooseSession('native-first'))
     const fresh=await start('重新生成')
-    await layer.getByText('请求已收到，等待模型输出').waitFor()
+    fresh.writeSource()
+    await layer.getByText('正在编写应用源码').waitFor()
     fresh.end()
     await layer.waitFor({state:'detached'})
     expect(errors).toEqual([])
   }finally{await close()}
 },15000)
 
-it('keeps a quiet wait through silence and shows real retry and tool errors until cancellation',async()=>{
+it('leaves a silent turn unmasked and shows retry and tool errors after a mutation starts',async()=>{
  const {page,start,close,errors}=await fixture()
  try{
   await page.clock.install()
   const turn=await start('创建一个测试用的行程应用')
   const layer=page.locator('.af-generation')
-  await layer.getByText('请求已收到，等待模型输出').waitFor()
   await page.clock.fastForward(101000)
-  const waiting=await layer.innerText()
-  expect(waiting).toContain('请求已收到，等待模型输出')
-  expect(waiting).not.toMatch(/用时|上次更新|模型更新/)
-  if(process.env.APP_FACTORY_GENERATION_SCREENSHOTS)await layer.screenshot({path:process.env.APP_FACTORY_GENERATION_SCREENSHOTS+'/app-wait-101s.png'})
+  expect(await layer.count()).toBe(0)
+  turn.writeSource()
+  await layer.getByText('正在编写应用源码').waitFor()
   turn.chunk({type:'reasoning-delta',index:0,text:'private computation'})
   await layer.getByText('模型正在推理').waitFor()
   expect(await layer.innerText()).not.toMatch(/模型更新|上次更新/)
@@ -476,6 +532,7 @@ it('reconnects a live modification after a lost save receipt without replaying t
   first.end()
   await page.frameLocator('iframe').getByRole('button',{name:'旧版'}).waitFor()
   const updating=await start('修改已有应用')
+  updating.writeSource()
   await page.evaluate(()=>document.dispatchEvent(new CustomEvent('sherlock:app-factory-session-change',{detail:{}})))
   const layer=page.locator('.af-generation')
   await layer.getByRole('heading',{name:'正在修改应用'}).waitFor()

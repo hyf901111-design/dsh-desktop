@@ -250,7 +250,9 @@ void main() {
       float edge = exp(-pow((1.0 - r) / (0.01 + 1.2 * px), 2.0));
       orb *= 1.0 - 0.12 * edge;
     } else {
-      orb = vec3(0.04) + col * (1.0 + 0.1 * bend * uRim) + ring * key * uRim * (1.0 + 0.4 * level) + haze * vec3(1.0, 1.02, 1.04);
+      float fill = mix(0.21, 0.32, smoothstep(-0.8, 0.9, dot(pc, vec2(-0.46, 0.75))));
+      float strandContrast = mix(0.84, 0.36, smoothstep(0.78, 1.0, rho));
+      orb = vec3(fill) + col * strandContrast + ring * key * uRim * 0.40 + haze * vec3(0.58, 0.59, 0.60);
       orb = grade(clamp(orb, 0.0, 1.0));
     }
     float inside = clamp((1.0 - rho) / px + 0.5, 0.0, 1.0) * appear;
@@ -311,7 +313,7 @@ export function mountGenerationStrands(canvas: HTMLCanvasElement, reducedMotion:
   gl.uniform1i(uniform('uCount'),3)
   for (const [name,value] of Object.entries({
     uAmplitude:1.3,uWaviness:1.75,uThickness:1,uGlow:1,uTaper:1,uSpread:1,uIntensity:1,
-    uSaturation:.18,uScale:1,uGlass:1,uRadius:.443,uRefraction:1.5,uDispersion:.9,uRim:1,uIntro:1,uOpacity:1
+    uSaturation:.18,uScale:1,uGlass:1,uRadius:.443,uRefraction:1.5,uDispersion:.9,uRim:.66,uIntro:1,uOpacity:1
   })) gl.uniform1f(uniform(name),value)
   const motion = uniform('uMotion'), level = uniform('uLevel'), light = uniform('uLight')
   let frame = 0, last = 0, elapsed = 0, phase = 0, pitch = 1, offset = 0, energy = .76

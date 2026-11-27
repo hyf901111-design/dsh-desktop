@@ -7,11 +7,11 @@ const operationPhase = {
 
 // Only project the incoming tool argument that is actually source. In particular,
 // model reasoning, ordinary replies, patch search strings and input assets stay off this channel.
-export function factoryGenerationProgress(send) {
+export function factoryGenerationProgress(send, allowsSourceChange) {
   const calls = new Map()
   let timer, latest, previous, continuing=false
   function publish(value) {
-    if (value.phase === previous?.phase && value.source === previous.source && value.kind === previous.kind) return
+    if (value.phase === previous?.phase && value.source === previous.source && value.kind === previous.kind && value.mutation === previous.mutation) return
     previous = value
     send(value)
   }
@@ -28,7 +28,8 @@ export function factoryGenerationProgress(send) {
       source = Array.isArray(args.edits) ? args.edits.findLast(edit => typeof edit?.replace === 'string' && edit.replace)?.replace : undefined
     }
     const stage = call.name === 'run_code' ? 'scripting' : Object.hasOwn(operationPhase,args.op) ? operationPhase[args.op] : 'tool'
-    if (typeof source === 'string' && source.length) publish({phase:stage,kind,source:source.slice(-4200)})
+    if (typeof source === 'string' && source.length) publish({phase:stage,kind,source:source.slice(-4200),
+      ...(call.name === 'app_factory' && allowsSourceChange(args.op) && {mutation:true})})
     else phase(stage)
   }
   // Parsing once per display update bounds the cost of long, token-by-token HTML.

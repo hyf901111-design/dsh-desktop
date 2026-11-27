@@ -71,6 +71,19 @@ const list = (id: string, visible: string[], account = owner) =>
   store.request('conversations', account, id, visible) as Promise<string[]>
 const bind = (id: string, session: string, account = owner) => store.request('bindConversation', account, id, session)
 
+it('routes a bound session to its last app view through a restart',()=>{
+ const project=projectId(), editor=sessionId(), runner=sessionId()
+ save(project,10,'<!doctype html><p>应用</p>')
+ bind(project,editor)
+ store.request('bindConversation',owner,project,{sessionId:runner,scope:'published'})
+ expect(store.request('conversationLocation',owner,editor)).toEqual({projectId:project,view:'preview'})
+ expect(store.request('conversationLocation',owner,runner)).toEqual({projectId:project,view:'run'})
+ store.request('rememberConversationView',owner,project,{sessionId:editor,view:'board'})
+ store.close();store=new FactoryProjectStore(root)
+ expect(store.request('conversationLocation',owner,editor)).toEqual({projectId:project,view:'board'})
+ expect(store.request('conversationLocation','other-account',editor)).toBeUndefined()
+})
+
 it('persists multiple confirmed conversations, enforces ownership, and drops late bindings after deletion', async () => {
   const first = projectId(), second = projectId(), older = sessionId(), newer = sessionId(), another = sessionId()
   expect(() => bind(first, older)).toThrow()

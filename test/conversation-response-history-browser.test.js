@@ -40,6 +40,8 @@ it.each(['zh','en'])('keeps each public message before and after tools, live and
   expect(await page.locator('[data-activity-record]').count()).toBe(0)
   await page.evaluate(()=>window.responseFixture.historyReports(false))
   await expect.poll(()=>rows.evaluateAll(nodes=>nodes.map(node=>node.dataset.chatFlowKey))).toEqual(['report-1','execution:5','report-2','execution:5:1','history-final'])
+  await expect.poll(()=>page.locator(actions+'>button').allTextContents()).toEqual(locale==='en'
+   ?['Completed: search the web','Completed: read files']:['已检索网页','已读取文件'])
   const labels=['我先核对两张预算表。','采购金额一致，差额出在运费。','两张表相差 320 元，第二张表重复计入了一笔运费。']
   for(const label of labels)expect(await page.getByText(label,{exact:true}).isVisible()).toBe(true)
   await page.screenshot({path:evidence+'/public-messages-'+locale+'.png'})
@@ -53,16 +55,23 @@ it.each(['zh','en'])('keeps each public message before and after tools, live and
   expect(await page.locator('[data-activity-record]').evaluateAll(nodes=>nodes.map(node=>node.dataset.activityRecord))).toEqual(['history-search','history-read'])
   for(const label of labels)expect(await page.getByText(label,{exact:true}).count()).toBe(1)
   expect(await page.locator('body').innerText()).not.toMatch(forbidden)
-  expect(await page.locator('[data-conversation-live-activity],[data-chat-progress-evidence],[data-response-total-time]').count()).toBe(0)
+  expect(await page.locator('[data-conversation-live-activity],[data-chat-progress-evidence]').count()).toBe(0)
+  const total=page.locator('[data-response-time-divider]')
+  expect(await total.count()).toBe(1)
+  expect(await total.innerText()).toMatch(/20/)
+  expect((await total.boundingBox()).y).toBeLessThan((await rows.first().boundingBox()).y)
   expect(errors).toEqual([])
  }finally{await page.close()}
 })
-it('shows a simple answer alone and lets a streaming first sentence stand on its own',async()=>{
+it('shows elapsed time above a simple answer and lets a streaming first sentence stand on its own',async()=>{
  const {page}=await fixture()
  try{
   await page.evaluate(()=>window.responseFixture.simpleAnswer())
   expect(await page.getByText('你好！有什么我可以帮你的吗？',{exact:true}).isVisible()).toBe(true)
-  expect(await page.locator(actions+',[data-response-total-time],[data-conversation-live-activity]').count()).toBe(0)
+  expect(await page.locator(actions+',[data-conversation-live-activity]').count()).toBe(0)
+  const total=page.locator('[data-response-time-divider]')
+  expect(await total.innerText()).toBe('用时 6秒')
+  expect(await total.evaluate(node=>getComputedStyle(node,'::after').height)).toBe('1px')
   await page.evaluate(()=>window.responseFixture.statusSequence('initial'))
   expect(await page.locator('[data-conversation-live-activity]').innerText()).toBe('处理中…')
   await page.evaluate(()=>window.responseFixture.statusSequence('partial'))
@@ -80,7 +89,7 @@ it('preserves each failed webpage read in execution details',async()=>{
  const {page,errors}=await fixture()
  try{
   await page.evaluate(()=>window.responseFixture.workbenchPhase('done'))
-  expect(await page.locator(actions+'>button').first().innerText()).toBe('执行详情')
+  expect(await page.locator(actions+'>button').first().innerText()).toContain('未完成：读取网页 ×2')
   await page.locator(actions+'>button').first().click()
   const failed=page.locator('[data-activity-read-failures]')
   await expect.poll(()=>failed.locator(':scope > summary').textContent()).toContain('2 次网页读取未成功')
@@ -100,7 +109,7 @@ it('folds silent goal history into actual actions with no turn labels, including
   await page.evaluate(()=>window.responseFixture.goalRoundHistory())
   const goal=page.locator('[data-goal-progress]'),button=goal.locator(':scope > button')
   await expect.poll(()=>goal.count()).toBe(1)
-  expect(await button.innerText()).toContain('执行详情')
+  expect(await button.innerText()).toContain('未完成：读取文件')
   await button.click()
   expect(await goal.locator('[data-activity-record][data-error]').count()).toBe(1)
   await page.getByRole('button',{name:'加载更早'}).click()
@@ -113,6 +122,24 @@ it('folds silent goal history into actual actions with no turn labels, including
   await page.evaluate(()=>window.responseFixture.goalRoundHistory('resync'))
   await expect.poll(()=>page.locator(actions).count()).toBe(1)
   expect(await page.locator('[data-conversation-live-activity]').count()).toBe(1)
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+})
+
+it('names the saved app operations and nested Code Mode calls in the collapsed row',async()=>{
+ const {page,errors}=await fixture('zh',390)
+ try{
+  await page.evaluate(()=>window.responseFixture.factoryActionHistory())
+  const buttons=page.locator(actions+'>button')
+  await expect.poll(()=>buttons.allTextContents()).toEqual([
+   '已读取文件 · 已读取应用源码 · 已修改应用源码','已保存应用草稿 · 未完成：检查应用预览'
+  ])
+  expect(await buttons.first().locator('svg').count()).toBe(2)
+  expect(await buttons.first().evaluate(node=>node.scrollWidth<=node.parentElement.clientWidth)).toBe(true)
+  await buttons.first().click()
+  expect(await buttons.first().getAttribute('aria-expanded')).toBe('true')
+  expect(await page.locator('[data-activity-record]').count()).toBe(2)
+  expect(await page.locator('body').innerText()).not.toMatch(forbidden)
   expect(errors).toEqual([])
  }finally{await page.close()}
 })
