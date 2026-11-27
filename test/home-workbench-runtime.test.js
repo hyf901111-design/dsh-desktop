@@ -14,6 +14,10 @@ it('persists native user and assistant events, gates stage/panel generation, and
  await expect(f.runtime.panel({...f.input,tab:'overview',role:'quote',nodeId:homeWorkbenchNodeId('demo','overview','quote')})).rejects.toThrow('阶段')
  for(let i=3;i<=24;i++){await f.runtime.checkpoint({...f.input,stage:'wb-'+String(i).padStart(2,'0')});for(const p of HOME_WORKBENCH_PANELS.filter(p=>p.complete===i&&!p.reused)){const input={...f.input,tab:p.tab,role:p.role,nodeId:homeWorkbenchNodeId('demo',p.tab,p.role)};const first=await f.runtime.panel(input);expect(await f.runtime.panel(input)).toEqual(first)}}
  await f.runtime.checkpoint({...f.input,stage:'completed'});await f.agent.whenIdle();await f.runtime.flush(f.input);expect(f.errors).toEqual([]);expect(f.outside).toEqual([]);expect(f.tasks).toHaveLength(13);expect(f.agent.session.events.filter(e=>e.type==='user/message'&&e.data.source.kind==='user')).toHaveLength(1);expect(f.agent.session.events.some(e=>e.type==='user/message'&&e.data.source.plugin==='sherlock-workbench-planning')).toBe(false);const text=JSON.stringify(f.agent.session.events.filter(e=>e.type==='assistant/message'));expect(text).toContain('工作台已搭好');expect(text).not.toContain('todo');expect(f.agent.session.requestHeader()?.config.provider).toBe('outside')
+ for(const panel of HOME_WORKBENCH_PANELS.filter(panel=>!panel.reused)){
+  const task=f.tasks.find(task=>task.canvasNodeId===homeWorkbenchNodeId('demo',panel.tab,panel.role))
+  expect(task.prompt).toBe(panel.prompt)
+ }
  const nativeEnd=f.agent.session.events.findLast(event=>event.type==='turn/end')
  expect(nativeEnd.data.reason).toEqual({kind:'completed'})
  const persisted=await f.ctx.sessionPersistence.inspect('demo');expect(JSON.stringify(persisted)).toContain('工作台已搭好')

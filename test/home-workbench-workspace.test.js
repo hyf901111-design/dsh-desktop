@@ -7,7 +7,7 @@ import {HOME_WORKBENCH_PANELS,HOME_WORKBENCH_TABS,homeWorkbenchNodeId} from '../
 import {homeWorkbenchPreparedArtifact} from '../packages/dsh-research-task-runtime/home-workbench-runtime.js'
 let f;afterEach(async()=>{await f?.dispose();f=null})
 it('uses the native workspace tab targets, pending cards, grid cells, and prepared hydration without leaking components to other tabs',async()=>{
- f=await financialClientFixture({}, {boardTabs:true,sourceTransform:s=>s.replace('exports.ResearchCanvas = ResearchCanvas;','exports.__grid=createResearchGrid;exports.ResearchCanvas = ResearchCanvas;')})
+ f=await financialClientFixture({}, {sourceTransform:()=>workbenchPreviewProductionSource().replace('exports.ResearchCanvas = ResearchCanvas;','exports.__grid=createResearchGrid;exports.ResearchCanvas = ResearchCanvas;')})
  const w=f.workspace,id='financial-test';let nav
  await f.act(()=>{nav=w.createBoardTabs();expect(w.saveBoardTabs(nav.containerSpec.revision,HOME_WORKBENCH_TABS.map((tab,i)=>({...tab,id:nav.containerSpec.tabs[i]?.id??tab.id})))).toBe(true)})
  for(const tab of HOME_WORKBENCH_TABS){await f.act(()=>{
@@ -17,13 +17,13 @@ it('uses the native workspace tab targets, pending cards, grid cells, and prepar
   expect(w.applyWorkbenchCells(w.getWorkbenchCells().map(c=>cells.find(n=>n.id===c.id)||c),false)).toBe(true)
   expect(w.getVisibleBoardSnapshot().artifacts.filter(n=>n.containerSpec?.type!=='board-tabs').map(n=>n.id).sort()).toEqual([...ids].sort())
  })}
- await f.act(()=>{w.selectBoardTab(nav.containerSpec.tabs[0].id);const p=HOME_WORKBENCH_PANELS[0],nodeId=homeWorkbenchNodeId(id,p.tab,p.role);expect(w.withBoardTabTarget({navId:nav.id,tabId:nav.containerSpec.tabs[0].id},()=>w.applyWorkbench({id:'hwb:'+id+':overview',panels:[{nodeId,taskId:'task-watch',preparedOutput:JSON.stringify(homeWorkbenchPreparedArtifact(id,p))}]}))).toBe(true);expect(w.getSnapshot().artifacts.find(n=>n.id===nodeId)?.generationStatus).toBe('completed');expect(w.persist()).toBe(true)})
+ await f.act(()=>{w.selectBoardTab(nav.containerSpec.tabs[0].id);const p=HOME_WORKBENCH_PANELS[0],nodeId=homeWorkbenchNodeId(id,p.tab,p.role);expect(w.withBoardTabTarget({navId:nav.id,tabId:nav.containerSpec.tabs[0].id},()=>w.applyWorkbench({id:'hwb:'+id+':overview',createdAt:Date.now(),panels:[{nodeId,taskId:'task-watch',preparedOutput:JSON.stringify(homeWorkbenchPreparedArtifact(id,p))}]}))).toBe(true);expect(w.getSnapshot().artifacts.find(n=>n.id===nodeId)?.generationStatus).toBe('completed');expect(w.persist()).toBe(true)})
  expect(w.getSnapshot().artifacts).toHaveLength(16)
  expect(f.host.querySelectorAll('[data-board-tab]')).toHaveLength(3)
  expect([...f.host.querySelectorAll('[data-research-artifact-card]')].filter(card=>!card.closest('[data-board-tab-hidden]')).every(card=>card.getAttribute('data-research-node-id')?.includes(':overview:'))).toBe(true)
  expect(w.getSnapshot().artifacts.find(n=>n.id===nav.id).containerSpec.tabs.map(tab=>tab.nodeIds.length)).toEqual([5,5,5])
  await f.act(async()=>{await new Promise(r=>setTimeout(r,250))})
-})
+},20000)
 it('keeps each row aligned with the native ten-pixel grid gutter at wide and narrow viewport sizes',()=>{for(const minColumns of [8,10,14,20,26])for(const tab of HOME_WORKBENCH_TABS){const cells=homeWorkbenchReplayCells(tab.id,{minColumns,gap:10,rowStep:24},'demo');expect(cells).toHaveLength(5);for(const cell of cells){expect(cell.w).toBeGreaterThanOrEqual(cell.id.endsWith(':watchlist')?4:minColumns);expect(cell.x+cell.w).toBeLessThanOrEqual(40)}for(const y of new Set(cells.map(c=>c.y))){const row=cells.filter(c=>c.y===y);expect(new Set(row.map(c=>c.h)).size).toBe(1);expect(row.reduce((sum,c)=>sum+c.w,0)).toBe(40)}}})
 it('keeps the native watchlist narrow at 650px and at wide widths while preserving professional content floors in every tab',()=>{
  const grid=createResearchGrid()

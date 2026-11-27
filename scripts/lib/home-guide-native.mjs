@@ -551,7 +551,12 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
       const layoutBoard = (adding = false) => {
         const current = workspace.getSnapshot(), grid = createResearchGrid(), metrics = grid.metrics(current.canvasSize.availableWidth || current.canvasSize.width), pair = metrics.minColumns <= 20, calendarPair=pair&&metrics.width>=800
         const namesById = new Map(Object.entries(ticket.nodes).map(([name,nodeId])=>[nodeId,name]))
-        const artifacts=current.artifacts.map(node=>namesById.has(node.id)?{...node,workbenchId:'home-guide:'+id,workbenchIndex:['indices','watchlist','quote','news','announcements','calendar','smart'].indexOf(namesById.get(node.id)),workbenchColumns:2,workbenchSpan:namesById.get(node.id)==='indices'||namesById.get(node.id)==='calendar'&&!ticket.nodes.smart&&!adding,workbenchLayoutVersion:1,preserveGenerationSize:true,sizeMode:'manual'}:node)
+        const artifacts=current.artifacts.map(node=>{
+          const role=namesById.get(node.id)
+          if(!role)return node
+          const member={...node,workbenchId:'home-guide:'+id,workbenchIndex:['indices','watchlist','quote','news','announcements','calendar','smart'].indexOf(role),workbenchColumns:2,workbenchSpan:role==='indices'||role==='calendar'&&!ticket.nodes.smart&&!adding,workbenchLayoutVersion:1,preserveGenerationSize:true,sizeMode:'manual'}
+          return typeof restoreHomeGuideComponentRequirement==='function'?restoreHomeGuideComponentRequirement(member,id):member
+        })
         if(JSON.stringify(artifacts)!==JSON.stringify(current.artifacts))workspace.setArtifacts(artifacts)
         if(!adding){
           const cells=workspace.getWorkbenchCells(),planned=grid.authoredBoardPlan(artifacts,cells,metrics.width)

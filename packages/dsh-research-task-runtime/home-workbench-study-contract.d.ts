@@ -20,3 +20,4 @@ export function homeWorkbenchStudyHasOutput(spec:unknown):boolean
 export function synchronizeHomeWorkbenchStudies<T extends {id:string;title?:string;containerSpec?:unknown}>(artifacts:T[],changedNodeId?:string):T[]
 export function homeWorkbenchStudyModel(spec:HomeWorkbenchStudySpec):{available:boolean;snapshot:string;[key:string]:any}
 export function homeWorkbenchStudyNews():Array<{date:string;company:string;tag:string;title:string;source:string;url:string}>
+export function homeWorkbenchStudyText(value:unknown):string

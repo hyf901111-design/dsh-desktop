@@ -124,7 +124,7 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
   const createPage=(t,tab)=>{
    const w=t.resource.workspace,nav=w.getSnapshot().artifacts.find(n=>n.containerSpec?.type==='board-tabs'),page=nav?.containerSpec.tabs.find(p=>p.name===HomeWorkbenchTabs.find(def=>def.id===tab)?.name)
    if(!page)throw Error('研究页签未创建。')
-   const panels=HomeWorkbenchPanels.filter(p=>p.tab===tab&&!panelNode(t,p)).map(p=>({nodeId:nodeId(tab,p.role),type:'container',title:p.title,prompt:p.title+' · 白酒龙头研究',pending:true,size:'medium',x:0,y:0,width:320,height:220}))
+   const panels=HomeWorkbenchPanels.filter(p=>p.tab===tab&&!panelNode(t,p)).map(p=>({nodeId:nodeId(tab,p.role),type:'container',title:p.title,prompt:p.prompt,pending:true,size:'medium',x:0,y:0,width:320,height:220}))
    if(panels.length&&!w.withBoardTabTarget({navId:nav.id,tabId:page.id},()=>w.applyWorkbench({id:'hwb:'+sessionId+':'+tab,createdAt:Date.now(),panels})))throw Error('研究组件未放入当前页签。')
    layout(t,tab)
   }
