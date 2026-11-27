@@ -9,62 +9,23 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "对话分层执行过程、图片结果与托管模型首包恢复",
+        "featureName": "修复展开工具详情后对话正文闪空",
         "branch": "codex/feat/app-factory-run-feedback-20261127",
-        "baseCommit": "c80a497bab4e30be079103c18816ecf80b14f3a6",
-        "tipCommit": "9e3f3235e6d31cf9e9bd03d3f43eaa0dd62015af",
+        "baseCommit": "9e3f3235e6d31cf9e9bd03d3f43eaa0dd62015af",
+        "tipCommit": "b5b12b3aa96270131300a9290b8e7251fc15b738",
         "commits": [
           {
-            "commit": "dfb109d37a9e2cc9d1d40a3dea858d857cce1230",
+            "commit": "b5b12b3aa96270131300a9290b8e7251fc15b738",
             "parents": [
-              "c80a497bab4e30be079103c18816ecf80b14f3a6"
+              "9e3f3235e6d31cf9e9bd03d3f43eaa0dd62015af"
             ],
-            "subject": "模型首次输出前超时时恢复当前步骤"
-          },
-          {
-            "commit": "9e3f3235e6d31cf9e9bd03d3f43eaa0dd62015af",
-            "parents": [
-              "dfb109d37a9e2cc9d1d40a3dea858d857cce1230"
-            ],
-            "subject": "按用时分层展开对话执行过程并调整生成图片位置"
+            "subject": "修复展开工具详情后对话历史变空"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/hosted-ai.js"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/conversation-failure-copy.mjs"
-          },
-          {
-            "status": "M",
             "path": "scripts/lib/conversation-response-history.mjs"
-          },
-          {
-            "status": "A",
-            "path": "scripts/lib/conversation-turn-disclosure.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/test-hosted-chat-resume.mjs"
-          },
-          {
-            "status": "M",
-            "path": "services/hosted-ai/worker.js"
-          },
-          {
-            "status": "M",
-            "path": "src/main/hosted-chat-connection.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/account-service.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/conversation-live-activity-browser.test.js"
           },
           {
             "status": "M",
@@ -73,10 +34,6 @@
           {
             "status": "M",
             "path": "test/fixtures/conversation-response-progress-browser.tsx"
-          },
-          {
-            "status": "M",
-            "path": "test/hosted-ark-runtime.test.js"
           }
         ],
         "checks": [
@@ -86,154 +43,42 @@
               "scripts/patch-web-frontend-loading.mjs"
             ],
             "outcome": "passed",
-            "summary": "原生会话补丁安装和重复安装通过。",
-            "verifiedCommit": "9e3f3235e6d31cf9e9bd03d3f43eaa0dd62015af",
-            "completedAt": "2026-11-27T09:50:31.814Z",
+            "summary": "已安装 v9 的原生会话层可正常升级至 v10。",
+            "verifiedCommit": "b5b12b3aa96270131300a9290b8e7251fc15b738",
+            "completedAt": "2026-11-27T10:15:44.183Z",
             "timeoutMs": 180000
           },
           {
             "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "TypeScript 类型检查通过。",
-            "verifiedCommit": "9e3f3235e6d31cf9e9bd03d3f43eaa0dd62015af",
-            "completedAt": "2026-11-27T09:50:31.814Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
               "npm",
               "test",
               "--",
               "--maxWorkers=2",
               "test/conversation-response-history.test.js",
               "test/conversation-response-history-browser.test.js",
-              "test/conversation-response-progress-browser.test.js",
-              "test/conversation-live-activity.test.js",
               "test/conversation-live-activity-browser.test.js",
-              "test/image-generation-client.test.js",
-              "test/image-generation-ui.test.js",
-              "test/hosted-ark-runtime.test.js",
-              "test/hosted-quota-notice.test.js",
-              "test/hosted-chat-stream-tail.test.js",
-              "test/account-service.test.ts",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-generation-browser.test.ts"
+              "test/conversation-response-progress-browser.test.js",
+              "test/notes-activity.test.js"
             ],
             "outcome": "passed",
-            "summary": "13 个聚焦测试文件共 158 项通过。",
-            "verifiedCommit": "9e3f3235e6d31cf9e9bd03d3f43eaa0dd62015af",
-            "completedAt": "2026-11-27T09:50:31.814Z",
+            "summary": "5 个直接相关测试文件共 57 项通过。",
+            "verifiedCommit": "b5b12b3aa96270131300a9290b8e7251fc15b738",
+            "completedAt": "2026-11-27T10:15:44.183Z",
             "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-hosted-chat-resume.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "Workerd 验证原请求终态超时重放、账号隔离和单次模型受理。",
-            "verifiedCommit": "9e3f3235e6d31cf9e9bd03d3f43eaa0dd62015af",
-            "completedAt": "2026-11-27T09:50:31.814Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-hosted-ai-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "Workerd 和 D1 网关鉴权、限额、超时和流式返回检查通过。",
-            "verifiedCommit": "9e3f3235e6d31cf9e9bd03d3f43eaa0dd62015af",
-            "completedAt": "2026-11-27T09:50:31.814Z",
-            "timeoutMs": 180000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 验证中英文用时展开、鼠标悬停、窄栏 Shell 输出、执行状态，以及生成图片和尺寸位于原生回复按钮上方。"
+          "summary": "Chromium 按实际会话注册限制验证图片、Shell 和双语会话执行展开。"
         },
         "acceptanceCriteria": [
-          "执行刚开始显示正在思考，工具执行时显示实际操作，结束后从用时入口按顺序展开过程消息、操作摘要和原生命令输出。",
-          "最终生成图片和尺寸位于回复按钮上方，折叠执行过程时仍可见。",
-          "当前模型步骤首包超时时自动重试一次，降低该次输出上限并保留前序工具回执。已受理的断线可按原请求编号恢复。",
-          "从会话回到对应应用和界面模式，讨论期间预览可操作，实际应用修改期间显示进度。"
+          "会话视图注册原生工具详情插槽。打开用时、图片执行摘要和具体记录时对话正文、生成图片、尺寸和回复按钮保持可见。",
+          "继续复用原生 Shell 输出、共享会话及笔记和画布的执行详情。"
         ],
         "risks": [
-          "首包超时仍受方舟上游可用性影响。生产网关尚未部署本次变更。",
-          "当前桌面测试客户端为前一集成提交。本次在 Chromium 与本地网关验证。"
+          "在修复后的签名客户端上复核原有海报会话。"
         ],
-        "generatedAt": "2026-11-27T09:50:31.814Z"
-      },
-      "merged": {
-        "mergeCommit": "c2b1fbce0133b6317d886be690c534d6edc99289",
-        "verificationCommit": "c2b1fbce0133b6317d886be690c534d6edc99289",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "scripts/patch-web-frontend-loading.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/patch-web-frontend-loading.mjs",
-            "verifiedCommit": "c2b1fbce0133b6317d886be690c534d6edc99289",
-            "completedAt": "2026-11-27T09:50:46.783Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "c2b1fbce0133b6317d886be690c534d6edc99289",
-            "completedAt": "2026-11-27T09:50:46.783Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
-              "npm",
-              "test",
-              "--",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-goal-scope.test.js",
-              "test/app-factory-goal-loop.test.js",
-              "test/app-factory-generation-stream.test.js",
-              "test/app-factory-generation-browser.test.ts",
-              "test/browser-page-reader.test.ts",
-              "test/conversation-response-history.test.js",
-              "test/conversation-response-history-browser.test.js",
-              "test/conversation-live-activity.test.js",
-              "test/hosted-quota-notice.test.js",
-              "test/browser-sidebar-entry.test.ts",
-              "test/app-factory-project-directory-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/app-factory-editor-menus-browser.test.ts",
-              "test/resident-conversations.test.js",
-              "test/app-factory-conversations.test.ts",
-              "test/app-factory-preview-mark-storage.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-origin-back-browser.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell npm test -- test/app-factory-agent.test.js test/app-factory-goal-scope.test.js test/app-factory-goal-loop.test.js test/app-factory-generation-stream.test.js test/app-factory-generation-browser.test.ts test/browser-page-reader.test.ts test/conversation-response-history.test.js test/conversation-response-history-browser.test.js test/conversation-live-activity.test.js test/hosted-quota-notice.test.js test/browser-sidebar-entry.test.ts test/app-factory-project-directory-browser.test.ts test/app-factory-workspace-browser.test.ts test/app-factory-editor-menus-browser.test.ts test/resident-conversations.test.js test/app-factory-conversations.test.ts test/app-factory-preview-mark-storage.test.ts test/navigation-shortcuts.test.ts test/workspace-origin-back-browser.test.ts",
-            "verifiedCommit": "c2b1fbce0133b6317d886be690c534d6edc99289",
-            "completedAt": "2026-11-27T09:50:46.783Z",
-            "timeoutMs": 240000
-          }
-        ],
-        "recordedAt": "2026-11-27T09:50:46.783Z"
+        "generatedAt": "2026-11-27T10:15:44.183Z"
       }
     }
   ],
