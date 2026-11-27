@@ -1,8 +1,20 @@
 import {HOME_WORKBENCH_STEPS,HOME_WORKBENCH_PANELS,HOME_WORKBENCH_TABS,HOME_WORKBENCH_PROMPT} from '../../packages/dsh-research-task-runtime/home-workbench-contract.js'
 const START='/* odyssey:home-workbench-native:start:v1 */',END='/* odyssey:home-workbench-native:end:v1 */'
 const BIND='/* odyssey:home-workbench-binding:v1 */'
+const SEND='/* odyssey:home-workbench-send:v1 */'
 const EFFECT='ctx.effect(()=>{const deps={sessions,inputHub,getHomeGuideSession:id=>sherlockBoardsAdapter?.getHomeGuideSession?.(id)};HomeWorkbenchNativeDeps=deps;return()=>{if(HomeWorkbenchNativeDeps===deps)HomeWorkbenchNativeDeps=null}},"Home workbench native dependencies");'
 const EXPORT='exports.NativeHomeWorkbenchPortal = NativeHomeWorkbenchPortal;'
+const sendHooks=[
+ ['const ownedAdmission = arguments[4];',`const ownedAdmission = arguments[4];\n    ${SEND} const workbenchReplaySubmission=isHomeWorkbenchReplaySubmission(session.sessionId,this.shells.get(session.sessionId),text,imageIds);`],
+ ['if (!researchActive || this.researchActiveSessions.has(session.sessionId)) odysseyCreationAnnounce(', 'if (!workbenchReplaySubmission && (!researchActive || this.researchActiveSessions.has(session.sessionId))) odysseyCreationAnnounce('],
+ ['if (researchActive && !admissionBusy && !admittedSend?.busyBeforePrompt) odysseyAdmitBoardDelivery(', 'if (!workbenchReplaySubmission && researchActive && !admissionBusy && !admittedSend?.busyBeforePrompt) odysseyAdmitBoardDelivery(']
+]
+
+function isHomeWorkbenchReplaySubmission(sessionId,shell,text,imageIds){
+ const owner=homeGuideNativeSharedResource?.owner,snapshot=shell?.snapshot
+ return owner?.submitting===true&&!owner.controller.signal.aborted&&owner.detail.sessionId===sessionId&&owner.shell===shell&&
+  snapshot?.draftRev===owner.revision&&snapshot.draft===HomeWorkbenchPrompt&&text===HomeWorkbenchPrompt&&imageIds.length===0
+}
 
 export function homeWorkbenchReplayCells(tab,m,sessionId){
    // The financial watchlist has a narrower readable floor than a report or
@@ -115,7 +127,8 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
   }
   const layout=(t,tab)=>{
    const w=t.resource.workspace,s=w.getSnapshot(),m=createResearchGrid().metrics(s.canvasSize.availableWidth||s.canvasSize.width),cells=new Map(homeWorkbenchReplayCells(tab,m,sessionId).map(cell=>[cell.id,cell]))
-   w.setArtifacts(w.getSnapshot().artifacts.map(n=>cells.has(n.id)?{...n,workbenchId:'hwb:'+sessionId+':'+tab,workbenchIndex:HomeWorkbenchPanels.filter(p=>p.tab===tab).findIndex(p=>nodeId(tab,p.role)===n.id),workbenchLayoutVersion:1,preserveGenerationSize:true,sizeMode:'manual'}:n))
+   // The replay controls the entrance, so all pending cards must mount in one frame.
+   w.setArtifacts(w.getSnapshot().artifacts.map(n=>cells.has(n.id)?{...n,workbenchId:'hwb:'+sessionId+':'+tab,workbenchIndex:HomeWorkbenchPanels.filter(p=>p.tab===tab).findIndex(p=>nodeId(tab,p.role)===n.id),workbenchRevealAt:0,workbenchLayoutVersion:1,preserveGenerationSize:true,sizeMode:'manual'}:n))
    if(!w.applyWorkbenchCells(w.getWorkbenchCells().map(c=>cells.get(c.id)||c),false))throw Error('工作台组件布局暂未就绪。')
    // The replay already applied the native grid positions from its approved plan.
    // Do not race its per-panel hydration with the generic post-generation arranger.
@@ -175,12 +188,51 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
    if(index===0){const input=await readyInput(t);await cue(t,input,'输入研究需求');if(inputFor(t)!==input)throw changed();input.focus()}
    if(index===1)await typeTo(t,32)
    if(index===2){await typeTo(t,[...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(HomeWorkbenchPrompt)].length);await cue(t,inputFor(t)?.closest('.uV2eYG_root')?.querySelector('button.uV2eYG_primary'),'准备发送研究需求','move')}
-   if(index===3){const unchanged=()=>t.shell.snapshot.draft===HomeWorkbenchPrompt&&t.shell.snapshot.draftRev===t.revision&&!t.shell.snapshot.imageIds?.length&&!t.shell.snapshot.occurrences?.length;if(!unchanged())throw Error('需求已编辑，演示已停止并保留草稿。');const button=inputFor(t)?.closest('.uV2eYG_root')?.querySelector('button.uV2eYG_primary');await cue(t,button,'发送研究需求');if(!unchanged())throw changed();button.click();await waitFor(t,()=>t.shell.snapshot.draft==='');await rpc(t,'checkpoint',{stage:'accepted'});odysseyCreationFinish(sessionId)}
+   if(index===3){
+    const unchanged=()=>t.shell.snapshot.draft===HomeWorkbenchPrompt&&t.shell.snapshot.draftRev===t.revision&&!t.shell.snapshot.imageIds?.length&&!t.shell.snapshot.occurrences?.length
+    if(!unchanged())throw Error('需求已编辑，演示已停止并保留草稿。')
+    const button=inputFor(t)?.closest('.uV2eYG_root')?.querySelector('button.uV2eYG_primary')
+    await cue(t,button,'发送研究需求');if(!unchanged())throw changed()
+    t.submitting=true
+    button.click();await waitFor(t,()=>t.shell.snapshot.draft==='');await rpc(t,'checkpoint',{stage:'accepted'});await playing(t)
+    setPlanning({phase:'明确研究范围',detail:'三家公司 · 股价、业绩、估值与分红',startedAt:Date.now(),dealing:false})
+   }
    if(index>=3)await rpc(t,'checkpoint',{stage:d.command})
    await playing(t)
-   if(index>=4&&index<=6){const phase=index===4?'明确研究范围':index===5?'组织研究页签':'规划已完成',detail=index===4?'三家公司 · 股价、业绩、估值与分红':index===5?'行情与业绩 / 估值与回报 / 公告与关注':'三个页签 · 标的切换与参数联动';setPlanning({phase,detail,startedAt:t.startedAt??(t.startedAt=Date.now()),dealing:false})}
-   if(index===5){await hold(t,1400);setPlanning(value=>({...value,phase:'对齐数据口径',detail:'2025年报 · 2026Q1 · 2026-04-30 日终'}))}
-   if(index===7){const card=t.host.querySelector('[data-home-workbench-planning]'),origin=card?.getBoundingClientRect();setPlanning(value=>value?{...value,dealing:true}:value);await waitFor(t,()=>card?.dataset.researchCreationPlanning==='dealing',false);for(const animation of card?.getAnimations?.()??[]){t.animations.push(animation);if(!t.playing||document.hidden)animation.pause()}await hold(t,420);setPlanning(null);const w=t.resource.workspace,nav=w.createBoardTabs();if(!nav||!w.saveBoardTabs(nav.containerSpec.revision,HomeWorkbenchTabs.map((p,i)=>({id:nav.containerSpec.tabs[i]?.id??p.id,name:p.name}))))throw Error('三个研究页签未能创建。');w.selectBoardTab(nav.containerSpec.tabs[0].id);createPage(t,'overview');await waitFor(t,()=>t.host.querySelectorAll('[data-research-artifact-card]').length>=1&&t.host.querySelector('[data-board-tabs-nav]'));if(origin&&!matchMedia('(prefers-reduced-motion:reduce)').matches)for(const p of HomeWorkbenchPanels.filter(p=>p.tab==='overview')){const target=t.host.querySelector('[data-research-artifact-card="'+nodeId(p.tab,p.role)+'"]');if(target?.animate){const animation=target.animate(workbenchDealMotion(origin,target.getBoundingClientRect(),target.offsetWidth),{duration:560,easing:'cubic-bezier(.22,1,.36,1)',fill:'both'});t.animations.push(animation)}}await hold(t,560);for(const animation of t.animations)animation.cancel();t.animations=[]}
+   if(index===5){
+    setPlanning(value=>({...value,phase:'组织研究页签',detail:'行情与业绩 / 估值与回报 / 公告与关注'}))
+    await hold(t,1400)
+    setPlanning(value=>({...value,phase:'对齐数据口径',detail:'2025年报 · 2026Q1 · 2026-04-30 日终'}))
+   }
+   if(index===6)setPlanning(value=>({...value,phase:'规划已完成',detail:'三个页签 · 标的切换与参数联动'}))
+   if(index===7){
+    const planner=await waitFor(t,()=>t.host.querySelector('[data-home-workbench-planning]'))
+    const motion=!matchMedia('(prefers-reduced-motion: reduce)').matches
+    const origin=motion?planner.getBoundingClientRect():null
+    const w=t.resource.workspace
+    // Commit the finished card geometry and the planner exit before painting either.
+    react_dom.flushSync(()=>{
+     const nav=w.createBoardTabs()
+     if(!nav||!w.saveBoardTabs(nav.containerSpec.revision,HomeWorkbenchTabs.map((p,i)=>({id:nav.containerSpec.tabs[i]?.id??p.id,name:p.name}))))throw Error('三个研究页签未能创建。')
+     w.selectBoardTab(nav.containerSpec.tabs[0].id);createPage(t,'overview')
+     setPlanning(value=>motion?{...value,dealing:true}:null)
+    })
+    if(motion){
+     const targets=HomeWorkbenchPanels.filter(p=>p.tab==='overview').map(p=>t.host.querySelector('[data-research-artifact-card="'+nodeId(p.tab,p.role)+'"]')).filter(target=>target?.animate)
+     const placements=targets.map(target=>{
+      // Keep the native card frame's centering transform through the final keyframe.
+      const nativeTransform=getComputedStyle(target).transform
+      const keyframes=workbenchDealMotion(origin,target.getBoundingClientRect(),target.offsetWidth).map(frame=>nativeTransform==='none'?frame:{...frame,transform:nativeTransform+' '+frame.transform})
+      return {target,keyframes}
+     })
+     t.animations=[...(planner.getAnimations?.()??[]),...placements.map(({target,keyframes})=>target.animate(keyframes,{duration:560,easing:'cubic-bezier(.22,1,.36,1)',fill:'both'}))]
+     if(!t.playing||document.hidden)for(const animation of t.animations)animation.pause()
+     try{
+      await Promise.allSettled(t.animations.map(animation=>animation.finished));await playing(t)
+      react_dom.flushSync(()=>setPlanning(null))
+     }finally{for(const animation of t.animations)animation.cancel();t.animations=[]}
+    }
+   }
    if(index===15){await selectTab(t,'valuation');createPage(t,'valuation')}
    if(index===20){await selectTab(t,'documents');createPage(t,'documents')}
    if(index>=8){const tab=index>=20?'documents':index>=15?'valuation':'overview';for(const p of HomeWorkbenchPanels.filter(p=>p.tab===tab))phase(t,p,index);for(const p of HomeWorkbenchPanels.filter(p=>p.tab===tab&&p.complete===index))await completePanel(t,p);save(t)}
@@ -209,13 +261,15 @@ function NativeHomeWorkbenchGenerationProcess(props){
 function NativeWorkbenchConversationRoot(props){return react.createElement(react.Fragment,null,react.createElement(HomeWorkbenchOriginalConversationRoot,props),react.createElement(NativeHomeWorkbenchPortal,{sessionId:props.sessionId,subagentPanel:props.subagentPanel,researchWorkspaces:props.researchWorkspaces}))}
 function one(source,before,after){if(source.split(before).length!==2)throw Error('Home workbench native anchor drifted: '+before.slice(0,90));return source.replace(before,after)}
 export function stripHomeGuideWorkbenchNative(source){
- const traces=[START,END,BIND,'HomeWorkbenchNativeDeps','NativeHomeWorkbenchPortal','NativeWorkbenchConversationRoot','HomeWorkbenchOriginalConversationRoot','HomeWorkbenchOriginalGenerationProcess'];if(!source.includes(START)){if(traces.some(t=>source.includes(t)))throw Error('Home workbench native strip anchor drifted');return source}
+ const traces=[START,END,BIND,SEND,'HomeWorkbenchNativeDeps','NativeHomeWorkbenchPortal','NativeWorkbenchConversationRoot','HomeWorkbenchOriginalConversationRoot','HomeWorkbenchOriginalGenerationProcess','isHomeWorkbenchReplaySubmission','workbenchReplaySubmission'];if(!source.includes(START)){if(traces.some(t=>source.includes(t)))throw Error('Home workbench native strip anchor drifted');return source}
  if(source.split(START).length!==2||source.split(END).length!==2)throw Error('Home workbench native strip anchor drifted')
+ if(source.includes(SEND))for(const [before,after] of sendHooks)source=one(source,after,before)
  const start=source.indexOf(START),end=source.indexOf(END,start)+END.length;source=source.slice(0,start)+source.slice(end+(source[end]==='\n'?1:0));source=one(source,'\n'+BIND+'\n'+EFFECT,'');source=one(source,'\n'+EXPORT,'');if(traces.some(t=>source.includes(t)))throw Error('Home workbench native strip residue');return source
 }
 export function patchHomeGuideWorkbenchNative(source){
  source=stripHomeGuideWorkbenchNative(source)
- const definitions=START+'\nlet HomeWorkbenchNativeDeps=null;\nconst HomeWorkbenchGenerationStages=new Map();\nconst HomeWorkbenchSteps='+JSON.stringify(HOME_WORKBENCH_STEPS)+';\nconst HomeWorkbenchPanels='+JSON.stringify(HOME_WORKBENCH_PANELS)+';\nconst HomeWorkbenchTabs='+JSON.stringify(HOME_WORKBENCH_TABS)+';\nconst HomeWorkbenchPrompt='+JSON.stringify(HOME_WORKBENCH_PROMPT)+';\n'+[homeWorkbenchReplayCells,NativeHomeWorkbenchPortal,NativeHomeWorkbenchGenerationProcess,NativeWorkbenchConversationRoot].map(fn=>fn.toString()).join('\n')+'\nconst HomeWorkbenchOriginalGenerationProcess=ResearchGenerationProcess;\nResearchGenerationProcess=NativeHomeWorkbenchGenerationProcess;\nconst HomeWorkbenchOriginalConversationRoot=ConversationRoot;\nConversationRoot=NativeWorkbenchConversationRoot;\n'+END
+ if(source.includes('/* EWORK_RESEARCH_SEND_ADMISSION_V1 */'))for(const [before,after] of sendHooks)source=one(source,before,after)
+ const definitions=START+'\nlet HomeWorkbenchNativeDeps=null;\nconst HomeWorkbenchGenerationStages=new Map();\nconst HomeWorkbenchSteps='+JSON.stringify(HOME_WORKBENCH_STEPS)+';\nconst HomeWorkbenchPanels='+JSON.stringify(HOME_WORKBENCH_PANELS)+';\nconst HomeWorkbenchTabs='+JSON.stringify(HOME_WORKBENCH_TABS)+';\nconst HomeWorkbenchPrompt='+JSON.stringify(HOME_WORKBENCH_PROMPT)+';\n'+[isHomeWorkbenchReplaySubmission,homeWorkbenchReplayCells,NativeHomeWorkbenchPortal,NativeHomeWorkbenchGenerationProcess,NativeWorkbenchConversationRoot].map(fn=>fn.toString()).join('\n')+'\nconst HomeWorkbenchOriginalGenerationProcess=ResearchGenerationProcess;\nResearchGenerationProcess=NativeHomeWorkbenchGenerationProcess;\nconst HomeWorkbenchOriginalConversationRoot=ConversationRoot;\nConversationRoot=NativeWorkbenchConversationRoot;\n'+END
  source=one(source,'exports.ConversationRoot = ConversationRoot;',definitions+'\nexports.ConversationRoot = ConversationRoot;\n'+EXPORT)
  return one(source,'const composerBlocks = new ComposerBlockRegistry();','const composerBlocks = new ComposerBlockRegistry();\n'+BIND+'\n'+EFFECT)
 }
