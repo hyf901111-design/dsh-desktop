@@ -5,7 +5,7 @@ import filledChatIcon from '../build/brand/odyssey-b-new-chat-20.svg?inline'
 import noteIcon from '../build/brand/odyssey-app-note.svg?inline'
 import spreadsheetIcon from '../build/brand/odyssey-app-spreadsheet.svg?inline'
 import workspaceAddIcon from '../build/brand/odyssey-b-workspace-add-18.svg?inline'
-import {factoryPlusIcon} from '../src/preload/app-factory/catalog'
+import {factoryManagementIcon,factoryPlusIcon} from '../src/preload/app-factory/catalog'
 import {ScheduledTaskView} from '../src/preload/scheduled/view'
 import {createHomeGuideEntryClient,installHomeGuideEntryNative} from '../src/preload/home-guide-entry-native'
 const fixture=(wide:boolean,appFactory=false)=>{
@@ -56,6 +56,7 @@ it.each([true,false])('keeps Create app at the bottom of More and opens a fresh 
   expect(menu.lastElementChild).toBe(create)
   const manage=menu.querySelector<TestButton>('button[data-st-manage-apps]')!
   expect(manage.textContent).toBe('管理我的应用')
+  expect(manage.querySelector('i')!.style.getPropertyValue('--icon')).toContain(factoryManagementIcon)
   expect(manage.nextElementSibling).toBe(create)
   expect(manage.previousElementSibling?.className).toBe('st-more-apps')
   expect(create.textContent).toBe('创建新应用')

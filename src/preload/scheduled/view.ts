@@ -1,6 +1,5 @@
 import { isFactoryAppId, sidebarShortcutCount, type FactoryAppDestination, type NavigationShortcut } from '../../shared/navigation-shortcuts'
-import { browserIcons } from '../browser/icons'
-import { factoryCatalogChanged, factoryPlusIcon, listFactoryApps } from '../app-factory/catalog'
+import { factoryCatalogChanged, factoryManagementIcon, factoryPlusIcon, listFactoryApps } from '../app-factory/catalog'
 import type { IntegrationBridge, TaskCapabilitySummary } from '../../shared/integration-ui'
 import type { IntegrationBinding } from '../../shared/integrations'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
@@ -304,7 +303,7 @@ export class ScheduledTaskView {
       const full = this.sidebarFull()
       const pins = pinApp ? { add: pinApp, full, pinned } : undefined
       const footer: MenuItem[] = openFactory ? [
-        {footer:'manage-apps',label:english?'Manage my apps':'管理我的应用',customIcon:browserIcons.folder,run:()=>openFactory('manage-apps')},
+        {footer:'manage-apps',label:english?'Manage my apps':'管理我的应用',customIcon:factoryManagementIcon,run:()=>openFactory('manage-apps')},
         {footer:'create-app',label:english?'Create new app':'创建新应用',customIcon:factoryPlusIcon,run:()=>openFactory('app-factory')}
       ] : []
       this.showMenu(more, available, pins, footer)
