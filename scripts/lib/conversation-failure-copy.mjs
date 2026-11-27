@@ -17,6 +17,7 @@ function TurnErrorItem({ node }) {
       break
     case 'QUOTA':
     case 'RATE_LIMIT':
+    case 'HOSTED_AI_BUSY':
       message = copy('模型暂时无法接收新的请求，请稍后再试。', 'The model cannot take another request right now. Please try again later.')
       break
     case 'SERVER':
@@ -30,6 +31,7 @@ function TurnErrorItem({ node }) {
       message = copy('等待模型响应超时，任务在这里中断了。', 'The task was interrupted while waiting for the model to respond.')
       break
     case 'HOSTED_AI_UPSTREAM_TIMEOUT':
+    case 'HOSTED_AI_UPSTREAM_BEFORE_OUTPUT':
       message = copy('模型服务未及时开始输出。已有结果仍在，可以继续任务。', 'The model service took too long to start responding. Existing results are still available, and you can continue the task.')
       break
     case 'APP_FACTORY_WORKSPACE_DISCONNECTED':
@@ -79,7 +81,7 @@ function interruptedTurnKey(snapshot, goalId, modelFailure = false) {
       if (/^(?:AI_QUOTA_|QUOTA$|AUTH$|FORBIDDEN$|(?:INVALID|MISSING)_CREDENTIAL$|CONTEXT_WINDOW_EXCEEDED$|HOSTED_AI_PAYLOAD_TOO_LARGE$)/.test(node.data?.code ?? '')) return null
       if (modelFailure) {
         const {code,message}=node.data ?? {}
-        const upstream=code==='HOSTED_AI_UPSTREAM_TIMEOUT'||code==='HOSTED_AI_UPSTREAM'||
+        const upstream=['HOSTED_AI_UPSTREAM','HOSTED_AI_UPSTREAM_TIMEOUT','HOSTED_AI_UPSTREAM_BEFORE_OUTPUT'].includes(code)||
           code==='SERVER' && /\bHOSTED_AI_UPSTREAM(?:_TIMEOUT)?\b/.test(message ?? '')
         return upstream?snapshot.sessionId:null
       }
@@ -156,9 +158,9 @@ function ConversationTaskDock(props) {
 }
 
 export function patchConversationFailureCopy(source) {
-  const marker = '/* odyssey-conversation-failure-copy:v8 */'
+  const marker = '/* odyssey-conversation-failure-copy:v9 */'
   if (source.includes(marker)) return source
-  const installed = ['/* odyssey-conversation-failure-copy:v7 */', '/* odyssey-conversation-failure-copy:v6 */', '/* odyssey-conversation-failure-copy:v5 */', '/* odyssey-conversation-failure-copy:v4 */', '/* odyssey-conversation-failure-copy:v3 */', '/* odyssey-conversation-failure-copy:v2 */']
+  const installed = ['/* odyssey-conversation-failure-copy:v8 */', '/* odyssey-conversation-failure-copy:v7 */', '/* odyssey-conversation-failure-copy:v6 */', '/* odyssey-conversation-failure-copy:v5 */', '/* odyssey-conversation-failure-copy:v4 */', '/* odyssey-conversation-failure-copy:v3 */', '/* odyssey-conversation-failure-copy:v2 */']
     .find(version => source.includes(version))
   const previous = source.indexOf(installed ?? '/* odyssey-conversation-failure-copy:v1 */')
   const start = previous >= 0 ? previous : source.indexOf('function TurnErrorItem({ node, t }) {')

@@ -46,6 +46,7 @@ const provider = async request => {
   const name = input.messages[0].content
   calls.set(name, (calls.get(name) ?? 0) + 1)
   if (name === 'rejected') return Response.json({ error: 'synthetic provider refusal' }, { status: 400 })
+  if (name === 'quiet-timeout') return new Response(null, { status: 524 })
   if (name === 'held') {
     entered.resolve()
     await start.promise
@@ -209,6 +210,19 @@ try {
   assert.equal((await resume('provider-refused', 0)).status, 410)
   assert.equal((await post('rejected', 'provider-refused')).status, 409)
   assert.equal(calls.get('rejected'), 1)
+  const timedOut = await post('quiet-timeout', 'provider-timed-out')
+  assert.equal(timedOut.status, 504)
+  const originalTimeout = await timedOut.json()
+  assert.equal(originalTimeout.error.code, 'HOSTED_AI_UPSTREAM_TIMEOUT')
+  for (const restored of [await resume('provider-timed-out', 0), await post('quiet-timeout', 'provider-timed-out')]) {
+    assert.equal(restored.status, 504)
+    checkCapability(restored, 'provider-timed-out')
+    assert.equal(restored.headers.get('x-ework-stream-terminal'), '1')
+    assert.deepEqual(await restored.json(), originalTimeout)
+  }
+  assert.equal((await resume('provider-timed-out', 1)).status, 416)
+  assert.equal((await resume('provider-timed-out', 0, bob)).status, 410)
+  assert.equal(calls.get('quiet-timeout'), 1)
   const large = await post('large', 'bounded')
   const largeBytes = Buffer.from(await large.arrayBuffer())
   assert.ok(largeBytes.length > 8 * 1024 * 1024)

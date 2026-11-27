@@ -33,9 +33,14 @@ it.each([{locale:'zh',width:980},{locale:'en',width:380}])('uses one brief indic
  const {page,errors}=await fixture(locale,width)
  try{
   const line=page.locator(liveSelector)
-  for(const phase of ['read','thinking','compact','retry']){
+  await page.evaluate(()=>window.responseFixture.activity('read'))
+  const operation=page.locator('[data-conversation-live-operation]')
+  expect(await operation.innerText()).toBe(locale==='en'?'Reading relevant content':'正在读取相关内容')
+  expect(await line.count()).toBe(0)
+  const stages=locale==='en'?['Thinking','Compacting context','Retrying the model connection']:['正在思考','正在压缩上下文','正在重试模型连接']
+  for(const [index,phase] of ['thinking','compact','retry'].entries()){
    await page.evaluate(phase=>window.responseFixture.activity(phase),phase)
-   await expect.poll(()=>line.locator('[data-activity-prefix]').innerText()).toBe(locale==='en'?'Working…':'处理中…')
+   await expect.poll(()=>line.locator('[data-activity-prefix]').innerText()).toBe(stages[index])
    expect(await line.locator('[data-activity-copy]').count()).toBe(0)
   }
   await page.evaluate(()=>window.responseFixture.activity('reply'))
@@ -54,11 +59,16 @@ it('keeps pre-tool and post-tool public replies in the native shared right panel
  try{
   await page.evaluate(()=>{window.responseFixture.historyReports(true);window.responseFixture.shared()})
   const panel=page.locator('[data-shared-native-task]')
-  await expect.poll(()=>panel.locator(liveSelector).count()).toBe(1)
+  await expect.poll(()=>panel.locator('[data-conversation-live-operation]').count()).toBe(1)
+  expect(await panel.locator(liveSelector).count()).toBe(0)
   expect(await panel.getByText('我先核对两张预算表。',{exact:true}).isVisible()).toBe(true)
   expect(await panel.getByText('采购金额一致，差额出在运费。',{exact:true}).isVisible()).toBe(true)
   await page.evaluate(()=>window.responseFixture.historyReports(false))
   await expect.poll(()=>panel.locator(liveSelector).count()).toBe(0)
+  const header=panel.locator('button[data-response-total-time]')
+  expect(await header.getAttribute('aria-expanded')).toBe('false')
+  expect(await panel.getByText('我先核对两张预算表。',{exact:true}).isVisible()).toBe(false)
+  await header.click()
   for(const value of ['我先核对两张预算表。','采购金额一致，差额出在运费。','两张表相差 320 元，第二张表重复计入了一笔运费。'])
    expect(await panel.getByText(value,{exact:true}).isVisible()).toBe(true)
   expect(await panel.locator('[data-conversation-actions]>button[aria-expanded=false]').count()).toBe(2)
@@ -94,7 +104,7 @@ it('shows the pending status between native admission and the first token',async
   await expect.poll(()=>page.locator('[data-native-submitted-user]').count()).toBe(1)
   expect(await update.count()).toBe(0)
   await page.evaluate(()=>window.responseFixture.workbenchSubmit('accepted'))
-  await expect.poll(()=>page.locator('[data-conversation-live-activity=pending][role=status]').innerText()).toBe('处理中…')
+  await expect.poll(()=>page.locator('[data-conversation-live-activity=pending][role=status]').innerText()).toBe('正在思考')
   expect(await update.count()).toBe(0)
   await page.evaluate(()=>window.responseFixture.workbenchPhase('initial'))
   await expect.poll(()=>page.locator('[data-native-submitted-user]').count()).toBe(0)
@@ -128,7 +138,7 @@ it('streams the actual first words across native modes without adding private re
  try{
   for(const mode of ['conversation','research','notes','spreadsheet','presentation','app-factory','image','knowledge','browser','trajectory']){
    await page.evaluate(mode=>window.responseFixture.receiptStream('thinking',mode),mode)
-   await expect.poll(()=>page.locator(liveSelector).innerText()).toBe('处理中…')
+   await expect.poll(()=>page.locator(liveSelector).innerText()).toBe('正在思考')
    await page.evaluate(mode=>window.responseFixture.receiptStream('summary',mode),mode)
    await expect.poll(()=>page.locator(liveSelector+' [data-activity-copy]').innerText()).toBe('正在复查作者提供的许可和素材清单。')
    expect(await page.locator('[data-chat-progress-evidence],[data-response-total-time]').count()).toBe(0)
@@ -196,9 +206,9 @@ it('rolls the current public task inside one narrow line and respects reduced mo
  try{
   const source='用户提示词不会进入进度行。\n<browser-source>hidden-page-receipt</browser-source>'
   const line=page.locator(liveSelector),copy=line.locator('[data-activity-copy]')
-  for(const phase of ['fresh','tool','summary-tool']){
+  for(const [phase,label] of [['fresh','正在思考'],['tool','正在生成应用草稿'],['summary-tool','正在准备读取来源页']]){
    await page.evaluate(({phase,source})=>window.responseFixture.receiptStream(phase,'app-factory',source),{phase,source})
-   await expect.poll(()=>line.innerText()).toBe('处理中…')
+   await expect.poll(()=>line.innerText()).toBe(label)
    expect(await copy.count()).toBe(0)
   }
   await page.evaluate(source=>window.responseFixture.receiptStream('candidate','app-factory',source),source)
@@ -220,8 +230,9 @@ it('preserves a remote collaborator’s genuine progress and final answer once, 
   expect(await panel.getByText('两份数字已经核对。',{exact:true}).isVisible()).toBe(true)
   expect(await actions.getAttribute('open')).toBeNull()
   expect(await panel.innerText()).not.toMatch(/正在整理已取得的信息|type.*component|等待执行者同步/)
+  expect(await actions.locator('summary').innerText()).toBe('读取表格')
   await actions.locator('summary').click()
-  expect(await panel.getByText('读取表格',{exact:true}).isVisible()).toBe(true)
+  expect(await actions.locator(':scope > div').first().innerText()).toBe('读取表格')
   await page.evaluate(()=>window.responseFixture.historyReports(false))
   await expect.poll(()=>panel.locator('[data-conversation-live-activity]').count()).toBe(0)
   expect(await panel.getByText('我先核对第二张表。',{exact:true}).isVisible()).toBe(true)

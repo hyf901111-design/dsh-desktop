@@ -307,6 +307,7 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
     const requestFailure = (code, status, message) =>
       Response.json({ error: { code, message, requestId } }, { status, headers: requestHeaders })
     let stage = 'authenticate'
+    let chatUpstreamDeadline
     const started = Date.now()
     const diagnostic = (code, detail = {}) => console.warn({
       event: 'hosted_ai_failure', action, stage, requestId, code, elapsedMs: Date.now() - started, ...detail
@@ -368,9 +369,10 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
         return fail('HOSTED_AI_CANCELLED', 499)
       }
       stage = 'upstream'
+      if (!speech && !image) chatUpstreamDeadline = AbortSignal.timeout(hostedChatUpstreamTimeoutMs)
       const response = await send(speech ? speechUrl : ARK_PLAN_BASE + (image ? '/images/generations' : '/chat/completions'), {
         method: 'POST', redirect: 'manual',
-        signal: speech ? AbortSignal.any([request.signal, AbortSignal.timeout(90000)]) : image ? AbortSignal.any([request.signal, AbortSignal.timeout(240000)]) : AbortSignal.timeout(hostedChatUpstreamTimeoutMs),
+        signal: speech ? AbortSignal.any([request.signal, AbortSignal.timeout(90000)]) : image ? AbortSignal.any([request.signal, AbortSignal.timeout(240000)]) : chatUpstreamDeadline,
         headers: speech ? { 'content-type': 'application/json', 'X-Api-Key': env.ARK_AGENT_PLAN_KEY,
           'X-Api-Resource-Id': speechProfile.resource, 'X-Api-Request-Id': crypto.randomUUID(), 'X-Control-Require-Usage-Tokens-Return': '*'
         } : { 'content-type': 'application/json', authorization: 'Bearer ' + env.ARK_AGENT_PLAN_KEY },
@@ -429,6 +431,10 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
     } catch (error) {
       if (error instanceof AiQuotaError) return fail(error.code, error.status, error.message)
       if (request.signal.aborted) return fail('HOSTED_AI_CANCELLED', 499)
+      if (stage === 'upstream' && chatUpstreamDeadline?.aborted) {
+        diagnostic('HOSTED_AI_UPSTREAM_TIMEOUT')
+        return requestFailure('HOSTED_AI_UPSTREAM_TIMEOUT', 504, '方舟模型未在上游时限内开始响应。')
+      }
       if (stage === 'stream-route') {
         diagnostic('HOSTED_AI_STREAM_ROUTE_UNAVAILABLE')
         // The object might already have admitted this POST. Recover its
@@ -459,6 +465,11 @@ export class HostedChatStream {
     const offset = resume ? streamOffset(request) : 0
     if (this.replay?.expiresAt <= Date.now()) this.discard(this.replay)
     if (this.replay) return this.replay.response(offset, resume)
+    if (this.rejection?.expiresAt <= Date.now()) this.rejection = undefined
+    if (this.rejection) {
+      if (offset !== 0) return replayStatus(id, 'HOSTED_AI_STREAM_OFFSET', 416)
+      return new Response(this.rejection.body, { status: 504, headers: this.rejection.headers })
+    }
     if (this.opening) {
       return offset === 0 ? replayStatus(id, 'HOSTED_AI_STREAM_PENDING', 202) : replayStatus(id, 'HOSTED_AI_STREAM_OFFSET', 416)
     }
@@ -475,6 +486,14 @@ export class HostedChatStream {
     const input = new Request(request, { signal: new AbortController().signal })
     input.headers.delete('x-ework-stream-resume')
     const response = await handle(input, this.env)
+    if (response.status === 504 && response.headers.get('x-ework-request-id') === id) {
+      // Keep the definitive failure under its original request ID. A reader
+      // that missed the headers can retrieve it without readmitting the call.
+      const body = await response.clone().text(), headers = new Headers(response.headers)
+      headers.set('x-ework-stream-resume', '1')
+      headers.set('x-ework-stream-terminal', '1')
+      this.rejection = {body, headers, expiresAt: Date.now() + replayRetentionMs}
+    }
     if (!response.ok || !response.body || response.headers.get('content-type') !== 'text/event-stream') return response
     const replay = this.replay = new ChatReplay(id)
     this.ctx.waitUntil(this.drain(response.body, replay))

@@ -1,5 +1,7 @@
 import {conversationGoalProgress} from './conversation-goal-progress.mjs'
 import {createHash} from 'node:crypto'
+import {renderConversationTurnHistory,ConversationTurnDisclosure,ConversationDisclosureArrow,ConversationExecutionOutputs,
+ conversationCommandLabel,ConversationActionIcon,conversationActionFailed,ConversationTurnActionDetails,conversationTurnDisclosureCss} from './conversation-turn-disclosure.mjs'
 
 // Native compaction already gives every public assistant step its own message.
 // Only the goal driver can produce consecutive turns with no public content.
@@ -11,32 +13,6 @@ function conversationPublicStep(timeline,turn) {
  const step=timeline?.turns?.get(turn)?.steps?.at(-1)
  const blocks=step?.data?.get('assistant-step')?.blocks
  return blocks?.some(block=>block.kind==='image'||block.kind==='text'&&block.text?.trim())?step.step:null
-}
-
-function completedResponseTimes(flow, nodeStore, timeline) {
- const used=new Set(), times=new Map()
- for (const entry of flow) {
-  if (entry.kind!=='node') continue
-  const node=nodeStore.get(entry.key)
-  const blocks=node?.kind==='assistant-step'?node.data?.blocks:node?.kind==='turn-tail'?node.data?.closing?.blocks:undefined
-  if (!blocks?.some(block=>block.kind==='image'||block.kind==='text'&&block.text?.trim())) continue
-  const turn=conversationNodeTurn(node)
-  if (turn===null||used.has(turn)) continue
-  const {start,end}=timeline?.turns?.get(turn)??{}
-  const elapsed=conversationResponseElapsed({startTime:start?.time,endTime:end?.time})
-  if (elapsed===null) continue
-  used.add(turn)
-  times.set(entry.key,elapsed)
- }
- return times
-}
-function responseWithTime(reply, entryKey, times, t) {
- const elapsed=times.get(entryKey)
- if (elapsed===undefined) return reply
- return react.createElement(react.Fragment,{key:entryKey},
-  react.createElement('div',{'data-response-total-time':'','data-response-time-divider':''},
-   t('execution.status.elapsed',{duration:formatRunDuration(elapsed,t)}).replace(/^[\s·•]+/u,'')),
-  reply)
 }
 
 const conversationFactoryActions={
@@ -59,13 +35,14 @@ function conversationActionDescriptor(node) {
  const root=node.data?.root,{name,args}=executionToolArgs(root)
  if(name==='app_factory' && Object.hasOwn(conversationFactoryActions,args?.op))return conversationFactoryActions[args.op]
  if(node.kind==='context'||/skill/.test(name))return ['tools-skills','加载技能','load skills']
- if(node.kind==='command'||/bash|shell|terminal|command|pwsh|^exec|^run_code$/.test(name))return ['run-change','运行命令','run commands']
+ if(node.kind==='command'||/bash|shell|terminal|command|pwsh|^exec|^run_code$/.test(name))return ['command','运行命令','run commands']
  if(node.kind==='model-retry')return ['other','重试模型连接','retry the model connection']
  if(node.kind==='compaction'||node.kind==='manual-compaction')return ['other','整理对话上下文','compact conversation context']
  if(name==='web_fetch')return ['read-search','读取网页','read web pages']
- if(name==='web_search')return ['read-search','检索网页','search the web']
+ if(name==='web_search')return ['search','检索网页','search the web']
+ if(name==='image_generate')return ['other','生成图片','generate images']
  if(/read|^view_file$/.test(name))return ['read-search','读取文件','read files']
- if(/grep|glob|search|find/.test(name))return ['read-search','检索资料','search for information']
+ if(/grep|glob|search|find/.test(name))return ['search','检索资料','search for information']
  if(/write|edit|patch|replace|mutation/.test(name))return ['run-change','编辑内容','edit content']
  if(/playwright|browser|screenshot|simulator|test|verify/.test(name))return ['task-verify','验证结果','verify results']
  if(/todo|plan/.test(name))return ['task-verify','更新任务计划','update the task plan']
@@ -83,7 +60,7 @@ function conversationActionSummary(activityNodes, detailGroups, running) {
    const [category,zh,en]=conversationActionDescriptor(record),call=record.data?.root
    icon??=category
    const unfinished=record.kind==='tool-call'&&call?.kind===undefined||record.kind==='compaction'&&record.data?.running
-   const failed=conversationToolFailureLabel(call)||executionToolFailed(call)||call?.error!=null||unfinished&&!running
+   const failed=conversationActionFailed(call)||unfinished&&!running
    const active=running&&unfinished
    const label=english?(failed?'Failed to ':active?'In progress: ':'Completed: ')+en:(failed?'未完成：':active?'正在':'已')+zh
    labels.set(label,(labels.get(label)??0)+1)
@@ -92,28 +69,33 @@ function conversationActionSummary(activityNodes, detailGroups, running) {
  return {icon,label:[...labels].map(([label,count])=>count>1?label+' ×'+count:label).join(' · ')}
 }
 
-function ConversationActionGroup({entry,activityNodes,detailGroups,seatProps,t,open,setExpanded}) {
+function ConversationActionGroup({entry,activityNodes,detailGroups,seatProps,t,open,setExpanded,liveActivity}) {
  if (!detailGroups.length) return null
  const css=ChatView_module_css_default
+ const active=entry.running&&liveActivity?.kind==='tool'&&activityNodes.findLast(node=>node.kind==='tool-call'&&node.data?.root&&!node.data.root.kind)
+ const english=document.documentElement.dataset.odysseyLocale==='en'||document.documentElement.lang?.startsWith('en')
  const {icon,label}=conversationActionSummary(activityNodes,detailGroups,entry.running)
+ const {name,args}=executionToolArgs(active?active.data.root:null)
+ const command=conversationCommandLabel(name,args)
+ const activeLabel=command?(english?'Running ':'正在运行 ')+command:liveActivity?.label?.replace(/[…]+$/u,'')
  return react.createElement('section',{
   className:css.flowItem+' '+css.executionGroup,
   'data-chat-anchor-key':entry.key,'data-chat-flow-key':entry.key,'data-chat-flow-kind':'execution',
   'data-conversation-actions':'','data-goal-progress':entry.goalRound ? '' : undefined
  },
+  active?react.createElement('div',{'data-conversation-live-operation':'',role:'status'},
+   react.createElement(ConversationActionIcon,{id:conversationActionDescriptor(active)[0]}),
+   react.createElement('span',null,activeLabel)):
   react.createElement('button',{
    type:'button',className:css.executionTrigger,'aria-expanded':open,title:label,
    onClick:()=>setExpanded(value=>!value)
   },
-   react.createElement(_deepseek_ai_dsh_client_ui_primitives.IconChevronRightOutline14,{
-    className:css.executionChevron,'aria-hidden':true
-   }),
-   react.createElement('span',{'data-conversation-action-icon':'','aria-hidden':true},react.createElement(ExecutionDetailGroupIcon,{id:icon})),
-   react.createElement('span',{'data-conversation-action-summary':''},label)
+   react.createElement('span',{'data-conversation-action-icon':'','aria-hidden':true},react.createElement(ConversationActionIcon,{id:icon})),
+   react.createElement('span',{'data-conversation-action-summary':''},label),
+   react.createElement(ConversationDisclosureArrow,{open})
   ),
-  open&&react.createElement(ConversationActivityDetails,{activityNodes,detailGroups,seatProps,t,running:entry.running}),
-  react.createElement(ImageGenerationOutputs,{nodes:activityNodes,running:entry.running,loadImage:seatProps.loadImage,t}),
-  react.createElement(ToolImageOutputs,{nodes:activityNodes,openFile:seatProps.openFile,loadImage:seatProps.loadImage,t})
+  open&&!active&&react.createElement(ConversationTurnActionDetails,{activityNodes,detailGroups,seatProps,t,running:entry.running}),
+  !entry.outputsInReply&&react.createElement(ConversationExecutionOutputs,{nodes:activityNodes,seatProps,running:entry.running})
  )
 }
 
@@ -158,16 +140,16 @@ function SharedConversationProgress({events,replies,taskId,running,seatProps,t})
 
 const CSS=`
 [data-conversation-actions]>.Md3f7G_executionTrigger{display:inline-flex;align-items:center;max-width:100%;gap:5px;min-height:22px;padding:0;color:var(--dsw-alias-label-tertiary,#80858e);font-size:13px;font-weight:400;text-align:start}
-[data-conversation-actions] .Md3f7G_executionChevron{flex:none;width:12px;height:12px;opacity:1}
 [data-conversation-action-icon]{flex:none;display:inline-flex}
 [data-conversation-action-icon]>svg{width:14px;height:14px}
 [data-conversation-action-summary]{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-[data-conversation-actions]>[aria-expanded=true] .Md3f7G_executionChevron{transform:rotate(90deg)}
-[data-response-time-divider]{display:flex;align-items:center;gap:9px;color:var(--dsw-alias-label-tertiary,#80858e);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
-[data-response-time-divider]::after{content:"";height:1px;flex:1;background:currentColor;opacity:.24}
-`
-const START='/* ework:conversation-response-history:v8 */',V7='/* ework:conversation-response-history:v7 */',V6='/* ework:conversation-response-history:v6 */',V5='/* ework:conversation-response-history:v5 */',V4='/* ework:conversation-response-history:v4 */',V3='/* ework:conversation-response-history:v3 */',V2='/* ework:conversation-response-history:v2 */',V1='/* ework:conversation-response-history:v1 */',END='/* ework:conversation-response-history:end */'
-const definition=()=>START+'\nconst conversationFactoryActions='+JSON.stringify(conversationFactoryActions)+';\n'+[conversationGoalProgress,conversationPublicStep,conversationActionDescriptor,conversationActionSummary,ConversationActionGroup,SharedConversationProgress,completedResponseTimes,responseWithTime].map(fn=>fn.toString()).join('\n')+'\nif(typeof document!=="undefined"){let style=document.getElementById("ework-response-history-style");if(!style){style=document.createElement("style");style.id="ework-response-history-style";document.head.appendChild(style)}style.textContent='+JSON.stringify(CSS)+';}\n'+END+'\n'
+`+conversationTurnDisclosureCss
+const START='/* ework:conversation-response-history:v9 */',V8='/* ework:conversation-response-history:v8 */',V7='/* ework:conversation-response-history:v7 */',V6='/* ework:conversation-response-history:v6 */',V5='/* ework:conversation-response-history:v5 */',V4='/* ework:conversation-response-history:v4 */',V3='/* ework:conversation-response-history:v3 */',V2='/* ework:conversation-response-history:v2 */',V1='/* ework:conversation-response-history:v1 */',END='/* ework:conversation-response-history:end */'
+const definition=()=>START+'\nconst conversationFactoryActions='+JSON.stringify(conversationFactoryActions)+';\n'+[
+ conversationGoalProgress,conversationPublicStep,conversationActionDescriptor,conversationActionSummary,ConversationActionGroup,SharedConversationProgress,
+ renderConversationTurnHistory,ConversationTurnDisclosure,ConversationDisclosureArrow,ConversationExecutionOutputs,
+ conversationCommandLabel,ConversationActionIcon,conversationActionFailed,ConversationTurnActionDetails
+].map(fn=>fn.toString()).join('\n')+'\nif(typeof document!=="undefined"){let style=document.getElementById("ework-response-history-style");if(!style){style=document.createElement("style");style.id="ework-response-history-style";document.head.appendChild(style)}style.textContent='+JSON.stringify(CSS)+';}\n'+END+'\n'
 // Exact inverses for older installed clients.
 const pairs=[
  ['!!entry.canvasTask || detailGroups.length > 0;', '!!entry.canvasTask || detailGroups.length > 0 || entry.responseHistory && activityNodes.some(node=>assistantStepText(node));'],
@@ -189,7 +171,7 @@ const goalPairs=[
 const elapsedPair=['children: t("execution.status.elapsed", { duration: formatRunDuration(elapsedMs, t) })','children: t("execution.status.elapsed", { duration: formatRunDuration(elapsedMs, t) }).replace(/^[\\s·•]+/u, "")']
 function scope(source,start,end,pairs,inverse){
  const a=source.indexOf(start),b=source.indexOf(end,a+start.length)
- if(a<0||b<a)throw Error('Response history scope drifted')
+ if(a<0||b<a)throw Error('Response history scope drifted: '+start)
  let part=source.slice(a,b)
  for(const [before,after]of inverse?[...pairs].reverse():pairs){const from=inverse?after:before,to=inverse?before:after;if(part.split(from).length!==2)throw Error('Response history anchor drifted: '+from.slice(0,80));part=part.replace(from,to)}
  return source.slice(0,a)+part+source.slice(b)
@@ -252,9 +234,29 @@ const sharedTimePairs=[
  ['...tails.map(entry=>react.createElement(ChatNodeSeat,{...seatProps,nodeKey:entry.key,key:entry.key}))',
   '...tails.map(entry=>responseWithTime(react.createElement(ChatNodeSeat,{...seatProps,nodeKey:entry.key,key:entry.key}),entry.key,responseTimes,t))']
 ]
+const turnHistoryPairs=[
+ ['nativeSubmittedFlow.flatMap((entry) => {',
+  'renderConversationTurnHistory(nativeSubmittedFlow,nodeStore,timeline,seatProps,entry=>workbenchReceiptAnchors.has(entry.key)||typeof knowledgeReceipts!=="undefined"&&knowledgeReceipts.has(entry.key),(entry) => {']
+]
+const sharedTurnHistoryPairs=[
+ ["const ongoing=continuations.some", "const groupTails=!reports.length && replies.every(message=>nativeFinal && message.taskId===task?.taskId)\n  const ongoing=continuations.some"],
+ ["...body.map(entry => {","...renderConversationTurnHistory(groupTails?[...body,...tails]:body,nodeStore,timeline,seatProps,undefined,entry => {"],
+ ['...tails.map(entry=>react.createElement(ChatNodeSeat,{...seatProps,nodeKey:entry.key,key:entry.key}))',
+  '...(!groupTails?tails.map(entry=>react.createElement(ChatNodeSeat,{...seatProps,nodeKey:entry.key,key:entry.key})):[])']
+]
+const liveHistoryPairs=[
+ ["if(state.kind==='waiting')return", `if(state.kind==='tool'&&props.flow?.some(entry=>entry.kind==='execution'&&entry.running&&entry.nodeKeys.some(key=>{
+  const node=props.nodeStore.get(key)
+  return node?.kind==='tool-call'&&node.data?.root&&!node.data.root.kind
+ })))return null
+ if(state.kind==='waiting')return`],
+ ["prefix:english?'Working…':'处理中…',...ticker",
+  "prefix:['model-wait','thinking','tool-result','pending'].includes(state.kind)?(english?'Thinking':'正在思考'):state.label.replace(/[…]+$/u,''),...ticker"]
+]
 function transform(source,inverse=false,marker=START){
- const hasTimes=marker===START||marker===V7
- const current=hasTimes||marker===V6||marker===V5
+ const disclosure=marker===START
+ const hasTimes=marker===V8||marker===V7
+ const current=disclosure||hasTimes||marker===V6||marker===V5
  source=scope(source,'function compactConversationFlow(', '\n\t\t/** Merge transient steering', [['return entries;',current?'return conversationGoalProgress(entries,nodeStore,runningTurn);':'return conversationResponseHistory(entries,nodeStore,runningTurn);']],inverse)
  if(current){
   source=scope(source,'function ChatView(', '\n\t\t//#endregion',[[
@@ -274,13 +276,19 @@ function transform(source,inverse=false,marker=START){
   source=scope(source,'function ChatView(', '\n\t\t//#endregion',inverse?chatTimePairs.slice(1):chatTimePairs,inverse)
   if(source.includes('function SharedResearchRequest('))source=scope(source,'function SharedResearchRequest(','function SharedResearchChatView(',sharedTimePairs,inverse)
  }
+ if(disclosure){
+  source=scope(source,'function ChatView(', '\n\t\t//#endregion',turnHistoryPairs,inverse)
+  if(source.includes('function SharedResearchRequest('))source=scope(source,'function SharedResearchRequest(','function SharedResearchChatView(',sharedTurnHistoryPairs,inverse)
+  if(source.includes('function ConversationLiveActivity('))source=scope(source,'function ConversationLiveActivity(','\nfunction conversationPublicReplies(',liveHistoryPairs,inverse)
+ }
  if(current)source=scope(source,'const StatsLine =','\n\t\t//#endregion',[statsDisplayPair],inverse)
- return scope(source,'const ExecutionStatusGroup =','\n\t\t//#endregion',current?actionPresentation:marker===V1?pairs:marker===V4?[...pairs,elapsedPair,...goalPairs]:[...pairs,elapsedPair],inverse)
+ const presentation=disclosure?actionPresentation.map(([before,after])=>[before,after.replace('t,open,setExpanded}', 't,open,setExpanded,liveActivity}')]):actionPresentation
+ return scope(source,'const ExecutionStatusGroup =','\n\t\t//#endregion',current?presentation:marker===V1?pairs:marker===V4?[...pairs,elapsedPair,...goalPairs]:[...pairs,elapsedPair],inverse)
 }
 export function stripConversationResponseHistory(source){
- const markers=[V1,V2,V3,V4,V5,V6,V7,START].filter(marker=>source.includes(marker)),marker=markers[0],a=marker?source.indexOf(marker):-1;if(a<0){if(source.includes('ework:conversation-response-history:')||source.includes('function conversationResponseHistory('))throw Error('Unknown response history layer');return source}
+ const markers=[V1,V2,V3,V4,V5,V6,V7,V8,START].filter(marker=>source.includes(marker)),marker=markers[0],a=marker?source.indexOf(marker):-1;if(a<0){if(source.includes('ework:conversation-response-history:')||source.includes('function conversationResponseHistory('))throw Error('Unknown response history layer');return source}
  const b=source.indexOf(END,a),block=source.slice(a,b+END.length+1)
- const hash=marker===V7?'43b5f542aa512446496943ae7f761c30659fbb6880d33361cd54fc3b19f3bd7b':marker===V6?'a1c41d7bb614625283b8b1a3a5c8092aea7b9fe1b19064f984b6e7050afbe10f':marker===V5?'12672a2fd2f3905631b3f7484efe91ebb972a3f6cfdf54cba52ef53e51ebed94':marker===V4?'3bd47bca216a13686e83ea0266dba346782f332f68b1acf877d1ce374b81eae1':marker===V3?'95c3769d6b74b34cff7416d59b8dcc454bdec2edf79ff1adb9a6d043df511434':marker===V1?'f2776ffff6caa19670085e265d2622bdc2f20dfaf592040379c90f475a28eebd':marker===V2?'043382be6a05ceb2d4b2deba02f90502fb7c56da09be15f52d4c2dedbc3b7cce':null
+ const hash=marker===V8?'f049dfc3b23d3f195d7eacfb113e2a40e2e4670bdfefe54d284f50c148cab327':marker===V7?'43b5f542aa512446496943ae7f761c30659fbb6880d33361cd54fc3b19f3bd7b':marker===V6?'a1c41d7bb614625283b8b1a3a5c8092aea7b9fe1b19064f984b6e7050afbe10f':marker===V5?'12672a2fd2f3905631b3f7484efe91ebb972a3f6cfdf54cba52ef53e51ebed94':marker===V4?'3bd47bca216a13686e83ea0266dba346782f332f68b1acf877d1ce374b81eae1':marker===V3?'95c3769d6b74b34cff7416d59b8dcc454bdec2edf79ff1adb9a6d043df511434':marker===V1?'f2776ffff6caa19670085e265d2622bdc2f20dfaf592040379c90f475a28eebd':marker===V2?'043382be6a05ceb2d4b2deba02f90502fb7c56da09be15f52d4c2dedbc3b7cce':null
  if(markers.length!==1||source.split(marker).length!==2||source.split(END).length!==2||(hash?createHash('sha256').update(block).digest('hex')!==hash:block!==definition()))throw Error('Response history definition drifted')
  return transform(source.replace(block,''),true,marker)
 }
