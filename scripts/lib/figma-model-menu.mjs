@@ -101,5 +101,34 @@ export function patchFigmaModelMenu(source) {
     if (selectStart < 0 || at < 0) throw Error('Demo model display anchor drift')
     source = source.slice(0, at) + withSession + source.slice(at + slotDirectory.length)
   }
+  const seat = 'scope.slots.inject("conversation.input.model",'
+  if (!source.includes('sherlock:hosted-recovery-model')) {
+    if (source.split(seat).length !== 2) throw Error('Hosted recovery model seat anchor drift')
+    source = source.replace(seat, () => '(' + installHostedRecoveryModel.toString() + ')(scope, window);\n' + seat)
+  }
   return source
+}
+export function installHostedRecoveryModel(scope, win) {
+  scope.effect(() => {
+    const bridge = Symbol.for('sherlock:hosted-recovery-model')
+    const { sessions, modelDirectories } = scope
+    const choose = async (sessionId, canContinue) => {
+      const active = () => canContinue() && sessions.list.getSnapshot().current === sessionId &&
+        sessions.subagentAddress(sessionId) === undefined
+      if (!active()) return false
+      try {
+        const directory = modelDirectories.directoryFor(sessionId)
+        const { current, groups } = await directory.load()
+        if (!active() || current?.provider !== 'ework-ark') return false
+        const models = groups.find(group => group.id === current.provider)?.models ?? []
+        const model = ['deepseek-v4.1-flash', 'doubao-seed-2.1-pro'].find(candidate =>
+          candidate !== current.model && models.some(item => item.id === candidate && item.supportsImageInput))
+        if (!model) return false
+        await directory.select({ provider: current.provider, model })
+        return active() && directory.store.getSnapshot().current?.model === model
+      } catch { return false }
+    }
+    win[bridge] = choose
+    return () => { if (win[bridge] === choose) delete win[bridge] }
+  }, 'Hosted model recovery selection')
 }

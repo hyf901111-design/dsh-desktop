@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import { patchHostedQuotaNotice } from '../scripts/lib/hosted-quota-notice.mjs'
 import { patchConversationFailureCopy, patchBlockedGoalResume } from '../scripts/lib/conversation-failure-copy.mjs'
+import { installHostedRecoveryModel } from '../scripts/lib/figma-model-menu.mjs'
 
 it('shows the latest quota failure and reset above the composer and clears it on dismissal or a new turn', async () => {
   const installed = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
@@ -181,6 +182,24 @@ it('continues only the latest interrupted conversation through its composer and 
     buttons[0].click()
     expect(modelPicker).toHaveBeenCalledExactlyOnceWith('test')
     expect(actions.submit).toHaveBeenCalledTimes(1)
+    failure.data = {code:'SERVER',message:'502 {"error":{"code":"HOSTED_AI_UPSTREAM"}}'}
+    await render()
+    expect([...host.querySelectorAll('button')].map(button=>button.textContent)).toEqual(['切换模型','继续任务'])
+    let selected={provider:'ework-ark',model:'kimi-k3.1-pro'}
+    const store={getSnapshot:()=>({current:selected})}
+    const select=vi.fn(async selection=>{selected=selection})
+    const load=vi.fn(async()=>({...store.getSnapshot(),groups:[{id:'ework-ark',
+      models:[{id:'deepseek-v4.1-flash',supportsImageInput:true},{id:'doubao-seed-2.1-pro',supportsImageInput:true}]}]}))
+    installHostedRecoveryModel({
+      effect:fn=>fn(),
+      sessions:{list:{getSnapshot:()=>({current:'test'})},subagentAddress:()=>undefined},
+      modelDirectories:{directoryFor:()=>({store,load,select})}
+    },dom.window)
+    await render({}, {draftRev:3})
+    expect(host.querySelector('button').textContent).toBe('换模型继续')
+    await react.act(async()=>{host.querySelector('button').click()})
+    expect(select).toHaveBeenCalledExactlyOnceWith({provider:'ework-ark',model:'deepseek-v4.1-flash'})
+    expect(actions.submit).toHaveBeenCalledTimes(2)
     for (const change of [{ running: true }, { queue: ['waiting'] }, { sessionId: 'shared' }, { sessionId: 'knowledge-view:demo' },
       { chat: { ...session.chat, order: ['error-1', 'new'], nodes: new Map([...session.chat.nodes, ['new', { kind: 'user' }]]) } }]) {
       await render(change)
