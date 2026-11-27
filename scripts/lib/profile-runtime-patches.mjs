@@ -10,6 +10,7 @@ import {patchHumanSteeringYield} from './human-steering-yield.mjs'
 import {patchNoteFeedbackHost} from './notes-reply-actions.mjs'
 import {patchDeepSeekOutputBudget, patchPiOutputBudget} from './direct-output-budget.mjs'
 import {patchGlmReasoningCapabilities} from './glm-reasoning-capabilities.mjs'
+import {patchCompletionPublicSummary,patchResponsesPublicSummary,patchAdapterPublicSummary,patchResponsesSummaryContext} from './conversation-provider-summary.mjs'
 import {patchHostedChatStreamTail} from './hosted-chat-stream-tail.mjs'
 import {patchOpenAIResponsesToolOptionals} from './openai-responses-tool-optionals.mjs'
 import {readFile,writeFile,readdir,realpath} from 'node:fs/promises'
@@ -19,8 +20,9 @@ import path from 'node:path'
 // These packages also exist in the independent plugin dependency tree. Copy
 // only the patched entry, and fail on version drift instead of mixing APIs.
 const entries = [
-  ['@earendil-works/pi-ai', '/* sherlock:openai-responses-tool-optionals:v1 */', true, 'dist/api/openai-responses.js', patchOpenAIResponsesToolOptionals],
-  ['@earendil-works/pi-ai', '/* sherlock:hosted-chat-completion-tail:v1 */', true, 'dist/api/openai-completions.js', patchHostedChatStreamTail],
+  ['@earendil-works/pi-ai', '/* sherlock:openai-responses-tool-optionals:v1 */', true, 'dist/api/openai-responses.js', source=>patchResponsesSummaryContext(patchOpenAIResponsesToolOptionals(source))],
+  ['@earendil-works/pi-ai', '/* sherlock:hosted-chat-completion-tail:v1 */', true, 'dist/api/openai-completions.js', source=>patchCompletionPublicSummary(patchHostedChatStreamTail(source))],
+  ['@earendil-works/pi-ai', '/* ework:responses-public-summary:v1 */', true, 'dist/api/openai-responses-shared.js', patchResponsesPublicSummary],
   ['@deepseek-ai/dsh-agent-loop', '/* ework:memory-request-context:rc7:v1 */', true],
   ['@deepseek-ai/dsh-subagent', '/* CANVAS_TASK_OWNED_SETTLEMENT */', true],
   ['@deepseek-ai/dsh-tool-todo', '/* sherlock:task-progress-sync:v1 */', true],
@@ -30,7 +32,7 @@ const entries = [
   ['@deepseek-ai/dsh-tool-bash', '/* sherlock:bash-background-lifecycle:v1 */', true],
   ['@deepseek-ai/dsh-message-feedback', '/* ework:note-feedback-target:v1 */', true],
   ['@deepseek-ai/dsh-llm-deepseek', '/* sherlock:deepseek-output-budget:v1 */', true, 'lib/index.js', patchDeepSeekOutputBudget],
-  ['@deepseek-ai/dsh-llm-pi-ai', '/* sherlock:pi-output-budget:v1 */', true, 'lib/index.js', source => patchPiOutputBudget(patchGlmReasoningCapabilities(source))],
+  ['@deepseek-ai/dsh-llm-pi-ai', '/* sherlock:pi-output-budget:v1 */', true, 'lib/index.js', source => patchAdapterPublicSummary(patchPiOutputBudget(patchGlmReasoningCapabilities(source)))],
   ['@deepseek-ai/dsh-llm', 'function toolImagesAsText(message)'],
   ['@deepseek-ai/dsh-tool-fs', 'The LLM boundary handles text-only model projection.', true],
   ['@deepseek-ai/dsh-skill', 'registerCandidatePolicy(policy)']

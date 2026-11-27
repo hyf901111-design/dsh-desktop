@@ -1,3 +1,4 @@
+import {registerPublicModelSummary} from './public-model-summary.js'
 import {registerAppFactory} from './app-factory.js'
 import {registerClientSdkTools} from './client-sdk-tools.js'
 import {restrictsWebLookup} from './client-web-scope.js'
@@ -3780,6 +3781,7 @@ export async function apply(ctx) {
     const disposeImageGenerationTool = registerImageGenerationTool(ctx, {hosted: hostedAi?.image})
     const disposeImageRegionDispatch = registerImageRegionDispatch(ctx)
     const disposeClientSdkTools = registerClientSdkTools(ctx)
+    const disposePublicModelSummary = registerPublicModelSummary(ctx)
     let context
     try {
       context = registerResearchContextRuntime(ctx, { isTrustedRequest, readJsonBody, loadFileText: loadResearchFileText, cooperativeFileCancellation: true })
@@ -3794,6 +3796,7 @@ export async function apply(ctx) {
       disposeCanvasTools();disposeClientTools()
       void disposeResearchReportTool()
       disposePresentationFiles()
+      disposePublicModelSummary()
       disposeClientSdkTools()
       disposeImageRegionDispatch()
       disposeImageGenerationTool()
@@ -3831,6 +3834,7 @@ export async function apply(ctx) {
       disposeCanvasTools();disposeClientTools()
       await disposeResearchReportTool()
       disposePresentationFiles()
+      disposePublicModelSummary()
       disposeClientSdkTools()
       disposeImageRegionDispatch()
       disposeImageGenerationTool()
