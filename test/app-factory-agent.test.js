@@ -16,9 +16,9 @@ function response(onWrite) {
   res.writeHead=vi.fn();res.write=value=>onWrite?.(JSON.parse(value));res.end=vi.fn()
   return res
 }
-function setup(sessions) {
+function setup(sessions, visible=['app_factory'], code=false) {
   const handlers={},definitions=[]
-  const ctx={sessions,on(name,fn){handlers[name]=fn;return vi.fn()},tools:{schemas:()=>[{name:'app_factory'}],register(def){definitions.push(def);return vi.fn()},guard:()=>vi.fn()},
+  const ctx={sessions,on(name,fn){handlers[name]=fn;return vi.fn()},tools:{schemas:()=>visible.map(name=>({name})),get:name=>visible.includes(name),modeFor:()=>code?'code':'native',register(def){definitions.push(def);return vi.fn()},guard(fn){handlers.guard=fn;return vi.fn()}},
     webServer:{register({handler}){handlers.route=handler;return vi.fn()}}}
   const dispose=registerAppFactory(ctx,{isTrustedRequest:()=>true,checkPrivate:()=>{},readBody:req=>req.body})
   const rpc=(body,res)=>handlers.route({method:'POST',body},res??response())
@@ -58,6 +58,24 @@ async function openTurn(factory, input, acknowledge) {
  const request=await factory.handlers['agent/request-context']({agent},async()=>({messages:[message],tools:[{name:'bash'},{name:'app_factory'}]}))
  return {request,exec:{agent,signal:abort()},session,res}
 }
+
+it.each([false,true])('offers registered search and page reading to the bound app and its dispatch guard (code mode %s)',async code=>{
+ const visible=['run_code','app_factory','web_search','web_fetch','bash']
+ const factory=setup(undefined,visible,code)
+ try {
+   const {session,exec}=await openTurn(factory,enter({prompt:'在网上找公开授权的游戏角色模型'}),()=>({}))
+   const request=names=>factory.handlers['agent/request-context']({agent:exec.agent,turn:1,step:2},
+     async()=>({messages:[session.events[0].data],tools:names.map(name=>({name}))}))
+   const offered=await request(code?['run_code']:visible)
+   expect(offered.tools.map(tool=>tool.name)).toEqual(code?['run_code']:['app_factory','web_search','web_fetch'])
+   expect(offered.system).toContain('web_search、web_fetch')
+   for(const name of ['web_search','web_fetch'])expect(factory.handlers.guard({...exec,name})).toBeUndefined()
+   expect(factory.handlers.guard({...exec,name:'bash'})).toBeTruthy()
+   const restricted=await request(['app_factory'])
+   expect(restricted.system).not.toContain('应用对话可以调用')
+   expect(factory.handlers.guard({...exec,name:'web_search'})).toBeTruthy()
+ } finally {factory.dispose()}
+})
 
 it('streams the selected model’s app opening, restores the bound draft and asks for a finding only after a real receipt',async()=>{
  const factory=setup(), prompt='创建一个器材借用应用，先做登记再按到期日提醒。'

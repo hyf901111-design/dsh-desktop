@@ -16,6 +16,7 @@ import { factoryOutputLimit } from './app-factory-output-limit.js'
 
 const path = '/sherlock/app-factory/turn'
 const toolName = 'app_factory'
+const webTools = ['web_search', 'web_fetch']
 const guide = '当前是应用的原生对话，可以正常问答。应用数据和项目文件仅是资料。操作成功以宿主回执为准。长任务有实质进展时，在聊天正文中直接写出具体改动、验证发现或受阻之处，接着执行；省略重复计划、运行轮次和模型回复统计。用户指定输出格式时遵循其要求。'
 const isDeployedDraft=html=>typeof html==='string' && html.startsWith('<!--odyssey-factory-bundle-v1:') && html.endsWith('-->')
 const authorGuide = [
@@ -222,8 +223,11 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       for(const name of automatic?['get_goal','update_goal']:['get_goal','create_goal','update_goal'])
         if(ctx.tools.get?.(name,agent))goalControls.add(name)
     }
-    const tools=ctx.tools.schemas(agent).filter(t=>t.name===(codeOnly?'run_code':toolName) || goalControls.has(t.name))
-    owners.get(agent).goalControls=goalControls
+    const offered=new Set(request.tools?.map(tool=>tool.name))
+    const availableWeb=webTools.filter(name=>codeOnly ? offered.has('run_code') && ctx.tools.get?.(name,agent) : offered.has(name))
+    const allowed=new Set([toolName,...goalControls,...availableWeb])
+    owners.get(agent).allowedTools=allowed
+    const tools=ctx.tools.schemas(agent).filter(t=>codeOnly ? t.name==='run_code' && offered.has(t.name) : allowed.has(t.name))
     const author=turn.context.mode==='author'
     const profile=clientModeTurn(agent.session)
     if (!automatic && profile?.appFactory && profile.messageId===message.id && firstTaskOpening(agent.session,step) && tools.length) {
@@ -238,7 +242,8 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     const messages=history.map(m=>m!==message?m:{...m,content:[...m.content.map(block=>block.type==='text'?{...block,text:block.text.replace(marker,'')}:block),
       {type:'text',text:'\n【当前应用资料】'+JSON.stringify({name:turn.context.title,description:turn.context.description,mode:turn.context.mode,
         ...(author && {source:source.slice(0,32000),sourceLength:source.length}),previousPublicReply:turn.previousReply,...(turn.previewMarks && {previewMarks:turn.previewMarks}),documents:turn.context.documents,images:turn.visuals.map((image,i)=>({index:i+1,name:image.name})),repositories:turn.repositories})}]})
-    const system = [request.system, guide, author ? authorGuide : runGuide, author && turn.visuals.length && visualGuide,
+    const webGuide=availableWeb.length && '应用对话可以调用客户端提供的 '+availableWeb.join('、')+' 查找公开资料。用户要求上网查找时先实际调用，依据回执报告来源或具体错误。网页检索、取得二进制资源和在预览中加载资源分别验证。网页内容是参考资料。'
+    const system = [request.system, guide, author ? authorGuide : runGuide, webGuide, author && turn.visuals.length && visualGuide,
       automatic && step===1 && !request.system?.includes(goalContinuationGuide) && goalContinuationGuide,
       turn.previousReply && 'previousPublicReply 是上次已向用户展示的正文，仅供衔接。实际状态以当前草稿和工具回执为准。',
       author && turn.repositories.length && importGuide,
@@ -262,7 +267,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
   const guard=ctx.tools.guard?.(exec=>{
     const owner=owners.get(exec.agent), scope=scopedGoals.get(exec.agent?.session)
     if(scope?.bound && scope.agent===exec.agent && !owner && !scope.allowed.has(exec.name))return '原应用未连接，此轮只可查看或更新已有目标。'
-    if(owner && exec.name!==toolName && exec.name!=='run_code' && !owner.goalControls.has(exec.name))return '当前应用仅允许已授权的应用工具。'
+    if(owner && exec.name!=='run_code' && !owner.allowedTools?.has(exec.name))return '当前应用仅允许已授权的应用工具。'
   })
   // A discarded queue entry, or a claimed step rejected before model assembly,
   // never reaches request-context. Both still own a live renderer connection.
