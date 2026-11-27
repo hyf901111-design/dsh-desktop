@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises'
 import {expect,it,vi} from 'vitest'
 import {registerAppFactory} from '../packages/dsh-research-task-runtime/app-factory.js'
 import {registerFirstResponseEffort} from '../packages/dsh-research-task-runtime/first-response-effort.js'
-import {clientModeTurn} from '../packages/dsh-research-task-runtime/client-mode-profile.js'
+import {clientModeTurn,routeModeTools} from '../packages/dsh-research-task-runtime/client-mode-profile.js'
 import {allowTaskOpening} from '../packages/dsh-research-task-runtime/model-task-replies.js'
 import {importStaticApp} from '../packages/dsh-research-task-runtime/app-factory-import.js'
 import {appFactoryRepositories,readAppRepository} from '../packages/dsh-research-task-runtime/app-factory-repository.js'
@@ -65,13 +65,14 @@ it.each([false,true])('keeps the native question available from the first app st
  const offered=code?[{name:'run_code'}]:[{name:'app_factory'},{name:'ask_user_question'}]
  const factory=setup(undefined,['app_factory','ask_user_question','run_code'],code)
  try{
-  const input=enter({prompt:'请开发一个斗地主游戏'}),res=response()
+  const input=enter({prompt:'创建一个离线的设备借还应用。先用输入框选项让我选择视觉主题。等我提交后再写应用，包含设备库存、借出与归还登记、即将到期筛选和统计看板，以及浏览器本地存储。保存后用应用预览操作借出、归还和筛选。'}),res=response()
   await factory.rpc(input,res)
   const id=res.writeHead.mock.calls[0][1]['x-app-turn']
   const message={id:'human',role:'user',source:{kind:'user',clientMode:'conversation'},content:[{type:'text',text:input.prompt+'\n<odyssey-app-turn id="'+id+'"/>'}]}
   const session={id:input.sessionId,header:{},events:[{type:'user/message',data:message}]},agent={session}
-  allowTaskOpening(clientModeTurn(session))
-  const request=(step,messages)=>factory.handlers['agent/request-context']({agent,turn:1,step},async()=>({messages,tools:offered}))
+  const mode=clientModeTurn(session)
+  allowTaskOpening(mode)
+  const request=(step,messages)=>factory.handlers['agent/request-context']({agent,turn:1,step},async()=>routeModeTools({messages,tools:offered},mode))
   const first=await request(1,[message])
   expect(first.tools.map(item=>item.name)).toEqual(code?['run_code']:['app_factory','ask_user_question'])
   expect(first.system).toContain('单独调用 ask_user_question')
