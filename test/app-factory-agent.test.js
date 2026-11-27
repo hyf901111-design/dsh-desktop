@@ -487,3 +487,23 @@ it('embeds a real board image crop, preserves its bytes on a later edit and keep
  await expect(embedFactoryVisuals(original.replace('1,100','2,100'),'',visuals,abort())).rejects.toThrow('范围')
  await expect(embedFactoryVisuals(original.replace('100,200,300,250','0,0,1000,1000'),'',visuals,abort())).rejects.toThrow('范围')
 })
+
+it('imports a project model through the author bridge and keeps its receipt in the next source read',async()=>{
+  const factory=setup(),sha256='a'.repeat(64),id='glb-'+sha256
+  const args={op:'import_model',url:'https://cdn.example.org/robot.glb',name:'机器人',sourceUrl:'https://example.org/credits',license:'CC0'}
+  const empty=()=>({count:0,names:[]})
+  const model={sha256,id,name:args.name,bytes:384,url:args.url,nodes:{count:1,names:['Root']},meshes:{count:1,names:['Body']},skins:empty(),joints:empty(),animations:empty()}
+  const receipt={imported:true,reused:false,model,readExample:'const bytes = await window.odysseyApp.assets.readModel('+JSON.stringify(id)+');'}
+  let acknowledge=receipt
+  const callback=vi.fn(()=>acknowledge)
+  try{
+    const {exec}=await openTurn(factory,enter({prompt:'请搜索并导入一个可用的模型到当前应用。'}),callback)
+    await expect(factory.tool.execute({...args,url:'file:///unavailable'},exec)).rejects.toThrow('HTTPS')
+    expect(callback).not.toHaveBeenCalled()
+    expect(await factory.tool.execute(args,exec)).toEqual(receipt)
+    expect(callback).toHaveBeenCalledWith(args)
+    expect((await factory.tool.execute({op:'read_source'},exec)).models).toEqual([{id,name:args.name,bytes:384}])
+    acknowledge={imported:true,model:{id}}
+    await expect(factory.tool.execute(args,exec)).rejects.toThrow('回执')
+  }finally{factory.dispose()}
+})

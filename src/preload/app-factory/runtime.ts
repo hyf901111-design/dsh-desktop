@@ -3,6 +3,7 @@ import {installPreviewControls, installPreviewTheme} from './preview-frame'
 import {installPreviewMarkInspection} from './preview-mark-frame'
 import {createPreviewMarkInspector, type FactoryPreviewMarkInspector} from './preview-mark-inspector'
 import {FACTORY_BUNDLE_SCHEME,parseFactoryBundle, type FactoryBundleAddress, type FactoryBundleRequest, type FactoryBundleScope} from '../../shared/app-factory-bundle'
+import {factoryModelId} from '../../shared/app-factory-models'
 import { installAppFactoryStorage } from './storage'
 import { installFactoryLegacyColors } from './legacy-theme'
 import nativeUi from './native-ui.css?raw'
@@ -18,7 +19,8 @@ export type AppFactoryVerificationPreview = {
   dispose():void
 }
 
-export function openAppFactoryVerificationPreview(view:HTMLElement, html:string, initial:Record<string,string>):AppFactoryVerificationPreview {
+type ReadModel = (id:string)=>Promise<ArrayBuffer>
+export function openAppFactoryVerificationPreview(view:HTMLElement, html:string, initial:Record<string,string>,readModel?:ReadModel):AppFactoryVerificationPreview {
   if(!html || parseFactoryBundle(html))throw Error('独立操作验证适用于通过「创建新应用」生成的单页应用。')
   const doc=view.ownerDocument, host=doc.createElement('div')
   const {width,height}=view.getBoundingClientRect()
@@ -28,12 +30,12 @@ export function openAppFactoryVerificationPreview(view:HTMLElement, html:string,
   host.style.width=Math.max(1,Math.round(width))+'px'
   host.style.height=Math.max(1,Math.round(height))+'px'
   doc.body.append(host)
-  const frame=mountAppFactoryPreview(host,html,{initial,apply:()=>{}})
+  const frame=mountAppFactoryPreview(host,html,{initial,apply:()=>{}},undefined,readModel)
   return {observe:frame.observe,control:frame.control,dispose(){frame.dispose();host.remove()}}
 }
 
 export type FactoryBundleHost = {owner:string; projectId:string; scope:FactoryBundleScope; open:(request:FactoryBundleRequest)=>Promise<FactoryBundleAddress>}
-export function mountAppFactoryPreview(container: HTMLElement, html: string, storage?:AppFactoryStorage, bundleHost?:FactoryBundleHost) {
+export function mountAppFactoryPreview(container: HTMLElement, html: string, storage?:AppFactoryStorage, bundleHost?:FactoryBundleHost,readModel?:ReadModel) {
   const doc = container.ownerDocument, win = doc.defaultView!
   const frame = doc.createElement('iframe')
   const bundle=parseFactoryBundle(html)
@@ -86,8 +88,26 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   let marks:FactoryPreviewMarkInspector|undefined
   const ready = () => {loaded=true; resolveReady();marks?.loaded()}
   if(!bundle)frame.addEventListener('load', ready)
+  let pendingModelReads=0
   function receive(event: MessageEvent) {
     if (disposed || event.source !== frame.contentWindow || event.origin !== expectedOrigin) return
+    if(event.data?.channel==='odyssey:app-model-read'){
+      const {id,nonce}=event.data, port=event.ports[0]
+      // A verified bundle can ask on its first inline script before it receives its nonce.
+      if(!event.isTrusted || !port || (nonce!==frameNonce && !(bundle && nonce==='')))return
+      const reply=async()=>{
+        if(!readModel||typeof id!=='string'||!factoryModelId.test(id))throw Error('此应用无法读取该模型。')
+        if(pendingModelReads>=4)throw Error('同时读取的模型过多，请稍后重试。')
+        pendingModelReads++
+        try{
+          const bytes=await readModel(id)
+          if(disposed)throw Error('应用预览已关闭。')
+          port.postMessage({bytes},[bytes])
+        }finally{pendingModelReads--}
+      }
+      void reply().catch(err=>port.postMessage({error:err instanceof Error?err.message.slice(0,240):'项目模型无法读取。'})).finally(()=>port.close())
+      return
+    }
     if(bundle && event.data?.channel==='odyssey:app-preview-ready') {
       frame.contentWindow?.postMessage({channel:'odyssey:app-preview-bind',nonce:frameNonce},expectedOrigin)
       ready()

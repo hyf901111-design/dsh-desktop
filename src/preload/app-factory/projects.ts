@@ -1,5 +1,6 @@
 import { ipcRenderer } from 'electron'
 import type { ProjectDraft, ProjectInfo, FactoryReleaseInfo, ProjectVersion, VersionInfo, AppDataScope } from '../../shared/app-factory-projects'
+import type { FactoryModelSummary } from '../../shared/app-factory-models'
 import type { AppFactoryStorageChange } from '../../shared/app-factory-storage'
 import { isFactoryAppId } from '../../shared/navigation-shortcuts'
 import { getFactoryAppListing, getFactoryProfile } from './catalog'
@@ -12,6 +13,11 @@ const readProject = <T>(method: string, owner: string, id: string, value?: unkno
   return ipcRenderer.invoke('app-factory:project', method, owner, id, value, releaseId)
 }
 export const factoryProjects = {
+  listModels: (owner:string,id:string) => request<FactoryModelSummary[]>('listModels',owner,id),
+  readModel: async(owner:string,id:string,modelId:string,releaseId?:string) => {
+    const bytes=await readProject<Uint8Array>('readModel',owner,id,{id:modelId,releaseId})
+    return new Uint8Array(bytes).buffer
+  },
   conversations: (owner: string, id: string, visibleIds: string[]) =>
     request<string[]>('conversations', owner, id, visibleIds),
   bindConversation: (owner: string, id: string, sessionId: string) =>

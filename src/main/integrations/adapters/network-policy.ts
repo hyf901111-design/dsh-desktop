@@ -32,7 +32,8 @@ async function resolveTarget(url:URL,policy:NetworkPolicy) {
 export async function validateNetworkTarget(url:URL,policy:NetworkPolicy):Promise<void>{await resolveTarget(url,policy)}
 
 /** DNS is resolved and checked once, then pinned to this individual request. */
-export async function networkFetch(input:string|URL,init:RequestInit={},policy:NetworkPolicy={},options:{timeoutMs?:number}={}):Promise<Response> {
+export async function networkFetch(input:string|URL,init:RequestInit={},policy:NetworkPolicy={},options:{timeoutMs?:number;maxResponseBytes?:number}={}):Promise<Response> {
+  const maxBytes=options.maxResponseBytes??8*1024*1024
   let url=new URL(input),method=init.method??'GET',body=init.body
   let headers=new Headers(init.headers)
   const signal=AbortSignal.any([AbortSignal.timeout(options.timeoutMs??30_000),...(init.signal?[init.signal]:[])])
@@ -60,7 +61,7 @@ export async function networkFetch(input:string|URL,init:RequestInit={},policy:N
             stream.on('data',(chunk:Buffer)=>{
               if(finished)return
               bytes+=chunk.length
-              if(bytes>8*1024*1024){finished=true;controller.error(new IntegrationError('RESPONSE_TOO_LARGE','服务响应超过 8 MiB'));stream.destroy();incoming.destroy();return}
+              if(bytes>maxBytes){finished=true;controller.error(new IntegrationError('RESPONSE_TOO_LARGE','服务响应超过 '+Math.round(maxBytes/1024/1024)+' MiB'));stream.destroy();incoming.destroy();return}
               controller.enqueue(new Uint8Array(chunk))
               if((controller.desiredSize??0)<=0)stream.pause()
             })

@@ -58,6 +58,19 @@ export function installPreviewControls(nonce: string, installMarks?:typeof insta
   // parent focused. Remove the bootstrap before app markup can read its nonce.
   document.currentScript?.remove()
   const post = parent.postMessage.bind(parent)
+  const readModel=(id:string):Promise<ArrayBuffer>=>new Promise((resolve,reject)=>{
+    if(typeof id!=='string'||!/^glb-[a-f0-9]{64}$/.test(id)){reject(Error('无效的项目模型。'));return}
+    const {port1,port2}=new MessageChannel()
+    const timeout=setTimeout(()=>{port1.close();reject(Error('项目模型读取超时。'))},30000)
+    port1.onmessage=event=>{
+      clearTimeout(timeout)
+      port1.close()
+      if(event.data?.bytes instanceof ArrayBuffer)resolve(event.data.bytes)
+      else reject(Error(typeof event.data?.error==='string'?event.data.error:'项目模型无法读取。'))
+    }
+    post({channel:'odyssey:app-model-read',nonce,id},'*',[port2])
+  })
+  Object.defineProperty(window,'odysseyApp',{value:Object.freeze({assets:Object.freeze({readModel})})})
   if(!nonce) {
     // A bundle may fetch its own HTML. Bind the private pointer channel in memory,
     // before authored listeners run, without embedding its token in a readable resource.
