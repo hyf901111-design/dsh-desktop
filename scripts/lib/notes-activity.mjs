@@ -71,7 +71,7 @@ export function EWorkNoteConversationRow({row,sessionId,t,loadImage,openFile,for
     const stage = {model:noteUiText("正在思考"),thinking:noteUiText("正在思考"),writing:noteUiText("正在撰写内容"),validating:noteUiText("正在检查生成内容")}[row.stage]
     const status=(row.phase==='generating'?stage:null)||labels[row.phase]
     const summary=pending && row.publicModelSummary
-    const ticker=summary?.text && summary.text!==row.publicLead?{detail:summary.text,streamKey:row.requestId+':'+summary.part}:undefined
+    const ticker=summary?.text && !row.publicLead?.includes(summary.text)?{detail:summary.text,streamKey:row.requestId+':'+summary.part}:undefined
     const feedback={ready:noteUiText("已生成以下内容，可在文档预览中采纳。"),accepted:noteUiText("本次修改已应用，以下为修改预览。"),discarded:noteUiText("以下建议未被采纳。")}[row.phase]
     // The persisted acceptance event supersedes an earlier prepared receipt.
     // Keep real external effects visible without rewriting the stored receipt.

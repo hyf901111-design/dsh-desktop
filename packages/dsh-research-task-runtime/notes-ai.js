@@ -245,6 +245,7 @@ export async function generateNoteSuggestion(ctx, input, requestedSignal, progre
      text=((part===key?text:'')+delta).slice(-1600);part=key
      const summary=notePublicSummary({part,text})
      if(summary)emit({stage:'thinking',publicModelSummary:summary})
+     else if(latest.publicModelSummary)emit({publicModelSummary:null})
     }
     const forward=!inline && !cardLocal && !recovery && options.purpose==='workspace-note'
     const stream=await ctx.llm.stream(forward?{...options,[Symbol.for('ework.public-model-summary')]:observe}:options)

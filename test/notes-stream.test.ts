@@ -12,11 +12,11 @@ it('streams real progress across split UTF-8 frames and requires a complete resu
 })
 
 it('keeps a separate bounded provider summary and its explicit end-of-stream clear',async()=>{
- const values=[{part:'untrusted',text:'私有'}, {part:'0:2',text:'<think>隐藏</think>'}, {part:'0:0',text:'核对公开日期。'}, null]
+ const values=[{part:'untrusted',text:'私有'}, {part:'0:2',text:'<think>隐藏</think>'},{part:'0:2',text:'不可展示',redacted:true}, {part:'0:0',text:'核对公开日期。'}, null]
  const events=[...values.map(publicModelSummary=>({type:'progress',stage:'thinking',reasoning:'private',outputChars:0,publicModelSummary})),{type:'result',result:{kind:'text',markdown:'结果'}}]
  const seen:any[]=[]
  await readNoteGenerationStream(new Response(events.map(event=>JSON.stringify(event)).join('\n')),value=>seen.push(value))
- expect(seen.map(event=>event.publicModelSummary)).toEqual([undefined,undefined,{part:'0:0',text:'核对公开日期。'},null])
+ expect(seen.map(event=>event.publicModelSummary)).toEqual([undefined,undefined,undefined,{part:'0:0',text:'核对公开日期。'},null])
  expect(seen.every(event=>event.reasoning==='')).toBe(true)
 })
 

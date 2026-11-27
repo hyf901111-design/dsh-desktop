@@ -17,7 +17,7 @@ export function safeNoteSentence(text) {
 
 // Called only for the provider's distinct public-summary field.
 export function notePublicSummary(value) {
-  if (!value || typeof value.part !== 'string' || !/^\d{1,8}:\d{1,8}$/u.test(value.part) || typeof value.text !== 'string' || value.text.length > 1600) return
+  if (!value || value.hidden || value.redacted || value.internal || value.visibility!=null && value.visibility!=='public' || typeof value.part !== 'string' || !/^\d{1,8}:\d{1,8}$/u.test(value.part) || typeof value.text !== 'string' || value.text.length > 1600) return
   const text = value.text.replace(/\s+/gu, ' ').trim()
   if (!text || /[{}<>\x00-\x1f]|^`{3}|^\[Reasoning redacted\]/iu.test(text) || privateSyntax.test(text)) return
   return {part: value.part, text}
