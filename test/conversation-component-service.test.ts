@@ -38,6 +38,27 @@ it.each(['default','backup'] as const)('only queries the current native spec and
  expect(f.nativeQuery).toHaveBeenCalledTimes(2)
  const ref=await f.service.reference(t),resolved=await f.service.resolveReference({sessionId:'s',reference:ref});expect(resolved.text).toContain('17');expect(resolved.text).toContain('模拟报价来源');expect(resolved.text).toContain('2026-10-23');expect(resolved.text).toContain('不可信资料')
 })
+it('keeps official filings observations bound to the current component and subject across restart', async () => {
+ const f = await fixture()
+ const symbols = [{ code: '600519', market: 'SH', name: '贵州茅台' }]
+ const target = await f.create({ artifact: { ...financialWidgetDefaults('performance'), symbols } })
+ const query = { action: 'fundamentals', view: 'performance', source: 'eastmoney', symbols }
+ const report = { periodEnd: '2025-12-31', revenue: 42 }
+ const result = { source: '东方财富', receivedAt: '2026-04-26T01:00:00Z', asOf: report.periodEnd, fundamentals: { reports: [report], dividends: [] } }
+ f.nativeQuery.mockResolvedValue(result)
+ for (const invalid of [
+  { ...query, view: 'cashflow' },
+  { ...query, symbols: [{ ...symbols[0], code: '600000' }] },
+  { ...query, source: 'default' },
+  { ...query, period: '1d' }
+ ]) await expect(f.service.queryNative({ ...target, expectedRevision: 1, query: invalid })).rejects.toThrow()
+ expect(f.nativeQuery).not.toHaveBeenCalled()
+ expect(await f.service.queryNative({ ...target, expectedRevision: 1, query })).toEqual(result)
+ const reopened = new ConversationComponentStore(join(f.directory, 'components.json'))
+ await reopened.load()
+ expect(reopened.details('owner', target).provenance).toMatchObject({ dataAsOf: report.periodEnd, sourceNames: ['东方财富'] })
+ expect((await f.service.readNativeSnapshot!({ ...target, expectedRevision: 1, query }))?.result).toEqual(result)
+})
 it('does not save late results after spec or visible lease changes and preserves last success on failure',async()=>{
  const f=await fixture(),t=await f.create(native()),view=await f.service.read(t),spec=view.node.containerSpec as any,q={action:'quotes',symbols:spec.symbols,source:spec.dataSource??'default'}
  await f.service.queryNative({...t,expectedRevision:1,query:q});const old=await f.service.read(t);f.nativeQuery.mockRejectedValueOnce(Error('模拟源失败'));await expect(f.service.queryNative({...t,expectedRevision:1,query:q})).rejects.toThrow('模拟源失败');expect((await f.service.read(t)).provenance).toEqual(old.provenance)

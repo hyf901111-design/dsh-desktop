@@ -27,6 +27,12 @@ export const historyCapabilities=Object.freeze({
 export const financialCryptoSources=Object.freeze(['kraken','bitfinex'])
 export const financialMainlandSources=Object.freeze(['tushare','datapro'])
 export const financialNewsSources=Object.freeze(['sina','eastmoney','doubao'])
+export const financialFundamentalWidgets=Object.freeze(['disclosure','performance','cashflow','dividends'])
+
+export function financialFundamentalSymbol(symbol){
+ const prefixes={SH:/^(?:60[0135]|68[89])\d{3}$/,SZ:/^(?:00[0-3]|30[01])\d{3}$/,BJ:/^(?:43|83|87|88|92)\d{4}$/}
+ return Boolean(symbol&&Object.hasOwn(prefixes,symbol.market)&&typeof symbol.code==='string'&&prefixes[symbol.market].test(symbol.code))
+}
 const periodRequests={
  '1m':/分时|分钟(?:K线|线|图|周期)|\b1m\b/iu,
  '1h':/小时(?:K线|K|线|图|周期)|\b1h\b/iu,
@@ -35,12 +41,12 @@ const periodRequests={
  '1w':/周\s*(?:K|线)|\b1w\b/iu
 }
 export function financialWidgetDefaults(widget){
- const titles={watchlist:'自选',quote:'行情面板',indices:'市场指数',futures:'期货期限结构',news:'新闻列表',announcements:'公告列表'}
- if(!titles[widget])return null
+ const titles={watchlist:'自选',quote:'行情面板',indices:'市场指数',futures:'期货期限结构',news:'新闻列表',announcements:'公告列表',disclosure:'财务摘要',performance:'业绩趋势',cashflow:'盈利与现金流',dividends:'分红记录'}
+ if(!Object.hasOwn(titles,widget))return null
  return {version:1,type:'financial-widget',widget,title:titles[widget],symbols:widget==='indices'?[
   {code:'000300',market:'SH',name:'沪深300'},{code:'000001',market:'SH',name:'上证指数'},
   {code:'399001',market:'SZ',name:'深证成指'},{code:'399006',market:'SZ',name:'创业板指'},
-  {code:'000688',market:'SH',name:'科创50'},{code:'000016',market:'SH',name:'上证50'}]:[],period:'1d',adjustment:'none',indicators:['MA','VOL','MACD'],market:'all',query:'',...(widget==='futures'?{dataSource:'shfe',refreshMinutes:60}:['quote','indices'].includes(widget)?{dataSource:'backup'}:{})}
+  {code:'000688',market:'SH',name:'科创50'},{code:'000016',market:'SH',name:'上证50'}]:[],period:'1d',adjustment:'none',indicators:['MA','VOL','MACD'],market:'all',query:'',...(widget==='futures'?{dataSource:'shfe',refreshMinutes:60}:['quote','indices'].includes(widget)?{dataSource:'backup'}:financialFundamentalWidgets.includes(widget)?{dataSource:'eastmoney',refreshMinutes:60}:{})}
 }
 // Adapter capability is a host fact. Planner-selected display options cannot
 // turn a successfully mounted shell into an unsupported data request.
@@ -79,10 +85,12 @@ export function financialWidgetPlanSpec(value,request=''){
 }
 
 export function financialWidgetSpec(value){
- if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['version','type','widget','title','symbols','period','adjustment','indicators','market','query','selectedSymbol','linkedWatchlistId','linkedSourceId','visibleBars','dataSource','refreshMinutes','refreshEnabled','directory'].includes(k)))return null
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['version','type','widget','title','symbols','period','adjustment','indicators','market','query','selectedSymbol','linkedWatchlistId','linkedSourceId','visibleBars','dataSource','refreshMinutes','refreshEnabled','directory','fundamentalPeriod'].includes(k)))return null
+ const fundamental=financialFundamentalWidgets.includes(value.widget)
+ if(value.fundamentalPeriod!==undefined&&(!['performance','cashflow'].includes(value.widget)||!['reported','annual'].includes(value.fundamentalPeriod)))return null
  if(value.directory!==undefined&&(value.widget!=='futures'||!validFuturesDirectory(value.directory)))return null
- if(value.version!==1||value.type!=='financial-widget'||!['watchlist','quote','indices','news','announcements','futures'].includes(value.widget)||typeof value.title!=='string'||!value.title.trim()||value.title.length>256)return null
- if(!Array.isArray(value.symbols)||value.symbols.length>(['quote','announcements'].includes(value.widget)?1:value.widget==='indices'?64:200))return null
+ if(value.version!==1||value.type!=='financial-widget'||!fundamental&&!['watchlist','quote','indices','news','announcements','futures'].includes(value.widget)||typeof value.title!=='string'||!value.title.trim()||value.title.length>256)return null
+ if(!Array.isArray(value.symbols)||value.symbols.length>(fundamental||['quote','announcements'].includes(value.widget)?1:value.widget==='indices'?64:200)||fundamental&&value.symbols.some(s=>!financialFundamentalSymbol(s)))return null
  const ids=new Set()
  for(const s of value.symbols){
   if(!s||typeof s!=='object'||Object.keys(s).some(k=>!['code','market','name'].includes(k))||!['SH','SZ','BJ','HK','US','INDEX','CRYPTO'].includes(s.market)||typeof s.code!=='string'||typeof s.name!=='string'||!s.name.trim()||s.name.length>100||/[\u0000-\u001f]/.test(s.name))return null
@@ -94,7 +102,7 @@ export function financialWidgetSpec(value){
  }
  if(value.widget==='futures'&&(value.dataSource!=='shfe'||value.symbols.length)||value.dataSource==='shfe'&&value.widget!=='futures')return null
  const source=value.dataSource,cryptoSource=financialCryptoSources.includes(source),mainlandSource=financialMainlandSources.includes(source),quoteMarket=value.symbols[0]?.market
- if((cryptoSource||mainlandSource)&&value.widget!=='quote'||financialNewsSources.includes(source)&&value.widget!=='news')return null
+ if((cryptoSource||mainlandSource)&&value.widget!=='quote'||fundamental&&source!=='eastmoney'||!fundamental&&financialNewsSources.includes(source)&&value.widget!=='news')return null
  if(value.widget==='quote'&&quoteMarket&&((quoteMarket==='CRYPTO')!==cryptoSource||mainlandSource&&!['SH','SZ','BJ'].includes(quoteMarket)))return null
  const {periods,adjustments}=historyCapabilities[cryptoSource||mainlandSource?source:'default']
  if(!periods.includes(value.period)||!adjustments.includes(value.adjustment)||!Array.isArray(value.indicators)||new Set(value.indicators).size!==value.indicators.length||value.indicators.some(i=>!['MA','VOL','MACD'].includes(i))||!['all','SH','SZ','BJ','HK','US'].includes(value.market)||typeof value.query!=='string'||value.query.length>100||/[\u0000-\u001f]/.test(value.query))return null
@@ -102,7 +110,7 @@ export function financialWidgetSpec(value){
  if(value.visibleBars!==undefined&&(value.widget!=='quote'||!Number.isInteger(value.visibleBars)||value.visibleBars<1||value.visibleBars>320))return null
  if(source!==undefined&&!['default','backup','shfe',...financialNewsSources,...financialCryptoSources,...financialMainlandSources].includes(source)||value.refreshMinutes!==undefined&&(!Number.isInteger(value.refreshMinutes)||value.refreshMinutes<0||value.refreshMinutes>10080)||value.refreshEnabled!==undefined&&typeof value.refreshEnabled!=='boolean')return null
  if(value.linkedWatchlistId!==undefined&&(value.widget!=='quote'||typeof value.linkedWatchlistId!=='string'||!value.linkedWatchlistId.trim()||value.linkedWatchlistId.length>200||/[\u0000-\u001f]/.test(value.linkedWatchlistId)))return null
- if(value.linkedSourceId!==undefined&&(!['news','announcements'].includes(value.widget)||typeof value.linkedSourceId!=='string'||!value.linkedSourceId.trim()||value.linkedSourceId.length>200||/[\u0000-\u001f]/.test(value.linkedSourceId)))return null
+ if(value.linkedSourceId!==undefined&&(!fundamental&&!['news','announcements'].includes(value.widget)||typeof value.linkedSourceId!=='string'||!value.linkedSourceId.trim()||value.linkedSourceId.length>200||/[\u0000-\u001f]/.test(value.linkedSourceId)))return null
  return Object.freeze({...value,symbols:Object.freeze(value.symbols.map(s=>Object.freeze({...s}))),indicators:Object.freeze([...value.indicators])})
 }
 export function changeWatchlist(spec,action){
@@ -119,11 +127,11 @@ export function financialSelectedSymbol(spec){
 }
 export function financialLinkSourceId(spec){
  if(spec?.type==='research-study')return spec.linkedSourceId;
- return spec?.widget==='quote'?spec.linkedWatchlistId:['news','announcements'].includes(spec?.widget)?spec.linkedSourceId:undefined
+ return spec?.widget==='quote'?spec.linkedWatchlistId:['news','announcements',...financialFundamentalWidgets].includes(spec?.widget)?spec.linkedSourceId:undefined
 }
 export function financialCanLink(source,target){
  if(target?.type==='research-study'){if(['peers','news'].includes(target.studyRole))return false;if(['reader','analysis'].includes(target.studyRole))return source?.type==='research-study'&&source.studyRole==='directory';if(target.studyRole==='matrix')return source?.type==='research-study'&&source.studyRole==='valuation';return source?.type==='financial-widget'&&source.widget==='watchlist'}
- return source?.type==='financial-widget'&&target?.type==='financial-widget'&&(source.widget==='watchlist'&&['quote','news','announcements'].includes(target.widget)||source.widget==='quote'&&(target.widget==='news'||target.widget==='announcements'&&source.symbols?.[0]?.market!=='CRYPTO'))
+ return source?.type==='financial-widget'&&target?.type==='financial-widget'&&(source.widget==='watchlist'&&['quote','news','announcements',...financialFundamentalWidgets].includes(target.widget)||source.widget==='quote'&&(target.widget==='news'||target.widget==='announcements'&&source.symbols?.[0]?.market!=='CRYPTO'))
 }
 export function financialNewsQuery(spec){
  return spec.linkedSourceId?(spec.symbols[0]?.name||spec.symbols[0]?.code||''):spec.query
@@ -132,7 +140,7 @@ export function financialNewsQuery(spec){
 // Deletion detaches dependents; an empty upstream clears stale stock content.
 export function synchronizeFinancialLinks(artifacts){
  const nodes=new Map(artifacts.map(n=>[n.id,n]))
- for(const widget of ['quote','news','announcements'])for(const node of artifacts){
+ for(const widget of ['quote','news','announcements',...financialFundamentalWidgets])for(const node of artifacts){
   const spec=node.containerSpec,sourceId=financialLinkSourceId(spec);if(spec?.widget!==widget||!sourceId)continue
   const sourceNode=nodes.get(sourceId),source=sourceNode?.containerSpec,next={...spec}
   // A source reserved by the same workbench may finish after its dependent.
@@ -142,13 +150,15 @@ export function synchronizeFinancialLinks(artifacts){
     next.query=financialNewsQuery(spec)
     if(spec.symbols.some(symbol=>symbol.market==='CRYPTO'))next.symbols=[]
     delete next.linkedSourceId
+   }else if(financialFundamentalWidgets.includes(widget)){
+    next.symbols=[];delete next.linkedSourceId
    }else if(widget==='announcements'){
     if(source?.symbols?.[0]?.market==='CRYPTO')next.symbols=[]
     delete next.linkedSourceId
    }else delete next.linkedWatchlistId
   }else{
    const symbol=source.widget==='watchlist'?financialSelectedSymbol(source):source.symbols[0];
-   next.symbols=symbol?[symbol]:[];
+   next.symbols=symbol&&(!financialFundamentalWidgets.includes(widget)||financialFundamentalSymbol(symbol))?[symbol]:[];
    if(widget==='quote'){
     if(symbol){
      next.selectedSymbol=symbol.market+':'+symbol.code
@@ -171,7 +181,7 @@ export function synchronizeFinancialLinks(artifacts){
 export function financialWidgetDimensions(spec,initial=false){
  if(spec?.widget==='watchlist')return {width:320,height:initial?600:130+36*Math.min(12,Math.max(2,spec.symbols?.length||0))}
  if(spec?.widget==='indices')return {width:980,height:Math.min(600,200+124*Math.max(0,Math.ceil((spec.symbols?.length||6)/6)-1))}
- return ({futures:{width:716,height:420},quote:{width:716,height:600},indices:{width:980,height:200},news:{width:620,height:340},announcements:{width:620,height:340}})[spec?.widget]
+ return ({futures:{width:716,height:420},quote:{width:716,height:600},indices:{width:980,height:200},news:{width:620,height:340},announcements:{width:620,height:340},disclosure:{width:480,height:330},performance:{width:620,height:430},cashflow:{width:620,height:430},dividends:{width:690,height:410}})[spec?.widget]
 }
 export function financialIndicators(bars){
  const values=bars.map(b=>b.close),sma=(values,n)=>values.map((v,i)=>i<n-1||values.slice(i-n+1,i+1).some(x=>!Number.isFinite(x))?null:values.slice(i-n+1,i+1).reduce((a,b)=>a+b,0)/n)

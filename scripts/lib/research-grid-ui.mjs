@@ -2,6 +2,7 @@ import {workbenchScrollExtent} from './research-grid-state.mjs'
 // Functions are serialized into the existing page factory. React and the trusted
 // content renderers are supplied by that factory, never by an iframe.
 import {researchCandleTemplate} from '../../packages/dsh-research-task-runtime/bento-layout.js'
+import {financialFundamentalWidgets} from '../../packages/dsh-research-task-runtime/financial-widget-contract.js'
 export function workbenchRefreshTooltip(lastSuccess,now=Date.now()) {
   const at=new Date(lastSuccess).getTime()
   if(!lastSuccess||!Number.isFinite(at))return {relative:'尚未刷新',absolute:'暂无成功刷新记录'}
@@ -10,7 +11,7 @@ export function workbenchRefreshTooltip(lastSuccess,now=Date.now()) {
   return {relative,absolute:new Date(at).toLocaleString('zh-CN',{month:'long',day:'numeric',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})}
 }
 export function workbenchRefreshState(node,binding,{rss=null,reload=false,error=''}={}) {
-  const spec=node?.containerSpec||{},native=spec.type==='financial-widget'&&['watchlist','quote','indices','news','announcements','futures'].includes(spec.widget)
+  const spec=node?.containerSpec||{},fundamental=financialFundamentalWidgets.includes(spec.widget),native=spec.type==='financial-widget'&&(fundamental||['watchlist','quote','indices','news','announcements','futures'].includes(spec.widget))
   const nativeSource=native&&(spec.widget==='futures'||spec.widget==='news'&&!spec.linkedSourceId||Array.isArray(spec.symbols)&&spec.symbols.length>0)
   // Binding snapshots come from the validated host service, not static card
   // data, generation timestamps, or a merely authored sourceBinding object.
@@ -19,7 +20,7 @@ export function workbenchRefreshState(node,binding,{rss=null,reload=false,error=
   const media=['audio','youtube','iframe'].includes(spec.type)&&url(spec.url)
   const files=['files','gallery'].includes(spec.type)&&spec.items?.some(item=>url(item.url)||url(item.relativePath)||url(item.authorizationId))
   if(!(nativeSource||bound||reload||rss?.refreshable||media||files||spec.type==='calendar-tool'||node?.kind==='web-link'&&url(node.url)))return null
-  const scheduled=native?spec.refreshEnabled!==false&&(spec.refreshMinutes??1)>0:bound&&binding.enabled===true&&binding.intervalMinutes>0
+  const scheduled=native?spec.refreshEnabled!==false&&(spec.refreshMinutes??(fundamental?60:1))>0:bound&&binding.enabled===true&&binding.intervalMinutes>0
   const failed=Boolean(error||binding?.status==='error'||binding?.lastRefreshFailed)
   return {state:scheduled?failed?'error':'scheduled':'manual',icon:scheduled?'refresh':'refresh-manual'}
 }
@@ -149,7 +150,7 @@ export function WorkbenchChrome({node,sessionId,selected,readOnly,previewMode=fa
       refreshState&&react_jsx_runtime.jsx('span',{className:'ew-grid-refresh',onMouseEnter:hover('refresh'),onMouseLeave:()=>setTip(null),onFocus:hover('refresh'),onBlur:()=>setTip(null),children:button(refreshState.icon,'刷新组件',refresh,{disabled:readOnly||refreshing,'aria-busy':refreshing||undefined,'data-workbench-refresh':node.id,ref:el=>{if(el)el.__eworkRefresh=refresh},'data-busy':refreshing||undefined,'data-refresh-state':refreshState.state})}),
       react_jsx_runtime.jsx(WorkbenchTitle,{title:node.displayName||node.title||node.name||'组件',systemTitle:!node.displayName&&(node.containerSpec?.type==='calendar-tool'&&node.title==='日历'||node.containerSpec?.type==='financial-widget'&&node.title===financialWidgetDefaults(node.containerSpec.widget)?.title)}),
       titleExtra,
-      node.containerSpec?.type==='financial-widget'&&['quote','announcements'].includes(node.containerSpec.widget)&&react_jsx_runtime.jsx(FinancialQuoteSelector,{node,sessionId,readOnly,onSpecChange:surfaceActions?.onSpecChange}),
+      node.containerSpec?.type==='financial-widget'&&['quote','announcements',...financialFundamentalWidgets].includes(node.containerSpec.widget)&&react_jsx_runtime.jsx(FinancialQuoteSelector,{node,sessionId,readOnly,onSpecChange:surfaceActions?.onSpecChange}),
       node.containerSpec?.type==='financial-widget'&&node.containerSpec.widget==='news'&&react_jsx_runtime.jsx(FinancialNewsSearch,{node,sessionId,readOnly,onSpecChange:surfaceActions?.onSpecChange,surface:surfaceActions?.surface}),
       onAsk&&button('ask','针对组件提问',()=>onAsk(node),{'data-workbench-ask':node.id,onMouseEnter:hover('ask'),onMouseLeave:()=>setTip(null),onFocus:hover('ask'),onBlur:()=>setTip(null)}),
       button('more','组件更多操作',e=>onMore(node,e),{'data-workbench-more':node.id,'aria-haspopup':'menu','aria-expanded':surfaceActions?.menuOpen}),

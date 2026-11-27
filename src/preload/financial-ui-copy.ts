@@ -1,7 +1,9 @@
 import headerEditLock from '../shared/header-edit-lock.json'
+import nativeFinancialCopy from '../../packages/dsh-research-task-runtime/financial-widget-ui-copy.json'
 
 /** Product labels only; security names, article text and saved user titles remain source content. */
 export const financialUiCopy: Record<string,string> = {
+ ...nativeFinancialCopy,
  [headerEditLock.locked.zh]:headerEditLock.locked.en,
  [headerEditLock.unlocked.zh]:headerEditLock.unlocked.en,
  [headerEditLock.readOnly.zh]:headerEditLock.readOnly.en,

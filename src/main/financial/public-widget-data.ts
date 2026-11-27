@@ -10,10 +10,12 @@ import {queryKrakenFinancialWidget} from './kraken-widget-data'
 import {queryBitfinexFinancialWidget} from './bitfinex-widget-data'
 import {financialCryptoPair,findFinancialCryptoSymbol} from '../../../packages/dsh-research-task-runtime/financial-crypto-catalog.js'
 import {queryAccountFinancialWidget,type AccountFinancialSources} from './account-widget-data'
+import {financialFundamentalSymbol,financialFundamentalWidgets} from '../../../packages/dsh-research-task-runtime/financial-widget-contract.js'
+import {financialFundamentalsOrigin,readFinancialFundamentals} from './fundamentals-data'
 
 type Row=Record<string,any>
 type SymbolRef={code:string;market:string;name:string}
-const origins=['https://www.shfe.com.cn','https://api.kraken.com','https://api-pub.bitfinex.com','https://qt.gtimg.cn','https://hq.sinajs.cn','https://smartbox.gtimg.cn','https://web.ifzq.gtimg.cn','https://feed.mix.sina.com.cn','https://search-api-web.eastmoney.com','https://np-anotice-stock.eastmoney.com','https://query1.finance.yahoo.com','https://query2.finance.yahoo.com','https://quotes.sina.cn','https://push2.eastmoney.com','https://push2his.eastmoney.com','https://cdn-api.cboe.com','https://www.cninfo.com.cn']
+const origins=['https://www.shfe.com.cn','https://api.kraken.com','https://api-pub.bitfinex.com','https://qt.gtimg.cn','https://hq.sinajs.cn','https://smartbox.gtimg.cn','https://web.ifzq.gtimg.cn','https://feed.mix.sina.com.cn','https://search-api-web.eastmoney.com','https://np-anotice-stock.eastmoney.com','https://query1.finance.yahoo.com','https://query2.finance.yahoo.com','https://quotes.sina.cn','https://push2.eastmoney.com','https://push2his.eastmoney.com','https://cdn-api.cboe.com','https://www.cninfo.com.cn',financialFundamentalsOrigin]
 const number=(value:unknown):number|null=>typeof value==='number'&&Number.isFinite(value)?value:typeof value==='string'&&value.trim()&&Number.isFinite(Number(value))?Number(value):null
 const unavailable=()=>Error('公开数据源暂不可用，请稍后重试')
 const tradingDate=(value:string)=>{
@@ -25,6 +27,13 @@ const quoteCode=(code:string)=>code.replace(/\.(?:OQ|N)$/,'')
 const symbolId=(s:SymbolRef)=>s.market.toLowerCase()+(s.market==='US'?quoteCode(s.code):s.code)
 const validSymbol=(s:any)=>s&&typeof s.code==='string'&&(s.market==='CRYPTO'?Boolean(financialCryptoPair(s.code)):s.market==='INDEX'?financialIndexCatalog().some(e=>e.symbol.market==='INDEX'&&e.symbol.code===s.code):['SH','SZ','BJ','HK','US'].includes(s.market)&&(s.market==='US'?/^[A-Z][A-Z0-9.^-]{0,19}$/.test(s.code):new RegExp('^\\d{'+(s.market==='HK'?5:6)+'}$').test(s.code)))
 const validQuery=(q:any)=>{
+ if(q?.action==='fundamentals'){
+  if(q.source!=='eastmoney'||!financialFundamentalWidgets.includes(q.view)||
+     !Array.isArray(q.symbols)||q.symbols.length!==1||!financialFundamentalSymbol(q.symbols[0])||
+     Object.keys(q).some(key=>!['action','source','view','symbols','refresh'].includes(key))||
+     q.refresh!==undefined&&typeof q.refresh!=='boolean')throw Error('财务组件请求参数无效')
+  return
+ }
  if(!q||!['search','quotes','history','news','announcements','futures'].includes(q.action)||Object.keys(q).some(k=>!['action','query','symbols','period','adjustment','asset','refresh','source','includeCrypto'].includes(k))||q.source!==undefined&&!['default','backup','kraken','bitfinex','tushare','datapro','doubao','eastmoney','sina','shfe'].includes(q.source)||q.refresh!==undefined&&typeof q.refresh!=='boolean'||q.asset!==undefined&&!['index','stock'].includes(q.asset)||q.query!==undefined&&(typeof q.query!=='string'||q.query.length>100||/[\u0000-\u001f]/.test(q.query)))throw Error('金融组件请求参数无效')
  if(q.action==='futures'||q.source==='shfe'){
   if(q.action!=='futures'||q.source!=='shfe'||Object.keys(q).some(key=>!['action','source','refresh'].includes(key)))throw Error('期货日报请求参数无效')
@@ -82,8 +91,11 @@ export function createPublicFinancialWidgetData(options:{identity:()=>string|nul
   if(!account&&['tushare','datapro','doubao'].includes(q.source))throw Error('请先登录 EWork')
   if(owner!==account){owner=account;cache.clear();pending.clear()}
   const check=()=>{if(options.identity()!==account)throw Error('账户已变化，取消旧行情请求')}
-  const {refresh,...request}=q,key=JSON.stringify(request),previous=cache.get(key)
-  if(!refresh&&previous&&Date.now()-previous.at<(q.action==='search'?300000:60000)){check();return structuredClone(previous.value)}
+  const {refresh,...request}=q
+  const fundamentals=q.action==='fundamentals',dividends=fundamentals&&q.view==='dividends'
+  const key=fundamentals?JSON.stringify(['fundamentals',dividends,q.symbols[0].market,q.symbols[0].code]):JSON.stringify(request)
+  const previous=cache.get(key),ttl=fundamentals?900000:q.action==='search'?300000:60000
+  if(!refresh&&previous&&Date.now()-previous.at<ttl){check();return structuredClone(previous.value)}
   if(pending.has(key)){const value=await pending.get(key)!;check();return structuredClone(value)}
   const work=(async()=>{
    const signal=AbortSignal.timeout(q.source==='datapro'?51000:25000)
@@ -161,7 +173,14 @@ export function createPublicFinancialWidgetData(options:{identity:()=>string|nul
    let result:Row
    const cryptoSearch=q.action==='search'&&q.includeCrypto?findFinancialCryptoSymbol(q.query):undefined
    const cryptoQuote=q.symbols?.[0]?.market==='CRYPTO'
-   if(q.action==='futures')result=await queryShfeFutures(json,check)
+   if(fundamentals){
+    try{result=await readFinancialFundamentals(q.symbols[0],dividends,json)}
+    catch(error){
+     check()
+     if(previous)return {...previous.value,stale:true,error:error instanceof Error?error.message:unavailable().message}
+     throw error
+    }
+   }else if(q.action==='futures')result=await queryShfeFutures(json,check)
    else if(cryptoSearch)result={symbols:[cryptoSearch],source:'Kraken'}
    else if(['tushare','datapro','doubao'].includes(q.source))result=await queryAccountFinancialWidget(q,options.accountSources??{},signal)
    else if(cryptoQuote||['kraken','bitfinex'].includes(q.source)){

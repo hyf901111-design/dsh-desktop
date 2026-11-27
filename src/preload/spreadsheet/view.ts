@@ -1539,7 +1539,11 @@ class SpreadsheetView{
    'builtin-quote':'查看单只证券的报价和走势',
    'builtin-indices':'跟踪多个市场指数',
    'builtin-news':'按关键词筛选市场资讯',
-   'builtin-announcements':'查看证券公告和披露'
+   'builtin-announcements':'查看证券公告和披露',
+   'builtin-disclosure':'查看已披露财务指标',
+   'builtin-performance':'比较各报告期收入与归母净利润',
+   'builtin-cashflow':'比较归母净利润与经营现金流',
+   'builtin-dividends':'查看分红预案与实施记录'
   }
   list.innerHTML=[...groups].map(([group,items])=>'<h3>'+text(group)+'</h3>'+items.map(item=>{
    const detail=presentation[item.id]??'从组件库插入已保存的组件'
