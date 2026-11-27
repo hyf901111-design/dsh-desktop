@@ -248,11 +248,11 @@ void main() {
       float spec = exp(-pow((r - 0.955) / 0.03, 2.0)) * pow(max(0.0, dot(d, vec2(-0.55, 0.83))), 3.0);
       orb = mix(orb, vec3(1.0), clamp(spec * 0.85 * uRim + haze * 0.6, 0.0, 1.0));
       float edge = exp(-pow((1.0 - r) / (0.01 + 1.2 * px), 2.0));
-      orb *= 1.0 - 0.12 * edge;
+      orb *= 1.0 - 0.045 * edge;
     } else {
       float fill = mix(0.21, 0.32, smoothstep(-0.8, 0.9, dot(pc, vec2(-0.46, 0.75))));
       float strandContrast = mix(0.84, 0.36, smoothstep(0.78, 1.0, rho));
-      orb = vec3(fill) + col * strandContrast + ring * key * uRim * 0.40 + haze * vec3(0.58, 0.59, 0.60);
+      orb = vec3(fill) + col * strandContrast + ring * key * uRim * 0.25 + haze * vec3(0.58, 0.59, 0.60);
       orb = grade(clamp(orb, 0.0, 1.0));
     }
     float inside = clamp((1.0 - rho) / px + 0.5, 0.0, 1.0) * appear;
