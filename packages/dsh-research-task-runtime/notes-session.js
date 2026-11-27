@@ -4,17 +4,29 @@ import {capabilityReceiptText} from './client-capabilities.js'
 export const NOTE_SESSION_EVENT = 'workspace-note/edited'
 const NOTE_CREATED_EVENT = 'workspace-note/created'
 export const NOTE_CONVERSATION_EVENT = 'workspace-note/conversation'
-const activeNoteRequests=new WeakMap(),capabilityLeases=new WeakMap()
+const activeNoteRequests=new WeakMap(),capabilityLeases=new WeakMap(),webEvidence=new WeakMap()
+/** Public web evidence for this instruction's remaining native document operations. */
+export function noteWebEvidence(session,requestId,prompt){
+ const value=webEvidence.get(session)?.get(requestId)
+ return value?.prompt===prompt?value.sources:[]
+}
+export function retainNoteWebEvidence(session,requestId,prompt,sources){
+ const requests=webEvidence.get(session)??new Map()
+ requests.set(requestId,{prompt,sources:sources.slice(-8).map(text=>text.slice(0,8000))})
+ webEvidence.set(session,requests)
+}
 export function setNoteConversationRunning(session,requestId,running){
  const active=activeNoteRequests.get(session)||new Set()
  if(running){active.add(requestId);activeNoteRequests.set(session,active)}else active.delete(requestId)
 }
+export function isNoteConversationRunning(session,requestId){return activeNoteRequests.get(session)?.has(requestId)===true}
 /** Host operations may outlive one model HTTP round; cap their running lease. */
 export function setNoteCapabilityRunning(session,requestId,running){
  const leases=capabilityLeases.get(session)||new Map();capabilityLeases.set(session,leases)
  clearTimeout(leases.get(requestId));leases.delete(requestId)
  setNoteConversationRunning(session,requestId,running)
- if(running){const timer=setTimeout(()=>{leases.delete(requestId);setNoteConversationRunning(session,requestId,false);releaseNoteGenerationRoute(session,requestId)},610000);timer.unref?.();leases.set(requestId,timer)}else releaseNoteGenerationRoute(session,requestId)
+ const end=()=>{webEvidence.get(session)?.delete(requestId);releaseNoteGenerationRoute(session,requestId)}
+ if(running){const timer=setTimeout(()=>{leases.delete(requestId);setNoteConversationRunning(session,requestId,false);end()},610000);timer.unref?.();leases.set(requestId,timer)}else end()
 }
 export function noteConversationRows(session){
  const rows=new Map()
@@ -158,7 +170,7 @@ export function registerNoteSessions(ctx, { isTrustedRequest, readJsonBody }) {
         const remaining=input.remainingReply,reply=remaining&&typeof remaining.markdown==='string'&&remaining.markdown.trim()&&remaining.markdown.length<=100000?{kind:'conversation',markdown:remaining.markdown,...remaining.notice==='read-only-incomplete'?{notice:remaining.notice}:{},requiresReply:true}:previous?.result?.kind==='conversation'&&previous.result.requiresReply===true?previous.result:undefined
         const result=documentResult?{...(previous.result??{kind:'conversation',markdown:capabilityReceiptText(receipts)}),capabilityReceipts:receipts,capabilitySummary:capabilityReceiptText(receipts)}:reply?{...reply,capabilityReceipts:receipts,capabilitySummary:capabilityReceiptText(receipts)}:{kind:'conversation',markdown:capabilityReceiptText(receipts),capabilityReceipts:receipts}
         const phase=documentResult?['accepted','discarded'].includes(previous.phase)?previous.phase:'ready':'replied'
-        recordNoteConversation(session,{requestId:input.requestId,phase,result,finishedAt:Date.now()});setNoteCapabilityRunning(session,input.requestId,false)
+        recordNoteConversation(session,{requestId:input.requestId,phase,result:previous.workspaceAttachments?.length?{...result,workspaceAttachments:previous.workspaceAttachments}:result,finishedAt:Date.now()});setNoteCapabilityRunning(session,input.requestId,false)
         return send(200,{ok:true})
       }
       if(input.action==='conversation-load'||input.action==='conversation-state'){

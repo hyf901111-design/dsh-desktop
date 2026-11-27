@@ -53,7 +53,7 @@ it.each([
  ['earlier-open-brace','资料中的计算符号 { 尚未补全\n'+documentedRaw],
  ['invalid-outer-object','计算过程 { example: '+documentedRaw+' }']
 ])('rejects the independently reported source echo: %s',async(_name,markdown)=>{
- const f=fixture(documentedRaw);f.input.markdown=markdown;f.input.prompt='概括资料中的内容，不修改笔记。';await expect(generateNoteSuggestion(f.ctx,f.input)).rejects.toThrow('原需求已保留');expect(f.requests).toHaveLength(2)
+ const f=fixture(documentedRaw);f.input.markdown=markdown;f.input.prompt='概括资料中的内容，不修改笔记。';expect(await generateNoteSuggestion(f.ctx,f.input)).toEqual({kind:'conversation',markdown:'本轮尚未形成可用答复，笔记内容未修改。'});expect(f.requests).toHaveLength(2)
 })
 it.each([
  ['earlier open quote','资料中的引号 " 尚未补全\n'+documentedRaw],
@@ -62,7 +62,7 @@ it.each([
  ['quoted JSON after an open quote','"'+JSON.stringify(documentedRaw)],
  ['escaped object keys','{ example: '+documentedRaw.replace('"kind"','"\\u006bind"')+' }']
 ])('does not let %s conceal a complete source batch',async(_name,markdown)=>{
- const f=fixture(documentedRaw);f.input.markdown=markdown;f.input.prompt='概括资料中的内容，不修改笔记。';await expect(generateNoteSuggestion(f.ctx,f.input)).rejects.toThrow('原需求已保留');expect(f.requests).toHaveLength(2)
+ const f=fixture(documentedRaw);f.input.markdown=markdown;f.input.prompt='概括资料中的内容，不修改笔记。';expect(await generateNoteSuggestion(f.ctx,f.input)).toEqual({kind:'conversation',markdown:'本轮尚未形成可用答复，笔记内容未修改。'});expect(f.requests).toHaveLength(2)
 })
 it('compares every argument and handles literal braces and quotes inside source JSON strings',()=>{
  const value={...documentedRead,calls:[{...documentedRead.calls[0],arguments:{scope:'note',ids:['company}{"quoted-table']}}]},fingerprint=JSON.stringify(value.calls)
