@@ -218,6 +218,70 @@
           "已有会话证明发生应用工具授权失效，客户端未记录触发底层断开的具体事件。"
         ],
         "generatedAt": "2026-11-27T06:11:23.061Z"
+      },
+      "merged": {
+        "mergeCommit": "abc6f54ae0cec8f06c9fe8885fdf2e09f8f84a2a",
+        "verificationCommit": "abc6f54ae0cec8f06c9fe8885fdf2e09f8f84a2a",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/patch-web-frontend-loading.mjs",
+            "verifiedCommit": "abc6f54ae0cec8f06c9fe8885fdf2e09f8f84a2a",
+            "completedAt": "2026-11-27T06:14:07.457Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "abc6f54ae0cec8f06c9fe8885fdf2e09f8f84a2a",
+            "completedAt": "2026-11-27T06:14:07.457Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "test/app-factory-agent.test.js",
+              "test/app-factory-goal-scope.test.js",
+              "test/app-factory-goal-loop.test.js",
+              "test/app-factory-generation-stream.test.js",
+              "test/app-factory-generation-browser.test.ts",
+              "test/browser-page-reader.test.ts",
+              "test/conversation-response-history.test.js",
+              "test/conversation-response-history-browser.test.js",
+              "test/conversation-live-activity.test.js",
+              "test/hosted-quota-notice.test.js",
+              "test/browser-sidebar-entry.test.ts",
+              "test/app-factory-project-directory-browser.test.ts",
+              "test/app-factory-workspace-browser.test.ts",
+              "test/app-factory-editor-menus-browser.test.ts",
+              "test/resident-conversations.test.js",
+              "test/app-factory-conversations.test.ts",
+              "test/app-factory-preview-mark-storage.test.ts",
+              "test/navigation-shortcuts.test.ts",
+              "test/workspace-origin-back-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell npm test -- test/app-factory-agent.test.js test/app-factory-goal-scope.test.js test/app-factory-goal-loop.test.js test/app-factory-generation-stream.test.js test/app-factory-generation-browser.test.ts test/browser-page-reader.test.ts test/conversation-response-history.test.js test/conversation-response-history-browser.test.js test/conversation-live-activity.test.js test/hosted-quota-notice.test.js test/browser-sidebar-entry.test.ts test/app-factory-project-directory-browser.test.ts test/app-factory-workspace-browser.test.ts test/app-factory-editor-menus-browser.test.ts test/resident-conversations.test.js test/app-factory-conversations.test.ts test/app-factory-preview-mark-storage.test.ts test/navigation-shortcuts.test.ts test/workspace-origin-back-browser.test.ts",
+            "verifiedCommit": "abc6f54ae0cec8f06c9fe8885fdf2e09f8f84a2a",
+            "completedAt": "2026-11-27T06:14:07.457Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-11-27T06:14:07.457Z"
       }
     }
   ],
