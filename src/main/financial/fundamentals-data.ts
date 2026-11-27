@@ -40,7 +40,8 @@ export async function readFinancialFundamentals(symbol: Equity, dividends: boole
     reportName: dividends ? 'RPT_SHAREBONUS_DET' : 'RPT_F10_FINANCE_MAINFINADATA',
     columns: (dividends ? dividendColumns : reportColumns).join(','),
     filter: `(SECUCODE="${secucode}")`, pageNumber: '1', pageSize: '24',
-    sortColumns: 'REPORT_DATE', sortTypes: '-1', source: 'WEB', client: 'WEB'
+    sortColumns: dividends ? 'NOTICE_DATE,REPORT_DATE' : 'REPORT_DATE',
+    sortTypes: dividends ? '-1,-1' : '-1', source: 'WEB', client: 'WEB'
   }).toString()
   const payload = row(await json(url))
   const responseRows = row(payload?.result)?.data
@@ -60,22 +61,24 @@ export async function readFinancialFundamentals(symbol: Equity, dividends: boole
   const seen = new Set<string>()
   if (dividends) {
     for (const { periodEnd, value } of actual) {
-      const announcedAt = day(value.PLAN_NOTICE_DATE) ?? day(value.NOTICE_DATE)
+      const notice = day(value.NOTICE_DATE)
+      const announcedAt = day(value.PLAN_NOTICE_DATE) ?? notice
       if (announcedAt && announcedAt > today) continue
+      const lastAnnouncedAt = notice && notice <= today && (!announcedAt || notice >= announcedAt) ? notice : announcedAt
       const status = displayText(value.ASSIGN_PROGRESS, 80)
       const plan = displayText(value.IMPL_PLAN_PROFILE, 500)
       const recordDate = day(value.EQUITY_RECORD_DATE)
       const exDate = day(value.EX_DIVIDEND_DATE)
       const perTenShares = number(value.PRETAX_BONUS_RMB)
       const amountPerShare = perTenShares !== null && perTenShares >= 0 ? perTenShares / 10 : null
-      const key = JSON.stringify([periodEnd, announcedAt, status, plan, recordDate, exDate])
+      const key = JSON.stringify([periodEnd, announcedAt, lastAnnouncedAt, status, plan, recordDate, exDate])
       if (!seen.has(key) && (status || plan || amountPerShare !== null)) {
         seen.add(key)
-        distributions.push({ periodEnd, announcedAt, recordDate, exDate, amountPerShare, status, plan })
+        distributions.push({ periodEnd, announcedAt, lastAnnouncedAt, recordDate, exDate, amountPerShare, status, plan })
       }
     }
-    distributions.sort((a, b) => b.periodEnd.localeCompare(a.periodEnd) ||
-      (b.announcedAt ?? '').localeCompare(a.announcedAt ?? ''))
+    distributions.sort((a, b) => (b.lastAnnouncedAt ?? '').localeCompare(a.lastAnnouncedAt ?? '') ||
+      b.periodEnd.localeCompare(a.periodEnd))
   } else {
     const filings = actual.flatMap(({ periodEnd, value }) => {
       const disclosedAt = day(value.NOTICE_DATE)
@@ -98,7 +101,7 @@ export async function readFinancialFundamentals(symbol: Equity, dividends: boole
     sourceUrl: dividends
       ? `https://data.eastmoney.com/yjfp/detail/${code}.html`
       : `https://emweb.securities.eastmoney.com/NewFinanceAnalysis/Index?code=${market}${code}&type=web`,
-    asOf: dividends ? distributions[0]?.announcedAt ?? undefined : reports[0]?.periodEnd,
+    asOf: dividends ? distributions[0]?.lastAnnouncedAt ?? undefined : reports[0]?.periodEnd,
     fundamentals: { reports, dividends: distributions }
   }
 }

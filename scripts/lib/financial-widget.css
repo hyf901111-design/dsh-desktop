@@ -419,25 +419,20 @@ body .ew-financial-footer .ew-financial-source-details{flex:none;white-space:now
   body :is([data-ework-grid],.en-root) [data-research-node-id] .ew-financial-widget .ew-futures-panel :is(.ew-futures-rank-row,.ew-futures-positions button){height:auto!important;min-height:33px!important;border-radius:0!important;padding:3px 6px!important;color:var(--fw-text)!important}
 }
 
-.ew-fundamental-body{min-width:0;min-height:0;flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:10px 12px}
+.ew-fundamental-body{container-type:inline-size;min-width:0;min-height:0;flex:1;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:12px 14px}
 .ew-fundamental-basis{color:var(--fw-muted);font-size:11px;margin:0;line-height:1.5}
 .ew-fundamental-tools{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
-.ew-fundamental-tools>[role=group]{display:flex;gap:4px}
-.ew-fundamental-tools button{background:transparent;color:var(--fw-muted);border:1px solid transparent;border-radius:4px;padding:3px 7px;cursor:pointer}
+.ew-fundamental-tools>[role=group]{display:flex;flex-wrap:wrap;gap:3px}
+.ew-fundamental-tools button{background:transparent;color:var(--fw-muted);border:1px solid transparent;border-radius:5px;padding:4px 8px;font:inherit;font-size:11px;cursor:pointer}
+.ew-fundamental-tools button:focus-visible,.ew-fundamental-details summary:focus-visible{outline:2px solid var(--fw-accent);outline-offset:2px}
+.ew-fundamental-tools button:disabled{cursor:default}
 .ew-fundamental-tools button[aria-pressed=true]{background:var(--fw-control);color:var(--fw-text);border-color:var(--fw-border)}
-.ew-fundamental-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,130px),1fr));gap:6px;margin:0}
-.ew-fundamental-kpis>div{padding:8px;border:1px solid var(--fw-border);border-radius:4px;min-width:0}
-.ew-fundamental-kpis dt{font-size:11px;color:var(--fw-muted)}
-.ew-fundamental-kpis dd{margin:4px 0 0;font-size:16px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.ew-fundamental-kpis small{margin-inline-start:4px;color:var(--fw-muted);font-size:10px}
-.ew-fundamental-trend{margin:0;flex:none}
-.ew-fundamental-trend svg{display:block;width:100%;height:clamp(68px,16vh,126px)}
-.ew-fundamental-trend figcaption{display:flex;flex-wrap:wrap;justify-content:center;gap:5px 12px;color:var(--fw-muted);font-size:10px}
-.ew-fundamental-trend figcaption span::before{content:'';background:var(--ew-fundamental-legend-color);display:inline-block;width:8px;height:2px;margin-inline-end:5px;vertical-align:middle}
+.ew-fundamental-details{flex:none;min-width:0;border-top:1px solid var(--fw-border)}
+.ew-fundamental-details summary{width:fit-content;margin:6px 0;padding:3px 2px;font-size:11px;color:var(--fw-muted);cursor:pointer}
+.ew-fundamental-details summary:hover{color:var(--fw-text)}
 .ew-fundamental-table-scroll{flex:none;min-width:0;overflow-x:auto}
 .ew-fundamental-table{width:100%;border-collapse:collapse;font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .ew-fundamental-table th,.ew-fundamental-table td{padding:4px 7px;border-bottom:1px solid var(--fw-border);text-align:start}
 .ew-fundamental-table thead{background:var(--fw-heading);color:var(--fw-heading-text,var(--fw-muted))}
 .ew-fundamental-table tbody th{font-weight:500}
 .ew-fundamental-table tbody tr:nth-child(even){background:var(--fw-row)}
-.ew-financial-dividends .ew-fundamental-table td:last-child{min-width:120px;max-width:320px;white-space:normal;overflow-wrap:anywhere}

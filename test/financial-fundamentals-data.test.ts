@@ -49,7 +49,7 @@ it('reuses one filings request across financial cards and validates report ident
 it('keeps dividend proposals and implementation distinct and converts the cash amount to yuan per share', async () => {
   const fetch = vi.fn(async () => reply([
     { SECUCODE: '600519.SH', SECURITY_CODE: '600519', REPORT_DATE: '2024-12-31',
-      PLAN_NOTICE_DATE: '2025-03-30', NOTICE_DATE: '2025-04-24', PRETAX_BONUS_RMB: 15.3,
+      PLAN_NOTICE_DATE: '2025-03-30', NOTICE_DATE: '2025-06-12', PRETAX_BONUS_RMB: 15.3,
       ASSIGN_PROGRESS: '实施方案', IMPL_PLAN_PROFILE: '10派15.3元(含税)', EQUITY_RECORD_DATE: '2025-06-09', EX_DIVIDEND_DATE: '2025-06-10' },
     { SECUCODE: '600519.SH', SECURITY_CODE: '600519', REPORT_DATE: '2025-03-31',
       PLAN_NOTICE_DATE: '2025-05-01', PRETAX_BONUS_RMB: null, ASSIGN_PROGRESS: '预披露', IMPL_PLAN_PROFILE: '预披露方案' },
@@ -58,11 +58,11 @@ it('keeps dividend proposals and implementation distinct and converts the cash a
   const service = createPublicFinancialWidgetData({ identity: () => null, fetch })
   const result = await service.query(request('dividends'))
   expect(result).toMatchObject({
-    source: '东方财富', sourceUrl: 'https://data.eastmoney.com/yjfp/detail/600519.html',
+    source: '东方财富', sourceUrl: 'https://data.eastmoney.com/yjfp/detail/600519.html', asOf: '2025-06-12',
     fundamentals: {
       reports: [], dividends: [
-        { periodEnd: '2025-03-31', announcedAt: '2025-05-01', status: '预披露', recordDate: null, exDate: null, amountPerShare: null },
-        { periodEnd: '2024-12-31', announcedAt: '2025-03-30', status: '实施方案', recordDate: '2025-06-09', exDate: '2025-06-10', amountPerShare: 1.53 }
+        { periodEnd: '2024-12-31', announcedAt: '2025-03-30', lastAnnouncedAt: '2025-06-12', status: '实施方案', recordDate: '2025-06-09', exDate: '2025-06-10', amountPerShare: 1.53 },
+        { periodEnd: '2025-03-31', announcedAt: '2025-05-01', lastAnnouncedAt: '2025-05-01', status: '预披露', recordDate: null, exDate: null, amountPerShare: null }
       ]
     }
   })

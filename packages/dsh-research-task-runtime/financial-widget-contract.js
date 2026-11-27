@@ -181,7 +181,7 @@ export function synchronizeFinancialLinks(artifacts){
 export function financialWidgetDimensions(spec,initial=false){
  if(spec?.widget==='watchlist')return {width:320,height:initial?600:130+36*Math.min(12,Math.max(2,spec.symbols?.length||0))}
  if(spec?.widget==='indices')return {width:980,height:Math.min(600,200+124*Math.max(0,Math.ceil((spec.symbols?.length||6)/6)-1))}
- return ({futures:{width:716,height:420},quote:{width:716,height:600},indices:{width:980,height:200},news:{width:620,height:340},announcements:{width:620,height:340},disclosure:{width:480,height:330},performance:{width:620,height:430},cashflow:{width:620,height:430},dividends:{width:690,height:410}})[spec?.widget]
+ return ({futures:{width:716,height:420},quote:{width:716,height:600},indices:{width:980,height:200},news:{width:620,height:340},announcements:{width:620,height:340},disclosure:{width:480,height:330},performance:{width:620,height:430},cashflow:{width:620,height:430},dividends:{width:550,height:410}})[spec?.widget]
 }
 export function financialIndicators(bars){
  const values=bars.map(b=>b.close),sma=(values,n)=>values.map((v,i)=>i<n-1||values.slice(i-n+1,i+1).some(x=>!Number.isFinite(x))?null:values.slice(i-n+1,i+1).reduce((a,b)=>a+b,0)/n)

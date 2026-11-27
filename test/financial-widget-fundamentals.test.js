@@ -36,7 +36,7 @@ it('uses native search and watchlist links to load, replace, and clear subject-s
       fundamentals: {
         reports: query.view === 'dividends' || query.view === 'cashflow' && query.symbols[0].code === second.code ? [] : [report(latest, query.symbols[0].code === first.code ? 12e8 : 98e8), report('2026-03-31', 8e8), report(annual, 22e8), report('2024-12-31', 18e8)],
         dividends: query.view === 'dividends' ? [
-          { periodEnd: latest, announcedAt: '2026-08-20', recordDate: null, exDate: null, amountPerShare: null, status: '预案', plan: '10派2元' },
+          { periodEnd: latest, announcedAt: '2026-08-20', lastAnnouncedAt: '2026-09-05', recordDate: null, exDate: null, amountPerShare: null, status: '预案', plan: '10派2元' },
           { periodEnd: annual, announcedAt: '2026-04-25', recordDate: '2026-06-05', exDate: '2026-06-06', amountPerShare: 0.4, status: '实施', plan: '10派4元' }
         ] : []
       }
@@ -70,8 +70,8 @@ it('uses native search and watchlist links to load, replace, and clear subject-s
   expect(card(performance).textContent).toContain('累计')
   const sourceLabel = () => card(performance).querySelector('.ew-financial-provenance').title
   expect(sourceLabel()).toContain('报告期 ' + latest)
-  const chartCommands = () => card(performance).querySelector('[data-financial-fundamental-chart] path').getAttribute('d').match(/[ML]/g)
-  expect(chartCommands()).toEqual(['M', 'M', 'M', 'L'])
+  const chartPeriods = () => [...card(performance).querySelectorAll('[data-financial-design=earnings] .ew-fe-periods time')].map(time => time.dateTime).sort()
+  expect(chartPeriods()).toContain(latest)
   expect(requests()).toContainEqual({ action: 'fundamentals', symbols: [first], view: 'performance', source: 'eastmoney', refresh: false })
   const count = requests().length
   await f.event('click', [...card(performance).querySelectorAll('button')].find(button => button.textContent === '年报'))
@@ -79,7 +79,8 @@ it('uses native search and watchlist links to load, replace, and clear subject-s
   expect(card(performance).querySelector('tbody').textContent).not.toContain(latest)
   expect(sourceLabel()).toContain('报告期 ' + annual)
   expect(sourceLabel()).not.toContain(latest)
-  expect(chartCommands()).toEqual(['M', 'L'])
+  expect(chartPeriods()).toEqual(['2024-12-31', annual])
+  expect(card(performance).querySelector('.ew-fundamental-details').open).toBe(false)
   expect(requests()).toHaveLength(count)
 
   const drag = async (from, to = null) => {
@@ -93,6 +94,7 @@ it('uses native search and watchlist links to load, replace, and clear subject-s
   expect(f.host.querySelector(`[data-financial-link="${disclosure.id}"][data-connection-source="${watch.id}"] path`)?.getAttribute('d')).toMatch(/^M /)
   await vi.waitFor(() => expect(card(dividends).textContent).toContain('10派4元'))
   expect(card(dividends).textContent).toContain('10派2元')
+  expect(card(dividends).querySelector('.ew-financial-provenance').title).toContain('最新公告日 2026-09-05')
   expect(card(disclosure).textContent).toContain('东方财富')
   await f.event('click', f.host.querySelector('[data-stock-code="000858"]'))
   await vi.waitFor(() => expect(card(disclosure).textContent).toContain('98.00'))
