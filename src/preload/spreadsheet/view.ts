@@ -43,6 +43,8 @@ const button=(action:string,copy:string,options:{glyph?:string;label?:string;val
 }
 const numeric=(s:string)=>/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(s)&&Number.isFinite(Number(s))?Number(s):s
 
+type OpenSheet = { owner: string; workbookId: string; sheetId: string }
+
 class SpreadsheetView{
  private record:WorkbookRecord={revision:0,workbook:null}
  private owner?:string
@@ -111,7 +113,7 @@ class SpreadsheetView{
  private readonly root:HTMLElement
  private readonly doc:Document
  private readonly win:Window
- constructor(private host:HTMLElement,private sessionId:string,private bridge:Bridge,private sharedReadOnly=false){
+ constructor(private host:HTMLElement,private sessionId:string,private bridge:Bridge,private sharedReadOnly=false,private initialSheet?:OpenSheet){
   this.doc=host.ownerDocument;this.win=this.doc.defaultView!
   this.root=this.doc.createElement('div');this.root.className='ew-sheet';host.append(this.root)
   for(const [key,value] of enterpriseChartColors)this.root.style.setProperty('--sheet-efund-'+key,value)
@@ -224,6 +226,10 @@ class SpreadsheetView{
  private get componentPanels(){return this.components.querySelector<HTMLElement>('.ew-sheet-component-panels')!}
  private get componentDivider(){return this.root.querySelector<HTMLElement>('.ew-sheet-component-divider')!}
  private current(){return this.engine?.model.getActiveSheet()}
+ get openSheet():OpenSheet|undefined{
+  const workbook=this.record.workbook
+  if(this.owner&&workbook&&this.selection)return {owner:this.owner,workbookId:workbook.id,sheetId:this.selection.sheetId}
+ }
  private selected(){return this.current()?.getActiveRange()??this.current()?.getRange('A1')}
  private nativeCell(){return this.current()?.getRange(this.active)}
  private request(method:string,fields:Record<string,unknown>={}){return this.bridge.request(method,{sessionId:this.sessionId,owner:this.owner,generation:this.generation,...fields})}
@@ -349,7 +355,10 @@ class SpreadsheetView{
     if(this.disposed)return
     this.owner=state.owner;this.generation=state.generation;this.canEdit=state.editable;this.recent=state.recent;this.ready=true
     if(this.host.isConnected&&!this.sharedReadOnly)this.doc.body.dataset.eworkSpreadsheetSession=this.sessionId
-    await this.install(state.record)
+    const initial=this.initialSheet
+    const position=initial&&initial.owner===this.owner&&initial.workbookId===state.record.workbook?.id
+     ? {sheetId:initial.sheetId,range:'A1'} : undefined
+    await this.install(state.record,position)
     return
    }catch(error){
     if(this.disposed)return
@@ -2415,6 +2424,7 @@ class SpreadsheetView{
 
 export function mountSpreadsheet(doc:Document,bridge:Bridge){
  let view:SpreadsheetView|undefined,anchor:HTMLElement|undefined,sessionId:string|undefined,queued=false,disposed=false
+ const openSheets=new Map<string,OpenSheet>()
  const style=doc.createElement('style');style.id='ework-spreadsheet-style';style.textContent=css+workspaceEmptyCss;doc.head.append(style)
  mountWorkspaceWelcomeStyles(doc)
  const scan=()=>{
@@ -2422,8 +2432,10 @@ export function mountSpreadsheet(doc:Document,bridge:Bridge){
   const next=!doc.body.dataset.workspaceSurface?doc.querySelector<HTMLElement>('[data-odyssey-page=spreadsheet] [data-ework-spreadsheet-view]')??undefined:undefined
   const nextSession=next?.dataset.eworkSpreadsheetView
   if(next===anchor&&sessionId===nextSession){view?.syncHeader();return}
+  const openSheet=view?.openSheet
+  if(sessionId&&openSheet)openSheets.set(sessionId,openSheet)
   view?.dispose();anchor=next;sessionId=nextSession
-  view=next&&sessionId?new SpreadsheetView(next,sessionId,bridge):undefined
+  view=next&&sessionId?new SpreadsheetView(next,sessionId,bridge,false,openSheets.get(sessionId)):undefined
   if(view)doc.body.dataset.eworkSpreadsheetMode='true';else delete doc.body.dataset.eworkSpreadsheetMode
  }
  const schedule=()=>{if(!queued){queued=true;queueMicrotask(scan)}}
@@ -2432,7 +2444,7 @@ export function mountSpreadsheet(doc:Document,bridge:Bridge){
  const off=[
   bridge.subscribe('changed',value=>{if(view?.belongs(value))void view.external(value.record,value.position)}),
   bridge.subscribe('flush',value=>{const current=view;if(!current?.belongs(value))return;void current.flush(true,true).then(()=>bridge.flushResult({...value,ok:true}),()=>bridge.flushResult({...value,ok:false})).catch(()=>{})}),
-  bridge.subscribe('identity',()=>{view?.dispose();view=undefined;anchor=undefined;schedule()})
+  bridge.subscribe('identity',()=>{openSheets.clear();view?.dispose();view=undefined;anchor=undefined;schedule()})
  ]
  scan()
  return {admit:(id:string,prompt:string,references:unknown,useWorkbook?:boolean)=>{
