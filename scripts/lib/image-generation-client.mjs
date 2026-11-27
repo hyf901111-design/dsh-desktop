@@ -74,8 +74,20 @@ function ImageGenerationCards({calls,loadImage,t}){
   return jsxs(react_jsx_runtime.Fragment,{children:[jsx(GeneratedConversationImage,{image,loadImage,t}),caption&&jsx('figcaption',{children:caption})]})
  }
  const labels=en?{running:'Creating your image',completed:'Image ready',cancelled:'Image generation cancelled',failed:'Image generation failed',interrupted:'Image generation interrupted'}:{running:'正在生成图片',completed:'图片已生成',cancelled:'已取消生成',failed:'图片生成失败',interrupted:'图片生成已中断'}
+ const quotaFailures={
+  '本 5 小时可用额度不足':'5-hour quota is too low for this request.',
+  '本周可用额度不足':'Weekly quota is too low for this request.',
+  '月度总池可用量不足':'Monthly shared quota is too low for this request.'
+ }
+ function statusLabel(call){
+  if(call.state==='failed'&&call.error){
+   const message=call.error.replace(/^Error:\s*/,'').replace(/ 请求编号 [a-z\d_-]+$/i,'').trim()
+   if(Object.hasOwn(quotaFailures,message))return en?quotaFailures[message]:message
+  }
+  return labels[call.state]
+ }
  return jsx('div',{className:'odyssey-image-generations',children:calls.map(call=>jsx('figure',{className:'odyssey-image-generation','data-state':call.state,'data-image-call-id':call.id,style:{'--image-ratio':call.ratio},'aria-label':labels[call.state],children:
-  call.state==='completed'?completed(call):jsxs('div',{className:'odyssey-image-generation-stage','aria-busy':call.state==='running',children:[call.state==='running'&&jsx('canvas',{'data-odyssey-image-flow':'','aria-hidden':true}),jsxs('div',{className:'odyssey-image-generation-status',role:'status','aria-live':'polite',children:[jsx('svg',{viewBox:'0 0 24 24',fill:'currentColor','aria-hidden':true,children:jsx('path',{d:'M12 2C13.4 8.3 15.7 10.6 22 12C15.7 13.4 13.4 15.7 12 22C10.6 15.7 8.3 13.4 2 12C8.3 10.6 10.6 8.3 12 2Z'})}),labels[call.state]]})]})
+  call.state==='completed'?completed(call):jsxs('div',{className:'odyssey-image-generation-stage','aria-busy':call.state==='running',children:[call.state==='running'&&jsx('canvas',{'data-odyssey-image-flow':'','aria-hidden':true}),jsxs('div',{className:'odyssey-image-generation-status',role:'status','aria-live':'polite',children:[jsx('svg',{viewBox:'0 0 24 24',fill:'currentColor','aria-hidden':true,children:jsx('path',{d:'M12 2C13.4 8.3 15.7 10.6 22 12C15.7 13.4 13.4 15.7 12 22C10.6 15.7 8.3 13.4 2 12C8.3 10.6 10.6 8.3 12 2Z'})}),statusLabel(call)]})]})
  },call.id))})
 }
 

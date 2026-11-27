@@ -47,6 +47,16 @@ it('omits redundant captions and renders the live field plus solid breathing sta
  await react.act(()=>root.render(jsx.jsx(ImageGenerationOutputs,{nodes:[{kind:'tool-call',data:{root:{...done,isError:true}}}],running:false,t:v=>v})))
  expect(host.querySelector('canvas')).toBeNull()
 })
+it.each([
+ ['zh','本 5 小时可用额度不足','本 5 小时可用额度不足'],
+ ['en','本周可用额度不足','Weekly quota is too low for this request.'],
+ ['zh','月度总池可用量不足','月度总池可用量不足'],
+ ['zh','upstream error at /private/test-account/config','图片生成失败'],
+])('explains recognized image quota failures in %s and keeps other errors private',async(locale,error,message)=>{
+ document.documentElement.dataset.odysseyLocale=locale
+ await render({...done,isError:true,content:[{type:'text',text:'Error: '+error+' 请求编号 fixture-123'}]})
+ expect(host.querySelector('[role=status]').textContent).toBe(message)
+})
 it('keeps image context-menu anchors out of page flow so opening a menu cannot add a viewport scrollbar',async()=>{
  await render(done)
  const inFlowExtras=()=>[...document.body.children].filter(el=>el!==host&&el.getAttribute('role')!=='menu'&&!['fixed','absolute'].includes(window.getComputedStyle(el).position))
