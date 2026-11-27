@@ -28,7 +28,7 @@ const policy = [
   "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
-  "font-src 'self' data:",
+  "font-src 'self' data: blob:",
   "media-src 'self' blob: data:",
   "connect-src 'self' blob: data:",
   "worker-src 'self' blob:",

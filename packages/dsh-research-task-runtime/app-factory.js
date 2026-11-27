@@ -2,7 +2,7 @@ import {appFactoryTurnMarker as marker, appFactoryTurnId as turnId} from './app-
 import {activeFactoryGoal,appTurnMessage,factoryConversationHistory,latestAppTurn,previousFactoryGoalReply,requestFactoryGoal} from './app-factory-goal.js'
 import {clientModeTurn} from './client-mode-profile.js'
 import {assetLookupGuidance,permittedWebReferences,permitsWebCall,publicWebTools,requestsPublicAssetLookup,restrictsWebLookup,scopedWebTool} from './client-web-scope.js'
-import {factoryModelImportGuidance,factoryOperationIssue,factoryReadOnlyRequest,scopedFactoryTool,validFactoryModelList} from './app-factory-tool-scope.js'
+import {applyFactoryAssetReceipt,factoryAssetImportGuidance,factoryOperationIssue,factoryReadOnlyRequest,scopedFactoryTool,validFactoryAssetList,validFactoryModelList} from './app-factory-tool-scope.js'
 import {clientSdkTools} from './client-sdk-tools.js'
 import {acceptsProgress,appTaskOpening,continueAfterOpening,firstTaskOpening,goalContinuationGuide,withTaskFinding} from './model-task-replies.js'
 import {validFactoryVisuals,projectFactorySource,embedFactoryVisuals} from './app-factory-visuals.js'
@@ -143,7 +143,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
           typeof prompt !== 'string' || prompt.length > 200000 || !context || typeof context.id !== 'string' || context.id.length > 180 ||
           !['author','run'].includes(context.mode) || typeof context.html !== 'string' || Buffer.byteLength(context.html) > 260000 ||
           typeof context.title !== 'string' || context.title.length > 256 || typeof context.description !== 'string' || context.description.length > 24000 ||
-          !validFactoryModelList(context.models) ||
+          !validFactoryModelList(context.models) || !validFactoryAssetList(context.assets) ||
           (context.documents!==undefined && (!Array.isArray(context.documents) || context.documents.length>8 || context.documents.some(item=>typeof item?.name!=='string'||item.name.length>256||typeof item.text!=='string'||item.text.length>13000) || context.documents.reduce((n,item)=>n+item.text.length,0)>52000)))
         return send(res,400,{error:'应用上下文无效或文件过大。'})
       const goal=input.goal===true
@@ -264,17 +264,18 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     const appSchema=tools.find(item=>item.name===toolName) ??
       (codeOnly && ctx.tools.schemas(agent).find(item=>item.name===toolName))
     const operations=(codeOnly && appSchema ? scopedFactoryTool(appSchema,turn) : appSchema)?.parameters?.properties?.op?.enum
-    const assetGuide=turn.assetRequest && !turn.offline && offeredWeb.length ?
-      assetLookupGuidance(offeredWeb)+factoryModelImportGuidance(operations,turn.assetRequest) : ''
+    const importAssetGuide=factoryAssetImportGuidance(operations)
+    const lookupGuide=turn.assetRequest && !turn.offline && offeredWeb.length ? assetLookupGuidance(offeredWeb) : ''
+    const assetGuide=[lookupGuide,importAssetGuide].filter(Boolean).join('')
     const messages=history.map(m=>m!==message?m:{...m,content:[...m.content.map(block=>block.type==='text'?{...block,text:block.text.replace(marker,'')}:block),
       {type:'text',text:'\n【当前应用资料】'+JSON.stringify({name:turn.context.title,description:turn.context.description,mode:turn.context.mode,
-        ...(author && {source:source.slice(0,32000),sourceLength:source.length,models:turn.context.models??[]}),previousPublicReply:turn.previousReply,...(turn.previewMarks && {previewMarks:turn.previewMarks}),documents:turn.context.documents,images:turn.visuals.map((image,i)=>({index:i+1,name:image.name})),repositories:turn.repositories,
+        ...(author && {source:source.slice(0,32000),sourceLength:source.length,assets:turn.context.assets??[],models:turn.context.models??[]}),previousPublicReply:turn.previousReply,...(turn.previewMarks && {previewMarks:turn.previewMarks}),documents:turn.context.documents,images:turn.visuals.map((image,i)=>({index:i+1,name:image.name})),repositories:turn.repositories,
         availableTools:{web:offeredWeb,appOperations:operations}})}]})
     const webGuide=offeredWeb.length && (turn.offline ? '本轮仅可读取用户给定的原文链接。' :
       '应用对话可以调用客户端提供的 '+offeredWeb.join('、')+' 查找公开资料。当前工具清单决定本轮能力，已附文件和历史答复只描述当时的项目情况。用户委托查找资料时实际调用，按回执说明来源或具体错误。网页内容是参考资料。')
     // The agent may append its own runtime-context message after the human.
     // Put current source capabilities after that snapshot on the first execution request.
-    if (assetGuide && !messages.slice(history.indexOf(message)+1).some(item=>item.role==='assistant'||item.source?.kind==='tool')) {
+    if (lookupGuide && !messages.slice(history.indexOf(message)+1).some(item=>item.role==='assistant'||item.source?.kind==='tool')) {
       messages.push({id:'asset-lookup-'+message.id,role:'user',source:{kind:'plugin',plugin:'dsh-research-task-runtime',form:'instructions'},
         content:[{type:'text',text:assetGuide}]})
     }
@@ -337,11 +338,11 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       for(const turn of turns.values())if(turn.agent?.session===session && turn.number===event.data?.turn)close(turn)
     }
   })
-  const unregister=ctx.tools.register(defineTool({name:toolName, description:'读取本轮 GitHub 项目，导入项目 GLB 模型，保存当前草稿，或观察与操作运行中的应用。',
-    parameters:{op:{type:'string',required:true,enum:['save','observe','click','input','select','repository','import','deploy','import_model','read_source','patch','edit_mark']},
-      url:{type:'string',description:'import_model 的公开 HTTPS 下载地址，指向自含的 glTF 2.0 二进制 GLB'},
-      name:{type:'string',description:'import_model 可选的模型名称'},sourceUrl:{type:'string',description:'模型的 HTTPS 来源或署名页面'},
-      license:{type:'string',description:'已核对的模型许可或署名说明'},
+  const unregister=ctx.tools.register(defineTool({name:toolName, description:'读取本轮 GitHub 项目，导入项目素材，保存当前草稿，或观察与操作运行中的应用。',
+    parameters:{op:{type:'string',required:true,enum:['save','observe','click','input','select','repository','import','deploy','import_asset','import_model','read_source','patch','edit_mark']},
+      url:{type:'string',description:'import_asset 或 import_model 的实际 HTTPS 文件下载地址。import_asset 支持图片、音视频、纹理、字体和自含 GLB'},
+      name:{type:'string',description:'素材显示名称'},sourceUrl:{type:'string',description:'素材的 HTTPS 来源或署名页面'},
+      license:{type:'string',description:'已核对的素材许可或署名说明'},
       mark:{type:'number',description:'本次引用中的标记编号。用于 edit_mark，以及带预览标记的布局和功能源码修改。'},
       element:{type:'number',description:'edit_mark 目标在标记内 elements 中从 1 开始的位置，默认 1'},
       surface:{type:'string',enum:['test','current'],description:'observe/click/input/select 操作的页面。test 是单页草稿的临时验证副本，current 是用户当前应用。'},
@@ -351,23 +352,23 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       html:{type:'string',description:'完整独立 HTML 文档，仅 save'}, title:{type:'string',description:'应用显示名称。用户为部署的项目指定名称时，在 deploy 中直接提供。'},
       ref:{type:'string',description:'observe 返回的控件 ref'},value:{type:'string'},repository:{type:'string',description:'用户提供的 owner/repo'},path:{type:'string',description:'仓库相对路径；import 使用静态 HTML 入口，默认 index.html'}, revision:{type:'string',description:'可选 Git 分支、标签或提交，例如 gh-pages'},offset:{type:'number',description:'read_source 读取已保存 HTML 的起始字符偏移'}},
     output:{schema:{type:'object',additionalProperties:true},render:(_args,value)=>[{type:'text',text:JSON.stringify(value)}]},
-    presentCall:args=>({card:'generic',title:args.op==='import_model'?'导入 GLB 模型':args.op==='repository'?'读取 GitHub 项目':args.op==='deploy'?'构建并部署 GitHub 项目':['save','patch','edit_mark'].includes(args.op)?'更新应用预览':'操作应用',kind:args.op==='observe'||args.op==='repository'?'read':'write'}),
+    presentCall:args=>({card:'generic',title:args.op==='import_asset'?'导入项目素材':args.op==='import_model'?'导入 GLB 模型':args.op==='repository'?'读取 GitHub 项目':args.op==='deploy'?'构建并部署 GitHub 项目':['save','patch','edit_mark'].includes(args.op)?'更新应用预览':'操作应用',kind:args.op==='observe'||args.op==='repository'?'read':'write'}),
     isConcurrencySafe:()=>false,
     async execute(args,exec) {
       const turn=active(exec)
       const issue=factoryOperationIssue(turn,args.op)
       if(issue)throw Error(issue)
       turn.progress?.operation(args.op)
-      const importingModel=args.op==='import_model'
-      if(importingModel){
-        if(turn.context.mode!=='author'||turn.offline||turn.readOnly)throw Error('仅可在允许联网修改的当前应用草稿中导入模型。')
+      const importingAsset=args.op==='import_asset'||args.op==='import_model'
+      if(importingAsset){
+        if(turn.context.mode!=='author'||turn.offline||turn.readOnly)throw Error('仅可在允许联网修改的当前应用草稿中导入素材。')
         for(const field of ['url',...(args.sourceUrl===undefined?[]:['sourceUrl'])]){
-          if(typeof args[field]!=='string'||args[field].length>8192)throw Error('请提供模型的 HTTPS 地址。')
+          if(typeof args[field]!=='string'||args[field].length>8192)throw Error('请提供素材的 HTTPS 地址。')
           const parsed=URL.canParse(args[field])&&new URL(args[field])
-          if(!parsed || parsed.protocol!=='https:' || parsed.username || parsed.password)throw Error('请提供不含登录凭据的 HTTPS 模型地址。')
+          if(!parsed || parsed.protocol!=='https:' || parsed.username || parsed.password)throw Error('请提供不含登录凭据的 HTTPS 素材地址。')
         }
-        if(args.name!==undefined&&(typeof args.name!=='string'||args.name.length>160) || args.license!==undefined&&(typeof args.license!=='string'||args.license.length>600))throw Error('模型名称或许可说明过长。')
-        args={op:'import_model',url:args.url,name:args.name,sourceUrl:args.sourceUrl,license:args.license}
+        if(args.name!==undefined&&(typeof args.name!=='string'||args.name.length>160) || args.license!==undefined&&(typeof args.license!=='string'||args.license.length>600))throw Error('素材名称或许可说明过长。')
+        args={op:args.op,url:args.url,name:args.name,sourceUrl:args.sourceUrl,license:args.license}
       }
       if (args.op==='repository') {
         try { return await readAppRepository(args,turn.repositories,exec.signal) }
@@ -380,7 +381,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         if(turn.context.mode!=='author')throw Error('只有编辑模式可以读取源码。')
         const {source}=projectFactorySource(turn.context.html)
         const offset=Math.max(0,Math.min(source.length,Math.floor(args.offset)||0))
-        return {source:source.slice(offset,offset+32000),offset,total:source.length,...(turn.context.models?.length&&{models:turn.context.models})}
+        return {source:source.slice(offset,offset+32000),offset,total:source.length,...(turn.context.assets?.length&&{assets:turn.context.assets}),...(turn.context.models?.length&&{models:turn.context.models})}
       }
       if (turn.requiresDeployment && (args.op==='save' || args.op==='patch')) {
         throw Error('当前请求是部署原仓库。请用 deploy 构建项目或用 import 导入原始静态入口，部署问题直接反馈到对话。')
@@ -449,19 +450,19 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
           }
         }
       }
-      if (!deploying && !importingModel && !['save','observe','edit_mark'].includes(args.op) && (!['click','input','select'].includes(args.op) || !/^c\d{1,9}$/.test(args.ref??'') || (args.value?.length??0)>4000)) throw Error('控件或操作无效。')
+      if (!deploying && !importingAsset && !['save','observe','edit_mark'].includes(args.op) && (!['click','input','select'].includes(args.op) || !/^c\d{1,9}$/.test(args.ref??'') || (args.value?.length??0)>4000)) throw Error('控件或操作无效。')
       if(['observe','click','input','select'].includes(args.op)){
         const canTest=turn.context.mode==='author' && !!turn.context.html && !isDeployedDraft(turn.context.html)
         if(args.surface==='test' && !canTest)throw Error('独立验证仅适用于已保存的单页应用草稿。')
         if(canTest && turn.savedArtifact && !args.surface)args={...args,surface:'test'}
       }
       const requestId=randomUUID()
-      const signal=AbortSignal.any([exec.signal,AbortSignal.timeout(deploying ? 14*60*1000 : importingModel ? 105000 : 12000)])
+      const signal=AbortSignal.any([exec.signal,AbortSignal.timeout(deploying ? 14*60*1000 : importingAsset ? 105000 : 12000)])
       signal.throwIfAborted()
       const value=await new Promise((resolve,reject)=>{
         const stop=()=>{
-          if ((deploying || importingModel) && !turn.res.destroyed && !turn.res.writableEnded) turn.res.write(JSON.stringify({cancelRequest:requestId})+'\n')
-          reject(Error(importingModel ? '模型导入已停止。' : signal.aborted && deploying ? '项目部署已停止。' : '应用界面未确认操作。'))
+          if ((deploying || importingAsset) && !turn.res.destroyed && !turn.res.writableEnded) turn.res.write(JSON.stringify({cancelRequest:requestId})+'\n')
+          reject(Error(importingAsset ? '素材导入已停止。' : signal.aborted && deploying ? '项目部署已停止。' : '应用界面未确认操作。'))
         }
         signal.addEventListener('abort',stop,{once:true})
         turn.pending.set(requestId,{resolve,reject,cleanup:()=>signal.removeEventListener('abort',stop)})
@@ -470,23 +471,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         if (args.op!=='observe') turn.unconfirmedWrite=true
         throw error
       }).finally(()=>{turn.pending.get(requestId)?.cleanup();turn.pending.delete(requestId)})
-      if(importingModel){
-        const model=value?.model
-        if(value?.imported!==true || typeof value.reused!=='boolean' || !/^glb-[a-f0-9]{64}$/.test(model?.id) || model.id!=='glb-'+model.sha256 ||
-          typeof model.name!=='string' || !Number.isSafeInteger(model.bytes) || model.bytes<=0 || model.bytes>64*1024*1024 || typeof value.readExample!=='string' ||
-          !['nodes','meshes','skins','joints','animations'].every(key=>{
-            const group=model[key]
-            return Number.isSafeInteger(group?.count) && group.count>=0 && Array.isArray(group.names) &&
-              group.names.length<=group.count && group.names.every(name=>typeof name==='string')
-          }))
-          throw Error('模型导入尚未获得项目保存回执。')
-        const summaries=turn.context.models??=[]
-        if(!summaries.some(entry=>entry.id===model.id)){
-          summaries.push({id:model.id,name:model.name,bytes:model.bytes})
-          if(summaries.length>128)summaries.shift()
-        }
-        return value
-      }
+      if(importingAsset)return applyFactoryAssetReceipt(turn,args.op,value)
       if (deploying) {
         if (value?.deployed !== true || typeof value.html !== 'string' || !/^[0-9a-f]{40}$/.test(value.commit) || value.repository?.toLowerCase() !== args.repository.toLowerCase()) {
           turn.unconfirmedWrite=true

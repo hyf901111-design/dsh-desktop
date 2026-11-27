@@ -58,19 +58,25 @@ export function installPreviewControls(nonce: string, installMarks?:typeof insta
   // parent focused. Remove the bootstrap before app markup can read its nonce.
   document.currentScript?.remove()
   const post = parent.postMessage.bind(parent)
-  const readModel=(id:string):Promise<ArrayBuffer>=>new Promise((resolve,reject)=>{
-    if(typeof id!=='string'||!/^glb-[a-f0-9]{64}$/.test(id)){reject(Error('无效的项目模型。'));return}
+  const read=(id:string,modelOnly:boolean):Promise<{bytes:ArrayBuffer;mimeType:string;name?:string}>=>new Promise((resolve,reject)=>{
+    const valid=modelOnly?/^glb-[a-f0-9]{64}$/:/^(?:asset|glb)-[a-f0-9]{64}$/
+    if(typeof id!=='string'||!valid.test(id)){reject(Error('无效的项目素材。'));return}
     const {port1,port2}=new MessageChannel()
-    const timeout=setTimeout(()=>{port1.close();reject(Error('项目模型读取超时。'))},30000)
+    const timeout=setTimeout(()=>{port1.close();reject(Error('项目素材读取超时。'))},30000)
     port1.onmessage=event=>{
       clearTimeout(timeout)
       port1.close()
-      if(event.data?.bytes instanceof ArrayBuffer)resolve(event.data.bytes)
-      else reject(Error(typeof event.data?.error==='string'?event.data.error:'项目模型无法读取。'))
+      if(event.data?.bytes instanceof ArrayBuffer)resolve(event.data)
+      else reject(Error(typeof event.data?.error==='string'?event.data.error:'项目素材无法读取。'))
     }
-    post({channel:'odyssey:app-model-read',nonce,id},'*',[port2])
+    post({channel:'odyssey:app-asset-read',nonce,id},'*',[port2])
   })
-  Object.defineProperty(window,'odysseyApp',{value:Object.freeze({assets:Object.freeze({readModel})})})
+  const readModel=async(id:string)=>(await read(id,true)).bytes
+  const readAsset=async(id:string)=>{
+    const {bytes,mimeType,name}=await read(id,false)
+    return name ? new File([bytes],name,{type:mimeType}) : new Blob([bytes],{type:mimeType})
+  }
+  Object.defineProperty(window,'odysseyApp',{value:Object.freeze({assets:Object.freeze({readAsset,readModel})})})
   if(!nonce) {
     // A bundle may fetch its own HTML. Bind the private pointer channel in memory,
     // before authored listeners run, without embedding its token in a readable resource.

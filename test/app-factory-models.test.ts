@@ -6,7 +6,7 @@ import {mkdtempSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {expect,it,vi} from 'vitest'
-import {downloadFactoryModel,inspectFactoryGlb} from '../src/main/app-factory-models'
+import {downloadFactoryAsset,downloadFactoryModel,inspectFactoryGlb} from '../src/main/app-factory-models'
 import {FactoryProjectStore,registerFactoryProjects} from '../src/main/app-factory-projects'
 
 function glb(change:(data:any)=>void=()=>{}) {
@@ -59,6 +59,8 @@ it('imports a standalone bundle of 44 animation clips and reports zero meshes an
   const binary=bytes.length-36
   bytes.fill(0,binary);bytes.writeFloatLE(1,binary+4);bytes.writeFloatLE(2,binary+20)
   const {model}=await downloadFactoryModel(args,new AbortController().signal,async()=>new Response(new Uint8Array(bytes)))
+  const generic=await downloadFactoryAsset(args,new AbortController().signal,async()=>new Response(new Uint8Array(bytes)))
+  expect(generic.asset).toEqual(model);expect(model.mimeType).toBe('model/gltf-binary')
   expect(model).toMatchObject({nodes:{count:2,names:['Armature','RightHand']},meshes:{count:0,names:[]},skins:{count:0,names:[]},animations:{count:44,names:clips}})
 })
 it('keeps identical bytes once per project, binds immutable releases, reopens offline and removes only the matching project',async()=>{
@@ -82,7 +84,13 @@ it('keeps identical bytes once per project, binds immutable releases, reopens of
     expect(()=>store.request('readModel',owner,b,{id:asset.model.id})).toThrow()
     expect(()=>store.request('readModel','wrong',a,{id:asset.model.id})).toThrow()
     expect(()=>store.request('readModel',owner,a,{id:asset.model.id,releaseId:old})).toThrow()
-    save(a,1,current);store.close();store=new FactoryProjectStore(dir)
+    save(a,1,current);store.close()
+    const legacy=new DatabaseSync(join(dir,'projects.sqlite'))
+    legacy.exec("UPDATE project_models SET metadata=json_remove(metadata,'$.mimeType'); UPDATE versions SET payload=json_remove(payload,'$.assetIds')")
+    legacy.close();store=new FactoryProjectStore(dir)
+    const legacyAsset=store.request('readAsset',owner,a,{id:asset.model.id,releaseId:current}) as {bytes:Uint8Array;mimeType:string}
+    expect(legacyAsset.mimeType).toBe('model/gltf-binary');expect(Buffer.from(legacyAsset.bytes)).toEqual(bytes)
+    expect(store.putAsset(owner,a,{asset:asset.model,bytes}).reused).toBe(true)
     for(const request of [{id:asset.model.id},{id:asset.model.id,releaseId:current}])expect(Buffer.from(store.request('readModel',owner,a,request) as Uint8Array)).toEqual(bytes)
     store.putModel(owner,b,asset);store.request('remove',owner,a,2)
     expect(()=>store.request('readModel',owner,a,{id:asset.model.id})).toThrow()

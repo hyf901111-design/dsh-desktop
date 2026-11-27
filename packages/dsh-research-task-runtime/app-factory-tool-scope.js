@@ -1,15 +1,47 @@
 import {authoredInstruction} from './client-web-scope.js'
 
-const remoteOperations = new Set(['repository','import','deploy','import_model'])
+const remoteOperations = new Set(['repository','import','deploy','import_asset','import_model'])
 const readOperations = new Set(['observe','read_source','repository'])
 const runOperations = new Set(['observe','click','input','select','repository'])
-const modelParameters = new Set(['url','name','sourceUrl','license'])
+const assetParameters = new Set(['url','name','sourceUrl','license'])
 
+const mediaType=/^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/u
+const modelId=/^glb-[0-9a-f]{64}$/u
+const assetId=/^(?:asset|glb)-[0-9a-f]{64}$/u
+function validSummary(value,idPattern) {
+  return value && typeof value.id==='string' && idPattern.test(value.id) && typeof value.name==='string' &&
+    value.name.trim().length>0 && value.name.length<=160 && Number.isSafeInteger(value.bytes) && value.bytes>0 && value.bytes<=64*1024*1024
+}
 export function validFactoryModelList(models) {
-  return models === undefined || Array.isArray(models) && models.length <= 128 && models.every(model =>
-    model && Object.keys(model).length === 3 && typeof model.id === 'string' && /^glb-[0-9a-f]{64}$/u.test(model.id) &&
-    typeof model.name === 'string' && model.name.trim().length > 0 && model.name.length <= 160 &&
-    Number.isSafeInteger(model.bytes) && model.bytes > 0 && model.bytes <= 64*1024*1024)
+  return models===undefined || Array.isArray(models) && models.length<=128 &&
+    models.every(item=>validSummary(item,modelId)&&Object.keys(item).length===3)
+}
+export function validFactoryAssetList(assets) {
+  return assets===undefined || Array.isArray(assets) && assets.length<=128 &&
+    assets.every(item=>validSummary(item,assetId)&&Object.keys(item).length===4&&typeof item.mimeType==='string'&&item.mimeType.length<=127&&mediaType.test(item.mimeType))
+}
+export function applyFactoryAssetReceipt(turn,op,value) {
+  const legacy=op==='import_model',item=legacy?value?.model:value?.asset
+  if(value?.imported!==true||typeof value.reused!=='boolean'||typeof value.readExample!=='string'||!validSummary(item,legacy?modelId:assetId))
+    throw Error('素材导入尚未获得项目保存回执。')
+  const isModel=modelId.test(item.id)
+  const mimeType=item.mimeType??(legacy?'model/gltf-binary':'')
+  if(!mediaType.test(mimeType)||isModel!==(mimeType==='model/gltf-binary')||item.id!==(isModel?'glb-':'asset-')+item.sha256)
+    throw Error('素材导入回执的类型或标识无效。')
+  if(isModel&&!['nodes','meshes','skins','joints','animations'].every(key=>{
+    const group=item[key]
+    return Number.isSafeInteger(group?.count)&&group.count>=0&&Array.isArray(group.names)&&group.names.length<=group.count&&group.names.every(name=>typeof name==='string')
+  }))throw Error('模型导入回执的结构资料无效。')
+  const {id,name,bytes}=item
+  function remember(key,entry){
+    const list=turn.context[key]??=[]
+    if(list.some(prior=>prior.id===id))return
+    list.push(entry)
+    if(list.length>128)list.shift()
+  }
+  remember('assets',{id,name,bytes,mimeType})
+  if(isModel)remember('models',{id,name,bytes})
+  return value
 }
 
 export function factoryReadOnlyRequest(text) {
@@ -34,13 +66,14 @@ export function scopedFactoryTool(tool,turn) {
     (!['repository','import'].includes(name) || turn.repositories.length))
   const description='对当前绑定的应用执行 '+operations.join('、')+'。'+
     (operations.includes('repository') ? 'repository 读取已授权 GitHub 仓库的目录或文本。' : '')+
-    (operations.includes('import_model') ? 'import_model 从 HTTPS 文件直链保存 GLB 到此项目，返回素材 id、骨骼与动画信息。' : '')
+    (operations.includes('import_asset') ? 'import_asset 从 HTTPS 文件地址将图片、音视频、纹理、字体或 GLB 保存到项目，返回素材 id、MIME 类型和读取示例。' : '')
   const properties=Object.fromEntries(Object.entries(tool.parameters.properties).filter(([name])=>
-    operations.includes('import_model') || !modelParameters.has(name)))
+    operations.some(op=>op==='import_asset'||op==='import_model') || !assetParameters.has(name)))
   return {...tool,description,parameters:{...tool.parameters,properties:{...properties,op:{...op,enum:operations}}}}
 }
 
-export function factoryModelImportGuidance(operations,text) {
-  return operations?.includes('import_model') && /(?:3d|三维|骨骼|角色|人物|模型文件)|\b(?:glb|gltf|rigged|skinned|character model)\b/iu.test(text) ?
-    '选中与用途及许可相符的 GLB 后，调用 app_factory 的 import_model，以 url 提供实际 HTTPS 文件直链。宿主把模型保存到当前项目。根据导入回执中的 id、骨骼与动画，用 window.odysseyApp.assets.readModel(id) 读取 ArrayBuffer，按项目源码绑定替换并验证实际可见角色。' : ''
+export function factoryAssetImportGuidance(operations) {
+  if(operations?.includes('import_asset'))return '用户需要外部文件时，根据用途核对来源和使用许可，取得真实 HTTPS 文件地址后调用 app_factory 的 import_asset。宿主按账户和项目保存文件。用回执中的 id 调用 window.odysseyApp.assets.readAsset(id) 获取带 MIME 类型和项目文件名的 Blob。按用户用途使用素材并在预览中核验。需要展示名称或可用内容时，从项目文件或元数据动态读取。单页预览只使用已嵌入的依赖或浏览器原生 API，网络 CDN 模块在沙箱中不可加载。GLB 回执包含实际结构及动画，需要读取二进制时使用 blob.arrayBuffer()。'
+  if(operations?.includes('import_model'))return '公开 GLB 可通过 import_model 保存到此项目。按回执使用 window.odysseyApp.assets.readModel(id) 读取模型，并验证用户要求的效果。'
+  return ''
 }

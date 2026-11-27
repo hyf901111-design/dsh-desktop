@@ -1,5 +1,5 @@
 import { ipcRenderer } from 'electron'
-import type { FactoryModelInput,FactoryModelReceipt } from '../../shared/app-factory-models'
+import type { FactoryAssetInput,FactoryAssetReceipt,FactoryModelReceipt } from '../../shared/app-factory-models'
 import type { FactoryBundleAddress, FactoryBundleRequest } from '../../shared/app-factory-bundle'
 
 export type FactoryDeployment = {
@@ -34,14 +34,17 @@ export async function deployFactoryRepository(owner: string, projectId: string, 
   }
 }
 
-export async function importFactoryModel(owner:string,projectId:string,input:FactoryModelInput,signal:AbortSignal):Promise<FactoryModelReceipt> {
+export async function importFactoryAsset(owner:string,projectId:string,input:FactoryAssetInput,signal:AbortSignal,operation:'import_asset'|'import_model'='import_asset'):Promise<FactoryAssetReceipt|FactoryModelReceipt> {
   signal.throwIfAborted()
   const jobId=crypto.randomUUID()
   const cancel=()=>{void ipcRenderer.invoke('app-factory:model-cancel',jobId).catch(()=>{})}
   signal.addEventListener('abort',cancel,{once:true})
   try {
-    const result=await ipcRenderer.invoke('app-factory:model-import',{jobId,owner,projectId,input})
+    const result=await ipcRenderer.invoke('app-factory:model-import',{jobId,owner,projectId,input,operation})
     signal.throwIfAborted()
     return result
   }finally{signal.removeEventListener('abort',cancel)}
 }
+
+export const importFactoryModel=(owner:string,projectId:string,input:FactoryAssetInput,signal:AbortSignal) =>
+  importFactoryAsset(owner,projectId,input,signal,'import_model') as Promise<FactoryModelReceipt>

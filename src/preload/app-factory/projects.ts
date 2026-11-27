@@ -1,6 +1,6 @@
 import { ipcRenderer } from 'electron'
 import type { ProjectDraft, ProjectInfo, FactoryReleaseInfo, ProjectVersion, VersionInfo, AppDataScope } from '../../shared/app-factory-projects'
-import type { FactoryModelSummary } from '../../shared/app-factory-models'
+import type { FactoryAssetSummary,FactoryModelSummary } from '../../shared/app-factory-models'
 import type { AppFactoryStorageChange } from '../../shared/app-factory-storage'
 import { isFactoryAppId } from '../../shared/navigation-shortcuts'
 import { getFactoryAppListing, getFactoryProfile } from './catalog'
@@ -13,6 +13,11 @@ const readProject = <T>(method: string, owner: string, id: string, value?: unkno
   return ipcRenderer.invoke('app-factory:project', method, owner, id, value, releaseId)
 }
 export const factoryProjects = {
+  listAssets: (owner:string,id:string) => request<FactoryAssetSummary[]>('listAssets',owner,id),
+  readAsset: async(owner:string,id:string,assetId:string,releaseId?:string) => {
+    const result=await readProject<{mimeType:string;name:string;bytes:Uint8Array}>('readAsset',owner,id,{id:assetId,releaseId})
+    return {mimeType:result.mimeType,name:result.name,bytes:new Uint8Array(result.bytes).buffer}
+  },
   listModels: (owner:string,id:string) => request<FactoryModelSummary[]>('listModels',owner,id),
   readModel: async(owner:string,id:string,modelId:string,releaseId?:string) => {
     const bytes=await readProject<Uint8Array>('readModel',owner,id,{id:modelId,releaseId})

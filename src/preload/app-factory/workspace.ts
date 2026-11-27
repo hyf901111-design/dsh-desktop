@@ -15,7 +15,7 @@ import { mountAppFactoryPreview, openAppFactoryVerificationPreview } from './run
 import { factoryMarkButton, mountFactoryPreviewMarks } from './preview-marks'
 import { factoryPreviewKey, type FactoryPreviewMarkSubmission } from '../../shared/app-factory-preview-marks'
 import previewMarkStyles from './preview-marks.css?raw'
-import { deployFactoryRepository, importFactoryModel, openFactoryBundle } from './deployment'
+import { deployFactoryRepository, importFactoryAsset, openFactoryBundle } from './deployment'
 import { mountFactoryEditorTabs, type FactoryEditorView } from './editor-tabs'
 import { mountFactoryGeneration } from './generation'
 import { factoryConversationMenu } from './conversation-menu'
@@ -193,11 +193,11 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     const sessionId = doc.body.dataset.appFactoryChatSession
     if (sessionId && current(draft)) await bindConversation(draft.id,sessionId)
   }
-  function modelReader(p:ProjectDraft,scope:'draft'|'published') {
+  function assetReader(p:ProjectDraft,scope:'draft'|'published') {
     const releaseId=scope==='published'?(p as Partial<ProjectVersion>).versionId:undefined
-    return async(modelId:string)=>{
+    return async(assetId:string)=>{
       if(!current(p)||scope==='published'&&!releaseId)throw Error('当前应用或版本已切换。')
-      const bytes=await projects.readModel(p.owner,p.id,modelId,releaseId)
+      const bytes=await projects.readAsset(p.owner,p.id,assetId,releaseId)
       if(!current(p))throw Error('当前应用已切换。')
       return bytes
     }
@@ -213,7 +213,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       preview=mountAppFactoryPreview(frameHost,html,{initial,apply:change=>{
         const write=storageQueue.then(()=>projects.updateData(p.owner,p.id,scope,change))
         storageQueue=write.catch(e=>{if(current(p))report(e)})
-      }},{owner:p.owner,projectId:p.id,scope,open:openFactoryBundle},modelReader(p,scope))
+      }},{owner:p.owner,projectId:p.id,scope,open:openFactoryBundle},assetReader(p,scope))
       if(stage && markButton) {
         const previewKey=await factoryPreviewKey(html)
         if(mark!==epoch || !current(p))return
@@ -680,21 +680,21 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         description:view==='run' || draftOnly?project.description:[project.description,describeFactoryBoard(project.board)].filter(Boolean).join('\n')}
     },
     getBoard:()=>active() && view!=='run'?project?.board:undefined,
-    listModels:async id=>{
+    listAssets:async id=>{
       const p=project
       if(!p||p.id!==id||!current(p)||view==='run')throw Error('请重新打开应用草稿。')
-      return p.revision?projects.listModels(p.owner,id):[]
+      return p.revision?projects.listAssets(p.owner,id):[]
     },
-    importModel:async(id,input,signal)=>{
+    importAsset:async(id,input,signal,operation)=>{
       const p=project
-      if(!p||p.id!==id||!current(p)||view==='run')throw Error('请重新打开要导入模型的草稿。')
+      if(!p||p.id!==id||!current(p)||view==='run')throw Error('请重新打开要导入素材的草稿。')
       await queue
       signal.throwIfAborted()
       if(!current(p))throw Error('当前应用已切换。')
       if(!p.revision)await persist(p)
       signal.throwIfAborted()
       if(!current(p))throw Error('当前应用已切换。')
-      return importFactoryModel(p.owner,id,input,signal)
+      return importFactoryAsset(p.owner,id,input,signal,operation)
     },
     deploy:(id,repository,revision,signal,onProgress)=>{
       if (!project || project.id!==id || !current(project) || view==='run') throw Error('请重新打开要部署的应用草稿。')
@@ -724,7 +724,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       await storageQueue
       const initial=await projects.readData(p.owner,id,'draft')
       if(!current(p) || p.html!==html)throw Error('应用草稿已切换，请重新验证。')
-      return openAppFactoryVerificationPreview(content.querySelector<HTMLElement>('.af-preview-frame iframe')??content,html,initial,modelReader(p,'draft'))
+      return openAppFactoryVerificationPreview(content.querySelector<HTMLElement>('.af-preview-frame iframe')??content,html,initial,assetReader(p,'draft'))
     },
     observe:async()=>{await pendingPreview;return view==='preview'||view==='run'?preview?.observe():undefined},
     onControl:async(id,action)=>{

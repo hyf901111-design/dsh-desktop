@@ -1,7 +1,6 @@
-import {createHash} from 'node:crypto'
 import {maximumFactoryAssetBytes} from '../shared/app-factory-assets'
-import type {FactoryModel,FactoryModelInput,ModelNames} from '../shared/app-factory-models'
-import {networkFetch} from './integrations/adapters/network-policy'
+import {glbMimeType,type FactoryAssetInput,type FactoryModel,type FactoryModelInput,type ModelNames} from '../shared/app-factory-models'
+import {downloadProjectAssetFile,type FactoryAssetDownload} from './app-factory-asset-download'
 
 type Entry = Record<string,any>
 const record=(value:unknown):value is Entry=>typeof value==='object' && value!==null && !Array.isArray(value)
@@ -159,43 +158,14 @@ export function inspectFactoryGlb(bytes:Buffer) {
     ...(typeof doc.asset.copyright==='string'&&doc.asset.copyright.trim()&&{copyright:doc.asset.copyright.slice(0,1000)})}
 }
 
-function httpsUrl(input:unknown) {
-  if(typeof input!=='string'||input.length>8192)throw Error('请提供公开模型的 HTTPS 下载地址。')
-  let url:URL
-  try{url=new URL(input)}catch{throw Error('模型地址无效。')}
-  if(url.protocol!=='https:'||url.username||url.password)throw Error('模型需要不含登录凭据的 HTTPS 地址。')
-  return url
+export async function downloadFactoryAsset(input:FactoryAssetInput,signal:AbortSignal,download?:FactoryAssetDownload) {
+  const {metadata,bytes}=await downloadProjectAssetFile(input,signal,false,download)
+  const asset=metadata.mimeType===glbMimeType?{...metadata,...inspectFactoryGlb(bytes)}:metadata
+  return {asset,bytes}
 }
-const creditUrl=(url:URL)=>url.origin+url.pathname
-type ModelDownload=(url:URL,init:RequestInit)=>Promise<Response>
-const fetchModel:ModelDownload=(url,init)=>networkFetch(url,init,{},{
-  timeoutMs:90000,
-  maxResponseBytes:maximumFactoryAssetBytes
-})
 
-export async function downloadFactoryModel(input:FactoryModelInput,signal:AbortSignal,download:ModelDownload=fetchModel) {
-  signal.throwIfAborted()
-  const url=httpsUrl(input?.url)
-  const sourceUrl=input.sourceUrl===undefined?undefined:creditUrl(httpsUrl(input.sourceUrl))
-  if(input.name!==undefined&&(typeof input.name!=='string'||input.name.length>160))throw Error('模型名称限 160 个字符。')
-  if(input.license!==undefined&&(typeof input.license!=='string'||input.license.length>600))throw Error('模型许可说明限 600 个字符。')
-  const response=await download(url,{signal,headers:{
-    Accept:'model/gltf-binary, application/octet-stream;q=0.9',
-    'Accept-Encoding':'identity'
-  }})
-  if(!response.ok||Number(response.headers.get('content-length'))>maximumFactoryAssetBytes){
-    await response.body?.cancel()
-    throw Error(response.ok?'模型超过附件大小限制。':'模型下载返回 HTTP '+response.status)
-  }
-  const bytes=Buffer.from(await response.arrayBuffer())
-  signal.throwIfAborted()
-  const info=inspectFactoryGlb(bytes)
-  const sha256=createHash('sha256').update(bytes).digest('hex')
-  const name=input.name?.trim()||url.pathname.split('/').filter(Boolean).at(-1)?.slice(0,160)||'GLB'
-  const license=input.license?.trim()
-  const model:FactoryModel={
-    id:'glb-'+sha256,sha256,name,url:creditUrl(url),bytes:bytes.length,
-    ...(sourceUrl&&{sourceUrl}),...(license&&{license}),...info
-  }
+export async function downloadFactoryModel(input:FactoryModelInput,signal:AbortSignal,download?:FactoryAssetDownload) {
+  const {metadata,bytes}=await downloadProjectAssetFile(input,signal,true,download)
+  const model:FactoryModel={...metadata,...inspectFactoryGlb(bytes)}
   return {model,bytes}
 }
