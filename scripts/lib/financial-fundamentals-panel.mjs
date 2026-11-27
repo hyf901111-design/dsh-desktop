@@ -23,24 +23,24 @@ export function FinancialFundamentalTrend({rows,fields,period}) {
  ]})
 }
 
-export function FinancialFundamentalsPanel({data,spec,busy,failed,status,canRefresh,readOnly,onPeriod,onRefresh}) {
+export function FinancialFundamentalsPanel({reports,visibleReports,dividends,spec,busy,failed,status,canRefresh,readOnly,onPeriod,onRefresh}) {
  useWorkbenchLocale()
  const {jsx,jsxs}=react_jsx_runtime,t=workbenchText
- const type=spec.widget,dividends=type==='dividends',reports=data?.fundamentals?.reports??[],events=data?.fundamentals?.dividends??[]
- const items=dividends?events:reports
+ const type=spec.widget,distribution=type==='dividends'
+ const items=distribution?dividends:reports
  if(!items.length){
-  const message=!spec.symbols.length?spec.linkedSourceId?'等待上游选择有效的A股标的':'在标题栏搜索并选择个股':busy?'正在读取财务数据…':failed?status:dividends?'暂无分红记录':'暂无财务报告数据'
+  const message=!spec.symbols.length?spec.linkedSourceId?'等待上游选择有效的A股标的':'在标题栏搜索并选择个股':busy?'正在读取财务数据…':failed?status:distribution?'暂无分红记录':'暂无财务报告数据'
   return jsx(FinancialEmptyState,{message:t(message),busy,onRetry:failed&&canRefresh&&spec.symbols.length?onRefresh:null})
  }
  const numeral=(value,scale=1,digits=2)=>Number.isFinite(value)?(value/scale).toLocaleString('en-US',{minimumFractionDigits:digits,maximumFractionDigits:digits}):'—'
  const date=value=>value||'—'
- const table=(headers,rows)=>jsx('div',{className:'ew-fundamental-table-scroll',tabIndex:0,'aria-label':t(dividends?'分红记录':'报告期财务数据'),children:jsxs('table',{className:'ew-fundamental-table',children:[
+ const table=(headers,rows)=>jsx('div',{className:'ew-fundamental-table-scroll',tabIndex:0,'aria-label':t(distribution?'分红记录':'报告期财务数据'),children:jsxs('table',{className:'ew-fundamental-table',children:[
   jsx('thead',{children:jsx('tr',{children:headers.map(label=>jsx('th',{scope:'col',children:t(label)},label))})}),
   jsx('tbody',{children:rows.map(([key,...cells])=>jsx('tr',{children:cells.map((value,i)=>i===0?jsx('th',{scope:'row',children:value},i):jsx('td',{children:value},i))},key))})
  ]})})
- if(dividends)return jsxs('div',{className:'ew-fundamental-body',children:[
+ if(distribution)return jsxs('div',{className:'ew-fundamental-body',children:[
   jsx('p',{className:'ew-fundamental-basis',children:t('现金分红为税前每股金额，按披露状态区分预案和实施记录。')}),
-  table(['报告期','状态','税前现金 / 股','公告日','股权登记日','除权除息日','分红方案'],events.map((row,i)=>[
+  table(['报告期','状态','税前现金 / 股','公告日','股权登记日','除权除息日','分红方案'],dividends.map((row,i)=>[
    row.periodEnd+'-'+i,date(row.periodEnd),t(row.status||'未披露'),numeral(row.amountPerShare,1,4),date(row.announcedAt),date(row.recordDate),date(row.exDate),jsx('span',{'data-ui-preserve':'',children:row.plan||'—'})
   ]))
  ]})
@@ -51,7 +51,7 @@ export function FinancialFundamentalsPanel({data,spec,busy,failed,status,canRefr
    jsx('dl',{className:'ew-fundamental-kpis',children:cards.map(([label,value,unit])=>jsxs('div',{children:[jsx('dt',{children:t(label)}),jsxs('dd',{children:[value,jsx('small',{children:t(unit)})]})]},label))})
   ]})
  }
- const period=spec.fundamentalPeriod??'reported',rows=period==='annual'?reports.filter(row=>row.periodEnd.endsWith('-12-31')):reports
+ const period=spec.fundamentalPeriod??'reported',rows=visibleReports
  const fields=type==='cashflow'?[['netProfit','归母净利润'],['operatingCashFlow','经营活动现金流净额']]:[['revenue','营业收入'],['netProfit','归母净利润']]
  return jsxs('div',{className:'ew-fundamental-body',children:[
   jsxs('div',{className:'ew-fundamental-tools',children:[

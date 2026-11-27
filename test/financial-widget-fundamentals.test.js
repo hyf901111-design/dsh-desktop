@@ -68,6 +68,8 @@ it('uses native search and watchlist links to load, replace, and clear subject-s
   expect(spec(performance).symbols).toEqual([first])
   await vi.waitFor(() => expect(card(performance).textContent).toContain(latest))
   expect(card(performance).textContent).toContain('累计')
+  const sourceLabel = () => card(performance).querySelector('.ew-financial-provenance').title
+  expect(sourceLabel()).toContain('报告期 ' + latest)
   const chartCommands = () => card(performance).querySelector('[data-financial-fundamental-chart] path').getAttribute('d').match(/[ML]/g)
   expect(chartCommands()).toEqual(['M', 'M', 'M', 'L'])
   expect(requests()).toContainEqual({ action: 'fundamentals', symbols: [first], view: 'performance', source: 'eastmoney', refresh: false })
@@ -75,6 +77,8 @@ it('uses native search and watchlist links to load, replace, and clear subject-s
   await f.event('click', [...card(performance).querySelectorAll('button')].find(button => button.textContent === '年报'))
   expect(card(performance).querySelector('tbody').textContent).toContain(annual)
   expect(card(performance).querySelector('tbody').textContent).not.toContain(latest)
+  expect(sourceLabel()).toContain('报告期 ' + annual)
+  expect(sourceLabel()).not.toContain(latest)
   expect(chartCommands()).toEqual(['M', 'L'])
   expect(requests()).toHaveLength(count)
 
