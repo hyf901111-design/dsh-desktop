@@ -22,10 +22,10 @@ export type AppFactoryVerificationPreview = {
 
 type ReadLibrary = (id:string)=>Promise<string>
 type ReadAsset = (id:string)=>Promise<{bytes:ArrayBuffer;mimeType:string;name?:string}|ArrayBuffer>
-export function openAppFactoryVerificationPreview(view:HTMLElement, html:string, initial:Record<string,string>,readAsset?:ReadAsset,readLibrary?:ReadLibrary):AppFactoryVerificationPreview {
+export function openAppFactoryVerificationPreview(view:HTMLElement, html:string, initial:Record<string,string>,readAsset?:ReadAsset,readLibrary?:ReadLibrary,viewport?:{width:number;height:number}):AppFactoryVerificationPreview {
   if(!html || parseFactoryBundle(html))throw Error('独立操作验证适用于通过「创建新应用」生成的单页应用。')
   const doc=view.ownerDocument, host=doc.createElement('div')
-  const {width,height}=view.getBoundingClientRect()
+  const {width,height}=viewport??view.getBoundingClientRect()
   host.setAttribute('aria-hidden','true')
   host.inert=true
   host.style.cssText='position:fixed;top:0;left:0;opacity:0;pointer-events:none;z-index:-1;contain:strict;overflow:hidden'

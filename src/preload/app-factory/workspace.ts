@@ -1,13 +1,12 @@
 import type {FactoryGoalScope} from './goal'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
-import type { FactoryConversationScope } from '../../shared/app-factory-projects'
-import { browserIcons } from '../browser/icons'
+import type { FactoryConversationLocation, FactoryConversationScope } from '../../shared/app-factory-projects'
 import { workspaceBackButton } from '../workspace-topbar'
 import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots } from '../workspace-welcome'
 import { bindAppFactoryAgent, requestFactoryIcon, type AppFactoryContext } from './agent'
 import { emptyFactoryBoard, describeFactoryBoard, mountFactoryBoard } from './board'
 import { readFactoryDocument } from './attachments'
-import { factoryPlusIcon, factoryCatalogChanged, getFactoryProfile, getFactoryApp, getFactoryAppListing, readFactoryReleaseListing, saveFactoryAppListing, removeFactoryAppListing, publishFactoryRelease, unpublishFactoryApp, normalizeFactoryIcon } from './catalog'
+import { factoryPlusIcon, factoryManagementIcon, factoryCatalogChanged, getFactoryProfile, getFactoryApp, getFactoryAppListing, readFactoryReleaseListing, saveFactoryAppListing, removeFactoryAppListing, publishFactoryRelease, unpublishFactoryApp, normalizeFactoryIcon } from './catalog'
 import { isFactoryAppId } from '../../shared/navigation-shortcuts'
 import { factoryProjects as projects, type ProjectDraft, type ProjectVersion } from './projects'
 import { defaultFactoryIcon, showFactoryDraftDetails, showFactoryManagement, showFactoryPublish } from './publish-dialog'
@@ -20,7 +19,7 @@ import { factoryPreviewKey, type FactoryPreviewMarkSubmission } from '../../shar
 import previewMarkStyles from './preview-marks.css?raw'
 import { deployFactoryRepository, importFactoryAsset, listFactoryPreviewLibraries, openFactoryBundle, readFactoryPreviewLibrary } from './deployment'
 import { mountFactoryEditorTabs, type FactoryEditorView } from './editor-tabs'
-import { mountFactoryGeneration } from './generation'
+import { mountFactoryGeneration, type FactoryGenerationTurn } from './generation'
 import { factoryConversationMenu } from './conversation-menu'
 import generationStyles from './generation.css?raw'
 import { sheetIcon } from '../spreadsheet/icons'
@@ -77,6 +76,23 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   let dismiss: (() => void) | undefined
   const active = () => getFactoryProfile() === profile && !!profile && host.current()?.surface === 'app-factory'
   const current = (p: ProjectDraft) => active() && project === p
+  const residentDrafts = new Map<string,{draft:ProjectDraft;turns:number;size:{width:number;height:number}}>()
+  const residentDraft = (id:string) => {
+    const resident=residentDrafts.get(id)
+    return resident?.draft.owner===getFactoryProfile()?resident:undefined
+  }
+  const workDraft = (id:string) => residentDraft(id)?.draft ??
+    (project?.id===id && current(project) && view!=='run'?project:undefined)
+  let generationSession=doc.body.dataset.appFactoryChatSession
+  const syncGeneration=()=>generation.setScope(active() && view!=='run'?project?.id:undefined,generationSession)
+  const generationSessionChanged=(event:Event)=>{
+    const sessionId=(event as CustomEvent<{sessionId?:string}>).detail?.sessionId
+    // The right pane briefly clears its binding while restoring the same session.
+    if(!sessionId)return
+    generationSession=sessionId
+    syncGeneration()
+    rememberConversationView()
+  }
   function report(error: unknown) {
     if (host.current()?.surface === 'app-factory') status.textContent = error instanceof Error ? error.message : String(error)
   }
@@ -114,9 +130,15 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     content.replaceChildren(); status.textContent = ''
   }
   const conversationScope=():FactoryConversationScope=>view==='run'?'published':'draft'
-  function setChatScope(keepCurrent = false, createSession = false) {
+  function rememberConversationView() {
+    const p=project, sessionId=doc.body.dataset.appFactoryChatSession
+    if(p && sessionId && p.id===doc.body.dataset.appFactoryProject && p.owner===getFactoryProfile() &&
+        doc.body.dataset.appFactoryConversationScope===conversationScope() && (view==='run'||view==='board'||view==='preview'))
+      void projects.rememberConversationView(p.owner,p.id,sessionId,view).catch(()=>{})
+  }
+  function setChatScope(keepCurrent = false, createSession = false, restoreSession?:string) {
     const projectId = project?.id ?? null, scope=conversationScope()
-    if (chatScope?.projectId===projectId && chatScope.scope===scope && (!createSession || doc.body.dataset.appFactoryNewProject !== projectId)) return
+    if (!restoreSession && chatScope?.projectId===projectId && chatScope.scope===scope && (!createSession || doc.body.dataset.appFactoryNewProject !== projectId)) return
     chatScope = {projectId,scope}
     if (projectId) {
       doc.body.dataset.appFactoryProject=projectId
@@ -128,7 +150,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     if (createSession && projectId) doc.body.dataset.appFactoryNewProject = projectId
     else delete doc.body.dataset.appFactoryNewProject
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-chat-scope', {
-      detail: {projectId, scope, existing: !!project && (project.revision > 0 || view === 'run'), keepCurrent, createSession}
+      detail: {projectId, scope, existing: !!project && (project.revision > 0 || view === 'run'), keepCurrent, createSession,restoreSession}
     }))
   }
   async function conversations(projectId: string, visibleIds: string[]) {
@@ -194,10 +216,10 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     switcher.title='切换项目 · '+name
     switcher.setAttribute('aria-label','切换项目，'+name)
   }
-  function plus() {
+  function plus(icon=factoryPlusIcon) {
     const glyph=el('span','af-plus')
     glyph.setAttribute('aria-hidden','true')
-    glyph.style.maskImage='url("'+factoryPlusIcon+'")'
+    glyph.style.maskImage='url("'+icon+'")'
     return glyph
   }
   function startNewApp(draft = blank('未命名应用')) {
@@ -288,7 +310,9 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     }
     let opening=false
     mountFactoryEditorTabs(tabs,content,next,!!p.html,(mode,pane)=>{
+      const switched=view!==mode
       view=mode
+      if(switched)rememberConversationView()
       rememberPage()
       markButton.hidden=mode!=='preview'
       previewMarks?.show(mode==='preview')
@@ -307,10 +331,13 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       }
     })
   }
-  function change(next: EditorView, p?: ProjectDraft, keepCurrent = false, createSession = false) {
+  function change(next: EditorView, p?: ProjectDraft, keepCurrent = false, createSession = false, restoreSession?:string) {
+    if(project!==p || view!==next)rememberConversationView()
+    if(p && next!=='run')p=residentDraft(p.id)?.draft??p
     epoch++; clearWorkspace(); project=p; view=next
     rememberPage()
-    setChatScope(keepCurrent,createSession)
+    setChatScope(keepCurrent,createSession,restoreSession)
+    syncGeneration()
     agent.releaseInactive()
     delete doc.body.dataset.appFactoryAppId
     if(next==='home'){
@@ -376,11 +403,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     back.innerHTML = sheetIcon('left', 17)
     const title=fromSidebar ? (english?'Manage my apps':'管理我的应用') : createAppLabel
     const brand = el('span','af-factory-title',title)
-    const glyph=plus()
-    if(fromSidebar){
-      glyph.style.maskImage='url("'+browserIcons.folder.replaceAll('"','%22')+'")'
-      root.setAttribute('aria-label',title)
-    }
+    const glyph=plus(fromSidebar?factoryManagementIcon:factoryPlusIcon)
+    if(fromSidebar)root.setAttribute('aria-label',title)
     brand.prepend(glyph)
     header.append(back, brand)
     mountFactoryProjectDirectory(content, {
@@ -567,6 +591,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         if(latest && latest.revision!==revision)throw Error('项目已更新，请重新打开后删除。')
         unpublishFactoryApp(p.id,p.owner)
         await projects.remove(p.owner,p.id,revision)
+        residentDrafts.delete(p.id)
+        agent.releaseInactive()
         removeFactoryAppListing(p.id,p.owner)
         if(!selected())return
         if(directory) { closeDialog(); await directory.refresh() }
@@ -693,8 +719,10 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
       return
     }
+    rememberConversationView()
     const mark=++epoch
     clearWorkspace(); project=undefined; view='home'; delete doc.body.dataset.appFactoryAppId
+    syncGeneration()
     agent.releaseInactive()
     profile=getFactoryProfile()
     const draft = !appId && create ? blank('未命名应用') : undefined
@@ -707,23 +735,63 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
     if(!appId){change('home');return}
     if(!profile || !isFactoryAppId(appId))throw Error('此应用无法打开。')
-    const manifest=getFactoryApp(appId)
-    if(!manifest?.releaseId)throw Error('未找到此应用的发布版本。')
     await queue
-    const snapshot=await projects.version(profile,appId,manifest.releaseId)
+    const snapshot=await loadPublished(profile,appId,getFactoryApp(appId))
     if(mark!==epoch || !active())return
     if(!snapshot)throw Error('此应用的发布版本无法读取。')
-    change('run',{...snapshot,name:manifest.name,description:manifest.description,icon:manifest.icon,revision:0,updatedAt:snapshot.createdAt})
+    change('run',snapshot)
   }
-  const workspaceGeneration=(overWorkspace:boolean)=>(context:AppFactoryContext)=>{
-    closeDialog()
-    return generation.begin(overWorkspace || !!context.html, overWorkspace)
+  async function loadPublished(owner:string,id:string,listing?:ReturnType<typeof getFactoryApp>) {
+    if(!listing?.releaseId)return
+    const snapshot=await projects.version(owner,id,listing.releaseId)
+    if(snapshot)return {...snapshot,name:listing.name,description:listing.description,icon:listing.icon,revision:0,updatedAt:snapshot.createdAt}
+  }
+  let historySelection=0
+  const selectionEvents=['sherlock:history-session-selected','sherlock:search-session-opened']
+  const invalidateHistory=()=>{historySelection++}
+  async function restoreConversation(sessionId:string,location:FactoryConversationLocation) {
+    const owner=getFactoryProfile(), request=historySelection, mark=epoch
+    if(!owner || !isFactoryAppId(location?.projectId) || !['run','board','preview'].includes(location.view))return
+    const {projectId}=location
+    await queue
+    const p=location.view==='run'?await loadPublished(owner,projectId,getFactoryAppListing(projectId)):
+      residentDraft(projectId)?.draft??await projects.load(owner,projectId)
+    if(!p || mark!==epoch || request!==historySelection || getFactoryProfile()!==owner)return
+    profile=owner
+    const next=location.view==='preview'&&!p.html?'board':location.view
+    host.open('app-factory',next==='run'?projectId:undefined,'visit')
+    if(!active())return
+    change(next,p,false,false,sessionId)
+    doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
+  }
+  const workspaceGeneration=(p:ProjectDraft,sessionId:string,overWorkspace:boolean)=>(context:AppFactoryContext):FactoryGenerationTurn=>{
+    const {width,height}=content.getBoundingClientRect()
+    const resident=residentDraft(p.id)??{draft:p,turns:0,size:{width,height}}
+    resident.turns++
+    residentDrafts.set(p.id,resident)
+    generationSession=doc.body.dataset.appFactoryChatSession??sessionId
+    syncGeneration()
+    const turn=generation.begin(overWorkspace || !!context.html,overWorkspace,{projectId:p.id,sessionId})
+    let mutating=false
+    return {update:turn.update,activate(update){
+      if(!mutating && current(p) && view!=='run' && generationSession===sessionId){
+        closeDialog()
+        clearBoard?.prepareGeneration()
+      }
+      mutating=true
+      turn.activate(update)
+    },end(){
+      turn.end()
+      if(!--resident.turns && residentDrafts.get(p.id)===resident)residentDrafts.delete(p.id)
+    }}
   }
   const agent=bindAppFactoryAgent(doc,{
-    getContext:draftOnly=>{
-      if(!project||!active())return
-      return {id:project.id,title:project.name,html:project.html,mode:view==='run'?'run':'author',
-        description:view==='run' || draftOnly?project.description:[project.description,describeFactoryBoard(project.board)].filter(Boolean).join('\n')}
+    getContext:(draftOnly,backgroundProject)=>{
+      const p=backgroundProject?residentDraft(backgroundProject)?.draft:active()?project:undefined
+      if(!p)return
+      const running=!backgroundProject && view==='run'
+      return {id:p.id,title:p.name,html:p.html,mode:running?'run':'author',
+        description:running || draftOnly?p.description:[p.description,describeFactoryBoard(p.board)].filter(Boolean).join('\n')}
     },
     getBoard:()=>active() && view!=='run'?project?.board:undefined,
     listLibraries:listFactoryPreviewLibraries,
@@ -733,24 +801,25 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       return p.revision?projects.listAssets(p.owner,id):[]
     },
     importAsset:async(id,input,signal,operation)=>{
-      const p=project
-      if(!p||p.id!==id||!current(p)||view==='run')throw Error('请重新打开要导入素材的草稿。')
+      const p=workDraft(id)
+      if(!p)throw Error('请重新打开要导入素材的草稿。')
       await queue
       signal.throwIfAborted()
-      if(!current(p))throw Error('当前应用已切换。')
+      if(workDraft(id)!==p)throw Error('当前应用已切换。')
       if(!p.revision)await persist(p)
       signal.throwIfAborted()
-      if(!current(p))throw Error('当前应用已切换。')
+      if(workDraft(id)!==p)throw Error('当前应用已切换。')
       return importFactoryAsset(p.owner,id,input,signal,operation)
     },
     deploy:(id,repository,revision,signal,onProgress)=>{
-      if (!project || project.id!==id || !current(project) || view==='run') throw Error('请重新打开要部署的应用草稿。')
-      return deployFactoryRepository(project.owner,id,repository,revision,signal,onProgress)
+      const p=workDraft(id)
+      if (!p) throw Error('请重新打开要部署的应用草稿。')
+      return deployFactoryRepository(p.owner,id,repository,revision,signal,onProgress)
     },
     onArtifact:async(id,artifact)=>{
-      const p=project
-      if(!p||p.id!==id||!current(p)||view==='run')throw Error('项目已切换。')
-      clearBoard?.finishDrawing()
+      const p=workDraft(id)
+      if(!p)throw Error('项目已切换。')
+      if(current(p))clearBoard?.finishDrawing()
       const updated={...p, html:artifact.html, name:artifact.title?.trim() || p.name}
       if(artifact.iconSvg)updated.icon=normalizeFactoryIcon('data:image/svg+xml,'+encodeURIComponent(artifact.iconSvg))||p.icon
       const previous={html:p.html,name:p.name,icon:p.icon}
@@ -765,18 +834,23 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       }
     },
     openVerification:async(id,html)=>{
-      const p=project
-      if(!p || p.id!==id || !current(p) || view==='run')throw Error('请先打开应用草稿。')
-      await pendingPreview
+      const p=workDraft(id)
+      if(!p)throw Error('请先打开应用草稿。')
+      if(current(p))await pendingPreview
       await storageQueue
       const initial=await projects.readData(p.owner,id,'draft')
-      if(!current(p) || p.html!==html)throw Error('应用草稿已切换，请重新验证。')
-      return openAppFactoryVerificationPreview(content.querySelector<HTMLElement>('.af-preview-frame iframe')??content,html,initial,assetReader(p,'draft'),readFactoryPreviewLibrary)
+      if(workDraft(id)!==p || p.html!==html)throw Error('应用草稿已切换，请重新验证。')
+      const visible=current(p)
+      return openAppFactoryVerificationPreview(visible?content.querySelector<HTMLElement>('.af-preview-frame iframe')??content:content,html,initial,
+        assetReader(p,'draft'),readFactoryPreviewLibrary,visible?undefined:residentDraft(id)?.size)
     },
-    observe:async()=>{await pendingPreview;return view==='preview'||view==='run'?preview?.observe():undefined},
+    observe:async(id)=>{
+      await pendingPreview
+      return project?.id===id && current(project) && (view==='preview'||view==='run')?preview?.observe():undefined
+    },
     onControl:async(id,action)=>{
       await pendingPreview
-      if(project?.id!==id || (view!=='preview' && view!=='run') || !preview)throw Error('请先打开应用预览。')
+      if(project?.id!==id || !current(project) || (view!=='preview' && view!=='run') || !preview)throw Error('请先打开应用预览。')
       return preview.control(action)
     }
   })
@@ -796,7 +870,9 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       }
       return
     }
+    rememberConversationView()
     epoch++;clearWorkspace();project=undefined;view='home'
+    syncGeneration()
     delete doc.body.dataset.appFactoryAppId;delete doc.body.dataset.appFactoryProject;delete doc.body.dataset.appFactoryConversationScope;delete doc.body.dataset.appFactoryNewProject
     chatScope=undefined
     agent.releaseInactive()
@@ -805,8 +881,14 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   win.addEventListener('odyssey:open-app-factory',activate)
   win.addEventListener(factoryCatalogChanged,identity)
   doc.addEventListener('sherlock:workspace-surface-change',deactivate)
+  doc.addEventListener('sherlock:app-factory-session-change',generationSessionChanged)
+  for(const name of selectionEvents)doc.addEventListener(name,invalidateHistory)
   return {
-    conversations, bindConversation,
+    conversations, bindConversation, restoreConversation,
+    conversationLocation:(id:string)=>{
+      const owner=getFactoryProfile()
+      return owner?projects.conversationLocation(owner,id):Promise.resolve(undefined)
+    },
     async prepareGoal(scope:FactoryGoalScope) {
       const p=project
       const selected=()=>!!p && current(p) && p.owner===scope.owner && p.id===scope.projectId &&
@@ -814,7 +896,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       if(!selected())return
       await queue
       if(!selected())return
-      return agent.prepare(scope.sessionId,'',{goalScope:selected,generation:workspaceGeneration(view==='preview'||view==='board')})
+      return agent.prepare(scope.sessionId,'',{goalScope:selected,generation:workspaceGeneration(p!,scope.sessionId,view==='preview'||view==='board')})
     },
     async prepare(sessionId:string,prompt:string,marks?:FactoryPreviewMarkSubmission){
       if(!active())throw Error(`请先打开「${createAppLabel}」。`)
@@ -826,14 +908,15 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       }
       const p=project
       if(!p)throw Error('请先打开应用项目。')
-      clearBoard?.prepareGeneration()
       const ready=Promise.resolve(saved).then(()=>bindConversation(p.id,sessionId))
-      return agent.prepare(sessionId,prompt,{ready,previewMarks:marks,generation:workspaceGeneration(overWorkspace)})
+      return agent.prepare(sessionId,prompt,{ready,previewMarks:marks,generation:workspaceGeneration(p,sessionId,overWorkspace)})
     },
     cancel:agent.cancel,
     dispose(){
       epoch++; clearWorkspace();agent.dispose();win.removeEventListener('odyssey:open-app-factory',activate)
       win.removeEventListener(factoryCatalogChanged,identity);doc.removeEventListener('sherlock:workspace-surface-change',deactivate)
+      doc.removeEventListener('sherlock:app-factory-session-change',generationSessionChanged)
+      for(const name of selectionEvents)doc.removeEventListener(name,invalidateHistory)
       delete doc.body.dataset.appFactoryAppId;delete doc.body.dataset.appFactoryProject;delete doc.body.dataset.appFactoryConversationScope;delete doc.body.dataset.appFactoryNewProject;root.remove();style.remove()
     }
   }

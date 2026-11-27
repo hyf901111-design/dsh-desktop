@@ -26,7 +26,8 @@ const phases = {
 } as const
 const formats = {build:['构建输出','Build output'], html:['HTML','HTML'], patch:['修改片段','Source change'], script:['工具脚本','Tool script']} as const
 export type FactoryGenerationUpdate = {phase:keyof typeof phases; kind?:keyof typeof formats; source?:string}
-export type FactoryGenerationTurn = {update(update:FactoryGenerationUpdate):void; end():void}
+export type FactoryGenerationTurn = {update(update:FactoryGenerationUpdate):void; activate(update:FactoryGenerationUpdate):void; end():void}
+type GenerationScope={projectId:string;sessionId:string}
 
 export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, content:HTMLElement) {
   const doc = root.ownerDocument, win = doc.defaultView!
@@ -62,8 +63,9 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   layer.insertAdjacentHTML('beforeend',workspaceWelcomeDots)
   layer.append(body)
   const locale = () => doc.documentElement.dataset.odysseyLocale === 'en' ? 1 : 0
-  type State = {editing:boolean;overWorkspace:boolean; phase:keyof typeof phases; kind?:keyof typeof formats; source:string; running:boolean}
+  type State = {scope:GenerationScope;editing:boolean;overWorkspace:boolean; phase:keyof typeof phases; kind?:keyof typeof formats; source:string; mutating:boolean}
   const turns = new Set<State>()
+  let visibleProject:string|undefined,visibleSession:string|undefined
   let shown:State|undefined, frame=0
   let fades:Animation[] = [], breathing:Animation|undefined, stopStrands:(()=>void)|undefined
   const reducedMotion=win.matchMedia('(prefers-reduced-motion: reduce)')
@@ -121,10 +123,8 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   const resize = new win.ResizeObserver(followSource)
 
   function render() {
-    // Native chat can queue or steer a second request. Its admission cannot
-    // replace the progress of the step still executing for the first message.
-    const pending = Array.from(turns)
-    const next = pending.slice().reverse().find(turn => turn.running) ?? pending[0]
+    const next = Array.from(turns).reverse().find(turn=>turn.mutating &&
+      turn.scope.projectId===visibleProject && turn.scope.sessionId===visibleSession)
     if (!next) {
       resize.disconnect()
       if (frame) win.cancelAnimationFrame(frame)
@@ -185,21 +185,31 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   // Drops need explicit cancellation as Chromium also handles them as navigation.
   for (const name of ['dragover','drop','contextmenu']) layer.addEventListener(name,e=>{e.preventDefault();e.stopPropagation()})
   return {
-    begin(editing:boolean,overWorkspace:boolean):FactoryGenerationTurn {
-      const turn:State = {editing,overWorkspace,phase:'preparing',source:'',running:false}
-      turns.add(turn); render()
+    setScope(projectId?:string,sessionId?:string) {
+      if(projectId===visibleProject && sessionId===visibleSession)return
+      visibleProject=projectId;visibleSession=sessionId
+      if(layer.isConnected)detach()
+      render()
+    },
+    begin(editing:boolean,overWorkspace:boolean,scope:GenerationScope):FactoryGenerationTurn {
+      const turn:State = {scope,editing,overWorkspace,phase:'preparing',source:'',mutating:false}
+      turns.add(turn)
+      function updateProgress(update:FactoryGenerationUpdate) {
+        if (!turns.has(turn) || !turn.mutating || !Object.hasOwn(phases,update.phase)) return
+        turn.phase = update.phase
+        if (update.phase === 'continuing') { turn.kind=undefined; turn.source='' }
+        if (update.kind && Object.hasOwn(formats,update.kind) && typeof update.source === 'string' && update.source.length) {
+          turn.kind=update.kind; turn.source=update.source.slice(-4200)
+        }
+        render()
+      }
       return {
-        update(update) {
-          if (!turns.has(turn) || !Object.hasOwn(phases,update.phase)) return
-          turn.phase = update.phase
-          if (update.phase === 'continuing') { turn.kind=undefined; turn.source='' }
-          if (update.phase !== 'waiting' && update.phase !== 'preparing') turn.running = true
-          if (update.kind && Object.hasOwn(formats,update.kind) && typeof update.source === 'string' && update.source.length) {
-            turn.kind=update.kind; turn.source=update.source.slice(-4200)
-          }
-          render()
+        update:updateProgress,
+        activate(update) {
+          turn.mutating=true
+          updateProgress(update)
         },
-        end() { if (turns.delete(turn)) render() }
+        end() { if (turns.delete(turn) && turn.mutating) render() }
       }
     }
   }

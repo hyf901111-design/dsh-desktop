@@ -188,13 +188,16 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   const restore = async (scope, entry, ticket) => {
     try {
       if (waitCatalog(entry)) return
-      const ids = await win.dshDesktop.appFactoryConversations(scope.projectId, available().map(row => row.id))
+      const requested=scope.restoreSession
+      const ids = await win.dshDesktop.appFactoryConversations(scope.projectId, requested?[requested]:available().map(row => row.id))
       if (ticket !== request || !isCurrent(entry)) return
-      const id = ids.find(listed)
+      const id = ids.find(id=>listed(id) && (!requested || id===requested))
+      if (!id && requested) throw Error('这段应用对话已不可用。')
       if (!id) return beginFactory(scope,entry,ticket)
       await binding(id)
       if (ticket !== request || !isCurrent(entry)) return
       selectSession(entry,id)
+      delete scope.restoreSession
     } catch (failure) { failFactory(entry,ticket,failure) }
   }
   const loadFactory = entry => {
@@ -231,13 +234,13 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     show(activateProject)
   }
   const changeFactory = event => {
-    const {projectId = null, scope = 'draft', existing = false, keepCurrent = false, createSession = false} = event.detail ?? {}
+    const {projectId = null, scope = 'draft', existing = false, keepCurrent = false, createSession = false,restoreSession} = event.detail ?? {}
     const previous = view?.mode === 'app-factory' ? selected : undefined
-    if (previous && factory?.projectId === projectId && factory.scope===scope && previous.key === view.key && !keepCurrent) {
+    if (previous && factory?.projectId === projectId && factory.scope===scope && previous.key === view.key && !keepCurrent && !restoreSession) {
       if (createSession && previous.failure) {loadFactory(previous);publish()}
       return
     }
-    factory = {projectId,scope,existing,createSession}
+    factory = {projectId,scope,existing,createSession,restoreSession}
     if (view?.mode !== 'app-factory') return
     const newKey = keyFor(view)
     const retain=keepCurrent && previous?.scope===scope
@@ -352,9 +355,28 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     view = undefined
     publish()
   }
+  let historyRequest=0,surfaceChange=0
+  const reopenHistory = event => {
+    const id=event.detail?.sessionId, ticket=++historyRequest
+    if(typeof id!=='string' || !win.dshDesktop?.appFactoryConversationLocation)return
+    // Native row selection and its close notification settle before we restore the app.
+    queueMicrotask(async()=>{
+      const revision=surfaceChange
+      const current=()=>!disposed && historyRequest===ticket && surfaceChange===revision &&
+        sessions.list.getSnapshot().current===id && listed(id)
+      if(!current())return
+      try {
+        const location=await win.dshDesktop.appFactoryConversationLocation(id)
+        if(location && current())await win.dshDesktop.appFactoryRestoreConversation(id,location)
+      } catch { /* An unavailable app leaves the selected native conversation open. */ }
+    })
+  }
   listen('resident-new-chat', event => {if(view){event.preventDefault();void start().catch(error)}})
   listen('app-factory-chat-scope',changeFactory)
   listen('app-factory-open-chat',openFactory)
+  listen('workspace-surface-change',()=>{surfaceChange++})
+  listen('history-session-selected',reopenHistory)
+  listen('search-session-opened',reopenHistory)
   listen('app-factory-chat-catalog-request',event => {
     event.preventDefault()
     emit('app-factory-chat-catalog',{requestId:event.detail?.requestId,entries:available()})

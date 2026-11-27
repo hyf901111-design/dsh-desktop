@@ -211,9 +211,10 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       turn.requiresDeployment = !turn.offline && turn.deployable.length > 0 && /部署|\bdeploy(?:ment)?\b/iu.test(prompt) && !/改编|仿作|仿照|模仿|\breimplement\b/iu.test(prompt)
       if (input.progress === true && context.mode === 'author') {
         turn.progress = factoryGenerationProgress(progress => {
-          turn.lastProgress=progress.source ? {phase:progress.phase} : progress
+          turn.lastProgress=progress.source ? {phase:progress.phase,mutation:progress.mutation} : progress
           write(turn,{progress})
-        })
+        },op=>!factoryOperationIssue(turn,op) && !turn.requiresDeployment &&
+          !(turn.previewMarks && isDeployedDraft(turn.context.html)))
       }
       turns.set(id,turn)
       turn.claimDeadline = setTimeout(()=>close(turn),goal?15000:15*60*1000)

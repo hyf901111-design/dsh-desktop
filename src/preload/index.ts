@@ -729,6 +729,8 @@ contextBridge.exposeInMainWorld(
       return ipcRenderer.invoke('app-factory:project','previewMarks',owner,projectId,value)
     },
     appFactoryConversations:(projectId:string, visibleIds:string[])=>appFactory?.conversations(projectId,visibleIds) ?? Promise.resolve([]),
+    appFactoryConversationLocation:(sessionId:string)=>appFactory?.conversationLocation(sessionId),
+    appFactoryRestoreConversation:(sessionId:string,location:import('../shared/app-factory-projects').FactoryConversationLocation)=>appFactory?.restoreConversation(sessionId,location),
     appFactoryBindConversation:(projectId:string, sessionId:string)=>{
       if(!appFactory)throw Error('「创建新应用」尚未就绪。')
       return appFactory.bindConversation(projectId,sessionId)

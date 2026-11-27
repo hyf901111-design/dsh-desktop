@@ -12,7 +12,7 @@ export type AppFactoryContext = { id:string; title:string; description:string; h
 export type AppFactoryArtifact = { html:string; title?:string; iconSvg?:string }
 type MaybePromise<T> = T | Promise<T>
 export interface AppFactoryAgentOptions {
-  getContext(draftOnly?:boolean): AppFactoryContext | undefined
+  getContext(draftOnly?:boolean, residentProject?:string): AppFactoryContext | undefined
   getBoard?(): FactoryBoardData | undefined
   listLibraries?():Promise<{id:string;version:string}[]>
   listAssets?(projectId:string):Promise<FactoryAssetSummary[]>
@@ -57,7 +57,7 @@ export async function requestFactoryIcon(doc:Document,description:string,signal?
 }
 export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions) {
   const win=doc.defaultView!
-  const connections=new Set<{id?:string;sessionId:string;abort:AbortController;stillActive:()=>boolean}>()
+  const connections=new Set<{id?:string;sessionId:string;abort:AbortController;stillActive:()=>boolean;resident:()=>boolean}>()
   let disposed=false
   async function prepare(sessionId:string, prompt:string, admission: {
     ready?:Promise<unknown>; previewMarks?:FactoryPreviewMarkSubmission; goalScope?:()=>boolean
@@ -69,8 +69,14 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
     const context:AppFactoryContext=selection
     let savedHtml=context.html
     const abort=new win.AbortController()
-    const stillActive=()=>{const active=options.getContext(); return !disposed && !abort.signal.aborted && (!goalScope || goalScope()) && active?.id===context.id && active.mode===context.mode}
-    const connection={id:'',sessionId,abort,stillActive}
+    let admitted=false
+    const resident=()=>admitted && context.mode==='author' && !!admission.generation
+    const selected=()=>options.getContext(!!goalScope,resident()?context.id:undefined)
+    const stillActive=()=>{
+      const active=selected()
+      return !disposed && !abort.signal.aborted && (resident() || !goalScope || goalScope()) && active?.id===context.id && active.mode===context.mode
+    }
+    const connection={id:'',sessionId,abort,stillActive,resident}
     const generation=context.mode==='author'?admission.generation?.(context):undefined
     let stream:ReadableStreamDefaultReader<Uint8Array>|undefined
     let key='', ended=false, receivedSource=false
@@ -114,12 +120,13 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
       }
       if (!stillActive()) {abort.abort();throw Error('应用画板已切换。')}
       connection.id=id
+      admitted=true
       const reader=stream=response.body.getReader()
       generation?.update({phase:'waiting'})
       const builds = new Map<string, AbortController>()
       function confirmDraft() {
         if (context.mode !== 'author' || !stillActive()) throw Error('当前应用画板已切换。')
-        if ((options.getContext()?.html ?? '') !== savedHtml) throw Error('应用草稿已被其他请求更新，请重新发送。')
+        if ((selected()?.html ?? '') !== savedHtml) throw Error('应用草稿已被其他请求更新，请重新发送。')
       }
       async function handleRequest(requestId:string, args:Record<string,any>) {
         let result:unknown, error:string|undefined
@@ -128,6 +135,7 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
           if (args.op==='import_asset'||args.op==='import_model') {
             confirmDraft()
             if(!options.importAsset)throw Error('当前客户端不能导入项目素材。')
+            generation?.activate({phase:'importing'})
             const controller=new win.AbortController()
             const stop=()=>controller.abort()
             builds.set(requestId,controller)
@@ -143,6 +151,7 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
           } else if (args.op === 'deploy') {
             confirmDraft()
             if (!options.deploy) throw Error('当前客户端不支持构建项目。')
+            generation?.activate({phase:'building'})
             const controller = new win.AbortController()
             builds.set(requestId,controller)
             const stop = () => controller.abort()
@@ -168,8 +177,8 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
             savedHtml = html
             // The immutable build stays in the draft if its real document fails to open.
             const observation = await options.observe?.(context.id)
-            if (!observation) throw Error('构建已保存，应用预览尚未打开。')
-            result = {...built,title,html,deployed:true,previewLoaded:true}
+            if (!observation && options.getContext()?.id===context.id) throw Error('构建已保存，应用预览尚未打开。')
+            result = {...built,title,html,deployed:true,previewLoaded:!!observation}
           } else if (args.op==='edit_mark') {
             confirmDraft()
             const ref=parseFactoryBundle(savedHtml)
@@ -179,12 +188,16 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
             if(args.text!==undefined && element.tag==='canvas')throw Error('这个目标是画布，画布内部文案需要修改原项目绘制代码。')
             if(args.styles && Object.entries(args.styles).some(([key,value])=>typeof value!=='string' || !win.CSS.supports(key,value)))throw Error('此样式包含不受支持的 CSS 属性或值。')
             const html=withFactoryBundleEdit(ref,{path:target.path,selector:element.selector,tag:element.tag,text:args.text,styles:args.styles})
-            if(html!==savedHtml){await options.onArtifact(context.id,{html});savedHtml=html}
+            if(html!==savedHtml){
+              generation?.activate({phase:'saving'})
+              await options.onArtifact(context.id,{html})
+              savedHtml=html
+            }
             result={html,saved:true}
           } else if (args.op==='save') {
             confirmDraft()
             if (typeof args.html!=='string') throw Error('生成的应用内容无效。')
-            generation?.update(receivedSource ? {phase:'saving'} : {phase:'saving',kind:'html',source:args.html})
+            generation?.activate(receivedSource ? {phase:'saving'} : {phase:'saving',kind:'html',source:args.html})
             await options.onArtifact(context.id,{html:args.html,...(typeof args.title==='string' && {title:args.title.slice(0,128)}),...safeIcon(doc,args.iconSvg)})
             closeVerification()
             savedHtml=args.html
@@ -238,8 +251,10 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
             else if (message.progress) {
               if (!stillActive()) return
               const update=message.progress
-              if (update.source && ['html','patch'].includes(update.kind)) receivedSource=true
-              generation?.update(update)
+              if (update.mutation===true && ['writing','patching'].includes(update.phase) && selected()?.html===savedHtml) {
+                if(update.source) receivedSource=true
+                generation?.activate(update)
+              } else generation?.update(update)
             } else if (typeof message.requestId==='string' && message.args) {
               const task=acknowledge(message.requestId,message.args)
               // Long operations must not block stop, reconnection or receipt replay.
@@ -280,10 +295,9 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
   function releaseInactive(){for(const connection of connections) if(!connection.stillActive())connection.abort.abort()}
   function sessionChanged(event:Event) {
     const sessionId=(event as CustomEvent).detail?.sessionId
-    // The resident composer temporarily unpublishes its selection while
-    // rebinding. A real project/surface change is checked by stillActive.
+    // A submitted author turn owns its draft even while another chat is shown.
     for(const connection of connections)
-      if(!connection.stillActive() || sessionId && connection.sessionId!==sessionId)connection.abort.abort()
+      if(!connection.stillActive() || !connection.resident() && sessionId && connection.sessionId!==sessionId)connection.abort.abort()
   }
   doc.addEventListener('sherlock:app-factory-session-change',sessionChanged)
   doc.addEventListener('sherlock:workspace-surface-change',releaseInactive)
