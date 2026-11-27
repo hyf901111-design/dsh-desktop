@@ -83,6 +83,7 @@ body .odyssey-hosted-quota-notice button {
   border:0; border-radius:6px; padding:4px 6px; background:none; color:inherit; font:inherit; cursor:pointer;
 }
 body .odyssey-hosted-quota-notice button:hover { background:var(--odyssey-menu-row); }
+body .odyssey-interrupted-turn-actions { display:flex; justify-content:center; flex-wrap:wrap; gap:6px; }
 body .odyssey-interrupted-turn-action {
   align-self:center; margin:0 0 4px; padding:5px 12px; border:0; border-radius:7px;
   background:var(--dsw-alias-interactive-bg-hover); color:var(--dsw-alias-label-primary);

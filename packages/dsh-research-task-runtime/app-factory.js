@@ -26,7 +26,7 @@ const authorGuide = [
   '当前打开的是「创建新应用」。',
   '用户要求新建应用时，先用 save 提交包含核心交互的精简可运行 HTML（内联 CSS、JS），再分步用 patch 补齐原需求，每步保存。应用图标由应用管理单独生成。',
   '首版直接复用宿主提供的原生表单和按钮样式，用数据和循环渲染重复项。示例数据、附加设置和长篇使用说明只在用户要求时加入。',
-  '修改已有应用优先用 patch 的 edits 局部替换，每个 find 须唯一匹配，失败后 read_source 再试。保留其余源码、交互和 factory-image: 图片标识。',
+  '修改已有应用优先用 patch 的 edits 局部替换，每个 find 须唯一匹配，失败后 read_source 再试。长应用资料只附源码开头，优先用 read_source 的 query 搜索精确的选择器、函数名或文案，按需读取周围源码。保留其余源码、交互和 factory-image: 图片标识。',
   '预览页面在隔离环境运行，资源使用项目内文件。原生对话可调用本轮列出的工具。用真实 button、input、select 等支持手动和对话操作。需要持久化时启动读取同步 localStorage，每次增删改后保存，配额 512 KiB。',
   '验证单页草稿的交互时使用 surface=test。保存后的控件操作默认在独立副本中验证，保留用户当前数据。用户明确要求实际操作应用时用 surface=current。已部署的多文件应用使用当前预览，验证时保留原有业务数据。',
   '布局随面板宽度调整，宽屏分栏、窄屏折叠。新建界面和局部补充默认沿用客户端原生 UI 的中性面板、工具栏和表单控件。既有设计依用户要求修改，有原型或品牌要求时保留真实布局、内容和品牌色。',
@@ -36,6 +36,18 @@ const authorGuide = [
   '深浅色跟随客户端，无需应用内主题开关。根元素 data-odyssey-theme 为 light 或 dark。Canvas 初次绘制及 window 的 odyssey:themechange 事件（event.detail.theme）发生时，从 getComputedStyle(document.documentElement) 读取变量重绘。',
 ].join('')
 const importGuide = '保留原项目界面和样式。用户要求部署 GitHub 源码时，直接调用 deploy，repository 为本轮用户提供的 owner/repo。桌面客户端会下载固定提交，安装锁定依赖并构建原项目的 Vite 多文件站点，完成后在中央运行本地产物。只有已构建的独立小型 HTML 可以使用 import。部署成功以 deploy 或 import 回执为准，失败在对话中报告原因和可重试项，保留原草稿。'
+const sourcePageLength = 32000
+function findFactorySource(source, query, offset) {
+  if (typeof query!=='string' || !query.trim() || query.length>250) throw Error('请输入 1–250 字符的源码搜索内容。')
+  const matches=[]
+  let index=source.indexOf(query,offset)
+  while(index!==-1 && matches.length<6) {
+    const start=Math.max(0,index-640)
+    matches.push({offset:start,matchOffset:index,source:source.slice(start,index+query.length+640)})
+    index=source.indexOf(query,index+query.length)
+  }
+  return {query,matches,total:source.length,...(index!==-1&&{nextOffset:index})}
+}
 const runGuide = '当前正在运行已发布应用。按用户要求先 observe 获取真实控件 ref，再 click/input/select，每次以返回的新界面核对结果。'
 const previewGuide = 'observe 和控件回执包含当前预览的 diagnostics，单页应用另有 viewport，提供宽高、fullscreenEnabled 和 fullscreen。要铺满中间预览区，将文档与应用根布局铺到 iframe 四边，清除浏览器默认 body margin，检查自身的 padding、max-width 和固定尺寸。.od-app 默认无内边距，内容需要留白时在内容区显式设置。系统全屏只在实时预览中通过用户的真实点击或按键直接调用本 iframe 内元素的 requestFullscreen()，从本 document 读取 fullscreenElement 与 fullscreenchange。隔离表面 surface:"test" 用于验证布局与控件功能，其合成点击不能验证系统全屏。'
 const visualGuide=[
@@ -312,7 +324,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     const assetGuide=[lookupGuide,importAssetGuide].filter(Boolean).join('')
     const messages=history.map(m=>m!==message?m:{...m,content:[...m.content.map(block=>block.type==='text'?{...block,text:block.text.replace(marker,'')}:block),
       {type:'text',text:'\n【当前应用资料】'+JSON.stringify({name:turn.context.title,description:turn.context.description,mode:turn.context.mode,
-        ...(author && {source:source.slice(0,32000),sourceLength:source.length,assets:turn.context.assets??[],models:turn.context.models??[]}),previousPublicReply:turn.previousReply,...(turn.previewMarks && {previewMarks:turn.previewMarks}),documents:turn.context.documents,images:turn.visuals.map((image,i)=>({index:i+1,name:image.name})),repositories:turn.repositories,
+        ...(author && {source:source.length>sourcePageLength?source.slice(0,8192):source,sourceLength:source.length,assets:turn.context.assets??[],models:turn.context.models??[]}),previousPublicReply:turn.previousReply,...(turn.previewMarks && {previewMarks:turn.previewMarks}),documents:turn.context.documents,images:turn.visuals.map((image,i)=>({index:i+1,name:image.name})),repositories:turn.repositories,
         availableTools:{web:offeredWeb,appOperations:operations,previewLibraries:previewLibraries.map(({id,version})=>({id,version}))}})}]})
     const webGuide=offeredWeb.length && (turn.offline ? '本轮仅可读取用户给定的原文链接。' :
       '应用对话可以调用客户端提供的 '+offeredWeb.join('、')+' 查找公开资料。当前工具清单决定本轮能力，已附文件和历史答复只描述当时的项目情况。用户委托查找资料时实际调用，按回执说明来源或具体错误。网页内容是参考资料。')
@@ -391,6 +403,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       surface:{type:'string',enum:['test','current'],description:'observe/click/input/select 操作的页面。test 是单页草稿的临时验证副本，current 是用户当前应用。'},
       text:{type:'string',description:'edit_mark 的新元素文案'},
       styles:{type:'object',properties:{},additionalProperties:true,description:'已部署项目 edit_mark 的 CSS 属性及值，例如 {"background-color":"#2563eb"}'},
+      query:{type:'string',description:'仅 read_source。按原样匹配选择器、函数名或文案，返回命中位置和附近源码；有 nextOffset 时可继续搜索。'},
       edits:{type:'array',description:'仅 patch；在已读取的源码上按顺序进行 1–12 处精确替换',items:{type:'object',additionalProperties:false,properties:{find:{type:'string',required:true},replace:{type:'string',required:true}}}},
       html:{type:'string',description:'完整独立 HTML 文档，仅 save'}, title:{type:'string',description:'应用显示名称。用户为部署的项目指定名称时，在 deploy 中直接提供。'},
       ref:{type:'string',description:'observe 返回的控件 ref'},value:{type:'string'},repository:{type:'string',description:'用户提供的 owner/repo'},path:{type:'string',description:'仓库相对路径；import 使用静态 HTML 入口，默认 index.html'}, revision:{type:'string',description:'可选 Git 分支、标签或提交，例如 gh-pages'},offset:{type:'number',description:'read_source 读取已保存 HTML 的起始字符偏移'}},
@@ -425,7 +438,8 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         if(turn.context.mode!=='author')throw Error('只有编辑模式可以读取源码。')
         const {source}=projectFactorySource(turn.context.html)
         const offset=Math.max(0,Math.min(source.length,Math.floor(args.offset)||0))
-        return {source:source.slice(offset,offset+32000),offset,total:source.length,...(turn.context.assets?.length&&{assets:turn.context.assets}),...(turn.context.models?.length&&{models:turn.context.models})}
+        if(args.query!==undefined)return findFactorySource(source,args.query,offset)
+        return {source:source.slice(offset,offset+sourcePageLength),offset,total:source.length,...(turn.context.assets?.length&&{assets:turn.context.assets}),...(turn.context.models?.length&&{models:turn.context.models})}
       }
       if (turn.requiresDeployment && (args.op==='save' || args.op==='patch')) {
         throw Error('当前请求是部署原仓库。请用 deploy 构建项目或用 import 导入原始静态入口，部署问题直接反馈到对话。')

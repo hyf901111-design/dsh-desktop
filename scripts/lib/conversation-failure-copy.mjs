@@ -58,7 +58,7 @@ function TurnErrorItem({ node }) {
   ] })
 }
 
-function interruptedTurnKey(snapshot, goalId) {
+function interruptedTurnKey(snapshot, goalId, modelFailure = false) {
   if (!snapshot?.sessionId || snapshot.sessionId.startsWith('knowledge-view:') ||
       snapshot.running || snapshot.queue?.length || snapshot.subagent || !snapshot.chat) return null
   if (typeof sherlockShared === 'function' && sherlockShared(snapshot.sessionId) &&
@@ -77,6 +77,7 @@ function interruptedTurnKey(snapshot, goalId) {
       })) return null
       // Authentication, quota and oversized input require a change before another turn.
       if (/^(?:AI_QUOTA_|QUOTA$|AUTH$|FORBIDDEN$|(?:INVALID|MISSING)_CREDENTIAL$|CONTEXT_WINDOW_EXCEEDED$|HOSTED_AI_PAYLOAD_TOO_LARGE$)/.test(node.data?.code ?? '')) return null
+      if (modelFailure) return ['HOSTED_AI_UPSTREAM_TIMEOUT', 'HOSTED_AI_UPSTREAM'].includes(node.data?.code) ? snapshot.sessionId : null
       return snapshot.sessionId + ':' + node.key
     }
     if (node.kind === 'user' || node.kind === 'steering') break
@@ -87,6 +88,7 @@ function interruptedTurnKey(snapshot, goalId) {
 function InterruptedTurnAction({ useSession, useInput, useProjection, inputActions }) {
   const goalId = useProjection('goal')?.goal?.id
   const key = useSession(snapshot => interruptedTurnKey(snapshot, goalId))
+  const modelSession = useSession(snapshot => interruptedTurnKey(snapshot, goalId, true))
   const input = useInput(state => state)
   const submitted = react.useRef(null)
   const busy = !input || input.phase !== 'plain' || input.draft !== '' || input.imageIds?.length ||
@@ -108,8 +110,14 @@ function InterruptedTurnAction({ useSession, useInput, useProjection, inputActio
       submitted.current = null
     }
   }
-  return react_jsx_runtime.jsx('button', { type: 'button', className: 'odyssey-interrupted-turn-action',
+  const continuation = react_jsx_runtime.jsx('button', { type: 'button', className: 'odyssey-interrupted-turn-action',
     disabled: !!busy, onClick: resume, children: en ? 'Continue task' : '继续任务' })
+  if (!modelSession || typeof eworkOpenComposerModel !== 'function') return continuation
+  return react_jsx_runtime.jsxs('div', { className: 'odyssey-interrupted-turn-actions', children: [
+    react_jsx_runtime.jsx('button', { type: 'button', className: 'odyssey-interrupted-turn-action',
+      onClick: () => eworkOpenComposerModel(modelSession), children: en ? 'Switch model' : '切换模型' }),
+    continuation
+  ] })
 }
 
 function ConversationTaskDock(props) {
@@ -119,9 +127,9 @@ function ConversationTaskDock(props) {
 }
 
 export function patchConversationFailureCopy(source) {
-  const marker = '/* odyssey-conversation-failure-copy:v5 */'
+  const marker = '/* odyssey-conversation-failure-copy:v6 */'
   if (source.includes(marker)) return source
-  const installed = ['/* odyssey-conversation-failure-copy:v4 */', '/* odyssey-conversation-failure-copy:v3 */', '/* odyssey-conversation-failure-copy:v2 */']
+  const installed = ['/* odyssey-conversation-failure-copy:v5 */', '/* odyssey-conversation-failure-copy:v4 */', '/* odyssey-conversation-failure-copy:v3 */', '/* odyssey-conversation-failure-copy:v2 */']
     .find(version => source.includes(version))
   const previous = source.indexOf(installed ?? '/* odyssey-conversation-failure-copy:v1 */')
   const start = previous >= 0 ? previous : source.indexOf('function TurnErrorItem({ node, t }) {')

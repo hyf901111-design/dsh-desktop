@@ -13,6 +13,10 @@ function eworkResearchSendError(sessionId, error) {
   if (error) eworkResearchSendErrors.set(sessionId, error); else eworkResearchSendErrors.delete(sessionId);
   window.dispatchEvent(new CustomEvent('ework:research-send-error', {detail:{sessionId}}));
 }
+function eworkOpenComposerModel(sessionId) {
+  const root = [...document.querySelectorAll('[data-research-admission-model]')].find(node=>node.dataset.researchAdmissionModel===sessionId);
+  root?.querySelector('button:not([disabled])')?.click();
+}
 function ResearchSendAdmissionNotice({sessionId, promptError, t}) {
   const [error, setError] = react.useState(() => eworkResearchSendErrors.get(sessionId));
   react.useEffect(() => {
@@ -28,16 +32,21 @@ function ResearchSendAdmissionNotice({sessionId, promptError, t}) {
   const text = unsupported ? t('image.modelUnsupported') : value.message || (en ? 'Message could not be sent. Your draft and attachments are retained.' : '消息未能发送，输入内容和附件已保留。');
   return react_jsx_runtime.jsxs('div', {role:'alert', 'data-research-send-error':'', style:{display:'flex',alignItems:'center',gap:8,padding:'8px 12px',fontSize:12}, children:[
     react_jsx_runtime.jsx('span', {style:{flex:1},children:text}),
-    unsupported ? react_jsx_runtime.jsx('button', {type:'button',style:{border:0,borderRadius:6,padding:'4px 8px',background:'var(--sherlock-control-bg, transparent)',color:'inherit',cursor:'pointer',whiteSpace:'nowrap'},onClick:()=>{
-      const root = [...document.querySelectorAll('[data-research-admission-model]')].find(node=>node.dataset.researchAdmissionModel===sessionId);
-      root?.querySelector('button:not([disabled])')?.click();
-    },children:en ? 'Switch model' : '切换模型'}) : null
+    unsupported ? react_jsx_runtime.jsx('button', {type:'button',style:{border:0,borderRadius:6,padding:'4px 8px',background:'var(--sherlock-control-bg, transparent)',color:'inherit',cursor:'pointer',whiteSpace:'nowrap'},
+      onClick:()=>eworkOpenComposerModel(sessionId),children:en ? 'Switch model' : '切换模型'}) : null
   ]});
 }
 /* EWORK_RESEARCH_SEND_NOTICE_END */
 `
 
 export function patchResearchSendAdmission(source) {
+  const helperStart=source.indexOf('/* EWORK_RESEARCH_SEND_NOTICE_V1 */')
+  if(helperStart!==-1 && !source.includes('function eworkOpenComposerModel(sessionId)')) {
+    const helperEnd='/* EWORK_RESEARCH_SEND_NOTICE_END */\n'
+    const end=source.indexOf(helperEnd,helperStart)
+    if(end<0)throw Error('Research send admission notice boundary missing')
+    source=source.slice(0,helperStart)+helper+source.slice(end+helperEnd.length)
+  }
   // Upgrade only our known pre-admission calls, including the Notes guard
   // added around them by the existing Notes installer. No other caller moves.
   source = source.replace(/(?:if\s*\(!eworkNotes\)\s*)?odysseyCreationAnnounce\(sessionId, draft, subagentPanel, running \|\| canvasRunning(?:, researchCanvasWorkspace !== void 0)?\);\s*/g, '')

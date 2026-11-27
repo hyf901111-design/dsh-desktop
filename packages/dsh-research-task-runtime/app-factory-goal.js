@@ -45,11 +45,16 @@ function fitHistoricalSource(messages, current) {
       if (bytes <= remaining) { remaining -= bytes; return block }
       let receipt
       try { receipt = JSON.parse(text) } catch { return block }
-      if (typeof receipt?.source !== 'string' || !Number.isSafeInteger(receipt.offset) ||
-          !Number.isSafeInteger(receipt.total)) return block
+      if (!Number.isSafeInteger(receipt?.total)) return block
+      const location = typeof receipt.source === 'string' && Number.isSafeInteger(receipt.offset)
+        ? {offset:receipt.offset}
+        : typeof receipt.query === 'string' && Array.isArray(receipt.matches)
+          ? {query:receipt.query,matchOffsets:receipt.matches.map(match=>match?.matchOffset).filter(Number.isSafeInteger)}
+          : null
+      if (!location) return block
       changed = true
       return {...block, content:[{type:'text',text:JSON.stringify({
-        offset:receipt.offset, total:receipt.total,
+        ...location, total:receipt.total,
         note:'较早的源码快照已保留在会话的执行详情。请用 read_source 获取当前已保存版本。'
       })}]}
     })
