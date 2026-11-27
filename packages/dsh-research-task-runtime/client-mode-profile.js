@@ -291,6 +291,9 @@ export function routeModeTools(request, turn) {
   const exclusiveBrowser = turn.mode === 'browser' && (turn.appRead || turn.appEdit || /(?:打开|访问).{0,24}https?:|\bopen https?:/iu.test(turn.text)) && !additionalEvidence.test(turn.text)
   const exclusiveImage = turn.image && !research && !turn.shared && !(turn.appEdit && turn.mode !== 'image') && !turn.hasFile && !additionalEvidence.test(turn.text)
   const tools = request.tools.flatMap(tool => {
+    // The bound App Factory turn scopes these tools. General conversation
+    // routing can mistake a dashboard or browser in the app brief for a mode change.
+    if (turn.appFactory && ['app_factory','ask_user_question','run_code'].includes(tool.name)) return [tool]
     if(tool.name===workspaceAttachmentTool)return !turn.localOnly&&!turn.offlineLocal&&!turn.offlineShared&&allowsWorkspaceAttachment(turn.text,turn.appFactory)?[tool]:[]
     if (publicWebTools.includes(tool.name)) {
       const web = !turn.localOnly && !turn.offlineLocal && !turn.offlineShared && scopedWebTool(tool,turn)
