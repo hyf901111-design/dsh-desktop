@@ -863,6 +863,37 @@ it('shows a two-second toast for file changes without moving the list header', a
   } finally { await page.close() }
 })
 
+it('covers the expanded center pane on its first paint when the right sidebar shrinks', async () => {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 800 } })
+  try {
+    await page.route('https://knowledge.test/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
+    await page.goto('https://knowledge.test/')
+    await page.setContent('<main class="pI_x6G_centerCol" style="position:fixed;inset:10px 350px 10px 150px"></main>')
+    await page.addScriptTag({ content: bundle })
+    const library = page.getByRole('region', { name: '知识库', exact: true })
+    await library.locator('tbody .knowledge-file-title').first().waitFor()
+    const firstPaint = await library.evaluate(surface => new Promise(resolve => {
+      const center = document.querySelector('.pI_x6G_centerCol')
+      const resize = new ResizeObserver(() => {
+        const bounds = center.getBoundingClientRect()
+        if (bounds.right !== 1190) {
+          requestAnimationFrame(() => { center.style.right = '10px' })
+          return
+        }
+        resize.disconnect()
+        resolve({
+          surfaceRight: surface.getBoundingClientRect().right,
+          coversNewSpace: surface.contains(document.elementFromPoint(1150, 200))
+        })
+      })
+      resize.observe(center)
+    }))
+    expect(firstPaint).toEqual({ surfaceRight: 1190, coversNewSpace: true })
+  } finally {
+    await page.close()
+  }
+})
+
 it('aligns the knowledge app icon and title with the browser when switching workspaces', async () => {
   const page = await browser.newPage()
   try {
