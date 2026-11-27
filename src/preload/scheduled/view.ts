@@ -298,7 +298,7 @@ export class ScheduledTaskView {
       const available = entries.filter(item => !item.app || !(shown ?? (wide ? undefined : pinned))?.includes(item.app))
       const pinApp = this.sidebarActions?.pinApp
       const full = this.sidebarFull()
-      const pins = pinApp ? { add: pinApp, full } : undefined
+      const pins = pinApp ? { add: pinApp, full, pinned } : undefined
       const create = openFactory && {label:english?'Create new app':'创建新应用',customIcon:factoryPlusIcon,run:()=>openFactory('app-factory')}
       this.showMenu(more, available, pins, create)
       const opened=this.menu as HTMLElement|undefined
@@ -1004,7 +1004,7 @@ export class ScheduledTaskView {
       { label: '删除任务', danger: true, run: () => this.confirmDelete(t) },
     ])
   }
-  private showMenu(anchor: HTMLElement, items: MenuItem[], pins?: { add(app: NavigationShortcut): void; full: boolean }, footer?: MenuItem) {
+  private showMenu(anchor: HTMLElement, items: MenuItem[], pins?: { add(app: NavigationShortcut): void; full: boolean; pinned?: readonly (NavigationShortcut|null)[] }, footer?: MenuItem) {
     if (this.menu && this.menuAnchor === anchor) {
       this.closeMenu()
       anchor.focus()
@@ -1055,7 +1055,7 @@ export class ScheduledTaskView {
         menu.append(action)
         continue
       }
-      if (!pins || !app) {
+      if (!pins || !app || pins.pinned?.includes(app)) {
         list.append(action)
         continue
       }

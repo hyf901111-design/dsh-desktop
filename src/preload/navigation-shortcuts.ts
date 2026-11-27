@@ -80,6 +80,8 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   let menuAnchor: HTMLElement | undefined
   let pending: { app: NavigationShortcut | 'app-factory'; controller: AbortController } | undefined
   let frame = 0
+  let measuredSidebar: Element | null = null
+  let measuredFooter: Element | null = null
   const deleteButtons = new Map<HTMLButtonElement, HTMLButtonElement>()
   const english = () => doc.documentElement.dataset.odysseyLocale === 'en'
   const label = (app: NavigationShortcut) => isFactoryAppId(app) ? getFactoryApp(app)?.name ?? '' : presentation[app][english() ? 1 : 0]
@@ -142,13 +144,23 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
 
   function sync() {
     const group = doc.querySelector(groupSelector)
+    const sidebar = group?.closest('[data-dsh-sidebar-root]') ?? null
+    const footer = sidebar?.querySelector('.hHd-Xa_footArea') ?? null
+    if (measuredSidebar !== sidebar || measuredFooter !== footer) {
+      if (measuredSidebar) resize?.unobserve(measuredSidebar)
+      if (measuredFooter) resize?.unobserve(measuredFooter)
+      if (sidebar) resize?.observe(sidebar)
+      if (footer) resize?.observe(footer)
+      measuredSidebar = sidebar
+      measuredFooter = footer
+    }
     if (!group) {
       rail.remove()
       shown = []
       editableSlots = []
     } else {
       const active = currentShortcut()
-      const collapsed = group.closest('[data-dsh-sidebar-root]')?.getAttribute('data-dsh-sidebar-wide') === 'false'
+      const collapsed = sidebar?.getAttribute('data-dsh-sidebar-wide') === 'false'
       const more = group.querySelector('.st-more-zone')
       if (rail.parentElement !== group || (more && rail.nextElementSibling !== more)) group.insertBefore(rail, more)
       for (let index = 0; index < sidebarShortcutCount; index++) {
@@ -169,15 +181,28 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
         if (!existing) rail.append(button)
       }
 
-      let capacity = sidebarShortcutCount
+      const layout = win.getComputedStyle(rail)
+      const size = parseFloat(layout.getPropertyValue('--navigation-shortcut-size')) || 36
+      let capacity: number = sidebarShortcutCount
       if (!collapsed) {
-        const layout = win.getComputedStyle(rail)
         const gap = parseFloat(layout.columnGap) || 0
-        const size = parseFloat(layout.getPropertyValue('--navigation-shortcut-size')) || 36
         capacity = Math.min(capacity, Math.floor((rail.clientWidth + gap) / (size + gap)))
+      } else if (sidebar && footer && more) {
+        const footerBox = footer.getBoundingClientRect()
+        const moreBox = more.getBoundingClientRect()
+        if (footerBox.height && moreBox.height) {
+          const gap = parseFloat(layout.rowGap) || 0
+          // The footer can be displaced below the window before the shortcuts have folded.
+          const bottom = Math.min(sidebar.getBoundingClientRect().bottom, win.innerHeight)
+          const footerTop = Math.min(footerBox.top, bottom - footerBox.height)
+          const available = rail.getBoundingClientRect().height + footerTop - moreBox.bottom - 8
+          capacity = Math.max(0, Math.min(capacity, Math.floor((available + gap) / (size + gap))))
+        }
       }
       editableSlots = value.side.flatMap((app, index) => !collapsed && app === 'new-chat' ? [] : [index]).slice(0, capacity)
+      const focusedSlot = doc.activeElement?.closest<HTMLElement>(slotSelector)
       Array.from(rail.children).forEach((button, index) => button.toggleAttribute('hidden', !editableSlots.includes(index)))
+      if (focusedSlot?.hidden) more?.querySelector<HTMLButtonElement>('button.st-more')?.focus({ preventScroll:true })
       shown = editableSlots.map(index => value.side[index]).filter(isNavigationShortcut)
 
       const home = group.querySelector('[data-sidebar-home]')
