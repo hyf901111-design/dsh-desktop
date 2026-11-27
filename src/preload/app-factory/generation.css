@@ -38,7 +38,7 @@ html[data-odyssey-native-window-move] .af-generation-window-grip { -webkit-app-r
 }
 .af-generation[data-inline-source] .af-generation-status::before { content:none; }
 .af-generation-inline-code {
-  width:min(100%,420px);overflow:hidden;direction:ltr;text-align:left;white-space:nowrap;
+  width:min(100%,420px);container-type:inline-size;overflow:hidden;direction:ltr;text-align:left;white-space:nowrap;
   color:var(--af-muted);font:11px/18px ui-monospace,SFMono-Regular,Consolas,monospace;
   mask-image:linear-gradient(to right,transparent,#000 12%,#000 88%,transparent);
 }
@@ -74,12 +74,22 @@ html[data-odyssey-native-window-move] .af-generation-window-grip { -webkit-app-r
 .af-generation[data-source] .af-generation-title { font-size:14px;letter-spacing:0; }
 .af-generation[data-source] .af-generation-status { margin-inline-start:auto;font-size:12px; }
 @media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  .af-generation-inline-code[data-writing] > .af-generation-inline-text {
+    color:transparent;background-color:var(--af-muted);background-clip:text;
+    background-image:linear-gradient(105deg,transparent,light-dark(#a4a7ae,#ededed),transparent);
+    background-repeat:no-repeat;background-size:108px 100%;
+    animation:af-generation-inline-light-sweep 1.35s linear infinite;
+  }
   .af-generation-code {
     color:transparent;
     background-image:linear-gradient(102deg,var(--af-source-ink) 40%,light-dark(#747474,#dfdfdf) 50%,var(--af-source-ink) 60%);
     background-size:240% 100%;background-clip:text;
     animation:af-generation-light-sweep 4.8s ease-in-out infinite;
   }
+}
+@keyframes af-generation-inline-light-sweep {
+  from { background-position:right 100cqw top; }
+  to { background-position:right -108px top; }
 }
 @keyframes af-generation-light-sweep {
   from { background-position:100% 0; }

@@ -268,9 +268,23 @@ it('locks the whole editor and displays the real HTML and patch through a native
     await expect.poll(()=>inlineCode.evaluate((el:HTMLElement)=>el.scrollLeft>0 &&
       Math.abs(el.scrollWidth-el.clientWidth-el.scrollLeft)<=1)).toBe(true)
     expect(await inlineCode.evaluate((el:HTMLElement)=>getComputedStyle(el).maskImage)).toMatch(/linear-gradient\(to right, .*12%.*88%/)
+    const inlineText=inlineCode.locator('.af-generation-inline-text')
+    const sweep=await inlineText.evaluate((el:HTMLElement)=>{
+      const animation=el.getAnimations().find(item=>item instanceof CSSAnimation && item.animationName==='af-generation-inline-light-sweep')!
+      animation.pause()
+      const positions=[350,750].map(time=>{
+        animation.currentTime=time
+        return getComputedStyle(el).backgroundPositionX
+      })
+      animation.play()
+      return {clip:getComputedStyle(el).backgroundClip,moves:positions[0]!==positions[1]}
+    })
+    expect(sweep).toEqual({clip:'text',moves:true})
+    if (process.env.APP_FACTORY_GENERATION_SCREENSHOTS) await layer.screenshot({path:process.env.APP_FACTORY_GENERATION_SCREENSHOTS+'/preview-writing.png'})
     updating.event('tool/result')
     await expect.poll(()=>layer.getByRole('status').innerText()).toBe('已收到工具结果，等待模型继续')
     expect(await inlineCode.textContent()).toMatch(/renderCounter\(\)$/)
+    expect(await inlineText.evaluate((el:HTMLElement)=>el.getAnimations().length)).toBe(0)
     const strands=layer.locator('.af-generation-strands[data-rendered]')
     await strands.waitFor()
     expect(await layer.locator('.af-generation-glyph').textContent()).toBe('')
