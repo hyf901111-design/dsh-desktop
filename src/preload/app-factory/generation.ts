@@ -43,6 +43,7 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   windowGrip.dataset.odysseyWindowMove = ''
   windowGrip.setAttribute('aria-hidden','true')
   const heading = el('h2','af-generation-title'), status = el('p','af-generation-status')
+  const inlineCode = el('div','af-generation-inline-code'), inlineText = el('span','af-generation-inline-text')
   const terminal = el('div','af-generation-terminal'), bar = el('div','af-generation-bar')
   const filename = el('span','af-generation-file'), codeView = el('pre','af-generation-scroll'), code = el('code','af-generation-code')
   const source = doc.createTextNode(''), caret = el('i','af-generation-caret')
@@ -54,10 +55,13 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   layer.setAttribute('aria-labelledby','af-generation-title')
   heading.id = 'af-generation-title'
   status.setAttribute('role','status')
+  inlineCode.hidden = true
+  inlineCode.setAttribute('aria-hidden','true')
+  inlineCode.append(inlineText)
   codeView.setAttribute('aria-live','off')
   caret.setAttribute('aria-hidden','true')
   code.append(source,caret); codeView.append(code); bar.append(filename); terminal.append(bar,codeView)
-  summary.append(glyph,heading,windowGrip,status)
+  summary.append(glyph,heading,windowGrip,status,inlineCode)
   body.append(summary,terminal)
   layer.append(backdrop,soften)
   layer.insertAdjacentHTML('beforeend',workspaceWelcomeDots)
@@ -84,6 +88,7 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
     reducedMotion.removeEventListener('change',syncWorkspaceMotion)
     layer.remove()
     source.data=''
+    inlineText.textContent=''
     header.inert = false
     content.inert = false
     content.removeAttribute('aria-busy')
@@ -118,7 +123,12 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
     breathing=undefined
   }
   function followSource() {
-    if (!frame && !terminal.hidden) frame = win.requestAnimationFrame(() => { frame=0; codeView.scrollTop=codeView.scrollHeight })
+    if (frame || (terminal.hidden && inlineCode.hidden)) return
+    frame = win.requestAnimationFrame(() => {
+      frame=0
+      if (!terminal.hidden) codeView.scrollTop = codeView.scrollHeight
+      if (!inlineCode.hidden) inlineCode.scrollLeft = inlineCode.scrollWidth
+    })
   }
   const resize = new win.ResizeObserver(followSource)
 
@@ -151,6 +161,7 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
       stopStrands=mountGenerationStrands(strands,reducedMotion)
       reducedMotion.addEventListener('change',syncWorkspaceMotion)
       resize.observe(codeView)
+      resize.observe(inlineCode)
       if (focusInside) (doc.querySelector<HTMLElement>('#odyssey-right-workspace-panel textarea:not(:disabled)') ?? layer).focus({preventScroll:true})
     }
     if (entering || returning || changedSurface) {
@@ -166,6 +177,14 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
     if (heading.textContent !== title) heading.textContent = title
     const stage = phases[next.phase][lang]
     if (status.textContent !== stage) status.textContent = stage
+    const previewSource = next.overWorkspace && (next.kind === 'html' || next.kind === 'patch') &&
+      !['retry','retry-started','tool-error'].includes(next.phase) ? next.source.slice(-320).replace(/\s+/g,' ').trim() : ''
+    inlineCode.hidden = !previewSource
+    layer.toggleAttribute('data-inline-source',!!previewSource)
+    if (inlineText.textContent !== previewSource) {
+      inlineText.textContent = previewSource
+      followSource()
+    }
     terminal.hidden = next.overWorkspace || !next.kind || !next.source
     layer.toggleAttribute('data-source',!terminal.hidden)
     if (next.kind) {
