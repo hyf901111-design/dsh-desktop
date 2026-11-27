@@ -29,6 +29,7 @@ export function attachPptxAnnotationViewer(host,options){
  const menu=node('div','pptxa-menu',doc.body);menu.hidden=true;menu.setAttribute('role','menu')
  action('删除标注',()=>{const id=menu.dataset.markId;if(id)void removeMark(id);menu.hidden=true},menu)
  const list=node('div','pptxa-menu pptxa-mark-list',doc.body),listItems=new Map();list.hidden=true;list.setAttribute('role','menu');list.setAttribute('aria-label','标注列表')
+ if(options.singlePage){for(const el of [bubble,menu,list])el.setAttribute('data-factory-annotation-ui','');title.setAttribute('data-ui-preserve','')}
  const own=el=>el?.nodeType===1&&(el.dataset?.pptxAnnotationOwner===owner||el.closest?.('[data-pptx-annotation-owner]')?.dataset.pptxAnnotationOwner===owner)
  const basisKey=()=>JSON.stringify([snapshot().basis?.documentId,snapshot().basis?.fileVersion])
  const hitNode=(element,slide)=>{const id=element?.closest?.('[data-pptx-node-id]')?.dataset.pptxNodeId;return slide.nodes?.find(node=>node.nodeId===id&&node.part===slide.part)?.id}
@@ -59,6 +60,7 @@ export function attachPptxAnnotationViewer(host,options){
    if(!item){item=action('',()=>{closeMarkList();void run(()=>handle.select(mark.id))},null);item.setAttribute('role','menuitem');item.dataset.pptxAnnotationListMark=mark.id;listItems.set(mark.id,item)}
    const text='标注'+mark.ordinal+' · '+label(mark)+(validMark(mark)?'':' · 需重新定位');if(item.textContent!==text)item.textContent=text
    item.title=mark.comment||text;item.setAttribute('aria-current',String(s.selectedId===mark.id));if(list.children[index]!==item)list.insertBefore(item,list.children[index]||null)
+   if(options.singlePage)item.toggleAttribute('data-ui-preserve-title',Boolean(mark.comment))
   })
   if(!marks.length){closeMarkList();return}
   const r=count.getBoundingClientRect(),viewport=host.getBoundingClientRect(),width=Math.min(320,Math.max(160,viewport.width-16),win.innerWidth-16)

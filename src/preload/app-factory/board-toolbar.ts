@@ -37,7 +37,7 @@ export function mountBoardToolbar(tools: HTMLElement, more: HTMLButtonElement,
   function overflowItems(): BoardMenuAction[][] {
     return groups.map(group => group.buttons.filter(button => button.hidden).map(button => {
       const action = button.dataset.action!
-      const name = button.getAttribute('aria-label')!
+      const name = button.dataset.factoryBoardLabel!
       const match = /^(.*) \(([A-Z])\)$/.exec(name)
       const submenu = button.hasAttribute('aria-haspopup')
       const pressed = button.getAttribute('aria-pressed')

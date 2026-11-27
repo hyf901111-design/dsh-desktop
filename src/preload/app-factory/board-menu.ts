@@ -43,7 +43,7 @@ export function mountBoardMenu(root: HTMLElement, stage: HTMLElement, trigger: H
     point = cursor
     choose = onChoose
     back = options.back
-    menu.setAttribute('aria-label', options.label || (cursor ? '原型画板操作' : source.getAttribute('aria-label') || '画板菜单'))
+    menu.setAttribute('aria-label', options.label || (cursor ? '原型画板操作' : source.dataset.factoryBoardLabel || '画板菜单'))
     if (!cursor) {
       source.setAttribute('aria-expanded', 'true')
       source.setAttribute('aria-controls', menu.id)
@@ -134,6 +134,6 @@ export function mountBoardMenu(root: HTMLElement, stage: HTMLElement, trigger: H
   win.addEventListener('blur', () => close(), {signal})
   const resize = new win.ResizeObserver(position)
   resize.observe(root)
-  return {open, close, element: menu, get trigger() { return menu.hidden || point ? undefined : source },
+  return {open, close, element: menu, get trigger() { return menu.hidden || point ? undefined : source }, get submenu() { return Boolean(back) },
     dispose() { lifetime.abort(); resize.disconnect(); menu.remove() }}
 }

@@ -12,12 +12,14 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     stdin:{contents:`
       import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host';
       import {mountAppFactory} from './src/preload/app-factory/workspace';
+      import {mountUiLocalization} from './src/preload/ui-localization';
       import {mountHomeAppShortcuts} from './src/preload/home-app-shortcuts';
       import {setFactoryProfile} from './src/preload/app-factory/catalog';
       import {createResidentConversations} from './scripts/lib/resident-conversations.mjs';
       setFactoryProfile('browser-fixture');
       const host = new WorkspaceSurfaceHost(document);
       window.factory = mountAppFactory(document,host,()=> '');
+      mountUiLocalization(document);
       window.dshDesktop={appFactoryConversations:window.factory.conversations,appFactoryBindConversation:window.factory.bindConversation};
       const saved=JSON.parse(localStorage.getItem('native-catalog') || '{}');
       const list={phase:'ready',byId:saved,ids:Object.keys(saved),current:undefined};
@@ -82,6 +84,14 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     const app=page.locator('button[data-home-app^="factory-app-"]')
     const artifact=`<!doctype html><form id="timerForm"><label>备注<input></label><button id="timer" type="submit">开始</button></form><script>timer.textContent=localStorage.getItem('state') || '开始';timerForm.onsubmit=e=>{e.preventDefault();localStorage.setItem('state','运行中');timer.textContent='运行中'}<\/script>`
     await plus.click()
+    await page.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'en' })
+    await page.getByRole('heading',{name:'Create new app'}).waitFor()
+    await page.getByRole('button',{name:'Sketch a prototype'}).waitFor()
+    await page.getByRole('button',{name:'Recent projects'}).click()
+    await page.getByRole('heading',{name:'Recent projects'}).waitFor()
+    await page.getByText('No projects yet.',{exact:true}).waitFor()
+    await page.getByRole('button',{name:'Back to Create new app'}).click()
+    await page.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'zh' })
     await page.getByRole('button',{name:'绘制参考原型'}).waitFor()
     await page.waitForFunction(()=>!!document.body.dataset.appFactoryChatSession)
     const first=await page.evaluate(()=>(window as any).factoryNativeList())
@@ -108,6 +118,14 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     await page.waitForFunction(()=>!!(window as any).verifiedDraft)
     expect(await page.evaluate(()=>(window as any).verifiedDraft.result.text)).toContain('运行中')
     await expect.poll(()=>page.locator('iframe').count()).toBe(1)
+    await page.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'en' })
+    await page.getByRole('tab',{name:'App preview'}).waitFor()
+    await page.locator('iframe[title="App preview"]').waitFor()
+    await page.getByRole('button',{name:'Annotate app preview'}).click()
+    const annotationToolbar=page.getByRole('toolbar',{name:'Annotation tools'})
+    await annotationToolbar.getByRole('button',{name:'Area'}).waitFor()
+    await page.getByRole('button',{name:'Annotate app preview'}).click()
+    await page.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'zh' })
     const idBeforeTest=await page.locator('body').getAttribute('data-app-factory-project')
     expect(store.request('readData','browser-fixture',idBeforeTest!,{scope:'draft'})).toEqual({})
     await page.frameLocator('iframe').getByText('开始').click()
@@ -178,6 +196,15 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     await page.frameLocator('iframe').getByLabel('备注').fill('尚未保存的输入')
     await manage.click()
     await details.getByText('v1',{exact:true}).waitFor()
+    await details.getByLabel('应用名称').fill('编辑')
+    await page.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'en' })
+    const englishDetails=page.getByRole('dialog',{name:'Manage app',exact:true})
+    await englishDetails.getByRole('heading',{name:'Manage app'}).waitFor()
+    expect(await englishDetails.getByLabel('App name').inputValue()).toBe('编辑')
+    await englishDetails.getByRole('switch',{name:'Listing status'}).waitFor()
+    await englishDetails.getByRole('button',{name:'Briefcase',exact:true}).waitFor()
+    await page.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'zh' })
+    await details.getByLabel('应用名称').waitFor()
     expect(await listed.getAttribute('aria-checked')).toBe('true')
     expect(await details.getByRole('button',{name:/删除/}).count()).toBe(0)
     await details.getByLabel('应用名称').fill('团队专注钟')

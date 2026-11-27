@@ -282,6 +282,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     const node = el('button', 'af-board-button')
     node.type = 'button'
     node.dataset.action = action
+    node.dataset.factoryBoardLabel = label
     node.setAttribute('aria-label', label)
     node.title = label
     if (key) node.append(makeIcon(doc, key), doc.createTextNode(caption))
@@ -325,7 +326,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       const restore = menu.element.contains(focused) || focused === trigger
       menu.close()
       if (restore) (more.hidden ? firstReturned || menuButton : more).focus({preventScroll:true})
-    } else if (trigger === more && menu.element.getAttribute('aria-label') === '更多工具') {
+    } else if (trigger === more && !menu.submenu) {
       showOverflow(focused?.dataset.action)
     } else if (focused === more && more.hidden) {
       const returned = firstReturned || menuButton
@@ -467,6 +468,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       if (!record) {
         const element = el('div', 'af-board-item')
         element.dataset.item = item.id
+        element.setAttribute('data-ui-preserve', '')
         plane.append(element)
         displayItem(item, element)
         record = { element, model: item }
@@ -593,6 +595,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     const header = el('header')
     const title = el('strong')
     title.textContent = item.asset.name
+    title.setAttribute('data-ui-preserve', '')
     const close = el('button', 'af-board-button')
     close.type = 'button'
     close.setAttribute('aria-label', '关闭预览')
@@ -624,14 +627,16 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     } else if (item.asset.excerpt || options.readDocument && /\.(docx|xlsx|pptx)$/i.test(item.asset.name)) {
       const pre = el('pre')
       pre.textContent = item.asset.excerpt || '正在读取文档…'
+      pre.toggleAttribute('data-ui-preserve', Boolean(item.asset.excerpt))
       body.append(pre)
       const blob = await readFactoryBoardAsset(item.asset.id).catch(() => undefined)
       if (blob && preview === box) {
         try {
           const text = options.readDocument ? (await options.readDocument(blob, item.asset.name, 240000)).text :
             (await blob.slice(0, 960000).text()).slice(0, 240000)
+          pre.toggleAttribute('data-ui-preserve', Boolean(text))
           pre.textContent = text || '文档中没有可预览的正文。'
-        } catch { pre.textContent = '无法读取正文，可下载原文件。' }
+        } catch { pre.removeAttribute('data-ui-preserve'); pre.textContent = '无法读取正文，可下载原文件。' }
       }
     } else body.textContent = '此格式可下载后查看。'
     const download = el('a')
@@ -741,7 +746,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
         [['straight','直线'],['elbow','折线']]
       menu.open([choices.map(([action,label])=>({action,label,checked:tool===action}))],value=>setTool(value as Tool),
         undefined, overflowTrigger || trigger, overflowTrigger ? {
-          label: trigger.getAttribute('aria-label')!, back: () => showOverflow(action)
+          label: trigger.dataset.factoryBoardLabel!, back: () => showOverflow(action)
         } : undefined)
       return
     }

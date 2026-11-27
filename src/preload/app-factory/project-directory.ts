@@ -70,6 +70,7 @@ export function mountFactoryProjectDirectory(pane: HTMLElement, actions: Directo
       project = next
       name.textContent = next.name
       open.title = next.name
+      open.setAttribute('data-ui-preserve-title', '')
       open.setAttribute('aria-label', '打开项目，' + next.name)
       description.textContent = next.description
       description.hidden = !next.description

@@ -1,16 +1,66 @@
 import { englishUiCopy } from './ui-copy'
 import { integrationUiCopy } from './integration-ui-copy'
 import { translateSpreadsheetCopy } from './spreadsheet/ui-copy'
+import { factoryUiCopy } from './app-factory/ui-copy'
 
 // Preload UI and portaled plugin controls share the application's selected locale,
 // rather than navigator.language. Never replace elements or translate user content.
 const spreadsheetSurface = '.ew-sheet,.ew-sheet-welcome,[data-ework-spreadsheet-actions]'
-const surfaces = spreadsheetSurface + ',.odyssey-data-settings,.ig-root,.ig-overlay,.st-root,.st-detail,.st-dialog,.st-menu,.srb-bubble,.srb-notification,.dsh-paperclip-tip,.rScV5Q_previewPlaceholder,.odyssey-subagent-panel-error,button,[role="tab"],[role="menu"],[role="tooltip"],.sherlock-account-page,.sherlock-account-menu,.sherlock-auth-signature,.srb-dialog,.srb-popover,.srb-notifications,.srb-section,[data-research-empty-state],.sRp_emptyState,.rScV5Q_containerDraft,.rScV5Q_generationFailure,.rScV5Q_voiceFeedback,[data-research-global-toolbar],[data-research-create-popover],[data-research-generation-description],.ew-financial-widget,.ew-financial-connections,.ew-grid-menu,.ew-financial-suggestions,[data-ui-system-title]'
+const factorySurface = '.od-app-factory,.af-board,.af-publish,[data-resident-conversation-status],[data-factory-annotation-ui]'
+const scheduleSurface = '.st-root,.st-detail,.st-dialog,.st-menu'
+const surfaces = [spreadsheetSurface,factorySurface,scheduleSurface,'.odyssey-data-settings,.ig-root,.ig-overlay,.srb-bubble,.srb-notification,.dsh-paperclip-tip,.rScV5Q_previewPlaceholder,.odyssey-subagent-panel-error,button,[role="tab"],[role="menu"],[role="tooltip"],.sherlock-account-page,.sherlock-account-menu,.sherlock-auth-signature,.srb-dialog,.srb-popover,.srb-notifications,.srb-section,[data-research-empty-state],.sRp_emptyState,.rScV5Q_containerDraft,.rScV5Q_generationFailure,.rScV5Q_voiceFeedback,[data-research-global-toolbar],[data-research-create-popover],[data-research-generation-description],.ew-financial-widget,.ew-financial-connections,.ew-grid-menu,.ew-financial-suggestions,[data-ui-system-title]'].join(',')
 const financialContent = '.ew-watch-name,.ew-news-title,.ew-news-summary,.ew-news-source,.ew-financial-suggestions [role="option"]'
-const preserved = '.ig-market-card h2,.ig-market-card>p,.ig-detail-identity h2,.ig-capability strong,.ig-capability span,.ig-preview,.ig-skill-preview>h2,.ig-skill-preview>p,.ig-skill-preview li,.ig-api-tool strong,.ig-api-tool p,.rScV5Q_voiceAccessible,script,style,textarea,input,[contenteditable],[data-ui-preserve],.odyssey-nav-title,.wSkVaW_crumb,.rScV5Q_nodeTitleText,.srb-member-identity strong,.srb-member-avatar,.srb-board-name,.sherlock-account-profile strong,.sherlock-account-menu-identity strong,.sherlock-account-label,[data-research-artifact-content]:not(:has(.rScV5Q_containerDraft,.rScV5Q_generationFailure,.rScV5Q_previewPlaceholder,.ew-financial-widget)),'+financialContent
+const preserved = '.af-generation-code,.af-generation-inline-text,.ig-market-card h2,.ig-market-card>p,.ig-detail-identity h2,.ig-capability strong,.ig-capability span,.ig-preview,.ig-skill-preview>h2,.ig-skill-preview>p,.ig-skill-preview li,.ig-api-tool strong,.ig-api-tool p,.rScV5Q_voiceAccessible,script,style,textarea,input,[contenteditable],[data-ui-preserve],.odyssey-nav-title,.wSkVaW_crumb,.rScV5Q_nodeTitleText,.srb-member-identity strong,.srb-member-avatar,.srb-board-name,.sherlock-account-profile strong,.sherlock-account-menu-identity strong,.sherlock-account-label,[data-research-artifact-content]:not(:has(.rScV5Q_containerDraft,.rScV5Q_generationFailure,.rScV5Q_previewPlaceholder,.ew-financial-widget)),'+financialContent
 export function translateUiCopy(value: string, context?: Element): string {
- const key=value.trim(), translated=(context?.closest(spreadsheetSurface)?translateSpreadsheetCopy(key):undefined)??(context?.closest('.ig-root,.ig-overlay')?integrationUiCopy[key]:undefined)??englishUiCopy[key]
- if(translated)return value.replace(key,translated)
+ const key=value.trim(), factory=context?.closest(factorySurface)
+ const translated=(factory?factoryUiCopy[key]:undefined)??(context?.closest(spreadsheetSurface)?translateSpreadsheetCopy(key):undefined)??(context?.closest('.ig-root,.ig-overlay')?integrationUiCopy[key]:undefined)??englishUiCopy[key]
+ if(typeof translated==='string'&&translated)return value.replace(key,translated)
+ if(factory){
+  const title=key.match(/^(切换项目 · |切换项目，|打开项目，|项目对话，|发布版本 )(.+)$/)
+  if(title){
+   const prefix: Record<string,string>={'切换项目 · ':'Switch project · ','切换项目，':'Switch project: ','打开项目，':'Open project: ','项目对话，':'Project conversations: ','发布版本 ':'Release '}
+   return value.replace(key,()=>`${prefix[title[1]!]}${title[2]}`)
+  }
+  const version=context?.closest('[data-factory-version-label]') &&
+   key.match(/^(v\d+ · )?(对话修改|发布|手动保存|恢复前的草稿|已恢复的版本)( · .*)?$/)
+  if(version){
+   const operation=version[2]==='对话修改'?'Chat edit':version[2]==='发布'?'Published':factoryUiCopy[version[2]!]
+   return value.replace(key,()=>`${version[1]??''}${operation}${version[3]??''}`)
+  }
+  if(context?.closest('.af-menu-item') && key.includes(' · ')){
+   const split=key.lastIndexOf(' · '), state=key.slice(split+3)
+   if(['已上架','已下架','草稿'].includes(state))return value.replace(key,()=>key.slice(0,split+3)+factoryUiCopy[state])
+  }
+  const count=key.match(/^(\d+) 处标注$/)
+  if(count)return value.replace(key,`${count[1]} ${count[1]==='1'?'annotation':'annotations'}`)
+  const mark=key.match(/^标注(\d+)([，]| · )(.+)$/)
+  if(mark)return value.replace(key,()=>`Annotation ${mark[1]}${mark[2]==='，'?', ':' · '}${mark[3]==='右键可删除'?'Right-click to delete':mark[3]}`)
+  const asset=key.match(/^未能保存文件「(.+)」。(.+)$/)
+  if(asset)return value.replace(key,()=>`Could not save “${asset[1]}”. ${translateUiCopy(asset[2]!,context)}`)
+  const layer=key.match(/^(.+?) · (?:(.*) · )?图层 (\d+)$/)
+  if(context?.closest('.af-board-menu')&&layer)return value.replace(key,()=>`${factoryUiCopy[layer[1]!]??layer[1]} · ${layer[2]?layer[2]+' · ':''}Layer ${layer[3]}`)
+ }
+ if(context?.closest(scheduleSurface)){
+  if(key==='技能')return value.replace(key,'Skill')
+  const selected=key.match(/^已选择 (\d+) 项$/)
+  if(selected)return value.replace(key,`${selected[1]} selected`)
+  if(key.endsWith('；保留当前绑定，可稍后重新检查。')){
+   const error=key.slice(0,-'；保留当前绑定，可稍后重新检查。'.length)
+   return value.replace(key,()=>translateUiCopy(error,context)+'. Your current permissions are kept. Check again later.')
+  }
+  const tool=key.match(/^工具 (.+) 已移除，请取消选择$/)
+  if(tool)return value.replace(key,()=>`Tool ${tool[1]} was removed. Deselect it to remove its binding.`)
+  const issue=key.match(/^(.+)：(尚未授权或授权已撤销|工具定义已变化，需重新确认|尚未允许无人值守写入)$/)
+  if(issue)return value.replace(key,()=>`${issue[1]}: ${englishUiCopy[issue[2]!]}`)
+  if(context.closest('.st-task-meta')&&key.includes(' · '))return value.replace(key,()=>key.split(' · ').map(part=>translateUiCopy(part,context)).join(' · '))
+  if(key==='· 尚未授权')return value.replace(key,'· Not authorized')
+  const fetched=key.match(/^获取时间 (.+) · 腾讯公开行情$/)
+  if(fetched)return value.replace(key,()=>`Fetched ${fetched[1]} · Tencent public quotes`)
+  const quote=key.match(/^(.+) · 报价 (.+)$/)
+  if(quote)return value.replace(key,()=>`${quote[1]} · Quote ${quote[2]}`)
+  const threshold=key.match(/^(.+) · \|单日涨跌幅\| > (.+)$/)
+  if(threshold)return value.replace(key,()=>`${threshold[1]} · |Daily change| > ${threshold[2]}`)
+ }
  if(key.endsWith(' · 备用'))return value.replace(key,translateUiCopy(key.slice(0,-' · 备用'.length),context)+' · Backup')
  if(key.includes(' / ')&&/(?:腾讯财经|新浪财经|东方财富)/.test(key))return value.replace(key,key.split(' / ').map(part=>translateUiCopy(part,context)).join(' / '))
  if(key.includes('\n'))return value.replace(key,key.split('\n').map(part=>translateUiCopy(part,context)).join('\n'))
@@ -22,7 +72,7 @@ export function translateUiCopy(value: string, context?: Element): string {
   })
   if(result!==key)return value.replace(key,result)
  }
- if(key.endsWith(' · 专属对话')) return value.replace(key,key.slice(0,-' · 专属对话'.length)+' · Dedicated conversation')
+ if(key.endsWith(' · 专属对话')) return value.replace(key,()=>key.slice(0,-' · 专属对话'.length)+' · Dedicated conversation')
  if(key.includes(' · ') && /^(下次运行|每天|工作日|每周[日一二三四五六]|\d{4}-\d{2}-\d{2}|北京时间|香港时间|东京时间|纽约时间|伦敦时间|UTC|[A-Za-z_]+\/)/.test(key))
   return value.replace(key,key.split(' · ').map(part=>translateUiCopy(part,context)).join(' · '))
  if(context?.closest('.ig-root,.ig-overlay')){
@@ -104,7 +154,7 @@ export function translateUiCopy(value: string, context?: Element): string {
   [/^(.+)，更多$/,(_m,name)=>`${name}, more`],[/^(.+)，打开账户菜单$/,(_m,name)=>`${englishUiCopy[name]??name}, open account menu`],
   [/^(.+)，查看账户信息$/,(_m,name)=>`${name}, view account`]
  ]
- for(const [pattern,render] of patterns)if(pattern.test(key))return value.replace(key,key.replace(pattern,render))
+ for(const [pattern,render] of patterns)if(pattern.test(key))return value.replace(key,()=>key.replace(pattern,render))
  return value
 }
 export function mountUiLocalization(doc:Document=document):()=>void {
@@ -135,11 +185,11 @@ export function mountUiLocalization(doc:Document=document):()=>void {
    if(source!==rendered||previous)textState.set(text,{source,rendered})
   }
   for(const el of [root,...root.querySelectorAll('[placeholder],[aria-label],[title],[data-tool-tooltip],[data-ui-system-value]')]){
-   if(el.closest('[data-ui-preserve],iframe,[contenteditable],.odyssey-nav-title,.wSkVaW_crumb,.rScV5Q_nodeTitleText') && el.getAttribute('title')!=='双击修改会话标题')continue
+   if(el.closest('[data-ui-preserve],iframe:not([data-factory-preview-frame]),[contenteditable],.odyssey-nav-title,.wSkVaW_crumb,.rScV5Q_nodeTitleText') && el.getAttribute('title')!=='双击修改会话标题')continue
    let saved=attrState.get(el);if(!saved){saved=new Map();attrState.set(el,saved)}
    for(const name of ['placeholder','aria-label','title','data-tool-tooltip',...(el.hasAttribute('data-ui-system-value')?['value']:[])]){
     const current=el.getAttribute(name);if(current===null)continue
-    if(name==='title'&&el.closest(financialContent))continue
+    if(name==='title'&&(el.hasAttribute('data-ui-preserve-title')||el.closest(financialContent)))continue
     const old=saved.get(name),source=old&&current===old.rendered?old.source:current
     const rendered=english?translateUiCopy(source,el):source
     if(current!==rendered)el.setAttribute(name,rendered)
@@ -153,7 +203,7 @@ export function mountUiLocalization(doc:Document=document):()=>void {
   for(const record of records){
    const target=record.target.nodeType===1?record.target as Element:record.target.parentElement
    if(record.attributeName==='data-odyssey-locale'){roots.clear();roots.add(doc.body);break}
-   if(!target||target.closest('script,style,textarea,[contenteditable]'))continue
+   if(!target||target.closest('script,style,[contenteditable]')||(record.type!=='attributes'&&target.closest('textarea')))continue
    // Only new subtrees need translation. A portal appended to body must not
    // rescan every existing message and canvas artifact.
    if(record.type==='childList'){

@@ -43,6 +43,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   const bundle=parseFactoryBundle(html)
   let expectedOrigin=bundle?'':'null', openingError:Error|undefined
   frame.title = '应用预览'
+  frame.setAttribute('data-factory-preview-frame','')
   // Chromium suppresses local submit handlers unless forms are enabled.
   // form-action 'none' still blocks navigation and all network submissions.
   frame.setAttribute('sandbox',bundle?'allow-scripts allow-forms allow-same-origin allow-pointer-lock':'allow-scripts allow-forms')

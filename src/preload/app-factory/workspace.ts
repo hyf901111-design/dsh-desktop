@@ -76,6 +76,9 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   let dismiss: (() => void) | undefined
   const active = () => getFactoryProfile() === profile && !!profile && host.current()?.surface === 'app-factory'
   const current = (p: ProjectDraft) => active() && project === p
+  const untitled = (prototype=false) => doc.documentElement.dataset.odysseyLocale === 'en'
+    ? (prototype ? 'Untitled prototype' : 'Untitled app')
+    : (prototype ? '未命名原型' : '未命名应用')
   const residentDrafts = new Map<string,{draft:ProjectDraft;turns:number;size:{width:number;height:number}}>()
   const residentDraft = (id:string) => {
     const resident=residentDrafts.get(id)
@@ -195,7 +198,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   }
   function managementButton(p: ProjectDraft) {
     const control=button('',()=>manage(p),'af-manage-button')
-    const label=doc.documentElement.dataset.odysseyLocale==='en'?'Manage app':'应用管理'
+    const label='应用管理'
     control.setAttribute('aria-label',label)
     control.setAttribute('aria-haspopup','dialog')
     control.title=label
@@ -222,7 +225,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     glyph.style.maskImage='url("'+icon+'")'
     return glyph
   }
-  function startNewApp(draft = blank('未命名应用')) {
+  function startNewApp(draft = blank(untitled())) {
     change('home',draft,false,true)
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
     win.requestAnimationFrame(()=>{
@@ -230,7 +233,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     })
   }
   async function startDraft() {
-    const draft=view==='home' && project ? project : blank('未命名原型')
+    const draft=view==='home' && project ? project : blank(untitled(true))
     change('board',draft,false,draft!==project)
     await persist(draft)
     const sessionId = doc.body.dataset.appFactoryChatSession
@@ -271,6 +274,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     header.classList.add('af-editor-header')
     const switcher=button('',()=>recent(switcher),'af-project-switch')
     const title=el('span','af-project-name',p.name)
+    title.setAttribute('data-ui-preserve','')
     const chevron=el('i','af-project-chevron')
     chevron.innerHTML=sheetIcon('down',12)
     switcher.append(plus(),title,chevron)
@@ -363,6 +367,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       icon.setAttribute('aria-hidden','true')
       icon.style.maskImage='url("'+displayFactoryIcon(p.icon)+'")'
       const title=el('span','af-project-name',p.name)
+      title.setAttribute('data-ui-preserve','')
       title.id='af-running-app-title'
       root.setAttribute('aria-labelledby',title.id)
       heading.append(icon,title)
@@ -396,12 +401,11 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       const draft = previous?.revision ? await projects.load(owner, previous.id) : previous
       if (isOpen()) change(draft ? previousView : 'home', draft)
     }, 'af-directory-back')
-    const english=doc.documentElement.dataset.odysseyLocale==='en'
-    back.title = fromSidebar ? (english?'Back to previous page':'返回上一页') :
+    back.title = fromSidebar ? '返回上一页' :
       previousView === 'board' || previousView === 'preview' ? '返回编辑器' : `返回「${createAppLabel}」`
     back.setAttribute('aria-label', back.title)
     back.innerHTML = sheetIcon('left', 17)
-    const title=fromSidebar ? (english?'Manage my apps':'管理我的应用') : createAppLabel
+    const title=fromSidebar ? '管理我的应用' : createAppLabel
     const brand = el('span','af-factory-title',title)
     const glyph=plus(fromSidebar?factoryManagementIcon:factoryPlusIcon)
     if(fromSidebar)root.setAttribute('aria-label',title)
@@ -518,7 +522,9 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     }, 'af-primary')
     const actions = el('div', 'af-buttons')
     actions.append(button('取消', () => history(p, anchor)), restore)
-    box.append(el('h3', '', label), el('p', '', '恢复此版本前会保存当前草稿。已发布的应用继续使用发布版本。'), actions)
+    const versionLabel=el('h3', '', label)
+    versionLabel.setAttribute('data-factory-version-label','')
+    box.append(versionLabel, el('p', '', '恢复此版本前会保存当前草稿。已发布的应用继续使用发布版本。'), actions)
   }
 
   async function manage(p: ProjectDraft, directory?: FactoryDirectoryTarget) {
@@ -572,7 +578,9 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     const box=dialog('删除项目', anchor, ()=>!deleting)
     const selected=()=>active() && profile===p.owner && box.isConnected && (directory ? directory.active() : current(p))
     const revision=p.revision
-    box.append(el('h3','',listingFor(p.id)?.name??p.name),
+    const name=el('h3','',listingFor(p.id)?.name??p.name)
+    name.setAttribute('data-ui-preserve','')
+    box.append(name,
       el('p','','将永久删除这个项目的草稿、全部版本、专属附件和运行数据，同时移除所有应用入口。'))
     const actions=el('div','af-buttons')
     const errorMessage=el('p','af-delete-error')
@@ -675,7 +683,9 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         const message = existing
           ? (onShelf ? '应用保持上架，原有入口现已运行新版本。' : '应用保持下架，可在应用管理中重新上架。')
           : '应用已添加到首页输入框下方的应用栏，也可以加入顶栏和左侧快捷入口。'
-        box.append(el('h3', '', published?.name ?? details.name), el('p', '', message))
+        const name=el('h3', '', published?.name ?? details.name)
+        name.setAttribute('data-ui-preserve','')
+        box.append(name, el('p', '', message))
         const actions = el('div', 'af-buttons')
         actions.append(onShelf ? button('打开应用', () => open(p.id), 'af-primary') : button('完成', closeDialog, 'af-primary'))
         box.append(actions)
@@ -703,7 +713,9 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       finally { submit.disabled = false }
     }, 'af-primary')
     actions.append(button('取消', closeDialog), submit)
-    confirmation.append(el('h3', '', existing.name), el('p', '', summary), error, actions)
+    const name=el('h3', '', existing.name)
+    name.setAttribute('data-ui-preserve','')
+    confirmation.append(name, el('p', '', summary), error, actions)
   }
   function openManagedProjects() {
     profile=getFactoryProfile()
@@ -725,7 +737,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     syncGeneration()
     agent.releaseInactive()
     profile=getFactoryProfile()
-    const draft = !appId && create ? blank('未命名应用') : undefined
+    const draft = !appId && create ? blank(untitled()) : undefined
     if (draft) doc.body.dataset.appFactoryNewProject = draft.id
     else delete doc.body.dataset.appFactoryNewProject
     host.open('app-factory',appId,appId?'visit':'switch')
@@ -905,7 +917,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       const overWorkspace=view==='preview'||view==='board'
       let saved:Promise<unknown>|undefined
       if(view==='home' || view==='directory'){
-        const p=project??blank('未命名应用')
+        const p=project??blank(untitled())
         if(view!=='home'||p!==project)change('home',p,true)
         if(!p.revision)saved=persist(p)
       }

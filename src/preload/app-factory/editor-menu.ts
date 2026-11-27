@@ -58,10 +58,13 @@ export function factoryMenuItem(button: HTMLButtonElement, icon: keyof typeof ic
     const time = doc.createElement('time')
     time.dateTime = date.toISOString()
     time.textContent = timestamps.format(date)
-    label.setAttribute('data-ui-preserve', '')
     button.title = label.textContent + ' · ' + time.textContent
     button.append(time)
   }
+  if (icon === 'conversation') {
+    label.setAttribute('data-ui-preserve','')
+    button.setAttribute('data-ui-preserve-title','')
+  } else if (icon === 'version') button.setAttribute('data-factory-version-label','')
   if (checked !== undefined) {
     button.setAttribute('aria-checked', String(checked))
     if (checked) button.append(glyph(doc, 'check'))

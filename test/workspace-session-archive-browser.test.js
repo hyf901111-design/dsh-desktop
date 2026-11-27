@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 
 it('manages sessions through the native workspace row menu and archive settings', async () => {
   const native = (await readFile('node_modules/@deepseek-ai/dsh-client-ui-workspace/lib/client.js', 'utf8'))
-    .replace('exports.apply = apply;', 'exports.ArchiveSettings = ArchiveSettings; exports.Browser = WorkspaceBrowser; exports.zh = zh; exports.apply = apply;')
+    .replace('exports.apply = apply;', 'exports.ArchiveSettings = ArchiveSettings; exports.Browser = WorkspaceBrowser; exports.zh = zh; exports.en = en; exports.apply = apply;')
   const settings = (await readFile('node_modules/@deepseek-ai/dsh-client-ui-settings-general/lib/client.js','utf8'))
     .replace('exports.apply = apply;', 'exports.Root = SettingsRoot; exports.apply = apply;')
   const runtime = await readFile('node_modules/@deepseek-ai/dsh-client-runtime/lib/client.js', 'utf8')
@@ -16,7 +16,7 @@ it('manages sessions through the native workspace row menu and archive settings'
     const modules = {react: React, 'react/jsx-runtime': jsx, '@deepseek-ai/cordis':{Service:class {}}, '@deepseek-ai/dsh-client-ui-primitives': primitives}
     window.__ModuleLoader__ = { load({id,factory}) { modules[id] = factory(name => modules[name] ?? modules[name.replace('/client','')] ?? {}) } }
     for (const source of window.native) new Function(source)()
-    const {Browser, ArchiveSettings, zh} = modules['@deepseek-ai/dsh-client-ui-workspace']
+    const {Browser, ArchiveSettings, zh, en} = modules['@deepseek-ai/dsh-client-ui-workspace']
     const rows = ['先前归档','新对话示例','以前已删除'].map((title,i)=>({id:'s'+i, title, displayTitle:title, updatedAt:Date.now(), createdAt:Date.now()}))
     const sessions={phase:'ready',ids:rows.map(row=>row.id),byId:Object.fromEntries(rows.map(row=>[row.id,row]))}
     const folder={workspaceId:'one',title:'测试工作区',path:'/test',createdAt:new Date().toISOString(),sessionIds:sessions.ids}
@@ -25,6 +25,8 @@ it('manages sessions through the native workspace row menu and archive settings'
     function noop(){}
     function App() {
       const [ws,setWs]=React.useState({phase:'ready',items:[folder],archivedSessionIds:['s0','s2'],deletedSessionIds:['s2']})
+      const [english,setEnglish]=React.useState(false)
+      window.showEnglishArchive=()=>{setWs({...ws,archivedSessionIds:['s0','s2'],deletedSessionIds:['s2']});setEnglish(true)}
       const manage = async (id,action) => {
         if(window.fail)throw Error('session-busy')
         const archivedSessionIds = action==='restore' ? ws.archivedSessionIds.filter(v=>v!==id) : [...new Set([...ws.archivedSessionIds,id])]
@@ -32,7 +34,7 @@ it('manages sessions through the native workspace row menu and archive settings'
       }
       const common = {
         useWorkspaces:f=>f(ws),useSessions:f=>f(sessions),archiveSession:manage,
-        t:(key,values)=>Object.entries(values??{}).reduce((s,[k,v])=>s.replace('{'+k+'}',String(v)),zh[key]??({cancel:'取消',close:'关闭'})[key]??key)}
+        t:(key,values)=>Object.entries(values??{}).reduce((s,[k,v])=>s.replace('{'+k+'}',String(v)),(english?en:zh)[key]??(english?{cancel:'Cancel',close:'Close'}:{cancel:'取消',close:'关闭'})[key]??key)}
       const recent = async()=>[{event:{type:'user/message',seq:1,data:{source:{kind:'user'},content:[{type:'text',text:'历史消息样本'}]}}}]
       const sections = [{id:'general',label:'通用设置'},{id:'session-archive',label:'会话归档'}]
       return React.createElement(React.Fragment,null,
@@ -96,6 +98,13 @@ it('manages sessions through the native workspace row menu and archive settings'
     await button('删除').click()
     await button('删除会话').click()
     await dialog.getByText('暂无已归档会话').waitFor()
+    await page.evaluate(()=>window.showEnglishArchive())
+    await dialog.getByRole('heading',{name:'Session archive'}).waitFor()
+    await dialog.getByRole('searchbox',{name:'Search sessions or workspaces'}).waitFor()
+    await button('先前归档').click()
+    await dialog.getByRole('heading',{name:'Recent messages'}).waitFor()
+    await dialog.getByText('历史消息样本',{exact:false}).waitFor()
+    await button('Restore').waitFor()
     expect(errors).toEqual([])
   } finally { await browser.close() }
 }, 20000)

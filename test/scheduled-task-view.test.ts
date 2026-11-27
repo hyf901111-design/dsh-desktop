@@ -1,6 +1,7 @@
 import { Window } from 'happy-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ScheduledTaskView } from '../src/preload/scheduled/view'
+import { mountUiLocalization } from '../src/preload/ui-localization'
 const windows: Window[] = []
 it('shows and edits interval reminders without replacing the structured rule with a workspace task',async()=>{
  vi.useFakeTimers();const w=new Window();windows.push(w)
@@ -22,6 +23,41 @@ it('shows and edits interval reminders without replacing the structured rule wit
  await vi.advanceTimersByTimeAsync(1)
  expect(save.mock.calls[0]?.[0]).toMatchObject({watch:task.watch,schedule:{frequency:'interval',intervalMinutes:10}})
  view.close()
+})
+it('localizes the real scheduled form and permission status live while preserving authored fields', async () => {
+ const w = new Window()
+ windows.push(w)
+ vi.stubGlobal('MutationObserver', w.MutationObserver)
+ vi.stubGlobal('CustomEvent', w.CustomEvent)
+ const doc = w.document as unknown as Document
+ doc.body.innerHTML = '<main class="pI_x6G_centerCol"></main><div data-scheduled-panel-slot></div>'
+ const task: import('../src/shared/scheduled-tasks').ScheduledTask = {
+  id:'fixture', title:'已完成', prompt:'定时任务', workspaceId:'work', notification:'always',
+  schedule:{frequency:'interval',intervalMinutes:5,time:'09:00',timezone:'Asia/Shanghai',weekday:1,date:''},
+  state:'enabled',nextRun:Date.now()+120000,createdAt:Date.now(),runs:[{id:'run',startedAt:Date.now(),status:'blocked'}]
+ }
+ const view = new ScheduledTaskView(doc, {
+  list:async()=>[task],workspaces:async()=>[{workspaceId:'work',title:'工作日',path:'/tmp/work'}],save:vi.fn(),action:vi.fn()
+ }, undefined, { request:vi.fn(async()=>{throw Error('无法读取连接与工具授权')}) } as unknown as import('../src/shared/integration-ui').IntegrationBridge)
+ const dispose = mountUiLocalization(doc)
+ try {
+  view.mount()
+  await view.open()
+  doc.querySelector<HTMLButtonElement>('.st-row-main')!.click()
+  doc.documentElement.dataset.odysseyLocale = 'en'
+  await vi.waitFor(() => expect(doc.querySelector('.st-task-meta')!.textContent).toBe('Every 5 minutes · Waiting for the connection'))
+  expect(doc.querySelector('.st-detail-title')!.textContent).toBe('已完成')
+  expect(doc.querySelector<HTMLTextAreaElement>('.st-prompt')!.value).toBe('定时任务')
+  expect(doc.querySelector('.st-workspace option')!.textContent).toBe('工作日 · Dedicated conversation')
+  expect(doc.querySelector('.st-capabilities summary')!.textContent).toContain('Connections and tool permissions')
+  await vi.waitFor(() => expect(doc.querySelector('.st-reload-capabilities')?.textContent).toBe('Check again'))
+  expect(doc.querySelector('.st-run strong')!.textContent).toBe('Skipped: capability unavailable')
+  doc.querySelector<HTMLButtonElement>('.st-repeat')!.click()
+  await vi.waitFor(() => expect(doc.querySelector('dialog h2')!.textContent).toBe('Edit schedule'))
+  expect(doc.querySelector('option[value=interval]')!.textContent).toBe('At an interval')
+  doc.documentElement.dataset.odysseyLocale = 'zh'
+  await vi.waitFor(() => expect(doc.querySelector('dialog h2')!.textContent).toBe('编辑执行时间'))
+ } finally { view.close(); dispose() }
 })
 afterEach(() => {
   windows.forEach((w) => w.happyDOM.abort())
