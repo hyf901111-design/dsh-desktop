@@ -39,7 +39,7 @@ export const IMAGE_GENERATION_CSS=`
 .odyssey-image-generation-result button[data-variant=single]{width:100%!important;height:auto!important;aspect-ratio:var(--image-ratio,1);max-width:none;max-height:none;border-radius:18px}
 .odyssey-image-generation figcaption{margin-top:6px;font:400 12px/18px var(--odyssey-font-ui,system-ui,sans-serif);color:var(--dsw-alias-label-secondary,#6d6c73)}
 .odyssey-image-generation-result img{display:block;width:100%;max-width:100%;height:100%;object-fit:contain}
-body[data-ds-dark-theme] .odyssey-image-generation-stage{background:#202020}
+body[data-ds-dark-theme] .odyssey-image-generation .odyssey-image-generation-stage{background:#202020}
 body[data-ds-dark-theme] .odyssey-image-generation[data-state=running] .odyssey-image-generation-stage::after{background:linear-gradient(to bottom,transparent,#202020b3)}
 body[data-ds-dark-theme] .odyssey-image-generation-status{color:#fff;text-shadow:0 1px 8px #0009}
 /* The shared Menu still renders an anchor span when anchor=null. A body-level
