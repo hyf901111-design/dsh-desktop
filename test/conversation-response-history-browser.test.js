@@ -11,10 +11,12 @@ const {patchConversationLiveActivity,stripConversationLiveActivity}=require('../
 beforeAll(async()=>{
  runtimeSource=await readFile('node_modules/@deepseek-ai/dsh-client-runtime/lib/client.js','utf8')
  toolSource=await readFile('node_modules/@deepseek-ai/dsh-client-ui-tool/lib/client.js','utf8')
+ toolSource=toolSource.replace('\n\t\treturn module.exports;', '\n\t\texports.__responseToolCallTree=ToolCallTree;return module.exports;')
  let native=stripConversationLiveActivity(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'))
  native=require('../scripts/lib/conversation-response-history.mjs').patchConversationResponseHistory(patchConversationLiveActivity(patchFigmaReadingConversation(native)))
  const chatRegistration=native.match(/name: "conversation.view",\s+id: "chat",[\s\S]*?children: \{([\s\S]*?)\},\s*store: chatStore/u)
  declaredChatSlots=[...chatRegistration[1].matchAll(/"([^"]+)": \{/gu)].map(([,name])=>name)
+ expect(declaredChatSlots).not.toContain('conversation.details.tool')
  source=native.replace(/^\s*exports\.\w+ = [^;\n]+;$/gm,'').replace('\n\t\treturn module.exports;','\n\t\texports.__registerActualNodes=registerConversationNodes;exports.__responseChat=ChatView;exports.__responseAssistant=AssistantNodeView;exports.__responseTail=TurnTailNodeView;exports.__responseExecution=ExecutionStatusGroup;exports.__responseUseProgress=useConversationResponseProgress;exports.__responseShared=SharedResearchRequest;exports.__responseDictionaries={zh,en};exports.__responseBind=()=>{sherlockBoardsPage.PersonalResearchHistory=()=>null;sherlockBoardsAdapter=null};return module.exports;')
  bundle=(await build({entryPoints:['test/fixtures/conversation-response-progress-browser.tsx'],bundle:true,platform:'browser',format:'iife',write:false,loader:{'.svg':'dataurl','.css':'empty'},define:{'process.env.NODE_ENV':'"development"'}})).outputFiles[0].text
  const assets='node_modules/@deepseek-ai/dsh-web-frontend/dist/assets',names=(await readdir(assets)).filter(name=>/^index-.*\.css$/.test(name));css=(await Promise.all(names.map(name=>readFile(assets+'/'+name,'utf8')))).join('\n')+'\n'+await readFile('src/preload/figma-reading.css','utf8')

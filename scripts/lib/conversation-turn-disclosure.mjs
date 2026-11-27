@@ -104,9 +104,7 @@ export function ConversationTurnActionDetails({activityNodes,detailGroups,seatPr
   const pattern=icon==='search'&&safeExecutionTask(args?.pattern??args?.query)
   const label=webFailure||command||(english?(failed?'Failed to ':running&&!root?.kind?'In progress: ':'Completed: ')+en:
    (failed?'未完成：':running&&!root?.kind?'正在':'已')+zh)+(filename?' · '+filename:pattern?' · '+pattern:'')
-  const fallback=react.createElement(ChatNodeSeat,{nodeKey:node.key,...seatProps})
-  const output=root&&!root.subCalls?.length?
-   seatProps.renderSlot?.('conversation.details.tool',{block:root,cwd:seatProps.cwd},{fallback,hookContext:node.key})??fallback:fallback
+  const output=react.createElement(ChatNodeSeat,{...seatProps,nodeKey:node.key,inlineToolDetails:true})
   const terminal=root?.resultView?.card==='terminal'
   return react.createElement('details',{key:node.key,'data-activity-record':node.key,'data-error':failed?'':undefined},
    react.createElement('summary',{title:label},react.createElement(ConversationActionIcon,{id:icon}),

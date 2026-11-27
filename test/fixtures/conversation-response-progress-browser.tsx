@@ -31,13 +31,11 @@ const t=(key:string,values:any={})=>{
 }
 const renderSlot=(name:string,props:any,options?:any)=>{
  if(w.responseDeclaredChatSlots&&!w.responseDeclaredChatSlots.includes(name))throw Error(`slot '${name}' is not declared by this entry's children`)
- if(name==='conversation.details.tool'){
-  const block=props.block
-  return nativeTool&&(block.resultView?.card==='terminal'||block.call?.name==='image_generate')
-   ?h(nativeTool.ToolDetails,{...props,t}):options?.fallback
- }
  if(name!=='conversation.chat.node')return null
  const node=props.node
+ const block=node.data?.root
+ if(nativeTool&&node.inlineToolDetails&&(block?.resultView?.card==='terminal'||block?.call?.name==='image_generate'))
+  return h(nativeTool.__responseToolCallTree,{...props,t})
  if(node.kind==='note-conversation'&&native.__responseNote)return h(native.__responseNote,{...props,row:node.data,t,UserBubble:()=>null})
  if(node.kind==='user')return h('div',null,...(node.data?.content??[]).map((block:any)=>block.text??''))
  if(node.kind==='assistant-step')return h(native.__responseAssistant,{...props,t,useTurnData:()=>undefined,fileMentions:()=>[]})

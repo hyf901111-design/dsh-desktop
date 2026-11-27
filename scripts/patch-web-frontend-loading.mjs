@@ -20,7 +20,7 @@ import {patchConversationCompactionLifecycle} from './lib/conversation-compactio
 import {patchConversationThinkingStatus} from './lib/conversation-thinking-status.mjs'
 import {patchConversationLiveActivity,stripConversationLiveActivity} from './lib/conversation-live-activity.mjs'
 import {patchScheduledTaskHistory} from './lib/scheduled-task-history.mjs'
-import {patchConversationResponseHistory} from './lib/conversation-response-history.mjs'
+import {patchConversationResponseHistory,patchInlineConversationToolDetails} from './lib/conversation-response-history.mjs'
 import {stripPptxAnnotationInput,patchPptxAnnotationInput} from './lib/pptx-annotation-native.mjs'
 import {stripPptxAnnotationMessages,patchPptxAnnotationMessages} from './lib/pptx-annotation-message.mjs'
 import {patchMemorySourceAnchors} from './lib/memory-source-anchors.mjs'
@@ -433,6 +433,8 @@ writeFileSync(conversationPath,patchHostedQuotaNotice(readFileSync(conversationP
 writeFileSync(conversationPath,patchConversationFailureCopy(readFileSync(conversationPath,'utf8')))
 // One live, read-only activity row follows the final native conversation flow.
 writeFileSync(conversationPath,patchConversationResponseHistory(patchConversationLiveActivity(readFileSync(conversationPath,'utf8'))))
+const conversationToolPath=join(process.cwd(),'node_modules/@deepseek-ai/dsh-client-ui-tool/lib/client.js')
+writeFileSync(conversationToolPath,patchInlineConversationToolDetails(readFileSync(conversationToolPath,'utf8')))
 // User revisions wrap the final renderer; unwind before all earlier patch passes.
 writeFileSync(conversationPath,patchMessageEditClient(readFileSync(conversationPath,'utf8')))
 writeFileSync(historyRuntimeBundlePath,patchMessageEditRuntime(readFileSync(historyRuntimeBundlePath,'utf8')))
