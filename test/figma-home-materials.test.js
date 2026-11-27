@@ -254,3 +254,68 @@ for (const dark of [false, true]) {
     } finally { await page.close() }
   })
 }
+
+it('paints the opaque conversation panel without a full-height backdrop layer while status text moves', async () => {
+  const page = await browser.newPage({ viewport: { width: 800, height: 640 } })
+  const cdp = await page.context().newCDPSession(page)
+  try {
+    await setContent(page, `<html data-odyssey-motion-ready="true"><head><style>
+      .t8lSSG_panel{position:fixed;right:10px;top:10px;width:288px;height:600px}
+      .t8lSSG_panelBody{padding:20px;color:#555}
+      [data-test-motion]{display:inline-block;animation:test-move 3s linear infinite alternate}
+      @keyframes test-move{from{transform:translateX(0)}to{transform:translateX(-30px)}}
+      </style></head><body><main class="wSkVaW_root" data-odyssey-page="conversation"></main>
+      <div data-dsh-panel-host data-odyssey-panel-right="open"><section class="t8lSSG_panel">
+      <div class="t8lSSG_tabBar">对话</div><div class="t8lSSG_panelBody">
+      <div class="sRp_messages"><div class="gdEzaW_bubble">请创建一个打砖块游戏。</div>
+      <div>处理中… <span data-test-motion>核对游戏的得分和重新开始逻辑。</span></div></div></div></section></div></body></html>`)
+    let layers = []
+    cdp.on('LayerTree.layerTreeDidChange', event => {
+      if (event.layers) layers = event.layers
+    })
+    await cdp.send('DOM.enable')
+    await cdp.send('LayerTree.enable')
+    const { root } = await cdp.send('DOM.getDocument')
+    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '.t8lSSG_panel' })
+    const { node } = await cdp.send('DOM.describeNode', { nodeId, depth: 1 })
+    const paneSurface = node.pseudoElements.find(element => element.pseudoType === 'after')
+    const panelHasBackdrop = async () => {
+      for (const layer of layers.filter(layer => layer.backendNodeId === paneSurface.backendNodeId)) {
+        try {
+          const { compositingReasonIds } = await cdp.send('LayerTree.compositingReasons', { layerId: layer.layerId })
+          if (compositingReasonIds.includes('BackdropFilter')) return true
+        } catch (error) {
+          // A transition may remove the layer between the tree event and this lookup.
+          if (!/no layer matching given id/i.test(error.message)) throw error
+        }
+      }
+      return false
+    }
+
+    // Recreate the former cascade to verify this browser actually detects the backdrop layer.
+    const legacy = await page.addStyleTag({
+      content: 'body:has([data-odyssey-page]) .t8lSSG_panel::after{backdrop-filter:blur(32px)!important}',
+    })
+    await expect.poll(panelHasBackdrop, { timeout: 4000 }).toBe(true)
+    const user = page.locator('.gdEzaW_bubble')
+    const before = await user.screenshot()
+    await legacy.evaluate(tag => tag.remove())
+    await expect.poll(panelHasBackdrop, { timeout: 4000 }).toBe(false)
+    expect(await user.screenshot()).toEqual(before)
+
+    for (const pageName of ['conversation', 'research', 'app-factory']) {
+      for (const dark of [false, true]) {
+        const material = await page.evaluate(({ pageName, dark }) => {
+          document.querySelector('main').dataset.odysseyPage = pageName
+          document.body.toggleAttribute('data-ds-dark-theme', dark)
+          const surface = getComputedStyle(document.querySelector('.t8lSSG_panel'), '::after')
+          return [surface.backgroundColor, surface.backdropFilter]
+        }, { pageName, dark })
+        expect(material).toEqual([dark ? 'rgb(36, 36, 36)' : 'rgb(238, 238, 238)', 'none'])
+      }
+    }
+  } finally {
+    await cdp.detach()
+    await page.close()
+  }
+}, 12000)
