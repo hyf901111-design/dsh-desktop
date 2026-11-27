@@ -11,567 +11,32 @@
         "schemaVersion": 1,
         "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "aad6bbdcbcf5ee0fd1e9e5cb145036f7179bd8d2",
-        "tipCommit": "16ccd3c9ad61ebf882fc3b37649a278d7114b7a1",
+        "baseCommit": "16ccd3c9ad61ebf882fc3b37649a278d7114b7a1",
+        "tipCommit": "bd0f64f27f407bd98d54509c7982c725a974f38e",
         "commits": [
           {
-            "commit": "ce2340f3b0f56ad641c077b4b5ff4d79f97e0657",
+            "commit": "2a9bec345c659de7f890df71947d979f75d592a6",
             "parents": [
-              "aad6bbdcbcf5ee0fd1e9e5cb145036f7179bd8d2"
+              "16ccd3c9ad61ebf882fc3b37649a278d7114b7a1"
             ],
-            "subject": "让处理中进度文字随新内容单向滚动并停在最新位置"
+            "subject": "关闭不透明对话右栏的整面背景模糊"
           },
           {
-            "commit": "7d66818ff93ddf43a8ad3264f4c7495746762f2d",
+            "commit": "bd0f64f27f407bd98d54509c7982c725a974f38e",
             "parents": [
-              "ce2340f3b0f56ad641c077b4b5ff4d79f97e0657"
+              "2a9bec345c659de7f890df71947d979f75d592a6"
             ],
-            "subject": "让应用按本轮真实权限查找外部素材并区分网页与模型导入"
-          },
-          {
-            "commit": "ae9f8e799adcfa09962c079d904bd580c0f2bf62",
-            "parents": [
-              "7d66818ff93ddf43a8ad3264f4c7495746762f2d"
-            ],
-            "subject": "支持应用导入真实 GLB 模型与独立动画并在本地版本离线读取"
-          },
-          {
-            "commit": "61589a31c099c3928a4baf624a46f4a3dc846b41",
-            "parents": [
-              "ae9f8e799adcfa09962c079d904bd580c0f2bf62"
-            ],
-            "subject": "按折叠侧栏可用高度收纳快捷入口并保留更多和通知的点击空间"
-          },
-          {
-            "commit": "21b7087bff06beea46f3461f1022c23aeb8f47fe",
-            "parents": [
-              "61589a31c099c3928a4baf624a46f4a3dc846b41"
-            ],
-            "subject": "打通供应商公开思考摘要的原生会话回调"
-          },
-          {
-            "commit": "13a6cf74b79b0e3370a49c15ac3cfb70c5bbe4e4",
-            "parents": [
-              "21b7087bff06beea46f3461f1022c23aeb8f47fe"
-            ],
-            "subject": "让各模式处理中只展示当前公开进度并兼容已有客户端"
-          },
-          {
-            "commit": "b1aa6afb631df0353b0470e66c045ef8e1e018ea",
-            "parents": [
-              "13a6cf74b79b0e3370a49c15ac3cfb70c5bbe4e4"
-            ],
-            "subject": "让笔记独立模型请求把公开摘要传给自己的处理中行"
-          },
-          {
-            "commit": "ce710549f587c45bcd2cb4d33a5d909d74189cb6",
-            "parents": [
-              "b1aa6afb631df0353b0470e66c045ef8e1e018ea"
-            ],
-            "subject": "按照真实任务生命周期保留应用工具连接，修复长任务被提前中断"
-          },
-          {
-            "commit": "9d071f528aa21c7f589c672ab696d0bda52cd841",
-            "parents": [
-              "ce710549f587c45bcd2cb4d33a5d909d74189cb6"
-            ],
-            "subject": "及时清除被遮蔽或已出现在笔记正文的进度摘要"
-          },
-          {
-            "commit": "3780873cd0583a02f66d7988396fd388efea5b4d",
-            "parents": [
-              "9d071f528aa21c7f589c672ab696d0bda52cd841"
-            ],
-            "subject": "将持续画布摘要限定在当前子任务并消除重复进度行"
-          },
-          {
-            "commit": "af996e5f3e80977b46b5d673da4bccf66f38c051",
-            "parents": [
-              "3780873cd0583a02f66d7988396fd388efea5b4d"
-            ],
-            "subject": "在素材源连接失败时从同一公开仓库恢复下载"
-          },
-          {
-            "commit": "e7b25c0dacea97746cc02666cd9321b9f139def2",
-            "parents": [
-              "af996e5f3e80977b46b5d673da4bccf66f38c051"
-            ],
-            "subject": "补全笔记摘要流的 TypeScript 类型声明"
-          },
-          {
-            "commit": "ff908516d44d1834ee1283a08cdd5a0397af9875",
-            "parents": [
-              "e7b25c0dacea97746cc02666cd9321b9f139def2"
-            ],
-            "subject": "让应用按项目获取通用素材并在离线预览与发布版本读取原文件"
-          },
-          {
-            "commit": "10f7437634ab5d861c89fc87748709d1aca7a1c3",
-            "parents": [
-              "ff908516d44d1834ee1283a08cdd5a0397af9875"
-            ],
-            "subject": "将预览中的真实脚本和资源加载错误反馈给应用对话"
-          },
-          {
-            "commit": "8d6e2c2f9696a62d0cb67ff7b47cfd5c4e12f899",
-            "parents": [
-              "10f7437634ab5d861c89fc87748709d1aca7a1c3"
-            ],
-            "subject": "为应用预览提供按需离线加载的 Three.js 和 GLTFLoader"
-          },
-          {
-            "commit": "368cead5d8680ffb69bc7e6acf9942716e35780b",
-            "parents": [
-              "8d6e2c2f9696a62d0cb67ff7b47cfd5c4e12f899"
-            ],
-            "subject": "为插件、定时任务与已发布应用恢复入口页面和对话草稿"
-          },
-          {
-            "commit": "5ded9717726ea0f8709121dff1198628a6ce5afe",
-            "parents": [
-              "368cead5d8680ffb69bc7e6acf9942716e35780b"
-            ],
-            "subject": "让笔记侧栏通过当前会话搜索原文并保存已校验的附件"
-          },
-          {
-            "commit": "686ea7cb8ea511ea42157f993e2cd688faf170d5",
-            "parents": [
-              "5ded9717726ea0f8709121dff1198628a6ce5afe"
-            ],
-            "subject": "在笔记对话中实时交付附件并保留原生打开操作"
-          },
-          {
-            "commit": "8620d8fd9d33c7e663349e8cdc8bef210f989ccc",
-            "parents": [
-              "686ea7cb8ea511ea42157f993e2cd688faf170d5"
-            ],
-            "subject": "插件内部详情逐级返回并保留列表筛选与滚动位置"
-          },
-          {
-            "commit": "16ccd3c9ad61ebf882fc3b37649a278d7114b7a1",
-            "parents": [
-              "8620d8fd9d33c7e663349e8cdc8bef210f989ccc"
-            ],
-            "subject": "让各模式对话在当前工作区保存并交付已核验的公开附件"
+            "subject": "验证活动详情滚动时右栏实底与静态气泡的合成"
           }
         ],
         "files": [
           {
-            "status": "C086",
-            "path": "build/app-factory-libraries/THREE-LICENSE.txt",
-            "previousPath": "LICENSE"
-          },
-          {
-            "status": "A",
-            "path": "build/app-factory-libraries/three-0.180.0.js.br"
-          },
-          {
-            "status": "A",
-            "path": "build/app-factory-libraries/three-entry.mjs"
-          },
-          {
-            "status": "M",
-            "path": "package.json"
-          },
-          {
-            "status": "A",
-            "path": "packages/dsh-research-task-runtime/app-factory-preview-library.json"
-          },
-          {
-            "status": "A",
-            "path": "packages/dsh-research-task-runtime/app-factory-tool-scope.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/app-factory.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/canvas-task-executor.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/canvas-use-tasks.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/client-mode-profile.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/client-sdk-tools.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/client-web-scope.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/conversation-components-policy.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/delivery-file-model.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/index.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/notes-ai.js"
-          },
-          {
-            "status": "A",
-            "path": "packages/dsh-research-task-runtime/notes-conversation-tools.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/notes-public-lead.d.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/notes-public-lead.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/notes-session.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/notes-sidebar-intent.js"
-          },
-          {
-            "status": "A",
-            "path": "packages/dsh-research-task-runtime/public-model-summary.js"
-          },
-          {
-            "status": "A",
-            "path": "packages/dsh-research-task-runtime/workspace-attachment-scope.js"
-          },
-          {
-            "status": "A",
-            "path": "packages/dsh-research-task-runtime/workspace-web-attachment.js"
-          },
-          {
-            "status": "A",
-            "path": "scripts/build-app-factory-three.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/canvas-use-client.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/conversation-activity-ticker.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/conversation-live-activity.mjs"
-          },
-          {
-            "status": "A",
-            "path": "scripts/lib/conversation-provider-summary.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/conversation-turn-receipt.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/deliverable-cards.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/notes-activity.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/profile-runtime-patches.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/patch-web-frontend-loading.mjs"
-          },
-          {
-            "status": "A",
-            "path": "src/main/app-factory-asset-download.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/app-factory-bundles.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/main/app-factory-file-source.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/main/app-factory-models.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/main/app-factory-preview-libraries.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/app-factory-projects.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/index.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/integrations/adapters/network-policy.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/notes/service.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/notes/stream.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/main/public-file-download.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/search/local-search-bridge.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/search/local-search-runtime.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/main/search/public-file-attachment.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/state/research-file-preview.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/agent.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/deployment.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/preview-frame.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/app-factory/preview-library.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/projects.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/runtime.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/workspace.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/integrations/view.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/navigation-shortcuts.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/navigation-shortcuts.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/notes/editor.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/scheduled/view.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/ui-copy.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/workspace-surface-host.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/workspace-topbar.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/shared/app-factory-models.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/shared/integrations.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/shared/workspace-notes.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-agent.test.js"
-          },
-          {
-            "status": "A",
-            "path": "test/app-factory-file-source.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-goal-scope.test.js"
-          },
-          {
-            "status": "A",
-            "path": "test/app-factory-models.test.ts"
-          },
-          {
-            "status": "A",
-            "path": "test/app-factory-preview-diagnostics-browser.test.ts"
-          },
-          {
-            "status": "A",
-            "path": "test/app-factory-preview-libraries.test.ts"
-          },
-          {
-            "status": "A",
-            "path": "test/app-factory-project-assets.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/browser-app-rendered.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/canvas-task-conversation.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/canvas-task-executor.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/client-mode-profile.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/client-web-tools-sdk.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/conversation-live-activity-browser.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/conversation-live-activity.test.js"
-          },
-          {
-            "status": "A",
-            "path": "test/conversation-provider-summary.test.js"
-          },
-          {
-            "status": "A",
-            "path": "test/conversation-public-file-bridge.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/conversation-response-history-browser.test.js"
-          },
-          {
-            "status": "A",
-            "path": "test/conversation-ticker-motion-browser.test.js"
-          },
-          {
-            "status": "A",
-            "path": "test/conversation-web-attachment-modes.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/deliverable-cards.test.js"
-          },
-          {
-            "status": "A",
-            "path": "test/fixtures/conversation-live-activity-v14.txt.gz"
-          },
-          {
-            "status": "M",
-            "path": "test/fixtures/conversation-response-progress-browser.tsx"
-          },
-          {
-            "status": "M",
-            "path": "test/fixtures/plugin-back-sticky-browser.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/integration-http-api.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/integration-menu-layout.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/integration-view.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/notes-activity.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/notes-ai.test.js"
-          },
-          {
-            "status": "A",
-            "path": "test/notes-conversation-web-tools.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/notes-native-unmarked-response.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/notes-service.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/notes-stream.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/plugin-back-sticky-browser.test.js"
-          },
-          {
             "status": "M",
-            "path": "test/profile-runtime-patches.test.js"
+            "path": "src/preload/figma-panels.css"
           },
           {
             "status": "M",
-            "path": "test/scheduled-task-view.test.ts"
-          },
-          {
-            "status": "A",
-            "path": "test/workspace-origin-back-browser.test.ts"
-          },
-          {
-            "status": "A",
-            "path": "test/workspace-web-attachment.test.js"
+            "path": "test/figma-home-materials.test.js"
           }
         ],
         "checks": [
@@ -582,15 +47,14 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/main-backend-tool-boundary.test.js",
-              "test/client-web-tools-sdk.test.js",
-              "test/app-factory-goal-scope.test.js",
-              "test/app-factory-agent.test.js"
+              "test/figma-home-materials.test.js",
+              "-t",
+              "paints the opaque conversation panel"
             ],
             "outcome": "passed",
-            "summary": "对话工具按会话授权，应用长任务和目标续轮保留有效连接。",
-            "verifiedCommit": "16ccd3c9ad61ebf882fc3b37649a278d7114b7a1",
-            "completedAt": "2026-11-27T04:29:24.619775Z",
+            "summary": "同一浏览器旧材质与修复材质的合成树、气泡像素、深浅主题和不同页面。",
+            "verifiedCommit": "bd0f64f27f407bd98d54509c7982c725a974f38e",
+            "completedAt": "2026-11-27T04:56:46.898870Z",
             "timeoutMs": 240000
           },
           {
@@ -600,160 +64,13 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/workspace-web-attachment.test.js",
-              "test/conversation-public-file-bridge.test.ts",
-              "test/local-search-bridge.test.ts",
-              "test/local-search-runtime.test.ts",
-              "test/conversation-web-attachment-modes.test.js",
-              "test/deliverable-cards.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "普通对话可将公开文件写入当前会话并返回可打开的附件。",
-            "verifiedCommit": "16ccd3c9ad61ebf882fc3b37649a278d7114b7a1",
-            "completedAt": "2026-11-27T04:29:27.391455Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "--maxWorkers",
-              "2",
-              "test/app-factory-models.test.ts",
-              "test/app-factory-project-assets.test.ts",
-              "test/app-factory-file-source.test.ts",
-              "test/app-factory-preview-libraries.test.ts",
-              "test/app-factory-preview-diagnostics-browser.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "项目素材、离线三维库、预览错误与真实源文件验证。",
-            "verifiedCommit": "16ccd3c9ad61ebf882fc3b37649a278d7114b7a1",
-            "completedAt": "2026-11-27T04:29:29.877281Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "--maxWorkers",
-              "2",
-              "test/conversation-provider-summary.test.js",
-              "test/conversation-live-activity.test.js",
-              "test/conversation-live-activity-browser.test.js",
               "test/conversation-ticker-motion-browser.test.js",
-              "test/conversation-response-history-browser.test.js"
+              "test/conversation-live-activity-browser.test.js"
             ],
             "outcome": "passed",
-            "summary": "各模式当前回合的公开活动、单向滚动和历史兼容。",
-            "verifiedCommit": "16ccd3c9ad61ebf882fc3b37649a278d7114b7a1",
-            "completedAt": "2026-11-27T04:29:55.271793Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "--maxWorkers",
-              "2",
-              "test/notes-conversation-web-tools.test.js",
-              "test/notes-ai.test.js",
-              "test/notes-stream.test.ts",
-              "test/notes-activity.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "笔记右侧实际工具回合、附件交付和原有笔记编辑。",
-            "verifiedCommit": "16ccd3c9ad61ebf882fc3b37649a278d7114b7a1",
-            "completedAt": "2026-11-27T04:30:10.855027Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "--maxWorkers",
-              "2",
-              "test/canvas-task-executor.test.js",
-              "-t",
-              "binds public provider summaries"
-            ],
-            "outcome": "passed",
-            "summary": "持续画布模式的当前子任务摘要和过期清理。",
-            "verifiedCommit": "16ccd3c9ad61ebf882fc3b37649a278d7114b7a1",
-            "completedAt": "2026-11-27T04:30:13.030973Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "--maxWorkers",
-              "2",
-              "test/workspace-origin-back-browser.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/app-factory-management-control-browser.test.ts",
-              "test/plugin-back-sticky-browser.test.js",
-              "test/integration-view.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "插件列表、插件详情、定时任务和连续打开已发布应用的原路返回。",
-            "verifiedCommit": "16ccd3c9ad61ebf882fc3b37649a278d7114b7a1",
-            "completedAt": "2026-11-27T04:30:17.977427Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "--maxWorkers",
-              "2",
-              "test/scheduled-task-view.test.ts",
-              "test/integration-menu-layout.test.ts",
-              "-t",
-              "shares one More menu|uses the identical add menu"
-            ],
-            "outcome": "passed",
-            "summary": "任务和插件入口的菜单跳转与草稿恢复。",
-            "verifiedCommit": "16ccd3c9ad61ebf882fc3b37649a278d7114b7a1",
-            "completedAt": "2026-11-27T04:30:18.967174Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "--maxWorkers",
-              "2",
-              "test/browser-app-rendered.test.js",
-              "-t",
-              "moves trailing collapsed shortcuts|shares editable shortcuts|opens and uses shared sidebar More"
-            ],
-            "outcome": "passed",
-            "summary": "小窗口侧栏自动收纳及展开后的快捷入口恢复。",
-            "verifiedCommit": "16ccd3c9ad61ebf882fc3b37649a278d7114b7a1",
-            "completedAt": "2026-11-27T04:30:24.188732Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "--maxWorkers",
-              "2",
-              "test/navigation-shortcuts.test.ts",
-              "test/sidebar-more-dismissal-browser.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "侧栏菜单、通知按钮和快捷入口的可达性。",
-            "verifiedCommit": "16ccd3c9ad61ebf882fc3b37649a278d7114b7a1",
-            "completedAt": "2026-11-27T04:30:26.470421Z",
+            "summary": "对话状态文本在窄栏、缩放与辅助动态设置上的显示和滚动。",
+            "verifiedCommit": "bd0f64f27f407bd98d54509c7982c725a974f38e",
+            "completedAt": "2026-11-27T04:57:11.795010Z",
             "timeoutMs": 240000
           },
           {
@@ -764,8 +81,8 @@
             ],
             "outcome": "passed",
             "summary": "客户端及后端共享工具的 TypeScript 类型检查。",
-            "verifiedCommit": "16ccd3c9ad61ebf882fc3b37649a278d7114b7a1",
-            "completedAt": "2026-11-27T04:30:38.829517Z",
+            "verifiedCommit": "bd0f64f27f407bd98d54509c7982c725a974f38e",
+            "completedAt": "2026-11-27T04:57:24.668933Z",
             "timeoutMs": 240000
           },
           {
@@ -776,14 +93,14 @@
             ],
             "outcome": "passed",
             "summary": "源码更改空白字符检查。",
-            "verifiedCommit": "16ccd3c9ad61ebf882fc3b37649a278d7114b7a1",
-            "completedAt": "2026-11-27T04:30:38.851061Z",
+            "verifiedCommit": "bd0f64f27f407bd98d54509c7982c725a974f38e",
+            "completedAt": "2026-11-27T04:57:24.686930Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "独立客户端会话使用线上套餐 Kimi K3.1 Pro 和配置的豆包搜索，自行查找来源并保存字体文件及带 14 段动画的三维文件。核对了字体来源、文件哈希、动画切换和断网重开。Chromium 实际交互覆盖插件详情的分层返回与筛选、滚动恢复、定时任务和已发布应用的来源导航以及小窗收纳。"
+          "summary": "逐帧测量用户录屏，核对 macOS 原生窗口对照：相同气泡和滚动文字下，去除不透明背景模糊后整面合成层由 20 降至 18，气泡可见。旧版隔离环境未稳定复现录屏的偶发消失。"
         },
         "acceptanceCriteria": [
           "进入工厂立即新建并选中新应用会话，首条消息前原生工作区可选，首条消息复用同一会话。",
@@ -835,57 +152,13 @@
           "公开活动滚动不回显用户输入，应用和画板操作的真实错误可反馈给当前任务。",
           "应用从公开来源导入的通用素材可离线按项目读取，支持按需使用本地三维库。",
           "插件、插件内项目、定时任务与用户发布的应用可从顶栏逐级回到前一页面并保留起点状态。",
-          "侧栏在最小窗口下按可用高度收纳末端图标，更多和消息中心均可点。"
+          "侧栏在最小窗口下按可用高度收纳末端图标，更多和消息中心均可点。",
+          "各模式的实底对话右栏不再创建整面背景模糊图层，浅深主题、消息和处理中滚动可用。"
         ],
         "risks": [
           "单次服务仍有输出限制。接续仍无草稿进展时停止，允许用户调整请求。"
         ],
-        "generatedAt": "2026-11-27T04:30:38.851100Z"
-      },
-      "merged": {
-        "mergeCommit": "db0ad791d9dfadbd7c71cc3478136f6696e3d4ed",
-        "verificationCommit": "db0ad791d9dfadbd7c71cc3478136f6696e3d4ed",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "db0ad791d9dfadbd7c71cc3478136f6696e3d4ed",
-            "completedAt": "2026-11-27T04:30:53.195Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "db0ad791d9dfadbd7c71cc3478136f6696e3d4ed",
-            "completedAt": "2026-11-27T04:30:53.195Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-27T04:30:53.195Z"
+        "generatedAt": "2026-11-27T04:57:24.686962Z"
       }
     }
   ],
