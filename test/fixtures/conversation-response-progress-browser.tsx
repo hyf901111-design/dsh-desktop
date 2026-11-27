@@ -114,6 +114,21 @@ w.responseFixture={
   if(!running)items.push(reply('history-final','两张表相差 320 元，第二张表重复计入了一笔运费。',55))
   projection.set({...projection.getSnapshot(),running,chat:{order:items.map(item=>item.key),nodes:new Map(items.map(item=>[item.key,item])),timeline:{turns:new Map([[5,{turn:5,status:running?'open':'closed',start:{time:now-20000},end:running?null:{time:now}}]])}}})
  },
+ factoryActionHistory(){
+  const current=projection.getSnapshot(),position={kind:'step',turn:{turn:24,status:'closed'}},now=Date.now()
+  const call=(name:string,op?:string,isError=false)=>({kind:'tool-result',isError,call:{name,argsRaw:JSON.stringify({op,html:'private HTML'})}})
+  const tool=(key:string,root:unknown)=>({key,kind:'tool-call',location:position,data:{root}})
+  const reply=(key:string,text:string)=>({key,kind:'assistant-step',location:position,data:{status:'settled',blocks:[{kind:'text',text}]}})
+  const items=[
+   {key:'factory-user',kind:'user',location:position,data:{content:[{type:'text',text:'修复画笔'}]}},
+   tool('factory-file',call('read_file')),
+   tool('factory-code',{...call('run_code'),subCalls:[call('app_factory','read_source'),call('app_factory','patch')]}),
+   reply('factory-update','我已核对并修改源码。'),
+   tool('factory-save',call('app_factory','save')),tool('factory-check',call('app_factory','observe',true)),
+   reply('factory-final','草稿已保存。')
+  ]
+  projection.set({...current,running:false,chat:{order:items.map(item=>item.key),nodes:new Map(items.map(item=>[item.key,item])),timeline:{turns:new Map([[24,{turn:24,status:'closed',start:{time:now-2000},end:{time:now}}]])}}})
+ },
  firstReplyWithTools(){
   const position={kind:'step',turn:{turn:6,status:'open'}},now=Date.now(),items:any[]=[
    {key:'first-user',kind:'user',location:position,data:{content:[{type:'text',text:'中国京津冀'}]}},
