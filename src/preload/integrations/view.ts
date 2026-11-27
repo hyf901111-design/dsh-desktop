@@ -20,6 +20,11 @@ type SkillDetailState = {
     reply?: Extract<IntegrationReply, {type: 'skill-detail'}>; error?: string;
     useController?: AbortController; useError?: string; useMessage?: string;
 };
+type IntegrationHistoryEntry = IntegrationRoute & {
+    query?: string;
+    category?: MarketCategory;
+    scrollTop?: number;
+};
 const tabs: IntegrationTab[] = ['plugins', 'apps', 'mcp', 'skills'];
 const addMenuButton = () => `<button type="button" class="ig-button ig-primary ig-add-trigger" data-action="add" aria-haspopup="menu" aria-expanded="false">添加${icon('chevron')}</button>`;
 const subtitles: Record<IntegrationTab, string> = { plugins: '让 EWork 连接你的工具与工作资料', apps: '管理应用账号、自有 API 与连接权限', mcp: '连接 MCP 服务器，管理可调用的工具', skills: '管理可复用的工作方法与专业能力' };
@@ -30,15 +35,13 @@ export class IntegrationView {
     private host: WorkspaceSurfaceHost;
     private mounted = false;
     private snapshot: IntegrationSnapshot = { revision: 0, rows: [] };
-    private history: IntegrationRoute[] = [{ page: 'list', tab: 'plugins' }];
+    private history: IntegrationHistoryEntry[] = [{ page: 'list', tab: 'plugins' }];
     private epoch = 0;
     private refreshSeq = 0;
     private loading = false;
     private error = '';
     private message = '';
-    private query = '';
     private entries: MarketEntry[] = [];
-    private marketCategory: MarketCategory = 'all';
     private toolsExpanded = false;
     private toolGrantDraft?: { connectionId: string; selected: Set<string>; fingerprints: Map<string,string>; granted: Set<string> };
     private dependenciesExpanded = false;
@@ -121,7 +124,7 @@ export class IntegrationView {
         this.closeMenu();this.closeDialog();this.busy=false;this.busyCommand=undefined;this.pendingActions.clear();this.loading=false;
         this.snapshot={revision:0,rows:[]};this.entries=[];this.history=[{page:'list',tab:'plugins'}];
         this.draft=emptyConnectionDraft();this.connectionEditor.reset();this.draftVersion++;this.preview=undefined;this.operation=undefined;
-        this.query='';this.marketCategory='all';this.clearToolGrantDraft();this.dependenciesExpanded=false;this.manifest='';this.sourceUrl='';this.legacyEligibleCount=0;this.error='';this.message='';
+        this.clearToolGrantDraft();this.dependenciesExpanded=false;this.manifest='';this.sourceUrl='';this.legacyEligibleCount=0;this.error='';this.message='';
         this.legacyItems=[];this.legacyPreviewSeq++;
         this.render();if(this.host.current()?.surface==='integrations')void this.refresh();
     }
@@ -136,17 +139,26 @@ export class IntegrationView {
         this.root?.remove(); if (this.ownHost)
         this.host.dispose(); this.mounted = false; }
     private get route() { return this.history[this.history.length - 1]!; }
+    private get query() { return this.route.query ?? ''; }
     private onOpen = (event: CustomEvent<{
         route?: string;
     }>) => { void this.open(event.detail?.route); };
     private onSurfaceChange = (event: Event) => { const detail = (event as CustomEvent<{
         surface?: string;
-    }>).detail; if (detail?.surface !== 'integrations') {
+        back?: boolean;
+    }>).detail;
+        if (detail?.surface === 'integrations') {
+            if (detail.back && this.loading) {
+                if (this.route.page === 'market') void this.loadMarket();
+                else void this.refresh();
+            } else if (detail.back && this.route.page === 'detail') this.render();
+            return;
+        }
         this.clearSkillDetail();
         this.epoch++;
         this.closeMenu();
         this.closeDialog();
-    } };
+    };
     private meta(id?: string): Mutation { return { requestId: this.document.defaultView?.crypto.randomUUID() || `ui-${Date.now()}-${Math.random().toString(36).slice(2)}`, expectedRevision: id ? (this.snapshot.rows.find(row => row.id === id)?.revision ?? this.snapshot.revision) : this.snapshot.revision }; }
     private async request<T extends IntegrationReply['type']>(command: IntegrationCommand, type: T): Promise<Extract<IntegrationReply, {
         type: T;
@@ -157,14 +169,41 @@ export class IntegrationView {
     private showError(error: unknown) { this.message='';let message = (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method ['"][^'"]+['"]:\s*/,'').replace(/^(?:IntegrationError|Error):\s*/,''); if (this.draft.secret)
         message = message.split(this.draft.secret).join('••••••'); this.error = message; this.renderFeedback(); }
     private scrollToTop() { const scroll=this.root?.querySelector<HTMLElement>('.ig-scroll');if(scroll)scroll.scrollTop=0; }
-    private navigate(route: IntegrationRoute) { this.clearSkillDetail(); this.closeMenu(); this.closeDialog(); this.history.push(route); this.clearToolGrantDraft();this.dependenciesExpanded=false;this.epoch++; this.loading = false; this.error = ''; this.message = ''; this.query = ''; this.render(); this.scrollToTop(); if (route.page === 'market')
-        void this.loadMarket(); }
-    private back() { this.clearSkillDetail(); if(this.toolsExpanded){this.clearToolGrantDraft();this.render();return;} this.closeMenu(); this.closeDialog(); this.epoch++; this.loading = false; this.error = ''; if (this.history.length > 1) {
-        this.history.pop();
-        this.render();
+    private navigate(route: IntegrationRoute) {
+        this.route.scrollTop = this.root?.querySelector<HTMLElement>('.ig-scroll')?.scrollTop;
+        this.clearSkillDetail();
+        this.closeMenu();
+        this.closeDialog();
+        this.history.push(route);
+        this.clearToolGrantDraft();
+        this.dependenciesExpanded = false;
+        this.epoch++;
+        this.loading = false;
+        this.error = '';
+        this.message = '';
+        this.render(0);
+        if (route.page === 'market') void this.loadMarket();
     }
-    else
-        this.host.back(); }
+    private back() {
+        if (this.toolsExpanded) {
+            this.clearToolGrantDraft();
+            this.render();
+            return;
+        }
+        this.clearSkillDetail();
+        this.closeMenu();
+        this.closeDialog();
+        this.epoch++;
+        this.loading = false;
+        this.error = '';
+        this.message = '';
+        if (this.history.length === 1) {
+            this.host.back();
+            return;
+        }
+        this.history.pop();
+        this.render(this.route.scrollTop ?? 0);
+    }
     private async refresh(quiet = false) { const epoch = this.epoch, seq = ++this.refreshSeq; if(!quiet){this.loading = true; this.render();} try {
         const reply = await this.request({ type: 'snapshot' }, 'snapshot');
         if (epoch !== this.epoch || seq !== this.refreshSeq)
@@ -297,7 +336,7 @@ export class IntegrationView {
         case 'add-source': return '添加目录来源';
     } }
     private routeId() { return 'id' in this.route ? this.route.id : undefined; }
-    private render() {
+    private render(restoreScroll?: number) {
         if (!this.root)
             return;
         const route = this.route;
@@ -306,7 +345,7 @@ export class IntegrationView {
         const skillPage=route.page==='detail' && currentRow?.kind==='skill';
         const previousDocument=this.root.querySelector<HTMLElement>('[data-skill-detail]');
         const previewScroll=skillPage && previousDocument?.dataset.skillId===currentRow.id && previousDocument.dataset.skillRevision===String(currentRow.revision) ? previousDocument.scrollTop : 0;
-        const pageScroll=this.root.querySelector<HTMLElement>('.ig-scroll')?.scrollTop || 0;
+        const pageScroll=restoreScroll ?? this.root.querySelector<HTMLElement>('.ig-scroll')?.scrollTop ?? 0;
         this.root.classList.toggle('ig-skill-detail-page',skillPage);
         this.ensureSkillDetail(currentRow);
         const subtitle = route.page === 'list' ? subtitles[route.tab] : route.page === 'market' ? '为研究、写作与日常协作添加能力' : route.page === 'detail' ? (currentRow?.kind === 'connection' ? '管理这条连接的使用范围、凭据和工具' : currentRow?.description || '') : route.page === 'market-detail' ? '了解能力与权限，选择适合你的工作方式' : route.page === 'connection' ? this.connectionEditor.subtitle(this.draft) : route.page === 'skill-import' ? '把已有的工作方法添加到 EWork' : route.page === 'create-plugin' ? '将技能与连接组合成一套可复用的能力' : route.page === 'add-source' ? '从团队或组织维护的目录中发现插件' : '';
@@ -321,7 +360,7 @@ export class IntegrationView {
         const route = this.route;
         switch (route.page) {
             case 'list': return `<div class="ig-toolbar"><nav class="ig-tabs" role="tablist" aria-label="能力类型">${tabs.map(tab => `<button type="button" role="tab" data-tab="${tab}" aria-selected="${route.tab === tab}" tabindex="${route.tab === tab ? '0' : '-1'}">${tabNames[tab]}<small>${this.snapshot.rows.filter(row => row.tab === tab).length}</small></button>`).join('')}</nav><label class="ig-search">${icon('search')}<input name="query" aria-label="搜索${tabNames[route.tab]}" placeholder="搜索${tabNames[route.tab]}" value="${esc(this.query)}"></label></div><div class="ig-list" role="tabpanel">${this.listContent(route.tab)}</div>`;
-            case 'market': return marketGrid(this.entries, this.loading, this.marketCategory, route.kind);
+            case 'market': return marketGrid(this.entries, this.loading, route.category, route.kind);
             case 'market-detail': return marketDetail(this.entries.find(entry => entry.id === route.id));
             case 'connection': return this.connectionEditor.render(this.draft);
             case 'detail': return this.detailContent(this.snapshot.rows.find(row => row.id === route.id));
@@ -474,7 +513,8 @@ export class IntegrationView {
         if (redraw) { this.draftVersion++; this.render(); }
         else if (target.name.startsWith('manual-')) this.draftVersion++;
     } if (target.name === 'query') {
-        this.query = target.value;
+        if (this.query === target.value) return;
+        this.route.query = target.value;
         const list = this.root?.querySelector('.ig-list');
         if (list && this.route.page === 'list')
             list.innerHTML = this.listContent(this.route.tab);
@@ -507,7 +547,6 @@ export class IntegrationView {
         this.history = [{ page: 'list', tab: target.dataset.tab as IntegrationTab }];
         this.loading = false;
         this.epoch++;
-        this.query = '';
         this.error = '';
         this.render();
         return;
@@ -526,7 +565,7 @@ export class IntegrationView {
         void this.chooseAdd(target.dataset.add);
         return;
     } if (target.dataset.marketCategory && this.route.page === 'market') {
-        this.marketCategory = target.dataset.marketCategory as MarketCategory; this.render(); return;
+        this.route.category = target.dataset.marketCategory as MarketCategory; this.render(); return;
     } if (target.dataset.marketEntry && this.route.page === 'market') {
         this.navigate({ page: 'market-detail', kind: this.route.kind, id: target.dataset.marketEntry });
         return;
@@ -563,7 +602,6 @@ export class IntegrationView {
                 this.back();
                 break;
             case 'market':
-                this.marketCategory = 'all';
                 if (route.page === 'list')
                     this.navigate({ page: 'market', kind: marketKinds[route.tab] });
                 break;

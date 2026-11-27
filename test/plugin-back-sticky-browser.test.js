@@ -7,9 +7,9 @@ const evidence = process.env.SHERLOCK_PLUGIN_BACK_EVIDENCE || '/tmp/plugin-back-
 let browser, script, sharedStyles
 beforeAll(async () => {
   await mkdir(evidence, { recursive: true })
-  sharedStyles = await readFile('src/preload/figma-refinements.css', 'utf8')
+  sharedStyles = (await Promise.all(['figma-refinements.css', 'navigation-shortcuts.css'].map(name => readFile('src/preload/' + name, 'utf8')))).join('\n')
   const result = await build({ entryPoints: ['test/fixtures/plugin-back-sticky-browser.ts'], bundle: true, write: false,
-    format: 'iife', platform: 'browser', loader: { '.svg': 'dataurl' }, logLevel: 'silent', define: { 'process.env.NODE_ENV': '"production"' } })
+    format: 'iife', platform: 'browser', loader: { '.svg': 'dataurl', '.css':'text' }, logLevel: 'silent', define: { 'process.env.NODE_ENV': '"production"' } })
   script = result.outputFiles[0].text
   const { chromium } = await import(pathToFileURL(process.env.SHERLOCK_TEST_PLAYWRIGHT || '/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href)
   browser = await chromium.launch({ headless: true,
@@ -22,7 +22,7 @@ async function fixture({ dark = false, width = 1280, sidebar = 280, right = 0 } 
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
   await page.route('**/*', route => route.abort())
-  await page.setContent(`<html style="--odyssey-right-occupancy:${right}px"><head><title>Plugin workspace native fixture</title><style>
+  await page.setContent(`<html data-navigation-sidebar-only style="--odyssey-right-occupancy:${right}px"><head><title>Plugin workspace native fixture</title><style>
     html,body{margin:0;height:100%;overflow:hidden}body{background:${dark ? '#0d0e0e' : '#e9e9e9'};color:${dark ? '#eee' : '#222'}}
     .pI_x6G_frame{position:fixed;inset:0;backdrop-filter:blur(1px)}
     [data-dsh-sidebar-root]{position:fixed;inset:0 auto 0 0;width:${sidebar}px}
@@ -56,7 +56,7 @@ for (const dark of [false, true]) for (const sidebar of [88, 280]) {
     const { page, errors } = await fixture({ dark, sidebar })
     try {
       expect(await page.title()).toBe('Plugin workspace native fixture')
-      expect(await page.locator('.ig-heading h1').textContent()).toBe('插件')
+      expect(await page.locator('.ig-chrome .workspace-app-title').textContent()).toBe('插件')
       const before = await geometry(page)
       expect(before.chrome.height).toBe(44)
       expect(before.back.y).toBe(before.expand.y)
@@ -95,7 +95,7 @@ for (const dark of [false, true]) for (const sidebar of [88, 280]) {
       await writeFile(`${evidence}/${dark ? 'dark' : 'light'}-${sidebar}.json`, JSON.stringify({ before, after, bottom }, null, 2))
       await page.getByRole('button', { name: '展开右侧屏', exact: true }).click()
       expect(await page.evaluate(() => window.pluginBackFixture.paneClicks)).toBe(1)
-      await page.getByRole('button', { name: '返回工作区', exact: true }).click()
+      await page.getByRole('button', { name: '返回上一页', exact: true }).click()
       await expect.poll(() => page.locator('.ig-root').isVisible()).toBe(false)
       expect(await page.locator('.pI_x6G_centerCol').evaluate(element => element.inert)).toBe(false)
       expect(await page.locator('textarea').inputValue()).toBe('保留的会话草稿')
@@ -114,7 +114,7 @@ it('tracks sidebar and right-pane resizing without moving the back control verti
     await page.setViewportSize({ width: 720, height: 700 })
     const after = await geometry(page)
     expect(after.root.width).toBe(342)
-    expect(after.back.x - after.root.x).toBe(19)
+    expect(after.back.x - after.root.x).toBe(before.back.x - before.root.x)
     expect(after.back.y - after.root.y).toBe(8)
     expect(after.back.y).toBe(after.expand.y)
     expect(after.track.y).toBe(after.chrome.y + after.chrome.height)
@@ -130,10 +130,18 @@ it('tracks sidebar and right-pane resizing without moving the back control verti
 it('preserves real nested-route back navigation and skill-document scrolling', async () => {
   const { page, errors } = await fixture()
   try {
-    await page.locator('.ig-row-main').first().click()
+    const search = page.getByRole('textbox', {name:'搜索插件'})
+    await search.fill('资料插件')
+    await scrollTo(page, 370)
+    const openingRow = page.locator('[data-detail="plugin-12"]')
+    await openingRow.scrollIntoViewIfNeeded()
+    const originScroll = await page.locator('.ig-scroll').evaluate(el => el.scrollTop)
+    await openingRow.click()
     await expect.poll(() => page.locator('.ig-heading h1').textContent()).toBe('插件详情')
-    await page.getByRole('button', { name: '返回工作区', exact: true }).click()
+    await page.getByRole('button', { name: '返回上一页', exact: true }).click()
     await expect.poll(() => page.locator('.ig-row').count()).toBe(36)
+    expect(await search.inputValue()).toBe('资料插件')
+    expect(await page.locator('.ig-scroll').evaluate(el => el.scrollTop)).toBe(originScroll)
     await page.locator('[data-tab=skills]').click()
     await page.locator('.ig-row-main').first().click()
     await page.locator('.ig-skill-document h2').first().waitFor()
@@ -142,8 +150,32 @@ it('preserves real nested-route back navigation and skill-document scrolling', a
     const after = await geometry(page)
     expect(after.back).toEqual(before.back)
     expect(await page.locator('.ig-skill-document').evaluate(element => element.scrollTop)).toBe(600)
-    await page.getByRole('button', { name: '返回工作区', exact: true }).click()
+    await page.getByRole('button', { name: '返回上一页', exact: true }).click()
     await expect.poll(() => page.locator('.ig-row-main').textContent()).toContain('研究写作技能')
+    expect(errors).toEqual([])
+  } finally { await page.evaluate(() => window.pluginBackFixture.dispose()); await page.close() }
+})
+
+it('goes back from a marketplace item through its category to the filtered installed list', async () => {
+  const { page, errors } = await fixture({dark:true, sidebar:88})
+  try {
+    const back = page.getByRole('button', {name:'返回上一页', exact:true})
+    const filter = page.getByRole('textbox', {name:'搜索插件'})
+    await filter.fill('资料插件 12')
+    await page.getByRole('button', {name:'插件市场', exact:true}).click()
+    const category = page.getByRole('button', {name:'开发工具', exact:true})
+    await category.click()
+    await page.getByRole('button', {name:'查看电脑控制'}).click()
+    await page.getByRole('heading', {name:'电脑控制'}).waitFor()
+    expect(await back.evaluate(el => el.nextElementSibling?.dataset.workspaceApp)).toBe('plugin')
+    await back.click()
+    expect(await category.getAttribute('aria-pressed')).toBe('true')
+    expect(await page.locator('[data-market-entry]').count()).toBe(1)
+    await back.click()
+    expect(await filter.inputValue()).toBe('资料插件 12')
+    expect(await page.locator('.ig-row').count()).toBe(1)
+    await back.click()
+    expect(await page.locator('.pI_x6G_centerCol textarea:visible').inputValue()).toBe('保留的会话草稿')
     expect(errors).toEqual([])
   } finally { await page.evaluate(() => window.pluginBackFixture.dispose()); await page.close() }
 })
@@ -151,18 +183,25 @@ it('preserves real nested-route back navigation and skill-document scrolling', a
 it('keeps scrolled list controls and their menus clickable below the back-control gutter', async () => {
   const { page, errors } = await fixture({ width: 720, sidebar: 88, right: 280, dark: true })
   try {
+    const filter = page.getByRole('textbox', {name:'搜索插件'})
+    await filter.fill('资料插件')
     const maximum = await page.locator('.ig-scroll').evaluate(scroll => scroll.scrollHeight - scroll.clientHeight)
     await scrollTo(page, maximum)
     await page.getByRole('button', { name: '研究资料插件 36的更多操作', exact: true }).click()
-    expect(await page.getByRole('menu').isVisible()).toBe(true)
+    await page.getByRole('menu').waitFor({state:'visible',timeout:2500})
     await page.mouse.move(200, 500); await page.mouse.wheel(0, -120)
     await expect.poll(() => page.getByRole('menu').count()).toBe(0)
     await scrollTo(page, maximum)
     await page.getByRole('button', { name: '研究资料插件 36的更多操作', exact: true }).click()
     await page.getByRole('menuitem', { name: '查看详情', exact: true }).click()
     await expect.poll(() => page.locator('.ig-heading h1').textContent()).toBe('插件详情')
-    await page.getByRole('button', { name: '返回工作区', exact: true }).click()
-    await expect.poll(() => page.locator('.ig-row').count()).toBe(36)
+    const back = page.getByRole('button', { name: '返回上一页', exact: true })
+    expect(await back.evaluate(el => el.nextElementSibling?.dataset.workspaceApp)).toBe('plugin')
+    await back.press('Enter')
+    expect(await filter.inputValue()).toBe('资料插件')
+    await expect.poll(() => page.locator('.ig-scroll').evaluate(scroll => scroll.scrollTop)).toBe(maximum)
+    await back.click()
+    expect(await page.locator('.pI_x6G_centerCol textarea:visible').inputValue()).toBe('保留的会话草稿')
     expect(errors).toEqual([])
   } finally { await page.evaluate(() => window.pluginBackFixture.dispose()); await page.close() }
 })
