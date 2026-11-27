@@ -9,31 +9,20 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "调整应用修改中的圆球描边和源码滚动预览",
+        "featureName": "应用修改滚动源码的文字扫光",
         "branch": "codex/feat/app-factory-run-feedback-20261127",
-        "baseCommit": "0c09b8f748dcc415bd22e8855fd398acf87511ac",
-        "tipCommit": "09b348331bd2bc94c55e40736728ce3f6505d749",
+        "baseCommit": "09b348331bd2bc94c55e40736728ce3f6505d749",
+        "tipCommit": "23b4c61d5de8bef16c3439ff6b242488d5be0936",
         "commits": [
           {
-            "commit": "2523f5e8619a3c47f4ee478c343cea56b0372955",
+            "commit": "23b4c61d5de8bef16c3439ff6b242488d5be0936",
             "parents": [
-              "0c09b8f748dcc415bd22e8855fd398acf87511ac"
+              "09b348331bd2bc94c55e40736728ce3f6505d749"
             ],
-            "subject": "减淡应用生成蒙版的圆球描边"
-          },
-          {
-            "commit": "09b348331bd2bc94c55e40736728ce3f6505d749",
-            "parents": [
-              "2523f5e8619a3c47f4ee478c343cea56b0372955"
-            ],
-            "subject": "应用修改蒙版实时滚动预览源码"
+            "subject": "为滚动源码预览添加文字扫光"
           }
         ],
         "files": [
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/generation-strands.ts"
-          },
           {
             "status": "M",
             "path": "src/preload/app-factory/generation.css"
@@ -56,8 +45,8 @@
             ],
             "outcome": "passed",
             "summary": "通过 TypeScript 类型检查。",
-            "verifiedCommit": "09b348331bd2bc94c55e40736728ce3f6505d749",
-            "completedAt": "2026-11-27T12:18:40.000Z",
+            "verifiedCommit": "23b4c61d5de8bef16c3439ff6b242488d5be0936",
+            "completedAt": "2026-11-27T12:35:49.967Z",
             "timeoutMs": 180000
           },
           {
@@ -72,89 +61,26 @@
               "test/app-factory-generation-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "应用工厂真实进度通路的 9 项聚焦测试通过。",
-            "verifiedCommit": "09b348331bd2bc94c55e40736728ce3f6505d749",
-            "completedAt": "2026-11-27T12:18:40.000Z",
+            "summary": "9 项聚焦测试通过，验证高亮在字形内移动、输出暂停后停止。",
+            "verifiedCommit": "23b4c61d5de8bef16c3439ff6b242488d5be0936",
+            "completedAt": "2026-11-27T12:35:49.967Z",
             "timeoutMs": 180000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器渲染确认源码随块到达滚动至最新片段、两端渐隐。按原样式分别渲染浅色和深色圆球，确认环形描边已减弱。"
+          "summary": "浏览器渲染确认源码随块到达滚动至最新片段、两端渐隐。按原样式分别渲染浅色和深色圆球，确认环形描边已减弱。 已浏览器核对仅在写入时有字形高亮扫动。"
         },
         "acceptanceCriteria": [
           "在已经打开的应用中触发真实修改，观察中央蒙版的动态圆球和单行代码预览。",
           "写入时跟随源码，左右两端渐隐。工具返回后维持最后一段真实源码。",
-          "浅色灰边和深色亮边减弱，圆球动画正常。"
+          "浅色灰边和深色亮边减弱，圆球动画正常。",
+          "真实编辑流中观察扫光横向移动，输出暂停后停止。"
         ],
         "risks": [
           "签名客户端的真实模型修改场景待构建后验证。"
         ],
-        "generatedAt": "2026-11-27T12:33:28.638Z"
-      },
-      "merged": {
-        "mergeCommit": "a5b1a93e6b3215dabdc2b006beb69722b45d7449",
-        "verificationCommit": "a5b1a93e6b3215dabdc2b006beb69722b45d7449",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "scripts/patch-web-frontend-loading.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/patch-web-frontend-loading.mjs",
-            "verifiedCommit": "a5b1a93e6b3215dabdc2b006beb69722b45d7449",
-            "completedAt": "2026-11-27T12:33:54.057Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "a5b1a93e6b3215dabdc2b006beb69722b45d7449",
-            "completedAt": "2026-11-27T12:33:54.057Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
-              "npm",
-              "test",
-              "--",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-goal-scope.test.js",
-              "test/app-factory-goal-loop.test.js",
-              "test/app-factory-generation-stream.test.js",
-              "test/app-factory-generation-browser.test.ts",
-              "test/browser-page-reader.test.ts",
-              "test/conversation-response-history.test.js",
-              "test/conversation-response-history-browser.test.js",
-              "test/conversation-live-activity.test.js",
-              "test/hosted-quota-notice.test.js",
-              "test/browser-sidebar-entry.test.ts",
-              "test/app-factory-project-directory-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/app-factory-editor-menus-browser.test.ts",
-              "test/resident-conversations.test.js",
-              "test/app-factory-conversations.test.ts",
-              "test/app-factory-preview-mark-storage.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-origin-back-browser.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell npm test -- test/app-factory-agent.test.js test/app-factory-goal-scope.test.js test/app-factory-goal-loop.test.js test/app-factory-generation-stream.test.js test/app-factory-generation-browser.test.ts test/browser-page-reader.test.ts test/conversation-response-history.test.js test/conversation-response-history-browser.test.js test/conversation-live-activity.test.js test/hosted-quota-notice.test.js test/browser-sidebar-entry.test.ts test/app-factory-project-directory-browser.test.ts test/app-factory-workspace-browser.test.ts test/app-factory-editor-menus-browser.test.ts test/resident-conversations.test.js test/app-factory-conversations.test.ts test/app-factory-preview-mark-storage.test.ts test/navigation-shortcuts.test.ts test/workspace-origin-back-browser.test.ts",
-            "verifiedCommit": "a5b1a93e6b3215dabdc2b006beb69722b45d7449",
-            "completedAt": "2026-11-27T12:33:54.057Z",
-            "timeoutMs": 240000
-          }
-        ],
-        "recordedAt": "2026-11-27T12:33:54.057Z"
+        "generatedAt": "2026-11-27T12:35:49.967Z"
       }
     }
   ],
