@@ -9,10 +9,12 @@ const require = createRequire(import.meta.url)
 const { patchSpreadsheetClient, stripSpreadsheetClient } = require('../scripts/lib/spreadsheet-client.mjs')
 const { stripTurnModeConversation } = require('../scripts/lib/turn-client-mode.mjs')
 const { stripKnowledgeSharedResearch } = require('../scripts/lib/knowledge-shared-research.mjs')
+const { stripResidentConversationClient } = require('../scripts/lib/resident-conversation-client.mjs')
 
 it('renders the shared welcome and fills the matching draft, and restores sheet scope after references clear', async () => {
   const installed = await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
-  const client = patchSpreadsheetClient(stripSpreadsheetClient(stripKnowledgeSharedResearch(stripComposerWorkspaceBar(stripTurnModeConversation(installed)))))
+  const residentFreeClient = stripResidentConversationClient(installed)
+  const client = patchSpreadsheetClient(stripSpreadsheetClient(stripKnowledgeSharedResearch(stripComposerWorkspaceBar(stripTurnModeConversation(residentFreeClient)))))
   const start = client.indexOf('const eworkModeWelcome=')
   const end = client.indexOf('function HomeGuideNativeOriginalConversationRoot(', start)
   const effectEnd = client.indexOf("'Workspace mode composer shortcuts');")
