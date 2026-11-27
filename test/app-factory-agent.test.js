@@ -4,6 +4,8 @@ import {readFile} from 'node:fs/promises'
 import {expect,it,vi} from 'vitest'
 import {registerAppFactory} from '../packages/dsh-research-task-runtime/app-factory.js'
 import {registerFirstResponseEffort} from '../packages/dsh-research-task-runtime/first-response-effort.js'
+import {clientModeTurn} from '../packages/dsh-research-task-runtime/client-mode-profile.js'
+import {allowTaskOpening} from '../packages/dsh-research-task-runtime/model-task-replies.js'
 import {importStaticApp} from '../packages/dsh-research-task-runtime/app-factory-import.js'
 import {appFactoryRepositories,readAppRepository} from '../packages/dsh-research-task-runtime/app-factory-repository.js'
 import {generateAppFactoryIcon} from '../packages/dsh-research-task-runtime/app-factory-icon.js'
@@ -58,6 +60,28 @@ async function openTurn(factory, input, acknowledge) {
  const request=await factory.handlers['agent/request-context']({agent},async()=>({messages:[message],tools:[{name:'bash'},{name:'app_factory'}]}))
  return {request,exec:{agent,signal:abort()},session,res}
 }
+
+it.each([false,true])('keeps the native question available from the first app step in code mode %s and continues from its actual answer',async code=>{
+ const offered=code?[{name:'run_code'}]:[{name:'app_factory'},{name:'ask_user_question'}]
+ const factory=setup(undefined,['app_factory','ask_user_question','run_code'],code)
+ try{
+  const input=enter({prompt:'请开发一个斗地主游戏'}),res=response()
+  await factory.rpc(input,res)
+  const id=res.writeHead.mock.calls[0][1]['x-app-turn']
+  const message={id:'human',role:'user',source:{kind:'user',clientMode:'conversation'},content:[{type:'text',text:input.prompt+'\n<odyssey-app-turn id="'+id+'"/>'}]}
+  const session={id:input.sessionId,header:{},events:[{type:'user/message',data:message}]},agent={session}
+  allowTaskOpening(clientModeTurn(session))
+  const request=(step,messages)=>factory.handlers['agent/request-context']({agent,turn:1,step},async()=>({messages,tools:offered}))
+  const first=await request(1,[message])
+  expect(first.tools.map(item=>item.name)).toEqual(code?['run_code']:['app_factory','ask_user_question'])
+  expect(first.system).toContain('单独调用 ask_user_question')
+  expect(first.system).toContain('可逆的默认值直接推进')
+  expect(factory.handlers.guard({agent,name:'ask_user_question'})).toBeUndefined()
+  const call={id:'question-call',role:'assistant',content:[{type:'tool-call',id:'platform',name:'ask_user_question',arguments:'{}'}]}
+  const answer={id:'question-answer',role:'tool',source:{kind:'tool',callId:'platform'},content:[{type:'tool-result',content:[{type:'text',text:'用户选择网页版本'}]}]}
+  expect((await request(2,[message,call,answer])).messages.map(item=>item.id)).toEqual(['human','question-call','question-answer'])
+ }finally{factory.dispose()}
+})
 
 it('keeps the workspace connected from inbox claim through a long-running turn and closes it at turn end',async()=>{
  vi.useFakeTimers()
@@ -235,7 +259,7 @@ it('exposes previously imported models only to authoring and keeps a lookup-only
  }finally{factory.dispose()}
 })
 
-it('streams the selected model’s app opening, restores the bound draft and asks for a finding only after a real receipt',async()=>{
+it('uses the selected model with the bound draft immediately and preserves continuity after a real receipt',async()=>{
  const factory=setup(), prompt='创建一个器材借用应用，先做登记再按到期日提醒。'
  const draft='<main>已有的内部草稿</main>', input=enter({prompt,context:{...enter().context,html:draft}})
  try {
@@ -251,22 +275,23 @@ it('streams the selected model’s app opening, restores the bound draft and ask
    await configure({agent,step:1,supportsTaskOpening:true},async()=>original)
    const wire=(step,messages)=>factory.handlers['agent/request-context']({agent,turn:1,step},async()=>({...original,messages}))
    const first=await wire(1,[message])
-   expect(first[Symbol.for('ework.model-task-opening')]).toBe(true)
-   expect(first.messages[0].content).toEqual([{type:'text',text:prompt}])
-   expect(first.tools).toEqual([])
+   expect(first[Symbol.for('ework.model-task-opening')]).toBeUndefined()
+   expect(first.messages[0].content[0].text.trim()).toBe(prompt)
+   expect(first.tools.map(t=>t.name)).toEqual(['app_factory'])
+   expect(JSON.stringify(first.messages)).toContain(draft)
+   expect(JSON.stringify(first.messages)).not.toContain('odyssey-app-turn')
    const spoken={role:'assistant',content:[{type:'text',text:'我先把借用人和到期日连到同一条登记记录。'}]}
    events.push({type:'assistant/message',time:Date.now(),data:{turn:1,message:spoken}})
    const execution=await wire(2,[message,spoken])
    expect(execution.tools.map(t=>t.name)).toEqual(['app_factory'])
-   expect(execution.messages.at(-1).source.kind).toBe('plugin')
+   expect(execution.messages.at(-1)).toBe(spoken)
    expect(JSON.stringify(execution.messages)).toContain(draft)
    expect(JSON.stringify(execution.messages)).not.toContain('odyssey-app-turn')
    const receipt={role:'user',source:{kind:'tool'},content:[{type:'tool-result',isError:false,content:[{type:'text',text:'已保存借用清单'}]}]}
    events.push({type:'tool/result',time:Date.now(),data:{turn:1,message:receipt}})
    const found=await wire(3,[message,spoken,receipt])
-   expect(found.messages.at(-2)).toBe(receipt)
-   expect(found.messages.at(-1).source.form).toBe('instructions')
-   expect(found.messages.at(-1).content[0].text).toContain('回复正文')
+   expect(found.messages.at(-1)).toBe(receipt)
+   expect(found.system).toContain('接到上一次实际公开进展')
    events.push({type:'assistant/message',time:Date.now(),data:{turn:1,message:spoken}})
    const quiet=await wire(4,[message,spoken,receipt,spoken])
    expect(quiet.messages.at(-1)).toBe(spoken)

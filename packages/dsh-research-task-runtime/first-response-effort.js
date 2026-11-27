@@ -17,10 +17,9 @@ export function registerFirstResponseEffort(ctx) {
     if (agent?.session && supportsTaskFindings) allowTaskFindings(agent.session)
     if (step !== 1) return config
     const turn = clientModeTurn(agent?.session)
-    if (latestAppTurn(agent?.session ?? {})?.source.kind==='goal' || turn?.factory?.operation === 'region') return config
+    if (turn?.appFactory || latestAppTurn(agent?.session ?? {})?.source.kind==='goal' || turn?.factory?.operation === 'region') return config
     const staged = supportsTaskOpening && wantsTaskOpening(turn)
     if (staged) allowTaskOpening(turn)
-    if (turn?.appFactory && !staged) return config
     if (config.reasoningEffort !== undefined || !suggestFirstResponseEffort || !staged && !quickFirstStep(turn)) return config
     try {
       const info = await ctx.llm.resolveModelInfo(config.provider, config.model, signal)

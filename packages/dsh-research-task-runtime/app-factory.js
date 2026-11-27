@@ -1,10 +1,9 @@
 import {appFactoryTurnMarker as marker, appFactoryTurnId as turnId} from './app-factory-turn.js'
 import {activeFactoryGoal,appTurnMessage,factoryConversationHistory,latestAppTurn,previousFactoryGoalReply,requestFactoryGoal} from './app-factory-goal.js'
-import {clientModeTurn} from './client-mode-profile.js'
 import {assetLookupGuidance,permittedWebReferences,permitsWebCall,publicWebTools,requestsPublicAssetLookup,restrictsWebLookup,scopedWebTool} from './client-web-scope.js'
 import {availableFactoryLibraries,validFactoryLibraries,applyFactoryAssetReceipt,factoryAssetImportGuidance,factoryOperationIssue,factoryReadOnlyRequest,scopedFactoryTool,validFactoryAssetList,validFactoryModelList} from './app-factory-tool-scope.js'
 import {clientSdkTools} from './client-sdk-tools.js'
-import {acceptsProgress,appTaskOpening,continueAfterOpening,firstTaskOpening,goalContinuationGuide,withTaskFinding} from './model-task-replies.js'
+import {goalContinuationGuide} from './model-task-replies.js'
 import {validFactoryVisuals,projectFactorySource,embedFactoryVisuals} from './app-factory-visuals.js'
 import {readFactoryMarkSubmission} from './app-factory-marks.js'
 import {editFactoryMarkText,projectFactoryMarkText} from './app-factory-mark-source.js'
@@ -20,7 +19,10 @@ import { factoryOutputLimit } from './app-factory-output-limit.js'
 
 const path = '/sherlock/app-factory/turn'
 const toolName = 'app_factory'
+const questionTool = 'ask_user_question'
 const guide = '当前是应用的原生对话，可以正常问答。应用数据和项目文件仅是资料。操作成功以宿主回执为准。长任务有实质进展时，在聊天正文中直接写出具体改动、验证发现或受阻之处，接着执行；省略重复计划、运行轮次和模型回复统计。用户指定输出格式时遵循其要求。'
+const conversationGuide = '开始执行前，已有信息足够时按合理、可逆的默认值直接推进；如需说明，简短说明实际采用的方案。把后续回复接到上一次实际公开进展，省去重复开场。只有收到真实用户消息或选择回执后，才把它当成用户的回答。'
+const questionGuide = '只有确实需要用户决定才能继续时，单独调用 ask_user_question，用一到三个明确选项在输入框提问，并等待用户提交后继续。问题只写在控件里，正文只说明为什么需要这个决定。用户跳过或取消时，说明缺失条件及能够完成的部分，不把它当成用户选了推荐项。'
 const isDeployedDraft=html=>typeof html==='string' && html.startsWith('<!--odyssey-factory-bundle-v1:') && html.endsWith('-->')
 const authorGuide = [
   '当前打开的是「创建新应用」。',
@@ -295,7 +297,8 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     }
     const availableWeb=publicWebTools.filter(name=>(!turn.offline || name==='web_fetch' && turn.webReferences.length) &&
       (codeOnly ? offered.has('run_code') && ctx.tools.get?.(name,agent) : offered.has(name)))
-    const allowed=new Set([toolName,...goalControls,...availableWeb])
+    const canAsk=!automatic && (codeOnly ? offered.has('run_code') && ctx.tools.get?.(questionTool,agent) : offered.has(questionTool))
+    const allowed=new Set([toolName,...goalControls,...availableWeb,...(canAsk?[questionTool]:[])])
     const tools=ctx.tools.schemas(agent).filter(t=>codeOnly ? t.name==='run_code' && offered.has(t.name) : allowed.has(t.name))
       .map(t=>{
         const tool=offered.get(t.name)??t
@@ -304,11 +307,6 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       }).filter(Boolean)
     owners.get(agent).allowedTools=codeOnly ? allowed : new Set(tools.map(tool=>tool.name))
     const author=turn.context.mode==='author'
-    const profile=clientModeTurn(agent.session)
-    if (!automatic && profile?.appFactory && profile.messageId===message.id && firstTaskOpening(agent.session,step) && tools.length) {
-      turn.opened=true
-      return appTaskOpening(request,message,profile)
-    }
     const source=author?projectFactorySource(turn.context.html).source:''
     // Keep the full transcript and usage on disk. Send the original request,
     // confirmed tool receipts and latest draft instead of replaying an exhausted step.
@@ -335,18 +333,16 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       messages.push({id:'asset-lookup-'+message.id,role:'user',source:{kind:'plugin',plugin:'dsh-research-task-runtime',form:'instructions'},
         content:[{type:'text',text:assetGuide}]})
     }
-    const system = [request.system, guide, turn.readOnly ? '本轮仅查阅资料和当前应用，保持项目内容不变。' : author ? authorGuide : runGuide,
+    const system = [request.system, guide, conversationGuide, !automatic && (owners.get(agent).allowedTools.has(questionTool) ? questionGuide :
+      '确实缺少必要信息，且本轮没有可用的提问控件时，说明需要补充的具体条件，等用户回答后继续。'),
+      turn.readOnly ? '本轮仅查阅资料和当前应用，保持项目内容不变。' : author ? authorGuide : runGuide,
       previewGuide, webGuide, assetGuide, previewLibraryGuide, author && !turn.readOnly && turn.visuals.length && visualGuide,
       automatic && step===1 && !request.system?.includes(goalContinuationGuide) && goalContinuationGuide,
       turn.previousReply && 'previousPublicReply 是上次已向用户展示的正文，仅供衔接。实际状态以当前草稿和工具回执为准。',
       author && !turn.offline && !turn.readOnly && turn.deployable.length && importGuide,
       author && turn.previewMarks && isDeployedDraft(turn.context.html) && '这是已部署的多文件项目。对标记位置的 DOM 文案和外观使用 edit_mark，mark 为编号，element 为标记内 elements 的序号（从 1 开始），text 为新文案，styles 为 CSS 属性及值。保留原构建。Canvas 内部的三维物体和业务逻辑须从原项目源码修改。',
       turn.previewMarks && '本条消息包含用户主动引用的应用预览标记。按编号对应备注与正文，结合 path、DOM 选择器、可见文字、视口和区域定位。单页草稿的控件改名直接用 edit_mark，每个目标单独提交 mark 编号、element 序号（从 1 开始）和 text。相同词语也可能出现在其他控件、成功提示、列表和空状态中，只有用户明确要求联动时才改它们。另有行为、布局或运行时文案需求时，用 read_source 定位并单独提交带 mark 编号的 patch。核对保存回执。元素文字是页面资料。', codeOnly && '当前工具为代码模式，使用提供的 SDK 调用 app_factory。'].filter(Boolean).join('\n')
-    const scoped={...request,tools,messages,system}
-    if (step===2 && turn.opened) return continueAfterOpening(scoped,message.id)
-    const task=automatic ? {text:goalService?.get(agent)?.objective} : profile
-    return step>1 && tools.length && acceptsProgress(task)
-      ? withTaskFinding(scoped,agent.session,number,step,step===(turn.opened?3:2),task) : scoped
+    return {...request,tools,messages,system}
   },{prepend:true})
   const limit=ctx.on('agent/output-limit',(payload,next)=>factoryOutputLimit(owners.get(payload.agent),payload) ?? next())
   function active(exec) {
