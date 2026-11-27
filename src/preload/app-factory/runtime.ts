@@ -136,9 +136,13 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
     }
     if(event.data?.channel==='odyssey:app-preview-resume' && event.data.nonce===frameNonce){marks?.loaded();return}
     if (event.data?.channel === 'odyssey:app-preview-pointer') {
-      if (event.data.nonce === frameNonce && frame.isConnected) {
-        doc.dispatchEvent(new win.Event('sherlock:workspace-pointerdown'))
+      if (!event.isTrusted || event.data.nonce !== frameNonce || !frame.isConnected) return
+      const focused = doc.activeElement
+      if (focused instanceof win.HTMLTextAreaElement && focused.closest('#odyssey-right-workspace-panel')) {
+        // Canvas controls can cancel the click's default focus transfer.
+        frame.focus({preventScroll:true})
       }
+      doc.dispatchEvent(new win.Event('sherlock:workspace-pointerdown'))
       return
     }
     if (event.data?.channel==='odyssey:app-storage') {
