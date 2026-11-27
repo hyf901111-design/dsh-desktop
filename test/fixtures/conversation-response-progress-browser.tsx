@@ -30,14 +30,19 @@ const t=(key:string,values:any={})=>{
  return String(labels[key]??key).replace(/\{(\w+)\}/g,(_all,name)=>String(values[name]??''))
 }
 const renderSlot=(name:string,props:any,options?:any)=>{
- if(name==='conversation.details.tool')return nativeTool&&props.block.resultView?.card==='terminal'?h(nativeTool.ToolDetails,{...props,t}):options?.fallback
+ if(w.responseDeclaredChatSlots&&!w.responseDeclaredChatSlots.includes(name))throw Error(`slot '${name}' is not declared by this entry's children`)
+ if(name==='conversation.details.tool'){
+  const block=props.block
+  return nativeTool&&(block.resultView?.card==='terminal'||block.call?.name==='image_generate')
+   ?h(nativeTool.ToolDetails,{...props,t}):options?.fallback
+ }
  if(name!=='conversation.chat.node')return null
  const node=props.node
  if(node.kind==='note-conversation'&&native.__responseNote)return h(native.__responseNote,{...props,row:node.data,t,UserBubble:()=>null})
  if(node.kind==='user')return h('div',null,...(node.data?.content??[]).map((block:any)=>block.text??''))
  if(node.kind==='assistant-step')return h(native.__responseAssistant,{...props,t,useTurnData:()=>undefined,fileMentions:()=>[]})
  if(node.kind==='turn-tail'&&native.__responseTail&&node.data?.closing?.finalNode)return h(native.__responseTail,{
-  ...props,t,renderSlot,renderSlotChain:()=>null,useSession:()=>false,forkAt:()=>{}
+  ...props,t,renderSlot:()=>null,renderSlotChain:()=>null,useSession:()=>false,forkAt:()=>{}
  })
  return h('pre',{'data-response-original-detail':node.key},node.data?.root?.call?.argsRaw??node.kind)
 }
