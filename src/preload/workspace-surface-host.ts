@@ -18,6 +18,7 @@ export function workspaceColorScheme(doc: Document): 'light' | 'dark' {
 export class WorkspaceSurfaceHost {
     private surfaces = new Map<WorkspaceSurface, HTMLElement>();
     private history: SurfaceLocation[] = [];
+    private visits = new WeakSet<SurfaceLocation>();
     private background?: HTMLElement;
     private backgroundWasInert = false;
     private observer?: MutationObserver;
@@ -66,14 +67,22 @@ export class WorkspaceSurfaceHost {
         (['notes','browser','knowledge','shared-session','image-factory','app-factory'].includes(surface) ? this.document.body : this.document.querySelector('.pI_x6G_frame') || this.document.body).append(element);
         if (this.current()?.surface === surface) this.position();
     }
-    open(surface: WorkspaceSurface, route?: string) {
+    open(surface: WorkspaceSurface, route?: string, navigation: 'switch' | 'visit' = 'switch') {
         if (this.settingsOpen() && !['notes','browser','knowledge','shared-session'].includes(surface)) { this.closeAll(); return; }
         const current = this.history.at(-1);
         if (current?.surface !== surface || current.route !== route) {
             const next = { surface, route };
-            if (current && switchableApps.has(current.surface) && switchableApps.has(surface))
-                this.history[this.history.length - 1] = next;
-            else this.history.push(next);
+            if (current && switchableApps.has(current.surface) && switchableApps.has(surface)) {
+                if (navigation === 'visit') {
+                    this.visits.add(next);
+                    this.history.push(next);
+                } else {
+                    // Switching a workspace tab ends the nested app visit.
+                    while (this.visits.has(this.current()!) && this.history.length > 1 &&
+                        switchableApps.has(this.history.at(-2)!.surface)) this.history.pop();
+                    this.history[this.history.length - 1] = next;
+                }
+            } else this.history.push(next);
         }
         this.sync();
     }

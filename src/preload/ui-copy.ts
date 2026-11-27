@@ -39,6 +39,7 @@ export const englishUiCopy: Record<string, string> = {
   "选择 (V)": "Select (V)",
   "选择（V）": "Select (V)",
   "返回工作区": "Back to workspace",
+  "返回上一页": "Go back",
   "安排任务、定期跟踪，或在重要变化时收到提醒": "Schedule tasks, track regularly, or get notified of important changes",
   "搜索已安排任务": "Search scheduled tasks",
   "任务状态": "Task status",

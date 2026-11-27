@@ -193,7 +193,7 @@ it.each(integrationTabs)('uses the identical add menu from %s and returns to tha
         expect(f.document.querySelector('[role=menu]')).toBeNull();
         expect(f.document.querySelector(item.field), item.text).not.toBeNull();
         if (item.title) {
-            expect(f.element('h1').textContent).toBe(item.title);
+            expect(f.element('.ig-heading h1').textContent).toBe(item.title);
             expect(f.document.querySelector('.ig-heading [data-action=add]')).toBeNull();
             expect(f.document.querySelectorAll('.ig-page [data-add], .ig-page [data-action=import-file], .ig-page [data-action=legacy-preview]')).toHaveLength(0);
             const formMarkers = ['[name=manifest]','[name=sourceUrl]','.ig-steps','.ig-transport','.ig-skill-select'];
