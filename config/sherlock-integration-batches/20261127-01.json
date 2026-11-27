@@ -9,23 +9,31 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "修复展开工具详情后对话正文闪空",
+        "featureName": "复用聊天节点内的原生工具详情",
         "branch": "codex/feat/app-factory-run-feedback-20261127",
-        "baseCommit": "9e3f3235e6d31cf9e9bd03d3f43eaa0dd62015af",
-        "tipCommit": "b5b12b3aa96270131300a9290b8e7251fc15b738",
+        "baseCommit": "b5b12b3aa96270131300a9290b8e7251fc15b738",
+        "tipCommit": "fccbbf93d75ebfd8b3f7c2f23b66b44958eba339",
         "commits": [
           {
-            "commit": "b5b12b3aa96270131300a9290b8e7251fc15b738",
+            "commit": "fccbbf93d75ebfd8b3f7c2f23b66b44958eba339",
             "parents": [
-              "9e3f3235e6d31cf9e9bd03d3f43eaa0dd62015af"
+              "b5b12b3aa96270131300a9290b8e7251fc15b738"
             ],
-            "subject": "修复展开工具详情后对话历史变空"
+            "subject": "通过聊天节点复用原生工具详情并避免插件注册冲突"
           }
         ],
         "files": [
           {
             "status": "M",
             "path": "scripts/lib/conversation-response-history.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-turn-disclosure.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/patch-web-frontend-loading.mjs"
           },
           {
             "status": "M",
@@ -43,9 +51,9 @@
               "scripts/patch-web-frontend-loading.mjs"
             ],
             "outcome": "passed",
-            "summary": "已安装 v9 的原生会话层可正常升级至 v10。",
-            "verifiedCommit": "b5b12b3aa96270131300a9290b8e7251fc15b738",
-            "completedAt": "2026-11-27T10:15:44.183Z",
+            "summary": "成功移除旧版重复声明，安装新版原生聊天节点路径。",
+            "verifiedCommit": "fccbbf93d75ebfd8b3f7c2f23b66b44958eba339",
+            "completedAt": "2026-11-27T10:31:23.010Z",
             "timeoutMs": 180000
           },
           {
@@ -62,87 +70,22 @@
             ],
             "outcome": "passed",
             "summary": "5 个直接相关测试文件共 57 项通过。",
-            "verifiedCommit": "b5b12b3aa96270131300a9290b8e7251fc15b738",
-            "completedAt": "2026-11-27T10:15:44.183Z",
+            "verifiedCommit": "fccbbf93d75ebfd8b3f7c2f23b66b44958eba339",
+            "completedAt": "2026-11-27T10:31:23.010Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 按实际会话注册限制验证图片、Shell 和双语会话执行展开。"
+          "summary": "Chromium 走实际聊天节点，验证原生 Shell 和生成图片的单项详情。"
         },
         "acceptanceCriteria": [
-          "会话视图注册原生工具详情插槽。打开用时、图片执行摘要和具体记录时对话正文、生成图片、尺寸和回复按钮保持可见。",
-          "继续复用原生 Shell 输出、共享会话及笔记和画布的执行详情。"
+          "聊天历史在展开用时、操作组与单项详情后完整保留。既有工具详情注册保持唯一，聊天节点内复用原生工具渲染。"
         ],
         "risks": [
-          "在修复后的签名客户端上复核原有海报会话。"
+          "正式身份的本地测试版仍需通过启动和原历史复核。"
         ],
-        "generatedAt": "2026-11-27T10:15:44.183Z"
-      },
-      "merged": {
-        "mergeCommit": "dd45e78b22d282c3fd7d0ce2ad55e4bb511aa6f8",
-        "verificationCommit": "dd45e78b22d282c3fd7d0ce2ad55e4bb511aa6f8",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "scripts/patch-web-frontend-loading.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/patch-web-frontend-loading.mjs",
-            "verifiedCommit": "dd45e78b22d282c3fd7d0ce2ad55e4bb511aa6f8",
-            "completedAt": "2026-11-27T10:16:04.519Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "dd45e78b22d282c3fd7d0ce2ad55e4bb511aa6f8",
-            "completedAt": "2026-11-27T10:16:04.519Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
-              "npm",
-              "test",
-              "--",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-goal-scope.test.js",
-              "test/app-factory-goal-loop.test.js",
-              "test/app-factory-generation-stream.test.js",
-              "test/app-factory-generation-browser.test.ts",
-              "test/browser-page-reader.test.ts",
-              "test/conversation-response-history.test.js",
-              "test/conversation-response-history-browser.test.js",
-              "test/conversation-live-activity.test.js",
-              "test/hosted-quota-notice.test.js",
-              "test/browser-sidebar-entry.test.ts",
-              "test/app-factory-project-directory-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/app-factory-editor-menus-browser.test.ts",
-              "test/resident-conversations.test.js",
-              "test/app-factory-conversations.test.ts",
-              "test/app-factory-preview-mark-storage.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-origin-back-browser.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell npm test -- test/app-factory-agent.test.js test/app-factory-goal-scope.test.js test/app-factory-goal-loop.test.js test/app-factory-generation-stream.test.js test/app-factory-generation-browser.test.ts test/browser-page-reader.test.ts test/conversation-response-history.test.js test/conversation-response-history-browser.test.js test/conversation-live-activity.test.js test/hosted-quota-notice.test.js test/browser-sidebar-entry.test.ts test/app-factory-project-directory-browser.test.ts test/app-factory-workspace-browser.test.ts test/app-factory-editor-menus-browser.test.ts test/resident-conversations.test.js test/app-factory-conversations.test.ts test/app-factory-preview-mark-storage.test.ts test/navigation-shortcuts.test.ts test/workspace-origin-back-browser.test.ts",
-            "verifiedCommit": "dd45e78b22d282c3fd7d0ce2ad55e4bb511aa6f8",
-            "completedAt": "2026-11-27T10:16:04.519Z",
-            "timeoutMs": 240000
-          }
-        ],
-        "recordedAt": "2026-11-27T10:16:04.519Z"
+        "generatedAt": "2026-11-27T10:31:23.010Z"
       }
     }
   ],
