@@ -180,6 +180,7 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
     const previewSource = next.overWorkspace && (next.kind === 'html' || next.kind === 'patch') &&
       !['retry','retry-started','tool-error'].includes(next.phase) ? next.source.slice(-320).replace(/\s+/g,' ').trim() : ''
     inlineCode.hidden = !previewSource
+    inlineCode.toggleAttribute('data-writing',!!previewSource && (next.phase === 'writing' || next.phase === 'patching'))
     layer.toggleAttribute('data-inline-source',!!previewSource)
     if (inlineText.textContent !== previewSource) {
       inlineText.textContent = previewSource
