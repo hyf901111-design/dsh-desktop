@@ -1,40 +1,19 @@
 {
   "schemaVersion": 1,
   "releases": {
-    "1.7.1": [
-      "releases/v1.7.1/sherlock-mac-arm64-legacy.zip",
-      "releases/v1.7.1/sherlock-mac-arm64-legacy.zip.blockmap",
-      "releases/v1.7.1/sherlock-mac-arm64.dmg",
-      "releases/v1.7.1/sherlock-mac-arm64.zip",
-      "releases/v1.7.1/sherlock-mac-arm64.zip.blockmap"
-    ],
-    "1.7.2": [
-      "releases/v1.7.2/sherlock-mac-arm64-legacy.zip",
-      "releases/v1.7.2/sherlock-mac-arm64-legacy.zip.blockmap",
-      "releases/v1.7.2/sherlock-mac-arm64.dmg",
-      "releases/v1.7.2/sherlock-mac-arm64.zip",
-      "releases/v1.7.2/sherlock-mac-arm64.zip.blockmap"
-    ],
-    "1.7.3": [
-      "releases/v1.7.3/sherlock-mac-arm64-legacy.zip",
-      "releases/v1.7.3/sherlock-mac-arm64-legacy.zip.blockmap",
-      "releases/v1.7.3/sherlock-mac-arm64.dmg",
-      "releases/v1.7.3/sherlock-mac-arm64.zip",
-      "releases/v1.7.3/sherlock-mac-arm64.zip.blockmap"
-    ],
-    "1.7.4": [
-      "releases/v1.7.4/sherlock-mac-arm64-legacy.zip",
-      "releases/v1.7.4/sherlock-mac-arm64-legacy.zip.blockmap",
-      "releases/v1.7.4/sherlock-mac-arm64.dmg",
-      "releases/v1.7.4/sherlock-mac-arm64.zip",
-      "releases/v1.7.4/sherlock-mac-arm64.zip.blockmap"
-    ],
     "1.7.5": [
       "releases/v1.7.5/sherlock-mac-arm64-legacy.zip",
       "releases/v1.7.5/sherlock-mac-arm64-legacy.zip.blockmap",
       "releases/v1.7.5/sherlock-mac-arm64.dmg",
       "releases/v1.7.5/sherlock-mac-arm64.zip",
       "releases/v1.7.5/sherlock-mac-arm64.zip.blockmap"
+    ],
+    "1.8.0": [
+      "releases/v1.8.0/sherlock-mac-arm64-legacy.zip",
+      "releases/v1.8.0/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.8.0/sherlock-mac-arm64.dmg",
+      "releases/v1.8.0/sherlock-mac-arm64.zip",
+      "releases/v1.8.0/sherlock-mac-arm64.zip.blockmap"
     ]
   }
 }

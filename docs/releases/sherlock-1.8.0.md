@@ -27,3 +27,18 @@
 ## 发布范围
 
 本版提供 macOS Apple Silicon 安装包、标准更新和旧签名兼容更新。安装包使用 Developer ID 签名，本次跳过 Apple 公证。
+
+## 发布验证
+
+- 构建提交为 `afbc74c716dece1e7dc6ca67b8737314fcf27c45`。283 项聚焦测试与 TypeScript 类型检查通过。
+- 验证了标准安装包和兼容更新桥的签名及完整性。签名客户端已实测进入主界面，旧配置迁移、原有配置保留及新旧客户端并存通过。
+- 两个公开更新源已核对版本、包校验值和中英文日志。直接下载入口通过文件名、缓存策略和单段 Range 检查。 [macOS Apple Silicon 安装包](https://updates.evanarts.com/download/EWork-Odyssey-mac-arm64.dmg)
+- 使用已验证的 1.7.5 本地 ZIP 和公开 blockmap 验证差分更新。两个通道均以单段 Range/206 获取数据，合成包的 SHA-512 与本地签名构建一致。
+
+| 通道 | 传输字节 | 复用字节 | Range 请求 |
+| --- | ---: | ---: | ---: |
+| 标准通道 | 135,586,835 | 903,711,603 | 374 |
+| 旧签名兼容通道 | 189,519,534 | 936,275,048 | 509 |
+
+- Homebrew Cask 已同步并核验公开内容。DMG 的 SHA-256 为 `5820c7a5d30853bebebb1c824a417cf881e5547cb019e667dae1f4c0233402cf`。 [软件源提交](https://github.com/awake-ai-lab/homebrew-tap/commit/7dacc2217754a073aff5bc18cee3dcc84358c50f)
+- R2 从最老版本依次清理 1.7.1、1.7.2、1.7.3、1.7.4，共 20 个对象。发布桶剩余 6,981,832,475 字节，低于 10 GB。已复核 1.7.5 和 1.8.0 的版本资源。
