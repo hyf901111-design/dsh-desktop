@@ -422,6 +422,25 @@ it('sends the native theme contract on an author turn and preserves the generate
  dispose()
 })
 
+it('sends a short excerpt of a large draft and supports bounded, paginated source lookup',async()=>{
+ const factory=setup()
+ try {
+   const selector='.od-app.immersive'
+   const html='<!doctype html><style>'+'/* spacer */'.repeat(4400)+Array.from({length:8},(_,i)=>selector+'{--n:'+i+'}').join('\n')+'</style>'
+   const {request,exec}=await openTurn(factory,enter({context:{...enter().context,html}}),()=>({}))
+   const context=JSON.parse(request.messages[0].content.at(-1).text.split('【当前应用资料】')[1])
+   expect(context.source).toBe(html.slice(0,8192))
+   expect(context.sourceLength).toBe(html.length)
+   const search=(offset=0)=>factory.tool.execute({op:'read_source',query:selector,offset},exec)
+   const first=await search()
+   expect(first.matches).toHaveLength(6)
+   expect(first.matches[0]).toMatchObject({offset:html.indexOf(selector)-640,matchOffset:html.indexOf(selector),source:expect.stringContaining(selector+'{--n:0}')})
+   expect((await search(first.nextOffset)).matches).toHaveLength(2)
+   expect((await factory.tool.execute({op:'read_source',offset:32000},exec)).source).toBe(html.slice(32000))
+   await expect(factory.tool.execute({op:'read_source',query:' ',offset:0},exec)).rejects.toThrow('搜索内容')
+ } finally {factory.dispose()}
+})
+
 it('guides order selection edits toward a row fill and keeps unrelated focus and chart styling in the saved document',async()=>{
  const factory=setup()
  const rail='.current{border-inline-start:3px solid blue;box-shadow:inset 2px 0 blue}.current::before{content:"";background:blue}'

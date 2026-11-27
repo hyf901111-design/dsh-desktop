@@ -67,7 +67,7 @@ beforeAll(async()=>{
       }`}))
   }}]})
   script=result.outputFiles[0]!.text
-  browser=await pw.chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH})
+  browser=await pw.chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']})
 })
 afterAll(async()=>browser?.close())
 
@@ -233,36 +233,33 @@ it('locks the whole editor and displays the real HTML and patch through a native
     await page.frameLocator('iframe').getByLabel('费用').waitFor()
     const updating=await start('将费用改为应付金额')
     await layer.getByRole('heading',{name:'正在修改应用'}).waitFor()
-    expect(await layer.evaluate((el:HTMLElement)=>getComputedStyle(el).backdropFilter)).toContain('blur(')
+    expect(await layer.locator('.af-generation-backdrop').evaluate((el:HTMLElement)=>getComputedStyle(el).backdropFilter)).toBe('blur(12px)')
     expect(await layer.locator('.ew-welcome-dots').isVisible()).toBe(true)
     expect(await page.frameLocator('iframe').getByLabel('费用').count()).toBe(1)
     await expect.poll(()=>layer.evaluate((el:HTMLElement)=>[getComputedStyle(el).opacity,getComputedStyle(el.querySelector('.af-generation-body')!).opacity])).toEqual(['1','1'])
-    expect(await layer.locator('.af-generation-glyph .odyssey-explore-orb img').count()).toBe(3)
+    const strands=layer.locator('.af-generation-strands[data-rendered]')
+    await strands.waitFor()
+    expect(await layer.locator('.af-generation-glyph').textContent()).toBe('')
+    const firstFrame=await strands.screenshot()
+    await expect.poll(async()=>firstFrame.equals(await strands.screenshot())).toBe(false)
     const motion=await layer.evaluate((el:HTMLElement)=>{
-      const glyph=el.querySelector('.af-generation-glyph-code')!
-      const animation=(name:string)=>el.getAnimations({subtree:true})
-        .find((item):item is CSSAnimation=>item instanceof CSSAnimation && item.animationName===name)!
-      const breathe=animation('af-generation-breathe'), typing=animation('af-generation-type')
+      const backdrop=el.querySelector('.af-generation-backdrop')!
+      const soften=el.querySelector('.af-generation-soften')!
+      const breathe=soften.getAnimations().find(item=>item.id==='af-generation-breathe')!
       breathe.pause()
-      typing.pause()
-      const blur=[0,4_000,8_000].map(time=>{
-        breathe.currentTime=time
-        return getComputedStyle(el).backdropFilter
-      })
-      const symbols=[300,500,800,1_850,2_400,2_900,4_800].map(time=>{
-        typing.currentTime=time
-        return JSON.parse(getComputedStyle(glyph,'::before').content)
+      const samples=[0,2_500,5_000,7_500,10_000].map(time=>{
+        breathe.currentTime=time+240
+        return [getComputedStyle(el).opacity,getComputedStyle(backdrop).backdropFilter,
+          getComputedStyle(soften).backdropFilter,Number(getComputedStyle(soften).opacity)]
       })
       breathe.play()
-      typing.play()
-      return {blur,symbols}
+      return samples
     })
-    expect(motion.blur).toEqual(['blur(12px)','blur(24px)','blur(12px)'])
-    expect(motion.symbols).toEqual(['<','</','</>','</','','<>','/>'])
+    expect(motion).toEqual([0,.35,.7,.35,0].map(opacity=>['1','blur(12px)','blur(12px)',opacity]))
     if(process.env.APP_FACTORY_GENERATION_SCREENSHOTS)await layer.screenshot({path:process.env.APP_FACTORY_GENERATION_SCREENSHOTS+'/preview-overlay.png'})
     await page.emulateMedia({reducedMotion:'reduce'})
-    expect(await layer.evaluate((el:HTMLElement)=>getComputedStyle(el).backdropFilter)).toBe('blur(12px)')
-    expect(await layer.locator('.af-generation-glyph-code').evaluate((el:HTMLElement)=>getComputedStyle(el,'::before').content)).toBe('"</>"')
+    await expect.poll(()=>layer.locator('.af-generation-soften').evaluate((el:HTMLElement)=>getComputedStyle(el).opacity)).toBe('0')
+    expect(await layer.locator('.af-generation-backdrop').evaluate((el:HTMLElement)=>getComputedStyle(el).backdropFilter)).toBe('blur(12px)')
     await page.emulateMedia({reducedMotion:'no-preference'})
     await updating.execute({op:'read_source'})
     await layer.getByText('正在读取现有源码').waitFor()
@@ -351,7 +348,7 @@ it('releases a prototype on stop, prompt discard, error, session switch and work
     await page.getByRole('menu',{name:'版本管理'}).waitFor()
     await start('根据原型创建')
     await layer.getByRole('heading',{name:'正在修改应用'}).waitFor()
-    expect(await layer.evaluate((el:HTMLElement)=>getComputedStyle(el).backdropFilter)).toContain('blur(')
+    expect(await layer.locator('.af-generation-backdrop').evaluate((el:HTMLElement)=>getComputedStyle(el).backdropFilter)).toBe('blur(12px)')
     expect(await page.getByRole('menu').count()).toBe(0)
     await page.getByRole('button',{name:'停止生成'}).click()
     await layer.waitFor({state:'detached'})

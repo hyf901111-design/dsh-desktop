@@ -1,5 +1,5 @@
 import {workspaceWelcomeDots} from '../workspace-welcome'
-import {createExploreOrb} from '../explore-orb'
+import {mountGenerationStrands} from './generation-strands'
 
 const phases = {
   preparing: ['正在准备应用资料', 'Preparing app materials'],
@@ -36,6 +36,7 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
     return node
   }
   const layer = el('section','af-generation'), body = el('div','af-generation-body')
+  const backdrop = el('div','af-generation-backdrop'), soften = el('div','af-generation-soften')
   const summary = el('div','af-generation-summary'), glyph = el('div','af-generation-glyph')
   const windowGrip = el('span','af-generation-window-grip')
   windowGrip.dataset.odysseyWindowMove = ''
@@ -45,11 +46,9 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   const filename = el('span','af-generation-file'), codeView = el('pre','af-generation-scroll'), code = el('code','af-generation-code')
   const source = doc.createTextNode(''), caret = el('i','af-generation-caret')
   glyph.setAttribute('aria-hidden','true')
-  glyph.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m8 8-4 4 4 4m8-8 4 4-4 4m-3-11-2 14"/></svg>'
-  const orb = createExploreOrb(doc)
-  orb.setAttribute('data-flow','')
-  orb.append(el('span','af-generation-glyph-code'))
-  glyph.append(orb)
+  const strands = doc.createElement('canvas')
+  strands.className = 'af-generation-strands'
+  glyph.append(strands)
   layer.tabIndex = -1
   layer.setAttribute('aria-labelledby','af-generation-title')
   heading.id = 'af-generation-title'
@@ -57,17 +56,30 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   codeView.setAttribute('aria-live','off')
   caret.setAttribute('aria-hidden','true')
   code.append(source,caret); codeView.append(code); bar.append(filename); terminal.append(bar,codeView)
-  summary.append(glyph,heading,windowGrip,status); body.append(summary,terminal); layer.insertAdjacentHTML('afterbegin',workspaceWelcomeDots); layer.append(body)
+  summary.append(glyph,heading,windowGrip,status)
+  body.append(summary,terminal)
+  layer.append(backdrop,soften)
+  layer.insertAdjacentHTML('beforeend',workspaceWelcomeDots)
+  layer.append(body)
   const locale = () => doc.documentElement.dataset.odysseyLocale === 'en' ? 1 : 0
   type State = {editing:boolean;overWorkspace:boolean; phase:keyof typeof phases; kind?:keyof typeof formats; source:string; running:boolean}
   const turns = new Set<State>()
   let shown:State|undefined, frame=0
-  let fade:Animation|undefined
+  let fades:Animation[] = [], breathing:Animation|undefined, stopStrands:(()=>void)|undefined
   const reducedMotion=win.matchMedia('(prefers-reduced-motion: reduce)')
   const dots=layer.querySelector<HTMLElement>('.ew-welcome-dots')!
+  const opacity = (element:HTMLElement) => Number(win.getComputedStyle(element).opacity)
+  function cancelFades() {
+    for (const fade of fades) fade.cancel()
+    fades = []
+  }
   function detach() {
-    fade?.cancel()
-    fade=undefined
+    cancelFades()
+    breathing?.cancel()
+    breathing=undefined
+    stopStrands?.()
+    stopStrands=undefined
+    reducedMotion.removeEventListener('change',syncWorkspaceMotion)
     layer.remove()
     source.data=''
     header.inert = false
@@ -75,10 +87,33 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
     content.removeAttribute('aria-busy')
     delete root.dataset.generating
   }
-  function animate(from:number,to:number,duration:number) {
-    fade?.cancel()
-    fade=layer.animate([{opacity:from},{opacity:to}],{duration,easing:'ease-out',fill:'both'})
-    return fade
+  function fadeWorkspace(visible:boolean) {
+    const elements = visible ? [backdrop,dots,body] : [backdrop,dots,body,soften]
+    const from = elements.map(opacity)
+    const softness=opacity(soften)
+    cancelFades()
+    breathing?.cancel()
+    breathing=undefined
+    fades = elements.map((element,index) => element.animate(
+      [{opacity:from[index]},{opacity:visible?1:0}],
+      {duration:visible?280:220,delay:visible&&index>0?55:0,easing:'ease-in-out',fill:'both'}
+    ))
+    if (visible) {
+      if (softness>0) fades.push(soften.animate([{opacity:softness},{opacity:0}],
+        {duration:240,easing:'ease-in-out',fill:'backwards'}))
+      breathing = soften.animate([{opacity:0,easing:'ease-in-out'},{opacity:.7,easing:'ease-in-out'},{opacity:0}],
+        {duration:10_000,iterations:Infinity,delay:240})
+      breathing.id='af-generation-breathe'
+    }
+    return fades[0]!
+  }
+  function syncWorkspaceMotion() {
+    if (!layer.hasAttribute('data-over-workspace') || !layer.isConnected) return
+    if (layer.hasAttribute('data-leaving')) {if(reducedMotion.matches)detach();return}
+    if (!reducedMotion.matches) {fadeWorkspace(true);return}
+    cancelFades()
+    breathing?.cancel()
+    breathing=undefined
   }
   function followSource() {
     if (!frame && !terminal.hidden) frame = win.requestAnimationFrame(() => { frame=0; codeView.scrollTop=codeView.scrollHeight })
@@ -99,13 +134,13 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
       layer.setAttribute('data-leaving','')
       if(doc.activeElement===layer)layer.blur()
       layer.setAttribute('aria-hidden','true')
-      const exit=animate(Number(win.getComputedStyle(layer).opacity),0,180)
-      void exit.finished.then(()=>{if(fade===exit)detach()},()=>{})
+      const exit=fadeWorkspace(false)
+      void exit.finished.then(()=>{if(fades[0]===exit)detach()},()=>{})
       return
     }
     const entering=!layer.isConnected
     const returning=layer.hasAttribute('data-leaving')
-    const previousOpacity=returning?Number(win.getComputedStyle(layer).opacity):0
+    const changedSurface=layer.hasAttribute('data-over-workspace')!==next.overWorkspace
     layer.removeAttribute('data-leaving')
     layer.removeAttribute('aria-hidden')
     layer.toggleAttribute('data-over-workspace',next.overWorkspace)
@@ -113,15 +148,18 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
       const focusInside = root.contains(doc.activeElement)
       header.inert = true; content.inert = true; content.setAttribute('aria-busy','true'); root.dataset.generating = 'true'
       root.append(layer)
+      stopStrands=mountGenerationStrands(strands,reducedMotion)
+      reducedMotion.addEventListener('change',syncWorkspaceMotion)
       resize.observe(codeView)
       if (focusInside) (doc.querySelector<HTMLElement>('#odyssey-right-workspace-panel textarea:not(:disabled)') ?? layer).focus({preventScroll:true})
     }
-    if (entering || returning) {
-      if (next.overWorkspace && !reducedMotion.matches) {
-        animate(previousOpacity,1,220)
-        if (entering) for(const element of [dots,body])
-          element.animate([{opacity:0},{opacity:1}],{delay:70,duration:180,easing:'ease-out',fill:'backwards'})
-      } else {fade?.cancel();fade=undefined}
+    if (entering || returning || changedSurface) {
+      if (next.overWorkspace && !reducedMotion.matches) fadeWorkspace(true)
+      else {
+        cancelFades()
+        breathing?.cancel()
+        breathing=undefined
+      }
     }
     const lang = locale()
     const title = next.editing ? ['正在修改应用','Updating app'][lang]! : ['正在创建应用','Creating app'][lang]!

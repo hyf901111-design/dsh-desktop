@@ -8,6 +8,9 @@ type FactoryAppInput = Omit<FactoryApp, 'id'> & { id: string }
 export const factoryPlusIcon = 'data:image/svg+xml,' + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28"><path d="M14 5.25v17.5M5.25 14h17.5" stroke="black" stroke-width="2.5" stroke-linecap="round"/></svg>'
 )
+export const factoryManagementIcon = 'data:image/svg+xml,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28"><rect x="4" y="4" width="8.5" height="8.5" rx="2.2"/><rect x="4" y="15.5" width="8.5" height="8.5" rx="2.2"/><rect x="15.5" y="15.5" width="8.5" height="8.5" rx="2.2"/><rect x="16" y="4.5" width="7.5" height="7.5" rx="1.8" transform="rotate(45 19.75 8.25)"/></svg>'
+)
 export const factoryCatalogChanged = 'odyssey:factory-catalog-changed'
 type CatalogWindow = Window & typeof globalThis
 let profile: string | null = null

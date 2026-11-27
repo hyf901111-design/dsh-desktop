@@ -144,8 +144,9 @@ it('continues only the latest interrupted conversation through its composer and 
   expect(patched).toContain('}, ConversationTaskDock));')
   const start = patched.indexOf('function interruptedTurnKey(')
   const end = patched.indexOf('function ConversationTaskDock(', start)
-  const Action = new Function('react', 'react_jsx_runtime', 'sherlockShared', 'sherlockBoardsAdapter',
-    patched.slice(start, end) + '\nreturn InterruptedTurnAction;')(react, jsx, id => id === 'shared', { getView: () => ({ permissions: { edit: false } }) })
+  const modelPicker = vi.fn()
+  const Action = new Function('react', 'react_jsx_runtime', 'sherlockShared', 'sherlockBoardsAdapter', 'eworkOpenComposerModel',
+    patched.slice(start, end) + '\nreturn InterruptedTurnAction;')(react, jsx, id => id === 'shared', { getView: () => ({ permissions: { edit: false } }) }, modelPicker)
   const dom = new JSDOM('<div id="app"></div>')
   vi.stubGlobal('window', dom.window)
   vi.stubGlobal('document', dom.window.document)
@@ -172,6 +173,13 @@ it('continues only the latest interrupted conversation through its composer and 
     host.querySelector('button').click()
     host.querySelector('button').click()
     expect(actions.setDraft).toHaveBeenCalledExactlyOnceWith('请从上次中断的地方继续。先核对已有结果和已执行的操作，再完成剩余工作。')
+    expect(actions.submit).toHaveBeenCalledTimes(1)
+    failure.data.code = 'HOSTED_AI_UPSTREAM_TIMEOUT'
+    await render()
+    const buttons = [...host.querySelectorAll('button')]
+    expect(buttons.map(button=>button.textContent)).toEqual(['切换模型','继续任务'])
+    buttons[0].click()
+    expect(modelPicker).toHaveBeenCalledExactlyOnceWith('test')
     expect(actions.submit).toHaveBeenCalledTimes(1)
     for (const change of [{ running: true }, { queue: ['waiting'] }, { sessionId: 'shared' }, { sessionId: 'knowledge-view:demo' },
       { chat: { ...session.chat, order: ['error-1', 'new'], nodes: new Map([...session.chat.nodes, ['new', { kind: 'user' }]]) } }]) {
