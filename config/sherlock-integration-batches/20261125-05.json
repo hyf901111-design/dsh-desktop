@@ -11,25 +11,21 @@
         "schemaVersion": 1,
         "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "ded9eb7192a1c2d4aa3ea73909a7bef5b716f998",
-        "tipCommit": "93e257b6e0646cb23a4daf4295d7aaad953e8645",
+        "baseCommit": "93e257b6e0646cb23a4daf4295d7aaad953e8645",
+        "tipCommit": "0749ce84e407125a287e77472375812c407b3d1a",
         "commits": [
           {
-            "commit": "93e257b6e0646cb23a4daf4295d7aaad953e8645",
+            "commit": "0749ce84e407125a287e77472375812c407b3d1a",
             "parents": [
-              "ded9eb7192a1c2d4aa3ea73909a7bef5b716f998"
+              "93e257b6e0646cb23a4daf4295d7aaad953e8645"
             ],
-            "subject": "让工作区对话在实际发现问题时先说明排查与修正方向"
+            "subject": "让在线工作区尽早说明实查结果并跳过旧回执"
           }
         ],
         "files": [
           {
             "status": "M",
             "path": "packages/dsh-research-task-runtime/app-factory.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/first-response-effort.js"
           },
           {
             "status": "M",
@@ -42,6 +38,10 @@
           {
             "status": "M",
             "path": "scripts/lib/task-opening-stream.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-goal-scope.test.js"
           },
           {
             "status": "M",
@@ -69,14 +69,14 @@
             ],
             "outcome": "passed",
             "summary": "九种模式的正文反馈、原生步骤间工具授权、有限等待、取消、目标续做及长会话恢复。",
-            "verifiedCommit": "93e257b6e0646cb23a4daf4295d7aaad953e8645",
-            "completedAt": "2026-11-26T23:31:01.383181Z",
+            "verifiedCommit": "0749ce84e407125a287e77472375812c407b3d1a",
+            "completedAt": "2026-11-27T00:06:38.192100Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "原游戏复现了发现与公开正文之间的长延迟。已通过九种模式的实际回执路径和原生 SDK 沙盒验证，首次具体发现优先发正文，超时和取消保留正常执行边界。"
+          "summary": "游戏右侧成功修改并完成三处试玩，另以线上 Kimi 在真实表单测得 9.2 秒首段正文、26.5 秒根据名额核对说明下一步，随后实际写入并回读。已校验旧安装包升级和九种模式的回执。"
         },
         "acceptanceCriteria": [
           "进入工厂立即新建并选中新应用会话，首条消息前原生工作区可选，首条消息复用同一会话。",
@@ -117,57 +117,13 @@
           "普通、右栏及目标会话不显示模型更新统计或目标运行轮次，空等待不制造模板消息。",
           "自动接续之前已经向用户汇报的具体结果，去掉每段重新介绍计划的开场。",
           "执行长期目标后的普通追问可以回到原游戏并继续修改。",
-          "有实际发现时在耗时操作之前写出对象、观察和下一步；严格格式与普通快速回复保持直接。"
+          "有实际发现时在耗时操作之前写出对象、观察和下一步；严格格式与普通快速回复保持直接。",
+          "旧会话整理记录不阻断真实发现；Kimi 独立开场限时；网页表单边说明边读取实际页面。"
         ],
         "risks": [
           "单次服务仍有输出限制。接续仍无草稿进展时停止，允许用户调整请求。"
         ],
-        "generatedAt": "2026-11-26T23:31:01.384344Z"
-      },
-      "merged": {
-        "mergeCommit": "d29a7f541dec8d1677309125f94cc98e0cd9024a",
-        "verificationCommit": "d29a7f541dec8d1677309125f94cc98e0cd9024a",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "d29a7f541dec8d1677309125f94cc98e0cd9024a",
-            "completedAt": "2026-11-26T23:31:11.296Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "d29a7f541dec8d1677309125f94cc98e0cd9024a",
-            "completedAt": "2026-11-26T23:31:11.296Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-26T23:31:11.296Z"
+        "generatedAt": "2026-11-27T00:06:38.192681Z"
       }
     }
   ],
