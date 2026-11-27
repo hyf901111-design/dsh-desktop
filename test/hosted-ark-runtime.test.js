@@ -1,6 +1,7 @@
 import {createServer} from 'node:http'
 import {test,expect,vi} from 'vitest'
 import {registerHostedAi,HOSTED_ARK_PROVIDER} from '../packages/dsh-research-task-runtime/hosted-ai.js'
+import {apply as installRetry} from '@deepseek-ai/dsh-llm-retry'
 
 test('background catalog checks wait between requests and stop on disposal', async () => {
   vi.useFakeTimers()
@@ -110,9 +111,12 @@ test('the real model adapter only registers entitled chat models and uses its ca
     }
     res.writeHead(200,{'content-type':'text/event-stream'})
     const frame=(choices,usage)=>({id:'test',created:1,model:model.id,object:'chat.completion.chunk',choices,...usage?{usage}:{}})
-    if (requests.at(-1).data.messages[0].content === 'partial-tool') {
+    if (['partial-tool','partial-timeout'].includes(requests.at(-1).data.messages[0].content)) {
       const partial = frame([{index:0,delta:{tool_calls:[{index:0,id:'call-1',type:'function',function:{name:'write_cells',arguments:'{"value":'}}]},finish_reason:null}])
-      res.end('data: '+JSON.stringify(partial)+'\n\ndata: '+JSON.stringify({error:{code:'HOSTED_AI_STREAM_INTERRUPTED',message:'方舟输出中断，未自动重试。'}})+'\n\n')
+      const timeout = requests.at(-1).data.messages[0].content==='partial-timeout'
+      res.end('data: '+JSON.stringify(partial)+'\n\ndata: '+JSON.stringify({error:{
+        code:timeout?'HOSTED_AI_UPSTREAM_TIMEOUT':'HOSTED_AI_STREAM_INTERRUPTED',message:'方舟输出中断，未自动重试。'
+      }})+'\n\n')
       return
     }
     const rows=[frame([{index:0,delta:{role:'assistant',content:'你好'},finish_reason:null}]),
@@ -131,7 +135,8 @@ test('the real model adapter only registers entitled chat models and uses its ca
     await service.refresh()
     const adapter=route.get(HOSTED_ARK_PROVIDER)
     expect(adapter.providerRetryPolicy(HOSTED_ARK_PROVIDER)).toMatchObject({
-      mode:'normal',maxRetries:0,retryableCodes:expect.arrayContaining(['RATE_LIMIT','TRANSPORT'])
+      mode:'normal',maxRetries:1,
+      retryableCodes:['HOSTED_AI_UPSTREAM_TIMEOUT','HOSTED_AI_UPSTREAM_BEFORE_OUTPUT','HOSTED_AI_BUSY']
     })
     expect(await adapter.listModels(HOSTED_ARK_PROVIDER)).toEqual([{provider:HOSTED_ARK_PROVIDER,id:model.id,name:model.name,inputModalities:['text']}])
     const chunks=[]
@@ -163,6 +168,9 @@ test('the real model adapter only registers entitled chat models and uses its ca
       type:'finish',reason:{kind:'error',failure:{code:'AI_QUOTA_FIVE_HOUR',message:'5 小时剩余额度不足以开始本次模型调用。'}}
     })
     expect(await run([{role:'user',content:[{type:'text',text:'partial-tool'}]}])).toMatchObject({
+      type:'finish',reason:{kind:'error',failure:{code:'TRANSPORT'}}
+    })
+    expect(await run([{role:'user',content:[{type:'text',text:'partial-timeout'}]}])).toMatchObject({
       type:'finish',reason:{kind:'error',failure:{code:'TRANSPORT'}}
     })
     expect(await run([{role:'user',content:[{type:'text',text:'already-admitted'}]}])).toMatchObject({
@@ -201,10 +209,76 @@ test('the real model adapter only registers entitled chat models and uses its ca
     expect(service.image.available()).toBe(false)
     expect(service.image.unavailable()).toBe(false)
     await expect(oldGenerate({},{signal:new AbortController().signal,maxBytes:100})).rejects.toThrow('账号已切换')
-    expect(requests).toHaveLength(7)
-    expect(new Set(requests.map(request=>request.requestId)).size).toBe(7)
+    expect(requests).toHaveLength(8)
+    expect(new Set(requests.map(request=>request.requestId)).size).toBe(8)
   }finally{service.dispose();server.closeAllConnections();await new Promise(resolve=>server.close(resolve))}
 })
+
+test('a late legacy gateway rejection retries only the unfinished native step, with a smaller request ceiling', async () => {
+  const model = { id: 'deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash', contextWindow: 1024000, maxOutputTokens: 384000 }
+  const token = 'a'.repeat(64), handlers = new Map(), posts = []
+  let adapter, disposeRetry, requestArrived
+  const admitted = new Promise(resolve => { requestArrived = resolve })
+  const method = (name,handler) => { handlers.set(name,handler); return () => handlers.delete(name) }
+  const ctx = { on:method, effect(start) { disposeRetry = start() }, llm:{ registerAdapter:(_,value) => { adapter=value; return () => {} } } }
+  const failure = { error:{ code:'HOSTED_AI_UPSTREAM', message:'方舟暂时未能完成请求。' } }
+  const success = () => new Response('data: '+JSON.stringify({
+    id:'fixture',model:model.id,choices:[{index:0,delta:{content:'已有工具结果，验证完成'},finish_reason:'stop'}]
+  })+'\n\ndata: [DONE]\n\n',{ headers:{'content-type':'text/event-stream'} })
+  const messages = [
+    {role:'user',content:[{type:'text',text:'继续现有验证'}]},
+    {role:'assistant',source:{kind:'model',provider:HOSTED_ARK_PROVIDER,model:model.id},
+      content:[{type:'tool-call',id:'saved-call',name:'app_factory',arguments:'{"op":"observe"}'}]},
+    {role:'tool',source:{kind:'tool',callId:'saved-call',name:'app_factory'},
+      content:[{type:'text',text:'已经保存的工具结果'}]}
+  ]
+  const signal = new AbortController()
+  vi.useFakeTimers()
+  vi.stubGlobal('fetch', vi.fn(async (_url, request) => {
+    posts.push({body:JSON.parse(request.body),id:new Headers(request.headers).get('x-ework-request-id')})
+    if(posts.length!==1)return success()
+    requestArrived()
+    await new Promise(resolve => setTimeout(resolve, 133_600))
+    return Response.json(failure,{status:502})
+  }))
+  installRetry(ctx,{}, { random:() => .5 })
+  const service = registerHostedAi(ctx,{
+    request:async()=>Response.json({models:[model],image:false,generation:1}),
+    bridge:JSON.stringify({url:'http://127.0.0.1:6789/fund-research',token})
+  })
+  const events = [{type:'tool/result',data:{step:4}},{type:'step/start',data:{turn:5,step:5}}]
+  const agent = {session:{events,append:(type,data) => events.push({type,data})}}
+  const context = {agent,turn:5,step:5,provider:HOSTED_ARK_PROVIDER,signal:signal.signal}
+  const request = {provider:HOSTED_ARK_PROVIDER,model:model.id,maxTokens:65_536,messages,signal:signal.signal}
+  const collect = async options => { const chunks=[];for await(const chunk of adapter.stream(options))chunks.push(chunk);return chunks }
+  try {
+    await service.refresh()
+    const pending = collect(request)
+    await Promise.race([admitted,pending.then(()=>{throw Error('Hosted fixture did not dispatch its model request')})])
+    await vi.advanceTimersByTimeAsync(133_600)
+    const chunks = await pending
+    expect(chunks.some(event=>event.type==='text-delta')).toBe(false)
+    const first = chunks.at(-1).reason.failure
+    expect(first.code).toBe('HOSTED_AI_UPSTREAM_BEFORE_OUTPUT')
+    const recovery = {...context,failure:first,retryPolicy:adapter.providerRetryPolicy(HOSTED_ARK_PROVIDER)}
+    const decision = handlers.get('agent/request-error')(recovery,()=>undefined)
+    await vi.advanceTimersByTimeAsync(1200)
+    expect(await decision).toEqual({kind:'retry'})
+    expect(events.at(-1)).toMatchObject({type:'llm/retry-started',data:{turn:5,step:5,retry:1}})
+    const retry = await handlers.get('agent/request-context')(context,()=>request)
+    expect(retry.maxTokens).toBe(65_536)
+    expect((await collect(retry)).at(-1)).toMatchObject({type:'finish',reason:{kind:'stop'}})
+    expect(posts.map(post=>post.body.max_tokens)).toEqual([65_536,16_384])
+    expect(posts[1].body.messages).toEqual(posts[0].body.messages)
+    expect(posts[1].id).not.toBe(posts[0].id)
+    await expect(handlers.get('agent/request-error')(recovery,()=>undefined)).resolves.toBeUndefined()
+    expect(events.filter(event=>event.type==='tool/result')).toHaveLength(1)
+    events.push({type:'step/start',data:{turn:5,step:6}})
+    expect(await handlers.get('agent/request-context')({...context,step:6},()=>request)).toBe(request)
+  } finally {
+    signal.abort(); service.dispose(); await disposeRetry(); vi.unstubAllGlobals(); vi.useRealTimers()
+  }
+},12_000)
 
 test('a Seedream response completed after the account changes is discarded', async () => {
   const token = 'a'.repeat(64)

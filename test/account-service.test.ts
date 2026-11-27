@@ -606,6 +606,22 @@ it('gets the admitted stream at offset zero when its POST acknowledgement was lo
   }
 })
 
+it('returns the original offset-zero model timeout after its response was lost', async () => {
+  const waits=vi.mocked(timers.setTimeout).mockResolvedValue(undefined)
+  try {
+    const body={error:{code:'HOSTED_AI_UPSTREAM_TIMEOUT',requestId:chatAdmission}}
+    const cloud=vi.fn<typeof fetch>().mockRejectedValueOnce(new TypeError('headers lost'))
+      .mockResolvedValueOnce(new Response(null,{status:202,headers:chatResponseHeaders}))
+      .mockResolvedValueOnce(Response.json(body,{status:504,headers:{
+        ...chatResponseHeaders,'content-type':'application/json','x-ework-stream-terminal':'1'
+      }}))
+    const result=await fixtureChat(cloud)
+    expect(result.status).toBe(504)
+    expect(await result.json()).toEqual(body)
+    expect(cloud.mock.calls.map(([,init])=>init?.method)).toEqual(['POST','GET','GET'])
+  } finally {waits.mockRestore()}
+})
+
 it('reconnects with the original admission if the POST never arrived and its offset-zero lookup is gone', async () => {
   const waits=vi.mocked(timers.setTimeout).mockResolvedValue(undefined)
   const gone=()=>Response.json({error:{code:'HOSTED_AI_STREAM_GONE'}},{status:410,headers:chatResponseHeaders})

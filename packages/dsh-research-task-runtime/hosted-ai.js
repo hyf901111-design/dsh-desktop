@@ -12,7 +12,30 @@ export const HOSTED_ARK_PROVIDER = 'ework-ark'
 const legacyMaxOutputTokens = 32768
 const displayName = 'EWork'
 const hostedRequestBytes = 12_000_000
-const retryPolicy = resolveRetryPolicy({ mode: 'normal', maxRetries: 0 }, HOSTED_ARK_PROVIDER)
+const recoveryCodes = ['HOSTED_AI_UPSTREAM_TIMEOUT', 'HOSTED_AI_UPSTREAM_BEFORE_OUTPUT', 'HOSTED_AI_BUSY']
+const retryPolicy = resolveRetryPolicy({
+  mode: 'normal', maxRetries: 1, retryableCodes: recoveryCodes,
+  backoff: { initialDelayMs: 1200, maxDelayMs: 8000 }
+}, HOSTED_ARK_PROVIDER)
+const recoveringHostedStep = Symbol('recovering hosted model step')
+const recoveryMaxTokens = 16_384
+
+function registerHostedRetryContext(ctx) {
+  return ctx.on?.('agent/request-context', async ({ agent, turn, step }, next) => {
+    const request = await next()
+    if (request.provider !== HOSTED_ARK_PROVIDER) return request
+    // Search only the current step. A retry budget must not replace a persisted
+    // model setting or narrow later steps in the same conversation.
+    const events = agent.session.events
+    for (let index = events.length - 1; index >= 0; index--) {
+      const event = events[index]
+      if (event.type === 'step/start') break
+      if (event.type === 'llm/retry-started' && event.data.turn === turn && event.data.step === step)
+        return { ...request, [recoveringHostedStep]: true }
+    }
+    return request
+  })
+}
 
 function bridgeOptions(raw) {
   try {
@@ -55,11 +78,21 @@ export function isInterruptedModelStream(message) {
 
 class HostedPiAiAdapter extends PiAiAdapter {
   async *stream(options) {
-    for await (const event of super.stream(options)) {
+    const started = Date.now()
+    let hasOutput = false
+    const request = options[recoveringHostedStep]
+      ? { ...options, maxTokens: Math.min(options.maxTokens ?? recoveryMaxTokens, recoveryMaxTokens) }
+      : options
+    for await (const event of super.stream(request)) {
       // Pi initializes usage to zero before any usage frame arrives. A missing
       // accounting tail leaves token counts unknown; the gateway owns settlement.
       if (event.type === 'usage' && Object.values(event.usage).every(count => count === 0)) continue
       if (event.type !== 'finish' || event.reason.kind !== 'error') {
+        // Previously delivered output and accepted tool arguments belong to
+        // the existing generation. The connection layer resumes its bytes.
+        if (['text-delta','reasoning-delta','tool-call-delta','block-end','usage'].includes(event.type) ||
+            event.type === 'block-start' && event.blockType === 'tool-call')
+          hasOutput = true
         yield event
         continue
       }
@@ -72,9 +105,18 @@ class HostedPiAiAdapter extends PiAiAdapter {
       } else if (/\bCONTEXT_WINDOW_EXCEEDED\b/.test(failure.message)) {
         visibleFailure = { ...failure, code: 'CONTEXT_WINDOW_EXCEEDED', message: '当前对话已达到模型的上下文上限。' }
       } else if (/\bHOSTED_AI_UPSTREAM_TIMEOUT\b/.test(failure.message)) {
-        visibleFailure = { ...failure, code: 'HOSTED_AI_UPSTREAM_TIMEOUT', message: '模型未在上游时限内开始响应。' }
+        visibleFailure = hasOutput
+          ? { ...failure, code: 'TRANSPORT', message: '模型输出中断，请重新发起请求。' }
+          : { ...failure, code: 'HOSTED_AI_UPSTREAM_TIMEOUT' }
       } else if (/\bHOSTED_AI_UPSTREAM\b/.test(failure.message)) {
-        visibleFailure = { ...failure, code: 'HOSTED_AI_UPSTREAM', message: failure.message }
+        // Older gateways wrap the upstream first-response timeout as a 502.
+        // Keep their immediate validation / transport failures terminal.
+        const status = failure.status ?? Number(/^(?:HTTP )?(\d{3})\b/.exec(failure.message)?.[1])
+        const delayed = !hasOutput && status === 502 && Date.now() - started >= 100_000
+        visibleFailure = { ...failure, code: !hasOutput && status === 429 ? 'HOSTED_AI_BUSY' :
+          delayed ? 'HOSTED_AI_UPSTREAM_BEFORE_OUTPUT' : 'HOSTED_AI_UPSTREAM' }
+      } else if (!hasOutput && /\bHOSTED_AI_BUSY\b/.test(failure.message)) {
+        visibleFailure = { ...failure, code: 'HOSTED_AI_BUSY' }
       } else if (/\bHOSTED_AI_DUPLICATE\b/.test(failure.message)) {
         visibleFailure = { ...failure, code: 'HOSTED_AI_DUPLICATE', message: '云端已受理本次请求，连接中断后未能取回结果。' }
       } else if (failure.message.includes('HOSTED_AI_PAYLOAD_TOO_LARGE') || failure.message.includes('本次消息和图片过大') ||
@@ -122,6 +164,7 @@ export function registerHostedAi(ctx, { request = globalThis.fetch, bridge = pro
   const config = bridgeOptions(bridge)
   if (!config) return undefined
   const { base, token } = config
+  const unregisterRetryContext = registerHostedRetryContext(ctx)
   let registration, state, fingerprint, pending, disposed = false
   let catalogUnavailable = false, retainUntil = 0
   const lifetime = new AbortController()
@@ -232,6 +275,6 @@ export function registerHostedAi(ctx, { request = globalThis.fetch, bridge = pro
     }
   }
   return { image, refresh, dispose() {
-    disposed = true; state = undefined; lifetime.abort(); clearInterval(timer); unregisterAccountChange?.(); registration?.()
+    disposed = true; state = undefined; lifetime.abort(); clearInterval(timer); unregisterAccountChange?.(); unregisterRetryContext?.(); registration?.()
   } }
 }

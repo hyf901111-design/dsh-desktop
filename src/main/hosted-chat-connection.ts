@@ -77,6 +77,8 @@ export async function requestHostedChat({ send, origin, body, authorization, req
         continue
       }
       if (response.status === 202 && confirmsResume(response, requestId)) admissionPending = true
+      if (offset === 0 && response.status === 504 && confirmsResume(response, requestId) &&
+          response.headers.get('x-ework-stream-terminal') === '1') return response
       const busy = response.status === 429 && confirmsResume(response, requestId) && response.headers.has('retry-after') &&
         (await response.clone().json().catch(() => undefined))?.error?.code === 'HOSTED_AI_STREAM_BUSY'
       if (busy || response.status === 202 || response.status >= 500) {
