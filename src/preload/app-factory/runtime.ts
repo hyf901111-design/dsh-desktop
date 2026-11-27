@@ -6,6 +6,7 @@ import {FACTORY_BUNDLE_SCHEME,parseFactoryBundle, type FactoryBundleAddress, typ
 import {factoryAssetId,glbMimeType} from '../../shared/app-factory-models'
 import { installAppFactoryStorage } from './storage'
 import { installFactoryLegacyColors } from './legacy-theme'
+import {createPreviewLibraries} from './preview-library'
 import nativeUi from './native-ui.css?raw'
 import { applyAppFactoryStorageChange, type AppFactoryStorage, type AppFactoryStorageChange } from '../../shared/app-factory-storage'
 export { applyAppFactoryStorageChange, type AppFactoryStorage, type AppFactoryStorageChange } from '../../shared/app-factory-storage'
@@ -19,8 +20,9 @@ export type AppFactoryVerificationPreview = {
   dispose():void
 }
 
+type ReadLibrary = (id:string)=>Promise<string>
 type ReadAsset = (id:string)=>Promise<{bytes:ArrayBuffer;mimeType:string;name?:string}|ArrayBuffer>
-export function openAppFactoryVerificationPreview(view:HTMLElement, html:string, initial:Record<string,string>,readAsset?:ReadAsset):AppFactoryVerificationPreview {
+export function openAppFactoryVerificationPreview(view:HTMLElement, html:string, initial:Record<string,string>,readAsset?:ReadAsset,readLibrary?:ReadLibrary):AppFactoryVerificationPreview {
   if(!html || parseFactoryBundle(html))throw Error('独立操作验证适用于通过「创建新应用」生成的单页应用。')
   const doc=view.ownerDocument, host=doc.createElement('div')
   const {width,height}=view.getBoundingClientRect()
@@ -30,12 +32,12 @@ export function openAppFactoryVerificationPreview(view:HTMLElement, html:string,
   host.style.width=Math.max(1,Math.round(width))+'px'
   host.style.height=Math.max(1,Math.round(height))+'px'
   doc.body.append(host)
-  const frame=mountAppFactoryPreview(host,html,{initial,apply:()=>{}},undefined,readAsset)
+  const frame=mountAppFactoryPreview(host,html,{initial,apply:()=>{}},undefined,readAsset,readLibrary)
   return {observe:frame.observe,control:frame.control,dispose(){frame.dispose();host.remove()}}
 }
 
 export type FactoryBundleHost = {owner:string; projectId:string; scope:FactoryBundleScope; open:(request:FactoryBundleRequest)=>Promise<FactoryBundleAddress>}
-export function mountAppFactoryPreview(container: HTMLElement, html: string, storage?:AppFactoryStorage, bundleHost?:FactoryBundleHost,readAsset?:ReadAsset) {
+export function mountAppFactoryPreview(container: HTMLElement, html: string, storage?:AppFactoryStorage, bundleHost?:FactoryBundleHost,readAsset?:ReadAsset,readLibrary?:ReadLibrary) {
   const doc = container.ownerDocument, win = doc.defaultView!
   const frame = doc.createElement('iframe')
   const bundle=parseFactoryBundle(html)
@@ -60,7 +62,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
     const storageBootstrap='('+installAppFactoryStorage.toString()+')('+serialized+','+JSON.stringify(frameNonce)+','+applyAppFactoryStorageChange.toString()+');'
     const bootstrap = [
       storageBootstrap,
-      '(' + installPreviewControls.toString() + ')(' + JSON.stringify(frameNonce) + ',' + installPreviewMarkInspection.toString() + ')',
+      '(' + installPreviewControls.toString() + ')(' + JSON.stringify(frameNonce) + ',' + installPreviewMarkInspection.toString() + ',' + createPreviewLibraries.toString() + ')',
       '(' + installFactoryLegacyColors.toString() + ')()',
       '(' + installPreviewTheme.toString() + ')(' + JSON.stringify(theme) + ')'
     ].join(';').replace(/<\/script/gi, '<\\/script')
@@ -89,8 +91,25 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   const ready = () => {loaded=true; resolveReady();marks?.loaded()}
   if(!bundle)frame.addEventListener('load', ready)
   let pendingAssetReads=0
+  let readingLibrary=false
   function receive(event: MessageEvent) {
     if (disposed || event.source !== frame.contentWindow || event.origin !== expectedOrigin) return
+    if(event.data?.channel==='odyssey:app-library-read'){
+      const {id,nonce}=event.data,port=event.ports[0]
+      if(!event.isTrusted||!port||(nonce!==frameNonce&&!(bundle&&nonce==='')))return
+      const reply=async()=>{
+        if(!readLibrary||id!=='three')throw Error('当前客户端没有此离线预览库。')
+        if(readingLibrary)throw Error('离线预览库正在加载。')
+        readingLibrary=true
+        try{
+          const source=await readLibrary(id)
+          if(disposed)throw Error('应用预览已关闭。')
+          port.postMessage({source})
+        }finally{readingLibrary=false}
+      }
+      void reply().catch(error=>port.postMessage({error:error instanceof Error?error.message.slice(0,240):'本地预览库读取失败。'})).finally(()=>port.close())
+      return
+    }
     if(event.data?.channel==='odyssey:app-asset-read'||event.data?.channel==='odyssey:app-model-read'){
       const {id,nonce}=event.data, port=event.ports[0]
       // A verified bundle can ask on its first inline script before it receives its nonce.

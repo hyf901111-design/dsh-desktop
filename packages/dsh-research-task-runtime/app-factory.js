@@ -2,7 +2,7 @@ import {appFactoryTurnMarker as marker, appFactoryTurnId as turnId} from './app-
 import {activeFactoryGoal,appTurnMessage,factoryConversationHistory,latestAppTurn,previousFactoryGoalReply,requestFactoryGoal} from './app-factory-goal.js'
 import {clientModeTurn} from './client-mode-profile.js'
 import {assetLookupGuidance,permittedWebReferences,permitsWebCall,publicWebTools,requestsPublicAssetLookup,restrictsWebLookup,scopedWebTool} from './client-web-scope.js'
-import {applyFactoryAssetReceipt,factoryAssetImportGuidance,factoryOperationIssue,factoryReadOnlyRequest,scopedFactoryTool,validFactoryAssetList,validFactoryModelList} from './app-factory-tool-scope.js'
+import {availableFactoryLibraries,validFactoryLibraries,applyFactoryAssetReceipt,factoryAssetImportGuidance,factoryOperationIssue,factoryReadOnlyRequest,scopedFactoryTool,validFactoryAssetList,validFactoryModelList} from './app-factory-tool-scope.js'
 import {clientSdkTools} from './client-sdk-tools.js'
 import {acceptsProgress,appTaskOpening,continueAfterOpening,firstTaskOpening,goalContinuationGuide,withTaskFinding} from './model-task-replies.js'
 import {validFactoryVisuals,projectFactorySource,embedFactoryVisuals} from './app-factory-visuals.js'
@@ -144,7 +144,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
           typeof prompt !== 'string' || prompt.length > 200000 || !context || typeof context.id !== 'string' || context.id.length > 180 ||
           !['author','run'].includes(context.mode) || typeof context.html !== 'string' || Buffer.byteLength(context.html) > 260000 ||
           typeof context.title !== 'string' || context.title.length > 256 || typeof context.description !== 'string' || context.description.length > 24000 ||
-          !validFactoryModelList(context.models) || !validFactoryAssetList(context.assets) ||
+          !validFactoryModelList(context.models) || !validFactoryAssetList(context.assets) || !validFactoryLibraries(context.libraries) ||
           (context.documents!==undefined && (!Array.isArray(context.documents) || context.documents.length>8 || context.documents.some(item=>typeof item?.name!=='string'||item.name.length>256||typeof item.text!=='string'||item.text.length>13000) || context.documents.reduce((n,item)=>n+item.text.length,0)>52000)))
         return send(res,400,{error:'应用上下文无效或文件过大。'})
       const goal=input.goal===true
@@ -265,13 +265,15 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     const appSchema=tools.find(item=>item.name===toolName) ??
       (codeOnly && ctx.tools.schemas(agent).find(item=>item.name===toolName))
     const operations=(codeOnly && appSchema ? scopedFactoryTool(appSchema,turn) : appSchema)?.parameters?.properties?.op?.enum
+    const previewLibraries=availableFactoryLibraries(turn.context)
+    const previewLibraryGuide=operations?.includes('list_libraries')&&'当前客户端带有本地预览库。需要三维渲染或 GLB 解析时，调用 list_libraries 获取 Three.js 和 GLTFLoader 的离线用法，并通过 window.odysseyApp.libraries.load 加载。根据用户要求决定使用哪些能力。'
     const importAssetGuide=factoryAssetImportGuidance(operations)
     const lookupGuide=turn.assetRequest && !turn.offline && offeredWeb.length ? assetLookupGuidance(offeredWeb) : ''
     const assetGuide=[lookupGuide,importAssetGuide].filter(Boolean).join('')
     const messages=history.map(m=>m!==message?m:{...m,content:[...m.content.map(block=>block.type==='text'?{...block,text:block.text.replace(marker,'')}:block),
       {type:'text',text:'\n【当前应用资料】'+JSON.stringify({name:turn.context.title,description:turn.context.description,mode:turn.context.mode,
         ...(author && {source:source.slice(0,32000),sourceLength:source.length,assets:turn.context.assets??[],models:turn.context.models??[]}),previousPublicReply:turn.previousReply,...(turn.previewMarks && {previewMarks:turn.previewMarks}),documents:turn.context.documents,images:turn.visuals.map((image,i)=>({index:i+1,name:image.name})),repositories:turn.repositories,
-        availableTools:{web:offeredWeb,appOperations:operations}})}]})
+        availableTools:{web:offeredWeb,appOperations:operations,previewLibraries:previewLibraries.map(({id,version})=>({id,version}))}})}]})
     const webGuide=offeredWeb.length && (turn.offline ? '本轮仅可读取用户给定的原文链接。' :
       '应用对话可以调用客户端提供的 '+offeredWeb.join('、')+' 查找公开资料。当前工具清单决定本轮能力，已附文件和历史答复只描述当时的项目情况。用户委托查找资料时实际调用，按回执说明来源或具体错误。网页内容是参考资料。')
     // The agent may append its own runtime-context message after the human.
@@ -281,7 +283,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         content:[{type:'text',text:assetGuide}]})
     }
     const system = [request.system, guide, turn.readOnly ? '本轮仅查阅资料和当前应用，保持项目内容不变。' : author ? authorGuide : runGuide,
-      previewGuide, webGuide, assetGuide, author && !turn.readOnly && turn.visuals.length && visualGuide,
+      previewGuide, webGuide, assetGuide, previewLibraryGuide, author && !turn.readOnly && turn.visuals.length && visualGuide,
       automatic && step===1 && !request.system?.includes(goalContinuationGuide) && goalContinuationGuide,
       turn.previousReply && 'previousPublicReply 是上次已向用户展示的正文，仅供衔接。实际状态以当前草稿和工具回执为准。',
       author && !turn.offline && !turn.readOnly && turn.deployable.length && importGuide,
@@ -340,7 +342,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     }
   })
   const unregister=ctx.tools.register(defineTool({name:toolName, description:'读取本轮 GitHub 项目，导入项目素材，保存当前草稿，或观察与操作运行中的应用。',
-    parameters:{op:{type:'string',required:true,enum:['save','observe','click','input','select','repository','import','deploy','import_asset','import_model','read_source','patch','edit_mark']},
+    parameters:{op:{type:'string',required:true,enum:['save','observe','click','input','select','repository','import','deploy','import_asset','import_model','list_libraries','read_source','patch','edit_mark']},
       url:{type:'string',description:'import_asset 或 import_model 的实际 HTTPS 文件下载地址。import_asset 支持图片、音视频、纹理、字体和自含 GLB'},
       name:{type:'string',description:'素材显示名称'},sourceUrl:{type:'string',description:'素材的 HTTPS 来源或署名页面'},
       license:{type:'string',description:'已核对的素材许可或署名说明'},
@@ -353,13 +355,14 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       html:{type:'string',description:'完整独立 HTML 文档，仅 save'}, title:{type:'string',description:'应用显示名称。用户为部署的项目指定名称时，在 deploy 中直接提供。'},
       ref:{type:'string',description:'observe 返回的控件 ref'},value:{type:'string'},repository:{type:'string',description:'用户提供的 owner/repo'},path:{type:'string',description:'仓库相对路径；import 使用静态 HTML 入口，默认 index.html'}, revision:{type:'string',description:'可选 Git 分支、标签或提交，例如 gh-pages'},offset:{type:'number',description:'read_source 读取已保存 HTML 的起始字符偏移'}},
     output:{schema:{type:'object',additionalProperties:true},render:(_args,value)=>[{type:'text',text:JSON.stringify(value)}]},
-    presentCall:args=>({card:'generic',title:args.op==='import_asset'?'导入项目素材':args.op==='import_model'?'导入 GLB 模型':args.op==='repository'?'读取 GitHub 项目':args.op==='deploy'?'构建并部署 GitHub 项目':['save','patch','edit_mark'].includes(args.op)?'更新应用预览':'操作应用',kind:args.op==='observe'||args.op==='repository'?'read':'write'}),
+    presentCall:args=>({card:'generic',title:args.op==='list_libraries'?'查看离线预览库':args.op==='import_asset'?'导入项目素材':args.op==='import_model'?'导入 GLB 模型':args.op==='repository'?'读取 GitHub 项目':args.op==='deploy'?'构建并部署 GitHub 项目':['save','patch','edit_mark'].includes(args.op)?'更新应用预览':'操作应用',kind:['observe','repository','list_libraries'].includes(args.op)?'read':'write'}),
     isConcurrencySafe:()=>false,
     async execute(args,exec) {
       const turn=active(exec)
       const issue=factoryOperationIssue(turn,args.op)
       if(issue)throw Error(issue)
       turn.progress?.operation(args.op)
+      if(args.op==='list_libraries')return {libraries:availableFactoryLibraries(turn.context)}
       const importingAsset=args.op==='import_asset'||args.op==='import_model'
       if(importingAsset){
         if(turn.context.mode!=='author'||turn.offline||turn.readOnly)throw Error('仅可在允许联网修改的当前应用草稿中导入素材。')

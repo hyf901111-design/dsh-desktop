@@ -15,7 +15,7 @@ import { mountAppFactoryPreview, openAppFactoryVerificationPreview } from './run
 import { factoryMarkButton, mountFactoryPreviewMarks } from './preview-marks'
 import { factoryPreviewKey, type FactoryPreviewMarkSubmission } from '../../shared/app-factory-preview-marks'
 import previewMarkStyles from './preview-marks.css?raw'
-import { deployFactoryRepository, importFactoryAsset, openFactoryBundle } from './deployment'
+import { deployFactoryRepository, importFactoryAsset, listFactoryPreviewLibraries, openFactoryBundle, readFactoryPreviewLibrary } from './deployment'
 import { mountFactoryEditorTabs, type FactoryEditorView } from './editor-tabs'
 import { mountFactoryGeneration } from './generation'
 import { factoryConversationMenu } from './conversation-menu'
@@ -213,7 +213,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       preview=mountAppFactoryPreview(frameHost,html,{initial,apply:change=>{
         const write=storageQueue.then(()=>projects.updateData(p.owner,p.id,scope,change))
         storageQueue=write.catch(e=>{if(current(p))report(e)})
-      }},{owner:p.owner,projectId:p.id,scope,open:openFactoryBundle},assetReader(p,scope))
+      }},{owner:p.owner,projectId:p.id,scope,open:openFactoryBundle},assetReader(p,scope),readFactoryPreviewLibrary)
       if(stage && markButton) {
         const previewKey=await factoryPreviewKey(html)
         if(mark!==epoch || !current(p))return
@@ -680,6 +680,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         description:view==='run' || draftOnly?project.description:[project.description,describeFactoryBoard(project.board)].filter(Boolean).join('\n')}
     },
     getBoard:()=>active() && view!=='run'?project?.board:undefined,
+    listLibraries:listFactoryPreviewLibraries,
     listAssets:async id=>{
       const p=project
       if(!p||p.id!==id||!current(p)||view==='run')throw Error('请重新打开应用草稿。')
@@ -724,7 +725,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       await storageQueue
       const initial=await projects.readData(p.owner,id,'draft')
       if(!current(p) || p.html!==html)throw Error('应用草稿已切换，请重新验证。')
-      return openAppFactoryVerificationPreview(content.querySelector<HTMLElement>('.af-preview-frame iframe')??content,html,initial,assetReader(p,'draft'))
+      return openAppFactoryVerificationPreview(content.querySelector<HTMLElement>('.af-preview-frame iframe')??content,html,initial,assetReader(p,'draft'),readFactoryPreviewLibrary)
     },
     observe:async()=>{await pendingPreview;return view==='preview'||view==='run'?preview?.observe():undefined},
     onControl:async(id,action)=>{

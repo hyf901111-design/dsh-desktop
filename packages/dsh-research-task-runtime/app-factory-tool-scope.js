@@ -1,8 +1,9 @@
+import library from './app-factory-preview-library.json' with {type:'json'}
 import {authoredInstruction} from './client-web-scope.js'
 
 const remoteOperations = new Set(['repository','import','deploy','import_asset','import_model'])
-const readOperations = new Set(['observe','read_source','repository'])
-const runOperations = new Set(['observe','click','input','select','repository'])
+const readOperations = new Set(['observe','read_source','repository','list_libraries'])
+const runOperations = new Set(['observe','click','input','select','repository','list_libraries'])
 const assetParameters = new Set(['url','name','sourceUrl','license'])
 
 const mediaType=/^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/u
@@ -44,6 +45,20 @@ export function applyFactoryAssetReceipt(turn,op,value) {
   return value
 }
 
+export function validFactoryLibraries(list) {
+  return list===undefined || Array.isArray(list)&&list.length<=16&&list.every(item=>item&&
+    typeof item.id==='string'&&item.id.length<=80&&typeof item.version==='string'&&item.version.length<=40)
+}
+
+export function availableFactoryLibraries(context) {
+  if(!context.libraries?.some(item=>item.id===library.id&&item.version===library.version))return []
+  return [{id:library.id,version:library.version,exports:['THREE','GLTFLoader'],
+    loadExample:"const { THREE, GLTFLoader } = await window.odysseyApp.libraries.load('three');",
+    parseExample:"const gltf = await new GLTFLoader().parseAsync(await (await window.odysseyApp.assets.readAsset(id)).arrayBuffer(), '');",
+    animationExample:'const mixer = new THREE.AnimationMixer(gltf.scene); if (gltf.animations.length) mixer.clipAction(gltf.animations[0]).play();',
+    usage:'按需创建 THREE.WebGLRenderer，逐帧用秒数更新 mixer.update(delta) 并渲染场景。PNG/JPEG 等内嵌贴图可离线读取。此包未附加 Draco/KTX2 等独立解码器。'}]
+}
+
 export function factoryReadOnlyRequest(text) {
   const instruction=authoredInstruction(text)
   const readOnly=/只读(?:模式)?(?:[，。；;,.!！\s]|$)|只(?:查|看|读)(?:看)?[，,\s]*(?:别|不)改|(?:只|仅)(?:需|要)?(?:调研|查资料|查找资料|提供链接|讨论|分析|预览)(?:即可|就好|[，。；;,.!！\s]|$)/u
@@ -53,6 +68,7 @@ export function factoryReadOnlyRequest(text) {
 }
 
 export function factoryOperationIssue(turn,op) {
+  if (op==='list_libraries' && !availableFactoryLibraries(turn.context).length) return '当前客户端没有可用的离线预览库。'
   if (turn.offline && remoteOperations.has(op)) return '本轮仅可操作本地应用草稿。'
   if (turn.readOnly && !readOperations.has(op)) return '本轮仅可查阅，保留当前应用和草稿。'
   if (turn.context.mode === 'run' && !runOperations.has(op)) return '只有编辑模式可以修改应用草稿或项目素材。'
@@ -65,6 +81,7 @@ export function scopedFactoryTool(tool,turn) {
     (name !== 'deploy' || turn.deployable.length) &&
     (!['repository','import'].includes(name) || turn.repositories.length))
   const description='对当前绑定的应用执行 '+operations.join('、')+'。'+
+    (operations.includes('list_libraries') ? 'list_libraries 列出当前桌面预览可直接调用的离线库及用法。' : '')+
     (operations.includes('repository') ? 'repository 读取已授权 GitHub 仓库的目录或文本。' : '')+
     (operations.includes('import_asset') ? 'import_asset 从 HTTPS 文件地址将图片、音视频、纹理、字体或 GLB 保存到项目，返回素材 id、MIME 类型和读取示例。' : '')
   const properties=Object.fromEntries(Object.entries(tool.parameters.properties).filter(([name])=>
@@ -73,7 +90,7 @@ export function scopedFactoryTool(tool,turn) {
 }
 
 export function factoryAssetImportGuidance(operations) {
-  if(operations?.includes('import_asset'))return '用户需要外部文件时，根据用途核对来源和使用许可，取得真实 HTTPS 文件地址后调用 app_factory 的 import_asset。宿主按账户和项目保存文件。用回执中的 id 调用 window.odysseyApp.assets.readAsset(id) 获取带 MIME 类型和项目文件名的 Blob。按用户用途使用素材并在预览中核验。需要展示名称或可用内容时，从项目文件或元数据动态读取。单页预览只使用已嵌入的依赖或浏览器原生 API，网络 CDN 模块在沙箱中不可加载。GLB 回执包含实际结构及动画，需要读取二进制时使用 blob.arrayBuffer()。'
+  if(operations?.includes('import_asset'))return '用户需要外部文件时，根据用途核对来源和使用许可，取得真实 HTTPS 文件地址后调用 app_factory 的 import_asset。宿主按账户和项目保存文件。用回执中的 id 调用 window.odysseyApp.assets.readAsset(id) 获取带 MIME 类型和项目文件名的 Blob。按用户用途使用素材并在预览中核验。需要展示名称或可用内容时，从项目文件或元数据动态读取。单页预览使用客户端列出的本地库、已嵌入的依赖或浏览器原生 API，网络 CDN 模块在沙箱中不可加载。GLB 回执包含实际结构及动画，需要读取二进制时使用 blob.arrayBuffer()。'
   if(operations?.includes('import_model'))return '公开 GLB 可通过 import_model 保存到此项目。按回执使用 window.odysseyApp.assets.readModel(id) 读取模型，并验证用户要求的效果。'
   return ''
 }

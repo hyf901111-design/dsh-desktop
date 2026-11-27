@@ -570,3 +570,36 @@ it('advertises the reusable asset library on an ordinary author turn and keeps t
     expect((await factory.tool.execute({op:'read_source'},exec)).assets).toEqual([{id:asset.id,name:asset.name,mimeType:asset.mimeType,bytes:asset.bytes}])
   }finally{factory.dispose()}
 })
+
+it.each(['author','run'])('describes the installed offline preview module to a generic read-only %s request',async mode=>{
+ const factory=setup(), libraries=[{id:'three',version:'0.180.0'}]
+ try{
+  const input=enter({prompt:'只查别改，禁止联网。',context:{...enter().context,mode,libraries}})
+  const {exec,session}=await openTurn(factory,input,()=>{throw Error('读取模块清单不应更改项目')})
+  const request=await factory.handlers['agent/request-context']({agent:exec.agent,turn:1,step:2},
+    ()=>({messages:[session.events[0].data],tools:[factory.tool]}))
+  const operations=request.tools[0].parameters.properties.op.enum
+  expect(operations).toContain('list_libraries')
+  expect(operations).not.toContain('save')
+  expect(request.system).toContain('window.odysseyApp.libraries.load')
+  const details=JSON.parse(request.messages[0].content.at(-1).text.split('【当前应用资料】')[1])
+  expect(details.availableTools.previewLibraries).toEqual(libraries)
+  const list=await factory.tool.execute({op:'list_libraries'},exec)
+  expect(list.libraries).toEqual([expect.objectContaining({...libraries[0],exports:['THREE','GLTFLoader'],
+    loadExample:expect.stringContaining("libraries.load('three')"),parseExample:expect.stringContaining('assets.readAsset(id)'),
+    animationExample:expect.stringContaining('THREE.AnimationMixer')})])
+ }finally{factory.dispose()}
+})
+
+it.each([undefined,[{id:'three',version:'0.179.0'}]])('keeps uninstalled or incompatible preview libraries out of both schema and dispatch',async libraries=>{
+ const factory=setup()
+ try{
+  const {exec,session}=await openTurn(factory,enter({context:{...enter().context,libraries}}),()=>({}))
+  const request=await factory.handlers['agent/request-context']({agent:exec.agent,turn:1,step:2},
+    ()=>({messages:[session.events[0].data],tools:[factory.tool]}))
+  expect(request.tools[0].parameters.properties.op.enum).not.toContain('list_libraries')
+  expect(request.system).not.toContain('window.odysseyApp.libraries.load')
+  expect(factory.handlers.guard({...exec,name:'app_factory',arguments:{op:'list_libraries'}})).toContain('没有可用')
+  await expect(factory.tool.execute({op:'list_libraries'},exec)).rejects.toThrow('没有可用')
+ }finally{factory.dispose()}
+})

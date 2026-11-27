@@ -1,3 +1,4 @@
+import type {createPreviewLibraries} from './preview-library'
 import type {installPreviewMarkInspection} from './preview-mark-frame'
 
 export type FactoryTheme = 'light' | 'dark'
@@ -54,7 +55,7 @@ export function installPreviewTheme(initial: FactoryTheme) {
 
 // This function is serialized into the opaque frame. Only the parent can request
 // an observation or activate an existing control. The frame has no host API.
-export function installPreviewControls(nonce: string, installMarks?:typeof installPreviewMarkInspection) {
+export function installPreviewControls(nonce: string, installMarks?:typeof installPreviewMarkInspection, libraries?:typeof createPreviewLibraries) {
   // Pointer events stay inside the sandbox. Some canvas controls also keep the
   // parent focused. Remove the bootstrap before app markup can read its nonce.
   document.currentScript?.remove()
@@ -77,7 +78,7 @@ export function installPreviewControls(nonce: string, installMarks?:typeof insta
     const {bytes,mimeType,name}=await read(id,false)
     return name ? new File([bytes],name,{type:mimeType}) : new Blob([bytes],{type:mimeType})
   }
-  Object.defineProperty(window,'odysseyApp',{value:Object.freeze({assets:Object.freeze({readAsset,readModel})})})
+  Object.defineProperty(window,'odysseyApp',{value:Object.freeze({assets:Object.freeze({readAsset,readModel}),...(libraries&&{libraries:libraries(post,()=>nonce)})})})
   if(!nonce) {
     // A bundle may fetch its own HTML. Bind the private pointer channel in memory,
     // before authored listeners run, without embedding its token in a readable resource.

@@ -169,6 +169,7 @@ import {
   type LocalSearchRuntime
 } from './search/local-search-runtime'
 import { ResearchCanvasStorage } from './state/research-canvas-storage'
+import { registerFactoryPreviewLibraries } from './app-factory-preview-libraries'
 import { registerFactoryProjects } from './app-factory-projects'
 import { registerAppFactoryAssets } from './app-factory-assets'
 import { FACTORY_BUNDLE_SCHEME } from '../shared/app-factory-bundle'
@@ -833,6 +834,7 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage): 
   const factoryProjects = registerFactoryProjects(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
   factoryGoalScope=factoryProjects.goalScope
   registerNavigationShortcutPreferences(ipcMain, () => mainWindow, app.getPath('userData'), navigationOwner, factoryProjects.pendingReleaseNumber)
+  registerFactoryPreviewLibraries(ipcMain,()=>mainWindow,desktopResourcePath('app-factory-libraries'))
   registerAppFactoryAssets(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
   const bundleRoot = join(app.getPath('userData'), 'app-factory', 'bundles')
   factoryBundles = registerFactoryBundles(ipcMain, protocol, () => mainWindow, bundleRoot, factoryProfile, factoryProjects.allowsBundle)

@@ -48,3 +48,7 @@ export async function importFactoryAsset(owner:string,projectId:string,input:Fac
 
 export const importFactoryModel=(owner:string,projectId:string,input:FactoryAssetInput,signal:AbortSignal) =>
   importFactoryAsset(owner,projectId,input,signal,'import_model') as Promise<FactoryModelReceipt>
+
+let installedLibraries:Promise<{id:string;version:string}[]>|undefined
+export const listFactoryPreviewLibraries=()=>installedLibraries??=ipcRenderer.invoke('app-factory:libraries').catch(()=>[])
+export const readFactoryPreviewLibrary=(id:string):Promise<string>=>ipcRenderer.invoke('app-factory:library-read',id)

@@ -15,6 +15,7 @@ export interface AppFactoryAgentOptions {
   getContext(draftOnly?:boolean): AppFactoryContext | undefined
   getBoard?(): FactoryBoardData | undefined
   onGeneration?(context:AppFactoryContext): FactoryGenerationTurn
+  listLibraries?():Promise<{id:string;version:string}[]>
   listAssets?(projectId:string):Promise<FactoryAssetSummary[]>
   importAsset?(projectId:string,input:FactoryAssetInput,signal:AbortSignal,operation:'import_asset'|'import_model'):Promise<FactoryAssetReceipt|FactoryModelReceipt>
   deploy?(boardId:string, repository:string, revision:string|undefined, signal:AbortSignal, onProgress:(line:string)=>void): Promise<FactoryDeployment>
@@ -87,6 +88,7 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
       if(!stillActive())throw Error('应用画板已切换。')
       const board=context.mode==='author' && !goalScope?options.getBoard?.():undefined
       const attachments=board?await getFactoryAttachments(board):[]
+      const libraries=await options.listLibraries?.()
       const assets=context.mode==='author'?(await options.listAssets?.(context.id))?.slice(-128):undefined
       const models=assets?.filter(item=>item.id.startsWith('glb-')).map(({id,name,bytes})=>({id,name,bytes}))
       const documents=attachments.flatMap(item=>item.kind==='document'?[{name:item.name.slice(0,256),text:item.text}]:[])
@@ -96,7 +98,7 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
         throw Error('应用预览或会话已变化，请重新核对标记。')
       const dialTimeout=win.setTimeout(()=>abort.abort(),15000)
       const response=await win.fetch(endpoint,{method:'POST',signal:abort.signal,
-        headers:{'content-type':'application/json'},body:JSON.stringify({op:'open',sessionId,prompt,...(goalScope && {goal:true}),progress:!!generation,visuals:images,...(previewMarks && {previewMarks}),context:{...context,description:context.description.slice(0,24000),documents,...(assets?.length&&{assets}),...(models?.length&&{models})}})})
+        headers:{'content-type':'application/json'},body:JSON.stringify({op:'open',sessionId,prompt,...(goalScope && {goal:true}),progress:!!generation,visuals:images,...(previewMarks && {previewMarks}),context:{...context,description:context.description.slice(0,24000),documents,...(libraries?.length&&{libraries}),...(assets?.length&&{assets}),...(models?.length&&{models})}})})
         .finally(()=>win.clearTimeout(dialTimeout))
       const id=response.headers.get('x-app-turn')
       if (!response.ok || !id || !/^[a-f0-9-]{36}$/.test(id) || !response.body) {
