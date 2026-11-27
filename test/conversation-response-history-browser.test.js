@@ -4,7 +4,7 @@ import {pathToFileURL} from 'node:url'
 import {build} from 'esbuild'
 import {beforeAll,afterAll,it,expect} from 'vitest'
 import {patchFigmaReadingConversation} from '../scripts/lib/figma-reading-client.mjs'
-let browser,source,bundle,css,runtimeSource,toolSource
+let browser,source,bundle,css,runtimeSource,toolSource,declaredChatSlots
 const liveSelector='[data-conversation-live-activity]'
 const evidence=process.env.SHERLOCK_LIVE_ACTIVITY_EVIDENCE||'/tmp/conversation-response-history-20261106',require=createRequire(import.meta.url)
 const {patchConversationLiveActivity,stripConversationLiveActivity}=require('../scripts/lib/conversation-live-activity.mjs')
@@ -13,6 +13,8 @@ beforeAll(async()=>{
  toolSource=await readFile('node_modules/@deepseek-ai/dsh-client-ui-tool/lib/client.js','utf8')
  let native=stripConversationLiveActivity(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'))
  native=require('../scripts/lib/conversation-response-history.mjs').patchConversationResponseHistory(patchConversationLiveActivity(patchFigmaReadingConversation(native)))
+ const chatRegistration=native.match(/name: "conversation.view",\s+id: "chat",[\s\S]*?children: \{([\s\S]*?)\},\s*store: chatStore/u)
+ declaredChatSlots=[...chatRegistration[1].matchAll(/"([^"]+)": \{/gu)].map(([,name])=>name)
  source=native.replace(/^\s*exports\.\w+ = [^;\n]+;$/gm,'').replace('\n\t\treturn module.exports;','\n\t\texports.__registerActualNodes=registerConversationNodes;exports.__responseChat=ChatView;exports.__responseAssistant=AssistantNodeView;exports.__responseTail=TurnTailNodeView;exports.__responseExecution=ExecutionStatusGroup;exports.__responseUseProgress=useConversationResponseProgress;exports.__responseShared=SharedResearchRequest;exports.__responseDictionaries={zh,en};exports.__responseBind=()=>{sherlockBoardsPage.PersonalResearchHistory=()=>null;sherlockBoardsAdapter=null};return module.exports;')
  bundle=(await build({entryPoints:['test/fixtures/conversation-response-progress-browser.tsx'],bundle:true,platform:'browser',format:'iife',write:false,loader:{'.svg':'dataurl','.css':'empty'},define:{'process.env.NODE_ENV':'"development"'}})).outputFiles[0].text
  const assets='node_modules/@deepseek-ai/dsh-web-frontend/dist/assets',names=(await readdir(assets)).filter(name=>/^index-.*\.css$/.test(name));css=(await Promise.all(names.map(name=>readFile(assets+'/'+name,'utf8')))).join('\n')+'\n'+await readFile('src/preload/figma-reading.css','utf8')
@@ -23,7 +25,7 @@ afterAll(async()=>browser?.close())
 async function fixture(locale='zh',width=980){
  const page=await browser.newPage({viewport:{width,height:720},reducedMotion:'reduce'}),errors=[];page.on('pageerror',error=>errors.push(error.stack||error.message))
  await page.setContent('<html lang="'+locale+'"><div class="sRp_root"><div class="sRp_messages" data-conversation-scroll><div id="app"></div></div><div data-odyssey-reading-status></div></div></html>')
- await page.evaluate(locale=>{window.responseLocale=locale;document.documentElement.dataset.odysseyLocale=locale;if(locale==='en')document.body.dataset.dsDarkTheme='';window.__ModuleLoader__={load:descriptor=>window.responseDescriptor=descriptor}},locale)
+ await page.evaluate(({locale,declaredChatSlots})=>{window.responseLocale=locale;window.responseDeclaredChatSlots=declaredChatSlots;document.documentElement.dataset.odysseyLocale=locale;if(locale==='en')document.body.dataset.dsDarkTheme='';window.__ModuleLoader__={load:descriptor=>window.responseDescriptor=descriptor}},{locale,declaredChatSlots})
  await page.addScriptTag({content:runtimeSource});await page.evaluate(()=>{window.goalRuntimeDescriptor=window.responseDescriptor});
  await page.addScriptTag({content:toolSource});await page.evaluate(()=>{window.historyToolDescriptor=window.responseDescriptor});
  await page.addScriptTag({content:source});await page.addStyleTag({content:css+'\nbody{margin:0;font-family:system-ui;background:'+(locale==='en'?'#1f1f1f':'#fafafa')+'}.sRp_root{position:relative;width:100%;height:700px}.sRp_messages{height:600px;overflow:auto;display:block}#app{max-width:760px;margin:auto}.Md3f7G_scroll{overflow:visible}.Md3f7G_column{min-height:0}[data-odyssey-reading-status]{position:absolute;bottom:10px;left:45%}'});await page.addScriptTag({content:bundle})
@@ -229,6 +231,8 @@ it('keeps the generated image and its dimensions above the native message button
   expect((await image.boundingBox()).y).toBeLessThan((await buttons.first().boundingBox()).y)
   const header=page.locator('button[data-response-total-time]')
   await header.click()
+  await page.locator(actions+'>button').click()
+  await page.locator('[data-activity-record] summary').click()
   expect(await image.count()).toBe(1)
   expect((await image.boundingBox()).y).toBeLessThan((await buttons.first().boundingBox()).y)
   expect(errors).toEqual([])
