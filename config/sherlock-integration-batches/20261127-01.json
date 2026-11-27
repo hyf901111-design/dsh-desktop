@@ -9,31 +9,77 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "复用聊天节点内的原生工具详情",
+        "featureName": "对齐对话执行摘要并优化应用创建和提问",
         "branch": "codex/feat/app-factory-run-feedback-20261127",
-        "baseCommit": "b5b12b3aa96270131300a9290b8e7251fc15b738",
-        "tipCommit": "fccbbf93d75ebfd8b3f7c2f23b66b44958eba339",
+        "baseCommit": "fccbbf93d75ebfd8b3f7c2f23b66b44958eba339",
+        "tipCommit": "de4850a4413290b502a03798f1a9b5b41641a0c7",
         "commits": [
           {
-            "commit": "fccbbf93d75ebfd8b3f7c2f23b66b44958eba339",
+            "commit": "3477a7f23746ff54d9e25ccdbdd935199e16c91b",
             "parents": [
-              "b5b12b3aa96270131300a9290b8e7251fc15b738"
+              "fccbbf93d75ebfd8b3f7c2f23b66b44958eba339"
             ],
-            "subject": "通过聊天节点复用原生工具详情并避免插件注册冲突"
+            "subject": "对齐对话执行摘要与回复正文"
+          },
+          {
+            "commit": "d067b3a681e3f5ae87bb611ff4367b55648b13c0",
+            "parents": [
+              "3477a7f23746ff54d9e25ccdbdd935199e16c91b"
+            ],
+            "subject": "应用工厂发送消息后留在创建页"
+          },
+          {
+            "commit": "de4850a4413290b502a03798f1a9b5b41641a0c7",
+            "parents": [
+              "d067b3a681e3f5ae87bb611ff4367b55648b13c0"
+            ],
+            "subject": "应用对话用输入框选项等候用户回答"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "scripts/lib/conversation-response-history.mjs"
+            "path": "packages/dsh-research-task-runtime/app-factory.js"
           },
           {
             "status": "M",
-            "path": "scripts/lib/conversation-turn-disclosure.mjs"
+            "path": "packages/dsh-research-task-runtime/first-response-effort.js"
           },
           {
             "status": "M",
-            "path": "scripts/patch-web-frontend-loading.mjs"
+            "path": "packages/dsh-research-task-runtime/model-task-replies.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/question-countdown.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-conversations.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-reading.css"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/app-factory-projects.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-agent.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-conversations.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-generation-browser.test.ts"
           },
           {
             "status": "M",
@@ -41,55 +87,13 @@
           },
           {
             "status": "M",
-            "path": "test/fixtures/conversation-response-progress-browser.tsx"
-          }
-        ],
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "scripts/patch-web-frontend-loading.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "成功移除旧版重复声明，安装新版原生聊天节点路径。",
-            "verifiedCommit": "fccbbf93d75ebfd8b3f7c2f23b66b44958eba339",
-            "completedAt": "2026-11-27T10:31:23.010Z",
-            "timeoutMs": 180000
+            "path": "test/model-task-opening-context.test.js"
           },
           {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--maxWorkers=2",
-              "test/conversation-response-history.test.js",
-              "test/conversation-response-history-browser.test.js",
-              "test/conversation-live-activity-browser.test.js",
-              "test/conversation-response-progress-browser.test.js",
-              "test/notes-activity.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "5 个直接相关测试文件共 57 项通过。",
-            "verifiedCommit": "fccbbf93d75ebfd8b3f7c2f23b66b44958eba339",
-            "completedAt": "2026-11-27T10:31:23.010Z",
-            "timeoutMs": 240000
+            "status": "M",
+            "path": "test/question-countdown-interaction.test.js"
           }
         ],
-        "uiVerification": {
-          "outcome": "passed",
-          "summary": "Chromium 走实际聊天节点，验证原生 Shell 和生成图片的单项详情。"
-        },
-        "acceptanceCriteria": [
-          "聊天历史在展开用时、操作组与单项详情后完整保留。既有工具详情注册保持唯一，聊天节点内复用原生工具渲染。"
-        ],
-        "risks": [
-          "正式身份的本地测试版仍需通过启动和原历史复核。"
-        ],
-        "generatedAt": "2026-11-27T10:31:23.010Z"
-      },
-      "merged": {
-        "mergeCommit": "9ada0372018c3e547256db259b12bc392f45c57a",
-        "verificationCommit": "9ada0372018c3e547256db259b12bc392f45c57a",
         "checks": [
           {
             "argv": [
@@ -97,9 +101,9 @@
               "scripts/patch-web-frontend-loading.mjs"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/patch-web-frontend-loading.mjs",
-            "verifiedCommit": "9ada0372018c3e547256db259b12bc392f45c57a",
-            "completedAt": "2026-11-27T10:31:39.850Z",
+            "summary": "刷新对话样式并安装仅在应用会话等待明确回答的提问面板。",
+            "verifiedCommit": "de4850a4413290b502a03798f1a9b5b41641a0c7",
+            "completedAt": "2026-11-27T11:00:54.214Z",
             "timeoutMs": 180000
           },
           {
@@ -109,9 +113,9 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "9ada0372018c3e547256db259b12bc392f45c57a",
-            "completedAt": "2026-11-27T10:31:39.850Z",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "de4850a4413290b502a03798f1a9b5b41641a0c7",
+            "completedAt": "2026-11-27T11:00:54.214Z",
             "timeoutMs": 180000
           },
           {
@@ -122,34 +126,37 @@
               "npm",
               "test",
               "--",
+              "--maxWorkers=2",
+              "test/conversation-response-history-browser.test.js",
+              "test/app-factory-generation-browser.test.ts",
+              "test/app-factory-conversations.test.ts",
               "test/app-factory-agent.test.js",
               "test/app-factory-goal-scope.test.js",
-              "test/app-factory-goal-loop.test.js",
-              "test/app-factory-generation-stream.test.js",
-              "test/app-factory-generation-browser.test.ts",
-              "test/browser-page-reader.test.ts",
-              "test/conversation-response-history.test.js",
-              "test/conversation-response-history-browser.test.js",
-              "test/conversation-live-activity.test.js",
-              "test/hosted-quota-notice.test.js",
-              "test/browser-sidebar-entry.test.ts",
-              "test/app-factory-project-directory-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/app-factory-editor-menus-browser.test.ts",
-              "test/resident-conversations.test.js",
-              "test/app-factory-conversations.test.ts",
-              "test/app-factory-preview-mark-storage.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-origin-back-browser.test.ts"
+              "test/model-task-opening-context.test.js",
+              "test/question-countdown-interaction.test.js",
+              "test/question-countdown.test.js",
+              "test/hosted-ark-runtime.test.js"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell npm test -- test/app-factory-agent.test.js test/app-factory-goal-scope.test.js test/app-factory-goal-loop.test.js test/app-factory-generation-stream.test.js test/app-factory-generation-browser.test.ts test/browser-page-reader.test.ts test/conversation-response-history.test.js test/conversation-response-history-browser.test.js test/conversation-live-activity.test.js test/hosted-quota-notice.test.js test/browser-sidebar-entry.test.ts test/app-factory-project-directory-browser.test.ts test/app-factory-workspace-browser.test.ts test/app-factory-editor-menus-browser.test.ts test/resident-conversations.test.js test/app-factory-conversations.test.ts test/app-factory-preview-mark-storage.test.ts test/navigation-shortcuts.test.ts test/workspace-origin-back-browser.test.ts",
-            "verifiedCommit": "9ada0372018c3e547256db259b12bc392f45c57a",
-            "completedAt": "2026-11-27T10:31:39.850Z",
+            "summary": "9 个聚焦测试文件共 122 项通过。",
+            "verifiedCommit": "de4850a4413290b502a03798f1a9b5b41641a0c7",
+            "completedAt": "2026-11-27T11:00:54.214Z",
             "timeoutMs": 240000
           }
         ],
-        "recordedAt": "2026-11-27T10:31:39.850Z"
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 验证历史海报左边缘、创建页保留和原生生成蒙版。提问面板验证超过 60 秒仍等待实际提交。"
+        },
+        "acceptanceCriteria": [
+          "生成图片操作图标、用时、正文和图片使用同一左边界。",
+          "从创建页发送消息保留创建页，实际写入开始时显示进度并在保存后打开预览，手动原型入口可用。",
+          "应用对话首步可使用原生提问工具。需要用户决定时输入区显示选项并等候真实提交，任务依据原始请求、正文和真实工具回执接续。"
+        ],
+        "risks": [
+          "本次样式与交互尚未打入签名版本。真实 DeepSeek 应用生成观察为一次采样。"
+        ],
+        "generatedAt": "2026-11-27T11:00:54.214Z"
       }
     }
   ],
