@@ -2203,18 +2203,22 @@ export class ResearchBoardsService {
         const binding = p.sessionId ? this.store.sharedSession(String(p.sessionId)) : undefined
         const ctx = binding ? this.context() : null
         if (binding && binding.accountId !== ctx!.userId) throw new ResearchBoardsError('PERMISSION_DENIED')
+        const workspaceSessionId = binding && p.mode === 'workspace'
+          ? this.localSession(binding.boardId) ?? binding.localSessionId
+          : undefined
         if (binding) {
           if (p.mode === 'app-workspace') await this.loadBoard(binding.boardId)
-          this.requireBoard(binding.boardId, binding.localSessionId)
+          this.requireBoard(binding.boardId, workspaceSessionId ?? binding.localSessionId)
         }
-        const result = await this.options.hooks.directory(p, this.generationAbort.signal)
+        const directoryInput = workspaceSessionId ? { ...p, sessionId: workspaceSessionId } : p
+        const result = await this.options.hooks.directory(directoryInput, this.generationAbort.signal)
         if (ctx) this.check(ctx)
         if (p.mode === 'associate') {
           this.store.associateFavorite(String(p.sessionId), { sessionId: result.localSessionId, cwd: result.path, directoryPath: result.directoryPath, workspaceId: p.workspaceId as string | undefined, workspaceTitle: p.workspaceTitle as string | undefined })
           this.emitState()
         }
-        if (binding && p.mode === 'workspace' && result.localSessionId !== p.sessionId) {
-          this.store.rebind(binding.accountId, binding.boardId, binding.localSessionId, result.localSessionId)
+        if (binding && workspaceSessionId && result.localSessionId !== workspaceSessionId) {
+          this.store.rebind(binding.accountId, binding.boardId, workspaceSessionId, result.localSessionId)
           const runtime = this.boards.get(binding.boardId)
           if (runtime) await this.materialize(runtime)
           this.emitState()

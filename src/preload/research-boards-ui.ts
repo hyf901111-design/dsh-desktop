@@ -2696,6 +2696,9 @@ function ResearchBoardRow({ page, entry, time, selectedSession, skin, marker, ne
   const sessionId = shared ? entry.localSessionId : entry.sessionId
   const running = useBoardRunning(page, sessionId)
   const collaboration = shared && entry.sharingState === 'shared'
+  const collaborationView: BoardView | null = collaboration ? page.getView(sessionId) : null
+  const waitingForMember = collaborationView?.members.length === 1 &&
+    collaborationView.pendingInvitations?.some(invitation => invitation.expiresAt > Date.now())
   const items = boardEntryActions(entry).map(item => ({ ...item, label: h('span', { 'data-odyssey-board-entry-action': item.id }, item.label), icon: item.id === 'collaboration' ? boardIcon('people') : h(item.id === 'delete' ? IconTrashOutline16 : item.id === 'rename' ? IconEditOutline16 : IconFolderOpenOutline16) }))
   return h('div', { className: ['srb-row', R.sessionRow, !nested && R.flatSessionRowWithoutStatus, selected && R.selected, open && R.menuOpen, marker === 'before' && R.dropBefore, marker === 'after' && R.dropAfter].filter(Boolean).join(' '), 'data-menu-open': open, 'aria-current': selected,
     ...drag, 'data-drop-marker': marker ?? undefined,
@@ -2706,7 +2709,7 @@ function ResearchBoardRow({ page, entry, time, selectedSession, skin, marker, ne
       if (!shared) await page.openPersonal(id)
       if (page.current() === id) selectBoardSession(id)
     }) },
-      collaboration && (entry.memberCount ?? page.getView(sessionId)?.members.length ?? 1) <= 1 &&
+      waitingForMember &&
         h('span', { className: 'srb-pending-ring', title: '等待成员接受邀请', 'aria-label': '等待接受邀请' }),
       h('span', { className: 'odyssey-nav-title' }, h('span', { className: 'odyssey-nav-title-text' }, entry.title))),
     h('span', { className: R.time + ' srb-row-time' }, h(BoardEditTime, { value: time || undefined, editor: shared ? entry.updatedBy?.username : undefined })),

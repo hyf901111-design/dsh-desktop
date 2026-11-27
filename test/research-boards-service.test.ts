@@ -1944,8 +1944,9 @@ it('records personal board content edits, preserves edit time on selection and i
 
 it('keeps sharing authority and refreshed file materialization when moving a board to a new workspace session', async () => {
   const materialized: string[] = []
+  const directory = vi.fn(async () => ({ localSessionId: 'workspace-session', path: '/workspace/board' }))
   const t = make({
-    directory: async () => ({ localSessionId: 'workspace-session', path: '/workspace/board' }),
+    directory,
     materializeBoard: async input => { materialized.push(input.localSessionId); return input.canvas }
   })
   await ready(t)
@@ -1956,6 +1957,7 @@ it('keeps sharing authority and refreshed file materialization when moving a boa
   expect(t.service.isSharedSession('shared-session')).toBe(true)
   expect(materialized.at(-1)).toBe('workspace-session')
   expect((await t.service.invoke('local.directory', input)).ok).toBe(true)
+  expect(directory).toHaveBeenLastCalledWith({ ...input, sessionId: 'workspace-session' }, expect.any(AbortSignal))
   await t.service.invoke('board.unpin', { boardId: 'board' })
   await t.service.invoke('board.activate', { localSessionId: 'workspace-session' })
   const view = t.service.getSnapshot().current!
