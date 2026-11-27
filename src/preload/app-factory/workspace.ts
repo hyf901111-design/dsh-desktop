@@ -261,7 +261,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       view=mode
       markButton.hidden=mode!=='preview'
       previewMarks?.show(mode==='preview')
-      if(mode==='preview')clearBoard?.finishPen()
+      if(mode==='preview')clearBoard?.finishDrawing()
       if(mode==='board' && !clearBoard) {
         clearBoard=mountFactoryBoard(pane,p.board,board=>{
           // The host changes surfaces before disposing the old board. Its final
@@ -678,7 +678,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     onArtifact:async(id,artifact)=>{
       const p=project
       if(!p||p.id!==id||!current(p)||view==='run')throw Error('项目已切换。')
-      clearBoard?.finishPen()
+      clearBoard?.finishDrawing()
       const updated={...p, html:artifact.html, name:artifact.title?.trim() || p.name}
       if(artifact.iconSvg)updated.icon=normalizeFactoryIcon('data:image/svg+xml,'+encodeURIComponent(artifact.iconSvg))||p.icon
       const previous={html:p.html,name:p.name,icon:p.icon}
