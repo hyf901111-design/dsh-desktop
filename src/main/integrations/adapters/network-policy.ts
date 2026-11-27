@@ -22,7 +22,7 @@ async function resolveTarget(url:URL,policy:NetworkPolicy) {
   if(policy.allowedOrigins?.length&&!policy.allowedOrigins.includes(url.origin))throw new IntegrationError('NETWORK_BLOCKED','重定向或目标地址不在允许范围内')
   const host=url.hostname.replace(/^\[|\]$/g,'')
   let addresses:Array<{address:string;family:number}>
-  try{addresses=isIP(host)?[{address:host,family:isIP(host)}]:await lookup(host,{all:true,verbatim:true})}catch{throw new IntegrationError('NETWORK_BLOCKED','无法解析服务地址')}
+  try{addresses=isIP(host)?[{address:host,family:isIP(host)}]:await lookup(host,{all:true,verbatim:true})}catch(cause){throw new IntegrationError('NETWORK_BLOCKED','无法解析服务地址',{cause})}
   if(!addresses.length)throw new IntegrationError('NETWORK_BLOCKED','无法解析服务地址')
   const explicitLocal=policy.allowLocal===true&&policy.allowedOrigins?.includes(url.origin)===true
   if(addresses.some(item=>classify(item.address)==='blocked'||classify(item.address)==='local'&&!explicitLocal))throw new IntegrationError('NETWORK_BLOCKED','该网络目标未授权，或属于禁止访问的系统地址')
