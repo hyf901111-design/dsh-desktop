@@ -53,12 +53,16 @@ export function showSidebarSessionSearch(doc: Document, source: { results(query:
     }
   }
   let rendered = ''
-  const render = () => {
-    const focused = rows.indexOf(doc.activeElement as HTMLButtonElement), previous = results[active]?.key
+  const render = (resetSelection = false) => {
+    const focused = rows.indexOf(doc.activeElement as HTMLButtonElement)
+    const previous = resetSelection ? undefined : results[active]?.key
     const next = source.results(input.value)
     const grouped = [...next.filter(result => result.area === 'boards'), ...next.filter(result => result.area === 'workspaces')]
     const signature = JSON.stringify(grouped)
-    if (signature === rendered) return
+    if (signature === rendered) {
+      if (resetSelection) select(0)
+      return
+    }
     rendered = signature; results = grouped; list.replaceChildren()
     let group: HTMLElement | undefined, area: SidebarSearchResult['area'] | undefined
     rows = results.map(result => {
@@ -80,16 +84,17 @@ export function showSidebarSessionSearch(doc: Document, source: { results(query:
     }
     select(Math.max(0, results.findIndex(r => r.key === previous)), focused >= 0)
   }
-  input.addEventListener('input', () => { active = 0; render() })
+  input.addEventListener('input', () => render(true))
   ui.body.addEventListener('keydown', event => {
     if (event.isComposing) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault(); select(Math.max(0, Math.min(rows.length - 1, event.target === input ? active : active + (event.key === 'ArrowDown' ? 1 : -1))), true)
     } else if (event.key === 'Enter' && event.target === input && results[active]) { event.preventDefault(); void open(results[active]!) }
   })
-  const off = source.subscribe(render)
+  const refresh = () => render()
+  const off = source.subscribe(refresh)
   const labels=(doc.defaultView as any)?.__eworkSkillPresentationV1
-  const offLabels=labels?.subscribe(render)
+  const offLabels=labels?.subscribe(refresh)
   ui.dialog.addEventListener('close', ()=>{off();offLabels?.()}, { once: true })
   render(); input.focus()
   return ui

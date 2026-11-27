@@ -56,6 +56,36 @@ it('groups results, preserves stable rows on background updates, and dismisses o
   expect(unsubscribed).toBe(true)
   await w.happyDOM.abort()
 })
+it('opens the highlighted session after the query changes without changing the results', async () => {
+  const { Window } = await import('happy-dom')
+  const { showSidebarSessionSearch } = await import('../src/preload/sidebar-session-search')
+  const w = new Window(), doc = w.document as unknown as Document
+  const opened: string[] = []
+  const ui = showSidebarSessionSearch(doc, {
+    results: query => sidebarSearchResults(state, {}, [], query),
+    subscribe: () => () => {},
+    open: async result => { opened.push(result.key) }
+  })
+  try {
+    const input = ui.body.querySelector('input')!
+    const key = (target: Element, value: string) =>
+      target.dispatchEvent(new w.KeyboardEvent('keydown', { key: value, bubbles: true }) as unknown as Event)
+    key(input, 'ArrowDown')
+    key(doc.activeElement!, 'ArrowDown')
+    const highlighted = () => ui.body.querySelector('.srb-session-search-results [data-active="true"]')!
+    expect(highlighted().textContent).toBe('研究 Alpha')
+
+    input.focus()
+    input.value = ' '
+    input.dispatchEvent(new w.Event('input', { bubbles: true }) as unknown as Event)
+    expect(highlighted().textContent).toBe('协作 Alpha')
+    key(input, 'Enter')
+    expect(opened).toEqual(['board:b'])
+  } finally {
+    await w.happyDOM.waitUntilComplete()
+    await w.happyDOM.abort()
+  }
+})
 it('searches and displays the same readable English skill name as the composer and sent bubble',async()=>{
  const {vi}=await import('vitest');vi.stubGlobal('window',{__eworkSkillPresentationV1:{skills:new Map([['ework-skill-0123456789abcdef',{label:'ework-finance-analysis'}]])}})
  try{const rows=sidebarSearchResults({favorites:[],boards:[]} as any,{a:{title:'/ework-skill-0123456789abcdef 机场遭'}},[],'finance-analysis');expect(rows[0]?.title).toBe('/ework-finance-analysis 机场遭')}finally{vi.unstubAllGlobals()}
