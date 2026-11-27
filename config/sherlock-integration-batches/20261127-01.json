@@ -9,24 +9,38 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "应用修改呼吸动效与托管模型首响应超时处理",
+        "featureName": "应用修改丝线动效、预览无边距与模型超时恢复",
         "branch": "codex/feat/app-factory-run-feedback-20261127",
-        "baseCommit": "7faf87b1b33a0236050652419c8cedd2cabc7276",
-        "tipCommit": "3b5c75db4a934d9c917a3ad70c5f45cd32141436",
+        "baseCommit": "3b5c75db4a934d9c917a3ad70c5f45cd32141436",
+        "tipCommit": "063325bb6decc9a98cc352b2666fb92b2c6179af",
         "commits": [
           {
-            "commit": "1c69cc5a40d86140afdc8c7e32de1cd047bc97da",
+            "commit": "a13bd43b2851715fd7efc43f3d203f62b40077b5",
             "parents": [
-              "7faf87b1b33a0236050652419c8cedd2cabc7276"
+              "3b5c75db4a934d9c917a3ad70c5f45cd32141436"
             ],
-            "subject": "为应用修改遮罩加入呼吸模糊和探索球打字动效"
+            "subject": "将管理我的应用入口换成应用网格图标"
           },
           {
-            "commit": "3b5c75db4a934d9c917a3ad70c5f45cd32141436",
+            "commit": "ff265b14d82b742aa91eca5047f5f028ded6c92a",
             "parents": [
-              "1c69cc5a40d86140afdc8c7e32de1cd047bc97da"
+              "a13bd43b2851715fd7efc43f3d203f62b40077b5"
             ],
-            "subject": "识别方舟首响应超时并缩减应用续跑的历史源码负载"
+            "subject": "让应用预览无边距铺满并支持原生全屏"
+          },
+          {
+            "commit": "0c7125062c15eac8ed798c9e65b2650ee9086fd1",
+            "parents": [
+              "ff265b14d82b742aa91eca5047f5f028ded6c92a"
+            ],
+            "subject": "减少长应用的源码负载并支持超时后切换模型"
+          },
+          {
+            "commit": "063325bb6decc9a98cc352b2666fb92b2c6179af",
+            "parents": [
+              "0c7125062c15eac8ed798c9e65b2650ee9086fd1"
+            ],
+            "subject": "用流动丝线和渐变模糊更新应用修改状态"
           }
         ],
         "files": [
@@ -36,7 +50,7 @@
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/hosted-ai.js"
+            "path": "packages/dsh-research-task-runtime/app-factory.js"
           },
           {
             "status": "M",
@@ -44,11 +58,15 @@
           },
           {
             "status": "M",
-            "path": "scripts/test-hosted-ai-worker.mjs"
+            "path": "scripts/lib/research-send-admission.mjs"
           },
           {
             "status": "M",
-            "path": "services/hosted-ai/worker.js"
+            "path": "src/preload/app-factory/catalog.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/generation-strands.ts"
           },
           {
             "status": "M",
@@ -60,15 +78,27 @@
           },
           {
             "status": "M",
-            "path": "src/preload/explore-menu.css"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/explore-orb.css"
+            "path": "src/preload/app-factory/native-ui.css"
           },
           {
             "status": "M",
-            "path": "src/preload/explore-orb.ts"
+            "path": "src/preload/app-factory/preview-frame.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/runtime.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-reading.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/scheduled/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-agent.test.js"
           },
           {
             "status": "M",
@@ -76,11 +106,11 @@
           },
           {
             "status": "M",
-            "path": "test/app-factory-goal-scope.test.js"
+            "path": "test/app-factory-preview-diagnostics-browser.test.ts"
           },
           {
             "status": "M",
-            "path": "test/hosted-ark-runtime.test.js"
+            "path": "test/browser-sidebar-entry.test.ts"
           },
           {
             "status": "M",
@@ -90,14 +120,25 @@
         "checks": [
           {
             "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "真实会话包补丁重建与语法检查通过。",
+            "verifiedCommit": "063325bb6decc9a98cc352b2666fb92b2c6179af",
+            "completedAt": "2026-11-27T07:56:21.441Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
               "npm",
               "run",
               "typecheck"
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过。",
-            "verifiedCommit": "3b5c75db4a934d9c917a3ad70c5f45cd32141436",
-            "completedAt": "2026-11-27T06:59:12.112Z",
+            "verifiedCommit": "063325bb6decc9a98cc352b2666fb92b2c6179af",
+            "completedAt": "2026-11-27T07:56:21.441Z",
             "timeoutMs": 180000
           },
           {
@@ -109,35 +150,19 @@
               "test",
               "--",
               "test/app-factory-generation-browser.test.ts",
-              "test/app-factory-goal-scope.test.js",
+              "test/app-factory-preview-diagnostics-browser.test.ts",
+              "test/browser-sidebar-entry.test.ts",
+              "test/app-factory-preview-marks-browser.test.ts",
               "test/app-factory-agent.test.js",
+              "test/app-factory-goal-scope.test.js",
               "test/hosted-ark-runtime.test.js",
               "test/hosted-quota-notice.test.js",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/workspace-origin-back-browser.test.ts"
+              "test/app-factory-project-directory-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "前端补丁刷新后，7 个聚焦测试文件，64 项通过。",
-            "verifiedCommit": "3b5c75db4a934d9c917a3ad70c5f45cd32141436",
-            "completedAt": "2026-11-27T06:59:12.112Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
-              "npm",
-              "test",
-              "--",
-              "test/explore-menu-browser.test.ts",
-              "-t",
-              "keeps the Explore orb moving"
-            ],
-            "outcome": "passed",
-            "summary": "探索球动画及减少动态效果设置的针对性回归通过。",
-            "verifiedCommit": "3b5c75db4a934d9c917a3ad70c5f45cd32141436",
-            "completedAt": "2026-11-27T06:59:12.112Z",
+            "summary": "9 个受影响测试文件，80 项聚焦检查通过。",
+            "verifiedCommit": "063325bb6decc9a98cc352b2666fb92b2c6179af",
+            "completedAt": "2026-11-27T07:56:21.441Z",
             "timeoutMs": 180000
           },
           {
@@ -146,9 +171,9 @@
               "scripts/test-hosted-ai-worker.mjs"
             ],
             "outcome": "passed",
-            "summary": "Workerd 回放上游 524，单次提交、保留请求标识和待结算状态。",
-            "verifiedCommit": "3b5c75db4a934d9c917a3ad70c5f45cd32141436",
-            "completedAt": "2026-11-27T06:59:12.112Z",
+            "summary": "workerd + D1 托管模型首响应超时和额度回归通过。",
+            "verifiedCommit": "063325bb6decc9a98cc352b2666fb92b2c6179af",
+            "completedAt": "2026-11-27T07:56:21.441Z",
             "timeoutMs": 180000
           },
           {
@@ -157,90 +182,26 @@
               "scripts/test-hosted-chat-resume.mjs"
             ],
             "outcome": "passed",
-            "summary": "托管模型断流续接、原始字节和单次结算验证通过。",
-            "verifiedCommit": "3b5c75db4a934d9c917a3ad70c5f45cd32141436",
-            "completedAt": "2026-11-27T06:59:12.112Z",
+            "summary": "workerd 流恢复和单次结算回归通过。",
+            "verifiedCommit": "063325bb6decc9a98cc352b2666fb92b2c6179af",
+            "completedAt": "2026-11-27T07:56:21.441Z",
             "timeoutMs": 180000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "在 Chromium 核验动态模糊 12→24→12、探索球字符输入和删除、减少动态效果，以及原有遮罩退场。"
+          "summary": "Chromium 中验证 Strands 实际渲染与动态帧、模糊过渡、原生侧栏图标，并用真实 NEO CLASH 草稿测得四边贴合及原生全屏进出。"
         },
         "acceptanceCriteria": [
-          "预览和原型任务期间，背景在现有模糊度与更高模糊度之间循环；探索球显示代码字符的打字动效。",
-          "较旧源码快照仅在发送模型请求时压缩，原执行记录与当前工具结果可用。",
-          "模型 524 在网关和客户端以首响应超时处理，保留继续任务入口。"
+          "应用修改状态呈现无文字符号的黑白 Strands 持续流动，背景循环模糊平滑过渡。",
+          "应用预览无边距，用户操作可进入和退出原生全屏，隔离验证报告准确视口。",
+          "长草稿按需搜索源码，托管模型报错后可通过原生菜单切换模型并继续任务。",
+          "管理我的应用入口显示应用网格图标。"
         ],
         "risks": [
-          "真实故障来自第三方上游首响应超时，降低上下文负载不能保证供应商时限内返回。",
-          "探索菜单完整套件在上一集成提交也有 10 项失败，涉及壁纸、菜单布局和交叉淡入淡出，探索球专项验证通过。"
+          "生产 Kimi 上游返回 524。缩小应用源码负载和便捷换模恢复均无法控制上游首响应时限。"
         ],
-        "generatedAt": "2026-11-27T06:59:12.112Z"
-      },
-      "merged": {
-        "mergeCommit": "a90e86e6a1e625f2e1efdcaaf0f21862ecb04373",
-        "verificationCommit": "a90e86e6a1e625f2e1efdcaaf0f21862ecb04373",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "scripts/patch-web-frontend-loading.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/patch-web-frontend-loading.mjs",
-            "verifiedCommit": "a90e86e6a1e625f2e1efdcaaf0f21862ecb04373",
-            "completedAt": "2026-11-27T06:59:29.058Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "a90e86e6a1e625f2e1efdcaaf0f21862ecb04373",
-            "completedAt": "2026-11-27T06:59:29.058Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
-              "npm",
-              "test",
-              "--",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-goal-scope.test.js",
-              "test/app-factory-goal-loop.test.js",
-              "test/app-factory-generation-stream.test.js",
-              "test/app-factory-generation-browser.test.ts",
-              "test/browser-page-reader.test.ts",
-              "test/conversation-response-history.test.js",
-              "test/conversation-response-history-browser.test.js",
-              "test/conversation-live-activity.test.js",
-              "test/hosted-quota-notice.test.js",
-              "test/browser-sidebar-entry.test.ts",
-              "test/app-factory-project-directory-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/app-factory-editor-menus-browser.test.ts",
-              "test/resident-conversations.test.js",
-              "test/app-factory-conversations.test.ts",
-              "test/app-factory-preview-mark-storage.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-origin-back-browser.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell npm test -- test/app-factory-agent.test.js test/app-factory-goal-scope.test.js test/app-factory-goal-loop.test.js test/app-factory-generation-stream.test.js test/app-factory-generation-browser.test.ts test/browser-page-reader.test.ts test/conversation-response-history.test.js test/conversation-response-history-browser.test.js test/conversation-live-activity.test.js test/hosted-quota-notice.test.js test/browser-sidebar-entry.test.ts test/app-factory-project-directory-browser.test.ts test/app-factory-workspace-browser.test.ts test/app-factory-editor-menus-browser.test.ts test/resident-conversations.test.js test/app-factory-conversations.test.ts test/app-factory-preview-mark-storage.test.ts test/navigation-shortcuts.test.ts test/workspace-origin-back-browser.test.ts",
-            "verifiedCommit": "a90e86e6a1e625f2e1efdcaaf0f21862ecb04373",
-            "completedAt": "2026-11-27T06:59:29.058Z",
-            "timeoutMs": 240000
-          }
-        ],
-        "recordedAt": "2026-11-27T06:59:29.058Z"
+        "generatedAt": "2026-11-27T07:56:21.441Z"
       }
     }
   ],
