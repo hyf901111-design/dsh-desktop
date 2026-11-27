@@ -1,4 +1,5 @@
 import {workspaceWelcomeDots} from '../workspace-welcome'
+import {createExploreOrb} from '../explore-orb'
 
 const phases = {
   preparing: ['正在准备应用资料', 'Preparing app materials'],
@@ -45,6 +46,10 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   const source = doc.createTextNode(''), caret = el('i','af-generation-caret')
   glyph.setAttribute('aria-hidden','true')
   glyph.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m8 8-4 4 4 4m8-8 4 4-4 4m-3-11-2 14"/></svg>'
+  const orb = createExploreOrb(doc)
+  orb.setAttribute('data-flow','')
+  orb.append(el('span','af-generation-glyph-code'))
+  glyph.append(orb)
   layer.tabIndex = -1
   layer.setAttribute('aria-labelledby','af-generation-title')
   heading.id = 'af-generation-title'
