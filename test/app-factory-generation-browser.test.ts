@@ -277,6 +277,44 @@ it('replaces truncated code with continuation status until the same editor recei
   }finally{await close()}
 })
 
+it('hands keyboard focus from the side composer to the app even when a canvas cancels mouse focus',async()=>{
+  const {page,start,close}=await fixture()
+  try{
+    const turn=await start('创建键盘操作的应用')
+    await turn.execute({op:'save',html:`<!doctype html>
+      <canvas aria-label="游戏画布"></canvas><input aria-label="玩家名称"><output>0</output>
+      <script>
+        const canvas = document.querySelector('canvas')
+        const output = document.querySelector('output')
+        canvas.addEventListener('pointerdown', event => event.preventDefault())
+        canvas.addEventListener('mousedown', event => event.preventDefault())
+        window.addEventListener('keydown', event => {
+          if (event.key === 'ArrowRight') output.textContent = Number(output.textContent) + 1
+        })
+      </script>`})
+    turn.end()
+    await page.locator('.af-generation').waitFor({state:'detached'})
+    const composer=page.getByLabel('聊天'), frame=page.frameLocator('iframe')
+    const canvas=frame.getByLabel('游戏画布')
+    await canvas.waitFor()
+    await composer.fill('保留的草稿')
+    expect(await composer.evaluate((input:HTMLElement)=>document.activeElement===input)).toBe(true)
+    await canvas.click()
+    await expect.poll(()=>page.locator('iframe').evaluate((node:HTMLElement)=>document.activeElement===node)).toBe(true)
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(()=>frame.locator('output').textContent()).toBe('1')
+    const appInput=frame.getByLabel('玩家名称')
+    await composer.click()
+    await appInput.click()
+    await page.keyboard.type('Rogue')
+    expect(await appInput.inputValue()).toBe('Rogue')
+    await composer.click()
+    await page.keyboard.press('End')
+    await page.keyboard.type('!')
+    expect(await composer.inputValue()).toBe('保留的草稿!')
+  }finally{await close()}
+})
+
 it('releases a prototype on stop, prompt discard, error, session switch and workspace replacement',async()=>{
   const {page,start,close,errors}=await fixture()
   try{
