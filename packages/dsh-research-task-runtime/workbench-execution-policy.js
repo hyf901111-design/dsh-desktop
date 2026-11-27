@@ -606,7 +606,7 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       readingGuidance,
       /表单|番茄钟|倒计时|日程管理|待办|任务清单|checklist/iu.test(human.text) && '【本地交互卡】文本、日期、数值范围、下拉和本地提交记录优先使用 form 原生组件，artifact 提供 fields 与 mode:local；个人待办用 tasks 和 mode:local。在用户仅要个人清单、尚未提供事项时，直接提交一张 tasks 卡，artifact 带 version:1、type:"tasks"、title、asOf:"个人清单"、mode:"local" 和 items:[]。已有事项应逐项保留。个人日程使用组件库日历。自定义计时器使用真实截止时刻与 window.sherlockShared 状态保存。',
       workbenchPomodoroSettings(human.text) && '【标准番茄钟】提交番茄钟面板的 title、prompt、type:"html"，省略 artifact。宿主从本轮需求配置专注、休息、开始、暂停、继续、重置、切换阶段和完成轮次。个人原生日历用 library:{id:"builtin-calendar"}；本地待办用 type:"tasks"，初始事项按原文提供，artifact 仅需 version、type、title、mode:"local"、asOf、items:[{id,title,completed:false}]，不加 fields。',
-      '【呈现与回报】用户明确指定的卡名、张数、原生类型和图形逐一保留。柱图、横向条形图和折线图用 chart.bar、chart.horizontal、chart.line 或等效原生图；百分比是单位，普通柱图仍是 chart.bar。指标卡用 kpi，时间线用 timeline（每条提供唯一 id、title、time，只有日期时填写原 YYYY-MM-DD）。表格使用 table 或含明细及分类筛选的 view。来源、数值和联动以实际交付为准。仅报告新增结果、重要缺失或必要操作，不公开接口目录、来源选择原则或内部任务分工。'].filter(Boolean).join('\n'), tools }
+      '【呈现与回报】用户明确指定的卡名、张数、原生类型和图形逐一保留。百分比是原值单位，仅组成同一整体的非负分项可算百分比堆叠。时间线每条提供唯一 id、title、time，只有日期时填写原 YYYY-MM-DD。来源、数值和联动以实际交付为准。仅报告新增结果、重要缺失或必要操作，不公开接口目录、来源选择原则或内部任务分工。'].filter(Boolean).join('\n'), tools }
   })
   return () => {
     for (const state of activeScopes) releasePlanning(state.agent)

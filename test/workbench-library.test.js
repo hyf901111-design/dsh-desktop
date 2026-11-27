@@ -3,7 +3,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {validateWorkbench,layoutWorkbench,workbenchPanelPrompt} from '../packages/dsh-research-task-runtime/workbench-plan.js'
-import {bindWorkbenchLibraryLinks,consolidateDailyNewsFeeds,includeFuturesInformationSources} from '../packages/dsh-research-task-runtime/workbench-library.js'
+import {bindWorkbenchLibraryLinks,consolidateDailyNewsFeeds,includeFuturesInformationSources,resolveWorkbenchLibraryPanel,WORKBENCH_LIBRARY_IDS} from '../packages/dsh-research-task-runtime/workbench-library.js'
 import {synchronizeFinancialLinks,changeWatchlist} from '../packages/dsh-research-task-runtime/financial-widget-contract.js'
 import {componentLibraryBuiltins} from '../packages/dsh-research-task-runtime/component-library-catalog.js'
 import {ResearchTaskRuntime} from '../packages/dsh-research-task-runtime/index.js'
@@ -40,6 +40,43 @@ it('开放式期货工作台保留可查询的信息入口、原有页签索引�
  for(const text of ['创建只用附件的期货研究工作台','做一个中金所股指期货研究工作台','生成一个期货衍生品研究工作台，只看历史持仓','创建一个销售工作台'])expect(includeFuturesInformationSources(basic,text,8)).toBe(basic)
 })
 const native=(widget,options={})=>({title:widget,prompt:'显示该组件的真实内容',type:widget==='calendar'?'calendar-tool':'financial-widget',library:{id:'builtin-'+widget,options}})
+const companyWidgets=['disclosure','performance','cashflow','dividends']
+it('exposes company components as direct library choices and binds them to the real watchlist node',()=>{
+ const components=companyWidgets.map(widget=>native(widget))
+ const input={requestId:'company-research',title:'公司跟踪',dataMode:'source',originalRequest:'选股后联动财务摘要、业绩趋势、盈利与现金流和分红记录。',panels:[...components,native('watchlist',{symbols:[a,b]})],
+  links:components.map((_,targetPanel)=>({sourcePanel:components.length,targetPanel}))}
+ expect(WORKBENCH_LIBRARY_IDS).toEqual(expect.arrayContaining(components.map(p=>p.library.id)))
+ const plan=validateWorkbench(input)
+ const bound=bindWorkbenchLibraryLinks(plan.panels.map((panel,i)=>({...panel,nodeId:'real-'+i})),plan.links)
+ expect(bound.slice(0,4).map(panel=>panel.artifact.widget)).toEqual(companyWidgets)
+ for(const panel of bound.slice(0,4)){
+  expect(panel.artifact).toMatchObject({type:'financial-widget',symbols:[a],linkedSourceId:'real-4'})
+  expect(panel.artifact).not.toHaveProperty('rows')
+ }
+ const normalized=resolveWorkbenchLibraryPanel(native('disclosure',{symbols:[{code:'688981.SH',name:a.name}]}))
+ expect(normalized.artifact.symbols).toEqual([a])
+ expect(()=>resolveWorkbenchLibraryPanel(native('disclosure',{symbols:[a,b]}))).toThrow(/一只沪深北/u)
+})
+it('keeps explicit source restrictions and historical company research off an incompatible live component',()=>{
+ const card={...native('performance',{symbols:[a]}),title:'业绩趋势'}
+ for(const request of [
+  '业绩趋势使用新浪财经。',
+  '只使用附件里的财务数据生成业绩趋势。',
+  '业绩趋势只看2022年至2024年。',
+  '业绩趋势按单季度展示。',
+  'Show the historical performance for 2023-01-01 to 2023-12-31.',
+ ]){
+  expect(()=>resolveWorkbenchLibraryPanel(card,request)).toThrow(/原生|来源|区间/u)
+ }
+ expect(()=>resolveWorkbenchLibraryPanel({...card,library:{...card.library,options:{dataSource:'doubao'}}})).toThrow(/来源/u)
+ expect(resolveWorkbenchLibraryPanel(card,'业绩趋势按最新披露更新。新闻只用新浪。').artifact).toMatchObject({widget:'performance',symbols:[a]})
+ expect(resolveWorkbenchLibraryPanel(card,'用最新业绩趋势。行情只看2022年至2024年。').artifact).toMatchObject({widget:'performance',symbols:[a]})
+ expect(resolveWorkbenchLibraryPanel(card,'业绩趋势不要使用新浪，使用东方财富。').artifact.dataSource).toBe('eastmoney')
+ expect(resolveWorkbenchLibraryPanel(native('performance',{symbols:[a],fundamentalPeriod:'annual'}),'业绩趋势只看年报。').artifact.fundamentalPeriod).toBe('annual')
+ expect(()=>resolveWorkbenchLibraryPanel(native('disclosure',{symbols:[a],fundamentalPeriod:'annual'}))).toThrow()
+ const resolved=resolveWorkbenchLibraryPanel(card)
+ expect(()=>validateWorkbench({requestId:'historical-artifact',title:'业绩',originalRequest:'业绩趋势只看2023年。',panels:[resolved]})).toThrow(/历史区间/u)
+})
 const mixed={requestId:'library-links',title:'芯片研究',dataMode:'source',panels:[native('news'),native('quote'),native('watchlist',{symbols:[a,b]}),native('announcements'),{title:'经营与估值',prompt:'比较营收、研发、毛利率和估值，保留实际来源，缺失如实标注',type:'table'}],links:[{sourcePanel:1,targetPanel:0},{sourcePanel:2,targetPanel:1},{sourcePanel:2,targetPanel:3}],tabs:[{name:'监控',panelIndexes:[0,1,2,3]},{name:'基本面',panelIndexes:[4]}]}
 it('keeps twelve complementary panels across three pages without dropping financial dimensions',()=>{
  const companies=[a,b,{market:'SH',code:'603501',name:'韦尔股份'}]

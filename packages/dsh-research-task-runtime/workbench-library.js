@@ -1,6 +1,6 @@
 import {componentLibraryBuiltins} from './component-library-catalog.js'
 import {isDeepStrictEqual} from 'node:util'
-import {financialWidgetDefaults,financialWidgetSpec,financialCanLink,synchronizeFinancialLinks} from './financial-widget-contract.js'
+import {financialFundamentalWidgets,financialWidgetDefaults,financialWidgetSpec,financialCanLink,synchronizeFinancialLinks} from './financial-widget-contract.js'
 import {financialIndexCatalog} from './financial-index-catalog.js'
 import {retrospectiveNewsRecords} from './news-source-scope.js'
 import {generalFuturesWorkbench} from './workbench-planning-context.js'
@@ -31,13 +31,21 @@ export function includeFuturesInformationSources(plan, request, limit, previous)
 
 // Same IDs as the visible component library; no second list of lookalike templates.
 export const WORKBENCH_LIBRARY_IDS=Object.freeze(componentLibraryBuiltins().map(item=>item.id))
+const companyLibraryTopics={
+ disclosure:/财务摘要|财务概览|财报概览|最新披露|\bfinancial (?:summary|overview)\b/iu,
+ performance:/业绩趋势|营收增长|盈利趋势|\b(?:earnings|revenue|financial) trends?\b|\bperformance\b/iu,
+ cashflow:/现金流|现金回收|\bcash\s*flow\b/iu,
+ dividends:/分红|股息|\bdividends?\b/iu
+}
+export const WORKBENCH_COMPANY_LIBRARY_GUIDANCE='A股常规跟踪可直接挂载 builtin-disclosure（财务摘要）、builtin-performance（业绩趋势）、builtin-cashflow（盈利与现金流）或 builtin-dividends（分红记录），type:"financial-widget"。由组件挂载后从东方财富读取最新可用披露或分红记录，无需预先取数。展示实际报告期、披露日期和原口径，不把累计季度数据拆算为单季、不生成预测。业绩趋势和盈利与现金流可用 options.fundamentalPeriod:"annual" 默认打开年报，"reported" 展示全部已披露报告期。options.symbols 只填一只确认的沪深北 A 股，空数组可由用户搜索或从自选联动；固定来源为 eastmoney。用户指定不同来源、单季度口径、固定历史区间或仅使用附件时，沿原需求用独立数据卡。'
 export const WORKBENCH_LIBRARY_GUIDANCE=[
  '【组件库基础能力】实时行情、K线及可搜索的实时新闻先评估组件库覆盖，再规划其余取数与呈现。原生组件直接用 panel.library:{id,options?}，无需预取数据，不混用 artifact、publicData、requests 或 profile。金融组件 type:"financial-widget"，个人日历 type:"calendar-tool"。',
  'builtin-quote 是交互行情面板，支持标的搜索、周期、MA/VOL/MACD 和来源配置；证券可选支持的复权。Kraken（kraken）和 Bitfinex（bitfinex）支持 BTC/USD、ETH/USD、SOL/USD 现货和 1m、1h、1d、1w，每对独立一张。示例 library:{id:"builtin-quote",options:{symbols:[{code:"BTC/USD",market:"CRYPTO",name:"比特币"}],dataSource:"kraken",period:"1m",adjustment:"none"}}。A股等证券保留已确认的代码和市场；A股可按来源能力使用 tushare 或 datapro。无标的可用 symbols:[] 保留搜索。',
  'builtin-futures 是可直接挂载的上期所交易日报组件（含能源中心）。商品期货研究、合约比较和期限结构优先用一张 library:{id:"builtin-futures",options:{query:"rb"}}，query 可省略或填覆盖品种名/品种代码。用户可切换铜、铝、黄金、螺纹钢、原油等在市品种，可看持仓最大合约的品种涨跌排行，点击不同品种切换结算曲线、持仓分布、合约明细；每小时检查新的日结算数据，展示真实交易日。这些字段无需先搜索接口、逐个合约取数或制作重复静态卡。股指期货、外盘、期权、指定历史日、盘中报价或限定其他来源时，另按要求用成功的 Tushare、火山专业数据或其他授权来源。上期所和能源中心的在市品种目录可用同一 library 的 options:{directory:true}，按日报同步品种、报价单位和合约数，点击品种可查看行情。现行合约取来源列示的到期月，不能把已到期合约当作当前合约。选定主力须有本交易日成交或持仓依据。',
  'builtin-news 是支持搜索与来源选择的实时新闻列表。单一主题的日常浏览直接提交一个列表，用 options.query 保留主题，卡上已有换词检索和原文。用户指定独立栏目、对比需求或还需股票行情时再增加对应面板；加密货币、国际或其他专题搜索优先选择已配置的 dataSource:"doubao"，全市场财经新闻可用默认来源。按用户指定的可用来源填 doubao（豆包）、eastmoney（东方财富）或 sina（新浪财经）。区间内逐条整理公告或新闻使用 market.table；实时证券公告可用 builtin-announcements。',
  'builtin-watchlist 用于自选的搜索、增删、排序和选股，builtin-indices 用于市场指数总览，builtin-calendar 用于个人日历和手动日程。options 仅填配置，如 symbols:[{code,market,name}]、query、period、adjustment、indicators、visibleBars、refreshMinutes、refreshEnabled、dataSource。quote/announcements 最多一个标的，自选和指数可多个。多个大盘指数的盘中报价使用 builtin-indices，60 秒自动刷新填写 refreshMinutes:1 与 refreshEnabled:true。证券代码与交易所拆为 code:"600519"、market:"SH"，不把 .SH/.SZ 写入 code。选中标的用 selectedSymbol:"SH:688981"。',
- '联动用根级 links:[{sourcePanel:0,targetPanel:1}]，panels 从零计数。允许自选→行情/新闻/公告、行情→新闻/公告，每个目标至多一个来源，联动新闻随上游标的变化。按实体或主题分页用根级 tabs。',
+ WORKBENCH_COMPANY_LIBRARY_GUIDANCE,
+ '联动用根级 links:[{sourcePanel:0,targetPanel:1}]，panels 从零计数。允许自选→行情/新闻/公告/财务摘要/业绩趋势/盈利与现金流/分红记录、行情→新闻/公告，每个目标至多一个来源。按实体或主题分页用根级 tabs。',
  '工作台可同时包含库组件和独立数据卡。自定义量价图、组合对比、估值、经营、风险、指定历史区间及库组件无法覆盖的来源、周期或筛选沿用用户要求和实际数据。原生配置挂载后由客户端取数，报价来源、时点和刷新状态以实际返回为准。'
 ].join('\n')
 
@@ -48,6 +56,29 @@ function requestedNewsSource(request){
   !/不要|禁止|排除|不用|不使用|可选|\b(?:not|without)\b/iu.test(clause))
  const named=Object.keys(names).filter(source=>clauses.some(clause=>names[source].test(clause)))
  return named.length===1?named[0]:undefined
+}
+
+export function workbenchCompanyScopeIssue(widget,panel,originalRequest){
+ if(!financialFundamentalWidgets.includes(widget))return
+ const request=`${originalRequest??''}\n${panel.title??''}\n${panel.prompt??''}`
+ const clauses=request.split(/[，,。；;\n]/u)
+ const related=clauses.filter(clause=>{
+  if(/所有|全部|整个工作台|\b(?:all|every) (?:cards?|panels?)\b/iu.test(clause))return true
+  const targets=Object.entries(companyLibraryTopics).filter(([,topic])=>topic.test(clause))
+  return targets.length?targets.some(([target])=>target===widget):!/行情|K\s*线|报价|新闻|资讯|公告列表|指数|期货|\b(?:quotes?|news|indices|futures)\b/iu.test(clause)
+ })
+ const offline=/(?:禁止|不要|不用|无需|不许|不得|不)联网|离线|(?:只|仅)(?:使用|用|基于|根据|依据).{0,8}(?:附件|原表|所给资料|上传文件|公告原文|披露原文)|\b(?:offline|without (?:web|network|internet) access|use only (?:the )?(?:attached|provided|original filings))\b/iu
+ const otherProvider=/Tushare|火山(?:方舟)?|\bdatapro\b|通联|\bdatayes\b|腾讯|\btencent\b|新浪|\bsina\b|豆包|\bdoubao\b|巨潮|\bcninfo\b|(?:公司|交易所)(?:官网|原文)|\byahoo\b|\bbloomberg\b|路透|\breuters\b/iu
+ const sourceSelection=/用|采用|调用|使用|来源|取数|只看|限定|指定|\b(?:use|using|from|source|only)\b/iu
+ const fixedProvider=/东方财富|\beastmoney\b/iu
+ const excludeSource=/(?:不要|禁止|不得|禁用|不使用|不用|排除|不采用|\b(?:no|without|exclude)\b)/iu
+ if(related.some(clause=>offline.test(clause)||(excludeSource.test(clause)?fixedProvider.test(clause):
+    otherProvider.test(clause)&&sourceSelection.test(clause)&&!(fixedProvider.test(clause)&&/(?:或|\bor\b)/iu.test(clause)))))
+  return '原生公司组件的数据源固定为东方财富。请保留用户指定的来源或材料，改用对应的独立数据卡。'
+ const fixedWindow=/(?<!\d)(?:19|20)\d{2}\s*(?:年|财年|Q[1-4]|H[12]|[-/]\d{1,2}[-/]\d{1,2}|\s*(?:至|到|[~～—–-])\s*(?:19|20)\d{2}|\s+(?:earnings|performance|dividends?|cash flow|reports?)\b)|(?:截至?|截止|\bas of\b|\bthrough\b|\bfor\b|\bduring\b)\s*(?:19|20)\d{2}\b|(?:过去|最近|近)\s*[一二两三四五六七八九十\d]+\s*(?:年|个月|个?季度|个?报告期)|\b(?:past|last)\s+\d+\s+(?:years?|months?|quarters?)\b/iu
+ if(related.some(clause=>fixedWindow.test(clause)))return '原生公司组件显示来源当前可用披露，不能冻结到指定历史区间。请保留该区间，改用有实际日期与来源的独立数据卡。'
+ if(widget!=='dividends'&&related.some(clause=>/(?:按|仅看|只看|展示|比较|计算)\s*单季度?|单季度?口径|非累计|\b(?:standalone|non.cumulative|discrete) quarter/iu.test(clause)))
+  return '原生财务卡展示报告期累计数据。请用独立数据卡保留用户要求的单季度口径。'
 }
 
 export function resolveWorkbenchLibraryPanel(panel, originalRequest='', currentDirectory=false){
@@ -93,8 +124,19 @@ export function resolveWorkbenchLibraryPanel(panel, originalRequest='', currentD
   if(Object.keys(options).length)throw Error('日历工具复用已有日历，不接受生成的事件或提醒；经济事件请使用数据日历卡。')
   return {...rest,type:'calendar-tool',artifact:{version:1,type:'calendar-tool',title:panel.title}}
  }
- const safeKeys=['title','symbols','query','period','adjustment','indicators','market','selectedSymbol','visibleBars','dataSource','refreshMinutes','refreshEnabled','directory']
  const defaults=financialWidgetDefaults(widget)
+ if(financialFundamentalWidgets.includes(widget)){
+  if(options.dataSource!==undefined&&options.dataSource!==defaults.dataSource)throw Error('原生公司组件的数据源固定为东方财富，不能改用其他来源。')
+  const scopeIssue=workbenchCompanyScopeIssue(widget,panel,originalRequest)
+  if(scopeIssue)throw Error(scopeIssue)
+  const companyKeys=['title','symbols','dataSource','refreshMinutes','refreshEnabled','fundamentalPeriod']
+  if(Object.keys(options).some(key=>!companyKeys.includes(key))||
+    options.title!==undefined&&(typeof options.title!=='string'||options.title.length>256))throw Error('原生公司组件只接受标题、标的、固定数据源和刷新配置；历史区间或其他数据要求请用独立数据卡。')
+  const artifact=financialWidgetSpec({...defaults,...options,title:panel.title})
+  if(!artifact)throw Error('原生公司组件只支持一只沪深北 A 股，或留空后通过搜索或自选指定。')
+  return {...rest,type:'financial-widget',artifact}
+ }
+ const safeKeys=['title','symbols','query','period','adjustment','indicators','market','selectedSymbol','visibleBars','dataSource','refreshMinutes','refreshEnabled','directory']
  const knownIndices=widget==='indices'&&(options.symbols===undefined||Array.isArray(options.symbols)&&!options.symbols.length)
   ? defaults.symbols.filter(symbol=>content.includes(symbol.name)) : []
  const preferTopicSearch=widget==='news'&&options.dataSource===undefined&&typeof options.query==='string'&&options.query.trim()&&
@@ -125,7 +167,7 @@ export function validateWorkbenchLinks(value,panels,{ignoreUnsupported=false}={}
   const {sourcePanel:s,targetPanel:t}=link
   const valid=Number.isInteger(s)&&Number.isInteger(t)&&s>=0&&t>=0&&s!==t&&s<panels.length&&t<panels.length;
   if(valid&&ignoreUnsupported&&panels[s].type!=='financial-widget'&&panels[t].type!=='financial-widget')return [];
-  if(!valid||targets.has(t)||!financialCanLink(panels[s].artifact,panels[t].artifact))throw Error('节点联动需连接兼容的原生组件：自选→行情/新闻/公告，行情→新闻/公告；每个目标一个来源。不支持联动的数据卡应保留独立展示。')
+  if(!valid||targets.has(t)||!financialCanLink(panels[s].artifact,panels[t].artifact))throw Error('节点联动需连接兼容的原生组件：自选→行情/新闻/公告/财务摘要/业绩趋势/盈利与现金流/分红记录，行情→新闻/公告；每个目标一个来源。不支持联动的数据卡应保留独立展示。')
   if(panels[t].artifact.linkedWatchlistId||panels[t].artifact.linkedSourceId)throw Error('节点联动请使用面板序号，不同时提供外部节点ID。')
   targets.add(t);return [{sourcePanel:s,targetPanel:t}]
  })

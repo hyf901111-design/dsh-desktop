@@ -51,6 +51,7 @@ import { MARKET_ARTIFACT_PROMPT, marketPanelSchema } from './market-artifact.js'
 import { requestedMarketVariant } from './workbench-design-contract.js'
 import { preferredComponentSourceTools, componentSourceInstruction, registerComponentSourceGuidance, chinaMarketWindow, componentPluginSourceRequired, componentPluginSourceProhibited } from './component-source-tools.js'
 import { registerWorkbenchExecutionPolicy, workbenchOfflineRequest } from './workbench-execution-policy.js'
+import { WORKBENCH_PRESENTATION_GUIDANCE } from './workbench-planning-context.js'
 import { workbenchDocumentScope, workbenchDocumentInputs, workbenchDocumentPrompt, workbenchDocumentCitationIssue, restoreDocumentLists, documentUncertaintyIssue, documentTableEntityCoverageIssue, DOCUMENT_TABLE_GUIDANCE, documentTableOutput, documentTableOutputIssue } from './workbench-document-evidence.js'
 import {extractWorkbenchTextDocument,isWorkbenchTextPath} from './workbench-text-document.js'
 import { extractDocxEvidence } from './docx-evidence.js'
@@ -617,8 +618,9 @@ function workbenchPanelPrompt(prompt, boundData = false, onChartContract, { cano
     componentSkillInstruction('panel', type),
     canonicalPolicySourceGuidance ? POLICY_SOURCE_GUIDANCE : '',
     toolSubmission
-      ? `建议呈现：${type}${selectedMarketVariant ? '.' + selectedMarketVariant : ''}。取得资料后优先用 submit_component_data({content:{title,body?,rows?,visualization?,sources?}}) 交付，宿主负责呈现。仅自定义形式或响应映射需要时查询 component_presentation_schema；不加载其他类型协议。`
+      ? `建议呈现：${type}${selectedMarketVariant ? '.' + selectedMarketVariant : ''}。取得资料后用 submit_component_data 交付。普通正文、明细或基础图用 content；需要高级原生结构时查询所选格式的 component_presentation_schema 后提交 artifact；已有响应的映射及刷新使用 requests/mapping。`
       : `${adaptive ? '建议呈现结构（可按实际数据调整）' : '唯一交付格式'}：${schemas[type]}`,
+    adaptive ? WORKBENCH_PRESENTATION_GUIDANCE : '',
     !toolSubmission ? '仅输出完整 JSON，不附前言或代码围栏。原生形式容量不足或不适合内容时可改用 html 或 markdown，保留用户要求的范围和操作，不删减数据。' : '',
     boundData ? (toolSubmission
       ? '用户要求自动刷新：用实际成功的 requests/mapping 提交，由宿主保存刷新配方。'

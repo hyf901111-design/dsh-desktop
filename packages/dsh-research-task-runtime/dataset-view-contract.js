@@ -357,8 +357,9 @@ export function compileDatasetChart(config,datasets,title,variant,intent=''){
  validateViewScope(config.where,dataset);
  const scoped=config.where?.length?dataset.records.filter(row=>matchesDatasetViewScope(row,config.where)):dataset.records;
  check(scoped.length,'图表范围内没有来源记录，请用明细如实显示空结果。');
- const records=axes.length===1&&/date|日期|时间/iu.test(axes[0].key+' '+axes[0].label)
-  ?orderDatedChartRows(scoped,row=>row[axes[0].key]):scoped;
+ const [axis]=axes;
+ const dateAxis=axes.length===1&&/date|日期|时间/iu.test(axis.key+' '+axis.label);
+ const records=dateAxis?orderDatedChartRows(scoped,row=>row[axis.key]):scoped;
  const keys=records.map(row=>dimensions.map(key=>row[key]))
  const categories=keys.map(values=>values.join(' · '))
  check(keys.every(values=>values.every(value=>typeof value==='string'&&value.trim()))&&new Set(categories).size===categories.length,'每个绘图分类需要唯一且完整的原始名称；请先按图表分类汇总。')
@@ -372,6 +373,20 @@ export function compileDatasetChart(config,datasets,title,variant,intent=''){
  check(config.unit===undefined||text(config.unit,64)&&(!primaryUnit||primaryUnit===config.unit),'共同数据图表的单位与来源字段不一致。')
  const unit=config.unit??primaryUnit;
  const sameUnit=measures.filter(field=>chartFieldUnit(field)===primaryUnit)
+ if(variant===undefined){
+  // Connecting points requires one date grain and one subject. Text dimensions
+  // that change across dates can represent unrelated observations.
+  const firstPeriod=records[0][axis.key];
+  const periodLength=typeof firstPeriod==='string'?firstPeriod.length:0;
+  const dated=dateAxis&&records.length>1&&[7,10].includes(periodLength)&&records.every(row=>{
+   const value=row[axis.key];
+   return typeof value==='string'&&value.length===periodLength&&datasetScheduleTime(periodLength===7?value+'-01':value)!==null;
+  })&&dataset.fields.every(field=>field.key==='id'||field.key===axis.key||
+   records.every(row=>typeof row[field.key]!=='string'||row[field.key]===records[0][field.key]));
+  const gap=axes.length===1&&records.length>1&&unit&&measures.length===2&&sameUnit.length===2&&
+   /差距|偏离|缺口|\b(?:gap|deviation|shortfall)\b/iu.test(intent);
+  variant=dated&&!/(?:排行|排名|\brank(?:ing|ed)?\b)/iu.test(intent)?'line':gap?'dumbbell':'bar';
+ }
  check(config.note===undefined||text(config.note,2000),'共同数据图表的说明过长或无效。')
  check(config.subject===undefined||text(config.subject,256),'共同数据图表的副标题无效。')
  const note=[...new Set([dataset.note,config.note].filter(Boolean))].join('\n');

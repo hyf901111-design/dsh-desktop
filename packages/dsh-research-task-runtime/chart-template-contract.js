@@ -148,8 +148,8 @@ export function chartTemplateSchema(variant) {
 }
 export function requireSimulatedChartData(panel) {
   if (panel.type !== 'chart' || panel.artifact) return;
-  const variant = requestedChartVariant(`${panel.title}\n${panel.prompt}`) ?? 'bar';
-  throw Error(`面板「${panel.title}」需要与需求匹配的模拟图表数据。请在本次工作台调用的 panel.artifact 中补齐 ${chartTemplateSchema(variant)} labels、系列名、单位和数据范围必须对应用户需求；只生成明确标注的虚构值，不联网、不编写 HTML、不启动逐卡模型。宿主不会用通用行业样例替代季度或产品数据。`);
+  const variant = requestedChartVariant(`${panel.title}\n${panel.prompt}`);
+  throw Error(`面板「${panel.title}」需要与需求匹配的模拟图表数据。请在本次工作台调用的 panel.artifact 中补齐 ${chartTemplateSchema(variant)} 图形字段、单位和数据范围必须对应用户需求；只生成明确标注的虚构值，不联网、不编写 HTML、不启动逐卡模型。宿主不会用通用行业样例替代季度或产品数据。`);
 }
 export function chartDataIssue(spec) {
  const sourceIssue=chartSourcesIssue(spec?.sources);if(sourceIssue)return sourceIssue;
