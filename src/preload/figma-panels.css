@@ -65,7 +65,13 @@ body:has([data-odyssey-page]) .t8lSSG_panel {
   box-shadow:none;
   overflow:visible;
 }
-body:has([data-odyssey-page]) .t8lSSG_panel:after { background:var(--odyssey-right-surface); border-radius:16px; }
+/* This opaque panel covers the former glass surface across the full chat height. */
+body:has([data-odyssey-page]) .t8lSSG_panel:after {
+  background:var(--odyssey-right-surface);
+  border-radius:16px;
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+}
 body:has([data-odyssey-page]) .t8lSSG_panel .t8lSSG_tabBar { border-radius:16px 16px 0 0; }
 body:has([data-odyssey-page]) .t8lSSG_panelBody { border-radius:0 0 16px 16px; }
 body:has([data-odyssey-page]) .wSkVaW_header { padding-right:20px; }
