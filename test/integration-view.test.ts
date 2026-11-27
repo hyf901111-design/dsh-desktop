@@ -270,7 +270,7 @@ it('keeps market eligibility disabled after render and busy-state updates',async
 it('routes a successful install receipt to the actual created entity detail',async()=>{
   const data=snapshot();const f=await fixture(async c=>{if(c.type==='snapshot')return{type:'snapshot',snapshot:data};if(c.type==='market')return{type:'market',entries:[{id:'new',kind:'skill',name:'新技能',description:'',publisher:'EWork',version:'1',installed:false,available:true,permissions:[]}]};return{type:'operation',operation:{id:'x',entityId:'skill-1',status:'succeeded',message:'已安装',cancellable:false}}})
   f.click('[data-tab=skills]');f.click('[data-action=market]');await f.settle();f.click('[data-market-entry=new]');f.click('[data-action=install]');await f.settle()
-  expect(f.doc.querySelector('h1')!.textContent).toBe('研究报告');expect(f.doc.querySelector('[data-action=toggle-detail]')).not.toBeNull();f.view.dispose()
+  expect(f.doc.querySelector('.ig-heading h1')!.textContent).toBe('研究报告');expect(f.doc.querySelector('[data-action=toggle-detail]')).not.toBeNull();f.view.dispose()
 })
 it('clears prior account UI and draft credentials immediately on identity change',async()=>{
   let data=snapshot();const f=await fixture(async c=>c.type==='snapshot'?{type:'snapshot',snapshot:data}:{type:'market',entries:[]})
@@ -332,7 +332,7 @@ it('selects and clears all discovered tools without saving until confirmed',asyn
  f.view.dispose();
 })
 it('opens add choices in place and returns directly to the originating list after creating a plugin draft',async()=>{
- const f=await fixture();f.click('[data-tab=mcp]');f.click('[data-action=add]');expect(f.doc.querySelector('h1')!.textContent).toBe('插件');expect(f.doc.querySelectorAll('.ig-add-row')).toHaveLength(0);expect(f.doc.querySelector('[role=menu] [data-add=plugin]')).not.toBeNull();f.click('[data-add=plugin]');expect(f.doc.querySelector('h1')!.textContent).toBe('创建插件');expect(f.doc.querySelector('[name=manifest]')).not.toBeNull();f.click('[data-action=back]');expect(f.doc.querySelector('[data-tab=mcp]')!.getAttribute('aria-selected')).toBe('true');f.view.dispose()
+ const f=await fixture();f.click('[data-tab=mcp]');f.click('[data-action=add]');expect(f.doc.querySelector('h1')!.textContent).toBe('插件');expect(f.doc.querySelectorAll('.ig-add-row')).toHaveLength(0);expect(f.doc.querySelector('[role=menu] [data-add=plugin]')).not.toBeNull();f.click('[data-add=plugin]');expect(f.doc.querySelector('.ig-heading h1')!.textContent).toBe('创建插件');expect(f.doc.querySelector('[name=manifest]')).not.toBeNull();f.click('[data-action=back]');expect(f.doc.querySelector('[data-tab=mcp]')!.getAttribute('aria-selected')).toBe('true');f.view.dispose()
 })
 it('filters real market metadata and keeps installation permissions beside the primary action',async()=>{
  const f=await fixture(async c=>c.type==='snapshot'?{type:'snapshot',snapshot:snapshot()}:c.type==='market'?{type:'market',entries:[{id:'one',kind:'plugin',name:'研究报告',description:'核验资料',publisher:'EWork',version:'1.0',installed:false,available:true,permissions:['读取已授权资料'],category:'research'},{id:'two',kind:'plugin',name:'团队模板',description:'未分类条目',publisher:'团队',version:'1',installed:false,available:true,permissions:[]}]} as IntegrationReply:{type:'operation',operation:{id:'x',status:'succeeded',message:'',cancellable:false}});

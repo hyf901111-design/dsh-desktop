@@ -46,6 +46,21 @@ it.each([
  expect(ctx.llm.stream).toHaveBeenCalledTimes(1)
  expect(seen.every(row=>row.reasoning==='')).toBe(true)
 })
+it('streams only the direct Notes request’s public summary and clears it when its own reply starts',async()=>{
+ const ctx=context(''),seen=[]
+ ctx.llm.stream=async function*(options){
+  const observe=options[Symbol.for('ework.public-model-summary')]
+  yield {type:'reasoning-delta',index:0,text:'仅有原始推理。'}
+  observe('0:0','对照');observe('0:0','日期。')
+  observe('0:1','<think>内部</think>')
+  yield {type:'text-delta',index:1,text:'{"kind":"text","markdown":"更新的正文"}'}
+  yield {type:'finish',reason:{kind:'stop'}}
+ }
+ expect(await generateNoteSuggestion(ctx,input,undefined,value=>seen.push(value))).toEqual({kind:'text',markdown:'更新的正文'})
+ expect(seen.filter(value=>value.publicModelSummary).map(value=>value.publicModelSummary.text)).toEqual(['对照','对照日期。'])
+ expect(seen.at(-1).publicModelSummary).toBeNull()
+ expect(JSON.stringify(seen)).not.toMatch(/原始推理|<think>/u)
+})
 it('keeps private transport and unexpected literal JSON outside live Notes prose',async()=>{
  const {notePublicLead}=await import('../packages/dsh-research-task-runtime/notes-public-lead.js')
  expect(notePublicLead('381 bp',true,true)).toBe('381 bp')

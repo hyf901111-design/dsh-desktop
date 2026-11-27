@@ -187,6 +187,11 @@
     ],
     "extraResources": [
       {
+        "from": "build/app-factory-libraries",
+        "to": "app-factory-libraries",
+        "filter": ["*.br", "*LICENSE.txt"]
+      },
+      {
         "from": "docs/licenses/peekaboo-MIT.txt",
         "to": "third-party/Peekaboo-MIT.txt"
       },

@@ -30,6 +30,20 @@ it('reuses one durable child and registers canvas authority before any turn is a
  expect(f.ctx.subagents.interrupt).not.toHaveBeenCalled()
  for(const set of f.listeners.values())expect(set.size).toBe(0)
 })
+it('binds public provider summaries to the active child and expires the callback at its next step',async()=>{
+ const f=fixture(),signal=new AbortController().signal,seen=[],observe=Symbol.for('ework.public-model-summary')
+ const run=f.executor.execute('task',{...f.request(signal),onPublicSummary:value=>seen.push(value)})
+ await f.ready()
+ const [bind]=f.listeners.get('agent/request-context'),[frame]=f.listeners.get('session/event')
+ expect((await bind({agent:{id:'other'},turn:1,step:1},async()=>({})))[observe]).toBeUndefined()
+ const first=await bind({agent:f.agent,turn:1,step:1},async()=>({}))
+ first[observe]('0:0','正在核对');first[observe]('0:0','画布。')
+ frame(f.agent,{type:'step/end',data:{turn:1,step:1}});first[observe]('0:0','过期')
+ const second=await bind({agent:f.agent,turn:1,step:2},async()=>({}))
+ second[observe]('0:1','检查日期。');f.finish();await run
+ second[observe]('0:1','过期')
+ expect(seen).toEqual([{turn:1,step:1,part:'0:0',text:'正在核对'},{turn:1,step:1,part:'0:0',text:'正在核对画布。'},null,{turn:1,step:2,part:'0:1',text:'检查日期。'},null])
+})
 it('cancels a round without creating another child, rejects late writes and resumes its context',async()=>{
  const f=fixture(),controller=new AbortController(),req=f.request(controller.signal)
  const run=f.executor.execute('task',req);await f.ready();controller.abort()

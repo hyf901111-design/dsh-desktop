@@ -40,7 +40,7 @@ function deliveryFileType(path) {
 
 function DeliveryFileCard({path,sessionId,sessionTitle,openFile,openSystemFile,canOpenSystem,localFiles,collect}) {
  const jsx=react_jsx_runtime.jsx,jsxs=react_jsx_runtime.jsxs
- const en=document.documentElement.dataset.odysseyLocale==='en',name=path.split(/[\\/]/).pop(),type=deliveryFileType(path)
+ const en=document.documentElement.dataset.odysseyLocale==='en',name=workspaceAttachmentName(path)??path.split(/[\\/]/).pop(),type=deliveryFileType(path)
  const [menu,setMenu]=react.useState(null),[notice,setNotice]=react.useState(null),[available,setAvailable]=react.useState(undefined),[busy,setBusy]=react.useState(false)
  const [collection,setCollection]=react.useState(null)
  const card=react.useRef(null),options=react.useRef(null),menuRef=react.useRef(null),alive=react.useRef(true),latest=react.useRef(null)
@@ -145,7 +145,7 @@ function ProducedFiles({matched:paths,sessionId,getSessionTitle,openFile,openSys
  const sessionTitle=sessionId?getSessionTitle?.(sessionId):undefined
  const [expanded,setExpanded]=react.useState(false)
  const explicit=new Set(deliveryPathsFromFinalText(text,cwd)),main=[],auxiliary=[]
- for(const path of paths)(explicit.has(path)||/\.(?:pdf|pptx?|odp|key|docx?|odt|pages|rtf|xlsx?|csv|tsv|ods|numbers|html?|md|markdown|txt|zip|7z|png|jpe?g|webp|svg|gif|mp[34]|wav|mov)$/i.test(path)?main:auxiliary).push(path)
+ for(const path of paths)(explicit.has(path)||workspaceAttachmentName(path)||/\.(?:pdf|pptx?|odp|key|docx?|odt|pages|rtf|xlsx?|csv|tsv|ods|numbers|html?|md|markdown|txt|zip|7z|png|jpe?g|webp|svg|gif|mp[34]|wav|mov)$/i.test(path)?main:auxiliary).push(path)
  // Keep basename aliases intact during matching. Once a card is chosen, local
  // file actions use its session's working directory, including for old replies.
  const cards=(list,collect=false)=>list.map(path=>jsx(DeliveryFileCard,{path:isLoopback===true?(deliveryLocalPath(path,cwd,false,true)??path):path,sessionId,sessionTitle,openFile,openSystemFile,canOpenSystem:isLoopback&&hostCanOpen,localFiles:isLoopback===true,collect},path))
@@ -164,8 +164,10 @@ function patchHomeGuideDeliveryAccumulator(source){
  const oldAdditions='const additions = [...producedPaths(context.state.calls.get(callId) ?? null),...verifiedResearchDeliveryPaths(match.event.data.message)].map((path) => ({'
  const previousAdditions='const completedCall = context.state.calls.get(callId);\n\t\t\t\tconst demoPublisher = completedCall?.name === "home_presentation_publish" || completedCall?.name === "home_report_publish";\n\t\t\t\tconst additions = (demoPublisher ? homeGuideDeliveryPaths(match.event.data.message,completedCall.name) : [...producedPaths(completedCall?.view ?? null),...verifiedResearchDeliveryPaths(match.event.data.message)]).map((path) => ({'
  const legacyAdditions=previousAdditions.replace('...verifiedResearchDeliveryPaths(match.event.data.message)]','...verifiedResearchDeliveryPaths(match.event.data.message),...(presentationDelivery(match.event.data.message,completedCall?.name,context.state.turn)?.paths??[])]')
- const newAdditions=legacyAdditions.replace('const demoPublisher', 'const publication = presentationDelivery(match.event.data.message,completedCall?.name,context.state.turn);\n\t\t\t\tconst demoPublisher').replace('...(presentationDelivery(match.event.data.message,completedCall?.name,context.state.turn)?.paths??[])','...(publication?.paths??[])')+'...(publication?.complete && publication.paths.includes(path) && {terminalPresentation:true}),'
+ const previousNewAdditions=legacyAdditions.replace('const demoPublisher', 'const publication = presentationDelivery(match.event.data.message,completedCall?.name,context.state.turn);\n\t\t\t\tconst demoPublisher').replace('...(presentationDelivery(match.event.data.message,completedCall?.name,context.state.turn)?.paths??[])','...(publication?.paths??[])')+'...(publication?.complete && publication.paths.includes(path) && {terminalPresentation:true}),'
+ const newAdditions=previousNewAdditions.replace('const publication = presentationDelivery(', 'const publication = verifiedFileDelivery(')
  if(source.includes(marker)){
+  if(source.includes(previousNewAdditions))source=exact(source,previousNewAdditions,newAdditions)
   if(source.includes(previousAdditions))source=exact(source,previousAdditions,newAdditions)
   if(source.includes(legacyAdditions))source=exact(source,legacyAdditions,newAdditions)
   if(source.split(marker).length!==2||source.split(after).length!==2||source.split(newAdditions).length!==2)throw Error('Home guide delivery accumulator anchor drifted')
@@ -179,15 +181,19 @@ function patchPresentationCodeDelivery(source){
  const marker='/* ework:presentation-code-delivery:v1 */'
  const match='if (event.type === "tool/result" && (0, _deepseek_ai_dsh_client_runtime_client.isAppendSurfaceEvent)(event)) return {'
  const update='if (match.event.type !== "tool/result") return context.state;'
- const matchCode=marker+'\n                if(event.type==="tool/code-dispatch"){const publication=presentationCodeDelivery(event);if(publication)return{id:publication.turnId,role:"update"};}\n                '+match
+ const previousMatch=marker+'\n                if(event.type==="tool/code-dispatch"){const publication=presentationCodeDelivery(event);if(publication)return{id:publication.turnId,role:"update"};}\n                '+match
+ const matchCode=previousMatch.replace('presentationCodeDelivery(', 'verifiedCodeFileDelivery(')
  const legacyUpdate='if(match.event.type==="tool/code-dispatch"){const publication=presentationCodeDelivery(match.event),root=context.state.calls.get(match.event.data.rootCallId);if(!publication||publication.turnId!==String(context.state.turn)||root?.name!=="run_code")return context.state;return{...context.state,produced:[...context.state.produced,...publication.paths.map(path=>({seq:match.event.seq,path}))]};}\n                '+update
- const updateCode=legacyUpdate.replace('{seq:match.event.seq,path}', '{seq:match.event.seq,path,...(publication.complete && {terminalPresentation:true})}')
+ const previousUpdate=legacyUpdate.replace('{seq:match.event.seq,path}', '{seq:match.event.seq,path,...(publication.complete && {terminalPresentation:true})}')
+ const updateCode=previousUpdate.replace('presentationCodeDelivery(', 'verifiedCodeFileDelivery(')
  // A terminal file result follows the final assistant message. It still belongs
  // to this closed turn. Ordinary mutations retain the assistant sequence cutoff.
  const cutoff='produced.seq > seq || seen.has(produced.path)'
  const terminalCutoff='(produced.seq > seq && !produced.terminalPresentation) || seen.has(produced.path)'
  if(!source.includes(terminalCutoff))source=exact(source,cutoff,terminalCutoff)
  if(source.includes(marker)){
+  if(source.includes(previousMatch))source=exact(source,previousMatch,matchCode)
+  if(source.includes(previousUpdate))source=exact(source,previousUpdate,updateCode)
   if(source.includes(legacyUpdate))source=exact(source,legacyUpdate,updateCode)
   if(source.split(marker).length!==2||source.split(matchCode).length!==2||source.split(updateCode).length!==2)throw Error('Presentation delivery code accumulator anchor drifted')
   return source

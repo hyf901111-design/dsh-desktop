@@ -18,6 +18,7 @@ import { harnessRpc } from '../scheduled/task-runner'
 import { parseResearchContainerSpec } from '../../../packages/dsh-research-task-runtime/artifact-validator.js'
 import { renderCartesianChart } from '../../../packages/dsh-research-task-runtime/cartesian-chart-artifact.js'
 import { renderMarketArtifact } from '../../../packages/dsh-research-task-runtime/market-artifact.js'
+import type {NoteWorkspaceAttachment} from '../../shared/workspace-notes'
 import { readNoteGenerationStream } from './stream'
 import { saveNoteExport } from './export'
 import { captureNoteComponentSnapshots } from './component-snapshot'
@@ -236,7 +237,9 @@ export function installNotesService(options: {
         active.set(input.requestId, controller)
         generations.set(input.requestId,{owner,sessionId:session,cardLocal})
         try {
-          const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(input.capabilityContext?600000:input.mode==='component'?245000:125000)])
+          const sidebar=input.entryPoint!=='inline'&&input.mode!=='component'
+          const timeoutMs=input.capabilityContext||sidebar?600000:input.mode==='component'?245000:125000
+          const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(timeoutMs)])
           const context=await prepareNoteReferences(input.context,{sessionId:session,owner,files:options.files,captureSources:options.captureSources,signal,current:()=>options.owner()===owner&&options.canRead(session)})
           const binding=input.capabilityContext
           const clientContext:ClientCapabilityContext|undefined=!cardLocal&&input.mode!=='component'&&binding&&typeof binding.documentId==='string'&&binding.documentId.length<=128&&Array.isArray(binding.selectedBlockIds)&&binding.selectedBlockIds.length<=1000&&binding.selectedBlockIds.every((id:any)=>typeof id==='string'&&id.length<=256)&&(binding.selectedParagraphIds===undefined||Array.isArray(binding.selectedParagraphIds)&&binding.selectedParagraphIds.length<=1000&&binding.selectedParagraphIds.every((id:any)=>typeof id==='string'&&id.length>0&&id.length<=256))&&(binding.selectedNativeBlockIds===undefined||Array.isArray(binding.selectedNativeBlockIds)&&binding.selectedNativeBlockIds.length<=1000&&binding.selectedNativeBlockIds.every((id:any)=>typeof id==='string'&&id.length>0&&id.length<=256))?{owner,sessionId:session,documentId:binding.documentId,mode:'notes',editable:options.canWrite?.(session)??true,selectedBlockIds:binding.selectedBlockIds,selectedParagraphIds:binding.selectedParagraphIds??[],selectedNativeBlockIds:[...(binding.selectedNativeBlockIds??[])]}:undefined
@@ -261,11 +264,13 @@ export function installNotesService(options: {
             if(snapshot.status!=='succeeded')throw Error(snapshot.message||'当前笔记快照暂不可用，原文已保留。')
             if(snapshot.status==='succeeded'&&snapshot.data&&JSON.stringify(snapshot.data).length<=500000)documentSnapshot={...snapshot.data as Record<string,unknown>,documentId:clientContext.documentId,scope}
           }
+          let workspaceAttachments:NoteWorkspaceAttachment[]=[]
           const generateResult=async(clientReceipts:CapabilityReceipt[],textOnly=false)=>{
-            const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', origin: url.origin }, signal, body: JSON.stringify({ sessionId: session, requestId:input.requestId,title: input.title, markdown: input.markdown, selection: input.selection, context,prompt: input.prompt, images: input.images, mode: input.mode,...input.entryPoint==='inline'?{insertionAnchor:input.insertionAnchor}:{},...cardLocal&&typeof input.sourceInstruction==='string'&&input.sourceInstruction.length<=8000?{sourceInstruction:input.sourceInstruction}:{},...input.entryPoint===undefined?{}:{entryPoint:input.entryPoint},...input.targetBlockId===undefined?{}:{targetBlockId:input.targetBlockId},...clientContext?{clientCapabilities:textOnly?[]:registry.catalog(clientContext),clientContext,clientReceipts,...documentSnapshot?{documentSnapshot}:{}}:{},...textOnly?{completionMode:'text-only'}:{},stream:true }) })
+            const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', origin: url.origin }, signal, body: JSON.stringify({ sessionId: session, requestId:input.requestId,workspaceAttachmentWritable:options.canWrite?.(session)!==false,title: input.title, markdown: input.markdown, selection: input.selection, context,prompt: input.prompt, images: input.images, mode: input.mode,...input.entryPoint==='inline'?{insertionAnchor:input.insertionAnchor}:{},...cardLocal&&typeof input.sourceInstruction==='string'&&input.sourceInstruction.length<=8000?{sourceInstruction:input.sourceInstruction}:{},...input.entryPoint===undefined?{}:{entryPoint:input.entryPoint},...input.targetBlockId===undefined?{}:{targetBlockId:input.targetBlockId},...clientContext?{clientCapabilities:textOnly?[]:registry.catalog(clientContext),clientContext,clientReceipts,...documentSnapshot?{documentSnapshot}:{}}:{},...textOnly?{completionMode:'text-only'}:{},stream:true }) })
             if (!response.ok) {const result=await response.json();throw Error(result.error || '笔记生成失败，请重试。')}
             return readNoteGenerationStream(response,progress=>{
-              if(options.owner()!==owner||!options.canRead(session)){controller.abort();return}
+              if(!current()){controller.abort();return}
+              if(progress.workspaceAttachments)workspaceAttachments=progress.workspaceAttachments
               ;(_event.sender as {send(channel:string,value:unknown):void}).send('notes:progress',{sessionId:session,requestId:input.requestId,owner,...progress})
             })
           }
@@ -281,6 +286,7 @@ export function installNotesService(options: {
               ;(_event.sender as {send(channel:string,value:unknown):void}).send('notes:progress',{sessionId:session,requestId:input.requestId,owner,capabilityProgress})
             }
           },generate:generateResult})
+          if(workspaceAttachments.length)result={...result,workspaceAttachments}
           if(result.kind==='image'){
             const files=options.files
             const writable=()=>current()&&!!clientContext?.editable&&options.canWrite?.(session)!==false&&documentAdapter.identity(session)===clientContext.documentId
@@ -298,8 +304,8 @@ export function installNotesService(options: {
             }catch(error){for(const node of nodes)files.revoke(owner,session,node.id);throw error}
           }
           const retainResult=async()=>{
+            if(workspaceAttachments.length||receipts.length)capabilityResults.set(cacheKey,{fingerprint,result})
             if(receipts.length){
-              capabilityResults.set(cacheKey,{fingerprint,result})
               if(options.owner()===owner&&options.canRead(session)){
                 const receiptUrl=new URL('/sherlock/notes/session',base)
                 const recorded=await fetch(receiptUrl,{method:'POST',headers:{'content-type':'application/json',origin:receiptUrl.origin},signal:AbortSignal.timeout(10000),body:JSON.stringify({sessionId:session,action:'conversation-capabilities',requestId:input.requestId,...result?.kind==='conversation'&&result.requiresReply===true?{remainingReply:{markdown:result.markdown,...result.notice==='read-only-incomplete'?{notice:result.notice}:{}}}:{},receipts})}).catch(()=>undefined)

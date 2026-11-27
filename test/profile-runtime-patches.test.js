@@ -6,6 +6,7 @@ import {createRequire} from 'node:module'
 // Exercise the actual Node installer bytes; Vitest rewrites Function.toString().
 const {syncProfileRuntimePatches,verifyProfileRuntimePatches}=createRequire(import.meta.url)('../scripts/lib/profile-runtime-patches.mjs')
 const {patchOpenAIResponsesToolOptionals}=createRequire(import.meta.url)('../scripts/lib/openai-responses-tool-optionals.mjs')
+const {patchResponsesSummaryContext}=createRequire(import.meta.url)('../scripts/lib/conversation-provider-summary.mjs')
 it('ships patched runtime into the independent plugin profile and verifies parity',async()=>{
  const root=await mkdtemp(path.join(os.tmpdir(),'profile-patches-'))
  try{
@@ -50,9 +51,14 @@ it('ships patched runtime into the independent plugin profile and verifies parit
   }
   await expect(verifyProfileRuntimePatches(process.cwd(),path.join(root,'node_modules'))).rejects.toThrow()
   const digest=await syncProfileRuntimePatches(process.cwd(),root)
-  const expectedProvider=patchOpenAIResponsesToolOptionals(await readFile(`node_modules/${piName}/${piEntry}`,'utf8'))
+  const expectedProvider=patchResponsesSummaryContext(patchOpenAIResponsesToolOptionals(await readFile(`node_modules/${piName}/${piEntry}`,'utf8')))
   for(const target of piTargets)expect(await readFile(path.join(target,piEntry),'utf8')).toBe(expectedProvider)
   for(const target of piTargets)expect(await readFile(path.join(target,'dist/api/openai-completions.js'),'utf8')).toContain('sherlock:hosted-chat-completion-tail:v1')
+  for(const target of piTargets){
+   expect(await readFile(path.join(target,'dist/api/openai-completions.js'),'utf8')).toContain('ework:completion-public-summary:v1')
+   expect(await readFile(path.join(target,'dist/api/openai-responses-shared.js'),'utf8')).toContain('ework:responses-public-summary:v1')
+  }
+  for(const target of adapterTargets)expect(await readFile(path.join(target,adapterEntry),'utf8')).toContain('ework:adapter-public-summary:v1')
   for(const target of adapterTargets)expect(await readFile(path.join(target,adapterEntry),'utf8')).toContain('SHERLOCK_GLM_53_REASONING_V2')
   for(const target of adapterTargets)expect(await readFile(path.join(target,adapterEntry),'utf8')).toContain('sherlock:pi-output-budget:v1')
   expect(await readFile(path.join(root,'node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js'),'utf8')).toContain('sherlock:deepseek-output-budget:v1')

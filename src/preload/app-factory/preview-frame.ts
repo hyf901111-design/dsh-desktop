@@ -1,7 +1,9 @@
+import type {createPreviewLibraries} from './preview-library'
 import type {installPreviewMarkInspection} from './preview-mark-frame'
 
 export type FactoryTheme = 'light' | 'dark'
 
+export type FactoryPreviewDiagnostic = {kind:'policy'|'script'|'promise'|'resource';message:string}
 // Runs before authored scripts in the opaque document, including after the app reloads itself.
 export function installPreviewTheme(initial: FactoryTheme) {
   const root = document.documentElement
@@ -53,11 +55,30 @@ export function installPreviewTheme(initial: FactoryTheme) {
 
 // This function is serialized into the opaque frame. Only the parent can request
 // an observation or activate an existing control. The frame has no host API.
-export function installPreviewControls(nonce: string, installMarks?:typeof installPreviewMarkInspection) {
+export function installPreviewControls(nonce: string, installMarks?:typeof installPreviewMarkInspection, libraries?:typeof createPreviewLibraries) {
   // Pointer events stay inside the sandbox. Some canvas controls also keep the
   // parent focused. Remove the bootstrap before app markup can read its nonce.
   document.currentScript?.remove()
   const post = parent.postMessage.bind(parent)
+  const read=(id:string,modelOnly:boolean):Promise<{bytes:ArrayBuffer;mimeType:string;name?:string}>=>new Promise((resolve,reject)=>{
+    const valid=modelOnly?/^glb-[a-f0-9]{64}$/:/^(?:asset|glb)-[a-f0-9]{64}$/
+    if(typeof id!=='string'||!valid.test(id)){reject(Error('无效的项目素材。'));return}
+    const {port1,port2}=new MessageChannel()
+    const timeout=setTimeout(()=>{port1.close();reject(Error('项目素材读取超时。'))},30000)
+    port1.onmessage=event=>{
+      clearTimeout(timeout)
+      port1.close()
+      if(event.data?.bytes instanceof ArrayBuffer)resolve(event.data)
+      else reject(Error(typeof event.data?.error==='string'?event.data.error:'项目素材无法读取。'))
+    }
+    post({channel:'odyssey:app-asset-read',nonce,id},'*',[port2])
+  })
+  const readModel=async(id:string)=>(await read(id,true)).bytes
+  const readAsset=async(id:string)=>{
+    const {bytes,mimeType,name}=await read(id,false)
+    return name ? new File([bytes],name,{type:mimeType}) : new Blob([bytes],{type:mimeType})
+  }
+  Object.defineProperty(window,'odysseyApp',{value:Object.freeze({assets:Object.freeze({readAsset,readModel}),...(libraries&&{libraries:libraries(post,()=>nonce)})})})
   if(!nonce) {
     // A bundle may fetch its own HTML. Bind the private pointer channel in memory,
     // before authored listeners run, without embedding its token in a readable resource.
@@ -110,6 +131,38 @@ export function installPreviewControls(nonce: string, installMarks?:typeof insta
   },true)
   const refs = new WeakMap<Element, string>()
   let serial = 0
+  const diagnostics:FactoryPreviewDiagnostic[]=[]
+  function resourceLabel(value:string) {
+    if(!value || /^(inline|eval|wasm-eval)$/u.test(value))return value
+    try{
+      const url=new URL(value,location.href)
+      if(!['http:','https:'].includes(url.protocol))return url.protocol
+      return url.origin+url.pathname
+    }catch{return ''}
+  }
+  function report(kind:FactoryPreviewDiagnostic['kind'],detail:string) {
+    const message=detail.slice(0,2048).replace(/(?:https?:\/\/|blob:|data:)[^\s<>"']+/giu,resourceLabel).replace(/\s+/gu,' ').trim().slice(0,240)
+    if(!message || diagnostics.some(issue=>issue.kind===kind && issue.message===message))return
+    if(diagnostics.length===8)diagnostics.shift()
+    diagnostics.push({kind,message})
+  }
+  window.addEventListener('securitypolicyviolation',event=>{
+    if(event.isTrusted && event.disposition==='enforce')report('policy',event.effectiveDirective+' · '+resourceLabel(event.blockedURI))
+  })
+  window.addEventListener('error',(event:Event)=>{
+    if(!event.isTrusted)return
+    if(event instanceof ErrorEvent){report('script',event.message);return}
+    const el=event.target
+    if(el instanceof HTMLScriptElement || el instanceof HTMLImageElement || el instanceof HTMLMediaElement || el instanceof HTMLLinkElement){
+      const url=el instanceof HTMLLinkElement?el.href:el.src
+      report('resource',el.localName+' · '+resourceLabel(url))
+    }
+  },true)
+  window.addEventListener('unhandledrejection',event=>{
+    if(!event.isTrusted)return
+    const reason=event.reason
+    report('promise',reason instanceof Error?reason.message:typeof reason==='string'?reason:'未处理的异步错误')
+  })
   const visible = () => [...document.querySelectorAll<HTMLElement>('button, input, textarea, select, [role=button], [contenteditable=true], a[href]')]
     .filter(el => el.getClientRects().length && !el.matches(':disabled, [aria-disabled=true], input[type=hidden], input[type=password], input[type=file]') && el.checkVisibility({checkVisibilityCSS:true})).slice(0, 100)
   function ref(el: HTMLElement) {
@@ -124,7 +177,7 @@ export function installPreviewControls(nonce: string, installMarks?:typeof insta
       ...('value' in el ? {value:String(el.value).slice(0, 400)} : {}),
       ...(el instanceof HTMLInputElement && ['radio','checkbox'].includes(el.type) ? {checked:el.checked} : {}),
       ...(el instanceof HTMLSelectElement ? {options:[...el.options].filter(o=>!o.disabled).slice(0,40).map(o=>({value:o.value.slice(0,120),label:o.label.slice(0,120)}))} : {})
-    })) }
+    })),...(diagnostics.length?{diagnostics}: {}) }
   }
   window.addEventListener('message', event => {
     const data = event.data

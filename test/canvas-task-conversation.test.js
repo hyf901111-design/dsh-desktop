@@ -66,6 +66,12 @@ it('keeps every task report with its initiating message across new replies and o
  expect(mergeCanvasTaskFlow([{kind:'node',key:'u0'},...flow],nodes,tasks).map(e=>e.key)).toEqual(['u0','canvas-task:unloaded','u1','a1','canvas-task:first','u2','a2','canvas-task:second'])
 })
 
+it('uses only the running local child’s public summary for the canvas owner',async()=>{
+ const {canvasTaskModelTicker}=await import('../scripts/lib/canvas-use-client.mjs')
+ const task={id:'c',state:'running',reason:'正在执行一轮',publicModelSummary:{turn:3,step:2,part:'0:0',text:'对照所选区域。'}}
+ expect(canvasTaskModelTicker(task)).toEqual({detail:'对照所选区域。',streamKey:'c:3:2:0:0'})
+ for(const override of [{remote:true},{state:'waiting'},{reason:'对照所选区域。'},{publicModelSummary:null},{publicModelSummary:{...task.publicModelSummary,redacted:true}}])expect(canvasTaskModelTicker({...task,...override})).toBeUndefined()
+})
 it('keeps shared task creation time while stripping nonpublic fields',async()=>{
  const {cleanActivity}=await import('../packages/dsh-research-collaboration/activity.js')
  const value=cleanActivity({kind:'canvas',id:'t',sequence:1,state:'waiting',createdAt:123,goal:'private',history:[{reason:'private'}]})

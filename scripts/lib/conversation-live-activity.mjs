@@ -1,9 +1,9 @@
 import {conversationToolOperation,conversationModelActivity,ConversationPreparingNotice} from './conversation-turn-receipt.mjs'
 import {createHash} from 'node:crypto'
 import {stripConversationResponseHistory} from './conversation-response-history.mjs'
-import {activityTickerCss,conversationActivityExcerpt,conversationActivityDetail,ConversationActivityTicker,ConversationOwnerActivityText} from './conversation-activity-ticker.mjs'
+import {activityTickerCss,ConversationActivityTicker,ConversationOwnerActivityText} from './conversation-activity-ticker.mjs'
 import {conversationPublicReplies,ConversationActivityDetails,conversationActivityRecords,conversationToolFailureLabel,statusPresentationCss,transformStatusPresentation,transformWorkbenchConversationPresentation} from './conversation-status-presentation.mjs'
-const START='/* ework:conversation-live-activity:v14 */',V13='/* ework:conversation-live-activity:v13 */',V12='/* ework:conversation-live-activity:v12 */',V11='/* ework:conversation-live-activity:v11 */',V10='/* ework:conversation-live-activity:v10 */',V9='/* ework:conversation-live-activity:v9 */',V8='/* ework:conversation-live-activity:v8 */',V7='/* ework:conversation-live-activity:v7 */',V6='/* ework:conversation-live-activity:v6 */',V5='/* ework:conversation-live-activity:v5 */',V4='/* ework:conversation-live-activity:v4 */',V3='/* ework:conversation-live-activity:v3 */',PREVIOUS='/* ework:conversation-live-activity:v2 */',LEGACY='/* ework:conversation-live-activity:v1 */',END='/* ework:conversation-live-activity:end */'
+const START='/* ework:conversation-live-activity:v15 */',V14='/* ework:conversation-live-activity:v14 */',V13='/* ework:conversation-live-activity:v13 */',V12='/* ework:conversation-live-activity:v12 */',V11='/* ework:conversation-live-activity:v11 */',V10='/* ework:conversation-live-activity:v10 */',V9='/* ework:conversation-live-activity:v9 */',V8='/* ework:conversation-live-activity:v8 */',V7='/* ework:conversation-live-activity:v7 */',V6='/* ework:conversation-live-activity:v6 */',V5='/* ework:conversation-live-activity:v5 */',V4='/* ework:conversation-live-activity:v4 */',V3='/* ework:conversation-live-activity:v3 */',PREVIOUS='/* ework:conversation-live-activity:v2 */',LEGACY='/* ework:conversation-live-activity:v1 */',END='/* ework:conversation-live-activity:end */'
 
 /** Read the current run only. Completed tools and private reasoning are never
  * republished as a new action, and a queued message does not start a new run. */
@@ -73,21 +73,66 @@ export function conversationLiveActivity({running,runningTurn,timeline,order=[],
  return null
 }
 
+function appendConversationSummary(state,event) {
+ const {part,delta}=event.data
+ if(typeof delta!=='string' || !delta || typeof part!=='string' || !/^\d{1,8}:\d{1,8}$/u.test(part))return state
+ const previous=state.publicModelSummary
+ return {...state,publicModelSummary:{part,text:((previous?.part===part?previous.text:'')+delta).slice(-1600)}}
+}
+
+// Only the current model step can own ticker text. Native text blocks are
+// public replies. A generic reasoning block also represents private thinking
+// and redacted replay, so it cannot itself grant display permission.
+export function conversationModelTicker({running,runningTurn,timeline,order=[],nodeStore,flow=[],owner}) {
+ if(owner?.canvasTask?.id)return typeof canvasTaskModelTicker==='function'?canvasTaskModelTicker(owner.canvasTask):undefined
+ if(!running || !Number.isSafeInteger(runningTurn))return
+ const turn=timeline?.turns?.get(runningTurn),step=turn?.steps?.at(-1)
+ if(!turn || turn.end || turn.status==='closed' || !Number.isSafeInteger(step?.step) || step.end || step.status==='closed')return
+ if(owner && !owner.nodeKeys?.some(key=>{
+  const node=nodeStore?.get(key)
+  return (node?.location?.turn?.turn??node?.data?.turn)===runningTurn && (node?.location?.step?.step??node?.data?.step)===step.step
+ }))return
+ const owns=node=>node?.kind==='assistant-step' && (node.location?.turn?.turn??node.data?.turn)===runningTurn && (node.location?.step?.step??node.data?.step)===step.step
+ const data=step.data?.get('assistant-step')??order.map(key=>nodeStore?.get(key)).findLast(owns)?.data
+ const visible=value=>value && !value.hidden && !value.redacted && !value.internal && (value.visibility==null||value.visibility==='public')
+ if(!visible(data) || data.finalNode || !['running','streaming','open'].includes(data.status) ||
+    data.turn!==undefined&&data.turn!==runningTurn || data.step!==undefined&&data.step!==step.step)return
+ const blocks=data.blocks??[],index=blocks.findLastIndex(block=>block && (block.kind==='tool-call' || typeof block.text==='string' && block.text.trim()))
+ const block=blocks[index]
+ const summary=data.publicModelSummary
+ const hasSummary=visible(summary) && typeof summary.text==='string' && typeof summary.part==='string' && /^\d{1,8}:\d{1,8}$/u.test(summary.part)
+ const prose=hasSummary ? summary.text : block?.kind==='text' && visible(block) ? block.text : ''
+ const raw=prose.trim()
+ if(!raw || /^(?:[<{[␞]|```)|<(?:think|reasoning|browser-source|knowledge-reference|odyssey-[\w-]+)\b/iu.test(raw))return
+ const publicText=raw.replace(/\s+/gu,' ')
+ const onScreen=flow.some(entry=>{
+  const node=entry.kind==='node' && nodeStore?.get(entry.key)
+  if(!owns(node))return false
+  const body=(node.data?.blocks??[]).filter(part=>part.kind==='text' && typeof part.text==='string').map(part=>part.text).join('').replace(/\s+/gu,' ')
+  return body.includes(publicText)
+ })
+ if(onScreen)return
+ return {detail:publicText.slice(-1200),streamKey:runningTurn+':'+step.step+':'+(hasSummary?'summary:'+summary.part:'text:'+index)}
+}
+
 function ConversationLiveActivity(props) {
- if(props.flow?.some(entry=>entry.kind==='execution'&&entry.running&&(entry.noteTask||entry.canvasTask)))return null
+ if(props.flow?.some(entry=>entry.kind==='execution'&&entry.running&&(entry.noteTask||entry.canvasTask) ||
+  entry.kind==='note-conversation'&&['preparing','generating'].includes(entry.row?.phase) ||
+  entry.kind==='canvas-task'&&entry.showExecution!==false&&['running','waiting'].includes(entry.task?.state)))return null
  const english=document.documentElement.dataset.odysseyLocale==='en'||document.documentElement.lang?.startsWith('en')
  const state=conversationLiveActivity({...props,english,labelForNode:executionActivityLabel,statusForNodes:executionStatusForNodes})
  if(!state)return null
- if(state.kind==='reply'&&props.flow?.some(entry=>{
+ const ticker=['model-wait','thinking','reply'].includes(state.kind)?conversationModelTicker(props):undefined
+ if(state.kind==='reply'&&!ticker&&props.flow?.some(entry=>{
   const node=entry.kind==='node'&&props.nodeStore.get(entry.key)
   return node?.kind==='assistant-step'&&conversationNodeTurn(node)===props.runningTurn&&
    ['running','streaming','open'].includes(node.data?.status)&&assistantStepText(node)
  }))return null
  if(state.kind==='waiting')return react.createElement('div',{'data-conversation-live-activity':'waiting',role:'status'},state.label)
- return react.createElement(ConversationActivityTicker,{kind:state.kind,prefix:english?'Working…':'处理中…',detail:conversationActivityDetail(state,props,english)})
+ return react.createElement(ConversationActivityTicker,{kind:state.kind,prefix:english?'Working…':'处理中…',...ticker})
 }
 const CSS=statusPresentationCss+activityTickerCss+'[data-chat-preparing-send]{font-size:13px;color:var(--dsw-alias-label-secondary,#626870);line-height:20px;padding-inline:4px}'
-const definition=()=>START+'\n'+[conversationToolOperation,conversationModelActivity,ConversationPreparingNotice,conversationActivityExcerpt,conversationActivityDetail,ConversationActivityTicker,ConversationOwnerActivityText,conversationLiveActivity,ConversationLiveActivity,conversationPublicReplies,ConversationActivityDetails,conversationActivityRecords,conversationToolFailureLabel].map(fn=>fn.toString()).join('\n')+'\nif(typeof document!=="undefined"){let style=document.getElementById("ework-live-activity-style");if(!style){style=document.createElement("style");style.id="ework-live-activity-style";document.head.appendChild(style)}style.textContent='+JSON.stringify(CSS)+';}\n'+END+'\n'
+const definition=()=>START+'\n'+[conversationToolOperation,conversationModelActivity,ConversationPreparingNotice,appendConversationSummary,conversationModelTicker,ConversationActivityTicker,ConversationOwnerActivityText,conversationLiveActivity,ConversationLiveActivity,conversationPublicReplies,ConversationActivityDetails,conversationActivityRecords,conversationToolFailureLabel].map(fn=>fn.toString()).join('\n')+'\nif(typeof document!=="undefined"){let style=document.getElementById("ework-live-activity-style");if(!style){style=document.createElement("style");style.id="ework-live-activity-style";document.head.appendChild(style)}style.textContent='+JSON.stringify(CSS)+';}\n'+END+'\n'
 const CHAT_END='\n\t\t\t\t\t\t]\n\t\t\t\t\t}), (0, react_jsx_runtime.jsx)(OdysseyReadingStatus,'
 const CHAT_NEXT=',react.createElement(ConversationLiveActivity,{running,runningTurn:runningTurnNumber,order,nodeStore,flow:nativeSubmittedFlow,noteRows,canvasTasks,openState,t})'+CHAT_END
 const SHARED_END="!ongoing&&continuations.length>0&&!tails.length&&react.createElement(MessageIconActions,{text:continuations.at(-1).reason??'',t}))"
@@ -96,9 +141,10 @@ const SHARED_NEXT=SHARED_LEGACY.replace('nodeStore,canvasTasks','nodeStore,flow:
 function scope(source,anchor,from,to){const a=source.indexOf(anchor),b=source.indexOf('\n\t\t//#endregion',a);if(a<0||b<a)throw Error('Live activity scope missing: '+anchor);const part=source.slice(a,b);if(part.split(from).length!==2)throw Error('Live activity anchor drifted: '+anchor);return source.slice(0,a)+part.replace(from,to)+source.slice(b)}
 // The same stage is rendered either inside the existing execution row or in the
 // compact footer while no execution row exists. Its clock never creates a message.
-function ownerActivityBinding(source,inverse){
+function ownerActivityBinding(source,inverse,legacy=false){
  const target='(0, react_jsx_runtime.jsx)("span", {\n\t\t\t\t\t\tclassName: ChatView_module_css_default.executionText,'
- const owner=target.replace('"span"','entry.running && (entry.noteTask || entry.canvasTask) ? ConversationOwnerActivityText : "span"')
+ const owner=target.replace('"span"','entry.running && (entry.noteTask || entry.canvasTask) ? ConversationOwnerActivityText : "span"') +
+  (legacy?'':'\n                        ...(entry.running && (entry.noteTask || entry.canvasTask) ? ticker : undefined),')
  return scope(source,'function ExecutionStatusGroup(',inverse?owner:target,inverse?target:owner)
 }
 function receiptBindings(source,inverse,legacyTiming=false){
@@ -124,19 +170,43 @@ function receiptBindings(source,inverse,legacyTiming=false){
  }
  return source
 }
+export function tickerBindings(source,inverse){
+ const pairs=[
+  ['function ExecutionStatusGroup({ entry, activityNodes, startTime, endTime, seatProps, t, planningRequest, sessionId, responseTiming, liveActivity })',
+   'function ExecutionStatusGroup({ entry, activityNodes, startTime, endTime, seatProps, t, planningRequest, sessionId, responseTiming, liveActivity, ticker })'],
+  ['liveActivity:entry.running&&!entry.noteTask&&!entry.canvasTask?', 'ticker:entry.running&&(entry.noteTask||entry.canvasTask)?conversationModelTicker({running,runningTurn:runningTurnNumber,timeline,order,nodeStore,flow:nativeSubmittedFlow,owner:entry}):undefined,liveActivity:entry.running&&!entry.noteTask&&!entry.canvasTask?'],
+  ['liveActivity:entry.running&&!entry.canvasTask?', 'ticker:entry.running&&entry.canvasTask?conversationModelTicker({running,runningTurn,timeline,order:slice.keys,nodeStore,flow:body,owner:entry}):undefined,liveActivity:entry.running&&!entry.canvasTask?']
+ ]
+ const inside=[
+  ['const assistantDefinition = {','if (event.type === "assistant/chunk" || event.type === "assistant/message"', 'if (event.type === "ework/model-summary" || event.type === "assistant/chunk" || event.type === "assistant/message"'],
+  ['const assistantDefinition = {','if (match.event.type === "assistant/chunk") return updateChunk(context.state, match);', 'if (match.event.type === "ework/model-summary") return appendConversationSummary(context.state, match.event);\n\t\t\t\tif (match.event.type === "assistant/chunk") return updateChunk(context.state, match);'],
+  ['const assistantDefinition = {','if (match.event.type === "step/start") return "none";','if (match.event.type === "step/start") return "none";\n\t\t\t\tif (match.event.type === "ework/model-summary") return "animation-frame";'],
+  ['function fallbackState$4(context)', 'if (match.event.type === "assistant/chunk") {','if (match.event.type === "ework/model-summary") {state ??= initialState(match.event.data.turn,match.event.data.step);state=appendConversationSummary(state,match.event);continue;}\n\t\t\t\tif (match.event.type === "assistant/chunk") {'],
+  ['function updateChunk(state, match)', 'const chunk = match.event.data.chunk;', 'const chunk = match.event.data.chunk;\n\t\t\tif (state.publicModelSummary && (chunk.type === "tool-call-delta" || chunk.type === "text-delta" || chunk.type === "block-start" && chunk.blockType !== "reasoning")) state = {...state,publicModelSummary:undefined};'],
+  ['function projectAssistant(context)', 'step: state.step,\n\t\t\t\t\tblocks,','step: state.step,\n\t\t\t\t\tblocks,\n\t\t\t\t\t...!settled && state.publicModelSummary ? {publicModelSummary:state.publicModelSummary} : {},']
+ ]
+ for(const [anchor,before,after] of inside)source=scope(source,anchor,inverse?after:before,inverse?before:after)
+ for(const [before,after] of pairs){const [from,to]=inverse?[after,before]:[before,after]
+  if(source.split(from).length!==2)throw Error('Conversation ticker ownership anchor drifted')
+  source=source.replace(from,to)
+ }
+ return source
+}
 export function stripConversationLiveActivity(source){
  source=stripConversationResponseHistory(source)
- const legacy=source.includes(LEGACY),previous=source.includes(PREVIOUS),v3=source.includes(V3),v4=source.includes(V4),v5=source.includes(V5),v6=source.includes(V6),v7=source.includes(V7),v8=source.includes(V8),v9=source.includes(V9),v10=source.includes(V10),v11=source.includes(V11),v12=source.includes(V12),v13=source.includes(V13),marker=legacy?LEGACY:previous?PREVIOUS:v3?V3:v4?V4:v5?V5:v6?V6:v7?V7:v8?V8:v9?V9:v10?V10:v11?V11:v12?V12:v13?V13:START,a=source.indexOf(marker)
+ const legacy=source.includes(LEGACY),previous=source.includes(PREVIOUS),v3=source.includes(V3),v4=source.includes(V4),v5=source.includes(V5),v6=source.includes(V6),v7=source.includes(V7),v8=source.includes(V8),v9=source.includes(V9),v10=source.includes(V10),v11=source.includes(V11),v12=source.includes(V12),v13=source.includes(V13),v14=source.includes(V14),marker=legacy?LEGACY:previous?PREVIOUS:v3?V3:v4?V4:v5?V5:v6?V6:v7?V7:v8?V8:v9?V9:v10?V10:v11?V11:v12?V12:v13?V13:v14?V14:START,a=source.indexOf(marker)
  if(a<0){if(source.includes('function ConversationLiveActivity('))throw Error('Orphan live activity layer');return source}
  const end=source.indexOf(END,a),block=source.slice(a,end+END.length+1)
  const historicalHash=legacy?'6e06340806b231098fcb8bcb5757357f79e9c630457e56e07e67b8175c0b09cf':previous?'e7f1ff04a7719a5abde00da1bd1fe91f49b155f61e1b013f5f3a0d319084b7a3':v3?'d169fef72132cd6ce5cd77d8aa6145cdba0dc3dd7bbfdc86c63032189f6963ef':v4?'578940255480b5473821c0a226b95a1d7624ce5cd75b8f1197b9f8a7327f1f2c':null
  const digest=createHash('sha256').update(block).digest('hex')
  const previousV5=['51cc8be2cdf432f3a44bfbcac133c6c91a061030b0465832287b1f0c83faf605','555288281e837cee8d0067a9389a7993b4e4a37e08138bad65fe9dd39f8cf813']
- const priorDefinition = v13 ? '97aad1f5d3f724ef65a31315ed423f324942010456c2c62c501b00d4b383ba34' : v12 ? '175a95ab26b5ce8e4d126502aaaf16488d6bdd3b3e9f3d10ee00dee939976ebe' : v11 ? 'cbb68048d4e408e1062f3cbd783165031c43792ac70101358f2cd2ad1665bb86' : v8 ? '12d9afa15d1f08695143aadb6495f4ea412bf6a196f0e621bbd9ec19f28826e3' : v7 ? 'af63ec1fd79c2cb7c12b9ca5eb74e57d15ea632dce92c7f7b29afda3565e5d9f' :
+ const priorDefinition = v14 ? 'f872312de7cdd229c82bd0a4d9d804d84eaae948769e5d956b5b5222448f4abc' : v13 ? '97aad1f5d3f724ef65a31315ed423f324942010456c2c62c501b00d4b383ba34' : v12 ? '175a95ab26b5ce8e4d126502aaaf16488d6bdd3b3e9f3d10ee00dee939976ebe' : v11 ? 'cbb68048d4e408e1062f3cbd783165031c43792ac70101358f2cd2ad1665bb86' : v8 ? '12d9afa15d1f08695143aadb6495f4ea412bf6a196f0e621bbd9ec19f28826e3' : v7 ? 'af63ec1fd79c2cb7c12b9ca5eb74e57d15ea632dce92c7f7b29afda3565e5d9f' :
   v6 ? 'b6d3b84c7dac71733130add9aacac7cca15dd104037f40afc8b4d76747e50e8f' : historicalHash
  // v9 was installed with both shipped revisions of the shared workbench classifier.
  const previousV9=['c87623c1985c9006059264fcb21393529ff8b2082b412f4935f228a827153b3e','050873044e0ba02164c7d72b1342f8c3582a577b639271e23c6a215c8a3af89c']
- const exactDefinition=v9 ? previousV9.includes(digest) : v5 ? previousV5.includes(digest) : priorDefinition ? digest===priorDefinition : block===definition()
+ // The first v15 installer already ships in local integration worktrees.
+ const initialV15=marker===START && digest==='584aedbbc0c8ab87c43b94d8b947f54586713cc2a38dd0a6ca484252b5618d94'
+ const exactDefinition=v9 ? previousV9.includes(digest) : v5 ? previousV5.includes(digest) : priorDefinition ? digest===priorDefinition : initialV15 || block===definition()
  // v9/v10 inlined the shared classifier. Accept only the exact installed
  // definitions, including the last integration build before v11 removed it.
  const installedClassifier = (v10 || v9) && [
@@ -151,9 +221,10 @@ export function stripConversationLiveActivity(source){
  const beforePlacement = ['78fac5ce01e669f0d69ceef6f20390193d03947c4acbfa13931e3ab87ff09f77',
   '3ec1800527f2b71ef4d37aea9980c1309abc44e9fca98d223764c3ba121b15d5'].includes(digest)
  if(source.split(marker).length!==2||source.split(END).length!==2||end<a||(!exactDefinition&&!installedClassifier&&!beforePlacement))throw Error('Live activity definition drifted')
- if(marker===START)source=ownerActivityBinding(source,true)
- if(source.includes('react.createElement(ConversationPreparingNotice,{key:sessionId'))source=receiptBindings(source,true,marker!==START&&!v13)
- if(v4||!historicalHash)source=transformWorkbenchConversationPresentation(source,true,marker!==START&&!v13)
+ if(marker===START)source=tickerBindings(source,true)
+ if(marker===START||v14)source=ownerActivityBinding(source,true,v14)
+ if(source.includes('react.createElement(ConversationPreparingNotice,{key:sessionId'))source=receiptBindings(source,true,marker!==START&&!v14&&!v13)
+ if(v4||!historicalHash)source=transformWorkbenchConversationPresentation(source,true,marker!==START&&!v14&&!v13)
  if(!legacy)source=transformStatusPresentation(source,true)
  source=scope(source,'function ChatView(',CHAT_NEXT,CHAT_END)
  source=scope(source,'function SharedResearchRequest(',legacy?SHARED_LEGACY:SHARED_NEXT,SHARED_END)
@@ -164,6 +235,6 @@ export function patchConversationLiveActivity(source){
  source=transformWorkbenchConversationPresentation(transformStatusPresentation(stripConversationLiveActivity(source)),false,false)
  source=scope(source,'function ChatView(',CHAT_END,CHAT_NEXT)
  source=scope(source,'function SharedResearchRequest(',SHARED_END,SHARED_NEXT)
- source=ownerActivityBinding(receiptBindings(source,false),false)
+ source=tickerBindings(ownerActivityBinding(receiptBindings(source,false),false),false)
  const anchor='function SharedResearchRequest(';return source.replace(anchor,definition()+anchor)
 }

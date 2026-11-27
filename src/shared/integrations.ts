@@ -15,7 +15,7 @@ export type MutationMeta = {
 };
 export type IntegrationErrorCode = 'VERSION_CONFLICT' | 'AUTH_REQUIRED' | 'ACCESS_DENIED' | 'INVALID_CONFIG' | 'NETWORK_BLOCKED' | 'TIMEOUT' | 'RESPONSE_TOO_LARGE' | 'RESULT_UNKNOWN' | 'RUNTIME_UNAVAILABLE' | 'CANCELLED' | 'STORAGE_UNAVAILABLE' | 'NOT_FOUND' | 'DEPENDENCY_BLOCKED' | 'SCHEMA_CHANGED';
 export class IntegrationError extends Error {
-    constructor(public readonly code: IntegrationErrorCode, message: string) { super(message); this.name = 'IntegrationError'; }
+    constructor(public readonly code: IntegrationErrorCode, message: string, options?: ErrorOptions) { super(message, options); this.name = 'IntegrationError'; }
 }
 export type AuthConfig = {
     type: 'none' | 'bearer' | 'api-key' | 'header';

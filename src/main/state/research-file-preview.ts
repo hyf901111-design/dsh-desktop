@@ -276,6 +276,20 @@ const previewKinds = new Map<string, PreviewKind>([
     startsWith(value, [0x1a, 0x45, 0xdf, 0xa3]) }]
 ])
 
+// Use the same file signatures for workspace previews and downloaded project media.
+// A name or HTTP type can disambiguate a shared container but cannot turn a failed signature into a match.
+export function detectBinaryMediaType(bytes:Uint8Array,declaredType:string,filename:string):string|undefined {
+  const prefix=bytes.subarray(0,MAGIC_PREFIX_BYTES)
+  const candidates=[...previewKinds.entries()].filter(([,kind])=>
+    /^(?:image|font|audio|video)\//.test(kind.contentType) && kind.validateMagic(prefix))
+  if(!candidates.length)return
+  const first=candidates[0]![1].contentType
+  if(first.startsWith('image/'))return first
+  const extension=path.extname(filename).toLowerCase()
+  return candidates.find(([,kind])=>kind.contentType===declaredType)?.[1].contentType ??
+    candidates.find(([ext])=>ext===extension)?.[1].contentType ?? first
+}
+
 function startsWith(value: Uint8Array, prefix: readonly number[]): boolean {
   return value.length >= prefix.length && prefix.every((byte, index) => value[index] === byte)
 }

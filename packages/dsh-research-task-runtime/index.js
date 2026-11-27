@@ -1,3 +1,5 @@
+import {registerWorkspaceWebAttachment} from './workspace-web-attachment.js'
+import {registerPublicModelSummary} from './public-model-summary.js'
 import {registerAppFactory} from './app-factory.js'
 import {registerClientSdkTools} from './client-sdk-tools.js'
 import {restrictsWebLookup} from './client-web-scope.js'
@@ -192,6 +194,7 @@ const TOOL_LABELS = new Map([
   ['glob', '查找文件'],
   ['web_search', '搜索资料'],
   ['web_fetch', '读取网页'],
+  ['web_download','保存会话附件'],
   ['financial_query', '查询金融数据'],
   ['public_data_query', '获取数据'],
   ['bash', '运行命令'],
@@ -3779,7 +3782,9 @@ export async function apply(ctx) {
     const disposeNotesAi = registerNotesAi(ctx, {isTrustedRequest, readJsonBody,loadFileText:loadResearchFileText,hostedImage:hostedAi?.image})
     const disposeImageGenerationTool = registerImageGenerationTool(ctx, {hosted: hostedAi?.image})
     const disposeImageRegionDispatch = registerImageRegionDispatch(ctx)
+    const disposeWebAttachment = registerWorkspaceWebAttachment(ctx)
     const disposeClientSdkTools = registerClientSdkTools(ctx)
+    const disposePublicModelSummary = registerPublicModelSummary(ctx)
     let context
     try {
       context = registerResearchContextRuntime(ctx, { isTrustedRequest, readJsonBody, loadFileText: loadResearchFileText, cooperativeFileCancellation: true })
@@ -3794,6 +3799,8 @@ export async function apply(ctx) {
       disposeCanvasTools();disposeClientTools()
       void disposeResearchReportTool()
       disposePresentationFiles()
+      disposeWebAttachment()
+      disposePublicModelSummary()
       disposeClientSdkTools()
       disposeImageRegionDispatch()
       disposeImageGenerationTool()
@@ -3831,6 +3838,8 @@ export async function apply(ctx) {
       disposeCanvasTools();disposeClientTools()
       await disposeResearchReportTool()
       disposePresentationFiles()
+      disposeWebAttachment()
+      disposePublicModelSummary()
       disposeClientSdkTools()
       disposeImageRegionDispatch()
       disposeImageGenerationTool()

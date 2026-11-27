@@ -1,4 +1,4 @@
-import { sidebarShortcutCount, type FactoryAppId, type NavigationShortcut } from '../../shared/navigation-shortcuts'
+import { isFactoryAppId, sidebarShortcutCount, type FactoryAppId, type NavigationShortcut } from '../../shared/navigation-shortcuts'
 import { factoryCatalogChanged, factoryPlusIcon, listFactoryApps } from '../app-factory/catalog'
 import type { IntegrationBridge, TaskCapabilitySummary } from '../../shared/integration-ui'
 import type { IntegrationBinding } from '../../shared/integrations'
@@ -170,6 +170,8 @@ export class ScheduledTaskView {
   private navigateAway = (event: MouseEvent) => {
     if (!this.root && !this.componentMode) return
     const target = event.target as Element
+    const app=target.closest<HTMLElement>('[data-navigation-app]')?.dataset.navigationApp
+    if(this.surfaceHost && !this.componentMode && (app==='plugin' || app==='scheduled' || isFactoryAppId(app)))return
     if (
       target.closest('.hHd-Xa_newSession') ||
       (target.closest('[data-dsh-sidebar-root]') &&
@@ -298,7 +300,7 @@ export class ScheduledTaskView {
       const available = entries.filter(item => !item.app || !(shown ?? (wide ? undefined : pinned))?.includes(item.app))
       const pinApp = this.sidebarActions?.pinApp
       const full = this.sidebarFull()
-      const pins = pinApp ? { add: pinApp, full } : undefined
+      const pins = pinApp ? { add: pinApp, full, pinned } : undefined
       const create = openFactory && {label:english?'Create new app':'创建新应用',customIcon:factoryPlusIcon,run:()=>openFactory('app-factory')}
       this.showMenu(more, available, pins, create)
       const opened=this.menu as HTMLElement|undefined
@@ -452,7 +454,7 @@ export class ScheduledTaskView {
     }
     if (this.surfaceHost) {
       if (this.root && !this.root.dataset.workspaceSurface) this.surfaceHost.register('scheduled', this.root)
-      this.surfaceHost.open('scheduled')
+      this.surfaceHost.open('scheduled',undefined,'visit')
     }
     if (!this.surfaceHost && !this.background) {
       this.background =
@@ -689,7 +691,7 @@ export class ScheduledTaskView {
     if (!this.root) return
     this.listSignature = ''
     this.root.dataset.detail = String(this.detailOpen)
-    this.root.innerHTML = `<main class="st-center"><header class="st-chrome workspace-app-topbar">${workspaceBackButton('st-back')}${workspaceAppHeading('scheduled')}</header><div class="st-page"><p class="st-subtitle">安排任务、定期跟踪，或在重要变化时收到提醒</p><label class="st-search">${icon('search')}<input aria-label="搜索已安排任务" placeholder="搜索已安排任务" value="${escape(this.query)}"></label><div class="st-toolbar" role="tablist" aria-label="任务状态">${[
+    this.root.innerHTML = `<main class="st-center"><header class="st-chrome workspace-app-topbar">${workspaceBackButton('st-back','previous-page')}${workspaceAppHeading('scheduled')}</header><div class="st-page"><p class="st-subtitle">安排任务、定期跟踪，或在重要变化时收到提醒</p><label class="st-search">${icon('search')}<input aria-label="搜索已安排任务" placeholder="搜索已安排任务" value="${escape(this.query)}"></label><div class="st-toolbar" role="tablist" aria-label="任务状态">${[
       ['all', '全部'],
       ['enabled', '已开启'],
       ['paused', '已暂停'],
@@ -1004,7 +1006,7 @@ export class ScheduledTaskView {
       { label: '删除任务', danger: true, run: () => this.confirmDelete(t) },
     ])
   }
-  private showMenu(anchor: HTMLElement, items: MenuItem[], pins?: { add(app: NavigationShortcut): void; full: boolean }, footer?: MenuItem) {
+  private showMenu(anchor: HTMLElement, items: MenuItem[], pins?: { add(app: NavigationShortcut): void; full: boolean; pinned?: readonly (NavigationShortcut|null)[] }, footer?: MenuItem) {
     if (this.menu && this.menuAnchor === anchor) {
       this.closeMenu()
       anchor.focus()
@@ -1055,7 +1057,7 @@ export class ScheduledTaskView {
         menu.append(action)
         continue
       }
-      if (!pins || !app) {
+      if (!pins || !app || pins.pinned?.includes(app)) {
         list.append(action)
         continue
       }

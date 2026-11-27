@@ -8,6 +8,7 @@ import {FACTORY_BUNDLE_SCHEME,normalizeFactoryBundle,validBundlePath,type Factor
 import {isFactoryAppId} from '../shared/navigation-shortcuts'
 import {installPreviewMarkInspection} from '../preload/app-factory/preview-mark-frame'
 import {installFactoryBundleEdits} from '../preload/app-factory/bundle-edits'
+import {createPreviewLibraries} from '../preload/app-factory/preview-library'
 import {installPreviewControls,installPreviewTheme} from '../preload/app-factory/preview-frame'
 import {registerTrustedMainWindowHandler,type TrustedWindow} from './ipc-trust'
 
@@ -28,7 +29,7 @@ const policy = [
   "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
-  "font-src 'self' data:",
+  "font-src 'self' data: blob:",
   "media-src 'self' blob: data:",
   "connect-src 'self' blob: data:",
   "worker-src 'self' blob:",
@@ -51,7 +52,7 @@ function byteRange(header:string,size:number):[number,number]|undefined {
 }
 
 function withBridge(html:string,request:FactoryBundleRequest) {
-  const code='('+installPreviewControls.toString()+')("",'+installPreviewMarkInspection.toString()+');('+installPreviewTheme.toString()+')('+JSON.stringify(request.theme)+')'
+  const code='('+installPreviewControls.toString()+')("",'+installPreviewMarkInspection.toString()+','+createPreviewLibraries.toString()+');('+installPreviewTheme.toString()+')('+JSON.stringify(request.theme)+')'
   const edits=request.ref.edits
   const customization=edits?.length?';('+installFactoryBundleEdits.toString()+')('+JSON.stringify(edits).replace(/</g,'\\u003c')+')':''
   const tag='<script>'+(code+customization).replace(/<\/script/gi,'<\\/script')+'<\/script>'

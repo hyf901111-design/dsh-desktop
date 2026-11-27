@@ -42,7 +42,8 @@ export function noteOutline(blocks: any[]): Array<{ id: string; level: number; t
 export function canApplySuggestion(captured: { documentId: string; fingerprint: string }, current: { documentId: string; fingerprint: string }): boolean {
   return captured.documentId === current.documentId && captured.fingerprint === current.fingerprint
 }
-type NoteCapabilityResult = {capabilitySummary?:string;capabilityReceipts?:CapabilityReceipt[]}
+export type NoteWorkspaceAttachment={kind:'workspace-attachment';saved:true;name:string;path:string;bytes:number;sha256:string;mimeType:string;source:string;sourceUrl?:string;license?:string}
+type NoteCapabilityResult = {workspaceAttachments?:NoteWorkspaceAttachment[];capabilitySummary?:string;capabilityReceipts?:CapabilityReceipt[]}
 export type NoteInlineOrder='before-components'|'after-components'
 export type NoteDocumentResult = ({kind:'image';files:NoteFileNode[]} | { kind: 'text'; markdown: string;inlineOrder?:NoteInlineOrder;textFallback?:true } | { kind: 'component'; node: Record<string, any>;targetBlockId?:string;sourceResult?:{status:'verified';refreshStatus:'unbound';recipe:any;sourceNames?:string[]} }) & NoteCapabilityResult
 export type NoteAiResult = NoteDocumentResult | ({ kind: 'conversation'; markdown: string;requiresReply?:boolean;notice?:'read-only-incomplete' } & NoteCapabilityResult)

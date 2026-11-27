@@ -59,6 +59,50 @@ async function openTurn(factory, input, acknowledge) {
  return {request,exec:{agent,signal:abort()},session,res}
 }
 
+it('keeps the workspace connected from inbox claim through a long-running turn and closes it at turn end',async()=>{
+ vi.useFakeTimers()
+ const factory=setup()
+ try {
+  const input=enter(), saved=[]
+  let id,key
+  const res=response(packet=>{
+   if(packet.ready){key=packet.key;return}
+   saved.push(packet.args.html)
+   void factory.rpc({op:'ack',id,key,requestId:packet.requestId,result:{saved:true}})
+  })
+  await factory.rpc(input,res)
+  id=res.writeHead.mock.calls[0][1]['x-app-turn']
+  const message={id:'long-turn',role:'user',source:{kind:'user'},content:[{type:'text',text:input.prompt+'\n<odyssey-app-turn id="'+id+'"/>'}]}
+  const session={id:input.sessionId,header:{},events:[{type:'user/message',data:message}]}
+  const agent={session}, turn=8
+  factory.handlers['agent/inbox/claimed']({agent,message,turn})
+  vi.advanceTimersByTime(16*60*1000)
+  expect(res.end).not.toHaveBeenCalled()
+  const request=await factory.handlers['agent/request-context']({agent,turn,step:2},()=>({messages:[message],tools:[factory.tool]}))
+  expect(request.tools.map(tool=>tool.name)).toContain('app_factory')
+  vi.advanceTimersByTime(16*60*1000)
+  const html='<!doctype html><main>素材清单</main>', exec={agent,signal:abort()}
+  await expect(factory.tool.execute({op:'save',html},exec)).resolves.toEqual({saved:true})
+  expect(saved).toEqual([html])
+  factory.handlers['session/event'](session,{type:'turn/end',data:{turn}})
+  expect(res.end).toHaveBeenCalledOnce()
+  await expect(factory.tool.execute({op:'read_source'},exec)).rejects.toThrow()
+ } finally {factory.dispose();vi.useRealTimers()}
+})
+
+it.each([[false,15*60*1000],[true,15000]])('expires an unclaimed workspace (goal %s)',async(goal,timeout)=>{
+ vi.useFakeTimers()
+ const factory=setup()
+ try {
+  const res=response()
+  await factory.rpc(enter({goal,prompt:''}),res)
+  vi.advanceTimersByTime(timeout-1)
+  expect(res.end).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(1)
+  expect(res.end).toHaveBeenCalledOnce()
+ } finally {factory.dispose();vi.useRealTimers()}
+})
+
 it.each([false,true])('offers registered search and page reading to the bound app and its dispatch guard (code mode %s)',async code=>{
  const visible=['run_code','app_factory','web_search','web_fetch','bash']
  const factory=setup(undefined,visible,code)
@@ -82,7 +126,7 @@ it.each(['author','run'])('respects live lookup permission independently of the 
  for(const [prompt,online] of [['制作一个离线应用，先查网上资料，再读取官网说明。',true],['请勿联网，只用本地资料修改应用。',false]]){
   const factory=setup(undefined,names)
   try {
-   const {session,exec}=await openTurn(factory,enter({prompt,context:{...enter().context,mode}}),()=>({}))
+   const {session,exec}=await openTurn(factory,enter({prompt:prompt+' 项目 https://github.com/example/demo',context:{...enter().context,mode}}),()=>({}))
    const scoped=await factory.handlers['agent/request-context']({agent:exec.agent,turn:1,step:2},
      ()=>({messages:[session.events[0].data],tools:[...names.filter(n=>n!=='app_factory').map(name=>({name})),factory.tool]}))
    expect(scoped.tools.map(t=>t.name)).toEqual(online?names.slice(0,3):names.slice(0,1))
@@ -90,9 +134,33 @@ it.each(['author','run'])('respects live lookup permission independently of the 
    expect(ops).toContain('observe')
    expect(ops.includes('repository')).toBe(online)
    for(const name of ['web_search','web_fetch'])expect(!factory.handlers.guard({...exec,name})).toBe(online)
-   expect(!factory.handlers.guard({...exec,name:'app_factory',arguments:{op:'deploy'}})).toBe(online)
+   expect(!factory.handlers.guard({...exec,name:'app_factory',arguments:{op:'deploy'}})).toBe(online && mode==='author')
   } finally {factory.dispose()}
  }
+})
+
+it('exposes previously imported models only to authoring and keeps a lookup-only draft unchanged',async()=>{
+ const factory=setup(undefined,['app_factory','web_fetch','web_search'])
+ try {
+  const model={id:'glb-'+'a'.repeat(64),name:'练习角色',bytes:2048}
+  const input=enter({prompt:'找个可用的角色模型，保留当前应用草稿。',context:{...enter().context,models:[model]}})
+  const {exec,session}=await openTurn(factory,input,()=>({}))
+  const scoped=await factory.handlers['agent/request-context']({agent:exec.agent,turn:1,step:1},
+   ()=>({messages:[session.events[0].data],tools:[factory.tool,{name:'web_search'},{name:'web_fetch'}]}))
+  const ops=scoped.tools.find(tool=>tool.name==='app_factory').parameters.properties.op.enum
+  expect(ops).toEqual(['observe','read_source'])
+  const context=JSON.parse(scoped.messages[0].content.at(-1).text.split('【当前应用资料】')[1])
+  expect(context.models).toEqual([model])
+  expect(scoped.messages.at(-1).content[0].text).toContain('web_search')
+  expect(scoped.messages.at(-1).content[0].text).not.toContain('import_model')
+  for(const op of ['import_model','save','click','patch']){
+   expect(factory.handlers.guard({...exec,name:'app_factory',arguments:{op}})).toMatch(/仅可查阅/u)
+   await expect(factory.tool.execute({op},exec)).rejects.toThrow('仅可查阅')
+  }
+  const invalid=response()
+  await factory.rpc({...input,context:{...input.context,models:[{...model,id:'unbound'}]}},invalid)
+  expect(invalid.writeHead.mock.calls[0][0]).toBe(400)
+ }finally{factory.dispose()}
 })
 
 it('streams the selected model’s app opening, restores the bound draft and asks for a finding only after a real receipt',async()=>{
@@ -462,4 +530,76 @@ it('embeds a real board image crop, preserves its bytes on a later edit and keep
  await expect(embedFactoryVisuals(projected.source,'',[],abort())).rejects.toThrow('素材')
  await expect(embedFactoryVisuals(original.replace('1,100','2,100'),'',visuals,abort())).rejects.toThrow('范围')
  await expect(embedFactoryVisuals(original.replace('100,200,300,250','0,0,1000,1000'),'',visuals,abort())).rejects.toThrow('范围')
+})
+
+it('imports a project model through the author bridge and keeps its receipt in the next source read',async()=>{
+  const factory=setup(),sha256='a'.repeat(64),id='glb-'+sha256
+  const args={op:'import_model',url:'https://cdn.example.org/robot.glb',name:'机器人',sourceUrl:'https://example.org/credits',license:'CC0'}
+  const empty=()=>({count:0,names:[]})
+  const model={sha256,id,name:args.name,bytes:384,url:args.url,nodes:{count:1,names:['Root']},meshes:{count:1,names:['Body']},skins:empty(),joints:empty(),animations:empty()}
+  const receipt={imported:true,reused:false,model,readExample:'const bytes = await window.odysseyApp.assets.readModel('+JSON.stringify(id)+');'}
+  let acknowledge=receipt
+  const callback=vi.fn(()=>acknowledge)
+  try{
+    const {exec}=await openTurn(factory,enter({prompt:'请搜索并导入一个可用的模型到当前应用。'}),callback)
+    await expect(factory.tool.execute({...args,url:'file:///unavailable'},exec)).rejects.toThrow('HTTPS')
+    expect(callback).not.toHaveBeenCalled()
+    expect(await factory.tool.execute(args,exec)).toEqual(receipt)
+    expect(callback).toHaveBeenCalledWith(args)
+    expect((await factory.tool.execute({op:'read_source'},exec)).models).toEqual([{id,name:args.name,bytes:384}])
+    acknowledge={imported:true,model:{id}}
+    await expect(factory.tool.execute(args,exec)).rejects.toThrow('回执')
+  }finally{factory.dispose()}
+})
+
+it('advertises the reusable asset library on an ordinary author turn and keeps the exact imported file in source context',async()=>{
+  const factory=setup(undefined,['app_factory','web_search','web_fetch']),sha256='b'.repeat(64)
+  const input=enter({prompt:'为我的城市自然展览做一页参观导览。'})
+  const asset={id:'asset-'+sha256,name:'展览封面',mimeType:'image/jpeg',bytes:500,sha256,url:'https://cdn.example.org/photo'}
+  const receipt={asset,imported:true,reused:false,readExample:'const blob = await window.odysseyApp.assets.readAsset('+JSON.stringify(asset.id)+');'}
+  try{
+    const {session,exec}=await openTurn(factory,input,()=>receipt)
+    const request=await factory.handlers['agent/request-context']({agent:exec.agent,turn:1,step:2},
+      ()=>({messages:[session.events[0].data],tools:[factory.tool,{name:'web_search'},{name:'web_fetch'}]}))
+    expect(request.tools.map(tool=>tool.name)).toEqual(['app_factory','web_search','web_fetch'])
+    const app=request.tools.find(tool=>tool.name==='app_factory')
+    expect(app.parameters.properties.op.enum).toContain('import_asset')
+    expect(app.description).toContain('MIME');expect(request.system).toContain('assets.readAsset(id)')
+    expect(request.system).toContain('浏览器原生 API')
+    expect(await factory.tool.execute({op:'import_asset',url:asset.url,name:asset.name},exec)).toEqual(receipt)
+    expect((await factory.tool.execute({op:'read_source'},exec)).assets).toEqual([{id:asset.id,name:asset.name,mimeType:asset.mimeType,bytes:asset.bytes}])
+  }finally{factory.dispose()}
+})
+
+it.each(['author','run'])('describes the installed offline preview module to a generic read-only %s request',async mode=>{
+ const factory=setup(), libraries=[{id:'three',version:'0.180.0'}]
+ try{
+  const input=enter({prompt:'只查别改，禁止联网。',context:{...enter().context,mode,libraries}})
+  const {exec,session}=await openTurn(factory,input,()=>{throw Error('读取模块清单不应更改项目')})
+  const request=await factory.handlers['agent/request-context']({agent:exec.agent,turn:1,step:2},
+    ()=>({messages:[session.events[0].data],tools:[factory.tool]}))
+  const operations=request.tools[0].parameters.properties.op.enum
+  expect(operations).toContain('list_libraries')
+  expect(operations).not.toContain('save')
+  expect(request.system).toContain('window.odysseyApp.libraries.load')
+  const details=JSON.parse(request.messages[0].content.at(-1).text.split('【当前应用资料】')[1])
+  expect(details.availableTools.previewLibraries).toEqual(libraries)
+  const list=await factory.tool.execute({op:'list_libraries'},exec)
+  expect(list.libraries).toEqual([expect.objectContaining({...libraries[0],exports:['THREE','GLTFLoader'],
+    loadExample:expect.stringContaining("libraries.load('three')"),parseExample:expect.stringContaining('assets.readAsset(id)'),
+    animationExample:expect.stringContaining('THREE.AnimationMixer')})])
+ }finally{factory.dispose()}
+})
+
+it.each([undefined,[{id:'three',version:'0.179.0'}]])('keeps uninstalled or incompatible preview libraries out of both schema and dispatch',async libraries=>{
+ const factory=setup()
+ try{
+  const {exec,session}=await openTurn(factory,enter({context:{...enter().context,libraries}}),()=>({}))
+  const request=await factory.handlers['agent/request-context']({agent:exec.agent,turn:1,step:2},
+    ()=>({messages:[session.events[0].data],tools:[factory.tool]}))
+  expect(request.tools[0].parameters.properties.op.enum).not.toContain('list_libraries')
+  expect(request.system).not.toContain('window.odysseyApp.libraries.load')
+  expect(factory.handlers.guard({...exec,name:'app_factory',arguments:{op:'list_libraries'}})).toContain('没有可用')
+  await expect(factory.tool.execute({op:'list_libraries'},exec)).rejects.toThrow('没有可用')
+ }finally{factory.dispose()}
 })

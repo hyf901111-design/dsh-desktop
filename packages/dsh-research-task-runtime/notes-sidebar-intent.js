@@ -1,3 +1,5 @@
+import {requestsWebLookup} from './client-web-scope.js'
+
 /** Delivery evidence from this request only. This never grants tool authority,
  * infers instructions from note/history, or changes the Space insertion path.
  * Unknown writing requests keep the existing content fallback. */
@@ -38,7 +40,7 @@ export function sidebarNoteConversationOnly(input){
   const action=documentAction.exec(clause),question=/(?:为什么|为何|如何|怎么|什么)/u.exec(clause)
   return !!action&&(!question||action.index<question.index)
  }))return false
- return /[？?]|(?:为什么|为何|如何|怎么|什么|是否|能否|可否)|(?:只|仅)(?:需|要|用)?(?:回答|答复|解释|讨论)|(?:不(?:要|必|用|需)?|无需|别)(?:修改|改(?:动|写)?|编辑|更新|写入)(?:当前|这篇|这份)?(?:笔记|正文|文档)|\b(?:what|why|how|explain|describe|answer|discuss)\b/iu.test(prompt)||/^(?:(?:请|帮我|麻烦|先|只(?:需|要|用)?|仅(?:需|要|用)?)\s*)*(?:总结|概括|解释|解读|说明|讨论|核对|分析|评估|判断|比较)/u.test(prompt)
+ return requestsWebLookup(prompt)||/下载|\bdownload\b/iu.test(prompt)||/[？?]|(?:为什么|为何|如何|怎么|什么|是否|能否|可否)|(?:只|仅)(?:需|要|用)?(?:回答|答复|解释|讨论)|(?:不(?:要|必|用|需)?|无需|别)(?:修改|改(?:动|写)?|编辑|更新|写入)(?:当前|这篇|这份)?(?:笔记|正文|文档)|\b(?:what|why|how|explain|describe|answer|discuss)\b/iu.test(prompt)||/^(?:(?:请|帮我|麻烦|先|只(?:需|要|用)?|仅(?:需|要|用)?)\s*)*(?:总结|概括|解释|解读|说明|讨论|核对|分析|评估|判断|比较)/u.test(prompt)
 }
 
 

@@ -9,6 +9,8 @@ import { serializeFactoryBundle, type FactoryBundleRequest } from '../shared/app
 import { isFactoryAppId } from '../shared/navigation-shortcuts'
 import { registerTrustedMainWindowHandler, type TrustedWindow } from './ipc-trust'
 import { factoryPreviewMarkStorage } from './app-factory-preview-marks'
+import { factoryAssetId,factoryModelId,glbMimeType,type FactoryAssetMetadata,type FactoryAssetInput,type FactoryAssetReceipt,type FactoryModel,type FactoryModelReceipt } from '../shared/app-factory-models'
+import { downloadFactoryAsset,downloadFactoryModel } from './app-factory-models'
 import { FactoryConversations } from './app-factory-conversations'
 
 type ReleaseDetails = Pick<ProjectDraft, 'name' | 'description' | 'icon'>
@@ -32,6 +34,7 @@ export class FactoryProjectStore {
       CREATE TABLE IF NOT EXISTS projects(owner TEXT,id TEXT,name TEXT,updatedAt INTEGER,revision INTEGER,payload TEXT,PRIMARY KEY(owner,id));
       CREATE TABLE IF NOT EXISTS versions(owner TEXT,id TEXT,versionId TEXT,label TEXT,createdAt INTEGER,payload TEXT,PRIMARY KEY(owner,id,versionId));
       CREATE TABLE IF NOT EXISTS preview_marks(owner TEXT,projectId TEXT,sessionId TEXT,previewKey TEXT,markId TEXT,target TEXT,comment TEXT,removed INTEGER,PRIMARY KEY(owner,projectId,sessionId,previewKey,markId));
+      CREATE TABLE IF NOT EXISTS project_models(owner TEXT,projectId TEXT,modelId TEXT,metadata TEXT NOT NULL,bytes BLOB NOT NULL,PRIMARY KEY(owner,projectId,modelId));
       CREATE TABLE IF NOT EXISTS app_data(owner TEXT,id TEXT,scope TEXT,payload TEXT,PRIMARY KEY(owner,id,scope));
     `)
     this.conversations = new FactoryConversations(this.database, join(dirname(root),'harness','sessions'), checkOwner)
@@ -53,6 +56,23 @@ export class FactoryProjectStore {
     // acknowledgement. Its persisted pointer identifies the exact snapshot to recover.
     if (catalogReleaseId && uuid.test(catalogReleaseId)) this.confirmRelease(owner,id,catalogReleaseId)
     switch(method){
+      case 'listModels':
+        return db.prepare("SELECT modelId AS id,json_extract(metadata,'$.name') AS name,length(bytes) AS bytes FROM project_models WHERE owner=? AND projectId=? AND modelId GLOB 'glb-*' ORDER BY rowid").all(owner,id)
+      case 'listAssets':
+        return db.prepare(`SELECT modelId AS id,json_extract(metadata,'$.name') AS name,length(bytes) AS bytes,
+          coalesce(json_extract(metadata,'$.mimeType'),?) AS mimeType FROM project_models WHERE owner=? AND projectId=? ORDER BY rowid`).all(glbMimeType,owner,id)
+      case 'readAsset':case 'readModel': {
+        const asset=value as {id?:unknown;releaseId?:unknown}|null
+        const allowedId=method==='readModel'?factoryModelId:factoryAssetId
+        if(typeof asset?.id!=='string' || !allowedId.test(asset.id))throw Error('无效的项目素材。')
+        if(asset.releaseId!==undefined && (typeof asset.releaseId!=='string' || !uuid.test(asset.releaseId) ||
+          !db.prepare(`SELECT 1 FROM versions v,json_each(coalesce(json_extract(v.payload,'$.assetIds'),json_extract(v.payload,'$.modelIds'))) m
+            WHERE v.owner=? AND v.id=? AND v.versionId=? AND json_extract(v.payload,'$.releaseNumber') IS NOT NULL AND m.value=?`).get(owner,id,asset.releaseId,asset.id)))
+          throw Error('此发布版本未包含该素材。')
+        const stored=db.prepare("SELECT bytes,json_extract(metadata,'$.name') AS name,coalesce(json_extract(metadata,'$.mimeType'),?) AS mimeType FROM project_models WHERE owner=? AND projectId=? AND modelId=?").get(glbMimeType,owner,id,asset.id)
+        if(!stored)throw Error('当前项目没有这个素材。')
+        return method==='readModel'?stored.bytes:stored
+      }
       case 'previewMarks': return factoryPreviewMarkStorage(db,owner,id,value)
       case 'conversations': return this.conversations.list(owner,id,value)
       case 'bindConversation': return this.conversations.bind(owner,id,value)
@@ -92,6 +112,29 @@ export class FactoryProjectStore {
       default: throw Error('未知的应用项目操作。')
     }
   }
+  hasProject(owner:string,id:string) {
+    return !!this.database.prepare('SELECT 1 FROM projects WHERE owner=? AND id=?').get(owner,id)
+  }
+  // Keep the existing blob table, content hashes and version memberships readable across upgrades.
+  putAsset(owner:string,id:string,input:{asset:FactoryAssetMetadata;bytes:Buffer}):FactoryAssetReceipt {
+    const db=this.database
+    db.exec('BEGIN IMMEDIATE')
+    try {
+      if(!this.hasProject(owner,id))throw Error('请先打开当前账户的应用草稿。')
+      const {asset,bytes}=input
+      const prior=db.prepare('SELECT metadata FROM project_models WHERE owner=? AND projectId=? AND modelId=?').get(owner,id,asset.id)
+      if(!prior)db.prepare('INSERT INTO project_models VALUES(?,?,?,?,?)').run(owner,id,asset.id,JSON.stringify(asset),bytes)
+      const stored:FactoryAssetMetadata=prior?{mimeType:glbMimeType,...JSON.parse(String(prior.metadata))}:asset
+      const readExample='const blob = await window.odysseyApp.assets.readAsset('+JSON.stringify(stored.id)+');'
+      db.exec('COMMIT')
+      return {imported:true,reused:!!prior,asset:stored,readExample}
+    }catch(error){db.exec('ROLLBACK');throw error}
+  }
+  putModel(owner:string,id:string,input:{model:FactoryModel;bytes:Buffer}):FactoryModelReceipt {
+    const receipt=this.putAsset(owner,id,{asset:input.model,bytes:input.bytes})
+    return {imported:true,reused:receipt.reused,model:receipt.asset as FactoryModel,
+      readExample:'const bytes = await window.odysseyApp.assets.readModel('+JSON.stringify(receipt.asset.id)+');'}
+  }
   private confirmRelease(owner:string,id:string,versionId:string) {
     this.database.prepare(`UPDATE versions SET payload = json_remove(
       json_set(payload,'$.releaseNumber',json_extract(payload,'$.pendingReleaseNumber')),'$.pendingReleaseNumber')
@@ -119,6 +162,7 @@ export class FactoryProjectStore {
       const own=assets('='),other=new Set(own.length?assets('<>'):[])
       removable=own.filter(a=>uuid.test(a)&&!other.has(a))
       db.prepare('DELETE FROM preview_marks WHERE owner=? AND projectId=?').run(owner,id)
+      db.prepare('DELETE FROM project_models WHERE owner=? AND projectId=?').run(owner,id)
       db.prepare('DELETE FROM app_data WHERE owner=? AND id=?').run(owner,id)
       db.prepare('DELETE FROM project_conversations WHERE owner=? AND id=?').run(owner,id)
       db.prepare('DELETE FROM legacy_factory_conversation_versions WHERE owner=? AND id=?').run(owner,id)
@@ -150,7 +194,9 @@ export class FactoryProjectStore {
         const details = v.details && {name:v.details.name,description:v.details.description,icon:v.details.icon}
         // An unacknowledged snapshot is addressable but absent from release history.
         const number = v.publish === 'pending' ? {pendingReleaseNumber:releaseNumber, releaseNumber:undefined} : {releaseNumber}
-        const version={...p,...details,createdAt:v.createdAt,versionId:v.versionId,label:v.label,...number}
+        const assetIds=db.prepare('SELECT modelId FROM project_models WHERE owner=? AND projectId=? ORDER BY rowid').all(owner,id).map(row=>String(row.modelId))
+        const modelIds=assetIds.filter(value=>factoryModelId.test(value))
+        const version={...p,...details,assetIds,modelIds,createdAt:v.createdAt,versionId:v.versionId,label:v.label,...number}
         db.prepare('INSERT INTO versions VALUES(?,?,?,?,?,?)').run(owner,id,v.versionId,v.label,v.createdAt,JSON.stringify(version))
       }
       db.exec('COMMIT')
@@ -179,6 +225,33 @@ export function registerFactoryProjects(ipc:IpcMain,getWindow:()=>TrustedWindow|
   registerTrustedMainWindowHandler(ipc,'app-factory:project',getWindow,(_e,method:string,owner:string,id?:string,value?:unknown,catalogReleaseId?:string)=>{
     checkOwner(owner)
     return projects().request(method,owner,id,value,catalogReleaseId)
+  })
+  const imports = new Map<string,AbortController>()
+  registerTrustedMainWindowHandler(ipc,'app-factory:model-cancel',getWindow,(_event,id:unknown)=>{
+    if(typeof id==='string')imports.get(id)?.abort()
+  })
+  registerTrustedMainWindowHandler(ipc,'app-factory:model-import',getWindow,async(event,request:{jobId:string;owner:string;projectId:string;input:FactoryAssetInput;operation?:'import_asset'|'import_model'})=>{
+    checkOwner(request?.owner)
+    const {jobId,owner,projectId,input}=request
+    if(!isFactoryAppId(projectId)||typeof jobId!=='string'||!uuid.test(jobId)||imports.has(jobId)||!projects().hasProject(owner,projectId))throw Error('当前应用草稿或导入请求无效。')
+    const abort=new AbortController(),contents=event.sender
+    const stop=()=>abort.abort()
+    const navigate=(details:Electron.Event<Electron.WebContentsDidStartNavigationEventParams>)=>{
+      if(details.isMainFrame&&!details.isSameDocument)stop()
+    }
+    imports.set(jobId,abort)
+    contents.once('destroyed',stop)
+    contents.on('did-start-navigation',navigate)
+    try {
+      const file=request.operation==='import_asset'?await downloadFactoryAsset(input,abort.signal):await downloadFactoryModel(input,abort.signal)
+      abort.signal.throwIfAborted()
+      checkOwner(owner)
+      return 'asset' in file?projects().putAsset(owner,projectId,file):projects().putModel(owner,projectId,file)
+    }finally{
+      contents.removeListener('destroyed',stop)
+      contents.removeListener('did-start-navigation',navigate)
+      imports.delete(jobId)
+    }
   })
   return {
     goalScope: (sessionId:string) => {

@@ -59,6 +59,29 @@ it('keeps an explicitly delivered custom inline-code format prominent',async()=>
  expect(el.querySelectorAll('.ew-delivery-list .ew-delivery-card')).toHaveLength(1)
  expect(el.querySelector('.ew-delivery-auxiliary')).toBeNull()
 })
+it('displays the original name of a verified conversation attachment without a final-text link',async()=>{
+ const path='/work/附件-1111111111111111/2222222222222222-font.otf'
+ const el=await render({matched:[path],text:'已保存。',cwd:'/work'})
+ expect(el.querySelector('.ew-delivery-name')?.textContent).toBe('font.otf')
+ expect(el.querySelector('.ew-delivery-auxiliary')).toBeNull()
+})
+it('replays genuine native and SDK file receipts into the closing turn without accepting an unrelated tool or another turn',()=>{
+ const sha256='a'.repeat(64),path='/work/附件-1111111111111111/'+sha256.slice(0,16)+'-font.otf'
+ const packet={kind:'workspace-attachment',saved:true,name:'font.otf',path,bytes:21,sha256,sessionId:'s',turnId:'5',callId:'download'}
+ const open=()=>definition.start({}, {event:{type:'turn/start',data:{turn:5}}})
+ const call=(name,callId)=>definition.update({state:open()},{event:{type:'tool/call',seq:1,data:{turn:5,name,callId}}})
+ const content=value=>[{type:'text',text:JSON.stringify(value)}]
+ const native=(name,value)=>definition.update({state:call(name,'download')},{event:{type:'tool/result',seq:2,data:{message:{source:{kind:'tool',callId:'download'},content:[{type:'tool-result',toolCallId:'download',isError:false,content:content(value)}]}}}})
+ const select=state=>selector({cwd:'/work',seq:3,text:'已完成。',turn:{status:'closed',data:new Map([['deliverables',definition.buildLocationData({state},'turn').value]])}})
+ expect(select(native('web_download',packet))).toEqual([path])
+ expect(select(native('run_code',packet))).toBeNull()
+ expect(select(native('web_download',{...packet,turnId:'4'}))).toBeNull()
+ expect(select(native('web_download',{...packet,name:'other.ttf'}))).toBeNull()
+ const event={type:'tool/code-dispatch',seq:2,data:{name:'web_download',rootCallId:'outer',parentCallId:'outer',subCallId:'download',isError:false,content:content(packet)}}
+ expect(definition.match(event)).toEqual({id:'5',role:'update'})
+ expect(select(definition.update({state:call('run_code','outer')},{event}))).toEqual([path])
+ expect(select(definition.update({state:call('run_code','other')},{event}))).toBeNull()
+})
 it('renders prominent named cards, custom final formats, and collapsed auxiliary files',async()=>{
  const long='贵州茅台（600519.SH）2026中报公司深度研究与DCF情景估值报告_2026-10-23.pdf'
  const el=await render({matched:['/work/'+long,'/work/演示.pptx','/work/交付.custom','/work/evidence.json'],text:'[指定文件](/work/交付.custom)',cwd:'/work'})

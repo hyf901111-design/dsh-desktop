@@ -11,9 +11,11 @@ import workspaceIcon from './browser/assets/workspace.svg?inline'
 const chatTitleIcon = 'url("' + chatIcon.replaceAll('"', '%22') + '")'
 
 /** Workspace surfaces share the scheduled-page back control. */
-export function workspaceBackButton(className = '', action: 'back' | 'exit' = 'back'): string {
+export function workspaceBackButton(className = '', action: 'back' | 'exit' | 'previous-page' = 'back'): string {
   const classes = className.split(/\s+/).filter(value => /^[a-zA-Z0-9_-]+$/.test(value)).join(' ')
-  return `<button type="button" class="workspace-back-button t8lSSG_toggleButton ${classes}" data-action="${action}" aria-label="返回工作区" title="返回工作区"><i class="workspace-back-icon" aria-hidden="true"></i></button>`
+  const previousPage=action==='previous-page'
+  const label=previousPage?'返回上一页':'返回工作区'
+  return `<button type="button" class="workspace-back-button t8lSSG_toggleButton ${classes}" data-action="${previousPage?'back':action}" ${previousPage?'data-workspace-origin-back':''} aria-label="${label}" title="${label}"><i class="workspace-back-icon" aria-hidden="true"></i></button>`
 }
 
 export function workspaceAppHeading(app: 'scheduled' | 'plugin') {
@@ -278,7 +280,7 @@ body:has(.odyssey-workspace-search,.st-menu[data-sidebar-more],[data-browser-pag
  .eb-tabs[data-crowded=true] .eb-tab[aria-selected=true]:not([data-pinned=true]){min-width:32px}
 }
 @media(prefers-reduced-motion:reduce){.eb-workspace-toggle>i,.eb-workspace-tabs{transition:none}}
-body :is(.st-root,.ig-root,.eb-root,.knowledge-workspace,.image-factory) .workspace-back-button{width:28px;min-width:28px;height:28px;display:grid;place-items:center;padding:6px!important;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary,var(--eb-muted,#777));cursor:pointer;pointer-events:auto;-webkit-app-region:no-drag;transition:background-color .12s ease,color .12s ease}
+body :is(.st-root,.ig-root,.eb-root,.knowledge-workspace,.image-factory,.od-app-factory) .workspace-back-button{width:28px;min-width:28px;height:28px;display:grid;place-items:center;padding:6px!important;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary,var(--eb-muted,#777));cursor:pointer;pointer-events:auto;-webkit-app-region:no-drag;transition:background-color .12s ease,color .12s ease}
 body :is(.st-chrome,.ig-chrome) .workspace-back-button{position:static;flex:none}
 body :is(.st-root,.ig-root)[data-dark=true] .workspace-back-button{color:var(--dsw-alias-label-secondary,#aaa)}
 .workspace-back-icon{display:block;width:16px;height:16px;background:currentColor;mask:url('${icons.back}') center/contain no-repeat}

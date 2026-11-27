@@ -16,6 +16,62 @@ let surface='browser';window.workspaceReveals=0;const back=()=>{surface=undefine
 },20000)
 afterAll(async()=>browser?.close())
 async function fixture(width=1920,height=1080,dark=true){const page=await browser.newPage({viewport:{width,height}}),errors=[];page.on('pageerror',error=>errors.push(error.message));await page.setContent(`<html><head><style>body{margin:0;background:#151515}.pI_x6G_centerCol{position:fixed;left:${width===1920?306:64}px;top:10px;right:${width===1920?420:10}px;bottom:10px}</style></head><body ${dark?'data-ds-dark-theme':''}><main class="pI_x6G_centerCol" style="position:fixed;left:${width===1920?306:64}px;right:${width===1920?420:10}px;top:10px;bottom:10px;width:auto;height:auto;margin:0;box-sizing:border-box"></main></body></html>`);await page.addScriptTag({content:code});await page.getByRole('heading',{name:'从这里，打开一个新视野。'}).waitFor();return {page,errors}}
+
+it('moves trailing collapsed shortcuts into More as vertical space runs out and restores their original order', async () => {
+ const { page, errors } = await fixture(800, 900)
+ try {
+  const pins = ['browser', 'research', 'spreadsheet', 'presentation', 'note', 'image-factory']
+  await page.evaluate(pins => {
+   document.body.insertAdjacentHTML('beforeend', `<aside data-dsh-sidebar-root data-dsh-sidebar-wide="false"
+    style="position:fixed;inset:0 auto 0 0;width:80px;display:flex;flex-direction:column;box-sizing:border-box;padding:46px 0 6px">
+    <div class="hHd-Xa_logoRow" style="flex:none"><button>搜索</button><button>展开侧栏</button></div>
+    <div class="hHd-Xa_newSessionGroup"><button data-sidebar-home>主页</button></div>
+    <footer class="hHd-Xa_footArea" style="flex:none;height:130px;box-sizing:border-box;padding-top:16px"><button class="srb-bell">通知</button><button>账户</button></footer></aside>`)
+   window.sidebarOpens = []
+   window.sidebarWrites = 0
+   const nav = window.mountNavigationShortcuts(document, {
+    read: () => ({ side: pins }), save: () => { window.sidebarWrites++; return true }, open() {}
+   })
+   window.scheduledMenuView.surfaceHost = {}
+   window.scheduledMenuView.sidebarActions = {
+    newNote: async () => window.sidebarOpens.push('note'), newPresentation: async () => {},
+    newSpreadsheet: async () => {}, visibleApps: nav.visibleSidebar, pinnedApps: nav.sidebar,
+    pinApp: nav.pinSidebar, sidebarFull: nav.sidebarFull
+   }
+   window.scheduledMenuView.mount()
+   document.body.dataset.workspaceSurface = 'image-factory'
+  }, pins)
+  const more = page.getByRole('button', { name:'更多', exact:true })
+  const rail = page.locator('[data-navigation-rail]')
+  const visible = () => rail.locator('button:visible').evaluateAll(items => items.map(el => el.dataset.navigationApp))
+  const clearance = () => page.evaluate(() => document.querySelector('.srb-bell').getBoundingClientRect().top -
+    document.querySelector('.st-more').getBoundingClientRect().bottom)
+  await expect.poll(visible).toEqual(pins)
+  await rail.locator('[data-navigation-app="image-factory"]').focus()
+  // An 800 × 640 native window at the desktop's default zoom has a 730 × 584 viewport.
+  await page.setViewportSize({ width:730, height:584 })
+  await expect.poll(visible).toEqual(pins.slice(0, 5))
+  expect(await clearance()).toBeGreaterThanOrEqual(8)
+  expect(await more.evaluate(el => el === document.activeElement)).toBe(true)
+  expect(await more.getAttribute('data-navigation-overflow-active')).toBe('')
+  await more.press('Enter')
+  const menu = page.getByRole('menu')
+  expect(await menu.getByRole('menuitem', { name:'图像',exact:true }).count()).toBe(1)
+  expect(await menu.getByRole('menuitem', { name:'置顶图像到侧栏',exact:true }).count()).toBe(0)
+  await page.keyboard.press('Escape')
+  // A different footer or font size can change the available height without resizing the window.
+  await page.locator('.hHd-Xa_footArea').evaluate(el => { el.style.height = '174px' })
+  await expect.poll(visible).toEqual(pins.slice(0, 4))
+  await more.click()
+  await menu.getByRole('menuitem', { name:'笔记',exact:true }).click()
+  expect(await page.evaluate(() => window.sidebarOpens)).toEqual(['note'])
+  await page.setViewportSize({ width:800, height:900 })
+  await expect.poll(visible).toEqual(pins)
+  expect(await more.getAttribute('data-navigation-overflow-active')).toBe(null)
+  expect(await page.evaluate(() => window.sidebarWrites)).toBe(0)
+  expect(errors).toEqual([])
+ } finally { await page.close() }
+})
 // This fixture exercises DOM menus (nativeMenus is absent/false). Electron overlay
 // hit testing and compositor stacking are verified by the native menu QA script.
 async function liveWebsite(page,url='https://example.com/'){

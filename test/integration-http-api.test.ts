@@ -43,3 +43,13 @@ it('does not repeat writes when the upstream accepted a request but disconnected
   await expect(new HttpApiAdapter({read:async()=> 'private-test'}).invoke(c,'echo',{value:'x'},new AbortController().signal)).rejects.toMatchObject({code:'RESULT_UNKNOWN'})
   expect(calls).toBe(1)
 })
+
+it('caps the decoded stream and allows a larger file only when the caller supplies its file budget',async()=>{
+  const largerThanDefault=Buffer.alloc(8*1024*1024+4)
+  const base=await server((_req,res)=>{res.write(largerThanDefault);res.end()})
+  const policy={allowLocal:true,allowedOrigins:[base]}
+  const ordinary=await networkFetch(base,{},policy)
+  await expect(ordinary.arrayBuffer()).rejects.toMatchObject({code:'RESPONSE_TOO_LARGE'})
+  const asset=await networkFetch(base,{},policy,{maxResponseBytes:64*1024*1024})
+  expect((await asset.arrayBuffer()).byteLength).toBe(largerThanDefault.byteLength)
+})

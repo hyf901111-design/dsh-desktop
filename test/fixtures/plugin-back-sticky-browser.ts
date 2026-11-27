@@ -14,7 +14,10 @@ rows.push({ id: 'skill', kind: 'skill', tab: 'skills', name: '研究写作技能
 const bridge: IntegrationBridge = {
   async request(command) {
     if (command.type === 'snapshot') return { type: 'snapshot', snapshot: { revision: 1, rows } }
-    if (command.type === 'market') return { type: 'market', entries: [] }
+    if (command.type === 'market') return { type: 'market', entries: [
+      { id:'collection', kind:'plugin', category:'research', name:'研究资料', publisher:'测试目录', description:'检索资料', installed:false, available:true, version:'1', permissions:[] },
+      { id:'computer', kind:'plugin', category:'developer', name:'电脑控制', publisher:'测试目录', description:'管理桌面操作', installed:true, available:true, version:'1', permissions:[] }
+    ] }
     if (command.type === 'dependencies') return { type: 'dependencies', descriptions: [] }
     if (command.type === 'skill-detail') return { type: 'skill-detail', id: 'skill', revision: 1,
       enabled: true, invocationName: 'research', content: '# 写作要求\n\n' + Array.from({ length: 45 }, (_, i) => `## 章节 ${i + 1}\n\n以数据和来源支持观点，保留可核对的研究说明。\n\n`).join('') }

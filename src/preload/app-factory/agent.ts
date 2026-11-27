@@ -1,6 +1,7 @@
 import { factoryPreviewKey, type FactoryPreviewMarkSubmission } from '../../shared/app-factory-preview-marks'
 import { getFactoryAttachments } from './attachments'
 import { parseFactoryBundle, serializeFactoryBundle, withFactoryBundleEdit } from '../../shared/app-factory-bundle'
+import type { FactoryAssetInput,FactoryAssetReceipt,FactoryAssetSummary,FactoryModelReceipt } from '../../shared/app-factory-models'
 import type { FactoryDeployment } from './deployment'
 import type { FactoryBoardData } from './board'
 import { normalizeFactoryIcon } from './catalog'
@@ -14,6 +15,9 @@ export interface AppFactoryAgentOptions {
   getContext(draftOnly?:boolean): AppFactoryContext | undefined
   getBoard?(): FactoryBoardData | undefined
   onGeneration?(context:AppFactoryContext): FactoryGenerationTurn
+  listLibraries?():Promise<{id:string;version:string}[]>
+  listAssets?(projectId:string):Promise<FactoryAssetSummary[]>
+  importAsset?(projectId:string,input:FactoryAssetInput,signal:AbortSignal,operation:'import_asset'|'import_model'):Promise<FactoryAssetReceipt|FactoryModelReceipt>
   deploy?(boardId:string, repository:string, revision:string|undefined, signal:AbortSignal, onProgress:(line:string)=>void): Promise<FactoryDeployment>
   onArtifact(boardId:string, artifact:AppFactoryArtifact): MaybePromise<void>
   onControl(boardId:string, action:AppFactoryAction): MaybePromise<unknown>
@@ -84,6 +88,9 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
       if(!stillActive())throw Error('应用画板已切换。')
       const board=context.mode==='author' && !goalScope?options.getBoard?.():undefined
       const attachments=board?await getFactoryAttachments(board):[]
+      const libraries=await options.listLibraries?.()
+      const assets=context.mode==='author'?(await options.listAssets?.(context.id))?.slice(-128):undefined
+      const models=assets?.filter(item=>item.id.startsWith('glb-')).map(({id,name,bytes})=>({id,name,bytes}))
       const documents=attachments.flatMap(item=>item.kind==='document'?[{name:item.name.slice(0,256),text:item.text}]:[])
       const images=attachments.flatMap(item=>item.kind==='image'?[{type:'image' as const,name:item.name.slice(0,256),data:item.data,mediaType:item.mime}]:[])
       if (!stillActive()) throw Error('应用画板已切换。')
@@ -91,7 +98,7 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
         throw Error('应用预览或会话已变化，请重新核对标记。')
       const dialTimeout=win.setTimeout(()=>abort.abort(),15000)
       const response=await win.fetch(endpoint,{method:'POST',signal:abort.signal,
-        headers:{'content-type':'application/json'},body:JSON.stringify({op:'open',sessionId,prompt,...(goalScope && {goal:true}),progress:!!generation,visuals:images,...(previewMarks && {previewMarks}),context:{...context,description:context.description.slice(0,24000),documents}})})
+        headers:{'content-type':'application/json'},body:JSON.stringify({op:'open',sessionId,prompt,...(goalScope && {goal:true}),progress:!!generation,visuals:images,...(previewMarks && {previewMarks}),context:{...context,description:context.description.slice(0,24000),documents,...(libraries?.length&&{libraries}),...(assets?.length&&{assets}),...(models?.length&&{models})}})})
         .finally(()=>win.clearTimeout(dialTimeout))
       const id=response.headers.get('x-app-turn')
       if (!response.ok || !id || !/^[a-f0-9-]{36}$/.test(id) || !response.body) {
@@ -112,7 +119,22 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
         let result:unknown, error:string|undefined
         try {
           if (!stillActive()) throw Error('当前应用画板已切换。')
-          if (args.op === 'deploy') {
+          if (args.op==='import_asset'||args.op==='import_model') {
+            confirmDraft()
+            if(!options.importAsset)throw Error('当前客户端不能导入项目素材。')
+            const controller=new win.AbortController()
+            const stop=()=>controller.abort()
+            builds.set(requestId,controller)
+            abort.signal.addEventListener('abort',stop,{once:true})
+            try {
+              const {url,name,sourceUrl,license}=args
+              result=await options.importAsset(context.id,{url,name,sourceUrl,license},controller.signal,args.op)
+              controller.signal.throwIfAborted()
+            }finally{
+              builds.delete(requestId)
+              abort.signal.removeEventListener('abort',stop)
+            }
+          } else if (args.op === 'deploy') {
             confirmDraft()
             if (!options.deploy) throw Error('当前客户端不支持构建项目。')
             const controller = new win.AbortController()
@@ -201,7 +223,7 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
             } else {
               const task = handleRequest(message.requestId,message.args,key)
               // A build may outlive several reads. Continue reading to receive a stop or closed turn immediately.
-              if (message.args.op === 'deploy') void task.catch(()=>abort.abort())
+              if (['deploy','import_asset','import_model'].includes(message.args.op)) void task.catch(()=>abort.abort())
               else await task
             }
             end=buffer.indexOf('\n')

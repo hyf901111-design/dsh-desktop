@@ -14,6 +14,23 @@ const route = (mode,text) => {
 }
 const factory = {id:'12345678-aaaa-4aaa-8aaa-123456789012',operation:'edit',size:'1024x1024',width:1024,height:1024,title:'海报',internalReference:true}
 
+it.each(['conversation','research','notes','spreadsheet','presentation','image','browser','knowledge','trajectory'])('%s guides sourcing an external asset through the actual registered readers',mode=>{
+ const {wire,turn}=route(mode,'帮我找适合展会展板的开放许可字体。')
+ expect(names(wire)).toEqual(expect.arrayContaining(web))
+ expect(wire.system).toContain('先用 web_search')
+ expect(wire.system).toContain('web_fetch')
+ const onlyReader=routeModeTools({tools:schemas.filter(tool=>tool.name==='web_fetch')},turn)
+ expect(onlyReader.system).toContain('web_fetch')
+ expect(onlyReader.system).not.toContain('web_search')
+ const local=route(mode,'只从当前项目中查找已有的角色模型。')
+ expect(names(local.wire)).not.toEqual(expect.arrayContaining(web))
+ expect(local.wire.system??'').not.toContain('web_search')
+ const internal=route(mode,'在工作区里找已有的角色模型。')
+ expect(internal.wire.system??'').not.toContain('先用 web_search')
+ const projectEdit=route(mode,'只在当前项目中替换角色，帮我找授权的角色模型。')
+ expect(projectEdit.wire.system).toContain('先用 web_search')
+})
+
 it('keeps end-minus-start signs consistent for changes between disclosed Treasury observations', () => {
  const prompt = text => modeProfilePrompt(route('presentation',text).turn)
  expect(prompt('晨会讨论D1：4.62%降至4.58%，十年期美债收益率向哪个方向变动了几个基点？只在对话回答，不编辑演示。'))

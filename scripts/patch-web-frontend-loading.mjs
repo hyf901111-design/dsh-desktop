@@ -66,6 +66,7 @@ import { patchComponentWheelZoom } from './lib/component-wheel-zoom.mjs'
 import { patchQuestionCountdown } from './lib/question-countdown.mjs'
 import { patchDeepSeekOutputBudget, patchPiOutputBudget } from './lib/direct-output-budget.mjs'
 import { patchGlmReasoningCapabilities } from './lib/glm-reasoning-capabilities.mjs'
+import {patchCompletionPublicSummary,patchResponsesPublicSummary,patchAdapterPublicSummary,patchResponsesSummaryContext} from './lib/conversation-provider-summary.mjs'
 import { patchHostedChatStreamTail } from './lib/hosted-chat-stream-tail.mjs'
 import { patchOpenAIResponsesToolOptionals } from './lib/openai-responses-tool-optionals.mjs'
 import { patchMarkdownFileLinks } from './lib/markdown-file-links.mjs'
@@ -123,13 +124,15 @@ for(const [name,patch] of [['dsh-session-title',source=>patchFactorySessionTitle
 }
 writeFileSync(historyRuntimeBundlePath,stripConversationHistoryRuntime(readFileSync(historyRuntimeBundlePath,'utf8')))
 const llmAdapterPath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-llm-pi-ai/lib/index.js')
-writeFileSync(llmAdapterPath, patchPiOutputBudget(patchGlmReasoningCapabilities(readFileSync(llmAdapterPath, 'utf8'))))
+writeFileSync(llmAdapterPath, patchAdapterPublicSummary(patchPiOutputBudget(patchGlmReasoningCapabilities(readFileSync(llmAdapterPath, 'utf8')))))
 const deepSeekAdapterPath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-llm-deepseek/lib/index.js')
 writeFileSync(deepSeekAdapterPath, patchDeepSeekOutputBudget(readFileSync(deepSeekAdapterPath, 'utf8')))
 const openaiResponsesPath = join(process.cwd(), 'node_modules/@earendil-works/pi-ai/dist/api/openai-responses.js')
-writeFileSync(openaiResponsesPath, patchOpenAIResponsesToolOptionals(readFileSync(openaiResponsesPath, 'utf8')))
+writeFileSync(openaiResponsesPath, patchResponsesSummaryContext(patchOpenAIResponsesToolOptionals(readFileSync(openaiResponsesPath, 'utf8'))))
+const responsesStreamPath = join(process.cwd(), 'node_modules/@earendil-works/pi-ai/dist/api/openai-responses-shared.js')
+writeFileSync(responsesStreamPath, patchResponsesPublicSummary(readFileSync(responsesStreamPath,'utf8')))
 const hostedCompletionPath = join(process.cwd(), 'node_modules/@earendil-works/pi-ai/dist/api/openai-completions.js')
-writeFileSync(hostedCompletionPath, patchHostedChatStreamTail(readFileSync(hostedCompletionPath, 'utf8')))
+writeFileSync(hostedCompletionPath, patchCompletionPublicSummary(patchHostedChatStreamTail(readFileSync(hostedCompletionPath, 'utf8'))))
 const primitivesPath = join(
   process.cwd(),
   'node_modules',

@@ -9,6 +9,7 @@ const MAX_QUERY_LENGTH = 512
 const MAX_RESULTS = 8
 
 export interface LocalSearchBridgeOptions {
+  downloadFile?(url:unknown,signal:AbortSignal):Promise<{name:string;mimeType:string;source:string;bytes:Buffer}>
   readPage?(url: string, signal: AbortSignal): Promise<unknown>
   computerUse?(input: unknown, signal: AbortSignal): Promise<unknown>
   browserUse?(input: unknown, signal: AbortSignal): Promise<unknown>
@@ -74,8 +75,9 @@ export class LocalSearchBridge {
       return
     }
     const requestUrl = new URL(request.url ?? '/', 'http://127.0.0.1')
+    const isDownload=requestUrl.pathname==='/download' && Boolean(this.options.downloadFile)
     const isHostedSearch = requestUrl.pathname === '/search/hosted'
-    if (requestUrl.pathname !== '/search' && !isHostedSearch && !(requestUrl.pathname === '/fetch' && this.options.readPage) && !(requestUrl.pathname === '/browser' && this.options.browserUse) && !(requestUrl.pathname === '/computer' && this.options.computerUse)) {
+    if (requestUrl.pathname !== '/search' && !isDownload && !isHostedSearch && !(requestUrl.pathname === '/fetch' && this.options.readPage) && !(requestUrl.pathname === '/browser' && this.options.browserUse) && !(requestUrl.pathname === '/computer' && this.options.computerUse)) {
       sendJson(response, 404, { error: 'Not found.' })
       return
     }
@@ -107,7 +109,7 @@ export class LocalSearchBridge {
     const isBrowser = requestUrl.pathname === '/browser'
     const isComputer = requestUrl.pathname === '/computer'
     const query = typeof parsed.query === 'string' ? parsed.query.trim() : ''
-    if (!isFetch && !isBrowser && !isComputer && (query.length === 0 || query.length > MAX_QUERY_LENGTH)) {
+    if (!isDownload && !isFetch && !isBrowser && !isComputer && (query.length === 0 || query.length > MAX_QUERY_LENGTH)) {
       sendJson(response, 400, { error: 'Query must contain 1 to 512 characters.' })
       return
     }
@@ -125,6 +127,15 @@ export class LocalSearchBridge {
     request.once('aborted', abort)
     response.once('close', abort)
     try {
+      if(isDownload){
+        const file=await this.options.downloadFile!(parsed.url,controller.signal)
+        if(!response.destroyed && !controller.signal.aborted)response.writeHead(200,{
+          'cache-control':'no-store','content-type':'application/octet-stream','content-length':file.bytes.length,
+          'x-odyssey-file-name':encodeURIComponent(file.name),'x-odyssey-file-type':file.mimeType,
+          'x-odyssey-file-source':encodeURIComponent(file.source)
+        }).end(file.bytes)
+        return
+      }
       const result = isComputer
         ? await this.options.computerUse!(parsed, controller.signal)
         : isBrowser
@@ -140,7 +151,7 @@ export class LocalSearchBridge {
       }
     } catch (error) {
       if (!controller.signal.aborted && !response.destroyed) {
-        const authRequired = !isFetch && !isBrowser && !isComputer && error instanceof IntegrationError && error.code === 'AUTH_REQUIRED'
+        const authRequired = !isDownload && !isFetch && !isBrowser && !isComputer && error instanceof IntegrationError && error.code === 'AUTH_REQUIRED'
         sendJson(response, authRequired ? 401 : 502, {
           error: error instanceof Error ? error.message : 'Local browser search failed.'
         })

@@ -31,6 +31,7 @@ export function createNotesActivityStore(doc) {
         reveal.text = old.publicLead
       }
       delete row.publicLead
+      delete row.publicModelSummary
     }
     rows.set(next.sessionId, [...history.filter(value => value.requestId !== row.requestId), row].slice(-20))
     notify()
@@ -68,7 +69,18 @@ export function EWorkNoteConversationRow({row,sessionId,t,loadImage,openFile,for
   const labels = {preparing:noteUiText("正在思考"),generating:noteUiText("正在思考"),ready:noteUiText("内容已生成，请在笔记中预览"),replied:noteUiText("已回复"),accepted:noteUiText("笔记已更新"),discarded:noteUiText("已放弃建议"),failed:noteUiText("生成失败"),stopped:noteUiText("已停止")}
     const pending = ['preparing','generating'].includes(row.phase)
     const stage = {model:noteUiText("正在思考"),thinking:noteUiText("正在思考"),writing:noteUiText("正在撰写内容"),validating:noteUiText("正在检查生成内容")}[row.stage]
+    const attachmentReceipts=row.result?.workspaceAttachments??row.workspaceAttachments
+    const attachments=Array.isArray(attachmentReceipts)?attachmentReceipts.filter(file=>file?.kind==='workspace-attachment'&&file.saved===true&&typeof file.path==='string'&&typeof file.name==='string'):[]
+    const openAttachment=openFile??globalThis.window?.dshDesktop?.showItemInFolder
+    const fileMentions=attachments.length&&openAttachment?{resolve(value){
+      let path=value
+      try{path=decodeURI(value)}catch{}
+      const file=attachments.find(file=>file.path===value||file.path===path)
+      if(file)return {title:file.name,label:file.name,open:()=>openAttachment(file.path)}
+    }}:undefined
     const status=(row.phase==='generating'?stage:null)||labels[row.phase]
+    const summary=pending && row.publicModelSummary
+    const ticker=summary?.text && !row.publicLead?.includes(summary.text)?{detail:summary.text,streamKey:row.requestId+':'+summary.part}:undefined
     const feedback={ready:noteUiText("已生成以下内容，可在文档预览中采纳。"),accepted:noteUiText("本次修改已应用，以下为修改预览。"),discarded:noteUiText("以下建议未被采纳。")}[row.phase]
     // The persisted acceptance event supersedes an earlier prepared receipt.
     // Keep real external effects visible without rewriting the stored receipt.
@@ -91,17 +103,19 @@ export function EWorkNoteConversationRow({row,sessionId,t,loadImage,openFile,for
       h(UserBubble,{content:row.content||[{type:'text',text:row.prompt || noteUiText("根据附件撰写内容")}],noteReferences:row.references,imageLoader:loadImage,openFile,t}),
       pending&&row.publicLead?h('div',{'data-note-public-lead':'','aria-live':'polite'},h(Markdown,{blocks:[{kind:'text',text:row.publicLead}],streaming:true,t})):null,
       liveReceipts.length?h('div',{className:'en-task-feedback','data-note-client-progress':'',role:'status','aria-live':'polite'},h(Markdown,{blocks:[{kind:'text',text:eworkNoteCapabilityReceiptText(liveReceipts,document.documentElement.dataset.odysseyLocale)}],streaming:false,t})):null,
-      h(Progress,{entry:{key:'note:'+row.requestId,running:pending,preserveProgress:true,noteTask:{status}},activityNodes:[],startTime:row.startedAt,endTime:pending?null:row.finishedAt,seatProps:{},t}),
+      h(Progress,{ticker,entry:{key:'note:'+row.requestId,running:pending,preserveProgress:true,noteTask:{status}},activityNodes:[],startTime:row.startedAt,endTime:pending?null:row.finishedAt,seatProps:{},t}),
       row.error ? h(Markdown,{blocks:[{kind:'text',text:eworkNoteUiError(row.error)}],streaming:false,t}) : null,
       finalReceipts.length?h('div',{'data-note-client-receipts':'',role:'status'},h(Markdown,{blocks:[{kind:'text',text:eworkNoteCapabilityReceiptText(finalReceipts,document.documentElement.dataset.odysseyLocale)}],streaming:false,t})):null,
       resultStatus?h('div',{'data-note-client-receipts':'',role:'status'},h(Markdown,{blocks:[{kind:'text',text:resultStatus}],streaming:false,t})):null,
-      row.result?.kind==='conversation'&&conversation ? h(Markdown,{blocks:[{kind:'text',text:conversation}],streaming:false,reveal,t}) : null,
-      row.result?.kind==='text' ? h('div',{className:'en-task-result'},feedback?h('div',{role:'status'},feedback):null,h(Markdown,{blocks:[{kind:'text',text:row.result.markdown}],streaming:false,reveal,t})) : null,
+      row.result?.kind==='conversation'&&conversation ? h(Markdown,{blocks:[{kind:'text',text:conversation}],streaming:false,reveal,t,mentions:fileMentions}) : null,
+      row.result?.kind==='text' ? h('div',{className:'en-task-result'},feedback?h('div',{role:'status'},feedback):null,h(Markdown,{blocks:[{kind:'text',text:row.result.markdown}],streaming:false,reveal,t,mentions:fileMentions})) : null,
       row.result?.kind==='image'?h('div',{className:'en-task-result'},
         h('div',{role:'status'},row.phase==='accepted'?noteUiText('已插入图片'):row.phase==='discarded'?feedback:noteUiText('图片已准备。')),
         row.result.images?.length&&loadImage?h(_deepseek_ai_dsh_client_ui_attachment.ImageGallery,{images:row.result.images.map(attachment=>({attachment})),load:loadImage,align:'start',labels:messageImageLabels(t)}):null
       ):null,
       row.result?.kind==='component' ? h('div',{role:'status'},(row.phase==='accepted'?noteUiText("已创建并写入笔记组件："):noteUiText("已生成组件："))+(row.result.node.title||noteUiText("研究组件"))+'。') : null,
+      attachments.length?h('div',{className:'ew-delivery-list','data-note-workspace-attachments':''},...attachments.map(file=>
+        h('div',{key:file.path,className:'ew-delivery-card'},h('button',{className:'ew-delivery-open',type:'button','data-note-workspace-attachment':'',title:file.path,disabled:!openAttachment,onClick:()=>openAttachment(file.path)},h('span',{className:'ew-delivery-name'},file.name))))):null,
       settled&&Actions?h(Actions,{text,time:row.finishedAt,clock:'end',onBranch:forkAt?()=>forkAt(row.completedSeq):undefined,branchUnavailable:branchUnavailable||!Number.isSafeInteger(row.completedSeq),extraActions:renderSlot?.('conversation.chat.assistant-actions',{messageId:'ework-note:'+row.requestId,text}),className:'osXY9a_actions',t}):null)
 }
 export function EWorkNotesActivity(props){useNotesActivityLocale();const rows=useNotesConversationRows(props.sessionId);return react.createElement('div',{className:'en-task-history Md3f7G_column','aria-label':noteUiText('笔记任务过程')},rows.map(row=>react.createElement(EWorkNoteConversationRow,{...props,key:row.requestId,row})))}

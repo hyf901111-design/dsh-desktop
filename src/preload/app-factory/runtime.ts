@@ -1,16 +1,18 @@
 import { workspaceColorScheme } from '../workspace-surface-host'
-import {installPreviewControls, installPreviewTheme} from './preview-frame'
+import {installPreviewControls, installPreviewTheme,type FactoryPreviewDiagnostic} from './preview-frame'
 import {installPreviewMarkInspection} from './preview-mark-frame'
 import {createPreviewMarkInspector, type FactoryPreviewMarkInspector} from './preview-mark-inspector'
 import {FACTORY_BUNDLE_SCHEME,parseFactoryBundle, type FactoryBundleAddress, type FactoryBundleRequest, type FactoryBundleScope} from '../../shared/app-factory-bundle'
+import {factoryAssetId,glbMimeType} from '../../shared/app-factory-models'
 import { installAppFactoryStorage } from './storage'
 import { installFactoryLegacyColors } from './legacy-theme'
+import {createPreviewLibraries} from './preview-library'
 import nativeUi from './native-ui.css?raw'
 import { applyAppFactoryStorageChange, type AppFactoryStorage, type AppFactoryStorageChange } from '../../shared/app-factory-storage'
 export { applyAppFactoryStorageChange, type AppFactoryStorage, type AppFactoryStorageChange } from '../../shared/app-factory-storage'
 
 export type AppFactoryAction = { kind: 'click' | 'input' | 'select'; ref: string; value?: string }
-export type AppFactoryObservation = { text: string; controls: { ref: string; label: string; kind: string; value?: string; checked?: boolean; options?: {value:string; label:string}[] }[] }
+export type AppFactoryObservation = { text: string; controls: { ref: string; label: string; kind: string; value?: string; checked?: boolean; options?: {value:string; label:string}[] }[]; diagnostics?: FactoryPreviewDiagnostic[] }
 
 export type AppFactoryVerificationPreview = {
   observe():Promise<AppFactoryObservation>
@@ -18,7 +20,9 @@ export type AppFactoryVerificationPreview = {
   dispose():void
 }
 
-export function openAppFactoryVerificationPreview(view:HTMLElement, html:string, initial:Record<string,string>):AppFactoryVerificationPreview {
+type ReadLibrary = (id:string)=>Promise<string>
+type ReadAsset = (id:string)=>Promise<{bytes:ArrayBuffer;mimeType:string;name?:string}|ArrayBuffer>
+export function openAppFactoryVerificationPreview(view:HTMLElement, html:string, initial:Record<string,string>,readAsset?:ReadAsset,readLibrary?:ReadLibrary):AppFactoryVerificationPreview {
   if(!html || parseFactoryBundle(html))throw Error('独立操作验证适用于通过「创建新应用」生成的单页应用。')
   const doc=view.ownerDocument, host=doc.createElement('div')
   const {width,height}=view.getBoundingClientRect()
@@ -28,12 +32,12 @@ export function openAppFactoryVerificationPreview(view:HTMLElement, html:string,
   host.style.width=Math.max(1,Math.round(width))+'px'
   host.style.height=Math.max(1,Math.round(height))+'px'
   doc.body.append(host)
-  const frame=mountAppFactoryPreview(host,html,{initial,apply:()=>{}})
+  const frame=mountAppFactoryPreview(host,html,{initial,apply:()=>{}},undefined,readAsset,readLibrary)
   return {observe:frame.observe,control:frame.control,dispose(){frame.dispose();host.remove()}}
 }
 
 export type FactoryBundleHost = {owner:string; projectId:string; scope:FactoryBundleScope; open:(request:FactoryBundleRequest)=>Promise<FactoryBundleAddress>}
-export function mountAppFactoryPreview(container: HTMLElement, html: string, storage?:AppFactoryStorage, bundleHost?:FactoryBundleHost) {
+export function mountAppFactoryPreview(container: HTMLElement, html: string, storage?:AppFactoryStorage, bundleHost?:FactoryBundleHost,readAsset?:ReadAsset,readLibrary?:ReadLibrary) {
   const doc = container.ownerDocument, win = doc.defaultView!
   const frame = doc.createElement('iframe')
   const bundle=parseFactoryBundle(html)
@@ -50,7 +54,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   const frameNonce=win.crypto.randomUUID()
   let storageState:Record<string,string>=Object.create(null), storageRevision=0
   if (!bundle) {
-    const policy = "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'"
+    const policy = "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data: blob:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'"
     for(const [key,value] of Object.entries(storage?.initial??{}))
       storageState=applyAppFactoryStorageChange(storageState,{op:'set',key,value})
     // Treat stored values as data even when they contain HTML/script delimiters.
@@ -58,7 +62,7 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
     const storageBootstrap='('+installAppFactoryStorage.toString()+')('+serialized+','+JSON.stringify(frameNonce)+','+applyAppFactoryStorageChange.toString()+');'
     const bootstrap = [
       storageBootstrap,
-      '(' + installPreviewControls.toString() + ')(' + JSON.stringify(frameNonce) + ',' + installPreviewMarkInspection.toString() + ')',
+      '(' + installPreviewControls.toString() + ')(' + JSON.stringify(frameNonce) + ',' + installPreviewMarkInspection.toString() + ',' + createPreviewLibraries.toString() + ')',
       '(' + installFactoryLegacyColors.toString() + ')()',
       '(' + installPreviewTheme.toString() + ')(' + JSON.stringify(theme) + ')'
     ].join(';').replace(/<\/script/gi, '<\\/script')
@@ -86,8 +90,45 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   let marks:FactoryPreviewMarkInspector|undefined
   const ready = () => {loaded=true; resolveReady();marks?.loaded()}
   if(!bundle)frame.addEventListener('load', ready)
+  let pendingAssetReads=0
+  let readingLibrary=false
   function receive(event: MessageEvent) {
     if (disposed || event.source !== frame.contentWindow || event.origin !== expectedOrigin) return
+    if(event.data?.channel==='odyssey:app-library-read'){
+      const {id,nonce}=event.data,port=event.ports[0]
+      if(!event.isTrusted||!port||(nonce!==frameNonce&&!(bundle&&nonce==='')))return
+      const reply=async()=>{
+        if(!readLibrary||id!=='three')throw Error('当前客户端没有此离线预览库。')
+        if(readingLibrary)throw Error('离线预览库正在加载。')
+        readingLibrary=true
+        try{
+          const source=await readLibrary(id)
+          if(disposed)throw Error('应用预览已关闭。')
+          port.postMessage({source})
+        }finally{readingLibrary=false}
+      }
+      void reply().catch(error=>port.postMessage({error:error instanceof Error?error.message.slice(0,240):'本地预览库读取失败。'})).finally(()=>port.close())
+      return
+    }
+    if(event.data?.channel==='odyssey:app-asset-read'||event.data?.channel==='odyssey:app-model-read'){
+      const {id,nonce}=event.data, port=event.ports[0]
+      // A verified bundle can ask on its first inline script before it receives its nonce.
+      if(!event.isTrusted || !port || (nonce!==frameNonce && !(bundle && nonce==='')))return
+      const reply=async()=>{
+        if(!readAsset||typeof id!=='string'||!factoryAssetId.test(id))throw Error('此应用无法读取该素材。')
+        if(pendingAssetReads>=4)throw Error('同时读取的素材过多，请稍后重试。')
+        pendingAssetReads++
+        try{
+          const result=await readAsset(id)
+          // A legacy model reader returns the raw GLB ArrayBuffer.
+          const asset=result instanceof ArrayBuffer?{bytes:result,mimeType:glbMimeType}:result
+          if(disposed)throw Error('应用预览已关闭。')
+          port.postMessage(asset,[asset.bytes])
+        }finally{pendingAssetReads--}
+      }
+      void reply().catch(err=>port.postMessage({error:err instanceof Error?err.message.slice(0,240):'项目素材无法读取。'})).finally(()=>port.close())
+      return
+    }
     if(bundle && event.data?.channel==='odyssey:app-preview-ready') {
       frame.contentWindow?.postMessage({channel:'odyssey:app-preview-bind',nonce:frameNonce},expectedOrigin)
       ready()
@@ -121,7 +162,10 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
     if (!request) return
     if (typeof error === 'string') request.reject(Error(error.slice(0, 400)))
     else if (observation && typeof observation.text === 'string' && Array.isArray(observation.controls)) {
-      request.resolve({text:observation.text.slice(0,6000), controls:observation.controls.slice(0,100).flatMap((el: Record<string, unknown>) =>
+      const diagnostics:FactoryPreviewDiagnostic[]=Array.isArray(observation.diagnostics)?observation.diagnostics.slice(0,8).flatMap((item:FactoryPreviewDiagnostic|null)=>
+        item && ['policy','script','promise','resource'].includes(item.kind) && typeof item.message==='string'
+          ? [{kind:item.kind,message:item.message.slice(0,240)}] : []):[]
+      request.resolve({text:observation.text.slice(0,6000),...(diagnostics.length?{diagnostics}:{}), controls:observation.controls.slice(0,100).flatMap((el: Record<string, unknown>) =>
         el && typeof el.ref === 'string' && /^c\d{1,9}$/.test(el.ref) && typeof el.label === 'string' && typeof el.kind === 'string'
           ? [{ref:el.ref,label:el.label.slice(0,140),kind:el.kind.slice(0,40),...(typeof el.value === 'string'?{value:el.value.slice(0,400)}:{}),
             ...(typeof el.checked==='boolean'?{checked:el.checked}:{}),
