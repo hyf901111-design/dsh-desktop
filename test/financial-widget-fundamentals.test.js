@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { componentLibraryBuiltins } from '../packages/dsh-research-task-runtime/component-library-catalog.js'
 import { financialWidgetDefaults, financialWidgetSpec } from '../packages/dsh-research-task-runtime/financial-widget-contract.js'
-import { financialClientFixture } from './helpers/financial-widget-client-fixture.js'
+import { financialClientFixture, setFinancialLinkRects } from './helpers/financial-widget-client-fixture.js'
 
 const widgets = ['disclosure', 'performance', 'cashflow', 'dividends']
 const first = { market: 'SH', code: '600519', name: '贵州茅台' }
@@ -84,7 +84,9 @@ it('uses native search and watchlist links to load, replace, and clear subject-s
     await f.event('pointermove', f.document.body, { pointerId: 10, clientX: 500, clientY: 500 })
     await f.event('pointerup', f.document.body, { pointerId: 10, clientX: 500, clientY: 500 })
   }
+  await setFinancialLinkRects(f, [watch.id, disclosure.id])
   for (const panel of [performance, disclosure, cashflow, dividends]) await drag(port(watch, 'output'), port(panel, 'input'))
+  expect(f.host.querySelector(`[data-financial-link="${disclosure.id}"][data-connection-source="${watch.id}"] path`)?.getAttribute('d')).toMatch(/^M /)
   await vi.waitFor(() => expect(card(dividends).textContent).toContain('10派4元'))
   expect(card(dividends).textContent).toContain('10派2元')
   expect(card(disclosure).textContent).toContain('东方财富')

@@ -1,5 +1,5 @@
 import {afterEach,it,expect,vi} from 'vitest'
-import {financialClientFixture} from './helpers/financial-widget-client-fixture.js'
+import {financialClientFixture,setFinancialLinkRects} from './helpers/financial-widget-client-fixture.js'
 
 let current
 afterEach(async()=>{await current?.dispose();current=null})
@@ -210,7 +210,7 @@ it.each(['notes','conversation'])('同session和node的%s端口标记不能借Re
  expect(f.workspace.getSnapshot().artifacts).toEqual(before);expect(f.spec(f.quote.id).linkedWatchlistId).toBeUndefined();expect(f.host.querySelector('.ew-financial-connection-draft')).toBeNull()
 })
 it('只有选中任一端点组件才显示已保存的连线，取消选中不解除联动',async()=>{
- const f=await setup();await f.connect()
+ const f=await setup();await setFinancialLinkRects(f,[f.watch.id,f.quote.id]);await f.connect()
  await f.act(async()=>f.workspace.updateSelection([],'replace'))
  expect(f.host.querySelector('[data-financial-link]')).toBeNull()
  await f.act(async()=>f.workspace.updateSelection([f.watch.id],'replace'))
@@ -223,7 +223,7 @@ it('只有选中任一端点组件才显示已保存的连线，取消选中不�
  expect(f.spec(f.quote.id)).toMatchObject({linkedWatchlistId:f.watch.id,symbols:[second]})
 })
 it('拖拽预览与已连接线都是实线曲线，结束拖拽不残留预览',async()=>{
- const f=await setup();f.document.elementFromPoint=()=>f.inlet()
+ const f=await setup();await setFinancialLinkRects(f,[f.watch.id,f.quote.id]);f.document.elementFromPoint=()=>f.inlet()
  await f.event('pointerdown',f.output(),{button:0,pointerId:10,clientX:300,clientY:240})
  await f.event('pointermove',f.document.body,{pointerId:10,clientX:550,clientY:580})
  const draft=f.host.querySelector('.ew-financial-connection-draft')
@@ -234,7 +234,7 @@ it('拖拽预览与已连接线都是实线曲线，结束拖拽不残留预览'
  expect(f.host.querySelector('[data-financial-link] .ew-financial-connection-line').getAttribute('d')).toContain('C')
 })
 it('拖至接收节点时亮起圆环，成功连接与切换股票后接收组件短暂亮框',async()=>{
- const f=await setup();f.document.elementFromPoint=()=>f.inlet()
+ const f=await setup();await setFinancialLinkRects(f,[f.watch.id,f.quote.id]);f.document.elementFromPoint=()=>f.inlet()
  await f.event('pointerdown',f.output(),{button:0,pointerId:10,clientX:300,clientY:240})
  await f.event('pointermove',f.document.body,{pointerId:10,clientX:550,clientY:580})
  expect(f.inlet().hasAttribute('data-drop-target')).toBe(true)
@@ -304,6 +304,7 @@ it.each(['pointercancel','escape','blur','connected'])('拖动时只提示兼容
 })
 it('新闻左侧节点接收自选股票，串联行情到新闻时选择与数据都跟随，重开保留关系',async()=>{
  const f=await setupNews()
+ await setFinancialLinkRects(f,[f.watch.id,f.quote.id,f.news.id])
  expect(f.port(f.news.id,'input').closest('footer')).not.toBeNull()
  expect(f.port(f.quote.id,'output').closest('footer')).not.toBeNull()
  await f.dragPort(f.output(),f.port(f.news.id,'input'))

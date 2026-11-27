@@ -1,20 +1,19 @@
 import {afterAll,beforeAll,expect,it} from 'vitest'
-import {readFile} from 'node:fs/promises'
 import {pathToFileURL} from 'node:url'
 import {runInNewContext} from 'node:vm'
 import * as jsx from 'react/jsx-runtime'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {FinancialConnectionPort} from '../scripts/lib/financial-widget-link.mjs'
-import {patchFinancialWidgetClient} from '../scripts/lib/financial-widget-client.mjs'
-import {patchResearchGridWorkbench} from '../scripts/lib/research-grid-workbench.mjs'
 import {financialLinkSourceId,financialWidgetDefaults} from '../packages/dsh-research-task-runtime/financial-widget-contract.js'
+import {workbenchText} from '../packages/dsh-research-task-runtime/workbench-locale.js'
+import {prepareFinancialClientSource} from './helpers/financial-widget-client-fixture.js'
 
 let browser,css
-const Port=runInNewContext('('+FinancialConnectionPort.toString()+')',{react_jsx_runtime:jsx,financialLinkSourceId})
+const Port=runInNewContext('('+FinancialConnectionPort.toString()+')',{react_jsx_runtime:jsx,financialLinkSourceId,workbenchText})
 beforeAll(async()=>{
  const pw=await import(/* @vite-ignore */pathToFileURL(process.env.SHERLOCK_TEST_PLAYWRIGHT||'/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href)
  browser=await (pw.chromium||pw.default.chromium).launch({headless:true,executablePath:process.env.SHERLOCK_TEST_CHROMIUM||'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
- const client=patchResearchGridWorkbench(patchFinancialWidgetClient(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')))
+ const client=await prepareFinancialClientSource({refreshState:true})
  const emittedStyle=(begin,end)=>{
   const start=client.indexOf(begin),block=client.slice(start,client.indexOf(end,start))
   return JSON.parse(block.match(/style\.textContent=("(?:\\.|[^"\\])*")/)[1])
@@ -28,7 +27,7 @@ afterAll(async()=>browser?.close())
 async function fixture(deviceScaleFactor){
  const page=await browser.newPage({viewport:{width:1100,height:400},deviceScaleFactor,reducedMotion:'reduce'})
  const node={id:'quote',containerSpec:financialWidgetDefaults('quote')}
- const port=side=>renderToStaticMarkup(jsx.jsx(Port,{node,side,readOnly:false}))
+ const port=side=>renderToStaticMarkup(jsx.jsx(Port,{node,side,readOnly:false,surface:'research'}))
  await page.setContent('<main data-research-canvas data-ework-grid data-workbench-style="dark"><article data-research-node-id="quote"><header class="ew-grid-header">个股行情</header><div data-research-preview-body><div class="rScV5Q_containerContent"><section class="ew-financial-widget" data-financial-widget="quote"><div class="fixture-content"></div><footer class="ew-financial-footer">'+port('input')+'<button class="ew-financial-provenance"><span>休市中</span><span class="ew-financial-source-time">腾讯财经 · 行情 10/19 16:14</span></button><span>获取 16:25</span>'+port('output')+'</footer></section></div></div></article></main>')
  await page.addStyleTag({content:css+'\nhtml,body{margin:0;height:100%} [data-research-canvas]{position:relative;margin:0!important;height:100%!important} [data-research-node-id]{position:absolute;display:flex;flex-direction:column;left:333.733px;top:80.2px;width:615.2px;height:140px}.fixture-content{flex:1;min-height:0}'})
  return page

@@ -50,3 +50,18 @@ export async function financialClientFixture(desktop={},options={}){
  const dispose=async()=>{await act(async()=>root.unmount());await win.happyDOM.abort();keys.forEach((k,i)=>original[i]?Object.defineProperty(globalThis,k,original[i]):delete globalThis[k])}
  await render();return {win,document,bundle,workspace,registry,host,get canvas(){return canvas},event,input,render,dispose,act,generation}
 }
+
+// Happy DOM does not lay out card or port boxes. Give the real connection
+// renderer a row of measurable cards so its routing, paint and feedback run.
+export async function setFinancialLinkRects(fixture, ids){
+ for(const [index,id] of ids.entries()){
+  const card=fixture.host.querySelector(`[data-research-node-id="${id}"]`)
+  const left=20+index*315,top=110,width=230,height=240+index*30
+  card.getBoundingClientRect=()=>new fixture.win.DOMRect(left,top,width,height)
+  for(const side of ['input','output']){
+   const port=card.querySelector(`[data-financial-port="${side}"]`)
+   if(port)port.getBoundingClientRect=()=>new fixture.win.DOMRect(side==='input'?left:left+width-18,top+height-26,18,18)
+  }
+ }
+ await fixture.event('scroll',fixture.canvas)
+}

@@ -10,14 +10,14 @@ const native=createRequire(import.meta.url),evidence='/tmp/board-tabs-rounded-20
 let browser,entry,styles
 beforeAll(async()=>{
  const {FinancialConnections,FinancialConnectionPort}=native('../scripts/lib/financial-widget-link.mjs')
- const {financialLinkSourceId,financialCanLink,financialWidgetDefaults}=native('../packages/dsh-research-task-runtime/financial-widget-contract.js')
+ const {financialLinkSourceId,financialCanLink,financialWidgetDefaults,financialFundamentalWidgets}=native('../packages/dsh-research-task-runtime/financial-widget-contract.js')
  const {workbenchSmartCreateTarget,workbenchCanCreateFrom}=native('../scripts/lib/research-grid-ui.mjs')
  const {financialEnterpriseCss,financialOpenTerminalCss}=native('../scripts/lib/financial-widget-client.mjs')
  styles=(await Promise.all(['src/preload/figma-final-shell.css','src/preload/figma-refinements.css','scripts/lib/research-grid-workbench.css','scripts/lib/workbench-style.css','scripts/lib/financial-widget.css','scripts/lib/board-tabs.css'].map(p=>readFile(p,'utf8')))).join('\n')+'\n'+financialEnterpriseCss()+'\n'+financialOpenTerminalCss()
  const source={id:'watch',kind:'generated-container',containerSpec:financialWidgetDefaults('watchlist')},target={id:'quote',kind:'generated-container',containerSpec:{...financialWidgetDefaults('quote'),linkedWatchlistId:'watch'}}
  entry=(await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
  import * as react from 'react';import * as react_jsx_runtime from 'react/jsx-runtime';import * as react_dom from 'react-dom';import {createRoot} from 'react-dom/client';
- const React=react,financialLinkSinks=new Map(),workbenchText=value=>value;
+ const React=react,financialLinkSinks=new Map(),workbenchText=value=>value,financialFundamentalWidgets=${JSON.stringify(financialFundamentalWidgets)};
  ${[financialLinkSourceId,financialCanLink,workbenchSmartCreateTarget,workbenchCanCreateFrom,FinancialConnectionPort,FinancialConnections].map(fn=>fn.toString()).join('\n')}
  const nodes=${JSON.stringify([source,target])};let setView;
  function App(){
