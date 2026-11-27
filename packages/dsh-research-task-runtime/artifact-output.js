@@ -21,7 +21,7 @@ import {renderOperationsArtifact} from './operations-artifact.js';
 import { renderGanttArtifact } from './gantt-artifact.js';
 import {renderDatasetViewArtifact} from './dataset-view-artifact.js';
 import { researchHtmlText } from './html-artifact.js';
-import { chinaMarketWindow } from './component-source-tools.js';
+import { chinaMarketWindow } from './china-market-window.js';
 import { financialWidgetDefaults } from './financial-widget-contract.js';
 import {normalizeKeyedTableProjection} from './table-projection.js';
 import {derivedOutline} from './derived-template-contract.js';

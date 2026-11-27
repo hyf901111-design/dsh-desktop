@@ -6,6 +6,9 @@ import { workbenchCreationRequest } from './workbench-execution-policy.js'
 import { bundledSkillEnabled } from './bundled-skill-preferences.js'
 import {latestStatementRequest} from './statement-evidence.js'
 import {statementOperatingRequested} from './statement-operating-coverage.js'
+import {chinaMarketWindow} from './china-market-window.js'
+
+export {chinaMarketWindow}
 
 const financialTopic = /股票|证券|A股|指数|行情|成交量|K\s*线|蜡烛图|基金|ETF|财报|财务(?:报表|与经营|数据|指标|差异|对比|比较|情况)|营业收入|净利润|研报|宏观|行业数据|估值|市值|股价|白酒|医药|金融|tushare|通联|datayes|\b(?:stock|market|fund|equity|candlestick)\b/iu
 const datayesSource = /tushare|通联|datayes|萝卜投研|官网\s*MCP/iu
@@ -48,15 +51,6 @@ export function registerComponentSourceGuidance(ctx) {
       return planning ? planningSourceInstruction(['public_data_query（EWork 内置基础数据源）']) : freeDataInstruction()
     }
   })
-}
-
-export function chinaMarketWindow(now, calendarDays = 10) {
-  const values = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit'
-  }).formatToParts(now).filter(part => part.type !== 'literal').map(part => [part.type, part.value]))
-  const end = `${values.year}${values.month}${values.day}`
-  const start = new Date(Date.UTC(Number(values.year), Number(values.month) - 1, Number(values.day) - calendarDays))
-  return { start: start.toISOString().slice(0, 10).replaceAll('-', ''), end }
 }
 
 // The integration runtime has already registered and scoped these tools for
