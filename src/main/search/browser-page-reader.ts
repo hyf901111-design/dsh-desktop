@@ -83,7 +83,16 @@ export async function readBrowserPage(rawUrl: string, signal: AbortSignal) {
       const guard = (event: { preventDefault(): void }, target: string) => { try { readablePageUrl(target) } catch { event.preventDefault() } }
       contents.on('will-navigate', guard)
       contents.on('will-redirect', guard)
-      await window.loadURL(url)
+      let ready!: () => void
+      const documentReady = new Promise<void>(resolve => { ready = resolve })
+      contents.once('dom-ready', ready)
+      try {
+        // A slow image, tracker or stylesheet can delay full navigation after
+        // the main document is already readable. Keep the load rejection path.
+        await Promise.race([documentReady, window.loadURL(url)])
+      } finally {
+        contents.removeListener('dom-ready', ready)
+      }
       // Wait for the SPA shell to become a document, then traverse its real scrollport.
       for (let attempt = 0; attempt < 20 && !contents.isDestroyed(); attempt++) {
         signal.throwIfAborted()

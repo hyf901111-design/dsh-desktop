@@ -9,7 +9,7 @@ const phases = {
   retry: ['等待重试模型连接', 'Waiting to retry the model connection'],
   'retry-started': ['正在重试模型连接', 'Retrying the model connection'],
   'tool-result': ['已收到工具结果，等待模型继续', 'Tool result received. Waiting for the model'],
-  'tool-error': ['工具返回错误，等待模型处理', 'Tool reported an error. Waiting for the model'],
+  'tool-error': ['正在继续处理', 'Continuing the task'],
   replying: ['正在生成回复', 'Writing a response'],
   tool: ['正在准备工具调用', 'Preparing a tool call'],
   reading: ['正在读取现有源码', 'Reading the existing source'],
@@ -54,9 +54,27 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   code.append(source,caret); codeView.append(code); bar.append(filename); terminal.append(bar,codeView)
   summary.append(glyph,heading,windowGrip,status); body.append(summary,terminal); layer.insertAdjacentHTML('afterbegin',workspaceWelcomeDots); layer.append(body)
   const locale = () => doc.documentElement.dataset.odysseyLocale === 'en' ? 1 : 0
-  type State = {editing:boolean; phase:keyof typeof phases; kind?:keyof typeof formats; source:string; running:boolean}
+  type State = {editing:boolean;overWorkspace:boolean; phase:keyof typeof phases; kind?:keyof typeof formats; source:string; running:boolean}
   const turns = new Set<State>()
   let shown:State|undefined, frame=0
+  let fade:Animation|undefined
+  const reducedMotion=win.matchMedia('(prefers-reduced-motion: reduce)')
+  const dots=layer.querySelector<HTMLElement>('.ew-welcome-dots')!
+  function detach() {
+    fade?.cancel()
+    fade=undefined
+    layer.remove()
+    source.data=''
+    header.inert = false
+    content.inert = false
+    content.removeAttribute('aria-busy')
+    delete root.dataset.generating
+  }
+  function animate(from:number,to:number,duration:number) {
+    fade?.cancel()
+    fade=layer.animate([{opacity:from},{opacity:to}],{duration,easing:'ease-out',fill:'both'})
+    return fade
+  }
   function followSource() {
     if (!frame && !terminal.hidden) frame = win.requestAnimationFrame(() => { frame=0; codeView.scrollTop=codeView.scrollHeight })
   }
@@ -70,24 +88,42 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
     if (!next) {
       resize.disconnect()
       if (frame) win.cancelAnimationFrame(frame)
-      frame = 0; shown = undefined; source.data = ''
-      layer.remove()
-      header.inert = false; content.inert = false; content.removeAttribute('aria-busy'); delete root.dataset.generating
+      frame = 0; shown = undefined
+      if (!layer.isConnected || layer.hasAttribute('data-leaving')) return
+      if (!layer.hasAttribute('data-over-workspace') || reducedMotion.matches) {detach();return}
+      layer.setAttribute('data-leaving','')
+      if(doc.activeElement===layer)layer.blur()
+      layer.setAttribute('aria-hidden','true')
+      const exit=animate(Number(win.getComputedStyle(layer).opacity),0,180)
+      void exit.finished.then(()=>{if(fade===exit)detach()},()=>{})
       return
     }
-    if (!layer.isConnected) {
+    const entering=!layer.isConnected
+    const returning=layer.hasAttribute('data-leaving')
+    const previousOpacity=returning?Number(win.getComputedStyle(layer).opacity):0
+    layer.removeAttribute('data-leaving')
+    layer.removeAttribute('aria-hidden')
+    layer.toggleAttribute('data-over-workspace',next.overWorkspace)
+    if (entering) {
       const focusInside = root.contains(doc.activeElement)
       header.inert = true; content.inert = true; content.setAttribute('aria-busy','true'); root.dataset.generating = 'true'
       root.append(layer)
       resize.observe(codeView)
       if (focusInside) (doc.querySelector<HTMLElement>('#odyssey-right-workspace-panel textarea:not(:disabled)') ?? layer).focus({preventScroll:true})
     }
+    if (entering || returning) {
+      if (next.overWorkspace && !reducedMotion.matches) {
+        animate(previousOpacity,1,220)
+        if (entering) for(const element of [dots,body])
+          element.animate([{opacity:0},{opacity:1}],{delay:70,duration:180,easing:'ease-out',fill:'backwards'})
+      } else {fade?.cancel();fade=undefined}
+    }
     const lang = locale()
     const title = next.editing ? ['正在修改应用','Updating app'][lang]! : ['正在创建应用','Creating app'][lang]!
     if (heading.textContent !== title) heading.textContent = title
     const stage = phases[next.phase][lang]
     if (status.textContent !== stage) status.textContent = stage
-    terminal.hidden = !next.kind || !next.source
+    terminal.hidden = next.overWorkspace || !next.kind || !next.source
     layer.toggleAttribute('data-source',!terminal.hidden)
     if (next.kind) {
       const label = formats[next.kind][lang]
@@ -106,8 +142,8 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   // Drops need explicit cancellation as Chromium also handles them as navigation.
   for (const name of ['dragover','drop','contextmenu']) layer.addEventListener(name,e=>{e.preventDefault();e.stopPropagation()})
   return {
-    begin(editing:boolean):FactoryGenerationTurn {
-      const turn:State = {editing,phase:'preparing',source:'',running:false}
+    begin(editing:boolean,overWorkspace:boolean):FactoryGenerationTurn {
+      const turn:State = {editing,overWorkspace,phase:'preparing',source:'',running:false}
       turns.add(turn); render()
       return {
         update(update) {

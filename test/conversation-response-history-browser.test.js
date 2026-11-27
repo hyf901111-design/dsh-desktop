@@ -80,6 +80,7 @@ it('preserves each failed webpage read in execution details',async()=>{
  const {page,errors}=await fixture()
  try{
   await page.evaluate(()=>window.responseFixture.workbenchPhase('done'))
+  expect(await page.locator(actions+'>button').first().innerText()).toBe('执行详情')
   await page.locator(actions+'>button').first().click()
   const failed=page.locator('[data-activity-read-failures]')
   await expect.poll(()=>failed.locator(':scope > summary').textContent()).toContain('2 次网页读取未成功')

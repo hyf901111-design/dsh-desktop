@@ -29,6 +29,9 @@ function TurnErrorItem({ node }) {
     case 'TIMEOUT':
       message = copy('等待模型响应超时，任务在这里中断了。', 'The task was interrupted while waiting for the model to respond.')
       break
+    case 'APP_FACTORY_WORKSPACE_DISCONNECTED':
+      message = copy('与应用工作区的连接中断。已保存的修改仍在原项目中，打开原应用即可继续。', 'The app workspace disconnected. Saved changes are still in the project. Open the app to continue.')
+      break
     case 'TRANSPORT':
     case 'HOSTED_AI_STREAM_INTERRUPTED':
       message = copy('模型连接中断了，已经生成的内容仍在会话里。', 'The model connection was interrupted. Any content already generated is still in the conversation.')
@@ -46,7 +49,10 @@ function TurnErrorItem({ node }) {
     default:
       message = copy('任务在执行中中断了，已生成的内容保存在本会话。', 'This turn did not finish. Any content already generated is still in the conversation.')
   }
-  return react_jsx_runtime.jsx('p', { className: 'odyssey-conversation-failure', role: 'status', children: message })
+  return react_jsx_runtime.jsxs('details', { className: 'odyssey-conversation-interruption', children: [
+    react_jsx_runtime.jsx('summary', { children: copy('任务中断', 'Task interrupted') }),
+    react_jsx_runtime.jsx('p', { className: 'odyssey-conversation-failure', role: 'status', children: message })
+  ] })
 }
 
 function interruptedTurnKey(snapshot, goalId) {
@@ -110,10 +116,11 @@ function ConversationTaskDock(props) {
 }
 
 export function patchConversationFailureCopy(source) {
-  const marker = '/* odyssey-conversation-failure-copy:v3 */'
+  const marker = '/* odyssey-conversation-failure-copy:v4 */'
   if (source.includes(marker)) return source
-  const installed = source.includes('/* odyssey-conversation-failure-copy:v2 */')
-  const previous = source.indexOf(installed ? '/* odyssey-conversation-failure-copy:v2 */' : '/* odyssey-conversation-failure-copy:v1 */')
+  const installed = ['/* odyssey-conversation-failure-copy:v3 */', '/* odyssey-conversation-failure-copy:v2 */']
+    .find(version => source.includes(version))
+  const previous = source.indexOf(installed ?? '/* odyssey-conversation-failure-copy:v1 */')
   const start = previous >= 0 ? previous : source.indexOf('function TurnErrorItem({ node, t }) {')
   const end = source.indexOf('/** Persistent, turn-positioned notice for a turn ended at the output-token cap. */', start)
   if (start < 0 || end < start) throw Error('Conversation failure view boundary drifted')

@@ -2,7 +2,7 @@ import type {FactoryGoalScope} from './goal'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import { workspaceBackButton } from '../workspace-topbar'
 import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots } from '../workspace-welcome'
-import { bindAppFactoryAgent, requestFactoryIcon } from './agent'
+import { bindAppFactoryAgent, requestFactoryIcon, type AppFactoryContext } from './agent'
 import { emptyFactoryBoard, describeFactoryBoard, mountFactoryBoard } from './board'
 import { readFactoryDocument } from './attachments'
 import { factoryPlusIcon, factoryCatalogChanged, getFactoryProfile, getFactoryApp, getFactoryAppListing, readFactoryReleaseListing, saveFactoryAppListing, removeFactoryAppListing, publishFactoryRelease, unpublishFactoryApp, normalizeFactoryIcon } from './catalog'
@@ -688,8 +688,11 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     if(!snapshot)throw Error('此应用的发布版本无法读取。')
     change('run',{...snapshot,name:manifest.name,description:manifest.description,icon:manifest.icon,revision:0,updatedAt:snapshot.createdAt})
   }
+  const workspaceGeneration=(overWorkspace:boolean)=>(context:AppFactoryContext)=>{
+    closeDialog()
+    return generation.begin(overWorkspace || !!context.html, overWorkspace)
+  }
   const agent=bindAppFactoryAgent(doc,{
-    onGeneration:context=>{closeDialog();return generation.begin(!!context.html)},
     getContext:draftOnly=>{
       if(!project||!active())return
       return {id:project.id,title:project.name,html:project.html,mode:view==='run'?'run':'author',
@@ -783,10 +786,11 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       if(!selected())return
       await queue
       if(!selected())return
-      return agent.prepare(scope.sessionId,'',undefined,undefined,selected)
+      return agent.prepare(scope.sessionId,'',{goalScope:selected,generation:workspaceGeneration(view==='preview'||view==='board')})
     },
     async prepare(sessionId:string,prompt:string,marks?:FactoryPreviewMarkSubmission){
       if(!active())throw Error(`请先打开「${createAppLabel}」。`)
+      const overWorkspace=view==='preview'||view==='board'
       let saved:Promise<unknown>|undefined
       if(view==='home' || view==='directory'){
         const p=project??blank('未命名应用')
@@ -796,7 +800,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       if(!p)throw Error('请先打开应用项目。')
       clearBoard?.prepareGeneration()
       const ready=Promise.resolve(saved).then(()=>bindConversation(p.id,sessionId))
-      return agent.prepare(sessionId,prompt,ready,marks)
+      return agent.prepare(sessionId,prompt,{ready,previewMarks:marks,generation:workspaceGeneration(overWorkspace)})
     },
     cancel:agent.cancel,
     dispose(){

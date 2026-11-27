@@ -1,4 +1,4 @@
-import {createServer} from 'node:http'
+import {createServer,type ServerResponse} from 'node:http'
 import {pathToFileURL} from 'node:url'
 import {build} from 'esbuild'
 import {afterAll,beforeAll,expect,it} from 'vitest'
@@ -15,15 +15,19 @@ beforeAll(async()=>{
     import {mountWindowResize} from './src/preload/window-resize'
     import {installImageFactoryContext} from './scripts/lib/image-factory-native.mjs'
     const records=new Map(), listeners=new Set()
+    window.projectWrites=0
     const state={current:'native-first',byId:{}}
     window.projectRequest=async(method,owner,id,value)=>{
       if(method==='versions') return []
       if(method==='list') return [...records.values()]
       if(method==='readData') return {}
+      if(method==='bindConversation') return true
+      if(method==='listAssets') return []
       if(method==='save'){
         if((records.get(id)?.revision??0)!==value.expected)throw Error('revision changed')
         const revision=value.expected+1
         records.set(id,structuredClone({...value.project,revision}))
+        window.projectWrites++
         return revision
       }
       return records.get(id)
@@ -79,8 +83,29 @@ async function fixture(){
     if(item.number)hooks['session/event'](item.agent.session,{type:'turn/end',data:{turn:item.number,reason:{kind}}})
     else hooks['agent/inbox/discarded']({agent:item.agent,message:item.message})
   }
+  let stream:ServerResponse|undefined, resumed=0, dropSaveReceipt=false, droppedRequest:string|undefined
   const server=createServer(async(req,res)=>{
-    if(req.url==='/sherlock/app-factory/turn')return route(req,res)
+    if(req.url==='/sherlock/app-factory/turn'){
+      const parts:Buffer[]=[]
+      for await(const part of req)parts.push(part)
+      const data=Buffer.concat(parts),input=JSON.parse(data.toString())
+      if(input.op==='open'||input.op==='resume'){
+        stream=res
+        if(input.op==='resume')resumed++
+      }
+      if(input.op==='ack'&&dropSaveReceipt){
+        dropSaveReceipt=false
+        droppedRequest=input.requestId
+        stream?.destroy()
+        res.destroy()
+        return
+      }
+      if(input.op==='ack' && input.requestId===droppedRequest && !resumed){
+        res.writeHead(503).end()
+        return
+      }
+      return route(Object.assign([data],{method:req.method}),res)
+    }
     if(req.url?.startsWith('/native/')){
       const parts:Buffer[]=[];for await(const part of req)parts.push(part)
       const body=JSON.parse(Buffer.concat(parts).toString())
@@ -104,9 +129,10 @@ async function fixture(){
   await page.addScriptTag({content:script})
   async function start(prompt:string,claim=true) {
     const before=admissions.length
+    await page.evaluate(()=>delete (window as any).failure)
     await page.getByLabel('聊天').fill(prompt)
     await page.getByRole('button',{name:'发送',exact:true}).click()
-    await expect.poll(()=>admissions.length).toBe(before+1)
+    await expect.poll(async()=>(await page.evaluate(()=>(window as any).failure))??admissions.length).toBe(before+1)
     const item=admissions[before], session=item.agent.session
     if(claim){
       item.number=++number
@@ -127,7 +153,7 @@ async function fixture(){
     }
   }
   const close=async()=>{await page.close();dispose();server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()))}
-  return {page,start,close,errors}
+  return {page,start,close,errors,resumed:()=>resumed,dropSaveReceipt:()=>{dropSaveReceipt=true}}
 }
 
 it('locks the whole editor and displays the real HTML and patch through a native chat admission, save acknowledgement and turn end',async()=>{
@@ -207,6 +233,11 @@ it('locks the whole editor and displays the real HTML and patch through a native
     await page.frameLocator('iframe').getByLabel('费用').waitFor()
     const updating=await start('将费用改为应付金额')
     await layer.getByRole('heading',{name:'正在修改应用'}).waitFor()
+    expect(await layer.evaluate((el:HTMLElement)=>getComputedStyle(el).backdropFilter)).toContain('blur(')
+    expect(await layer.locator('.ew-welcome-dots').isVisible()).toBe(true)
+    expect(await page.frameLocator('iframe').getByLabel('费用').count()).toBe(1)
+    await expect.poll(()=>layer.evaluate(el=>[getComputedStyle(el).opacity,getComputedStyle(el.querySelector('.af-generation-body')!).opacity])).toEqual(['1','1'])
+    if(process.env.APP_FACTORY_GENERATION_SCREENSHOTS)await layer.screenshot({path:process.env.APP_FACTORY_GENERATION_SCREENSHOTS+'/preview-overlay.png'})
     await updating.execute({op:'read_source'})
     await layer.getByText('正在读取现有源码').waitFor()
     expect(await terminal.isVisible()).toBe(false)
@@ -214,9 +245,11 @@ it('locks the whole editor and displays the real HTML and patch through a native
     updating.chunk({type:'block-end',index:0,block:{type:'tool-call',id:'p',name:'app_factory',arguments:JSON.stringify(patch)}},7)
     expect(await terminal.isVisible()).toBe(false)
     updating.chunk({type:'tool-call-delta',index:0,id:'p',name:'app_factory',argumentsDelta:JSON.stringify(patch)})
-    await expect.poll(()=>code.textContent()).toBe('应付金额')
+    await layer.getByText('正在编写修改片段').waitFor()
+    expect(await terminal.isVisible()).toBe(false)
     await updating.execute(patch)
     updating.end()
+    await expect.poll(()=>layer.getAttribute('aria-hidden')).toBe('true')
     await layer.waitFor({state:'detached'})
     await page.frameLocator('iframe').getByLabel('应付金额').waitFor()
     await page.getByRole('button',{name:'版本管理'}).click()
@@ -253,7 +286,8 @@ it('releases a prototype on stop, prompt discard, error, session switch and work
     await history.click()
     await page.getByRole('menu',{name:'版本管理'}).waitFor()
     await start('根据原型创建')
-    await layer.waitFor()
+    await layer.getByRole('heading',{name:'正在修改应用'}).waitFor()
+    expect(await layer.evaluate((el:HTMLElement)=>getComputedStyle(el).backdropFilter)).toContain('blur(')
     expect(await page.getByRole('menu').count()).toBe(0)
     await page.getByRole('button',{name:'停止生成'}).click()
     await layer.waitFor({state:'detached'})
@@ -366,9 +400,33 @@ it('keeps a quiet wait through silence and shows real retry and tool errors unti
   turn.event('llm/retry-started')
   await layer.getByText('正在重试模型连接').waitFor()
   turn.event('tool/result',{message:{content:[{type:'tool-result',isError:true}]}})
-  await layer.getByText('工具返回错误，等待模型处理').waitFor()
+  await layer.getByText('正在继续处理').waitFor()
   turn.end('aborted')
   await expect.poll(()=>layer.count()).toBe(0)
   expect(errors).toEqual([])
  }finally{await close()}
 },25000)
+
+it('reconnects a live modification after a lost save receipt without replaying the write',async()=>{
+ const {page,start,close,errors,resumed,dropSaveReceipt}=await fixture()
+ try{
+  const first=await start('创建测试应用')
+  await first.execute({op:'save',html:'<!doctype html><button>旧版</button>'})
+  first.end()
+  await page.frameLocator('iframe').getByRole('button',{name:'旧版'}).waitFor()
+  const updating=await start('修改已有应用')
+  await page.evaluate(()=>document.dispatchEvent(new CustomEvent('sherlock:app-factory-session-change',{detail:{}})))
+  const layer=page.locator('.af-generation')
+  await layer.getByRole('heading',{name:'正在修改应用'}).waitFor()
+  const writes=await page.evaluate(()=>(window as any).projectWrites)
+  dropSaveReceipt()
+  await expect(updating.execute({op:'patch',edits:[{find:'旧版',replace:'新版'}]})).resolves.toEqual({saved:true})
+  await expect.poll(resumed).toBe(1)
+  expect(await page.evaluate(()=>(window as any).projectWrites)).toBe(writes+1)
+  await expect(updating.execute({op:'read_source'})).resolves.toMatchObject({source:expect.stringContaining('新版')})
+  updating.end()
+  await layer.waitFor({state:'detached'})
+  await page.frameLocator('iframe').getByRole('button',{name:'新版'}).waitFor()
+  expect(errors).toEqual([])
+ }finally{await close()}
+},15000)

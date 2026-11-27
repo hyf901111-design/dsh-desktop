@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => {
   const listeners = new Set<(...args: any[]) => void>()
@@ -15,7 +16,7 @@ vi.mock('electron', () => ({
     isDestroyed() { return this.destroyed }
     destroy() { this.destroyed = true; this.closed?.(); mocks.close() }
     loadURL = mocks.load
-    contents = { isDestroyed: () => this.destroyed, setWindowOpenHandler: vi.fn(), setAudioMuted: vi.fn(), on: vi.fn(), getURL: () => 'https://efund.feishu.cn/wiki/document', executeJavaScript: mocks.script }
+    contents = Object.assign(new EventEmitter(), { isDestroyed: () => this.destroyed, setWindowOpenHandler: vi.fn(), setAudioMuted: vi.fn(), getURL: () => 'https://efund.feishu.cn/wiki/document', executeJavaScript: mocks.script })
     get webContents() { if (this.destroyed) throw Error('Object has been destroyed'); return this.contents }
   }
 }))
@@ -131,4 +132,17 @@ it.each(['ERR_ABORTED','ERR_FAILED'])('keeps the sender alive after %s until its
  await result
  expect(request.preventDefault).toHaveBeenCalledOnce();expect(other.preventDefault).not.toHaveBeenCalled()
  expect(reader.isDestroyed()).toBe(true);expect(vi.getTimerCount()).toBe(0)
+})
+
+it('reads a rendered document even while unrelated subresources keep navigation pending',async()=>{
+ vi.useFakeTimers()
+ mocks.load.mockImplementationOnce(()=>new Promise<void>(()=>{}))
+ mocks.script.mockResolvedValueOnce({title:'资料',sourceText:'正文'.repeat(80),scrollWidth:1000,clientWidth:1000})
+   .mockResolvedValueOnce({title:'资料',sourceText:'正文已经可读',complete:true})
+ const read=readBrowserPage('https://efund.feishu.cn/wiki/document',new AbortController().signal)
+ const outcome=expect(read).resolves.toMatchObject({truncated:false,body:{content:expect.stringContaining('正文已经可读')}})
+ mocks.windows[0].webContents.emit('dom-ready')
+ await vi.advanceTimersByTimeAsync(90000)
+ await outcome
+ expect(mocks.close).toHaveBeenCalledOnce()
 })
