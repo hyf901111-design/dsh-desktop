@@ -237,7 +237,33 @@ it('locks the whole editor and displays the real HTML and patch through a native
     expect(await layer.locator('.ew-welcome-dots').isVisible()).toBe(true)
     expect(await page.frameLocator('iframe').getByLabel('费用').count()).toBe(1)
     await expect.poll(()=>layer.evaluate((el:HTMLElement)=>[getComputedStyle(el).opacity,getComputedStyle(el.querySelector('.af-generation-body')!).opacity])).toEqual(['1','1'])
+    expect(await layer.locator('.af-generation-glyph .odyssey-explore-orb img').count()).toBe(3)
+    const motion=await layer.evaluate((el:HTMLElement)=>{
+      const glyph=el.querySelector('.af-generation-glyph-code')!
+      const animation=(name:string)=>el.getAnimations({subtree:true})
+        .find((item):item is CSSAnimation=>item instanceof CSSAnimation && item.animationName===name)!
+      const breathe=animation('af-generation-breathe'), typing=animation('af-generation-type')
+      breathe.pause()
+      typing.pause()
+      const blur=[0,4_000,8_000].map(time=>{
+        breathe.currentTime=time
+        return getComputedStyle(el).backdropFilter
+      })
+      const symbols=[300,500,800,1_850,2_400,2_900,4_800].map(time=>{
+        typing.currentTime=time
+        return JSON.parse(getComputedStyle(glyph,'::before').content)
+      })
+      breathe.play()
+      typing.play()
+      return {blur,symbols}
+    })
+    expect(motion.blur).toEqual(['blur(12px)','blur(24px)','blur(12px)'])
+    expect(motion.symbols).toEqual(['<','</','</>','</','','<>','/>'])
     if(process.env.APP_FACTORY_GENERATION_SCREENSHOTS)await layer.screenshot({path:process.env.APP_FACTORY_GENERATION_SCREENSHOTS+'/preview-overlay.png'})
+    await page.emulateMedia({reducedMotion:'reduce'})
+    expect(await layer.evaluate((el:HTMLElement)=>getComputedStyle(el).backdropFilter)).toBe('blur(12px)')
+    expect(await layer.locator('.af-generation-glyph-code').evaluate((el:HTMLElement)=>getComputedStyle(el,'::before').content)).toBe('"</>"')
+    await page.emulateMedia({reducedMotion:'no-preference'})
     await updating.execute({op:'read_source'})
     await layer.getByText('正在读取现有源码').waitFor()
     expect(await terminal.isVisible()).toBe(false)

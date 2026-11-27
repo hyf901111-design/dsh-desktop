@@ -16,12 +16,58 @@ export async function requestFactoryGoal(sessionId,signal) {
 
 export const appTurnMessage=message=>message?.role==='user' && ['user','goal'].includes(message.source?.kind)
 
+const historicalSourceBudget = 96 * 1024
+
+function fitHistoricalSource(messages, current) {
+  const boundary = messages.indexOf(current)
+  if (boundary < 0) return messages
+  const sourceCalls = new Set()
+  for (const message of messages.slice(0, boundary)) {
+    if (message.role !== 'assistant') continue
+    for (const block of message.content) {
+      if (block.type !== 'tool-call' || block.name !== 'app_factory') continue
+      try {
+        if (JSON.parse(block.arguments)?.op === 'read_source') sourceCalls.add(block.id)
+      } catch {}
+    }
+  }
+  let remaining = historicalSourceBudget
+  let fitted = messages
+  for (let index = boundary - 1; index >= 0; index--) {
+    const message = messages[index]
+    if (message.role !== 'user' || message.source?.kind !== 'tool') continue
+    let changed = false
+    const content = message.content.map(block => {
+      if (block.type !== 'tool-result' || block.isError || !sourceCalls.has(block.toolCallId) ||
+          block.content.length !== 1 || block.content[0].type !== 'text') return block
+      const {text} = block.content[0]
+      const bytes = Buffer.byteLength(text)
+      if (bytes <= remaining) { remaining -= bytes; return block }
+      let receipt
+      try { receipt = JSON.parse(text) } catch { return block }
+      if (typeof receipt?.source !== 'string' || !Number.isSafeInteger(receipt.offset) ||
+          !Number.isSafeInteger(receipt.total)) return block
+      changed = true
+      return {...block, content:[{type:'text',text:JSON.stringify({
+        offset:receipt.offset, total:receipt.total,
+        note:'较早的源码快照已保留在会话的执行详情。请用 read_source 获取当前已保存版本。'
+      })}]}
+    })
+    if (changed) {
+      if (fitted === messages) fitted = messages.slice()
+      fitted[index] = {...message,content}
+    }
+  }
+  return fitted
+}
+
 // A manual reply after a long-running goal needs the outcome of that work.
 // Replaying every autonomous tool exchange also replays obsolete draft snapshots.
 export function factoryConversationHistory(messages, current) {
   const boundary = messages.lastIndexOf(current)
   if (current.source.kind === 'goal') return messages.slice(boundary)
-  if (boundary < 0 || !messages.slice(0, boundary).some(m => appTurnMessage(m) && m.source.kind === 'goal')) return messages
+  if (boundary < 0) return messages
+  if (!messages.slice(0, boundary).some(m => appTurnMessage(m) && m.source.kind === 'goal')) return fitHistoricalSource(messages, current)
   const history = []
   let inGoal = false, lastPublic
   for (const message of messages.slice(0, boundary)) {
@@ -38,7 +84,7 @@ export function factoryConversationHistory(messages, current) {
       source:{provider:message.source?.provider, model:message.source?.model}, content:[{type:'text',text}]}
   }
   if (lastPublic) history.push(lastPublic)
-  return history.concat(messages.slice(boundary))
+  return fitHistoricalSource(history.concat(messages.slice(boundary)), current)
 }
 
 function sameGoalObjective(previous, current, events) {
