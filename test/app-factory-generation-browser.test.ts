@@ -260,6 +260,17 @@ it('locks the whole editor and displays the real HTML and patch through a native
     expect(await layer.locator('.ew-welcome-dots').isVisible()).toBe(true)
     expect(await page.frameLocator('iframe').getByLabel('费用').count()).toBe(1)
     await expect.poll(()=>layer.evaluate((el:HTMLElement)=>[getComputedStyle(el).opacity,getComputedStyle(el.querySelector('.af-generation-body')!).opacity])).toEqual(['1','1'])
+    const inlineCode=layer.locator('.af-generation-inline-code')
+    expect(await inlineCode.textContent()).toBe('<!doctype html>')
+    updating.chunk({type:'tool-call-delta',index:0,id:'source',name:'app_factory',
+      argumentsDelta:JSON.stringify('\n'+'const counter = 0; '.repeat(30)+'renderCounter()').slice(1,-1)})
+    await expect.poll(()=>inlineCode.textContent()).toMatch(/renderCounter\(\)$/)
+    await expect.poll(()=>inlineCode.evaluate((el:HTMLElement)=>el.scrollLeft>0 &&
+      Math.abs(el.scrollWidth-el.clientWidth-el.scrollLeft)<=1)).toBe(true)
+    expect(await inlineCode.evaluate((el:HTMLElement)=>getComputedStyle(el).maskImage)).toMatch(/linear-gradient\(to right, .*12%.*88%/)
+    updating.event('tool/result')
+    await expect.poll(()=>layer.getByRole('status').innerText()).toBe('已收到工具结果，等待模型继续')
+    expect(await inlineCode.textContent()).toMatch(/renderCounter\(\)$/)
     const strands=layer.locator('.af-generation-strands[data-rendered]')
     await strands.waitFor()
     expect(await layer.locator('.af-generation-glyph').textContent()).toBe('')
