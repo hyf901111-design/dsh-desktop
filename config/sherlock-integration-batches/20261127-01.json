@@ -177,6 +177,70 @@
           "探索菜单完整套件在上一集成提交也有 10 项失败，涉及壁纸、菜单布局和交叉淡入淡出，探索球专项验证通过。"
         ],
         "generatedAt": "2026-11-27T06:59:12.112Z"
+      },
+      "merged": {
+        "mergeCommit": "a90e86e6a1e625f2e1efdcaaf0f21862ecb04373",
+        "verificationCommit": "a90e86e6a1e625f2e1efdcaaf0f21862ecb04373",
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/patch-web-frontend-loading.mjs",
+            "verifiedCommit": "a90e86e6a1e625f2e1efdcaaf0f21862ecb04373",
+            "completedAt": "2026-11-27T06:59:29.058Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "a90e86e6a1e625f2e1efdcaaf0f21862ecb04373",
+            "completedAt": "2026-11-27T06:59:29.058Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "test/app-factory-agent.test.js",
+              "test/app-factory-goal-scope.test.js",
+              "test/app-factory-goal-loop.test.js",
+              "test/app-factory-generation-stream.test.js",
+              "test/app-factory-generation-browser.test.ts",
+              "test/browser-page-reader.test.ts",
+              "test/conversation-response-history.test.js",
+              "test/conversation-response-history-browser.test.js",
+              "test/conversation-live-activity.test.js",
+              "test/hosted-quota-notice.test.js",
+              "test/browser-sidebar-entry.test.ts",
+              "test/app-factory-project-directory-browser.test.ts",
+              "test/app-factory-workspace-browser.test.ts",
+              "test/app-factory-editor-menus-browser.test.ts",
+              "test/resident-conversations.test.js",
+              "test/app-factory-conversations.test.ts",
+              "test/app-factory-preview-mark-storage.test.ts",
+              "test/navigation-shortcuts.test.ts",
+              "test/workspace-origin-back-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell npm test -- test/app-factory-agent.test.js test/app-factory-goal-scope.test.js test/app-factory-goal-loop.test.js test/app-factory-generation-stream.test.js test/app-factory-generation-browser.test.ts test/browser-page-reader.test.ts test/conversation-response-history.test.js test/conversation-response-history-browser.test.js test/conversation-live-activity.test.js test/hosted-quota-notice.test.js test/browser-sidebar-entry.test.ts test/app-factory-project-directory-browser.test.ts test/app-factory-workspace-browser.test.ts test/app-factory-editor-menus-browser.test.ts test/resident-conversations.test.js test/app-factory-conversations.test.ts test/app-factory-preview-mark-storage.test.ts test/navigation-shortcuts.test.ts test/workspace-origin-back-browser.test.ts",
+            "verifiedCommit": "a90e86e6a1e625f2e1efdcaaf0f21862ecb04373",
+            "completedAt": "2026-11-27T06:59:29.058Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-11-27T06:59:29.058Z"
       }
     }
   ],
