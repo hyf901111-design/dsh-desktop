@@ -1,5 +1,5 @@
 import {appFactoryTurnId} from './app-factory-turn.js'
-import {authoredInstruction, isExternalLookup, permittedWebReferences, permitsWebCall, publicWebTools, scopedWebTool, requestsWebLookup, restrictsWebLookup} from './client-web-scope.js'
+import {assetLookupGuidance, authoredInstruction, isExternalLookup, permittedWebReferences, permitsWebCall, publicWebTools, requestsPublicAssetLookup, scopedWebTool, requestsWebLookup, restrictsWebLookup} from './client-web-scope.js'
 import {isLostViewResult,isVisibleCapabilityTool} from './client-visible-binding.js'
 import {workspaceAuthoredText} from './client-mode-reference.js'
 import {canvasHumanText} from './canvas-task-routing.js'
@@ -319,7 +319,10 @@ export function routeModeTools(request, turn) {
     return [tool]
   })
   const messages=independentDiscussionMessages(independentImageMessages(request,turn),turn)
-  return {...request, tools, ...(messages !== request.messages && {messages})}
+  const acquisition = !turn.appFactory && !turn.offline && requestsPublicAssetLookup(turn.text) &&
+    assetLookupGuidance(tools.map(tool=>tool.name))
+  return {...request, tools, ...(messages !== request.messages && {messages}),
+    ...(acquisition && {system:[request.system,acquisition].filter(Boolean).join('\n')})}
 }
 
 export function disallowedModeTool(turn, name, args) {

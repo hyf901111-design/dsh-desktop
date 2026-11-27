@@ -82,7 +82,7 @@ it.each(['author','run'])('respects live lookup permission independently of the 
  for(const [prompt,online] of [['制作一个离线应用，先查网上资料，再读取官网说明。',true],['请勿联网，只用本地资料修改应用。',false]]){
   const factory=setup(undefined,names)
   try {
-   const {session,exec}=await openTurn(factory,enter({prompt,context:{...enter().context,mode}}),()=>({}))
+   const {session,exec}=await openTurn(factory,enter({prompt:prompt+' 项目 https://github.com/example/demo',context:{...enter().context,mode}}),()=>({}))
    const scoped=await factory.handlers['agent/request-context']({agent:exec.agent,turn:1,step:2},
      ()=>({messages:[session.events[0].data],tools:[...names.filter(n=>n!=='app_factory').map(name=>({name})),factory.tool]}))
    expect(scoped.tools.map(t=>t.name)).toEqual(online?names.slice(0,3):names.slice(0,1))
@@ -90,9 +90,33 @@ it.each(['author','run'])('respects live lookup permission independently of the 
    expect(ops).toContain('observe')
    expect(ops.includes('repository')).toBe(online)
    for(const name of ['web_search','web_fetch'])expect(!factory.handlers.guard({...exec,name})).toBe(online)
-   expect(!factory.handlers.guard({...exec,name:'app_factory',arguments:{op:'deploy'}})).toBe(online)
+   expect(!factory.handlers.guard({...exec,name:'app_factory',arguments:{op:'deploy'}})).toBe(online && mode==='author')
   } finally {factory.dispose()}
  }
+})
+
+it('exposes previously imported models only to authoring and keeps a lookup-only draft unchanged',async()=>{
+ const factory=setup(undefined,['app_factory','web_fetch','web_search'])
+ try {
+  const model={id:'glb-'+'a'.repeat(64),name:'练习角色',bytes:2048}
+  const input=enter({prompt:'找个可用的角色模型，保留当前应用草稿。',context:{...enter().context,models:[model]}})
+  const {exec,session}=await openTurn(factory,input,()=>({}))
+  const scoped=await factory.handlers['agent/request-context']({agent:exec.agent,turn:1,step:1},
+   ()=>({messages:[session.events[0].data],tools:[factory.tool,{name:'web_search'},{name:'web_fetch'}]}))
+  const ops=scoped.tools.find(tool=>tool.name==='app_factory').parameters.properties.op.enum
+  expect(ops).toEqual(['observe','read_source'])
+  const context=JSON.parse(scoped.messages[0].content.at(-1).text.split('【当前应用资料】')[1])
+  expect(context.models).toEqual([model])
+  expect(scoped.messages.at(-1).content[0].text).toContain('web_search')
+  expect(scoped.messages.at(-1).content[0].text).not.toContain('import_model')
+  for(const op of ['import_model','save','click','patch']){
+   expect(factory.handlers.guard({...exec,name:'app_factory',arguments:{op}})).toMatch(/仅可查阅/u)
+   await expect(factory.tool.execute({op},exec)).rejects.toThrow('仅可查阅')
+  }
+  const invalid=response()
+  await factory.rpc({...input,context:{...input.context,models:[{...model,id:'unbound'}]}},invalid)
+  expect(invalid.writeHead.mock.calls[0][0]).toBe(400)
+ }finally{factory.dispose()}
 })
 
 it('streams the selected model’s app opening, restores the bound draft and asks for a finding only after a real receipt',async()=>{

@@ -111,14 +111,34 @@ it.each(['native','code','both'])('routes the actual %s model request and dispat
   expect(stale.isError).toBe(true)
   expect(searchDefault).toHaveBeenCalledOnce()
   for(const appMode of ['author','run']){
-   const prompt='制作离线应用，先查网上资料并读取官网原文。'
+   const prompt='没有任何变化啊，我希望你去找比较像街霸的那种人物3d模型来去绑定替换现在的角色'
+   const registered=ctx.tools.schemas(agent).find(tool=>tool.name==='app_factory')
+   const canImport=appMode==='author' && registered.parameters.properties.op.enum.includes('import_model')
    let turnId
    const response=Object.assign(new EventEmitter(),{writeHead(status,headers){expect(status).toBe(200);turnId=headers['x-app-turn']},write(){},end(){}})
    await routes.get('/sherlock/app-factory/turn')({method:'POST',body:{op:'open',sessionId:agent.session.id,prompt,
     context:{id:'project',mode:appMode,title:'测试应用',description:'',html:'<main>资料</main>'}}},response)
    expect(turnId).toBeTruthy()
    step=0
+   const before=requests.length
    await send(prompt+'\n<odyssey-app-turn id="'+turnId+'"/>','conversation')
+   const first=requests[before]
+   const host=first.messages.at(-1)
+   expect(host.source.kind).toBe('plugin')
+   expect(host.content[0].text).toContain('先用 web_search')
+   expect(host.content[0].text).toContain('web_fetch')
+   expect(host.content[0].text.includes('import_model')).toBe(canImport)
+   const current=first.messages.findLast(message=>message.source?.kind==='user')
+   const context=JSON.parse(current.content.at(-1).text.split('【当前应用资料】')[1])
+   expect(context.availableTools.web).toEqual(['web_search','web_fetch'])
+   expect(context.availableTools.appOperations).not.toContain('deploy')
+   if(appMode==='author')expect(context.models).toEqual([])
+   if(mode!=='code'){
+    const schema=first.tools.find(tool=>tool.name==='app_factory')
+    expect(schema.parameters.properties.op.enum.includes('import_model')).toBe(canImport)
+    expect(Boolean(schema.parameters.properties.url)).toBe(canImport)
+   }
+   if(mode!=='native')expect(first.system.includes('import_model')).toBe(canImport)
    const application=requests.at(-1)
    const functions=['app_factory','web_fetch','web_search']
    expect(application.tools.map(t=>t.name).sort()).toEqual(mode==='code'?['run_code']:mode==='both'?[...functions,'run_code'].sort():functions)

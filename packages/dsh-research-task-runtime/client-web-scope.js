@@ -7,8 +7,26 @@ export function authoredInstruction(text) {
 }
 
 const webLookup = /https?:\/\/|豆包搜索|官网|网页|网上|上网|联网|互联网|外网|外部资料|搜索引擎|在线(?:查|搜)|\b(?:online|web|internet|browse|website|look up|search)\b/iu
+const asset = /素材|资源包|角色模型|人物模型|(?:2d|3d|三维|二维|骨骼|绑定).{0,8}模型|模型文件|插画|插图|图标|纹理|贴图|音效|配乐|字体|\b(?:assets?|textures?|sprites?|sound effects?|fonts?|(?:3d|rigged|character) models?|illustrations?|icons?|glb|gltf)\b/iu
+const acquire = /寻找|查找|找|搜|物色|挑选|下载|收集|获取|\b(?:find|source|search|look for|download|get|locate)\b/iu
+const fromProject = /(?:从|在|查看|检查|搜索|查找|找)(?:当前|已有|现有|这个|本)?(?:项目|工程|附件|本地|工作区|素材库)(?:中|里|内|的)?|\b(?:in|from|search) (?:the |this |my )?(?:local |current |existing )?(?:project|workspace|attachments?|folder)\b/iu
+const noAcquisition = /(?:别|不要|无需|不必|不用|禁止)(?:再|去)?(?:查找|寻找|搜|找|下载|收集|获取)|(?:如何|怎么|怎样)(?:样)?(?:去|才能)?(?:查找|寻找|搜|找|下载)|\b(?:don't|do not|never|how (?:can I|to)) (?:find|search|download|source)\b/iu
+
+export function requestsPublicAssetLookup(text) {
+  return authoredInstruction(text).split(/[。？！；，,;!?\n]/u).some(clause =>
+    asset.test(clause) && acquire.test(clause) && !noAcquisition.test(clause) && !fromProject.test(clause))
+}
+
 export function requestsWebLookup(text) {
-  return webLookup.test(authoredInstruction(text))
+  return webLookup.test(authoredInstruction(text)) || requestsPublicAssetLookup(text)
+}
+
+// The model gets only names that survived the live tool registry and turn policy.
+export function assetLookupGuidance(names) {
+  const search = names.includes('web_search')
+  const read = names.includes('web_fetch')
+  return [search && '用户要寻找外部素材。先用 web_search 查找符合用户要求的具体资源和作者来源。',
+    read && '用 web_fetch 阅读候选来源页，核对实际文件、可取得的下载地址及作者许可。'].filter(Boolean).join('')
 }
 
 // "Build an offline app" constrains the deliverable. "Work offline" constrains
@@ -18,13 +36,14 @@ const networkBan = /(?:禁止|严禁|请勿|勿|不能|不得|不允许|别|不(
 const englishNetworkBan = /\b(?:offline|no additional (?:network|web) access|no (?:internet|network|web(?: access| search)?)|without (?:using )?(?:the )?(?:internet|network|web)|(?:do not|don't|never) (?:go online|(?:use|search|browse|access) (?:the )?(?:internet|network|web)))\b/iu
 const onlyLocal = /(?:只|仅)(?:限|可|能|允许)?\s*(?:用|依[据照]|基于|根据|参考|使用|查看|读取|分析|检索|搜索|查找|读|看)?\s*(?:在|从)?\s*(?:本机|本地(?!运行|部署|安装)|所附(?:文件|材料|数据)|附件|(?:当前|本条|本轮|这条)(?:消息|对话)(?:中|里|已给|的数据|的资料|的内容)|(?:当前|已)?(?:选中|选区)(?:范围|内容)?|(?:用户|我)(?:已)?提供的(?:资料|数据|文件))/iu
 const englishOnlyLocal = /\bonly (?:use|read|consult|search|consider) (?:the |my |this )?(?:local|attached|provided|selected) (?:data|files?|sources?|material|documents?|content|selection)\b/iu
+const onlyProjectSources=/(?:只|仅)(?:(?:在|从)(?:当前|现有|已有|这个|本)(?:项目|工程|工作区)(?:中|里|内)?(?:查找|查阅|读取|检索|搜索|寻找|找|取用)|(?:搜索|查找|使用|参考)(?:当前|现有|已有|这个|本)(?:项目|工程|工作区)(?:中|里|内)?的(?:文件|素材|资源|资料))|\bonly (?:search|use|look) (?:in |within )?(?:this |the |my )?(?:project|workspace|folder)\b/iu
 // Limiting the entities to the attached tickers still permits a request to
 // look up those tickers' current values from a public source.
 const entityScope = /^(?:中|里|上)?(?:列出|提供|指定|包含)?的?(?:基金|股票|证券|产品|机构)?(?:代码|名单|名称|分组|标的|分类)/u
 
 export function restrictsWebLookup(text) {
   const input=authoredInstruction(text).replace(offlineDeliverable,' ')
-  if (networkBan.test(input) || englishNetworkBan.test(input) || englishOnlyLocal.test(input)) return true
+  if (networkBan.test(input) || englishNetworkBan.test(input) || englishOnlyLocal.test(input) || onlyProjectSources.test(input)) return true
   const match=onlyLocal.exec(input)
   return Boolean(match && !entityScope.test(input.slice(match.index+match[0].length)))
 }
