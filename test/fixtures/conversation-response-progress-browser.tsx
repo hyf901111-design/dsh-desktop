@@ -129,10 +129,29 @@ w.responseFixture={
   ]
   projection.set({...current,running:false,chat:{order:items.map(item=>item.key),nodes:new Map(items.map(item=>[item.key,item])),timeline:{turns:new Map([[4,{turn:4,status:'closed',start:{time:now-6000},end:{time:now}}]])}}})
  },
- receiptStream(phase:string,mode='conversation',subject='处理这份资料'){
+ async receiptStream(phase:string,mode='conversation',subject='处理这份资料'){
   const now=Date.now(),start=now-101000,position={kind:'step',turn:{turn:42,status:'open'},step:{step:1}}
   const blocks=phase==='fresh'?[{kind:'reasoning',text:'private stream'}]:phase==='tool'?[{kind:'tool-call',name:'app_factory',argsRaw:'{"op":"save","html":"omitted'}]:[]
-  const data={status:'running',lastActivityAt:now,blocks}
+  const data={status:'running',lastActivityAt:now,turn:42,step:1,blocks,...phase==='candidate'?{blocks:[{kind:'text',text:'正在复查作者供给的第一手许可说明。'}]}:{}}
+  if(phase==='summary' || phase==='summary-tool'){
+   const deps={Service:class{constructor(public ctx:any){}},Context:{filter:Symbol()}}
+   const runtime=w.goalRuntimeDescriptor.factory((name:string)=>name==='@deepseek-ai/cordis'?deps:moduleFor(name))
+   const ui=w.responseDescriptor.factory((name:string)=>name==='@deepseek-ai/dsh-client-runtime/client'?runtime:moduleFor(name))
+   const ctx={get:()=>undefined,reflect:{provide(){}},effect:(fn:any)=>fn()??(()=>{})}
+   const events=new runtime.ConversationEventRegistry(ctx),views=new runtime.ConversationViewRegistry(ctx)
+   ui.__registerActualNodes({...ctx,conversationEvents:events,conversationViews:views})
+   const frames:any[]=[]
+   const event=(type:string,data:any,surfaceOp?:string)=>{const frame={seq:frames.length,time:start+frames.length,type,data,...surfaceOp&&{surfaceOp}};frames.push(frame);return frame}
+   event('turn/start',{turn:42});event('step/start',{turn:42,step:1})
+   event('user/message',{id:'user',role:'user',source:{kind:'user',clientMode:mode},content:[{type:'text',text:subject}]},'append')
+   const session=new runtime.SessionRuntime(ctx,{sessions:{history:async()=>({result:{ok:true,value:{events:frames.map(event=>({event})),hasMore:false}}})}},{},{events,views}).manager.get('public-model-progress')
+   await session.open()
+   for(const delta of ['正在复查','作者提供的许可和素材清单。'])session.acceptLiveEvent(event('ework/model-summary',{turn:42,step:1,part:'0:0',delta}))
+   if(phase==='summary-tool')session.acceptLiveEvent(event('assistant/chunk',{turn:42,step:1,chunk:{type:'tool-call-delta',index:1,id:'call',name:'web_fetch',argumentsDelta:'{}'}}))
+   // Replay the acknowledged events just as reopening an active chat would.
+   await session.resync()
+   projection.set({...projection.getSnapshot(),...session.getSnapshot(),running:true});return
+  }
   const step={step:1,start:{time:start},data:new Map([['assistant-step',data]])}
   const user={key:'receipt-user',kind:'user',location:position,data:{source:{kind:'user',clientMode:mode},content:[{type:'text',text:subject}]}}
   const chat={order:[user.key],nodes:new Map([[user.key,user]]),timeline:{turns:new Map([[42,{turn:42,status:'open',start:{time:start},steps:[step]}]])}}

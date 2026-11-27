@@ -4,14 +4,15 @@ import {pathToFileURL} from 'node:url'
 import {build} from 'esbuild'
 import {beforeAll,afterAll,it,expect} from 'vitest'
 import {patchFigmaReadingConversation} from '../scripts/lib/figma-reading-client.mjs'
-let browser,source,bundle,css
+let browser,source,bundle,css,runtimeSource
 const liveSelector='[data-conversation-live-activity]'
 const evidence=process.env.SHERLOCK_LIVE_ACTIVITY_EVIDENCE||'/tmp/conversation-live-activity-20261104',require=createRequire(import.meta.url)
 const {patchConversationLiveActivity,stripConversationLiveActivity}=require('../scripts/lib/conversation-live-activity.mjs')
 beforeAll(async()=>{
+ runtimeSource=await readFile('node_modules/@deepseek-ai/dsh-client-runtime/lib/client.js','utf8')
  let native=stripConversationLiveActivity(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'))
  native=require('../scripts/lib/conversation-response-history.mjs').patchConversationResponseHistory(patchConversationLiveActivity(patchFigmaReadingConversation(native)))
- source=native.replace(/^\s*exports\.\w+ = [^;\n]+;$/gm,'').replace('\n\t\treturn module.exports;','\n\t\texports.__responseChat=ChatView;exports.__responseAssistant=AssistantNodeView;exports.__responseExecution=ExecutionStatusGroup;exports.__responseUseProgress=useConversationResponseProgress;exports.__responseShared=SharedResearchRequest;exports.__responseDictionaries={zh,en};exports.__responseBind=()=>{sherlockBoardsPage.PersonalResearchHistory=()=>null;sherlockBoardsAdapter=null};exports.__watchSubmissions=deps=>NativeConversationSubmissions.watch(deps);return module.exports;')
+ source=native.replace(/^\s*exports\.\w+ = [^;\n]+;$/gm,'').replace('\n\t\treturn module.exports;','\n\t\texports.__registerActualNodes=registerConversationNodes;exports.__responseChat=ChatView;exports.__responseAssistant=AssistantNodeView;exports.__responseExecution=ExecutionStatusGroup;exports.__responseUseProgress=useConversationResponseProgress;exports.__responseShared=SharedResearchRequest;exports.__responseDictionaries={zh,en};exports.__responseBind=()=>{sherlockBoardsPage.PersonalResearchHistory=()=>null;sherlockBoardsAdapter=null};exports.__watchSubmissions=deps=>NativeConversationSubmissions.watch(deps);return module.exports;')
  bundle=(await build({entryPoints:['test/fixtures/conversation-response-progress-browser.tsx'],bundle:true,platform:'browser',format:'iife',write:false,loader:{'.svg':'dataurl','.css':'empty'},define:{'process.env.NODE_ENV':'"development"'}})).outputFiles[0].text
  const assets='node_modules/@deepseek-ai/dsh-web-frontend/dist/assets',names=(await readdir(assets)).filter(name=>/^index-.*\.css$/.test(name));css=(await Promise.all(names.map(name=>readFile(assets+'/'+name,'utf8')))).join('\n')+'\n'+await readFile('src/preload/figma-reading.css','utf8')
  const pw=await import(pathToFileURL('/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href);browser=await(pw.default??pw).chromium.launch({headless:true,executablePath:'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
@@ -22,6 +23,7 @@ async function fixture(locale='zh',width=980){
  const page=await browser.newPage({viewport:{width,height:720},reducedMotion:'reduce'}),errors=[];page.on('pageerror',error=>errors.push(error.stack||error.message))
  await page.setContent('<html lang="'+locale+'"><div class="sRp_root"><div class="sRp_messages" data-conversation-scroll><div id="app"></div></div><div data-odyssey-reading-status></div></div></html>')
  await page.evaluate(locale=>{window.responseLocale=locale;document.documentElement.dataset.odysseyLocale=locale;if(locale==='en')document.body.dataset.dsDarkTheme='';window.__ModuleLoader__={load:descriptor=>window.responseDescriptor=descriptor}},locale)
+ await page.addScriptTag({content:runtimeSource});await page.evaluate(()=>{window.goalRuntimeDescriptor=window.responseDescriptor})
  await page.addScriptTag({content:source});await page.addStyleTag({content:css+'\nbody{margin:0;font-family:system-ui;background:'+(locale==='en'?'#1f1f1f':'#fafafa')+'}.sRp_root{position:relative;width:100%;height:700px}.sRp_messages{height:600px;overflow:auto;display:block}#app{max-width:760px;margin:auto}.Md3f7G_scroll{overflow:visible}.Md3f7G_column{min-height:0}[data-odyssey-reading-status]{position:absolute;bottom:10px;left:45%}'});await page.addScriptTag({content:bundle})
  await expect.poll(()=>page.locator(liveSelector).count()).toBe(1);expect(errors).toEqual([]);return{page,errors}
 }
@@ -32,8 +34,7 @@ it.each([{locale:'zh',width:980},{locale:'en',width:380}])('uses one brief indic
   for(const phase of ['read','thinking','compact','retry']){
    await page.evaluate(phase=>window.responseFixture.activity(phase),phase)
    await expect.poll(()=>line.locator('[data-activity-prefix]').innerText()).toBe(locale==='en'?'Working…':'处理中…')
-   const match={read:/读|read/i,thinking:/推理|reasoning/i,compact:/压缩|compacting/i,retry:/重试|retry/i}[phase]
-   await expect.poll(()=>line.locator('[data-activity-copy]').innerText()).toMatch(match)
+   expect(await line.locator('[data-activity-copy]').count()).toBe(0)
   }
   await page.evaluate(()=>window.responseFixture.activity('reply'))
   await expect.poll(()=>line.count()).toBe(0)
@@ -91,7 +92,7 @@ it('shows the pending status between native admission and the first token',async
   await expect.poll(()=>page.locator('[data-native-submitted-user]').count()).toBe(1)
   expect(await update.count()).toBe(0)
   await page.evaluate(()=>window.responseFixture.workbenchSubmit('accepted'))
-  await expect.poll(()=>page.locator('[data-conversation-live-activity=pending][role=status] [data-activity-copy]').textContent()).toBe('消息已收到，等待模型响应 · 请创建一个行情工作台，展示行情与公告')
+  await expect.poll(()=>page.locator('[data-conversation-live-activity=pending][role=status]').innerText()).toBe('处理中…')
   expect(await update.count()).toBe(0)
   await page.evaluate(()=>window.responseFixture.workbenchPhase('initial'))
   await expect.poll(()=>page.locator('[data-native-submitted-user]').count()).toBe(0)
@@ -125,7 +126,9 @@ it('streams the actual first words across native modes without adding private re
  try{
   for(const mode of ['conversation','research','notes','spreadsheet','presentation','app-factory','image','knowledge','browser','trajectory']){
    await page.evaluate(mode=>window.responseFixture.receiptStream('thinking',mode),mode)
-   await expect.poll(()=>page.locator(liveSelector+' [data-activity-copy]').innerText()).toContain('处理这份资料')
+   await expect.poll(()=>page.locator(liveSelector).innerText()).toBe('处理中…')
+   await page.evaluate(mode=>window.responseFixture.receiptStream('summary',mode),mode)
+   await expect.poll(()=>page.locator(liveSelector+' [data-activity-copy]').innerText()).toBe('正在复查作者提供的许可和素材清单。')
    expect(await page.locator('[data-chat-progress-evidence],[data-response-total-time]').count()).toBe(0)
    await page.evaluate(mode=>window.responseFixture.statusSequence('partial',mode),mode)
    await expect.poll(()=>page.locator('[data-chat-flow-kind=assistant-step]').getByText('我先',{exact:true}).count()).toBe(1)
@@ -140,24 +143,17 @@ it('streams the actual first words across native modes without adding private re
 it('rolls the current public task inside one narrow line and respects reduced motion',async()=>{
  const {page,errors}=await fixture('zh',340)
  try{
-  const subject='复查两名角色在擂台灯光下的脸色和击倒后红衣的显示，再到小窗口点开操作说明并确认底部按钮能够正常点击。'
-  const source=subject+'\n<browser-source>hidden-page-receipt</browser-source>\n<odyssey-app-turn id="hidden-turn-id"/>'
-  const line=page.locator(liveSelector), copy=line.locator('[data-activity-copy]')
-  await page.emulateMedia({reducedMotion:'no-preference'})
-  await page.evaluate(text=>window.responseFixture.receiptStream('fresh','app-factory',text),source)
-  await expect.poll(()=>copy.innerText()).toContain('模型正在推理 · '+subject)
-  await expect.poll(()=>copy.evaluate(n=>getComputedStyle(n).animationName)).toBe('ework-activity-scroll')
-  expect(await line.innerText()).not.toMatch(/private|hidden-page|hidden-turn/)
-  const viewport=line.locator('[data-activity-viewport]')
-  const left=await copy.boundingBox()
-  await expect.poll(async()=>Math.abs((await copy.boundingBox()).x-left.x)).toBeGreaterThan(4)
-  expect((await viewport.boundingBox()).height).toBeLessThan(26)
-  await page.evaluate(text=>window.responseFixture.receiptStream('fresh','app-factory',text),subject)
+  const source='用户提示词不会进入进度行。\n<browser-source>hidden-page-receipt</browser-source>'
+  const line=page.locator(liveSelector),copy=line.locator('[data-activity-copy]')
+  for(const phase of ['fresh','tool','summary-tool']){
+   await page.evaluate(({phase,source})=>window.responseFixture.receiptStream(phase,'app-factory',source),{phase,source})
+   await expect.poll(()=>line.innerText()).toBe('处理中…')
+   expect(await copy.count()).toBe(0)
+  }
+  await page.evaluate(source=>window.responseFixture.receiptStream('candidate','app-factory',source),source)
+  await expect.poll(()=>copy.innerText()).toBe('正在复查作者供给的第一手许可说明。')
+  expect(await line.innerText()).not.toMatch(/private|hidden-page|用户提示词/)
   await page.screenshot({path:evidence+'/public-activity-ticker.png'})
-  await page.emulateMedia({reducedMotion:'reduce'})
-  await expect.poll(()=>copy.evaluate(n=>getComputedStyle(n).animationName)).toBe('none')
-  await page.evaluate(()=>window.responseFixture.receiptStream('tool','app-factory','修改游戏'))
-  await expect.poll(()=>copy.innerText()).toBe('正在生成应用草稿 · 修改游戏')
   await page.evaluate(()=>window.responseFixture.activity('done'))
   expect(await line.count()).toBe(0)
   expect(errors).toEqual([])

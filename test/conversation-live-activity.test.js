@@ -4,7 +4,7 @@ import {createRequire} from 'node:module'
 import {gunzipSync} from 'node:zlib'
 // Strict installation bytes must use Node's untransformed function source.
 const require=createRequire(import.meta.url)
-const {conversationLiveActivity,patchConversationLiveActivity,stripConversationLiveActivity}=require('../scripts/lib/conversation-live-activity.mjs')
+const {conversationLiveActivity,conversationModelTicker,patchConversationLiveActivity,stripConversationLiveActivity,tickerBindings}=require('../scripts/lib/conversation-live-activity.mjs')
 const {conversationActivityRecords,conversationToolFailureLabel,transformWorkbenchConversationPresentation}=require('../scripts/lib/conversation-status-presentation.mjs')
 const tool=(name,done=false,turn=2)=>({kind:'tool-call',location:{turn:{turn}},data:{root:done?{kind:'tool-call',call:{name}}:{name}}})
 const activity=(nodes=[],rest={})=>conversationLiveActivity({running:true,runningTurn:2,order:nodes.map((_,i)=>i),nodeStore:new Map(nodes.map((n,i)=>[i,n])),labelForNode:n=>'Working: '+n.data.root.name,...rest})
@@ -17,7 +17,7 @@ it('installs one reversible activity footer on both native conversation hosts',a
 function legacyLiveHooks(current,workbench) {
  const text='(0, react_jsx_runtime.jsx)("span", {\n\t\t\t\t\t\tclassName: ChatView_module_css_default.executionText,'
  const stamp='entry.running && liveActivity && react.createElement("span",{"data-chat-progress-evidence":"","aria-live":"off"},conversationReceiptTiming(liveActivity,now,document.documentElement.dataset.odysseyLocale==="en")), '
- const originalOwner=current.replace('entry.running && (entry.noteTask || entry.canvasTask) ? ConversationOwnerActivityText : "span"','"span"')
+ const originalOwner=tickerBindings(current,true).replace('\n                        ...(entry.running && (entry.noteTask || entry.canvasTask) ? ticker : undefined),','').replace('entry.running && (entry.noteTask || entry.canvasTask) ? ConversationOwnerActivityText : "span"','"span"')
  const base=transformWorkbenchConversationPresentation(originalOwner,true,false).replace(text,stamp+text)
  return workbench?transformWorkbenchConversationPresentation(base):base
 }
@@ -66,7 +66,7 @@ it('upgrades the exact installed v2 status layer while rejecting a changed histo
  const source=await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'),next=patchConversationLiveActivity(source)
  const frozen=JSON.parse(await readFile('test/fixtures/conversation-live-activity-v2.json','utf8')).definition
  const compatible=legacyLiveHooks(next,false)
- const start=compatible.indexOf('/* ework:conversation-live-activity:v14 */'),end=compatible.indexOf('/* ework:conversation-live-activity:end */',start)+'/* ework:conversation-live-activity:end */'.length+1
+ const start=compatible.indexOf('/* ework:conversation-live-activity:v15 */'),end=compatible.indexOf('/* ework:conversation-live-activity:end */',start)+'/* ework:conversation-live-activity:end */'.length+1
  const previous=compatible.slice(0,start)+frozen+compatible.slice(end)
  expect(patchConversationLiveActivity(previous)).toBe(next)
  expect(()=>patchConversationLiveActivity(previous.replace('2.4s linear infinite','1s linear infinite'))).toThrow('definition drifted')
@@ -107,4 +107,36 @@ it('classifies invisible tool output from the live step without displaying parti
  expect(activity([retry],{timeline})).toMatchObject({kind:'retry',label:'等待重试模型连接（第 2 次）…'})
  timeline.turns.get(2).status='closed'
  expect(activity([retry],{timeline})).toBeNull()
+})
+
+it('upgrades the exact installed v14 without accepting mutated definitions',async()=>{
+ const source=await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'),next=patchConversationLiveActivity(source)
+ const old=gunzipSync(await readFile('test/fixtures/conversation-live-activity-v14.txt.gz')).toString('utf8')
+ const legacy=tickerBindings(next,true).replace('\n                        ...(entry.running && (entry.noteTask || entry.canvasTask) ? ticker : undefined),','')
+ const fixture=legacy.replace(/\/\* ework:conversation-live-activity:v15 \*\/[\s\S]*?\/\* ework:conversation-live-activity:end \*\/\n/u,()=>old)
+ expect(patchConversationLiveActivity(fixture)).toBe(next)
+ expect(()=>stripConversationLiveActivity(fixture.replace(old,()=>old.replace('infinite alternate','infinite normal')))).toThrow('definition drifted')
+})
+
+it('keeps raw thinking, old steps, tool arguments, and text already in the public conversation out of the ticker',()=>{
+ const data={turn:4,step:3,status:'running',blocks:[{kind:'reasoning',text:'private raw text'}]}
+ const node={kind:'assistant-step',location:{turn:{turn:4},step:{step:3}},data}
+ const step={step:3,data:new Map([['assistant-step',data]])}
+ const input={running:true,runningTurn:4,timeline:{turns:new Map([[4,{turn:4,status:'open',steps:[step]}]])},order:['latest'],nodeStore:new Map([['latest',node]])}
+ expect(conversationModelTicker(input)).toBeUndefined()
+ data.publicModelSummary={part:'0:0',text:'正在核对作者的许可。'}
+ expect(conversationModelTicker(input)).toEqual({detail:'正在核对作者的许可。',streamKey:'4:3:summary:0:0'})
+ expect(conversationModelTicker({...input,owner:{nodeKeys:['earlier']}})).toBeUndefined()
+ expect(conversationModelTicker({...input,owner:{nodeKeys:['latest']}})?.detail).toBe('正在核对作者的许可。')
+ data.publicModelSummary.visibility='private';expect(conversationModelTicker(input)).toBeUndefined()
+ delete data.publicModelSummary.visibility
+ data.internal=true;expect(conversationModelTicker(input)).toBeUndefined()
+ delete data.internal
+ input.nodeStore.set('old-step',{...node,location:{turn:{turn:4},step:{step:2}}})
+ expect(conversationModelTicker({...input,owner:{nodeKeys:['old-step']}})).toBeUndefined()
+ delete data.publicModelSummary;data.blocks=[{kind:'text',text:'内部通知',visibility:'internal'}]
+ expect(conversationModelTicker(input)).toBeUndefined()
+ data.blocks=[{kind:'text',text:'真实模型阶段说明。'}]
+ expect(conversationModelTicker({...input,flow:[{kind:'node',key:'latest'}]})).toBeUndefined()
+ data.step=2;expect(conversationModelTicker(input)).toBeUndefined()
 })

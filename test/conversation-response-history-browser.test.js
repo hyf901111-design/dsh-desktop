@@ -64,7 +64,7 @@ it('shows a simple answer alone and lets a streaming first sentence stand on its
   expect(await page.getByText('你好！有什么我可以帮你的吗？',{exact:true}).isVisible()).toBe(true)
   expect(await page.locator(actions+',[data-response-total-time],[data-conversation-live-activity]').count()).toBe(0)
   await page.evaluate(()=>window.responseFixture.statusSequence('initial'))
-  expect(await page.locator('[data-conversation-live-activity] [data-activity-copy]').innerText()).toContain('核对这项资料')
+  expect(await page.locator('[data-conversation-live-activity]').innerText()).toBe('处理中…')
   await page.evaluate(()=>window.responseFixture.statusSequence('partial'))
   await expect.poll(()=>page.getByText('我先',{exact:true}).isVisible()).toBe(true)
   expect(await page.locator('[data-conversation-live-activity]').count()).toBe(0)

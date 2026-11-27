@@ -54,9 +54,9 @@ export function conversationModelActivity(data,english) {
  if (!data || !['streaming','running','open'].includes(data.status)) return null
  const block=data.blocks?.findLast(value=>value?.kind==='tool-call' && (value.name||value.argsRaw) ||
    (value?.kind==='text'||value?.kind==='reasoning') && typeof value.text==='string' && value.text.length)
- if(!block)return null
+ if(!block && !data.publicModelSummary?.text)return null
  const language=(zh,en)=>english?en:zh
- const kind=block.kind==='tool-call'?'preparing-tool':block.kind==='text'?'reply':'thinking'
+ const kind=block?.kind==='tool-call'?'preparing-tool':block?.kind==='text'?'reply':'thinking'
  const label=kind==='preparing-tool'?conversationToolOperation(block.name,block.argsRaw,english,true):
   kind==='reply'?language('正在整理回复…','Composing response…'):language('模型正在推理…','The model is reasoning…')
  return {kind,label,...Number.isFinite(data.lastActivityAt)?{lastEventAt:data.lastActivityAt}:{}}
