@@ -1,0 +1,30 @@
+diff --git a/node_modules/@electron/osx-sign/dist/cjs/util.js b/node_modules/@electron/osx-sign/dist/cjs/util.js
+--- a/node_modules/@electron/osx-sign/dist/cjs/util.js
++++ b/node_modules/@electron/osx-sign/dist/cjs/util.js
+@@ -149,6 +149,17 @@
+  */
+ async function walkAsync(dirPath) {
+     (0, exports.debugLog)('Walking... ' + dirPath);
++    // Limit simultaneous binary probes across the entire bundle, including nested directories.
++    // Each probe holds a file descriptor until its read completes.
++    const probeSlots = Array.from({ length: 64 }, () => Promise.resolve());
++    let nextProbe = 0;
++    function probeBinary(filePath) {
++        const slot = nextProbe++ % probeSlots.length;
++        const probe = probeSlots[slot].then(() => getFilePathIfBinary(filePath));
++        // A failed probe rejects this walk without blocking the remaining slots.
++        probeSlots[slot] = probe.then(() => {}, () => {});
++        return probe;
++    }
+     async function _walkAsync(dirPath) {
+         const children = await fs.readdir(dirPath);
+         return await Promise.all(children.map(async (child) => {
+@@ -161,7 +172,7 @@
+                         await fs.remove(filePath);
+                         return null;
+                     default:
+-                        return await getFilePathIfBinary(filePath);
++                        return await probeBinary(filePath);
+                 }
+             }
+             else if (stat.isDirectory() && !stat.isSymbolicLink()) {
