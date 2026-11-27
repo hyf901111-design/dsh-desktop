@@ -31,6 +31,7 @@ export function createNotesActivityStore(doc) {
         reveal.text = old.publicLead
       }
       delete row.publicLead
+      delete row.publicModelSummary
     }
     rows.set(next.sessionId, [...history.filter(value => value.requestId !== row.requestId), row].slice(-20))
     notify()
@@ -69,6 +70,8 @@ export function EWorkNoteConversationRow({row,sessionId,t,loadImage,openFile,for
     const pending = ['preparing','generating'].includes(row.phase)
     const stage = {model:noteUiText("正在思考"),thinking:noteUiText("正在思考"),writing:noteUiText("正在撰写内容"),validating:noteUiText("正在检查生成内容")}[row.stage]
     const status=(row.phase==='generating'?stage:null)||labels[row.phase]
+    const summary=pending && row.publicModelSummary
+    const ticker=summary?.text && summary.text!==row.publicLead?{detail:summary.text,streamKey:row.requestId+':'+summary.part}:undefined
     const feedback={ready:noteUiText("已生成以下内容，可在文档预览中采纳。"),accepted:noteUiText("本次修改已应用，以下为修改预览。"),discarded:noteUiText("以下建议未被采纳。")}[row.phase]
     // The persisted acceptance event supersedes an earlier prepared receipt.
     // Keep real external effects visible without rewriting the stored receipt.
@@ -91,7 +94,7 @@ export function EWorkNoteConversationRow({row,sessionId,t,loadImage,openFile,for
       h(UserBubble,{content:row.content||[{type:'text',text:row.prompt || noteUiText("根据附件撰写内容")}],noteReferences:row.references,imageLoader:loadImage,openFile,t}),
       pending&&row.publicLead?h('div',{'data-note-public-lead':'','aria-live':'polite'},h(Markdown,{blocks:[{kind:'text',text:row.publicLead}],streaming:true,t})):null,
       liveReceipts.length?h('div',{className:'en-task-feedback','data-note-client-progress':'',role:'status','aria-live':'polite'},h(Markdown,{blocks:[{kind:'text',text:eworkNoteCapabilityReceiptText(liveReceipts,document.documentElement.dataset.odysseyLocale)}],streaming:false,t})):null,
-      h(Progress,{entry:{key:'note:'+row.requestId,running:pending,preserveProgress:true,noteTask:{status}},activityNodes:[],startTime:row.startedAt,endTime:pending?null:row.finishedAt,seatProps:{},t}),
+      h(Progress,{ticker,entry:{key:'note:'+row.requestId,running:pending,preserveProgress:true,noteTask:{status}},activityNodes:[],startTime:row.startedAt,endTime:pending?null:row.finishedAt,seatProps:{},t}),
       row.error ? h(Markdown,{blocks:[{kind:'text',text:eworkNoteUiError(row.error)}],streaming:false,t}) : null,
       finalReceipts.length?h('div',{'data-note-client-receipts':'',role:'status'},h(Markdown,{blocks:[{kind:'text',text:eworkNoteCapabilityReceiptText(finalReceipts,document.documentElement.dataset.odysseyLocale)}],streaming:false,t})):null,
       resultStatus?h('div',{'data-note-client-receipts':'',role:'status'},h(Markdown,{blocks:[{kind:'text',text:resultStatus}],streaming:false,t})):null,

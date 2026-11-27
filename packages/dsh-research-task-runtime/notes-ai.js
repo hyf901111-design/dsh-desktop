@@ -9,7 +9,7 @@ import {noteMessageReferences} from './notes-message-references.js'
 import {capabilityReceiptText} from './client-capabilities.js'
 import {noteFailureError,noteFinishFailure,noteThrownFailure} from './notes-stream-failure.js'
 import {rememberNoteGenerationRoute,noteGenerationRoute} from './notes-generation-route.js'
-import {consumeNoteLead,notePublicLead} from './notes-public-lead.js'
+import {consumeNoteLead,notePublicLead,notePublicSummary} from './notes-public-lead.js'
 import {sidebarNoteConversationOnly,standaloneNoteBasisPoints} from './notes-sidebar-intent.js'
 import {noteImageIntent,prepareNoteImages} from './note-images.js'
 import {noteSurfaceInstructions} from './notes-surface-contract.js'
@@ -237,11 +237,22 @@ export async function generateNoteSuggestion(ctx, input, requestedSignal, progre
     return publicText
    }
    try{
-    const stream=await ctx.llm.stream(options)
+    // Each direct Notes request owns its own live row. Recovery requests and
+    // inline editing never feed their provider events into the side conversation.
+    let part,text=''
+    const observe=(key,delta)=>{
+     if(finished || signal.aborted || typeof delta!=='string')return
+     text=((part===key?text:'')+delta).slice(-1600);part=key
+     const summary=notePublicSummary({part,text})
+     if(summary)emit({stage:'thinking',publicModelSummary:summary})
+    }
+    const forward=!inline && !cardLocal && !recovery && options.purpose==='workspace-note'
+    const stream=await ctx.llm.stream(forward?{...options,[Symbol.for('ework.public-model-summary')]:observe}:options)
     for await(const chunk of stream){
      signal.throwIfAborted()
      if(finished){const error=new Error();error.code='INVARIANT';throw error}
      assembler.push(chunk);if(chunk.type==='finish')finished=true
+     if(latest.publicModelSummary && (chunk.type==='text-delta'||chunk.type==='tool-call-delta'||chunk.type==='finish'||chunk.type==='block-start'&&chunk.blockType!=='reasoning'))emit({publicModelSummary:null})
      if(probeLead&&options.purpose==='workspace-note'&&(chunk.type==='text-delta'||chunk.type==='block-end'&&chunk.block.type==='text')){
       // Only inspect the canonical first public text block. Private blocks and
       // later transport values never become candidates, even on adapter replay.

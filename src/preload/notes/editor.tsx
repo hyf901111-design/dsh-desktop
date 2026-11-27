@@ -950,6 +950,7 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
       publishTask(value.requestId,'generating',{
         ...value.stage===undefined?{}:{stage:value.stage},
         ...typeof value.publicLead==='string'?{publicLead:value.publicLead}:{},
+        ...value.publicModelSummary===undefined?{}:{publicModelSummary:value.publicModelSummary},
         ...value.outputChars===undefined?{}:{outputChars:value.outputChars},
         ...value.capabilityProgress===undefined?{}:{capabilityProgress:value.capabilityProgress},
         ...value.seq===undefined?{}:{seq:value.seq,startedAt:value.startedAt}

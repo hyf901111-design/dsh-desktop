@@ -11,6 +11,15 @@ it('streams real progress across split UTF-8 frames and requires a complete resu
  await expect(readNoteGenerationStream(new Response(JSON.stringify({type:'error',error:'已停止'})+'\n'),()=>{})).rejects.toThrow('已停止')
 })
 
+it('keeps a separate bounded provider summary and its explicit end-of-stream clear',async()=>{
+ const values=[{part:'untrusted',text:'私有'}, {part:'0:2',text:'<think>隐藏</think>'}, {part:'0:0',text:'核对公开日期。'}, null]
+ const events=[...values.map(publicModelSummary=>({type:'progress',stage:'thinking',reasoning:'private',outputChars:0,publicModelSummary})),{type:'result',result:{kind:'text',markdown:'结果'}}]
+ const seen:any[]=[]
+ await readNoteGenerationStream(new Response(events.map(event=>JSON.stringify(event)).join('\n')),value=>seen.push(value))
+ expect(seen.map(event=>event.publicModelSummary)).toEqual([undefined,undefined,{part:'0:0',text:'核对公开日期。'},null])
+ expect(seen.every(event=>event.reasoning==='')).toBe(true)
+})
+
 it('preserves bounded public subagent progress for the shared research generation card',async()=>{
  const componentTask={generationTaskId:'note-component-task',childSessionId:'child',phase:'reading',tool:'public_data_query',detail:'读取公开行情',generationEvents:[{type:'tool-started',time:123,tool:'public_data_query'}],generationPartialText:'准备图表'}
  const wire=[{type:'progress',stage:'thinking',reasoning:'',outputChars:6,componentTask},{type:'result',result:{kind:'component',node:{id:'note-component-result'}}}].map(v=>JSON.stringify(v)+'\n').join('')
