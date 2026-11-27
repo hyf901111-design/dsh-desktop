@@ -8,7 +8,7 @@ import {activeFactoryGoal,appTurnMessage} from './app-factory-goal.js'
 const publicOpening = Symbol.for('ework.model-task-opening')
 const supported = new WeakSet()
 const opened = new WeakSet()
-const workingInOffice = new WeakSet()
+const readingSurface = new WeakSet()
 const findings = new WeakMap()
 const investigation = /排查|复现|修复|修好|修正.{0,12}(?:错误|问题)|定位.{0,12}(?:问题|原因)|\b(?:debug|diagnose|troubleshoot|fix (?:the |this |a )?(?:bug|issue|error))\b/iu
 export function allowTaskFindings(session) {
@@ -194,14 +194,16 @@ function milestone(session, turnNumber, firstFinding, exclude) {
   let receipt
   for (let i = events.length - 1; i >= 0; i--) {
     const event = events[i]
+    // Pruning can append a replacement for an old turn after the current
+    // receipt. It is a history rewrite, not a new observation or paragraph.
+    if (event.surfaceOp?.op === 'replace' || event.data?.turn !== undefined && event.data.turn !== turnNumber) continue
     if (event.type === 'tool/result' && !receipt && !exclude?.has(event.data?.message?.source?.callId)) receipt = event
     const start = event.type === 'turn/start'
     const input = event.type === 'user/message' && appTurnMessage(event.data)
     const paragraph = event.type === 'assistant/message' &&
       event.data?.message?.content?.some(part => part.type === 'text' && part.text?.trim())
     if (!start && !paragraph && !input) continue
-    if (!receipt || receipt.data?.turn !== undefined && receipt.data.turn !== turnNumber ||
-        start && event.data?.turn !== turnNumber) return
+    if (!receipt || start && event.data?.turn !== turnNumber) return
     const failed = Boolean(receipt.data?.error || receipt.data?.message?.content?.some(part =>
       part.type === 'tool-result' && part.isError))
     const elapsed = Date.now() - event.time
@@ -214,7 +216,7 @@ function milestone(session, turnNumber, firstFinding, exclude) {
 export function appTaskOpening(request,message,turn) {
   const opening=openingContext(message,{...turn,text:turn.text.replace(appFactoryTurnMarker,'')},false)
   return {...request,tools:[],[publicOpening]:true,messages:[opening.message],
-    system:'用用户的语言写一句简短的回复正文。用户已指出故障时，点名可复现的现象和你准备先对照的行为或条件；原因尚未证实时不要断言。创建项目时结合具体界面、行为或约束说明第一步。直接谈项目，省略确认套话和系统状态。'}
+    system:'用用户的语言只写一句开场正文。针对用户说的具体对象，说明先查哪个现象或先做哪个功能。等实际检查后再下结论。'}
 }
 
 export function continueAfterOpening(request,messageId) {
@@ -303,6 +305,15 @@ export function registerModelTaskReplies(ctx) {
     if (step === 1 && turn.mode === 'image' && turn.image && request.tools?.some(tool => tool.name === 'image_generate')) {
       return {...request, system:request.system+'\n结合本轮画面的用途与约束，可以先简短说明构图取舍。按当前服务与图层状态在这一步执行，使用用户指定的参考图，交付结果以图片附件回执为准。'}
     }
+    if (step === 1 && turn.mode === 'browser' && !turn.readOnly &&
+        request.tools?.some(tool=>tool.name==='browser_use') &&
+        /(?:当前|这个|本|该)(?:网页|页面|标签页)|\b(?:current|this|active) (?:web ?page|tab|form)\b/iu.test(turn.text) &&
+        turn.text.split(/[。？！；，,;!?\n]/u).some(clause =>
+          /填(?:为|成|写|入)|勾选|点(?:击|选)|\b(?:fill|click|enter|select)\b/iu.test(clause) &&
+          !/(?:仅讨论|只讨论|如何|怎样|怎么|不要|不用|无需|禁止|不必|别|do not|don't|how to)/iu.test(clause))) {
+      readingSurface.add(turn)
+      return {...request,system:request.system+'\n先在正文点名要核对的页面内容或控件，并在同一步观察当前标签页。按实际观察的字段、选项和用户要求操作。页面不可访问或写入失败时，根据实际错误说明。'}
+    }
     if (step === 1 && turn.mode === 'browser' && !turn.readOnly && request.tools?.some(tool => tool.name === 'browser_use') &&
         turn.text.split(/[。？！；，,;!?\n]/u).some(clause =>
           /(?:打开|访问|前往|\b(?:open|visit|navigate to)\b).{0,48}(?:https?:\/\/|网页|页面|网址|网站|官网|\b(?:webpage|website|page|url)\b)/iu.test(clause) &&
@@ -313,7 +324,7 @@ export function registerModelTaskReplies(ctx) {
         turn.appEdit && (turn.workspaceTagged || /(?:当前|本(?:验收)?|这[张份个页套]|选中).{0,8}(?:表|簿|演示|幻灯片|页|文稿)|(?:选区|当前页)|\b(?:this|current|selected|active) (?:workbook|sheet|slide|presentation)\b/iu.test(turn.text))) {
       const grants = request.tools?.find(tool => tool.name === 'client_action')?.parameters?.properties?.capability?.enum
       if (grants?.includes(turn.mode+'.inspect') && grants.includes(turn.mode+'.apply')) {
-        workingInOffice.add(turn)
+        readingSurface.add(turn)
         return {...request, system:request.system+'\n用户指向当前原生文档。可简短说明这次变更的口径和要保留的范围，并在同一步读取实际文档。用回读结果确认对象和权限；只有读取失败且确需用户补充时才询问文件或路径。'}
       }
     }
@@ -335,7 +346,7 @@ export function registerModelTaskReplies(ctx) {
     }
     if (step === 2 && opened.has(turn)) return continueAfterOpening(request,turn.messageId)
     if (step > 1 && request.tools?.length && acceptsProgress(turn))
-      return withTaskFinding(request,agent.session,turnNumber,step,opened.has(turn) && step===3 || workingInOffice.has(turn) && step===2,turn)
+      return withTaskFinding(request,agent.session,turnNumber,step,opened.has(turn) && step===3 || readingSurface.has(turn) && step===2,turn)
     return request
   })
 }

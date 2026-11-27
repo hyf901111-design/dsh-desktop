@@ -1,8 +1,8 @@
 import {createHash} from 'node:crypto'
-import {boundedTaskFindingStream,boundedTaskOpeningStream,publicTaskOpeningStream,taskOpeningText,toolExecutionStream} from './task-opening-stream.mjs'
+import {boundedTaskFindingStream,boundedTaskOpeningStream,publicTaskOpeningStream,taskOpeningAttempts,taskOpeningText,toolExecutionStream} from './task-opening-stream.mjs'
 
-const openingFilter = '\n/* ework:public-task-opening:v8 */\n'+toolExecutionStream.toString()+'\n'+taskOpeningText.toString()+'\n'+publicTaskOpeningStream.toString()+'\n'+boundedTaskOpeningStream.toString()+'\n'
-const findingFilter = '\n/* ework:public-task-finding:v1 */\n'+boundedTaskFindingStream.toString()+'\n'
+const openingFilter = '\n/* ework:public-task-opening:v9 */\n'+toolExecutionStream.toString()+'\n'+taskOpeningText.toString()+'\n'+publicTaskOpeningStream.toString()+'\n'+taskOpeningAttempts.toString()+'\n'+boundedTaskOpeningStream.toString()+'\n'
+const findingFilter = '\n/* ework:public-task-finding:v2 */\n'+boundedTaskFindingStream.toString()+'\n'
 const findingScope = [
   ['supportsTaskOpening: true,','supportsTaskOpening: true,\n\t\t\tsupportsTaskFindings: true,'],
   ['opening = step === 1 && request[Symbol.for("ework.model-task-opening")] === true && request.tools?.length === 0;',
@@ -40,28 +40,30 @@ function transformOpeningScope(source, inverse, scope = openingScope) {
 // A plugin can suggest an initial reasoning default only if the selected route
 // has no explicit effort. Like an adapter default, it expires before the next step.
 export function patchFirstResponseEffort(source) {
-  if (source.includes('/* ework:public-task-finding:v1 */')) {
+  if (source.includes('/* ework:public-task-finding:v2 */')) {
     if (source.split(findingFilter).length!==2) throw Error('Task finding stream definition drifted')
     source=transformOpeningScope(source.replace(findingFilter,''),true,findingScope)
   }
   // Recognize only historical bytes produced by our own installer.
-  for (const [version,length,digest] of [
+  for (const [version,length,digest,scope=oldOpeningScope,kind='opening'] of [
+    [1,1596,'f104c047831e6bb4c83405fa9646f77efd9764aae202958ee8d288ad50020891',findingScope,'finding'],
     [3,3895,'ecdf392e35e052b5b630d0a5e2cf4f5e1518306c1e4fa1b18ae4b527fcf39c29'],
     [4,4239,'ec2227cc59a8a2a3fd2240f31104e6245720ee479790c620e232f421401fa88b'],
     [5,5471,'192ef97f4a5894e29882e97c7996d19ffc26d3782b1fd7307047ccbee0454bf5'],
     [6,6707,'ef8ab2d2cb95ae2b974df633b7b8806bf0beb2eeb30940776349f38b02355b98'],
     [7,7559,'ee1142ca03489769dcafb2ed10c9605194802fbb3908446401247441f01546de'],
+    [8,9544,'4ec3a1fe99d3af13aada14b0659bf29d2d616bef1d65b5e19ae4892638a1856b',openingScope],
   ]) {
-    const marker = '\n/* ework:public-task-opening:v'+version+' */\n'
+    const marker = '\n/* ework:public-task-'+kind+':v'+version+' */\n'
     const start = source.indexOf(marker)
     if (start < 0) continue
     const legacy = source.slice(start,start + length)
     if (source.lastIndexOf(marker) !== start || createHash('sha256').update(legacy).digest('hex') !== digest) {
       throw Error('Legacy task opening public stream definition drifted')
     }
-    source=transformOpeningScope(source.replace(legacy,''),true,oldOpeningScope)
+    source=transformOpeningScope(source.replace(legacy,''),true,scope)
   }
-  if (source.includes('/* ework:public-task-opening:v8 */')) {
+  if (source.includes('/* ework:public-task-opening:v9 */')) {
     if (source.split(openingFilter).length!==2) throw Error('Task opening public stream definition drifted')
     source=transformOpeningScope(source.replace(openingFilter,''),true)
   }

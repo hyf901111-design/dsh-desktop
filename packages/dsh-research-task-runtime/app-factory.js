@@ -208,7 +208,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       owners.delete(agent)
       if (!id) return withoutFactory()
       if (!turn || turn.goal || agent.session?.id !== turn.sessionId || agent.session.header?.parentSession || agent.session.header?.origin==='subagent' || agent.session.header?.delegationDepth > 0)
-        return {...request,tools:[],system:(request.system || '')+'\n原应用请求已关闭。提示用户在应用界面重新发送。'}
+        return {...request,messages:[message],tools:[],system:(request.system || '')+'\n原应用请求已关闭。提示用户在应用界面重新发送。'}
     }
     turn.agent=agent
     turn.number=number

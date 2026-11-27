@@ -27,7 +27,9 @@ it.each(['conversation','research','notes','spreadsheet','presentation','browser
        {type:'tool-result',content:[{type:'text',text:'按钮底部 395px，可见高度 320px。'},{type:'image',data:'binary-secret'}]}]}
      h.session.events.push({type:'assistant/message',time:Date.now()-20000,data:{turn:2,message:{content:[{type:'text',text:'我先量按钮边界。'}]}}},
        {type:'tool/call',data:{turn:2,callId:'layout-1',name:'inspect_view'}},
-       {type:'tool/result',data:{turn:2,message:receipt}})
+       {type:'tool/result',data:{turn:2,message:receipt}},
+       {type:'assistant/message',surfaceOp:{op:'replace'},data:{turn:1,message:{content:[{type:'text',text:'旧会话'}]}}},
+       {type:'tool/result',surfaceOp:{op:'replace'},data:{turn:1,message:{id:'pruned-old-result'}}})
      const normal={...h.current,messages:[...h.current.messages,receipt]}
      const first=await h.run(2,normal)
      if(strict){expect(first).toBe(normal);continue}
@@ -38,6 +40,18 @@ it.each(['conversation','research','notes','spreadsheet','presentation','browser
      expect((await h.run(3,normal)).tools).toBe(normal.tools)
    }
  })
+it('keeps browser observation and input available while acknowledging a current-page form task',async()=>{
+ const form='请先检查当前网页还剩几个名额，再把「参加人数」填为 3，核对人数并保留草稿。'
+ const h=requests(form,{mode:'browser'}), tools=[{name:'browser_use'}]
+ const first=await h.run(1,{...h.current,tools})
+ expect(first.tools).toBe(tools)
+ expect(first.system).toContain('在同一步观察当前标签页')
+ expect(first[Symbol.for('ework.model-task-opening')]).toBeUndefined()
+ for(const text of ['只讨论如何填写当前网页，不要操作。','不要点击当前网页的按钮。']){
+   const advice=requests(text,{mode:'browser'})
+   expect((await advice.run(1,{...advice.current,tools})).system).not.toContain('在同一步观察当前标签页')
+ }
+})
 it('continues a native workspace goal directly with its original messages and available tools',async()=>{
  const {current,run}=requests('先查找资料，再整理研究看板。')
  const continuation={role:'user',source:{kind:'goal',goalId:'research',revision:1,round:2},content:[{type:'text',text:'核对资料来源'}]}
