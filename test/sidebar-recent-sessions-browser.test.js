@@ -16,7 +16,9 @@ beforeAll(async () => {
   const workspace = patchResearchBoardWorkspace(await vendor('dsh-client-ui-workspace'))
   expect(patchResearchBoardSidebar(sidebar)).toBe(sidebar)
   expect(patchResearchBoardWorkspace(workspace)).toBe(workspace)
-  native = [await vendor('dsh-client-runtime'), workspace, sidebar.replace('exports.apply = apply;', 'exports.Root = SidebarRoot; exports.zh = zh; exports.apply = apply;')]
+  native = [await vendor('dsh-client-runtime'),
+    workspace.replace('exports.apply = apply;', 'exports.Browser = WorkspaceBrowser; exports.zh = zh; exports.apply = apply;'),
+    sidebar.replace('exports.apply = apply;', 'exports.Root = SidebarRoot; exports.zh = zh; exports.apply = apply;')]
   style = (await Promise.all(['figma-final-shell.css', 'figma-refinements.css', 'figma-b-icons.css'].map(f => readFile('src/preload/' + f, 'utf8')))).join('\n')
   bundle = (await build({ entryPoints: ['test/fixtures/sidebar-recent-sessions-browser.tsx'], bundle: true, platform: 'browser',
     format: 'iife', write: false, loader: { '.css': 'empty' }, define: { 'process.env.NODE_ENV': '"production"' } })).outputFiles[0].text
@@ -81,6 +83,86 @@ it('persists a flat recent list across folders, restores app history, and leaves
     expect(await recent.locator('button').first().getAttribute('data-recent-key')).toBe('session:review')
     expect(errors).toEqual([])
   } catch (error) { if (errors.length) throw new Error(errors.join(" | "), { cause: error }); throw error } finally { await page.close() }
+}, 15000)
+
+it('reveals workspace session actions on recent rows and runs the native menu actions', async () => {
+  const page = await browser.newPage(), errors = []
+  page.setDefaultTimeout(1500)
+  page.on('pageerror', error => errors.push(error.message))
+  await page.route('https://recent-actions.test/**', route => route.fulfill({ contentType: 'text/html',
+    body: '<!doctype html><meta charset=utf-8><style>html,body,#root{height:100%;margin:0;font:14px system-ui}</style><div id="root"></div>' }))
+  await page.addInitScript(sources => { window.native = sources }, native)
+  try {
+    await page.goto('https://recent-actions.test/?workspace-actions')
+    await page.addScriptTag({ content: bundle })
+    await page.addStyleTag({ content: style })
+    await page.getByRole('button', { name: '最近使用的会话', exact: true }).click()
+
+    const recent = page.getByRole('navigation', { name: '最近使用的会话' })
+    const row = id => recent.locator(`[data-recent-key="session:${id}"]`)
+    const actions = title => recent.getByRole('button', { name: `会话“${title}”的操作` })
+    const item = name => page.getByRole('menuitem', { name, exact: true })
+    const more = actions('简报')
+    const opacity = () => more.evaluate(button => getComputedStyle(button).opacity, null, { timeout: 1500 })
+    await row('newest').waitFor()
+    expect(await opacity()).toBe('0')
+    const box = await row('newest').boundingBox()
+    await page.mouse.move(box.x + box.width - 15, box.y + box.height / 2)
+    expect(await opacity()).toBe('1')
+    await more.click()
+    expect(await page.getByRole('menuitem').allTextContents()).toEqual(['重命名', '分叉会话', '归档会话', '删除会话'])
+    expect(await page.locator('main').textContent()).toBe('')
+
+    await item('重命名').click()
+    const rename = page.getByRole('dialog', { name: '重命名会话' })
+    const name = rename.getByRole('textbox', { name: '会话名称' })
+    expect(await name.inputValue()).toBe('简报')
+    await name.fill('更新后的简报')
+    await rename.getByRole('button', { name: '重命名', exact: true }).click()
+    await expect.poll(() => row('newest').textContent()).toBe('更新后的简报')
+
+    await page.mouse.move(600, 20)
+    await row('newest').focus()
+    await page.keyboard.press('Tab')
+    const renamedActions = actions('更新后的简报')
+    expect(await renamedActions.evaluate(button => document.activeElement === button)).toBe(true)
+    await page.keyboard.press('Enter')
+    await expect.poll(() => item('重命名').evaluate(button => document.activeElement === button)).toBe(true)
+    await page.keyboard.press('ArrowDown')
+    expect(await item('分叉会话').evaluate(button => document.activeElement === button)).toBe(true)
+    await page.keyboard.press('Escape')
+    expect(await page.getByRole('menu').count()).toBe(0)
+    expect(await renamedActions.evaluate(button => document.activeElement === button)).toBe(true)
+    await page.keyboard.press('Enter')
+    await expect.poll(() => item('重命名').evaluate(button => document.activeElement === button)).toBe(true)
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    expect(await page.locator('main').textContent()).toBe('forked from newest')
+
+    await row('newest').hover()
+    await renamedActions.click()
+    await item('删除会话').click()
+    const remove = page.getByRole('dialog', { name: '删除会话' })
+    await remove.getByText('删除「更新后的简报」？', { exact: false }).waitFor()
+    await remove.getByRole('button', { name: '取消', exact: true }).click()
+    expect(await row('newest').count()).toBe(1)
+    await row('newest').hover()
+    await renamedActions.click()
+    await item('删除会话').click()
+    await remove.getByRole('button', { name: '删除会话', exact: true }).click()
+    await row('newest').waitFor({ state: 'detached' })
+
+    await row('image').hover()
+    await actions('图像画布').click()
+    await item('归档会话').click()
+    await row('image').waitFor({ state: 'detached' })
+    await page.getByRole('button', { name: '查看归档' }).waitFor()
+    await page.evaluate(() => window.fixture.open('blank'))
+    const draft = row('blank')
+    await draft.hover()
+    expect(await draft.locator('..').getByRole('button').count()).toBe(1)
+    expect(errors).toEqual([])
+  } catch (error) { if (errors.length) throw new Error(errors.join(' | '), { cause: error }); throw error } finally { await page.close() }
 }, 15000)
 
 it('restores order and mode from desktop userData on a different loopback port and migrates legacy records', async () => {

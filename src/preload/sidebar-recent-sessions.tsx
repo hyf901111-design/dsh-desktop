@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconEllipsisOutline16, Menu, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
 import { sidebarVisitsKey, parseSidebarVisits } from '../shared/sidebar-session-storage.mjs'
 import { projectSkillText } from '../shared/skill-display.mjs'
 import type { ResearchBoardsState } from '../shared/research-boards'
@@ -8,7 +8,8 @@ import type { ResearchBoardsPage } from './research-boards-ui'
 import type { SidebarSearchResult } from './sidebar-session-search'
 
 type Status = { state: React.ComponentProps<typeof StateDot>['state']; label: string }
-export type RecentSession = SidebarSearchResult & { status?: Status; location?: string }
+type SessionMenu = { label: string; items: React.ComponentProps<typeof Menu>['items'] }
+export type RecentSession = SidebarSearchResult & { status?: Status; location?: string; blank?: boolean; renameTitle?: string }
 const visitPrefix = 'ework.sidebar.visit.v1:'
 
 // Visits belong to the recent view. The directory has its own manual ordering and edit clock.
@@ -132,6 +133,49 @@ function RunningBoard({ page, id, english }: { page: ResearchBoardsPage; id: str
   return running ? <span role="img" aria-label={english ? 'Running' : '任务运行中'}><StateDot state="ongoing" /></span> : null
 }
 
+function RecentSessionActions({ row, menu }: { row: RecentSession; menu: SessionMenu }) {
+  const [open, setOpen] = React.useState(false)
+  const trigger = React.useRef<HTMLButtonElement>(null)
+  const focusOnOpen = React.useRef(false)
+  const firstItemId = React.useId()
+  const getAnchorRect = React.useCallback(() => trigger.current?.getBoundingClientRect() ?? null, [])
+  const menuButtons = React.useCallback(() => Array.from(document.getElementById(firstItemId)?.closest('[role="menu"]')
+    ?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:enabled') ?? []), [firstItemId])
+  React.useLayoutEffect(() => {
+    if (!open || !focusOnOpen.current) return
+    // The portaled menu is initially hidden while its position is measured.
+    const frame = requestAnimationFrame(() => menuButtons()[0]?.focus({ preventScroll: true }))
+    return () => cancelAnimationFrame(frame)
+  }, [open, menuButtons])
+  const items = menu.items.map(item => 'label' in item && item.id === 'rename'
+    ? { ...item, label: <span id={firstItemId}>{item.label}</span> } : item)
+
+  return <span onKeyDown={event => {
+    if (!open) return
+    if (event.key === 'Escape' || event.key === 'Tab') {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation() }
+      setOpen(false)
+      trigger.current?.focus({ preventScroll: true })
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault()
+      const buttons = menuButtons(), focused = buttons.indexOf(event.target as HTMLButtonElement)
+      const next = event.key === 'ArrowDown' ? focused + 1 : (focused < 0 ? buttons.length - 1 : focused - 1)
+      buttons[(next + buttons.length) % buttons.length]?.focus({ preventScroll: true })
+    }
+  }}>
+    <Menu open={open} onClose={() => setOpen(false)} items={items} portal closeOnPointerLeave getAnchorRect={getAnchorRect}
+      anchor={<button type="button" data-recent-more="" ref={trigger} aria-label={menu.label} aria-haspopup="menu" aria-expanded={open}
+        onClick={event => { focusOnOpen.current = event.detail === 0; setOpen(value => !value) }}><IconEllipsisOutline16 /></button>}
+      onSelect={action => {
+        setOpen(false)
+        trigger.current?.focus({ preventScroll: true })
+        document.dispatchEvent(new CustomEvent('sherlock:recent-session-action', { detail: {
+          id: row.sessionId, action, title: row.title, renameTitle: row.renameTitle
+        } }))
+      }} />
+  </span>
+}
+
 export function SidebarRecentSessions({ page, english }: { page: ResearchBoardsPage; english: boolean }) {
   const [, refresh] = React.useReducer(n => n + 1, 0)
   React.useLayoutEffect(() => {
@@ -147,6 +191,9 @@ export function SidebarRecentSessions({ page, english }: { page: ResearchBoardsP
     }
   }, [page])
   const rows = page.recentSessions(english), current = page.current()
+  const sessionMenu = (window as Window & { __sherlockWorkspaceSidebarSkin?: {
+    recentSessionMenu?(title: string, english: boolean): SessionMenu
+  } }).__sherlockWorkspaceSidebarSkin?.recentSessionMenu
   const names = new Set<string>(), duplicates = new Set<string>()
   for (const row of rows) {
     if (names.has(row.title)) duplicates.add(row.title)
@@ -164,13 +211,19 @@ export function SidebarRecentSessions({ page, english }: { page: ResearchBoardsP
     } catch (error) { page.showError(error) }
   }
   return <nav data-sidebar-recent-list="" aria-label={english ? 'Recent conversations' : '最近使用的会话'}>
-    {rows.map(row => <button type="button" key={row.key} data-recent-key={row.key}
-      aria-current={row.sessionId && row.sessionId === current ? 'true' : undefined} title={row.location ? row.title + ' · ' + row.location : row.title} onClick={() => void open(row)}>
-      {row.area === 'boards' && row.sessionId ? <RunningBoard page={page} id={row.sessionId} english={english} />
-        : row.status && <span role="img" aria-label={row.status.label}><StateDot state={row.status.state} /></span>}
-      <span data-ui-preserve="">{row.title}</span>
-      {duplicates.has(row.title) && <small data-ui-preserve="">{row.location}</small>}
-    </button>)}
+    {rows.map(row => {
+      const menu = row.area === 'workspaces' && row.sessionId && !row.blank ? sessionMenu?.(row.title, english) : undefined
+      return <div key={row.key} data-sidebar-recent-row="">
+        <button type="button" data-recent-key={row.key} aria-current={row.sessionId && row.sessionId === current ? 'true' : undefined}
+          title={row.location ? row.title + ' · ' + row.location : row.title} onClick={() => void open(row)}>
+          {row.area === 'boards' && row.sessionId ? <RunningBoard page={page} id={row.sessionId} english={english} />
+            : row.status && <span role="img" aria-label={row.status.label}><StateDot state={row.status.state} /></span>}
+          <span data-ui-preserve="">{row.title}</span>
+          {duplicates.has(row.title) && <small data-ui-preserve="">{row.location}</small>}
+        </button>
+        {menu && <RecentSessionActions row={row} menu={menu} />}
+      </div>
+    })}
     {!rows.length && <p>{english ? 'No conversations yet' : '暂无会话'}</p>}
   </nav>
 }

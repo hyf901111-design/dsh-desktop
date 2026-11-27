@@ -907,9 +907,13 @@ function chromePatch(source) {
   return source + '\n/* SHERLOCK_BOARD_CHROME_V1 */'
 }
 // Use the same visibility rules, localized titles and primary statuses as native workspace rows.
-function recentWorkspaceSessions(snapshot, workspace, english) {
+function recentWorkspaceTranslator(english) {
   const dictionary = english ? en : zh
-  const t = (key, values) => (dictionary[key] ?? key).replace('{n}', values?.n ?? '')
+  return (key, values) => (dictionary[key] ?? key).replace(/\{(\w+)\}/g, (token, name) => values?.[name] ?? token)
+}
+
+function recentWorkspaceSessions(snapshot, workspace, english) {
+  const t = recentWorkspaceTranslator(english)
   const folders = new Map()
   for (const item of workspace.items) {
     const label = item.title || workspaceLabel(item.path)
@@ -924,9 +928,51 @@ function recentWorkspaceSessions(snapshot, workspace, english) {
 }
 export function patchResearchBoardWorkspace(source) {
   source = patchDirectoryWorkspace(source)
-  if (source.includes('function recentWorkspaceSessions(')) return source
   const anchor = 'window.dispatchEvent(new window.Event("sherlock-sidebar-skin"));'
-  return replace(source, anchor, recentWorkspaceSessions.toString() + '\nwindow.__sherlockWorkspaceSidebarSkin.recentWorkspaceSessions = recentWorkspaceSessions;\n' + anchor)
+  if (!source.includes('function recentWorkspaceSessions(')) {
+    source = replace(source, anchor, recentWorkspaceSessions.toString() + '\nwindow.__sherlockWorkspaceSidebarSkin.recentWorkspaceSessions = recentWorkspaceSessions;\n' + anchor)
+  }
+  if (source.includes('function sessionEntryMenuItems(')) return source
+
+  const menuStart = source.indexOf('const sessionMenuItems = [')
+  const menuEnd = source.indexOf('\n\t\t\t];', menuStart)
+  if (menuStart < 0 || menuEnd < menuStart) throw Error('Workspace session menu anchors drifted')
+  const menu = source.slice(menuStart, menuEnd + '\n\t\t\t];'.length)
+  source = replace(source, menu, 'const items = sessionEntryMenuItems(t);')
+  source = replace(source, 'items: sessionMenuItems,', 'items,')
+  source = replace(source, 'function SessionNodeItem(', `function sessionEntryMenuItems(t) {
+            ${menu}
+            return sessionMenuItems;
+        }
+        function SessionNodeItem(`)
+
+  // Install beside the existing callbacks so both views share their dialogs and mutations.
+  const handlers = 'const [deleteTarget, setDeleteTarget] = (0, react.useState)(null);'
+  source = replace(source, handlers, `react.useLayoutEffect(() => {
+            if (!wide) return;
+            const request = event => {
+                const { id, action, title, renameTitle } = event.detail || {};
+                if (typeof id !== "string" || typeof title !== "string") return;
+                if (action === "rename") onSessionRename(id, renameTitle ?? title);
+                if (action === "fork") forkSession(id);
+                if (action === "archive" || action === "delete") onSessionArchive(id, action, title);
+            };
+            document.addEventListener("sherlock:recent-session-action", request);
+            return () => document.removeEventListener("sherlock:recent-session-action", request);
+        }, [wide, onSessionRename, forkSession, onSessionArchive]);
+        ${handlers}`)
+
+  // Upgrade the already patched workspace bundle as well as fresh installs.
+  const previousTranslator = `  const dictionary = english ? en : zh
+  const t = (key, values) => (dictionary[key] ?? key).replace('{n}', values?.n ?? '')`
+  if (source.includes(previousTranslator)) source = replace(source, previousTranslator, '  const t = recentWorkspaceTranslator(english)')
+  source = replace(source, "return { key: 'session:' + node.id, sessionId: node.id, area: 'workspaces',", "return { key: 'session:' + node.id, sessionId: node.id, area: 'workspaces', blank: node.blank, renameTitle: node.title,")
+  return replace(source, anchor, recentWorkspaceTranslator.toString() + `
+window.__sherlockWorkspaceSidebarSkin.recentSessionMenu = (title, english) => {
+  const t = recentWorkspaceTranslator(english);
+  return {label:t("actions.session.aria", {name:title}), items:sessionEntryMenuItems(t)};
+};
+` + anchor)
 }
 function patchDirectoryWorkspace(source) {
   source = source.replace('const groupBy = useStore((s) => s.groupBy);', 'const groupBy = "workspace";')

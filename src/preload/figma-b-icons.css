@@ -56,14 +56,30 @@ body [data-sidebar-session-view]::before {
 }
 body [data-sidebar-session-view][aria-pressed=true]::before { mask-image: url(/odyssey-board-folder-closed-18.svg) }
 body [data-sidebar-session-view][aria-pressed=true] { background: var(--dsw-alias-interactive-bg-hover) }
-body [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-srb-navigation-scroll]:has([data-sidebar-recent-list]) > .hHd-Xa_regionArea { display: none !important }
+body [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-srb-navigation-scroll]:has([data-sidebar-recent-list])
+  :is([data-srb-board-region], [data-srb-section-header], [data-srb-workspace-list]) { display: none !important }
 [data-sidebar-recent-list] { display: grid; gap: 2px; padding-block: 4px }
-[data-sidebar-recent-list] button {
+[data-sidebar-recent-row] { position: relative; min-width: 0; border-radius: 8px }
+[data-sidebar-recent-list] [data-recent-key] {
   display: flex; align-items: center; gap: 6px; height: 32px; min-width: 0; padding: 0 10px;
+  width: 100%; box-sizing: border-box;
   color: var(--dsw-alias-label-primary); cursor: pointer; border: 0; border-radius: 8px;
   background: transparent; text-align: left; font: 14px/20px var(--odyssey-font-ui, system-ui);
 }
-[data-sidebar-recent-list] button:is(:hover,[aria-current=true]) { background: var(--dsw-alias-interactive-bg-hover) }
+[data-sidebar-recent-row]:is(:hover, :has(:focus-visible, [aria-current=true], [aria-expanded=true])) {
+  background: var(--srb-row-active, var(--dsw-alias-interactive-bg-hover));
+}
+[data-sidebar-recent-row]:is(:hover, :has(:focus-visible, [aria-expanded=true])):has([data-recent-more]) [data-recent-key] {
+  padding-inline-end: 38px;
+}
+[data-sidebar-recent-list] [data-recent-more] {
+  position: absolute; inset-inline-end: 8px; top: 4px; box-sizing: border-box; display: flex;
+  align-items: center; justify-content: center; width: 24px; height: 24px; padding: 4px;
+  border: 0; border-radius: 5px; background: transparent; color: var(--odyssey-sidebar-glyph, var(--srb-muted, currentColor));
+  cursor: pointer; opacity: 0; pointer-events: none;
+}
+[data-sidebar-recent-row]:is(:hover, :has(:focus-visible, [aria-expanded=true])) [data-recent-more] { opacity: 1; pointer-events: auto }
+[data-sidebar-recent-list] [data-recent-more]:hover { background: var(--srb-row-hover, var(--dsw-alias-interactive-bg-hover)); color: var(--srb-label, currentColor) }
 [data-sidebar-recent-list] button:focus-visible, [data-sidebar-session-view]:focus-visible { outline: 2px solid currentColor; outline-offset: -2px }
 [data-sidebar-recent-list] [data-ui-preserve] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 [data-sidebar-recent-list] small { margin-inline-start: auto; max-width: 44%; color: var(--dsw-alias-label-tertiary); font-size: 12px }
