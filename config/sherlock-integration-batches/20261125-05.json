@@ -11,15 +11,57 @@
         "schemaVersion": 1,
         "featureName": "应用工厂原生工作区、右栏用例、响应式画板与 GitHub 项目部署发布",
         "branch": "codex/feat/app-factory-20261125",
-        "baseCommit": "93e257b6e0646cb23a4daf4295d7aaad953e8645",
-        "tipCommit": "0749ce84e407125a287e77472375812c407b3d1a",
+        "baseCommit": "0749ce84e407125a287e77472375812c407b3d1a",
+        "tipCommit": "f8861fd45687c86377f90caa555aac5937b0fa1a",
         "commits": [
           {
-            "commit": "0749ce84e407125a287e77472375812c407b3d1a",
+            "commit": "bbdc23c85b3bf32a1fc8fce38e7b1eb15422a4d6",
             "parents": [
-              "93e257b6e0646cb23a4daf4295d7aaad953e8645"
+              "0749ce84e407125a287e77472375812c407b3d1a"
             ],
-            "subject": "让在线工作区尽早说明实查结果并跳过旧回执"
+            "subject": "为应用对话和目标续做接回已授权的联网搜索与网页读取"
+          },
+          {
+            "commit": "42a3d0fbd5d80af3f7732997fab3e0403501006d",
+            "parents": [
+              "bbdc23c85b3bf32a1fc8fce38e7b1eb15422a4d6"
+            ],
+            "subject": "修复工作区随侧栏调整时边缘短暂露底"
+          },
+          {
+            "commit": "1330ef96a9a0de075bfbd6ae2fac66e18d190ad3",
+            "parents": [
+              "42a3d0fbd5d80af3f7732997fab3e0403501006d"
+            ],
+            "subject": "修复研究演示组件导图取材并恢复可编辑需求"
+          },
+          {
+            "commit": "fc5416cad7263f5a27207941ffc2249ad84581ef",
+            "parents": [
+              "1330ef96a9a0de075bfbd6ae2fac66e18d190ad3"
+            ],
+            "subject": "让各应用对话共享已授权的联网搜索与原文读取并遵守离线范围"
+          },
+          {
+            "commit": "ac7ef676d186c70990407779a709600543ae6478",
+            "parents": [
+              "fc5416cad7263f5a27207941ffc2249ad84581ef"
+            ],
+            "subject": "修复原型画板矩形在拖动中失去鼠标捕获后消失"
+          },
+          {
+            "commit": "2a738d588a524f6d79d923306f7d817109dc8ccc",
+            "parents": [
+              "ac7ef676d186c70990407779a709600543ae6478"
+            ],
+            "subject": "让对话及时显示当前任务的公开进度并持续反馈实际发现"
+          },
+          {
+            "commit": "f8861fd45687c86377f90caa555aac5937b0fa1a",
+            "parents": [
+              "2a738d588a524f6d79d923306f7d817109dc8ccc"
+            ],
+            "subject": "按当前业务页签规划规则校验原型资料读取"
           }
         ],
         "files": [
@@ -29,15 +71,123 @@
           },
           {
             "status": "M",
+            "path": "packages/dsh-research-task-runtime/client-mode-profile.js"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/client-sdk-tools.js"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/client-web-scope.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/conversation-components-policy.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/home-workbench-contract.d.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/home-workbench-contract.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/home-workbench-runtime.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/home-workbench-study-contract.d.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/home-workbench-study-contract.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/image-generation-tool.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/index.js"
+          },
+          {
+            "status": "M",
             "path": "packages/dsh-research-task-runtime/model-task-replies.js"
           },
           {
             "status": "M",
-            "path": "scripts/lib/first-response-effort.mjs"
+            "path": "packages/dsh-research-task-runtime/workbench-execution-policy.js"
           },
           {
             "status": "M",
-            "path": "scripts/lib/task-opening-stream.mjs"
+            "path": "packages/dsh-research-task-runtime/workbench-locale.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-prototype-evidence.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/canvas-draft-templates.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/conversation-activity-ticker.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-live-activity.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-status-presentation.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-turn-receipt.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/home-guide-native.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/home-guide-workbench-native.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/home-workbench-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/research-grid-ui.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/research-context-bridge.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/board.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/workspace-surface-host.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-agent.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-board-browser.test.ts"
           },
           {
             "status": "M",
@@ -45,11 +195,87 @@
           },
           {
             "status": "M",
+            "path": "test/client-mode-profile.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/client-mode-workspace-reference.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/client-web-tools-sdk.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/conversation-live-activity-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/conversation-live-activity.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/conversation-response-history-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/conversation-response-progress-browser.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/workbench-preview-production-source.mjs"
+          },
+          {
+            "status": "A",
+            "path": "test/home-guide-component-actions.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/home-workbench-actor.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/home-workbench-client.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/home-workbench-runtime.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/home-workbench-study-integration.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/home-workbench-workspace.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/image-generation-tool.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/knowledge-workspace-rendered.test.js"
+          },
+          {
+            "status": "M",
             "path": "test/model-task-opening-context.test.js"
           },
           {
             "status": "M",
-            "path": "test/task-opening-sdk-recovery.test.js"
+            "path": "test/research-task-integrations.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/research-task-runtime.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/workbench-disclosure-source-scope.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/workbench-prototype-evidence.test.js"
           }
         ],
         "checks": [
@@ -65,18 +291,120 @@
               "test/app-factory-agent.test.js",
               "test/model-task-opening-context.test.js",
               "test/task-opening-sdk-recovery.test.js",
-              "test/conversation-first-response-effort.test.js"
+              "test/conversation-first-response-effort.test.js",
+              "test/session-model-web-search.test.js",
+              "test/local-search-runtime.test.ts"
             ],
             "outcome": "passed",
-            "summary": "九种模式的正文反馈、原生步骤间工具授权、有限等待、取消、目标续做及长会话恢复。",
-            "verifiedCommit": "0749ce84e407125a287e77472375812c407b3d1a",
-            "completedAt": "2026-11-27T00:06:38.192100Z",
+            "summary": "对话的正文首报、工具授权、目标续做、长会话恢复与网页搜索。",
+            "verifiedCommit": "f8861fd45687c86377f90caa555aac5937b0fa1a",
+            "completedAt": "2026-11-27T01:55:47.655182Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers",
+              "2",
+              "test/conversation-live-activity.test.js",
+              "test/conversation-live-activity-browser.test.js",
+              "test/conversation-response-history.test.js",
+              "test/conversation-response-history-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "首屏文字与实际公开活动、溢出滚动、减少动态效果与历史版本迁移。",
+            "verifiedCommit": "f8861fd45687c86377f90caa555aac5937b0fa1a",
+            "completedAt": "2026-11-27T01:56:07.033244Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers",
+              "2",
+              "test/app-factory-board-browser.test.ts",
+              "test/app-factory-workspace-browser.test.ts",
+              "test/app-factory-editor-topbar-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "空白画板绘制、指针捕获丢失、跨栏松手、取消、撤销重做、保存和重新打开。",
+            "verifiedCommit": "f8861fd45687c86377f90caa555aac5937b0fa1a",
+            "completedAt": "2026-11-27T01:56:14.370598Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers",
+              "2",
+              "test/client-mode-profile.test.js",
+              "test/client-web-tools-sdk.test.js",
+              "test/workbench-disclosure-source-scope.test.js",
+              "test/workbench-prototype-evidence.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "各应用对话工具的请求授权与范围、网页搜索和原文读取以及离线边界。",
+            "verifiedCommit": "f8861fd45687c86377f90caa555aac5937b0fa1a",
+            "completedAt": "2026-11-27T01:56:17.970881Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers",
+              "2",
+              "test/home-guide-component-actions.test.js",
+              "test/home-workbench-client.test.js",
+              "test/home-workbench-runtime.test.js",
+              "test/home-workbench-study-integration.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "研究组件的思维导图来源、已安装演示的需求与编辑保留。",
+            "verifiedCommit": "f8861fd45687c86377f90caa555aac5937b0fa1a",
+            "completedAt": "2026-11-27T01:56:49.153042Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "--maxWorkers",
+              "2",
+              "test/knowledge-workspace-rendered.test.js",
+              "-t",
+              "covers the expanded center pane on its first paint|aligns the knowledge app icon and title with the browser|opens the animated PPT sidebar"
+            ],
+            "outcome": "passed",
+            "summary": "工作区和侧栏同步调整，实际 DOM 交互及边缘点击。",
+            "verifiedCommit": "f8861fd45687c86377f90caa555aac5937b0fa1a",
+            "completedAt": "2026-11-27T01:56:52.719622Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面客户端类型检查。",
+            "verifiedCommit": "f8861fd45687c86377f90caa555aac5937b0fa1a",
+            "completedAt": "2026-11-27T01:57:05.411793Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "游戏右侧成功修改并完成三处试玩，另以线上 Kimi 在真实表单测得 9.2 秒首段正文、26.5 秒根据名额核对说明下一步，随后实际写入并回读。已校验旧安装包升级和九种模式的回执。"
+          "summary": "已在 Chromium 通过画板捕获丢失、跨栏完成、取消、撤销重做及重开草稿验证，旧签名版复现丢失。通过实际聊天渲染验证公开活动和从 v13 升级，线上 Kimi 经绑定豆包检索并读取作者官网。在演示看板通过组件菜单打开需求与思维导图。侧栏调整时的边缘露底已受控复现并验证。"
         },
         "acceptanceCriteria": [
           "进入工厂立即新建并选中新应用会话，首条消息前原生工作区可选，首条消息复用同一会话。",
@@ -118,57 +446,16 @@
           "自动接续之前已经向用户汇报的具体结果，去掉每段重新介绍计划的开场。",
           "执行长期目标后的普通追问可以回到原游戏并继续修改。",
           "有实际发现时在耗时操作之前写出对象、观察和下一步；严格格式与普通快速回复保持直接。",
-          "旧会话整理记录不阻断真实发现；Kimi 独立开场限时；网页表单边说明边读取实际页面。"
+          "旧会话整理记录不阻断真实发现；Kimi 独立开场限时；网页表单边说明边读取实际页面。",
+          "右侧实时显示当前请求和公开活动，各应用对话可调用已授权的网页搜索与原文读取。",
+          "原型矩形在捕获转移时仍可完成拖画并持久化，取消和撤销重做保持可用。",
+          "演示组件可从更多菜单打开思维导图、查看并编辑其具体需求。",
+          "侧栏改变宽度时工作区边缘与容器在同一帧对齐。"
         ],
         "risks": [
           "单次服务仍有输出限制。接续仍无草稿进展时停止，允许用户调整请求。"
         ],
-        "generatedAt": "2026-11-27T00:06:38.192681Z"
-      },
-      "merged": {
-        "mergeCommit": "b17fa4fc4c79dfcb39a2964fee3449be6848cf8e",
-        "verificationCommit": "b17fa4fc4c79dfcb39a2964fee3449be6848cf8e",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-attachments-browser.test.ts",
-              "test/app-factory-board-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-native-assets.test.ts",
-              "test/app-factory-publish-browser.test.ts",
-              "test/app-factory-publish-dialog.test.ts",
-              "test/app-factory-storage-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js",
-              "test/image-factory-native.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/turn-client-mode.test.js",
-              "test/workspace-surface-host.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/app-factory-agent.test.js test/app-factory-attachments-browser.test.ts test/app-factory-board-browser.test.ts test/app-factory-multiapp-browser.test.ts test/app-factory-native-assets.test.ts test/app-factory-publish-browser.test.ts test/app-factory-publish-dialog.test.ts test/app-factory-storage-browser.test.ts test/app-factory-workspace-browser.test.ts test/figma-home-entry-spacing.test.js test/image-factory-native.test.js test/navigation-shortcuts.test.ts test/turn-client-mode.test.js test/workspace-surface-host.test.ts",
-            "verifiedCommit": "b17fa4fc4c79dfcb39a2964fee3449be6848cf8e",
-            "completedAt": "2026-11-27T00:06:48.115Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "b17fa4fc4c79dfcb39a2964fee3449be6848cf8e",
-            "completedAt": "2026-11-27T00:06:48.115Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-11-27T00:06:48.115Z"
+        "generatedAt": "2026-11-27T01:57:05.411837Z"
       }
     }
   ],
