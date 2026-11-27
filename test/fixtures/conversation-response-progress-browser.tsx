@@ -129,12 +129,12 @@ w.responseFixture={
   ]
   projection.set({...current,running:false,chat:{order:items.map(item=>item.key),nodes:new Map(items.map(item=>[item.key,item])),timeline:{turns:new Map([[4,{turn:4,status:'closed',start:{time:now-6000},end:{time:now}}]])}}})
  },
- receiptStream(phase:string,mode='conversation'){
+ receiptStream(phase:string,mode='conversation',subject='处理这份资料'){
   const now=Date.now(),start=now-101000,position={kind:'step',turn:{turn:42,status:'open'},step:{step:1}}
   const blocks=phase==='fresh'?[{kind:'reasoning',text:'private stream'}]:phase==='tool'?[{kind:'tool-call',name:'app_factory',argsRaw:'{"op":"save","html":"omitted'}]:[]
   const data={status:'running',lastActivityAt:now,blocks}
   const step={step:1,start:{time:start},data:new Map([['assistant-step',data]])}
-  const user={key:'receipt-user',kind:'user',location:position,data:{source:{kind:'user',clientMode:mode},content:[{type:'text',text:'处理这份资料'}]}}
+  const user={key:'receipt-user',kind:'user',location:position,data:{source:{kind:'user',clientMode:mode},content:[{type:'text',text:subject}]}}
   const chat={order:[user.key],nodes:new Map([[user.key,user]]),timeline:{turns:new Map([[42,{turn:42,status:'open',start:{time:start},steps:[step]}]])}}
   projection.set({...projection.getSnapshot(),running:true,chat})
  },

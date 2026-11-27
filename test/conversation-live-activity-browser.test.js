@@ -31,7 +31,9 @@ it.each([{locale:'zh',width:980},{locale:'en',width:380}])('uses one brief indic
   const line=page.locator(liveSelector)
   for(const phase of ['read','thinking','compact','retry']){
    await page.evaluate(phase=>window.responseFixture.activity(phase),phase)
-   await expect.poll(()=>line.innerText()).toBe(locale==='en'?'Working…':'处理中…')
+   await expect.poll(()=>line.locator('[data-activity-prefix]').innerText()).toBe(locale==='en'?'Working…':'处理中…')
+   const match={read:/读|read/i,thinking:/推理|reasoning/i,compact:/压缩|compacting/i,retry:/重试|retry/i}[phase]
+   await expect.poll(()=>line.locator('[data-activity-copy]').innerText()).toMatch(match)
   }
   await page.evaluate(()=>window.responseFixture.activity('reply'))
   await expect.poll(()=>line.count()).toBe(0)
@@ -89,7 +91,7 @@ it('shows the pending status between native admission and the first token',async
   await expect.poll(()=>page.locator('[data-native-submitted-user]').count()).toBe(1)
   expect(await update.count()).toBe(0)
   await page.evaluate(()=>window.responseFixture.workbenchSubmit('accepted'))
-  await expect.poll(()=>page.locator('[data-conversation-live-activity=pending][role=status]').textContent()).toBe('处理中…')
+  await expect.poll(()=>page.locator('[data-conversation-live-activity=pending][role=status] [data-activity-copy]').textContent()).toBe('消息已收到，等待模型响应 · 请创建一个行情工作台，展示行情与公告')
   expect(await update.count()).toBe(0)
   await page.evaluate(()=>window.responseFixture.workbenchPhase('initial'))
   await expect.poll(()=>page.locator('[data-native-submitted-user]').count()).toBe(0)
@@ -123,7 +125,7 @@ it('streams the actual first words across native modes without adding private re
  try{
   for(const mode of ['conversation','research','notes','spreadsheet','presentation','app-factory','image','knowledge','browser','trajectory']){
    await page.evaluate(mode=>window.responseFixture.receiptStream('thinking',mode),mode)
-   await expect.poll(()=>page.locator(liveSelector).innerText()).toBe('处理中…')
+   await expect.poll(()=>page.locator(liveSelector+' [data-activity-copy]').innerText()).toContain('处理这份资料')
    expect(await page.locator('[data-chat-progress-evidence],[data-response-total-time]').count()).toBe(0)
    await page.evaluate(mode=>window.responseFixture.statusSequence('partial',mode),mode)
    await expect.poll(()=>page.locator('[data-chat-flow-kind=assistant-step]').getByText('我先',{exact:true}).count()).toBe(1)
@@ -131,6 +133,33 @@ it('streams the actual first words across native modes without adding private re
    expect(await page.locator('body').innerText()).not.toMatch(/最近.{0,7}秒|上次更新|private/)
   }
   await page.screenshot({path:evidence+'/actual-stream.png'})
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+})
+
+it('rolls the current public task inside one narrow line and respects reduced motion',async()=>{
+ const {page,errors}=await fixture('zh',340)
+ try{
+  const subject='复查两名角色在擂台灯光下的脸色和击倒后红衣的显示，再到小窗口点开操作说明并确认底部按钮能够正常点击。'
+  const source=subject+'\n<browser-source>hidden-page-receipt</browser-source>\n<odyssey-app-turn id="hidden-turn-id"/>'
+  const line=page.locator(liveSelector), copy=line.locator('[data-activity-copy]')
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  await page.evaluate(text=>window.responseFixture.receiptStream('fresh','app-factory',text),source)
+  await expect.poll(()=>copy.innerText()).toContain('模型正在推理 · '+subject)
+  await expect.poll(()=>copy.evaluate(n=>getComputedStyle(n).animationName)).toBe('ework-activity-scroll')
+  expect(await line.innerText()).not.toMatch(/private|hidden-page|hidden-turn/)
+  const viewport=line.locator('[data-activity-viewport]')
+  const left=await copy.boundingBox()
+  await expect.poll(async()=>Math.abs((await copy.boundingBox()).x-left.x)).toBeGreaterThan(4)
+  expect((await viewport.boundingBox()).height).toBeLessThan(26)
+  await page.evaluate(text=>window.responseFixture.receiptStream('fresh','app-factory',text),subject)
+  await page.screenshot({path:evidence+'/public-activity-ticker.png'})
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await expect.poll(()=>copy.evaluate(n=>getComputedStyle(n).animationName)).toBe('none')
+  await page.evaluate(()=>window.responseFixture.receiptStream('tool','app-factory','修改游戏'))
+  await expect.poll(()=>copy.innerText()).toBe('正在生成应用草稿 · 修改游戏')
+  await page.evaluate(()=>window.responseFixture.activity('done'))
+  expect(await line.count()).toBe(0)
   expect(errors).toEqual([])
  }finally{await page.close()}
 })

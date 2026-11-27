@@ -17,7 +17,8 @@ it('installs one reversible activity footer on both native conversation hosts',a
 function legacyLiveHooks(current,workbench) {
  const text='(0, react_jsx_runtime.jsx)("span", {\n\t\t\t\t\t\tclassName: ChatView_module_css_default.executionText,'
  const stamp='entry.running && liveActivity && react.createElement("span",{"data-chat-progress-evidence":"","aria-live":"off"},conversationReceiptTiming(liveActivity,now,document.documentElement.dataset.odysseyLocale==="en")), '
- const base=transformWorkbenchConversationPresentation(current,true,false).replace(text,stamp+text)
+ const originalOwner=current.replace('entry.running && (entry.noteTask || entry.canvasTask) ? ConversationOwnerActivityText : "span"','"span"')
+ const base=transformWorkbenchConversationPresentation(originalOwner,true,false).replace(text,stamp+text)
  return workbench?transformWorkbenchConversationPresentation(base):base
 }
 it('upgrades the exact installed calendar classifier and rejects changes elsewhere in the same layer',async()=>{
@@ -65,7 +66,7 @@ it('upgrades the exact installed v2 status layer while rejecting a changed histo
  const source=await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'),next=patchConversationLiveActivity(source)
  const frozen=JSON.parse(await readFile('test/fixtures/conversation-live-activity-v2.json','utf8')).definition
  const compatible=legacyLiveHooks(next,false)
- const start=compatible.indexOf('/* ework:conversation-live-activity:v13 */'),end=compatible.indexOf('/* ework:conversation-live-activity:end */',start)+'/* ework:conversation-live-activity:end */'.length+1
+ const start=compatible.indexOf('/* ework:conversation-live-activity:v14 */'),end=compatible.indexOf('/* ework:conversation-live-activity:end */',start)+'/* ework:conversation-live-activity:end */'.length+1
  const previous=compatible.slice(0,start)+frozen+compatible.slice(end)
  expect(patchConversationLiveActivity(previous)).toBe(next)
  expect(()=>patchConversationLiveActivity(previous.replace('2.4s linear infinite','1s linear infinite'))).toThrow('definition drifted')
