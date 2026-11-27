@@ -1,6 +1,6 @@
 import {EventEmitter} from 'node:events'
 import {randomUUID} from 'node:crypto'
-import {expect,it} from 'vitest'
+import {expect,it,vi} from 'vitest'
 import {registerAppFactory} from '../packages/dsh-research-task-runtime/app-factory.js'
 import {factoryConversationHistory,previousFactoryGoalReply} from '../packages/dsh-research-task-runtime/app-factory-goal.js'
 
@@ -90,6 +90,20 @@ it('explains a closed manual app connection without resending an oversized goal 
    expect(response.system).toContain('原应用请求已关闭')
  }finally{t.dispose()}
 })
+it('keeps a claimed goal workspace available during a long model or tool step',async()=>{
+ vi.useFakeTimers()
+ const t=scenario()
+ try {
+  t.round(1)
+  await t.request(2)
+  vi.advanceTimersByTime(16*60*1000)
+  await expect(t.tool.execute({op:'patch',edits:[{find:'Initial',replace:'Saved'}]},t.exec)).resolves.toMatchObject({saved:true})
+  expect(t.html).toContain('Saved')
+  t.end(2)
+  await expect(t.tool.execute({op:'read_source'},t.exec)).rejects.toThrow()
+ } finally {t.dispose();vi.useRealTimers()}
+})
+
 it('obtains the live original draft anew on two admitted goal rounds and keeps scoped goal controls available',async()=>{
  const t=scenario()
  try{

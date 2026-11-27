@@ -59,6 +59,50 @@ async function openTurn(factory, input, acknowledge) {
  return {request,exec:{agent,signal:abort()},session,res}
 }
 
+it('keeps the workspace connected from inbox claim through a long-running turn and closes it at turn end',async()=>{
+ vi.useFakeTimers()
+ const factory=setup()
+ try {
+  const input=enter(), saved=[]
+  let id,key
+  const res=response(packet=>{
+   if(packet.ready){key=packet.key;return}
+   saved.push(packet.args.html)
+   void factory.rpc({op:'ack',id,key,requestId:packet.requestId,result:{saved:true}})
+  })
+  await factory.rpc(input,res)
+  id=res.writeHead.mock.calls[0][1]['x-app-turn']
+  const message={id:'long-turn',role:'user',source:{kind:'user'},content:[{type:'text',text:input.prompt+'\n<odyssey-app-turn id="'+id+'"/>'}]}
+  const session={id:input.sessionId,header:{},events:[{type:'user/message',data:message}]}
+  const agent={session}, turn=8
+  factory.handlers['agent/inbox/claimed']({agent,message,turn})
+  vi.advanceTimersByTime(16*60*1000)
+  expect(res.end).not.toHaveBeenCalled()
+  const request=await factory.handlers['agent/request-context']({agent,turn,step:2},()=>({messages:[message],tools:[factory.tool]}))
+  expect(request.tools.map(tool=>tool.name)).toContain('app_factory')
+  vi.advanceTimersByTime(16*60*1000)
+  const html='<!doctype html><main>素材清单</main>', exec={agent,signal:abort()}
+  await expect(factory.tool.execute({op:'save',html},exec)).resolves.toEqual({saved:true})
+  expect(saved).toEqual([html])
+  factory.handlers['session/event'](session,{type:'turn/end',data:{turn}})
+  expect(res.end).toHaveBeenCalledOnce()
+  await expect(factory.tool.execute({op:'read_source'},exec)).rejects.toThrow()
+ } finally {factory.dispose();vi.useRealTimers()}
+})
+
+it.each([[false,15*60*1000],[true,15000]])('expires an unclaimed workspace (goal %s)',async(goal,timeout)=>{
+ vi.useFakeTimers()
+ const factory=setup()
+ try {
+  const res=response()
+  await factory.rpc(enter({goal,prompt:''}),res)
+  vi.advanceTimersByTime(timeout-1)
+  expect(res.end).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(1)
+  expect(res.end).toHaveBeenCalledOnce()
+ } finally {factory.dispose();vi.useRealTimers()}
+})
+
 it.each([false,true])('offers registered search and page reading to the bound app and its dispatch guard (code mode %s)',async code=>{
  const visible=['run_code','app_factory','web_search','web_fetch','bash']
  const factory=setup(undefined,visible,code)
@@ -505,5 +549,24 @@ it('imports a project model through the author bridge and keeps its receipt in t
     expect((await factory.tool.execute({op:'read_source'},exec)).models).toEqual([{id,name:args.name,bytes:384}])
     acknowledge={imported:true,model:{id}}
     await expect(factory.tool.execute(args,exec)).rejects.toThrow('回执')
+  }finally{factory.dispose()}
+})
+
+it('advertises the reusable asset library on an ordinary author turn and keeps the exact imported file in source context',async()=>{
+  const factory=setup(undefined,['app_factory','web_search','web_fetch']),sha256='b'.repeat(64)
+  const input=enter({prompt:'为我的城市自然展览做一页参观导览。'})
+  const asset={id:'asset-'+sha256,name:'展览封面',mimeType:'image/jpeg',bytes:500,sha256,url:'https://cdn.example.org/photo'}
+  const receipt={asset,imported:true,reused:false,readExample:'const blob = await window.odysseyApp.assets.readAsset('+JSON.stringify(asset.id)+');'}
+  try{
+    const {session,exec}=await openTurn(factory,input,()=>receipt)
+    const request=await factory.handlers['agent/request-context']({agent:exec.agent,turn:1,step:2},
+      ()=>({messages:[session.events[0].data],tools:[factory.tool,{name:'web_search'},{name:'web_fetch'}]}))
+    expect(request.tools.map(tool=>tool.name)).toEqual(['app_factory','web_search','web_fetch'])
+    const app=request.tools.find(tool=>tool.name==='app_factory')
+    expect(app.parameters.properties.op.enum).toContain('import_asset')
+    expect(app.description).toContain('MIME');expect(request.system).toContain('assets.readAsset(id)')
+    expect(request.system).toContain('浏览器原生 API')
+    expect(await factory.tool.execute({op:'import_asset',url:asset.url,name:asset.name},exec)).toEqual(receipt)
+    expect((await factory.tool.execute({op:'read_source'},exec)).assets).toEqual([{id:asset.id,name:asset.name,mimeType:asset.mimeType,bytes:asset.bytes}])
   }finally{factory.dispose()}
 })

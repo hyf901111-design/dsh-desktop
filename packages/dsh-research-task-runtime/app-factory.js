@@ -70,13 +70,20 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
   const owners = new WeakMap()
   const scopedGoals = new WeakMap()
   const streaming = new WeakMap()
+  function bindTurn(turn,agent,number) {
+    // The deadline only reclaims an unclaimed renderer connection. Once bound,
+    // turn/end or the renderer disconnect owns its lifetime, including long tool calls.
+    clearTimeout(turn.claimDeadline)
+    turn.agent=agent
+    turn.number=number
+  }
   function close(turn) {
     if (turns.get(turn.id) !== turn) return
     turns.delete(turn.id)
     if(turn.agent && owners.get(turn.agent)?.turn===turn) owners.delete(turn.agent)
     if(turn.agent && streaming.get(turn.agent.session)===turn) streaming.delete(turn.agent.session)
     turn.progress?.dispose()
-    clearTimeout(turn.deadline)
+    clearTimeout(turn.claimDeadline)
     for (const task of turn.pending.values()) task.reject(Error('应用工作区已关闭。'))
     turn.res.end()
   }
@@ -158,8 +165,8 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         turn.progress = factoryGenerationProgress(progress => res.write(JSON.stringify({progress})+'\n'))
       }
       turns.set(id,turn)
-      turn.deadline = setTimeout(()=>close(turn),goal?15000:15*60*1000)
-      turn.deadline.unref?.()
+      turn.claimDeadline = setTimeout(()=>close(turn),goal?15000:15*60*1000)
+      turn.claimDeadline.unref?.()
       res.on('close',()=>close(turn))
       res.writeHead(200,{'content-type':'application/x-ndjson','cache-control':'no-store','x-app-turn':id})
       res.write(JSON.stringify({ready:true,key})+'\n')
@@ -189,9 +196,6 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         if(valid() && candidate?.goal && candidate.sessionId===agent.session.id && candidate.context.id===receipt.projectId && !candidate.agent) {
           turn=candidate
           turn.previousReply=previousFactoryGoalReply(request.messages,message,agent.session.events)
-          clearTimeout(turn.deadline)
-          turn.deadline=setTimeout(()=>close(turn),15*60*1000)
-          turn.deadline.unref?.()
         }
       } else if(same && valid() && previous?.goal && previous.agent===agent && previous.number===number)turn=previous
       if(!bound) {
@@ -216,8 +220,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       if (!turn || turn.goal || agent.session?.id !== turn.sessionId || agent.session.header?.parentSession || agent.session.header?.origin==='subagent' || agent.session.header?.delegationDepth > 0)
         return {...request,messages:[message],tools:[],system:(request.system || '')+'\n原应用请求已关闭。提示用户在应用界面重新发送。'}
     }
-    turn.agent=agent
-    turn.number=number
+    bindTurn(turn,agent,number)
     turn.step=step
     owners.set(agent,{turn,messageId:message.id})
     streaming.set(agent.session,turn)
@@ -311,7 +314,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
   // never reaches request-context. Both still own a live renderer connection.
   const claimed=ctx.on('agent/inbox/claimed',({agent,message,turn:number})=>{
     const turn=turns.get(turnId(message))
-    if(turn && turn.sessionId===agent.session.id) {turn.agent=agent;turn.number=number}
+    if(turn && turn.sessionId===agent.session.id)bindTurn(turn,agent,number)
   })
   const discarded=ctx.on('agent/inbox/discarded',({agent,message})=>{
     const turn=turns.get(turnId(message))
