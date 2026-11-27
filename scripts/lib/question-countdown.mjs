@@ -24,11 +24,21 @@ export function automaticQuestionDraft(question) {
 }
 
 export function patchQuestionCountdown(source) {
-  if (source.includes('odyssey-question-countdown-v2')) return source
+  if (source.includes('odyssey-question-countdown-v3')) return source
   function replace(needle, replacement) {
     if (!source.includes(needle)) throw new Error('Question countdown patch anchor missing: ' + needle.slice(0, 80))
     source = source.replace(needle, replacement)
   }
+  function requireAppAnswer() {
+    replace('const [countdown, setCountdown] = (0, react.useState)(30);', `const requiresAppAnswer = !!pending.wait.sessionId && document.body.dataset.appFactoryChatSession === pending.wait.sessionId;
+      const [countdown, setCountdown] = (0, react.useState)(requiresAppAnswer ? null : 30);`)
+    replace('if (!hasOptions || busy || error || touchedQuestions.current.has(index)', 'if (requiresAppAnswer || !hasOptions || busy || error || touchedQuestions.current.has(index)')
+    replace('[index, busy, error, draft, pending.key]);', '[index, busy, error, draft, pending.key, requiresAppAnswer]);')
+    replace('children: error === null ? (hasOptions ?', 'children: error === null ? (hasOptions && !requiresAppAnswer ?')
+    replace('odyssey-question-countdown-v2', 'odyssey-question-countdown-v3')
+    return source
+  }
+  if (source.includes('odyssey-question-countdown-v2')) return requireAppAnswer()
   // Existing local installs already contain v1; upgrade them as well as fresh installs.
   if (!source.includes('odyssey-question-countdown-v1')) {
   replace('function QuestionFlow({ pending, t }) {', `// odyssey-question-countdown-v1\n${startQuestionCountdown.toString()}\n${automaticQuestionDraft.toString()}\nfunction QuestionFlow({ pending, t }) {`)
@@ -75,5 +85,5 @@ ${anchor}`)
             ? busy ? "Submitting…" : countdown !== null ? countdown + "s until automatic choice" : "Auto-choice paused; submit to continue"
             : busy ? "正在提交…" : countdown !== null ? countdown + (automaticQuestionDraft(question).selected.length ? " 秒后自动采用推荐项" : " 秒后自动判断并继续") : answered(draft) ? "已选择，提交后继续" : "自动选择已暂停，请继续作答"
         }) : null) : "key" in error ? t(error.key) : error.text`)
-  return source
+  return requireAppAnswer()
 }

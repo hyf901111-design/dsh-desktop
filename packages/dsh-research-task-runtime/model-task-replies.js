@@ -28,7 +28,7 @@ export function acceptsProgress(turn) {
 }
 
 export function wantsTaskOpening(turn) {
-  if (!acceptsProgress(turn)) return false
+  if (turn?.appFactory || !acceptsProgress(turn)) return false
   const prose = turn.text.replace(appFactoryTurnMarker,'').split(/\r?\n/u).filter(line => !line.includes('\t') && !/^\s*\|/u.test(line)).join('\n')
   const asksForInstructions = /(?:如何|怎么|怎样|是否|只讨论|\bhow (?:to|can|do)\b)/iu.test(prose.slice(0,14))
   if (!turn.offline && !asksForInstructions) {
@@ -36,11 +36,6 @@ export function wantsTaskOpening(turn) {
     if (/(?:搜索|检索|联网查|\b(?:search|look up)\b)/iu.test(first) &&
         following.some(part => /(?:打开|读取|阅读|查阅|\b(?:open|read|fetch)\b)/iu.test(part) &&
           /(?:网页|页面|官网|原文|来源|\b(?:site|page|source|article)\b)/iu.test(part))) return true
-  }
-  if (turn.appFactory) {
-    if (asksForInstructions) return false
-    if (investigation.test(prose)) return true
-    return /(?:做|写|开发|搭建|创建|实现)(?:一个|一套|一款)|(?:开发|创建|制作|生成|构建|搭建|做一|写一|重做|部署|实现|仿做).{0,48}(?:游戏|应用|系统|网站|工具|看板|界面|项目|工作台|页面)|(?:先.{2,55}(?:再|然后))|\b(?:build|create|deploy|design|develop)\b.{0,55}\b(?:game|app|dashboard|website|project|workflow)\b/isu.test(prose)
   }
   // A limit on the analysis (e.g. "only analyse these holdings") can
   // accompany an explicit request to build a board. Apply the same creation
@@ -218,13 +213,6 @@ function milestone(session, turnNumber, firstFinding, exclude) {
     if (!failed && !firstFinding && elapsed < 15000) return
     return {receipt,failed,elapsed,previous:paragraph ? event.data.message : undefined}
   }
-}
-
-// Called only after the app has authenticated the live project and original sender.
-export function appTaskOpening(request,message,turn) {
-  const opening=openingContext(message,{...turn,text:turn.text.replace(appFactoryTurnMarker,'')},shortKimiFeedback(request))
-  return {...request,tools:[],[publicOpening]:true,messages:[opening.message],
-    system:'用用户的语言写一句开场，点名先核对的现象或要做的功能。只依据用户给出的事实。'}
 }
 
 function shortKimiFeedback(request) {

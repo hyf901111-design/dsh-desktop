@@ -203,7 +203,7 @@ export class FactoryConversations {
   }
   rememberView(owner:string,id:string,value:unknown) {
     const {sessionId,view}=object(value)??{}
-    if(!isSessionId(sessionId) || (view!=='board' && view!=='preview' && view!=='run'))return
+    if(!isSessionId(sessionId) || (view!=='home' && view!=='board' && view!=='preview' && view!=='run'))return
     this.db.prepare('UPDATE project_conversations SET lastView=? WHERE owner=? AND id=? AND sessionId=?')
       .run(view,owner,id,sessionId)
   }

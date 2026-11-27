@@ -28,6 +28,7 @@ afterEach(async () => {
   await React.act(() => root.unmount())
   host.remove()
   vi.useRealTimers()
+  delete document.body.dataset.appFactoryChatSession
   delete globalThis.IS_REACT_ACT_ENVIRONMENT
 })
 
@@ -95,6 +96,16 @@ describe('shipped question composer countdown', () => {
     await tick(60_000)
     expect(respond).not.toHaveBeenCalled()
     expect(host.querySelector('.odyssey-question-countdown')).toBeNull()
+  })
+  it('waits for a submitted choice in the application conversation', async () => {
+    document.body.dataset.appFactoryChatSession = 'test'
+    const respond = await render()
+    await tick(60_000)
+    expect(respond).not.toHaveBeenCalled()
+    expect(host.querySelector('.odyssey-question-countdown')).toBeNull()
+    await React.act(() => host.querySelector('[role=radio]').click())
+    await React.act(() => [...host.querySelectorAll('button')].find(b => b.textContent === '提交').click())
+    expect(respond.mock.calls[0][0].value.answer.answers).toEqual([{ id: 'density', selected: ['宽松'] }])
   })
   it('advances a batch and submits all automatic answers together', async () => {
     const respond = await render({ items: [...questions, { ...questions[0], id: 'second' }] })

@@ -28,5 +28,5 @@ export type FactoryReleaseInfo = Pick<ProjectVersion,'versionId'|'name'|'descrip
 }
 
 export type FactoryConversationScope = 'draft' | 'published'
-export type FactoryConversationView = 'board' | 'preview' | 'run'
+export type FactoryConversationView = 'home' | 'board' | 'preview' | 'run'
 export type FactoryConversationLocation = { projectId:string; view:FactoryConversationView }
