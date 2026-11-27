@@ -37,7 +37,7 @@ const authorGuide = [
 ].join('')
 const importGuide = '保留原项目界面和样式。用户要求部署 GitHub 源码时，直接调用 deploy，repository 为本轮用户提供的 owner/repo。桌面客户端会下载固定提交，安装锁定依赖并构建原项目的 Vite 多文件站点，完成后在中央运行本地产物。只有已构建的独立小型 HTML 可以使用 import。部署成功以 deploy 或 import 回执为准，失败在对话中报告原因和可重试项，保留原草稿。'
 const runGuide = '当前正在运行已发布应用。按用户要求先 observe 获取真实控件 ref，再 click/input/select，每次以返回的新界面核对结果。'
-const previewGuide = 'observe 和控件回执的 diagnostics 来自当前预览。如果出现脚本、依赖加载或异步错误，结合具体操作核对受影响的功能；编辑草稿时修复后再次验证。'
+const previewGuide = 'observe 和控件回执包含当前预览的 diagnostics，单页应用另有 viewport，提供宽高、fullscreenEnabled 和 fullscreen。要铺满中间预览区，将文档与应用根布局铺到 iframe 四边，清除浏览器默认 body margin，检查自身的 padding、max-width 和固定尺寸。.od-app 默认无内边距，内容需要留白时在内容区显式设置。系统全屏只在实时预览中通过用户的真实点击或按键直接调用本 iframe 内元素的 requestFullscreen()，从本 document 读取 fullscreenElement 与 fullscreenchange。隔离表面 surface:"test" 用于验证布局与控件功能，其合成点击不能验证系统全屏。'
 const visualGuide=[
   '用户给了画板图像。',
   '按照原图真实格局还原，先识别各行列比例、导航层级、读数及图表，再搭建可操作界面。',

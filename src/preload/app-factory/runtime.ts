@@ -12,7 +12,7 @@ import { applyAppFactoryStorageChange, type AppFactoryStorage, type AppFactorySt
 export { applyAppFactoryStorageChange, type AppFactoryStorage, type AppFactoryStorageChange } from '../../shared/app-factory-storage'
 
 export type AppFactoryAction = { kind: 'click' | 'input' | 'select'; ref: string; value?: string }
-export type AppFactoryObservation = { text: string; controls: { ref: string; label: string; kind: string; value?: string; checked?: boolean; options?: {value:string; label:string}[] }[]; diagnostics?: FactoryPreviewDiagnostic[] }
+export type AppFactoryObservation = { text: string; controls: { ref: string; label: string; kind: string; value?: string; checked?: boolean; options?: {value:string; label:string}[] }[]; diagnostics?: FactoryPreviewDiagnostic[]; viewport?: {width:number;height:number;fullscreenEnabled:boolean;fullscreen:boolean} }
 
 export type AppFactoryVerificationPreview = {
   observe():Promise<AppFactoryObservation>
@@ -32,12 +32,12 @@ export function openAppFactoryVerificationPreview(view:HTMLElement, html:string,
   host.style.width=Math.max(1,Math.round(width))+'px'
   host.style.height=Math.max(1,Math.round(height))+'px'
   doc.body.append(host)
-  const frame=mountAppFactoryPreview(host,html,{initial,apply:()=>{}},undefined,readAsset,readLibrary)
+  const frame=mountAppFactoryPreview(host,html,{initial,apply:()=>{}},undefined,readAsset,readLibrary,false)
   return {observe:frame.observe,control:frame.control,dispose(){frame.dispose();host.remove()}}
 }
 
 export type FactoryBundleHost = {owner:string; projectId:string; scope:FactoryBundleScope; open:(request:FactoryBundleRequest)=>Promise<FactoryBundleAddress>}
-export function mountAppFactoryPreview(container: HTMLElement, html: string, storage?:AppFactoryStorage, bundleHost?:FactoryBundleHost,readAsset?:ReadAsset,readLibrary?:ReadLibrary) {
+export function mountAppFactoryPreview(container: HTMLElement, html: string, storage?:AppFactoryStorage, bundleHost?:FactoryBundleHost,readAsset?:ReadAsset,readLibrary?:ReadLibrary,interactive=true) {
   const doc = container.ownerDocument, win = doc.defaultView!
   const frame = doc.createElement('iframe')
   const bundle=parseFactoryBundle(html)
@@ -46,7 +46,8 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
   // Chromium suppresses local submit handlers unless forms are enabled.
   // form-action 'none' still blocks navigation and all network submissions.
   frame.setAttribute('sandbox',bundle?'allow-scripts allow-forms allow-same-origin allow-pointer-lock':'allow-scripts allow-forms')
-  if(bundle)frame.allow='fullscreen; gamepad'
+  // The inline document has an opaque origin. Fullscreen still requires a real user gesture.
+  frame.allow=interactive ? (bundle?'fullscreen *; gamepad':'fullscreen *') : "fullscreen 'none'"
   frame.referrerPolicy = 'no-referrer'
   frame.style.cssText = 'display:block;border:0;width:100%;height:100%;background-color:light-dark(#fff,#1e1e1e)'
   let theme = workspaceColorScheme(doc)
@@ -169,7 +170,12 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
       const diagnostics:FactoryPreviewDiagnostic[]=Array.isArray(observation.diagnostics)?observation.diagnostics.slice(0,8).flatMap((item:FactoryPreviewDiagnostic|null)=>
         item && ['policy','script','promise','resource'].includes(item.kind) && typeof item.message==='string'
           ? [{kind:item.kind,message:item.message.slice(0,240)}] : []):[]
-      request.resolve({text:observation.text.slice(0,6000),...(diagnostics.length?{diagnostics}:{}), controls:observation.controls.slice(0,100).flatMap((el: Record<string, unknown>) =>
+      const {viewport}=observation
+      request.resolve({text:observation.text.slice(0,6000),...(diagnostics.length?{diagnostics}:{}),
+        ...(viewport && Number.isSafeInteger(viewport.width) && viewport.width>=0 && Number.isSafeInteger(viewport.height) && viewport.height>=0 &&
+          typeof viewport.fullscreenEnabled==='boolean' && typeof viewport.fullscreen==='boolean'
+          ? {viewport:{width:viewport.width,height:viewport.height,fullscreenEnabled:viewport.fullscreenEnabled,fullscreen:viewport.fullscreen}} : {}),
+        controls:observation.controls.slice(0,100).flatMap((el: Record<string, unknown>) =>
         el && typeof el.ref === 'string' && /^c\d{1,9}$/.test(el.ref) && typeof el.label === 'string' && typeof el.kind === 'string'
           ? [{ref:el.ref,label:el.label.slice(0,140),kind:el.kind.slice(0,40),...(typeof el.value === 'string'?{value:el.value.slice(0,400)}:{}),
             ...(typeof el.checked==='boolean'?{checked:el.checked}:{}),

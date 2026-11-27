@@ -113,7 +113,6 @@
 
     :where(body.od-app, body:has(> .od-app)) { margin: 0; }
     :where(.od-app, .od-panel, .od-toolbar) { box-sizing: border-box; min-inline-size: 0; }
-    :where(.od-app) { padding: clamp(12px, 2.5vw, 24px); }
     :where(.od-app table:not([role="presentation"], [role="none"])) {
       inline-size: 100%;
       margin-block-end: 12px;

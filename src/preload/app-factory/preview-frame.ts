@@ -171,7 +171,9 @@ export function installPreviewControls(nonce: string, installMarks?:typeof insta
     return id
   }
   function observe() {
-    return { text: (document.body?.innerText || '').slice(0, 6000), controls: visible().map(el => ({
+    return { text: (document.body?.innerText || '').slice(0, 6000),
+      viewport:{width:window.innerWidth,height:window.innerHeight,fullscreenEnabled:document.fullscreenEnabled===true,fullscreen:document.fullscreenElement!=null},
+      controls: visible().map(el => ({
       ref: ref(el), kind: el.getAttribute('type') || el.localName,
       label: (el.getAttribute('aria-label') || ('labels' in el && (el as HTMLInputElement).labels?.[0]?.textContent) || el.innerText || el.getAttribute('placeholder') || el.title || '').trim().slice(0, 140),
       ...('value' in el ? {value:String(el.value).slice(0, 400)} : {}),
