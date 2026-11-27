@@ -63,7 +63,10 @@ describe('macOS package runtime verification', () => {
           path.join(projectRoot, 'scripts', 'macos', 'update-recovery.cjs'),
           path.join(resourcesPath, 'update-recovery.cjs')
         )
-        writeFileSync(path.join(runtimeRoot, 'package.json'), '{"type":"module"}\n')
+        writeFileSync(path.join(runtimeRoot, 'package.json'), JSON.stringify({
+          type: 'module',
+          dependencies: { npm: packageConfig.dependencies.npm }
+        }) + '\n')
         symlinkSync(nodeModulesPath, path.join(runtimeRoot, 'node_modules'))
         copyFileSync(path.join(projectRoot, 'build/harness-node-entry.mjs'), path.join(resourcesPath, 'harness-node-entry.mjs'))
         const {installBundledTaskPython} = await import(new URL('../scripts/lib/bundled-task-python.mjs', import.meta.url).href)
