@@ -157,7 +157,7 @@ export function SidebarRecentSessions({ page, english }: { page: ResearchBoardsP
       let id = row.sessionId
       if (row.boardId) id = await page.openBoard(row.boardId)
       else if (id && row.area === 'boards') await page.openPersonal(id)
-      else if (id) page.openSearchSession(id)
+      else if (id) await page.openSearchSession(id)
       if (id && page.current() === id) document.dispatchEvent(new CustomEvent('sherlock:search-session-opened', {
         detail: { sessionId: row.area === 'workspaces' ? id : undefined }
       }))

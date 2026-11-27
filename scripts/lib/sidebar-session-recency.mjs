@@ -19,6 +19,11 @@ export function subscribeSidebarUsage(listener) {
   return ()=>document.removeEventListener('sherlock-sidebar-recency',listener)
 }
 
+export function flushSpreadsheetBeforeSessionChange(doc, destination) {
+  const current = doc.body.dataset.eworkSpreadsheetSession
+  if (current && current !== destination) return doc.defaultView?.dshDesktop?.spreadsheetFlush?.(current)
+}
+
 /** Ignore viewport/selection persistence and reopening; count authored canvas changes. */
 export function patchCanvasSessionActivity(source) {
   const marker='/* ework:canvas-session-activity:v1 */'
@@ -54,6 +59,27 @@ export function patchSidebarSessionExperience(source) {
   const openRow = 'open: (sessionId) => {\n\t\t\t\t\tctx.sessions.open(sessionId);'
   const historyEvent = 'document.dispatchEvent(new CustomEvent("sherlock:history-session-selected", { detail: { sessionId } }));'
   if (!source.includes(historyEvent) && source.includes(openRow)) source = source.replace(openRow, openRow + '\n' + historyEvent)
+  const historyOpen = openRow + '\n' + historyEvent + '\n\t\t\t\t},'
+  if (source.includes(historyOpen)) {
+    const browserInjected = 'const browserInjected = () => ({'
+    if (source.split(historyOpen).length !== 2 || source.split(browserInjected).length !== 2)
+      throw Error('Workspace history navigation anchor drifted')
+    source = source.replace(historyOpen, 'open: openWorkspaceHistory,').replace(browserInjected, `${flushSpreadsheetBeforeSessionChange.toString()}
+let workspaceHistoryRequest = 0;
+const openWorkspaceHistory = sessionId => {
+  const request = ++workspaceHistoryRequest;
+  const open = () => {
+    ctx.sessions.open(sessionId);
+    ${historyEvent}
+  };
+  const save = flushSpreadsheetBeforeSessionChange(document, sessionId);
+  if (!save) return open();
+  const selection = () => ctx.sessions.selectionIntent?.() ?? ctx.sessions.list.getSnapshot().current;
+  const selected = selection();
+  void save.then(() => { if (request === workspaceHistoryRequest && selected === selection()) open(); }).catch(() => {});
+};
+${browserInjected}`)
+  }
   const marker='/* ework:sidebar-session-experience:v2 */'
   // Upgrade the previous click-based clock without disturbing saved manual order.
   if(source.includes(marker))return source

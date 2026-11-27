@@ -24,6 +24,33 @@ it('upgrades the actual native workspace tree once without changing its grouping
  expect(next).toContain('useSidebarRecencyList(useSessions');expect(next).not.toContain('recordSidebarSessionUse(list.current)')
 })
 
+it('saves the visible workbook before opening the latest sidebar session', async () => {
+ const source = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-workspace/lib/client.js', 'utf8')
+ const installed = patchSidebarSessionExperience(source)
+ const setup = installed.slice(installed.indexOf('const browserFlowSource ='), installed.indexOf('const browserInjected ='))
+ const start = installed.indexOf('\n\t\t\t\topen:', installed.indexOf('const browserInjected ='))
+ const method = installed.slice(start, installed.indexOf('openWorkspacePath:', start))
+ const createOpen = new Function('ctx', 'document', 'CustomEvent', 'flowSource', setup + 'return ({' + method + '}).open')
+ const w = new Window()
+ w.document.body.dataset.eworkSpreadsheetSession = 'book'
+ let finishSave = () => {}
+ const workbookSave = new Promise<void>(resolve => { finishSave = resolve })
+ const spreadsheetFlush = vi.fn(() => workbookSave)
+ const open = vi.fn()
+ const selected = vi.fn()
+ w.document.addEventListener('sherlock:history-session-selected', selected)
+ Object.assign(w, {dshDesktop: {spreadsheetFlush}})
+ const activate = createOpen({sessions: {open, list: {getSnapshot: () => ({current:'book'})}}}, w.document, w.CustomEvent, () => {})
+ activate('first-note')
+ activate('second-note')
+ expect(open).not.toHaveBeenCalled()
+ expect(spreadsheetFlush).toHaveBeenLastCalledWith('book')
+ finishSave()
+ await vi.waitFor(() => expect(open).toHaveBeenCalledExactlyOnceWith('second-note'))
+ expect(selected).toHaveBeenCalledOnce()
+ await w.happyDOM.abort()
+})
+
 it('moves a reused blank board to the front of its workspace only on explicit creation', () => {
  const w = new Window()
  vi.stubGlobal('document', w.document)

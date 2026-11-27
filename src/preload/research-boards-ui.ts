@@ -101,6 +101,7 @@ export { selectionNodeReady } from './research-board-presentation'
 import { boardOnlySession, boardRequestPresentation, boardEditTime, boardTaskStatus, boardTaskAttempts, boardMembers, boardEntryActions, boardAvatarBackground } from './research-board-presentation'
 export { followResearchConversation } from './research-conversation-follow'
 import { taskFailureMessage } from '../../packages/dsh-research-collaboration/protocol.js'
+import { flushSpreadsheetBeforeSessionChange } from '../../scripts/lib/sidebar-session-recency.mjs'
 import {
   selectedBoardSession,
   selectBoardSession,
@@ -1878,7 +1879,16 @@ export function createResearchBoardsPage(deps: PageDependencies) {
       const off = deps.workspaces.list.subscribe(listener)
       return () => { listeners.delete(listener); off() }
     },
-    openSearchSession(id: string) { navigation++; selectBoardSession(''); deps.sessions.open(id) },
+    async openSearchSession(id: string) {
+      const turn = ++navigation, selected = selectionIntent()
+      const save = flushSpreadsheetBeforeSessionChange(doc, id)
+      if (save) {
+        await save
+        if (disposed || turn !== navigation || selected !== selectionIntent()) throw new DOMException('会话选择已变化。', 'AbortError')
+      }
+      selectBoardSession('')
+      deps.sessions.open(id)
+    },
     isShared,
     isBoardOnly: (id: string) => boardOnlySession(state, id),
     call,
@@ -2162,7 +2172,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
       return{...result,kind:result.area==='boards'?'board' as const:savedView==='notes'?'note' as const:'session' as const,location:result.area==='boards'?'看板区':'工作区'}
     }),
     subscribe:api.subscribeSearch,
-    open:async result=>{if(result.boardId)await api.openBoard(result.boardId);else if(result.area==='boards')await api.openPersonal(result.sessionId!);else api.openSearchSession(result.sessionId!)},
+    open:async result=>{if(result.boardId)await api.openBoard(result.boardId);else if(result.area==='boards')await api.openPersonal(result.sessionId!);else await api.openSearchSession(result.sessionId!)},
     cancelOpen:()=>{navigation++},
     generation:()=>state.account.generation
   }))
@@ -2491,7 +2501,7 @@ export function SidebarSessionSearch({ page, buttonClass }: { page: ResearchBoar
   const open = React.useCallback(async (result: SidebarSearchResult) => {
     if (result.boardId) await page.openBoard(result.boardId)
     else if (result.area === 'boards') await page.openPersonal(result.sessionId!)
-    else page.openSearchSession(result.sessionId!)
+    else await page.openSearchSession(result.sessionId!)
   }, [page])
   React.useEffect(() => {
     const root = search.current?.closest<HTMLElement>('[data-dsh-sidebar-root]')
@@ -2544,7 +2554,7 @@ export function ResearchBoardSidebar({ page, wide = true }: { page: ResearchBoar
       void (async()=>{
         if(result.boardId)await page.openBoard(result.boardId)
         else if(result.area==='boards')await page.openPersonal(result.sessionId!)
-        else page.openSearchSession(result.sessionId!)
+        else await page.openSearchSession(result.sessionId!)
         const match=await waitForMemorySource(document,source,()=>page.current()??undefined,{onReady:()=>{
           const tab=source.kind==='note'?'notes':'chat'
           document.querySelector<HTMLButtonElement>(`[data-srb-tabs] [data-conversation-view-id="${tab}"]`)?.click()

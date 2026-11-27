@@ -77,7 +77,8 @@ it('ignores stale responses after another sidebar selection or workspace applica
 it('patches the real SDK workspace row without changing programmatic opens or adding duplicate listeners',()=>{
  const source=readFileSync('node_modules/@deepseek-ai/dsh-client-ui-workspace/lib/client.js','utf8')
  const installed=patchSidebarSessionExperience(source)
- expect(installed).toContain('open: (sessionId) => {\n\t\t\t\t\tctx.sessions.open(sessionId);\ndocument.dispatchEvent(new CustomEvent("sherlock:history-session-selected"')
+ expect(installed).toContain('open: openWorkspaceHistory,')
+ expect(installed).toContain('ctx.sessions.open(sessionId);\n    document.dispatchEvent(new CustomEvent("sherlock:history-session-selected"')
  expect(patchSidebarSessionExperience(installed)).toBe(installed)
 })
 
