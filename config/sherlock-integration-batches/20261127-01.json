@@ -1,0 +1,272 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261127-01",
+  "branch": "codex/integration/20261127-01",
+  "baseMainCommit": "92574b0895553557fd2bf2858f9f00cf99f6dca3",
+  "expectedMainCommit": "92574b0895553557fd2bf2858f9f00cf99f6dca3",
+  "createdAt": "2026-11-27T06:13:12.735Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "应用管理入口、对话范围与任务恢复",
+        "branch": "codex/feat/app-factory-run-feedback-20261127",
+        "baseCommit": "92574b0895553557fd2bf2858f9f00cf99f6dca3",
+        "tipCommit": "985b167c5ad74caa48e6098a31b4c3e377ada983",
+        "commits": [
+          {
+            "commit": "9b2d383d9ab189f252ec6b0b4c210c9061951c6a",
+            "parents": [
+              "92574b0895553557fd2bf2858f9f00cf99f6dca3"
+            ],
+            "subject": "恢复应用任务连接并优化失败提示和预览过渡"
+          },
+          {
+            "commit": "985b167c5ad74caa48e6098a31b4c3e377ada983",
+            "parents": [
+              "9b2d383d9ab189f252ec6b0b4c210c9061951c6a"
+            ],
+            "subject": "新增管理我的应用入口并隔离开发与运行对话"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/app-factory.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-failure-copy.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-live-activity.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-response-history.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/resident-conversations.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-conversations.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/search/browser-page-reader.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/agent.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/generation.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/generation.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/projects.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-reading.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/navigation-shortcuts.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/scheduled/style.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/scheduled/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/app-factory-projects.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/navigation-shortcuts.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-agent.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-conversations.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-editor-menus-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-generation-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-project-directory-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-workspace-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/browser-page-reader.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/browser-sidebar-entry.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/conversation-live-activity.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/conversation-response-history-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/hosted-quota-notice.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/resident-conversations.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "985b167c5ad74caa48e6098a31b4c3e377ada983",
+            "completedAt": "2026-11-27T06:11:14.531Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "test/app-factory-agent.test.js",
+              "test/app-factory-goal-scope.test.js",
+              "test/app-factory-goal-loop.test.js",
+              "test/app-factory-generation-stream.test.js",
+              "test/app-factory-generation-browser.test.ts",
+              "test/browser-page-reader.test.ts",
+              "test/conversation-response-history.test.js",
+              "test/conversation-response-history-browser.test.js",
+              "test/conversation-live-activity.test.js",
+              "test/hosted-quota-notice.test.js",
+              "test/browser-sidebar-entry.test.ts",
+              "test/app-factory-project-directory-browser.test.ts",
+              "test/app-factory-workspace-browser.test.ts",
+              "test/app-factory-editor-menus-browser.test.ts",
+              "test/resident-conversations.test.js",
+              "test/app-factory-conversations.test.ts",
+              "test/app-factory-preview-mark-storage.test.ts",
+              "test/navigation-shortcuts.test.ts",
+              "test/workspace-origin-back-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "19 个聚焦测试文件，156 项通过。重放前建立仓库现有的插件测试工件，且前端补丁已安装。",
+            "verifiedCommit": "985b167c5ad74caa48e6098a31b4c3e377ada983",
+            "completedAt": "2026-11-27T06:11:14.531Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 中操作左侧更多菜单、项目列表、已发布应用的关联菜单和原型/预览。模拟连接中断并核对实际保存次数。"
+        },
+        "acceptanceCriteria": [
+          "更多菜单中管理我的应用直接打开最近项目，顶栏为管理我的应用。",
+          "已发布应用关联另一对话后，项目编辑仍恢复开发对话，重新打开已发布应用后恢复已关联的对话。",
+          "单步失败可在执行详情查看。任务中断有明显且可展开的提示。",
+          "原型和预览修改时渐显模糊背景及点阵，完成或停止后淡出。"
+        ],
+        "risks": [
+          "旧绑定依据首次发布时间、首次项目绑定和已恢复的开发记录归类。旧版未保存每轮的使用范围。",
+          "已有会话证明发生应用工具授权失效，客户端未记录触发底层断开的具体事件。"
+        ],
+        "generatedAt": "2026-11-27T06:11:23.061Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "node",
+        "scripts/patch-web-frontend-loading.mjs"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+        "npm",
+        "test",
+        "--",
+        "test/app-factory-agent.test.js",
+        "test/app-factory-goal-scope.test.js",
+        "test/app-factory-goal-loop.test.js",
+        "test/app-factory-generation-stream.test.js",
+        "test/app-factory-generation-browser.test.ts",
+        "test/browser-page-reader.test.ts",
+        "test/conversation-response-history.test.js",
+        "test/conversation-response-history-browser.test.js",
+        "test/conversation-live-activity.test.js",
+        "test/hosted-quota-notice.test.js",
+        "test/browser-sidebar-entry.test.ts",
+        "test/app-factory-project-directory-browser.test.ts",
+        "test/app-factory-workspace-browser.test.ts",
+        "test/app-factory-editor-menus-browser.test.ts",
+        "test/resident-conversations.test.js",
+        "test/app-factory-conversations.test.ts",
+        "test/app-factory-preview-mark-storage.test.ts",
+        "test/navigation-shortcuts.test.ts",
+        "test/workspace-origin-back-browser.test.ts"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}
