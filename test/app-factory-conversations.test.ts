@@ -84,6 +84,15 @@ it('routes a bound session to its last app view through a restart',()=>{
  expect(store.request('conversationLocation','other-account',editor)).toBeUndefined()
 })
 
+it('restores a text-first app chat to the creator after restart',()=>{
+ const project=projectId(), session=sessionId()
+ save(project,10)
+ bind(project,session)
+ store.request('rememberConversationView',owner,project,{sessionId:session,view:'home'})
+ store.close();store=new FactoryProjectStore(root)
+ expect(store.request('conversationLocation',owner,session)).toEqual({projectId:project,view:'home'})
+})
+
 it('persists multiple confirmed conversations, enforces ownership, and drops late bindings after deletion', async () => {
   const first = projectId(), second = projectId(), older = sessionId(), newer = sessionId(), another = sessionId()
   expect(() => bind(first, older)).toThrow()

@@ -133,7 +133,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   function rememberConversationView() {
     const p=project, sessionId=doc.body.dataset.appFactoryChatSession
     if(p && sessionId && p.id===doc.body.dataset.appFactoryProject && p.owner===getFactoryProfile() &&
-        doc.body.dataset.appFactoryConversationScope===conversationScope() && (view==='run'||view==='board'||view==='preview'))
+        doc.body.dataset.appFactoryConversationScope===conversationScope() && view!=='directory')
       void projects.rememberConversationView(p.owner,p.id,sessionId,view).catch(()=>{})
   }
   function setChatScope(keepCurrent = false, createSession = false, restoreSession?:string) {
@@ -751,14 +751,16 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   const invalidateHistory=()=>{historySelection++}
   async function restoreConversation(sessionId:string,location:FactoryConversationLocation) {
     const owner=getFactoryProfile(), request=historySelection, mark=epoch
-    if(!owner || !isFactoryAppId(location?.projectId) || !['run','board','preview'].includes(location.view))return
+    if(!owner || !isFactoryAppId(location?.projectId) || !['home','run','board','preview'].includes(location.view))return
     const {projectId}=location
     await queue
     const p=location.view==='run'?await loadPublished(owner,projectId,getFactoryAppListing(projectId)):
       residentDraft(projectId)?.draft??await projects.load(owner,projectId)
     if(!p || mark!==epoch || request!==historySelection || getFactoryProfile()!==owner)return
     profile=owner
-    const next=location.view==='preview'&&!p.html?'board':location.view
+    let next=location.view
+    if(next==='home' && p.html)next='preview'
+    if(next==='preview' && !p.html)next='board'
     host.open('app-factory',next==='run'?projectId:undefined,'visit')
     if(!active())return
     change(next,p,false,false,sessionId)
@@ -904,11 +906,15 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       let saved:Promise<unknown>|undefined
       if(view==='home' || view==='directory'){
         const p=project??blank('未命名应用')
-        change('board',p,true);saved=persist(p)
+        if(view!=='home'||p!==project)change('home',p,true)
+        if(!p.revision)saved=persist(p)
       }
       const p=project
       if(!p)throw Error('请先打开应用项目。')
-      const ready=Promise.resolve(saved).then(()=>bindConversation(p.id,sessionId))
+      const ready=Promise.resolve(saved).then(async()=>{
+        await bindConversation(p.id,sessionId)
+        if(current(p) && view==='home')await projects.rememberConversationView(p.owner,p.id,sessionId,'home').catch(()=>{})
+      })
       return agent.prepare(sessionId,prompt,{ready,previewMarks:marks,generation:workspaceGeneration(p,sessionId,overWorkspace)})
     },
     cancel:agent.cancel,

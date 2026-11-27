@@ -168,6 +168,8 @@ it('locks the whole editor and displays the real HTML and patch through a native
     const first=await start('直接创建一个费用工具')
     first.chunk({type:'reasoning-delta',index:0,text:'private thoughts'})
     expect(await layer.count()).toBe(0)
+    expect(await page.getByRole('heading',{name:'创建新应用',exact:true}).isVisible()).toBe(true)
+    expect(await page.getByRole('toolbar',{name:'原型画板工具'}).count()).toBe(0)
     first.writeSource()
     await layer.getByRole('heading',{name:'正在创建应用'}).waitFor()
     expect(await terminal.isVisible()).toBe(true)
