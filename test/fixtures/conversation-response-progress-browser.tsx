@@ -31,6 +31,7 @@ const t=(key:string,values:any={})=>{
 const renderSlot=(name:string,props:any)=>{
  if(name!=='conversation.chat.node')return null
  const node=props.node
+ if(node.kind==='note-conversation'&&native.__responseNote)return h(native.__responseNote,{...props,row:node.data,t,UserBubble:()=>null})
  if(node.kind==='user')return h('div',null,...(node.data?.content??[]).map((block:any)=>block.text??''))
  if(node.kind==='assistant-step')return h(native.__responseAssistant,{...props,t,useTurnData:()=>undefined,fileMentions:()=>[]})
  return h('pre',{'data-response-original-detail':node.key},node.data?.root?.call?.argsRaw??node.kind)
@@ -184,6 +185,11 @@ w.responseFixture={
  admit(){firstTurnStart=Date.now();publish()},
  completeAdmit(){firstTurnStart=Date.now();ended=true;publish()},
  shared(remote=false){peerOnly=remote;root.render(h(SharedApp))},
+ canvasOwner(){
+  const now=Date.now(),user={key:'canvas-user',kind:'user',location:{kind:'turn',turn:{turn:5,status:'closed'}},data:{time:now-1000,content:[{type:'text',text:'持续观察这块画布。'}]}}
+  projection.set({...projection.getSnapshot(),running:false,chat:{order:[user.key],nodes:new Map([[user.key,user]]),timeline:{turns:new Map([[5,{turn:5,status:'closed'}]])}}})
+  native.__setCanvasTasks([{id:'owned',state:'running',createdAt:now-500,updatedAt:now,reason:'正在执行第 1 轮',publicModelSummary:{turn:1,step:2,part:'0:0',text:'对照所选区域。'}}])
+ },
  standalone(){root.render(h(Standalone))},
  step(){step++;rows.push(groupNode(turn,'tool:'+turn+':'+step));publish()},
  finish(){ended=true;publish()},

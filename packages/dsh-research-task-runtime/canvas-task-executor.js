@@ -8,7 +8,7 @@ const creating = new AsyncLocalStorage()
 export class CanvasTaskExecutor {
   constructor(ctx) { this.ctx=ctx;this.children=new Map() }
   async execute(taskId,request) {
-    const {ctx}=this,{parent,signal,guard,taskSessionId,onProgress,...options}=request
+    const {ctx}=this,{parent,signal,guard,taskSessionId,onProgress,onPublicSummary,...options}=request
     signal.throwIfAborted()
     let childId=this.children.get(taskId),agent,unbind,closed=false,output=[],stream='',settled=false
     const owner={},disposers=[]
@@ -25,8 +25,27 @@ export class CanvasTaskExecutor {
     disposers.push(ctx.on('agent/created',({agent:child})=>{
       if(child.id===childId||creating.getStore()===owner)bind(child)
     }))
+    // Only the child currently bound to this local task can update this row.
+    // The observer lives for one model request and never enters the parent log.
+    let activeSummary,visibleSummary
+    const clearSummary=()=>{activeSummary=undefined;if(visibleSummary){visibleSummary=undefined;onPublicSummary(null)}}
+    if(onPublicSummary)disposers.push(ctx.on('agent/request-context',async({agent:current,turn,step},next)=>{
+      const request=await next()
+      if(current!==agent || !agent || closed || settled || signal.aborted || !Number.isSafeInteger(turn) || !Number.isSafeInteger(step))return request
+      clearSummary()
+      const currentRequest=activeSummary={}
+      let previousPart,text=''
+      return {...request,[Symbol.for('ework.public-model-summary')](part,delta){
+        if(currentRequest!==activeSummary || closed || settled || signal.aborted || typeof part!=='string' || !/^\d{1,8}:\d{1,8}$/u.test(part) || typeof delta!=='string' || !delta)return
+        text=((previousPart===part?text:'')+delta).slice(-1600);previousPart=part
+        visibleSummary={turn,step,part,text}
+        onPublicSummary(visibleSummary)
+      }}
+    }))
     disposers.push(ctx.on('session/event',(session,event)=>{
       if(session.id!==childId||settled)return
+      const chunk=event.type==='assistant/chunk'?event.data.chunk:undefined
+      if(['step/end','turn/end','assistant/message','llm/retry'].includes(event.type)||chunk&&(chunk.type==='text-delta'||chunk.type==='tool-call-delta'||chunk.type==='block-start'&&chunk.blockType!=='reasoning'))clearSummary()
       if(event.type==='assistant/chunk'||event.type==='assistant/message')onProgress?.()
       if(event.type==='assistant/message')output=event.data.message.content??[]
       if(event.type==='assistant/chunk'&&event.data.chunk?.type==='text-delta')stream+=event.data.chunk.text??event.data.chunk.delta??''
@@ -56,7 +75,7 @@ export class CanvasTaskExecutor {
       if(!agent)throw Error('无法绑定持续画布执行器。')
       return await result
     } finally {
-      closed=true;signal.removeEventListener('abort',abort);disposers.forEach(dispose=>dispose())
+      closed=true;clearSummary();signal.removeEventListener('abort',abort);disposers.forEach(dispose=>dispose())
       // A cancelled round must become idle before its next continuation can act.
       if(signal.aborted&&childId)ctx.subagents.interrupt(childId,{kind:'ancestor',agent:parent})
       try {await agent?.whenIdle()} finally {unbind?.()}

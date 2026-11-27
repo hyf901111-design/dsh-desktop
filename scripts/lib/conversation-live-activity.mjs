@@ -84,6 +84,7 @@ function appendConversationSummary(state,event) {
 // public replies. A generic reasoning block also represents private thinking
 // and redacted replay, so it cannot itself grant display permission.
 export function conversationModelTicker({running,runningTurn,timeline,order=[],nodeStore,flow=[],owner}) {
+ if(owner?.canvasTask?.id)return typeof canvasTaskModelTicker==='function'?canvasTaskModelTicker(owner.canvasTask):undefined
  if(!running || !Number.isSafeInteger(runningTurn))return
  const turn=timeline?.turns?.get(runningTurn),step=turn?.steps?.at(-1)
  if(!turn || turn.end || turn.status==='closed' || !Number.isSafeInteger(step?.step) || step.end || step.status==='closed')return
@@ -103,16 +104,21 @@ export function conversationModelTicker({running,runningTurn,timeline,order=[],n
  const prose=hasSummary ? summary.text : block?.kind==='text' && visible(block) ? block.text : ''
  const raw=prose.trim()
  if(!raw || /^(?:[<{[␞]|```)|<(?:think|reasoning|browser-source|knowledge-reference|odyssey-[\w-]+)\b/iu.test(raw))return
+ const publicText=raw.replace(/\s+/gu,' ')
  const onScreen=flow.some(entry=>{
   const node=entry.kind==='node' && nodeStore?.get(entry.key)
-  return owns(node) && node.data?.blocks?.some(part=>part.kind==='text' && typeof part.text==='string' && part.text.trim()===raw)
+  if(!owns(node))return false
+  const body=(node.data?.blocks??[]).filter(part=>part.kind==='text' && typeof part.text==='string').map(part=>part.text).join('').replace(/\s+/gu,' ')
+  return body.includes(publicText)
  })
  if(onScreen)return
- return {detail:raw.slice(-1200).replace(/\s+/gu,' '),streamKey:runningTurn+':'+step.step+':'+(hasSummary?'summary:'+summary.part:'text:'+index)}
+ return {detail:publicText.slice(-1200),streamKey:runningTurn+':'+step.step+':'+(hasSummary?'summary:'+summary.part:'text:'+index)}
 }
 
 function ConversationLiveActivity(props) {
- if(props.flow?.some(entry=>entry.kind==='execution'&&entry.running&&(entry.noteTask||entry.canvasTask)))return null
+ if(props.flow?.some(entry=>entry.kind==='execution'&&entry.running&&(entry.noteTask||entry.canvasTask) ||
+  entry.kind==='note-conversation'&&['preparing','generating'].includes(entry.row?.phase) ||
+  entry.kind==='canvas-task'&&entry.showExecution!==false&&['running','waiting'].includes(entry.task?.state)))return null
  const english=document.documentElement.dataset.odysseyLocale==='en'||document.documentElement.lang?.startsWith('en')
  const state=conversationLiveActivity({...props,english,labelForNode:executionActivityLabel,statusForNodes:executionStatusForNodes})
  if(!state)return null
@@ -198,7 +204,9 @@ export function stripConversationLiveActivity(source){
   v6 ? 'b6d3b84c7dac71733130add9aacac7cca15dd104037f40afc8b4d76747e50e8f' : historicalHash
  // v9 was installed with both shipped revisions of the shared workbench classifier.
  const previousV9=['c87623c1985c9006059264fcb21393529ff8b2082b412f4935f228a827153b3e','050873044e0ba02164c7d72b1342f8c3582a577b639271e23c6a215c8a3af89c']
- const exactDefinition=v9 ? previousV9.includes(digest) : v5 ? previousV5.includes(digest) : priorDefinition ? digest===priorDefinition : block===definition()
+ // The first v15 installer already ships in local integration worktrees.
+ const initialV15=marker===START && digest==='584aedbbc0c8ab87c43b94d8b947f54586713cc2a38dd0a6ca484252b5618d94'
+ const exactDefinition=v9 ? previousV9.includes(digest) : v5 ? previousV5.includes(digest) : priorDefinition ? digest===priorDefinition : initialV15 || block===definition()
  // v9/v10 inlined the shared classifier. Accept only the exact installed
  // definitions, including the last integration build before v11 removed it.
  const installedClassifier = (v10 || v9) && [

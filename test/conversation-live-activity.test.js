@@ -134,6 +134,9 @@ it('keeps raw thinking, old steps, tool arguments, and text already in the publi
  delete data.internal
  input.nodeStore.set('old-step',{...node,location:{turn:{turn:4},step:{step:2}}})
  expect(conversationModelTicker({...input,owner:{nodeKeys:['old-step']}})).toBeUndefined()
+ const separate={...node,data:{...data,blocks:[{kind:'text',text:'稍后整理。正在核对'}, {kind:'text',text:'作者的许可。将继续。'}]}}
+ input.nodeStore.set('visible-prose',separate)
+ expect(conversationModelTicker({...input,flow:[{kind:'node',key:'visible-prose'}]})).toBeUndefined()
  delete data.publicModelSummary;data.blocks=[{kind:'text',text:'内部通知',visibility:'internal'}]
  expect(conversationModelTicker(input)).toBeUndefined()
  data.blocks=[{kind:'text',text:'真实模型阶段说明。'}]

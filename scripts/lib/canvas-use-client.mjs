@@ -212,11 +212,19 @@ export function mergeCanvasTaskFlow(flow,nodes,tasks) {
   }
   return result
 }
+export function canvasTaskModelTicker(task) {
+  const summary=task?.publicModelSummary
+  if(task?.state!=='running' || task.remote || typeof task.id!=='string' || summary?.redacted || summary?.internal || summary?.hidden || summary?.visibility!=null&&summary.visibility!=='public' || !Number.isSafeInteger(summary?.turn) || !Number.isSafeInteger(summary.step) || typeof summary.part!=='string' || !/^\d{1,8}:\d{1,8}$/u.test(summary.part) || typeof summary.text!=='string')return
+  const detail=summary.text.trim().replace(/\s+/gu,' ')
+  if(!detail || /^[<{\[`]|<(?:think|reasoning)\b/iu.test(detail) || task.reason?.includes(detail))return
+  return {detail:detail.slice(-1200),streamKey:task.id+':'+summary.turn+':'+summary.step+':'+summary.part}
+}
+
 function CanvasUseTaskMessage({task,t,showExecution=true}) {
   const transient=['running','waiting'].includes(task.state)&&/^正在/.test(task.reason??'')
   if(transient&&!showExecution)return null
   return react.createElement('div',{'data-canvas-task-message':task.id,className:'odyssey-canvas-task-message'},
-    showExecution&&react.createElement(ExecutionStatusGroup,{entry:{key:'canvas-task:'+task.id,running:['running','waiting'].includes(task.state),canvasTask:task},activityNodes:[],startTime:task.createdAt??task.updatedAt,endTime:['running','waiting'].includes(task.state)?null:task.updatedAt,seatProps:{},t}),
+    showExecution&&react.createElement(ExecutionStatusGroup,{ticker:canvasTaskModelTicker(task),entry:{key:'canvas-task:'+task.id,running:['running','waiting'].includes(task.state),canvasTask:task},activityNodes:[],startTime:task.createdAt??task.updatedAt,endTime:['running','waiting'].includes(task.state)?null:task.updatedAt,seatProps:{},t}),
     !transient&&react.createElement(AssistantMarkdown,{blocks:[{kind:'text',text:task.reason||'正在观察画布'}],streaming:false,interrupted:false,t}))
 }
 function useAllCanvasTasks(sessionId) {
@@ -244,7 +252,7 @@ export function canvasQueueEditContent(row,text,serialize) {
 export function patchCanvasUseClient(source) {
   source=source.replace('installCanvasUseClient(sessionId,workspace,rootRef.current)', 'installCanvasUseClient(sessionId,workspace,rootRef.current,agentCursorMarkup)')
   const start='/* CANVAS_USE_CLIENT_START */',end='/* CANVAS_USE_CLIENT_END */'
-  const defs=start+'\nconst canvasUseOwners = new Map(),canvasTaskStores=new Map();\n'+agentCursorMarkup.toString()+'\n'+createCanvasUseSurface.toString()+'\n'+installCanvasUseSurface.toString()+'\n'+installCanvasUseClient.toString()+'\n'+[canvasComposerEmpty,canvasQueueEditContent,anchorConversationDisclosures,canvasTaskStore,useCanvasTasks,continueCanvasTaskFlow,mergeCanvasTaskFlow,useAllCanvasTasks,CanvasUseTaskMessage,CanvasUseConversation].map(fn=>fn.toString()).join('\n')+'\n'+end+'\n'
+  const defs=start+'\nconst canvasUseOwners = new Map(),canvasTaskStores=new Map();\n'+agentCursorMarkup.toString()+'\n'+createCanvasUseSurface.toString()+'\n'+installCanvasUseSurface.toString()+'\n'+installCanvasUseClient.toString()+'\n'+[canvasComposerEmpty,canvasQueueEditContent,anchorConversationDisclosures,canvasTaskStore,useCanvasTasks,continueCanvasTaskFlow,mergeCanvasTaskFlow,useAllCanvasTasks,canvasTaskModelTicker,CanvasUseTaskMessage,CanvasUseConversation].map(fn=>fn.toString()).join('\n')+'\n'+end+'\n'
   const inlineTasks=value=>{
     // Migrate the former global tail into the native chronological flow.
     value=value.replace('react_jsx_runtime.jsx(CanvasUseTaskPanel,{sessionId,active}),','')

@@ -11,8 +11,10 @@ const {patchConversationLiveActivity,stripConversationLiveActivity}=require('../
 beforeAll(async()=>{
  runtimeSource=await readFile('node_modules/@deepseek-ai/dsh-client-runtime/lib/client.js','utf8')
  let native=stripConversationLiveActivity(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'))
+ native=require('../scripts/lib/canvas-use-client.mjs').patchCanvasUseClient(native)
+ native=require('../scripts/lib/notes-activity.mjs').patchNotesActivity(native)
  native=require('../scripts/lib/conversation-response-history.mjs').patchConversationResponseHistory(patchConversationLiveActivity(patchFigmaReadingConversation(native)))
- source=native.replace(/^\s*exports\.\w+ = [^;\n]+;$/gm,'').replace('\n\t\treturn module.exports;','\n\t\texports.__registerActualNodes=registerConversationNodes;exports.__responseChat=ChatView;exports.__responseAssistant=AssistantNodeView;exports.__responseExecution=ExecutionStatusGroup;exports.__responseUseProgress=useConversationResponseProgress;exports.__responseShared=SharedResearchRequest;exports.__responseDictionaries={zh,en};exports.__responseBind=()=>{sherlockBoardsPage.PersonalResearchHistory=()=>null;sherlockBoardsAdapter=null};exports.__watchSubmissions=deps=>NativeConversationSubmissions.watch(deps);return module.exports;')
+ source=native.replace(/^\s*exports\.\w+ = [^;\n]+;$/gm,'').replace('\n\t\treturn module.exports;','\n\t\texports.__setCanvasTasks=tasks=>canvasTaskStore("demo").update(tasks);exports.__responseNote=EWorkNoteConversationRow;exports.__registerActualNodes=registerConversationNodes;exports.__responseChat=ChatView;exports.__responseAssistant=AssistantNodeView;exports.__responseExecution=ExecutionStatusGroup;exports.__responseUseProgress=useConversationResponseProgress;exports.__responseShared=SharedResearchRequest;exports.__responseDictionaries={zh,en};exports.__responseBind=()=>{sherlockBoardsPage.PersonalResearchHistory=()=>null;sherlockBoardsAdapter=null};exports.__watchSubmissions=deps=>NativeConversationSubmissions.watch(deps);return module.exports;')
  bundle=(await build({entryPoints:['test/fixtures/conversation-response-progress-browser.tsx'],bundle:true,platform:'browser',format:'iife',write:false,loader:{'.svg':'dataurl','.css':'empty'},define:{'process.env.NODE_ENV':'"development"'}})).outputFiles[0].text
  const assets='node_modules/@deepseek-ai/dsh-web-frontend/dist/assets',names=(await readdir(assets)).filter(name=>/^index-.*\.css$/.test(name));css=(await Promise.all(names.map(name=>readFile(assets+'/'+name,'utf8')))).join('\n')+'\n'+await readFile('src/preload/figma-reading.css','utf8')
  const pw=await import(pathToFileURL('/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href);browser=await(pw.default??pw).chromium.launch({headless:true,executablePath:'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
@@ -136,6 +138,35 @@ it('streams the actual first words across native modes without adding private re
    expect(await page.locator('body').innerText()).not.toMatch(/最近.{0,7}秒|上次更新|private/)
   }
   await page.screenshot({path:evidence+'/actual-stream.png'})
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+})
+
+it('shows the direct Notes request’s public summary in its sole native status row',async()=>{
+ const {page,errors}=await fixture()
+ try{
+  await page.evaluate(()=>{
+   window.responseFixture.activity('done')
+   const send=(phase,body={})=>document.dispatchEvent(new CustomEvent('sherlock:notes-task-state',{detail:{sessionId:'demo',requestId:'note-owned',phase,...body}}))
+   send('preparing',{prompt:'核对日期。'});send('generating',{publicModelSummary:{part:'0:0',text:'核对公开日期。'}})
+  })
+  const owner=page.locator('[data-note-task="note-owned"]')
+  await expect.poll(()=>owner.locator('[data-activity-copy]').allTextContents()).toEqual(['核对公开日期。'])
+  expect(await page.locator('[data-activity-line]').count()).toBe(1)
+  expect(await page.locator(liveSelector).count()).toBe(0)
+  await owner.screenshot({path:evidence+'/direct-notes-owner.png'})
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+})
+
+it('routes the standalone local canvas executor’s own progress into a single native status row',async()=>{
+ const {page,errors}=await fixture()
+ try{
+  await page.evaluate(()=>window.responseFixture.canvasOwner())
+  const owner=page.locator('[data-canvas-task-message="owned"]')
+  await expect.poll(()=>owner.locator('[data-activity-copy]').allTextContents()).toEqual(['对照所选区域。'])
+  expect(await page.locator('[data-activity-line]').count()).toBe(1)
+  await owner.screenshot({path:evidence+'/local-canvas-owner.png'})
   expect(errors).toEqual([])
  }finally{await page.close()}
 })
