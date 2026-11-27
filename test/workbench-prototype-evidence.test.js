@@ -174,7 +174,7 @@ describe('用户原型是首次规划的有限只读证据',()=>{
   expect(h.guard('research_workbench_create',{})).toBeUndefined()
   expect(h.guard('read',{file_path:path,offset:2001},'page2')).toBeUndefined()
   expect(h.prompt()).toContain('原型的业务页签（index 的 tabLabels）')
-  expect(h.prompt()).toContain('概览、对照分析、可查明细')
+  expect(h.prompt()).toContain('各页先放该业务最先使用的内容')
   expect(h.prompt()).not.toContain('实时ETF工作台预设')
   h.dispose()
  })
