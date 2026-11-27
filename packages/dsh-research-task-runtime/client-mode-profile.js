@@ -1,4 +1,5 @@
 import {appFactoryTurnId} from './app-factory-turn.js'
+import {authoredInstruction, isExternalLookup, permittedWebReferences, permitsWebCall, publicWebTools, scopedWebTool, requestsWebLookup, restrictsWebLookup} from './client-web-scope.js'
 import {isLostViewResult,isVisibleCapabilityTool} from './client-visible-binding.js'
 import {workspaceAuthoredText} from './client-mode-reference.js'
 import {canvasHumanText} from './canvas-task-routing.js'
@@ -108,14 +109,12 @@ const nativeRead = /(?:读|看看|查看|什么|哪些|总结|摘要|概述|重�
 const sharedSearch = /(?:同事|共享|他人分享|\bshared (?:documents?|files?)\b)/iu
 const knowledgeLookup = /检索|查找|搜索|搜(?:一下|下|一搜)|查询|找一下|找出|找找|有没有|\b(?:search|find|look up)\b/iu
 const localLibrary = /本机|本地|我的(?:知识库|文件)|知识库|\b(?:local (?:files?|library)|knowledge base|my library)\b/iu
-const offlineOnly = /(?:不(?:要|用|必|许|需(?:要)?)?|无需|禁止|别)\s*(?:再|去)?(?:联网|上网|使用网络|搜索网络)|离线|\b(?:offline|no internet|do not (?:go online|use the internet)|without (?:the )?internet)\b/iu
 const negativeLookup = /(?:别|不要|不用|无需|禁止)\s*(?:在.{0,12})?(?:查找|搜索|检索|查询)|\b(?:do not|don't|never) (?:search|find|look up)\b/iu
 const activeFile = /(?:附件|📎|https?:\/\/|\.xlsx?\b|\.pptx?\b|\.pdf\b|\.csv\b|\.html?\b|\battachment\b)/iu
 const explicitlyReadOnly = /(?:只(?:需|要)?|仅(?:需|要)?)(?:回答|解释|讨论|分析|建议|说明)|(?:不用|不需(?:要)?|不要|别|无需)(?:实际|直接|动手)?(?:修改|改动|写入|编辑|操作|动手)|\b(?:read.only|just (?:explain|answer|discuss)|do not (?:edit|change|modify))\b/iu
 
 function describeTurn(mode, text, factory) {
-  const instruction = text.split(/(?:以下(?:是|为)?(?:待分析的)?(?:原文|资料|材料|会议记录|网页正文|附件正文|引用内容)|\b(?:source text|quoted material|article to summarize))\s*[:：]\s*\n/iu,1)[0]
-  const actionable = instruction.replace(/```[\s\S]*?```/g,' ').replace(/^>[^\n]*/gmu,' ').replace(/[“「][^”」]*[”」]|"[^"\n]*"/gu,' ')
+  const actionable = authoredInstruction(text)
   const clauses = actionable.split(/[。！？!?；;，,\n]/u).map(part => part.trim()).filter(Boolean)
   const promptRequest = /(?:提示词|prompt\b)/iu.test(text)
   // A composition brief can request a new image without a verb. Require both
@@ -151,13 +150,13 @@ function describeTurn(mode, text, factory) {
     index > lastWriteLimit && appendSlide.test(part) && !noAppend.test(part) && !advice.test(part) && !/(?:如果|假设|是否|考虑|\b(?:what if|whether)\b)/iu.test(part))
   const coherentWrites = presentationAppend || clauses.some(part => nativeEdit.test(part) && !advice.test(part) && !denied.test(part) && !explicitlyReadOnly.test(part))
   const readOnly = discussionAt >= 0 && !image || !coherentWrites && (advice.test(text) || explicitlyReadOnly.test(text))
-  const offline = offlineOnly.test(actionable)
+  const offline = restrictsWebLookup(text)
   const shared = !offline && sharedSearch.test(actionable) && (nativeRead.test(actionable) || externalEvidence.test(actionable))
   const offlineShared = mode === 'knowledge' && offline && sharedSearch.test(actionable) && knowledgeLookup.test(actionable)
   const localSearch = mode === 'knowledge' && !shared && !offlineShared && clauses.some(part =>
     localLibrary.test(part) && knowledgeLookup.test(part) && !negativeLookup.test(part) && !advice.test(part))
   const localOnly = localSearch && !coherentWrites && !/(?:正文|内容里|打开文件|读(?:取|一下).{0,8}(?:报告|文件)|\b(?:contents?|open|read)\b)/iu.test(actionable)
-    && (offline || !/(?:再|并|同时|也|然后|and)\s*(?:搜索|查找|检索|查询|check|search)?\s*(?:网络|官网|互联网|网页|the web|online)/iu.test(actionable))
+    && (offline || !requestsWebLookup(actionable.replace(/(?:search|look up)/giu,'')))
   const requestedSurface = /看板|工作台|组件|卡片|仪表盘|表格|图表|原型|页面|画布|\b(?:dashboard|workbench|component|widget|chart|table|prototype|canvas)\b/iu.test(actionable)
   const create = requestedSurface && !readOnly && !image && !promptRequest ? classifyResearchCreationRequest(text) : null
   const appRead = localSearch || nativeSubject.test(text) && nativeRead.test(text)
@@ -165,9 +164,10 @@ function describeTurn(mode, text, factory) {
   const appEdit = !readOnly && coherentWrites && (presentationAppend || worksheetRequest || nativeSubject.test(text) || ['presentation','spreadsheet','notes','knowledge'].includes(mode) && /(?:字[号体]|第.{1,6}[页行列]|颜色|单元格|标题|备注|行高|列宽|公式)/u.test(text))
   const direct = image || shared || appRead || appEdit || Boolean(create)
   const simple = !direct && !externalEvidence.test(text) && (simpleConversation.test(text) || readOnly)
-  return {mode, text, factory, image, shared, localSearch, localOnly, offlineLocal:localSearch && offline, offlineShared, create, readOnly, appRead, appEdit, simple, hasFile:activeFile.test(text)}
+  return {mode, text, factory, image, shared, localSearch, localOnly, offline, ...(offline && {webReferences:permittedWebReferences(text)}), offlineLocal:localSearch && offline, offlineShared, create, readOnly, appRead, appEdit, simple, hasFile:activeFile.test(text)}
 }
 
+const offlineBrowserOps = ['observe','edit','undo','close']
 const imageTools = new Set(['image_generate', 'image_edit_layer'])
 const windowAction = /(?:切换(?:到|至).{0,12}(?:模式|视图|笔记|研究|表格|演示|对话)|(?:放大|缩小|全屏|恢复缩放).{0,8}(?:客户端|窗口)|\b(?:switch to .{0,12}(?:mode|view)|full.?screen|zoom (?:in|out))\b)/iu
 const additionalEvidence = /(?:联网|搜索|查找|检索|查询.{0,10}(?:行情|数据|资料)|最新|实时|官网|外部|行情|数据源|\b(?:search|look up|retrieve|live data|market data|latest)\b)/iu
@@ -284,12 +284,6 @@ function independentImageMessages(request, turn) {
 
 export function routeModeTools(request, turn) {
   if (!Array.isArray(request.tools)) return request
-  if (turn.factory?.wholeCanvas) {
-    const sourceTools = /(?:离线|不要联网|无需联网|不联网|offline|no internet)/iu.test(turn.text)
-      ? [] : ['web_search', 'web_fetch', 'browser_use', 'financial_query', 'public_data_query']
-    return {...request, tools:request.tools.filter(tool => sourceTools.includes(tool.name) || imageToolAllowed(turn,tool.name) && imageTools.has(tool.name))}
-  }
-  if (turn.factory?.operation === 'region') return {...request, tools:request.tools.filter(tool => tool.name === 'image_generate')}
   const entries = turnCapabilities(turn)
   const wantsBrowser = turn.mode === 'browser' || /(?:浏览器|打开.{0,20}(?:网页|网址|网站|https?:)|\bbrowser\b)/iu.test(turn.text)
   const research = turn.mode === 'research' || turn.create?.kind === 'workbench'
@@ -297,12 +291,29 @@ export function routeModeTools(request, turn) {
   const exclusiveBrowser = turn.mode === 'browser' && (turn.appRead || turn.appEdit || /(?:打开|访问).{0,24}https?:|\bopen https?:/iu.test(turn.text)) && !additionalEvidence.test(turn.text)
   const exclusiveImage = turn.image && !research && !turn.shared && !(turn.appEdit && turn.mode !== 'image') && !turn.hasFile && !additionalEvidence.test(turn.text)
   const tools = request.tools.flatMap(tool => {
+    if (publicWebTools.includes(tool.name)) {
+      const web = !turn.localOnly && !turn.offlineLocal && !turn.offlineShared && scopedWebTool(tool,turn)
+      return web ? [web] : []
+    }
+    if (turn.offline && isExternalLookup(tool.name)) return []
+    if (turn.factory?.wholeCanvas) {
+      const source = !turn.offline && ['browser_use','financial_query','public_data_query'].includes(tool.name)
+      return source || imageTools.has(tool.name) && imageToolAllowed(turn,tool.name) ? [tool] : []
+    }
+    if (turn.factory?.operation === 'region') return tool.name === 'image_generate' ? [tool] : []
     if (turn.simple || turn.offlineShared) return []
     if (tool.name === 'client_action') return entries.length ? [nativeTool(tool, entries)] : []
     if (turn.localOnly || turn.offlineLocal) return []
     if (tool.name === 'client_capabilities') return []
     if (imageTools.has(tool.name)) return imageToolAllowed(turn, tool.name) ? [tool] : []
-    if (tool.name === 'browser_use') return wantsBrowser && !exclusiveNative && !exclusiveImage ? [tool] : []
+    if (tool.name === 'browser_use') {
+      if (!wantsBrowser || exclusiveNative || exclusiveImage) return []
+      if (!turn.offline) return [tool]
+      const op = tool.parameters?.properties?.op
+      if (turn.mode !== 'browser' || !op?.enum) return []
+      return [{...tool,parameters:{...tool.parameters,properties:{...tool.parameters.properties,
+        op:{...op,enum:op.enum.filter(name=>offlineBrowserOps.includes(name))}}}}]
+    }
     if (/^research_(?:workbench_create|canvas_|component_data)/u.test(tool.name) && !research) return []
     if (exclusiveNative || exclusiveImage || exclusiveBrowser) return []
     return [tool]
@@ -312,8 +323,9 @@ export function routeModeTools(request, turn) {
 }
 
 export function disallowedModeTool(turn, name, args) {
+  if (turn.offline && isExternalLookup(name) && !permitsWebCall(turn,name,args)) return '本轮按用户限定的本地资料作答。'
   if (turn.offlineShared) return '他人共享文件需要联网，本轮只允许离线。'
-  if ((turn.localOnly || turn.offlineLocal) && name !== 'client_action') return '请用本轮的本机知识库检索能力取得真实匹配回执。'
+  if ((turn.localOnly || turn.offlineLocal) && !['client_action','run_code'].includes(name)) return '请用本轮的本机知识库检索能力取得真实匹配回执。'
   if (imageTools.has(name) && !imageToolAllowed(turn, name)) return '本轮没有要求生成或修改图片；请直接回答用户的问题。'
   if (name === 'client_action' && !turnCapabilities(turn).some(item => item.id === args?.capability))
     return '该操作不在本轮当前应用或用户请求的范围内。'
@@ -322,6 +334,7 @@ export function disallowedModeTool(turn, name, args) {
   if (name === 'client_capabilities') return '本轮已提供当前应用的工具和参数，直接使用所需能力。'
   if (turn.simple && /^research_(?:workbench_create|canvas_|component_data)/u.test(name)) return '本轮是普通问答，请直接回答。'
   if (name !== 'browser_use') return
+  if (turn.offline && (turn.mode !== 'browser' || !offlineBrowserOps.includes(args?.op))) return '本轮仅可使用当前已加载的页面。'
   const browserOperation = /打开|访问|点击|刷新|关闭|展开|返回|滚动|输入|翻页|选择|\b(?:open|visit|click|reload|close|expand|navigate|scroll|fill|select)\b/iu.test(turn.text)
   if (turn.simple || (turn.readOnly || turn.appRead && !turn.appEdit) && !browserOperation && !['observe','scroll'].includes(args?.op))
     return '本轮要求问答或读取页面；请保留当前网页内容。'

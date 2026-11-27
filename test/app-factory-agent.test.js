@@ -77,6 +77,24 @@ it.each([false,true])('offers registered search and page reading to the bound ap
  } finally {factory.dispose()}
 })
 
+it.each(['author','run'])('respects live lookup permission independently of the offline %s app',async mode=>{
+ const names=['app_factory','web_search','web_fetch','bash']
+ for(const [prompt,online] of [['制作一个离线应用，先查网上资料，再读取官网说明。',true],['请勿联网，只用本地资料修改应用。',false]]){
+  const factory=setup(undefined,names)
+  try {
+   const {session,exec}=await openTurn(factory,enter({prompt,context:{...enter().context,mode}}),()=>({}))
+   const scoped=await factory.handlers['agent/request-context']({agent:exec.agent,turn:1,step:2},
+     ()=>({messages:[session.events[0].data],tools:[...names.filter(n=>n!=='app_factory').map(name=>({name})),factory.tool]}))
+   expect(scoped.tools.map(t=>t.name)).toEqual(online?names.slice(0,3):names.slice(0,1))
+   const ops=scoped.tools[0].parameters.properties.op.enum
+   expect(ops).toContain('observe')
+   expect(ops.includes('repository')).toBe(online)
+   for(const name of ['web_search','web_fetch'])expect(!factory.handlers.guard({...exec,name})).toBe(online)
+   expect(!factory.handlers.guard({...exec,name:'app_factory',arguments:{op:'deploy'}})).toBe(online)
+  } finally {factory.dispose()}
+ }
+})
+
 it('streams the selected model’s app opening, restores the bound draft and asks for a finding only after a real receipt',async()=>{
  const factory=setup(), prompt='创建一个器材借用应用，先做登记再按到期日提醒。'
  const draft='<main>已有的内部草稿</main>', input=enter({prompt,context:{...enter().context,html:draft}})

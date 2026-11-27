@@ -141,6 +141,20 @@ it('uses offered web tools during a bound goal and revokes them when project bin
  } finally {t.dispose()}
 })
 
+it('applies the actual goal objective to web access on an automatic continuation',async()=>{
+ const t=scenario({names:['app_factory','get_goal','web_search','web_fetch']})
+ try{
+  t.goal.objective='制作离线应用，先查网上资料并核对原文。'
+  t.round(1)
+  expect((await t.request(2)).tools.map(s=>s.name)).toContain('web_search')
+  t.end(2)
+  t.goal.objective='请勿联网，仅参考本地草稿。'
+  t.round(2)
+  expect((await t.request(3)).tools.map(s=>s.name)).toEqual(['app_factory','get_goal'])
+  expect(t.guard({...t.exec,name:'web_fetch'})).toBeTruthy()
+ }finally{t.dispose()}
+})
+
 it('keeps a new unrelated goal in its normal workspace and refuses app operations for disarmed or delegated rounds', async()=>{
  const ordinary=scenario({unbound:true})
  try {

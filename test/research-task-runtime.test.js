@@ -1524,6 +1524,20 @@ describe('Research task Subagent adapter', () => {
     } }
   }
 
+  it('keeps automatic source prechecks within the actual parent search and reader grants',async()=>{
+    for(const names of [[],['web_search']]){
+      const fixture=containerAdapterFixture()
+      fixture.ctx.tools={schemas:()=>names.map(name=>({name}))}
+      fixture.ctx.web.search.mockResolvedValue({content:'北京今日天气',sources:[{title:'北京今日天气',url:'https://example.org/weather'}]})
+      const handle=await fixture.start('请获取北京今日天气并制作当前天气卡。')
+      try{
+        expect(fixture.ctx.web.search.mock.calls.length>0).toBe(names.includes('web_search'))
+        expect(fixture.ctx.web.fetch).not.toHaveBeenCalled()
+        expect(fixture.ctx.subagents.start.mock.calls[0][1].toolFilter.allow).toEqual(names)
+      }finally{await handle.dispose()}
+    }
+  })
+
   it('routes an authenticated workbench child to mounted sources without an unrelated host search',async()=>{
     const fixture=containerAdapterFixture()
     fixture.ctx.tools={schemas:()=>[

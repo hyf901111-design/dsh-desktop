@@ -184,7 +184,7 @@ describe('research children inherit authorized EWork tools', () => {
 
   it('preserves the explicit offline container boundary', async () => {
     const f = await fixture(), child = await f.start('container', false, '不联网，使用以下数据：1、2、3 制作表格')
-    expect(f.ctx.tools.schemas(child).map(tool => tool.name)).toEqual([])
+    expect(f.ctx.tools.schemas(child).map(tool => tool.name).sort()).toEqual(['component_presentation_schema','submit_component_data'])
     expect((await f.invoke(child, f.names.visible)).isError).toBe(true)
     expect(f.requests).toHaveLength(0)
   })

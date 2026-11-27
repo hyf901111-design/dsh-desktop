@@ -3,6 +3,7 @@ import {defineTool} from '@deepseek-ai/dsh-tools'
 import {createHash} from 'node:crypto'
 import {createOpenAIImageProvider,fitGeneratedImage,ImageGenerationError,validateGeneratedImage} from './image-generation-provider.js'
 import {clientModeTurn} from './client-mode-profile.js'
+import {requestsWebLookup} from './client-web-scope.js'
 import {providerSize,requestedImageSize} from './image-output-size.js'
 import {readImageFactoryContext} from './image-factory-context.js'
 import {cutoutMaskPrompt,describeCutoutSubjects,prepareImageCutout} from './image-cutout.js'
@@ -61,6 +62,9 @@ export function registerImageRegionDispatch(ctx) {
   const turn = clientModeTurn(session)
   if (turn?.factory?.operation !== 'region' || !turn.factory.editBounds || session.header?.origin === 'subagent'
       || (session.header?.delegationDepth ?? 0) > 0) return next()
+  // A mixed instruction needs the model to consult the requested sources
+  // before editing. In Code Mode it must also use its actual SDK transport.
+  if (!turn.offline && requestsWebLookup(turn.text) || !request.tools?.some(tool => tool.name === TOOL) && request.tools?.some(tool => tool.name === 'run_code')) return next()
   const authority = human(session)
   if (authority?.id !== turn.messageId) return next()
   const user = request.messages?.findLast(message => message.role === 'user' && message.source?.kind === 'user')

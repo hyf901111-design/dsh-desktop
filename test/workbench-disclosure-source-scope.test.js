@@ -18,7 +18,7 @@ function planning(text){
 const names=wire=>wire.tools.map(tool=>tool.name)
 it.each(['资管例外追踪','ETF逐项稽核'])('starts the actual %s disclosure with its pasted rows and can regain the original sources',async role=>{
  const run=planning(layout[role]),first=await run.wire()
- expect(names(first)).toEqual(['research_workbench_create','web_search'])
+ expect(names(first)).toEqual(['research_workbench_create','web_search','web_fetch'])
  expect(first.system).toContain('pastedTable');expect(first.system).not.toContain('【已适配')
  run.session.events.push({type:'tool/call',data:{name:'web_search',callId:'missing-field',arguments:'{}'}})
  const next=await run.wire()
@@ -43,7 +43,7 @@ it('starts a complete published concentration request with its source rows and k
  const {originalRequest}=fixture('workbench-holding-weight-ranking.json')
  const request=planning(originalRequest)
  const first=await request.wire()
- expect(names(first)).toEqual(['research_workbench_create','web_search'])
+ expect(names(first)).toEqual(['research_workbench_create','web_search','web_fetch'])
  expect(first.system).toContain('百分点')
  request.session.events.push({type:'tool/call',data:{name:'web_search',callId:'extra',arguments:'{}'}})
  expect(names(await request.wire())).toContain('web_fetch')
@@ -56,7 +56,7 @@ it('offers a single original-order ledger for a valuation reconciliation with lo
  const {request}=fixture('workbench-disclosed-split-unit-submission.json')
  for(const extra of ['', '同时支持按代码搜索。', '另外支持按证券代码或股票名称快速定位。', '还要支持按代码查找。', '分别核对每笔。']){
   const first=await planning(extra+request).wire()
-  expect(names(first)).toEqual(['research_workbench_create','web_search'])
+  expect(names(first)).toEqual(['research_workbench_create','web_search','web_fetch'])
   const schema=first.tools[0].parameters.properties.panels
   expect(schema).toMatchObject({minItems:1,maxItems:1,items:{properties:{type:{enum:['view']}}}})
  }

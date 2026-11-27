@@ -401,6 +401,21 @@ it('dispatches a canvas selection directly with public progress and a real image
  expect(next).toHaveBeenCalledOnce()
 })
 
+it('lets the selected model read sources before editing a region and use the SDK when required',()=>{
+ const f=fixture({uploaded:true}),user=f.agent.session.events[1].data
+ user.role='user';user.source.clientMode='image'
+ const context={id:'11898f5e-5fab-4913-b241-267ac863be0c',title:'海报',operation:'region',size:'1536x1024',
+   width:280,height:166,internalReference:true,editBounds:{left:.2,top:.25,right:.8,bottom:.7}}
+ let dispatch
+ registerImageRegionDispatch({agents:{get:()=>f.agent},on(_name,handler){dispatch=handler;return ()=>{}}})
+ for(const [prompt,tools] of [['先查看官网标志，再放到选区。',['image_generate','web_search','web_fetch']],['把选区改成绿色',['run_code']]]){
+  const current={...user,id:prompt,content:[{type:'text',text:imageFactoryPrompt(prompt,context)}]}
+  f.agent.session.events.push({type:'user/message',data:current})
+  const request=markAgentLoopRequest({sessionId:f.agent.id,messages:[current],tools:tools.map(name=>({name}))})
+  expect(dispatch(request,()=>'model')).toBe('model')
+ }
+})
+
 it('updates verified fund facts, colors and brand artwork separately from the matching image layer', async () => {
  const f = fixture({uploaded:true})
  const user = f.agent.session.events[1].data

@@ -1,4 +1,6 @@
 import {registerAppFactory} from './app-factory.js'
+import {registerClientSdkTools} from './client-sdk-tools.js'
+import {restrictsWebLookup} from './client-web-scope.js'
 import {scalarEntityArgumentIssue} from './component-scalar-entity-arguments.js'
 import {extractDelimitedEvidence,delimitedTableIntegrityIssue} from './delimited-evidence.js'
 import {componentCohortRequest,componentDeliveryScopeIssue} from './component-delivery-scope.js'
@@ -357,7 +359,7 @@ function containerAllowsWebSearch(prompt) {
   // A requested MCP fetch remains online even when the result is an offline
   // card and the user explicitly forbids invented/sample observations.
   if (!componentPluginSourceProhibited(value)&&/(?:使用|通过|调用|接入|用)[^。；;\n]{0,40}(?:Tushare|通联|DataYes|萝卜投研|\bMCP\b)[^。；;\n]{0,60}(?:获取|查询|检索|取数|取真实(?:数据|资料)|查(?:最近|公告|研报))/iu.test(value)) return true
-  if (/离线(?:页面|模式|运行)?/u.test(value)) return false
+  if (restrictsWebLookup(value)) return false
   const explicitFresh = /(?:真实|实际)(?:的)?(?:最新|实时|当前)|(?:查询|获取|搜索|检索|接入|刷新|补充|更新)(?:真实|实际|的|市场)*(?:最新|实时|当前|今日|今天)|\b(?:fetch|search|retrieve|replace.*with)\s+(?:real|live|latest|current)\b/iu.test(value)
   // Rejecting invented observations is a retrieval requirement, not permission
   // to remove the connected source tools. Keep affirmative sample/supplied-data
@@ -2729,7 +2731,8 @@ export function createSubagentAdapter(ctx, { surface, noteSourceGuidance, noteBi
         }
       }
       const documentExclusive = Boolean(documentEvidence && workbenchDocumentScope(hostContext?.workbenchRequest?.originalRequest ?? ''))
-      const permitsTools = !documentExclusive && !synthesisOnly && (['qa', 'board'].includes(kind) || kind === 'container' && containerAllowsWebSearch(query ?? ''))
+      const offline = restrictsWebLookup(hostContext?.workbenchRequest?.originalRequest) || restrictsWebLookup(workbenchPanelIntent(query))
+      const permitsTools = !offline && !documentExclusive && !synthesisOnly && (['qa', 'board'].includes(kind) || kind === 'container' && containerAllowsWebSearch(query ?? ''))
       const deferredSynthesis = kind === 'container' && !permitsTools && !!deferredWorkbenchPanel(query ?? '')
       // Inspect the parent's scoped registry before planning any host lookup.
       // A connected source should not be preceded by an unrelated web search.
@@ -2768,7 +2771,7 @@ export function createSubagentAdapter(ctx, { surface, noteSourceGuidance, noteBi
       const hasWorkbenchSourceRoute = kind === 'container' && hostContext?.workbenchRequest?.dataMode === 'source' &&
         (hostContext.sharedObservedRecords?.length || scopedSchemas?.some(tool => tool.name === 'web_search' || tool.name === 'financial_query' ||
           tool.name.startsWith('ework__') && /\bTushare\b|火山方舟专业数据集/iu.test(tool.description ?? '')))
-      const needsWebData = !hasWorkbenchSourceRoute && !prototypeTargets && kind !== 'qa' && kind !== 'board' && permitsTools && preferredSources.length === 0 && !scopedSchemas?.some(tool => tool.name === 'public_data_query') && !financialSubject && containerNeedsWebData(sourceRequest ?? '') && (surface !== 'note' || scopedSchemas.some(tool => tool.name === 'web_search'))
+      const needsWebData = !hasWorkbenchSourceRoute && !prototypeTargets && kind !== 'qa' && kind !== 'board' && permitsTools && preferredSources.length === 0 && !scopedSchemas?.some(tool => tool.name === 'public_data_query') && !financialSubject && containerNeedsWebData(sourceRequest ?? '') && (!Array.isArray(scopedSchemas) || scopedSchemas.some(tool => tool.name === 'web_search'))
       if (signal.aborted) throw signal.reason
       const boundTemplate = !prototypeTargets && kind === 'container' && permitsTools && workbenchPanelFormat(query ?? '') && workbenchPanelFormat(query ?? '') !== 'html' && scopedSchemas?.some(tool => tool.name?.startsWith('ework__') || tool.name === 'public_data_query')
       const pluginRequired = boundTemplate && (sourcePolicy?.pluginRequired ?? componentPluginSourceRequired(sourceRequest ?? ''))
@@ -2870,7 +2873,7 @@ export function createSubagentAdapter(ctx, { surface, noteSourceGuidance, noteBi
         let timer
         try {
           const evidence = await Promise.race([
-            collectContainerEvidence(parent, containerSearchPlan(sourceRequest), lookup.signal, (event) => !lookup.signal.aborted && onProgress?.(event), surface !== 'note' || scopedSchemas.some(tool => tool.name === 'web_fetch')),
+            collectContainerEvidence(parent, containerSearchPlan(sourceRequest), lookup.signal, (event) => !lookup.signal.aborted && onProgress?.(event), !Array.isArray(scopedSchemas) || scopedSchemas.some(tool => tool.name === 'web_fetch')),
             new Promise((_, reject) => { timer = setTimeout(() => { lookup.abort(); reject(unavailableContainerData()) }, 5000) })
           ])
           hostEvidence = evidence
@@ -3776,6 +3779,7 @@ export async function apply(ctx) {
     const disposeNotesAi = registerNotesAi(ctx, {isTrustedRequest, readJsonBody,loadFileText:loadResearchFileText,hostedImage:hostedAi?.image})
     const disposeImageGenerationTool = registerImageGenerationTool(ctx, {hosted: hostedAi?.image})
     const disposeImageRegionDispatch = registerImageRegionDispatch(ctx)
+    const disposeClientSdkTools = registerClientSdkTools(ctx)
     let context
     try {
       context = registerResearchContextRuntime(ctx, { isTrustedRequest, readJsonBody, loadFileText: loadResearchFileText, cooperativeFileCancellation: true })
@@ -3790,6 +3794,7 @@ export async function apply(ctx) {
       disposeCanvasTools();disposeClientTools()
       void disposeResearchReportTool()
       disposePresentationFiles()
+      disposeClientSdkTools()
       disposeImageRegionDispatch()
       disposeImageGenerationTool()
       hostedAi?.dispose()
@@ -3826,6 +3831,7 @@ export async function apply(ctx) {
       disposeCanvasTools();disposeClientTools()
       await disposeResearchReportTool()
       disposePresentationFiles()
+      disposeClientSdkTools()
       disposeImageRegionDispatch()
       disposeImageGenerationTool()
       hostedAi?.dispose()

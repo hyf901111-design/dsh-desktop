@@ -202,6 +202,17 @@ describe('用户原型是首次规划的有限只读证据',()=>{
   for(let page=0;page<8;page++)expect(h.guard('read',{file_path:path,offset:1+page*2000},'page-'+page)).toBeUndefined()
   expect(h.guard('read',{file_path:path,offset:16001},'overflow')).toBeTruthy();h.dispose()
  })
+ it('accepts a supplied URL read through the current SDK transport before planning',async()=>{
+  const s=session('参考 '+url+' 创建工作台，禁止额外联网。'),h=harness(s)
+  try{
+   await h.context()
+   const data={rootCallId:'code-owner',parentCallId:'code-owner',subCallId:'code-owner:code:1',name:'web_fetch',arguments:{url},isError:false,content:[{type:'text',text:'已读取原文'}]}
+   s.events.push({type:'tool/code-dispatch',data})
+   expect(h.guard('research_workbench_create',{})).toBeTruthy()
+   s.events.push({type:'tool/call',data:{callId:'code-owner',name:'run_code',arguments:'{}'}},{type:'tool/code-dispatch',data})
+   expect(h.guard('research_workbench_create',{})).toBeUndefined()
+  }finally{h.dispose()}
+ })
  it('requires every supplied reference, retains narrow URLs offline, and releases for accept/new human/cancel',async()=>{
   const s=session('参考 '+url+' 和 "'+path+'" 创建工作台，禁止额外联网。'),h=harness(s),wire=await h.context()
   expect(wire.tools.find(tool=>tool.name==='web_fetch').parameters.properties.url.enum).toEqual([url])
