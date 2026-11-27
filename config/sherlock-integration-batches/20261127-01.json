@@ -9,77 +9,45 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "对齐对话并在应用创建中保留输入框提问",
+        "featureName": "调整应用修改中的圆球描边和源码滚动预览",
         "branch": "codex/feat/app-factory-run-feedback-20261127",
-        "baseCommit": "de4850a4413290b502a03798f1a9b5b41641a0c7",
-        "tipCommit": "0c09b8f748dcc415bd22e8855fd398acf87511ac",
+        "baseCommit": "0c09b8f748dcc415bd22e8855fd398acf87511ac",
+        "tipCommit": "09b348331bd2bc94c55e40736728ce3f6505d749",
         "commits": [
           {
-            "commit": "0c09b8f748dcc415bd22e8855fd398acf87511ac",
+            "commit": "2523f5e8619a3c47f4ee478c343cea56b0372955",
             "parents": [
-              "de4850a4413290b502a03798f1a9b5b41641a0c7"
+              "0c09b8f748dcc415bd22e8855fd398acf87511ac"
             ],
-            "subject": "保留应用创建会话的原生提问工具"
+            "subject": "减淡应用生成蒙版的圆球描边"
+          },
+          {
+            "commit": "09b348331bd2bc94c55e40736728ce3f6505d749",
+            "parents": [
+              "2523f5e8619a3c47f4ee478c343cea56b0372955"
+            ],
+            "subject": "应用修改蒙版实时滚动预览源码"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/client-mode-profile.js"
+            "path": "src/preload/app-factory/generation-strands.ts"
           },
           {
             "status": "M",
-            "path": "test/app-factory-agent.test.js"
-          }
-        ],
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--maxWorkers=2",
-              "test/app-factory-agent.test.js",
-              "test/client-mode-profile.test.js",
-              "test/question-countdown.test.js",
-              "test/question-countdown-interaction.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "复现通用工具路由误判真实应用创建需求，并验证原生及代码模式中的提问工具与真实答案接续，110 项通过。",
-            "verifiedCommit": "0c09b8f748dcc415bd22e8855fd398acf87511ac",
-            "completedAt": "2026-11-27T11:38:39.936Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "uiVerification": {
-          "outcome": "not-applicable",
-          "summary": "后续改动仅在运行时工具路由，签名包实测在构建后进行。"
-        },
-        "acceptanceCriteria": [
-          "生成图片操作图标、用时、正文和图片使用同一左边界。",
-          "从创建页发送消息保留创建页，实际写入开始时显示进度并在保存后打开预览，手动原型入口可用。",
-          "应用对话首步可使用原生提问工具。需要用户决定时输入区显示选项并等候真实提交，任务依据原始请求、正文和真实工具回执接续。"
-        ],
-        "risks": [
-          "路由修正需要重新构建签名客户端并用真实模型复验。"
-        ],
-        "generatedAt": "2026-11-27T11:38:39.936Z"
-      },
-      "merged": {
-        "mergeCommit": "4037252fd5e0d8108363ea40f12f1ff94dc6ede0",
-        "verificationCommit": "4037252fd5e0d8108363ea40f12f1ff94dc6ede0",
-        "checks": [
-          {
-            "argv": [
-              "node",
-              "scripts/patch-web-frontend-loading.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/patch-web-frontend-loading.mjs",
-            "verifiedCommit": "4037252fd5e0d8108363ea40f12f1ff94dc6ede0",
-            "completedAt": "2026-11-27T11:39:43.765Z",
-            "timeoutMs": 180000
+            "path": "src/preload/app-factory/generation.css"
           },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/generation.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-generation-browser.test.ts"
+          }
+        ],
+        "checks": [
           {
             "argv": [
               "npm",
@@ -87,9 +55,9 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "4037252fd5e0d8108363ea40f12f1ff94dc6ede0",
-            "completedAt": "2026-11-27T11:39:43.765Z",
+            "summary": "通过 TypeScript 类型检查。",
+            "verifiedCommit": "09b348331bd2bc94c55e40736728ce3f6505d749",
+            "completedAt": "2026-11-27T12:18:40.000Z",
             "timeoutMs": 180000
           },
           {
@@ -100,34 +68,29 @@
               "npm",
               "test",
               "--",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-goal-scope.test.js",
-              "test/app-factory-goal-loop.test.js",
-              "test/app-factory-generation-stream.test.js",
-              "test/app-factory-generation-browser.test.ts",
-              "test/browser-page-reader.test.ts",
-              "test/conversation-response-history.test.js",
-              "test/conversation-response-history-browser.test.js",
-              "test/conversation-live-activity.test.js",
-              "test/hosted-quota-notice.test.js",
-              "test/browser-sidebar-entry.test.ts",
-              "test/app-factory-project-directory-browser.test.ts",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/app-factory-editor-menus-browser.test.ts",
-              "test/resident-conversations.test.js",
-              "test/app-factory-conversations.test.ts",
-              "test/app-factory-preview-mark-storage.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-origin-back-browser.test.ts"
+              "--maxWorkers=2",
+              "test/app-factory-generation-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell npm test -- test/app-factory-agent.test.js test/app-factory-goal-scope.test.js test/app-factory-goal-loop.test.js test/app-factory-generation-stream.test.js test/app-factory-generation-browser.test.ts test/browser-page-reader.test.ts test/conversation-response-history.test.js test/conversation-response-history-browser.test.js test/conversation-live-activity.test.js test/hosted-quota-notice.test.js test/browser-sidebar-entry.test.ts test/app-factory-project-directory-browser.test.ts test/app-factory-workspace-browser.test.ts test/app-factory-editor-menus-browser.test.ts test/resident-conversations.test.js test/app-factory-conversations.test.ts test/app-factory-preview-mark-storage.test.ts test/navigation-shortcuts.test.ts test/workspace-origin-back-browser.test.ts",
-            "verifiedCommit": "4037252fd5e0d8108363ea40f12f1ff94dc6ede0",
-            "completedAt": "2026-11-27T11:39:43.765Z",
-            "timeoutMs": 240000
+            "summary": "应用工厂真实进度通路的 9 项聚焦测试通过。",
+            "verifiedCommit": "09b348331bd2bc94c55e40736728ce3f6505d749",
+            "completedAt": "2026-11-27T12:18:40.000Z",
+            "timeoutMs": 180000
           }
         ],
-        "recordedAt": "2026-11-27T11:39:43.765Z"
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "浏览器渲染确认源码随块到达滚动至最新片段、两端渐隐。按原样式分别渲染浅色和深色圆球，确认环形描边已减弱。"
+        },
+        "acceptanceCriteria": [
+          "在已经打开的应用中触发真实修改，观察中央蒙版的动态圆球和单行代码预览。",
+          "写入时跟随源码，左右两端渐隐。工具返回后维持最后一段真实源码。",
+          "浅色灰边和深色亮边减弱，圆球动画正常。"
+        ],
+        "risks": [
+          "签名客户端的真实模型修改场景待构建后验证。"
+        ],
+        "generatedAt": "2026-11-27T12:33:28.638Z"
       }
     }
   ],
