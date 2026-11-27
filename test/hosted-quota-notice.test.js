@@ -72,6 +72,7 @@ it('shows turn interruptions in normal reply prose without leaking runtime excep
       ['SERVER', /模型服务暂时出错/],
       ['HOSTED_AI_DUPLICATE', /已经受理/],
       ['TIMEOUT', /响应超时/],
+      ['HOSTED_AI_UPSTREAM_TIMEOUT', /未及时开始输出.*可以继续任务/],
       ['APP_FACTORY_WORKSPACE_DISCONNECTED', /已保存的修改仍在原项目中/],
       ['TRANSPORT', /模型连接中断了/],
       ['AI_QUOTA_FIVE_HOUR', /输入框上方查看/],

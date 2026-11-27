@@ -42,6 +42,28 @@ it('carries only public text across adjacent continuations of the same goal',()=
   expect(previousFactoryGoalReply([priorActivation,shown,current],current,changes)).toBeUndefined()
 })
 
+it('bounds historical source snapshots without changing the transcript or the current turn',()=>{
+  const human = id => ({id,role:'user',source:{kind:'user'},content:[{type:'text',text:id}]})
+  const exchange = (id, name='app_factory', op='read_source', isError=false) => {
+    const call = {role:'assistant',content:[{type:'tool-call',id,name,arguments:JSON.stringify({op})}]}
+    const tool = {role:'user',source:{kind:'tool',callId:id},content:[{type:'tool-result',toolCallId:id,isError,content:[{type:'text',
+      text:JSON.stringify({source:'文'.repeat(20_000),offset:0,total:20_000})}]}]}
+    return [call,tool]
+  }
+  const current = human('继续当前项目')
+  const newest = exchange('newest')
+  const prior = [human('已有任务'), ...exchange('first'), ...exchange('external','external'),
+    ...exchange('failed','app_factory','read_source',true), ...newest]
+  const active = [current, ...exchange('current')]
+  const projected = factoryConversationHistory([...prior,...active],current)
+  expect(projected).toHaveLength(prior.length+active.length)
+  expect(projected[1]).toBe(prior[1])
+  expect(JSON.parse(projected[2].content[0].content[0].text)).toEqual(
+    {offset:0,total:20_000,note:expect.stringContaining('read_source')})
+  expect(JSON.parse(prior[2].content[0].content[0].text).source).toHaveLength(20_000)
+  expect(projected.slice(3)).toEqual([...prior.slice(3),...active])
+})
+
 function scenario({unbound=false,names=['app_factory','get_goal','update_goal','create_goal','bash']}={}) {
   const hooks={}, routes={}
   const session={id:'session-'+randomUUID(),header:{},events:[]}, agent={session}

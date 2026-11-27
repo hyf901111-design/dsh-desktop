@@ -377,12 +377,16 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
         body: input.wireForUnits ? input.wireForUnits(heldUnits) : input.wire
       })
       if (!response.ok) {
-        diagnostic('HOSTED_AI_UPSTREAM', { upstreamStatus: response.status })
+        const upstreamTimedOut = !image && !speech && response.status === 524
+        diagnostic(upstreamTimedOut ? 'HOSTED_AI_UPSTREAM_TIMEOUT' : 'HOSTED_AI_UPSTREAM', { upstreamStatus: response.status })
         const contextExceeded = !image && !speech && [400, 422].includes(response.status) && await isChatContextRejection(response)
         if (!response.body?.locked) await response.body?.cancel()
         // On a definitive validation/auth/rate-limit rejection no generation occurred.
         if ([400, 401, 403, 404, 422, 429].includes(response.status)) await settle(0)
         if (contextExceeded) return requestFailure('CONTEXT_WINDOW_EXCEEDED', 400, '当前对话已达到模型的上下文上限。')
+        if (upstreamTimedOut) {
+          return requestFailure('HOSTED_AI_UPSTREAM_TIMEOUT', 504, '方舟模型未在上游时限内开始响应。')
+        }
         return requestFailure('HOSTED_AI_UPSTREAM', response.status === 429 ? 429 : 502, '方舟暂时未能完成请求。')
       }
       if (speech) {

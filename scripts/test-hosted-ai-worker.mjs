@@ -99,6 +99,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [{
       ])
     }
     if (input.messages[0].content === 'context-rejected') return Response.json({error:{code:'context_length_exceeded',message:key}},{status:400})
+    if (input.messages[0].content === 'upstream-timeout') return new Response(key, {status:524})
     if (input.messages[0].content === 'redirect') return Response.redirect('https://untrusted.invalid/collect')
     if (input.messages[0].content === 'reject') return Response.json({ error: key }, { status: 400 })
     const frames = [
@@ -429,6 +430,15 @@ try {
   assert.equal(contextFault.error.code, 'CONTEXT_WINDOW_EXCEEDED')
   assert.ok(!JSON.stringify(contextFault).includes(key))
   assert.equal((await db.prepare('SELECT billed_units FROM ai_quota_requests WHERE request_id=?').bind('actual-context-rejection').first()).billed_units, 0)
+  const beforeTimeout = chatWires.length
+  const timeout = await send('chat/completions', token, {...chat('upstream-timeout'),max_tokens:64}, 'upstream-timeout')
+  assert.equal(timeout.status,504)
+  assert.equal(timeout.headers.get('x-ework-request-id'),'upstream-timeout')
+  const timeoutFault = await timeout.json()
+  assert.equal(timeoutFault.error.code,'HOSTED_AI_UPSTREAM_TIMEOUT')
+  assert.ok(!JSON.stringify(timeoutFault).includes(key))
+  assert.equal(chatWires.length,beforeTimeout+1)
+  assert.equal((await db.prepare('SELECT billed_units FROM ai_quota_requests WHERE request_id=?').bind('upstream-timeout').first()).billed_units,null)
   const longConversation = await send('chat/completions', token, {
     ...chat(), model:'doubao-seed-2.0-mini', messages:[
       {role:'user',content:'start'}, {role:'assistant',content:'a'.repeat(440000)}, {role:'user', content:'继续'}]

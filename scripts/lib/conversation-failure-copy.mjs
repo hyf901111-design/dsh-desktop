@@ -29,6 +29,9 @@ function TurnErrorItem({ node }) {
     case 'TIMEOUT':
       message = copy('等待模型响应超时，任务在这里中断了。', 'The task was interrupted while waiting for the model to respond.')
       break
+    case 'HOSTED_AI_UPSTREAM_TIMEOUT':
+      message = copy('模型服务未及时开始输出。已有结果仍在，可以继续任务。', 'The model service took too long to start responding. Existing results are still available, and you can continue the task.')
+      break
     case 'APP_FACTORY_WORKSPACE_DISCONNECTED':
       message = copy('与应用工作区的连接中断。已保存的修改仍在原项目中，打开原应用即可继续。', 'The app workspace disconnected. Saved changes are still in the project. Open the app to continue.')
       break
@@ -116,9 +119,9 @@ function ConversationTaskDock(props) {
 }
 
 export function patchConversationFailureCopy(source) {
-  const marker = '/* odyssey-conversation-failure-copy:v4 */'
+  const marker = '/* odyssey-conversation-failure-copy:v5 */'
   if (source.includes(marker)) return source
-  const installed = ['/* odyssey-conversation-failure-copy:v3 */', '/* odyssey-conversation-failure-copy:v2 */']
+  const installed = ['/* odyssey-conversation-failure-copy:v4 */', '/* odyssey-conversation-failure-copy:v3 */', '/* odyssey-conversation-failure-copy:v2 */']
     .find(version => source.includes(version))
   const previous = source.indexOf(installed ?? '/* odyssey-conversation-failure-copy:v1 */')
   const start = previous >= 0 ? previous : source.indexOf('function TurnErrorItem({ node, t }) {')

@@ -71,6 +71,8 @@ class HostedPiAiAdapter extends PiAiAdapter {
         visibleFailure = { ...failure, code: 'AI_QUOTA_' + quotaWindow, message: `${label}剩余额度不足以开始本次模型调用。` }
       } else if (/\bCONTEXT_WINDOW_EXCEEDED\b/.test(failure.message)) {
         visibleFailure = { ...failure, code: 'CONTEXT_WINDOW_EXCEEDED', message: '当前对话已达到模型的上下文上限。' }
+      } else if (/\bHOSTED_AI_UPSTREAM_TIMEOUT\b/.test(failure.message)) {
+        visibleFailure = { ...failure, code: 'HOSTED_AI_UPSTREAM_TIMEOUT', message: '模型未在上游时限内开始响应。' }
       } else if (/\bHOSTED_AI_DUPLICATE\b/.test(failure.message)) {
         visibleFailure = { ...failure, code: 'HOSTED_AI_DUPLICATE', message: '云端已受理本次请求，连接中断后未能取回结果。' }
       } else if (failure.message.includes('HOSTED_AI_PAYLOAD_TOO_LARGE') || failure.message.includes('本次消息和图片过大') ||
