@@ -94,6 +94,52 @@ it('persists multiple confirmed conversations, enforces ownership, and drops lat
   expect(await list(first, [another], 'other-account')).toEqual([another])
 })
 
+it('keeps the draft and published selections independent through a restart',async()=>{
+ const project=projectId(), original=sessionId(), linked=sessionId(), secondEditor=sessionId()
+ const visibleIds=[original,linked,secondEditor]
+ const read=(scope: 'draft'|'published')=>store.request('conversations',owner,project,{visibleIds,scope})
+ const select=(sessionId:string,scope:'draft'|'published')=>store.request('bindConversation',owner,project,{sessionId,scope})
+ save(project,10)
+ select(original,'draft')
+ expect(await read('published')).toEqual([original])
+ select(linked,'published')
+ select(secondEditor,'draft')
+ select(linked,'published')
+ store.close();store=new FactoryProjectStore(root)
+ expect(await read('draft')).toEqual([secondEditor,original])
+ expect(await read('published')).toEqual([linked,secondEditor,original])
+ select(original,'published')
+ expect(await read('draft')).toEqual([secondEditor,original])
+ expect(await read('published')).toEqual([original,linked,secondEditor])
+})
+
+it('recovers the original development binding from a mixed legacy project after a published association',async()=>{
+ const project=projectId(), original=sessionId(), linked=sessionId()
+ const unpublished=projectId(), firstDraft=sessionId(), secondDraft=sessionId()
+ save(project,10)
+ save(unpublished,20)
+ store.request('save',owner,project,{
+   expected:1,project:{...(store.request('load',owner,project) as object),html:'<html>已发布</html>',updatedAt:200},
+   snapshot:{versionId:randomUUID(),createdAt:200,label:'发布 · 同名应用',publish:true}
+ })
+ store.close()
+ const legacy=new DatabaseSync(join(root,'projects.sqlite'))
+ try{
+   legacy.exec('DROP TABLE project_conversations; CREATE TABLE project_conversations(sessionId TEXT PRIMARY KEY,owner TEXT NOT NULL,id TEXT NOT NULL,activeAt INTEGER NOT NULL,confirmed INTEGER NOT NULL)')
+   const add=legacy.prepare('INSERT INTO project_conversations VALUES(?,?,?,?,1)')
+   add.run(original,owner,project,300)
+   add.run(linked,owner,project,400)
+   add.run(firstDraft,owner,unpublished,100)
+   add.run(secondDraft,owner,unpublished,400)
+ }finally{legacy.close();store=new FactoryProjectStore(root)}
+ const visibleIds=[linked,original]
+ expect(await store.request('conversations',owner,project,{visibleIds,scope:'draft'})).toEqual([original])
+ expect(await store.request('conversations',owner,project,{visibleIds,scope:'published'})).toEqual([linked,original])
+ store.close();store=new FactoryProjectStore(root)
+ expect(await list(project,visibleIds)).toEqual([original])
+ expect(await list(unpublished,[firstDraft,secondDraft])).toEqual([secondDraft,firstDraft])
+})
+
 it('recovers exact authored content and completed edits from active private sessions, and reuses indexed logs after restart', async () => {
   const app = projectId(), other = projectId(), doc = '<html>初版</html>', edited = '<html>第二版</html>'
   save(app, 101, doc); save(other, 101, '<html>不同内容</html>'); save(app, 205, edited)

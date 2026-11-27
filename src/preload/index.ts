@@ -67,7 +67,7 @@ import { mountHomeFlow } from './home-flow'
 import { getFactoryProfile, getFactoryApp, setFactoryCatalogStorage, setFactoryProfile } from './app-factory/catalog'
 import { mountHomeAppShortcuts } from './home-app-shortcuts'
 import { mountNavigationShortcuts } from './navigation-shortcuts'
-import { defaultNavigationShortcuts, isFactoryAppId, type NavigationRegion, type NavigationShortcut } from '../shared/navigation-shortcuts'
+import { defaultNavigationShortcuts, isFactoryAppId, type FactoryAppDestination, type NavigationRegion, type NavigationShortcut } from '../shared/navigation-shortcuts'
 import { mountImageGenerationFlow } from './image-generation-flow'
 import { imageFactoryOpenEvent, mountImageFactory } from './image-factory/view'
 import { mountHomeThemes, getHomeThemeController } from './home-themes'
@@ -582,7 +582,7 @@ function initializeUi(): void {
     void openSessionWorkspaceView(detail.sessionId, detail.view).catch(() => {})
   }
   document.addEventListener(sessionWorkspaceViewEvent, onSessionWorkspaceView)
-  const openNavigationApp = async (app: NavigationShortcut | 'app-factory', signal: AbortSignal, region?: NavigationRegion, sessionId?: string) => {
+  const openNavigationApp = async (app: NavigationShortcut | FactoryAppDestination, signal: AbortSignal, region?: NavigationRegion, sessionId?: string) => {
     const request = ++workspaceViewRequest
     if (region !== 'top') {
       document.documentElement.removeAttribute(workspaceModeNavigationAttribute)
@@ -592,14 +592,14 @@ function initializeUi(): void {
     const origin = workspaceSurfaceHost.current()
     const surface = origin?.surface
     const targetSurface = app === 'plugin' ? 'integrations' : app
-    if (app === 'app-factory' || isFactoryAppId(app)) {
+    if (app === 'app-factory' || app === 'manage-apps' || isFactoryAppId(app)) {
       await flushBeforeCreate()
       if (signal.aborted || request !== workspaceViewRequest || workspaceSurfaceHost.current() !== origin ||
           (sessionId && findWorkspaceSession(document)?.dataset.eworkNotesSession !== sessionId)) return
       if (isFactoryAppId(app) && !getFactoryApp(app)) throw new Error('找不到已发布应用')
       if (sessionId) document.body.dataset.sessionWorkspaceSwitch = sessionId
       window.dispatchEvent(new CustomEvent('odyssey:open-app-factory', {
-        detail: { appId: app === 'app-factory' ? undefined : app, create: app === 'app-factory' }
+        detail: { appId: isFactoryAppId(app) ? app : undefined, create: app === 'app-factory', manage: app === 'manage-apps' }
       }))
       return
     }

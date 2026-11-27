@@ -54,10 +54,18 @@ it.each([true,false])('keeps Create app at the bottom of More and opens a fresh 
   const menu=w.document.querySelector('[data-sidebar-more]')!
   const create=menu.querySelector<TestButton>('button[data-st-create-app]')!
   expect(menu.lastElementChild).toBe(create)
+  const manage=menu.querySelector<TestButton>('button[data-st-manage-apps]')!
+  expect(manage.textContent).toBe('管理我的应用')
+  expect(manage.nextElementSibling).toBe(create)
+  expect(manage.previousElementSibling?.className).toBe('st-more-apps')
   expect(create.textContent).toBe('创建新应用')
   expect(create.querySelector('i')!.style.getPropertyValue('--icon')).toContain(factoryPlusIcon)
   create.click()
   expect(actions.openFactoryApp).toHaveBeenCalledExactlyOnceWith('app-factory')
+  expect(more.getAttribute('aria-expanded')).toBe('false')
+  more.click()
+  w.document.querySelector<TestButton>('[data-st-manage-apps]')!.click()
+  expect(actions.openFactoryApp!.mock.calls).toEqual([['app-factory'],['manage-apps']])
   expect(more.getAttribute('aria-expanded')).toBe('false')
  } finally { await w.happyDOM.abort();vi.unstubAllGlobals() }
 })

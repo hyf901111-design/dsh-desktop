@@ -45,6 +45,12 @@ it('creates a draft from chat, publishes an immutable version before the home pl
         ? {mode:'app-factory',owner:list.current,workspaceId:group.workspaceId} : undefined);
       document.addEventListener('sherlock:workspace-surface-change',sync);
       window.factoryNativeList=()=>structuredClone(list);
+      window.addExistingConversation=title=>{
+        const id='session-'+crypto.randomUUID();
+        list.ids.push(id);list.byId[id]={id,title,blank:false};group.sessionIds.push(id);
+        localStorage.setItem('native-catalog',JSON.stringify(list.byId));
+        return id;
+      };
       mountHomeAppShortcuts(document, app=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{
         detail:{appId:app==='app-factory'?undefined:app,create:app==='app-factory'}})));
       document.querySelector('[data-sidebar-home]').onclick=()=>host.close('app-factory');
@@ -94,7 +100,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
         }
         if(input.op!=='open')throw Error('unexpected request')
         const messages=[{ready:true,key:'fixture'},{requestId:crypto.randomUUID(),args:{op:'save',html:artifact,title:'专注计时器'}},
-          {requestId:'inspection',args:{op:'observe',surface:'test'}},{requestId:'validation',args:{op:'click',ref:'c2',surface:'test'}}]
+          {requestId:'inspection',args:{op:'observe',surface:'test'}},{requestId:'validation',args:{op:'click',ref:'c2',surface:'test'}},{end:true}]
         return new Response(messages.map(o=>JSON.stringify(o)).join('\n')+'\n',{headers:{'x-app-turn':crypto.randomUUID()}})
       }
       await (window as any).factory.prepare(document.body.dataset.appFactoryChatSession,'生成一个计时器')
@@ -135,10 +141,18 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     await page.getByRole('button',{name:'首页',exact:true}).click()
     await app.click()
     await page.frameLocator('iframe').getByRole('button',{name:'运行中'}).waitFor()
+    const linked=await page.evaluate(()=>(window as any).addExistingConversation('应用运行协作'))
+    const currentConversation=()=>page.locator('body').getAttribute('data-app-factory-chat-session')
+    await page.getByRole('button',{name:'项目对话，测试专注钟'}).click()
+    const conversations=page.getByRole('menu',{name:'项目对话'})
+    await conversations.getByRole('menuitem',{name:'关联已有对话'}).click()
+    await conversations.getByRole('menuitemradio',{name:/应用运行协作/}).click()
+    await expect.poll(currentConversation).toBe(linked)
     await page.getByRole('button',{name:'首页',exact:true}).click()
     await plus.click()
     await page.getByRole('button',{name:'最近项目'}).click()
     await page.getByRole('button',{name:/测试专注钟/}).click()
+    await expect.poll(currentConversation).toBe(first.current)
     await page.getByRole('button',{name:'版本管理'}).click()
     await page.getByRole('menuitem',{name:/发布 · 测试专注钟/}).waitFor()
     await page.getByRole('menuitem',{name:/对话修改 · 专注计时器/}).click()
@@ -150,6 +164,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     await page.getByRole('button',{name:'首页',exact:true}).click()
     expect(await app.getAttribute('aria-label')).toBe('测试专注钟')
     await app.click()
+    await expect.poll(currentConversation).toBe(linked)
     const head=page.locator('.od-app-factory > header')
     const manage=head.getByRole('button',{name:'应用管理',exact:true})
     const details=page.getByRole('dialog',{name:'应用管理',exact:true})
@@ -189,10 +204,12 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     expect(await app.getAttribute('aria-label')).toBe('团队专注钟')
     await app.click()
     await page.frameLocator('iframe').getByRole('button',{name:'运行中'}).waitFor()
+    await expect.poll(currentConversation).toBe(linked)
     await page.getByRole('button',{name:'首页',exact:true}).click()
     await plus.click()
     await page.getByRole('button',{name:'最近项目'}).click()
     await page.getByRole('region',{name:'最近项目'}).getByRole('button',{name:/团队专注钟/}).click()
+    await expect.poll(currentConversation).toBe(first.current)
     await head.getByRole('button',{name:'版本管理'}).click()
     await page.getByRole('menuitem',{name:'删除项目',exact:true}).click()
     await page.getByRole('button',{name:'取消',exact:true}).click()

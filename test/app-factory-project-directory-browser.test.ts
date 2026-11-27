@@ -14,11 +14,18 @@ it('opens the central project directory and edits, manages and confirms deletion
     stdin: {resolveDir:process.cwd(),contents:`
       import {mountAppFactory} from './src/preload/app-factory/workspace'
       import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host'
+      import {ScheduledTaskView} from './src/preload/scheduled/view'
+      import {mountNavigationShortcuts} from './src/preload/navigation-shortcuts'
       import {getFactoryAppListing,setFactoryProfile,writeFactoryApp} from './src/preload/app-factory/catalog'
       setFactoryProfile('directory-fixture')
       window.installListing=writeFactoryApp
       window.listing=getFactoryAppListing
-      mountAppFactory(document,new WorkspaceSurfaceHost(document),()=> '')
+      const host=new WorkspaceSurfaceHost(document)
+      mountAppFactory(document,host,()=> '')
+      const shortcuts=mountNavigationShortcuts(document,{read:()=>({side:[]}),save:()=>true,open:action=>{
+        window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{manage:action==='manage-apps',create:action==='app-factory'}}))
+      }})
+      new ScheduledTaskView(document,{},host,undefined,{newNote:async()=>{},openFactoryApp:shortcuts.openSidebar}).mount()
       window.dispatchEvent(new CustomEvent('odyssey:open-app-factory'))
     `},bundle:true,write:false,format:'iife',loader:{'.css':'text','.svg':'dataurl'},
     plugins:[{name:'project-store',setup(context) {
@@ -55,7 +62,10 @@ it('opens the central project directory and edits, manages and confirms deletion
       return store.request(method,account,id,value,pointer)
     })
     await page.route('https://factory.test/',(route:any)=>route.fulfill({contentType:'text/html; charset=utf-8',
-      body:'<title>EWork Odyssey</title><style>body{margin:0}main{position:fixed;inset:14px 270px 20px 90px}</style><main class="pI_x6G_centerCol"><section class="wSkVaW_root"></section></main>'}))
+      body:'<title>EWork Odyssey</title><style>body{margin:0}main{position:fixed;inset:14px 270px 20px 90px}</style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div class="hHd-Xa_newSessionGroup"></div></aside><main class="pI_x6G_centerCol"><section class="wSkVaW_root"></section></main>'}))
+    await page.route('https://factory.test/odyssey-home-plugin-28.svg',(route:any)=>route.fulfill({
+      contentType:'image/svg+xml',body:decodeURIComponent(icon.split(',')[1]!)
+    }))
     await page.goto('https://factory.test/')
     await page.addScriptTag({content:source.outputFiles[0]!.text})
     await page.evaluate((app:unknown)=>(window as any).installListing(app),released)
@@ -155,6 +165,18 @@ it('opens the central project directory and edits, manages and confirms deletion
     await page.getByRole('menuitem',{name:'查看全部项目'}).click()
     await recent.getByRole('heading',{name:'最近项目'}).waitFor()
     await page.getByRole('button',{name:'返回编辑器'}).click()
+    await switcher.waitFor()
+    await page.getByRole('button',{name:'更多',exact:true}).click()
+    const sidebarMenu=page.locator('[data-sidebar-more]')
+    await sidebarMenu.getByRole('menuitem',{name:'管理我的应用',exact:true}).click()
+    const manager=page.getByRole('region',{name:'管理我的应用',exact:true})
+    await manager.getByRole('heading',{name:'最近项目',exact:true}).waitFor()
+    expect(await manager.locator('.af-factory-title').textContent()).toBe('管理我的应用')
+    await row(draft.id).getByText('个人进度',{exact:true}).waitFor()
+    expect(await manager.getByRole('button',{name:'编辑',exact:true}).count()).toBe(2)
+    expect(await sidebarMenu.count()).toBe(0)
+    if(evidence)await manager.screenshot({path:join(evidence,'factory-manage-apps-dark.png')})
+    await manager.getByRole('button',{name:'返回上一页'}).click()
     await switcher.waitFor()
     expect(errors).toEqual([])
   } finally { await browser.close(); store.close(); await rm(directory,{recursive:true,force:true}) }

@@ -26,3 +26,5 @@ export type ProjectInfo = Pick<ProjectDraft,'id'|'updatedAt'|'name'|'description
 export type FactoryReleaseInfo = Pick<ProjectVersion,'versionId'|'name'|'description'|'icon'> & {
   releaseNumber: number
 }
+
+export type FactoryConversationScope = 'draft' | 'published'

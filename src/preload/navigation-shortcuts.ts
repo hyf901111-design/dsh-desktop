@@ -1,6 +1,6 @@
 import {
   isNavigationApp, isNavigationShortcut, isFactoryAppId, filterFactoryShortcuts, sidebarShortcutCount, normalizeNavigationShortcuts, replaceNavigationShortcut,
-  type NavigationShortcut, type NavigationShortcuts
+  type FactoryAppDestination, type NavigationShortcut, type NavigationShortcuts
 } from '../shared/navigation-shortcuts'
 import { prepareBrowserOverlay } from './browser/overlay-preflight'
 import { navigationAppIcon } from './home-app-shortcuts'
@@ -33,7 +33,7 @@ const holdTime = 360
 type Bridge = {
   read(): unknown
   save(value: NavigationShortcuts): boolean
-  open(app: NavigationShortcut | 'app-factory', signal: AbortSignal, region: 'side'): Promise<void> | void
+  open(app: NavigationShortcut | FactoryAppDestination, signal: AbortSignal, region: 'side'): Promise<void> | void
 }
 
 type PointerHold = {
@@ -78,7 +78,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   let tooltipTimer = 0
   let menu: HTMLElement | undefined
   let menuAnchor: HTMLElement | undefined
-  let pending: { app: NavigationShortcut | 'app-factory'; controller: AbortController } | undefined
+  let pending: { app: NavigationShortcut | FactoryAppDestination; controller: AbortController } | undefined
   let frame = 0
   let measuredSidebar: Element | null = null
   let measuredFooter: Element | null = null
@@ -501,7 +501,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
     const app = button.dataset.navigationApp
     if (isNavigationShortcut(app)) openSidebar(app)
   }
-  function openSidebar(app: NavigationShortcut | 'app-factory') {
+  function openSidebar(app: NavigationShortcut | FactoryAppDestination) {
     if (pending?.app === app) return
     doc.documentElement.removeAttribute(workspaceModeNavigationAttribute)
     pending?.controller.abort()

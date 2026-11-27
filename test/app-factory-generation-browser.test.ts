@@ -236,7 +236,7 @@ it('locks the whole editor and displays the real HTML and patch through a native
     expect(await layer.evaluate((el:HTMLElement)=>getComputedStyle(el).backdropFilter)).toContain('blur(')
     expect(await layer.locator('.ew-welcome-dots').isVisible()).toBe(true)
     expect(await page.frameLocator('iframe').getByLabel('费用').count()).toBe(1)
-    await expect.poll(()=>layer.evaluate(el=>[getComputedStyle(el).opacity,getComputedStyle(el.querySelector('.af-generation-body')!).opacity])).toEqual(['1','1'])
+    await expect.poll(()=>layer.evaluate((el:HTMLElement)=>[getComputedStyle(el).opacity,getComputedStyle(el.querySelector('.af-generation-body')!).opacity])).toEqual(['1','1'])
     if(process.env.APP_FACTORY_GENERATION_SCREENSHOTS)await layer.screenshot({path:process.env.APP_FACTORY_GENERATION_SCREENSHOTS+'/preview-overlay.png'})
     await updating.execute({op:'read_source'})
     await layer.getByText('正在读取现有源码').waitFor()

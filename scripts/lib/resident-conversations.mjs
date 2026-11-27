@@ -3,7 +3,9 @@
 export function createResidentConversations({sessions, workspaces, makeDraft, inputFor, prepare, standalone, isPrivate, transferFactoryWorkspaceDraft, doc, win, error}) {
   const entries = new Map(), listeners = new Set(), cleanup = []
   const initialProject = doc.body.dataset.appFactoryProject
-  let factory = initialProject ? {projectId:initialProject,existing:true,createSession:doc.body.dataset.appFactoryNewProject === initialProject} : undefined
+  const factoryScope=()=>doc.body.dataset.appFactoryConversationScope??'draft'
+  let factory = initialProject ? {projectId:initialProject,scope:factoryScope(),existing:true,
+    createSession:doc.body.dataset.appFactoryNewProject === initialProject} : undefined
   let view, selected, version = 0, request = 0, disposed = false
   const emit = (name, detail) => doc.dispatchEvent(new win.CustomEvent('sherlock:' + name, {detail}))
   const listen = (name, callback) => {
@@ -42,13 +44,14 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   }
   const listed = id => available().some(row => row.id === id)
   const keyFor = context => JSON.stringify(context.mode === 'app-factory'
-    ? [context.mode, factory?.projectId ?? null, factory?.projectId ? null : context.workspaceId]
+    ? [context.mode, factory?.projectId ?? null, factory?.scope ?? 'draft', factory?.projectId ? null : context.workspaceId]
     : [context.mode, context.owner, context.tabId, context.workspaceId])
   const makeEntry = () => ({key:view.key, workspaceId:view.workspaceId, mode:view.mode, owner:view.owner,
-    projectId:view.mode === 'app-factory' ? factory?.projectId : undefined})
+    projectId:view.mode === 'app-factory' ? factory?.projectId : undefined,
+    scope:view.mode === 'app-factory' ? factory?.scope ?? 'draft' : undefined})
   const isCurrent = entry => !disposed && view?.key === entry.key && sessions.list.getSnapshot().current === view.owner &&
     (entry.mode !== 'app-factory' || (doc.body.dataset.workspaceSurface === 'app-factory' &&
-      (doc.body.dataset.appFactoryProject || null) === (entry.projectId ?? null)))
+      (doc.body.dataset.appFactoryProject || null) === (entry.projectId ?? null) && entry.scope===factoryScope()))
   const install = (entry, id) => {
     entry.id = id
     entry.loading = false
@@ -228,16 +231,17 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     show(activateProject)
   }
   const changeFactory = event => {
-    const {projectId = null, existing = false, keepCurrent = false, createSession = false} = event.detail ?? {}
+    const {projectId = null, scope = 'draft', existing = false, keepCurrent = false, createSession = false} = event.detail ?? {}
     const previous = view?.mode === 'app-factory' ? selected : undefined
-    if (previous && factory?.projectId === projectId && previous.key === view.key && !keepCurrent) {
+    if (previous && factory?.projectId === projectId && factory.scope===scope && previous.key === view.key && !keepCurrent) {
       if (createSession && previous.failure) {loadFactory(previous);publish()}
       return
     }
-    factory = {projectId,existing,createSession}
+    factory = {projectId,scope,existing,createSession}
     if (view?.mode !== 'app-factory') return
     const newKey = keyFor(view)
-    if (keepCurrent && previous && previous.key !== newKey) {
+    const retain=keepCurrent && previous?.scope===scope
+    if (retain && previous.key !== newKey) {
       entries.delete(previous.key)
       previous.key = newKey
       previous.projectId = projectId
@@ -245,7 +249,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     }
     view = {...view,key:newKey}
     request++
-    show(!keepCurrent)
+    show(!retain)
   }
   const blank = id => {
     if (!id) return true

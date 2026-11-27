@@ -1,5 +1,7 @@
 import type {FactoryGoalScope} from './goal'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
+import type { FactoryConversationScope } from '../../shared/app-factory-projects'
+import { browserIcons } from '../browser/icons'
 import { workspaceBackButton } from '../workspace-topbar'
 import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots } from '../workspace-welcome'
 import { bindAppFactoryAgent, requestFactoryIcon, type AppFactoryContext } from './agent'
@@ -31,6 +33,7 @@ import styles from './workspace.css?raw'
 type EditorView = 'home' | 'directory' | 'board' | 'preview' | 'run'
 type EditorPage = {view:EditorView;project?:ProjectDraft}
 const createAppLabel = '创建新应用'
+const manageAppsRoute = 'manage-apps'
 
 export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, filePath: (file: File) => string) {
   mountWorkspaceWelcomeStyles(doc)
@@ -52,13 +55,13 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   const generation = mountFactoryGeneration(root,header,content)
   host.register('app-factory', root)
   let project: ProjectDraft | undefined
-  let chatScope: string | null | undefined
+  let chatScope: {projectId:string|null;scope:FactoryConversationScope}|undefined
   let profile = getFactoryProfile()
   let view: EditorView = 'home'
-  const returnPages = new WeakMap<NonNullable<ReturnType<WorkspaceSurfaceHost['current']>>,EditorPage & {directoryOrigin?:EditorPage}>()
-  function rememberPage(directoryOrigin?:EditorPage) {
+  const returnPages = new WeakMap<NonNullable<ReturnType<WorkspaceSurfaceHost['current']>>,EditorPage & {directoryOrigin?:EditorPage;managedDirectory?:boolean}>()
+  function rememberPage(directoryOrigin?:EditorPage,managedDirectory?:boolean) {
     const location=host.current()
-    if(location?.surface==='app-factory')returnPages.set(location,{view,project,directoryOrigin})
+    if(location?.surface==='app-factory')returnPages.set(location,{view,project,directoryOrigin,managedDirectory})
   }
   function mountRunBack() {
     header.insertAdjacentHTML('afterbegin',workspaceBackButton('','previous-page'))
@@ -106,35 +109,42 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     preview?.dispose(); preview = undefined
     pendingPreview=Promise.resolve()
     root.removeAttribute('aria-labelledby')
+    root.setAttribute('aria-label',createAppLabel)
     header.replaceChildren(); header.classList.remove('workspace-app-topbar','af-editor-header'); delete header.dataset.workspaceAppView
     content.replaceChildren(); status.textContent = ''
   }
+  const conversationScope=():FactoryConversationScope=>view==='run'?'published':'draft'
   function setChatScope(keepCurrent = false, createSession = false) {
-    const projectId = project?.id ?? null
-    if (chatScope === projectId && (!createSession || doc.body.dataset.appFactoryNewProject !== projectId)) return
-    chatScope = projectId
-    if (projectId) doc.body.dataset.appFactoryProject = projectId
-    else delete doc.body.dataset.appFactoryProject
+    const projectId = project?.id ?? null, scope=conversationScope()
+    if (chatScope?.projectId===projectId && chatScope.scope===scope && (!createSession || doc.body.dataset.appFactoryNewProject !== projectId)) return
+    chatScope = {projectId,scope}
+    if (projectId) {
+      doc.body.dataset.appFactoryProject=projectId
+      doc.body.dataset.appFactoryConversationScope=scope
+    } else {
+      delete doc.body.dataset.appFactoryProject
+      delete doc.body.dataset.appFactoryConversationScope
+    }
     if (createSession && projectId) doc.body.dataset.appFactoryNewProject = projectId
     else delete doc.body.dataset.appFactoryNewProject
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-chat-scope', {
-      detail: {projectId, existing: !!project && (project.revision > 0 || view === 'run'), keepCurrent, createSession}
+      detail: {projectId, scope, existing: !!project && (project.revision > 0 || view === 'run'), keepCurrent, createSession}
     }))
   }
   async function conversations(projectId: string, visibleIds: string[]) {
-    const p = project
+    const p = project, scope=conversationScope()
     if (!p || p.id !== projectId || !current(p)) return []
     await queue
-    if (!current(p) || (!p.revision && view !== 'run')) return []
-    const result = await projects.conversations(p.owner, p.id, visibleIds)
-    return current(p) ? result : []
+    if (!current(p) || scope!==conversationScope() || (!p.revision && scope!=='published')) return []
+    const result = await projects.conversations(p.owner, p.id, visibleIds, scope)
+    return current(p) && scope===conversationScope() ? result : []
   }
   async function bindConversation(projectId: string, sessionId: string) {
-    const p = project
+    const p = project, scope=conversationScope()
     if (!p || p.id !== projectId || !current(p)) throw Error('当前应用已切换。')
     await queue
-    if (!current(p)) throw Error('当前应用已切换。')
-    if (p.revision || view === 'run') await projects.bindConversation(p.owner, p.id, sessionId)
+    if (!current(p) || scope!==conversationScope()) throw Error('当前应用已切换。')
+    if (p.revision || scope==='published') await projects.bindConversation(p.owner, p.id, sessionId, scope)
   }
   function showProjectConversations(anchor: HTMLButtonElement, p: ProjectDraft) {
     return factoryConversationMenu(doc, anchor, {
@@ -345,24 +355,33 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     return menu
   }
 
-  function openDirectory(origin:EditorPage={project,view}) {
+  function openDirectory(origin:EditorPage={project,view},fromSidebar=false) {
     if (!profile) throw Error('当前账户尚未就绪。')
     const owner = profile, previous = origin.project, previousView = origin.view
     change('directory')
-    rememberPage(origin)
+    rememberPage(origin,fromSidebar)
     const mark = epoch
     const isOpen = () => mark === epoch && active() && profile === owner
     const back = button('', async () => {
       await queue
       if (!isOpen()) return
+      if (fromSidebar) {host.back();return}
       const draft = previous?.revision ? await projects.load(owner, previous.id) : previous
       if (isOpen()) change(draft ? previousView : 'home', draft)
     }, 'af-directory-back')
-    back.title = previousView === 'board' || previousView === 'preview' ? '返回编辑器' : `返回「${createAppLabel}」`
+    const english=doc.documentElement.dataset.odysseyLocale==='en'
+    back.title = fromSidebar ? (english?'Back to previous page':'返回上一页') :
+      previousView === 'board' || previousView === 'preview' ? '返回编辑器' : `返回「${createAppLabel}」`
     back.setAttribute('aria-label', back.title)
     back.innerHTML = sheetIcon('left', 17)
-    const brand = el('span', 'af-factory-title', createAppLabel)
-    brand.prepend(plus())
+    const title=fromSidebar ? (english?'Manage my apps':'管理我的应用') : createAppLabel
+    const brand = el('span','af-factory-title',title)
+    const glyph=plus()
+    if(fromSidebar){
+      glyph.style.maskImage='url("'+browserIcons.folder.replaceAll('"','%22')+'")'
+      root.setAttribute('aria-label',title)
+    }
+    brand.prepend(glyph)
     header.append(back, brand)
     mountFactoryProjectDirectory(content, {
       read: async () => {
@@ -660,6 +679,14 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     actions.append(button('取消', closeDialog), submit)
     confirmation.append(el('h3', '', existing.name), el('p', '', summary), error, actions)
   }
+  function openManagedProjects() {
+    profile=getFactoryProfile()
+    host.open('app-factory',manageAppsRoute,'visit')
+    if(host.current()?.route!==manageAppsRoute)return
+    openDirectory({view:'home'},true)
+    doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
+  }
+
   async function open(appId?: string, create = false) {
     if (!appId && create && view === 'home' && project && current(project)) {
       setChatScope(false,true)
@@ -675,7 +702,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     else delete doc.body.dataset.appFactoryNewProject
     host.open('app-factory',appId,appId?'visit':'switch')
     if(appId)mountRunBack()
-    if(appId && chatScope!==appId)setChatScope()
+    if(appId && chatScope?.projectId!==appId)setChatScope()
     if(draft){startNewApp(draft);return}
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
     if(!appId){change('home');return}
@@ -754,7 +781,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     }
   })
   const activate=(event:Event)=>{
-    const request=(event as CustomEvent<{appId?: string; create?: boolean}>).detail
+    const request=(event as CustomEvent<{appId?: string; create?: boolean; manage?: boolean}>).detail
+    if(request?.manage){try{openManagedProjects()}catch(error){report(error)};return}
     void open(request?.appId,request?.create).catch(report)
   }
   const deactivate=(event:Event)=>{
@@ -762,14 +790,14 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     if(location?.surface==='app-factory'){
       if((event as CustomEvent<{back?:boolean}>).detail?.back){
         const saved=returnPages.get(location)
-        if(saved?.view==='directory')openDirectory(saved.directoryOrigin)
+        if(saved?.view==='directory')openDirectory(saved.directoryOrigin,saved.managedDirectory)
         else if(saved && saved.view!=='run' && (!saved.project || saved.project.owner===getFactoryProfile()))change(saved.view,saved.project)
         else void open(location.route).catch(report)
       }
       return
     }
     epoch++;clearWorkspace();project=undefined;view='home'
-    delete doc.body.dataset.appFactoryAppId;delete doc.body.dataset.appFactoryProject;delete doc.body.dataset.appFactoryNewProject
+    delete doc.body.dataset.appFactoryAppId;delete doc.body.dataset.appFactoryProject;delete doc.body.dataset.appFactoryConversationScope;delete doc.body.dataset.appFactoryNewProject
     chatScope=undefined
     agent.releaseInactive()
   }
@@ -806,7 +834,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     dispose(){
       epoch++; clearWorkspace();agent.dispose();win.removeEventListener('odyssey:open-app-factory',activate)
       win.removeEventListener(factoryCatalogChanged,identity);doc.removeEventListener('sherlock:workspace-surface-change',deactivate)
-      delete doc.body.dataset.appFactoryAppId;delete doc.body.dataset.appFactoryProject;delete doc.body.dataset.appFactoryNewProject;root.remove();style.remove()
+      delete doc.body.dataset.appFactoryAppId;delete doc.body.dataset.appFactoryProject;delete doc.body.dataset.appFactoryConversationScope;delete doc.body.dataset.appFactoryNewProject;root.remove();style.remove()
     }
   }
 }
