@@ -157,12 +157,13 @@ export function toolExecutionStream(llm, prepared, request, retry, onProtocol, m
 
 // prepareCall binds both the adapter and the exact call configuration. The
 // opening gets its own capped call; execution keeps the selected model budget.
-export async function* boundedTaskOpeningStream(llm, prepared, request, signal, mark, freeze) {
-  // The hosted Flash route counts mandatory reasoning against the same
-  // output limit as public text. Respect a smaller explicit session limit.
+export async function* taskOpeningAttempts(llm, prepared, request, signal, mark, freeze) {
+  // These hosted routes bill private reasoning against the public output cap.
   const hostedFlash = request.provider === 'ework-ark' && request.model === 'deepseek-v4.1-flash'
-  const limit = request.maxTokens ?? (hostedFlash ? 2048 : 384)
-  const budgets = [Math.min(limit,hostedFlash ? 1024 : 384)]
+  const hostedKimi = request.provider === 'ework-ark' && request.model === 'kimi-k3.1-pro'
+  const firstBudget = hostedFlash || hostedKimi ? 1024 : 384
+  const limit = request.maxTokens ?? (hostedFlash ? 2048 : firstBudget)
+  const budgets = [Math.min(limit,firstBudget)]
   if (hostedFlash && limit > 1024) budgets.push(Math.min(limit,2048))
   const usage = {}
   for (const [attempt,maxTokens] of budgets.entries()) {
@@ -203,6 +204,14 @@ export async function* boundedTaskOpeningStream(llm, prepared, request, signal, 
   }
 }
 
+export function boundedTaskOpeningStream(llm, prepared, request, signal, mark, freeze) {
+  // The paid Kimi route can spend the whole first call reasoning silently.
+  // Give it room for a sentence, then let the real task proceed on a slow call.
+  if (request.provider === 'ework-ark' && request.model === 'kimi-k3.1-pro')
+    return boundedTaskFindingStream(llm,prepared,request,signal,mark,freeze,22000)
+  return taskOpeningAttempts(llm,prepared,request,signal,mark,freeze)
+}
+
 // A progress paragraph is optional. A slow provider must not delay the
 // underlying edit indefinitely or leave a half sentence in the conversation.
 export async function* boundedTaskFindingStream(llm, prepared, request, signal, mark, freeze, timeoutMs = 16000) {
@@ -227,7 +236,7 @@ export async function* boundedTaskFindingStream(llm, prepared, request, signal, 
     }
     const scoped = mark(freeze({...request,...config,signal:deadline}))
     const chunks = []
-    for await (const chunk of boundedTaskOpeningStream(llm,prepared,scoped,deadline,mark,freeze)) {
+    for await (const chunk of taskOpeningAttempts(llm,prepared,scoped,deadline,mark,freeze)) {
       deadline.throwIfAborted()
       if (chunk.type==='finish' && chunk.reason.kind!=='stop') throw Error('Optional finding did not finish')
       chunks.push(chunk)

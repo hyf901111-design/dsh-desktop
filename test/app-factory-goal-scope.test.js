@@ -77,6 +77,19 @@ function scenario({unbound=false}={}) {
   function round(n){goal.roundsStarted=n;session.events.push({type:'user/message',data:{role:'user',id:'round-'+n,source:{kind:'goal',goalId:goal.id,revision:1,round:n},content:[{type:'text',text:'Complete the ongoing app change'}]}})}
   return {agent,goal,round,request,exec,tool,guard,dispose,actions,get html(){return html},get opened(){return opened},changeProject:()=>{switchProject=true},end:n=>hooks['session/event'](session,{type:'turn/end',data:{turn:n,reason:{kind:'stop'}}})}
 }
+it('explains a closed manual app connection without resending an oversized goal history or reopening tools',async()=>{
+ const t=scenario()
+ try{
+   const events=t.agent.session.events, human=events[0].data
+   for(let i=1;i<=520;i++) t.round(i)
+   const current={...human,id:'current'}
+   events.push({type:'user/message',data:current})
+   const response=await t.request(522)
+   expect(response.messages).toEqual([current])
+   expect(response.tools).toEqual([])
+   expect(response.system).toContain('原应用请求已关闭')
+ }finally{t.dispose()}
+})
 it('obtains the live original draft anew on two admitted goal rounds and keeps scoped goal controls available',async()=>{
  const t=scenario()
  try{

@@ -201,6 +201,7 @@ it('honors a smaller explicit output budget and explicit reasoning setting witho
 
 it.each([
  ['ework-ark','deepseek-v4.1-flash',16384,1024],['ework-ark','deepseek-v4.1-flash',256,256],
+ ['ework-ark','kimi-k3.1-pro',65536,1024],['ework-ark','kimi-k3.1-pro',128,128],
  ['ework-ark','other-model',16384,384],['other-provider','deepseek-v4.1-flash',4096,384],
 ])('caps %s/%s with a %i session limit and omits private opening blocks',async(provider,model,limit,expected)=>{
  const request={provider,model,maxTokens:limit,reasoningEffort:'high'},wire=[]
@@ -215,7 +216,8 @@ it.each([
  const llm={prepareCall:async config=>({config,stream})}
  const chunks=[]
  for await(const chunk of boundedTaskOpeningStream(llm,prepared,request,new AbortController().signal,x=>x,x=>x))chunks.push(chunk)
- expect(wire).toEqual([{...request,maxTokens:expected}])
+ expect(wire).toHaveLength(1)
+ expect(wire[0]).toMatchObject({...request,maxTokens:expected})
  expect(chunks.filter(c=>c.type==='text-delta').map(c=>c.text).join('')).toBe('我先核对披露日期。')
  expect(JSON.stringify(chunks)).not.toMatch(/private deliberation|reasoning|replayState/)
  expect(request.maxTokens).toBe(limit)
