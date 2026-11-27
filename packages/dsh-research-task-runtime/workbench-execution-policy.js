@@ -1,3 +1,5 @@
+import {clientSdkTools} from './client-sdk-tools.js'
+import {publicWebTools,restrictsWebLookup} from './client-web-scope.js'
 import { continuedWorkbench, workbenchOutputLimit } from './workbench-output-limit.js'
 import {disclosureLedgerInput} from './workbench-disclosure-ledger.js'
 import {holdingConcentrationInput} from './workbench-holding-concentration.js'
@@ -147,7 +149,7 @@ function needsSupplementalSource(narrative) {
 
 export function workbenchOfflineRequest(text, parsed) {
   if (typeof text !== 'string') return false
-  if (/(?:禁止|严禁|不要|无需|无须|不用|不必|不能|不得|不许|不允许|别|不)\s*联网|别[^，。；\n]{1,20}或联网/u.test(text)) return true
+  if (restrictsWebLookup(text) || /别[^，。；\n]{1,20}或联网/u.test(text)) return true
   // "Use only the fund codes in this table" limits the universe, not the
   // sources for the requested NAVs. An explicit network ban above prevails.
   parsed ??= pastedWorkbenchInput(text)
@@ -260,6 +262,7 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       }
       return
     }
+    if (state.scopedSdk && exec.name==='run_code') return
     if (exec.name === CREATE_TOOL) {
       const {inspected,failed}=prototypeEvidenceProgress(state.session,state.messageId,state.evidenceTargets)
       if([...state.evidenceReadable].some(resource=>!inspected.has(resource)&&!failed.has(resource)))return '先读取本轮可读的用户原型/附件内容，再提交工作台规划；读取失败或格式不支持时保留缺失，只据可读资料继续，不使用固定样例代替。'
@@ -450,6 +453,7 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         ? {...request, tools:request.tools.filter(tool => tool.name !== 'research_canvas_use')} : request
     }
     const state = enterPlanning(agent, human, turn, signal ?? request.signal)
+    state.scopedSdk=Boolean(request[clientSdkTools])
     state.evidenceTargets=planningPrototypeEvidence(agent.session,human,request)
     state.evidenceUsed=prototypeEvidenceProgress(agent.session,human.messageId,state.evidenceTargets).used
     state.evidenceTools=new Set()
@@ -485,7 +489,7 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
     const preferPasted = !offline && !simulation && !documentPaths && !prototypeSource && currentUser>=0 &&
       request.tools.some(tool=>tool.name==='web_search') && workbenchReadingPurpose(requestNarrative) &&
       completePastedDisclosure(human.text,pasted) && !needsSupplementalSource(requestNarrative) &&
-      !events.slice(currentUser+1).some(e=>e.type==='tool/call' && e.data?.name==='web_search')
+      !events.slice(currentUser+1).some(e=>['tool/call','tool/code-dispatch'].includes(e.type) && publicWebTools.includes(e.data?.name))
     const observedSourceGuidance = !simulation && !documentPaths && !prototypeSource && !offline && !preferPasted
       ? OBSERVED_SOURCE_GUIDANCE : ''
     const observedSources = observedSourceGuidance
@@ -514,7 +518,7 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         for(const value of evidence.parameters.properties[field].enum){const call=prototypeEvidenceCall(tool.name,{[field]:value},state.evidenceTargets);if(call)state.evidenceReadable.add(call.resource)}
         return[evidence]
       }
-      if (offline || preferPasted && tool.name!=='web_search') return []
+      if (offline || preferPasted && !publicWebTools.includes(tool.name)) return []
       // Exact reference readers cannot widen to paths found inside the source.
       // Preserve other authorized data acquisition, including full query APIs.
       if (state.evidenceTargets.required.length && ['read','read_file','read_image','read_prototype','bash','shell','exec_command','run_code'].includes(tool.name.toLowerCase())) return []
@@ -570,7 +574,7 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
     if (hasPastedTable && (offline || preferPasted) && !simulation && !documentPaths && !state.evidenceTargets.required.length) {
       return {...request,tools:tools.map(tool=>tool.name===CREATE_TOOL?
         {...tool,description:'使用当轮提供的表格和所要求的展示、交互创建看板。多卡引用同一份数据，受理后的结果以回执为准。'}:tool),
-        system:[request.system,pastedGuidance,readingGuidance,preferPasted&&'先按已给原表直接提交所需卡片，保留附带的出处链接。只有用户所需字段或证据确实不在表内时，才对该缺口发起 web_search；之后可继续用原有来源工具。',PLANNING_PROGRESS_GUIDANCE].filter(Boolean).join('\n')};
+        system:[request.system,pastedGuidance,readingGuidance,preferPasted&&'先按已给原表直接提交所需卡片，保留附带的出处链接。用户所需字段或证据在原表中缺失时，直接读取给出的相关原文，或搜索补充来源。',PLANNING_PROGRESS_GUIDANCE].filter(Boolean).join('\n')};
     }
     const standalone=!simulation && !documentPaths && !prototypeSource && !hasPastedTable
     const brief=standalone && !offline && simpleNewsBrief(human.text)

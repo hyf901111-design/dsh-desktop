@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest'
-import {allowTaskFindings,allowTaskOpening,registerModelTaskReplies} from '../packages/dsh-research-task-runtime/model-task-replies.js'
+import {allowTaskFindings,allowTaskOpening,appTaskOpening,registerModelTaskReplies,wantsTaskOpening} from '../packages/dsh-research-task-runtime/model-task-replies.js'
 import {clientModeTurn} from '../packages/dsh-research-task-runtime/client-mode-profile.js'
 
 // Raw public Treasury observations used by the real offline-workbench request.
@@ -8,6 +8,31 @@ const treasuryLines=[
  'https://home.treasury.gov/resource-center/data-chart-center/interest-rates/pages/xml?data=daily_treasury_yield_curve&field_tdr_date_value_month=202412',
  '日期\t2年\t5年\t10年\t30年','2024-12-27\t4.31\t4.45\t4.62\t4.82','2024-12-30\t4.24\t4.37\t4.55\t4.77','2024-12-31\t4.25\t4.38\t4.58\t4.78',
 ]
+it('keeps the hosted Kimi opening short while preserving the full app request for execution',()=>{
+ const text='核对小窗口里操作说明的关闭按钮。'+'随后逐项复查其余布局。'.repeat(40)+'请用英文回答。'
+ const message={role:'user',content:[{type:'text',text}]}
+ const request={provider:'ework-ark',model:'kimi-k3.1-pro',messages:[message],tools:[{name:'app_factory'}]}
+ const first=appTaskOpening(request,message,{text})
+ const prompt=first.messages[0].content[0].text
+ expect(prompt).toContain('核对小窗口里操作说明的关闭按钮')
+ expect(prompt).toContain('用英文回答')
+ expect(prompt.length).toBeLessThan(150)
+ expect(request.messages[0].content[0].text).toBe(text)
+ expect(request.tools).toEqual([{name:'app_factory'}])
+})
+it('acknowledges a search followed by reading its source even when the asset name is long',()=>{
+ const text='请先用网页搜索检索Kenney 的 2D 游戏素材 Platformer Art Deluxe，核对作者作品页的许可及文件数，再用网页读取直接打开这份官方原文：https://kenney.nl/assets/platformer-art-deluxe 。请根据实际读到的正文给出简短结论，附上官方来源链接。用中文回答，保留当前应用草稿。'
+ const marker='\n<odyssey-app-turn id="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"/>'
+ for(const mode of ['conversation','browser','notes','research']){
+   const prompt=mode==='conversation'?text+marker:text
+   const turn=clientModeTurn(requests(prompt,{mode}).session)
+   expect(wantsTaskOpening(turn)).toBe(true)
+   expect(wantsTaskOpening({...turn,text:text+'只给最终结果。'})).toBe(false)
+ }
+ const app={appFactory:true,mode:'conversation'}
+ expect(wantsTaskOpening({...app,text:'搜索 Kenney 官方网站。'})).toBe(false)
+ expect(wantsTaskOpening({...app,text:'如何'+text})).toBe(false)
+})
 function requests(text,{mode='research',other=[]}={}){
  const message={id:'human-7',role:'user',source:{kind:'user',clientMode:mode,rpcId:'rpc-7'},content:[{type:'text',text},...other]}
  const session={events:[{type:'user/message',data:message}]}

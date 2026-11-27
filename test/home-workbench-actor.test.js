@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs'
+import {workbenchPreviewProductionSource} from './fixtures/workbench-preview-production-source.mjs'
 import {createRequire} from 'node:module'
 import {runInNewContext} from 'node:vm'
 import {Window} from 'happy-dom'
@@ -13,10 +13,13 @@ it('executes all 25 native actor stages through the real workspace and keeps all
  expect(doc.querySelector('textarea').closest('.pI_x6G_frame')).toBeNull()
  Object.defineProperty(win.HTMLElement.prototype,'clientWidth',{configurable:true,get(){return 1360}});Object.defineProperty(win.HTMLElement.prototype,'clientHeight',{configurable:true,get(){return 980}})
  win.HTMLElement.prototype.getBoundingClientRect=function(){const card=this.hasAttribute('data-research-node-id'),w=card?parseFloat(this.style.width)||320:1360,h=card?parseFloat(this.style.height)||220:980,left=card?(parseFloat(this.style.left)||160)-w/2:0,top=card?(parseFloat(this.style.top)||110)-h/2:0;return{x:left,y:top,left,top,right:left+w,bottom:top+h,width:w,height:h,toJSON(){return{left,top,width:w,height:h}}}}
+ // HappyDOM has no painted hit-test surface; this fixture's native sidebar has one textarea.
+ const composer=doc.querySelector('textarea[data-odyssey-file-reference-session="demo"]')
+ doc.elementFromPoint=(x,y)=>composer.getBoundingClientRect().right>x&&composer.getBoundingClientRect().bottom>y?composer:null
  win.matchMedia=()=>({matches:true,addEventListener(){},removeEventListener(){}})
  let descriptor;win.__ModuleLoader__={load:d=>descriptor=d};win.dshDesktop={componentLibrary:{request:async()=>[]}}
  const requests=[],fetcher=async(_url,request)=>{const data=JSON.parse(request.body);requests.push(data);let result={ok:true};if(data.action==='prepare')result.brief=HOME_WORKBENCH_PROMPT;if(data.action==='panel'){const p=HOME_WORKBENCH_PANELS.find(p=>p.tab===data.tab&&p.role===data.role);result.task={taskId:'task-'+data.tab+'-'+data.role,state:'completed',canvasNodeId:data.nodeId,createdAt:Date.now(),finalOutput:JSON.stringify(homeWorkbenchPreparedArtifact('demo',p))}}return{ok:true,json:async()=>result}};win.fetch=fetcher
- let source=readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
+ let source=workbenchPreviewProductionSource()
  const actorStart=source.indexOf('function NativeHomeWorkbenchPortal('),actorEnd=source.indexOf('\nfunction NativeHomeWorkbenchGenerationProcess(',actorStart);if(actorStart<0||actorEnd<actorStart)throw Error('Installed native actor boundary is missing')
  const holdAnchor='let left=ms,last=performance.now();',acceleratedHold='let left=Math.min(ms,1),last=performance.now();',actorSource=require('../scripts/lib/home-guide-workbench-native.mjs').NativeHomeWorkbenchPortal.toString()
  // Accelerate only this actor's presentation pauses; never silently hit a
@@ -24,7 +27,7 @@ it('executes all 25 native actor stages through the real workspace and keeps all
  expect(actorSource.split(holdAnchor)).toHaveLength(2)
  source=source.slice(0,actorStart)+actorSource.replace(holdAnchor,acceleratedHold)+source.slice(actorEnd)
  source=source.replace('exports.NativeHomeWorkbenchPortal = NativeHomeWorkbenchPortal;','exports.NativeHomeWorkbenchPortal = NativeHomeWorkbenchPortal;exports.__setWorkbenchDeps=value=>HomeWorkbenchNativeDeps=value;exports.__setPage=value=>sherlockBoardsAdapter=value;')
- runInNewContext(source,{window:win,document:doc,localStorage:win.localStorage,navigator:win.navigator,CSS:win.CSS,DOMParser:win.DOMParser,HTMLElement:win.HTMLElement,HTMLTextAreaElement:win.HTMLTextAreaElement,Text:win.Text,CustomEvent:win.CustomEvent,Event:win.Event,ResizeObserver:win.ResizeObserver,MutationObserver:win.MutationObserver,requestAnimationFrame:win.requestAnimationFrame.bind(win),cancelAnimationFrame:win.cancelAnimationFrame.bind(win),matchMedia:win.matchMedia,performance:win.performance,fetch:fetcher,structuredClone,AbortController,TextDecoder,TextEncoder,crypto,setTimeout,clearTimeout,setInterval,clearInterval,console})
+ runInNewContext(source,{window:win,document:doc,localStorage:win.localStorage,navigator:win.navigator,CSS:win.CSS,DOMParser:win.DOMParser,HTMLElement:win.HTMLElement,HTMLTextAreaElement:win.HTMLTextAreaElement,Text:win.Text,CustomEvent:win.CustomEvent,Event:win.Event,ResizeObserver:win.ResizeObserver,MutationObserver:win.MutationObserver,requestAnimationFrame:win.requestAnimationFrame.bind(win),cancelAnimationFrame:win.cancelAnimationFrame.bind(win),matchMedia:win.matchMedia,performance:win.performance,fetch:fetcher,structuredClone,AbortController,DOMException,TextDecoder,TextEncoder,crypto,setTimeout,clearTimeout,setInterval,clearInterval,console})
  const fake=new Proxy(function(){},{get:()=>fake,apply:()=>fake,construct:()=>({})}),native=descriptor.factory(id=>['react','react/jsx-runtime','react-dom'].includes(id)?require(id):fake),registry=new native.ResearchWorkspaceRegistry(win.localStorage),workspace=registry.for('demo'),entry={kind:'workbench',sessionId:'demo',cwd:'/examples/workbench',title:'白酒龙头研究工作台（演示案例）'}
  expect(native.NativeHomeWorkbenchPortal.toString()).toContain(acceleratedHold)
  expect(native.NativeHomeWorkbenchPortal.toString()).not.toContain(holdAnchor)
@@ -52,11 +55,14 @@ it('executes all 25 native actor stages through the real workspace and keeps all
     expect(pendingReused.get(id)).toEqual({generationError:'任务未启动，请重试。',excerpt:'正在准备任务…'})
     expect(node.generationStatus).toBe('completed');expect(node.generationError).toBeUndefined();expect(node.refreshError).toBeUndefined()
     expect(node.generationEvents).toBeUndefined();expect(node.generationPartialText).toBeUndefined();expect(node.generationTaskId).toBeUndefined()
-    expect(JSON.parse(node.excerpt)).toEqual(node.containerSpec);expect(node.lastSuccessfulAt).toBe(node.generationCompletedAt)
+    expect(JSON.parse(node.excerpt)).toEqual(node.containerSpec);expect(node.generationCompletedAt).toBeGreaterThan(0)
+    // Completing a reused watchlist is not a successful market-data refresh.
+    expect(node.lastSuccessfulAt).toBeUndefined()
    }
   }
   const nodes=workspace.getSnapshot().artifacts,nav=nodes.find(n=>n.containerSpec?.type==='board-tabs');expect(nodes).toHaveLength(16);expect(nodes.every(n=>n.generationStatus==='completed')).toBe(true);expect(nav.containerSpec.tabs.map(tab=>tab.nodeIds.length)).toEqual([5,5,5]);expect(requests.filter(r=>r.action==='panel')).toHaveLength(13);expect(doc.querySelectorAll('[data-board-tab]')).toHaveLength(3);expect(doc.querySelectorAll('[data-research-node-id]')).toHaveLength(15);expect(doc.querySelector('textarea').value).toBe('');await command('flush');await command('dispose');expect(doc.querySelectorAll('[data-research-node-id],[data-home-workbench-native]')).toHaveLength(0);expect(workspace.getSnapshot().artifacts).toHaveLength(16);expect(workspace.getSnapshot().artifacts.every(n=>n.generationStatus==='completed')).toBe(true)
   const restored=new native.ResearchWorkspaceRegistry(win.localStorage).for('demo').getSnapshot().artifacts
+  for(const panel of HOME_WORKBENCH_PANELS)expect(restored.find(n=>n.id==='hwb:demo:'+panel.tab+':'+panel.role).containerPrompt).toBe(panel.prompt)
   expect(pendingReused.size).toBe(2)
   for(const node of restored.filter(node=>pendingReused.has(node.id))){expect(node.generationError).toBeUndefined();expect(node.refreshError).toBeUndefined();expect(JSON.parse(node.excerpt)).toEqual(node.containerSpec)}
  }finally{await React.act(async()=>root.unmount());await win.happyDOM.abort();for(const[k,d]of previous)d?Object.defineProperty(globalThis,k,d):delete globalThis[k]}

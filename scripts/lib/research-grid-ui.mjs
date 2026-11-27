@@ -268,7 +268,10 @@ export function WorkbenchMenu({target,workspace,readOnly,onClose,onDerived,onLeg
   const previewMode=workspace.getPreviewMode?.()===true
   const pptx=useComponentPptxMode(card())
   const webLink=target.node.kind==='web-link'
-  const settings=card()?.querySelector('[data-research-container-more]')?.__eworkWorkbenchSettings
+  const registeredSettings=card()?.querySelector('[data-research-container-more]')?.__eworkWorkbenchSettings
+  const financial=target.node.containerSpec?.type==='financial-widget'
+  const demoFinancial=financial&&typeof homeGuideComponentRequirement==='function'&&homeGuideComponentRequirement(target.node,target.sessionId)
+  const settings=financial ? (demoFinancial?registeredSettings?.filter(action=>action.icon==='edit'):undefined) : registeredSettings
   const openDetail=(kind,focus=false)=>{
     if(kind==='mind'&&readOnly)return
     cancelLeave();const menu=ref.current?.getBoundingClientRect(),row=trigger(kind).current?.getBoundingClientRect();if(!menu||!row)return
@@ -371,7 +374,7 @@ export function WorkbenchMenu({target,workspace,readOnly,onClose,onDerived,onLeg
     target.node.containerSpec?.type==='financial-widget'&&row('refresh','刷新行情与资讯',()=>card()?.querySelector('[data-workbench-refresh]')?.click(),readOnly),
     target.node.containerSpec?.type==='calendar-tool'&&row('schedule','新建事项',()=>card()?.querySelector('[data-calendar-add]')?.click(),readOnly),
     row('schedule','设定定时任务',()=>openComponentSchedule(target.sessionId,target.node),readOnly||RESEARCH_ACTIVE_GENERATION_STATUSES.has(target.node.generationStatus),{'data-component-schedule-open':target.node.id}),
-    target.node.containerSpec?.type!=='financial-widget'&&settings?.length>0&&flyout('settings','settings','组件设置',settingsRef),
+    settings?.length>0&&flyout('settings','settings','组件设置',settingsRef),
     separator('settings'),
     row('remove','移除组件',()=>workspace.removeNodes([target.node.id]))
   ]}),detail&&jsx('div',{ref:subRef,className:'ew-grid-menu ew-grid-submenu',role:'menu','data-workspace-background-portal':'','aria-label':detail.kind==='mind'?'思维导图详细度':detail.kind==='export'?'导出格式':'组件设置',style:{left:detail.left,top:detail.top,width:detail.width},onMouseEnter:cancelLeave,onMouseLeave:leave,onKeyDown:e=>{if(e.key==='ArrowLeft'){e.preventDefault();cancelLeave();setDetail(null);trigger(detail.kind).current?.focus()}},children:detail.kind==='export'?[...formats.map(format=>jsx('button',{type:'button',role:'menuitem',disabled:exporting,onClick:()=>exportAs(format),children:format.toUpperCase()},format)),exportError&&jsx('span',{role:'alert',children:exportError})]:detail.kind==='mind'?RESEARCH_MIND_MAP_DETAIL_OPTIONS.map(option=>jsx('button',{type:'button',role:'menuitem',onClick:()=>choose(()=>onDerived('mind-map',option.value)),children:option.label},option.value)):settings?.map(action=>jsxs('button',{type:'button',role:'menuitem',disabled:readOnly&&action.writes||action.disabled,onClick:()=>choose(()=>{if((!readOnly||!action.writes)&&!action.disabled)action.run?.()}),children:[jsx(WorkbenchIcon,{name:action.icon}),jsx('span',{children:action.label})]},action.label))})]}),card()?.open?card():document.body)

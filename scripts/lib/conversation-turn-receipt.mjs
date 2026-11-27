@@ -1,6 +1,8 @@
 // Only use event kinds, timestamps and allowlisted operations for live status.
 export function conversationToolOperation(name, raw, english, preparing = false) {
  const say=(zh,en)=>english?en:zh
+ if(name==='web_search')return preparing?say('正在准备检索词…','Preparing a search…'):say('正在检索网页资料…','Searching the web…')
+ if(name==='web_fetch')return preparing?say('正在准备读取来源页…','Preparing to read a source…'):say('正在读取来源网页…','Reading the source page…')
  // Some streams contain only a prefix of the arguments. Match a complete
  // first field without parsing a large or incomplete source document.
  const operation=/^\s*\{\s*"(?:op|action)"\s*:\s*"([a-z_]{1,36})"/u.exec(typeof raw==='string'?raw.slice(0,500):'')?.[1]

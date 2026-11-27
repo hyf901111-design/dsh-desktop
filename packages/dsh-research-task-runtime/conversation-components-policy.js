@@ -1,4 +1,6 @@
 import {interruptedBoardRequest} from './workbench-resume-request.js'
+import {permittedWebReferences, permitsWebCall, publicWebTools, restrictsWebLookup, scopedWebTool} from './client-web-scope.js'
+import {appTurnMessage,latestAppTurn} from './app-factory-goal.js'
 import {classifyResearchCreationRequest} from './component-delivery-intent.js'
 import {isAdmittedResearchMessage} from './workbench-webpage-delivery.js'
 import {workbenchPlanningSession} from './workbench-prototype-evidence.js'
@@ -164,12 +166,24 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
   if(mode==='notes')return '当前笔记裸组件应使用 notes.components.create 等既有笔记能力，不能写入研究画布。'
   if(mode==='knowledge')return '当前工作区是知识库。通过知识库能力查找和整理资料。'
  }
+ const legacyWebScope=(agent,messages)=>{
+  const session=agent?.session
+  if(!session || session.header?.origin==='subagent' || session.header?.delegationDepth>0)return false
+  const boundary=messages?.findLast(appTurnMessage)??latestAppTurn(session)
+  const text=boundary?.source.kind==='goal' ? ctx.get?.('goals')?.get(agent)?.objective :
+   boundary ? canvasHumanRequest({events:[{type:'user/message',data:boundary}]})?.text : planningHumanRequest(session)?.text
+  return restrictsWebLookup(text) ? {offline:true,webReferences:permittedWebReferences(text)} : undefined
+ }
  const referenceReads=new WeakMap(),effectiveTurns=new WeakMap()
  const disposeGuard=ctx.tools?.guard?.(exec=>{
   const original=clientModeTurn(exec.agent?.session)
   if(isVisibleCapabilityTool(exec.name)&&lostVisibleClientView(exec.agent?.session,original))return LOST_VIEW_GUIDANCE
   const turn=effectiveTurns.get(original)??original
   const unsupported=turn&&(disallowedModeTool(turn,exec.name,exec.arguments)??(exec.name==='client_action'?selectedReadIssue(turn,exec.arguments):undefined))
+  if(!turn && publicWebTools.includes(exec.name)){
+   const scope=legacyWebScope(exec.agent)
+   if(scope && !permitsWebCall(scope,exec.name,exec.arguments))return '本轮按用户限定的资料作答。'
+  }
   return unsupported??(exec.name==='research_workbench_create'?denial(exec.agent?.session):undefined)
  })
  const disposeWire=ctx.on('agent/request-context',async({agent,signal},next)=>{
@@ -217,6 +231,13 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
     return {...request,tools:request.tools.filter(tool=>tool.name!=='research_workbench_create')}
    return request
   }
+  const webScope=legacyWebScope(agent,request.messages)
+  if(webScope && request.tools)request={...request,tools:request.tools.flatMap(tool=>{
+   if(!publicWebTools.includes(tool.name))return [tool]
+   const web=scopedWebTool(tool,webScope)
+   return web?[web]:[]
+  })}
+  const catalogOrWeb=tool=>tool.name==='client_capabilities'||publicWebTools.includes(tool.name)
   if(readWorkspaceReference&&request.tools?.some(tool=>tool.name==='client_capabilities')){
    const reference=await readWorkspaceReference(agent,signal)
    signal?.throwIfAborted()
@@ -224,7 +245,7 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
     const mode=latestClientModeForAuthority(session)
     const use=reference.scope==='selection'?'本轮含演示选区标签，读取 references 按稳定 ID 定位；备注局部替换带 quote 与 start，text 仅含替换片段；提交完整备注时省略 quote 与 start 并保留选区外原文，柱形标注读取 marks[].chartPoints。':reference.scope==='slide'?'本轮参考当前幻灯片。':'本轮未参考当前页；仅处理用户明确指定的内容。'
     const system=(request.system??'')+'\n【演示应用的原生右侧对话】'+use+' 用户请求编辑时，先调用 client_capabilities，再调用 client_action 执行 presentation.inspect 和 presentation.apply，以 saved=true 确认真实文稿已修改。为整份文稿写逐页备注时，从 startPage=1 开始按 nextPage 逐批读取页面正文和数据，然后将每页讲稿通过 notes 操作写入对应 slideId。若有框选批注，读取 marks 的 comment 和 nodeIds，跨页的多个标注分别带有 slideId，请按每个标注定位对象并在一次 presentation.apply 中提交所有修改。改图表使用 chartType、move 或 chartPointColor，整张表格文字上下居中使用 tableVerticalAlign。'
-    if(!mode&&reference.scope!=='none')return {...request,system,tools:request.tools.filter(t=>t.name==='client_capabilities')}
+    if(!mode&&reference.scope!=='none')return {...request,system,tools:request.tools.filter(catalogOrWeb)}
     return {...request,system}
    }
    if(reference?.mode==='spreadsheet')request={...request,system:(request.system??'')+'\n【当前表格参考范围】'+reference.guidance}
@@ -234,12 +255,12 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
   if(quick>=0&&!mode&&request.tools?.some(tool=>tool.name==='client_capabilities')){
    // Resolve the visible destination before file-oriented tools can choose
    // an output. Existing tools are restored if the current mode is different.
-   return {...request,system:(request.system??'')+'\n'+SHEET_QUICK_GUIDANCE+' 本步先调用 client_capabilities。',tools:request.tools.filter(tool=>tool.name==='client_capabilities')}
+   return {...request,system:(request.system??'')+'\n'+SHEET_QUICK_GUIDANCE+' 本步先调用 client_capabilities。',tools:request.tools.filter(catalogOrWeb)}
   }
   if(mode==='spreadsheet'&&quick>=0&&quick!==1&&request.tools?.some(tool=>tool.name==='client_action')){
    // The two synthetic model presets already authorize sample inputs. Their
    // data and formulas can be written entirely through the worksheet API.
-   return {...request,tools:request.tools.filter(tool=>['client_capabilities','client_action'].includes(tool.name))}
+   return {...request,tools:request.tools.filter(tool=>catalogOrWeb(tool)||tool.name==='client_action')}
   }
   return denial(session)?{...request,tools:request.tools?.filter(tool=>tool.name!=='research_workbench_create')}:request
  })

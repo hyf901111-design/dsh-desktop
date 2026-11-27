@@ -936,7 +936,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     if (keepsPointerGesture() && event.type === 'pointermove' && !(event.buttons & 1)) {
       // The release may have gone to an iframe or another window. A subsequent
       // hover is not part of the drag.
-      finishGesture(undefined, false)
+      finishAtLastPoint()
       return
     }
     const screen = { x: event.clientX, y: event.clientY }
@@ -1084,11 +1084,19 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     }
     changeItem(result, selected, selectionAtStart)
   }
-  function drawingPen() { return gesture?.kind === 'draw' && gesture.tool === 'pen' }
   function keepsPointerGesture() {
-    return gesture?.kind === 'move' || gesture?.kind === 'resize' || gesture?.kind === 'marquee' || drawingPen()
+    return gesture?.kind === 'move' || gesture?.kind === 'resize' || gesture?.kind === 'marquee' || gesture?.kind === 'draw'
   }
-  function finishPen() { if (drawingPen()) finishGesture(undefined, false) }
+  function finishAtLastPoint() {
+    // A real release can place a default-size shape. Losing the window before
+    // the first movement must not insert one or open a new text editor.
+    const unfinished = gesture?.kind === 'draw' && gesture.tool !== 'pen' &&
+      (gesture.tool === 'text' || !transient || (transient.width < 4 && transient.height < 4))
+    finishGesture(undefined, !keepsPointerGesture() || unfinished)
+  }
+  function finishDrawing() {
+    if (gesture?.kind === 'draw') finishAtLastPoint()
+  }
   stage.addEventListener('pointerup', event => finishGesture(event, false))
   stage.addEventListener('pointercancel', event => finishGesture(event, true))
   stage.addEventListener('lostpointercapture', event => {
@@ -1100,7 +1108,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   function followPointer(event: PointerEvent) {
     if (!keepsPointerGesture() || event.pointerId !== pointer) return
     if (event.type === 'pointerdown') {
-      if (event.button === 0) finishGesture(undefined, false)
+      if (event.button === 0) finishAtLastPoint()
     } else if (!stage.contains(event.target as Node)) {
       if (event.type === 'pointermove') updateGesture(event)
       else finishGesture(event, event.type === 'pointercancel')
@@ -1175,7 +1183,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   }
   function clearSpace() { if (spaceDown) { spaceDown = false; updateControls() } }
   function onKeyUp(event: KeyboardEvent) { if (event.code === 'Space') clearSpace() }
-  function interruptInteraction() { finishGesture(undefined, !keepsPointerGesture()); clearPendingConnection(); clearSpace() }
+  function interruptInteraction() { finishAtLastPoint(); clearPendingConnection(); clearSpace() }
   function visibilityChanged() { if (doc.hidden) interruptInteraction() }
   win.addEventListener('keydown', onSpaceDown, true)
   win.addEventListener('keyup', onKeyUp)
@@ -1209,5 +1217,5 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     preview?.close()
     menu.close()
   }
-  return Object.assign(dispose, { finishPen, prepareGeneration })
+  return Object.assign(dispose, { finishDrawing, prepareGeneration })
 }

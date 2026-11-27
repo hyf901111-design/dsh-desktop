@@ -42,8 +42,8 @@ it('carries only public text across adjacent continuations of the same goal',()=
   expect(previousFactoryGoalReply([priorActivation,shown,current],current,changes)).toBeUndefined()
 })
 
-function scenario({unbound=false}={}) {
-  const hooks={}, routes={}, names=['app_factory','get_goal','update_goal','create_goal','bash']
+function scenario({unbound=false,names=['app_factory','get_goal','update_goal','create_goal','bash']}={}) {
+  const hooks={}, routes={}
   const session={id:'session-'+randomUUID(),header:{},events:[]}, agent={session}
   const projectId='factory-app-'+randomUUID()
   const goal={id:'goal-a',revision:1,phase:'active',activation:'armed',roundsStarted:0}
@@ -125,6 +125,33 @@ it('rejects a mismatched native project receipt and retains only goal controls a
   expect(req.tools.map(s=>s.name)).toEqual(['get_goal'])
   await expect(t.tool.execute({op:'read_source'},t.exec)).rejects.toThrow()
   expect(t.guard({...t.exec,name:'bash'})).toBeTruthy()
+ }finally{t.dispose()}
+})
+
+it('uses offered web tools during a bound goal and revokes them when project binding is lost',async()=>{
+ const t=scenario({names:['app_factory','get_goal','update_goal','web_search','web_fetch','bash']})
+ try {
+   t.round(1)
+   const first=await t.request(2)
+   expect(first.tools.map(s=>s.name)).toEqual(['app_factory','get_goal','update_goal','web_search','web_fetch'])
+   expect(t.guard({...t.exec,name:'web_search'})).toBeUndefined()
+   t.end(2);t.changeProject();t.round(2)
+   expect((await t.request(3)).tools.map(s=>s.name)).toEqual(['get_goal','update_goal'])
+   expect(t.guard({...t.exec,name:'web_fetch'})).toBeTruthy()
+ } finally {t.dispose()}
+})
+
+it('applies the actual goal objective to web access on an automatic continuation',async()=>{
+ const t=scenario({names:['app_factory','get_goal','web_search','web_fetch']})
+ try{
+  t.goal.objective='制作离线应用，先查网上资料并核对原文。'
+  t.round(1)
+  expect((await t.request(2)).tools.map(s=>s.name)).toContain('web_search')
+  t.end(2)
+  t.goal.objective='请勿联网，仅参考本地草稿。'
+  t.round(2)
+  expect((await t.request(3)).tools.map(s=>s.name)).toEqual(['app_factory','get_goal'])
+  expect(t.guard({...t.exec,name:'web_fetch'})).toBeTruthy()
  }finally{t.dispose()}
 })
 

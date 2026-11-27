@@ -1,3 +1,4 @@
+import {permittedWebReferences,restrictsWebLookup} from './client-web-scope.js'
 import {interruptedBoardRequest} from './workbench-resume-request.js'
 import {posix} from 'node:path'
 import {isWorkbenchDocumentPath} from './workbench-text-document.js'
@@ -215,8 +216,7 @@ export function authoredPrototypeEvidence(authoredText,attachmentsOnly=false){
   if(path)files.add(path)
   else if(url)urls.add(url)
  }
- const authored=text.replace(/```[\s\S]*?```/gu,'').replace(/^\s*>.*$/gmu,'')
- const networkAllowed=!/禁止联网|不要联网|无需联网|不能联网|不许联网|禁止访问网络|\b(?:no network|offline only|do not (?:access the network|go online))\b/iu.test(authored)
+ const networkAllowed=!restrictsWebLookup(text) || permittedWebReferences(text).length>0
  const targets={files:[...files].slice(0,64),urls:[...urls].slice(0,64),networkAllowed}
  return {...targets,required:[...targets.files.map(path=>'file:'+path),...targets.urls.map(url=>'url:'+url)]}
 }
@@ -247,10 +247,19 @@ export function prototypeEvidenceSchema(tool,targets){
 }
 export function prototypeEvidenceProgress(session,messageId,targets){
  const events=workbenchPlanningSession(session)?.events??[],start=events.findLastIndex(event=>event.type==='user/message'&&event.data?.id===messageId&&event.data.source?.kind==='user'||event.type==='agent/inbox/spliced'&&event.data?.inserted?.some(message=>message.id===messageId&&message.source?.kind==='user'))
- const calls=new Map(),used=new Map(),inspected=new Set(),failed=new Set()
+ const calls=new Map(),transports=new Set(),used=new Map(),inspected=new Set(),failed=new Set()
  if(start<0)return{used,inspected,failed}
  for(const event of events.slice(start+1)){
   if(event.type==='user/message'&&event.data?.source?.kind==='user'&&event.data.id!==messageId||event.type==='agent/inbox/spliced'&&event.data?.target!=='next-turn'&&event.data?.inserted?.some(message=>message.source?.kind==='user'&&message.id!==messageId))break
+  if(event.type==='tool/call' && event.data?.name==='run_code' && validId(event.data.callId))transports.add(event.data.callId)
+  if(event.type==='tool/code-dispatch' && transports.has(event.data?.rootCallId) && validId(event.data.subCallId)){
+   const data=event.data,call=prototypeEvidenceCall(data.name,data.arguments,targets)
+   if(call && typeof data.isError==='boolean' && Array.isArray(data.content) && data.content.length){
+    used.set(call.key,call.resource)
+    const settled=data.isError?failed:inspected
+    settled.add(call.resource)
+   }
+  }
   if(event.type==='tool/call'){
    let args;try{args=typeof event.data?.arguments==='string'?JSON.parse(event.data.arguments):event.data?.arguments}catch{continue}
    const call=prototypeEvidenceCall(event.data?.name,args,targets)

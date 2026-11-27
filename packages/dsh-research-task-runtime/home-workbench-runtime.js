@@ -114,7 +114,7 @@ export function createHomeWorkbenchRuntime(ctx,tasks,{env=process.env}={}){
     // Retain the request and its deduplication identity until play resumes.
     await wait(run,()=>run.playing);
     if(panel.parent){const parentKey=(panel.parent==='watchlist'?'overview':panel.tab)+':'+panel.parent,parent=run.panels.get(parentKey);if(!parent)throw Error('父组件内容尚未生成。');await parent}
-    await wait(run,()=>run.playing);current(run);const [task]=await tasks.startPreparedBatch({parentSessionId:run.sessionId,panels:[{canvasNodeId:input.nodeId,prompt:'白酒龙头 · '+panel.title,artifact}]});current(run);if(task?.state!=='completed'||!task.taskId||!task.finalOutput)throw Error('组件结果尚未保存。');return{task}})()
+    await wait(run,()=>run.playing);current(run);const [task]=await tasks.startPreparedBatch({parentSessionId:run.sessionId,panels:[{canvasNodeId:input.nodeId,prompt:panel.prompt,artifact}]});current(run);if(task?.state!=='completed'||!task.taskId||!task.finalOutput)throw Error('组件结果尚未保存。');return{task}})()
    run.panels.set(id,promise);try{return await promise}catch(error){if(run.panels.get(id)===promise)run.panels.delete(id);throw error}
   },
   async flush(input){if(closed.has(key(input)))return await closed.get(key(input));const run=current(input);if(run.complete)await run.agent.whenIdle();if(await ctx.sessions.flush(run.agent.session)!==true)throw Error('研究会话尚未保存。');return{saved:true}},

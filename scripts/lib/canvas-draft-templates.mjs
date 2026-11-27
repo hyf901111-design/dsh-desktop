@@ -1,10 +1,11 @@
 // These renderers use the existing workspace actions. Draft presentation must
 // never turn a link into a model task or replace the node receiving its result.
-function ResearchContainerDraft({node,onSubmit,onCancel,readOnly=false,workspace}) {
+function ResearchContainerDraft({node,sessionId,onSubmit,onCancel,readOnly=false,workspace}) {
  const inputRef=react.useRef(null),[prompt,setPrompt]=react.useState(node.containerPrompt??'');
  react.useEffect(()=>setPrompt(node.containerPrompt??''),[node.id,node.containerPrompt]);
  /* ODYSSEY_DRAFT_CANVAS_FOCUS */
  // Canvas drafts receive input focus only on explicit click.
+ const promptSource=onCancel&&prompt===node.containerPrompt&&typeof homeGuideComponentPromptSource==='function'&&homeGuideComponentPromptSource(node,sessionId);
  const submit=()=>{const value=prompt.trim();if(!readOnly&&value&&typeof onSubmit==='function')onSubmit(node,value)};
  return react_jsx_runtime.jsxs('div',{className:'rScV5Q_containerDraft','data-research-container-draft':'','data-research-template-draft':'smart',children:[
   react_jsx_runtime.jsx('textarea',{ref:inputRef,'data-research-container-prompt':'','aria-label':'描述要创建的组件内容',placeholder:'描述想创建的内容，例如：交互活动页、专业用户体验地图、月度趋势图或对比表格…',value:prompt,maxLength:RESEARCH_CONTAINER_MAX_PROMPT,disabled:readOnly,onInput:event=>{const value=event.currentTarget.value;setPrompt(value);if(!onCancel)workspace?.updateSmartCreateDraftPrompt?.(node.id,value)},onBlur:()=>{if(!onCancel)workspace?.updateSmartCreateDraftPrompt?.(node.id,prompt,true)},onKeyDown:event=>{
@@ -13,6 +14,7 @@ function ResearchContainerDraft({node,onSubmit,onCancel,readOnly=false,workspace
    if(event.key==='Enter'&&(event.metaKey||event.ctrlKey)&&!event.repeat&&!event.shiftKey&&!event.altKey&&!event.isComposing&&!event.nativeEvent?.isComposing&&event.keyCode!==229&&event.nativeEvent?.keyCode!==229){event.preventDefault();submit()}
   }}),
   react_jsx_runtime.jsxs('div',{className:'rScV5Q_containerDraftFooter',children:[
+   promptSource&&react_jsx_runtime.jsx('span',{className:'ew-draft-hint','data-home-guide-prompt-source':'',children:promptSource}),
    onCancel&&react_jsx_runtime.jsx('button',{type:'button','data-research-container-cancel':'',onClick:onCancel,children:'取消'}),
    react_jsx_runtime.jsx('button',{type:'button','data-research-container-submit':'',disabled:readOnly||!prompt.trim()||typeof onSubmit!=='function',onClick:submit,children:onCancel?'更新组件':'创建'})
   ]})
@@ -43,6 +45,7 @@ export function patchCanvasDraftTemplates(source) {
  const linkStart=source.indexOf('function ResearchLinkDraftCard('),smartStart=source.indexOf('function ResearchContainerDraft(',linkStart),end=source.indexOf('const RESEARCH_CONTAINER_CHART_COLORS',smartStart);
  if(linkStart<0||smartStart<0||end<0)throw Error('Canvas draft template renderer anchors missing');
  source=source.slice(0,linkStart)+ResearchLinkDraftCard.toString()+'\n'+ResearchContainerDraft.toString()+'\n\t\t'+source.slice(end);
+ source=source.replace('ResearchContainerDraft, { node, onSubmit: onSubmitEdit, onCancel: onCancelEdit }','ResearchContainerDraft, { node, sessionId, onSubmit: onSubmitEdit, onCancel: onCancelEdit }');
  // The frame already knows shared-board permissions; forward them to its input.
  const anchor='onSubmit: onSubmitContainer\n';
  source=source.replace(anchor,'onSubmit: onSubmitContainer, readOnly\n');

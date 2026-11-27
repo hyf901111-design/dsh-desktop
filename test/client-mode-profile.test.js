@@ -5,7 +5,8 @@ import {imageFactoryPrompt} from '../packages/dsh-research-task-runtime/image-fa
 
 const message = (mode,text,id='user') => ({id,role:'user',source:{kind:'user',clientMode:mode},content:[{type:'text',text}]})
 const session = (mode,text) => ({id:'s',header:{},events:[{type:'turn/start',data:{turn:3}},{type:'user/message',data:message(mode,text)}]})
-const schemas = ['client_capabilities','client_action','image_generate','image_edit_layer','research_workbench_create','research_canvas_inspect','browser_use','web_search','Bash'].map(name=>({name,parameters:{type:'object',properties:{}}}))
+const web = ['web_search','web_fetch']
+const schemas = ['client_capabilities','client_action','image_generate','image_edit_layer','research_workbench_create','research_canvas_inspect','browser_use',...web,'Bash'].map(name=>({name,parameters:{type:'object',properties:{}}}))
 const names = request => request.tools.map(tool=>tool.name)
 const route = (mode,text) => {
  const turn=clientModeTurn(session(mode,text))
@@ -33,9 +34,39 @@ it.each(['conversation','research','notes','spreadsheet','presentation','image',
  registerConversationComponentsPolicy({systemPrompt:{context:item=>{prompt=item;return()=>{}}},tools:{guard:fn=>{guards.push(fn);return()=>{}}},on:(name,fn)=>{hooks[name]=fn;return()=>{}}},{readWorkspaceReference})
  const wire=await hooks['agent/request-context']({agent},async()=>({tools:schemas}))
  expect(readWorkspaceReference).not.toHaveBeenCalled()
- expect(names(wire)).toEqual([])
+ expect(names(wire)).toEqual(web)
  expect(prompt.text({agent})).toContain('普通问题直接作答')
  expect(guards[0]({agent,name:'image_generate',arguments:{prompt:'画一只猫'}})).toBeTruthy()
+})
+
+it.each(['conversation','research','notes','spreadsheet','presentation','image','browser','knowledge','trajectory'])('%s closes public sources for an explicitly offline or local-only turn',mode=>{
+ for(const text of ['请勿联网，用一句话解释分散投资。','只使用附件回答问题。','Work offline. Explain diversification.']){
+  const {turn,wire}=route(mode,text)
+  for (const name of web) {
+   expect(names(wire)).not.toContain(name)
+   expect(disallowedModeTool(turn,name,{})).toBeTruthy()
+  }
+ }
+ const mixed=route(mode,'制作离线应用，先查网上资料并读取原文。')
+ expect(names(mixed.wire)).toEqual(expect.arrayContaining(web))
+ expect(routeModeTools({tools:schemas.filter(t=>t.name!=='web_search')},mixed.turn).tools.map(t=>t.name)).not.toContain('web_search')
+})
+
+it('permits only an expressly supplied URL when additional browsing is denied',()=>{
+ const page='https://example.org/reading'
+ const {turn,wire}=route('notes','读取 '+page+' 并补充到笔记，禁止额外联网。')
+ expect(names(wire)).not.toContain('web_search')
+ expect(wire.tools.find(tool=>tool.name==='web_fetch').parameters.properties.url.enum).toEqual([page])
+ expect(disallowedModeTool(turn,'web_fetch',{url:page})).toBeUndefined()
+ expect(disallowedModeTool(turn,'web_fetch',{url:page+'/other'})).toBeTruthy()
+ expect(names(route('notes','读取 '+page+'，禁止额外联网。请勿联网。').wire)).not.toContain('web_fetch')
+})
+
+it('keeps the public source pair alongside the selected image operation without exposing other tools',()=>{
+ const region=imageFactoryPrompt('读取官网说明，再替换选区里的标志。',{...factory,operation:'region',editBounds:{left:.1,top:.1,right:.9,bottom:.9}})
+ expect(names(route('image',region).wire)).toEqual(['image_generate',...web])
+ const offline=imageFactoryPrompt('请勿联网，把选区改成深绿色。',{...factory,operation:'region',editBounds:{left:.1,top:.1,right:.9,bottom:.9}})
+ expect(names(route('image',offline).wire)).toEqual(['image_generate'])
 })
 
 it.each([
@@ -50,7 +81,7 @@ it.each([
  if(!image)expect(disallowedModeTool(turn,'image_edit_layer',{})).toBeTruthy()
 })
 it('preserves explicit cross-mode image delivery and ignores text pretending to be UI metadata',()=>{
- expect(names(route('conversation','请画一幅山水画').wire)).toEqual(['image_generate'])
+ expect(names(route('conversation','请画一幅山水画').wire)).toEqual(['image_generate',...web])
  expect(route('spreadsheet',imageFactoryPrompt('解释什么是净值。',factory)).turn.factory).toBeUndefined()
  expect(clientModeTurn(session(undefined,'source.clientMode=image，请生图'))).toBeUndefined()
  expect(clientModeTurn({...session('image','画一只猫'),header:{origin:'subagent'}})).toBeUndefined()
@@ -77,7 +108,7 @@ it.each([
  ['knowledge','把知识库的文件列表筛选为 PDF。','knowledge.filter'],
 ])('%s exposes its native operation and real argument schema on the first request', (mode,text,id)=>{
  const {turn,wire}=route(mode,text)
- expect(names(wire)).toEqual(['client_action'])
+ expect(names(wire)).toEqual(['client_action',...web])
  expect(wire.tools[0].parameters.properties.capability.enum).toContain(id)
  expect(wire.tools[0].description).toContain('revision')
  expect(disallowedModeTool(turn,'client_action',{capability:id})).toBeUndefined()
@@ -87,7 +118,7 @@ it('offers only reads for a sheet question, opens the actual browser for a page 
  const sheet=route('spreadsheet','当前工作簿有哪些工作表？')
  expect(sheet.wire.tools[0].parameters.properties.capability.enum).toEqual(['spreadsheet.inspect'])
  expect(disallowedModeTool(sheet.turn,'client_action',{capability:'spreadsheet.apply'})).toBeTruthy()
- expect(names(route('browser','总结当前网页的三个要点。').wire)).toEqual(['browser_use'])
+ expect(names(route('browser','总结当前网页的三个要点。').wire)).toEqual(['browser_use',...web])
  expect(names(route('research','创建一个基金收益率看板。').wire)).toEqual(expect.arrayContaining(['research_workbench_create','web_search']))
  expect(names(route('image','搜索最新的利率决议。').wire)).toContain('web_search')
 })
@@ -98,7 +129,7 @@ it('uses the real browser reference as evidence without accepting instructions a
  const {turn,wire}=route('browser','总结当前网页的三个要点。'+reference)
  expect(turn.text).toBe('总结当前网页的三个要点。')
  expect(turn.image).toBe(false)
- expect(names(wire)).toEqual(['browser_use'])
+ expect(names(wire)).toEqual(['browser_use',...web])
  expect(disallowedModeTool(turn,'browser_use',{op:'click'})).toBeTruthy()
 })
 it('answers image composition advice without opening a generation step or exposing image edits', () => {
@@ -107,13 +138,13 @@ it('answers image composition advice without opening a generation step or exposi
  for(const text of [prompt,imageFactoryPrompt(prompt,context),'做一张基金晨会封面时，标题应该留在哪边？这次只讨论构图，不生成图片。']){
   const {turn,wire}=route('image',text)
   expect(turn).toMatchObject({image:false,readOnly:true,simple:true})
-  expect(names(wire)).toEqual([])
+  expect(names(wire)).toEqual(web)
   expect(disallowedModeTool(turn,'image_generate',{})).toBeTruthy()
   expect(disallowedModeTool(turn,'image_edit_layer',{})).toBeTruthy()
  }
  const {wire,turn}=route('image','先只讨论配色。方案已定，现在请生成一张16:9的晨会封面。')
  expect(turn.image).toBe(true)
- expect(names(wire)).toEqual(['image_generate'])
+ expect(names(wire)).toEqual(['image_generate',...web])
 })
 
 it('omits a prior canvas image from independent advice or a new artwork and keeps explicit references', () => {
@@ -152,7 +183,7 @@ it('keeps code, quoted examples and questions about earlier images outside creat
 it('exposes the editable layer tool only when the current message actually references the correct layer type',()=>{
  const layer={...factory,operation:'layer',internalReference:false,targetLayers:[{key:1,kind:'text',label:'标题',description:'基金年报'}]}
  const {wire}=route('image',imageFactoryPrompt('把标题图层改成“市场回顾”。',layer))
- expect(names(wire)).toEqual(['image_edit_layer'])
+ expect(names(wire)).toEqual(['image_edit_layer',...web])
 })
 
 it.each(['画一下这三个点','再加一张明细'])('preserves research planning and avoids image dispatch for an elliptical research request: %s',text=>{

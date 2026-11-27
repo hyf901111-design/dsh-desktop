@@ -50,7 +50,9 @@ export class WorkspaceSurfaceHost {
         const Resize = document.defaultView?.ResizeObserver;
         const sidebar = document.querySelector('[data-dsh-sidebar-root]');
         if (Resize) {
-            this.resizeObserver = new Resize(this.schedulePosition);
+            // ResizeObserver runs after layout and before paint. The fixed
+            // surface needs the resident pane's new bounds in this same frame.
+            this.resizeObserver = new Resize(this.position);
             if (sidebar) this.resizeObserver.observe(sidebar);
         }
     }

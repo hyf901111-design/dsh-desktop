@@ -549,6 +549,86 @@ it.each(['drag','marquee'])('finishes a %s from inside a frame when capture chan
   }finally{await browser.close()}
 })
 
+it('keeps a drawn rectangle after pointer capture moves, persists it, and respects cancellation', async () => {
+  const {browser, entry} = await launchBoardBrowser()
+  const directory = await mkdtemp(resolve(tmpdir(), 'board-rectangle-'))
+  const store = new FactoryProjectStore(directory)
+  const owner = 'rectangle-test', id = 'factory-app-' + crypto.randomUUID()
+  const draft: ProjectDraft = {owner, id, name:'草稿', description:'', icon:'', html:'', revision:0, updatedAt:1,
+    board:{items:[], viewport:{x:0, y:0, zoom:1}}}
+  const read = () => store.request('load', owner, id) as ProjectDraft | undefined
+  try {
+    const page = await browser.newPage({viewport:{width:960, height:620}})
+    const errors: string[] = []
+    page.on('pageerror', (error: Error) => errors.push(error.message))
+    await page.route('http://localhost/**', (route: any) => route.fulfill({contentType:'text/html; charset=utf-8',
+      body:'<style>body{margin:0}main{width:760px;height:520px}</style><main class="od-app-factory"></main><aside>对话</aside>'}))
+    await page.exposeFunction('loadBoard', () => read()?.board ?? draft.board)
+    await page.exposeFunction('saveBoard', (board: FactoryBoardData) => {
+      const current = read() ?? draft
+      store.request('save', owner, id, {project:{...current, board}, expected:current.revision})
+    })
+    async function open() {
+      await page.goto('http://localhost/')
+      await page.addScriptTag({content:entry.outputFiles[0]!.text})
+      await page.evaluate(async () => {
+        const scope = window as any
+        scope.factoryBoard.mountFactoryBoard(document.querySelector('main'), await scope.loadBoard(), scope.saveBoard)
+      })
+    }
+    await open()
+    const stage = page.getByRole('region', {name:'原型画板'})
+    const bounds = await stage.boundingBox()
+    const point = (x: number, y: number) => page.mouse.move(bounds.x+x, bounds.y+y, {steps:3})
+    const begin = async (x: number, y: number) => {
+      await clickBoardTool(page, 'rect')
+      await point(x,y)
+      await page.mouse.down()
+    }
+    const shapes = stage.locator('[data-kind=rect]')
+    await begin(274,203)
+    await point(198,151)
+    expect(await shapes.count()).toBe(1)
+    await stage.evaluate((el: HTMLElement) => el.releasePointerCapture(1))
+    await point(104,84)
+    await page.mouse.up()
+    await expect.poll(() => read()?.board.items).toEqual([expect.objectContaining({kind:'rect', x:104, y:84, width:170, height:119})])
+    await clickBoardTool(page, 'undo')
+    await expect.poll(() => read()?.board.items.length).toBe(0)
+    await clickBoardTool(page, 'redo')
+    await expect.poll(() => read()?.board.items.length).toBe(1)
+    await open()
+    expect(await shapes.count()).toBe(1)
+    await begin(680,250)
+    await point(710,275)
+    await stage.evaluate((el: HTMLElement) => el.releasePointerCapture(1))
+    await point(800,315)
+    await page.mouse.up()
+    await expect.poll(() => read()?.board.items.at(-1)).toMatchObject({x:680, y:250, width:120, height:65})
+    await begin(300,300)
+    await point(350,348)
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await begin(300,300)
+    await point(350,348)
+    await stage.dispatchEvent('pointercancel', {bubbles:true, pointerId:1, pointerType:'mouse'})
+    await page.mouse.up()
+    expect(await shapes.count()).toBe(2)
+    await begin(300,300)
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+    await page.mouse.up()
+    expect(await shapes.count()).toBe(2)
+    await begin(300,300)
+    await point(352,340)
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')))
+    await page.mouse.up()
+    await expect.poll(() => read()?.board.items.at(-1)).toMatchObject({x:300, y:300, width:52, height:40})
+    await open()
+    expect(await shapes.count()).toBe(3)
+    expect(errors).toEqual([])
+  } finally {await browser.close(); store.close(); await rm(directory, {recursive:true, force:true})}
+})
+
 it('selects across a frame, moves a mixed selection as one edit, and pans independently of the tools', async () => {
   const { browser, entry } = await launchBoardBrowser()
   try {

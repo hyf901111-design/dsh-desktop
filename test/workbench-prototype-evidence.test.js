@@ -174,7 +174,7 @@ describe('用户原型是首次规划的有限只读证据',()=>{
   expect(h.guard('research_workbench_create',{})).toBeUndefined()
   expect(h.guard('read',{file_path:path,offset:2001},'page2')).toBeUndefined()
   expect(h.prompt()).toContain('原型的业务页签（index 的 tabLabels）')
-  expect(h.prompt()).toContain('概览、对照分析、可查明细')
+  expect(h.prompt()).toContain('各页先放该业务最先使用的内容')
   expect(h.prompt()).not.toContain('实时ETF工作台预设')
   h.dispose()
  })
@@ -201,6 +201,17 @@ describe('用户原型是首次规划的有限只读证据',()=>{
   expect(wire.tools.map(tool=>tool.name)).not.toContain('web_fetch');expect(h.guard('web_fetch',{url})).toBeTruthy()
   for(let page=0;page<8;page++)expect(h.guard('read',{file_path:path,offset:1+page*2000},'page-'+page)).toBeUndefined()
   expect(h.guard('read',{file_path:path,offset:16001},'overflow')).toBeTruthy();h.dispose()
+ })
+ it('accepts a supplied URL read through the current SDK transport before planning',async()=>{
+  const s=session('参考 '+url+' 创建工作台，禁止额外联网。'),h=harness(s)
+  try{
+   await h.context()
+   const data={rootCallId:'code-owner',parentCallId:'code-owner',subCallId:'code-owner:code:1',name:'web_fetch',arguments:{url},isError:false,content:[{type:'text',text:'已读取原文'}]}
+   s.events.push({type:'tool/code-dispatch',data})
+   expect(h.guard('research_workbench_create',{})).toBeTruthy()
+   s.events.push({type:'tool/call',data:{callId:'code-owner',name:'run_code',arguments:'{}'}},{type:'tool/code-dispatch',data})
+   expect(h.guard('research_workbench_create',{})).toBeUndefined()
+  }finally{h.dispose()}
  })
  it('requires every supplied reference, retains narrow URLs offline, and releases for accept/new human/cancel',async()=>{
   const s=session('参考 '+url+' 和 "'+path+'" 创建工作台，禁止额外联网。'),h=harness(s),wire=await h.context()
