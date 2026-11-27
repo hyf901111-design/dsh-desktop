@@ -66,13 +66,18 @@ it('upgrades the exact installed v2 status layer while rejecting a changed histo
  const source=await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'),next=patchConversationLiveActivity(source)
  const frozen=JSON.parse(await readFile('test/fixtures/conversation-live-activity-v2.json','utf8')).definition
  const compatible=legacyLiveHooks(next,false)
- const start=compatible.indexOf('/* ework:conversation-live-activity:v15 */'),end=compatible.indexOf('/* ework:conversation-live-activity:end */',start)+'/* ework:conversation-live-activity:end */'.length+1
+ const start=compatible.indexOf('/* ework:conversation-live-activity:v16 */'),end=compatible.indexOf('/* ework:conversation-live-activity:end */',start)+'/* ework:conversation-live-activity:end */'.length+1
  const previous=compatible.slice(0,start)+frozen+compatible.slice(end)
  expect(patchConversationLiveActivity(previous)).toBe(next)
  expect(()=>patchConversationLiveActivity(previous.replace('2.4s linear infinite','1s linear infinite'))).toThrow('definition drifted')
 })
 
 const result=(key,name,root={},turn=4)=>({key,kind:'tool-call',location:{turn:{turn}},data:{root:{kind:'tool-result',call:{name,argsRaw:'{}'},...root}}})
+it('keeps a recoverable tool failure out of the live activity label',()=>{
+ for(const name of ['web_fetch','app_factory']){
+  expect(activity([result('failed',name,{isError:true},2)])).toEqual({kind:'tool-result',label:'正在继续处理…'})
+ }
+})
 const pending=(props={})=>({kind:'native-submitted-user',key:'submitted:r1',submission:{mode:'queue',initialImmediate:true,accepted:true,content:[{type:'text',text:'核对资料'}],...props}})
 
 it('distinguishes transport from host acknowledgement until the real run starts',()=>{
@@ -113,7 +118,7 @@ it('upgrades the exact installed v14 without accepting mutated definitions',asyn
  const source=await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'),next=patchConversationLiveActivity(source)
  const old=gunzipSync(await readFile('test/fixtures/conversation-live-activity-v14.txt.gz')).toString('utf8')
  const legacy=tickerBindings(next,true).replace('\n                        ...(entry.running && (entry.noteTask || entry.canvasTask) ? ticker : undefined),','')
- const fixture=legacy.replace(/\/\* ework:conversation-live-activity:v15 \*\/[\s\S]*?\/\* ework:conversation-live-activity:end \*\/\n/u,()=>old)
+ const fixture=legacy.replace(/\/\* ework:conversation-live-activity:v16 \*\/[\s\S]*?\/\* ework:conversation-live-activity:end \*\/\n/u,()=>old)
  expect(patchConversationLiveActivity(fixture)).toBe(next)
  expect(()=>stripConversationLiveActivity(fixture.replace(old,()=>old.replace('infinite alternate','infinite normal')))).toThrow('definition drifted')
 })

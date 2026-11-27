@@ -182,7 +182,9 @@ it('switches drafts and manages versions from anchored native menus while keepin
     await chatMenu.getByRole('searchbox').fill('地图')
     await chatMenu.getByRole('menuitemradio',{name:/运行时检查地图/}).click()
     await expect.poll(()=>page.locator('body').getAttribute('data-app-factory-chat-session')).toBe(runSession)
-    expect(await store.request('conversations',owner,listed.id,entries.map(entry=>entry.id))).toEqual([runSession,authorSession])
+    const visibleIds=entries.map(entry=>entry.id)
+    expect(await store.request('conversations',owner,listed.id,{visibleIds,scope:'published'})).toEqual([runSession,authorSession])
+    expect(await store.request('conversations',owner,listed.id,{visibleIds,scope:'draft'})).toEqual([authorSession])
     expect(errors).toEqual([])
   } finally { await browser.close(); store.close(); await rm(dir,{recursive:true,force:true}) }
 }, 25000)

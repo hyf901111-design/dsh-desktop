@@ -261,7 +261,8 @@ it('reuses a sessionless standalone chat, keeps it when a draft acquires its pro
  h.route.dispose()
 })
 it('replays the native resident menu and renderer patches against the installed bundles',()=>{
- const raw=readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'),updated=patchResidentConversationClient(raw)
+ const installed=readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
+ const raw=stripResidentConversationClient(installed),updated=patchResidentConversationClient(installed)
  expect(stripResidentConversationClient(updated)===raw).toBe(true);expect(patchResidentConversationClient(updated)===updated).toBe(true)
  expect(()=>new Script(updated)).not.toThrow()
  const sidebar=patchResidentConversationMenu(readFileSync('build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js','utf8'))

@@ -12,6 +12,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { generateAppFactoryIcon } from './app-factory-icon.js'
 import { importStaticApp } from './app-factory-import.js'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { LlmError } from '@deepseek-ai/dsh-llm'
 import { assertPrivateResearchSession } from './board-runtime.js'
 import { appFactoryRepositories, readAppRepository } from './app-factory-repository.js'
 import { factoryGenerationProgress } from './app-factory-progress.js'
@@ -69,24 +70,50 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
   if(!goalBinding)goalService=ctx.goals
   const turns = new Map()
   const owners = new WeakMap()
+  const disconnected = new WeakMap()
   const scopedGoals = new WeakMap()
   const streaming = new WeakMap()
   function bindTurn(turn,agent,number) {
     // The deadline only reclaims an unclaimed renderer connection. Once bound,
-    // turn/end or the renderer disconnect owns its lifetime, including long tool calls.
+    // turn/end or an unrecoverable renderer disconnect owns its lifetime.
     clearTimeout(turn.claimDeadline)
     turn.agent=agent
     turn.number=number
   }
-  function close(turn) {
+  function close(turn, connectionLost = false) {
     if (turns.get(turn.id) !== turn) return
     turns.delete(turn.id)
     if(turn.agent && owners.get(turn.agent)?.turn===turn) owners.delete(turn.agent)
     if(turn.agent && streaming.get(turn.agent.session)===turn) streaming.delete(turn.agent.session)
+    if(connectionLost && turn.agent) disconnected.set(turn.agent,{id:turn.id,number:turn.number})
     turn.progress?.dispose()
     clearTimeout(turn.claimDeadline)
+    clearTimeout(turn.reconnectDeadline)
     for (const task of turn.pending.values()) task.reject(Error('应用工作区已关闭。'))
-    turn.res.end()
+    turn.res?.end(JSON.stringify({end:true})+'\n')
+  }
+  function write(turn,packet) {
+    if(!turn.res || turn.res.destroyed || turn.res.writableEnded)return false
+    turn.res.write(JSON.stringify(packet)+'\n')
+    return true
+  }
+  function attach(turn,res) {
+    clearTimeout(turn.reconnectDeadline)
+    turn.res=res
+    res.once('close',()=>{
+      if(turns.get(turn.id)!==turn || turn.res!==res)return
+      turn.res=undefined
+      // A broken HTTP stream cannot revoke the model's active project in the
+      // middle of a step. Only its original renderer can reconnect with the key.
+      turn.reconnectDeadline=setTimeout(()=>close(turn,true),8000)
+      turn.reconnectDeadline.unref?.()
+    })
+    res.writeHead(200,{'content-type':'application/x-ndjson','cache-control':'no-store','x-app-turn':turn.id})
+    write(turn,{ready:true,key:turn.key})
+    if(turn.lastProgress)write(turn,{progress:turn.lastProgress})
+    for(const requestId of turn.cancelledRequests)write(turn,{cancelRequest:requestId})
+    turn.cancelledRequests.clear()
+    for(const task of turn.pending.values())write(turn,task.packet)
   }
   function send(res,status,value) {
     if (res.destroyed) return
@@ -131,6 +158,14 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         return send(res,200,{ok:true})
       }
       if (input.op==='icon') return await sendIcon(res, input.description)
+      if (input.op === 'resume' || input.op === 'close') {
+        const turn=turns.get(input.id)
+        if (!turn || input.key!==turn.key || input.op==='resume' && turn.res)
+          return send(res,409,{error:'应用连接已结束或仍在使用。'})
+        if (input.op==='resume') return attach(turn,res)
+        close(turn)
+        return send(res,200,{ok:true})
+      }
       if (input.op === 'ack') {
         const turn = turns.get(input.id)
         const task = turn?.pending.get(input.requestId)
@@ -158,19 +193,20 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       await checkPrivate(sessionId)
       if (turns.size >= 32) throw Error('已有过多进行中的应用请求。')
       const id=randomUUID(), key=randomUUID()
-      const turn = {id,key,res,sessionId,context,goal,offline:restrictsWebLookup(prompt),webReferences:permittedWebReferences(prompt),previewMarks,visuals:input.visuals??[],pending:new Map(),repositories:goal?[]:appFactoryRepositories(prompt+'\n'+context.description),deployable:appFactoryRepositories(prompt)}
+      const turn = {id,key,sessionId,context,goal,offline:restrictsWebLookup(prompt),webReferences:permittedWebReferences(prompt),previewMarks,visuals:input.visuals??[],pending:new Map(),cancelledRequests:new Set(),repositories:goal?[]:appFactoryRepositories(prompt+'\n'+context.description),deployable:appFactoryRepositories(prompt)}
       turn.readOnly=factoryReadOnlyRequest(prompt)
       turn.assetRequest=requestsPublicAssetLookup(prompt) ? prompt : ''
       turn.requiresDeployment = !turn.offline && turn.deployable.length > 0 && /部署|\bdeploy(?:ment)?\b/iu.test(prompt) && !/改编|仿作|仿照|模仿|\breimplement\b/iu.test(prompt)
       if (input.progress === true && context.mode === 'author') {
-        turn.progress = factoryGenerationProgress(progress => res.write(JSON.stringify({progress})+'\n'))
+        turn.progress = factoryGenerationProgress(progress => {
+          turn.lastProgress=progress.source ? {phase:progress.phase} : progress
+          write(turn,{progress})
+        })
       }
       turns.set(id,turn)
       turn.claimDeadline = setTimeout(()=>close(turn),goal?15000:15*60*1000)
       turn.claimDeadline.unref?.()
-      res.on('close',()=>close(turn))
-      res.writeHead(200,{'content-type':'application/x-ndjson','cache-control':'no-store','x-app-turn':id})
-      res.write(JSON.stringify({ready:true,key})+'\n')
+      attach(turn,res)
     } catch(error) { send(res,400,{error:error.message || '应用工作区暂不可用。'}) }
   }})
   const wire=ctx.on('agent/request-context',async({agent,turn:number,step,signal},next)=>{
@@ -180,6 +216,10 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     const automatic=message?.source?.kind==='goal'
     const id=turnId(message)
     const previous=streaming.get(agent.session)
+    const lost=disconnected.get(agent)
+    if (lost && lost.number===number && (id===lost.id || automatic && !previous)) {
+      throw new LlmError('应用工作区连接中断，已保存的修改仍在原项目中。','APP_FACTORY_WORKSPACE_DISCONNECTED')
+    }
     let turn=automatic?undefined:turns.get(id)
     if(automatic) {
       const previousScope=scopedGoals.get(agent.session)
@@ -465,12 +505,14 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       signal.throwIfAborted()
       const value=await new Promise((resolve,reject)=>{
         const stop=()=>{
-          if ((deploying || importingAsset) && !turn.res.destroyed && !turn.res.writableEnded) turn.res.write(JSON.stringify({cancelRequest:requestId})+'\n')
+          if ((deploying || importingAsset) && !write(turn,{cancelRequest:requestId}))
+            turn.cancelledRequests.add(requestId)
           reject(Error(importingAsset ? '素材导入已停止。' : signal.aborted && deploying ? '项目部署已停止。' : '应用界面未确认操作。'))
         }
         signal.addEventListener('abort',stop,{once:true})
-        turn.pending.set(requestId,{resolve,reject,cleanup:()=>signal.removeEventListener('abort',stop)})
-        turn.res.write(JSON.stringify({requestId,args})+'\n')
+        const packet={requestId,args}
+        turn.pending.set(requestId,{resolve,reject,packet,cleanup:()=>signal.removeEventListener('abort',stop)})
+        write(turn,packet)
       }).catch(error=>{
         if (args.op!=='observe') turn.unconfirmedWrite=true
         throw error

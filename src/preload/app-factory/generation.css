@@ -4,6 +4,11 @@
   box-sizing:border-box;padding:clamp(14px,4cqw,48px);background:var(--af-canvas);color:var(--af-text);
   -webkit-app-region:no-drag;outline:none;overscroll-behavior:contain;
 }
+/* The underlying preview or prototype remains mounted during a modification. */
+.af-generation[data-over-workspace] {
+  background:color-mix(in srgb,var(--af-canvas) 78%,transparent);
+  backdrop-filter:blur(12px);
+}
 .af-generation-body { width:min(100%,620px);min-height:0;max-height:100%;display:flex;flex-direction:column;gap:clamp(14px,3vh,28px); }
 .af-generation-summary { display:grid;justify-items:center;gap:7px;text-align:center; }
 .af-generation-window-grip {

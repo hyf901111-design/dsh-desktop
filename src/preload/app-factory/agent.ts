@@ -14,7 +14,6 @@ type MaybePromise<T> = T | Promise<T>
 export interface AppFactoryAgentOptions {
   getContext(draftOnly?:boolean): AppFactoryContext | undefined
   getBoard?(): FactoryBoardData | undefined
-  onGeneration?(context:AppFactoryContext): FactoryGenerationTurn
   listLibraries?():Promise<{id:string;version:string}[]>
   listAssets?(projectId:string):Promise<FactoryAssetSummary[]>
   importAsset?(projectId:string,input:FactoryAssetInput,signal:AbortSignal,operation:'import_asset'|'import_model'):Promise<FactoryAssetReceipt|FactoryModelReceipt>
@@ -60,7 +59,11 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
   const win=doc.defaultView!
   const connections=new Set<{id?:string;sessionId:string;abort:AbortController;stillActive:()=>boolean}>()
   let disposed=false
-  async function prepare(sessionId:string, prompt:string, ready?:Promise<unknown>, previewMarks?:FactoryPreviewMarkSubmission, goalScope?:()=>boolean) {
+  async function prepare(sessionId:string, prompt:string, admission: {
+    ready?:Promise<unknown>; previewMarks?:FactoryPreviewMarkSubmission; goalScope?:()=>boolean
+    generation?:(context:AppFactoryContext)=>FactoryGenerationTurn
+  } = {}) {
+    const {ready,previewMarks,goalScope}=admission
     const selection=options.getContext(!!goalScope)
     if (disposed || !selection) throw Error('请先选择应用画板。')
     const context:AppFactoryContext=selection
@@ -68,9 +71,12 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
     const abort=new win.AbortController()
     const stillActive=()=>{const active=options.getContext(); return !disposed && !abort.signal.aborted && (!goalScope || goalScope()) && active?.id===context.id && active.mode===context.mode}
     const connection={id:'',sessionId,abort,stillActive}
-    const generation=context.mode==='author'?options.onGeneration?.(context):undefined
+    const generation=context.mode==='author'?admission.generation?.(context):undefined
     let stream:ReadableStreamDefaultReader<Uint8Array>|undefined
-    let receivedSource=false
+    let key='', ended=false, receivedSource=false
+    const post=(body:unknown,signal?:AbortSignal,keepalive=false)=>win.fetch(endpoint,{
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal,keepalive
+    })
     let verification:AppFactoryVerificationPreview|undefined
     function closeVerification(){verification?.dispose();verification=undefined}
     connections.add(connection)
@@ -78,6 +84,7 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
       closeVerification()
       generation?.end()
       connections.delete(connection)
+      if(!ended && key)void post({op:'close',id:connection.id,key},undefined,true).catch(()=>{})
       void stream?.cancel().catch(()=>{})
     },{once:true})
     try {
@@ -109,13 +116,12 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
       connection.id=id
       const reader=stream=response.body.getReader()
       generation?.update({phase:'waiting'})
-      const decoder=new TextDecoder()
       const builds = new Map<string, AbortController>()
       function confirmDraft() {
         if (context.mode !== 'author' || !stillActive()) throw Error('当前应用画板已切换。')
         if ((options.getContext()?.html ?? '') !== savedHtml) throw Error('应用草稿已被其他请求更新，请重新发送。')
       }
-      async function handleRequest(requestId:string, args:Record<string,any>, key:string) {
+      async function handleRequest(requestId:string, args:Record<string,any>) {
         let result:unknown, error:string|undefined
         try {
           if (!stillActive()) throw Error('当前应用画板已切换。')
@@ -198,39 +204,75 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
             result=observation??await options.observe?.(context.id)??{applied:true}
           }
         } catch(e) {error=e instanceof Error?e.message:'应用操作未完成。'}
-        if (abort.signal.aborted) return
-        const ack=await win.fetch(endpoint,{method:'POST',signal:abort.signal,headers:{'content-type':'application/json'},
-          body:JSON.stringify({op:'ack',id,key,requestId,result,error})})
-        if (!ack.ok && ack.status!==409) throw Error('应用操作回执传输失败。')
+        return {op:'ack',id,key,requestId,result,error}
       }
-      async function receive() {
-        let buffer='',key=''
-        while (!abort.signal.aborted) {
+      const pending = new Map<string,Promise<Awaited<ReturnType<typeof handleRequest>>>>()
+      const received = new Set<string>()
+      async function acknowledge(requestId:string,args:Record<string,any>) {
+        if(received.has(requestId))return
+        let operation=pending.get(requestId)
+        if(!operation){operation=handleRequest(requestId,args);pending.set(requestId,operation)}
+        const receipt=await operation
+        if(abort.signal.aborted || received.has(requestId))return
+        // An acknowledgement can reach the host even when its reply is lost.
+        // Retry the receipt, never the project mutation that produced it.
+        for(let attempt=0;attempt<2;attempt++){
+          const ack=await post(receipt,abort.signal).catch(()=>null)
+          if(ack?.ok || ack?.status===409){received.add(requestId);pending.delete(requestId);return}
+        }
+      }
+      async function receive(reader:ReadableStreamDefaultReader<Uint8Array>) {
+        let buffer=''
+        const decoder=new TextDecoder()
+        while (stillActive() && !ended) {
           const {done,value}=await reader.read()
-          if (done) break
+          if (done) return
           buffer+=decoder.decode(value,{stream:true})
           let end=buffer.indexOf('\n')
           while (end>=0) {
             const message=JSON.parse(buffer.slice(0,end))
             buffer=buffer.slice(end+1)
             if (message.ready) key=message.key
+            else if (message.end) {ended=true;return}
             else if (message.cancelRequest) builds.get(message.cancelRequest)?.abort()
             else if (message.progress) {
               if (!stillActive()) return
               const update=message.progress
               if (update.source && ['html','patch'].includes(update.kind)) receivedSource=true
               generation?.update(update)
-            } else {
-              const task = handleRequest(message.requestId,message.args,key)
-              // A build may outlive several reads. Continue reading to receive a stop or closed turn immediately.
-              if (['deploy','import_asset','import_model'].includes(message.args.op)) void task.catch(()=>abort.abort())
+            } else if (typeof message.requestId==='string' && message.args) {
+              const task=acknowledge(message.requestId,message.args)
+              // Long operations must not block stop, reconnection or receipt replay.
+              if (['deploy','import_asset','import_model'].includes(message.args.op)) void task.catch(()=>{})
               else await task
             }
             end=buffer.indexOf('\n')
           }
         }
       }
-      void receive().catch(()=>{}).finally(()=>{abort.abort();reader.releaseLock()})
+      async function follow(first:ReadableStreamDefaultReader<Uint8Array>) {
+        let reader=first
+        while(stillActive() && !ended){
+          try {await receive(reader)} catch { /* The same turn can restore a broken stream. */ }
+          finally {void reader.cancel().catch(()=>{});reader.releaseLock()}
+          if(!stillActive() || ended || !key)return
+          let next:Response|null=null
+          for(const delay of [150,500,1200]){
+            await new Promise(resolve=>win.setTimeout(resolve,delay))
+            if(!stillActive())return
+            const controller=new win.AbortController()
+            const dial=win.setTimeout(()=>controller.abort(),1500)
+            try{
+              next=await post({op:'resume',id,key},win.AbortSignal.any([abort.signal,controller.signal]))
+              if(next.ok && next.body)break
+            }catch{next=null}
+            finally{win.clearTimeout(dial)}
+          }
+          if(!next?.ok || !next.body){ended=true;return}
+          reader=stream=next.body.getReader()
+        }
+      }
+      void follow(reader).finally(()=>abort.abort())
       return {id,images}
     } catch(error) {abort.abort();throw error}
   }
@@ -238,7 +280,10 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
   function releaseInactive(){for(const connection of connections) if(!connection.stillActive())connection.abort.abort()}
   function sessionChanged(event:Event) {
     const sessionId=(event as CustomEvent).detail?.sessionId
-    for(const connection of connections)if(connection.sessionId!==sessionId)connection.abort.abort()
+    // The resident composer temporarily unpublishes its selection while
+    // rebinding. A real project/surface change is checked by stillActive.
+    for(const connection of connections)
+      if(!connection.stillActive() || sessionId && connection.sessionId!==sessionId)connection.abort.abort()
   }
   doc.addEventListener('sherlock:app-factory-session-change',sessionChanged)
   doc.addEventListener('sherlock:workspace-surface-change',releaseInactive)

@@ -90,6 +90,78 @@ it('keeps the workspace connected from inbox claim through a long-running turn a
  } finally {factory.dispose();vi.useRealTimers()}
 })
 
+it('restores the same running app channel after a transport disconnect and replays its pending request',async()=>{
+ const factory=setup()
+ try{
+  const input=enter()
+  let key
+  const original=response(packet=>{if(packet.ready)key=packet.key})
+  await factory.rpc(input,original)
+  const id=original.writeHead.mock.calls[0][1]['x-app-turn']
+  const message={id:'running',role:'user',source:{kind:'user'},content:[{type:'text',text:input.prompt+'\n<odyssey-app-turn id="'+id+'"/>'}]}
+  const session={id:input.sessionId,header:{},events:[{type:'user/message',data:message}]},agent={session},turn=9
+  const request=()=>factory.handlers['agent/request-context']({agent,turn,step:9},()=>({messages:[message],tools:[factory.tool]}))
+  await request()
+  original.emit('close')
+  const invalid=response()
+  await factory.rpc({op:'resume',id,key:'wrong'},invalid)
+  expect(invalid.writeHead.mock.calls[0][0]).toBe(409)
+  expect((await request()).tools.map(tool=>tool.name)).toContain('app_factory')
+  const pending=factory.tool.execute({op:'observe'},{agent,signal:abort()})
+  const resumed=response(packet=>{
+   if(packet.requestId)void factory.rpc({op:'ack',id,key,requestId:packet.requestId,result:{text:'原有预览'}})
+  })
+  await factory.rpc({op:'resume',id,key},resumed)
+  expect(resumed.writeHead.mock.calls[0][0]).toBe(200)
+  await expect(pending).resolves.toEqual({text:'原有预览'})
+  factory.handlers['session/event'](session,{type:'turn/end',data:{turn}})
+  expect(resumed.end).toHaveBeenCalledOnce()
+  const ended=response()
+  await factory.rpc({op:'resume',id,key},ended)
+  expect(ended.writeHead.mock.calls[0][0]).toBe(409)
+ }finally{factory.dispose()}
+})
+
+it('delivers a cancelled asset operation after reconnect instead of replaying it',async()=>{
+ const factory=setup()
+ try{
+  const input=enter({prompt:'下载授权的 GLB 模型'})
+  let key
+  const original=response(packet=>{if(packet.ready)key=packet.key})
+  await factory.rpc(input,original)
+  const id=original.writeHead.mock.calls[0][1]['x-app-turn']
+  const message={id:'running-import',role:'user',source:{kind:'user'},content:[{type:'text',text:input.prompt+'\n<odyssey-app-turn id="'+id+'"/>'}]}
+  const session={id:input.sessionId,header:{},events:[{type:'user/message',data:message}]},agent={session}
+  await factory.handlers['agent/request-context']({agent,turn:8,step:1},()=>({messages:[message],tools:[factory.tool]}))
+  const controller=new AbortController()
+  const result=factory.tool.execute({op:'import_model',url:'https://example.org/asset.glb'},{agent,signal:controller.signal})
+  original.emit('close')
+  controller.abort()
+  await expect(result).rejects.toThrow('素材导入已停止')
+  const packets=[]
+  await factory.rpc({op:'resume',id,key},response(packet=>packets.push(packet)))
+  expect(packets).toEqual([{ready:true,key},{cancelRequest:expect.any(String)}])
+ }finally{factory.dispose()}
+})
+
+it('records a blocking interruption when the active app channel cannot reconnect',async()=>{
+ vi.useFakeTimers()
+ const factory=setup()
+ try{
+  const input=enter()
+  const original=response()
+  await factory.rpc(input,original)
+  const id=original.writeHead.mock.calls[0][1]['x-app-turn']
+  const message={id:'running',role:'user',source:{kind:'user'},content:[{type:'text',text:input.prompt+'\n<odyssey-app-turn id="'+id+'"/>'}]}
+  const session={id:input.sessionId,header:{},events:[{type:'user/message',data:message}]},agent={session}
+  const request=()=>factory.handlers['agent/request-context']({agent,turn:12,step:3},()=>({messages:[message],tools:[factory.tool]}))
+  await request()
+  original.emit('close')
+  await vi.advanceTimersByTimeAsync(8100)
+  await expect(request()).rejects.toMatchObject({failure:{code:'APP_FACTORY_WORKSPACE_DISCONNECTED'}})
+ }finally{factory.dispose();vi.useRealTimers()}
+})
+
 it.each([[false,15*60*1000],[true,15000]])('expires an unclaimed workspace (goal %s)',async(goal,timeout)=>{
  vi.useFakeTimers()
  const factory=setup()

@@ -1,5 +1,5 @@
 import { ipcRenderer } from 'electron'
-import type { ProjectDraft, ProjectInfo, FactoryReleaseInfo, ProjectVersion, VersionInfo, AppDataScope } from '../../shared/app-factory-projects'
+import type { ProjectDraft, ProjectInfo, FactoryReleaseInfo, ProjectVersion, VersionInfo, AppDataScope, FactoryConversationScope } from '../../shared/app-factory-projects'
 import type { FactoryAssetSummary,FactoryModelSummary } from '../../shared/app-factory-models'
 import type { AppFactoryStorageChange } from '../../shared/app-factory-storage'
 import { isFactoryAppId } from '../../shared/navigation-shortcuts'
@@ -23,10 +23,10 @@ export const factoryProjects = {
     const bytes=await readProject<Uint8Array>('readModel',owner,id,{id:modelId,releaseId})
     return new Uint8Array(bytes).buffer
   },
-  conversations: (owner: string, id: string, visibleIds: string[]) =>
-    request<string[]>('conversations', owner, id, visibleIds),
-  bindConversation: (owner: string, id: string, sessionId: string) =>
-    request<void>('bindConversation', owner, id, sessionId),
+  conversations: (owner: string, id: string, visibleIds: string[], scope: FactoryConversationScope) =>
+    request<string[]>('conversations', owner, id, {visibleIds,scope}),
+  bindConversation: (owner: string, id: string, sessionId: string, scope: FactoryConversationScope) =>
+    request<void>('bindConversation', owner, id, {sessionId,scope}),
   release: (owner:string,id:string,versionId?:string) => readProject<FactoryReleaseInfo | undefined>('release',owner,id,versionId),
   remove: (owner:string,id:string,revision:number) => request<void>('remove',owner,id,revision),
   list: (owner:string) => request<ProjectInfo[]>('list',owner),

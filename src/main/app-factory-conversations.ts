@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { lstat, readFile, readdir } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
+import type { FactoryConversationScope } from '../shared/app-factory-projects'
 import { parseFactoryBundle } from '../shared/app-factory-bundle'
 import { logLines } from './knowledge/history-backfill'
 
@@ -9,6 +10,7 @@ const sessionIdPattern = /^session-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i
 const historyLimit = 64 * 1024 * 1024
 const checkpointLabel = '对话修改 · '
 const fileNames = ['session.jsonl.zstd', 'session.jsonl']
+const isConversationScope = (value:unknown): value is FactoryConversationScope => value==='draft'||value==='published'
 const isSessionId = (id: unknown): id is string => typeof id === 'string' && sessionIdPattern.test(id)
 type Fields = Record<string, unknown>
 const object = (value: unknown): Fields | undefined =>
@@ -177,7 +179,8 @@ export class FactoryConversations {
     // CREATE ... AS SELECT enrolls only the immutable versions that already
     // existed at upgrade. On a fresh install the table starts and stays empty.
     db.exec(`CREATE TABLE IF NOT EXISTS project_conversations(
-      sessionId TEXT PRIMARY KEY, owner TEXT NOT NULL, id TEXT NOT NULL, activeAt INTEGER NOT NULL, confirmed INTEGER NOT NULL);
+      sessionId TEXT PRIMARY KEY, owner TEXT NOT NULL, id TEXT NOT NULL, activeAt INTEGER NOT NULL, confirmed INTEGER NOT NULL,
+      draftActiveAt INTEGER, publishedActiveAt INTEGER);
       CREATE INDEX IF NOT EXISTS project_conversations_activity ON project_conversations(owner,id,activeAt DESC);
       CREATE TABLE IF NOT EXISTS project_conversation_scans(
         owner TEXT NOT NULL, sessionId TEXT NOT NULL, directory TEXT NOT NULL, signature TEXT NOT NULL, PRIMARY KEY(owner,sessionId));
@@ -185,19 +188,60 @@ export class FactoryConversations {
       CREATE TABLE IF NOT EXISTS legacy_factory_conversation_versions AS
         SELECT owner,id,versionId FROM versions WHERE label GLOB '对话修改 · *';
       CREATE UNIQUE INDEX IF NOT EXISTS legacy_factory_conversation_version ON legacy_factory_conversation_versions(owner,id,versionId)`)
+    this.migrateConversationScopes()
   }
-  bind(owner: string, id: string, sessionId: unknown) {
-    if (!isSessionId(sessionId)) throw Error('应用对话无效。')
-    const result = this.db.prepare(`INSERT INTO project_conversations(sessionId,owner,id,activeAt,confirmed)
-      SELECT ?,owner,id,MAX(?,COALESCE((SELECT MAX(activeAt)+1 FROM project_conversations WHERE owner=? AND id=?),0)),1
-      FROM projects WHERE owner=? AND id=?
-      ON CONFLICT(sessionId) DO UPDATE SET activeAt=excluded.activeAt,confirmed=1
+
+  private migrateConversationScopes() {
+    if (this.db.prepare("SELECT 1 FROM pragma_table_info('project_conversations') WHERE name='draftActiveAt'").get()) return
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      // Legacy rows kept their first insertion order but only their latest
+      // activity time. Before a release, every association was for editing.
+      // Keep the original binding even when that conversation was used again.
+      this.db.exec(`ALTER TABLE project_conversations ADD COLUMN draftActiveAt INTEGER;
+        ALTER TABLE project_conversations ADD COLUMN publishedActiveAt INTEGER;
+        WITH first_release AS (
+          SELECT owner,id,MIN(createdAt) AS time FROM versions
+          WHERE json_extract(payload,'$.releaseNumber') IS NOT NULL GROUP BY owner,id
+        ), first_binding AS (
+          SELECT owner,id,MIN(rowid) AS original FROM project_conversations GROUP BY owner,id
+        )
+        UPDATE project_conversations AS c SET
+          draftActiveAt=CASE WHEN c.confirmed=0 OR c.activeAt<COALESCE(r.time,9223372036854775807)
+              OR c.rowid=b.original THEN c.activeAt END,
+          publishedActiveAt=CASE WHEN c.confirmed=1 AND c.activeAt>=r.time THEN c.activeAt END
+        FROM first_binding b LEFT JOIN first_release r USING(owner,id)
+        WHERE c.owner=b.owner AND c.id=b.id;`)
+      this.db.exec('COMMIT')
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  bind(owner: string, id: string, value: unknown) {
+    const input=object(value)
+    const sessionId=input ? input.sessionId : value
+    const scope=input ? input.scope : 'draft'
+    if (!isSessionId(sessionId) || !isConversationScope(scope)) throw Error('应用对话无效。')
+    const column=scope==='draft'?'draftActiveAt':'publishedActiveAt'
+    const result = this.db.prepare(`WITH selected(time) AS (
+        SELECT MAX(?,COALESCE(MAX(${column})+1,0)) FROM project_conversations WHERE owner=? AND id=?
+      )
+      INSERT INTO project_conversations(sessionId,owner,id,activeAt,confirmed,${column})
+      SELECT ?,projects.owner,projects.id,selected.time,1,selected.time
+      FROM projects,selected WHERE projects.owner=? AND projects.id=?
+      ON CONFLICT(sessionId) DO UPDATE SET activeAt=MAX(project_conversations.activeAt,excluded.activeAt),
+        confirmed=1,${column}=excluded.${column}
       WHERE project_conversations.owner=excluded.owner AND project_conversations.id=excluded.id`)
-      .run(sessionId, Date.now(), owner, id, owner, id)
+      .run(Date.now(), owner, id, sessionId, owner, id)
     if (!result.changes) throw Error('项目已删除或此对话已属于其他应用。')
   }
-  async list(owner: string, id: string, visibleIds: unknown) {
-    if (!Array.isArray(visibleIds)) throw Error('应用对话列表无效。')
+  async list(owner: string, id: string, value: unknown) {
+    const input=object(value)
+    const visibleIds=input ? input.visibleIds : value
+    const scope=input ? input.scope : 'draft'
+    if (!Array.isArray(visibleIds) || !isConversationScope(scope)) throw Error('应用对话列表无效。')
     const visible = new Set(visibleIds.filter(isSessionId))
     if (!visible.size) return []
     const hasLegacy = this.db.prepare('SELECT 1 FROM legacy_factory_conversation_versions WHERE owner=? AND id=? LIMIT 1')
@@ -208,8 +252,10 @@ export class FactoryConversations {
       await scan
     }
     this.checkOwner(owner)
-    return this.db.prepare('SELECT sessionId FROM project_conversations WHERE owner=? AND id=? ORDER BY activeAt DESC, sessionId')
-      .all(owner, id).map(row => String(row.sessionId)).filter(sessionId => visible.has(sessionId))
+    const sql=scope==='draft'
+      ? 'SELECT sessionId FROM project_conversations WHERE owner=? AND id=? AND draftActiveAt IS NOT NULL ORDER BY draftActiveAt DESC, sessionId'
+      : 'SELECT sessionId FROM project_conversations WHERE owner=? AND id=? ORDER BY publishedActiveAt IS NULL, COALESCE(publishedActiveAt,draftActiveAt) DESC, sessionId'
+    return this.db.prepare(sql).all(owner, id).map(row => String(row.sessionId)).filter(sessionId => visible.has(sessionId))
   }
   private async recover(owner: string, visible: Set<string>) {
     this.checkOwner(owner)
@@ -259,8 +305,8 @@ export class FactoryConversations {
         this.db.exec('BEGIN IMMEDIATE')
         try {
           this.db.prepare('DELETE FROM project_conversations WHERE owner=? AND sessionId=? AND confirmed=0').run(owner, sessionId)
-          if (match) this.db.prepare(`INSERT OR IGNORE INTO project_conversations(sessionId,owner,id,activeAt,confirmed)
-            SELECT ?,owner,id,?,0 FROM projects WHERE owner=? AND id=?`).run(sessionId, match.activeAt, owner, match.id)
+          if (match) this.db.prepare(`INSERT OR IGNORE INTO project_conversations(sessionId,owner,id,activeAt,confirmed,draftActiveAt)
+            SELECT ?,owner,id,?,0,? FROM projects WHERE owner=? AND id=?`).run(sessionId, match.activeAt, match.activeAt, owner, match.id)
           this.db.prepare('INSERT OR REPLACE INTO project_conversation_scans(owner,sessionId,directory,signature) VALUES(?,?,?,?)')
             .run(owner, sessionId, bucket, signature)
           this.db.exec('COMMIT')

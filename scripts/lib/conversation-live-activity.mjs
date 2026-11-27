@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto'
 import {stripConversationResponseHistory} from './conversation-response-history.mjs'
 import {activityTickerCss,ConversationActivityTicker,ConversationOwnerActivityText} from './conversation-activity-ticker.mjs'
 import {conversationPublicReplies,ConversationActivityDetails,conversationActivityRecords,conversationToolFailureLabel,statusPresentationCss,transformStatusPresentation,transformWorkbenchConversationPresentation} from './conversation-status-presentation.mjs'
-const START='/* ework:conversation-live-activity:v15 */',V14='/* ework:conversation-live-activity:v14 */',V13='/* ework:conversation-live-activity:v13 */',V12='/* ework:conversation-live-activity:v12 */',V11='/* ework:conversation-live-activity:v11 */',V10='/* ework:conversation-live-activity:v10 */',V9='/* ework:conversation-live-activity:v9 */',V8='/* ework:conversation-live-activity:v8 */',V7='/* ework:conversation-live-activity:v7 */',V6='/* ework:conversation-live-activity:v6 */',V5='/* ework:conversation-live-activity:v5 */',V4='/* ework:conversation-live-activity:v4 */',V3='/* ework:conversation-live-activity:v3 */',PREVIOUS='/* ework:conversation-live-activity:v2 */',LEGACY='/* ework:conversation-live-activity:v1 */',END='/* ework:conversation-live-activity:end */'
+const START='/* ework:conversation-live-activity:v16 */',V15='/* ework:conversation-live-activity:v15 */',V14='/* ework:conversation-live-activity:v14 */',V13='/* ework:conversation-live-activity:v13 */',V12='/* ework:conversation-live-activity:v12 */',V11='/* ework:conversation-live-activity:v11 */',V10='/* ework:conversation-live-activity:v10 */',V9='/* ework:conversation-live-activity:v9 */',V8='/* ework:conversation-live-activity:v8 */',V7='/* ework:conversation-live-activity:v7 */',V6='/* ework:conversation-live-activity:v6 */',V5='/* ework:conversation-live-activity:v5 */',V4='/* ework:conversation-live-activity:v4 */',V3='/* ework:conversation-live-activity:v3 */',PREVIOUS='/* ework:conversation-live-activity:v2 */',LEGACY='/* ework:conversation-live-activity:v1 */',END='/* ework:conversation-live-activity:end */'
 
 /** Read the current run only. Completed tools and private reasoning are never
  * republished as a new action, and a queued message does not start a new run. */
@@ -51,13 +51,11 @@ export function conversationLiveActivity({running,runningTurn,timeline,order=[],
   if(lastTool){
    const failed=lastTool.isError===true||lastTool.error!=null
    const web=lastTool.call?.name
-   if(web==='web_fetch'||web==='web_search'){
-    const label=failed?conversationToolFailureLabel(lastTool,english)||copy('网页检索遇到错误，正在处理','Web search returned an error'):
-     web==='web_fetch'?copy('已收到网页读取结果','Source page result received'):copy('已收到网页检索结果','Web search results received')
-    return{kind:failed?'tool-error':'tool-result',label,...Number.isFinite(lastTool.time)?{lastEventAt:lastTool.time}:{}}
-   }
-   return {kind:failed?'tool-error':'tool-result',label:failed?copy('工具返回错误，等待模型处理…','Tool reported an error. Waiting for the model…'):
-    copy('已收到工具结果，等待模型继续…','Tool result received. Waiting for the model…'),...Number.isFinite(lastTool.time)?{lastEventAt:lastTool.time}:{}}
+   const label=failed ? copy('正在继续处理…','Continuing the task…') :
+    web==='web_fetch' ? copy('已收到网页读取结果','Source page result received') :
+    web==='web_search' ? copy('已收到网页检索结果','Web search results received') :
+    copy('已收到工具结果，等待模型继续…','Tool result received. Waiting for the model…')
+   return {kind:'tool-result',label,...Number.isFinite(lastTool.time)?{lastEventAt:lastTool.time}:{}}
   }
   return {kind:'model-wait',label:copy('请求已收到，等待模型输出…','Request received. Waiting for model output…'),...Number.isFinite(started)?{lastEventAt:started}:{}}
 
@@ -194,7 +192,7 @@ export function tickerBindings(source,inverse){
 }
 export function stripConversationLiveActivity(source){
  source=stripConversationResponseHistory(source)
- const legacy=source.includes(LEGACY),previous=source.includes(PREVIOUS),v3=source.includes(V3),v4=source.includes(V4),v5=source.includes(V5),v6=source.includes(V6),v7=source.includes(V7),v8=source.includes(V8),v9=source.includes(V9),v10=source.includes(V10),v11=source.includes(V11),v12=source.includes(V12),v13=source.includes(V13),v14=source.includes(V14),marker=legacy?LEGACY:previous?PREVIOUS:v3?V3:v4?V4:v5?V5:v6?V6:v7?V7:v8?V8:v9?V9:v10?V10:v11?V11:v12?V12:v13?V13:v14?V14:START,a=source.indexOf(marker)
+ const legacy=source.includes(LEGACY),previous=source.includes(PREVIOUS),v3=source.includes(V3),v4=source.includes(V4),v5=source.includes(V5),v6=source.includes(V6),v7=source.includes(V7),v8=source.includes(V8),v9=source.includes(V9),v10=source.includes(V10),v11=source.includes(V11),v12=source.includes(V12),v13=source.includes(V13),v14=source.includes(V14),marker=legacy?LEGACY:previous?PREVIOUS:v3?V3:v4?V4:v5?V5:v6?V6:v7?V7:v8?V8:v9?V9:v10?V10:v11?V11:v12?V12:v13?V13:v14?V14:source.includes(V15)?V15:START,a=source.indexOf(marker)
  if(a<0){if(source.includes('function ConversationLiveActivity('))throw Error('Orphan live activity layer');return source}
  const end=source.indexOf(END,a),block=source.slice(a,end+END.length+1)
  const historicalHash=legacy?'6e06340806b231098fcb8bcb5757357f79e9c630457e56e07e67b8175c0b09cf':previous?'e7f1ff04a7719a5abde00da1bd1fe91f49b155f61e1b013f5f3a0d319084b7a3':v3?'d169fef72132cd6ce5cd77d8aa6145cdba0dc3dd7bbfdc86c63032189f6963ef':v4?'578940255480b5473821c0a226b95a1d7624ce5cd75b8f1197b9f8a7327f1f2c':null
@@ -204,9 +202,11 @@ export function stripConversationLiveActivity(source){
   v6 ? 'b6d3b84c7dac71733130add9aacac7cca15dd104037f40afc8b4d76747e50e8f' : historicalHash
  // v9 was installed with both shipped revisions of the shared workbench classifier.
  const previousV9=['c87623c1985c9006059264fcb21393529ff8b2082b412f4935f228a827153b3e','050873044e0ba02164c7d72b1342f8c3582a577b639271e23c6a215c8a3af89c']
- // The first v15 installer already ships in local integration worktrees.
- const initialV15=marker===START && digest==='584aedbbc0c8ab87c43b94d8b947f54586713cc2a38dd0a6ca484252b5618d94'
- const exactDefinition=v9 ? previousV9.includes(digest) : v5 ? previousV5.includes(digest) : priorDefinition ? digest===priorDefinition : initialV15 || block===definition()
+ const installedV15=marker===V15 && [
+  '584aedbbc0c8ab87c43b94d8b947f54586713cc2a38dd0a6ca484252b5618d94',
+  '943dc1764cd0e1164d3e56ecca112e5493c2e7beb9cdf4e6817350e1f0358ad3'
+ ].includes(digest)
+ const exactDefinition=v9 ? previousV9.includes(digest) : v5 ? previousV5.includes(digest) : priorDefinition ? digest===priorDefinition : installedV15 || block===definition()
  // v9/v10 inlined the shared classifier. Accept only the exact installed
  // definitions, including the last integration build before v11 removed it.
  const installedClassifier = (v10 || v9) && [
@@ -221,10 +221,11 @@ export function stripConversationLiveActivity(source){
  const beforePlacement = ['78fac5ce01e669f0d69ceef6f20390193d03947c4acbfa13931e3ab87ff09f77',
   '3ec1800527f2b71ef4d37aea9980c1309abc44e9fca98d223764c3ba121b15d5'].includes(digest)
  if(source.split(marker).length!==2||source.split(END).length!==2||end<a||(!exactDefinition&&!installedClassifier&&!beforePlacement))throw Error('Live activity definition drifted')
- if(marker===START)source=tickerBindings(source,true)
- if(marker===START||v14)source=ownerActivityBinding(source,true,v14)
- if(source.includes('react.createElement(ConversationPreparingNotice,{key:sessionId'))source=receiptBindings(source,true,marker!==START&&!v14&&!v13)
- if(v4||!historicalHash)source=transformWorkbenchConversationPresentation(source,true,marker!==START&&!v14&&!v13)
+ const tickerInstalled=marker===START||marker===V15
+ if(tickerInstalled)source=tickerBindings(source,true)
+ if(tickerInstalled||v14)source=ownerActivityBinding(source,true,v14)
+ if(source.includes('react.createElement(ConversationPreparingNotice,{key:sessionId'))source=receiptBindings(source,true,!tickerInstalled&&!v14&&!v13)
+ if(v4||!historicalHash)source=transformWorkbenchConversationPresentation(source,true,!tickerInstalled&&!v14&&!v13)
  if(!legacy)source=transformStatusPresentation(source,true)
  source=scope(source,'function ChatView(',CHAT_NEXT,CHAT_END)
  source=scope(source,'function SharedResearchRequest(',legacy?SHARED_LEGACY:SHARED_NEXT,SHARED_END)

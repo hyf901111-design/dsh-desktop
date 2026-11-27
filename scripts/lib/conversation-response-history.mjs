@@ -16,7 +16,6 @@ function conversationPublicStep(timeline,turn) {
 function ConversationActionGroup({entry,activityNodes,detailGroups,seatProps,t,open,setExpanded}) {
  if (!detailGroups.length) return null
  const css=ChatView_module_css_default
- const failed=detailGroups.some(group=>group.errorCount>0)
  return react.createElement('section',{
   className:css.flowItem+' '+css.executionGroup,
   'data-chat-anchor-key':entry.key,'data-chat-flow-key':entry.key,'data-chat-flow-kind':'execution',
@@ -29,8 +28,7 @@ function ConversationActionGroup({entry,activityNodes,detailGroups,seatProps,t,o
    react.createElement(_deepseek_ai_dsh_client_ui_primitives.IconChevronRightOutline14,{
     className:css.executionChevron,'aria-hidden':true
    }),
-   t('execution.details.title'),
-   failed&&react.createElement('span',{'data-action-error':''},t('row.failed'))
+   t('execution.details.title')
   ),
   open&&react.createElement(ConversationActivityDetails,{activityNodes,detailGroups,seatProps,t,running:entry.running}),
   react.createElement(ImageGenerationOutputs,{nodes:activityNodes,running:entry.running,loadImage:seatProps.loadImage,t}),
@@ -76,9 +74,8 @@ const CSS=`
 [data-conversation-actions]>.Md3f7G_executionTrigger{display:inline-flex;align-items:center;gap:4px;min-height:22px;padding:0;color:var(--dsw-alias-label-tertiary,#80858e);font-size:13px;font-weight:400}
 [data-conversation-actions] .Md3f7G_executionChevron{width:12px;height:12px;opacity:1}
 [data-conversation-actions]>[aria-expanded=true] .Md3f7G_executionChevron{transform:rotate(90deg)}
-[data-conversation-actions] [data-action-error]{color:var(--dsw-alias-label-danger,#bd4848);margin-inline-start:4px}
 `
-const START='/* ework:conversation-response-history:v5 */',V4='/* ework:conversation-response-history:v4 */',V3='/* ework:conversation-response-history:v3 */',V2='/* ework:conversation-response-history:v2 */',V1='/* ework:conversation-response-history:v1 */',END='/* ework:conversation-response-history:end */'
+const START='/* ework:conversation-response-history:v6 */',V5='/* ework:conversation-response-history:v5 */',V4='/* ework:conversation-response-history:v4 */',V3='/* ework:conversation-response-history:v3 */',V2='/* ework:conversation-response-history:v2 */',V1='/* ework:conversation-response-history:v1 */',END='/* ework:conversation-response-history:end */'
 const definition=()=>START+'\n'+conversationGoalProgress.toString()+'\n'+conversationPublicStep.toString()+'\n'+ConversationActionGroup.toString()+'\n'+SharedConversationProgress.toString()+'\nif(typeof document!=="undefined"){let style=document.getElementById("ework-response-history-style");if(!style){style=document.createElement("style");style.id="ework-response-history-style";document.head.appendChild(style)}style.textContent='+JSON.stringify(CSS)+';}\n'+END+'\n'
 // Exact inverses for older installed clients.
 const pairs=[
@@ -146,7 +143,7 @@ const sharedProgressPair=[
  '!flow.length && react.createElement(SharedConversationProgress,{events:task?.progress?.events??[],replies,taskId:task?.taskId,running,seatProps,t})'
 ]
 function transform(source,inverse=false,marker=START){
- const current=marker===START
+ const current=marker===START||marker===V5
  source=scope(source,'function compactConversationFlow(', '\n\t\t/** Merge transient steering', [['return entries;',current?'return conversationGoalProgress(entries,nodeStore,runningTurn);':'return conversationResponseHistory(entries,nodeStore,runningTurn);']],inverse)
  if(current){
   source=scope(source,'function ChatView(', '\n\t\t//#endregion',[[
@@ -162,9 +159,9 @@ function transform(source,inverse=false,marker=START){
  return scope(source,'const ExecutionStatusGroup =','\n\t\t//#endregion',current?actionPresentation:marker===V1?pairs:marker===V4?[...pairs,elapsedPair,...goalPairs]:[...pairs,elapsedPair],inverse)
 }
 export function stripConversationResponseHistory(source){
- const markers=[V1,V2,V3,V4,START].filter(marker=>source.includes(marker)),marker=markers[0],a=marker?source.indexOf(marker):-1;if(a<0){if(source.includes('ework:conversation-response-history:')||source.includes('function conversationResponseHistory('))throw Error('Unknown response history layer');return source}
+ const markers=[V1,V2,V3,V4,V5,START].filter(marker=>source.includes(marker)),marker=markers[0],a=marker?source.indexOf(marker):-1;if(a<0){if(source.includes('ework:conversation-response-history:')||source.includes('function conversationResponseHistory('))throw Error('Unknown response history layer');return source}
  const b=source.indexOf(END,a),block=source.slice(a,b+END.length+1)
- const hash=marker===V4?'3bd47bca216a13686e83ea0266dba346782f332f68b1acf877d1ce374b81eae1':marker===V3?'95c3769d6b74b34cff7416d59b8dcc454bdec2edf79ff1adb9a6d043df511434':marker===V1?'f2776ffff6caa19670085e265d2622bdc2f20dfaf592040379c90f475a28eebd':marker===V2?'043382be6a05ceb2d4b2deba02f90502fb7c56da09be15f52d4c2dedbc3b7cce':null
+ const hash=marker===V5?'12672a2fd2f3905631b3f7484efe91ebb972a3f6cfdf54cba52ef53e51ebed94':marker===V4?'3bd47bca216a13686e83ea0266dba346782f332f68b1acf877d1ce374b81eae1':marker===V3?'95c3769d6b74b34cff7416d59b8dcc454bdec2edf79ff1adb9a6d043df511434':marker===V1?'f2776ffff6caa19670085e265d2622bdc2f20dfaf592040379c90f475a28eebd':marker===V2?'043382be6a05ceb2d4b2deba02f90502fb7c56da09be15f52d4c2dedbc3b7cce':null
  if(markers.length!==1||source.split(marker).length!==2||source.split(END).length!==2||(hash?createHash('sha256').update(block).digest('hex')!==hash:block!==definition()))throw Error('Response history definition drifted')
  return transform(source.replace(block,''),true,marker)
 }

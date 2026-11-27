@@ -72,12 +72,16 @@ it('shows turn interruptions in normal reply prose without leaking runtime excep
       ['SERVER', /模型服务暂时出错/],
       ['HOSTED_AI_DUPLICATE', /已经受理/],
       ['TIMEOUT', /响应超时/],
+      ['APP_FACTORY_WORKSPACE_DISCONNECTED', /已保存的修改仍在原项目中/],
       ['TRANSPORT', /模型连接中断了/],
       ['AI_QUOTA_FIVE_HOUR', /输入框上方查看/],
     ]) {
       await react.act(() => root.render(jsx.jsx(Failure, { node: {
         code, message: "Cannot read properties of undefined (reading 'includes')",
       } })))
+      const disclosure=host.querySelector('details')
+      expect(disclosure.open).toBe(false)
+      expect(disclosure.querySelector('summary').textContent).toBe('任务中断')
       expect(host.querySelector('p.odyssey-conversation-failure[role="status"]')?.textContent).toMatch(expected)
       expect(host.textContent).not.toMatch(/Cannot read|includes|UNKNOWN|AI_QUOTA/)
       expect(host.querySelector('code')).toBeNull()
