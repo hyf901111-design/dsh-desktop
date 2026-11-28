@@ -36,7 +36,11 @@ export async function financialClientFixture(desktop={},options={}){
  const win=new Window({url:'https://ework.local'}),document=win.document,keys=['window','document','navigator','IS_REACT_ACT_ENVIRONMENT'],original=keys.map(k=>Object.getOwnPropertyDescriptor(globalThis,k));keys.forEach((k,i)=>Object.defineProperty(globalThis,k,{configurable:true,value:[win,document,win.navigator,true][i]}));let descriptor
  win.dshDesktop=desktop;win.__ModuleLoader__={load:d=>descriptor=d};win.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}})
  let source=await prepareFinancialClientSource(options)
- if(options.boardTabs)source=require('../../scripts/lib/board-tabs-client.mjs').patchBoardTabsClient(source)
+ if(options.boardTabs){
+  const {stripWorkbenchReplay}=await import(/* @vite-ignore */pathToFileURL(require.resolve('../fixtures/strip-workbench-replay.mjs')).href)
+  const {stripConversationLiveUi}=await import(/* @vite-ignore */pathToFileURL(require.resolve('../fixtures/strip-conversation-live-ui.mjs')).href)
+  source=require('../../scripts/lib/board-tabs-client.mjs').patchBoardTabsClient(stripWorkbenchReplay(stripConversationLiveUi(source)))
+ }
  if(options.sourceTransform)source=options.sourceTransform(source)
  if(options.boardView)source=source.replace('exports.ResearchCanvas = ResearchCanvas;','exports.__setBoardsAdapter=value=>{sherlockBoardsAdapter=value;};exports.ResearchCanvas = ResearchCanvas;')
  runInNewContext(source,{window:win,document,localStorage:win.localStorage,navigator:win.navigator,CSS:win.CSS,DOMParser:win.DOMParser,HTMLElement:win.HTMLElement,HTMLTextAreaElement:win.HTMLTextAreaElement,Text:win.Text,CustomEvent:win.CustomEvent,Event:win.Event,ResizeObserver:win.ResizeObserver,MutationObserver:win.MutationObserver,requestAnimationFrame:win.requestAnimationFrame.bind(win),cancelAnimationFrame:win.cancelAnimationFrame.bind(win),structuredClone,AbortController,TextDecoder,TextEncoder,setTimeout,clearTimeout,setInterval,clearInterval,console})

@@ -51,6 +51,7 @@ it('激活菜单直接放置公告，空组件提供标题栏搜索，不请求�
  expect(f.card().textContent).toContain('在标题栏搜索并选择个股')
  expect(f.bridge.request.mock.calls.some(([q])=>q.action==='announcements')).toBe(false)
  await f.event('click',f.document.querySelector('[data-financial-library]'))
+ await f.event('click',f.document.querySelector('[data-financial-category=information]'))
  expect(f.document.querySelector('[data-financial-place=announcements]').textContent).toContain('公告列表')
 })
 it('拖拽连接自选股或行情后公告跟随选中公司，隐藏连线仍保持联动',async()=>{

@@ -26,6 +26,7 @@ it('库中放置页签只作用于当前看板，重复放置复用；切页空�
  const f=await fixture();let original
  await f.act(()=>{original=f.workspace.createFinancialWidget('indices')})
  await f.event('click',f.document.querySelector('[data-financial-library]'))
+ await f.event('click',f.document.querySelector('[data-financial-category=tools]'))
  const entry=f.document.querySelector('[data-financial-place="board-tabs"]');expect(entry).not.toBeNull()
  await f.event('click',entry)
  expect(nav(f.workspace).containerSpec.tabs.map(t=>t.nodeIds)).toEqual([[original.id],[]])

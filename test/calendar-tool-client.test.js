@@ -7,6 +7,7 @@ it('creates the calendar from the library, saves inline events, completes and ed
  let events=[],listeners=[],calls=[]
  f=await financialClientFixture({calendarTool:{request:async v=>{calls.push(v);if(v.action==='list')return {events,notices:[]};if(v.action==='session')return {notices:[]};if(v.action==='save'){events=[{...v.input,id:'event',sessionId:v.sessionId,nodeId:v.nodeId,completedDates:[],nextReminder:null}];listeners.forEach(l=>l({kind:'changed'}));return events[0]}if(v.action==='complete'){events[0].completedDates=[v.date];return events[0]}},subscribe:l=>{listeners.push(l);return()=>listeners=listeners.filter(x=>x!==l)}}})
  await f.event('click',f.document.querySelector('[data-financial-library]'))
+ await f.event('click',f.document.querySelector('[data-financial-category=tools]'))
  const item=f.document.querySelector('[data-financial-place=calendar]');expect(item).toBeTruthy()
  await f.event('click',item)
  const node=f.workspace.getSnapshot().artifacts.find(n=>n.containerSpec.type==='calendar-tool');expect(node).toBeTruthy()
@@ -218,6 +219,7 @@ it('lets shared editors create calendars, retains remote events through geometry
  const boardView={permissions:{read:true,edit:true,execute:true}}
  f=await financialClientFixture({researchBoards:{isSharedSession:()=>true},calendarTool:{request:async v=>{if(v.action==='save'){events=[{...v.input,id:'event-a',createdAt:1,updatedAt:1,completedDates:[],nextReminder:null}];return events[0]}return {events,notices:[],shared}},subscribe:l=>{listeners.push(l);return()=>listeners=listeners.filter(x=>x!==l)}}},{boardView})
  await f.event('click',f.document.querySelector('[data-financial-library]'))
+ await f.event('click',f.document.querySelector('[data-financial-category=tools]'))
  const item=f.document.querySelector('[data-financial-place=calendar]');expect(item.disabled).toBe(false);await f.event('click',item)
  const node=f.workspace.getSnapshot().artifacts.find(n=>n.containerSpec.type==='calendar-tool');expect(node).toBeTruthy()
  expect(f.host.querySelector('[data-calendar-add]').disabled).toBe(false)

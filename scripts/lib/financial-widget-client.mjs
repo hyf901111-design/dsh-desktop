@@ -1,4 +1,5 @@
 import {readFileSync} from 'node:fs'
+import {FinancialDocumentPanel} from './financial-document-panel.mjs'
 import {FinancialFundamentalsPanel} from './financial-fundamentals-panel.mjs'
 import {FinancialEarningsView,FinancialCashConversionView} from './financial-fundamentals-comparisons.mjs'
 import {FinancialReleaseSummary,FinancialDividendTimeline} from './financial-fundamentals-reading.mjs'
@@ -9,11 +10,11 @@ import {installResearchContainerChart} from './research-native-interactivity.mjs
 import {financialWidgetDefaults,financialWidgetSpec,changeWatchlist,financialSelectedSymbol,financialLinkSourceId,financialCanLink,financialNewsQuery,synchronizeFinancialLinks,financialWidgetDimensions,financialIndicators,financialPeriodBars} from '../../packages/dsh-research-task-runtime/financial-widget-contract.js'
 import {FinancialConnectionPort,FinancialConnections} from './financial-widget-link.mjs'
 import {financialCryptoCodes} from '../../packages/dsh-research-task-runtime/financial-crypto-catalog.js'
-import {historyCapabilities,financialCryptoSources,financialMainlandSources,financialNewsSources,financialFundamentalWidgets,financialFundamentalSymbol} from '../../packages/dsh-research-task-runtime/financial-widget-contract.js'
+import {historyCapabilities,financialCryptoSources,financialMainlandSources,financialNewsSources,financialDocumentWidgets,financialFundamentalWidgets,financialFundamentalSymbol} from '../../packages/dsh-research-task-runtime/financial-widget-contract.js'
 import {financialIndexCatalog} from '../../packages/dsh-research-task-runtime/financial-index-catalog.js'
 import {financialWidgetSources,financialWidgetSourceId} from '../../packages/dsh-research-task-runtime/financial-widget-sources.js'
 import {workbenchStylePalette} from '../../packages/dsh-research-task-runtime/workbench-style.js'
-import {componentLibraryBuiltins} from '../../packages/dsh-research-task-runtime/component-library-catalog.js'
+import {componentLibraryBuiltins,componentLibraryCategories} from '../../packages/dsh-research-task-runtime/component-library-catalog.js'
 import * as customLibrary from './custom-component-library.mjs'
 import {financialCandlestickSnapshot,FinancialCandlestickSnapshot,financialCandlestickSnapshotCss} from './financial-candlestick-snapshot.mjs'
 
@@ -60,7 +61,30 @@ export function FinancialLibraryIcon({name='library'}){
 export function FinancialLibrary({rootRef,workspace,sessionId}){
  useWorkbenchLocale();
  const notice=useCustomLibraryFeedback(sessionId);
- const {jsx,jsxs}=react_jsx_runtime,[open,setOpen]=react.useState(false),[position,setPosition]=react.useState(null),[items,setItems]=react.useState([]),[error,setError]=react.useState(''),[busy,setBusy]=react.useState(false),trigger=react.useRef(null),menu=react.useRef(null),customMenu=react.useRef(null)
+ const {jsx,jsxs}=react_jsx_runtime
+ const [open,setOpen]=react.useState(false),[position,setPosition]=react.useState(null),[items,setItems]=react.useState([])
+ const [error,setError]=react.useState(''),[busy,setBusy]=react.useState(false)
+ const [category,setCategory]=react.useState(null),[submenuPosition,setSubmenuPosition]=react.useState(null)
+ const trigger=react.useRef(null),menu=react.useRef(null),submenu=react.useRef(null),customMenu=react.useRef(null)
+ const focusChild=react.useRef(false)
+ const builtins=componentLibraryBuiltins()
+ const categoryButton=id=>menu.current?.querySelector('[data-financial-category="'+id+'"]')
+ const enterCategory=(id,keyboard=false)=>{
+  focusChild.current=keyboard
+  if(id!==category)setSubmenuPosition(null)
+  setCategory(id)
+  if(id===category&&keyboard)submenu.current?.querySelector('[role=menuitem]:not(:disabled)')?.focus()
+ }
+ const leaveCategory=()=>{
+  categoryButton(category)?.focus({preventScroll:true})
+  setCategory(null)
+  setSubmenuPosition(null)
+ }
+ const close=()=>{
+  setOpen(false)
+  setCategory(null)
+  setSubmenuPosition(null)
+ }
  const readOnly=sherlockShared(sessionId)&&sherlockBoardsAdapter?.getView(sessionId)?.permissions.edit!==true
  const load=react.useCallback(async()=>{if(!window.dshDesktop?.componentLibrary?.request)return;try{const rows=await customLibraryRequest({action:'list'});setItems(rows);setError('')}catch(e){setError(customLibraryError(e))}},[])
  react.useEffect(()=>{if(!open)return;load();window.addEventListener('ework-component-library-changed',load);return()=>window.removeEventListener('ework-component-library-changed',load)},[open,load])
@@ -81,12 +105,44 @@ export function FinancialLibrary({rootRef,workspace,sessionId}){
   window.addEventListener('resize',place)
   return()=>{observer.disconnect();window.removeEventListener('resize',place)}
  },[open,items.length,error])
+ react.useLayoutEffect(()=>{
+  if(!open||!category)return
+  const place=()=>{
+   const anchor=categoryButton(category)?.getBoundingClientRect(),parent=menu.current?.getBoundingClientRect(),popup=submenu.current
+   if(!anchor||!parent||!popup)return
+   const bounds=financialCanvasBounds(rootRef.current),boundsLeft=Math.max(8,bounds.left+8),boundsRight=Math.min(window.innerWidth-8,bounds.right-8)
+   const width=Math.min(222,Math.max(1,window.innerWidth-16)),height=Math.max(1,popup.scrollHeight+popup.offsetHeight-popup.clientHeight)
+   const right=parent.right-1,left=parent.left-width+1
+   const side=right+width<=boundsRight?'right':left>=boundsLeft?'left':right+width<=window.innerWidth-8?'right':left>=8?'left':'overlay'
+   const x=side==='right'?right:side==='left'?left:Math.min(Math.max(8,parent.left),window.innerWidth-8-width)
+   const top=Math.min(Math.max(bounds.top+8,anchor.top-5),Math.max(bounds.top+8,bounds.bottom-height-8))
+   const next={left:x,top,width,maxHeight:Math.max(1,bounds.bottom-top-8),side}
+   setSubmenuPosition(previous=>previous&&Object.keys(next).every(key=>previous[key]===next[key])?previous:next)
+  }
+  place()
+  const observer=new ResizeObserver(place)
+  for(const element of [rootRef.current,menu.current,submenu.current])if(element)observer.observe(element)
+  menu.current?.addEventListener('scroll',place)
+  window.addEventListener('resize',place)
+  const parent=menu.current
+  return()=>{observer.disconnect();parent?.removeEventListener('scroll',place);window.removeEventListener('resize',place)}
+ },[open,category,position])
+ react.useLayoutEffect(()=>{
+  if(!submenuPosition||!focusChild.current)return
+  focusChild.current=false
+  submenu.current?.querySelector('[role=menuitem]:not(:disabled)')?.focus({preventScroll:true})
+ },[submenuPosition])
  react.useEffect(()=>{
   if(!open)return
-  menu.current?.focus({preventScroll:true})
-  const close=()=>setOpen(false)
-  const outside=e=>{if(!menu.current?.contains(e.target)&&!customMenu.current?.contains(e.target)&&!trigger.current?.contains(e.target))close()}
-  const key=e=>{if(e.key==='Escape'){if(customMenu.current||menu.current?.querySelector('[data-custom-rename-input]'))return;e.preventDefault();e.stopPropagation();close();trigger.current?.focus()}}
+  const outside=e=>{
+   if(!menu.current?.contains(e.target)&&!submenu.current?.contains(e.target)&&!customMenu.current?.contains(e.target)&&!trigger.current?.contains(e.target))close()
+  }
+  const key=e=>{
+   if(e.key!=='Escape'||customMenu.current||menu.current?.querySelector('[data-custom-rename-input]'))return
+   e.preventDefault();e.stopPropagation()
+   if(category)leaveCategory()
+   else{close();trigger.current?.focus({preventScroll:true})}
+  }
   document.addEventListener('pointerdown',outside,true)
   document.addEventListener('keydown',key,true)
   document.addEventListener('sherlock:workspace-surface-change',close)
@@ -95,10 +151,19 @@ export function FinancialLibrary({rootRef,workspace,sessionId}){
    document.removeEventListener('keydown',key,true)
    document.removeEventListener('sherlock:workspace-surface-change',close)
   }
- },[open])
- const place=widget=>{const root=rootRef.current;if(!root||readOnly)return;const node=widget==='calendar'?workspace.createCalendarTool():workspace.createFinancialWidget(widget);if(node){workspace.updateSelection([node.id],'replace');revealWorkbenchNode(root,workspace,node.id)}setOpen(false);trigger.current?.focus()}
+ },[open,category])
+ react.useLayoutEffect(()=>{if(open&&position)menu.current?.focus({preventScroll:true})},[open,Boolean(position)])
+ const moveFocus=(event,element)=>{
+  if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return
+  const options=[...element.querySelectorAll('[role=menuitem]:not(:disabled)')].filter(item=>item.closest('[role=menu]')===element)
+  const i=options.indexOf(document.activeElement)
+  const next=event.key==='Home'?0:event.key==='End'?options.length-1:event.key==='ArrowDown'?(i+1)%options.length:(i<0?options.length-1:(i+options.length-1)%options.length)
+  event.preventDefault()
+  options[next]?.focus({preventScroll:true})
+ }
+ const place=widget=>{const root=rootRef.current;if(!root||readOnly)return;const node=widget==='calendar'?workspace.createCalendarTool():workspace.createFinancialWidget(widget);if(node){workspace.updateSelection([node.id],'replace');revealWorkbenchNode(root,workspace,node.id)}close();trigger.current?.focus()}
  const placeCustom=async item=>{
-  if(readOnly||busy)return;setOpen(false);setBusy(true);setError('');trigger.current?.focus();
+  if(readOnly||busy)return;close();setBusy(true);setError('');trigger.current?.focus();
   try{
    const saved=await customLibraryRequest({action:'read',id:item.id}),point=researchCanvasViewportPlacement(workspace.getSnapshot(),'generated-container',0);
    if(!point)throw Error('画布暂时无法添加组件，请整理后重试。');
@@ -113,7 +178,56 @@ export function FinancialLibrary({rootRef,workspace,sessionId}){
    })();
   }catch(e){window.dispatchEvent(new CustomEvent('ework-component-library-place-failed',{detail:{sessionId,message:customLibraryError(e)}}))}finally{setBusy(false)}
  }
- return jsxs(react.Fragment,{children:[jsx('button',{type:'button',ref:trigger,'data-financial-library':'','data-library-saved':notice?.kind==='saved'?notice.sequence:undefined,'data-tool-tooltip':'组件库','aria-label':'组件库','aria-expanded':open,'aria-pressed':open,'aria-haspopup':'menu',disabled:readOnly,onPointerDown:e=>e.stopPropagation(),onClick:()=>setOpen(v=>!v),children:jsx(FinancialLibraryIcon,{},notice?.sequence||0)}),notice&&jsx(WorkbenchToolbar,{rootRef,sessionId,availableWidth:workspace.getSnapshot().canvasSize.availableWidth,bottomOffset:86,role:notice.kind==='error'?'alert':'status','aria-live':'polite','data-workbench-notice':'','data-library-save-notice':'','data-financial-theme':rootRef.current?.dataset.workbenchStyle,children:[notice.kind==='saved'&&jsx(FinancialLibraryIcon,{name:'check'},'check'),jsx('span',{children:workbenchText(notice.message)},notice.sequence)]}),open&&react_dom.createPortal(jsxs('div',{ref:menu,role:'menu',tabIndex:-1,'aria-label':'组件库',className:'ew-grid-menu ew-financial-library','data-workspace-background-portal':'',style:{left:position?.left,top:position?.top,'--fw-popover-width':position?position.width+'px':undefined,'--fw-popover-max-height':position?position.maxHeight+'px':undefined,visibility:position?'visible':'hidden'},onKeyDown:e=>{if(e.target?.closest?.('input,form,[data-custom-library-menu]'))return;const items=[...menu.current.querySelectorAll('[role=menuitem]:not(:disabled)')],i=items.indexOf(document.activeElement);if(e.key==='Escape'){e.preventDefault();setOpen(false);trigger.current?.focus()}if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();items[e.key==='Home'?0:e.key==='End'?items.length-1:i<0?(e.key==='ArrowDown'?0:items.length-1):(i+(e.key==='ArrowDown'?1:-1)+items.length)%items.length]?.focus()}},children:[jsxs('div',{className:'ew-financial-library-heading',children:[jsx('strong',{children:'组件库'}),jsx('button',{type:'button','aria-label':'关闭组件库',onClick:()=>{setOpen(false);trigger.current?.focus()},children:jsx(FinancialLibraryIcon,{name:'close'})})]}),...componentLibraryBuiltins().map(({widget})=>jsxs('button',{role:'menuitem',type:'button','data-financial-place':widget,disabled:busy,onClick:()=>place(widget),children:[jsx(FinancialLibraryIcon,{name:widget}),jsx('span',{children:widget==='calendar'?'日历':financialWidgetDefaults(widget).title}),jsx('span',{className:'ew-financial-place-action',children:jsx(FinancialLibraryIcon,{name:'plus'})})]},widget)),items.length>0&&jsx(CustomLibrarySection,{items,rootRef,popupRef:customMenu,readOnly:readOnly||busy,onChanged:load,onPlace:placeCustom}),error&&jsx('p',{role:'alert',className:'ew-custom-library-error',children:error})]}),document.body)]})
+ const activeCategory=componentLibraryCategories.find(item=>item.id===category)
+ return jsxs(react.Fragment,{children:[
+  jsx('button',{type:'button',ref:trigger,'data-financial-library':'','data-library-saved':notice?.kind==='saved'?notice.sequence:undefined,
+   'data-tool-tooltip':'组件库','aria-label':'组件库','aria-expanded':open,'aria-pressed':open,'aria-haspopup':'menu',disabled:readOnly,
+   onPointerDown:e=>e.stopPropagation(),onClick:()=>{if(open)close();else{setPosition(null);setOpen(true)}},children:jsx(FinancialLibraryIcon,{},notice?.sequence||0)}),
+  notice&&jsx(WorkbenchToolbar,{rootRef,sessionId,availableWidth:workspace.getSnapshot().canvasSize.availableWidth,bottomOffset:86,role:notice.kind==='error'?'alert':'status','aria-live':'polite','data-workbench-notice':'','data-library-save-notice':'','data-financial-theme':rootRef.current?.dataset.workbenchStyle,children:[notice.kind==='saved'&&jsx(FinancialLibraryIcon,{name:'check'},'check'),jsx('span',{children:workbenchText(notice.message)},notice.sequence)]}),
+  open&&react_dom.createPortal(jsxs('div',{
+   ref:menu,role:'menu',tabIndex:-1,'aria-label':'组件库',className:'ew-grid-menu ew-financial-library','data-workspace-background-portal':'',
+   style:{left:position?.left,top:position?.top,'--fw-popover-width':position?position.width+'px':undefined,'--fw-popover-max-height':position?position.maxHeight+'px':undefined,visibility:position?'visible':'hidden'},
+   onKeyDown:e=>{
+    if(e.target?.closest?.('input,form,[data-custom-library-menu]'))return
+    const id=e.target?.closest?.('[data-financial-category]')?.dataset.financialCategory
+    if(e.key==='ArrowRight'&&id){e.preventDefault();enterCategory(id,true)}
+    else{
+     if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)&&category){setCategory(null);setSubmenuPosition(null)}
+     moveFocus(e,menu.current)
+    }
+   },children:[
+    jsxs('div',{className:'ew-financial-library-heading',children:[
+     jsx('strong',{children:'组件库'}),
+     jsx('button',{type:'button','aria-label':'关闭组件库',onClick:()=>{close();trigger.current?.focus()},children:jsx(FinancialLibraryIcon,{name:'close'})})
+    ]}),
+    ...componentLibraryCategories.map(({id,name,icon,widgets})=>jsxs('button',{
+     type:'button',role:'menuitem','data-financial-category':id,'data-financial-category-items':widgets.join(' '),
+     'aria-haspopup':'menu','aria-expanded':id===category,onPointerEnter:e=>{if(e.pointerType==='mouse')enterCategory(id)},
+     onClick:e=>enterCategory(id,e.detail===0),children:[
+      jsx(FinancialLibraryIcon,{name:icon}),jsx('span',{children:workbenchText(name)}),jsx(FinancialLibraryIcon,{name:'chevron'})
+     ]
+    },id)),
+    items.length>0&&jsx('div',{onPointerEnter:()=>{setCategory(null);setSubmenuPosition(null)},children:
+     jsx(CustomLibrarySection,{items,rootRef,popupRef:customMenu,readOnly:readOnly||busy,onChanged:load,onPlace:placeCustom})}),
+    error&&jsx('p',{role:'alert',className:'ew-custom-library-error',children:error})
+   ]
+  }),document.body),
+  open&&activeCategory&&react_dom.createPortal(jsxs('div',{
+   ref:submenu,role:'menu','aria-label':workbenchText(activeCategory.name),className:'ew-grid-menu ew-financial-library ew-financial-submenu',
+   'data-financial-submenu':category,'data-workspace-background-portal':'',
+   style:{left:submenuPosition?.left,top:submenuPosition?.top,'--fw-popover-width':submenuPosition?submenuPosition.width+'px':undefined,'--fw-popover-max-height':submenuPosition?submenuPosition.maxHeight+'px':undefined,visibility:submenuPosition?'visible':'hidden'},
+   onKeyDown:e=>{if(e.key==='ArrowLeft'){e.preventDefault();leaveCategory()}else moveFocus(e,submenu.current)},
+   children:[
+    submenuPosition?.side==='overlay'&&jsx('button',{type:'button',role:'menuitem',onClick:leaveCategory,children:workbenchText('返回组件分类')}),
+    ...builtins.filter(item=>item.category===category).map(({widget})=>jsxs('button',{
+     role:'menuitem',type:'button','data-financial-place':widget,disabled:busy,onClick:()=>place(widget),children:[
+      jsx(FinancialLibraryIcon,{name:widget}),jsx('span',{children:widget==='calendar'?'日历':financialWidgetDefaults(widget).title}),
+      jsx('span',{className:'ew-financial-place-action',children:jsx(FinancialLibraryIcon,{name:'plus'})})
+     ]
+    },widget))
+   ]
+  }),document.body)
+ ]})
 }
 export function FinancialIndicesSettings({node,sessionId,rootRef,readOnly,onClose,onChange}){
  const {jsx,jsxs}=react_jsx_runtime,key=s=>s.market+':'+s.code,catalog=financialIndexCatalog(),[selected,setSelected]=react.useState(()=>node.containerSpec.symbols),[query,setQuery]=react.useState(''),[group,setGroup]=react.useState('全部'),[position,setPosition]=react.useState(null),[error,setError]=react.useState(''),panel=react.useRef(null),input=react.useRef(null)
@@ -242,7 +356,7 @@ export function FinancialWidget({node,sessionId,visible,onSpecChange}){
  const hostLocked=hostReadOnly||surface==='research'&&sherlockShared(sessionId)&&sherlockBoardsAdapter?.getView(sessionId)?.permissions.edit!==true
  const canSave=!hostLocked&&(surface==='research'||typeof onSpecChange==='function'),readOnly=!canSave,canRefresh=!hostLocked&&typeof(surface==='conversation'?dataProvider:window.dshDesktop?.financialWidget)?.request==='function'
  const save=next=>canSave&&(onSpecChange?onSpecChange(rawSpec,surface==='research'?next:{...rawSpec,...next}):surface==='research'&&financialWidgetSinks.get(sessionId)?.(node.id,rawSpec,next))
- const fundamental=financialFundamentalWidgets.includes(spec.widget),announcement=spec.widget==='announcements',feed=announcement||spec.widget==='news',newsQuery=financialNewsQuery(spec),signature=JSON.stringify([spec.widget,spec.widget==='watchlist'?[...spec.symbols].sort((a,b)=>(a.market+':'+a.code).localeCompare(b.market+':'+b.code)):spec.symbols,spec.period,spec.adjustment,spec.widget==='news'?newsQuery:spec.query,fundamental?null:spec.linkedSourceId]),format=v=>Number.isFinite(v)?v.toLocaleString('en-US',{maximumFractionDigits:3,minimumFractionDigits:2}):'—',percent=v=>Number.isFinite(v)?(v>0?'+':'')+v.toFixed(2)+'%':'—'
+ const fundamental=financialFundamentalWidgets.includes(spec.widget),documentView=financialDocumentWidgets.includes(spec.widget),announcement=spec.widget==='announcements',feed=announcement||spec.widget==='news',newsQuery=financialNewsQuery(spec),signature=JSON.stringify([spec.widget,spec.widget==='watchlist'?[...spec.symbols].sort((a,b)=>(a.market+':'+a.code).localeCompare(b.market+':'+b.code)):spec.symbols,spec.period,spec.adjustment,spec.widget==='news'?newsQuery:spec.query,fundamental?null:spec.linkedSourceId]),format=v=>Number.isFinite(v)?v.toLocaleString('en-US',{maximumFractionDigits:3,minimumFractionDigits:2}):'—',percent=v=>Number.isFinite(v)?(v>0?'+':'')+v.toFixed(2)+'%':'—'
  const selectedSource=financialWidgetSourceId(spec,newsQuery),source=spec.widget==='quote'?selectedSource:spec.dataSource||'default',minutes=spec.refreshMinutes??(fundamental?60:1),enabled=spec.refreshEnabled!==false&&minutes>0,shown=visible!==false&&pageVisible,requestSignature=JSON.stringify([signature,source])
  const data=fundamental&&storedData?.fundamentalRequest!==requestSignature?null:storedData
  react.useEffect(()=>{const change=()=>setPageVisible(document.visibilityState!=='hidden');document.addEventListener('visibilitychange',change);return()=>document.removeEventListener('visibilitychange',change)},[])
@@ -283,7 +397,7 @@ export function FinancialWidget({node,sessionId,visible,onSpecChange}){
    // current request's settled result may replace the last success/failure.
    const error=result.error?financialMessage(result.error):result.errors?.map(e=>e.code+'：'+financialMessage(e.error)).join('；')||'';setData(previous=>{
     if(!fundamental)return financialMergeWidgetData(previous,result,spec.symbols)
-    const hasRows=result.fundamentals?.reports?.length||result.fundamentals?.dividends?.length
+    const hasRows=result.fundamentals?.reports?.length||result.fundamentals?.dividends?.length||result.documents?.length
     if(error&&!hasRows&&previous?.fundamentalRequest===requestSignature)return previous
     return {...result,fundamentalRequest:requestSignature}
    });setLastResult({status:error?'error':'success',error});setStatus(error||(!fetchedNews.length&&feed?announcement?'暂无相关公告':'暂无相关新闻':''));return error?{error}:{message:'已刷新数据'}
@@ -293,14 +407,14 @@ export function FinancialWidget({node,sessionId,visible,onSpecChange}){
  react.useEffect(()=>{if(!shown||!enabled){setNextRun(null);return}const delay=minutes*60000;setNextRun(Date.now()+delay);const timer=setInterval(()=>{setNextRun(Date.now()+delay);void refresh.current?.()},delay);return()=>clearInterval(timer)},[requestSignature,shown,enabled,minutes,sessionId,node.id])
  react.useLayoutEffect(()=>{const el=root.current;if(!el)return;el.__eworkRefreshFinancial=()=>canRefresh?(refresh.current?.()??Promise.resolve({error:'组件尚未就绪'})):Promise.resolve({error:'当前组件不可手动刷新'});return()=>delete el.__eworkRefreshFinancial},[canRefresh])
  react.useEffect(()=>{if(!context)return;const close=e=>{if(!contextMenu.current?.contains(e.target))setContext(null)},key=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setContext(null);context.trigger?.focus({preventScroll:true})}},reflow=e=>{if(!contextMenu.current?.contains(e.target))setContext(null)};document.addEventListener('pointerdown',close,true);document.addEventListener('keydown',key,true);document.addEventListener('scroll',reflow,true);window.addEventListener('resize',reflow);const stopTheme=financialObserveTheme(root.current,()=>setContext(value=>value?{...value,theme:root.current.closest('[data-financial-theme]')?.dataset.financialTheme||root.current.closest('[data-ework-grid]')?.dataset.workbenchStyle}:value));return()=>{stopTheme();document.removeEventListener('pointerdown',close,true);document.removeEventListener('keydown',key,true);document.removeEventListener('scroll',reflow,true);window.removeEventListener('resize',reflow)}},[context])
- const reports=data?.fundamentals?.reports??[],dividends=data?.fundamentals?.dividends??[]
+ const reports=data?.fundamentals?.reports??[],dividends=data?.fundamentals?.dividends??[],documents=data?.documents??[]
  const visibleReports=spec.fundamentalPeriod==='annual'?reports.filter(row=>row.periodEnd.endsWith('-12-31')):reports
- const fundamentalContent=Boolean(spec.widget==='dividends'?dividends.length:reports.length)
- const reportAsOf=!fundamental?null:spec.widget==='dividends'?dividends[0]?.lastAnnouncedAt??dividends[0]?.announcedAt:visibleReports[0]?.periodEnd
+ const fundamentalContent=Boolean(documentView?documents.length:spec.widget==='dividends'?dividends.length:reports.length)
+ const reportAsOf=!fundamental?null:documentView?documents[0]?.date:spec.widget==='dividends'?dividends[0]?.lastAnnouncedAt??dividends[0]?.announcedAt:visibleReports[0]?.periodEnd
  const entries=(announcement?data?.announcements:data?.news)??[],newsTime=financialNewsTime(entries.find(n=>Number.isFinite(Date.parse(n.time)))?.time),quotes=new Map((data?.quotes??[]).map(s=>[s.market+':'+s.code,s])),info=financialQuoteInfo(data?.quotes,new Date(),spec.widget==='indices'&&!data?.quotes?.length?'':data?.source),hasContent=['watchlist','indices'].includes(spec.widget)?spec.symbols.length>0:Boolean(data?.bars?.length||data?.futuresReport||entries.length||fundamentalContent),failed=!busy&&status&&!['暂无相关新闻','暂无相关公告','等待上游选择个股','点击 + 添加自选股','在标题栏搜索并选择个股','尚未选择市场指数，请在标题栏配置指数'].includes(status),errorCount=data?.errors?.length,retained=failed&&Boolean(data?.quotes?.length||data?.bars?.length||data?.futuresReport||entries.length||fundamentalContent),summary=retained?'刷新失败，保留上次数据':errorCount?errorCount+' 个标的未取得行情':financialMessage(status)
  const historical=data?.snapshotDate;
- const fetched=historical?workbenchText('历史快照'):data?.receivedAt?'获取 '+new Date(data.receivedAt).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}):'尚未刷新',provenance=historical?workbenchText('腾讯证券')+' · '+historical+(document.documentElement.dataset.odysseyLocale==='en'?' close':'收盘'):busy?'正在刷新':failed&&hasContent&&surface!=='conversation'?summary:fundamental?[workbenchText(data?.source),reportAsOf&&workbenchText(spec.widget==='dividends'?'最新公告日':'报告期')+' '+reportAsOf].filter(Boolean).join(' · '):spec.widget==='futures'?[data?.source,data?.futuresReport?.date].filter(Boolean).join(' · '):announcement?(data?.source||'未取得数据')+(entries[0]?.date?' · 公告 '+entries[0].date:''):spec.widget==='news'?(data?.source?data.source+(newsTime.day?' · 资讯 '+newsTime.day+' '+newsTime.clock:' · 资讯时点未确认'):entries.length?'来源未标注':'未取得数据'):info.text
- const sourceDetails=typeof getComponentSourceInfo==='function'?getComponentSourceInfo({containerSpec:{sources:[{label:data?.source||'来源未标注',url:data?.sourceUrl},...(data?.historySource&&data.historySource!==data.source?[{label:data.historySource}]:[])],items:entries,asOf:historical||reportAsOf||newsTime.day||'',note:[fundamental?'':info.title,failed?financialMessage(status):'',data?.receivedAt?'最近获取：'+new Date(data.receivedAt).toLocaleString('zh-CN',{hour12:false}):'尚未刷新'].filter(Boolean).join('\n')}}):null
+ const fetched=historical?workbenchText('历史快照'):data?.receivedAt?'获取 '+new Date(data.receivedAt).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false}):'尚未刷新',provenance=historical?workbenchText('腾讯证券')+' · '+historical+(document.documentElement.dataset.odysseyLocale==='en'?' close':'收盘'):busy?'正在刷新':failed&&hasContent&&surface!=='conversation'?summary:fundamental?[workbenchText(data?.source),reportAsOf&&workbenchText(documentView?'发布日期':spec.widget==='dividends'?'最新公告日':'报告期')+' '+reportAsOf].filter(Boolean).join(' · '):spec.widget==='futures'?[data?.source,data?.futuresReport?.date].filter(Boolean).join(' · '):announcement?(data?.source||'未取得数据')+(entries[0]?.date?' · 公告 '+entries[0].date:''):spec.widget==='news'?(data?.source?data.source+(newsTime.day?' · 资讯 '+newsTime.day+' '+newsTime.clock:' · 资讯时点未确认'):entries.length?'来源未标注':'未取得数据'):info.text
+ const sourceDetails=typeof getComponentSourceInfo==='function'?getComponentSourceInfo({containerSpec:{sources:[{label:data?.source||'来源未标注',url:data?.sourceUrl},...(data?.historySource&&data.historySource!==data.source?[{label:data.historySource}]:[])],items:documentView?documents:entries,asOf:historical||reportAsOf||newsTime.day||'',note:[fundamental?'':info.title,failed?financialMessage(status):'',data?.receivedAt?'最近获取：'+new Date(data.receivedAt).toLocaleString('zh-CN',{hour12:false}):'尚未刷新'].filter(Boolean).join('\n')}}):null
  const footer=jsxs('footer',{className:'ew-financial-footer',children:[surface==='research'&&(fundamental||['quote','news','announcements'].includes(spec.widget))&&jsx(FinancialConnectionPort,{node,side:'input',readOnly,surface}),jsxs('button',{type:'button',className:'ew-financial-provenance','aria-label':'数据源与自动更新',onClick:e=>{e.stopPropagation();openComponentData(sessionId,node,'settings',e.currentTarget,surface)},onKeyDown:e=>e.stopPropagation(),title:[failed?financialMessage(status):'',historical?workbenchText('历史日终快照')+' · '+historical+' · '+workbenchText('不接入实时更新'):feed||fundamental?provenance:info.title,data?.historySource?'图表来源：'+data.historySource:'',historical?workbenchText('固定历史数据'):enabled?minutes===1?'每60秒刷新':'每 '+minutes+' 分钟刷新':minutes?'已暂停自动更新':'仅手动刷新',data?.receivedAt?'最近获取：'+new Date(data.receivedAt).toLocaleString('zh-CN',{hour12:false}):'尚未刷新'].filter(Boolean).join('\n'),children:[!historical&&!busy&&!failed&&!feed&&!fundamental&&spec.widget!=='futures'&&info.state&&jsx('span',{className:'ew-financial-market-state',children:info.state}),jsx('span',{className:'ew-financial-source-time',role:failed&&hasContent?'status':undefined,title:failed?financialMessage(status):undefined,children:data?.source||busy||(failed&&hasContent)?provenance:'未取得数据'})]}),failed&&hasContent&&surface!=='conversation'&&canRefresh?jsx('button',{className:'ew-financial-retry',type:'button','aria-label':'重试获取数据',onClick:()=>refresh.current?.(),children:'重试'}):jsx('span',{title:data?.receivedAt?'最近获取：'+new Date(data.receivedAt).toLocaleString('zh-CN',{hour12:false}):'尚未刷新',children:fetched}),sourceDetails&&jsx('button',{type:'button',className:'ew-financial-source-details','aria-label':'查看来源信息',title:'查看来源信息',onClick:e=>{e.stopPropagation();openComponentSource(sessionId,node,'details',e.currentTarget,sourceDetails)},children:footerExtra?jsx(WorkbenchIcon,{name:'data'}):'查看来源信息'}),footerExtra,surface==='research'&&['watchlist','quote'].includes(spec.widget)&&jsx(FinancialConnectionPort,{node,side:'output',readOnly,surface})]})
  const notice=surface==='conversation'&&failed&&(retained||['watchlist','indices'].includes(spec.widget))?jsx('div',{className:'ew-financial-retained-error',role:'status',children:summary}):null
  let content
@@ -311,7 +425,10 @@ export function FinancialWidget({node,sessionId,visible,onSpecChange}){
   const capabilities=historyCapabilities[source]??historyCapabilities.default
   const s=spec.symbols[0],p=quotes.get(s?.market+':'+s?.code),bars=financialPeriodBars(data?.bars??[],spec.period,data?.nativePeriod),last=hovered?.signature===signature?hovered.bar:bars.at(-1),volume=last?.volume,quoteFormat=v=>Number.isFinite(v)?v.toLocaleString('en-US',{minimumFractionDigits:s?.market==='HK'?3:2,maximumFractionDigits:s?.market==='HK'?3:2}):'—',volumeText=Number.isFinite(volume)?(volume>=1e8?(volume/1e8).toFixed(2)+' 亿':volume>=1e4?(volume/1e4).toFixed(2)+' 万':format(volume))+(data?.volumeUnit||'原始单位'):'—'
   content=jsxs(react.Fragment,{children:[jsxs('div',{className:'ew-quote-price-line',children:[jsx('strong',{'data-direction':p?.changePercent>0?'up':p?.changePercent<0?'down':undefined,children:quoteFormat(p?.price??last?.close)}),jsx('span',{className:'ew-quote-change',title:p?.changeBasis,'data-direction':p?.changePercent>0?'up':p?.changePercent<0?'down':undefined,children:(Number.isFinite(p?.priceChange)?(p.priceChange>0?'+':'')+p.priceChange.toFixed(2)+'  ':'')+percent(p?.changePercent)}),jsx('small',{'data-ui-preserve':s?true:undefined,children:s?s.name+' · '+s.market:'尚未选择个股'}),jsx('small',{className:'ew-quote-market',children:s?.market==='CRYPTO'?'USD · 现货':s?.market==='HK'?'HKD · 香港':s?.market==='US'?'USD · 美国':s?'CNY · 中国':'—'}),jsx(FinancialDataPulse,{marker:p?pulse?.quotes[s?.market+':'+s?.code]:pulse?.chart})]}),jsxs('div',{className:'ew-quote-ohlc',children:[jsx('span',{children:spec.period==='1m'?'时间 '+(last?.date?.slice(11,16)||'—')+'  现价 '+quoteFormat(last?.close):'开 '+quoteFormat(last?.open)+'  高 '+quoteFormat(last?.high)+'  低 '+quoteFormat(last?.low)+'  收 '+quoteFormat(last?.close)}),jsx('span',{title:last?.date,children:'成交量 '+volumeText}),jsx(FinancialDataPulse,{marker:pulse?.chart})]}),jsxs('div',{className:'ew-quote-controls',children:[jsx('div',{className:'ew-quote-periods',children:[['1m','分时'],['1h','小时K'],['1d','日K'],['1w','周K'],['1mo','月K'],['1y','年K']].filter(([period])=>capabilities.periods.includes(period)).map(([v,t])=>jsx('button',{type:'button',disabled:readOnly||(historical&&v==='1m'),title:historical&&v==='1m'?'历史用例仅包含日K及以上周期':undefined,'aria-pressed':spec.period===v,onClick:()=>save({...spec,period:v}),children:t},v))}),jsx('div',{className:'ew-quote-indicators',children:['VOL','MACD','MA'].map(v=>jsx('button',{type:'button','data-indicator':v,disabled:readOnly,'aria-pressed':spec.indicators.includes(v),onClick:()=>save({...spec,indicators:spec.indicators.includes(v)?spec.indicators.filter(x=>x!==v):[...spec.indicators,v]}),children:v},v))}),jsx('select',{'aria-label':'复权方式',value:spec.adjustment,disabled:readOnly||!!historical,title:historical?'历史快照：不复权':capabilities.adjustments.length===1?'当前数据源仅支持不复权':undefined,onChange:e=>{if(capabilities.adjustments.includes(e.target.value))save({...spec,adjustment:e.target.value})},children:[['none','不复权'],['forward','前复权'],['backward','后复权']].map(([v,t])=>jsx('option',{value:v,disabled:!capabilities.adjustments.includes(v),children:t},v))})]}),bars.length?jsx(FinancialPriceChart,{bars,period:spec.period,initialCount:spec.visibleBars,nativePeriod:true,indicators:spec.indicators,volumeUnit:data.volumeUnit??'原始单位',pulse:pulse?.chart,onFocusBar:bar=>setHovered(bar?{signature,bar}:null)}):jsx(FinancialEmptyState,{message:busy?'正在载入行情…':status?financialMessage(status):'请选择个股以载入行情',busy,onRetry:!busy&&canRefresh&&spec.symbols.length?()=>refresh.current?.():null}),notice,footer]})
- }else if(fundamental)content=jsxs(react.Fragment,{children:[jsx(FinancialFundamentalsPanel,{reports,visibleReports,dividends,spec,busy,failed,status,canRefresh,readOnly,onPeriod:fundamentalPeriod=>save({...spec,fundamentalPeriod}),onRefresh:()=>refresh.current?.()}),notice,footer]})
+ }else if(documentView)content=jsxs(react.Fragment,{children:[
+  jsx(FinancialDocumentPanel,{documents,spec,busy,failed,status,canRefresh,onRefresh:()=>refresh.current?.()},requestSignature),footer
+ ]})
+ else if(fundamental)content=jsxs(react.Fragment,{children:[jsx(FinancialFundamentalsPanel,{reports,visibleReports,dividends,spec,busy,failed,status,canRefresh,readOnly,onPeriod:fundamentalPeriod=>save({...spec,fundamentalPeriod}),onRefresh:()=>refresh.current?.()}),notice,footer]})
  else if(spec.widget==='futures')content=jsxs(react.Fragment,{children:[data?.futuresReport?jsx(spec.directory?FinancialFuturesDirectory:FinancialFuturesPanel,{report:data.futuresReport,initialProduct:spec.query,directory:spec.directory}):jsx(FinancialEmptyState,{message:busy?'正在读取交易所结算日报…':status||'暂未取得日结算数据',busy,onRetry:!busy&&canRefresh?()=>refresh.current?.():null}),notice,footer]})
  else if(spec.widget==='indices')content=jsxs(react.Fragment,{children:[!spec.symbols.length||!data?.quotes?.length?jsx(FinancialEmptyState,{message:!spec.symbols.length?'尚未选择市场指数，请在标题栏配置指数':busy?'正在载入指数行情…':status?financialMessage(status):'未取得所选指数行情，请重试',busy,onRetry:!busy&&canRefresh&&spec.symbols.length?()=>refresh.current?.():null}):jsx('div',{className:'ew-indices-grid',children:spec.symbols.map(s=>{const p=quotes.get(s.market+':'+s.code);return jsxs('div',{children:[jsx('span',{children:s.name}),jsx('strong',{children:format(p?.price)}),jsx('small',{'data-direction':p?.changePercent>0?'up':p?.changePercent<0?'down':undefined,children:percent(p?.changePercent)}),p?.series?.length>1?jsx(FinancialSparkline,{values:p.series,change:p.changePercent}):jsx('small',{children:'暂无走势'}),jsx(FinancialDataPulse,{marker:pulse?.quotes[s.market+':'+s.code]})]},s.market+':'+s.code)})}),notice,footer]})
  else if(announcement)content=jsxs(react.Fragment,{children:[jsx('div',{className:'ew-news-list ew-announcement-list',children:entries.length?entries.map(n=>jsx(FinancialAnnouncementItem,{announcement:n,pulse:pulse?.news[n.id]},n.id)):jsx(FinancialEmptyState,{message:busy?'正在获取公告…':status?financialMessage(status):'暂无相关公告',busy,onRetry:failed&&canRefresh?()=>refresh.current?.():null})}),notice,footer]})
@@ -377,14 +494,14 @@ export function FinancialPriceChart({bars,period,nativePeriod=false,indicators,v
 export function patchFinancialWidgetClient(source){
  source=installResearchContainerChart(source)
  const start='/* EWORK_FINANCIAL_WIDGET_V1 */',end='/* EWORK_FINANCIAL_WIDGET_END */'
- const styles=['financial-widget.css','financial-fundamentals-comparisons.css','financial-fundamentals-reading.css','custom-component-library.css']
+ const styles=['financial-widget.css','financial-fundamentals-comparisons.css','financial-fundamentals-reading.css','financial-document-panel.css','custom-component-library.css']
  const css=styles.map(file=>readFileSync(new URL(file,import.meta.url),'utf8'))
   .concat(financialEnterpriseCss(),financialOpenTerminalCss(),financialCandlestickSnapshotCss).join('\n')
- const fundamentalViews=[FinancialReleaseSummary,FinancialEarningsView,FinancialCashConversionView,FinancialDividendTimeline,FinancialFundamentalsPanel]
+ const fundamentalViews=[FinancialReleaseSummary,FinancialEarningsView,FinancialCashConversionView,FinancialDividendTimeline,FinancialFundamentalsPanel,FinancialDocumentPanel]
  const icons=Object.fromEntries(['watchlist','quote','indices','news','announcements','calendar','search','chevron','check','plus','close','remove','custom','rename','dots'].map(name=>[name,'data:image/svg+xml;base64,'+Buffer.from(readFileSync(new URL('../../build/'+(['plus','close','remove','rename'].includes(name)?'figma-workbench-icons/':'figma-component-library/')+name+'.svg',import.meta.url),'utf8')).toString('base64')]))
- const iconAliases={disclosure:'announcements',performance:'quote',cashflow:'indices',dividends:'calendar'}
+ const iconAliases={disclosure:'announcements',performance:'quote',cashflow:'indices',dividends:'calendar','research-reports':'news','financial-filings':'announcements'}
  const iconCss=Object.entries({...icons,...Object.fromEntries(Object.entries(iconAliases).map(([name,icon])=>[name,icons[icon]]))}).map(([name,url])=>'.ew-financial-icon[data-financial-icon='+name+']{mask-image:url("'+url+'");-webkit-mask-image:url("'+url+'")}').join('\n')
- const sourceContracts={historyCapabilities,financialCryptoSources,financialMainlandSources,financialNewsSources,financialCryptoCodes,financialFundamentalWidgets}
+ const sourceContracts={historyCapabilities,financialCryptoSources,financialMainlandSources,financialNewsSources,financialCryptoCodes,financialDocumentWidgets,financialFundamentalWidgets,componentLibraryCategories}
  const definitions=start+'\nconst financialWidgetSinks=new Map(),financialLinkSinks=new Map();\n'+Object.entries(sourceContracts).map(([name,value])=>'const '+name+'='+JSON.stringify(value)+';').join('\n')+'\n'+[...Object.values(customLibrary),componentLibraryBuiltins,financialFundamentalSymbol,...fundamentalViews,financialWidgetSources,financialWidgetSourceId,financialMergeWidgetData,financialIndexCatalog,FinancialIndicesSettings,financialPopoverPosition,financialCanvasBounds,financialObserveTheme,financialMessage,FinancialEmptyState,financialWidgetDefaults,financialWidgetSpec,changeWatchlist,financialSelectedSymbol,financialLinkSourceId,financialCanLink,financialNewsQuery,synchronizeFinancialLinks,financialWidgetDimensions,financialIndicators,financialPeriodBars,financialCandlestickSnapshot,FinancialCandlestickSnapshot,FinancialLibraryIcon,FinancialLibrary,FinancialSymbolSearch,FinancialQuoteSelector,FinancialNewsSearch,financialOpenArticle,FinancialDataPulse,financialNewsTime,financialQuoteInfo,FinancialNewsItem,FinancialAnnouncementItem,FinancialConnectionPort,FinancialConnections,FinancialFuturesDirectory,validFuturesDirectory,FinancialFuturesPanel,FinancialWidget,FinancialSparkline,FinancialPriceChart].map(fn=>fn.toString()).join('\n')+'\nif(typeof document!=="undefined"){let style=document.getElementById("ework-financial-widget-style");if(!style){style=document.createElement("style");style.id="ework-financial-widget-style";document.head.appendChild(style)}style.textContent='+JSON.stringify(css+'\n'+iconCss+'\n.ew-financial-widget{--fw-chevron:url(\"'+icons.chevron+'\")}')+';}\n'+end
  if(source.includes(start)){const a=source.indexOf(start),b=source.indexOf(end,a);if(b<0)throw Error('Financial widget boundary missing');source=source.slice(0,a)+definitions+source.slice(b+end.length)}else{const a='function createResearchWorkspaceSession(storage, sessionId) {';if(source.split(a).length!==2)throw Error('Financial workspace missing');source=source.replace(a,definitions+'\n'+a)}
  source=source.replace(/createFinancialWidget\(widget\)\{[\s\S]*?\},\s*(?=createContainerDraft\(placement)/, '');

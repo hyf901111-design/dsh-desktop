@@ -44,6 +44,7 @@ it('uses native search and watchlist links to load, replace, and clear subject-s
   })
   const f = fixture = await financialClientFixture({ financialWidget: { request } }, { refreshState: true })
   await f.event('click', f.document.querySelector('[data-financial-library]'))
+ await f.event('click',f.document.querySelector('[data-financial-category=financials]'))
   await f.event('click', f.document.querySelector('[data-financial-place=performance]'))
   let watch, cashflow, disclosure, dividends
   await f.act(async () => {
@@ -122,3 +123,54 @@ it('uses native search and watchlist links to load, replace, and clear subject-s
   const reopened = new f.bundle.ResearchWorkspaceRegistry(f.win.localStorage).for('financial-test')
   expect(reopened.getSnapshot().artifacts.find(node => node.id === performance.id).containerSpec).toMatchObject({ fundamentalPeriod: 'annual', linkedSourceId: watch.id, symbols: [first] })
 }, 25000)
+
+it('mounts research reports and filings from the library, links the subject, and opens full documents', async () => {
+ const openExternal = vi.fn()
+ const request = vi.fn(async query => {
+  if (query.action === 'search') return { symbols: [first] }
+  if (query.action !== 'fundamentals') return { quotes: [] }
+  const company = query.symbols[0].name
+  const filings = query.view === 'financial-filings'
+  return { source: '东方财富', documents: [{
+   id: filings ? 'filing' : 'research', date: '2026-08-25', publisher: '示例证券',
+   category: filings ? '半年报' : '', title: company + (filings ? '2026年半年度报告' : '经营回顾'),
+   url: 'https://data.eastmoney.com/' + (filings ? 'notices/' : 'report/')
+  }] }
+ })
+ const f = fixture = await financialClientFixture({ financialWidget: { request, openExternal } }, { refreshState: true })
+ const add = async (category, widget) => {
+  await f.event('click', f.document.querySelector('[data-financial-library]'))
+  await f.event('click', f.document.querySelector(`[data-financial-category="${category}"]`))
+  await f.event('click', f.document.querySelector(`[data-financial-place="${widget}"]`))
+  return f.workspace.getSnapshot().artifacts.find(n => n.containerSpec.widget === widget)
+ }
+ const research = await add('information','research-reports')
+ const filings = await add('financials','financial-filings')
+ const card = n => f.host.querySelector(`[data-research-node-id="${n.id}"]`)
+ await f.input(card(research).querySelector('input[role=combobox]'), first.name)
+ await vi.waitFor(() => expect(f.document.querySelectorAll('.ew-financial-suggestions [role=option]')).toHaveLength(1))
+ await f.event('click',f.document.querySelector('.ew-financial-suggestions [role=option]'))
+ await vi.waitFor(() => expect(card(research).querySelector('.ew-document-research a')?.textContent).toBe(first.name + '经营回顾'))
+ await f.event('click',card(research).querySelector('.ew-document-research a'))
+ expect(openExternal).toHaveBeenCalledWith('https://data.eastmoney.com/report/')
+
+ let watch
+ await f.act(() => {
+  watch = f.workspace.createFinancialWidget('watchlist')
+  f.workspace.setArtifacts(f.workspace.getSnapshot().artifacts.map(n => n.id === watch.id
+   ? { ...n, containerSpec: { ...n.containerSpec, symbols: [first,second] } } : n))
+ })
+ await setFinancialLinkRects(f,[watch.id,filings.id])
+ const port = (n,side) => card(n).querySelector(`[data-financial-port="${side}"]`)
+ f.document.elementFromPoint = () => port(filings,'input')
+ await f.event('pointerdown',port(watch,'output'),{button:0,pointerId:10,clientX:200,clientY:200})
+ await f.event('pointermove',f.document.body,{pointerId:10,clientX:500,clientY:500})
+ await f.event('pointerup',f.document.body,{pointerId:10,clientX:500,clientY:500})
+ await vi.waitFor(() => expect(card(filings).querySelector('.ew-document-year a')?.textContent).toBe(first.name + '2026年半年度报告'))
+ await f.event('click',f.host.querySelector(`[data-stock-code="${second.code}"]`))
+ await vi.waitFor(() => expect(card(filings).querySelector('.ew-document-year a')?.textContent).toBe(second.name + '2026年半年度报告'))
+ expect(card(filings).querySelector('.ew-financial-provenance').title).toContain('发布日期 2026-08-25')
+ expect(card(filings).querySelector('.ew-document-year h4').textContent).toBe('2026')
+ await f.event('click',card(filings).querySelector('.ew-document-year a'))
+ expect(openExternal).toHaveBeenLastCalledWith('https://data.eastmoney.com/notices/')
+})

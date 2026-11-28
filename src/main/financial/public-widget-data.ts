@@ -10,12 +10,12 @@ import {queryKrakenFinancialWidget} from './kraken-widget-data'
 import {queryBitfinexFinancialWidget} from './bitfinex-widget-data'
 import {financialCryptoPair,findFinancialCryptoSymbol} from '../../../packages/dsh-research-task-runtime/financial-crypto-catalog.js'
 import {queryAccountFinancialWidget,type AccountFinancialSources} from './account-widget-data'
-import {financialFundamentalSymbol,financialFundamentalWidgets} from '../../../packages/dsh-research-task-runtime/financial-widget-contract.js'
+import {financialDocumentWidgets,financialFundamentalSymbol,financialFundamentalWidgets} from '../../../packages/dsh-research-task-runtime/financial-widget-contract.js'
 import {financialFundamentalsOrigin,readFinancialFundamentals} from './fundamentals-data'
 
 type Row=Record<string,any>
 type SymbolRef={code:string;market:string;name:string}
-const origins=['https://www.shfe.com.cn','https://api.kraken.com','https://api-pub.bitfinex.com','https://qt.gtimg.cn','https://hq.sinajs.cn','https://smartbox.gtimg.cn','https://web.ifzq.gtimg.cn','https://feed.mix.sina.com.cn','https://search-api-web.eastmoney.com','https://np-anotice-stock.eastmoney.com','https://query1.finance.yahoo.com','https://query2.finance.yahoo.com','https://quotes.sina.cn','https://push2.eastmoney.com','https://push2his.eastmoney.com','https://cdn-api.cboe.com','https://www.cninfo.com.cn',financialFundamentalsOrigin]
+const origins=['https://www.shfe.com.cn','https://api.kraken.com','https://api-pub.bitfinex.com','https://qt.gtimg.cn','https://hq.sinajs.cn','https://smartbox.gtimg.cn','https://web.ifzq.gtimg.cn','https://feed.mix.sina.com.cn','https://search-api-web.eastmoney.com','https://np-anotice-stock.eastmoney.com','https://reportapi.eastmoney.com','https://query1.finance.yahoo.com','https://query2.finance.yahoo.com','https://quotes.sina.cn','https://push2.eastmoney.com','https://push2his.eastmoney.com','https://cdn-api.cboe.com','https://www.cninfo.com.cn',financialFundamentalsOrigin]
 const number=(value:unknown):number|null=>typeof value==='number'&&Number.isFinite(value)?value:typeof value==='string'&&value.trim()&&Number.isFinite(Number(value))?Number(value):null
 const unavailable=()=>Error('公开数据源暂不可用，请稍后重试')
 const tradingDate=(value:string)=>{
@@ -58,6 +58,52 @@ function quoteTimestamp(value:string,market:string):string|null{
  return new Date(Date.UTC(year!,month!-1,day!,hour!,minute!-offset,second!)).toISOString()
 }
 
+const filingKinds = new Map([
+ ['001001001001001', '年报'],
+ ['001001001002001', '半年报'],
+ ['001001001003001', '一季报'],
+ ['001001001004001', '三季报']
+])
+
+async function readCompanyDocuments(symbol:SymbolRef,view:string,json:(url:URL)=>Promise<Row>){
+ const {code,market}=symbol,research=view==='research-reports'
+ const seen=new Set<string>()
+ const add=(id:string,date:string|null,title:string,category:string,publisher:string,url:string)=>{
+  if(!date||!title||seen.has(id))return []
+  seen.add(id)
+  return [{id,date,title:title.slice(0,500),category,publisher,url}]
+ }
+ const source='东方财富'
+ if(research){
+  const url=new URL('https://reportapi.eastmoney.com/report/list')
+  const end=new Date(),start=new Date(end)
+  start.setUTCFullYear(start.getUTCFullYear()-3)
+  url.search=new URLSearchParams({industryCode:'*',industry:'*',rating:'',ratingChange:'',beginTime:start.toISOString().slice(0,10),endTime:end.toISOString().slice(0,10),pageSize:'30',pageNo:'1',fields:'',qType:'0',orgCode:'',code}).toString()
+  const value=await json(url)
+  if(!Array.isArray(value.data))throw unavailable()
+  const marketTag=market==='SH'?'SHANGHAI':market==='SZ'?'SHENZHEN':'BEIJING'
+  const documents=value.data.flatMap((row:Row)=>{
+   const id=String(row.infoCode??'')
+   if(row.stockCode!==code||row.market&&row.market!==marketTag||!/^AP\d{14,24}$/.test(id))return []
+   return add(id,tradingDate(String(row.publishDate??'')),plain(row.title),'',plain(row.orgSName||row.orgName).slice(0,120),'https://data.eastmoney.com/report/info/'+id+'.html')
+  })
+  return {source,sourceUrl:'https://data.eastmoney.com/report/'+code+'.html',documents:documents.sort((a:Row,b:Row)=>b.date.localeCompare(a.date)).slice(0,30)}
+ }
+ const url=new URL('https://np-anotice-stock.eastmoney.com/api/security/ann')
+ url.search=new URLSearchParams({page_size:'30',page_index:'1',ann_type:'A',stock_list:code,sr:'-1',f_node:'1',s_node:'1'}).toString()
+ const value=await json(url)
+ if(value.success!==1||!Array.isArray(value.data?.list))throw unavailable()
+ const tag=market+'A'
+ const documents=value.data.list.flatMap((row:Row)=>{
+  if(!Array.isArray(row.codes)||!row.codes.some((item:Row)=>item.stock_code===code&&String(item.ann_type).split(',').includes(tag)))return []
+  const kind=Array.isArray(row.columns)&&row.columns.map((column:Row)=>filingKinds.get(column.column_code)).find(Boolean)
+  const id=String(row.art_code??''),title=plain(row.title_ch||row.title)
+  if(!kind||!/^AN\d{14,24}$/.test(id)||/摘要|英文版/.test(title))return []
+  return add(id,tradingDate(String(row.notice_date??'')),title,kind,'','https://data.eastmoney.com/notices/detail/'+code+'/'+id+'.html')
+ })
+ return {source,sourceUrl:'https://data.eastmoney.com/notices/stock/'+code+'.html',documents:documents.sort((a:Row,b:Row)=>b.date.localeCompare(a.date)).slice(0,30)}
+}
+
 // Read-only public sources use fixed origins in the main process. They need no
 // provider credentials, never execute returned scripts, and carry their own
 // source and trading date rather than inheriting an MCP provenance label.
@@ -93,7 +139,8 @@ export function createPublicFinancialWidgetData(options:{identity:()=>string|nul
   const check=()=>{if(options.identity()!==account)throw Error('账户已变化，取消旧行情请求')}
   const {refresh,...request}=q
   const fundamentals=q.action==='fundamentals',dividends=fundamentals&&q.view==='dividends'
-  const key=fundamentals?JSON.stringify(['fundamentals',dividends,q.symbols[0].market,q.symbols[0].code]):JSON.stringify(request)
+  const documents=fundamentals&&financialDocumentWidgets.some(widget=>widget===q.view)
+  const key=fundamentals?JSON.stringify(['fundamentals',documents?q.view:dividends?'dividends':'reports',q.symbols[0].market,q.symbols[0].code]):JSON.stringify(request)
   const previous=cache.get(key),ttl=fundamentals?900000:q.action==='search'?300000:60000
   if(!refresh&&previous&&Date.now()-previous.at<ttl){check();return structuredClone(previous.value)}
   if(pending.has(key)){const value=await pending.get(key)!;check();return structuredClone(value)}
@@ -174,7 +221,9 @@ export function createPublicFinancialWidgetData(options:{identity:()=>string|nul
    const cryptoSearch=q.action==='search'&&q.includeCrypto?findFinancialCryptoSymbol(q.query):undefined
    const cryptoQuote=q.symbols?.[0]?.market==='CRYPTO'
    if(fundamentals){
-    try{result=await readFinancialFundamentals(q.symbols[0],dividends,json)}
+    try{
+     result=documents?await readCompanyDocuments(q.symbols[0],q.view,json):await readFinancialFundamentals(q.symbols[0],dividends,json)
+    }
     catch(error){
      check()
      if(previous)return {...previous.value,stale:true,error:error instanceof Error?error.message:unavailable().message}

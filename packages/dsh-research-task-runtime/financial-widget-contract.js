@@ -27,7 +27,8 @@ export const historyCapabilities=Object.freeze({
 export const financialCryptoSources=Object.freeze(['kraken','bitfinex'])
 export const financialMainlandSources=Object.freeze(['tushare','datapro'])
 export const financialNewsSources=Object.freeze(['sina','eastmoney','doubao'])
-export const financialFundamentalWidgets=Object.freeze(['disclosure','performance','cashflow','dividends'])
+export const financialDocumentWidgets=Object.freeze(['research-reports','financial-filings'])
+export const financialFundamentalWidgets=Object.freeze(['disclosure','performance','cashflow','dividends',...financialDocumentWidgets])
 
 export function financialFundamentalSymbol(symbol){
  const prefixes={SH:/^(?:60[0135]|68[89])\d{3}$/,SZ:/^(?:00[0-3]|30[01])\d{3}$/,BJ:/^(?:43|83|87|88|92)\d{4}$/}
@@ -41,7 +42,7 @@ const periodRequests={
  '1w':/周\s*(?:K|线)|\b1w\b/iu
 }
 export function financialWidgetDefaults(widget){
- const titles={watchlist:'自选',quote:'行情面板',indices:'市场指数',futures:'期货期限结构',news:'新闻列表',announcements:'公告列表',disclosure:'财务摘要',performance:'业绩趋势',cashflow:'盈利与现金流',dividends:'分红记录'}
+ const titles={watchlist:'自选',quote:'行情面板',indices:'市场指数',futures:'期货期限结构',news:'新闻列表',announcements:'公告列表',disclosure:'财务摘要',performance:'业绩趋势',cashflow:'盈利与现金流',dividends:'分红记录','research-reports':'看研报','financial-filings':'看财报'}
  if(!Object.hasOwn(titles,widget))return null
  return {version:1,type:'financial-widget',widget,title:titles[widget],symbols:widget==='indices'?[
   {code:'000300',market:'SH',name:'沪深300'},{code:'000001',market:'SH',name:'上证指数'},
@@ -181,7 +182,7 @@ export function synchronizeFinancialLinks(artifacts){
 export function financialWidgetDimensions(spec,initial=false){
  if(spec?.widget==='watchlist')return {width:320,height:initial?600:130+36*Math.min(12,Math.max(2,spec.symbols?.length||0))}
  if(spec?.widget==='indices')return {width:980,height:Math.min(600,200+124*Math.max(0,Math.ceil((spec.symbols?.length||6)/6)-1))}
- return ({futures:{width:716,height:420},quote:{width:716,height:600},indices:{width:980,height:200},news:{width:620,height:340},announcements:{width:620,height:340},disclosure:{width:480,height:330},performance:{width:620,height:430},cashflow:{width:620,height:430},dividends:{width:550,height:410}})[spec?.widget]
+ return ({futures:{width:716,height:420},quote:{width:716,height:600},indices:{width:980,height:200},news:{width:620,height:340},announcements:{width:620,height:340},disclosure:{width:480,height:330},performance:{width:620,height:430},cashflow:{width:620,height:430},dividends:{width:550,height:410},'research-reports':{width:570,height:400},'financial-filings':{width:525,height:400}})[spec?.widget]
 }
 export function financialIndicators(bars){
  const values=bars.map(b=>b.close),sma=(values,n)=>values.map((v,i)=>i<n-1||values.slice(i-n+1,i+1).some(x=>!Number.isFinite(x))?null:values.slice(i-n+1,i+1).reduce((a,b)=>a+b,0)/n)

@@ -35,9 +35,11 @@ const companyLibraryTopics={
  disclosure:/财务摘要|财务概览|财报概览|最新披露|\bfinancial (?:summary|overview)\b/iu,
  performance:/业绩趋势|营收增长|盈利趋势|\b(?:earnings|revenue|financial) trends?\b|\bperformance\b/iu,
  cashflow:/现金流|现金回收|\bcash\s*flow\b/iu,
+ 'research-reports':/研报|券商报告|\bresearch reports?\b/iu,
+ 'financial-filings':/看财报|财报原文|(?:年度|半年度|季度|定期)报告(?:全文|原文)|\b(?:financial filings?|annual reports?)\b/iu,
  dividends:/分红|股息|\bdividends?\b/iu
 }
-export const WORKBENCH_COMPANY_LIBRARY_GUIDANCE='A股常规跟踪可直接挂载 builtin-disclosure（财务摘要）、builtin-performance（业绩趋势）、builtin-cashflow（盈利与现金流）或 builtin-dividends（分红记录），type:"financial-widget"。由组件挂载后从东方财富读取最新可用披露或分红记录，无需预先取数。展示实际报告期、披露日期和原口径，不把累计季度数据拆算为单季、不生成预测。业绩趋势和盈利与现金流可用 options.fundamentalPeriod:"annual" 默认打开年报，"reported" 展示全部已披露报告期。options.symbols 只填一只确认的沪深北 A 股，空数组可由用户搜索或从自选联动；固定来源为 eastmoney。用户指定不同来源、单季度口径、固定历史区间或仅使用附件时，沿原需求用独立数据卡。'
+export const WORKBENCH_COMPANY_LIBRARY_GUIDANCE='A股常规跟踪可直接挂载 builtin-disclosure（财务摘要）、builtin-performance（业绩趋势）、builtin-cashflow（盈利与现金流）、builtin-dividends（分红记录）、builtin-research-reports（看研报）或 builtin-financial-filings（看财报），type:"financial-widget"。由组件挂载后从东方财富读取最新可用披露、分红记录与报告列表，无需预先取数。研报提供机构、标题、发布日期及原文入口；财报按年度和定期报告类型查看全文。财务数字展示实际报告期、披露日期和原口径，不把累计季度数据拆算为单季、不生成预测。业绩趋势和盈利与现金流可用 options.fundamentalPeriod:"annual" 默认打开年报，"reported" 展示全部已披露报告期。options.symbols 只填一只确认的沪深北 A 股，空数组可由用户搜索或从自选联动；固定来源为 eastmoney。用户指定不同来源、单季度口径、固定历史区间或仅使用附件时，沿原需求用独立数据卡。'
 export const WORKBENCH_LIBRARY_GUIDANCE=[
  '【组件库基础能力】实时行情、K线及可搜索的实时新闻先评估组件库覆盖，再规划其余取数与呈现。原生组件直接用 panel.library:{id,options?}，无需预取数据，不混用 artifact、publicData、requests 或 profile。金融组件 type:"financial-widget"，个人日历 type:"calendar-tool"。',
  'builtin-quote 是交互行情面板，支持标的搜索、周期、MA/VOL/MACD 和来源配置；证券可选支持的复权。Kraken（kraken）和 Bitfinex（bitfinex）支持 BTC/USD、ETH/USD、SOL/USD 现货和 1m、1h、1d、1w，每对独立一张。示例 library:{id:"builtin-quote",options:{symbols:[{code:"BTC/USD",market:"CRYPTO",name:"比特币"}],dataSource:"kraken",period:"1m",adjustment:"none"}}。A股等证券保留已确认的代码和市场；A股可按来源能力使用 tushare 或 datapro。无标的可用 symbols:[] 保留搜索。',
@@ -45,7 +47,7 @@ export const WORKBENCH_LIBRARY_GUIDANCE=[
  'builtin-news 是支持搜索与来源选择的实时新闻列表。单一主题的日常浏览直接提交一个列表，用 options.query 保留主题，卡上已有换词检索和原文。用户指定独立栏目、对比需求或还需股票行情时再增加对应面板；加密货币、国际或其他专题搜索优先选择已配置的 dataSource:"doubao"，全市场财经新闻可用默认来源。按用户指定的可用来源填 doubao（豆包）、eastmoney（东方财富）或 sina（新浪财经）。区间内逐条整理公告或新闻使用 market.table；实时证券公告可用 builtin-announcements。',
  'builtin-watchlist 用于自选的搜索、增删、排序和选股，builtin-indices 用于市场指数总览，builtin-calendar 用于个人日历和手动日程。options 仅填配置，如 symbols:[{code,market,name}]、query、period、adjustment、indicators、visibleBars、refreshMinutes、refreshEnabled、dataSource。quote/announcements 最多一个标的，自选和指数可多个。多个大盘指数的盘中报价使用 builtin-indices，60 秒自动刷新填写 refreshMinutes:1 与 refreshEnabled:true。证券代码与交易所拆为 code:"600519"、market:"SH"，不把 .SH/.SZ 写入 code。选中标的用 selectedSymbol:"SH:688981"。',
  WORKBENCH_COMPANY_LIBRARY_GUIDANCE,
- '联动用根级 links:[{sourcePanel:0,targetPanel:1}]，panels 从零计数。允许自选→行情/新闻/公告/财务摘要/业绩趋势/盈利与现金流/分红记录、行情→新闻/公告，每个目标至多一个来源。按实体或主题分页用根级 tabs。',
+ '联动用根级 links:[{sourcePanel:0,targetPanel:1}]，panels 从零计数。允许自选→行情/新闻/公告/财务摘要/业绩趋势/盈利与现金流/分红记录/研报/财报、行情→新闻/公告，每个目标至多一个来源。按实体或主题分页用根级 tabs。',
  '工作台可同时包含库组件和独立数据卡。自定义量价图、组合对比、估值、经营、风险、指定历史区间及库组件无法覆盖的来源、周期或筛选沿用用户要求和实际数据。原生配置挂载后由客户端取数，报价来源、时点和刷新状态以实际返回为准。'
 ].join('\n')
 
@@ -167,7 +169,7 @@ export function validateWorkbenchLinks(value,panels,{ignoreUnsupported=false}={}
   const {sourcePanel:s,targetPanel:t}=link
   const valid=Number.isInteger(s)&&Number.isInteger(t)&&s>=0&&t>=0&&s!==t&&s<panels.length&&t<panels.length;
   if(valid&&ignoreUnsupported&&panels[s].type!=='financial-widget'&&panels[t].type!=='financial-widget')return [];
-  if(!valid||targets.has(t)||!financialCanLink(panels[s].artifact,panels[t].artifact))throw Error('节点联动需连接兼容的原生组件：自选→行情/新闻/公告/财务摘要/业绩趋势/盈利与现金流/分红记录，行情→新闻/公告；每个目标一个来源。不支持联动的数据卡应保留独立展示。')
+  if(!valid||targets.has(t)||!financialCanLink(panels[s].artifact,panels[t].artifact))throw Error('节点联动需连接兼容的原生组件：自选→行情/新闻/公告/财务摘要/业绩趋势/盈利与现金流/分红记录/研报/财报，行情→新闻/公告；每个目标一个来源。不支持联动的数据卡应保留独立展示。')
   if(panels[t].artifact.linkedWatchlistId||panels[t].artifact.linkedSourceId)throw Error('节点联动请使用面板序号，不同时提供外部节点ID。')
   targets.add(t);return [{sourcePanel:s,targetPanel:t}]
  })

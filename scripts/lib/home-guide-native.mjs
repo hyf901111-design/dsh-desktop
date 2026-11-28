@@ -613,7 +613,7 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
           })
         })
       }
-      const library = () => [...document.querySelectorAll('[data-home-guide-native-library]')].find(el => el.dataset.homeGuideNativeLibrary === detail.runId)
+      const library = () => [...document.querySelectorAll('[data-home-guide-native-library]:not([data-financial-submenu])')].find(el => el.dataset.homeGuideNativeLibrary === detail.runId)
       if (detail.command === 'board-library') {
         const button = await libraryButton()
         if (button.getAttribute('aria-expanded') !== 'true') await click(ticket, button, '打开组件库，查看可加入的原生组件')
@@ -627,8 +627,14 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
           const before = new Set(workspace.getSnapshot().artifacts.map(n => n.id))
           const button = await libraryButton()
           if (button?.getAttribute('aria-expanded') !== 'true') await click(ticket, button, '打开组件库')
-          await settle(ticket, () => !!library()?.querySelector('[data-financial-place="' + widget + '"]'))
-          await click(ticket, library().querySelector('[data-financial-place="' + widget + '"]'), { indices: '加入市场指数', watchlist: '加入自选列表', quote: '加入行情面板', news: '加入资讯列表', announcements: '加入公告列表', calendar: '加入日历' }[widget], () => {
+          const category = () => library()?.querySelector('[data-financial-category-items~="' + widget + '"]')
+          await settle(ticket, () => Boolean(category()))
+          if (category().getAttribute('aria-expanded') !== 'true') await click(ticket, category(), category().textContent.trim())
+          const entry = () => Array.from(document.querySelectorAll('[data-financial-submenu][data-home-guide-native-library]'))
+            .find(menu => menu.dataset.homeGuideNativeLibrary === detail.runId && menu.dataset.financialSubmenu === category()?.dataset.financialCategory)
+            ?.querySelector('[data-financial-place="' + widget + '"]')
+          await settle(ticket, () => Boolean(entry()))
+          await click(ticket, entry(), { indices: '加入市场指数', watchlist: '加入自选列表', quote: '加入行情面板', news: '加入资讯列表', announcements: '加入公告列表', calendar: '加入日历' }[widget], () => {
             // The library creates the real node. Commit its tutorial row before
             // React paints that insertion, so no transient native gap is shown.
             const node = workspace.getSnapshot().artifacts.find(n => !before.has(n.id) && (widget === 'calendar' ? n.containerSpec?.type === 'calendar-tool' : n.containerSpec?.widget === widget))
@@ -958,6 +964,8 @@ export function stripHomeGuideNative(source) {
     if (matches.some(item=>item.count>1) || matches.reduce((sum,item)=>sum+item.count,0)!==1) throw Error('Home guide native inverse anchor drifted')
     source = replaceOne(source, matches.find(item=>item.count===1).value, native)
   }
+  const submenu = "'data-financial-submenu':category,'data-home-guide-native-library':homeGuideProvider?.runId,"
+  if (source.includes(submenu)) source = replaceOne(source, submenu, "'data-financial-submenu':category,")
   if (hasOwnedCode()) throw Error('Home guide native partial references remain after strip')
   return source
 }
@@ -987,6 +995,8 @@ export function patchHomeGuideNative(source) {
   if (!source.includes(library)) source = replaceOne(source, 'const load=react.useCallback(async()=>{if(!window.dshDesktop?.componentLibrary?.request)return;', library)
   const menu = "className:'ew-grid-menu ew-financial-library','data-home-guide-native-library':homeGuideProvider?.runId,"
   if (!source.includes(menu)) source = replaceOne(source, "className:'ew-grid-menu ew-financial-library',", menu)
+  const submenu = "'data-financial-submenu':category,'data-home-guide-native-library':homeGuideProvider?.runId,"
+  if (!source.includes(submenu)) source = replaceOne(source, "'data-financial-submenu':category,", submenu)
   const place = "'data-financial-place':widget,disabled:busy||Boolean(homeGuideProvider?.runId&&!['indices','watchlist','quote','news','announcements','calendar'].includes(widget)),"
   if (!source.includes(place)) source = replaceOne(source, "'data-financial-place':widget,disabled:busy,", place)
   const exportPortal = 'exports.NativeHomeGuidePortal = NativeHomeGuidePortal;'
