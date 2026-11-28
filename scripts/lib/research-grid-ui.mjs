@@ -1026,6 +1026,11 @@ export function WorkbenchArrangeTool({rootRef,workspace,nodes,sessionId,disabled
       }
     }
     if(!workspace.setWorkbenchResponsiveArrange(false))return
+    if(!nodes.length){
+      setMode(next);setOpen(false)
+      if(open)toggleRef.current?.focus({preventScroll:true})
+      return
+    }
     if(!arrangeWorkbenchContents(rootRef.current,workspace,measureWorkbenchContents(rootRef.current,nodes),next))return
     setMode(next);setOpen(false)
     const title=options.find(o=>o[0]===next)[1]

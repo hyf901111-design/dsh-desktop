@@ -406,10 +406,11 @@ it('整理提示固定在可见画布底部工具栏上方，滚动保持位置'
  f.canvas.scrollTop=300;await f.event('scroll',f.canvas);expect(notice.style.bottom).toBe(bottom);expect(notice.style.left).toBe('500px')
 })
 it('底部选择工具右侧的一键整理调用右键相同布局并补齐空隙',async()=>{
- const f=await fixture(true),toolbar=f.document.querySelector('[data-ework-toolbar]')
+ const f=await financialClientFixture({},{refreshState:true}),toolbar=f.document.querySelector('[data-ework-toolbar]')
+ disposals.push(()=>f.dispose())
  const select=toolbar.querySelector('[data-research-global-select]'),arrange=toolbar.querySelector('[data-research-global-arrange]')
  expect(arrange).not.toBeNull();expect(select.nextElementSibling.querySelector('[data-research-global-arrange]')).toBe(arrange)
- expect(arrange.getAttribute('aria-label')).toBe('一键整理画布');expect(arrange.disabled).toBe(true)
+ expect(arrange.getAttribute('aria-label')).toBe('一键整理画布');expect(arrange.disabled).toBe(false)
  await act(async()=>{f.workspace.setArtifacts([text('a',160,120),text('b',900,1000),text('c',250,2000)])})
  const before=f.workspace.getWorkbenchCells();expect(arrange.disabled).toBe(false)
  await f.event('click',arrange)

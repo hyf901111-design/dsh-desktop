@@ -21,8 +21,9 @@ it.each(['standard','auto','three','two','one'])('%s 整理后组件异步测高
   const shown=state.visible(),bottom=Math.max(...shown.map(c=>c.y+c.h))
   if(mode==='auto'){
    expect(shown.every(c=>shown.every(peer=>!grid.overlap(c,peer)))).toBe(true)
-   for(const y of new Set(shown.map(c=>c.y)))
-    expect(shown.filter(c=>c.y===y).reduce((sum,c)=>sum+c.w,0)).toBe(grid.columns)
+   const gantt=shown.find(c=>c.id==='schedule')
+   expect(gantt).toMatchObject({w:40,x:0})
+   expect(gantt.y).toBe(Math.max(...shown.filter(c=>['region','overview'].includes(c.id)).map(c=>c.y+c.h)))
    return
   }
   for(let y=0;y<bottom;y++){
@@ -44,17 +45,44 @@ it.each(['standard','auto','three','two','one'])('%s 整理后组件异步测高
  expect(state.get()).toEqual(saved)
 })
 
-it('keeps the next reading row below the preceding row and preserves natural height',()=>{
+it('fills responsive columns independently in reading order and preserves natural height',()=>{
  const grid=createResearchGrid(),m=grid.metrics(1200)
  const nodes=[240,720,330,250,270].map((height,i)=>({id:'card'+i,preferred:{height}}))
  const cells=nodes.map((node,i)=>item(node.id,0,i*20))
  const arranged=grid.arrange(nodes,cells,1200,0,'auto'),[short,tall,medium,firstFill,secondFill]=arranged
  expect(short.y).toBe(0);expect(tall.y).toBe(0);expect(medium.y).toBe(0)
- expect(firstFill.y).toBe(tall.y+tall.h)
- expect(secondFill.y).toBe(firstFill.y)
+ expect(firstFill).toMatchObject({x:short.x,y:short.y+short.h})
+ expect(secondFill).toMatchObject({x:medium.x,y:medium.y+medium.h})
  expect(arranged.every((cell,i)=>arranged.every((peer,j)=>i===j||!grid.overlap(cell,peer)))).toBe(true)
  expect(short.h*m.step-m.gap).toBeLessThan(240+m.step)
  expect(grid.arrange(nodes,arranged,1200,0,'auto')).toEqual(arranged)
+})
+it('packs reports below the watchlist and keeps the quote readable when reopening legacy automatic cells',()=>{
+ const grid=createResearchGrid(),width=1000,metrics=grid.metrics(width),key='ework.research.grid.v1:existing-auto'
+ const nodes=[['watchlist','financial-widget',230],['quote','financial-widget',720],['reports','financial-widget',280],['filings','financial-widget',330]].map(([id,type,height])=>({
+  id,kind:'generated-container',containerSpec:{type,widget:id==='reports'?'research-reports':id==='filings'?'financial-filings':id},
+  preferred:{height},x:200,y:200,width:400,height,
+ }))
+ const legacy=nodes.map((node,index)=>({...item(node.id,index%2*20,index<2?0:30,20,Math.ceil((node.height+metrics.gap)/metrics.rowStep)),responsiveOrder:index,arrangeBand:Math.floor(index/2),arrangeRow:true}))
+ const empty={files:[],artifacts:nodes,viewport:{y:0}}
+ const state=createWorkbenchGridState({getItem:k=>k===key?JSON.stringify({version:2,cells:legacy}):null},'existing-auto')
+ state.enable(width)
+ state.reconcile(empty)
+ const [watch,quote,reports,filings]=state.visible()
+ expect([watch.x,quote.x,watch.y,quote.y]).toEqual([0,20,0,0])
+ expect(reports).toMatchObject({x:0,y:watch.h})
+ expect(filings).toMatchObject({x:0,y:watch.h+reports.h})
+ expect(reports.y).toBeLessThan(quote.h)
+ expect(state.visible().every(c=>state.visible().every(peer=>!grid.overlap(c,peer)))).toBe(true)
+ expect(state.get()).toEqual(legacy)
+ const pair=grid.arrange(nodes.slice(0,2),legacy.slice(0,2),width,0,'auto')
+ expect(pair.map(({x,y,h})=>[x,y,h])).toEqual([[0,0,watch.h],[20,0,quote.h]])
+ const contentKey=JSON.stringify(nodes.find(n=>n.id==='reports').containerSpec)
+ expect(state.contentHeight('reports',{native:true,layoutFit:true,contentKey,width:reports.w*metrics.step-metrics.gap,height:600})).toBe(true)
+ const measured=state.visible()
+ expect(measured.find(c=>c.id==='reports')).toMatchObject({x:0,y:watch.h})
+ expect(measured.find(c=>c.id==='filings')).toMatchObject({x:quote.x,y:quote.h})
+ expect(state.get()).toEqual(legacy)
 })
 it('keeps a full-width card below the row without stretching short cards after measurements',()=>{
  const grid=createResearchGrid(),width=1200,state=createWorkbenchGridState(null,'full-width-boundary')

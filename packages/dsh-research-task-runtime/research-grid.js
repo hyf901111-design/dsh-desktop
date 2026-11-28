@@ -48,8 +48,12 @@ export function createResearchGrid() {
     if(row.length)rows.push(row)
     return rows
   }
-  function projectArranged(items,minWidth,height) {
+  function projectArranged(items,minWidth,height,responsive) {
     if(!items.length||items.some(c=>!Number.isSafeInteger(c.arrangeBand)))return null
+    // The saved reading order also identifies older Auto layouts that used rows.
+    // Refit both shapes through the same layout without rewriting loaded cells.
+    if(responsive&&items.every(c=>Number.isSafeInteger(c.responsiveOrder)))
+      return packResponsive(items,responsive.width,responsive.minWidth,height)
     const bands=new Map(),result=new Map();let top=0
     for(const c of items){if(!bands.has(c.arrangeBand))bands.set(c.arrangeBand,[]);bands.get(c.arrangeBand).push(c)}
     for(const [,band] of [...bands].sort(([a],[b])=>a-b)){
@@ -368,31 +372,40 @@ export function createResearchGrid() {
     }
     return items.map(c=>bounded(planned.get(c.id)||c))
   }
+  function packResponsive(items,width,minWidth,height) {
+    const rank=cell=>Number.isSafeInteger(cell.responsiveOrder)?cell.responsiveOrder:Infinity
+    const ordered=items.map(bounded).sort((a,b)=>rank(a)-rank(b)||order(a,b))
+    const lanes=clamp(Math.floor(columns/metrics(width).minDraftColumns),1,Math.min(3,Math.max(1,ordered.length)))
+    const edges=Array.from({length:lanes+1},(_,i)=>Math.round(i*columns/lanes))
+    const tails=Array(lanes).fill(0),result=new Map()
+    for(const [index,{arrangeColumns,arrangeRow,...cell}] of ordered.entries()){
+      const minimum=minWidth(cell)
+      let slot
+      // Use the narrowest viable lane span, then the shortest available stack.
+      // A wide component reserves every lane it covers at its actual height.
+      for(let span=1;span<=lanes&&!slot;span++){
+        for(let lane=0;lane<=lanes-span;lane++){
+          const w=edges[lane+span]-edges[lane]
+          if(w<minimum)continue
+          const y=Math.max(...tails.slice(lane,lane+span))
+          if(!slot||y<slot.y)slot={lane,span,w,y}
+        }
+      }
+      const {lane,span,w,y}=slot
+      const placed={...cell,x:edges[lane],y,w,arrangeBand:0,responsiveOrder:index}
+      placed.h=height(placed)
+      tails.fill(y+placed.h,lane,lane+span)
+      result.set(cell.id,placed)
+    }
+    return items.map(c=>result.get(c.id))
+  }
   function arrangeResponsive(nodes,items,width) {
     const m=metrics(width),byId=new Map(nodes.map(n=>[n.id,n]))
-    const rank=cell=>Number.isSafeInteger(cell.responsiveOrder)?cell.responsiveOrder:Infinity
-    const ordered=items.map(bounded).filter(c=>byId.has(c.id)).sort((a,b)=>rank(a)-rank(b)||order(a,b))
-    const lanes=clamp(Math.floor(columns/m.minDraftColumns),1,Math.min(3,Math.max(1,ordered.length)))
-    const result=new Map()
-    let top=0,band=0,row=[],used=0
-    const flush=()=>{
-      if(!row.length)return
-      const spans=fitWidths(row.map(()=>({w:1})),row.map(c=>c.minimum))
-      let x=0
-      for(const [i,{minimum,...cell}] of row.entries()){
-        result.set(cell.id,{...cell,x,y:top,w:spans[i],arrangeBand:band,arrangeRow:true})
-        x+=spans[i]
-      }
-      top+=Math.max(...row.map(c=>c.h));band++
-      row=[];used=0
-    }
-    for(const [index,{arrangeColumns,arrangeRow,...cell}] of ordered.entries()){
-      const node=byId.get(cell.id),preferred=node.preferred||node,min=minimum(node,m,true)
-      const h=clamp(Math.max(min.h,Math.ceil(((preferred.height||260)+m.gap)/m.rowStep)),3,300)
-      if(row.length===lanes||used+min.w>columns)flush()
-      row.push({...cell,h,minimum:min.w,responsiveOrder:index});used+=min.w
-    }
-    flush()
+    const arranged=packResponsive(items.filter(c=>byId.has(c.id)),width,c=>minimum(byId.get(c.id),m,true).w,c=>{
+      const node=byId.get(c.id),preferred=node.preferred||node,min=minimum(node,m,true)
+      return clamp(Math.max(min.h,Math.ceil(((preferred.height||260)+m.gap)/m.rowStep)),3,300)
+    })
+    const result=new Map(arranged.map(c=>[c.id,c]))
     return items.map(c=>result.get(c.id)||bounded(c))
   }
   function arrange(nodes,items,width,visibleHeight=0,mode='standard',options={}) {

@@ -37,11 +37,13 @@ export function createWorkbenchGridState(storage,sessionId,shared=false) {
     const prioritize=regular.some(c=>nodesById.get(c.id)?.generationStatus==='completed')
     let tail=Math.max(0,...regular.map(c=>c.y+c.h))
     let band=Math.max(-1,...regular.map(c=>c.arrangeBand??-1))+1
+    let responsiveOrder=Math.max(-1,...regular.map(c=>c.responsiveOrder??-1))+1
     const projections=new Map()
     for(const cell of compactCells.sort((a,b)=>a.y-b.y||a.x-b.x)){
       const h=Math.min(cell.h,m.minRows)
       projections.set(cell.id,{...cell,h,...(prioritize?{y:tail,x:0,w:m.columns,
-        ...(cell.arrangeBand!==undefined?{arrangeBand:band++}:{} )}: {})})
+        ...(cell.arrangeBand!==undefined?{arrangeBand:band++}:{}),
+        ...(Number.isSafeInteger(cell.responsiveOrder)?{responsiveOrder:responsiveOrder++}:{})}: {})})
       tail+=h
     }
     const viewCells=compactCells.length?cells.map(c=>projections.get(c.id)??c):cells
@@ -63,7 +65,7 @@ export function createWorkbenchGridState(storage,sessionId,shared=false) {
       if(!value)return Math.max(min,c.h)
       const measured=fitHeight(c,min,value)
       return value.layoutFit&&!contentOverrides.has(c.id)?Math.max(m.minRows,measured):Math.max(min,c.h,measured)
-    })
+    },{width:projectWidth,minWidth:c=>prioritize&&compactIds.has(c.id)?m.columns:grid.minimum(nodesById.get(c.id),m,true).w})
     if(arranged)return arranged
     const limits=c=>{
       const min=baseLimits(c)

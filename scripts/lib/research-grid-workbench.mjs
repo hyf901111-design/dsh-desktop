@@ -137,7 +137,7 @@ try{const saved=storage?.getItem(responsiveArrangeKey);if(saved==='auto'||saved=
     getWorkbenchResponsiveArrange:()=>responsiveArrange===true,
     initializeWorkbenchResponsiveArrange(){
       if(responsiveArrange!==undefined||snapshot.files.length||snapshot.artifacts.length||sherlockShared(sessionId))return false;
-      return this.setWorkbenchResponsiveArrange(true);
+      return this.setWorkbenchResponsiveArrange(false);
     },
     setWorkbenchResponsiveArrange(value){
       if(!collaborationCanWrite())return false;
@@ -273,7 +273,7 @@ try{const saved=storage?.getItem(responsiveArrangeKey);if(saved==='auto'||saved=
   {
     const marker="'data-research-global-arrange':''",at=source.indexOf(marker),start=source.lastIndexOf("(0,react_jsx_runtime.jsx)('button'",at),suffix="className:'odyssey-tool-icon'})})",finish=source.indexOf(suffix,at)
     if(at<0||start<0||finish<0)throw Error('Workbench arrange button anchor missing')
-    change(source.slice(start,finish+suffix.length),"(0,react_jsx_runtime.jsx)(WorkbenchArrangeTool,{rootRef,workspace,nodes:canvasNodes,sessionId,disabled:sharedReadOnly||canvasNodes.length===0,onArrange:(message,state='success')=>setClipboardFeedback({state,kind:'arrange',message})})")
+    change(source.slice(start,finish+suffix.length),"(0,react_jsx_runtime.jsx)(WorkbenchArrangeTool,{rootRef,workspace,nodes:canvasNodes,sessionId,disabled:sharedReadOnly,onArrange:(message,state='success')=>setClipboardFeedback({state,kind:'arrange',message})})")
   }
   change("const button = root.querySelector('[data-research-global-'+attribute+']')","const button = root.ownerDocument.querySelector('[data-ework-toolbar-owner=\"'+CSS.escape(sessionId)+'\"] [data-research-global-'+attribute+']')")
   change('const canvasOwnsFocus = () => document.activeElement === root || root.contains(document.activeElement);','const canvasOwnsFocus = () => document.activeElement === root || root.contains(document.activeElement) || document.activeElement?.closest?.("[data-ework-toolbar-owner]")?.getAttribute("data-ework-toolbar-owner")===sessionId;')

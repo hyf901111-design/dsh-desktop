@@ -34,22 +34,32 @@ beforeAll(async()=>{
  tabsScript=await bundle(require('../scripts/lib/board-tabs-client.mjs').patchBoardTabsClient(source))
 },30000)
 
-it('uses automatic arrangement for a new research workspace and preserves an explicit manual choice',async()=>{
+it('uses standard arrangement on empty research and lets the enabled toolbar change modes',async()=>{
  const page=await browser.newPage({viewport:{width:1240,height:760}})
  try{
   await page.route('https://auto-arrange.test/',route=>route.fulfill({contentType:'text/html',body:`<style>${canvasCss}\n#host{width:1000px;height:700px}[data-research-canvas]{width:100%!important;height:100%!important}</style><div id="host"></div>`}))
   await page.goto('https://auto-arrange.test/');await page.addScriptTag({content:script})
   await page.waitForSelector('[data-ework-grid]')
-  const state=await page.evaluate(()=>{
-   const {workspace,registry}=fixture
-   const fresh=registry.for('new-research')
-   fresh.initializeWorkbenchResponsiveArrange()
-   const initial=fresh.getWorkbenchResponsiveArrange()
-   fresh.setWorkbenchResponsiveArrange(false)
-   fresh.initializeWorkbenchResponsiveArrange()
-   return {initial,manual:fresh.getWorkbenchResponsiveArrange(),existing:workspace.getWorkbenchResponsiveArrange(),stored:localStorage.getItem('ework.research.responsive-arrange.v1:new-research')}
-  })
-  expect(state).toEqual({initial:true,manual:false,existing:false,stored:'manual'})
+  await page.evaluate(()=>fixture.workspace.initializeWorkbenchResponsiveArrange())
+  const tool=page.locator('.ew-arrange-tool'),button=tool.locator('[data-research-global-arrange]'),toggle=tool.locator('[data-workbench-arrange-toggle]'),menu=page.locator('[data-workbench-arrange-menu]')
+  const choose=async (current,next)=>{
+   await toggle.click()
+   expect(await menu.locator('[aria-checked="true"]').getAttribute('data-arrange-mode')).toBe(current)
+   await menu.locator('[data-arrange-mode="'+next+'"]').click()
+   await expect.poll(()=>tool.getAttribute('data-arrange-mode')).toBe(next)
+   expect(await menu.count()).toBe(0)
+  }
+  expect(await tool.getAttribute('data-arrange-mode')).toBe('standard')
+  expect(await button.isEnabled()).toBe(true)
+  expect(await toggle.isEnabled()).toBe(true)
+  await button.click()
+  expect(await page.evaluate(()=>fixture.workspace.getWorkbenchCells())).toEqual([])
+  await choose('standard','two')
+  await choose('two','auto')
+  await page.evaluate(()=>fixture.workspace.initializeWorkbenchResponsiveArrange())
+  expect(await page.evaluate(()=>localStorage.getItem('ework.research.responsive-arrange.v1:auto-browser'))).toBe('auto')
+  await choose('auto','standard')
+  expect(await page.evaluate(()=>localStorage.getItem('ework.research.responsive-arrange.v1:auto-browser'))).toBe('manual')
  }finally{await page.close()}
 },20000)
 afterAll(async()=>browser?.close())
