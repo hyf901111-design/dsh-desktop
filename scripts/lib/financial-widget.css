@@ -426,11 +426,37 @@ body .ew-financial-footer .ew-financial-source-details{flex:none;white-space:now
 .ew-fundamental-body{container-type:inline-size;min-width:0;min-height:0;flex:1;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:12px 14px}
 .ew-fundamental-basis{color:var(--fw-muted);font-size:11px;margin:0;line-height:1.5}
 .ew-fundamental-tools{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px}
-.ew-fundamental-tools>[role=group]{display:flex;flex-wrap:wrap;gap:3px}
-.ew-fundamental-tools button{background:transparent;color:var(--fw-muted);border:1px solid transparent;border-radius:5px;padding:4px 8px;font:inherit;font-size:11px;cursor:pointer}
-.ew-fundamental-tools button:focus-visible,.ew-fundamental-details summary:focus-visible{outline:2px solid var(--fw-accent);outline-offset:2px}
-.ew-fundamental-tools button:disabled{cursor:default}
-.ew-fundamental-tools button[aria-pressed=true]{background:var(--fw-control);color:var(--fw-text);border-color:var(--fw-border)}
+@layer ework-workbench {
+ body .ew-financial-widget .ew-fundamental-tools > [role=group] {
+  display:flex;flex-wrap:wrap;align-items:center;gap:2px;max-width:100%;
+  padding:2px;border:1px solid var(--fw-border);border-radius:8px;background:var(--fw-row);
+ }
+ body .ew-financial-widget .ew-fundamental-tools > [role=group] > button {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  height:auto!important;min-height:26px!important;padding:4px 9px!important;
+  border:1px solid transparent!important;border-radius:5px!important;
+  background:transparent!important;color:var(--fw-text)!important;
+  font:500 11px/16px Inter,'Noto Sans SC',system-ui!important;
+ }
+ body .ew-financial-widget .ew-fundamental-tools > [role=group] > button::before {
+  content:'';flex:none;width:4px;height:7px;border:solid currentColor;
+  border-width:0 1.5px 1.5px 0;transform:translateY(-1px) rotate(45deg);opacity:0;
+ }
+ body .ew-financial-widget .ew-fundamental-tools > [role=group] > button:not([aria-pressed=true]):hover:not(:disabled) {
+  background:var(--fw-control)!important;
+ }
+ body .ew-financial-widget .ew-fundamental-tools > [role=group] > button[aria-pressed=true] {
+  background:color-mix(in srgb,var(--fw-accent) 21%,var(--fw-card))!important;
+  border-color:color-mix(in srgb,var(--fw-accent) 63%,var(--fw-border))!important;
+  font-weight:650!important;
+ }
+ body .ew-financial-widget .ew-fundamental-tools > [role=group] > button[aria-pressed=true]::before {opacity:1}
+ body .ew-financial-widget .ew-fundamental-tools > [role=group] > button:focus-visible {
+  outline:2px solid var(--fw-accent)!important;outline-offset:-2px;
+ }
+ body .ew-financial-widget .ew-fundamental-tools > [role=group] > button:disabled {cursor:default}
+}
+.ew-fundamental-details summary:focus-visible{outline:2px solid var(--fw-accent);outline-offset:2px}
 .ew-fundamental-details{flex:none;min-width:0;border-top:1px solid var(--fw-border)}
 .ew-fundamental-details summary{width:fit-content;margin:6px 0;padding:3px 2px;font-size:11px;color:var(--fw-muted);cursor:pointer}
 .ew-fundamental-details summary:hover{color:var(--fw-text)}
