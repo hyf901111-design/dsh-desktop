@@ -426,3 +426,23 @@ it('期货卡在品种、曲线、持仓和明细间切换，沿用同一日报�
  await f.event('click',ranked[0]);expect(select.value).toBe('cu')
  expect(card.querySelector('[aria-selected=true]').textContent).toBe('期限结构')
 })
+
+it.each(['empty result','bridge failure','stale result'])('指数卡首次读取遇到 %s 时自动恢复，不需要手动刷新',async mode=>{
+ const bridge=service(),calls=[]
+ bridge.request.mockImplementation(async request=>{
+  calls.push(request.refresh)
+  const quotes=price=>request.symbols.map(symbol=>({...symbol,price,series:[98,99,price]}))
+  if(calls.length>1)return {quotes:quotes(101),source:'测试行情'}
+  if(mode==='bridge failure')throw Error('公开数据源暂不可用')
+  if(mode==='stale result')return {quotes:quotes(100),stale:true,error:'公开数据源暂不可用',source:'测试行情'}
+  return {quotes:[],errors:[{code:request.symbols[0].code,error:'暂无该证券有效行情'}]}
+ })
+ const f=await fixture({financialWidget:bridge})
+ await f.act(async()=>f.workspace.createFinancialWidget('indices'))
+ const card=f.host.querySelector('[data-financial-widget=indices]')
+ expect(card.textContent).not.toContain('未取得所选指数行情')
+ if(mode==='stale result')expect(card.textContent).toContain('100.00')
+ await vi.waitFor(()=>expect(card.textContent).toContain('101.00'),{timeout:3000})
+ expect(calls).toEqual([false,true])
+ expect(card.textContent).not.toContain('请重试')
+})

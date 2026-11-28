@@ -309,7 +309,14 @@ export function createPublicFinancialWidgetData(options:{identity:()=>string|nul
     })}
    }
    if(result.news){const seen=new Set<string>();result.news=result.news.sort((a:Row,b:Row)=>(Date.parse(b.time)||0)-(Date.parse(a.time)||0)).filter((n:Row)=>{if(seen.has(n.id))return false;seen.add(n.id);return true}).slice(0,20)}
-   check();result.receivedAt=new Date().toISOString()
+   check()
+   // The guide hands the same index card back to the normal canvas after the
+   // one-minute cache has often expired. A failed refresh must keep the last
+   // actual prices and their original retrieval timestamp across that remount.
+   if(!refresh&&q.action==='quotes'&&q.asset==='index'&&!result.quotes?.length&&previous?.value.quotes?.length){
+    return {...previous.value,stale:true,error:result.error||unavailable().message,...(result.errors?.length?{errors:result.errors}:{})}
+   }
+   result.receivedAt=new Date().toISOString()
    if(!result.error&&(!result.errors?.length||result.quotes?.length)){cache.set(key,{at:Date.now(),value:result});if(cache.size>200)cache.delete(cache.keys().next().value!)}
    return result
   })()

@@ -146,3 +146,26 @@ it('loads the four US guide indices with Yahoo unavailable and verifies the retu
  expect(invalid.quotes.map((q:any)=>[q.code,q.series])).toEqual([['^GSPC',[]],['^IXIC',[]],['^NDX',[]]])
  expect(invalid.errors).toHaveLength(4)
 })
+
+it('keeps the last genuine index quotes after their cache expires if the handoff returns no prices',async()=>{
+ const f=fixture(),symbol={code:'000300',market:'SH',name:'沪深300'}
+ const base=f.fetch.getMockImplementation()!
+ f.fetch.mockImplementation(async(u,init)=>new URL(u).hostname==='hq.sinajs.cn'
+  ?new Response(sina('sh000300','3800'),{headers:{'content-type':'text/plain; charset=utf-8'}}):base(u,init))
+ const q={action:'quotes',asset:'index',source:'backup',symbols:[symbol]}
+ const first=await f.service.query(q)
+ expect(first.quotes).toHaveLength(1)
+ const realNow=Date.now()
+ const clock=vi.spyOn(Date,'now').mockReturnValue(realNow+61000)
+ try{
+  f.fetch.mockRejectedValue(Error('provider offline'))
+  const stale=await f.service.query(q)
+  expect(stale).toMatchObject({stale:true,receivedAt:first.receivedAt,quotes:first.quotes})
+  expect(stale.error).toBeTruthy()
+  f.fetch.mockImplementation(async(u,init)=>new URL(u).hostname==='hq.sinajs.cn'
+   ?new Response(sina('sh000300','3801'),{headers:{'content-type':'text/plain; charset=utf-8'}}):base(u,init))
+  const recovered=await f.service.query({...q,refresh:true})
+  expect(recovered.stale).toBeUndefined()
+  expect(recovered.quotes[0]).toMatchObject({price:3801,source:'新浪财经'})
+ }finally{clock.mockRestore()}
+})

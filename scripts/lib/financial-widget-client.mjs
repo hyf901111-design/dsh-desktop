@@ -389,7 +389,26 @@ export function FinancialWidget({node,sessionId,visible,onSpecChange}){
    else if(spec.widget==='news')result=await provider.request({action:'news',query:newsQuery,source,refresh:force})
    else if(fundamental)result=await provider.request({action:'fundamentals',symbols:spec.symbols,view:spec.widget,source:'eastmoney',refresh:force})
    else if(announcement)result=await provider.request({action:'announcements',symbols:spec.symbols,source,refresh:force})
-   else result=await provider.request({action:'quotes',symbols:spec.symbols,source,refresh:force,...(spec.widget==='indices'?{asset:'index'}:{})})
+   else{
+    const indices=spec.widget==='indices',initial=indices&&!force&&request===1
+    const quotes=refresh=>provider.request({action:'quotes',symbols:spec.symbols,source,refresh,...(indices?{asset:'index'}:{})})
+    try{result=await quotes(force)}
+    catch(error){if(!initial)throw error}
+    if(initial&&(result?.stale||!result?.quotes?.some(row=>Number.isFinite(row.price)))){
+     if(dead||own!==sequence.current||request!==attempt)return {error:'配置已变化，取消旧请求'}
+     // Keep genuine cached prices visible while retrying the cold request once.
+     if(result?.stale&&result.quotes?.length){
+      const stale=result
+      setData(previous=>financialMergeWidgetData(previous,stale,spec.symbols))
+     }
+     await new Promise(resolve=>setTimeout(resolve,750))
+     if(dead||own!==sequence.current||request!==attempt)return {error:'配置已变化，取消旧请求'}
+     try{
+      const fresh=await quotes(true)
+      if(!result?.quotes?.length||fresh.quotes?.some(row=>Number.isFinite(row.price)))result=fresh
+     }catch(error){if(!result?.quotes?.length)throw error}
+    }
+   }
    if(dead||own!==sequence.current||request!==attempt)return {error:'配置已变化，取消旧请求'}
    // Pulse only the valid data received by this completed request. Retained old
    // values and superseded requests must never look like a successful update.
