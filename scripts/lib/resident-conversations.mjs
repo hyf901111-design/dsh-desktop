@@ -405,6 +405,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   return {
     present, start, selectFactoryWorkspace, snapshot:() => version, subscribe(fn){listeners.add(fn);return () => listeners.delete(fn)},
     read(mode,owner){return mode === view?.mode && owner === view?.owner ? selected : undefined},
+    sessionFor(id){return id ? sessions.binding(id)?.session : undefined},
     active(mode){return mode === view?.mode ? selected?.id : undefined},
     modeFor(id){return id && selected?.id === id ? view?.mode : undefined},
     ownerFor(id,mode){return id && selected?.id === id && view?.mode === mode ? view.owner : id},

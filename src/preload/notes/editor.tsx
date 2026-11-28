@@ -578,17 +578,33 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
     })
     externalCapabilities.current=external
     const ready=()=>{void props.bridge.request('capability-ready',{sessionId:props.sessionId,documentId:client.current,active:current()}).catch(()=>{})}
+    // Composer requests can run directly in the note editor without a native agent turn.
+    const activityHost=scroll.current?.closest('.en-body')
+    const composerOperations=new Set<string>()
+    const finishOperation=(id:string)=>{
+      if(!live||!composerOperations.delete(id))return
+      activityHost?.toggleAttribute('data-ework-note-agent',composerOperations.size>0)
+    }
     const receive=(event:Event)=>{
       const input=(event as CustomEvent).detail
       if(input?.sessionId!==props.sessionId)return
       const externalInput=input.release||input.action==='context.acquire'||input.generationId?.startsWith('harness:')||external.owns(input.requestId)
-      void (externalInput?external.handle(input):handler(input)).then(result=>{
+      if(input.cancel)finishOperation(input.requestId)
+      const composerOperation=!externalInput&&!input.cancel&&current()&&!!composerPlans.current&&
+        input.generationId===composerPlans.current.requestId&&input.generationId===request.current&&
+        typeof input.requestId==='string'&&typeof input.action==='string'&&input.action.startsWith('notes.')
+      if(composerOperation){
+        composerOperations.add(input.requestId)
+        activityHost?.setAttribute('data-ework-note-agent','')
+      }
+      const result=externalInput?external.handle(input):handler(input)
+      void result.finally(()=>{if(composerOperation)finishOperation(input.requestId)}).then(result=>{
         if(!input.cancel&&!input.release)return props.bridge.request('capability-reply',{sessionId:props.sessionId,requestId:input.requestId,result})
       }).catch(error=>props.bridge.request('capability-reply',{sessionId:props.sessionId,requestId:input.requestId,error:error.message}).catch(()=>{}))
     }
     document.addEventListener('sherlock:notes-capability-action',receive)
     document.addEventListener('sherlock:workspace-surface-change',ready);document.addEventListener('visibilitychange',ready);ready();const timer=setInterval(ready,10000)
-    return()=>{live=false;clearInterval(timer);external.dispose();externalCapabilities.current=undefined;handler.dispose();noteDataCapability.current=undefined;document.removeEventListener('sherlock:notes-capability-action',receive);document.removeEventListener('sherlock:workspace-surface-change',ready);document.removeEventListener('visibilitychange',ready);void props.bridge.request('capability-ready',{sessionId:props.sessionId,documentId:client.current,active:false}).catch(()=>{})}
+    return()=>{live=false;clearInterval(timer);composerOperations.clear();activityHost?.removeAttribute('data-ework-note-agent');external.dispose();externalCapabilities.current=undefined;handler.dispose();noteDataCapability.current=undefined;document.removeEventListener('sherlock:notes-capability-action',receive);document.removeEventListener('sherlock:workspace-surface-change',ready);document.removeEventListener('visibilitychange',ready);void props.bridge.request('capability-ready',{sessionId:props.sessionId,documentId:client.current,active:false}).catch(()=>{})}
   },[editor,props.sessionId,props.recovery,props.bridge])
   const locate = (id: string) => { const element = scroll.current?.querySelector<HTMLElement>('[data-id="' + CSS.escape(id) + '"]'); if (element) { element.scrollIntoView({ block: 'start', behavior: 'smooth' }); setActive(id) } }
   const track = () => { const top = scroll.current?.getBoundingClientRect().top ?? 0; let current = outline[0]?.id; for (const h of outline) { const el = scroll.current?.querySelector('[data-id="' + CSS.escape(h.id) + '"]'); if (el && el.getBoundingClientRect().top <= top + 140) current = h.id } setActive(current || '') }

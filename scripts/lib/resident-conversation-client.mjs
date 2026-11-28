@@ -1,5 +1,6 @@
 import {createResidentConversations} from './resident-conversations.mjs'
 import {transferFactoryWorkspaceDraft} from './factory-workspace-draft.mjs'
+import {workspaceAgentIsActive,workspaceAgentToolMatches} from './workspace-agent-activity.mjs'
 
 function ResidentMessages({sessionId,useStore,actions,renderSlot,bindDraftMirror}) {
   const draft = useStore(s => s.draft), drafts = useStore(s => s.workspaceDrafts)
@@ -91,7 +92,8 @@ export function patchResidentConversationClient(input) {
   const before=(marker,code)=>change(marker,code+'\n'+marker)
   const after=(marker,code)=>change(marker,marker+'\n'+code)
   before('function HomeGuideNativeOriginalConversationRoot(',[
-    'let eworkResidentChats;',ResidentMessages.toString(),ResidentFactoryWorkspace.toString(),ResidentConversation.toString()
+    'let eworkResidentChats;',ResidentMessages.toString(),ResidentFactoryWorkspace.toString(),ResidentConversation.toString(),
+    workspaceAgentToolMatches.toString(),workspaceAgentIsActive.toString()
   ].join('\n'))
   after('const pending=makePending(conversationOptions);',`
  const resident=(${createResidentConversations.toString()})({
@@ -114,7 +116,15 @@ export function patchResidentConversationClient(input) {
  react.useSyncExternalStore(eworkResidentChats?.subscribe||(()=>()=>{}),eworkResidentChats?.snapshot||(()=>0));
  const resident=residentEligible?eworkResidentChats?.read(rightProjectMode,sessionId):undefined;
  const scopedResident=resident?.id;
- const awaitingResident=resident?.loading||!!resident?.failure;`)
+ const awaitingResident=resident?.loading||!!resident?.failure;
+ const workspaceAgentMode=residentEligible&&!boundProjectWelcome?rightProjectMode:undefined;
+ const workspaceAgentSession=scopedResident&&scopedResident!==sessionId?eworkResidentChats?.sessionFor(scopedResident):undefined;
+ const subscribeWorkspaceAgent=react.useCallback(notify=>workspaceAgentSession?.subscribe(notify)||(()=>{}),[workspaceAgentSession]);
+ const scopedWorkspaceAgentActive=react.useSyncExternalStore(subscribeWorkspaceAgent,()=>workspaceAgentIsActive(workspaceAgentSession?.getSnapshot(),workspaceAgentMode,runningTurnInfo));
+ const workspaceAgentActive=!awaitingResident&&(scopedResident&&scopedResident!==sessionId
+  ? scopedWorkspaceAgentActive : workspaceAgentIsActive(session,workspaceAgentMode,runningTurnInfo));`)
+  after('"data-ework-turn-session": subagentPanel ? void 0 : sessionId,',`
+    "data-ework-workspace-agent": workspaceAgentActive ? workspaceAgentMode : undefined,`)
   change('const rightProjectDraft=rightProjectContext&&rightDraft?', 'const projectPickerDraft=rightProjectContext&&rightDraft?')
   before('const rightPending=rightProjectDraft?.pending;',`
  const rightProjectDraft=resident ? (!resident.id&&resident.pending?resident:undefined) : projectPickerDraft;

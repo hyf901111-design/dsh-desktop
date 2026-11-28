@@ -17,6 +17,43 @@ let surface='browser';window.workspaceReveals=0;const back=()=>{surface=undefine
 afterAll(async()=>browser?.close())
 async function fixture(width=1920,height=1080,dark=true){const page=await browser.newPage({viewport:{width,height}}),errors=[];page.on('pageerror',error=>errors.push(error.message));await page.setContent(`<html><head><style>body{margin:0;background:#151515}.pI_x6G_centerCol{position:fixed;left:${width===1920?306:64}px;top:10px;right:${width===1920?420:10}px;bottom:10px}</style></head><body ${dark?'data-ds-dark-theme':''}><main class="pI_x6G_centerCol" style="position:fixed;left:${width===1920?306:64}px;right:${width===1920?420:10}px;top:10px;bottom:10px;width:auto;height:auto;margin:0;box-sizing:border-box"></main></body></html>`);await page.addScriptTag({content:code});await page.getByRole('heading',{name:'从这里，打开一个新视野。'}).waitFor();return {page,errors}}
 
+it('paints the agent glow inside the visible workspace and leaves browser bounds and controls stable', async () => {
+ const {page,errors}=await fixture(900,760)
+ try {
+  const applyMode=(mode, surface)=>page.evaluate(([mode,surface])=>{
+   const center=document.querySelector('.pI_x6G_centerCol')
+   const workspace=center.querySelector('.wSkVaW_root')??center.appendChild(document.createElement('div'))
+   workspace.className='wSkVaW_root'
+   if(mode)workspace.dataset.eworkWorkspaceAgent=mode
+   else delete workspace.dataset.eworkWorkspaceAgent
+   if(surface)document.body.dataset.workspaceSurface=surface
+   else delete document.body.dataset.workspaceSurface
+   const browser=document.querySelector('.eb-root')
+   browser.dataset.workspaceSurface='browser'
+   const glow=target=>{
+    const style=getComputedStyle(target,'::after')
+    return [style.boxShadow,style.animationName,style.pointerEvents,style.borderRadius]
+   }
+   const viewport=browser.querySelector('.eb-viewport')
+   return {main:glow(workspace),browser:glow(browser),bounds:viewport.getBoundingClientRect().toJSON()}
+  },[mode,surface])
+  const idle=await applyMode(undefined,'browser')
+  const work=await applyMode('browser','browser')
+  expect(idle.browser[0]).toBe('none')
+  expect(work.browser[0]).toContain('inset')
+  expect(work.browser.slice(1)).toEqual(['ework-workspace-agent-breathe','none','16px'])
+  expect(work.bounds).toEqual(idle.bounds)
+  expect(work.main[0]).toBe('none')
+  await page.emulateMedia({reducedMotion:'reduce'})
+  expect((await applyMode('browser','browser')).browser.slice(0,2)).toEqual([work.browser[0],'none'])
+  const switched=await applyMode('spreadsheet')
+  expect(switched.browser[0]).toBe('none')
+  expect(switched.main[0]).toContain('inset')
+  expect((await applyMode('spreadsheet','app-welcome')).main[0]).toBe('none')
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+})
+
 it('moves trailing collapsed shortcuts into More as vertical space runs out and restores their original order', async () => {
  const { page, errors } = await fixture(800, 900)
  try {

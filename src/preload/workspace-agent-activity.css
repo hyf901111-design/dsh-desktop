@@ -1,0 +1,37 @@
+/* Keep the effect inside the active pane, including apps mounted through body portals. */
+body:not([data-workspace-surface]) .pI_x6G_centerCol > .wSkVaW_root:is(
+  [data-ework-workspace-agent],
+  [data-ework-turn-view=notes]:has([data-ework-note-agent]:not([hidden] *, [data-note-editor-active=false] *))
+)::after,
+body[data-workspace-surface=notes] > [data-workspace-surface=notes]:not([hidden]):has([data-ework-note-agent]:not([hidden] *, [data-note-editor-active=false] *))::after,
+body[data-workspace-surface=notes]:has(.pI_x6G_centerCol > .wSkVaW_root[data-ework-workspace-agent=notes]) > [data-workspace-surface=notes]:not([hidden])::after,
+body[data-workspace-surface=browser]:has(.pI_x6G_centerCol > .wSkVaW_root[data-ework-workspace-agent=browser]) > [data-workspace-surface=browser]:not([hidden])::after,
+body[data-workspace-surface=knowledge]:has(.pI_x6G_centerCol > .wSkVaW_root[data-ework-workspace-agent=knowledge]) > [data-workspace-surface=knowledge]:not([hidden])::after,
+body[data-workspace-surface=image-factory]:has(.pI_x6G_centerCol > .wSkVaW_root[data-ework-workspace-agent=image-factory]) > [data-workspace-surface=image-factory]:not([hidden])::after,
+body[data-workspace-surface=app-factory]:has(.pI_x6G_centerCol > .wSkVaW_root[data-ework-workspace-agent=app-factory]) > [data-workspace-surface=app-factory]:not([hidden])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgb(58 148 255 / .72), inset 0 0 9px 1px rgb(22 127 255 / .40), inset 0 0 24px rgb(37 113 244 / .22);
+  opacity: .7;
+  animation: var(--ework-workspace-agent-animation, ework-workspace-agent-breathe 2.4s ease-in-out infinite);
+}
+
+@keyframes ework-workspace-agent-breathe {
+  0%, 100% { opacity: .48; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --ework-workspace-agent-animation: none; }
+}
+
+/* The separate native browser view sits above the shell. Keep a narrow,
+   constant rail for the shell border so the page never jumps when work starts. */
+body[data-workspace-surface=browser] .eb-viewport {
+  inset-inline: 2px;
+  inset-block-end: 2px;
+}
