@@ -63,7 +63,7 @@ export async function mountPresentationEditGuide(
       d?.channel !== 'odyssey-presentation'
     )
       return
-    if (d.type === 'pointerdown' && d.trusted) options.onTakeover?.()
+    if (d.type === 'edit-guide-user-action') options.onTakeover?.()
     if (d.type !== 'edit-guide-result') return
     const task = pending.get(d.id)
     if (task) d.error ? task.reject(Error(d.error)) : task.resolve(d.result)

@@ -10,6 +10,7 @@ export type HomeGuidePointerAction={
  onFrame?(frame:HomeGuidePointerFrame):void
 }
 type Options={runId:string;signal:AbortSignal;initialPosition?:Point;wait(ms:number):Promise<void>;waitUntilPlaying():Promise<void>}
+class ClippedGuideTarget extends Error {}
 
 export function homeGuideTargetPoint(document:Document,target:HTMLElement,center=false):Point{
  const win=document.defaultView!
@@ -19,11 +20,11 @@ export function homeGuideTargetPoint(document:Document,target:HTMLElement,center
   for(let node:HTMLElement|null=target;node;node=node.parentElement){
    const style=win.getComputedStyle(node)
    if(node.hidden||node.inert||style.display==='none'||['hidden','collapse'].includes(style.visibility)||style.opacity==='0')throw Error('操作目标不可用，请重新打开。')
-   if(node!==target){const clip=node.getBoundingClientRect();if(/hidden|auto|scroll|clip/.test(style.overflowX||style.overflow)){left=Math.max(left,clip.left);right=Math.min(right,clip.right)}if(/hidden|auto|scroll|clip/.test(style.overflowY||style.overflow)){top=Math.max(top,clip.top);bottom=Math.min(bottom,clip.bottom)}}
+   if(node!==target&&style.display!=='contents'){const clip=node.getBoundingClientRect();if(/hidden|auto|scroll|clip/.test(style.overflowX||style.overflow)){left=Math.max(left,clip.left);right=Math.min(right,clip.right)}if(/hidden|auto|scroll|clip/.test(style.overflowY||style.overflow)){top=Math.max(top,clip.top);bottom=Math.min(bottom,clip.bottom)}}
    // Native popovers and modal dialogs paint outside the clipping of their DOM parents.
    if(node===topLayer)break
   }
-  if(right<=left||bottom<=top)throw Error('操作目标不可用，请先滚动到目标。')
+  if(right<=left||bottom<=top)throw new ClippedGuideTarget('操作目标不可用，请先滚动到目标。')
   if(target.hasAttribute('data-bn-thread-id')){
    // An inline mark can wrap over multiple lines. Its union rectangle includes
    // unmarked whitespace, so aim at a visible text fragment, never the union.
@@ -80,6 +81,7 @@ export function createHomeGuidePointer(document:Document,options:Options){
  let draggedFile:{node:HTMLElement;origin:Point}|undefined
  const clearDraggedFile=()=>{draggedFile?.node.remove();draggedFile=undefined}
  let onFrame:HomeGuidePointerAction['onFrame'],validateDrag:(()=>void)|undefined
+ let layoutChecks=0
  let hoverMode:HomeGuidePointerAction['hover']
  const aborted=()=>Object.assign(Error('操作已取消。'),{name:'AbortError'})
  let rejectInterrupt!:(error:Error)=>void
@@ -91,6 +93,7 @@ export function createHomeGuidePointer(document:Document,options:Options){
  const wait=async(ms:number)=>{await gate();await Promise.race([options.wait(ms),interrupted]);await gate()}
  const point=(target:HTMLElement):Point=>homeGuideTargetPoint(document,target)
  const paint=(next:Point,phase:HomeGuidePointerFrame['phase'])=>{
+  ensure()
   validateDrag?.()
   if(draggedFile){
    draggedFile.node.hidden=false
@@ -100,12 +103,18 @@ export function createHomeGuidePointer(document:Document,options:Options){
   element.style.transform=`translate3d(${next.x}px,${next.y}px,0)`;onFrame?.({...next,phase})
  }
  const reduced=()=>win.matchMedia?.('(prefers-reduced-motion: reduce)').matches===true
+ const settlePoint=async(read:()=>Point)=>{
+  for(;;){
+   try{return read()}
+   catch(error){if(!(error instanceof ClippedGuideTarget)||layoutChecks--<=0)throw error;await wait(50)}
+  }
+ }
  const travel=async(readPoint:()=>Point,duration:number,phase:HomeGuidePointerFrame['phase']='moving')=>{
   duration*=1.3
-  const destination=readPoint(),start=position??{x:Math.max(8,destination.x-64),y:Math.max(8,destination.y-40)},steps=reduced()?1:Math.max(1,Math.ceil(duration/16))
+  const destination=await settlePoint(readPoint),start=position??{x:Math.max(8,destination.x-64),y:Math.max(8,destination.y-40)},steps=reduced()?1:Math.max(1,Math.ceil(duration/16))
   paint(start,phase)
   for(let index=1;index<=steps;index++){
-   await wait(reduced()?0:duration/steps);ensure();const end=readPoint(),t=index/steps,eased=t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2
+   await wait(reduced()?0:duration/steps);ensure();const end=await settlePoint(readPoint),t=index/steps,eased=t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2
    const dx=end.x-start.x,dy=end.y-start.y,distance=Math.hypot(dx,dy),bend=phase==='moving'&&!reduced()?Math.min(20,distance*.12):0
    // A shallow approach arc shares the existing eased clock. Precision drags
    // keep their exact selected/drop path and onFrame coordinates unchanged.
@@ -118,7 +127,7 @@ export function createHomeGuidePointer(document:Document,options:Options){
   snapshot:()=>({...position,state}),
   hide(){hideLayer();element.hidden=true;if(draggedFile)draggedFile.node.hidden=true;hover.clear()},
   async perform(action:HomeGuidePointerAction){
-   ensure();if(busy)throw Error('上一项指针操作尚未完成。');busy=true;onFrame=action.onFrame;hoverMode=action.hover
+   ensure();if(busy)throw Error('上一项指针操作尚未完成。');busy=true;layoutChecks=14;onFrame=action.onFrame;hoverMode=action.hover
    if(hoverMode==='none')hover.clear()
    let completed=false
    const viewportPoint=({x,y}:Point)=>{
@@ -135,33 +144,33 @@ export function createHomeGuidePointer(document:Document,options:Options){
    const readTarget=()=>action.targetPoint?viewportPoint(action.targetPoint()):action.canvasPoints?readCanvasPoint(action.canvasPoints.to):homeGuideTargetPoint(document,action.target,knowledgeDrag)
    let clickPosition:Point|undefined
    try{
-    await gate();const target=readTarget()
+    await gate();const target=await settlePoint(readTarget)
     if(action.action==='drag'){
      if(!action.fromTarget)throw Error('连接操作缺少起点。')
      const source=action.fromTarget,canvas=source.closest('[data-research-canvas]'),guide=canvas?.closest<HTMLElement>('[data-home-guide]')
      const readSource=()=>action.canvasPoints?readCanvasPoint(action.canvasPoints.from):point(source)
      if(source.dataset.financialPort==='output'&&action.target.dataset.financialPort==='input'&&guide?.dataset.homeGuide===options.runId){const target=action.target;validateDrag=()=>{point(source);point(target);if(document.documentElement.dataset.homeGuidePointerRun&&document.documentElement.dataset.homeGuidePointerRun!==options.runId||source.closest('[data-research-canvas]')!==canvas||target.closest('[data-research-canvas]')!==canvas||guide.dataset.homeGuide!==options.runId)throw aborted()}}
      await travel(readSource,320)
-     paint(readSource(),'pressed');await wait(reduced()?0:104)
+     paint(await settlePoint(readSource),'pressed');await wait(reduced()?0:104)
      if(knowledgeDrag){
-      const origin=readSource()
+      const origin=await settlePoint(readSource)
       draggedFile={node:createKnowledgeDragPreview(document,source,options.runId),origin}
       hover.clear()
       validateDrag=()=>{if(!source.isConnected||source.dataset.homeGuideFileSource!==options.runId)throw aborted()}
      }
-     await travel(readTarget,780,'dragging');clearDraggedFile();paint(readTarget(),'released');await wait(reduced()?0:208)
+     await travel(readTarget,780,'dragging');clearDraggedFile();paint(await settlePoint(readTarget),'released');await wait(reduced()?0:208)
     }else{
      const distance=position?Math.hypot(target.x-position.x,target.y-position.y):120
      await travel(readTarget,Math.max(280,Math.min(620,230+distance*.4)))
      if(action.action!=='move'){
-      paint(readTarget(),'pressed');await wait(reduced()?0:104)
-      const releasedAt=readTarget()
+      paint(await settlePoint(readTarget),'pressed');await wait(reduced()?0:104)
+      const releasedAt=await settlePoint(readTarget)
       paint(releasedAt,'released')
-      if(action.onClick){action.onClick();clickPosition=releasedAt}
+      if(action.onClick){ensure();action.onClick();clickPosition=releasedAt}
       await wait(reduced()?0:208)
      }
     }
-    ensure();paint(clickPosition??readTarget(),'idle');completed=true
+    ensure();paint(clickPosition??await settlePoint(readTarget),'idle');completed=true
    }finally{onFrame=undefined;validateDrag=undefined;hoverMode=undefined;if(!completed)hover.clear();clearDraggedFile();busy=false;if(!closed){state='idle';element.dataset.state='idle'}}
   },
   dispose(){stop();options.signal.removeEventListener('abort',stop);element.remove()}

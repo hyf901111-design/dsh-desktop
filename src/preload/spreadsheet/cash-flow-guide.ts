@@ -5,6 +5,7 @@ import {
   HOME_SPREADSHEET_GUIDE_TREND_REFERENCE
 } from '../../../packages/dsh-research-task-runtime/home-spreadsheet-guide-contract.js'
 import { homeGuideTargetPoint, type HomeGuidePointerAction } from '../home-guide-pointer'
+import { observeHomeGuideUserActions } from '../home-guide-user-actions'
 import type { HomeGuideAdapter, HomeGuideMountOptions } from '../home-guides'
 import type { mountSpreadsheet } from './view'
 import { openHomePresentationReference } from '../../../scripts/lib/home-guide-presentation-native.mjs'
@@ -247,18 +248,12 @@ export function mountCashFlowGuide(document: Document, options: HomeGuideMountOp
     await rpc('prepare')
     preparing = true
   }
-  const takeOver = (event: Event) => {
-    const target = event.target
-    if (!completed && event.isTrusted && target instanceof win.Element &&
-        target.closest('.ew-sheet,.t8lSSG_panel,[data-odyssey-panel-entry="right"],[data-component-menu-surface="spreadsheet"]')) options.onTakeover?.()
-  }
-  document.addEventListener('pointerdown', takeOver, true)
-  document.addEventListener('beforeinput', takeOver, true)
+  const releaseUserAction = observeHomeGuideUserActions(document, () => {if(!completed) options.onTakeover?.()},
+    '.ew-sheet,.t8lSSG_panel,[data-component-menu-surface="spreadsheet"]')
   const end = () => {
     if (closing) return closing
     requestAbort.abort()
-    document.removeEventListener('pointerdown', takeOver, true)
-    document.removeEventListener('beforeinput', takeOver, true)
+    releaseUserAction()
     if (!completed && visibleView() === workbookView) workbookView?.closeCashFlowGuideControls()
     closing = preparing ? rpc('dispose') : Promise.resolve()
     return closing

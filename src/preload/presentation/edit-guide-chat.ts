@@ -1,4 +1,5 @@
 import type { HomeGuideMountOptions } from '../home-guides'
+import { observeHomeGuideUserActions } from '../home-guide-user-actions'
 
 const stages = ['notes', 'chart', 'title', 'notes-selection'] as const
 
@@ -121,24 +122,18 @@ export async function mountPresentationEditGuideChat(document: Document, options
     const detail = (event as CustomEvent).detail
     if (detail?.ending && detail.runId === options.runId && detail.sessionId === options.sessionId) dispose()
   }
-  const takeover = (event: Event) => {
-    if (event.isTrusted && event.target instanceof win.Element &&
-        event.target.closest('[data-research-composer-host],.t8lSSG_panel')) options.onTakeover?.()
-  }
+  if (options.signal.aborted) throw abort()
+  const releaseUserAction = observeHomeGuideUserActions(document, () => options.onTakeover?.(), '[data-research-composer-host],.t8lSSG_panel')
   function dispose() {
     if (controller.signal.aborted) return
     controller.abort()
     options.signal.removeEventListener('abort', dispose)
     win.removeEventListener('sherlock:home-guide-playback', end)
-    document.removeEventListener('pointerdown', takeover, true)
-    document.removeEventListener('beforeinput', takeover, true)
+    releaseUserAction()
     if (prepared || preparing) void rpc('dispose').catch(() => {})
   }
-  if (options.signal.aborted) throw abort()
   options.signal.addEventListener('abort', dispose, { once: true })
   win.addEventListener('sherlock:home-guide-playback', end)
-  document.addEventListener('pointerdown', takeover, true)
-  document.addEventListener('beforeinput', takeover, true)
   return {
     async draft(text: string, { existing = false, referenceText = '' } = {}) {
       check()

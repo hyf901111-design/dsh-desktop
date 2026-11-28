@@ -10,10 +10,12 @@ const output=process.env.SHERLOCK_GUIDE_LEASE_EVIDENCE||'/tmp/sherlock-computer-
 beforeAll(async()=>{
  script=(await build({stdin:{resolveDir:process.cwd(),loader:'ts',contents:`
  import{mountHomeGuides}from'./src/preload/home-guides';
+ import{observeHomeGuideUserActions}from'./src/preload/home-guide-user-actions';
  const header=document.querySelector('header'),composer=document.querySelector('textarea');let save,closing;
  window.addEventListener('sherlock:home-guide-session-request',event=>{const d=event.detail,reply=value=>window.dispatchEvent(new CustomEvent('sherlock:home-guide-session-reply',{detail:{requestId:d.requestId,ok:true,...value}}));if(d.command==='prepare')reply({sessionId:'example-note',cwd:'/tmp/lease-browser',title:'示例',fresh:true});else if(d.command==='open'){header.dataset.eworkNotesSession=d.sessionId;reply({sessionId:d.sessionId,cwd:'/tmp/lease-browser',title:'示例'});window.dispatchEvent(new CustomEvent('sherlock:home-action-context-changed'))}else reply({})});
  const adapter=async(_doc,_host,options)=>({runStep:()=>new Promise(resolve=>options.signal.addEventListener('abort',resolve,{once:true})),flush:()=>new Promise(resolve=>save=resolve),dispose:()=>window.lease.released++});
  const controller=mountHomeGuides(document,{mountNotes:adapter,mountPresentation:adapter});
+ window.watchGuideInput=fn=>observeHomeGuideUserActions(document,fn,'[data-test-editor]');
  document.querySelector('[data-next-session]').addEventListener('click',()=>{header.dataset.eworkNotesSession='user-next';window.dispatchEvent(new CustomEvent('sherlock:home-action-context-changed'))});
  window.lease={released:0,async start(){await controller.start('note')},exit(kind){if(kind==='navigation')document.querySelector('[data-next-session]').click();else if(kind==='escape')document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));else{window.dispatchEvent(new Event('blur'));closing=controller.reset(false)}},async save(){save();await closing},dispose:()=>controller.dispose()};
  `},bundle:true,format:'iife',platform:'browser',write:false,logLevel:'silent',plugins:[
@@ -24,6 +26,26 @@ beforeAll(async()=>{
  browser=await(pw.default??pw).chromium.launch({headless:true,executablePath:'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'});await mkdir(output,{recursive:true})
 },20000)
 afterAll(()=>browser?.close())
+it('ignores passive trusted interaction and releases only for real editing or commands in the active area',async()=>{
+ const page=await browser.newPage()
+ try{
+  await page.setContent('<header></header><textarea hidden></textarea><section data-test-editor><p>普通文本</p><input aria-label="笔记内容"/><button>保存</button></section><button>其他区域</button><button data-next-session hidden></button>')
+  await page.addScriptTag({content:script})
+  await page.evaluate(()=>{window.guideActions=0;window.stopWatching=window.watchGuideInput(()=>window.guideActions++)})
+  await page.getByText('普通文本',{exact:true}).click()
+  const input=page.getByRole('textbox',{name:'笔记内容'})
+  await input.click();await input.press('ArrowLeft')
+  await page.getByRole('button',{name:'其他区域'}).click()
+  expect(await page.evaluate(()=>window.guideActions)).toBe(0)
+  await input.fill('真正的用户输入')
+  expect(await page.evaluate(()=>window.guideActions)).toBeGreaterThan(0)
+  await page.evaluate(()=>{window.guideActions=0;document.querySelector('[data-test-editor] button').click()})
+  expect(await page.evaluate(()=>window.guideActions)).toBe(0)
+  await page.getByRole('button',{name:'保存'}).click()
+  expect(await page.evaluate(()=>window.guideActions)).toBe(1)
+  await page.evaluate(()=>window.stopWatching())
+ }finally{await page.close()}
+},10000)
 for(const mode of ['light','dark'])for(const exit of ['navigation','escape','blur-reset'])it(`keeps real input and hover usable after ${exit} while example save is held (${mode})`,async()=>{
  const page=await browser.newPage({viewport:{width:800,height:600},reducedMotion:'reduce'}),errors=[];page.on('pageerror',e=>errors.push(e.message))
  try{

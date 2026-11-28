@@ -1205,15 +1205,35 @@ function escapeEditor(event) {
 const fsChanged = () => {
   if (playing.value && !document.fullscreenElement) playing.value = false
 }
+let slideGesture
 const outside = (e) => {
   send('pointerdown', {trusted: e.isTrusted})
+  slideGesture = e.isTrusted && e.button === 0 && e.target.closest('.canvas-slot')
+    ? {id: e.pointerId, x: e.clientX, y: e.clientY} : undefined
   if (!e.target.closest('.ribbon,.menu,.recent,.deck-choice-list')) menu.value = ''
 }
+const notifyGuideEdit = (event) => {
+  if (!event.isTrusted) return
+  if (event.type === 'click' && !event.target.closest('button, [role=button], [role=menuitem], [role=option]')) return
+  if (event.type === 'keydown' && (event.isComposing || !['Delete','Backspace','Enter'].includes(event.key))) return
+  send('edit-guide-user-action')
+}
+const trackSlideDrag = event => {
+  if (!event.isTrusted || !slideGesture || event.pointerId !== slideGesture.id) return
+  if (!event.buttons) slideGesture = undefined
+  else if (Math.hypot(event.clientX-slideGesture.x, event.clientY-slideGesture.y) > 8) {
+    slideGesture = undefined
+    notifyGuideEdit(event)
+  }
+}
+const guideEditEvents = ['beforeinput','input','compositionstart','click','dragstart','keydown']
 onMounted(() => {
   window.addEventListener('message', receive)
   window.addEventListener('odyssey:export', exported)
   window.addEventListener('resize', resize)
   document.addEventListener('pointerdown', outside, true)
+  document.addEventListener('pointermove', trackSlideDrag, true)
+  for (const name of guideEditEvents) document.addEventListener(name, notifyGuideEdit, true)
   document.addEventListener('fullscreenchange', fsChanged)
   document.addEventListener('odyssey:undo', hist.undo)
   send('ready')
@@ -1226,6 +1246,8 @@ onUnmounted(() => {
   window.removeEventListener('odyssey:export', exported)
   window.removeEventListener('resize', resize)
   document.removeEventListener('pointerdown', outside, true)
+  document.removeEventListener('pointermove', trackSlideDrag, true)
+  for (const name of guideEditEvents) document.removeEventListener(name, notifyGuideEdit, true)
   document.removeEventListener('fullscreenchange', fsChanged)
   document.removeEventListener('odyssey:undo', hist.undo)
 })

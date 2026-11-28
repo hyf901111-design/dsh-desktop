@@ -51,6 +51,22 @@ test('runs the native click on visible release even when the control disappears'
  await action
  expect(events.slice(-4)).toEqual(['pressed','released','click','idle'])
 })
+test('waits for a temporarily clipped target without repeating its action',async()=>{
+ const f=fixture(),parent=document.createElement('div'),click=vi.fn()
+ parent.style.overflow='hidden';document.body.append(parent);parent.append(f.target)
+ let visible=false
+ parent.getBoundingClientRect=()=>visible?new DOMRect(0,0,600,400):new DOMRect(0,0,40,40)
+ const action=f.pointer.perform({target:f.target,action:'click',onClick:click})
+ await vi.advanceTimersByTimeAsync(150);expect(click).not.toHaveBeenCalled()
+ visible=true
+ await vi.runAllTimersAsync();await action
+ expect(click).toHaveBeenCalledOnce()
+})
+test('uses a visible child of a boxless wrapper as the guide target',()=>{
+ const f=fixture(),parent=document.createElement('div')
+ parent.style.cssText='display:contents;overflow:hidden';document.body.append(parent);parent.append(f.target)
+ expect(homeGuideTargetPoint(document,f.target)).toEqual({x:360,y:240})
+})
 test('targets the visible text fragment of a wrapped AI mark rather than its empty union center',()=>{
  const f=fixture(),mark=document.createElement('span');mark.dataset.bnThreadId='one';document.body.append(mark)
  const rect=(left:number,top:number,right:number,bottom:number)=>({left,top,right,bottom,width:right-left,height:bottom-top,x:left,y:top,toJSON:()=>({})})

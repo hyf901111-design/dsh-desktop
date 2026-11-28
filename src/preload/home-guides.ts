@@ -5,6 +5,7 @@ import {NOTES_GUIDE_STEPS,notesGuideFailureReason,type NotesGuideDiagnosticPhase
 import { HOME_WORKBENCH_STEPS } from '../../packages/dsh-research-task-runtime/home-workbench-contract.js'
 import { createHomeGuideTimeline, type GuideTimeline } from './home-guide-timeline'
 import {createHomeGuidePointer, type HomeGuidePointerAction} from './home-guide-pointer'
+import {observeHomeGuideUserActions} from './home-guide-user-actions'
 import type {HomeOperationActionContext} from './home-operations'
 import {playExploreHomeGuideEntry,waitForHomeGuideNativeView} from './home-guide-explore-entry'
 import {createHomeGuideEntryClient,homeGuideMode,type HomeGuideEntryKind} from './home-guide-entry-native'
@@ -251,9 +252,9 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
     const entry=input.entry,cancel=()=>controller.abort(),original=[...document.querySelectorAll<HTMLTextAreaElement>('textarea')].filter(node=>!node.closest('[data-explore-menu],[data-odyssey-subagent-panel]')).map(node=>({node,value:node.value}))
     // The SDK may reuse these DOM nodes for the prepared session's own draft.
     checkDraft=()=>{if(selected()===pending.source&&original.some(({node,value})=>node.isConnected&&node.value!==value))throw aborted()}
-    const takeover=(event:Event)=>{if(event.isTrusted&&preparing===pending)controller.abort()}
-    entry.signal.addEventListener('abort',cancel,{once:true});for(const name of ['pointerdown','keydown','beforeinput','input','compositionstart'])document.addEventListener(name,takeover,true)
-    clearEntry=()=>{entry.signal.removeEventListener('abort',cancel);for(const name of ['pointerdown','keydown','beforeinput','input','compositionstart'])document.removeEventListener(name,takeover,true);if(document.body.dataset.homeGuideEntryRun===id)delete document.body.dataset.homeGuideEntryRun;checkDraft=undefined}
+    const releaseUserAction=observeHomeGuideUserActions(document,()=>{if(preparing===pending)controller.abort()})
+    entry.signal.addEventListener('abort',cancel,{once:true});
+    clearEntry=()=>{entry.signal.removeEventListener('abort',cancel);releaseUserAction();if(document.body.dataset.homeGuideEntryRun===id)delete document.body.dataset.homeGuideEntryRun;checkDraft=undefined}
     controller.signal.addEventListener('abort',clearEntry,{once:true})
     document.body.dataset.homeGuideEntryRun=id
     const gate=async()=>{ensurePending();while(document.hidden||!document.hasFocus()){await new Promise(resolve=>win.setTimeout(resolve,32));ensurePending()}}
@@ -444,11 +445,11 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   }catch(error){if(active!==run||controller.signal.aborted)throw error;playback(run,false);fault(error instanceof Error?error.message:'示例尚未就绪，请重试。')}
  }
  const changed=()=>{if(preparing){const current=selected();if(current===preparing.source||current===preparing.target)return;preparing.controller.abort();preparing=undefined;generation++;releaseTransition()}if(active&&selected()!==active.sessionId)void close(false,false,'owner-changed')}
- const navigate=(event:Event)=>{if(ownedNavigation)return;const target=(event.target as Element)?.closest?.('[data-srb-tabs] button,[data-dsh-sidebar-root] button,[data-dsh-sidebar-root] [role=row]');if(!target||target.matches('[data-dsh-sidebar-root] button.hHd-Xa_toggle'))return;if(preparing){preparing.controller.abort();preparing=undefined;generation++;releaseTransition()}if(active&&!active.root.contains(target))void close(false,false,'navigation');else if(!active)clearRecovery()}
+ const navigate=(event:Event)=>{if(ownedNavigation)return;const target=(event.target as Element)?.closest?.('[data-srb-tabs] button[data-conversation-view-id]:not([aria-selected=true])');if(!target)return;if(preparing){preparing.controller.abort();preparing=undefined;generation++;releaseTransition()}if(active&&!active.root.contains(target))void close(false,false,'navigation');else if(!active)clearRecovery()}
  const escape=(event:KeyboardEvent)=>{if((active||preparing)&&event.key==='Escape'){event.preventDefault();if(preparing){generation++;preparing.controller.abort();preparing=undefined;releaseTransition()}void close(true,false,'escape')}}
  // The native note reviewer also pauses on window blur. Its actor must share
  // that gate so background time cannot consume a foreground review budget.
- const visibility=()=>{const run=active;if(!run?.timeline)return;if(document.hidden||(run.kind==='note'||run.kind==='workbench'||run.kind==='spreadsheet'||run.kind==='presentation-edit')&&!document.hasFocus()){if(run.timeline.snapshot().phase==='playing'){run.hiddenPause=true;run.pauseReason=document.hidden?'document-hidden':'window-blur';run.timeline.pause()}}else if(run.hiddenPause){run.hiddenPause=false;run.resumeReason='foreground-restored';run.timeline.play()}}
+ const visibility=()=>{const run=active;if(!run?.timeline)return;if(document.hidden||!document.hasFocus()){if(run.timeline.snapshot().phase==='playing'){run.hiddenPause=true;run.pauseReason=document.hidden?'document-hidden':'window-blur';run.timeline.pause()}}else if(run.hiddenPause){run.hiddenPause=false;run.resumeReason='foreground-restored';run.timeline.play()}}
  const cueTarget=(value:any,key:'target'|'fromTarget')=>{
   const token=value?.[key+'Token']
   if(token===undefined)return value?.[key]
