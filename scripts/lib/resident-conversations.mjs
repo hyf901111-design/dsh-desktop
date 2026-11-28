@@ -6,7 +6,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   const factoryScope=()=>doc.body.dataset.appFactoryConversationScope??'draft'
   let factory = initialProject ? {projectId:initialProject,scope:factoryScope(),existing:true,
     createSession:doc.body.dataset.appFactoryNewProject === initialProject} : undefined
-  let view, selected, version = 0, request = 0, disposed = false
+  let view, selected, projectChatHandoff, version = 0, request = 0, disposed = false
   const emit = (name, detail) => doc.dispatchEvent(new win.CustomEvent('sherlock:' + name, {detail}))
   const listen = (name, callback) => {
     doc.addEventListener('sherlock:' + name, callback)
@@ -227,11 +227,17 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
       return
     }
     const key = keyFor(context)
-    if (key === view?.key && context.owner === view.owner) { Object.assign(view,context);return }
+    if (projectChatHandoff && context.owner !== projectChatHandoff.owner) projectChatHandoff = undefined
+    const handoff = projectChatHandoff?.mode === context.mode ? projectChatHandoff : undefined
+    if (!handoff && key === view?.key && context.owner === view.owner) { Object.assign(view,context);return }
     const activateProject = key !== view?.key
     request++
     view = {...context,key}
-    show(activateProject)
+    if (handoff) {
+      projectChatHandoff = undefined
+      selected = handoff.id && listed(handoff.id) ? {...makeEntry(),id:handoff.id} : undefined
+      publish()
+    } else show(activateProject)
   }
   const changeFactory = event => {
     const {projectId = null, scope = 'draft', existing = false, keepCurrent = false, createSession = false,restoreSession} = event.detail ?? {}
@@ -351,6 +357,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     for (const entry of entries.values()) entry.pending?.dispose()
     entries.clear()
     selected = undefined
+    projectChatHandoff = undefined
     factory = undefined
     view = undefined
     publish()
@@ -372,6 +379,11 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     })
   }
   listen('resident-new-chat', event => {if(view){event.preventDefault();void start().catch(error)}})
+  listen('workspace-project-chat-handoff', ({detail}) => {
+    const {sessionId,mode} = detail ?? {}
+    if (sessionId !== sessions.list.getSnapshot().current || !sessionId || !['chat','notes','research','spreadsheet','presentation'].includes(mode)) return
+    projectChatHandoff = {owner:sessionId,mode,id:view?.owner === sessionId ? selected?.id : undefined}
+  })
   listen('app-factory-chat-scope',changeFactory)
   listen('app-factory-open-chat',openFactory)
   listen('workspace-surface-change',()=>{surfaceChange++})

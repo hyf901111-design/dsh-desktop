@@ -55,6 +55,26 @@ function fixture() {
     emit('app-factory-chat-scope',{projectId,existing:true,...flags})}
   return {route,records,sessions,shells,standalone,prepare,error,workspace,list,workspaces,doc,win,present,project,emit,bind,store,move}
 }
+it('carries the visible right conversation and its draft into the welcome and bound editor', async () => {
+ const h = fixture()
+ const project = { sessionId: docOwner }
+ try {
+  h.present('research')
+  await h.route.start()
+  const rightChat = h.route.active('research')
+  h.shells.get(rightChat).setDraft('原右侧草稿')
+  for (const mode of ['chat', 'spreadsheet']) {
+   h.emit('workspace-project-chat-handoff', { ...project, mode })
+   h.present(mode)
+   expect(h.route.active(mode)).toBe(rightChat)
+   expect(h.route.input(mode).snapshot.draft).toBe('原右侧草稿')
+   expect(h.route.ownerFor(rightChat, mode)).toBe(docOwner)
+  }
+  expect(h.sessions.create).toHaveBeenCalledOnce()
+  expect(h.sessions.open).not.toHaveBeenCalled()
+  expect(h.list.current).toBe(docOwner)
+ } finally { h.route.dispose(); await h.win.happyDOM.abort() }
+})
 it('selects and titles the new project’s real session in the current left workspace before the first prompt',async()=>{
  const h=fixture()
  h.project('factory',{existing:false,createSession:true})

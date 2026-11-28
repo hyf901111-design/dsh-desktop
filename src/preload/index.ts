@@ -531,11 +531,35 @@ function initializeUi(): void {
         !(app === 'note' && previousSurface === 'notes')) workspaceSurfaceHost.close(previousSurface)
     return id
   }
-  const launchWorkspaceProject = async (app: WorkspaceWelcomeApp, signal: AbortSignal, file?: WelcomeFile) => {
+  const handoffWorkspaceChat = (sessionId: string, mode: string) =>
+    document.dispatchEvent(new CustomEvent('sherlock:workspace-project-chat-handoff', { detail: { sessionId, mode } }))
+  const launchWorkspaceProject = async (app: WorkspaceWelcomeApp, signal: AbortSignal, file?: WelcomeFile, sessionId?: string) => {
     signal.throwIfAborted()
-    // The native creation ticket tracks navigation and draft changes itself.
-    // Its successful handoff dismisses the welcome surface before replying.
-    const id = await openSidebarDocument(app)
+    let id: string
+    if (sessionId) {
+      const checkOwner = () => {
+        signal.throwIfAborted()
+        if (document.body.dataset.workspaceWelcomeSession !== sessionId || findWorkspaceSession(document)?.dataset.eworkNotesSession !== sessionId)
+          throw new DOMException('当前会话已变化。', 'AbortError')
+      }
+      await flushBeforeCreate()
+      checkOwner()
+      id = sessionId
+      const view = app === 'note' ? 'notes' : app
+      if (app === 'note') {
+        const note = await notesBridge.request('load', { sessionId: id })
+        checkOwner()
+        await notesBridge.request('engage', { sessionId: id, title: note.saved.title, locale: document.documentElement.dataset.odysseyLocale === 'en' ? 'en' : 'zh' })
+        checkOwner()
+      }
+      handoffWorkspaceChat(id, view)
+      if (!await openKnowledgeSession(document, id, view)) throw Error('无法打开此会话的项目。')
+      if (app === 'research') ipcRenderer.sendSync('research:canvas-storage:set', 'sherlock.research.session-engaged.v1:' + id, '1')
+      if (!signal.aborted && workspaceSurfaceHost.current()?.surface === 'app-welcome') workspaceSurfaceHost.revealConversation()
+      else if (workspaceSurfaceHost.current()?.surface === 'notes' && app === 'note') workspaceSurfaceHost.close('app-welcome')
+    } else {
+      id = await openSidebarDocument(app)
+    }
     document.dispatchEvent(new CustomEvent('sherlock:knowledge-session-chat', { detail: { sessionId: id } }))
     if (app !== 'spreadsheet' && app !== 'presentation') return id
     for (let attempt = 0; attempt < 120; attempt++) {
@@ -633,8 +657,9 @@ function initializeUi(): void {
       await flushBeforeCreate()
       if (!signal.aborted && request === workspaceViewRequest && workspaceSurfaceHost.current() === origin &&
           (!sessionId || findWorkspaceSession(document)?.dataset.eworkNotesSession === sessionId)) {
-        delete document.body.dataset.sessionWorkspaceSwitch
-        appWelcome.open(app)
+        if (sessionId) handoffWorkspaceChat(sessionId, 'chat')
+        appWelcome.open(app, sessionId)
+        if (sessionId) document.dispatchEvent(new CustomEvent('sherlock:knowledge-session-chat', { detail: { sessionId } }))
       }
       return
     }

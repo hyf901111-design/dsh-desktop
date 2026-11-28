@@ -234,6 +234,7 @@ class SpreadsheetView{
  private request(method:string,fields:Record<string,unknown>={}){return this.bridge.request(method,{sessionId:this.sessionId,owner:this.owner,generation:this.generation,...fields})}
  get cashFlowGuideReady(){return this.ready&&!this.disposed&&this.host.isConnected&&this.editable}
  startWelcomeProject(file?: WelcomeFile) {
+  if(!file&&this.record.workbook)return Promise.resolve()
   const action=file?'import':'create'
   return this.run(action,file?{file}:{name:this.sessionTitle()},file?'工作簿已导入':'空白工作簿已创建')
     .catch(error=>{if(!this.disposed)this.say(String(error?.message??error),true)})

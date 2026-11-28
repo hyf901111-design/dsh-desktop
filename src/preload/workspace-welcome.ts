@@ -38,7 +38,7 @@ type Project = { id: string; title?: string; workspace?: string; updatedAt: numb
 type ProjectReply = { projects: Project[]; loading: boolean }
 
 export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHost, actions: {
-  create(app: WorkspaceWelcomeApp, signal: AbortSignal, file?: WelcomeFile): Promise<unknown>
+  create(app: WorkspaceWelcomeApp, signal: AbortSignal, file?: WelcomeFile, sessionId?: string): Promise<unknown>
   flush(): Promise<void>
 }) {
   const win = doc.defaultView!
@@ -255,20 +255,24 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
     for (const notice of root.querySelectorAll<HTMLElement>('.ew-app-welcome-status')) notice.textContent = ''
   }
   const surfaceChanged = () => {
-    if (host.current()?.surface !== 'app-welcome') reset()
+    if (host.current()?.surface !== 'app-welcome') {
+      delete doc.body.dataset.workspaceWelcomeSession
+      reset()
+    }
   }
-  create.onclick = () => void run(actions.create)
+  create.onclick = () => void run((mode, signal) => actions.create(mode, signal, undefined, doc.body.dataset.workspaceWelcomeSession))
   projectCreate.onclick = create.onclick
   importButton.onclick = () => { fileInput.value = ''; fileInput.click() }
   fileInput.onchange = () => {
     const file = fileInput.files?.[0]
     if (file && host.current()?.surface === 'app-welcome') void run(async (mode, signal) => {
+      const sessionId = doc.body.dataset.workspaceWelcomeSession
       const limit = (mode === 'spreadsheet' ? 12 : 64) * 1024 * 1024
       if (!file.size || file.size > limit) throw Error('File size is invalid')
       const bytes = await file.arrayBuffer()
       fileInput.value = ''
       signal.throwIfAborted()
-      await actions.create(mode, signal, {bytes, name: file.name})
+      await actions.create(mode, signal, {bytes, name: file.name}, sessionId)
     })
   }
   recent.onclick = () => {
@@ -287,11 +291,13 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
   observer.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-odyssey-locale'] })
   doc.addEventListener('sherlock:workspace-surface-change', surfaceChanged)
   return {
-    open(next: WorkspaceWelcomeApp) {
-      if (app === next && host.current()?.surface === 'app-welcome') return
+    open(next: WorkspaceWelcomeApp, sessionId?: string) {
+      if (app === next && host.current()?.surface === 'app-welcome' && doc.body.dataset.workspaceWelcomeSession === sessionId) return
       reset()
       app = next
       doc.body.dataset.workspaceWelcomeApp = next
+      if (sessionId) doc.body.dataset.workspaceWelcomeSession = sessionId
+      else delete doc.body.dataset.workspaceWelcomeSession
       root.style.setProperty('--ew-app-welcome-glyph', navigationAppIcon(next))
       translate()
       host.open('app-welcome', next)
@@ -301,6 +307,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
       reset()
       app = undefined
       delete doc.body.dataset.workspaceWelcomeApp
+      delete doc.body.dataset.workspaceWelcomeSession
       if (host.current()?.surface === 'app-welcome') host.revealConversation()
       else host.close('app-welcome')
     },
@@ -309,6 +316,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
       observer.disconnect()
       doc.removeEventListener('sherlock:workspace-surface-change', surfaceChanged)
       delete doc.body.dataset.workspaceWelcomeApp
+      delete doc.body.dataset.workspaceWelcomeSession
       root.remove()
       style.remove()
     }

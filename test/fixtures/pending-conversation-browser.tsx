@@ -100,8 +100,16 @@ function Home(){
  const historyRenderSlot=(name:string,props:any)=>name==='conversation.composer.bar'
   ? <NativePendingBar {...hooks} {...props} sessionId={sessionId} useSession={select=>select(sessionState)}
       keyboard={shell} inputActions={shell.actions} useInput={historyInput} renderSlot={()=>null}/>
-  : nativeRenderSlot(name,props)
+  : inHistory && name==='conversation.session'
+   ? <SavedConversation publish={props.onResearchPresentation}/>
+   : nativeRenderSlot(name,props)
  return <native.__testHomeGuideNativeOriginalConversationRoot key={sessionId??'home'} sessionId={sessionId} useSession={(select:any)=>sessionState?select(sessionState):undefined} useSessions={(select:any)=>select(emptySessions)} useWorkspaces={useWorkspaces} useInput={shell?historyInput:()=>undefined} useComposerBlock={()=>undefined} useStore={(select:any)=>select({...view,view:views.get(sessionId)??view.view})} actions={actions} researchSidebar={coordinator} researchWorkspaces={registry} useProjection={()=>undefined} renderSlot={shell?historyRenderSlot:nativeRenderSlot} renderSlotChain={(_name:any,_props:any,{fallback}:any)=>fallback} selectWorkspace={sessionId===undefined?homeWorkspaceAction:async(id:string)=>record.selectWorkspace(id)} t={t}/>
+}
+function SavedConversation({publish}:{publish:(presentation:any)=>void}){
+ React.useLayoutEffect(()=>{
+  publish({conversationView:<div>{historyState.chat.nodes.get('prior')!.data.text}</div>})
+ },[publish])
+ return null
 }
 function Right(){
  const sessionId=React.useSyncExternalStore(active.subscribe,active.getSnapshot)
@@ -139,14 +147,17 @@ if (data.realImageTabs) {
   saveProject:async()=>{},save:async()=>({})
  })
 }
-for (const name of ['browser','image-factory','knowledge','app-factory'] as const) {
+for (const name of ['browser','image-factory','knowledge','app-factory','app-welcome'] as const) {
  if (name==='image-factory' && images) continue
  const surface=document.createElement('section')
  surface.innerHTML='<button type="button">返回工作区</button>'
  surface.firstElementChild!.addEventListener('click',()=>surfaces.back())
  surfaces.register(name,surface)
 }
-const openSurface=(name:'browser'|'image-factory'|'knowledge'|'app-factory')=>name==='image-factory'&&images?images.open():surfaces.open(name)
+const openSurface=(name:'browser'|'image-factory'|'knowledge'|'app-factory'|'app-welcome')=>{
+ if(name==='app-welcome')document.body.dataset.workspaceWelcomeSession=current.current!
+ return name==='image-factory'&&images?images.open():surfaces.open(name)
+}
 window.pendingFixture={sidebarWorkspace,imageFactory,openViaRail(name:'browser'|'image-factory'|'knowledge'|'app-factory'){
  document.dispatchEvent(new CustomEvent('sherlock:sidebar-launch-workspace-app',{detail:name}))
  openSurface(name)

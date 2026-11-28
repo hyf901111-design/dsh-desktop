@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { patchSessionViewPreferences } from '../scripts/lib/session-view-preferences.mjs'
 import { WorkspaceSurfaceHost } from '../src/preload/workspace-surface-host'
 import { mountWorkspaceAppWelcome } from '../src/preload/workspace-welcome'
+import { openKnowledgeSession } from '../src/preload/knowledge/session-directory'
 
 type ClientBundle = Record<string, unknown>
 type BundleDescriptor = {
@@ -228,6 +229,48 @@ async function newNoteFixture(pendingWorkspace?: string | null, manualWorkspace?
 }
 
 describe('normal new Note workspace flow',()=>{
+ it('lists a bound Research board after the same session opens another app', async () => {
+  const f = await newNoteFixture()
+  const doc = f.w.document as unknown as Document
+  Object.assign(f.w, {dshDesktop: {researchCanvasStorage: {
+   getItem: (key: string) => key === 'sherlock.research.session-engaged.v1:old' ? '1' : null
+  }}})
+  const host = new WorkspaceSurfaceHost(doc)
+  const welcome = mountWorkspaceAppWelcome(doc, host, {create: async () => {}, flush: async () => {}})
+  try {
+   f.chatStore.create('old').actions.setView('spreadsheet')
+   welcome.open('research')
+   doc.querySelector<HTMLButtonElement>('[data-workspace-app-recent]')!.click()
+   expect(doc.querySelector('[data-workspace-app-project=old]')).toBeTruthy()
+  } finally { welcome.dispose(); host.dispose(); f.stop() }
+ })
+ it('uses the existing session from a top bar welcome and clears the binding when leaving', async () => {
+  const f = await newNoteFixture()
+  const doc = f.w.document as unknown as Document
+  const host = new WorkspaceSurfaceHost(doc)
+  const off = installKnowledgeSourceNavigation({
+   sessions: f.sessions, workspaces: f.workspaces, document: doc,
+   selectView: (id: string, view: string) => f.chatStore.create(id).actions.setView(view)
+  })
+  const attach = vi.fn(async (_app, _signal, _file, id) => {
+   const opened = await openKnowledgeSession(doc, id, 'spreadsheet')
+   if (opened) host.revealConversation()
+   return opened
+  })
+  const welcome = mountWorkspaceAppWelcome(doc, host, { create: attach, flush: async () => {} })
+  try {
+   const before = f.api.sessions.create.mock.calls.length
+   welcome.open('spreadsheet', 'old')
+   expect(doc.body.dataset.workspaceWelcomeSession).toBe('old')
+   doc.querySelector<HTMLButtonElement>('[data-workspace-app-create]')!.click()
+   await vi.waitFor(() => expect(host.current()).toBeUndefined())
+   expect(attach).toHaveBeenCalledWith('spreadsheet', expect.anything(), undefined, 'old')
+   expect(f.sessions.list.getSnapshot().current).toBe('old')
+   expect(f.api.sessions.create).toHaveBeenCalledTimes(before)
+   expect(f.chatStore.create('old').getSnapshot().view).toBe('spreadsheet')
+   expect(doc.body.dataset.workspaceWelcomeSession).toBeUndefined()
+  } finally { welcome.dispose(); off(); host.dispose(); f.stop() }
+ })
  it.each([
   ['note','notes','开始撰写笔记','/sherlock/notes/session'],
   ['research','research','开始搭建研究看板','/sherlock/research/session-title'],

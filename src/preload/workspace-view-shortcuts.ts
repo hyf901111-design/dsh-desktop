@@ -236,7 +236,9 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
     const surface = document.body.dataset.workspaceSurface
     if (surface === 'app-welcome') {
       const header = document.querySelector<HTMLElement>('[data-workspace-welcome-view]:not([hidden], [hidden] *)')
-      if (header) return { header, mode: 'welcome' as const, view: header.dataset.workspaceWelcomeView, session: findWorkspaceSession(document) }
+      const sessionId = document.body.dataset.workspaceWelcomeSession
+      if (header) return { header, mode: 'welcome' as const, view: header.dataset.workspaceWelcomeView,
+        session: sessionId ? findWorkspaceSession(document, sessionId) : undefined }
       return
     }
     if (surface === 'app-factory') {

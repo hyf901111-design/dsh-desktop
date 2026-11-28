@@ -397,7 +397,7 @@ it('opens each project welcome from the top bar and keeps switching without crea
   resident.querySelector('[data-conversation-view-id=chat]')!.addEventListener('click', chat)
   const host = new WorkspaceSurfaceHost(doc)
   const welcome = mountWorkspaceAppWelcome(doc, host, { create, flush: async () => {} })
-  const open = vi.fn((app: string, _signal: AbortSignal, _source?: string) => welcome.open(app as WorkspaceWelcomeApp))
+  const open = vi.fn((app: string, _signal: AbortSignal, sessionId?: string) => welcome.open(app as WorkspaceWelcomeApp, sessionId))
   const shortcuts = mountNavigationShortcuts(doc, {
     read: () => ({ top: ['note', 'spreadsheet', 'presentation', 'research'] }), save: () => true, open
   })
@@ -422,6 +422,14 @@ it('opens each project welcome from the top bar and keeps switching without crea
     expect(chat).toHaveBeenCalledOnce()
     expect(host.current()).toBeUndefined()
 
+    welcome.open('note')
+    await vi.waitFor(() => expect(mode('notes').getAttribute('aria-current')).toBe('true'))
+    mode('spreadsheet').click()
+    await vi.waitFor(() => expect(mode('spreadsheet').getAttribute('aria-current')).toBe('true'))
+    expect(open).toHaveBeenLastCalledWith('spreadsheet', expect.anything(), undefined)
+    mode('chat').click()
+    expect(host.current()).toBeUndefined()
+
     resident.dataset.odysseyPage = 'home'
     resident.replaceChildren()
     await vi.waitFor(() => expect(resident.contains(mode('notes'))).toBe(true))
@@ -430,7 +438,7 @@ it('opens each project welcome from the top bar and keeps switching without crea
     await vi.waitFor(() => expect(mode('notes').getAttribute('aria-current')).toBe('true'))
     mode('chat').click()
     expect(host.current()).toBeUndefined()
-    expect(open).toHaveBeenCalledTimes(5)
+    expect(open).toHaveBeenCalledTimes(6)
     expect(open).toHaveBeenLastCalledWith('note', expect.anything(), undefined)
     expect(create).not.toHaveBeenCalled()
   } finally {

@@ -34,7 +34,8 @@ var SidebarStore = class {
 function Workbench(props) {`);
  rendered=exact(rendered,'const { state, tree, newTabOptions, actions, onNewTab, renderTab, getTabIcon, getTabBadge } = props;',`const { state, tree, newTabOptions, actions, onNewTab, renderTab, getTabIcon, getTabBadge, pendingSession } = props;
  const surface=react.useSyncExternalStore(subscribePendingPanelSurface,
-  ()=>document.body.dataset.workspaceSurface,()=>undefined);
+  ()=>document.body.dataset.workspaceSurface==='app-welcome'&&document.body.dataset.workspaceWelcomeSession
+   ? 'session-project-welcome' : document.body.dataset.workspaceSurface,()=>undefined);
  let visibleTree=tree ?? state.splits;
  if(surface==='app-welcome' || pendingSession===true && !surface && !tree){
   const chatId='sherlock-research-conversation';

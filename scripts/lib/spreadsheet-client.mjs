@@ -192,7 +192,7 @@ ctx.effect(()=>(${installSpreadsheetReferences.toString()})({win:window,doc:docu
  change(restoreDraft,'const restoreDraft=eworkRestoreWorkspaceDraft(shell,admissionCore,committedDraftRev,attempt.draftState,attempt.imageIds);','restore failed send to original mode')
  const committedRev='const committedDraftRev = shell?.snapshot.draftRev;'
  change(committedRev,'const committedDraftRev = admissionCore ? eworkWorkspaceDraftRevision(admissionCore) : undefined;','remember original draft revision after send')
- const mode="const sidebarMode=(research || activeView==='notes' || browserAppActive || pendingRight)&&(!homeGuideResident||homeGuideSidebar||browserAppActive||pendingRight);"
+ const mode="const sidebarMode=(research || activeView==='notes' || browserAppActive || pendingRight || boundProjectWelcome)&&(!homeGuideResident||homeGuideSidebar||browserAppActive||pendingRight);"
  change(mode,mode.replace("research || activeView==='notes'","research || activeView==='notes' || !subagentPanel&&['presentation','spreadsheet'].includes(activeView)").replace('||homeGuideSidebar||browserAppActive','||homeGuideSidebar||[\'presentation\',\'spreadsheet\'].includes(activeView)||browserAppActive'),'shared conversation')
  const page='"data-phase": phase,\n\t\t\t\t"data-odyssey-page": research ? "research" : hero ? "home" : "conversation",'
  change(page,page.replace('research ?','[\'presentation\',\'spreadsheet\'].includes(activeView)&&!subagentPanel ? activeView : research ?'),'resident layout')

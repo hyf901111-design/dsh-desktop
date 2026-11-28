@@ -722,7 +722,7 @@ it.each([true,false])('edits browser and knowledge suggestions in the visible ri
  }finally{await page.close()}
 },20000)
 
-it.each(['research','browser','knowledge','app-factory'])('continues the saved right-hand conversation in %s without a project selector', async mode => {
+it.each(['research','browser','knowledge','app-factory','app-welcome'])('continues the saved right-hand conversation in %s without a project selector', async mode => {
  const page=await browser.newPage({viewport:{width:1380,height:900}}),errors=[]
  page.setDefaultTimeout(3500)
  page.on('pageerror',error=>errors.push(error.message))
@@ -730,7 +730,7 @@ it.each(['research','browser','knowledge','app-factory'])('continues the saved r
   await page.route('http://127.0.0.1/right-history',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset=utf-8>'}))
   await page.goto('http://127.0.0.1/right-history')
   await page.setContent('<style>'+css+'#app{height:100vh;width:66%}#right{position:fixed;right:10px;top:10px;bottom:10px;width:340px}</style><div id="app" class="pI_x6G_centerCol"></div><aside id="right" class="t8lSSG_panel"><div id="right-body" class="t8lSSG_panelBody"></div></aside>')
-  const surface=['browser','knowledge','app-factory'].includes(mode)
+  const surface=mode!=='research'
   await page.evaluate(({input,mode,surface})=>{window.pendingInput={...input,recentWorkspaceId:'B',verifyRightProject:true,verifyHistory:true,initialView:surface?'chat':mode}}, {input,mode,surface})
   await page.addScriptTag({content:script})
   if(surface) await page.evaluate(mode=>window.pendingFixture.openSurface(mode),mode)
@@ -739,6 +739,7 @@ it.each(['research','browser','knowledge','app-factory'])('continues the saved r
   await composer.waitFor().catch(async error=>{
    throw Error(JSON.stringify({errors,center:(await page.locator('#app').innerText()).slice(0,500),right:(await right.innerText()).slice(0,500)}),{cause:error})
   })
+  await right.getByText('已有消息',{exact:true}).waitFor()
   expect(await right.locator('[data-odyssey-composer-workspace]').count()).toBe(0)
   expect(await right.locator('[data-mode-welcome]').count()).toBe(0)
   expect(await page.evaluate(()=>window.pendingFixture.right.getSnapshot())).toBeUndefined()

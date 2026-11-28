@@ -67,6 +67,8 @@ it('projects the file tabs on the app welcome without changing the selected proj
  const render = () => project({ state: { splits }, pendingSession: false }, react, document, () => {}, allLeaves, mapLeaf)
  expect(render().children).toEqual([{ ...pane, tabs: [files], active: files.id }, openFile])
  expect(pane.active).toBe(chat.id)
+ document.body.dataset.workspaceWelcomeSession = 'existing-session'
+ expect(render()).toBe(splits)
  delete document.body.dataset.workspaceSurface
  expect(render()).toBe(splits)
 })

@@ -24,7 +24,7 @@ export async function initializeWorkspaceSession(_sessions,id,view,locale) {
 }
 
 
-export function workspaceAppProjects(sessions, workspaces, mode, savedView, usage = {}) {
+export function workspaceAppProjects(sessions, workspaces, mode, savedView, usage = {}, researchBound = () => false) {
   const officeMode = mode === 'notes' ? 'note' : mode
   const excluded = new Set([...(workspaces.archivedSessionIds ?? []), ...(workspaces.deletedSessionIds ?? [])])
   const areas = new Map(), paths = new Map()
@@ -38,7 +38,7 @@ export function workspaceAppProjects(sessions, workspaces, mode, savedView, usag
     const item = sessions.byId[id]
     if (!item || item.removed || item.parentId || item.origin === 'subagent' || excluded.has(id)) return []
     const office = item.projectionValues?.sessionListMetadata?.office?.[officeMode]
-    if (!office && savedView(id) !== mode) return []
+    if (!office && !(mode === 'research' && researchBound(id)) && savedView(id) !== mode) return []
     return [{
       id, title: item.title?.trim() || item.displayTitle?.trim(),
       workspace: areas.get(id) || paths.get(item.cwd), updatedAt: Math.max(item.updatedAt || 0, usage[id] || 0)
@@ -143,7 +143,8 @@ export function installSidebarNewNote({sessions,workspaces,chatStore,inputHub,ge
     const state=sessions.list.getSnapshot()
     let usage={}
     try{usage=JSON.parse(window.localStorage.getItem('sherlock.sidebar.activity.v2')||'{}')??{}}catch{}
-    const projects=projectsFor(state,workspaces.list.getSnapshot(),mode,view,usage)
+    const projects=projectsFor(state,workspaces.list.getSnapshot(),mode,view,usage,
+      id=>window.dshDesktop?.researchCanvasStorage?.getItem('sherlock.research.session-engaged.v1:'+id)==='1')
       .filter(row=>!sessions.officeSessionHidden?.(row.id))
     window.dispatchEvent(new CustomEvent('sherlock:workspace-app-projects-reply',{
       detail:{requestId,projects,loading:state.phase==='pending'}

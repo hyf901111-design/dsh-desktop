@@ -393,7 +393,7 @@ ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').
  replace(failed,`window[Symbol.for('sherlock:browser-question')]?.settled(shell,attempt.draftState,attempt.imageIds,false,'发送失败，草稿已保留。');
 						`+failed)
  const mode="const sidebarMode=(research || activeView==='notes')&&(!homeGuideResident||homeGuideSidebar);"
- replace(mode,`const sidebarMode=(research || activeView==='notes' || browserAppActive || pendingRight)&&(!homeGuideResident||homeGuideSidebar||browserAppActive||pendingRight);`)
+ replace(mode,`const sidebarMode=(research || activeView==='notes' || browserAppActive || pendingRight || boundProjectWelcome)&&(!homeGuideResident||homeGuideSidebar||browserAppActive||pendingRight);`)
  replace('if (sessionId === void 0 || homeGuideResident&&!homeGuideSidebar) return;', 'if (sessionId === void 0 || homeGuideResident&&!homeGuideSidebar&&!browserAppActive) return;')
  replace('[resolvedActions, detailsSelection, sidebarMode, homeGuideResident, researchSidebar, sessionId]', '[resolvedActions, detailsSelection, sidebarMode, homeGuideResident, homeGuideSidebar, browserAppActive, researchSidebar, sessionId]')
  replace('}, EWorkSharedInputBar);','}, EWorkPendingInputBar);')
@@ -403,7 +403,10 @@ ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').
  const referenceInput='"data-odyssey-file-reference-session": sessionId,';
  replace(referenceInput,referenceInput+'\n "data-pending-conversation-input": sessionId===undefined&&keyboard?true:undefined,');
  {const signature=source.match(/function HomeGuideNativeOriginalConversationRoot\([^\n]+\) \{/)?.[0];if(!signature)throw Error('Native conversation root signature drift');replace(signature,signature+`
- const composerApp=react.useSyncExternalStore(callback=>{document.addEventListener('sherlock:workspace-surface-change',callback);return()=>document.removeEventListener('sherlock:workspace-surface-change',callback)},()=>subagentPanel?undefined:document.body.dataset.workspaceSurface,()=>undefined);
+ const composerApp=react.useSyncExternalStore(callback=>{document.addEventListener('sherlock:workspace-surface-change',callback);return()=>document.removeEventListener('sherlock:workspace-surface-change',callback)},()=>subagentPanel?undefined:
+  document.body.dataset.workspaceSurface==='app-welcome'&&sessionId&&document.body.dataset.workspaceWelcomeSession===sessionId
+   ? 'session-project-welcome' : document.body.dataset.workspaceSurface,()=>undefined);
+ const boundProjectWelcome=composerApp==='session-project-welcome';
  const browserTabId=react.useSyncExternalStore(callback=>{document.addEventListener('sherlock:browser-active-tab-change',callback);return()=>document.removeEventListener('sherlock:browser-active-tab-change',callback)},()=>composerApp==='browser'?document.body.dataset.browserActiveTab:undefined,()=>undefined);
  const imageFactoryActive=composerApp==='image-factory';
  const imageSubmitting=react.useSyncExternalStore(
@@ -440,10 +443,10 @@ ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').
  replace('researchEmpty ? { placeholder: "描述你想研究的问题…" }', `researchEmpty ? { placeholder: document.body.dataset.workspaceSurface==='knowledge' ? "筛选、排序或查找文件…" : browserAppActive ? "输入你的问题…" : "描述你想研究的问题…" }`)
  replace('const inert = sessionId === void 0 || hero && chipTitle === void 0;', 'const inert = imageTaskCreating || (sessionId === undefined ? !pendingConversation || pendingChatState?.workspaceId === undefined : hero && chipTitle === undefined && !cwd);')
  const inputRow='const inputBar = renderSlot("conversation.composer.bar", {';
- replace(inputRow,`const rightProjectMode=browserAppActive?composerApp:activeView??'chat';
+ replace(inputRow,`const rightProjectMode=boundProjectWelcome?'chat':browserAppActive?composerApp:activeView??'chat';
  const locksRightProject=['notes','spreadsheet','research','presentation','image-factory','app-factory'].includes(rightProjectMode);
  const rightProjectLocked=locksRightProject&&directoryLocked;
- const canChooseRightProject=sidebarMode&&!subagentPanel&&!rightProjectLocked&&(pendingConversation||conversationVacant);
+ const canChooseRightProject=sidebarMode&&!boundProjectWelcome&&!subagentPanel&&!rightProjectLocked&&(pendingConversation||conversationVacant);
  const sessionScopedWorkspace=sessionId!==undefined&&document.body.dataset.sessionWorkspaceSwitch===sessionId;
  const launchWorkspaceId=eworkSidebarWorkspace?.forSurface(rightProjectMode,sessionId);
  const rightProjectContext=react.useMemo(()=>canChooseRightProject?{
