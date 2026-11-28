@@ -634,6 +634,7 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false} = {}
     const issues = [];
     const ledger = !deferred && !parallel ? authoredFinanceLedger(value.originalRequest) : undefined;
     const compilePanel = candidate => {
+        if (!candidate || typeof candidate!=='object' || Array.isArray(candidate)) throw Error('每个面板需要有效的 title。');
         // A shared-data view already describes its presentation and has no child prompt to execute.
         if (candidate?.artifact?.type===candidate?.type&&candidate?.artifact?.mode==='snapshot'&&['timeline','kpi'].includes(candidate.type)) {
             const {mode,...artifact}=candidate.artifact;

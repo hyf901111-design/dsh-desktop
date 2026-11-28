@@ -152,3 +152,7 @@ it('accepts a finished event timeline and actionable checklist without repeating
   expect(result.panels[0].artifact.items[0]).toMatchObject({ time: '2026-12-03', status: '已确认' })
   expect(result.panels[1].artifact).toMatchObject({ mode: 'local', items: [{ title: '读说明会材料', completed: false }] })
 })
+
+it('gives a repairable error for a missing panel instead of dereferencing it', () => {
+  expect(() => validateWorkbench({requestId:'invalid-panel', title:'工作台', panels:[null]})).toThrow('每个面板需要有效的 title')
+})
