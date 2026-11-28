@@ -5,14 +5,16 @@ import { observeHomeGuideUserActions } from '../home-guide-user-actions'
 import { galleryArtwork } from './gallery'
 import { canvasFor, encode, loadRaster, type Size } from './raster'
 
-type OpenPoster = (sessionId: string, template: string, signal: AbortSignal) => () => Promise<void>
+type OpenPoster = (sessionId: string, template: string, playback: {
+  runId: string; signal: AbortSignal; wait: (ms: number) => Promise<void>
+}) => () => Promise<void>
 
 export function mountImagePosterGuide(doc: Document, options: HomeGuideMountOptions, open: OpenPoster): HomeGuideAdapter {
   const win = doc.defaultView!
   const locale = doc.documentElement.dataset.odysseyLocale === 'en' ? 'en' : 'zh'
   const copy = imagePosterGuideCopy[locale]
   const signal = options.signal
-  const flushCanvas = open(options.sessionId, imagePosterTemplate, signal)
+  const flushCanvas = open(options.sessionId, imagePosterTemplate, {runId:options.runId, signal, wait:options.wait})
   const status = {
     template: locale === 'en' ? 'The poster template is unavailable.' : '海报模板尚未就绪。',
     composer: locale === 'en' ? 'The Image conversation is unavailable.' : '图像对话尚未就绪。',
@@ -163,7 +165,6 @@ export function mountImagePosterGuide(doc: Document, options: HomeGuideMountOpti
         context.fillRect(0, skylineY, width, height * .24)
         artwork = await encode(canvas, 'image/jpeg', .93)
       } finally { URL.revokeObjectURL(city.url) }
-      await options.wait(900, signal)
       check()
       const url = URL.createObjectURL(artwork)
       doc.dispatchEvent(new win.CustomEvent('sherlock:image-factory-deliver-layers', {
@@ -174,6 +175,7 @@ export function mountImagePosterGuide(doc: Document, options: HomeGuideMountOpti
           const current = art()
           const text = canvasText()
           if (current?.complete && current.naturalWidth && current.src !== source &&
+              !current.closest('[data-poster-preview]') &&
               planned.edits.every(({ patch }) => text.includes(patch.text))) return true
         }, status.canvas)
       } finally { URL.revokeObjectURL(url) }

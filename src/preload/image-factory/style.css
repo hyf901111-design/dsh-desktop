@@ -70,6 +70,21 @@
 .if-raster {position:relative;flex:none;box-shadow:0 12px 32px #0004;user-select:none;background:repeating-conic-gradient(#8b8c8f29 0% 25%,transparent 0% 50%) 0 0/16px 16px,var(--if-canvas)}
 .if-raster-artwork {position:absolute;inset:0;pointer-events:none;overflow:visible}
 .if-raster .if-image-layer {object-fit:contain}
+.if-raster .if-poster-before {object-fit:contain;animation:if-poster-wipe .62s cubic-bezier(.2,.8,.2,1) both}
+.if-text-layer[data-poster-highlight] {animation:if-poster-text .3s ease-out both}
+@keyframes if-poster-wipe {
+  from {clip-path:inset(0 0 0 0);opacity:1}
+  to {clip-path:inset(0 0 0 100%);opacity:0}
+}
+@keyframes if-poster-text {
+  from {background:#36aaf34d;opacity:.4;outline:3px solid #76d8ff;outline-offset:4px}
+  55% {background:#36aaf326;opacity:1;outline:2px solid #76d8ffc9;outline-offset:5px}
+  to {background:transparent;opacity:1;outline:1px solid #76d8ff42;outline-offset:5px}
+}
+@media (prefers-reduced-motion:reduce) {
+  .if-raster .if-poster-before {display:none}
+  .if-text-layer[data-poster-highlight] {animation:none;outline:1px solid #76d8ffb0;outline-offset:3px}
+}
 .if-watermark {position:absolute;z-index:1;overflow:hidden;white-space:nowrap;font-weight:500;pointer-events:none}
 .if-raster img {position:absolute;inset:0;display:block;width:100%;height:100%;user-select:none;pointer-events:none}
 .if-raster[data-selecting=true] {touch-action:none;cursor:crosshair}

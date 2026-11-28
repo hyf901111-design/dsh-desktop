@@ -1,7 +1,7 @@
 import { mountWorkspaceKnowledgeDrop } from '../knowledge/office-drop'
 import { canOpenKnowledgeImage } from '../../shared/knowledge-library'
 import { startsNewImage } from '../../../packages/dsh-research-task-runtime/image-canvas-intent.js'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import { mountWorkspaceTopbarStyles } from '../workspace-topbar'
@@ -39,6 +39,8 @@ type Bridge = {
 type T = (zh: string, en: string) => string
 type CanvasJob = { id: string; sessionId: string; scope: CanvasScope; scene?: ImageScene; edit?: { area: Region; frame: Region; preserveTransparency: boolean; original?: Raster; composition?: Raster };
   targets?: { key: number; layer: CanvasLayer }[]; cutout?: boolean; size: Size; title: string; delivering: boolean; release(): void }
+type PosterPlayback = {runId: string; signal: AbortSignal; wait: (ms: number) => Promise<void>}
+type PosterPreview = {jobId: string; scene: ImageScene; layers: CanvasLayer[]; activeId: string}
 type SelectionDraft = { area: Region; text: string; requestId?: string; phase?: 'sending' | 'processing'; error?: string }
 type CanvasTool = 'text' | 'region'
 type DrawerTab = 'layers' | 'brand'
@@ -184,8 +186,9 @@ function TextControls({ layer, change, t }: { layer: TextLayer; change(patch: Pa
   </div>
 }
 
-function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTemplateTarget }: {
+function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTemplateTarget, guidePlayback }: {
   doc: Document; bridge: Bridge; workspace: CanvasWorkspace; close(): void; revealConversation(): void; t: T; guideTemplateTarget(template: string): string | undefined
+  guidePlayback(sessionId: string, runId: unknown): PosterPlayback | undefined
 }) {
   const { scope, scene, status, save: saveStatus, canUndo, canRedo } = useSyncExternalStore(workspace.subscribe, workspace.getSnapshot)
   const previousCanvas = useRef({ scope, sceneId: scene?.id })
@@ -242,6 +245,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
   const [, redrawBusy] = useState(0)
   const uiOperations = useRef(new Set<CanvasScope>())
   const [toast, setToast] = useState('')
+  const [posterPreview, setPosterPreview] = useState<PosterPreview>()
   const [tasks, setTasks] = useState<TaskTabs>(() => ({ tabs: [], busy: false }))
   const [bounds, setBounds] = useState({ width: 0, height: 0 })
   const file = useRef<HTMLInputElement>(null), scroll = useRef<HTMLDivElement>(null), stage = useRef<HTMLDivElement>(null)
@@ -264,6 +268,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
   const creating = tasks.creating !== undefined
   const canvasSelected = tasks.active !== undefined && !tasks.busy
   const current = galleryOpen || !canvasSelected ? undefined : scene
+  const preview = posterPreview?.scene === current ? posterPreview : undefined
   const showOpening = !creating && (tasks.busy || tasks.active !== undefined &&
     (status === 'loading' || status === 'idle') && !(scope !== null && tasks.fresh === scope))
   const { zoom, pan, reset: resetViewport, stepZoom, spaceHeld, panning, panPointer, panBy, canZoomIn, canZoomOut } =
@@ -1242,10 +1247,15 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       if (typeof id === 'string' && typeof error === 'string' && error) finishCutout(id, error)
     }
     const deliverLayers = async (event: Event) => {
-      const { id, sessionId, edits, url, imageKey, imageError, title } = (event as CustomEvent).detail ?? {}
+      const { id, sessionId, edits, url, imageKey, imageError, title, runId } = (event as CustomEvent).detail ?? {}
       const job = active.current.get(id)
       const blobUrl = typeof url === 'string' && url.startsWith('blob:') ? url : undefined
       if (!job?.targets || job.sessionId !== sessionId || job.delivering) {
+        if (blobUrl) URL.revokeObjectURL(blobUrl)
+        return
+      }
+      const playback = typeof runId === 'string' ? guidePlayback(sessionId, runId) : undefined
+      if (typeof runId === 'string' && !playback) {
         if (blobUrl) URL.revokeObjectURL(blobUrl)
         return
       }
@@ -1277,6 +1287,22 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
             replacements.set(layer, { ...next, frame: layer.frame, rotation: layer.rotation, paintedRegions: layer.paintedRegions })
           } catch { failedImage = true }
         }
+        if (playback) {
+          const scene = job.scene
+          if (!scene || failedImage || !pendingRaster) throw Error(t('主图未能更新。', 'The main image could not be updated.'))
+          const frames = [...replacements.keys()]
+          const revealed = new Set<CanvasLayer>()
+          const reducedMotion = doc.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches
+          for (const layer of frames) {
+            playback.signal.throwIfAborted()
+            if (!mounted.current || active.current.get(id) !== job || workspace.getSnapshot().scene !== scene) return
+            revealed.add(layer)
+            setPosterPreview({jobId:id, scene, activeId:layer.id,
+              layers:scene.layers.map(item => revealed.has(item) ? replacements.get(item)! : item)})
+            await playback.wait(reducedMotion ? 180 : layer.kind === 'image' ? 700 : 310)
+          }
+          playback.signal.throwIfAborted()
+        }
         if (!mounted.current || active.current.get(id) !== job) return
         const changed = workspace.change(target, live => {
           if (!replacements.size || !live || live.id !== job.scene?.id || job.targets!.some(({ layer }) => !live.layers.includes(layer))) return live
@@ -1292,9 +1318,10 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
             : t('图层已变化或没有可应用的修改。', 'Layers changed or no applicable edits were returned.'))
         }
       } catch (error) {
-        if (mounted.current && workspace.getSnapshot().scope === target)
+        if (!playback?.signal.aborted && mounted.current && workspace.getSnapshot().scope === target)
           setToast(errorLabel(error, t('图层未能更新。', 'Could not update the layers.')))
       } finally {
+        if (playback && mounted.current) setPosterPreview(value => value?.jobId === id ? undefined : value)
         if (blobUrl) URL.revokeObjectURL(blobUrl)
         if (output) URL.revokeObjectURL(output.url)
         if (pendingRaster) URL.revokeObjectURL(pendingRaster.url)
@@ -1702,11 +1729,15 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
                 appendText({ x: current.width / 2, y: current.height / 2 })
               }
             }}>
-            <div className="if-raster-artwork">
-              {current.layers.map(layer => {
-                if (layer.kind === 'image') return <img key={layer.id} className="if-image-layer" style={imageStyle} draggable={false} src={layer.raster.url} alt={current.title}
-                  data-selected={layerMenuAllowed && selectedId === layer.id} onPointerDown={event => startImageDrag(event)}
-                  onClick={event => { if (layerMenuAllowed && selectedId !== layer.id && !event.shiftKey) selectLayer(layer) }}/>
+            <div className="if-raster-artwork" data-poster-preview={preview ? '' : undefined}>
+              {(preview?.layers ?? current.layers).map(layer => {
+                if (layer.kind === 'image') return <Fragment key={layer.id}>
+                  <img className="if-image-layer" style={imageStyle} draggable={false} src={layer.raster.url} alt={current.title}
+                    data-selected={layerMenuAllowed && selectedId === layer.id} onPointerDown={event => startImageDrag(event)}
+                    onClick={event => { if (layerMenuAllowed && selectedId !== layer.id && !event.shiftKey) selectLayer(layer) }}/>
+                  {preview?.activeId === layer.id && raster && raster.raster.url !== layer.raster.url &&
+                    <img className="if-poster-before" style={imageStyle} draggable={false} src={raster.raster.url} alt="" aria-hidden="true"/>}
+                </Fragment>
                 if (layer.kind !== 'text') return <div key={layer.id} className="if-brand-layer" data-brand-layer-id={layer.id} data-just-placed={placedLayerIds.includes(layer.id)}
                   data-selected={selectedIds.includes(layer.id) || selectedIds.includes(layerUnitId(layer))} tabIndex={tool || area || busy ? -1 : 0} role="button"
                   aria-label={overlayName(layer)} aria-pressed={selectedIds.includes(layer.id) || selectedIds.includes(layerUnitId(layer))}
@@ -1750,7 +1781,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
                     releaseText(layer.id)
                   }}
                   onBlur={event => { if (!event.relatedTarget?.closest('.if-text-format')) releaseText(layer.id) }}/>
-                  : <div key={layer.id} className="if-text-layer" data-canvas-text-id={layer.id} data-just-placed={placedLayerIds.includes(layer.id)} data-selected={selectedIds.includes(layer.id) || selectedIds.includes(layerUnitId(layer))} style={style}
+                  : <div key={layer.id} className="if-text-layer" data-poster-highlight={preview?.activeId === layer.id ? '' : undefined} data-canvas-text-id={layer.id} data-just-placed={placedLayerIds.includes(layer.id)} data-selected={selectedIds.includes(layer.id) || selectedIds.includes(layerUnitId(layer))} style={style}
                     tabIndex={tool || busy ? -1 : 0} role="button" aria-label={layer.text}
                     onClick={event => { if (!tool && !area && !busy && event.detail === 0) selectLayer(layer, event.shiftKey) }}
                     onDoubleClick={() => { if (!tool && !area && !busy) { setSelectedId(layer.id); setEditing(layer.id) } }}
@@ -1929,7 +1960,11 @@ export function mountImageFactory(doc: Document, host: WorkspaceSurfaceHost, bri
   let identity = 0
   let workspace = new CanvasWorkspace(doc, bridge.storage)
   let session: CanvasScope | undefined
-  let posterGuide: {sessionId: string; template: string; signal: AbortSignal} | undefined
+  let posterGuide: (PosterPlayback & {sessionId: string; template: string}) | undefined
+  const guidePlayback = (sessionId: string, runId: unknown) => {
+    const guide = posterGuide
+    if (guide?.sessionId === sessionId && guide.runId === runId && !guide.signal.aborted) return guide
+  }
   const guideTemplateTarget = (template: string) => {
     const guide = posterGuide
     if (guide && !guide.signal.aborted && guide.template === template && workspace.getSnapshot().scope === guide.sessionId)
@@ -1975,7 +2010,7 @@ export function mountImageFactory(doc: Document, host: WorkspaceSurfaceHost, bri
   doc.addEventListener('sherlock:image-factory-adopt', adopt)
   let english = doc.documentElement.dataset.odysseyLocale === 'en'
   const render = () => react.render(<Editor key={identity} doc={doc} bridge={bridge} workspace={workspace}
-    guideTemplateTarget={guideTemplateTarget} close={() => host.back()} revealConversation={() => host.revealConversation()} t={(zh, en) => english ? en : zh}/>)
+    guideTemplateTarget={guideTemplateTarget} guidePlayback={guidePlayback} close={() => host.back()} revealConversation={() => host.revealConversation()} t={(zh, en) => english ? en : zh}/>)
   const language = new MutationObserver(() => {
     const now = doc.documentElement.dataset.odysseyLocale === 'en'
     if (now !== english) { english = now; render() }
@@ -2003,10 +2038,10 @@ export function mountImageFactory(doc: Document, host: WorkspaceSurfaceHost, bri
     open: () => open(undefined, true),
     openInSession: (id: string) => open(id),
     currentSession: () => session ?? undefined,
-    openPosterGuide(sessionId: string, template: string, signal: AbortSignal) {
-      const guide = {sessionId, template, signal}
+    openPosterGuide(sessionId: string, template: string, playback: PosterPlayback) {
+      const guide = {sessionId, template, ...playback}
       posterGuide = guide
-      signal.addEventListener('abort', () => { if (posterGuide === guide) posterGuide = undefined }, { once: true })
+      playback.signal.addEventListener('abort', () => { if (posterGuide === guide) posterGuide = undefined }, { once: true })
       open(sessionId)
       return async () => {
         const scene = await workspace.ready(sessionId)
