@@ -20,6 +20,7 @@ const sessionHeading = '[data-srb-session-header][data-ework-notes-session]:not(
 const sessionHeader = '.pI_x6G_centerCol .wSkVaW_root ' + sessionHeading
 const homeRoot = '.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page=home]:not([hidden], [aria-hidden=true], [data-odyssey-subagent-panel] *)'
 const boardOnlyRoot = '[data-home-guide-board-only="true"]'
+const isProjectView = (view: string) => view !== 'chat' && nativeViews.some(([id]) => id === view)
 
 export function findWorkspaceSession(document: Document, sessionId?: string) {
   const surface = document.body.dataset.workspaceSurface
@@ -82,8 +83,12 @@ export function navigateGlobalWorkspace(document: Document, view: string, reveal
 }
 
 export function navigateWorkspaceView(document: Document, sessionId: string, view: string, reveal: () => void) {
+  const navigate = globalWorkspaceNavigation.get(document)
+  if (isProjectView(view) && navigate) {
+    navigate(view, sessionId)
+    return true
+  }
   if (isFactoryAppId(view)) {
-    const navigate = globalWorkspaceNavigation.get(document)
     if (!getFactoryApp(view) || !navigate) return false
     navigate(view, sessionId)
     return true
@@ -219,12 +224,21 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
       const id = active.session?.dataset.eworkNotesSession
       if (button.getAttribute('aria-current') === 'true' && !(active.mode === 'home' && !id && view === 'chat')) return
       if (id) navigateWorkspaceView(document, id, view, reveal)
+      else if (active.mode === 'welcome' && view === 'chat') {
+        keepWorkspaceViewsExpanded(document, null, view)
+        reveal()
+      }
       else if (active.mode !== 'session') navigateGlobalWorkspace(document, view, reveal)
     })
     return button
   }
   function activeWorkspace() {
     const surface = document.body.dataset.workspaceSurface
+    if (surface === 'app-welcome') {
+      const header = document.querySelector<HTMLElement>('[data-workspace-welcome-view]:not([hidden], [hidden] *)')
+      if (header) return { header, mode: 'welcome' as const, view: header.dataset.workspaceWelcomeView, session: findWorkspaceSession(document) }
+      return
+    }
     if (surface === 'app-factory') {
       const app = document.body.dataset.appFactoryAppId
       if (!isFactoryAppId(app)) return
@@ -265,12 +279,13 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
     const active = activeWorkspace()
     const header = active?.header
     const onHome = active?.mode === 'home'
+    const onWelcome = active?.mode === 'welcome'
     const app = isFactoryAppId(active?.mode) ? active.mode : undefined
     const transition = expandingView.get(document)
     const session = active?.session
     const id = session?.dataset.eworkNotesSession ??
       (onHome && transition?.view === 'chat' ? transition.sessionId ?? undefined : undefined)
-    const selected = onHome ? 'chat' : app ?? session?.querySelector<HTMLElement>('[data-conversation-view-id][aria-selected=true]')?.dataset.conversationViewId
+    const selected = onHome ? 'chat' : onWelcome ? active.view : app ?? session?.querySelector<HTMLElement>('[data-conversation-view-id][aria-selected=true]')?.dataset.conversationViewId
     const arrivingExpanded = takeWorkspaceViewsExpansion(document, id, selected)
     const enteringNativeView = !!transition && (transition.sessionId === null || transition.sessionId === id) &&
       nativeViews.some(([view]) => view === transition.view)
@@ -294,9 +309,13 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
     const language = english() ? 'en' : 'zh'
     const native = session?.querySelector('[data-srb-tabs]')
     const views = sessionWorkspaceViews(document)
-    const availability = views.map(([view]) => Boolean((isFactoryAppId(view) && openHome) ||
-      (!id && (onHome || app) && (openHome || view === 'chat')) || (native && (
-      sessionWorkspaceAppViews.some(([appView]) => appView === view) || !!native.querySelector(`button[data-conversation-view-id="${view}"]:not(:disabled)`)))))
+    const launchProjects = !header.closest('[data-home-guide-active]')
+    const availability = views.map(([view]) => {
+      if (openHome && isProjectView(view)) return launchProjects
+      return Boolean((openHome && isFactoryAppId(view)) || (!id && (onHome || onWelcome || app) && (openHome || view === 'chat')) ||
+        (native && (sessionWorkspaceAppViews.some(([appView]) => appView === view) ||
+          native.querySelector(`button[data-conversation-view-id="${view}"]:not(:disabled)`))))
+    })
     const signature = JSON.stringify([id, selected, language, availability, views])
     if (updated === signature) return
     updated = signature
@@ -318,8 +337,8 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
   const schedule = () => { if (!frame) frame = win.requestAnimationFrame(sync) }
   const observer = new win.MutationObserver(schedule)
   observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: [
-    'data-ework-notes-session', 'data-odyssey-home-header', 'data-odyssey-page', 'data-home-guide-board-only',
-    'data-workspace-app-view', 'data-app-factory-app-id', 'aria-selected', 'disabled', 'aria-hidden', 'hidden'
+    'data-ework-notes-session', 'data-odyssey-home-header', 'data-odyssey-page', 'data-home-guide-board-only', 'data-home-guide-active',
+    'data-workspace-app-view', 'data-workspace-welcome-view', 'data-app-factory-app-id', 'aria-selected', 'disabled', 'aria-hidden', 'hidden'
   ] })
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-odyssey-locale'] })
   document.addEventListener('sherlock:workspace-surface-change', schedule)

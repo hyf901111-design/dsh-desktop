@@ -8,6 +8,8 @@ import { listFactoryApps, setFactoryProfile, writeFactoryApp } from '../src/prel
 import { mountSessionWorkspaceViewShortcuts, mountWorkspaceViewCustomization } from '../src/preload/workspace-view-shortcuts'
 import { mountHomeAppShortcuts, navigationAppIcon } from '../src/preload/home-app-shortcuts'
 import { mountNavigationShortcuts } from '../src/preload/navigation-shortcuts'
+import { mountWorkspaceAppWelcome, type WorkspaceWelcomeApp } from '../src/preload/workspace-welcome'
+import { WorkspaceSurfaceHost } from '../src/preload/workspace-surface-host'
 import { registerNavigationShortcutPreferences } from '../src/main/navigation-shortcut-preferences'
 import type { TrustedWindowEvent } from '../src/main/ipc-trust'
 
@@ -357,7 +359,7 @@ it('reuses one native mode switcher on published apps and preserves the owning c
     await vi.waitFor(() => expect(controls.parentElement?.classList.contains('workspace-home-topbar')).toBe(true))
     expect(open).toHaveBeenLastCalledWith('new-chat', expect.anything(), undefined)
 
-    // A real session keeps its own native tabs through app -> app -> research.
+    // Published apps keep their owning conversation. Project shortcuts open a launcher.
     resident.dataset.odysseyPage = 'conversation'
     resident.innerHTML = `<header data-srb-session-header data-ework-notes-session="session-a"><div data-srb-tabs>
       <button data-conversation-view-id="chat" aria-selected="true"></button><button data-conversation-view-id="research"></button></div></header>`
@@ -372,13 +374,67 @@ it('reuses one native mode switcher on published apps and preserves the owning c
     await vi.waitFor(() => expect(mode(second).getAttribute('aria-current')).toBe('true'))
     expect(open).toHaveBeenLastCalledWith(second, expect.anything(), 'session-a')
     mode('research').click()
-    expect(research).toHaveBeenCalledOnce()
-    expect(doc.body.dataset.sessionWorkspaceSwitch).toBe('session-a')
-    expect(open.mock.calls.some(([app]) => app === 'research')).toBe(false)
+    await vi.waitFor(() => expect(open).toHaveBeenLastCalledWith('research', expect.anything(), 'session-a'))
+    expect(research).not.toHaveBeenCalled()
   } finally {
     bounds.mockRestore()
     editor(); top(); nav.dispose()
     setFactoryProfile(null, w)
+    await win.happyDOM.abort()
+  }
+})
+
+it('opens each project welcome from the top bar and keeps switching without creating a session', async () => {
+  const win = new Window({ url: 'https://odyssey.test/' })
+  const doc = win.document as unknown as Document
+  doc.body.innerHTML = `<main class="pI_x6G_centerCol"><article class="wSkVaW_root" data-odyssey-page="conversation">
+    <header data-srb-session-header data-ework-notes-session="existing"><div data-srb-tabs>
+      <button data-conversation-view-id="chat" aria-selected="true">对话</button><button data-conversation-view-id="notes">笔记</button>
+    </div></header></article></main>`
+  const resident = doc.querySelector<HTMLElement>('article')!
+  const nativeNote = vi.fn(), chat = vi.fn(), create = vi.fn(async () => {})
+  resident.querySelector('[data-conversation-view-id=notes]')!.addEventListener('click', nativeNote)
+  resident.querySelector('[data-conversation-view-id=chat]')!.addEventListener('click', chat)
+  const host = new WorkspaceSurfaceHost(doc)
+  const welcome = mountWorkspaceAppWelcome(doc, host, { create, flush: async () => {} })
+  const open = vi.fn((app: string, _signal: AbortSignal, _source?: string) => welcome.open(app as WorkspaceWelcomeApp))
+  const shortcuts = mountNavigationShortcuts(doc, {
+    read: () => ({ top: ['note', 'spreadsheet', 'presentation', 'research'] }), save: () => true, open
+  })
+  const top = mountSessionWorkspaceViewShortcuts(doc, () => host.revealConversation(), open)
+  const button = (selector: string) => doc.querySelector<HTMLButtonElement>(selector)!
+  const mode = (view: string) => button(`[data-workspace-native-view="${view}"]`)
+  try {
+    button('.eb-workspace-toggle').click()
+    for (const [view, app] of [['notes', 'note'], ['spreadsheet', 'spreadsheet'], ['presentation', 'presentation'], ['research', 'research']] as const) {
+      mode(view).click()
+      await vi.waitFor(() => expect(mode(view).getAttribute('aria-current')).toBe('true'))
+      expect(mode(view).closest('[data-workspace-welcome-view]')?.getAttribute('data-workspace-welcome-view')).toBe(view)
+      expect(button('.eb-workspace-toggle').getAttribute('aria-expanded')).toBe('true')
+      expect(host.current()).toEqual({ surface: 'app-welcome', route: app })
+      expect(open).toHaveBeenLastCalledWith(app, expect.anything(), 'existing')
+    }
+    mode('research').click()
+    expect(open).toHaveBeenCalledTimes(4)
+    expect(nativeNote).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+    mode('chat').click()
+    expect(chat).toHaveBeenCalledOnce()
+    expect(host.current()).toBeUndefined()
+
+    resident.dataset.odysseyPage = 'home'
+    resident.replaceChildren()
+    await vi.waitFor(() => expect(resident.contains(mode('notes'))).toBe(true))
+    mode('notes').click()
+    await vi.waitFor(() => expect(host.current()?.route).toBe('note'))
+    await vi.waitFor(() => expect(mode('notes').getAttribute('aria-current')).toBe('true'))
+    mode('chat').click()
+    expect(host.current()).toBeUndefined()
+    expect(open).toHaveBeenCalledTimes(5)
+    expect(open).toHaveBeenLastCalledWith('note', expect.anything(), undefined)
+    expect(create).not.toHaveBeenCalled()
+  } finally {
+    top(); shortcuts.dispose(); welcome.dispose(); host.dispose()
     await win.happyDOM.abort()
   }
 })

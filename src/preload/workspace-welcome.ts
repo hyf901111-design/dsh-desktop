@@ -49,6 +49,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
   const root = doc.createElement('section')
   root.className = 'ew-workspace-empty ew-app-welcome'
   root.innerHTML = workspaceWelcomeDots + `
+    <header class="workspace-app-topbar workspace-home-topbar" data-workspace-welcome-view></header>
     <div class="ew-workspace-empty-hero">
       <span class="ew-workspace-empty-icon ew-app-welcome-icon" aria-hidden="true"></span>
       <h1 id="ew-app-welcome-title"></h1>
@@ -83,6 +84,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
   const title = root.querySelector('h1')!
   const copy = root.querySelector<HTMLElement>('.ew-app-welcome-copy')!
   const hero = root.querySelector<HTMLElement>('.ew-workspace-empty-hero')!
+  const welcomeTopbar = root.querySelector<HTMLElement>('[data-workspace-welcome-view]')!
   const create = root.querySelector<HTMLButtonElement>('[data-workspace-app-create]')!
   const importButton = root.querySelector<HTMLButtonElement>('[data-workspace-app-import]')!
   const fileInput = root.querySelector<HTMLInputElement>('input[type=file]')!
@@ -216,6 +218,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
   function translate() {
     if (!app) return
     const [heading, description, newLabel, importLabel] = appLabels[app][english() ? 'en' : 'zh']
+    welcomeTopbar.dataset.workspaceWelcomeView = appLabels[app].mode
     title.textContent = heading
     copy.textContent = description
     create.querySelector('span')!.textContent = newLabel
@@ -242,6 +245,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
     recent.setAttribute('aria-expanded', 'false')
     projects.hidden = true
     hero.hidden = false
+    welcomeTopbar.hidden = false
     delete root.dataset.projectList
     root.setAttribute('aria-labelledby', 'ew-app-welcome-title')
     search.value = ''
@@ -272,6 +276,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
     root.dataset.projectList = ''
     root.setAttribute('aria-labelledby', 'ew-app-projects-title')
     hero.hidden = true
+    welcomeTopbar.hidden = true
     projects.hidden = false
     showProjects()
     back.focus({ preventScroll: true })

@@ -631,8 +631,11 @@ function initializeUi(): void {
     }
     if (app === 'note' || app === 'spreadsheet' || app === 'presentation' || app === 'research') {
       await flushBeforeCreate()
-      if (!signal.aborted && request === workspaceViewRequest && workspaceSurfaceHost.current() === origin)
+      if (!signal.aborted && request === workspaceViewRequest && workspaceSurfaceHost.current() === origin &&
+          (!sessionId || findWorkspaceSession(document)?.dataset.eworkNotesSession === sessionId)) {
+        delete document.body.dataset.sessionWorkspaceSwitch
         appWelcome.open(app)
+      }
       return
     }
     if (app === 'new-workspace' || app === 'new-chat') {
