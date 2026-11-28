@@ -229,10 +229,10 @@ async function newNoteFixture(pendingWorkspace?: string | null, manualWorkspace?
 
 describe('normal new Note workspace flow',()=>{
  it.each([
-  ['note','notes','笔记','/sherlock/notes/session'],
-  ['research','research','研究看板','/sherlock/research/session-title'],
-  ['spreadsheet','spreadsheet','表格','/sherlock/spreadsheet/session'],
-  ['presentation','presentation','演示','/sherlock/presentation/session']
+  ['note','notes','开始撰写笔记','/sherlock/notes/session'],
+  ['research','research','开始搭建研究看板','/sherlock/research/session-title'],
+  ['spreadsheet','spreadsheet','把分析，放进表格。','/sherlock/spreadsheet/session'],
+  ['presentation','presentation','开始制作演示文稿','/sherlock/presentation/session']
  ] as const)('%s welcome only creates a session after New and reopens an existing project', async (app, mode, heading, endpoint) => {
   const f = await newNoteFixture()
   const doc = f.w.document as unknown as Document
@@ -251,6 +251,9 @@ describe('normal new Note workspace flow',()=>{
    const createBefore = f.api.sessions.create.mock.calls.length
    welcome.open(app)
    expect(doc.querySelector('h1')?.textContent).toBe(heading)
+   expect(doc.querySelector('[data-workspace-app-create] svg')).toBeTruthy()
+   expect(doc.querySelector<HTMLButtonElement>('[data-workspace-app-import]')?.hidden)
+     .toBe(app==='note'||app==='research')
    expect(f.sessions.list.getSnapshot().current).toBe('old')
    click('[data-workspace-app-recent]')
    const search = doc.querySelector<HTMLInputElement>('#ew-app-welcome-recent input')!

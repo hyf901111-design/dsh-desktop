@@ -10,7 +10,7 @@ import {applyOperations,blankWorkbook,inspectWorkbook,label,rangeAddress,safeId,
 import {noteLibraryItems,noteLibraryNode,noteLibrarySpec} from '../notes/component-library'
 import {readNoteGenerationStream} from '../notes/stream'
 import {canSaveCustomComponent,type ComponentLibraryStore} from '../state/component-library'
-import {readWorkbookFile,readWorkbookPath,writeWorkbookFile} from './files'
+import {MAX_SPREADSHEET_FILE,readWorkbookFile,readWorkbookPath,writeWorkbookFile} from './files'
 import {cashFlowGuideAnalysisOperations,cashFlowGuideChartOperation,cashFlowGuideComponent,createCashFlowGuideWorkbook,CASH_FLOW_GUIDE_BOOK_PREFIX,CASH_FLOW_GUIDE_TREND} from '../../shared/spreadsheet/cash-flow-guide'
 import {SpreadsheetService} from './service'
 import {SpreadsheetStore,type WorkbookKey} from './store'
@@ -270,6 +270,15 @@ export function installSpreadsheet(options:{ipcMain:IpcMain;assertAccess?(id:str
     return store.create(key,input.revision,workbook)
    }
    case 'import':{
+    if(input.file!==undefined) {
+     const {bytes,name}=input.file??{}
+     if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>MAX_SPREADSHEET_FILE||
+       typeof name!=='string'||name.length>255||basename(name)!==name||!/\.(xlsx|csv)$/i.test(name))
+      throw Error('请选择不超过 12 MB 的 Excel 或 CSV 文件。')
+     const workbook=await readWorkbookFile(Buffer.from(bytes),name,randomUUID())
+     guard(true)
+     return store.create(key,input.revision,workbook)
+    }
     if(input.guideSample===true){
      const current=store.load(key)
      if(!options.canPlayCashFlowGuide?.(key)||current.workbook||store.recent(key).length){

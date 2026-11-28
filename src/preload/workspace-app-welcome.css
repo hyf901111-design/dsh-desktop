@@ -39,12 +39,16 @@
   outline-offset: 2px;
 }
 .ew-app-welcome button:disabled { opacity: .55; cursor: default; }
-.ew-app-welcome button.ew-app-welcome-create {
-  background: #0d72ba;
-  border-color: transparent;
-  color: #fff;
+.ew-app-welcome .ew-workspace-empty-actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
-.ew-app-welcome button.ew-app-welcome-create:hover { background: #0967aa; }
+.ew-app-welcome .ew-workspace-empty-actions > [hidden] { display: none; }
+.ew-app-welcome [data-workspace-app-create] svg {
+  flex: none;
+}
+.ew-app-welcome-copy { color: var(--app-welcome-muted); }
 .ew-app-welcome [hidden] { display: none; }
 .ew-app-welcome[data-project-list] {
   display: flex;

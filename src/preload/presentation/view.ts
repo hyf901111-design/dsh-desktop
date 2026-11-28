@@ -434,6 +434,13 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
   win.addEventListener('message', onMessage)
   sync()
   return {
+    startWelcomeProject(sessionId: string, file?: {bytes: Uint8Array; name: string}) {
+      const e = current
+      if (!e?.ready || !e.editable || e.sessionId !== sessionId) return false
+      if (file) post(e, 'header-import', {bytes: file.bytes, title: file.name})
+      else post(e, 'welcome-create')
+      return true
+    },
     reset: () => {
       reset()
       sync()

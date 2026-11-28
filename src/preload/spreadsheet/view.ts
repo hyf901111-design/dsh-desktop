@@ -17,7 +17,7 @@ import { markWorkspaceProjectEdited } from '../workspace-project-lock'
 import { setWorkspaceSidebars, type WorkspaceSidebars } from '../workspace-sidebars'
 import {mountSpreadsheetKnowledgeDrop} from './knowledge-drop'
 import css from './view.css?raw'
-import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots } from '../workspace-welcome'
+import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots, type WelcomeFile } from '../workspace-welcome'
 
 type Recent={id:string;name:string;sheetCount:number}
 type Selection={sheetId:string;range:string}
@@ -233,6 +233,11 @@ class SpreadsheetView{
  private nativeCell(){return this.current()?.getRange(this.active)}
  private request(method:string,fields:Record<string,unknown>={}){return this.bridge.request(method,{sessionId:this.sessionId,owner:this.owner,generation:this.generation,...fields})}
  get cashFlowGuideReady(){return this.ready&&!this.disposed&&this.host.isConnected&&this.editable}
+ startWelcomeProject(file?: WelcomeFile) {
+  const action=file?'import':'create'
+  return this.run(action,file?{file}:{name:this.sessionTitle()},file?'工作簿已导入':'空白工作簿已创建')
+    .catch(error=>{if(!this.disposed)this.say(String(error?.message??error),true)})
+ }
  private guideImportHold?:()=>Promise<void>
  cashFlowGuideImportButton(){
   return this.record.workbook?undefined:this.empty.querySelector<HTMLButtonElement>('[data-action=import]')??undefined
@@ -2455,6 +2460,8 @@ export function mountSpreadsheet(doc:Document,bridge:Bridge){
   return view.admit(prompt,references,useWorkbook)
  },
   cashFlowGuideView:(id:string)=>doc.body.dataset.eworkSpreadsheetSession===id&&view?.cashFlowGuideReady?view:undefined,
+  startWelcomeProject:(id:string,file?:WelcomeFile)=>
+    sessionId===id&&view?.cashFlowGuideReady?view.startWelcomeProject(file):undefined,
   flush:(id:string)=>doc.body.dataset.eworkSpreadsheetSession===id&&view?view.flush():Promise.resolve(),
   dispose:()=>{disposed=true;delete doc.body.dataset.eworkSpreadsheetMode;observer.disconnect();off.forEach(fn=>fn());view?.dispose();style.remove()}}
 }

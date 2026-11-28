@@ -30,7 +30,7 @@ import type { FileEditorMode, FileEditorSource } from '../shared/file-editor.mjs
 import { parsePresentationFile } from './presentation/import-file'
 import { mountNotes } from './notes/mount'
 import {createSidebarNewNoteAction} from './sidebar-new-note'
-import { mountWorkspaceAppWelcome, type WorkspaceWelcomeApp } from './workspace-welcome'
+import { mountWorkspaceAppWelcome, type WelcomeFile, type WorkspaceWelcomeApp } from './workspace-welcome'
 import {createNoteHistoryLoader} from './notes/history-loader'
 import {noteUiError} from '../../packages/dsh-research-task-runtime/notes-locale.js'
 import { IntegrationView } from './integrations/view'
@@ -529,7 +529,22 @@ function initializeUi(): void {
         !(app === 'note' && previousSurface === 'notes')) workspaceSurfaceHost.close(previousSurface)
     return id
   }
-  const appWelcome = mountWorkspaceAppWelcome(document, workspaceSurfaceHost, { create: openSidebarDocument, flush: flushBeforeCreate })
+  const launchWorkspaceProject = async (app: WorkspaceWelcomeApp, signal: AbortSignal, file?: WelcomeFile) => {
+    signal.throwIfAborted()
+    // The native creation ticket tracks navigation and draft changes itself.
+    // Its successful handoff dismisses the welcome surface before replying.
+    const id = await openSidebarDocument(app)
+    document.dispatchEvent(new CustomEvent('sherlock:knowledge-session-chat', { detail: { sessionId: id } }))
+    if (app !== 'spreadsheet' && app !== 'presentation') return id
+    for (let attempt = 0; attempt < 120; attempt++) {
+      const start = app === 'spreadsheet' ? spreadsheetView?.startWelcomeProject(id, file) : presentationView?.startWelcomeProject(id, file)
+      if (start) { await start; break }
+      if (workspaceSurfaceHost.current()) break
+      await new Promise(resolve => setTimeout(resolve, 50))
+    }
+    return id
+  }
+  const appWelcome = mountWorkspaceAppWelcome(document, workspaceSurfaceHost, { create: launchWorkspaceProject, flush: flushBeforeCreate })
   const disposeHomeOperations = process.platform === 'darwin' ? mountExploreMenu(document, {
     themeController: getHomeThemeController(document)!,
     onBeforeOpen: () => { void homeGuides.reset(false) },
