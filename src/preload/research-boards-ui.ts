@@ -82,7 +82,7 @@ export type PageDependencies = {
     [key: string]: any
   }
   workspaces: { list: Store<any>; [key: string]: any }
-  researchWorkspaces: { for(id: string): Workspace }
+  researchWorkspaces: { for(id: string): Workspace; loadedEntries?(): Iterable<[string, Workspace]> }
   inputHub: { shells: Map<string, any> }
   getInput?(sessionId:string):any
   composerModel?(sessionId?: string): ComposerModelSnapshot | undefined
@@ -1528,8 +1528,13 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     if (!updateLocked) { priorInert = doc.body.inert; doc.body.inert = true; updateLocked = true }
     const generation = state.account.generation
     try {
-      for (const id of Object.keys(deps.sessions.list.getSnapshot().byId)) {
-        const workspace = deps.researchWorkspaces.for(id)
+      const loaded = deps.researchWorkspaces.loadedEntries?.()
+      if (!loaded) throw Error('研究保存入口尚未就绪，请稍后重试更新。')
+      const { byId } = deps.sessions.list.getSnapshot()
+      // The session catalog includes the entire history. Opening each entry
+      // here would hydrate and rewrite canvases that this process never edited.
+      for (const [id, workspace] of Array.from(loaded)) {
+        if (!byId[id] && !editors.has(id)) continue
         if (workspace.isCollaborationGesture?.()) throw Error('请先完成当前拖动或缩放，再重试更新。')
         if (isShared(id)) {
           if (editors.get(id)?.view.permissions.edit) await flushCanvas(id)

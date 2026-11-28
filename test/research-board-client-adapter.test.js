@@ -377,6 +377,33 @@ it('update preparation saves actual workspaces and releases the input lock on fa
     expect(f.window.document.body.inert).toBe(false)
   } finally { f.dispose() }
 })
+it('update preparation never hydrates cold history while flushing a loaded personal canvas', async () => {
+  const { createResearchBoardsPage } = await import('../src/preload/research-boards-ui')
+  const window = new Window({url:'http://localhost/'})
+  const byId = Object.fromEntries(Array.from({length:500}, (_, i) => ['cold-' + i, {title:'History ' + i}]))
+  byId['loaded-personal'] = {title:'Open canvas'}
+  const save = vi.fn(async () => {})
+  const workspaces = { for:vi.fn(), loadedEntries:()=>[['loaded-personal',{prepareForUpdate:save}]] }
+  const store = snapshot => ({getSnapshot:()=>snapshot,subscribe:()=>()=>{}})
+  const page = createResearchBoardsPage({
+    document:window.document,
+    sessions:{list:store({byId,phase:'ready'}),binding:()=>undefined},
+    workspaces:{list:store({items:[]})},
+    researchWorkspaces:workspaces,
+    inputHub:{shells:new Map()},
+    bridge:{
+      isSharedSession:()=>false, subscribe:()=>()=>{}, invoke:async()=>({ok:true}),
+      getSnapshot:async()=>({version:1,eventSeq:0,account:{status:'signedOut',generation:0,user:null},
+        favorites:[],boards:[],current:null,notifications:{notifications:[],cursor:0,unreadCount:0,pendingCount:0},recoveries:[]})
+    }
+  })
+  try {
+    await page.prepareForUpdate()
+    expect(save).toHaveBeenCalledOnce()
+    expect(workspaces.for).not.toHaveBeenCalled()
+    expect(window.document.body.inert).toBe(true)
+  } finally { page.dispose(); window.happyDOM.abort() }
+})
 it('update preparation drains every already-started draft write when replies arrive out of order', async () => {
   const f = await pageFixture(), replies = []
   try {

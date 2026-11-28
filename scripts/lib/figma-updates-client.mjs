@@ -7,6 +7,7 @@ function exact(source, from, to) {
 
 export function patchFigmaUpdateWorkspace(source) {
   source = exact(source, 'return filesDurable;\n\t\t\t};\n\t\t\tconst publish =', 'return filesDurable && artifactsDurable;\n\t\t\t};\n\t\t\tconst publish =')
+  source = exact(source, '\t\t\tfor(sessionId) {\n\t\t\t\tlet workspace = this.sessions.get(sessionId);', '\t\t\tloadedEntries() { return this.sessions.entries(); }\n\t\t\tfor(sessionId) {\n\t\t\t\tlet workspace = this.sessions.get(sessionId);')
   return exact(source, 'isCollaborationGesture() {return collaborationGesture;},', `isCollaborationGesture() {return collaborationGesture;},
                 async prepareForUpdate() {
                   await clipboardQueue;

@@ -108,6 +108,7 @@ if (process.isMainFrame) {
 let appFactory:ReturnType<typeof mountAppFactory>|undefined
 let presentationView:ReturnType<typeof mountPresentation>|undefined
 let spreadsheetView:ReturnType<typeof mountSpreadsheet>|undefined
+let flushWorkspaceEditsForUpdate: (() => Promise<void>) | undefined
 let notesComponentDataAccess:{request:(method:string,input:any)=>Promise<any>;owns:(sessionId:string,owner:string)=>boolean}|undefined
 
 const DEVELOPER_MODE_STYLE_ID = 'sherlock-developer-mode-style'
@@ -479,6 +480,7 @@ function initializeUi(): void {
     const presentationId = document.body.dataset.eworkPresentationSession
     if (presentationId) await presentationView?.flush(presentationId)
   }
+  flushWorkspaceEditsForUpdate = flushBeforeCreate
   const sidebarNewNote=createSidebarNewNoteAction(document,flushBeforeCreate)
   const sidebarNewSpreadsheet=createSidebarNewNoteAction(document,flushBeforeCreate,'spreadsheet')
   const sidebarNewPresentation=createSidebarNewNoteAction(document,flushBeforeCreate,'presentation')
@@ -969,7 +971,8 @@ function applyStatus(status: UpdateStatus): void {
 
 ipcRenderer.on('updates:prepare', (_event, requestId: unknown) => {
   if (typeof requestId !== 'string' || requestId.length > 128) return
-  void requestUpdatePagePreparation(document).then(
+  void Promise.resolve().then(() => flushWorkspaceEditsForUpdate?.())
+    .then(() => requestUpdatePagePreparation(document)).then(
     () => ipcRenderer.send('updates:prepared', requestId),
     (error: unknown) => ipcRenderer.send('updates:prepared', requestId, error instanceof Error ? error.message : String(error))
   )
