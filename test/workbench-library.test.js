@@ -114,6 +114,26 @@ it('accepts a complete company library panel without a child prompt',()=>{
  ]})
  expect(plan.panels[0]).toMatchObject({prompt:'财务摘要',artifact:{widget:'disclosure',symbols:[a]}})
 })
+it('accepts linked quote and news library panels without child prompts',()=>{
+ const links=[{sourcePanel:0,targetPanel:1}]
+ const plan=validateWorkbench({requestId:'native-market-news',title:'行业工作台',dataMode:'source',
+  originalRequest:'搭建行业工作台，提供实时行情和行业新闻。',links,panels:[
+   {title:'个股行情',type:'financial-widget',library:{id:'builtin-quote',options:{symbols:[a]}}},
+   {title:'电力行业新闻',type:'financial-widget',library:{id:'builtin-news',options:{query:'电力行业'}}}
+  ]})
+ expect(plan.links).toEqual(links)
+ expect(plan.panels).toMatchObject([
+  {prompt:'个股行情',artifact:{widget:'quote'}},
+  {prompt:'电力行业新闻',artifact:{widget:'news',query:'电力行业'}}
+ ])
+})
+it('keeps the title and topic when a promptless news library panel requires a table',()=>{
+ const panel={title:'近一周新闻明细表格',type:'financial-widget',library:{id:'builtin-news',options:{query:'电力行业'}}}
+ const result=validateWorkbench({requestId:'native-news-records',title:'行业工作台',panels:[panel]})
+ expect(result.panels[0]).toMatchObject({type:'market',prompt:expect.stringContaining('近一周新闻明细表格')})
+ expect(result.panels[0].prompt).toContain('电力行业')
+ expect(result.panels[0].prompt).not.toContain('undefined')
+})
 it('uses the built-in index list for multi-index quotes and preserves refresh configuration',()=>{
  const indices=[{code:'000001',market:'SH',name:'上证指数'},{code:'000300',market:'SH',name:'沪深300'}];
  const input={requestId:'index-quotes',title:'盘中指数研究',panels:[

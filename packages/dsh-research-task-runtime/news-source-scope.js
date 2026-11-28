@@ -11,7 +11,8 @@ const recordWindow=/(?:最近|过去|近)\s*[一二三四五六七八九十两\d
 const tablePresentation=/表格|(?:按|用|制成)表(?:\s|[，。；]|$)|\btable\b/iu
 
 export function retrospectiveNewsRecords(panel, originalRequest='') {
- const local=`${panel.title}\n${panel.prompt.split('\n宿主来源能力校正：',1)[0]}`
+ const prompt = typeof panel.prompt === 'string' ? panel.prompt : ''
+ const local=`${panel.title}\n${prompt.split('\n宿主来源能力校正：',1)[0]}`
  if (!newsTopic.test(local)||newsPresentation.test(local)) return false
  if (tablePresentation.test(local)||recordList.test(local)&&recordWindow.test(local)) return true
  return recordList.test(local)&&originalRequest.split(/[。；;\n]/u).some(clause=>

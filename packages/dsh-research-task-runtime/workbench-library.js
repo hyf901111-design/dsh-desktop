@@ -110,6 +110,7 @@ export function resolveWorkbenchLibraryPanel(panel, originalRequest='', currentD
   options={...options,symbols};
  }
  const requested=componentLibraryBuiltins().find(item=>item.id===library.id).widget
+ const prompt=panel.prompt??panel.title
  const content=(panel.title??'')+' '+(panel.prompt??'')
  if(requested==='futures'){
   const clauses=String(originalRequest).split(/[。；;，,\n]/u)
@@ -163,14 +164,14 @@ export function resolveWorkbenchLibraryPanel(panel, originalRequest='', currentD
  if(['news','announcements'].includes(widget)&&retrospectiveNewsRecords(panel,originalRequest)){
   const scope={query:options.query,symbols:options.symbols}
   const searchScope=scope.query||scope.symbols?.length?`\n沿用原检索主题与标的：${JSON.stringify(scope)}。`:''
-  return {...rest,type:'market',prompt:`market.table；variant: table；${panel.prompt}${searchScope}`}
+  return {...rest,type:'market',prompt:`market.table；variant: table；${prompt}${searchScope}`}
  }
  const unsupportedIndexQuote=widget==='quote'&&indexSymbols.some(index=>index?.market==='INDEX')
  if(spec&&!missingFinancialFields&&!unsupportedIndexQuote)return {...rest,type:'financial-widget',artifact:spec}
  // Keep all authored requirements when the library cannot represent them.
  // A wrong market/unsupported indicator is not permission to substitute a ticker.
  const candle=/K\s*线|蜡烛图|candlestick/iu.test(content)
- return {...rest,type:['news','announcements'].includes(widget)?'news':candle?'chart':'table',prompt:(candle?'chart.candlestick；':'')+panel.prompt+'\n原生组件未覆盖以下展示配置，请依据原需求和真实数据选择呈现方式，保留字段、来源、标的与交互，不套原生字段或替换证券：'+JSON.stringify(options)}
+ return {...rest,type:['news','announcements'].includes(widget)?'news':candle?'chart':'table',prompt:(candle?'chart.candlestick；':'')+prompt+'\n原生组件未覆盖以下展示配置，请依据原需求和真实数据选择呈现方式，保留字段、来源、标的与交互，不套原生字段或替换证券：'+JSON.stringify(options)}
 }
 
 export function validateWorkbenchLinks(value,panels,{ignoreUnsupported=false}={}){
