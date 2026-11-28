@@ -3,7 +3,10 @@ import { type BrowserWindow, ipcMain } from 'electron'
 import { expect, it, vi } from 'vitest'
 import { installWindowResize } from '../src/main/window-resize'
 
-vi.mock('electron', () => ({ ipcMain: new EventEmitter() }))
+vi.mock('electron', () => ({
+  ipcMain: new EventEmitter(),
+  screen: { getCursorScreenPoint: () => ({ x: 1000, y: 400 }) }
+}))
 
 it('passes native integer coordinates while dragging across the screen origin', () => {
   const mainFrame = {}
@@ -23,6 +26,30 @@ it('passes native integer coordinates while dragging across the screen origin', 
     send(null)
     send({ dx: 5, dy: 10 })
     expect(window.setPosition.mock.calls).toEqual([[0, 0, false], [-4, 51, false]])
+  } finally {
+    window.emit('closed')
+  }
+})
+
+it('applies the final resize delta even when the gesture ends before the first pointer poll', () => {
+  const mainFrame = {}
+  const webContents = Object.assign(new EventEmitter(), { mainFrame })
+  const bounds = { x: 20, y: 40, width: 1380, height: 900 }
+  const window = Object.assign(new EventEmitter(), {
+    webContents,
+    getBounds: () => bounds,
+    getMinimumSize: () => [800, 640],
+    isFullScreen: () => false,
+    isFocused: () => true,
+    setBounds: vi.fn()
+  })
+  const send = (gesture: unknown) => ipcMain.emit('desktop-window:resize', { sender: webContents, senderFrame: mainFrame }, gesture)
+  installWindowResize(window as unknown as BrowserWindow)
+  try {
+    send('e')
+    send({ dx: -580, dy: 35 })
+    send(null)
+    expect(window.setBounds).toHaveBeenCalledExactlyOnceWith({ ...bounds, width: 800 }, false)
   } finally {
     window.emit('closed')
   }

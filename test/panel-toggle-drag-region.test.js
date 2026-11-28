@@ -50,6 +50,20 @@ it.each(['spreadsheet', 'research', 'conversation'])('moves the macOS window fro
  } finally {await page.close()}
 })
 
+it('sends the final displacement of a fast macOS edge resize before ending it', async () => {
+ const page=await browser.newPage({viewport:{width:1200,height:720}})
+ try {
+  await page.setContent('<main>Application mount</main>')
+  await page.addScriptTag({content:script})
+  await page.evaluate(()=>{window.operations=[];window.mountWindowResize(document,operation=>window.operations.push(operation))})
+  await page.mouse.move(1195,400)
+  await page.mouse.down()
+  await page.mouse.move(870,400)
+  await page.mouse.up()
+  expect(await page.evaluate(()=>window.operations)).toEqual(['e',{dx:-325,dy:0},null])
+ } finally {await page.close()}
+})
+
 it.each([false,true])('uses a continuous spreadsheet header and canvas backdrop (dark: %s)', async dark => {
  const page=await browser.newPage()
  try {
