@@ -4,7 +4,7 @@ export function currentTurnMode(sessionId, { current, surface, viewFor, isBoardO
   const modes = {
     chat: 'conversation', conversation: 'conversation', research: 'research', notes: 'notes',
     spreadsheet: 'spreadsheet', presentation: 'presentation', trajectory: 'trajectory',
-    'image-factory': 'image', image: 'image', knowledge: 'knowledge', browser: 'browser', 'app-factory': 'conversation',
+    'image-factory': 'image', image: 'image', knowledge: 'knowledge', browser: 'browser', 'app-factory': 'conversation', 'app-welcome': 'conversation',
   }
   const known = value => Object.hasOwn(modes, value) ? modes[value] : undefined
   if (pendingView !== undefined) return known(pendingView)
@@ -84,17 +84,20 @@ function replaceRequired(source, from, to) {
   return source.slice(0, start) + to + source.slice(start + from.length)
 }
 
-const previousInstall = install.replace(", 'app-factory': 'conversation'", '')
+const previousInstall = install.replace(", 'app-welcome': 'conversation'", '')
+const normalizeInstall = source => source
+  .replace(previousInstall, () => install)
+  .replace(previousInstall.replace(", 'app-factory': 'conversation'", ''), () => install)
 
 export function stripTurnModeConversation(source) {
   if (!source.includes(marker)) return source
-  source = source.replace(previousInstall, () => install)
+  source = normalizeInstall(source)
   for (const [from, to] of [...edits].reverse()) source = replaceRequired(source, to, from)
   return source
 }
 
 export function patchTurnModeConversation(source) {
-  if (source.includes(marker)) return source.replace(previousInstall, () => install)
+  if (source.includes(marker)) return normalizeInstall(source)
   for (const [from, to] of edits) source = replaceRequired(source, from, to)
   return source
 }

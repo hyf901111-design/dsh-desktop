@@ -280,18 +280,18 @@ ${welcomeAnchor}`,'right pane welcome component')
  // The conversation is portalled into a resident sidebar. React context follows
  // the portal when switching apps, even while an earlier editor is still mounted.
  change('composerPortal, researchConversationPortal,',
-   'composerPortal, react.createElement(WorkbenchReplyMode.Provider,{value: rightProjectMode},researchConversationPortal),',
+   "composerPortal, react.createElement(WorkbenchReplyMode.Provider,{value:{mode:rightProjectMode,sessionId,workspace:rightProjectMode==='research'?researchWorkspace:undefined}},researchConversationPortal),",
    'scope sidebar reply actions to the visible app')
  change(replyAction,`const WorkbenchReplyMode=react.createContext(null);
  `+addPresentationReplyDestination(replyAction),'insert the assistant reply on the current presentation slide')
  const inputBar='function InputBar({ subagentPanel=false,'
- change(inputBar,inputBar.replace('subagentPanel=false','eworkSpreadsheet=false, eworkPresentation=false, eworkNoteContext, subagentPanel=false'),'spreadsheet context composer input')
+ change(inputBar,inputBar.replace('subagentPanel=false','eworkSpreadsheet=false, eworkPresentation=false, eworkWorkspaceDocument, eworkNoteContext, subagentPanel=false'),'spreadsheet context composer input')
  const barProps='eworkNotes:activeView === "notes",'
  change(barProps,barProps+"\n eworkPresentation:activeView==='presentation'&&!browserAppActive&&!pendingRight&&!subagentPanel, eworkSpreadsheet:activeView==='spreadsheet'&&!browserAppActive&&!pendingRight&&!subagentPanel,", 'spreadsheet context surface')
  const canvasContext='researchCanvasWorkspace: research && sessionId !== void 0 ? researchWorkspace : void 0,'
  change(canvasContext,canvasContext.replace('research &&','research && !browserAppActive && !pendingRight && !subagentPanel &&'),'research context surface')
  const badge='researchCanvasWorkspace !== void 0 && (0, react_jsx_runtime.jsx)(ResearchCanvasContextBadge, { workspace: researchCanvasWorkspace, input, keyboard, t, disabled }, sessionId),'
- change(badge,"eworkNoteContext,\n "+badge+"\n (eworkSpreadsheet||eworkPresentation) && react.createElement(EWorkSpreadsheetContextBadge,{key:sessionId+String(eworkPresentation),sessionId,keyboard,input,disabled,presentation:eworkPresentation}),",'spreadsheet context badge')
+ change(badge,"eworkNoteContext,\n "+badge+"\n (eworkSpreadsheet||eworkPresentation) && react.createElement(EWorkSpreadsheetContextBadge,{key:(eworkWorkspaceDocument??sessionId)+String(eworkPresentation),sessionId:eworkWorkspaceDocument??sessionId,keyboard,input,disabled,presentation:eworkPresentation}),",'spreadsheet context badge')
  for(const [before,after] of [["notes:'新笔记',trajectory:", "notes:'新笔记',spreadsheet:'新表格',presentation:'新演示',trajectory:"],["notes:'New Note',trajectory:", "notes:'New Note',spreadsheet:'New Spreadsheet',presentation:'New Presentation',trajectory:"]]){
   const nativeTitle=source.split('/* browser-app-native:v1 */')[0]
   if(nativeTitle.split(before).length===2)change(before,after,'spreadsheet blank title '+before)

@@ -74,19 +74,30 @@ children: [active?.id === 'notes' && (0, react_jsx_runtime.jsxs)('button', {
   return source.includes('function createResearchWorkspaceSession(') ? patchCanvasSessionActivity(source) : source
 }
 
-const boundAppMode=`/* ework:bound-app-mode:v1 */
+const previousBoundAppMode=`/* ework:bound-app-mode:v1 */
  const visible=()=>{
   const surface=document.body.dataset.workspaceSurface;
   if(surface==='image-factory')return 'image';
   if(['knowledge','browser','notes'].includes(surface))return surface;
   return active.id==='trajectory'?'trajectory':mode;
  };`
+const boundAppMode=previousBoundAppMode.replace('const surface=document.body.dataset.workspaceSurface;',
+  "const surface=document.body.dataset.workspaceSurface;\n  if(surface==='app-factory')return 'conversation';\n  if(surface==='app-welcome')return document.body.dataset.workspaceWelcomeSession===sessionId?'conversation':undefined;")
+const bindVisibleMode=`const current=visible();
+   if(!current){
+    const previous=boundMode;boundMode=undefined;
+    if(previous)await bridge.bind({sessionId,mode:previous,active:false});
+    return;
+   }`
+const canNavigate="value.sessionId===sessionId&&document.body.dataset.workspaceSurface!=='app-welcome'&&visible()!=='knowledge'"
 
 export function patchBoundAppMode(source) {
-  if (source.includes('ework:bound-app-mode:v1')) return source
+  if (source.includes('ework:bound-app-mode:v1')) return source.replace(previousBoundAppMode,boundAppMode)
+    .replace("const current=visible();\n   if(current==='research'",bindVisibleMode+"\n   if(current==='research'")
+    .replace("value.sessionId===sessionId&&visible()!=='knowledge'",canNavigate)
   const old = "const visible=()=>document.body.dataset.workspaceSurface==='knowledge'?'knowledge':mode;"
   if (source.split(old).length!==2) throw Error('无法定位当前应用的客户端能力绑定。')
-  return source.replace(old,boundAppMode)
+  return patchBoundAppMode(source.replace(old,boundAppMode))
 }
 
 export const capabilityHook = `
@@ -99,7 +110,7 @@ export const capabilityHook = `
  let live=true,boundMode;
  const bind=async()=>{
   try{
-   const current=visible();
+   ${bindVisibleMode}
    if(current==='research'&&typeof researchWorkspaces!=='undefined'){
     const workspace=researchWorkspaces.sessions.get(sessionId);
     if(workspace)await window.dshDesktop?.researchCanvasActions?.bind({sessionId,selectedIds:workspace.getSnapshot().selection.selectedNodeIds})
@@ -109,6 +120,6 @@ export const capabilityHook = `
  };
  void bind();const timer=setInterval(bind,30000);
  document.addEventListener('sherlock:workspace-surface-change',bind);
- const off=bridge.subscribe(value=>{if(value.sessionId===sessionId&&visible()!=='knowledge')selectView(value.mode==='conversation'?'chat':value.mode)});
+ const off=bridge.subscribe(value=>{if(${canNavigate})selectView(value.mode==='conversation'?'chat':value.mode)});
  return()=>{live=false;clearInterval(timer);off();document.removeEventListener('sherlock:workspace-surface-change',bind);if(boundMode)void bridge.bind({sessionId,mode:boundMode,active:false}).catch(()=>{})};
 },[sessionId,active?.id,selectView]);`

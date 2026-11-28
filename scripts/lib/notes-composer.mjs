@@ -91,7 +91,12 @@ function EWorkSharedInputBar(props) {
   // Subscribe in both views so hook order and the native InputBar identity stay stable.
   const notesInput=react.useSyncExternalStore(record?.shell.state.subscribe||(()=>()=>{}),record?.shell.state.getSnapshot||(()=>undefined));
   const notesNotice=react.useSyncExternalStore(record?.shell.notices.subscribe||(()=>()=>{}),record?.shell.notices.getSnapshot||(()=>null));
-  if(!eworkNotes||!record)return react_jsx_runtime.jsx(InputBar,props);
+  if(!eworkNotes||!record){
+    const target=props.eworkResidentNoteContext&&props.eworkWorkspaceDocument;
+    return react_jsx_runtime.jsx(InputBar,target ? {...props,
+      eworkNoteContext:react_jsx_runtime.jsx(EWorkNotesReferenceBar,{sessionId:target},target)
+    } : props);
+  }
   const shell=record.shell,nativeSession=props.useSession;
   return react_jsx_runtime.jsx(InputBar,{...props,
     researchCanvasWorkspace:undefined,

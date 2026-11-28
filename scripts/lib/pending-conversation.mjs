@@ -131,8 +131,8 @@ export function EWorkPendingHomeHeader({pending,busy}){
 }
 /** Same native InputBar as ordinary chat, supplied by the pending draft. */
 export function EWorkPendingInputBar(props){
- if(props.rightProjectDraft||!props.subagentPanel&&['browser','image-factory','app-factory'].includes(document.body.dataset.workspaceSurface)){
-  props={...props,eworkNotes:false,eworkSpreadsheet:false,eworkNoteContext:undefined,researchCanvasWorkspace:undefined,researchFileReferences:[],researchArtifactReferences:[]};
+ if(props.rightProjectDraft||!props.subagentPanel&&['browser','knowledge','image-factory','app-factory','app-welcome'].includes(document.body.dataset.workspaceSurface)){
+  props={...props,eworkNotes:false,eworkSpreadsheet:false,eworkPresentation:false,eworkNoteContext:undefined,researchCanvasWorkspace:undefined,researchFileReferences:[],researchArtifactReferences:[]};
  }
  const pending=props.rightProjectDraft?.pending??eworkPendingConversation;
  const input=react.useSyncExternalStore(pending?.shell.state.subscribe||(()=>()=>{}),pending?.shell.state.getSnapshot||(()=>undefined));

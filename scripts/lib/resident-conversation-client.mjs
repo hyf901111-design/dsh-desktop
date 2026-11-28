@@ -48,6 +48,7 @@ function ResidentConversation({sessionId,mode,owner,composerHost,seatResizeRef,r
   const workspace = mode === 'research' && owner ? researchWorkspaces.for(owner) : undefined
   const bar = slot('conversation.composer.bar',{
     variant:'composer',eworkSpreadsheet:mode === 'spreadsheet',eworkPresentation:mode === 'presentation',
+    eworkWorkspaceDocument:owner,eworkResidentNoteContext:mode==='notes',
     eworkImageFactory:mode === 'image-factory',researchCanvasWorkspace:workspace,
     researchFileReferences,researchArtifactReferences,
     overlay:slot('conversation.input.overlay',zone),leftItems:slot('conversation.input.left',zone),
@@ -139,7 +140,9 @@ export function patchResidentConversationClient(input) {
   change('}, pendingView)\n  globalThis[', '}, pendingView ?? eworkResidentChats?.modeFor(id))\n  globalThis[')
   const capability='if(live&&current===visible()){boundMode=current;await bridge.bind({sessionId,mode:current,active:true})}'
   change(capability,`if(live&&current===visible()){
-   const rightId=eworkResidentChats?.active(current==='image'?'image-factory':current);
+   const surface=document.body.dataset.workspaceSurface;
+   const rightMode=current==='image'?'image-factory':current==='conversation'?(surface==='app-factory'?'app-factory':'chat'):current;
+   const rightId=eworkResidentChats?.active(rightMode);
    boundMode=current;await bridge.bind({sessionId,mode:current,active:true,...rightId&&rightId!==sessionId?{conversationId:rightId}:{}});
   }`)
   after("document.addEventListener('sherlock:workspace-surface-change',bind);","document.addEventListener('sherlock:resident-chat-change',bind);")

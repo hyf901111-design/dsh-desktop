@@ -44,7 +44,7 @@ describe('workspace mode at admission', () => {
       state.visible = mode
       expect(resolve('a')).toBe(mode)
     }
-    for (const [entry, mode] of [['image-factory','image'],['knowledge','knowledge'],['browser','browser']]) {
+    for (const [entry, mode] of [['image-factory','image'],['knowledge','knowledge'],['browser','browser'],['app-welcome','conversation']]) {
       state.surface = entry
       expect(resolve('a')).toBe(mode)
       expect(resolve('b')).toBe('spreadsheet')
@@ -138,7 +138,7 @@ describe('workspace mode at admission', () => {
   it('reapplies and removes the exact production renderer and transport patches', () => {
     expect(patchTurnModeConversation(ui)===ui).toBe(true)
     // The resident composer is applied last and owns a few of the same send hooks.
-    const inner = stripResidentConversationClient(ui)
+    const inner = patchTurnModeConversation(stripResidentConversationClient(ui))
     expect(patchTurnModeConversation(stripTurnModeConversation(inner))===inner).toBe(true)
     expect(patchTurnModeTransport(host,'host')===host).toBe(true)
     expect(patchTurnModeTransport(runtime,'runtime')===runtime).toBe(true)

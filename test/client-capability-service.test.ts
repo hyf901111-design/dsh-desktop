@@ -186,3 +186,47 @@ it('routes a resident conversation to the visible spreadsheet without granting t
  await expect(h.service.request({...query,sessionId:chat})).resolves.toEqual({})
  h.service.dispose()
 })
+
+it('keeps one right chat while handing off real read and write requests to each visible document',async()=>{
+ const h=harness(),chat='session-00000000-0000-4000-8000-000000000002'
+ h.o.canRead=(id:string)=>id==='s'||id===chat
+ const result=vi.fn(async()=>({status:'succeeded',data:{saved:true}}))
+ const notes=vi.fn(async (input:any)=>({
+  context:{owner:'alice',sessionId:input.sessionId,documentId:'note-doc',mode:'notes',editable:true,selectedBlockIds:[]},
+  current:input.current,dispose:vi.fn(),handlers:{readNoteBlocks:result,applyNoteBlocks:result}
+ }))
+ const presentation=vi.fn(()=>({inspectPresentation:result,applyPresentation:result}))
+ const spreadsheet=vi.fn(async()=>({handlers:{inspectSpreadsheet:result,applySpreadsheet:result}}))
+ h.o.notes=()=>({identity:()=> 'note-doc',acquire:notes})
+ h.o.presentation={handlers:presentation}
+ h.o.spreadsheet={identity:()=> 'sheet-doc',acquire:spreadsheet}
+ const options={sessionId:chat,turnId:'same-turn'}
+ const catalog=()=>h.service.request({...options,method:'catalog'})
+ const execute=(capability:string,args={})=>h.service.request({...options,method:'execute',call:{requestId:capability,capability,arguments:args}})
+ const bind=(mode:string)=>h.service.bind({sessionId:'s',conversationId:chat,mode,active:true})
+ try {
+  bind('research')
+  expect((await catalog()).mode).toBe('research')
+  expect((await execute('canvas.inspect')).status).toBe('succeeded')
+  expect(h.o.canvas.mock.calls[0][0]).toBe('s')
+  bind('conversation')
+  await expect(execute('canvas.apply',{revision:'r1',operations:[{op:'arrange'}]})).rejects.toThrow('目录')
+  const welcome=await catalog()
+  expect(welcome.capabilities.some((tool:any)=>tool.available&&/^(canvas|notes|presentation|spreadsheet)\./.test(tool.id))).toBe(false)
+  for(const [mode,read,write,readArgs,writeArgs] of [
+   ['notes','notes.blocks.read','notes.blocks.apply',{scope:'note'},{revision:'n1',operations:[{op:'update',blockId:'b1',block:{content:'Synthetic'}}]}],
+   ['presentation','presentation.inspect','presentation.apply',{}, {revision:1,operations:[{op:'addSlide',title:'Test',text:'Synthetic'}]}],
+   ['spreadsheet','spreadsheet.inspect','spreadsheet.apply',{}, {revision:1,operations:[{op:'write',sheetId:'sheet-1',range:'A1',cells:[[1]]}]}],
+  ] as const){
+   bind(mode)
+   const current=await catalog()
+   expect(current.mode).toBe(mode)
+   expect(current.capabilities.filter((tool:any)=>tool.available&&/^(canvas|notes|presentation|spreadsheet)\./.test(tool.id)).every((tool:any)=>tool.id.startsWith(mode+'.'))).toBe(true)
+   expect((await execute(read,readArgs)).status).toBe('succeeded')
+   expect(await execute(write,writeArgs)).toMatchObject({status:'succeeded',data:{saved:true}})
+  }
+  expect(notes.mock.calls[0][0].sessionId).toBe('s')
+  expect(presentation).toHaveBeenCalledWith({owner:'alice',sessionId:'s'},expect.any(Function),expect.any(String),undefined)
+  expect(spreadsheet).toHaveBeenCalledWith(expect.objectContaining({key:{owner:'alice',sessionId:'s'}}))
+ } finally { h.service.dispose() }
+})
