@@ -976,6 +976,8 @@ export function WorkbenchArrangeTool({rootRef,workspace,nodes,sessionId,disabled
   const [manualMode,setMode]=react.useState('standard'),[open,setOpen]=react.useState(false),mode=responsive?'auto':manualMode
   const groupRef=react.useRef(null),toggleRef=react.useRef(null),menuRef=react.useRef(null)
   const options=[['auto','自动整理'],['standard','标准整理'],['three','三排整理'],['two','双排整理'],['one','单排整理']],label=options.find(o=>o[0]===mode)[1]
+  const descriptions={auto:'随画布宽度换行，保持阅读顺序',standard:'保留同行和左右顺序，对齐并收紧间距'}
+  const tooltip=descriptions[mode]?`${workbenchText(label)} · ${workbenchText(descriptions[mode])}`:workbenchText(label)
   react.useEffect(()=>{setMode('standard');setOpen(false)},[sessionId,workspace])
   react.useEffect(()=>{if(disabled)setOpen(false)},[disabled])
   react.useLayoutEffect(()=>{
@@ -1022,9 +1024,12 @@ export function WorkbenchArrangeTool({rootRef,workspace,nodes,sessionId,disabled
     if(next!==null){e.preventDefault();e.stopPropagation();buttons[next].focus({preventScroll:true})}
   }
   return react_jsx_runtime.jsxs('div',{ref:groupRef,className:'ew-arrange-tool','data-arrange-mode':mode,children:[
-    react_jsx_runtime.jsx('button',{type:'button','data-research-global-arrange':'','aria-label':workbenchText('一键整理画布'),'data-tool-tooltip':workbenchText(label),disabled,onClick:()=>run(mode),children:react_jsx_runtime.jsx(WorkbenchArrangeIcon,{mode})}),
+    react_jsx_runtime.jsx('button',{type:'button','data-research-global-arrange':'','aria-label':workbenchText('一键整理画布'),'aria-description':tooltip,'data-tool-tooltip':tooltip,disabled,onClick:()=>run(mode),children:react_jsx_runtime.jsx(WorkbenchArrangeIcon,{mode})}),
     react_jsx_runtime.jsx('button',{ref:toggleRef,type:'button','data-workbench-arrange-toggle':'','aria-label':workbenchText('展开整理选项'),'aria-haspopup':'menu','aria-expanded':open,disabled,onClick:()=>setOpen(!open),onKeyDown:e=>{if(!disabled&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();e.stopPropagation();setOpen(true)}},children:react_jsx_runtime.jsx('svg',{'aria-hidden':true,width:10,height:10,viewBox:'0 0 10 10',fill:'none',stroke:'currentColor',strokeWidth:.9,strokeLinecap:'round',strokeLinejoin:'round',children:react_jsx_runtime.jsx('path',{d:'m3.25 4.125 1.75 1.75 1.75-1.75'})})}),
-    !open?null:react_dom.createPortal(react_jsx_runtime.jsx('div',{ref:menuRef,role:'menu','aria-label':workbenchText('整理组件'),className:'ew-grid-menu ew-arrange-menu','data-workbench-arrange-menu':'','data-ework-toolbar-owner':sessionId,onKeyDown:keyDown,children:options.map(([value,title])=>react_jsx_runtime.jsxs('button',{type:'button',role:'menuitemradio','aria-checked':mode===value,'data-arrange-mode':value,onClick:()=>run(value),children:[react_jsx_runtime.jsx(WorkbenchArrangeIcon,{mode:value}),react_jsx_runtime.jsx('span',{className:'ew-arrange-label',children:workbenchText(title)}),react_jsx_runtime.jsx('svg',{'aria-hidden':true,className:'ew-arrange-check',width:16,height:16,viewBox:'0 0 16 16',fill:'none',stroke:'currentColor',strokeWidth:1.5,children:react_jsx_runtime.jsx('path',{d:'m3 8 3 3 7-7'})})]},value))}),rootRef.current.ownerDocument.body)
+    !open?null:react_dom.createPortal(react_jsx_runtime.jsx('div',{ref:menuRef,role:'menu','aria-label':workbenchText('整理组件'),className:'ew-grid-menu ew-arrange-menu','data-workbench-arrange-menu':'','data-ework-toolbar-owner':sessionId,onKeyDown:keyDown,children:options.map(([value,title])=>{
+      const description=descriptions[value]?workbenchText(descriptions[value]):undefined
+      return react_jsx_runtime.jsxs('button',{type:'button',role:'menuitemradio','aria-label':workbenchText(title),'aria-description':description,'aria-checked':mode===value,'data-arrange-mode':value,onClick:()=>run(value),children:[react_jsx_runtime.jsx(WorkbenchArrangeIcon,{mode:value}),react_jsx_runtime.jsx('span',{className:'ew-arrange-label','data-arrange-description':description,children:workbenchText(title)}),react_jsx_runtime.jsx('svg',{'aria-hidden':true,className:'ew-arrange-check',width:16,height:16,viewBox:'0 0 16 16',fill:'none',stroke:'currentColor',strokeWidth:1.5,children:react_jsx_runtime.jsx('path',{d:'m3 8 3 3 7-7'})})]},value)
+    })}),rootRef.current.ownerDocument.body)
   ]})
 }
 export function useWorkbenchGrid({rootRef,workspace,sessionId,snapshot,toolRef,selectTool,readOnly}) {

@@ -19,6 +19,12 @@ it.each(['standard','auto','three','two','one'])('%s 整理后组件异步测高
  snap=state.reconcile(snap)
  const check=()=>{
   const shown=state.visible(),bottom=Math.max(...shown.map(c=>c.y+c.h))
+  if(mode==='auto'){
+   expect(shown.every(c=>shown.every(peer=>!grid.overlap(c,peer)))).toBe(true)
+   for(const y of new Set(shown.map(c=>c.y)))
+    expect(shown.filter(c=>c.y===y).reduce((sum,c)=>sum+c.w,0)).toBe(grid.columns)
+   return
+  }
   for(let y=0;y<bottom;y++){
    const row=shown.filter(c=>c.y<=y&&c.y+c.h>y).sort((a,b)=>a.x-b.x)
    let edge=0
@@ -38,19 +44,19 @@ it.each(['standard','auto','three','two','one'])('%s 整理后组件异步测高
  expect(state.get()).toEqual(saved)
 })
 
-it('fits later cards below short neighbours without waiting for the tallest chart',()=>{
+it('keeps the next reading row below the preceding row and preserves natural height',()=>{
  const grid=createResearchGrid(),m=grid.metrics(1200)
  const nodes=[240,720,330,250,270].map((height,i)=>({id:'card'+i,preferred:{height}}))
  const cells=nodes.map((node,i)=>item(node.id,0,i*20))
  const arranged=grid.arrange(nodes,cells,1200,0,'auto'),[short,tall,medium,firstFill,secondFill]=arranged
  expect(short.y).toBe(0);expect(tall.y).toBe(0);expect(medium.y).toBe(0)
- expect(firstFill.y).toBe(short.y+short.h)
- expect(secondFill.y).toBe(medium.y+medium.h)
+ expect(firstFill.y).toBe(tall.y+tall.h)
+ expect(secondFill.y).toBe(firstFill.y)
  expect(arranged.every((cell,i)=>arranged.every((peer,j)=>i===j||!grid.overlap(cell,peer)))).toBe(true)
  expect(short.h*m.step-m.gap).toBeLessThan(240+m.step)
  expect(grid.arrange(nodes,arranged,1200,0,'auto')).toEqual(arranged)
 })
-it('closes holes before a full-width card even after a table refits',()=>{
+it('keeps a full-width card below the row without stretching short cards after measurements',()=>{
  const grid=createResearchGrid(),width=1200,state=createWorkbenchGridState(null,'full-width-boundary')
  const html='<body data-sherlock-market="table"></body>'
  const nodes=[['short',230],['middle',330],['tall',440],['gantt',340]].map(([id,height])=>({
@@ -64,9 +70,11 @@ it('closes holes before a full-width card even after a table refits',()=>{
  expect(state.contentHeight('short',{html,width:snap.artifacts[0].width,height:170,layoutFit:true})).toBe(true)
  state.reconcile(snap)
  const [short,middle,tall,gantt]=state.visible()
- expect([short,middle,tall].map(c=>c.y+c.h)).toEqual([gantt.y,gantt.y,gantt.y])
+ expect([short.y,middle.y,tall.y]).toEqual([0,0,0])
+ expect([short,middle,tall].every(c=>c.y+c.h<=gantt.y)).toBe(true)
+ expect(gantt.y).toBe(tall.h)
  expect(gantt.w).toBe(40)
- expect(state.get()[0].h).toBeLessThan(short.h)
+ expect(state.get()[0].h).toBeGreaterThan(short.h)
  expect(state.visible().some(a=>state.visible().some(b=>grid.overlap(a,b)))).toBe(false)
 })
 it('真实表格分页测量可增高与缩短，末页收紧且不覆盖用户手动高度或共享文档',()=>{

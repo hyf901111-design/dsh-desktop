@@ -238,7 +238,8 @@ body :is(.ew-arrange-menu,.ew-financial-library){display:flex;flex-direction:col
 body :is(.ew-arrange-menu,.ew-financial-library)>button:is([data-arrange-mode],[data-workbench-style-option],[data-financial-place]){gap:8px;min-height:34px;padding:8px;border-radius:6px;white-space:nowrap;background:transparent!important;color:inherit!important}
 body :is(.ew-arrange-menu,.ew-financial-library)>button:is([data-arrange-mode],[data-workbench-style-option],[data-financial-place]):is(:hover,:focus-visible,[aria-checked=true]){background:var(--odyssey-menu-row,rgba(0,0,0,.055))!important;color:inherit!important;outline:0}
 body[data-ds-dark-theme] :is(.ew-arrange-menu,.ew-financial-library)>button:is([data-arrange-mode],[data-workbench-style-option],[data-financial-place]):is(:hover,:focus-visible,[aria-checked=true]){background:var(--odyssey-menu-row,rgba(255,255,255,.075))!important}
-body .ew-arrange-menu .ew-arrange-label{flex:1;min-width:0}
+body .ew-arrange-menu .ew-arrange-label{display:grid;flex:1;min-width:0;gap:2px;text-align:start}
+body .ew-arrange-menu .ew-arrange-label[data-arrange-description]::after{content:attr(data-arrange-description);font:400 11px/15px var(--odyssey-font-ui,system-ui);opacity:.72}
 body .ew-arrange-menu .ew-arrange-check{display:block;flex:0 0 16px;width:16px;height:16px;margin-left:12px;opacity:0}
 body .ew-arrange-menu [aria-checked=true] .ew-arrange-check{opacity:1}
 

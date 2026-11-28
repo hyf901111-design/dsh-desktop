@@ -46,3 +46,31 @@ it('标准整理保留当前同行宽表，980px模板推荐不强拆行；确�
  noOverlap(grid,narrow)
  for(const mode of ['one','two','three']){const chosen=grid.arrange(nodes,before,1000,700,mode);expect(chosen.every(c=>c.arrangeColumns===({one:1,two:2,three:3}[mode]))).toBe(true)}
 })
+
+it('标准整理对齐轻微错位的并排卡，保留下一排与稳定的宽比',()=>{
+ const grid=createResearchGrid(),nodes=[node('left',340),node('right',680),node('next',290)]
+ const before=[{id:'left',x:0,y:0,w:24,h:18},{id:'right',x:24,y:1,w:16,h:28},{id:'next',x:0,y:20,w:20,h:13}]
+ const after=grid.arrange(nodes,before,1200,700,'standard')
+ expect(at(after,'left')).toMatchObject({x:0,y:0,w:24,h:at(after,'right').h})
+ expect(at(after,'right')).toMatchObject({x:24,y:0,w:16})
+ expect(at(after,'next')).toMatchObject({x:0,y:at(after,'left').h,w:40})
+ expect(grid.arrange(nodes,after,1200,700,'standard')).toEqual(after)
+})
+
+it('自动整理保留主视图通栏和同行的自然高度，宽窄往返保持阅读顺序',()=>{
+ const grid=createResearchGrid(),nodes=[node('brief',220),node('details',580),node('support',250),
+  {...node('main',430),workbenchSpan:true,workbenchLayoutVersion:1},node('action',280)]
+ const before=[{id:'brief',x:0,y:0,w:20,h:12},{id:'details',x:20,y:0,w:20,h:24},
+  {id:'support',x:0,y:21,w:20,h:13},{id:'main',x:0,y:35,w:40,h:18},{id:'action',x:0,y:54,w:20,h:12}]
+ const wide=grid.arrange(nodes,before,1000,700,'auto')
+ expect(at(wide,'brief').h).toBeLessThan(at(wide,'details').h)
+ expect(at(wide,'details')).toMatchObject({x:20,y:0,w:20})
+ expect(at(wide,'support')).toMatchObject({x:0,y:at(wide,'details').h,w:40})
+ expect(at(wide,'main')).toMatchObject({x:0,y:at(wide,'support').y+at(wide,'support').h,w:40})
+ expect(at(wide,'action')).toMatchObject({x:0,w:40})
+ const narrow=grid.arrange(nodes,wide,500,700,'auto')
+ expect(narrow.every(c=>c.x===0&&c.w===40)).toBe(true)
+ expect([...narrow].sort((a,b)=>a.y-b.y).map(c=>c.id)).toEqual(['brief','details','support','main','action'])
+ expect(grid.arrange(nodes,narrow,1000,700,'auto')).toEqual(wide)
+ noOverlap(grid,wide)
+})

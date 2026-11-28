@@ -54,11 +54,12 @@ export function createResearchGrid() {
     for(const c of items){if(!bands.has(c.arrangeBand))bands.set(c.arrangeBand,[]);bands.get(c.arrangeBand).push(c)}
     for(const [,band] of [...bands].sort(([a],[b])=>a-b)){
       if(band[0].arrangeRow){
+        const responsive=band[0].responsiveOrder!==undefined;
         for(const row of splitRow(band.sort((a,b)=>a.x-b.x),minWidth)){
           const widths=fitWidths(row,row.map(minWidth));let x=0
-          const cards=row.map((c,i)=>{const placed={...c,x,y:top,w:widths[i]};x+=placed.w;return placed})
-          const h=Math.max(...cards.map(height))
-          for(const card of cards)result.set(card.id,{...card,h})
+          const cards=row.map((c,i)=>{const placed={...c,x,y:top,w:widths[i],h:height(c)};x+=placed.w;return placed})
+          const h=Math.max(...cards.map(c=>c.h))
+          for(const card of cards)result.set(card.id,responsive?card:{...card,h})
           top+=h
         }
         continue
@@ -318,10 +319,13 @@ export function createResearchGrid() {
       if(!node?.containerSpec&&['generated-container','planning-card'].includes(node?.kind))return minimum({...node,workbenchSpan:false},m,true)
       return minimum(node,m)
     }
-    const rows=[]
+    const rows=[],tolerance=Math.max(1,Math.floor(20/m.rowStep))
     for(const cell of ordered){
       let row=rows.at(-1)
-      if(!row||row.top!==cell.y){row={top:cell.y,cells:[]};rows.push(row)}
+      const nearby=row&&cell.y-row.top<=tolerance&&
+        row.cells.every(peer=>peer.x+peer.w<=cell.x||cell.x+cell.w<=peer.x)&&
+        row.cells.some(peer=>Math.min(Math.abs(peer.x+peer.w-cell.x),Math.abs(cell.x+cell.w-peer.x))<=1)
+      if(!row||row.top!==cell.y&&!nearby){row={top:cell.y,cells:[]};rows.push(row)}
       row.cells.push(cell)
     }
     const result=new Map();let top=0,band=0
@@ -334,7 +338,7 @@ export function createResearchGrid() {
       top+=height;band++
     }
     // Only a reading minimum can split an existing row.
-    for(const row of rows)for(const part of splitRow(row.cells,c=>rowMinimum(byId.get(c.id)).w))placeRow(part)
+    for(const row of rows)for(const part of splitRow(row.cells.sort((a,b)=>a.x-b.x),c=>rowMinimum(byId.get(c.id)).w))placeRow(part)
     return items.map(c=>result.get(c.id)||bounded(c))
   }
   // Only the explicitly authored native Board example owns these row groups.
@@ -369,34 +373,26 @@ export function createResearchGrid() {
     const rank=cell=>Number.isSafeInteger(cell.responsiveOrder)?cell.responsiveOrder:Infinity
     const ordered=items.map(bounded).filter(c=>byId.has(c.id)).sort((a,b)=>rank(a)-rank(b)||order(a,b))
     const lanes=clamp(Math.floor(columns/m.minDraftColumns),1,Math.min(3,Math.max(1,ordered.length)))
-    const edges=Array.from({length:lanes+1},(_,i)=>Math.round(i*columns/lanes)),placed=[]
-    const laneWidth=Math.min(...edges.slice(1).map((edge,i)=>edge-edges[i]))
-    let top=0,band=0,tails=Array(lanes).fill(0)
+    const result=new Map()
+    let top=0,band=0,row=[],used=0
+    const flush=()=>{
+      if(!row.length)return
+      const spans=fitWidths(row.map(()=>({w:1})),row.map(c=>c.minimum))
+      let x=0
+      for(const [i,{minimum,...cell}] of row.entries()){
+        result.set(cell.id,{...cell,x,y:top,w:spans[i],arrangeBand:band,arrangeRow:true})
+        x+=spans[i]
+      }
+      top+=Math.max(...row.map(c=>c.h));band++
+      row=[];used=0
+    }
     for(const [index,{arrangeColumns,arrangeRow,...cell}] of ordered.entries()){
       const node=byId.get(cell.id),preferred=node.preferred||node,min=minimum(node,m,true)
       const h=clamp(Math.max(min.h,Math.ceil(((preferred.height||260)+m.gap)/m.rowStep)),3,300)
-      if(min.w>laneWidth){
-        const bottom=Math.max(...tails)
-        if(bottom>top){top=bottom;band++}
-        // A component that needs more than one column starts a full-width
-        // section; a partial span could cut across several different tails.
-        placed.push({...cell,x:0,y:top,w:columns,h,responsiveOrder:index,arrangeBand:band++})
-        top+=h;tails=Array(lanes).fill(top)
-      }else{
-        const lane=tails.indexOf(Math.min(...tails))
-        placed.push({...cell,x:edges[lane],y:tails[lane],w:edges[lane+1]-edges[lane],h,responsiveOrder:index,arrangeBand:band})
-        tails[lane]+=h
-      }
+      if(row.length===lanes||used+min.w>columns)flush()
+      row.push({...cell,h,minimum:min.w,responsiveOrder:index});used+=min.w
     }
-    // Refit uses these widths, so fill any unused columns in the plan too.
-    const spans=new Map()
-    for(const c of placed){if(!spans.has(c.arrangeBand))spans.set(c.arrangeBand,new Map());spans.get(c.arrangeBand).set(c.x,c.w)}
-    for(const lanes of spans.values()){
-      const active=[...lanes].sort(([a],[b])=>a-b),widths=fitWidths(active.map(([,w])=>({w})),active.map(()=>0))
-      let x=0;for(const [i,[from]] of active.entries()){lanes.set(from,{x,w:widths[i]});x+=widths[i]}
-    }
-    for(const c of placed)Object.assign(c,spans.get(c.arrangeBand).get(c.x))
-    const result=new Map(placed.map(cell=>[cell.id,cell]))
+    flush()
     return items.map(c=>result.get(c.id)||bounded(c))
   }
   function arrange(nodes,items,width,visibleHeight=0,mode='standard',options={}) {
