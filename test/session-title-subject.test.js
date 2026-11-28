@@ -150,21 +150,24 @@ it('uses a provisional board title and refreshes it for added components, genera
  expect(service.get(session).title).toBe('我的指数看板')
 })
 
-it('retains the board name declared in the first research request as cards arrive',async()=>{
+it.each([
+ ['请搭建「日常行情监控」工作台，先看五个指数。','日常行情监控'],
+ ['请完整重跑电力行业研究工作台，标题「电力行业研究看板 · 11 卡复测」。整理规模和竞争格局。','电力行业研究看板 · 11 卡复测']
+])('retains the board name declared in %s as cards arrive',async(request,title)=>{
  const {SessionTitleService}=await core()
  let publishing=false
  const session={id:'named-board',header:{},events:[],append(type,data){if(publishing)throw Error('session append cannot reenter');const event={type,data,seq:this.events.length+1,time:0};this.events.push(event);return event}}
  const service=Object.create(SessionTitleService.prototype)
  Object.assign(service,{config:{fallbackMaxWords:10,fallbackMaxBytes:100,maxTitleBytes:256},ctx:{sessions:{get:()=>session}},work:new Map(),serviceActive:()=>true,inFlight:new Set()})
  service.updateResearchTitle(session,{locale:'zh',components:[]})
- const first=session.append('user/message',{source:{kind:'user'},content:[{type:'text',text:'请搭建「日常行情监控」工作台，先看五个指数。'}]})
+ const first=session.append('user/message',{source:{kind:'user'},content:[{type:'text',text:request}]})
  publishing=true
  service.onUserMessage(session,first)
  publishing=false
  await service.drain(service.inFlight)
- expect(service.get(session)).toMatchObject({title:'日常行情监控',source:{kind:'user'}})
+ expect(service.get(session)).toMatchObject({title,source:{kind:'user'}})
  service.updateResearchTitle(session,{locale:'zh',components:['五个指数','个股新闻','公司公告']})
- expect(service.get(session)).toMatchObject({title:'日常行情监控',source:{kind:'user'}})
+ expect(service.get(session)).toMatchObject({title,source:{kind:'user'}})
  service.rename(session,'我的行情总览')
  service.updateResearchTitle(session,{locale:'zh',components:['新闻']})
  expect(service.get(session).title).toBe('我的行情总览')

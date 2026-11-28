@@ -130,7 +130,10 @@ export function patchResearchSessionTitle(source) {
   if (this.get(session)?.source.kind === 'user') return;
   const components = board.data.components;
   const messages = collectSessionTitleMessages(session.events, throughSeq);
-  const named = /^(?:请\s*)?(?:(?:帮我|给我|为我)\s*)?(?:搭建|创建|生成|制作|做|(?:please\s+)?(?:build|create|generate))\s*(?:(?:一个|一套|一份|an?|the)\s+|一个|一套|一份)?[「“"]([^」”"\r\n]{1,120})[」”"]\s*(?:研究)?(?:工作台|看板|dashboard|workbench)/iu.exec(messages[0]?.text.trim() ?? '')?.[1].trim();
+  const firstRequest = messages[0]?.text.trim() ?? '';
+  const inlineName = /^(?:请\s*)?(?:(?:帮我|给我|为我)\s*)?(?:搭建|创建|生成|制作|做|(?:please\s+)?(?:build|create|generate))\s*(?:(?:一个|一套|一份|an?|the)\s+|一个|一套|一份)?[「“"]([^」”"\r\n]{1,120})[」”"]\s*(?:研究)?(?:工作台|看板|dashboard|workbench)/iu.exec(firstRequest)?.[1];
+  const declaredName = /^(?:请\s*)?(?:(?:帮我|给我|为我)\s*)?(?:完整\s*)?(?:重跑|重做|(?:重新\s*)?(?:搭建|创建|生成|制作|做))[^，,。！？；;\r\n「“"]{0,120}(?:工作台|看板)\s*[,，:：]\s*(?:标题(?:为|是)?|命名为)\s*[「“"]([^」”"\r\n]{1,120})[」”"]/u.exec(firstRequest)?.[1];
+  const named = (inlineName ?? declaredName)?.trim();
   if (named) {
    const state = this.stateFor(session);
    const revision = this.supersede(state, 'explicit research board name');
