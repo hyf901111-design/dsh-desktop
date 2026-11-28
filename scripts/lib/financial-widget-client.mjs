@@ -68,12 +68,14 @@ export function FinancialLibrary({rootRef,workspace,sessionId}){
  const trigger=react.useRef(null),menu=react.useRef(null),submenu=react.useRef(null),customMenu=react.useRef(null)
  const focusChild=react.useRef(false)
  const builtins=componentLibraryBuiltins()
+ const categories=[...componentLibraryCategories,{id:'custom',name:'自定义',icon:'custom',widgets:[]}]
+ const focusSubmenu=()=>(submenu.current?.querySelector('[role=menuitem]:not(:disabled)')??submenu.current)?.focus({preventScroll:true})
  const categoryButton=id=>menu.current?.querySelector('[data-financial-category="'+id+'"]')
  const enterCategory=(id,keyboard=false)=>{
   focusChild.current=keyboard
   if(id!==category)setSubmenuPosition(null)
   setCategory(id)
-  if(id===category&&keyboard)submenu.current?.querySelector('[role=menuitem]:not(:disabled)')?.focus()
+  if(id===category&&keyboard)focusSubmenu()
  }
  const leaveCategory=()=>{
   categoryButton(category)?.focus({preventScroll:true})
@@ -104,7 +106,7 @@ export function FinancialLibrary({rootRef,workspace,sessionId}){
   for(const element of [rootRef.current,trigger.current,menu.current])if(element)observer.observe(element)
   window.addEventListener('resize',place)
   return()=>{observer.disconnect();window.removeEventListener('resize',place)}
- },[open,items.length,error])
+ },[open])
  react.useLayoutEffect(()=>{
   if(!open||!category)return
   const place=()=>{
@@ -126,11 +128,11 @@ export function FinancialLibrary({rootRef,workspace,sessionId}){
   window.addEventListener('resize',place)
   const parent=menu.current
   return()=>{observer.disconnect();parent?.removeEventListener('scroll',place);window.removeEventListener('resize',place)}
- },[open,category,position])
+ },[open,category,position,items?.length,error])
  react.useLayoutEffect(()=>{
   if(!submenuPosition||!focusChild.current)return
   focusChild.current=false
-  submenu.current?.querySelector('[role=menuitem]:not(:disabled)')?.focus({preventScroll:true})
+  focusSubmenu()
  },[submenuPosition])
  react.useEffect(()=>{
   if(!open)return
@@ -138,7 +140,7 @@ export function FinancialLibrary({rootRef,workspace,sessionId}){
    if(!menu.current?.contains(e.target)&&!submenu.current?.contains(e.target)&&!customMenu.current?.contains(e.target)&&!trigger.current?.contains(e.target))close()
   }
   const key=e=>{
-   if(e.key!=='Escape'||customMenu.current||menu.current?.querySelector('[data-custom-rename-input]'))return
+   if(e.key!=='Escape'||customMenu.current||submenu.current?.querySelector('[data-custom-rename-input]'))return
    e.preventDefault();e.stopPropagation()
    if(category)leaveCategory()
    else{close();trigger.current?.focus({preventScroll:true})}
@@ -156,6 +158,7 @@ export function FinancialLibrary({rootRef,workspace,sessionId}){
  const moveFocus=(event,element)=>{
   if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key))return
   const options=[...element.querySelectorAll('[role=menuitem]:not(:disabled)')].filter(item=>item.closest('[role=menu]')===element)
+  if(!options.length)return
   const i=options.indexOf(document.activeElement)
   const next=event.key==='Home'?0:event.key==='End'?options.length-1:event.key==='ArrowDown'?(i+1)%options.length:(i<0?options.length-1:(i+options.length-1)%options.length)
   event.preventDefault()
@@ -178,11 +181,11 @@ export function FinancialLibrary({rootRef,workspace,sessionId}){
    })();
   }catch(e){window.dispatchEvent(new CustomEvent('ework-component-library-place-failed',{detail:{sessionId,message:customLibraryError(e)}}))}finally{setBusy(false)}
  }
- const activeCategory=componentLibraryCategories.find(item=>item.id===category)
+ const activeCategory=categories.find(item=>item.id===category)
  return jsxs(react.Fragment,{children:[
   jsx('button',{type:'button',ref:trigger,'data-financial-library':'','data-library-saved':notice?.kind==='saved'?notice.sequence:undefined,
    'data-tool-tooltip':'组件库','aria-label':'组件库','aria-expanded':open,'aria-pressed':open,'aria-haspopup':'menu',disabled:readOnly,
-   onPointerDown:e=>e.stopPropagation(),onClick:()=>{if(open)close();else{setPosition(null);setOpen(true)}},children:jsx(FinancialLibraryIcon,{},notice?.sequence||0)}),
+   onPointerDown:e=>e.stopPropagation(),onClick:()=>{if(open)close();else{setPosition(null);setError('');setItems(window.dshDesktop?.componentLibrary?.request?null:[]);setOpen(true)}},children:jsx(FinancialLibraryIcon,{},notice?.sequence||0)}),
   notice&&jsx(WorkbenchToolbar,{rootRef,sessionId,availableWidth:workspace.getSnapshot().canvasSize.availableWidth,bottomOffset:86,role:notice.kind==='error'?'alert':'status','aria-live':'polite','data-workbench-notice':'','data-library-save-notice':'','data-financial-theme':rootRef.current?.dataset.workbenchStyle,children:[notice.kind==='saved'&&jsx(FinancialLibraryIcon,{name:'check'},'check'),jsx('span',{children:workbenchText(notice.message)},notice.sequence)]}),
   open&&react_dom.createPortal(jsxs('div',{
    ref:menu,role:'menu',tabIndex:-1,'aria-label':'组件库',className:'ew-grid-menu ew-financial-library','data-workspace-background-portal':'',
@@ -200,25 +203,30 @@ export function FinancialLibrary({rootRef,workspace,sessionId}){
      jsx('strong',{children:'组件库'}),
      jsx('button',{type:'button','aria-label':'关闭组件库',onClick:()=>{close();trigger.current?.focus()},children:jsx(FinancialLibraryIcon,{name:'close'})})
     ]}),
-    ...componentLibraryCategories.map(({id,name,icon,widgets})=>jsxs('button',{
+    ...categories.map(({id,name,icon,widgets})=>jsxs('button',{
      type:'button',role:'menuitem','data-financial-category':id,'data-financial-category-items':widgets.join(' '),
      'aria-haspopup':'menu','aria-expanded':id===category,onPointerEnter:e=>{if(e.pointerType==='mouse')enterCategory(id)},
      onClick:e=>enterCategory(id,e.detail===0),children:[
       jsx(FinancialLibraryIcon,{name:icon}),jsx('span',{children:workbenchText(name)}),jsx(FinancialLibraryIcon,{name:'chevron'})
      ]
-    },id)),
-    items.length>0&&jsx('div',{onPointerEnter:()=>{setCategory(null);setSubmenuPosition(null)},children:
-     jsx(CustomLibrarySection,{items,rootRef,popupRef:customMenu,readOnly:readOnly||busy,onChanged:load,onPlace:placeCustom})}),
-    error&&jsx('p',{role:'alert',className:'ew-custom-library-error',children:error})
+    },id))
    ]
   }),document.body),
   open&&activeCategory&&react_dom.createPortal(jsxs('div',{
-   ref:submenu,role:'menu','aria-label':workbenchText(activeCategory.name),className:'ew-grid-menu ew-financial-library ew-financial-submenu',
+   ref:submenu,role:'menu',tabIndex:-1,'aria-label':workbenchText(activeCategory.name),className:'ew-grid-menu ew-financial-library ew-financial-submenu',
    'data-financial-submenu':category,'data-workspace-background-portal':'',
    style:{left:submenuPosition?.left,top:submenuPosition?.top,'--fw-popover-width':submenuPosition?submenuPosition.width+'px':undefined,'--fw-popover-max-height':submenuPosition?submenuPosition.maxHeight+'px':undefined,visibility:submenuPosition?'visible':'hidden'},
-   onKeyDown:e=>{if(e.key==='ArrowLeft'){e.preventDefault();leaveCategory()}else moveFocus(e,submenu.current)},
+   onKeyDown:e=>{
+    if(e.target?.closest?.('input,form,[data-custom-library-menu]'))return
+    if(e.key==='ArrowLeft'){e.preventDefault();leaveCategory()}else moveFocus(e,submenu.current)
+   },
    children:[
     submenuPosition?.side==='overlay'&&jsx('button',{type:'button',role:'menuitem',onClick:leaveCategory,children:workbenchText('返回组件分类')}),
+    category==='custom'&&jsxs(react.Fragment,{children:[
+     items?.length>0&&jsx(CustomLibrarySection,{items,rootRef,popupRef:customMenu,readOnly:readOnly||busy,onChanged:load,onPlace:placeCustom}),
+     error?jsx('p',{role:'alert',className:'ew-custom-library-error',children:error}):
+      !items?.length&&jsx('p',{role:'status',className:'ew-custom-library-status',children:workbenchText(items?'暂无自定义组件':'正在加载组件…')})
+    ]}),
     ...builtins.filter(item=>item.category===category).map(({widget})=>jsxs('button',{
      role:'menuitem',type:'button','data-financial-place':widget,disabled:busy,onClick:()=>place(widget),children:[
       jsx(FinancialLibraryIcon,{name:widget}),jsx('span',{children:widget==='calendar'?'日历':financialWidgetDefaults(widget).title}),

@@ -23,7 +23,11 @@ async function fixture() {
     await f.act(async () => { const n = f.workspace.createContainerDraft(); f.workspace.setArtifacts([{ ...n, ...node, id: n.id }]); });
     return { ...f, request, template: node };
 }
-async function open(f) { await f.event('click', f.document.querySelector('[data-financial-library]')); await vi.waitFor(() => expect(f.document.querySelector('.ew-financial-library')).not.toBeNull()); }
+async function open(f) {
+    await f.event('click', f.document.querySelector('[data-financial-library]'));
+    await f.event('click', f.document.querySelector('[data-financial-category=custom]'));
+    await vi.waitFor(() => expect(f.document.querySelector('[data-financial-submenu=custom]')).not.toBeNull());
+}
 async function save(f) { await f.event('click', f.host.querySelector('[data-workbench-more]')); const button = f.document.querySelector('[data-workbench-save-library]'); expect(button).not.toBeNull(); await f.event('click', button); expect(f.request).toHaveBeenCalledWith({ action: 'save', sessionId: 'financial-test', nodeId: f.workspace.getSnapshot().artifacts[0].id }); }
 it('保存成功显示提示并触发本会话图标微动效，连续保存可重播且提示自动消失',async()=>{
     const f=await fixture();await save(f);
@@ -49,7 +53,7 @@ it('生成组件从更多菜单保存，独立分类统一图标，跨看板创�
     await save(f);
     await open(f);
     const section = f.document.querySelector('[data-custom-library]');
-    expect(section.textContent).toContain('自定义');
+    expect(section.closest('[data-financial-submenu=custom]').getAttribute('aria-label')).toBe('自定义');
     const item = section.querySelector('[data-custom-component]');
     expect(item.textContent).toContain('测试组件');
     expect(item.querySelector('[data-financial-icon=custom]')).not.toBeNull();
@@ -90,8 +94,16 @@ it('右键重命名和删除仅影响库条目；点击外部和Escape关闭', a
     await f.event('click', f.document.querySelector('[data-custom-rename]'));
     const input = f.document.querySelector('[aria-label="组件名称"]');
     expect(input).not.toBeNull();
-    await f.input(input, '自定义监控');
-    await f.event('keydown', input, { key: 'Enter' });
+    await f.event('keydown', input, { key: 'ArrowLeft' });
+    expect(f.document.activeElement).toBe(input);
+    await f.event('keydown', input, { key: 'Escape' });
+    expect(f.document.querySelector('[data-custom-rename-input]')).toBeNull();
+    expect(f.document.querySelector('[data-financial-submenu=custom]')).not.toBeNull();
+    await f.event('contextmenu', f.document.querySelector('[data-custom-component]'), { clientX: 220, clientY: 190 });
+    await f.event('click', f.document.querySelector('[data-custom-rename]'));
+    const rename=f.document.querySelector('[data-custom-rename-input]');
+    await f.input(rename, '自定义监控');
+    await f.event('keydown', rename, { key: 'Enter' });
     await vi.waitFor(() => expect(f.document.querySelector('[data-custom-component]').textContent).toContain('自定义监控'));
     expect(f.workspace.getSnapshot().artifacts[0].title).toBe('测试组件');
     item = f.document.querySelector('[data-custom-component]');
@@ -101,7 +113,7 @@ it('右键重命名和删除仅影响库条目；点击外部和Escape关闭', a
     expect(f.document.querySelector('.ew-financial-library')).not.toBeNull();
     await f.event('contextmenu', item, { clientX: 220, clientY: 190 });
     await f.event('click', f.document.querySelector('[data-custom-remove]'));
-    await vi.waitFor(() => expect(f.document.querySelector('[data-custom-component]')).toBeNull());
+    await vi.waitFor(() => expect(f.document.querySelector('[data-financial-submenu=custom] [role=status]')?.textContent).toBe('暂无自定义组件'));
     expect(f.workspace.getSnapshot().artifacts).toHaveLength(1);
 });
 it('保存失败保留菜单可重试，完成的原生金融组件可保存到库', async () => {
@@ -161,7 +173,7 @@ it('英文模式翻译自定义分类及右键操作，保存的名称保留原�
     await open(f);
     const item = f.document.querySelector('[data-custom-component]');
     expect(item.textContent).toContain('测试组件');
-    expect(f.document.querySelector('[data-custom-library]').textContent).toContain('Custom');
+    expect(f.document.querySelector('[data-financial-submenu=custom]').getAttribute('aria-label')).toBe('Custom');
     await f.event('contextmenu', item, { clientX: 220, clientY: 190 });
     expect(f.document.querySelector('[data-custom-library-menu]').textContent).toBe('RenameDelete');
 });

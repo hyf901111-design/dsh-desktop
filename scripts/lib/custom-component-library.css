@@ -9,8 +9,8 @@
  body [data-financial-library][data-library-saved]>svg{animation:ew-library-save-wiggle 460ms ease-in-out;transform-origin:center}
  @keyframes ew-library-save-wiggle{0%,100%{transform:translateX(0) rotate(0)}20%{transform:translateX(-2px) rotate(-5deg)}40%{transform:translateX(2px) rotate(5deg)}60%{transform:translateX(-1px) rotate(-3deg)}80%{transform:translateX(1px) rotate(2deg)}}
  @media(prefers-reduced-motion:reduce){body [data-financial-library][data-library-saved]>svg{animation:none!important}}
- body .ew-custom-library{flex:none;display:flex;flex-direction:column;gap:4px;padding-top:6px;margin-top:4px;border-top:1px solid var(--odyssey-menu-border,rgba(127,127,127,.2));min-width:0}
- body .ew-custom-library-label{padding:2px 6px;color:inherit;opacity:.72;font-size:11px}
+ body .ew-custom-library{flex:none;display:flex;flex-direction:column;gap:4px;min-width:0}
+ body .ew-custom-library-status{margin:0;padding:8px;color:inherit;opacity:.72;font:400 12px/18px Inter,'Noto Sans SC',system-ui}
  body .ew-custom-library-row{display:flex;flex:none;align-items:center;min-width:0;min-height:34px;gap:2px;padding:0 2px;border-radius:6px;color:inherit}
  body .ew-custom-library-row:is(:hover,:focus-within){background:var(--odyssey-menu-row,rgba(127,127,127,.12));color:inherit}
  body .ew-custom-library-row>button{display:grid!important;place-items:center!important;flex:none!important;width:24px!important;min-width:24px!important;height:27px!important;min-height:27px!important;padding:0!important;border-radius:4px!important;color:inherit!important;background:transparent!important;gap:0!important;outline:0!important}

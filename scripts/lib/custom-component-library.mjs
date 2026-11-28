@@ -56,7 +56,7 @@ export function CustomLibrarySection({ items, rootRef, readOnly, onChanged, onPl
     finally {
         setBusy(false);
     } };
-    return jsxs('div', { ref: host, 'data-custom-library': '', className: 'ew-custom-library', children: [jsx('div', { className: 'ew-custom-library-label', children: workbenchText('自定义') }), ...items.map(item => editing === item.id ? jsxs('form', { className: 'ew-custom-library-rename', onSubmit: e => { e.preventDefault(); if (name.trim())
+    return jsxs('div', { ref: host, 'data-custom-library': '', className: 'ew-custom-library', children: [...items.map(item => editing === item.id ? jsxs('form', { className: 'ew-custom-library-rename', onSubmit: e => { e.preventDefault(); if (name.trim())
                     mutate({ action: 'rename', id: item.id, name: name.trim() }); }, children: [jsx('input', { ref: input, 'data-custom-rename-input': '', 'aria-label': workbenchText('组件名称'), value: name, maxLength: 120, disabled: busy, onInput: e => setName(e.target.value), onKeyDown: e => { if (e.key === 'Enter') {
                             e.preventDefault();
                             e.stopPropagation();
