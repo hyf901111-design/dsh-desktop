@@ -230,6 +230,16 @@ it('opens the central project directory and edits, manages and confirms deletion
       await header.getByRole('button',{name:'返回欢迎页'}).click()
       expect(await welcome.getByRole('button',{name:'最近项目'}).evaluate((el:HTMLElement)=>document.activeElement===el)).toBe(true)
     }
+    await main.evaluate((el:HTMLElement)=>{el.style.width='264px'})
+    await page.evaluate(()=>{
+      const {officeWelcome} = window as any
+      document.documentElement.dataset.odysseyLocale = 'en'
+      officeWelcome.open('presentation')
+    })
+    const documentDirectory = page.locator('.ew-app-welcome .af-directory-documents')
+    await page.locator('.ew-app-welcome').getByRole('button',{name:'Recent projects'}).click()
+    await documentDirectory.getByRole('heading',{name:'Recent projects'}).waitFor()
+    expect(await documentDirectory.evaluate((el: HTMLElement)=>el.clientWidth>0 && el.scrollWidth<=el.clientWidth)).toBe(true)
     expect(errors).toEqual([])
   } finally { await browser.close(); store.close(); await rm(directory,{recursive:true,force:true}) }
 },25000)

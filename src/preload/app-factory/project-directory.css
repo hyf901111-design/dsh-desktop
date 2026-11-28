@@ -84,6 +84,9 @@
   .af-directory-row { padding-block: 9px; }
   .af-directory-actions { grid-column: 1; grid-row: 3; justify-content: start; flex-wrap: wrap; margin-inline-start: 38px; }
   .af-directory-documents .af-directory-inner { --af-directory-grid: minmax(0,1fr); }
+  .af-directory-documents .af-directory-heading { flex-direction: column; align-items: flex-start; }
+  .af-directory-documents .af-directory-toolbar { justify-content: flex-start; max-width: 100%; }
+  .af-directory-documents .af-directory-create { max-width: 100%; white-space: normal; text-align: start; }
   .af-directory-documents .af-directory-open { row-gap: 3px; }
   .af-directory-documents .af-directory-open time { padding-inline-start: 44px; text-align: start; }
 }
