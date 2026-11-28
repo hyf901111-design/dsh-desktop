@@ -6,6 +6,7 @@ import { buildResearchTaskPrompt } from '../packages/dsh-research-task-runtime/i
 import { registerWorkbenchExecutionPolicy } from '../packages/dsh-research-task-runtime/workbench-execution-policy.js'
 import { validateWorkbench, workbenchPanelPrompt } from '../packages/dsh-research-task-runtime/workbench-plan.js'
 import { registerWorkbench } from '../packages/dsh-research-task-runtime/workbench.js'
+import { eventTrackingWorkbenchPanels } from '../packages/dsh-research-task-runtime/workbench-layout.js'
 
 it('gives the active planner evidence requirements for different visual questions', () => {
   let context
@@ -155,4 +156,18 @@ it('accepts a finished event timeline and actionable checklist without repeating
 
 it('gives a repairable error for a missing panel instead of dereferencing it', () => {
   expect(() => validateWorkbench({requestId:'invalid-panel', title:'工作台', panels:[null]})).toThrow('每个面板需要有效的 title')
+})
+
+it('prioritizes a short event timeline and its follow-ups unless the request supplies a layout', () => {
+  const panels = [
+    { type:'markdown', title:'概述' },
+    { type:'timeline', title:'关键节点', layout:'wide', artifact:{items:[{}]} },
+    { type:'tasks', title:'待办', artifact:{items:[{}]} }
+  ]
+  const input={panels,originalRequest:'做一个事件追踪工作台，查看还要跟进什么。'}
+  expect(eventTrackingWorkbenchPanels(input)).toEqual([
+    {...panels[1],layout:'standard'}, {...panels[2],layout:'standard'}, panels[0]
+  ])
+  expect(eventTrackingWorkbenchPanels({...input,originalRequest:'事件追踪工作台，概述放在最前。'})).toBe(panels)
+  expect(eventTrackingWorkbenchPanels({...input,tabs:[{name:'活动',panelIndexes:[0,1,2]}]})).toBe(panels)
 })

@@ -57,3 +57,18 @@ it('在折叠的事件行保留全日期与来源状态',async()=>{
   expect(document.querySelector('.activity-summary').getAttribute('aria-label')).toContain('预计')
  }finally{await fixture.happyDOM.abort()}
 })
+it('明确参考日时先给最近后续节点，已发生的事件仍按最近向前读',async()=>{
+ const fixture=new Window()
+ try{
+  fixture.document.write(JSON.parse(acceptArtifactOutput(JSON.stringify({...source,asOf:'2026-11-28',items:[
+   {id:'latest',title:'提交反馈',time:'2026-11-26',status:'已发生'},
+   {id:'last',title:'远山复核',time:'2026-12-21',status:'预计'},
+   {id:'next',title:'说明会',time:'2026-12-03',status:'已确认'},
+   {id:'older',title:'发布预案',time:'2026-11-08',status:'已发生'}
+  ]}))).html)
+  const document=fixture.document
+  expect([...document.querySelectorAll('.activity-section h3')].map(node=>node.textContent)).toEqual(['后续关键节点','最近记录'])
+  expect([...document.querySelectorAll('.activity-row')].map(node=>node.dataset.eventId)).toEqual(['next','last','latest','older'])
+  expect(document.querySelector('#activity-latest').textContent).toBe('定位最近的后续节点')
+ }finally{await fixture.happyDOM.abort()}
+})

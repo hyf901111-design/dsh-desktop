@@ -57,3 +57,17 @@ it('ships the same saved-component refinement in the real serialized client fact
  `.replace(/^\+/gm,'')],{input:render(footerFixture).html,maxBuffer:8*1024*1024,encoding:'utf8'});
  expect(output).toBe(compactHostDashboardHtml(render(footerFixture).html));
 });
+it.each(['scatter','bubble'])('keeps the %s points in view with the full sample table available on disclosure', variant=>{
+ const spec=render({version:1,type:'chart',variant,title:'样本关系',xAxis:{label:'增长',unit:'%'},
+  yAxis:{label:'毛利率',unit:'%'},...(variant==='bubble'?{sizeLabel:'估值',sizeUnit:'倍'}:{}),
+  points:[{label:'软件',x:26,y:58,...(variant==='bubble'?{size:41}:{})}]});
+ const refined=refineComponentReadingFooter(spec.html);
+ const fixture=dom(refined);
+ try{
+  const detail=fixture.document.querySelector('body>details');
+  expect(detail.open).toBe(false);
+  expect(detail.querySelector('table').textContent).toContain('软件');
+  expect(fixture.document.querySelector('svg.special-chart')).not.toBeNull();
+  expect(readTemplateModel({...spec,html:refined})).toEqual(readTemplateModel(spec));
+ }finally{fixture.close();}
+});

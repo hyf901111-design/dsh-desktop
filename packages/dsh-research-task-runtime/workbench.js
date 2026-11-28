@@ -1,5 +1,6 @@
 import {admittedResearchTurn, completedResearchWebpages} from './workbench-webpage-delivery.js'
 import {workbenchRequestedStyle} from './workbench-request-style.js';
+import {eventTrackingWorkbenchPanels} from './workbench-layout.js';
 import {WORKBENCH_COMPANY_LIBRARY_GUIDANCE,WORKBENCH_LIBRARY_GUIDANCE,WORKBENCH_LIBRARY_IDS,bindWorkbenchLibraryLinks,consolidateDailyNewsFeeds,includeFuturesInformationSources} from './workbench-library.js';
 import {workbenchExplicitScope,usesHumanSourceScope} from './workbench-explicit-scope.js';
 import {workbenchSourcePolicy,workbenchObservedSourcesForPolicy} from './workbench-source-policy.js';
@@ -565,7 +566,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
             }
             const id = randomUUID();
             const plan = { ...input, input:recoveredDraftHash?input:submitted, id, parentSessionId, ...(originalHumanRequest?.messageId ? {sourceMessageId:originalHumanRequest.messageId} : {}), createdAt: Date.now(), ready: false,...(scopeDeficits.length?{scopeDeficits}:{}),...(recoveredDraftHash ? {recoveredDraftHash} : {}),...(sourceCaptureWarnings.size ? {sourceCaptureWarning:[...sourceCaptureWarnings].join('\n')} : {}),
-                panels: bindWorkbenchLibraryLinks(layoutWorkbench(input.panels,undefined,input.tabs).map((p, i) => ({ ...p, nodeId: `${id}-${i}` })),input.links) };
+                panels: bindWorkbenchLibraryLinks(layoutWorkbench(eventTrackingWorkbenchPanels(input),undefined,input.tabs).map((p, i) => ({ ...p, nodeId: `${id}-${i}` })),input.links) };
             if (plans.length >= 200)
                 plans = plans.filter(p => !p.applied || p.createdAt > Date.now() - 30 * 86400000);
             if (plans.length >= 1000)
@@ -666,7 +667,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                         content: {type:'object',additionalProperties:true,description:COMPONENT_CONTENT_GUIDANCE},
                         htmlFile: WEBPAGE_SCHEMA,
                         sourceView: {...OBSERVED_SOURCE_VIEW_SCHEMA,description:OBSERVED_SOURCE_GUIDANCE},
-                        artifact: { oneOf: [{ type: 'object', additionalProperties: true }, { type: 'null' }], description: '按已注册模板填写 version:1、type、title 和完整数据字段。timeline 用 items:[{id,title,time,status}] 保留真实日期和状态，无 mode；tasks 用 mode:local 或 snapshot 和 items:[{id,title,completed,due,detail}]。content/view 无法表达时可用 histogram/box、scatter、donut/treemap、waterfall/sankey 等原生 chart artifact。保留数据来源、时点和原单位。deferred 模式省略未取得的数据，null 只在该模式允许。' },
+                        artifact: { oneOf: [{ type: 'object', additionalProperties: true }, { type: 'null' }], description: '按已注册模板填写 version:1、type、title 和完整数据字段。timeline 用 items:[{id,title,time,status}] 保留真实日期和状态，无 mode；tasks 必填 asOf（原时点，未给出时明确写来源时点未提供）及 items:[{id,title,completed,due,detail}]，可勾选时用 mode:local。content/view 无法表达时可用 histogram/box、scatter、donut/treemap、waterfall/sankey 等原生 chart artifact。保留数据来源、时点和原单位。deferred 模式省略未取得的数据，null 只在该模式允许。' },
                         publicData: { type: 'object', additionalProperties: false, description: '嵌套于panel的已适配来源配置；必须显式填写publicData.profile，只在prompt写profile无效。例如 {"profile":"quotes-table","requests":[{"source":"tencent-quotes","parameters_json":"{\\"symbols\\":[\\"sh510300\\"]}"}],"intervalMinutes":1}。宿主并行取数、渲染模板并保存自动刷新；无需先query、抄写数据或逐卡模型。与artifact/模拟模式互斥。', properties: {
                             profile: { type: 'string', enum: Object.keys(PUBLIC_DATA_PROFILES), description: 'quotes-table/quotes-metrics用tencent-quotes；crypto-metrics用kraken-ticker（1–8个pair，每请求一个pair，3–8个自动合成表格，宜layout:wide）；price-volume用kraken-candles或tencent-history；candlestick仅tencent-history日线；news用sina-news且panel.type=news；ecb-usd-cny用panel.type=chart，省略requests即取最近30个公布日并每日刷新，其余panel.type=market。应显式提供；仅单个腾讯报价请求且明确声明table类型、market.table或key/label列结构时，缺键可由宿主推导quotes-table。模糊或冲突的显示意图仍报错，显式配置不被覆盖。' },
                             intervalMinutes: { type: 'number', description: 'ECB日参考汇率默认1440分钟，其他默认1分钟；0仅手动；遵从用户指定的频率。' },

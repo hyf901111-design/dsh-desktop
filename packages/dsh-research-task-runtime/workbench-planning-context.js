@@ -83,7 +83,7 @@ export const WORKBENCH_PRESENTATION_GUIDANCE = [
   '看构成用同一整体的非负分项环图或有真实层级的矩形树图。增减归因用可勾稽期初与期末的瀑布图，转化用同批次阶段计数的漏斗图，有来源和去向且流量守恒才用桑基图。金融 K 线需要同标的开高低收，成交量按实际提供；风险矩阵需要来源中的概率和影响等级。',
   '有日期的事件用 timeline，有起止时间的任务排期用 gantt；待办、审批、进度和提醒各用实际状态及动作所支持的原生组件。原生形式符合需求时优先使用，完整高级结构用 artifact。业务交互确实超出原生能力才用自包含 HTML；缺字段时保留已知事实。',
   '首屏先放用户用来判断的主证据，关系图、长横轴和宽对照可用 layout:wide。短结论放主图注释或紧凑卡，精确明细放后。行业对比的关系与横向排名各回答不同问题；显式要求核对原值时保留明细。事件追踪把日期和状态交给 timeline，能执行的跟进交给 tasks，少量事件可在时间线展开查看。组合与基准比较重点是偏离时优先用同单位哑铃图；正负贡献适合公用零轴的横条，核算或归因有明确累积过程再用瀑布图。',
-  '用户已给出数据时直接提交成品。共享散点 fields 按 X、Y，气泡加第三个非负面积字段，字段保存源单位；分类用 sections[0].label。时间线用 artifact.items:[{id,title,time,status}]，待办用 artifact.items:[{id,title,completed:false,due}] 并在可勾选时填 mode:local。静态时间线通常无需 mode。每张卡独立校验，返回某卡错误时只修正该卡并以原请求标识重提。',
+  '用户已给出数据时直接提交成品。共享散点 fields 按 X、Y，气泡加第三个非负面积字段，字段保存源单位；分类用 sections[0].label。短事件追踪先放时间线和待办，工作台可并排显示。概述只写新增的判断或依赖，时间和任务原文各自保留在对应卡里。时间线用 artifact.items:[{id,title,time,status}] 并保留明确参考日 asOf；待办必填 asOf 与 artifact.items:[{id,title,completed:false,due}]，可勾选时填 mode:local。静态时间线无需 mode。返回某卡错误时只修正该卡并以原请求标识重提。',
 ].join('')
 
 export function workbenchPlanningContext(now = new Date(), request = '') {
