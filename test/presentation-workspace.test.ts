@@ -64,6 +64,28 @@ it('preserves surrounding notes when the assistant supplies the finished paragra
   expect(store.inspect(key).currentSlide?.notes).toBe(operation.text)
 })
 
+it('replaces only the quoted text in an imported bullet and preserves adjacent runs and list items', () => {
+  const deck = blankDeck()
+  const slide = deck.slides[0]!
+  const quote = '目标 100，实际 105。'
+  const replacement = '已完成 105，较目标高 5。'
+  const first = '<li data-pptx-level="0"><p><b>原始选区：</b><span style="font-size:24px">目标 100</span><em>，实际 105。</em></p></li>'
+  const second = '<li data-pptx-level="0"><p><strong>保留这一句用于对比。</strong></p></li>'
+  const content = `<ul>${first}${second}</ul>`
+  slide.elements.push({ id: 'body', type: 'text', left: 20, top: 90, width: 400, height: 120, content })
+  store.save(key, 0, deck, true)
+
+  const operation = { op: 'text', slideId: slide.id, elementId: 'body', text: replacement, start: 5, quote }
+  const apply = (op: Record<string, unknown>) => store.apply(key, { revision: 1, operations: [op] })
+  expect(() => apply({ ...operation, start: 0 })).toThrow('文本选区')
+  expect(store.read(key).revision).toBe(1)
+  apply(operation)
+  const result = store.read(key).deck!.slides[0]!.elements[0]!.content!
+  expect(result).toContain(`<b>原始选区：</b><span style="font-size:24px">${replacement}</span>`)
+  expect(result).toContain(second)
+  expect(store.inspect(key).currentSlide?.elements[0]?.text).toBe(`原始选区：${replacement}\n保留这一句用于对比。`)
+})
+
 it('edits the quoted notes and selected title atomically and preserves their neighbors', () => {
   const draft = blankDeck()
   const slide = draft.slides[0]!

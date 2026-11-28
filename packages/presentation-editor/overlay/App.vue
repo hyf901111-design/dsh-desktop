@@ -322,6 +322,7 @@ import useGlobalHotkey from '@/hooks/useGlobalHotkey'
 import usePasteEvent from '@/hooks/usePasteEvent'
 import emitter, { EmitterEvents } from '@/utils/emitter'
 import { slideTitle } from './presentation-slide-title'
+import { presentationTextSegments } from './presentation-element-text'
 import {restoreOfficeFormatting, trimEmptyOfficeSublists} from './office-import'
 import { upgradeEfundTemplate } from './legacy-office'
 import { protectMaster } from './master-protection'
@@ -907,6 +908,40 @@ function selectSlide(i) {
 function reference(ref) {
   send('selection', { reference: ref ? { slideId: slide.value?.id, ...ref } : undefined })
 }
+function elementReference(element) {
+  return {
+    kind: 'element',
+    id: element.id,
+    label: plain(element.content || element.text?.content).trim().slice(0, 45) ||
+      { chart: '图表', table: '表格', image: '图片', shape: '形状' }[element.type] || '幻灯片元素'
+  }
+}
+function textReference() {
+  if (loading || marking.value || !editable.value) return
+  const editor = document.activeElement?.closest('.ProseMirror')
+  const id = editor?.closest('.viewport [data-pptx-node-id]')?.dataset.pptxNodeId
+  if (!id || id !== main.activeElementIdList.at(-1) || !stage.value?.contains(editor)) return
+  const element = slide.value?.elements.find(item => item.id === id)
+  if (!element || (element.type !== 'text' && !element.text)) return
+  const selection = document.getSelection()
+  if (!selection?.rangeCount) return
+  const range = selection.getRangeAt(0)
+  if (!editor.contains(range.commonAncestorContainer)) return
+  const ref = elementReference(element)
+  if (range.collapsed) return reference(ref)
+  const segments = presentationTextSegments(editor)
+  let start, end
+  for (const { node, start: offset, text } of segments) {
+    if (!node || !range.intersectsNode(node)) continue
+    const from = node === range.startContainer ? range.startOffset : 0
+    const to = node === range.endContainer ? range.endOffset : text.length
+    if (from >= to) continue
+    start ??= offset + from
+    end = offset + to
+  }
+  const quote = start === undefined ? '' : segments.map(segment => segment.text).join('').slice(start, end)
+  reference(quote.trim() ? { ...ref, start, quote, label: quote.slice(0, 40) } : ref)
+}
 watch(
   () => slide.value?.id,
   (id) => {
@@ -920,20 +955,7 @@ watch(
   (ids) => {
     if (loading || marking.value || !slide.value) return
     const e = slide.value.elements.find((el) => el.id === ids.at(-1))
-    reference(
-      e
-        ? {
-            kind: 'element',
-            id: e.id,
-            label:
-              plain(e.content || e.text?.content)
-                .trim()
-                .slice(0, 45) ||
-              { chart: '图表', table: '表格', image: '图片', shape: '形状' }[e.type] ||
-              '幻灯片元素'
-          }
-        : null
-    )
+    reference(e ? elementReference(e) : null)
   }
 )
 function noteReference(event) {
@@ -1231,6 +1253,7 @@ onMounted(() => {
   window.addEventListener('resize', resize)
   document.addEventListener('pointerdown', outside, true)
   document.addEventListener('pointermove', trackSlideDrag, true)
+  document.addEventListener('selectionchange', textReference)
   for (const name of guideEditEvents) document.addEventListener(name, notifyGuideEdit, true)
   document.addEventListener('fullscreenchange', fsChanged)
   document.addEventListener('odyssey:undo', hist.undo)
@@ -1245,6 +1268,7 @@ onUnmounted(() => {
   window.removeEventListener('resize', resize)
   document.removeEventListener('pointerdown', outside, true)
   document.removeEventListener('pointermove', trackSlideDrag, true)
+  document.removeEventListener('selectionchange', textReference)
   for (const name of guideEditEvents) document.removeEventListener(name, notifyGuideEdit, true)
   document.removeEventListener('fullscreenchange', fsChanged)
   document.removeEventListener('odyssey:undo', hist.undo)

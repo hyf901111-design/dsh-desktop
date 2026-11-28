@@ -24,7 +24,7 @@ it('inspects only admitted notes, elements and marked chart values from their re
         chartPoints:[{elementId:'yield',seriesIndex:0,pointIndex:2,label:'2024-12-31'}]}] })
     store.save(key,0,deck,true)
     const handlers=new Map(),frame={processId:1,routingId:2}
-    const window={isDestroyed:()=>false,webContents:{mainFrame:frame}}
+    const window={isDestroyed:()=>false,webContents:{mainFrame:frame,send:vi.fn()}}
     const host=installPresentation({store,canWrite:()=>true,getWindow:()=>window as any,
       ipcMain:{handle:(name:string,handler:any)=>handlers.set(name,handler)} as any,
       visible:()=>({mode:'presentation',sessionId:key.sessionId,ownerAccountId:key.owner,generation:'g'})})
@@ -53,6 +53,20 @@ it('inspects only admitted notes, elements and marked chart values from their re
     expect((await inspect('默认页',{}) as any).data.currentSlide.id).toBe(first.id)
     expect((await inspect('关闭当前页',{}) as any).data.currentSlide).toBeUndefined()
     await expect(inspect('关闭当前页',{scope:'reference'})).rejects.toThrow('已受理')
+
+    const inline = '只改引文'
+    const range = { start: 5, quote: '国债' }
+    await expect(admit(inline,[makeRef('element',first.id,'国债',{id:'observed', ...range, start: 0})],false)).rejects.toThrow('文本选区')
+    await admit(inline,[makeRef('element',first.id,'国债',{id:'observed', ...range})],false)
+    const selected = await inspect(inline,{scope:'reference'}) as any
+    expect(selected.data.references[0]).toMatchObject({ ...range, element:{ id:'observed', text:'国债' } })
+    expect(JSON.stringify(selected.data)).not.toContain('收益率')
+    const apply = host.handlers(key,()=>true,inline).applyPresentation
+    const operation = { op:'text', slideId:first.id, elementId:'observed', text:'美债' }
+    await expect(apply({ revision:1, operations:[{ ...operation, quote:'收益率', start:7 }] },{} as any)).rejects.toThrow('文本选区')
+    await apply({ revision:1, operations:[operation] },{} as any)
+    expect(store.inspect(key,first.id).currentSlide?.elements[0]?.text).toBe('10 年期美债收益率')
+    await expect(inspect(inline,{scope:'reference'})).rejects.toThrow('文本选区')
   } finally {
     store.close()
     rmSync(directory,{force:true,recursive:true})

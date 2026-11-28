@@ -5,8 +5,9 @@ import { open, realpath, writeFile, rename, rm } from 'node:fs/promises'
 import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { registerTrustedMainWindowHandler } from '../ipc-trust'
-import { blankDeck, PresentationStore, type Key, type Deck } from './store'
+import { blankDeck, presentationElementText, PresentationStore, type Key, type Deck } from './store'
 import { editGuideDocument } from './edit-guide'
+import { matchesPresentationTextRange } from '../../shared/presentation-element-text'
 import type { KnowledgeStore } from '../knowledge/store'
 import { renderPresentationArchive } from './archive-renderer'
 import type { ConversationComponentVisibleContext } from '../../../packages/dsh-research-task-runtime/conversation-component-contract'
@@ -262,11 +263,15 @@ export function installPresentation(options: {
           const slide = deck?.slides.find((s) => s.id === ref.slideId)
           if (!slide || ref.documentId !== deck?.id || !['element', 'mark', 'notes'].includes(ref.kind))
             throw Error('引用已失效。')
-          if (
-            (ref.kind === 'element' && !slide.elements.some((e) => e.id === ref.id)) ||
-            (ref.kind === 'mark' && !slide.marks?.some((m) => m.id === ref.id))
-          )
-            throw Error('引用对象已移除。')
+          if (ref.kind === 'element') {
+            const target = slide.elements.find(e => !e.odysseyMaster && e.id === ref.id)
+            if (!target) throw Error('引用对象已移除。')
+            if (ref.quote !== undefined || ref.start !== undefined) {
+              if ((target.type !== 'text' && !target.text) || !matchesPresentationTextRange(presentationElementText(target), ref))
+                throw Error('文本选区已变化，请重新选择。')
+            }
+          }
+          if (ref.kind === 'mark' && !slide.marks?.some(m => m.id === ref.id)) throw Error('引用对象已移除。')
           if (ref.kind === 'notes') {
             const text = store.inspect(key, ref.slideId).currentSlide?.notes ?? ''
             if (
@@ -354,6 +359,10 @@ export function installPresentation(options: {
             if (ref.kind === 'element') {
               const element = page.elements.find(el => el.id === ref.id)
               if (!element) throw Error('引用对象已移除。')
+              if (ref.quote !== undefined || ref.start !== undefined) {
+                if (!matchesPresentationTextRange(element.text, ref)) throw Error('文本选区已变化，请重新选择。')
+                return { ...ref, element: { ...element, text: ref.quote } }
+              }
               return { ...ref, element }
             }
             const mark = page.marks.find(item => item.id === ref.id)

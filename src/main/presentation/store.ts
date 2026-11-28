@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { load } from 'cheerio'
 import { slideTitle } from '../../shared/presentation-slide-title'
+import { matchesPresentationTextRange, presentationTextSegments } from '../../shared/presentation-element-text'
 
 export type Key = { owner: string; sessionId: string }
 type Shape = {
@@ -18,7 +19,7 @@ type Shape = {
   [key: string]: any
 }
 type Slide = { id: string; elements: Shape[]; remark?: string; marks?: Marker[]; [key: string]: any }
-type ReferenceRange = { kind: string; slideId: string; start?: number; quote?: string }
+type ReferenceRange = { kind: string; slideId: string; id?: string; start?: number; quote?: string }
 type Marker = {
   id: string
   ordinal: number
@@ -51,6 +52,9 @@ const visibleText = (html = '') => {
   $('p:not(:last-child)').append('\n')
   return $.root().text()
 }
+export const presentationElementText = (element: Shape) => presentationTextSegments(
+  load(element.content ?? element.text?.content ?? '', null, false).root()[0]!)
+  .map(segment => segment.text).join('')
 const validText = (v: unknown, label: string, max = 16000): string => {
   if (typeof v !== 'string' || v.length > max) throw Error(label + '无效。')
   return v
@@ -259,7 +263,7 @@ export class PresentationStore {
         if (el.type === 'table') parts.push(...(el.data ?? []).map((row: any[]) => row.map(c => visibleText(c.text)).join(' ｜ ')))
         else if (el.type === 'chart') parts.push(JSON.stringify({ labels: el.data?.labels, legends: el.data?.legends, series: el.data?.series }))
         else {
-          const text = visibleText(el.content ?? el.text?.content)
+          const text = presentationElementText(el)
           if (text) parts.push(text)
         }
       }
@@ -286,7 +290,7 @@ export class PresentationStore {
         elements: current.elements.filter(e=>!e.odysseyMaster).map((e) => ({
           id: e.id,
           type: e.type,
-          text: visibleText(e.content ?? e.text?.content),
+          text: presentationElementText(e),
           left: e.left,
           top: e.top,
           width: e.width,
@@ -356,10 +360,29 @@ export class PresentationStore {
       if (op.op === 'text') {
         const target = el.type === 'text' ? el : el.text
         if (!target) throw Error('此元素没有可编辑的文本。')
-        // Keep the existing paragraph and leading run style for title replacements.
         const content = validText(op.text, '文本'),
-          $ = load(target.content ?? '', null, false),
-          first = $('p').first()
+          $ = load(target.content ?? '', null, false)
+        const selected = references.filter(ref => ref.kind === 'element' && ref.slideId === slide.id && ref.id === el.id && ref.quote !== undefined)
+        const partial = op.quote !== undefined || op.start !== undefined
+        if (selected.length || partial) {
+          const range = partial ? op : selected.length === 1 ? selected[0] : undefined
+          const segments = presentationTextSegments($.root()[0]!)
+          if (!range || !matchesPresentationTextRange(segments.map(segment => segment.text).join(''), range) ||
+              (selected.length && !selected.some(ref => ref.start === range.start && ref.quote === range.quote)))
+            throw Error('文本选区已变化。请重新读取并使用本轮引用的原文。')
+          const end = range.start + range.quote.length
+          const affected = segments.filter(segment => segment.start < end && segment.start + segment.text.length > range.start)
+          if (affected.some(segment => !segment.node) || /[\r\n]/.test(content))
+            throw Error('局部文本替换须在同一段内完成。')
+          for (const [index, segment] of affected.entries()) {
+            const start = Math.max(0, range.start - segment.start)
+            segment.node!.data = segment.text.slice(0, start) + (index === 0 ? content : '') + segment.text.slice(end - segment.start)
+          }
+          target.content = $.html()
+          continue
+        }
+        // Keep the existing paragraph and leading run style for title replacements.
+        const first = $('p').first()
         if (first.length && !content.includes('\n')) {
           const outer = first.clone().empty()
           let source = first,
