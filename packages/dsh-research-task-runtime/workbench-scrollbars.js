@@ -183,7 +183,7 @@ export function installWorkbenchScrollbars(container, viewport, selected, scroll
       const length=Math.min(span,Math.max(28,span*client/extent)),travel=span-length,offset=travel*position/range
       part.length=length;part.travel=travel;part.scale=scale
       part.track.toggleAttribute('data-workbench-table-scrollbar',Boolean(tablePort))
-      part.thumb.style.background=tablePort?'var(--grid-muted,var(--sherlock-control-muted,#777781))':'var(--grid-scroll-thumb,var(--sherlock-scroll-thumb,var(--ework-scroll-thumb,#0000001a)))'
+      part.thumb.style.background=tablePort?'var(--sherlock-scrollbar-thumb,var(--ework-scroll-thumb,#0000001a))':'var(--grid-scroll-thumb,var(--sherlock-scroll-thumb,var(--ework-scroll-thumb,#0000001a)))'
       Object.assign(part.track.style,horizontal?{left:(trackBounds.left-base.left)/scaleX+6+'px',top:(trackBounds.bottom-base.top)/scaleY+(tablePort?trackGap:-10)+'px',width:span+'px',height:'10px'}:{left:(bounds.right-base.left)/scaleX-10+'px',top:(bounds.top-base.top)/scaleY+6+'px',width:'10px',height:span+'px'})
       Object.assign(part.thumb.style,horizontal?{left:offset+'px',top:'3px',width:length+'px',height:'5px'}:{top:offset+'px',left:'3px',height:length+'px',width:'5px'})
       part.track.setAttribute('aria-valuemin','0');part.track.setAttribute('aria-valuemax',String(range));part.track.setAttribute('aria-valuenow',String(Math.round(position)))

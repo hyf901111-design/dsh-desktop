@@ -2,7 +2,35 @@
 // controls so saved interaction paths and the inert source model stay intact.
 // Kept self-contained because the preview client serializes this function.
 export function refineComponentReadingFooter(html){
- if(typeof html!=='string'||html.includes('data-component-reading-footer="v12"'))return html;
+ if(typeof html!=='string')return html;
+ if(!html.includes('data-component-narrative-style')){
+  let compact=html.replace(/(<section\s+data-component-body\s+style="[^"]*">)([^<]+)(<\/section>)/gu,(all,start,body,end)=>{
+   const text=body.replace(/&(?:amp|lt|gt|quot|#39);/gu,'x').trim();
+   const columns=Array.from(text,value=>/[\u3000-\uffef]/u.test(value)?2:1).reduce((total,width)=>total+width,0);
+   if(columns<=160&&!/\n\s*\n/u.test(text))return all;
+   return start+'<details data-component-narrative><summary>分析说明</summary><div>'+body+'</div></details>'+end;
+  });
+  if(/<body\b[^>]*\bdata-sherlock-market="table"/u.test(html)&&html.includes('class="market-table-wrap"')){
+   const readout='<div class="terminal-table-readout" role="status"></div>';
+   compact=compact.replace(readout,'<details data-component-narrative><summary>所选行详情</summary>'+readout+'</details>');
+  }
+  if(compact!==html){
+   const style=`<style data-component-narrative-style>
+   [data-component-body]:has([data-component-narrative]){margin-bottom:8px!important}
+   [data-component-narrative]{color:var(--sherlock-muted);font:11px/18px var(--sherlock-font-sans,system-ui)}
+   [data-component-narrative]>summary{display:flex;align-items:center;gap:7px;width:fit-content;min-height:24px;padding:2px 4px;cursor:pointer;list-style:none}
+   [data-component-narrative]>summary::-webkit-details-marker{display:none}
+   [data-component-narrative]>summary::before{content:"";width:5px;height:5px;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(-45deg)}
+   [data-component-narrative][open]>summary::before{transform:rotate(45deg)}
+   [data-component-narrative]>summary:hover{color:var(--sherlock-text)}
+   [data-component-narrative]>summary:focus-visible{outline:1px solid var(--sherlock-control-primary);outline-offset:1px}
+   [data-component-narrative]>div{color:var(--sherlock-text);padding:6px 8px;max-height:160px;overflow:auto;background:var(--sherlock-surface-muted);border-radius:4px}
+   [data-component-narrative]:has(>.terminal-table-readout:empty){display:none}
+   </style>`;
+   html=compact.includes('</head>')?compact.replace('</head>',style+'</head>'):style+compact;
+  }
+ }
+ if(html.includes('data-component-reading-footer="v12"'))return html;
  const encoded=html.match(/<script id="sherlock-template-data" type="application\/json">([^<]*)<\/script>/)?.[1];
  if(!encoded||encoded.length>512000)return html;
  let model;try{model=JSON.parse(encoded);}catch{return html;}
@@ -20,6 +48,7 @@ export function refineComponentReadingFooter(html){
  // default. Source JSON and executable strings must remain byte-for-byte intact.
  html=html.replace(/<(script|style|textarea)\b[^>]*>[^]*?<\/\1\s*>|<details\b[^>]*>/giu,tag=>{
   if(!/^<details\b/i.test(tag))return tag;
+  if(/\sdata-component-narrative\b|\sclass="market-methodology"/u.test(tag))return tag.replace(/\sopen(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?(?=\s|>)/i,'');
   if(!/\sdata-workbench-default-open\s*=/i.test(tag))tag=tag.slice(0,-1)+' data-workbench-default-open="component-details-v1">';
   if(cartesian||relationship)return tag.replace(/\sopen(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?(?=\s|>)/i,'');
   return /\sopen(?:\s|=|>)/i.test(tag)?tag:tag.slice(0,-1)+' open>';

@@ -1,8 +1,22 @@
 import {it,expect} from 'vitest'
-import {buildResearchHtmlPreview} from '../packages/dsh-research-task-runtime/html-artifact.js'
+import {buildResearchHtmlPreview,compactHostDashboardHtml} from '../packages/dsh-research-task-runtime/html-artifact.js'
+import {acceptArtifactOutput} from '../packages/dsh-research-task-runtime/artifact-output.js'
 import {renderMarketArtifact} from '../packages/dsh-research-task-runtime/market-artifact.js'
 import {applyTerminalPresentation} from '../packages/dsh-research-task-runtime/terminal-presentation.js'
 import {applyWorkbenchPresentation,WORKBENCH_PRESENTATION_CSS} from '../packages/dsh-research-task-runtime/workbench-presentation.js'
+
+it('folds long table commentary without removing any text, rows or controls',()=>{
+ const body='统计口径覆盖本期已经取得的完整记录，未披露值保持为空。'.repeat(5)
+ const data={version:1,type:'table',title:'事项明细',columns:['状态','项目'],rows:[['待办','联调']]}
+ const get=body=>JSON.parse(acceptArtifactOutput(JSON.stringify({...data,body}))).html
+ const preview=compactHostDashboardHtml(get(body))
+ expect(preview).toContain('<details data-component-narrative><summary>分析说明</summary><div>'+body+'</div></details>')
+ expect(preview).toContain('data-market-search')
+ expect(preview).toContain('<details data-component-narrative><summary>所选行详情</summary>')
+ expect(preview).toContain('联调')
+ expect(compactHostDashboardHtml(preview)).toBe(preview)
+ expect(compactHostDashboardHtml(get('按本月统计。'))).not.toContain('<summary>分析说明</summary>')
+})
 
 it('已保存V2管线预览升级共享排版且保留阶段数据和展开入口',()=>{
   const spec={version:1,type:'market',variant:'pipeline',title:'研发管线',asOf:'模拟数据',stages:['I期','II期','III期'],items:[{name:'ABC-101',target:'靶点',stage:2,nextDate:'2026-10-01'}]}

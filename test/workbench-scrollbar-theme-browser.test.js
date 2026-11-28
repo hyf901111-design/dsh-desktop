@@ -75,6 +75,11 @@ it.each(['native','sandbox'])('follows the table that actually scrolls after a w
    expect(Math.abs(handle.x-rail.x-ratio*(rail.width-handle.width))).toBeLessThan(1.5)
   }
   await track.waitFor()
+  await page.locator('article').evaluate(el=>{
+   el.style.setProperty('--grid-muted','#a0a0ab')
+   el.style.setProperty('--ework-scroll-thumb','#333333')
+  })
+  expect(await thumb.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgb(51, 51, 51)')
   await wheel(second,180)
   await expect.poll(()=>position(second)).toBeGreaterThan(0)
   await matches(second)
