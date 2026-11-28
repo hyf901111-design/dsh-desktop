@@ -928,6 +928,9 @@ function recentWorkspaceSessions(snapshot, workspace, english) {
 }
 export function patchResearchBoardWorkspace(source) {
   source = patchDirectoryWorkspace(source)
+  const draftActions = '!row.blank && (0, react_jsx_runtime.jsx)("span", {\n\t\t\t\t\t\t\tclassName: Rows_module_css_default.rowActions,'
+  if (source.includes(draftActions)) source = replace(source, draftActions, draftActions.replace('!row.blank && ', ''))
+  source = source.replace("area: 'workspaces', blank: node.blank, renameTitle:", "area: 'workspaces', renameTitle:")
   const anchor = 'window.dispatchEvent(new window.Event("sherlock-sidebar-skin"));'
   if (!source.includes('function recentWorkspaceSessions(')) {
     source = replace(source, anchor, recentWorkspaceSessions.toString() + '\nwindow.__sherlockWorkspaceSidebarSkin.recentWorkspaceSessions = recentWorkspaceSessions;\n' + anchor)
@@ -966,7 +969,7 @@ export function patchResearchBoardWorkspace(source) {
   const previousTranslator = `  const dictionary = english ? en : zh
   const t = (key, values) => (dictionary[key] ?? key).replace('{n}', values?.n ?? '')`
   if (source.includes(previousTranslator)) source = replace(source, previousTranslator, '  const t = recentWorkspaceTranslator(english)')
-  source = replace(source, "return { key: 'session:' + node.id, sessionId: node.id, area: 'workspaces',", "return { key: 'session:' + node.id, sessionId: node.id, area: 'workspaces', blank: node.blank, renameTitle: node.title,")
+  source = replace(source, "return { key: 'session:' + node.id, sessionId: node.id, area: 'workspaces',", "return { key: 'session:' + node.id, sessionId: node.id, area: 'workspaces', renameTitle: node.title,")
   return replace(source, anchor, recentWorkspaceTranslator.toString() + `
 window.__sherlockWorkspaceSidebarSkin.recentSessionMenu = (title, english) => {
   const t = recentWorkspaceTranslator(english);

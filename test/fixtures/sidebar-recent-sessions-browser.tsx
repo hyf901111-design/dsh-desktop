@@ -22,12 +22,12 @@ function store<T>(initial: T) {
 }
 const items = [
   { workspaceId: 'one', title: '工作区一', path: '/one', sessionIds: ['product', 'newest', 'hidden'] },
-  { workspaceId: 'two', title: '工作区二', path: '/two', sessionIds: ['review', 'pin', 'image', 'sub', 'blank'] }
+  { workspaceId: 'two', title: '工作区二', path: '/two', sessionIds: ['review', 'pin', 'image', 'sub', 'blank', 'draft'] }
 ]
 const summary = (id: string, title: string, updatedAt: number, flags = {}) => ({ id, title, displayTitle: title, updatedAt, ...flags })
 const entries = [summary('newest', '简报', 50), summary('product', '同名', 40, { pendingInteraction: 'approval' }),
   summary('review', '同名', 30), summary('pin', '个人看板', 20), summary('image', '图像画布', 10),
-  summary('removed', '已删除', 400, { removed: true }), summary('hidden', '已归档', 100), summary('sub', '子代理', 200, { origin: 'subagent' }), summary('blank', '', 300, { blank: true })]
+  summary('removed', '已删除', 400, { removed: true }), summary('hidden', '已归档', 100), summary('sub', '子代理', 200, { origin: 'subagent' }), summary('blank', '', 300, { blank: true }), summary('draft', '', 299, { blank: true })]
 const list = store({ current: 'newest', phase: 'ready', ids: entries.map(item => item.id), byId: Object.fromEntries(entries.map(item => [item.id, item])) })
 const workspaces = { list: store({ phase: 'ready', items, archivedSessionIds: ['hidden'], deletedSessionIds: [] as string[] }) }
 const canvas = store({ files: [], artifacts: [] })
@@ -64,7 +64,7 @@ function WorkspaceDirectory(props: Record<string, any>) {
       label.replace(`{${name}}`, String(value)), workspace.zh[key] ?? ({ cancel: '取消', close: '关闭' } as Record<string, string>)[key] ?? key)}
     open={sessions.open} renameSession={async (id: string, title: string) => {
       const current = list.getSnapshot()
-      list.set({ ...current, byId: { ...current.byId, [id]: { ...current.byId[id], title, displayTitle: title } } })
+      list.set({ ...current, byId: { ...current.byId, [id]: { ...current.byId[id], title, displayTitle: title, blank: false } } })
     }} forkSession={(id: string) => sessions.open('forked from ' + id)}
     archiveSession={async (id: string, action: 'archive' | 'delete') => {
       const current = workspaces.list.getSnapshot()

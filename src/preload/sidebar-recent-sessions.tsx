@@ -9,7 +9,7 @@ import type { SidebarSearchResult } from './sidebar-session-search'
 
 type Status = { state: React.ComponentProps<typeof StateDot>['state']; label: string }
 type SessionMenu = { label: string; items: React.ComponentProps<typeof Menu>['items'] }
-export type RecentSession = SidebarSearchResult & { status?: Status; location?: string; blank?: boolean; renameTitle?: string }
+export type RecentSession = SidebarSearchResult & { status?: Status; location?: string; renameTitle?: string }
 const visitPrefix = 'ework.sidebar.visit.v1:'
 
 // Visits belong to the recent view. The directory has its own manual ordering and edit clock.
@@ -212,7 +212,7 @@ export function SidebarRecentSessions({ page, english }: { page: ResearchBoardsP
   }
   return <nav data-sidebar-recent-list="" aria-label={english ? 'Recent conversations' : '最近使用的会话'}>
     {rows.map(row => {
-      const menu = row.area === 'workspaces' && row.sessionId && !row.blank ? sessionMenu?.(row.title, english) : undefined
+      const menu = row.area === 'workspaces' && row.sessionId ? sessionMenu?.(row.title, english) : undefined
       return <div key={row.key} data-sidebar-recent-row="">
         <button type="button" data-recent-key={row.key} aria-current={row.sessionId && row.sessionId === current ? 'true' : undefined}
           title={row.location ? row.title + ' · ' + row.location : row.title} onClick={() => void open(row)}>
