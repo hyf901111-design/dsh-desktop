@@ -12,6 +12,7 @@ import ToolRuntime,{defineTool} from '@deepseek-ai/dsh-tools'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import {registerModelTaskReplies} from '../packages/dsh-research-task-runtime/model-task-replies.js'
 import {registerFirstResponseEffort} from '../packages/dsh-research-task-runtime/first-response-effort.js'
+import {registerConversationComponentsPolicy} from '../packages/dsh-research-task-runtime/conversation-components-policy.js'
 import sample from './fixtures/task-opening-deepseek-public.json'
 const require=createRequire(import.meta.url)
 const {patchHumanSteeringYield}=require('../scripts/lib/human-steering-yield.mjs')
@@ -30,7 +31,7 @@ function textStream(deltas) {
 const callStream=()=>[{type:'block-start',index:0,blockType:'tool-call'},{type:'block-end',index:0,block:tool},{type:'finish',reason:{kind:'tool-calls'}}]
 const cleanup=[]
 afterEach(async()=>{for(const dispose of cleanup.splice(0).reverse())await dispose()})
-async function fullTurn(prompt,produce, toolName = 'inspect_workbook') {
+async function fullTurn(prompt,produce, toolName = 'inspect_workbook', {mode = 'spreadsheet', configure} = {}) {
  const folder=await mkdtemp(join(tmpdir(),'sherlock-opening-sdk-'))
  cleanup.push(()=>rm(folder,{force:true,recursive:true}))
  await symlink(join(process.cwd(),'node_modules'),join(folder,'node_modules'),'dir')
@@ -50,18 +51,57 @@ async function fullTurn(prompt,produce, toolName = 'inspect_workbook') {
   output:{schema:{type:'string'},render:(_args,data)=>[{type:'text',text:data}]},
   execute:async()=>{actions.push(toolName);return '工作表包含真实观测日。'}}))
  registerFirstResponseEffort(ctx);registerModelTaskReplies(ctx)
+ configure?.(ctx)
  class Adapter extends LlmAdapter {
   async resolveModel(provider,id){return {provider,id,name:id,defaultMaxTokens:1000}}
   async *stream(req){requests.push(req);yield*produce(requests.length,req)}
  }
  ctx.llm.registerAdapter(['fixture'],new Adapter())
  const {agent}=await ctx.agents.create({sessionId:'native-task-opening',agentOptions:{provider:'fixture',model:'selected',maxTokens:1000}})
- agent.followup(createUserMessage({source:{kind:'user',clientMode:'spreadsheet'},content:[{type:'text',text:prompt}]}))
+ agent.followup(createUserMessage({source:{kind:'user',clientMode:mode},content:[{type:'text',text:prompt}]}))
  await agent.whenIdle()
  return {events:agent.session.events, requests, actions, errors}
 }
 const endOf=events=>events.findLast(e=>e.type==='turn/end').data.reason
 const publicChunks=events=>events.filter(e=>e.type==='assistant/chunk'&&e.data.chunk.type==='text-delta').map(e=>e.data.chunk.text).join('')
+
+function updateRuntimeContextAfterReply(ctx) {
+ ctx.systemPrompt.context({name:'fixture:source-guidance',order:150,text:({agent})=>
+  agent.session.events.some(event=>event.type==='assistant/message') ? '当前应用的数据来源已就绪。' : ''})
+}
+
+it('delivers one complete Markdown answer when a cross-app example expressly requires no tools', async()=>{
+ const prompt='请用 Markdown 小标题“跨应用工作”开头，接着用两段具体中文说明，举一个从研究看板切到表格再到演示的例子。不要调用工具，直接回答。'
+ const answer='## 跨应用工作\n\n在研究看板汇总行情，根据筛选结果确定要对比的产品。\n\n将结果整理到表格计算变化，再把结论放进演示。'
+ const {events,requests,actions,errors}=await fullTurn(prompt,n=>textStream([n===1?answer:'已收到新的运行环境信息。']),
+  'public_data_query',{mode:'conversation',configure(ctx){
+   registerConversationComponentsPolicy(ctx)
+   updateRuntimeContextAfterReply(ctx)
+  }})
+ expect(errors).toEqual([])
+ expect(requests).toHaveLength(1)
+ expect(requests[0].tools ?? []).toEqual([])
+ expect(actions).toEqual([])
+ expect(publicChunks(events)).toBe(answer)
+ expect(endOf(events)).toEqual({kind:'completed'})
+})
+
+it('retains a changed runtime snapshot and resumes an actual document task after its opening', async()=>{
+ const prompt='请先核对这张表的日期，再逐行列出使用了休市日的公式。'
+ const {events,requests,actions,errors}=await fullTurn(prompt,(n)=>[
+  textStream(['我先核对日期，再按实际工作簿检查公式。']),callStream(),textStream([closing])
+ ][n-1], 'inspect_workbook', {configure:updateRuntimeContextAfterReply})
+ expect(errors).toEqual([])
+ expect(requests).toHaveLength(3)
+ expect(requests[1].tools.map(tool=>tool.name)).toContain('inspect_workbook')
+ expect(requests[1].messages).toContainEqual(expect.objectContaining({source:expect.objectContaining({
+  kind:'plugin',plugin:'@deepseek-ai/dsh-system-prompt'
+ })}))
+ expect(requests[1].messages.at(-1).source).toMatchObject({kind:'plugin',plugin:'dsh-research-task-runtime',form:'instructions'})
+ expect(events.filter(event=>event.type==='user/message'&&event.data.source.plugin==='@deepseek-ai/dsh-system-prompt')).toHaveLength(1)
+ expect(actions).toEqual(['inspect_workbook'])
+ expect(endOf(events)).toEqual({kind:'completed'})
+})
 it('publishes a concrete finding from an admitted read before continuing a repair on the original model and toolset',async()=>{
  const prompt='先核对这张表的日期，再修复明细表引用了休市日的问题，最后验证公式。'
  const finding='表中只有实际观测日，我在核对明细公式是否引用了休市日。'

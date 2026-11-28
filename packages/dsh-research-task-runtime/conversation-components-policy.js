@@ -204,6 +204,7 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
   if(turn){
    const claimed=request.messages?.findLast(message=>message.role==='user'&&message.source?.kind==='user')
    if(claimed&&claimed.id!==turn.messageId)throw Error('当前输入已变化，等待本轮消息后继续。')
+   if(turn.noTools)return routeModeTools(request,turn)
    if(lostVisibleClientView(session,turn)){
     const routed=routeModeTools(request,effectiveTurns.get(turn)??turn)
     return {...routed,system:(routed.system||'')+'\n'+LOST_VIEW_GUIDANCE,
@@ -281,6 +282,7 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
   const session=agent?.session,human=planningHumanRequest(session)
   if(signal?.aborted||!human||retried.get(agent)===turn)return
   const profile=clientModeTurn(session)
+  if(profile?.noTools)return
   const localSearch=profile?.localOnly
   if(!localSearch&&(spreadsheetQuickPrompt(human.text)<0||documentOnly(session)||
      (profile?.mode??latestClientModeForAuthority(session))!=='spreadsheet'||savedSpreadsheetWrite(session)))return

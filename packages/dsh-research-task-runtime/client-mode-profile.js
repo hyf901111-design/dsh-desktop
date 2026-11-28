@@ -124,10 +124,12 @@ const localLibrary = /本机|本地|我的(?:知识库|文件)|知识库|\b(?:lo
 const negativeLookup = /(?:别|不要|不用|无需|禁止)\s*(?:在.{0,12})?(?:查找|搜索|检索|查询)|\b(?:do not|don't|never) (?:search|find|look up)\b/iu
 const activeFile = /(?:附件|📎|https?:\/\/|\.xlsx?\b|\.pptx?\b|\.pdf\b|\.csv\b|\.html?\b|\battachment\b)/iu
 const explicitlyReadOnly = /(?:只(?:需|要)?|仅(?:需|要)?)(?:回答|解释|讨论|分析|建议|说明)|(?:不用|不需(?:要)?|不要|别|无需)(?:实际|直接|动手)?(?:修改|改动|写入|编辑|操作|动手)|\b(?:read.only|just (?:explain|answer|discuss)|do not (?:edit|change|modify))\b/iu
+const explicitlyNoTools = /^(?:(?:请\s*)?(?:不要|不用|无需|无须|不必|禁止|不得|勿|别)\s*(?:(?:调用|使用|借助)\s*)?(?:任何\s*)?工具(?:\s*直接(?:回答|作答|回复))?|(?:please\s+)?(?:(?:do not|don't|never)\s+(?:call|invoke|use|run)\s+(?:any\s+)?tools?|no\s+tool(?:s| calls?)|without\s+(?:(?:calling|using)\s+)?(?:any\s+)?tools?))$/iu
 
 function describeTurn(mode, text, factory) {
   const actionable = authoredInstruction(text)
   const clauses = actionable.split(/[。！？!?；;，,\n]/u).map(part => part.trim()).filter(Boolean)
+  const noTools = actionable.split(/[。！？!?；;，,.\n]/u).some(part => explicitlyNoTools.test(part.trim()))
   const promptRequest = /(?:提示词|prompt\b)/iu.test(text)
   // A composition brief can request a new image without a verb. Require both
   // a depicted subject and a rendering direction; an empty canvas is no cue.
@@ -176,7 +178,7 @@ function describeTurn(mode, text, factory) {
   const appEdit = !readOnly && coherentWrites && (presentationAppend || worksheetRequest || nativeSubject.test(text) || ['presentation','spreadsheet','notes','knowledge'].includes(mode) && /(?:字[号体]|第.{1,6}[页行列]|颜色|单元格|标题|备注|行高|列宽|公式)/u.test(text))
   const direct = image || shared || appRead || appEdit || Boolean(create)
   const simple = !direct && !externalEvidence.test(text) && (simpleConversation.test(text) || readOnly)
-  return {mode, text, factory, image, shared, localSearch, localOnly, offline, ...(offline && {webReferences:permittedWebReferences(text)}), offlineLocal:localSearch && offline, offlineShared, create, readOnly, appRead, appEdit, simple, hasFile:activeFile.test(text)}
+  return {mode, text, factory, image, shared, localSearch, localOnly, noTools, offline, ...(offline && {webReferences:permittedWebReferences(text)}), offlineLocal:localSearch && offline, offlineShared, create, readOnly, appRead, appEdit, simple, hasFile:activeFile.test(text)}
 }
 
 const offlineBrowserOps = ['observe','edit','undo','close']
@@ -297,6 +299,7 @@ function independentImageMessages(request, turn) {
 }
 
 export function routeModeTools(request, turn) {
+  if (turn.noTools) return {...request, tools:[]}
   if (!Array.isArray(request.tools)) return request
   if (turn.welcomeHelp) return {...request, tools:[] }
   const entries = turnCapabilities(turn)
@@ -345,6 +348,7 @@ export function routeModeTools(request, turn) {
 }
 
 export function disallowedModeTool(turn, name, args) {
+  if (turn.noTools) return '用户要求直接作答，本轮不使用工具。'
   if (turn.welcomeHelp) return '直接根据本轮欢迎页信息回答功能用途。'
   if(name===workspaceAttachmentTool && (turn.localOnly||turn.offline||!allowsWorkspaceAttachment(turn.text,turn.appFactory)))return '本轮没有授予在会话工作区保存公开文件的权限。'
   if (turn.offline && isExternalLookup(name) && !permitsWebCall(turn,name,args)) return '本轮按用户限定的本地资料作答。'
