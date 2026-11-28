@@ -4,12 +4,17 @@ import {runInNewContext,Script} from 'node:vm'
 import {Window} from 'happy-dom'
 import {homeGuideFinancialBridgeFixture} from './fixtures/home-guide-financial-bridge.js'
 import {stripConversationGridOverlays} from './fixtures/strip-conversation-transient-ui.mjs'
+import {prepareFinancialClientSource} from './helpers/financial-widget-client-fixture.js'
+import {mountUiLocalization} from '../src/preload/ui-localization'
 import {afterEach,beforeAll,expect,it} from 'vitest'
 const require=createRequire(import.meta.url),React=require('react'),{createRoot}=require('react-dom/client')
 const {stripHomeGuidePresentationNative}=require('../scripts/lib/home-guide-presentation-native.mjs')
 const source=stripHomeGuidePresentationNative(stripConversationGridOverlays(readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')))
-let patchHomeGuideNative
-beforeAll(async()=>{({patchHomeGuideNative}=await import('../scripts/lib/home-guide-native.mjs'))})
+let patchHomeGuideNative,clientSource
+beforeAll(async()=>{
+ ({patchHomeGuideNative}=await import('../scripts/lib/home-guide-native.mjs'))
+ clientSource=await prepareFinancialClientSource({refreshState:true})
+})
 const cleanup=[];afterEach(async()=>{for(const f of cleanup.splice(0))await f()})
 it('creates six native live-bridge widgets without a tutorial market data provider',async()=>{
  const f=await fixture(),calls=[]
@@ -50,7 +55,7 @@ async function fixture({sessionId='owner',subagentPanel=false,width=1100,height=
  doc.elementFromPoint=(x,y)=>{const contains=element=>{const b=element.getBoundingClientRect();return x>=b.left&&x<=b.right&&y>=b.top&&y<=b.bottom};const port=[...doc.querySelectorAll('[data-financial-port]')].find(contains);if(port)return port;const card=[...doc.querySelectorAll('[data-research-node-id]')].find(contains);return card?.querySelector('.ew-watch-meta [aria-live],.ew-quote-price-line strong')||card?.querySelector('[data-financial-widget]')||doc.querySelector('[data-research-canvas]')}
  win.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}})
  let descriptor,liveCalls=0;win.dshDesktop={financialWidget:homeGuideFinancialBridgeFixture(()=>liveCalls++),calendarTool:{request:async()=>({events:[],notices:[]}),subscribe:()=>()=>{}},componentLibrary:{request:async()=>[]}};win.__ModuleLoader__={load:d=>descriptor=d}
- const patched=patchHomeGuideNative(source).replace('exports.NativeHomeGuidePortal = NativeHomeGuidePortal;','exports.NativeHomeGuidePortal = NativeHomeGuidePortal;exports.__guideResident=homeGuideNativeResidentSession;exports.__setGuidePage=page=>{sherlockBoardsAdapter=page};')
+ const patched=patchHomeGuideNative(clientSource).replace('exports.NativeHomeGuidePortal = NativeHomeGuidePortal;','exports.NativeHomeGuidePortal = NativeHomeGuidePortal;exports.__guideResident=homeGuideNativeResidentSession;exports.__setGuidePage=page=>{sherlockBoardsAdapter=page};')
  runInNewContext(patched,{window:win,document:doc,localStorage:win.localStorage,navigator:win.navigator,CSS:win.CSS,DOMParser:win.DOMParser,HTMLElement:win.HTMLElement,HTMLInputElement:win.HTMLInputElement,HTMLTextAreaElement:win.HTMLTextAreaElement,Text:win.Text,CustomEvent:win.CustomEvent,Event:win.Event,ResizeObserver:win.ResizeObserver,MutationObserver:win.MutationObserver,requestAnimationFrame:win.requestAnimationFrame.bind(win),cancelAnimationFrame:win.cancelAnimationFrame.bind(win),structuredClone,AbortController,TextDecoder,TextEncoder,crypto,setTimeout,clearTimeout,setInterval,clearInterval,console})
  const fake=new Proxy(function(){},{get:()=>fake,apply:()=>fake,construct:()=>({})}),native=descriptor.factory(id=>['react','react/jsx-runtime','react-dom'].includes(id)?require(id):fake)
  const disk=new Map(),registry=new native.ResearchWorkspaceRegistry({getItem:key=>disk.get(key)??null,setItem:(key,value)=>{disk.set(key,value);return true}})
@@ -219,15 +224,21 @@ it('cues real controls before clicking and pauses the pre-action delay without l
  await React.act(async()=>expect((await pending).ok).toBe(true))
  expect(cues.some(cue=>cue.runId==='run-a'&&cue.target?.matches('[data-financial-library]')&&cue.label)).toBe(true)
 },10000)
-it('adds the example stock through native search controls while retaining the saved component IDs',async()=>{
+it.each([
+ ['zh','添加自选股','搜索个股代码或名字'],
+ ['en','Add to watchlist','Search stock code or name'],
+])('adds example stocks through native search in %s while retaining the saved component IDs',async(locale,addLabel,searchLabel)=>{
  const f=await fixture(),cues=[];f.workspace.setCanvasSize({width:1100,height:720,availableWidth:1100});f.workspace.setWorkbenchWidth(1100)
  const watch=f.workspace.createFinancialWidget('watchlist'),quote=f.workspace.createFinancialWidget('quote'),news=f.workspace.createFinancialWidget('news')
  f.workspace.setArtifacts([{...watch,containerSpec:{...watch.containerSpec,symbols:[{market:'US',code:'AAPL',name:'Apple'},{market:'SH',code:'600900',name:'长江电力'},{market:'SH',code:'601138',name:'工业富联'}]}},{...quote,containerSpec:{...quote.containerSpec,linkedWatchlistId:watch.id}},{...news,containerSpec:{...news.containerSpec,linkedSourceId:quote.id}}])
  await f.command('mount-board').then(reply=>expect(reply.ok,reply.message).toBe(true))
+ f.doc.documentElement.dataset.odysseyLocale=locale
+ cleanup.unshift(mountUiLocalization(f.doc))
+ expect(f.doc.querySelector('[aria-label="'+addLabel+'"]').disabled).toBe(false)
  f.win.addEventListener('sherlock:home-guide-cue',event=>cues.push(event.detail))
  await f.command('board-add').then(reply=>expect(reply.ok,reply.message).toBe(true))
- expect(cues.some(cue=>cue.target?.getAttribute('aria-label')==='添加自选股')).toBe(true)
- expect(cues.some(cue=>cue.target?.getAttribute('aria-label')==='搜索个股代码或名字')).toBe(true)
+ expect(cues.some(cue=>cue.target?.getAttribute('aria-label')===addLabel)).toBe(true)
+ expect(cues.some(cue=>cue.target?.getAttribute('aria-label')===searchLabel)).toBe(true)
  expect(f.workspace.getSnapshot().artifacts.map(node=>node.id).sort()).toEqual([watch.id,quote.id,news.id].sort())
  expect(f.workspace.getSnapshot().artifacts.find(node=>node.id===watch.id).containerSpec.symbols).toHaveLength(5)
 },35000)

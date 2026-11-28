@@ -810,7 +810,7 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
           const hasStock = () => workspace.getSnapshot().artifacts.find(node => node.id === watchlist)?.containerSpec.symbols.some(item => item.market === symbol.market && item.code === symbol.code)
           if (hasStock()) continue
           if (!card()?.querySelector('input[role="combobox"]'))
-            await click(ticket, card()?.querySelector('[aria-label="添加自选股"]'), '添加关注标的 ' + symbol.code)
+            await click(ticket, card()?.querySelector('[data-financial-watchlist-add]'), '添加关注标的 ' + symbol.code)
           await settle(ticket, () => !!card()?.querySelector('input[role="combobox"]'))
           const input = card().querySelector('input[role="combobox"]')
           await click(ticket, input, '搜索 ' + symbol.name + ' ' + symbol.code)
@@ -820,8 +820,14 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
             react_dom.flushSync(() => { input.value = symbol.code.slice(0, index); input.dispatchEvent(new window.Event('input', { bubbles: true })) })
             await delay(ticket, 100)
           }
-          const result = () => [...(document.getElementById(input.getAttribute('aria-controls'))?.querySelectorAll('button[role="option"]') ?? [])].find(button => button.querySelector('small')?.textContent === symbol.market && [...button.querySelectorAll('small')].some(label => label.textContent === symbol.code))
-          await settle(ticket, () => { if (result()) return true; const status = document.getElementById(input.getAttribute('aria-controls'))?.querySelector('[role="status"]')?.textContent; if (status && status !== '搜索中…') throw Error(status); return false }, 2, 15000, true)
+          const results = () => document.getElementById(input.getAttribute('aria-controls'))
+          const result = () => [...(results()?.querySelectorAll('button[role="option"]') ?? [])].find(button => button.querySelector('small')?.textContent === symbol.market && [...button.querySelectorAll('small')].some(label => label.textContent === symbol.code))
+          await settle(ticket, () => {
+            if (result()) return true
+            const list = results(), status = list?.querySelector('[role="status"]')?.textContent
+            if (status && list.getAttribute('aria-busy') !== 'true') throw Error(status)
+            return false
+          }, 2, 15000, true)
           await click(ticket, result(), '加入 ' + symbol.name)
           await settle(ticket, hasStock)
         }
