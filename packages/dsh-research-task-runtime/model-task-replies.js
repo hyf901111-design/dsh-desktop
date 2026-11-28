@@ -12,6 +12,7 @@ const opened = new WeakSet()
 const readingSurface = new WeakSet()
 const findings = new WeakMap()
 const investigation = /排查|复现|修复|修好|修正.{0,12}(?:错误|问题)|定位.{0,12}(?:问题|原因)|\b(?:debug|diagnose|troubleshoot|fix (?:the |this |a )?(?:bug|issue|error))\b/iu
+const replyOnly = /(?:^|[。！？!?；;，,.\n])\s*(?:(?:请\s*)?(?:只|仅)(?:需|要)?(?:回复|答复)|(?:please\s+)?(?:only|just)\s+(?:reply|respond)\s+with\b)/iu
 export function allowTaskFindings(session) {
   if (!findings.has(session)) findings.set(session,{})
 }
@@ -22,6 +23,7 @@ export const goalContinuationGuide = '继续用户正在进行的同一项工作
 export function acceptsProgress(turn) {
   if (!turn?.text || turn.noTools) return false
   const prose = turn.text
+  if (replyOnly.test(authoredInstruction(prose))) return false
   if (/(?:只|仅)(?:需|要)?(?:返回|输出|给出|给我|提供)(?:最后|最终|结果|答案|代码|指令|公式|原文|译文|数字|JSON|CSV|SQL)|(?:不要|无需|跳过)(?:解释|说明|过程|进度|开场|回复)|\b(?:(?:json|csv|code|result|answer)[ -]only|(?:only|just) (?:return|output|give) (?:the )?(?:answer|result|code|json)|no (?:commentary|preamble))\b/iu.test(prose)) return false
   if (turn.mode === 'knowledge' && /(?:只|仅)(?:需|要)?(?:报告|返回|给出|列出|显示)(?:实际)?(?:匹配|命中|检索结果|查询结果)的?(?:条数|数量|标题|文件名)/u.test(prose)) return false
   return !/(?:只看|只说|只给|仅看)(?:最后的?|最终的?)?(?:结果|答案)|(?:不需要|不要|无需)(?:汇报|播报|解说)(?:进度|过程)/u.test(prose)

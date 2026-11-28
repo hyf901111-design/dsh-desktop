@@ -70,9 +70,14 @@ function updateRuntimeContextAfterReply(ctx) {
   agent.session.events.some(event=>event.type==='assistant/message') ? '当前应用的数据来源已就绪。' : ''})
 }
 
-it('delivers one complete Markdown answer when a cross-app example expressly requires no tools', async()=>{
- const prompt='请用 Markdown 小标题“跨应用工作”开头，接着用两段具体中文说明，举一个从研究看板切到表格再到演示的例子。不要调用工具，直接回答。'
- const answer='## 跨应用工作\n\n在研究看板汇总行情，根据筛选结果确定要对比的产品。\n\n将结果整理到表格计算变化，再把结论放进演示。'
+it.each([
+ ['请用 Markdown 小标题“跨应用工作”开头，接着用两段具体中文说明，举一个从研究看板切到表格再到演示的例子。不要调用工具，直接回答。',
+  '## 跨应用工作\n\n在研究看板汇总行情，根据筛选结果确定要对比的产品。\n\n将结果整理到表格计算变化，再把结论放进演示。'],
+ ['P1-09 修复签名版复测。只回复一个 Markdown 二级标题“跨应用工作”，下一行写 P1_09_SIGNED_SINGLE_RETURN，不调用工具，也不要生成其他内容。',
+  '## 跨应用工作\nP1_09_SIGNED_SINGLE_RETURN'],
+ ['请用 Markdown 小标题“跨应用工作”开头，举一个从研究看板切到表格的例子。不使用工具，直接回答。',
+  '## 跨应用工作\n\n先在研究看板选定标的，再把行情填入表格。'],
+])('delivers one complete Markdown answer for the no-tools request %s', async(prompt,answer)=>{
  const {events,requests,actions,errors}=await fullTurn(prompt,n=>textStream([n===1?answer:'已收到新的运行环境信息。']),
   'public_data_query',{mode:'conversation',configure(ctx){
    registerConversationComponentsPolicy(ctx)
@@ -82,6 +87,8 @@ it('delivers one complete Markdown answer when a cross-app example expressly req
  expect(requests).toHaveLength(1)
  expect(requests[0].tools ?? []).toEqual([])
  expect(actions).toEqual([])
+ expect(events.filter(event=>event.type==='step/start')).toHaveLength(1)
+ expect(events.filter(event=>event.type==='assistant/message')).toHaveLength(1)
  expect(publicChunks(events)).toBe(answer)
  expect(endOf(events)).toEqual({kind:'completed'})
 })

@@ -70,7 +70,7 @@ it('streams the selected model’s brief first step, then restores tools and pas
 })
 
 it('uses one model answer for discussion and honors strict output even on complex work', () => {
-  for (const text of ['什么是基点？','只讨论怎么比较国债利差，不要修改表格。',curveReview+'只返回最终结果。']) {
+  for (const text of ['什么是基点？','只讨论怎么比较国债利差，不要修改表格。',curveReview+'只返回最终结果。',curveReview+'只回复一张列出两组结果的表。']) {
     expect(wantsTaskOpening(clientModeTurn(turn(text)))).toBe(false)
   }
   const payroll = clientModeTurn(turn('帮我做一个模拟的工资表'))
