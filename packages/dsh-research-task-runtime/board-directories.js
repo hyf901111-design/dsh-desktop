@@ -9,9 +9,11 @@ export class BoardDirectories {
     this.file = join(root, 'research-board-directories.json')
     this.records = existsSync(this.file) ? JSON.parse(readFileSync(this.file, 'utf8')) : {}
     this.off = ctx.on('session/event', (session, event) => {
-      if (event.type !== 'tool/call' || !['write', 'edit', 'bash', 'write_file', 'edit_file', 'apply_patch'].includes(event.data?.name)) return
+      const humanStarted = event.type === 'user/message' && event.data?.source?.kind === 'user'
+      const usesDirectory = event.type === 'tool/call' && ['skill', 'write', 'edit', 'bash', 'write_file', 'edit_file', 'apply_patch'].includes(event.data?.name)
+      if (!humanStarted && !usesDirectory) return
       const row = Object.values(this.records).find(r => r.sessionId === session.id)
-      if (row && session.header.cwd === row.path) mkdirSync(row.path, { recursive: true })
+      if (row && session.header.cwd === row.path && !existsSync(row.path)) mkdirSync(row.path, { recursive: true })
     })
   }
   save() {
@@ -68,9 +70,10 @@ export class BoardDirectories {
       if (!row || source.meta.cwd !== row.path || (row.sessionId && row.sessionId !== input.sessionId)) throw Error('DIRECTORY_BINDING_CONFLICT')
       row.sessionId = input.sessionId
       this.save()
-      // The Host creates cwd while initializing the session. Keep generated files;
-      // remove only a still-empty directory, never recursively or after tool use.
-      if (existsSync(row.path) && !source.events.some(e => e.type === 'tool/call') && !(await this.ctx.workspaceRegistry.resolveByPath(row.path))) {
+      // Remove only the empty directory created by Host initialization. A
+      // user turn can already own its cwd before the first tool executes.
+      if (existsSync(row.path) && !source.events.some(e => e.type === 'tool/call' ||
+          e.type === 'user/message' && e.data?.source?.kind === 'user') && !(await this.ctx.workspaceRegistry.resolveByPath(row.path))) {
         try { rmdirSync(row.path) } catch (error) { if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(error.code)) throw error }
       }
       return row

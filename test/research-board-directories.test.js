@@ -95,6 +95,21 @@ describe('research board directories', () => {
       expect(f.workspaces.get(row.path).sessionIds).toEqual([s.id])
     } finally { f.close() }
   })
+  it('prepares the reserved working directory before the first research tool can resolve it',async()=>{
+    const f=fixture()
+    try{
+      const row=f.directories.reserve(f.root,'研究实测'),unbound=f.directories.reserve(f.root,'无关看板')
+      const session=f.ctx.sessions.create('reserved-board',{meta:{cwd:row.path}})
+      await f.directories.run({mode:'bind',directoryId:row.directoryId,sessionId:session.id})
+      f.observe(session,{type:'user/message',data:{source:{kind:'plugin'}}})
+      expect(existsSync(row.path)).toBe(false)
+      f.observe(session,session.append('user/message',{source:{kind:'user'},role:'user',id:'first',content:[{type:'text',text:'搭建看板'}]},{surfaceOp:'append'}))
+      expect(existsSync(row.path)).toBe(true)
+      expect(existsSync(unbound.path)).toBe(false)
+      await f.directories.run({mode:'bind',directoryId:row.directoryId,sessionId:session.id})
+      expect(existsSync(row.path)).toBe(true)
+    }finally{f.close()}
+  })
   it('relocates legacy sessions without changing their immutable source, reuses failed-attempt destination, and rejects a busy source', async () => {
     const f = fixture()
     try {

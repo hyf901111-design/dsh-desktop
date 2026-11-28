@@ -129,7 +129,10 @@ export function patchResearchSessionTitle(source) {
  scheduleResearchTitle(session, board, throughSeq, route, waitForRequest = false) {
   if (this.get(session)?.source.kind === 'user') return;
   const components = board.data.components;
-  const users = collectSessionTitleMessages(session.events, throughSeq).slice(-3).map(message => ({
+  const messages = collectSessionTitleMessages(session.events, throughSeq);
+  const named = /^(?:请\s*)?(?:(?:帮我|给我|为我)\s*)?(?:搭建|创建|生成|制作|做|(?:please\s+)?(?:build|create|generate))\s*(?:(?:一个|一套|一份|an?|the)\s+|一个|一套|一份)?[「“"]([^」”"\r\n]{1,120})[」”"]\s*(?:研究)?(?:工作台|看板|dashboard|workbench)/iu.exec(messages[0]?.text.trim() ?? '')?.[1].trim();
+  if (named) { this.rename(session, named); return; }
+  const users = messages.slice(-3).map(message => ({
    seq:message.seq, text:sessionTitleSubject(message.text).text.slice(0, 320)
   })).filter(message => message.text && !/^(谢谢|好的|收到|继续|thanks|thank you|ok|okay)[。！.!\s]*$/iu.test(message.text));
   const latest = users.at(-1);
