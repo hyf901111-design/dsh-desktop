@@ -507,17 +507,20 @@ function initializeUi(): void {
   const integrationView = new IntegrationView(document, { ...integrationBridge, getPathForFile: file => safePathForFile(file,webUtils.getPathForFile), useSkill: skillUse.useSkill, revealSource: async path => { await ipcRenderer.invoke('filesystem:show-item-in-folder', path) } }, workspaceSurfaceHost)
   const skillCommand = installSkillCommandBridge(document,{...integrationBridge,useSkill:skillUse.useSkill})
   const homeActions = createHomeOperationsActions(document, { ...integrationBridge, useSkill: skillUse.useSkill }, { beforeNavigate: () => notes.flushCurrent() })
+  const flushGuideSource = async (kind: import('./home-guides').HomeGuideKind) => {
+    const spreadsheetId = document.body.dataset.eworkSpreadsheetSession
+    const presentationId = document.body.dataset.eworkPresentationSession
+    await Promise.all([
+      notes.flushCurrent(),
+      spreadsheetId && (kind === 'spreadsheet' || kind === 'presentation-edit') ? spreadsheetView?.flush(spreadsheetId) : undefined,
+      presentationId && kind === 'presentation-edit' ? presentationView?.flush(presentationId) : undefined
+    ])
+  }
   const homeGuides = mountHomeGuides(document, {
-    beforeOpen: async session => {
-      if (session.kind === 'spreadsheet' || session.kind === 'presentation-edit') {
-        const id = document.body.dataset.eworkSpreadsheetSession
-        if (id) await spreadsheetView?.flush(id)
-      }
-      if (session.kind === 'presentation-edit') {
-        const id = document.body.dataset.eworkPresentationSession
-        if (id) await presentationView?.flush(id)
-      }
-      await notes.prepareGuideFromCurrent(session.sessionId)
+    flushEntrySource: flushGuideSource,
+    beforeOpen: async (session, sourceFlushed) => {
+      if (!sourceFlushed) await flushGuideSource(session.kind)
+      await notes.prepareGuide(session.sessionId)
     },
     prepareHandoff: (session,signal) => session.kind==='note'?notes.finishGuide(session.sessionId,signal):undefined,
     revealConversation: () => workspaceSurfaceHost.revealConversation(),

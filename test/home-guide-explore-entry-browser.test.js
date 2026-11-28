@@ -66,7 +66,22 @@ beforeAll(async()=>{
   const pointer=createHomeGuidePointer(document,{runId:'entry-'+kind,signal:controller.signal,initialPosition:{x:430,y:260},wait:ms=>new Promise(resolve=>setTimeout(resolve,ms)),waitUntilPlaying:()=>Promise.resolve()});
   const frames=[];const drawn={perform:action=>pointer.perform({...action,onFrame:frame=>frames.push({target:action.target.dataset.conversationViewId||action.target.getAttribute('aria-label')||action.target.tagName,phase:frame.phase})})};
   const context={signal:controller.signal,revealComposer:async()=>{throw Error('programmatic reveal forbidden')},demoEntry:{closeTarget:close,closeOwned:async()=>close.click()}};
-  window.entryProbe={controller,actions,nativeClicks,pointer,frames,preparing:false,snapshot:()=>({owner,draft:input.value,body:root.querySelector('article').textContent,activated}),start:()=>playExploreHomeGuideEntry(document,kind,{homeEmpty:window.entryHomeEmpty,context,signal:controller.signal,pointer:drawn,assert:()=>{if(owner!=='source')throw new DOMException('owner changed','AbortError')},nativeClick:node=>node.click(),activate:async(node,action,beforeCommit)=>{window.entryProbe.preparing=true;await window.entryPrepareGate;await beforeCommit();actions.push('activate:'+action);if(action==='new-spreadsheet'||action==='new-presentation'){const event=new MouseEvent('click',{bubbles:true,cancelable:true});event.preventDefault();node.dispatchEvent(event);delete document.body.dataset.workspaceSurface}else node.click();if(node===input)node.focus();activated=true}}).finally(()=>pointer.dispose())};
+  window.entryProbe={controller,actions,nativeClicks,pointer,frames,preparing:false,snapshot:()=>({owner,draft:input.value,body:root.querySelector('article').textContent,activated}),start:()=>playExploreHomeGuideEntry(document,kind,{homeEmpty:window.entryHomeEmpty,context,signal:controller.signal,pointer:drawn,assert:()=>{if(owner!=='source')throw new DOMException('owner changed','AbortError')},nativeClick:node=>node.click(),activate:async(node,action,click)=>{
+   let opening
+   await click(()=>{
+    window.entryProbe.preparing=true
+    window.entryProbe.preparePhase=frames.at(-1)?.phase
+    opening=(async()=>{
+     await window.entryPrepareGate
+     actions.push('activate:'+action)
+     if(action==='new-spreadsheet'||action==='new-presentation'){const event=new MouseEvent('click',{bubbles:true,cancelable:true});event.preventDefault();node.dispatchEvent(event);delete document.body.dataset.workspaceSurface}
+     else node.click()
+     if(node===input)node.focus()
+     activated=true
+    })()
+   })
+   await opening
+  }}).finally(()=>pointer.dispose())};
   if(page==='surface'||page.startsWith('knowledge-')){document.body.dataset.workspaceSurface=page==='surface'?'plugin':'knowledge';root.style.display='none';const back=document.createElement('button');const label=page==='surface'?'返回应用':'返回工作区';back.className='workspace-back-button';back.setAttribute('aria-label',label);back.textContent=label;back.onclick=()=>{actions.push('back');delete document.body.dataset.workspaceSurface;root.style.display=''};document.body.append(back)}
   if(page.endsWith('browser-over-image')||page==='settings-over-browser'){
    const host=new WorkspaceSurfaceHost(document)
@@ -186,7 +201,19 @@ it.each([['note','notes'],['board','research'],['workbench','research']])('opens
  }finally{await context.close()}
 })
 it('preserves a nonempty homepage draft by using the visible New route',async()=>{const{context,page}=await fixture('home-draft','ppt');try{const before=await page.evaluate(()=>window.entryProbe.snapshot());await page.evaluate(()=>window.entryProbe.start());expect(await page.evaluate(()=>window.entryProbe.actions)).toEqual(['close','activate:new-chat']);expect(await page.evaluate(()=>window.entryProbe.snapshot())).toMatchObject({...before,activated:true})}finally{await context.close()}})
-it('hovers during slow preparation and draws the final press only immediately before the real activation',async()=>{const{context,page}=await fixture('chat','ppt',false);try{await page.evaluate(()=>{window.entryPrepareGate=new Promise(resolve=>window.releaseEntryPreparation=resolve);window.entryRun=window.entryProbe.start()});await page.waitForFunction(()=>window.entryProbe.preparing);const targetFrames=await page.evaluate(()=>window.entryProbe.frames.filter(frame=>frame.target==='新建对话'));expect(targetFrames.some(frame=>frame.phase==='moving')).toBe(true);expect(targetFrames.some(frame=>frame.phase==='pressed'||frame.phase==='released')).toBe(false);expect(await page.evaluate(()=>window.entryProbe.nativeClicks)).toEqual([]);await page.evaluate(()=>window.releaseEntryPreparation());await page.evaluate(()=>window.entryRun);expect(await page.evaluate(()=>window.entryProbe.nativeClicks)).toEqual(['新建对话']);expect(await page.evaluate(()=>window.entryProbe.frames.filter(frame=>frame.target==='新建对话'&&frame.phase==='pressed').length)).toBe(1)}finally{await context.close()}})
+it('starts preparation at pointer release and keeps the native entry single-use',async()=>{
+ const{context,page}=await fixture('chat','ppt',false)
+ try{
+  await page.evaluate(()=>{window.entryPrepareGate=new Promise(resolve=>window.releaseEntryPreparation=resolve);window.entryRun=window.entryProbe.start()})
+  await page.waitForFunction(()=>window.entryProbe.preparing)
+  expect(await page.evaluate(()=>window.entryProbe.preparePhase)).toBe('released')
+  expect(await page.evaluate(()=>window.entryProbe.frames.filter(frame=>frame.target==='新建对话'&&frame.phase==='pressed').length)).toBe(1)
+  expect(await page.evaluate(()=>window.entryProbe.nativeClicks)).toEqual([])
+  await page.evaluate(()=>window.releaseEntryPreparation())
+  await page.evaluate(()=>window.entryRun)
+  expect(await page.evaluate(()=>window.entryProbe.nativeClicks)).toEqual(['新建对话'])
+ }finally{await context.close()}
+})
 
 it.each([['board','home-research','research'],['note','home-notes','notes']])('uses sidebar and Welcome for selected %s home mode without a composer',async(kind,start,mode)=>{const{context,page}=await fixture(start,kind);try{await page.locator('textarea').evaluate(node=>node.remove());await page.evaluate(()=>window.entryProbe.start());expect(await page.evaluate(()=>window.entryProbe.actions)).toEqual(['close','welcome:'+mode,'activate:workspace-create','create:'+mode])}finally{await context.close()}})
 

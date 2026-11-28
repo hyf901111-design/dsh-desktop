@@ -165,6 +165,21 @@ it('materializes a shared board directory idempotently without replacing its fil
   } finally {f.close()}
 })
 
+it('binds and materializes a demo directory in a single validated operation', async () => {
+  const f = fixture()
+  try {
+    const row = f.directories.reserve(f.root, '演示')
+    f.ctx.sessions.create('foreign', {meta:{cwd:f.root}})
+    await expect(f.directories.run({mode:'bind',directoryId:row.directoryId,sessionId:'foreign',keepDirectory:true}))
+      .rejects.toThrow('DIRECTORY_BINDING_CONFLICT')
+    expect(existsSync(row.path)).toBe(false)
+    f.ctx.sessions.create('demo', {meta:{cwd:row.path}})
+    expect(await f.directories.run({mode:'bind',directoryId:row.directoryId,sessionId:'demo',keepDirectory:true}))
+      .toMatchObject({sessionId:'demo',path:row.path})
+    expect(existsSync(row.path)).toBe(true)
+  } finally { f.close() }
+})
+
 it('prepares a virtual board directory as a durable project before forking, without copying the source', async () => {
   const f = fixture()
   try {

@@ -1161,8 +1161,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
           if(renamed?.ok!==true)throw Error(renamed?.error?.message||'示例名称保存失败。')
         }
         if(!original.trim()||original===placeholder)guidePendingTitles.set(sessionId,{owner,generation,revision:identityRevision,cwd:directory.path,original:placeholder})
-        await call('local.directory', { mode: 'bind', directoryId: directory.directoryId, sessionId }); valid()
-        await call('local.directory', { mode: 'ensure', sessionId }); valid()
+        await call('local.directory', { mode: 'bind', directoryId: directory.directoryId, sessionId, keepDirectory: true }); valid()
         const entry: GuideSession = { kind, sessionId, cwd: directory.path, title, createdAt: Date.now() }
         await ensureGuideWorkspace(entry, valid); valid()
         if (kind === 'board' || kind === 'workbench') {

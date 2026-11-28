@@ -14,7 +14,8 @@ export type HomeGuideKind = HomeGuideEntryKind
 export type HomeGuideAdapter = { runStep(step: any): Promise<void>; canRetry?(step: string): boolean; finishPlayback?(): Promise<void>; flush?(): Promise<void>; dispose(): void }
 export type HomeGuideMountOptions = { kind?:HomeGuideKind; signal: AbortSignal; runId: string; sessionId: string; cwd: string; fresh: boolean; wait(ms: number, signal?: AbortSignal): Promise<void>; waitUntilPlaying(): Promise<void>; onStatus(text: string): void; point?(action:HomeGuidePointerAction):Promise<void>; onTakeover?():void }
 type Adapters = {
- beforeOpen?(session: Session & {kind:HomeGuideKind}): void | Promise<void>
+ flushEntrySource?(kind:HomeGuideKind): Promise<void>
+ beforeOpen?(session: Session & {kind:HomeGuideKind},sourceFlushed?:boolean): void | Promise<void>
  prepareHandoff?(session: Session & {kind:HomeGuideKind},signal:AbortSignal): void | (()=>void) | Promise<void | (()=>void)>
  revealConversation?():void
  mountNotes(document: Document, host: HTMLElement, options: HomeGuideMountOptions): Promise<HomeGuideAdapter>
@@ -275,18 +276,25 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
     entryPointer=createHomeGuidePointer(document,{runId:id,signal:controller.signal,initialPosition:origin,wait:ms=>mountedOptions?mountedOptions.wait(ms):new Promise(resolve=>win.setTimeout(resolve,ms)),waitUntilPlaying:()=>mountedOptions?mountedOptions.waitUntilPlaying():gate()})
     const client=await createHomeGuideEntryClient(document,{runId:id,kind,signal:controller.signal,sourceSessionId:pending.source})
     try{
-     await playExploreHomeGuideEntry(document,kind,{homeEmpty:client.homeEmpty,context:entry,signal:controller.signal,pointer:entryPointer,assert:ensurePending,nativeClick:target=>{ownedNavigation++;try{target.click()}finally{ownedNavigation--}},activate:async(target,action,beforeCommit)=>{
-      // Preparing registers a visible sidebar session. Finish the demonstrated
-      // click first so creation never appears ahead of the user's action.
-      await beforeCommit();ensurePending()
-      prepared=await client.prepare(target,action);ensurePending();pending.target=prepared.sessionId
-      await adapters.beforeOpen?.({...prepared,kind});ensurePending();preflighted=true
-      // The pointer is still demonstrating the source control until its click
-      // finishes. Borrow only the target session, at the actual native open.
-      // Borrowing the source here removes its canvas and relocates its composer.
-      transition=win.crypto.randomUUID();document.documentElement.dataset.homeGuideTransition=transition;bindTransitionSession(prepared.sessionId,kind)
-      let opening:Promise<Session>;ownedNavigation++;try{opening=client.commit(target)}finally{ownedNavigation--}
-      await opening;ensurePending();openedFromEntry=true
+     await playExploreHomeGuideEntry(document,kind,{homeEmpty:client.homeEmpty,context:entry,signal:controller.signal,pointer:entryPointer,assert:ensurePending,nativeClick:target=>{ownedNavigation++;try{target.click()}finally{ownedNavigation--}},activate:async(target,action,click)=>{
+      const saved=adapters.flushEntrySource?.(kind)
+      void saved?.catch(()=>{})
+      let opening:Promise<void>|undefined
+      await click(()=>{
+       // Begin at release, while the click feedback is still animating.
+       // Preparation can publish a session, so it must follow the click.
+       emitHomeGuideEntryDiagnostic({runId:id,sessionId:pending.source,kind,phase:'click',reason:'clicked'})
+       opening=(async()=>{
+        const [targetSession]=await Promise.all([client.prepare(target,action),saved])
+        prepared=targetSession;ensurePending();pending.target=prepared.sessionId
+        await adapters.beforeOpen?.({...prepared,kind},!!saved);ensurePending();preflighted=true
+        transition=win.crypto.randomUUID();document.documentElement.dataset.homeGuideTransition=transition;bindTransitionSession(prepared.sessionId,kind)
+        let committed:Promise<Session>;ownedNavigation++;try{committed=client.commit(target)}finally{ownedNavigation--}
+        await committed;ensurePending();openedFromEntry=true
+       })()
+       void opening.catch(()=>{})
+      })
+      await opening
      }})
      entry.handoff?.();ensurePending()
     }finally{client.dispose()}

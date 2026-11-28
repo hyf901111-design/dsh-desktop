@@ -2186,8 +2186,9 @@ export class ResearchBoardsService {
     if (this.stopped) throw new ResearchBoardsError('SESSION_CHANGED')
     switch (action) {
       case 'local.directory': {
-        const p = exact(input, ['mode'], ['basePath', 'title', 'sessionId', 'directoryId', 'targetSessionId', 'workspaceId', 'workspaceTitle'])
+        const p = exact(input, ['mode'], ['basePath', 'title', 'sessionId', 'directoryId', 'targetSessionId', 'workspaceId', 'workspaceTitle', 'keepDirectory'])
         if (!['reserve', 'bind', 'workspace', 'associate', 'ensure', 'fork', 'app-workspace'].includes(String(p.mode))) throw new ResearchBoardsError('INVALID_REQUEST')
+        if (p.keepDirectory !== undefined && (p.mode !== 'bind' || typeof p.keepDirectory !== 'boolean')) throw new ResearchBoardsError('INVALID_REQUEST')
         if (p.sessionId !== undefined) safeId(p.sessionId)
         if (p.directoryId !== undefined) safeId(p.directoryId)
         if (p.targetSessionId !== undefined) safeId(p.targetSessionId)

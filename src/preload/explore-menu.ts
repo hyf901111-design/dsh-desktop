@@ -190,7 +190,7 @@ export function mountExploreMenu(doc:Document,options:Options){
     if(!opened||busy)return;const controller=new win.AbortController();action=controller;busy=true;feedback.hidden=true;createButtons.forEach(node=>node.disabled=true);example.disabled=true;labels()
     const origin=example.getBoundingClientRect(),description=showcase.querySelector<HTMLElement>('[aria-hidden="false"] .odyssey-operations-description')
     try{
-      if(isExample){if(description){description.dataset.explorePreparing='';description.dataset.odysseyOperationsIntro='holding';description.textContent=copy().demoIntro}await new Promise<void>((resolve,reject)=>{const timer=win.setTimeout(resolve,reduced.matches?0:1800);controller.signal.addEventListener('abort',()=>{win.clearTimeout(timer);reject(new DOMException('Cancelled','AbortError'))},{once:true})})}
+      if(isExample&&description){description.dataset.explorePreparing='';description.dataset.odysseyOperationsIntro='holding';description.textContent=copy().demoIntro}
       if(controller.signal.aborted)return
       const context:HomeOperationActionContext={signal:controller.signal,origin:{x:origin.left+origin.width/2,y:origin.top+origin.height/2},revealComposer:()=>close(false,true),handoff:()=>{},...(isExample?{demoEntry:{closeTarget:closeButton,closeOwned:async()=>{if(controller.signal.aborted||!opened)throw new DOMException('操作已取消。','AbortError');ownedDemoClose=true;try{closeButton.click()}finally{ownedDemoClose=false}await closing}}}:{})}
       if(!isExample)await close(false,true);if(controller.signal.aborted)return

@@ -70,6 +70,10 @@ export class BoardDirectories {
       if (!row || source.meta.cwd !== row.path || (row.sessionId && row.sessionId !== input.sessionId)) throw Error('DIRECTORY_BINDING_CONFLICT')
       row.sessionId = input.sessionId
       this.save()
+      if (input.keepDirectory === true) {
+        mkdirSync(row.path, { recursive: true })
+        return row
+      }
       // Remove only the empty directory created by Host initialization. A
       // user turn can already own its cwd before the first tool executes.
       if (existsSync(row.path) && !source.events.some(e => e.type === 'tool/call' ||
