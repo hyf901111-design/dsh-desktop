@@ -2002,6 +2002,7 @@ export function mountImageFactory(doc: Document, host: WorkspaceSurfaceHost, bri
   return {
     open: () => open(undefined, true),
     openInSession: (id: string) => open(id),
+    currentSession: () => session ?? undefined,
     openPosterGuide(sessionId: string, template: string, signal: AbortSignal) {
       const guide = {sessionId, template, signal}
       posterGuide = guide

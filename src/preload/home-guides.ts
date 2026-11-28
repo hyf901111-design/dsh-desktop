@@ -19,6 +19,7 @@ type Adapters = {
  revealConversation?():void
  mountNotes(document: Document, host: HTMLElement, options: HomeGuideMountOptions): Promise<HomeGuideAdapter>
  mountPresentationEdit?(document: Document, host: HTMLElement, options: HomeGuideMountOptions): Promise<HomeGuideAdapter>
+ currentImageSession?(): string | undefined
  mountImagePoster?(document: Document, host: HTMLElement, options: HomeGuideMountOptions): Promise<HomeGuideAdapter>
  mountSpreadsheet?(document: Document, host: HTMLElement, options: HomeGuideMountOptions): Promise<HomeGuideAdapter>
  mountWorkbench?(document: Document, host: HTMLElement, options: HomeGuideMountOptions): Promise<HomeGuideAdapter>
@@ -28,7 +29,7 @@ type Session = {sessionId: string; cwd: string; title: string; fresh?: boolean}
 type Scene = readonly [id: string, title: string, result: string, hold: number]
 const EXAMPLES: Record<HomeGuideKind,{title:string;view:string;intro:string;steps:readonly Scene[]}> = {
  'image-poster':{title:'把模板改成基金产品海报',view:'图像',intro:'选择海报模板，通过右侧对话同时替换文案和主图。',steps:[
-  ['poster-template','从灵感画廊选择模板','打开「山海长跑」海报，保留它的竖版布局。',1450],
+  ['poster-template','从灵感画廊选择模板','打开「新品首发海报」，保留易方达标识和竖版布局。',1450],
   ['poster-ask','在右侧对话提交修改要求','将现有海报改为易方达沪深300ETF 的产品介绍。',950],
   ['poster-edit','在原画板查看改稿','产品名、说明和主图都已更新，图层仍可单独编辑。',2500]
  ]},
@@ -170,7 +171,7 @@ function mountBoard(document:Document,host:HTMLElement,options:HomeGuideMountOpt
 /** Saved examples use normal sessions; this shell owns their autoplay lifetime. */
 export function mountHomeGuides(document:Document,adapters:Adapters){
  const win=document.defaultView!,style=document.createElement('style');style.id='odyssey-home-guide-style';style.textContent=styles;document.head.append(style)
- let disposed=false,generation=0,ownedNavigation=0,preparing:{controller:AbortController;source?:string;target?:string}|undefined,closing=Promise.resolve()
+ let disposed=false,generation=0,ownedNavigation=0,preparing:{controller:AbortController;kind:HomeGuideKind;source?:string;target?:string}|undefined,closing=Promise.resolve()
  let transition:string|undefined
  type Run={id:string;kind:HomeGuideKind;sessionId:string;abort:AbortController;root:HTMLElement;resident:HTMLElement;center:HTMLElement;content:HTMLElement;adapter?:HomeGuideAdapter;timeline?:GuideTimeline;hiddenPause?:boolean;pointer?:ReturnType<typeof createHomeGuidePointer>;handoff?:()=>void;cleanup():void;status:HTMLElement;diagnosticPhase?:string;pauseReason?:NotesGuideDiagnosticReason;resumeReason?:NotesGuideDiagnosticReason}
  let active:Run|undefined
@@ -181,11 +182,16 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
    emitNotesGuideDiagnostic({runId:run.id,sessionId:run.sessionId,step:current as typeof NOTES_GUIDE_STEPS[number],phase,reason,...errorName?{errorName}:{}})
   }catch{}
  }
- const selected=()=>[...document.querySelectorAll<HTMLElement>('.pI_x6G_centerCol [data-srb-session-header][data-ework-notes-session]')].find(node=>!node.closest('[data-odyssey-subagent-panel]'))?.dataset.eworkNotesSession
+ const selected=()=> {
+  if((preparing?.kind??active?.kind)==='image-poster'&&adapters.currentImageSession)
+   return adapters.currentImageSession()
+  return [...document.querySelectorAll<HTMLElement>('.pI_x6G_centerCol [data-srb-session-header][data-ework-notes-session]')]
+   .find(node=>!node.closest('[data-odyssey-subagent-panel]'))?.dataset.eworkNotesSession
+ }
  const releaseTransition=()=>{if(transition&&document.documentElement.dataset.homeGuideTransition===transition){delete document.documentElement.dataset.homeGuideTransition;delete document.documentElement.dataset.homeGuideTransitionSession;delete document.documentElement.dataset.homeGuideTransitionSidebar}transition=undefined}
  const bindTransitionSession=(sessionId:string,kind:HomeGuideKind)=>{
   document.documentElement.dataset.homeGuideTransitionSession=sessionId
-  document.documentElement.toggleAttribute('data-home-guide-transition-sidebar',(kind==='image-poster'||homeGuideMode(kind)!=='chat'))
+  document.documentElement.toggleAttribute('data-home-guide-transition-sidebar',homeGuideMode(kind)!=='chat')
  }
  const playback=(run:Run,playing:boolean,ending=false)=>win.dispatchEvent(new win.CustomEvent('sherlock:home-guide-playback',{detail:{runId:run.id,sessionId:run.sessionId,playing,...ending?{ending:true}:{}}}))
  const hideCue=()=>active?.pointer?.hide()
@@ -248,7 +254,7 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   clearRecovery()
   const token=++generation;preparing?.controller.abort();preparing=undefined
   await close(false,false,'restart');releaseTransition();if(disposed||token!==generation)throw aborted()
-  const controller=new win.AbortController(),pending={controller,source:selected(),target:undefined as string|undefined};preparing=pending
+  const controller=new win.AbortController(),pending={controller,kind,source:kind==='image-poster'&&adapters.currentImageSession?adapters.currentImageSession():selected(),target:undefined as string|undefined};preparing=pending
   let entryPointer:ReturnType<typeof createHomeGuidePointer>|undefined,mountedOptions:HomeGuideMountOptions|undefined,checkDraft:(()=>void)|undefined,clearEntry=()=>{},clearTakeover=()=>{}
   const id=win.crypto.randomUUID()
   const ensurePending=()=>{if(disposed||controller.signal.aborted||token!==generation)throw aborted();const current=selected();if(current!==pending.source&&current!==pending.target)throw aborted();checkDraft?.()}
@@ -337,7 +343,7 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
    ensurePending()
    const deadline=Date.now()+6000
    while(selected()!==session.sessionId){ensurePending();if(Date.now()>deadline)throw Error('示例会话尚未打开，请重试。');await new Promise(resolve=>win.setTimeout(resolve,32))}
-   if(openedFromEntry)entryView=await waitForHomeGuideNativeView(document,session.sessionId,kind,{signal:controller.signal,assert:ensurePending})
+   if(openedFromEntry&&kind!=='image-poster')entryView=await waitForHomeGuideNativeView(document,session.sessionId,kind,{signal:controller.signal,assert:ensurePending})
    clearEntry();ensurePending()
   }catch(error){
    const failedSession=selected()
@@ -355,7 +361,9 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   }
   clearTakeover()
   if(preparing===pending)preparing=undefined
-  const center=entryView?.center??document.querySelector<HTMLElement>('.pI_x6G_centerCol'),resident=entryView?.resident??[...(center?.querySelectorAll<HTMLElement>('.wSkVaW_root')||[])].find(node=>!node.closest('[data-odyssey-subagent-panel]'))
+  const center=entryView?.center??document.querySelector<HTMLElement>('.pI_x6G_centerCol')
+  const resident=entryView?.resident??[...(center?.querySelectorAll<HTMLElement>('.wSkVaW_root')||[])]
+   .find(node=>!node.closest('[data-odyssey-subagent-panel]'))??(kind==='image-poster'?center:undefined)
   if(!center||!resident||!resident.isConnected){entryPointer?.dispose();controller.abort();releaseTransition();throw Error('示例页面尚未就绪。')}
   const definition=EXAMPLES[kind],root=document.createElement('section');root.className='odyssey-home-guide';root.dataset.homeGuide=id;root.dataset.kind=kind;root.setAttribute('aria-label',definition.title+' · 示例教程')
   const content=document.createElement('div');content.id='odyssey-home-guide-content-'+id;content.className='odyssey-home-guide-content'+(kind==='note'?' en-root':'');content.dataset.homeGuideContent='';if(kind==='note')content.dataset.homeGuideNotes='';content.dataset.dark=String(document.body.hasAttribute('data-ds-dark-theme'))

@@ -532,6 +532,7 @@ function initializeUi(): void {
       return { ...adapter, flush: async () => { await presentationView?.flush(options.sessionId) } }
     },
     mountWorkbench: mountHomeWorkbenchGuide,
+    currentImageSession: () => imageFactory.currentSession(),
     mountImagePoster: async (doc, _host, options) => mountImagePosterGuide(doc, options, imageFactory.openPosterGuide),
     mountSpreadsheet: async (doc, _host, options) => mountCashFlowGuide(doc, options, spreadsheetView!,
       () => ipcRenderer.invoke('knowledge:spreadsheet-guide-source')) })

@@ -13,7 +13,9 @@ import JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { createHomeSpreadsheetRuntime } from '../packages/dsh-research-task-runtime/home-spreadsheet-runtime.js'
 import { createImagePosterGuideChat } from '../packages/dsh-research-task-runtime/image-poster-guide.js'
-import { imagePosterGuideCopy, imagePosterLayerPlan } from '../packages/dsh-research-task-runtime/image-poster-guide-copy.js'
+import { imagePosterGuideCopy, imagePosterLayerPlan, imagePosterTemplate, imagePosterText } from '../packages/dsh-research-task-runtime/image-poster-guide-copy.js'
+import { marketingExamples } from '../src/preload/image-factory/marketing-templates'
+import { galleryTemplateLayers } from '../src/preload/image-factory/gallery-layout'
 import { imageFactoryPrompt } from '../packages/dsh-research-task-runtime/image-factory-context.js'
 import { createPresentationEditGuideChat } from '../packages/dsh-research-task-runtime/presentation-edit-guide-chat.js'
 import { HOME_SPREADSHEET_GUIDE_PROMPTS } from '../packages/dsh-research-task-runtime/home-spreadsheet-guide-contract.js'
@@ -183,21 +185,30 @@ it('refuses a different chart selection and never sends a cancelled presentation
 
 it('replays the fund poster reply only after the real whole-canvas request and edit acknowledgement', async () => {
   const example = imagePosterGuideCopy.zh
-  const layers = [
+  const template = marketingExamples.find(example => example.id === imagePosterTemplate)
+  const size = { width:1008, height:1792 }
+  expect(template.material[0]).toBe('新品首发海报')
+  const layout = language => [
     { key:1, kind:'image', label:'主图', description:'{}' },
-    { key:2, kind:'text', label:'标题', description:JSON.stringify({content:example.template}) },
-    { key:3, kind:'text', label:'副标题', description:JSON.stringify({content:example.subtitle}) }
+    ...galleryTemplateLayers(template, size, (...copy) => copy[language], () => 'layer').map((layer, i) => ({
+      key:i+2, kind:layer.kind, label:layer.kind, description:JSON.stringify({content:layer.text})
+    }))
   ]
-  const plan = imagePosterLayerPlan(layers, 'zh')
-  expect(plan).toEqual({ imageKey:1, edits:[
-    {key:2,patch:{text:example.title}}, {key:3,patch:{text:example.description}}
-  ] })
-  expect(imagePosterLayerPlan(layers.slice(0,-1), 'zh')).toBeUndefined()
+  const layers = layout(0)
+  for (const [language, locale] of ['zh', 'en'].entries()) {
+    const nativeLayers = layout(language)
+    const plan = imagePosterLayerPlan(nativeLayers, locale)
+    expect(plan.edits.map(edit => edit.patch.text)).toEqual(imagePosterText.map(([, copy]) => copy[language]))
+    expect(nativeLayers.filter(layer => plan.edits.some(edit => edit.key === layer.key)).every(layer => layer.kind === 'text')).toBe(true)
+    expect(plan.edits.map(edit => edit.patch.text)).toContain('510310')
+    expect(plan.imageKey).toBe(1)
+    expect(imagePosterLayerPlan(nativeLayers.slice(0,-1), locale)).toBeUndefined()
+  }
   const f = await fixture('把模板改成基金产品海报（演示案例）', createImagePosterGuideChat)
   await f.runtime.prepare(f.input)
   await f.runtime.arm({ ...f.input, prompt:example.prompt })
   const text = imageFactoryPrompt(example.prompt, { id:'12345678-1234-1234-1234-123456789012',
-    operation:'layer', title:example.template, size:'1024x1536', width:1200, height:1600,
+    operation:'layer', title:example.template, size:'1024x1536', ...size,
     internalReference:true, wholeCanvas:true, targetLayers:layers })
   f.agent.followup(createUserMessage({ source:{kind:'user'}, content:[
     {type:'text',text}, {type:'image',attachment:{attachmentId:'test-image',mediaType:'image/png'}}

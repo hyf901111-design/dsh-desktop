@@ -3,6 +3,7 @@ import type { HomeGuideAdapter, HomeGuideMountOptions } from '../home-guides'
 import { homeGuideTargetPoint } from '../home-guide-pointer'
 import { observeHomeGuideUserActions } from '../home-guide-user-actions'
 import { galleryArtwork } from './gallery'
+import { canvasFor, encode, loadRaster, type Size } from './raster'
 
 type OpenPoster = (sessionId: string, template: string, signal: AbortSignal) => () => Promise<void>
 
@@ -20,7 +21,7 @@ export function mountImagePosterGuide(doc: Document, options: HomeGuideMountOpti
   const art = () => doc.querySelector<HTMLImageElement>('.image-factory:not([hidden]) .if-raster-artwork > img.if-image-layer')
   const scope = { sessionId: options.sessionId, runId: options.runId }
   let source: string | undefined
-  let edit: (NonNullable<ReturnType<typeof imagePosterLayerPlan>> & { id: string }) | undefined
+  let edit: (NonNullable<ReturnType<typeof imagePosterLayerPlan>> & { id: string; size: Size }) | undefined
   let prepared = false
   let finished = false
 
@@ -33,7 +34,9 @@ export function mountImagePosterGuide(doc: Document, options: HomeGuideMountOpti
     if (!prepared || signal.aborted || detail?.sessionId !== scope.sessionId ||
         detail.wholeCanvas !== true || typeof detail.id !== 'string') return
     const plan = imagePosterLayerPlan(detail.targetLayers, locale)
-    if (plan) edit = { ...plan, id: detail.id }
+    if (plan && Number.isInteger(detail.width) && Number.isInteger(detail.height)) {
+      edit = { ...plan, id: detail.id, size: { width: detail.width, height: detail.height } }
+    }
   }
   doc.addEventListener('sherlock:image-factory-prepared', receive)
   const releaseInteraction = observeHomeGuideUserActions(doc, () => options.onTakeover?.(),
@@ -136,18 +139,42 @@ export function mountImagePosterGuide(doc: Document, options: HomeGuideMountOpti
       if (!asset) throw Error(status.canvas)
       const response = await win.fetch(asset, { signal })
       if (!response.ok) throw Error(status.canvas)
-      const artwork = await response.blob()
+      const city = await loadRaster(doc, await response.blob())
+      let artwork: Blob
+      try {
+        const { width, height } = planned.size
+        const { canvas, context } = canvasFor(doc, planned.size)
+        const skylineY = Math.round(height * .21)
+        const skylineHeight = Math.round(height * .47)
+        const scale = Math.max(width / city.width, skylineHeight / city.height)
+        const cropWidth = width / scale
+        context.fillStyle = '#081b42'
+        context.fillRect(0, 0, width, height)
+        const photoHeight = skylineHeight / scale
+        context.drawImage(city.image, city.width - cropWidth, (city.height - photoHeight) / 2,
+          cropWidth, photoHeight, 0, skylineY, width, skylineHeight)
+        // Protect the white title on the original template and let the city
+        // appear below it, just above the editable product information panel.
+        const shade = context.createLinearGradient(0, skylineY, 0, height * .45)
+        shade.addColorStop(0, '#081b42')
+        shade.addColorStop(.37, '#081b42b8')
+        shade.addColorStop(1, '#081b4200')
+        context.fillStyle = shade
+        context.fillRect(0, skylineY, width, height * .24)
+        artwork = await encode(canvas, 'image/jpeg', .93)
+      } finally { URL.revokeObjectURL(city.url) }
       await options.wait(900, signal)
       check()
       const url = URL.createObjectURL(artwork)
       doc.dispatchEvent(new win.CustomEvent('sherlock:image-factory-deliver-layers', {
-        detail: { ...scope, ...planned, url, title: copy.title }
+        detail: { ...scope, id: planned.id, imageKey: planned.imageKey, edits: planned.edits, url, title: copy.title }
       }))
       try {
         await waitFor(() => {
           const current = art()
+          const text = canvasText()
           if (current?.complete && current.naturalWidth && current.src !== source &&
-              canvasText().includes(copy.title) && canvasText().includes(copy.description)) return true
+              planned.edits.every(({ patch }) => text.includes(patch.text))) return true
         }, status.canvas)
       } finally { URL.revokeObjectURL(url) }
       await flushCanvas()
