@@ -10,7 +10,7 @@ import {playExploreHomeGuideEntry,waitForHomeGuideNativeView} from './home-guide
 import {createHomeGuideEntryClient,homeGuideMode,type HomeGuideEntryKind} from './home-guide-entry-native'
 
 export type HomeGuideKind = HomeGuideEntryKind
-export type HomeGuideAdapter = { runStep(step: any): Promise<void>; canRetry?(step: string): boolean; flush?(): Promise<void>; dispose(): void }
+export type HomeGuideAdapter = { runStep(step: any): Promise<void>; canRetry?(step: string): boolean; finishPlayback?(): Promise<void>; flush?(): Promise<void>; dispose(): void }
 export type HomeGuideMountOptions = { kind?:HomeGuideKind; signal: AbortSignal; runId: string; sessionId: string; cwd: string; fresh: boolean; wait(ms: number, signal?: AbortSignal): Promise<void>; waitUntilPlaying(): Promise<void>; onStatus(text: string): void; point?(action:HomeGuidePointerAction):Promise<void>; onTakeover?():void }
 type Adapters = {
  beforeOpen?(session: Session & {kind:HomeGuideKind}): void | Promise<void>
@@ -144,16 +144,20 @@ function mountBoard(document:Document,host:HTMLElement,options:HomeGuideMountOpt
  const exchange=(command:string)=>new Promise<void>((resolve,reject)=>{
   if(disposed||options.signal.aborted){reject(aborted());return}
   const requestId=win.crypto.randomUUID(),deadline=new win.AbortController()
-  const clean=()=>{deadline.abort();win.removeEventListener('sherlock:home-guide-native-reply',receive);pending.delete(cancel)}
+  let handoffTimer:number|undefined
+  const clean=()=>{deadline.abort();if(handoffTimer!==undefined)win.clearTimeout(handoffTimer);win.removeEventListener('sherlock:home-guide-native-reply',receive);pending.delete(cancel)}
   const cancel=()=>{clean();reject(aborted())}
   const receive=(event:Event)=>{const reply=(event as CustomEvent).detail;if(reply?.requestId!==requestId||reply.runId!==options.runId)return;clean();reply.ok?resolve():reject(Error(reply.message||'研究教程尚未就绪。'))}
-   void options.wait(command==='board-add'?90000:30000,deadline.signal).then(()=>{clean();reject(Error('研究教程尚未就绪，请重试。'))},()=>{})
+  const timeout=()=>{clean();reject(Error('研究教程尚未就绪，请重试。'))}
+  // The handoff runs after the playback clock has stopped.
+  if(command==='board-handoff')handoffTimer=win.setTimeout(timeout,6000)
+  else void options.wait(command==='board-add'?90000:30000,deadline.signal).then(timeout,()=>{})
   pending.add(cancel);win.addEventListener('sherlock:home-guide-native-reply',receive)
   win.dispatchEvent(new win.CustomEvent('sherlock:home-guide-native-request',{detail:{requestId,runId:options.runId,sessionId:options.sessionId,hostId:host.id,command}}))
  })
  const dispose=()=>{if(disposed)return;disposed=true;options.signal.removeEventListener('abort',dispose);for(const cancel of pending)cancel();win.dispatchEvent(new win.CustomEvent('sherlock:home-guide-native-request',{detail:{requestId:win.crypto.randomUUID(),runId:options.runId,sessionId:options.sessionId,hostId:host.id,command:'dispose'}}))}
  options.signal.addEventListener('abort',dispose,{once:true})
- return exchange('mount-board').then(()=>({canRetry:step=>!disposed&&step==='board-add',runStep:async step=>{await options.waitUntilPlaying();await exchange(step)},dispose}),error=>{dispose();throw error})
+ return exchange('mount-board').then(()=>({canRetry:step=>!disposed&&step==='board-add',runStep:async step=>{await options.waitUntilPlaying();await exchange(step)},finishPlayback:()=>exchange('board-handoff'),dispose}),error=>{dispose();throw error})
 }
 
 /** Saved examples use normal sessions; this shell owns their autoplay lifetime. */
@@ -382,9 +386,11 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
    if(!adapter)throw Error('示例尚未就绪，请重试。')
    if(active!==run||controller.signal.aborted){adapter.dispose();throw aborted()}run.adapter=adapter;ensure()
    if(session.fresh===false){await close(false,true);return}
-   const handoffSaved=async()=>{
+   const handoffSaved=async(completed=false)=>{
     const current=()=>{ensure();if(token!==generation||!root.isConnected||!resident.isConnected||!center.contains(resident))throw aborted()}
-    current();diagnostic(run,'handoff-start','handoff');await (adapter.flush?.()??Promise.resolve());current()
+    current();diagnostic(run,'handoff-start','handoff')
+    if(completed&&adapter.finishPlayback){await adapter.finishPlayback();current()}
+    await (adapter.flush?.()??Promise.resolve());current()
     const handoff=await adapters.prepareHandoff?.({...session,kind},controller.signal);current()
     if(handoff)run.handoff=handoff;diagnostic(run,'handoff-end','handoff');await close(false,true,'handoff')
    }
@@ -417,8 +423,8 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
      run.diagnosticPhase=state.phase;run.pauseReason=undefined;run.resumeReason=undefined
     }
     playback(run,state.phase==='playing');root.dataset.phase=state.phase
-    if(state.phase==='completed'){hideCue();void handoffSaved().catch(error=>{diagnostic(run,'handoff-fail',notesGuideFailureReason(error),undefined,error);if(active===run)fault(error instanceof Error?error.message:'示例尚未保存，请重试。',()=>{
-      void handoffSaved().catch(next=>{if(active===run)fault(next instanceof Error?next.message:'示例尚未保存，请重试。')})
+    if(state.phase==='completed'){hideCue();void handoffSaved(true).catch(error=>{diagnostic(run,'handoff-fail',notesGuideFailureReason(error),undefined,error);if(active===run)fault(error instanceof Error?error.message:'示例尚未保存，请重试。',()=>{
+      void handoffSaved(true).catch(next=>{if(active===run)fault(next instanceof Error?next.message:'示例尚未保存，请重试。')})
     },'继续保存演示')})}
     else if(state.holding){status.textContent=scenes[state.index]?.[2]||''}
     else if(state.index===0)status.textContent=definition.intro

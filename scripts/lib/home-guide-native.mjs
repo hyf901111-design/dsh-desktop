@@ -463,7 +463,7 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
         if (owned.current && owned.current.detail.runId !== detail.runId) throw changed()
         dispose(); return
       }
-      const allowed = ['mount-board', 'board-library', 'board-indices', 'board-watchlist', 'board-quote', 'board-news', 'board-announcements', 'board-calendar', 'board-link', 'board-add', 'board-arrange-foundation', 'board-arrange', 'board-smart-container', 'board-smart-generate']
+      const allowed = ['mount-board', 'board-library', 'board-indices', 'board-watchlist', 'board-quote', 'board-news', 'board-announcements', 'board-calendar', 'board-link', 'board-add', 'board-arrange-foundation', 'board-arrange', 'board-smart-container', 'board-smart-generate', 'board-handoff']
       if (!allowed.includes(detail.command)) throw Error('不支持的教程操作。')
       if (detail.command === 'mount-board') {
         const host = mainHost(detail)
@@ -527,6 +527,17 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
       if (!ticket || ticket.detail.runId !== detail.runId || ticket.detail.sessionId !== detail.sessionId || ticket.detail.hostId !== detail.hostId) throw changed()
       check(ticket)
       const { workspace, id, provider } = ticket.resource
+      if (detail.command === 'board-handoff') {
+        const canvas = ticket.host.querySelector('[data-research-canvas]')
+        if (!canvas) throw changed()
+        // The last scene frames a lower card. Reopen at the index overview so
+        // the resident canvas can fetch its visible market data immediately.
+        canvas.scrollTop = 0
+        react_dom.flushSync(() => workspace.setViewport({ x: 0, y: 0, scale: 1 }))
+        await settle(ticket, () => canvas.scrollTop < .5 && Math.abs(workspace.getSnapshot().viewport.y) < .5)
+        if (workspace.persist() !== true) throw Error('示例看板保存失败，当前内容仍保留，请重试。')
+        return
+      }
       const toolbar = () => [...document.querySelectorAll('[data-ework-toolbar-owner]')].find(el => el.dataset.eworkToolbarOwner === id && el.hasAttribute('data-ework-toolbar'))
       const libraryButton = async () => {
         let current = null, stable = 0, deadline = Date.now() + 2400

@@ -1,4 +1,8 @@
 {
+  "尚未选择市场指数，请在标题栏配置指数": "Select market indices in the card header",
+  "正在载入指数行情…": "Loading index quotes…",
+  "指数行情将在组件可见时加载": "Index quotes will load when the card is visible",
+  "未取得所选指数行情，请重试": "Could not load the selected index quotes. Try again.",
   "财务摘要": "Financial snapshot",
   "业绩趋势": "Earnings trend",
   "盈利与现金流": "Earnings and cash flow",

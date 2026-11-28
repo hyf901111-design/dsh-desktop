@@ -29,18 +29,18 @@ it('keeps the actual bridge failure instead of returning tutorial prices or news
  await pump(()=>card.textContent.includes('测试行情服务确实中断'))
  expect(card.textContent).not.toContain('1,456.80');expect(card.textContent).not.toContain('离线教程示例')
 })
-async function fixture({sessionId='owner',subagentPanel=false,width=1100}={}){
- const canvasWidth=width,win=new Window({url:'https://guide.test',width,height:1800}),doc=win.document,previous=new Map(['window','document','navigator','IS_REACT_ACT_ENVIRONMENT'].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]))
+async function fixture({sessionId='owner',subagentPanel=false,width=1100,height=1800}={}){
+ const fixtureHeight=height,canvasWidth=width,win=new Window({url:'https://guide.test',width,height}),doc=win.document,previous=new Map(['window','document','navigator','IS_REACT_ACT_ENVIRONMENT'].map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]))
  for(const[k,v]of Object.entries({window:win,document:doc,navigator:win.navigator,IS_REACT_ACT_ENVIRONMENT:true}))Object.defineProperty(globalThis,k,{value:v,configurable:true})
  doc.body.innerHTML='<main class="pI_x6G_centerCol"><div class="wSkVaW_root"><header data-srb-session-header data-ework-notes-session="owner"></header><textarea>原草稿</textarea></div><section data-home-guide="run-a"><div id="guide-host"></div></section></main><div id="outside"></div>'
  Object.defineProperty(win.HTMLElement.prototype,'clientWidth',{configurable:true,get(){return canvasWidth}})
- Object.defineProperty(win.HTMLElement.prototype,'clientHeight',{configurable:true,get(){return 1800}})
+ Object.defineProperty(win.HTMLElement.prototype,'clientHeight',{configurable:true,get(){return height}})
  // Happy DOM has no layout engine. Expose native card inline geometry here;
  // actual CSS transitions, viewport fitting and footer bounds run in Chromium.
- Object.defineProperty(win.HTMLElement.prototype,'scrollHeight',{configurable:true,get(){return this.hasAttribute('data-research-canvas')?Math.max(1800,...[...this.querySelectorAll('[data-research-node-id]')].map(card=>parseFloat(card.style.top)+parseFloat(card.style.height)/2+86).filter(Number.isFinite)):0}})
+ Object.defineProperty(win.HTMLElement.prototype,'scrollHeight',{configurable:true,get(){return this.hasAttribute('data-research-canvas')?Math.max(height,...[...this.querySelectorAll('[data-research-node-id]')].map(card=>parseFloat(card.style.top)+parseFloat(card.style.height)/2+86).filter(Number.isFinite)):0}})
  win.HTMLElement.prototype.getBoundingClientRect=function(){
   const card=this.hasAttribute('data-research-node-id'),canvas=this.closest('[data-research-canvas]'),port=this.getAttribute('data-financial-port')
-  let width=card?parseFloat(this.style.width):canvasWidth,height=card?parseFloat(this.style.height):1800,left=card?parseFloat(this.style.left)-width/2:0,top=card?parseFloat(this.style.top)-height/2-(canvas?.scrollTop||0):0
+  let width=card?parseFloat(this.style.width):canvasWidth,height=card?parseFloat(this.style.height):fixtureHeight,left=card?parseFloat(this.style.left)-width/2:0,top=card?parseFloat(this.style.top)-height/2-(canvas?.scrollTop||0):0
   if(port){const bounds=this.closest('[data-research-node-id]').getBoundingClientRect();width=height=20;left=port==='output'?bounds.right-26:bounds.left+6;top=bounds.bottom-30}
   else if(!card&&this.closest('[data-research-node-id]')){const bounds=this.closest('[data-research-node-id]').getBoundingClientRect();width=bounds.width;height=bounds.height;left=bounds.left;top=bounds.top}
   return{x:left,y:top,left,top,right:left+width,bottom:top+height,width,height,toJSON(){return{left,top,width,height}}}
@@ -173,6 +173,29 @@ it('keeps the ordinary financial bridge and another canvas library independent o
  }finally{await React.act(async()=>root.unmount())}
 })
 
+it('hands the completed board back at the market overview after playback has stopped',async()=>{
+ const f=await fixture({height:700})
+ expect((await f.command('mount-board')).ok).toBe(true)
+ for(const widget of ['indices','watchlist','quote'])expect((await f.command('board-'+widget)).ok).toBe(true)
+ const canvas=f.doc.querySelector('[data-home-guide-native] [data-research-canvas]')
+ const previousScroll=Math.min(520,canvas.__eworkScrollLimit)
+ expect(previousScroll).toBeGreaterThan(0)
+ await React.act(async()=>{
+  canvas.scrollTop=previousScroll
+  f.workspace.setViewport({x:0,y:-previousScroll,scale:1})
+  f.win.dispatchEvent(new f.win.CustomEvent('sherlock:home-guide-playback',{
+   detail:{runId:'run-a',sessionId:'owner',playing:false}
+  }))
+ })
+ expect(f.workspace.getSnapshot().viewport.y).toBe(-previousScroll)
+ const handoff=await f.command('board-handoff')
+ expect(handoff.ok,handoff.message).toBe(true)
+ expect(canvas.scrollTop).toBe(0)
+ expect((await f.command('dispose')).ok).toBe(true)
+ expect(f.workspace.getSnapshot().viewport).toEqual({x:0,y:0,scale:1})
+ const reopened=new f.native.ResearchWorkspaceRegistry({getItem:key=>f.disk.get(key)??null,setItem:()=>true})
+ expect(reopened.for('owner').getSnapshot().viewport.y).toBe(0)
+},18000)
 it('persists tutorial steps into its real registered workspace and reopens ordinary native components offline',async()=>{
  const f=await fixture();await f.command('mount-board').then(reply=>expect(reply.ok,reply.message).toBe(true))
  expect((await f.command('board-watchlist')).ok).toBe(true)
