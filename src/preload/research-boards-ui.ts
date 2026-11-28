@@ -3513,7 +3513,7 @@ export function ResearchBoardDiscussion({
   const renderControls = (requestId?: string) => {
     const belongs = (id: unknown) =>
       requestId ? id === requestId : !requestIds.has(id)
-    const tasks = v.tasks.filter((t: any) => belongs(t.requestMessageId) && !(t.conversation && t.status === 'pending' && !t.resumeCount) && !v.messages.some((m: any) => m.id === t.requestMessageId && m.queueDeleted))
+    const tasks = v.tasks.filter((t: any) => belongs(t.requestMessageId) && !v.messages.some((m: any) => m.id === t.requestMessageId && m.queueDeleted))
     const attempts = requestId ? boardTaskAttempts(tasks) : { current: tasks, previous: [] }
     return h(
       'div',

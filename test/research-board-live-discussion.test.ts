@@ -43,7 +43,13 @@ it('shows the sent message while its conversation task is still queued',async()=
  const f=await mount()
  f.view.tasks[0].status='pending'
  await f.emit()
- expect(f.host.querySelector('[data-message-id="q"]')?.textContent).toContain('请整理资料')
+ const group=f.host.querySelector('[data-request-message-id="q"]')!
+ expect(group.querySelector('[data-message-id="q"]')?.textContent).toContain('请整理资料')
+ expect(group.querySelector('.srb-status')?.textContent).toBe('消息已排队，等待执行…')
+ f.view.tasks[0].status='running'
+ await f.emit()
+ expect(group.textContent).not.toContain('消息已排队，等待执行…')
+ expect(group.querySelector('.srb-task-progress')).not.toBeNull()
 })
 it('shows an outgoing message immediately before the server acknowledges it',async()=>{
  const f=await mount()
