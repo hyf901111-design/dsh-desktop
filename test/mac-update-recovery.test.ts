@@ -14,6 +14,24 @@ it('keeps user-renamed bundles in place and does not arm a second launcher for s
   expect(resolveRenamePlan({ ...state, useUpdateBundleName: false }, oldApp, '0.9.2', () => info)).toBeNull()
   expect(resolveRenamePlan({ ...state, targetBundleURL: pathToFileURL(targetApp).href }, targetApp, '0.9.2', () => info)).toBeNull()
 })
+it('accepts a ShipIt target that resolves to the running app through a directory alias', async () => {
+  const { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'odyssey-installer-alias-')))
+  try {
+    const realApp = join(root, 'real', 'EWork Odyssey.app')
+    mkdirSync(realApp, { recursive: true })
+    symlinkSync(join(root, 'real'), join(root, 'alias'), 'dir')
+    const targetBundleURL = pathToFileURL(join(root, 'alias', 'EWork Odyssey.app')).href
+    expect(resolveRenamePlan({ ...state, targetBundleURL }, realApp, '0.9.2', () => info)).toBeNull()
+    const otherApp = join(root, 'other', 'EWork Odyssey.app')
+    mkdirSync(otherApp, { recursive: true })
+    expect(() => resolveRenamePlan({ ...state, targetBundleURL }, otherApp, '0.9.2', () => info)).toThrow('Installer target does not match')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
 it.each([
   { bundleIdentifier: 'other.app' },
   { targetBundleURL: 'file:///Applications/Sherlock.app/' },

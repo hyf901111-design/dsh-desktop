@@ -15,8 +15,13 @@ function localBundleURL(value) {
   if (!result.endsWith('.app')) throw new Error('Invalid application path')
   return result
 }
+function sameBundle(target, currentApp) {
+  if (target === path.resolve(currentApp)) return true
+  // ShipIt can record /var while Electron reports the same bundle under /private/var.
+  try { return fs.realpathSync(target) === fs.realpathSync(currentApp) } catch { return false }
+}
 function resolveRenamePlan(state, currentApp, version, readInfo = app => plist(path.join(app, 'Contents/Info.plist'))) {
-  if (!BUNDLE_IDS.includes(state.bundleIdentifier) || localBundleURL(state.targetBundleURL) !== path.resolve(currentApp)) throw new Error('Installer target does not match this application')
+  if (!BUNDLE_IDS.includes(state.bundleIdentifier) || !sameBundle(localBundleURL(state.targetBundleURL), currentApp)) throw new Error('Installer target does not match this application')
   const staged = localBundleURL(state.updateBundleURL)
   const info = readInfo(staged)
   if (info.CFBundleIdentifier !== state.bundleIdentifier || info.CFBundleShortVersionString !== version) throw new Error('Staged update identity/version mismatch')
