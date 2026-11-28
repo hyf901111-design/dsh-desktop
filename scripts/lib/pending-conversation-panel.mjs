@@ -7,16 +7,29 @@ export function patchPendingConversationPanel(input){
  const storeStart=source.indexOf('var SidebarStore = class {'),storeEnd=source.indexOf('\n\t\t//#endregion',storeStart);
  let store=source.slice(storeStart,storeEnd),original=store;
  store=exact(store,'var SidebarStore = class {',`function makePendingPanelState(){
- const state=makeDefaultState(340,false,'editor-home');
+ const state=withKnowledgeLibrary(makeDefaultState(340,false,'editor-home'));
  try{state.width=Number(localStorage.getItem('odyssey-global-panel-width'))||340;state.panelOpen=localStorage.getItem('odyssey-pending-chat-open')==='true'}catch{}
  const chat={id:'sherlock-research-conversation',type:'sherlock-research-conversation',title:'对话',meta:{sherlockPinned:true,sherlockClosable:false}};
  state.splits.tabs.unshift(chat);state.splits.active=chat.id;return state;
+}
+function withKnowledgeLibrary(state){
+ const id='sherlock-knowledge-library';
+ const tabs=allLeaves(state.splits);
+ const pane=tabs.find(leaf=>leaf.tabs.some(tab=>tab.type===id))??tabs[0];
+ const existing=pane.tabs.find(tab=>tab.type===id);
+ if(existing?.id===id&&existing.meta?.sherlockPinned===true&&existing.meta?.sherlockClosable===false)return state;
+ const tab={...existing,id,type:id,title:'知识库',meta:{...existing?.meta,sherlockPanel:'right',sherlockPinned:true,sherlockClosable:false}};
+ return {...state,splits:mapLeaf(state.splits,pane.id,leaf=>{
+  leaf.tabs=existing?leaf.tabs.map(item=>item===existing||item.id===existing.id?tab:item):[...leaf.tabs,tab];
+  if(!leaf.active||existing&&leaf.active===existing.id)leaf.active=id;
+ })};
 }
 var SidebarStore = class {
  pendingState = makePendingPanelState();
  savePending(state){this.pendingState=state;try{localStorage.setItem('odyssey-pending-chat-open',String(state.panelOpen));localStorage.setItem('odyssey-global-panel-width',String(state.width))}catch{}}
  adoptPending(sessionId){if(typeof sessionId!=='string'||!sessionId||this.snapshot.sessionId!==undefined)return;const state={...this.pendingState};this.bySession.set(sessionId,state);this.schedulePersist(sessionId,state)}
 `);
+ store=store.replaceAll('state = loadState(sessionId, this.prefs);','state = withKnowledgeLibrary(loadState(sessionId, this.prefs));');
  if(store.split('state: void 0,').length!==3)throw Error('Pending store empty state drift');store=store.replaceAll('state: void 0,','state: this.pendingState,');
  store=store.replaceAll('if (sessionId === void 0 || state === void 0) return;','if (state === void 0) return;');
  store=exact(store,'this.bySession.set(sessionId, draft);','if(sessionId===undefined)this.savePending(draft);else this.bySession.set(sessionId, draft);');

@@ -225,7 +225,7 @@ it('keeps one right chat while handing off real read and write requests to each 
    expect((await execute(read,readArgs)).status).toBe('succeeded')
    expect(await execute(write,writeArgs)).toMatchObject({status:'succeeded',data:{saved:true}})
   }
-  expect(notes.mock.calls[0][0].sessionId).toBe('s')
+  expect(notes.mock.calls[0]?.[0].sessionId).toBe('s')
   expect(presentation).toHaveBeenCalledWith({owner:'alice',sessionId:'s'},expect.any(Function),expect.any(String),undefined)
   expect(spreadsheet).toHaveBeenCalledWith(expect.objectContaining({key:{owner:'alice',sessionId:'s'}}))
  } finally { h.service.dispose() }

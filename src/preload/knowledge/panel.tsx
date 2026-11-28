@@ -43,13 +43,15 @@ export function mountKnowledgePanels(document: Document, bridge: PanelBridge) {
     }
     const guide = document.querySelector<HTMLElement>('[data-home-guide][data-kind="ppt"] [data-home-presentation-reference-file]')
     const editGuide = document.querySelector<HTMLElement>('[data-ework-presentation-view][data-ework-presentation-guide-file]')
+    const sheetGuide = document.querySelector<HTMLElement>('[data-ework-spreadsheet-view] [data-cash-flow-guide-file]')
     for (const host of document.querySelectorAll<HTMLElement>('[data-knowledge-panel-host]')) {
       const id = host.dataset.knowledgePanelFile
       const session = host.dataset.knowledgePanelSession
       const inSidebar = !id && session && host.closest('#odyssey-right-workspace-panel')
       const referenceFile = inSidebar && editGuide?.dataset.eworkPresentationView === session ?
         editGuide.dataset.eworkPresentationGuideFile : inSidebar && guide?.dataset.homePresentationReferenceSession === session ?
-          guide.dataset.homePresentationReferenceFile : undefined
+          guide.dataset.homePresentationReferenceFile : inSidebar && sheetGuide?.closest<HTMLElement>('[data-ework-spreadsheet-view]')?.dataset.eworkSpreadsheetView === session ?
+            sheetGuide?.dataset.cashFlowGuideFile : undefined
       const existing = roots.get(host)
       if (existing && existing.referenceFile === referenceFile) continue
       const root = existing?.root ?? createRoot(host)
@@ -59,7 +61,7 @@ export function mountKnowledgePanels(document: Document, bridge: PanelBridge) {
   }
   const observer = new MutationObserver(scan)
   observer.observe(document.body, { childList: true, subtree: true, attributes: true,
-    attributeFilter: ['data-home-presentation-reference-file', 'data-ework-presentation-guide-file', 'data-knowledge-panel-session'] })
+    attributeFilter: ['data-home-presentation-reference-file', 'data-ework-presentation-guide-file', 'data-cash-flow-guide-file', 'data-knowledge-panel-session'] })
   scan()
   return () => {
     observer.disconnect()

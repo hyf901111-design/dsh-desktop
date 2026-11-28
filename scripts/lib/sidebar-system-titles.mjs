@@ -1,10 +1,13 @@
 export function systemTabTitle(tab, english) {
   if (tab.type === 'sherlock-research-conversation') return english ? 'Chat' : '对话'
+  if (tab.type === 'sherlock-knowledge-library') return english ? 'Knowledge Base' : '知识库'
   if (tab.type === 'editor' && !tab.path) return english ? 'Files' : '文件'
   return tab.title
 }
 export function patchSidebarSystemTitles(source) {
-  if (source.includes('/* odyssey:system-tab-titles:v1 */')) return source.replace('title: tab.title,', 'title: systemTabTitle(tab, systemEnglish),')
+  if (source.includes('/* odyssey:system-tab-titles:v1 */')) return source
+    .replace(/function systemTabTitle\(tab, english\) \{[^}]+\}/, () => systemTabTitle.toString())
+    .replace('title: tab.title,', 'title: systemTabTitle(tab, systemEnglish),')
   const start = source.indexOf('function TabBar(props) {')
   const end = source.indexOf('\n\t\tfunction ', start + 1)
   if (start < 0 || end < 0) throw Error('System tab title scope missing')

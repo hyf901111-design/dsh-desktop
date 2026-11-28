@@ -301,22 +301,32 @@ export class KnowledgeStore {
   }
 
   ensurePresentationGuideSource(name: string, bytes: Buffer, companyDeck = false) {
+    return this.ensureGuideSource(name, bytes, companyDeck ? 'presentation-deck' : 'presentation-pdf')
+  }
+
+  ensureSpreadsheetGuideSource(name: string, bytes: Buffer) {
+    return this.ensureGuideSource(name, bytes, 'spreadsheet')
+  }
+
+  private ensureGuideSource(name: string, bytes: Buffer, kind: 'presentation-deck' | 'presentation-pdf' | 'spreadsheet') {
     return this.run(async (state, directory, current) => {
+      const spreadsheet = kind === 'spreadsheet', companyDeck = kind === 'presentation-deck'
       const hash = hashBytes(bytes)
-      const origin = digest('bundled-presentation-guide:' + hash)
-      const candidates = state.documents.filter(row => row.name === name && row.size === bytes.length)
+      const origin = digest(spreadsheet ? 'bundled-cash-flow-guide:v1:' + name : 'bundled-presentation-guide:' + hash)
+      const candidates = state.documents.filter(row => row.name === name && (spreadsheet || row.size === bytes.length))
       const generated = companyDeck ? candidates.filter(row => row.source === 'generated' &&
         row.sessionId && isHomeGuideSessionTitle('ppt', row.sessionTitle)).sort((a, b) => b.updatedAt - a.updatedAt) : []
       for (const row of [...generated, ...candidates.filter(row => row.origin === origin)]) {
         const path = join(directory, 'files', row.id, row.storageName)
-        if (await hashFile(path).catch(() => '') === hash) {
+        if (spreadsheet ? (await stat(path).catch(() => undefined))?.size === row.size : await hashFile(path).catch(() => '') === hash) {
           current()
           return { fileId: row.id }
         }
       }
       const id = randomUUID(), target = join(directory, 'files', id)
       const row: StoredDocument = {
-        id, name, storageName: name, origin, source: 'upload', ...(companyDeck ? { generatedBy: 'presentation-guide' as const } : {}),
+        id, name, storageName: name, origin, source: 'upload',
+        ...(spreadsheet ? { generatedBy: 'spreadsheet-guide' as const } : companyDeck ? { generatedBy: 'presentation-guide' as const } : {}),
         saved: false, starred: false, size: bytes.length, updatedAt: Date.now()
       }
       current()

@@ -87,6 +87,9 @@ import { PresentationStore } from './presentation/store'
 import { handleEditorAsset } from './presentation/protocol'
 import { installSpreadsheet } from './spreadsheet/ipc'
 import { SpreadsheetStore } from './spreadsheet/store'
+import { writeWorkbookFile } from './spreadsheet/files'
+import { createCashFlowGuideWorkbook } from '../shared/spreadsheet/cash-flow-guide'
+import { HOME_SPREADSHEET_GUIDE_FILE } from '../../packages/dsh-research-task-runtime/home-spreadsheet-guide-contract.js'
 import { noteSessionTitle } from '../shared/workspace-notes'
 import { OfficeSessionAccess } from './state/office-session-access'
 import { isTrustedMainWindowEvent, registerTrustedMainWindowHandler, registerTrustedMainWindowListener } from './ipc-trust'
@@ -1433,6 +1436,14 @@ async function bootstrap(): Promise<void> {
     const current = knowledgeIdentity()
     if (identity.owner !== current.owner || identity.generation !== current.generation) throw Error('当前账号已变化，请重试。')
     return knowledge.ensurePresentationGuideSource(companyDeck ? '人工智能周期与资产配置.pptx' : 'Vanguard-2026经济与市场展望.pdf', source, companyDeck)
+  })
+  registerTrustedMainWindowHandler(ipcMain, 'knowledge:spreadsheet-guide-source', () => mainWindow, async () => {
+    const identity = knowledgeIdentity(), locale = harnessLocale()
+    const example = createCashFlowGuideWorkbook('cash-flow-example', locale)
+    const bytes = await writeWorkbookFile(example, 'xlsx', example.sheetOrder[0]!)
+    const current = knowledgeIdentity()
+    if (identity.owner !== current.owner || identity.generation !== current.generation) throw Error('当前账号已变化，请重试。')
+    return knowledge.ensureSpreadsheetGuideSource(HOME_SPREADSHEET_GUIDE_FILE[locale], bytes)
   })
   const factoryCanvases = new ImageFactoryCanvases(join(app.getPath('userData'), 'image-factory-canvases'), () => {
     const owner = integrationOwner()

@@ -523,7 +523,8 @@ function initializeUi(): void {
       return { ...adapter, flush: async () => { await presentationView?.flush(options.sessionId) } }
     },
     mountWorkbench: mountHomeWorkbenchGuide,
-    mountSpreadsheet: async (doc, _host, options) => mountCashFlowGuide(doc, options, spreadsheetView!) })
+    mountSpreadsheet: async (doc, _host, options) => mountCashFlowGuide(doc, options, spreadsheetView!,
+      () => ipcRenderer.invoke('knowledge:spreadsheet-guide-source')) })
   const openSidebarDocument = async (app: WorkspaceWelcomeApp, signal?: AbortSignal) => {
     const previousSurface = workspaceSurfaceHost.current()?.surface
     const id = await workspaceAppActions[app].create(signal)

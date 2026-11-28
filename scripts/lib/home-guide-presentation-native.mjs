@@ -80,10 +80,8 @@ export async function openHomePresentationReference(document,fileId,{waitFor,cue
  const library=()=>[...(panel()?.querySelectorAll('[data-knowledge-panel-host]:not([data-knowledge-panel-file])')??[])]
   .find(host=>host.checkVisibility({checkVisibilityCSS:true})&&!host.closest('[hidden],[inert],[aria-hidden=true]'))
  if(!library()){
-  await click(()=>panel()?.querySelector('button.t8lSSG_tabBarPlus'),'打开右侧栏页签菜单')
-  const item=()=>[...document.querySelectorAll('[role="menu"] [data-odyssey-file-menu-label]')]
-   .find(node=>['知识库','Knowledge Base'].includes(node.textContent?.trim()))?.closest('[role="menuitem"]')
-  await click(item,'打开知识库')
+  const tab=()=>panel()?.querySelector('[role="tab"][data-odyssey-panel-tab-id="sherlock-knowledge-library"]')
+  await click(tab,'打开知识库')
  }
  const row=()=>library()?.querySelector('.knowledge-panel-rows[data-ready=true] > [draggable=true]:first-child[data-knowledge-file-id="'+fileId+'"]')
  return {file: await target(row,'知识库中的示例文件尚未就绪，请重试。'),row}

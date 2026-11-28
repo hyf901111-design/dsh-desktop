@@ -8,6 +8,8 @@ import { resolveKnowledgeReference } from '../src/main/knowledge/references'
 import type { KnowledgeSharing } from '../src/main/knowledge/sharing'
 import { KnowledgeStore } from '../src/main/knowledge/store'
 import { listKnowledgeDocuments } from '../src/shared/knowledge-library'
+import { createCashFlowGuideWorkbook } from '../src/shared/spreadsheet/cash-flow-guide'
+import { readWorkbookPath, writeWorkbookFile } from '../src/main/spreadsheet/files'
 
 const roots: string[] = []
 afterEach(async () => {
@@ -36,6 +38,22 @@ async function withoutSourceVersion(root: string) {
   delete state.documents[0].sourceVersion
   await writeFile(path, JSON.stringify(state))
 }
+
+it('reuses the downloadable demo workbook within each account and keeps its source type', async () => {
+  const {open, switchAccount} = await fixture()
+  const sample = createCashFlowGuideWorkbook('demo', 'zh')
+  const bytes = await writeWorkbookFile(sample, 'xlsx', sample.sheetOrder[0]!)
+  const name = '三家公司季度财报.xlsx'
+  const seed = () => open().ensureSpreadsheetGuideSource(name, bytes)
+  const first = await seed()
+  expect(await seed()).toEqual(first)
+  const file = await open().file(first.fileId)
+  expect(file.document.generatedBy).toBe('spreadsheet-guide')
+  const workbook = await readWorkbookPath(file.path, file.document.name, 'demo-read')
+  expect(workbook.sheetOrder).toHaveLength(sample.sheetOrder.length)
+  switchAccount()
+  expect((await seed()).fileId).not.toBe(first.fileId)
+})
 
 it('seeds a checked presentation reference without creating a folder', async () => {
   const { open, switchAccount } = await fixture()

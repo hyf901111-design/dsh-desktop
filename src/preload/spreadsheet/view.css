@@ -546,6 +546,3 @@ body[data-ework-spreadsheet-mode] :is(.univer-popup>section>div.univer-overscrol
 .ew-sheet .ew-sheet-component-card[data-sheet-component-generation] .odyssey-generation-actions{opacity:1;pointer-events:auto}
 .ew-sheet-component-card[data-sheet-component-generation] .odyssey-generation-surface{position:relative;height:100%!important;min-width:0;width:100%;flex:1;background:var(--generation-bg,var(--grid-card))!important}
 .ew-sheet-inspector-tabs button[role=tab]{text-align:center}
-
-.ew-sheet-guide-file{display:grid;justify-items:start;gap:6px;margin-top:12px}
-.ew-sheet-guide-file small{color:var(--ss-muted)}

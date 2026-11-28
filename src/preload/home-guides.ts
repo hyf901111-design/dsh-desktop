@@ -26,8 +26,8 @@ type Session = {sessionId: string; cwd: string; title: string; fresh?: boolean}
 type Scene = readonly [id: string, title: string, result: string, hold: number]
 const EXAMPLES: Record<HomeGuideKind,{title:string;view:string;intro:string;steps:readonly Scene[]}> = {
  spreadsheet:{title:'利润涨了，现金去哪了？',view:'表格',intro:'整理财报数据，追踪利润与经营现金流背离，再试算回款情景。',steps:[
-  ['empty','从空白表格开始','先看空白工作簿的导入入口。',2000],
-  ['import-file','导入三家公司季度财报','从 Excel 工作簿载入三家公司八季财报。',2800],
+  ['empty','从空白表格开始','在右侧知识库找到要分析的示例工作簿。',2000],
+  ['import-file','从知识库拖入季度财报','将 Excel 文件拖到空白表格，载入三家公司八季财报。',2800],
   ['ask','在右侧对话交代整理任务','按公司与季度去重，保留原表，在新工作表计算同比。',1650],
   ['analysis','查看新表和同比公式','已去掉 1 条重复记录，24 条数据及公式保存在「季度分析」。',3000],
   ['select-trend','用鼠标框选 A1:C5','框选最近四季及两列同比，右侧输入区出现选区引用。',2300],

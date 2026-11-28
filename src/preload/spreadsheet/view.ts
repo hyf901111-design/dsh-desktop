@@ -11,7 +11,6 @@ import {workbenchStylePalette} from '../../../packages/dsh-research-task-runtime
 import {serializeWorkbenchContent,workbenchImageExportRequest} from '../../../packages/dsh-research-task-runtime/workbench-export.js'
 import type {ResearchCanvasExportRequest,ResearchCanvasExportResult} from '../../main/state/research-canvas-export'
 import {CASH_FLOW_GUIDE_ADJUSTMENTS,CASH_FLOW_GUIDE_ANALYSIS,CASH_FLOW_GUIDE_BOOK_PREFIX,CASH_FLOW_GUIDE_COMPONENT_ID,CASH_FLOW_GUIDE_TREND} from '../../shared/spreadsheet/cash-flow-guide'
-import {HOME_SPREADSHEET_GUIDE_FILE} from '../../../packages/dsh-research-task-runtime/home-spreadsheet-guide-contract.js'
 import type {HomeGuidePointerAction} from '../home-guide-pointer'
 import { markWorkspaceProjectEdited } from '../workspace-project-lock'
 import { setWorkspaceSidebars, type WorkspaceSidebars } from '../workspace-sidebars'
@@ -239,12 +238,7 @@ class SpreadsheetView{
   return this.run(action,file?{file}:{name:this.sessionTitle()},file?'工作簿已导入':'空白工作簿已创建')
     .catch(error=>{if(!this.disposed)this.say(String(error?.message??error),true)})
  }
- private guideImportHold?:()=>Promise<void>
- cashFlowGuideImportButton(){
-  return this.record.workbook?undefined:this.empty.querySelector<HTMLButtonElement>('[data-action=import]')??undefined
- }
- armCashFlowGuideImport(hold:()=>Promise<void>){this.guideImportHold=hold}
- cashFlowGuideFileButton(){return this.modal.querySelector<HTMLButtonElement>('[data-action=cash-flow-guide-import]')??undefined}
+ cashFlowGuideDropTarget(){return this.cashFlowGuideReady&&!this.record.workbook?this.empty:undefined}
  get cashFlowGuideImported(){return !!this.engine&&this.record.workbook?.id.startsWith(CASH_FLOW_GUIDE_BOOK_PREFIX)===true}
  async applyCashFlowGuide(step:'analysis'|'trend',check:()=>void){
   check()
@@ -349,8 +343,7 @@ class SpreadsheetView{
   return this.componentCards.get(CASH_FLOW_GUIDE_COMPONENT_ID)?.element
  }
  closeCashFlowGuideControls(){
-  this.guideImportHold=undefined
-  if(this.modal.dataset.docked==='smart'||this.cashFlowGuideFileButton())this.closeDialog()
+  if(this.modal.dataset.docked==='smart')this.closeDialog()
  }
  private async load(){
   this.say('')
@@ -1105,7 +1098,7 @@ class SpreadsheetView{
   if(this.componentSidebarWidth===undefined)return
   try{this.win.localStorage.setItem(componentWidthKey,String(this.componentSidebarWidth))}catch{/* The current width is still applied. */}
  }
- private closeDialog(){this.guideImportHold=undefined;this.chartEditor=undefined;this.componentPicking=false;this.componentTarget=undefined;this.clearComponentJob();delete this.modal.dataset.chartEditor;delete this.modal.dataset.rangePicking;delete this.modal.dataset.docked;this.root.querySelector<HTMLElement>('.ew-sheet-chart-preview')!.hidden=true;this.modal.hidden=true;this.syncInspector();this.modal.replaceChildren();this.resize()}
+ private closeDialog(){this.chartEditor=undefined;this.componentPicking=false;this.componentTarget=undefined;this.clearComponentJob();delete this.modal.dataset.chartEditor;delete this.modal.dataset.rangePicking;delete this.modal.dataset.docked;this.root.querySelector<HTMLElement>('.ew-sheet-chart-preview')!.hidden=true;this.modal.hidden=true;this.syncInspector();this.modal.replaceChildren();this.resize()}
  private dialogFeedback(copy:string,error=false){
   const feedback=this.modal.querySelector<HTMLElement>('.ew-sheet-dialog-feedback')
   if(feedback){feedback.dataset.error=String(error);feedback.textContent=copy}
@@ -2030,27 +2023,7 @@ class SpreadsheetView{
    }
    case 'reload':await this.load();return
    case 'new':if(!this.record.workbook)await this.run('create',{name:this.sessionTitle()},'空白工作簿已创建');return
-   case 'import':{
-    if(!this.guideImportHold){await this.run('import',{},'工作簿已导入');return}
-    const en=this.doc.documentElement.dataset.odysseyLocale==='en'
-    const file=HOME_SPREADSHEET_GUIDE_FILE[en?'en':'zh']
-    const sample=en?'Bundled example · XLSX':'内置示例 · XLSX'
-    this.dialog(en?'Import workbook':'导入工作簿',
-     '<p>'+text(en?'Select an Excel workbook to open.':'选择要打开的 Excel 文件。')+'</p><div class="ew-sheet-guide-file">'+
-     button('cash-flow-guide-import',file,{glyph:'grid',withLabel:true,className:'outlined'})+'<small>'+text(sample)+'</small></div>',null)
-    return
-   }
-   case 'cash-flow-guide-import':{
-    const file=this.cashFlowGuideFileButton(),hold=this.guideImportHold
-    if(!file||file!==trigger||file.disabled||!hold||this.record.workbook)return
-    file.disabled=true
-    this.dialogFeedback(this.doc.documentElement.dataset.odysseyLocale==='en'?'Opening workbook…':'正在导入工作簿…')
-    try{await hold()}catch(error){if(error instanceof Error&&error.name==='AbortError')return;throw error}
-    if(this.cashFlowGuideFileButton()!==file||this.record.workbook)return
-    this.closeDialog()
-    await this.run('import',{guideSample:true},'工作簿已导入')
-    return
-   }
+   case 'import':await this.run('import',{},'工作簿已导入');return
    case 'activate':await this.run('activate',{id:value});return
    case 'export-format':if(sheet){if(api){const calculated=api.getFormula().onCalculationResultApplied(1200).catch(()=>{});api.getFormula().executeCalculation();await calculated}await this.run('export',{format:value,sheetId:sheet.getSheetId(),sessionTitle:this.sessionTitle()})}return
    case 'redo-ai':if(this.record.canRedoAI)await this.run('redo',{},'已重新应用 AI 修改');return

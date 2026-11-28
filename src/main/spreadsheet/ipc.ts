@@ -2,6 +2,7 @@ import { officeOwnerSlot } from '../state/office-session-access'
 import {randomUUID} from 'node:crypto'
 import {isArrayBuffer} from 'node:util/types'
 import {isKnowledgeFileId} from '../../shared/knowledge-drag'
+import type {KnowledgeDocument} from '../../shared/knowledge-library'
 import {fileEditorMode} from '../../shared/file-editor.mjs'
 import {rename,unlink,writeFile} from 'node:fs/promises'
 import {basename} from 'node:path'
@@ -12,11 +13,10 @@ import {noteLibraryItems,noteLibraryNode,noteLibrarySpec} from '../notes/compone
 import {readNoteGenerationStream} from '../notes/stream'
 import {canSaveCustomComponent,type ComponentLibraryStore} from '../state/component-library'
 import {MAX_SPREADSHEET_FILE,readWorkbookFile,readWorkbookPath,writeWorkbookFile} from './files'
-import {cashFlowGuideAnalysisOperations,cashFlowGuideChartOperation,cashFlowGuideComponent,createCashFlowGuideWorkbook,CASH_FLOW_GUIDE_BOOK_PREFIX,CASH_FLOW_GUIDE_TREND} from '../../shared/spreadsheet/cash-flow-guide'
+import {cashFlowGuideAnalysisOperations,cashFlowGuideChartOperation,cashFlowGuideComponent,CASH_FLOW_GUIDE_BOOK_PREFIX,CASH_FLOW_GUIDE_TREND} from '../../shared/spreadsheet/cash-flow-guide'
 import {SpreadsheetService} from './service'
 import {SpreadsheetStore,type WorkbookKey} from './store'
 import type {ConversationComponentVisibleContext} from '../../../packages/dsh-research-task-runtime/conversation-component-contract'
-import {HOME_SPREADSHEET_GUIDE_FILE} from '../../../packages/dsh-research-task-runtime/home-spreadsheet-guide-contract.js'
 import {financialWidgetSpec} from '../../../packages/dsh-research-task-runtime/financial-widget-contract.js'
 
 function exportStem(value:unknown){
@@ -25,7 +25,7 @@ function exportStem(value:unknown){
   :''
 }
 
-type KnowledgeWorkbookFile = {document:{id:string;name:string}} & ({path:string}|{data:Buffer})
+type KnowledgeWorkbookFile = {path:string;document:Pick<KnowledgeDocument,'id'|'name'|'generatedBy'>}|{data:Buffer;document:Pick<KnowledgeDocument,'id'|'name'>}
 
 export function installSpreadsheet(options:{ipcMain:IpcMain;assertAccess?(id:string):void;getWindow():BrowserWindow|undefined;visible():ConversationComponentVisibleContext|undefined;canWrite(id:string):boolean;dataPath:string;knowledgeFile?(id:string):Promise<KnowledgeWorkbookFile>;locale?(): 'zh'|'en';library?():ComponentLibraryStore|undefined;runtimeUrl?():string|undefined;owner?():string;canPlayCashFlowGuide?(key:WorkbookKey):boolean}){
  const {ipcMain,getWindow}=options
@@ -265,9 +265,12 @@ export function installSpreadsheet(options:{ipcMain:IpcMain;assertAccess?(id:str
     const file=await options.knowledgeFile(id)
     guard(true)
     if(file.document.id!==id||file.document.name!==label)throw Error('知识库文件已变化，请重新拖入。')
-    const bookId=randomUUID(),name=file.document.name
+    const guide = 'path' in file && file.document.generatedBy === 'spreadsheet-guide' &&
+      options.canPlayCashFlowGuide?.(key) && !store.load(key).workbook && !store.recent(key).length
+    const bookId=(guide?CASH_FLOW_GUIDE_BOOK_PREFIX:'')+randomUUID(),name=file.document.name
     const workbook='data' in file?await readWorkbookFile(file.data,name,bookId):await readWorkbookPath(file.path,name,bookId)
     guard(true)
+    if(guide&&!options.canPlayCashFlowGuide?.(key))throw Error('表格演示已结束。')
     return store.create(key,input.revision,workbook)
    }
    case 'import':{
@@ -279,19 +282,6 @@ export function installSpreadsheet(options:{ipcMain:IpcMain;assertAccess?(id:str
       throw Error('未能读取 Excel 或 CSV 文件内容，请重新选择。')
      const workbook=await readWorkbookFile(Buffer.from(bytes),name,randomUUID())
      guard(true)
-     return store.create(key,input.revision,workbook)
-    }
-    if(input.guideSample===true){
-     const current=store.load(key)
-     if(!options.canPlayCashFlowGuide?.(key)||current.workbook||store.recent(key).length){
-      throw Error('请从探索打开独立的空白表格演示。')
-     }
-     const locale=options.locale?.()??'zh'
-     const sample=createCashFlowGuideWorkbook(CASH_FLOW_GUIDE_BOOK_PREFIX+randomUUID(),locale)
-     const bytes=await writeWorkbookFile(sample,'xlsx',sample.sheetOrder[0]!)
-     const workbook=await readWorkbookFile(bytes,HOME_SPREADSHEET_GUIDE_FILE[locale],sample.id)
-     guard(true)
-     if(!options.canPlayCashFlowGuide?.(key))throw Error('表格演示已结束。')
      return store.create(key,input.revision,workbook)
     }
     const win=getWindow()!

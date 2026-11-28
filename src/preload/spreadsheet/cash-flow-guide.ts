@@ -7,6 +7,8 @@ import {
 import { homeGuideTargetPoint, type HomeGuidePointerAction } from '../home-guide-pointer'
 import type { HomeGuideAdapter, HomeGuideMountOptions } from '../home-guides'
 import type { mountSpreadsheet } from './view'
+import { openHomePresentationReference } from '../../../scripts/lib/home-guide-presentation-native.mjs'
+import { isKnowledgeFileId, readKnowledgeDrag } from '../../shared/knowledge-drag'
 
 type Spreadsheet = ReturnType<typeof mountSpreadsheet>
 type SpreadsheetView = NonNullable<ReturnType<Spreadsheet['cashFlowGuideView']>>
@@ -14,7 +16,8 @@ type ReplayStage = 'analysis' | 'trend'
 type ReplayAction = 'prepare' | 'arm' | 'accepted' | 'advance' | 'flush' | 'dispose'
 
 /** The playback clock owns sequencing. All edits go through the currently visible spreadsheet. */
-export function mountCashFlowGuide(document: Document, options: HomeGuideMountOptions, spreadsheet: Spreadsheet): HomeGuideAdapter {
+export function mountCashFlowGuide(document: Document, options: HomeGuideMountOptions, spreadsheet: Spreadsheet,
+  guideSource: () => Promise<{fileId: string}>): HomeGuideAdapter {
   const win = document.defaultView!
   const locale = document.documentElement.dataset.odysseyLocale === 'en' ? 'en' : 'zh'
   const localeText = (zh: string, en: string) => locale === 'en' ? en : zh
@@ -99,7 +102,7 @@ export function mountCashFlowGuide(document: Document, options: HomeGuideMountOp
     else { readPoint(); onClick() }
     check()
   }
-  const clickControl = async (read: () => HTMLButtonElement | undefined, message: string, beforeClick?: () => void) => {
+  const clickControl = async (read: () => HTMLElement | undefined, message: string, beforeClick?: () => void) => {
     for (let attempt = 0; attempt < 3; attempt++) {
       const target = await waitFor(() => {
         check()
@@ -128,6 +131,38 @@ export function mountCashFlowGuide(document: Document, options: HomeGuideMountOp
     if (button.getAttribute('aria-expanded') === 'true') return
     await clickControl(() => rightToggle() ?? undefined, '表格对话开关尚未就绪。')
     await waitFor(() => rightToggle()?.getAttribute('aria-expanded') === 'true' || undefined, '表格对话未能打开。')
+  }
+  const dropWorkbook = async () => {
+    const target = await waitFor(() => check().cashFlowGuideDropTarget(), '空白表格尚未就绪。')
+    const {fileId} = await guideSource()
+    if (check().cashFlowGuideDropTarget() !== target || !isKnowledgeFileId(fileId)) throw abort()
+    target.dataset.cashFlowGuideFile = fileId
+    let source: HTMLElement | undefined
+    const transfer = new win.DataTransfer()
+    const send = (element: HTMLElement, type: string) => element.dispatchEvent(new win.DragEvent(type, {
+      bubbles: true, cancelable: true, dataTransfer: transfer
+    }))
+    try {
+      const file = await openHomePresentationReference(document, fileId, {
+        waitFor: async (read: () => boolean, message: string) => {await waitFor(() => {check(); return read() || undefined}, message)},
+        cue: async (element: HTMLElement) => {await options.point?.({target:element,action:'click',hover:'none'})}
+      })
+      const row: HTMLElement = file.file
+      source = row
+      row.dataset.homeGuideFileSource = options.runId
+      send(row, 'dragstart')
+      if (readKnowledgeDrag(transfer)?.id !== fileId) throw Error('未能从知识库拖出示例工作簿。')
+      await options.point?.({target, action:'drag', fromTarget:row})
+      if (check().cashFlowGuideDropTarget() !== target || file.row() !== row) throw abort()
+      send(target, 'dragover')
+      if (send(target, 'drop')) throw Error('表格尚未接收知识库中的示例文件。')
+      await waitFor(() => check().cashFlowGuideImported || undefined, '示例 Excel 尚未导入。')
+    } finally {
+      if (source) { send(source, 'dragend'); delete source.dataset.homeGuideFileSource }
+      delete target.dataset.cashFlowGuideFile
+    }
+    const chat = () => document.querySelector<HTMLElement>('#odyssey-right-workspace-panel [role="tab"][data-odyssey-panel-tab-id="sherlock-research-conversation"]') ?? undefined
+    if (chat()?.getAttribute('aria-selected') !== 'true') await clickControl(chat, '表格对话尚未就绪。')
   }
   const composer = () => {
     const inputs = [...document.querySelectorAll<HTMLTextAreaElement>('.t8lSSG_panel textarea[data-odyssey-file-reference-session]')]
@@ -233,18 +268,12 @@ export function mountCashFlowGuide(document: Document, options: HomeGuideMountOp
       await options.waitUntilPlaying()
       if (step === 'empty') {
         workbookView = await waitFor(visibleView, '示例表格尚未就绪。')
-        await waitFor(() => check().cashFlowGuideImportButton(), '空白表格尚未就绪。')
+        await waitFor(() => check().cashFlowGuideDropTarget(), '空白表格尚未就绪。')
         await ensureRightOpen()
         return
       }
       if (step === 'import-file') {
-        await clickControl(() => check().cashFlowGuideImportButton(), '导入按钮尚未就绪。', () => check().armCashFlowGuideImport(async () => {
-          await options.wait(1500, requestAbort.signal)
-          check()
-        }))
-        await options.wait(2200, requestAbort.signal)
-        await clickControl(() => check().cashFlowGuideFileButton(), '示例文件尚未就绪。')
-        await waitFor(() => check().cashFlowGuideImported || undefined, '示例 Excel 尚未导入。')
+        await dropWorkbook()
         return
       }
       if (step === 'ask') {
