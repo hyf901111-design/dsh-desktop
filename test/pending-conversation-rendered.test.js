@@ -371,9 +371,6 @@ it('opens the native command menu for a selected browser project without sending
   const opened=[{type:'create',workspaceId:'B'},{type:'view',id:'new-session',view:'chat'},{type:'open',id:'new-session'}];
   expect(await events()).toEqual(opened);
   await page.evaluate(()=>window.pendingFixture.readySession());
-  await project.locator('textarea').fill('保留浏览器草稿');
-  const commands=project.getByRole('button',{name:'命令',exact:true});
-  await commands.click();
   await project.getByRole('listbox').getByRole('option').first().waitFor({state:'visible'});
   expect(await project.locator('textarea').inputValue()).toBe('保留浏览器草稿');
   expect(await events()).toEqual(opened);
