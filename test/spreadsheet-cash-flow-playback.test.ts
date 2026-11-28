@@ -37,7 +37,9 @@ it('maintains the right chat and switches the generated component through the na
  const library=panel.querySelector<HTMLElement>('[data-knowledge-panel-host]')!
  const file=panel.querySelector<HTMLElement>('[draggable=true]')!
  const dropTarget=document.createElement('section')
- const positioned = [chatTab!, libraryTab!, file, dropTarget]
+ dropTarget.innerHTML='<div class="ew-sheet-empty"><h1>把分析，放进表格。</h1></div>'
+ const dropHeading=dropTarget.querySelector('h1')!
+ const positioned = [chatTab!, libraryTab!, file, dropHeading]
  positioned.forEach((element,index)=>{
   element.getBoundingClientRect=()=>new DOMRect(150+index*40,100,25,25)
   element.checkVisibility=()=>!element.closest('[hidden]')
@@ -80,7 +82,13 @@ it('maintains the right chat and switches the generated component through the na
   get cashFlowGuideEnterpriseThemeSaved(){return themed},
   closeCashFlowGuideControls:vi.fn()
  }
- const point=vi.fn(async(action:HomeGuidePointerAction)=>action.onClick?.())
+ const point=vi.fn(async(action:HomeGuidePointerAction)=>{
+  if(action.action==='drag'){
+   expect(action.canvasPoints?.from()).toEqual({x:242.5,y:112.5})
+   expect(action.canvasPoints?.to()).toEqual({x:282.5,y:112.5})
+  }
+  action.onClick?.()
+ })
  const wait=vi.fn(async(_ms:number)=>{})
  const adapter=mountCashFlowGuide(document,{
   signal:controller.signal,runId:'test-run',sessionId:'test-session',cwd:'/tmp/demo',fresh:true,

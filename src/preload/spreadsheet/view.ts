@@ -238,7 +238,7 @@ class SpreadsheetView{
   return this.run(action,file?{file}:{name:this.sessionTitle()},file?'工作簿已导入':'空白工作簿已创建')
     .catch(error=>{if(!this.disposed)this.say(String(error?.message??error),true)})
  }
- cashFlowGuideDropTarget(){return this.cashFlowGuideReady&&!this.record.workbook?this.empty:undefined}
+ cashFlowGuideDropTarget(){return this.cashFlowGuideReady&&!this.record.workbook?this.root:undefined}
  get cashFlowGuideImported(){return !!this.engine&&this.record.workbook?.id.startsWith(CASH_FLOW_GUIDE_BOOK_PREFIX)===true}
  async applyCashFlowGuide(step:'analysis'|'trend',check:()=>void){
   check()

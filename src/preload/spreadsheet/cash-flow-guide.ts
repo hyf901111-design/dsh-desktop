@@ -152,7 +152,10 @@ export function mountCashFlowGuide(document: Document, options: HomeGuideMountOp
       row.dataset.homeGuideFileSource = options.runId
       send(row, 'dragstart')
       if (readKnowledgeDrag(transfer)?.id !== fileId) throw Error('未能从知识库拖出示例工作簿。')
-      await options.point?.({target, action:'drag', fromTarget:row})
+      await options.point?.({target, action:'drag', fromTarget:row, canvasPoints:{
+        from: () => controlPoint(row),
+        to: () => controlPoint(target.querySelector<HTMLElement>('.ew-sheet-empty h1') ?? target)
+      }})
       if (check().cashFlowGuideDropTarget() !== target || file.row() !== row) throw abort()
       send(target, 'dragover')
       if (send(target, 'drop')) throw Error('表格尚未接收知识库中的示例文件。')
