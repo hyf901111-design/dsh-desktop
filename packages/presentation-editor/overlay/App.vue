@@ -12,7 +12,7 @@
     <div v-if="!docId" class="empty ew-workspace-empty">
       <span class="ew-welcome-dots" aria-hidden="true"></span>
       <button v-if="recent.length" class="recent" :disabled="!editable" @click="toggle('recent')">
-        最近使用
+        {{ t('最近使用', 'Recent presentations') }}
         <Glyph name="down" />
       </button>
       <div v-if="menu === 'recent'" class="menu recent-menu">
@@ -20,86 +20,86 @@
       </div>
       <div class="ew-workspace-empty-hero">
         <span class="presentation-app-icon ew-workspace-empty-icon" aria-hidden="true"></span>
-        <h1>开始制作演示文稿</h1>
-        <p>导入已有 PowerPoint，或在右侧对话里描述你要制作的演示文稿。</p>
+        <h1>{{ t('开始制作演示文稿', 'Start creating a presentation') }}</h1>
+        <p>{{ t('导入已有 PowerPoint，或在右侧对话里描述你要制作的演示文稿。', 'Import a PowerPoint file or describe what you want to create in the chat.') }}</p>
         <div class="ew-workspace-empty-actions">
           <button class="primary" :disabled="!ready || !editable" @click="create">
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
               <path d="M12 5v14M5 12h14" />
             </svg>
-            新建空白演示文稿
+            {{ t('新建空白演示文稿', 'Create blank presentation') }}
           </button>
-          <button class="outline" :disabled="!ready || !editable" @click="fileInput.click()">导入 PowerPoint</button>
+          <button class="outline" :disabled="!ready || !editable" @click="fileInput.click()">{{ t('导入 PowerPoint', 'Import PowerPoint') }}</button>
         </div>
       </div>
-      <p v-if="notice" class="empty-notice" role="status">{{ notice }}</p>
+      <p v-if="notice" class="empty-notice" role="status">{{ noticeLabel }}</p>
     </div>
     <template v-else-if="slide">
-      <nav ref="ribbon" class="ribbon" aria-label="演示编辑工具">
-        <button aria-label="菜单" @click="toggle('commands', $event.currentTarget)">
+      <nav ref="ribbon" class="ribbon" :aria-label="t('演示编辑工具', 'Presentation editing tools')">
+        <button :aria-label="t('菜单', 'Menu')" @click="toggle('commands', $event.currentTarget)">
           <Glyph name="menu" />
-          <span>菜单</span>
+          <span>{{ t('菜单', 'Menu') }}</span>
           <Glyph name="down" />
         </button>
         <i />
-        <button aria-label="保存至知识库" title="保存至知识库" @click="openArchive">
-          <Glyph name="library" /><span>保存至知识库</span>
+        <button :aria-label="t('保存至知识库', 'Save to Knowledge Base')" :title="t('保存至知识库', 'Save to Knowledge Base')" @click="openArchive">
+          <Glyph name="library" /><span>{{ t('保存至知识库', 'Save to Knowledge') }}</span>
         </button>
-        <button :disabled="!editable" title="撤销" aria-label="撤销" @click="undoEdit"><Glyph name="undo" /></button>
-        <button :disabled="!editable" title="重做" aria-label="重做" @click="hist.redo"><Glyph name="redo" /></button>
+        <button :disabled="!editable" :title="t('撤销', 'Undo')" :aria-label="t('撤销', 'Undo')" @click="undoEdit"><Glyph name="undo" /></button>
+        <button :disabled="!editable" :title="t('重做', 'Redo')" :aria-label="t('重做', 'Redo')" @click="hist.redo"><Glyph name="redo" /></button>
         <i />
-        <button :disabled="!editable" title="新建幻灯片" @click="slideActions.createSlide">
+        <button :disabled="!editable" :title="t('新建幻灯片', 'New slide')" @click="slideActions.createSlide">
           <Glyph name="newslide" />
-          <span>新建幻灯片</span>
+          <span>{{ t('新建幻灯片', 'New slide') }}</span>
         </button>
-        <button :disabled="!editable" title="版式" @click="toggle('layout', $event.currentTarget)">
+        <button :disabled="!editable" :title="t('版式', 'Layout')" @click="toggle('layout', $event.currentTarget)">
           <Glyph name="layout" />
-          <span>版式</span>
+          <span>{{ t('版式', 'Layout') }}</span>
           <Glyph name="down" />
         </button>
         <i />
-        <ToolbarSelect label="字体" class="ribbon-font" :disabled="!editable" :options="fontOptions"
+        <ToolbarSelect :label="t('字体', 'Font')" class="ribbon-font" :disabled="!editable" :options="fontOptions"
           :model-value="selectedFont" @open="menu = ''" @update:model-value="command('fontname', $event)" />
-        <ToolbarSelect label="字号" class="ribbon-size" :disabled="!editable" :options="sizeOptions"
+        <ToolbarSelect :label="t('字号', 'Font size')" class="ribbon-size" :disabled="!editable" :options="sizeOptions"
           :model-value="selectedSize" @open="menu = ''" @update:model-value="command('fontsize', $event + 'px')" />
         <button
-          :disabled="!editable" aria-label="加粗"
+          :disabled="!editable" :aria-label="t('加粗', 'Bold')"
           :aria-pressed="Boolean(main.richTextAttrs.bold)"
           @mousedown.prevent
           @click="command('bold')"
         >
           <b>B</b>
         </button>
-        <button :disabled="!editable" aria-label="斜体" @mousedown.prevent @click="command('em')"><em>I</em></button>
-        <button :disabled="!editable" aria-label="下划线" @mousedown.prevent @click="command('underline')"><u>U</u></button>
+        <button :disabled="!editable" :aria-label="t('斜体', 'Italic')" @mousedown.prevent @click="command('em')"><em>I</em></button>
+        <button :disabled="!editable" :aria-label="t('下划线', 'Underline')" @mousedown.prevent @click="command('underline')"><u>U</u></button>
         <button
           v-if="main.activeElementIdList.length"
-          title="对象样式"
-          aria-label="对象样式"
+          :title="t('对象样式', 'Object style')"
+          :aria-label="t('对象样式', 'Object style')"
           :aria-pressed="stylesOpen"
           @click="stylesOpen = !stylesOpen"
         >
-          <Glyph name="menu-shape" /><span>样式</span>
+          <Glyph name="menu-shape" /><span>{{ t('样式', 'Style') }}</span>
         </button>
-        <button :disabled="!editable" aria-label="对齐" @click="toggle('align', $event.currentTarget)"><Glyph name="align" /></button>
-        <button :disabled="!editable" aria-label="项目符号" @mousedown.prevent @click="command('bulletList')">
+        <button :disabled="!editable" :aria-label="t('对齐', 'Align')" @click="toggle('align', $event.currentTarget)"><Glyph name="align" /></button>
+        <button :disabled="!editable" :aria-label="t('项目符号', 'Bullets')" @mousedown.prevent @click="command('bulletList')">
           <Glyph name="list" />
         </button>
         <i />
-        <button :disabled="!editable" title="插入" @click="toggle('insert', $event.currentTarget)">
+        <button :disabled="!editable" :title="t('插入', 'Insert')" @click="toggle('insert', $event.currentTarget)">
           <Glyph name="insert" />
-          <span>插入</span>
+          <span>{{ t('插入', 'Insert') }}</span>
           <Glyph name="down" />
         </button>
-        <button :disabled="!editable" aria-label="标注" :aria-pressed="marking" @click="marking = !marking">
+        <button data-editor-control="annotate" :disabled="!editable" :aria-label="t('标注', 'Annotate')" :aria-pressed="marking" @click="marking = !marking">
           <Glyph name="mark" />
-          <span>标注</span>
+          <span>{{ t('标注', 'Annotate') }}</span>
         </button>
-        <button aria-label="从当前页放映" @click="play">
+        <button :aria-label="t('从当前页放映', 'Play from current slide')" @click="play">
           <Glyph name="play" />
-          <span>放映</span>
+          <span>{{ t('放映', 'Slideshow') }}</span>
         </button>
-        <button data-ribbon-more data-ribbon-folded aria-label="更多工具" title="更多工具" aria-haspopup="menu" aria-controls="ribbon-overflow" @keydown.down.prevent="focusOverflow"
+        <button data-ribbon-more data-ribbon-folded :aria-label="t('更多工具', 'More tools')" :title="t('更多工具', 'More tools')" aria-haspopup="menu" aria-controls="ribbon-overflow" @keydown.down.prevent="focusOverflow"
           :aria-expanded="menu === 'overflow'" @click="toggle('overflow', $event.currentTarget)"><Glyph name="more" /></button>
       </nav>
       <SelectionFormatBar v-if="editable" />
@@ -160,18 +160,18 @@
         <Glyph name="slide" />
         <input
           :readonly="!editable"
-          aria-label="文稿名称"
+          :aria-label="t('文稿名称', 'Presentation title')"
           :value="store.title"
           maxlength="256"
           @change="rename($event.target)"
         />
-        <span>第 {{ index + 1 }} 页{{ caption(slide) ? ' ／ ' + caption(slide) : '' }}</span>
+        <span>{{ t(`第 ${index + 1} 页`, `Slide ${index + 1}`) }}{{ caption(slide) ? ' ／ ' + caption(slide) : '' }}</span>
       </div>
       <div class="work">
         <aside class="pages">
           <header>
-            幻灯片
-            <button title="新建幻灯片" :disabled="!editable" @click="slideActions.createSlide"><Glyph name="plus" /></button>
+            {{ t('幻灯片', 'Slides') }}
+            <button :title="t('新建幻灯片', 'New slide')" :disabled="!editable" @click="slideActions.createSlide"><Glyph name="plus" /></button>
           </header>
           <button
             v-for="(page, i) in store.slides"
@@ -195,18 +195,18 @@
               <div class="thumb" :ref="i === 0 ? observeThumbnail : undefined">
                 <ThumbnailSlide v-if="thumbnailWidth" :slide="page" :size="thumbnailWidth" />
               </div>
-              <span>{{ caption(page) || '幻灯片 ' + (i + 1) }}</span>
+              <span>{{ caption(page) || t(`幻灯片 ${i + 1}`, `Slide ${i + 1}`) }}</span>
             </div>
           </button>
         </aside>
         <section class="edit-col sherlock-ppt-editor" :data-readonly="!editable || undefined">
           <aside v-if="stylesOpen && main.activeElementIdList.length && editable" class="style-popover">
             <header>
-              <div class="style-tabs" role="group" aria-label="对象格式">
-                <button :aria-pressed="styleTab === 'style'" @click="styleTab = 'style'">样式</button>
-                <button :aria-pressed="styleTab === 'position'" @click="styleTab = 'position'">排列</button>
+              <div class="style-tabs" role="group" :aria-label="t('对象格式', 'Object formatting')">
+                <button :aria-pressed="styleTab === 'style'" @click="styleTab = 'style'">{{ t('样式', 'Style') }}</button>
+                <button :aria-pressed="styleTab === 'position'" @click="styleTab = 'position'">{{ t('排列', 'Arrange') }}</button>
               </div>
-              <button title="关闭样式" aria-label="关闭样式" @click="stylesOpen = false">×</button>
+              <button :title="t('关闭样式', 'Close styles')" :aria-label="t('关闭样式', 'Close styles')" @click="stylesOpen = false">×</button>
             </header>
             <template v-if="styleTab === 'position'"
               ><MultiPositionPanel v-if="main.activeElementIdList.length > 1" /><ElementPositionPanel v-else
@@ -232,27 +232,27 @@
             <div class="grip" @pointerdown="resizeNotes"></div>
             <textarea
               :readonly="!editable"
-              aria-label="演讲者备注"
+              :aria-label="t('演讲者备注', 'Speaker notes')"
               :value="noteText"
               @input="editNotes"
               @pointerup="noteReference"
               @keyup.shift="noteReference"
-              placeholder="单击添加备注"
+              :placeholder="t('单击添加备注', 'Click to add notes')"
             ></textarea>
           </div>
         </section>
       </div>
       <ChartDataEditorDialog v-if="editable" />
       <footer>
-        <span>第 {{ index + 1 }} 页，共 {{ store.slides.length }} 页</span>
+        <span>{{ t(`第 ${index + 1} 页，共 ${store.slides.length} 页`, `Slide ${index + 1} of ${store.slides.length}`) }}</span>
         <span>{{ ratio }}</span>
-        <span v-if="!editable" class="locked-state">已锁定 · 只读</span>
-        <span role="status">{{ !editable && ['只读','已锁定','已保存'].includes(notice) ? '' : notice || (editable ? '已保存' : '') }}</span>
+        <span v-if="!editable" class="locked-state">{{ t('已锁定 · 只读', 'Locked · Read-only') }}</span>
+        <span role="status">{{ !editable && ['只读','已锁定','已保存'].includes(notice) ? '' : noticeLabel || (editable ? t('已保存', 'Saved') : '') }}</span>
         <div class="grow" />
-        <button title="缩小" @click="zoom.scaleCanvas('-')"><Glyph name="minus" /></button>
-        <button title="适合窗口" @click="zoom.resetCanvas">适合</button>
-        <button title="放大" @click="zoom.scaleCanvas('+')"><Glyph name="plus" /></button>
-        <button title="从当前页放映" aria-label="播放演示文稿" @click="play"><Glyph name="footer-play" /></button>
+        <button :title="t('缩小', 'Zoom out')" @click="zoom.scaleCanvas('-')"><Glyph name="minus" /></button>
+        <button :title="t('适合窗口', 'Fit to window')" :aria-label="t('适合窗口', 'Fit to window')" @click="zoom.resetCanvas">{{ t('适合', 'Fit') }}</button>
+        <button :title="t('放大', 'Zoom in')" @click="zoom.scaleCanvas('+')"><Glyph name="plus" /></button>
+        <button data-editor-control="play" :title="t('从当前页放映', 'Play from current slide')" :aria-label="t('播放演示文稿', 'Play presentation')" @click="play"><Glyph name="footer-play" /></button>
         <button
           :title="focusLabel"
           :aria-label="focusLabel"
@@ -272,9 +272,9 @@
       @keydown="playKey"
     >
       <div @click="advance(1)"><ThumbnailSlide :slide="slide" :size="screenWidth" /></div>
-      <button @click.stop="stopPlaying">×　退出放映</button>
+      <button :aria-label="t('退出放映', 'Exit slideshow')" @click.stop="stopPlaying">×　{{ t('退出放映', 'Exit slideshow') }}</button>
       <span v-if="narrationError" class="narration-error" role="alert">{{ narrationError }}</span>
-      <nav aria-label="放映控制">
+      <nav :aria-label="t('放映控制', 'Slideshow controls')">
         <button class="narration-button" :data-state="narrationState" :title="narrationTitle"
           :aria-label="narrationLabel" :aria-pressed="narrationActive" :disabled="!noteText.trim()"
           @click.stop="narrator.toggle(noteText, demoNarration)">
@@ -284,9 +284,9 @@
           </svg>
           <span>{{ narrationLabel }}</span>
         </button>
-        <button @click="advance(-1)">上一页</button>
+        <button @click="advance(-1)">{{ t('上一页', 'Previous slide') }}</button>
         <span>{{ index + 1 }} / {{ store.slides.length }}</span>
-        <button @click="advance(1)">下一页</button>
+        <button @click="advance(1)">{{ t('下一页', 'Next slide') }}</button>
       </nav>
     </div>
   </main>
@@ -350,6 +350,15 @@ const importer = useImport(),
 useGlobalHotkey()
 usePasteEvent()
 const editable = ref(true)
+const locale = ref('zh')
+const t = (zh, en) => locale.value === 'en' ? en : zh
+function setLocale(value) {
+  if (value === 'en' || value === 'zh') locale.value = value
+}
+watch(locale, () => {
+  document.documentElement.lang = t('zh-CN', 'en')
+  document.title = t('演示', 'Presentation')
+}, { immediate: true })
 const workspaceFocused = ref(false)
 const stylesOpen = ref(false),
   styleTab = ref('style')
@@ -368,6 +377,23 @@ const docId = ref(''),
   playing = ref(false),
   marking = ref(false),
   screenWidth = ref(1000)
+const noticeTranslations = {
+  '只读': 'Read-only',
+  '已锁定': 'Locked',
+  '保存中…': 'Saving…',
+  '已保存': 'Saved',
+  '正在导入…': 'Importing…',
+  '导入失败，原文稿已保留。': 'Import failed. The original presentation was kept.',
+  '文件超过 64 MB。': 'The file exceeds 64 MB.',
+  '文件读取失败。': 'Could not read the file.',
+  '模板读取失败。': 'Could not load the template.',
+  '版式未能应用，请重试。': 'Could not apply the layout. Try again.',
+  '正在导出…': 'Exporting…',
+  '已导出': 'Exported',
+  '已取消导出': 'Export canceled',
+  '文稿导出失败，请重试。': 'Could not export the presentation. Try again.'
+}
+const noticeLabel = computed(() => t(notice.value, Object.hasOwn(noticeTranslations, notice.value) ? noticeTranslations[notice.value] : notice.value))
 const ribbon = ref()
 const overflowTools = useRibbonOverflow(ribbon, (more, count) => {
   if (menu.value !== 'overflow') return
@@ -430,8 +456,8 @@ let committedMarkIds = new Set()
 const noteText = computed(() => plain(slide.value?.remark))
 const narrationState = ref('idle'), narrationError = ref('')
 const narrationActive = computed(() => ['playing', 'loading'].includes(narrationState.value))
-const narrationLabel = computed(() => ({ playing: '暂停朗读', loading: '准备朗读…', paused: '继续朗读' })[narrationState.value] || '演讲者朗读')
-const narrationTitle = computed(() => !noteText.value.trim() ? '本页没有演讲者备注' : narrationActive.value ? '暂停朗读' : narrationLabel.value)
+const narrationLabel = computed(() => ({ playing: t('暂停朗读', 'Pause narration'), loading: t('准备朗读…', 'Preparing narration…'), paused: t('继续朗读', 'Resume narration') })[narrationState.value] || t('演讲者朗读', 'Read speaker notes'))
+const narrationTitle = computed(() => !noteText.value.trim() ? t('本页没有演讲者备注', 'This slide has no speaker notes') : narrationActive.value ? t('暂停朗读', 'Pause narration') : narrationLabel.value)
 const pendingSpeech = new Map()
 let demoNarration = false, autoTurning = false
 function loadSpeech(text, demo, signal) {
@@ -513,6 +539,7 @@ function remember() {
   recent.value = [{ id: docId.value, title: store.title }, ...recent.value.filter((d) => d.id !== docId.value)]
 }
 async function hydrate(d) {
+  setLocale(d.locale)
   narrator.stop()
   const seq = ++hydration
   loading = true
@@ -598,6 +625,7 @@ function receive(event) {
     stylesOpen.value = false
   } else if (d.type === 'workspace-focus') workspaceFocused.value = !!d.active
   else if (d.type === 'load') void hydrate(d)
+  else if (d.type === 'locale') setLocale(d.locale)
   else if (d.type === 'insert-reply') {
     if (!editable.value || freeze || loading || importing || d.documentId !== docId.value ||
         !slide.value || d.slideId !== slide.value.id || typeof d.text !== 'string' || !d.text.trim())
@@ -682,7 +710,7 @@ const insertCommands = [
 ]
 function openArchive() { menu.value = ''; send('open-archive') }
 const archiveCommand = row('archive', '保存至知识库…', 'library')
-const focusLabel = computed(() => workspaceFocused.value ? '退出全屏' : '全屏')
+const focusLabel = computed(() => workspaceFocused.value ? t('退出全屏', 'Exit full screen') : t('全屏', 'Full screen'))
 const focusIcon = computed(() => workspaceFocused.value ? 'exit-focus' : 'fit')
 const commandTree = computed(() => !editable.value ? [archiveCommand, row('pptx', '导出 PowerPoint…', 'menu-download'), row('first','从头放映','play'), row('fullscreen',focusLabel.value,focusIcon.value)] : [
   row('file', '演示文稿', 'menu-slide', [

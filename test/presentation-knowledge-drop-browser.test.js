@@ -48,7 +48,7 @@ beforeAll(async () => {
 }, 20000)
 afterAll(async () => { await browser?.close(); decks?.close(); if (root) await rm(root, { recursive: true, force: true }) })
 
-async function openPage(session, editable) {
+async function openPage(session, editable, locale = 'zh') {
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } })
   const key = { owner: 'reader', sessionId: session }
   await page.exposeFunction('invokeMain', async (channel, action, args) => {
@@ -77,10 +77,39 @@ async function openPage(session, editable) {
     return route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: Buffer.from(await response.arrayBuffer()) })
   })
   await page.goto(app)
+  await page.evaluate(locale => { document.documentElement.dataset.odysseyLocale = locale }, locale)
   await page.addScriptTag({ content: bundle })
   await page.locator('[data-presentation-empty-ready=true]').waitFor()
   return { page, key, frame: page.frameLocator('[data-ework-presentation-view] > iframe') }
 }
+
+it('uses the host language for the presentation editor and updates labels on the open deck', async () => {
+  const { page, key, frame } = await openPage('language', true, 'en')
+  try {
+    await frame.getByRole('heading', { name: 'Start creating a presentation' }).waitFor({ timeout: 3000 })
+    expect(await page.locator('iframe').getAttribute('title')).toBe('Presentation editor')
+    expect(await frame.locator('html').getAttribute('lang')).toBe('en')
+    await frame.getByRole('button', { name: 'Create blank presentation' }).click()
+    const notes = frame.getByRole('textbox', { name: 'Speaker notes' })
+    await notes.waitFor()
+    expect(await notes.getAttribute('placeholder')).toBe('Click to add notes')
+    await notes.fill('保留原备注')
+    await frame.getByRole('button', { name: 'Play presentation' }).click()
+    await frame.getByRole('navigation', { name: 'Slideshow controls' }).getByRole('button', { name: 'Next slide' }).waitFor()
+    await frame.getByRole('button', { name: 'Exit slideshow' }).click()
+    for (const label of ['Zoom out', 'Fit to window', 'Zoom in']) await frame.locator('footer').getByRole('button', { name: label }).waitFor()
+    await expect.poll(() => frame.locator('footer').getByRole('status').textContent()).toBe('Saved')
+    const saved = decks.read(key)
+
+    await page.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'zh' })
+    await frame.getByRole('textbox', { name: '演讲者备注' }).waitFor()
+    expect(await frame.getByRole('textbox', { name: '演讲者备注' }).inputValue()).toBe('保留原备注')
+    expect(await frame.locator('footer').getByRole('status').textContent()).toBe('已保存')
+    expect(await frame.locator('html').getAttribute('lang')).toBe('zh-CN')
+    expect(await page.locator('iframe').getAttribute('title')).toBe('演示文稿编辑器')
+    expect(decks.read(key)).toEqual(saved)
+  } finally { await page.close() }
+}, 20000)
 
 it('imports the actual company deck through both native mouse drag and guide drag as independent editable documents', async () => {
   const ids = []

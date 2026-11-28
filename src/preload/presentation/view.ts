@@ -45,6 +45,8 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
   let current: Editor | undefined,
     disposed = false
   const dark = () => doc.body.hasAttribute('data-ds-dark-theme') || doc.documentElement.dataset.theme === 'dark'
+  const locale = () => doc.documentElement.dataset.odysseyLocale === 'en' ? 'en' : 'zh'
+  const frameTitle = () => locale() === 'en' ? 'Presentation editor' : '演示文稿编辑器'
   const post = (e: Editor, type: string, data: Record<string, unknown> = {}) =>
     e.frame.contentWindow?.postMessage({ channel: 'odyssey-presentation', type, ...data }, origin)
   const request = (e: Editor, method: string, data: Record<string, unknown> = {}) =>
@@ -141,7 +143,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
     e.host.dataset.presentationEmptyReady = String(e.ready && !e.documentId && !e.host.hasAttribute('data-presentation-frame-pending'))
     paintHeader()
     if (!e.documentId) restoreSidebars(doc, e)
-    post(e, 'load', { record, recent, dark: dark(), editable: e.editable && !e.locked, slideId: e.slideId, focused: !!e.beforeFocus })
+    post(e, 'load', { record, recent, locale: locale(), dark: dark(), editable: e.editable && !e.locked, slideId: e.slideId, focused: !!e.beforeFocus })
   }
   function markSaved(e: Editor) {
     markWorkspaceProjectEdited(doc, e.sessionId)
@@ -251,7 +253,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
     if (!host?.dataset.eworkPresentationView) return
     const frame = doc.createElement('iframe')
     host.dataset.presentationFramePending = 'true'
-    frame.title = '演示文稿编辑器'
+    frame.title = frameTitle()
     frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-downloads')
     frame.allow = 'fullscreen; autoplay'
     frame.src = origin + '/index.html?host=' + encodeURIComponent(win.location.origin)
@@ -321,6 +323,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       return
     }
     if (d.type === 'ready') {
+      post(e, 'locale', { locale: locale() })
       void load(e)
       return
     }
@@ -462,6 +465,13 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
   })
   theme.observe(doc.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
   theme.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  const language = new win.MutationObserver(() => {
+    if (!current) return
+    current.frame.title = frameTitle()
+    if (current.ready) post(current, 'locale', { locale: locale() })
+    paintHeader()
+  })
+  language.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-odyssey-locale'] })
   ipc.on('presentation:import', openFile)
   ipc.on('presentation:changed', changed)
   win.addEventListener('message', onMessage)
@@ -502,6 +512,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       doc.removeEventListener('pointerdown', dismissEditorMenus, true)
       observer.disconnect()
       theme.disconnect()
+      language.disconnect()
       win.removeEventListener('sherlock:presentation-referenced-marks', committedMarks)
       win.removeEventListener('sherlock:presentation-marks-submitted', submittedMarks)
       ipc.removeListener('presentation:import', openFile)

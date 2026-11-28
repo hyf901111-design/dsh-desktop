@@ -37,13 +37,13 @@ export function runEditGuideAction(d, { store, documentId, editable, activeIds, 
     }
     const selector = {
       overflow: '.ribbon [data-ribbon-more]',
-      mark: '.ribbon button[aria-label="标注"]',
+      mark: '.ribbon [data-editor-control="annotate"]',
       rect: '.pptxa-tool[data-pptx-tool="rect"]',
       comment: '.pptxa-bubble:not([hidden]) textarea',
       close: '.pptxa-bubble:not([hidden]) .pptxa-bubble-close',
       notes: '.notes textarea',
       narrate: '.theater .narration-button',
-      play: 'footer button[aria-label="播放演示文稿"]'
+      play: 'footer [data-editor-control="play"]'
     }[d.target]
     let el = selector && document.querySelector(selector)
     if (el?.hasAttribute('data-ribbon-folded') && d.target !== 'overflow')
@@ -60,7 +60,7 @@ export function runEditGuideAction(d, { store, documentId, editable, activeIds, 
     return
   }
   if (d.command === 'in-overflow') {
-    return d.target === 'mark' && !!document.querySelector('.ribbon [data-ribbon-folded][aria-label="标注"]')
+    return d.target === 'mark' && !!document.querySelector('.ribbon [data-editor-control="annotate"][data-ribbon-folded]')
   }
   if (d.command === 'state')
     return {
@@ -74,7 +74,7 @@ export function runEditGuideAction(d, { store, documentId, editable, activeIds, 
         return plain(e?.content || e?.text?.content)
       })(),
       selected: activeIds.at(-1),
-      marking: document.querySelector('button[aria-label="标注"]')?.getAttribute('aria-pressed') === 'true',
+      marking: document.querySelector('[data-editor-control="annotate"]')?.getAttribute('aria-pressed') === 'true',
       rectSelected: document.querySelector('.pptxa-tool[data-pptx-tool="rect"]')?.getAttribute('aria-pressed') === 'true',
       rectReady: !!document.querySelector('.pptxa-tool[data-pptx-tool="rect"][aria-pressed]'),
       commentOpen: !!document.querySelector('.pptxa-bubble:not([hidden])'),
