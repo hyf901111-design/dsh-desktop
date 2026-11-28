@@ -4,7 +4,9 @@ import { stripComposerWorkspaceBar } from '../scripts/lib/patch-figma-final-shel
 import { patchBoardFileOwnership } from '../scripts/lib/board-directory-picker.mjs'
 import { expect, it, vi } from 'vitest'
 import { reconcileResearchConversation, patchResearchResidentConversation } from '../scripts/lib/research-resident-conversation.mjs'
-const { stripTurnModeConversation } = createRequire(import.meta.url)('../scripts/lib/turn-client-mode.mjs')
+const require = createRequire(import.meta.url)
+const { stripTurnModeConversation } = require('../scripts/lib/turn-client-mode.mjs')
+const { stripResidentConversationClient } = require('../scripts/lib/resident-conversation-client.mjs')
 function fixture(tabs:any[]=[],panelOpen=true) {
  const state={splits:{kind:'leaf',tabs,active:tabs[0]?.id},panelOpen}
  const service={getSnapshot:()=>({sessionId:'board',state}),openTab:vi.fn(),closeTab:vi.fn(),updateTab:vi.fn(),setPanelState:vi.fn(),activateTab:vi.fn()}
@@ -57,7 +59,7 @@ it('keeps a manually collapsed research sidebar closed during repeated tab recon
 
 it('hides the research workspace selector while leaving the browser and home workspace flow available', () => {
  const installed = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
- const patched = patchBoardFileOwnership(stripComposerWorkspaceBar(stripTurnModeConversation(installed)))
+ const patched = patchBoardFileOwnership(stripComposerWorkspaceBar(stripTurnModeConversation(stripResidentConversationClient(installed))))
  const condition = patched.match(/const heroWorkspaceRow = (.*?) \? null :/)?.[1]
  expect(condition).toBeTruthy()
  const hidden = new Function('research', 'browserAppActive', 'directoryLocked', 'sherlockShared', 'sessionId', 'return ' + condition)
