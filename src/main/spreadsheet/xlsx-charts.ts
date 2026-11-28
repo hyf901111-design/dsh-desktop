@@ -79,7 +79,10 @@ function chartPart(chart: WorkbookChart, sheet: Sheet): string {
       (scatter ? `<c:xVal>${categories}</c:xVal><c:yVal>${values}</c:yVal>`
         : `<c:cat>${categories}</c:cat><c:val>${values}</c:val>`) + '</c:ser>'
   })
-  const dataLabels = chart.labels ? '<c:dLbls><c:showVal val="1"/></c:dLbls>' : ''
+  const dataLabels = chart.labels
+    ? '<c:dLbls><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/>' +
+      '<c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>'
+    : ''
   const plot = (type: string, settings: string, data = rendered.join(''), extras = '') =>
     `<c:${type}>${settings}${data}${dataLabels}${extras}${composition ? '' : axisIds}</c:${type}>`
   const grouping = (value: string) => `<c:grouping val="${value}"/>`

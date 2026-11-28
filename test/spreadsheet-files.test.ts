@@ -28,7 +28,7 @@ describe('spreadsheet interchange',()=>{
     [{value:'二月'},{value:14},{formula:'=B3*2'}],
     [{value:'三月'},{value:16},{formula:'=B4*2'}]
    ]},
-   {op:'addChart',chartId:'forecast-chart',sheetId:'forecast',range:'A1:C4',title:'预测 & 基准',kind:'bar'}
+   {op:'addChart',chartId:'forecast-chart',sheetId:'forecast',range:'A1:C4',title:'预测 & 基准',kind:'bar',labels:true}
   ])
   book.sheets.forecast!.cellData[1]![2]!.v=24
   const file=await writeWorkbookFile(book,'xlsx','sheet-1')
@@ -43,6 +43,8 @@ describe('spreadsheet interchange',()=>{
   expect(part('xl/drawings/_rels/drawing2.xml.rels')).toContain('Target="../charts/chart1.xml"')
   const chart=part('xl/charts/chart1.xml')
   expect(chart).toContain('<c:barDir val="col"/>')
+  expect(chart).toContain('<c:dLbls><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/>' +
+   '<c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>')
   expect(chart).toContain('预测 &amp; 基准')
   expect(chart).toContain('<c:pt idx="0"><c:v>24</c:v></c:pt>')
   for(const range of ['$A$2:$A$4','$B$2:$B$4','$C$2:$C$4','$C$1']){
