@@ -20,6 +20,9 @@ beforeAll(async () => {
     workspace.replace('exports.apply = apply;', 'exports.Browser = WorkspaceBrowser; exports.zh = zh; exports.apply = apply;'),
     sidebar.replace('exports.apply = apply;', 'exports.Root = SidebarRoot; exports.zh = zh; exports.apply = apply;')]
   style = (await Promise.all(['figma-final-shell.css', 'figma-refinements.css', 'figma-b-icons.css'].map(f => readFile('src/preload/' + f, 'utf8')))).join('\n')
+  // The packed frontend stylesheet positions the real Menu root. The SSR
+  // primitives entry in this fixture omits that class's bundled CSS.
+  style += '\n [data-sidebar-recent-row] span:has(> [data-recent-more]){position:relative;display:inline-flex}'
   bundle = (await build({ entryPoints: ['test/fixtures/sidebar-recent-sessions-browser.tsx'], bundle: true, platform: 'browser',
     format: 'iife', write: false, loader: { '.css': 'empty' }, define: { 'process.env.NODE_ENV': '"production"' } })).outputFiles[0].text
 })
@@ -106,10 +109,18 @@ it('reveals workspace session actions on recent rows and runs the native menu ac
     const opacity = () => more.evaluate(button => getComputedStyle(button).opacity, null, { timeout: 1500 })
     await row('newest').waitFor()
     expect(await opacity()).toBe('0')
-    const box = await row('newest').boundingBox()
-    await page.mouse.move(box.x + box.width - 15, box.y + box.height / 2)
+    const hoverAndOpen=async (session,button)=>{
+      const box=await session.boundingBox()
+      await page.mouse.move(box.x + box.width - 15, box.y + box.height / 2)
+      const action=await button.boundingBox()
+      expect(action.x+action.width).toBeCloseTo(box.x+box.width-8,0)
+      expect(action.y+action.height/2).toBeCloseTo(box.y+box.height/2,0)
+      const point={x:action.x+action.width/2,y:action.y+action.height/2}
+      expect(await button.evaluate((el,{x,y})=>el.contains(document.elementFromPoint(x,y)),point)).toBe(true)
+      await page.mouse.click(point.x,point.y)
+    }
+    await hoverAndOpen(row('newest'),more)
     expect(await opacity()).toBe('1')
-    await more.click()
     expect(await page.getByRole('menuitem').allTextContents()).toEqual(['重命名', '分叉会话', '归档会话', '删除会话'])
     expect(await page.locator('main').textContent()).toBe('')
 
@@ -162,7 +173,7 @@ it('reveals workspace session actions on recent rows and runs the native menu ac
     await draft.hover()
     const draftMore = actions('新对话')
     await expect.poll(() => draftMore.evaluate(button => getComputedStyle(button).opacity)).toBe('1')
-    await draftMore.click()
+    await hoverAndOpen(draft,draftMore)
     await item('重命名').click()
     await rename.getByRole('textbox', { name: '会话名称' }).fill('待整理的对话')
     await rename.getByRole('button', { name: '重命名', exact: true }).click()

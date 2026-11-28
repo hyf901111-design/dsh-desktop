@@ -150,7 +150,7 @@ function RecentSessionActions({ row, menu }: { row: RecentSession; menu: Session
   const items = menu.items.map(item => 'label' in item && item.id === 'rename'
     ? { ...item, label: <span id={firstItemId}>{item.label}</span> } : item)
 
-  return <span onKeyDown={event => {
+  return <span data-recent-actions="" onKeyDown={event => {
     if (!open) return
     if (event.key === 'Escape' || event.key === 'Tab') {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation() }

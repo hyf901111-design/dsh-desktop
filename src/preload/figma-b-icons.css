@@ -72,8 +72,11 @@ body [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-srb-navigation-sc
 [data-sidebar-recent-row]:is(:hover, :has(:focus-visible, [aria-expanded=true])):has([data-recent-more]) [data-recent-key] {
   padding-inline-end: 38px;
 }
+[data-sidebar-recent-list] [data-recent-actions] {
+  position: absolute; inset-inline-end: 8px; inset-block-start: 4px; display: flex; pointer-events: none;
+}
 [data-sidebar-recent-list] [data-recent-more] {
-  position: absolute; inset-inline-end: 8px; top: 4px; box-sizing: border-box; display: flex;
+  box-sizing: border-box; display: flex;
   align-items: center; justify-content: center; width: 24px; height: 24px; padding: 4px;
   border: 0; border-radius: 5px; background: transparent; color: var(--odyssey-sidebar-glyph, var(--srb-muted, currentColor));
   cursor: pointer; opacity: 0; pointer-events: none;
