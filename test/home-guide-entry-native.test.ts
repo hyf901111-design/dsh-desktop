@@ -44,7 +44,7 @@ async function fixture(options:{createGate?:Promise<void>;reserveGate?:Promise<v
  win.addEventListener('sherlock:sidebar-new-note-request',ordinaryNote)
  await Promise.resolve();await Promise.resolve()
  cleanup.push(()=>{noteAction.dispose();page.dispose();void win.happyDOM.abort();rmSync(storageDirectory,{recursive:true,force:true})})
- return{storageDirectory,storage,historyKey,history,win,document,page,list,ordinary,notes,requests,opened,modes,panelEvents,sessionsById,navigate,note,noteAction,normal:()=>normal,setEffective:(value:any)=>{effective=value},setOwner:(userId:string,generation=false)=>{state.account={...state.account,generation:state.account.generation+(generation?1:0),user:{userId}};state.eventSeq++;emit({type:'state',state:{...state},eventSeq:state.eventSeq,accountGeneration:state.account.generation})},client:async(kind:HomeGuideEntryKind,signal=new AbortController().signal)=>createHomeGuideEntryClient(document,{runId:win.crypto.randomUUID(),kind,signal,sourceSessionId:'A'}),target:(kind:HomeGuideEntryKind)=>kind==='note'?note:document.querySelector<HTMLElement>(kind==='presentation-edit'?'[data-navigation-app=presentation]':kind==='spreadsheet'?'[data-navigation-app=spreadsheet]':kind==='board'||kind==='workbench'?'[aria-label="新建研究"]':'[aria-label="新建对话"]')!}
+ return{storageDirectory,storage,historyKey,history,win,document,page,list,workspaces,ordinary,notes,requests,opened,modes,panelEvents,sessionsById,navigate,note,noteAction,normal:()=>normal,setEffective:(value:any)=>{effective=value},setOwner:(userId:string,generation=false)=>{state.account={...state.account,generation:state.account.generation+(generation?1:0),user:{userId}};state.eventSeq++;emit({type:'state',state:{...state},eventSeq:state.eventSeq,accountGeneration:state.account.generation})},client:async(kind:HomeGuideEntryKind,signal=new AbortController().signal)=>createHomeGuideEntryClient(document,{runId:win.crypto.randomUUID(),kind,signal,sourceSessionId:'A'}),target:(kind:HomeGuideEntryKind)=>kind==='note'?note:document.querySelector<HTMLElement>(kind==='presentation-edit'?'[data-navigation-app=presentation]':kind==='spreadsheet'?'[data-navigation-app=spreadsheet]':kind==='board'||kind==='workbench'?'[aria-label="新建研究"]':'[aria-label="新建对话"]')!}
 }
 it.each(['board','workbench','note','ppt','report','spreadsheet','presentation-edit']as HomeGuideEntryKind[])('opens one prepared %s via its actual native entry without an extra blank or old draft changes',async kind=>{
  const f=await fixture(),before=JSON.stringify(f.ordinary.snapshot),client=await f.client(kind),target=f.target(kind),action:HomeGuideEntryAction=kind==='presentation-edit'?'new-presentation':kind==='spreadsheet'?'new-spreadsheet':kind==='note'?'new-note':kind==='board'||kind==='workbench'?'new-research':'new-chat'
@@ -331,5 +331,27 @@ it('opens a dedicated poster session through the Images launcher without using i
  await client.commit(images)
  expect(f.opened).toEqual([guide.sessionId])
  expect(ordinary).not.toHaveBeenCalled()
+ client.dispose()
+})
+
+it('opens the spreadsheet landing before a slow workspace association and starts playback after it settles', async () => {
+ const f = await fixture(), held = gate()
+ const create = f.workspaces.create
+ f.workspaces.create = vi.fn(async (input: {path:string}) => {
+  await held.promise
+  return create(input)
+ })
+ const client = await f.client('spreadsheet'), target = f.target('spreadsheet')
+ const guide = await client.prepare(target, 'new-spreadsheet')
+ expect(f.workspaces.create).not.toHaveBeenCalled()
+ let ready = false
+ const opening = client.commit(target).then(() => { ready = true })
+ expect(f.opened).toEqual([guide.sessionId])
+ expect(f.modes).toEqual([[guide.sessionId,'spreadsheet']])
+ expect(ready).toBe(false)
+ held.release()
+ await opening
+ expect(ready).toBe(true)
+ expect(f.workspaces.create).toHaveBeenCalledOnce()
  client.dispose()
 })

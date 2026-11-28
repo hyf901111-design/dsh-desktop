@@ -8,6 +8,7 @@ import { sharedCanvasContent, withSharedCanvasCompatibilityLayout } from '../sha
 export { useResearchBoardCanvasHeader } from './research-board-header-menu'
 import {waitForMemorySource} from './memory/source'
 import {homeGuideMode,installHomeGuideEntryNative,type HomeGuideEntryKind} from './home-guide-entry-native'
+import {emitHomeGuideEntryDiagnostic,type HomeGuideEntryDenial} from '../shared/home-guide-entry-diagnostics'
 import {homeGuideSessionTitle,isHomeGuideSessionTitle} from '../../packages/dsh-research-task-runtime/home-guide-session-titles.js'
 import { researchBoardRunning } from './research-board-activity'
 import { orderBoardConversationGroups } from './research-board-conversation-order'
@@ -1065,6 +1066,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
   }
   const guideWorkspaceKey = (entry: GuideSession) => JSON.stringify([guideOwner(), state.account.generation, guideIdentityRevision, entry.sessionId, entry.cwd])
   const hasGuideWorkspace = (entry: GuideSession) => deps.workspaces.list.getSnapshot().items.some((workspace: { workspaceId?: string; path?: string; sessionIds?: readonly string[] }) => workspace.workspaceId && workspace.path === entry.cwd && workspace.sessionIds?.includes(entry.sessionId))
+  const usesNativeAppLanding = (kind: GuideKind) => kind === 'spreadsheet' || kind === 'presentation-edit' || kind === 'image-poster'
   // A registered guide is the original usable Workspace session, even when its
   // canvas also has a dedicated board entry. Independent board copies and shared
   // local mirrors retain the ordinary hiding policy; no persisted role is changed.
@@ -1102,7 +1104,16 @@ export function createResearchBoardsPage(deps: PageDependencies) {
           const reply = await deps.workspaces.api.sessions.create({ workspaceId: workspace.workspaceId, sessionId: entry.sessionId }); check()
           if (!reply?.result?.ok || reply.result.value?.sessionId !== entry.sessionId) throw Error('示例会话工作区绑定失败，请稍后重试。')
         }
-        await deps.workspaces.refresh?.(); check()
+        // A confirmed attach broadcasts the changed workspace. When that
+        // delta hasn't reached us yet, Office and Images can open against the
+        // confirmed session and let the sidebar catch up in the background.
+        if (!hasGuideWorkspace(entry)) {
+          const refresh = deps.workspaces.refresh?.()
+          if (usesNativeAppLanding(entry.kind))
+            void refresh?.catch(() => {})
+          else await refresh
+        }
+        check()
       })().finally(() => { if (guideWorkspaceFlights.get(key) === record) guideWorkspaceFlights.delete(key) })
     }
     try { await flight.promise; valid() } finally { flight.guards.delete(valid) }
@@ -1136,6 +1147,9 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     const records = guideRegistry(owner)
     const previous = !replay && [...records].reverse().find(entry => entry.kind === kind && guideSessionAvailable(entry))
     const key = JSON.stringify([owner, generation, identityRevision, kind, replay,requester?.runId??null])
+    const trace = (reason: HomeGuideEntryDenial) => {
+      if (requester?.runId) emitHomeGuideEntryDiagnostic({runId:requester.runId,kind,phase:'prepare',reason})
+    }
     let flight = guideFlights.get(key)
     if (!flight) {
       flight = (async () => {
@@ -1149,21 +1163,30 @@ export function createResearchBoardsPage(deps: PageDependencies) {
         const title = homeGuideSessionTitle(kind,replay)
         const basePath = await defaultDirectory(); valid()
         const directory = await call<{ directoryId: string; path: string }>('local.directory', { mode: 'reserve', title, basePath }); valid()
+        trace('directory-reserved')
         const sessionId = await deps.sessions.create({ cwd: directory.path }); valid()
+        trace('session-created')
         const binding = deps.sessions.binding(sessionId)
         if (!binding?.session?.rename) throw Error('示例会话尚未就绪，请稍后重试。')
         const original=binding.session.projections?.faceOf?.('title')?.getSnapshot?.()??deps.sessions.list.getSnapshot().byId[sessionId]?.title??''
         const placeholder=doc.documentElement.dataset.odysseyLocale==='en'?{board:'New Research',workbench:'New Research',note:'New Note',ppt:'New Session',report:'New Session',spreadsheet:'New Spreadsheet','presentation-edit':'New Presentation','image-poster':'New image'}[kind]:{board:'新研究',workbench:'新研究',note:'新笔记',ppt:'新会话',report:'新会话',spreadsheet:'新表格','presentation-edit':'新演示','image-poster':'新图像'}[kind]
         // Native summaries otherwise fall back to the reserved directory name
         // as soon as composing begins. Keep the normal empty-session label.
-        if(!original.trim()){
-          const renamed=await binding.session.rename(placeholder);valid()
-          if(renamed?.ok!==true)throw Error(renamed?.error?.message||'示例名称保存失败。')
-        }
+        await Promise.all([
+          original.trim() ? undefined : binding.session.rename(placeholder).then((result: {ok?: boolean} | undefined) => {
+            if (result?.ok !== true) throw Error('示例名称保存失败。')
+            trace('title-ready')
+          }),
+          call('local.directory', { mode: 'bind', directoryId: directory.directoryId, sessionId, keepDirectory: true })
+            .then(() => trace('directory-bound'))
+        ])
+        valid()
         if(!original.trim()||original===placeholder)guidePendingTitles.set(sessionId,{owner,generation,revision:identityRevision,cwd:directory.path,original:placeholder})
-        await call('local.directory', { mode: 'bind', directoryId: directory.directoryId, sessionId, keepDirectory: true }); valid()
         const entry: GuideSession = { kind, sessionId, cwd: directory.path, title, createdAt: Date.now() }
-        await ensureGuideWorkspace(entry, valid); valid()
+        if (!requester?.runId || !usesNativeAppLanding(kind)) {
+          await ensureGuideWorkspace(entry, valid); valid()
+          trace('workspace-ready')
+        }
         if (kind === 'board' || kind === 'workbench') {
           const value = identity(sessionId)
           if (!value) throw Error('示例看板尚未就绪。')
@@ -1274,7 +1297,15 @@ export function createResearchBoardsPage(deps: PageDependencies) {
       if(!registered||registered.kind!==kind||registered.cwd!==entry.cwd||!deps.chatStore)throw Error('原生示例入口已变化。')
       openHomeGuideSession(kind, entry.sessionId, check)
       check();configureHomeGuideConversation(kind, entry.sessionId)
+      if(kind==='image-poster')
+        doc.dispatchEvent(new win.CustomEvent('sherlock:image-factory-guide-landing',{detail:{sessionId:entry.sessionId}}))
       if(kind==='board'||kind==='workbench')selectBoardSession(entry.sessionId)
+    },
+    async afterOpen(entry, kind, check){
+      if (!usesNativeAppLanding(kind)) return
+      const registered = getHomeGuideSession(entry.sessionId)
+      if (!registered || registered.kind !== kind || registered.cwd !== entry.cwd) throw Error('示例工作区尚未就绪。')
+      await ensureGuideWorkspace(registered, check)
     }
   }))
 

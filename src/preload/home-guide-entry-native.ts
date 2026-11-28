@@ -9,6 +9,7 @@ type NativeDependencies={
  prepare(kind:HomeGuideEntryKind,runId:string,check:()=>void,signal:AbortSignal):Promise<HomeGuideEntrySession>
  open(entry:HomeGuideEntrySession,kind:HomeGuideEntryKind,check:()=>void):void
  beforeOpen?(signal:AbortSignal):Promise<void>
+ afterOpen?(entry:HomeGuideEntrySession,kind:HomeGuideEntryKind,check:()=>void):Promise<void>
  ttlMs?:number
 }
 const REQUEST='sherlock:home-guide-entry-request',REPLY='sherlock:home-guide-entry-reply',CANCELLED='sherlock:home-guide-entry-cancelled'
@@ -172,7 +173,9 @@ export function installHomeGuideEntryNative(deps:NativeDependencies){
   try{deps.open(run.entry,run.kind,()=>current(run))}finally{opening=undefined}
   if(!run.opened&&deps.context().sessionId===run.entry.sessionId){run.opened=true;run.openedRevision=selectionRevision}
   current(run);if(!run.opened)throw cancelled()
-  trace(run,'commit','opened');run.phase='done';win.clearTimeout(run.timer);retire(run);reply(run,run.commitId,{ok:true,...run.entry});run.pending.delete(run.commitId)
+  trace(run,'commit','opened')
+  if(deps.afterOpen){await deps.afterOpen(run.entry,run.kind,()=>current(run));current(run)}
+  run.phase='done';win.clearTimeout(run.timer);retire(run);reply(run,run.commitId,{ok:true,...run.entry});run.pending.delete(run.commitId)
  }
  const consume=(run:any,requestId:string)=>{
   current(run);pin(run);if(run.phase!=='prepared')throw cancelled();run.phase='committing';run.commitId=requestId;run.pending.add(requestId)

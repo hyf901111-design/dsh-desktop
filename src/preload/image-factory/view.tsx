@@ -2032,7 +2032,14 @@ export function mountImageFactory(doc: Document, host: WorkspaceSurfaceHost, bri
     open(id)
     doc.dispatchEvent(new Event('sherlock:image-factory-show-canvas'))
   }
+  const openGuideLanding = (event: Event) => {
+    const {sessionId} = (event as CustomEvent).detail ?? {}
+    if (typeof sessionId === 'string' && validCanvasScope(sessionId) &&
+        doc.body.dataset.homeGuideEntryRun &&
+        doc.documentElement.dataset.homeGuideTransitionSession === sessionId) open(sessionId)
+  }
   doc.addEventListener('sherlock:image-factory-restore-history', restoreHistory)
+  doc.addEventListener('sherlock:image-factory-guide-landing', openGuideLanding)
   render()
   return {
     open: () => open(undefined, true),
@@ -2042,7 +2049,7 @@ export function mountImageFactory(doc: Document, host: WorkspaceSurfaceHost, bri
       const guide = {sessionId, template, ...playback}
       posterGuide = guide
       playback.signal.addEventListener('abort', () => { if (posterGuide === guide) posterGuide = undefined }, { once: true })
-      open(sessionId)
+      if (!activeHere() || session !== sessionId) open(sessionId)
       return async () => {
         const scene = await workspace.ready(sessionId)
         if (scene) await workspace.flush(sessionId, scene)
@@ -2079,6 +2086,7 @@ export function mountImageFactory(doc: Document, host: WorkspaceSurfaceHost, bri
     },
     dispose() {
       doc.removeEventListener('sherlock:image-factory-restore-history', restoreHistory)
+      doc.removeEventListener('sherlock:image-factory-guide-landing', openGuideLanding)
       doc.removeEventListener('sherlock:image-factory-rebind-canvas', rebind)
       doc.removeEventListener('sherlock:image-factory-session', select)
       doc.removeEventListener('sherlock:image-factory-adopt', adopt)
