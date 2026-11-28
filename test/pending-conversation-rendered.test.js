@@ -213,7 +213,7 @@ it.each(['home','right','app-factory'])('works without a project through the %s 
   await expect.poll(()=>page.evaluate(()=>window.pendingFixture.events)).toContainEqual({type:'send',text:'保留草稿并在新目录工作',images:[]})
  } finally {await page.close()}
 },15000)
-it.each(['empty button','button with draft','typed slash','research tab'])('hands the first home %s to the mounted project without submitting',async action=>{
+it.each(['empty button','button with draft','typed slash','research tab'])('handles the first home %s without submitting',async action=>{
  const page=await browser.newPage({viewport:{width:1200,height:760}});
  page.setDefaultTimeout(4500);
  try{
@@ -225,31 +225,34 @@ it.each(['empty button','button with draft','typed slash','research tab'])('hand
   expect(await home.getByRole('tab').allTextContents()).toEqual(['对话','研究','笔记','表格']);
   expect(await home.getByRole('button',{name:'命令',exact:true}).isEnabled()).toBe(true);
   expect(await page.evaluate(()=>window.pendingFixture.events)).toEqual([]);
+  if(action==='research tab'){
+   await page.evaluate(()=>document.addEventListener('sherlock:workspace-app-welcome',event=>{
+    window.pendingFixture.welcomeApp=event.detail;
+   },{once:true}));
+   await home.getByRole('tab',{name:'研究',exact:true}).click();
+   expect(await page.evaluate(()=>window.pendingFixture.welcomeApp)).toBe('research');
+   expect(await page.evaluate(()=>window.pendingFixture.events)).toEqual([]);
+   return;
+  }
   const field=home.locator('textarea');
   const text=action==='typed slash'?'/':action==='empty button'?'':'保留草稿';
   if(action==='typed slash'){
    await field.pressSequentially('/');
   }else{
    if(text)await field.fill(text);
-   if(action==='research tab'){
-    await home.getByRole('tab',{name:'研究',exact:true}).click();
-   }else{
-    if(text)await field.evaluate(el=>el.setSelectionRange(2,2));
-    await home.getByRole('button',{name:'命令',exact:true}).click();
-   }
+   if(text)await field.evaluate(el=>el.setSelectionRange(2,2));
+   await home.getByRole('button',{name:'命令',exact:true}).click();
   }
   const project=page.locator('[data-mounted-project=new-session]');
   await project.waitFor();
   expect(await project.locator('textarea').inputValue()).toBe(text);
   expect(await page.getByRole('listbox').count()).toBe(0);
   await page.evaluate(()=>window.pendingFixture.readySession());
-  if(action!=='research tab'){
-   await project.getByRole('listbox').getByRole('option').first().waitFor({state:'visible'});
-   const range=action==='typed slash'?[0,1]:text?[2,2]:[0,0];
-   expect(await page.evaluate(()=>{const {start,end,draftRev}=window.pendingFixture.controller.menu.getSnapshot().hit.span;return {range:[start,end],current:draftRev===window.pendingFixture.real.snapshot.draftRev}})).toEqual({range,current:true});
-  }
+  await project.getByRole('listbox').getByRole('option').first().waitFor({state:'visible'});
+  const range=action==='typed slash'?[0,1]:text?[2,2]:[0,0];
+  expect(await page.evaluate(()=>{const {start,end,draftRev}=window.pendingFixture.controller.menu.getSnapshot().hit.span;return {range:[start,end],current:draftRev===window.pendingFixture.real.snapshot.draftRev}})).toEqual({range,current:true});
   expect(await page.evaluate(()=>window.pendingFixture.events)).toEqual([
-   {type:'create',workspaceId:'B'},...action==='research tab'?[{type:'view',id:'new-session',view:'research'}]:[],{type:'open',id:'new-session'},
+   {type:'create',workspaceId:'B'},{type:'open',id:'new-session'},
   ]);
  }finally{await page.close()}
 },15000)
