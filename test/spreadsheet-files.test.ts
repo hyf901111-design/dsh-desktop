@@ -45,6 +45,7 @@ describe('spreadsheet interchange',()=>{
   expect(chart).toContain('<c:barDir val="col"/>')
   expect(chart).toContain('<c:dLbls><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/>' +
    '<c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>')
+  expect(chart.match(/<\/c:scaling><c:delete val="0"\/>/gu)??[]).toHaveLength(2)
   expect(chart).toContain('预测 &amp; 基准')
   expect(chart).toContain('<c:pt idx="0"><c:v>24</c:v></c:pt>')
   for(const range of ['$A$2:$A$4','$B$2:$B$4','$C$2:$C$4','$C$1']){

@@ -47,7 +47,7 @@ function richTitle(title?: string): string {
 
 function axis(id: number, position: string, type: 'catAx' | 'valAx', title?: string, gridlines = false): string {
   return `<c:${type}><c:axId val="${id}"/><c:scaling><c:orientation val="minMax"/></c:scaling>` +
-    `<c:axPos val="${position}"/>${gridlines ? '<c:majorGridlines/>' : ''}${richTitle(title)}` +
+    `<c:delete val="0"/><c:axPos val="${position}"/>${gridlines ? '<c:majorGridlines/>' : ''}${richTitle(title)}` +
     `<c:tickLblPos val="nextTo"/><c:crossAx val="${id === 1 ? 2 : 1}"/><c:crosses val="autoZero"/>` +
     (type === 'catAx' ? '<c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/>'
       : '<c:crossBetween val="between"/>') + `</c:${type}>`
