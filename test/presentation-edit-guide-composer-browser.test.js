@@ -79,6 +79,7 @@ it('clicks the editable line below a long presentation chip that covers the text
           const chip=textarea.parentElement.querySelector('[data-reference-source]')
           textarea.value='';chip.dataset.provisional='true'
           textarea.addEventListener('focusin',()=>{
+            textarea.value='\uE001 '
             chip.replaceWith(chip.cloneNode(true))
             textarea.addEventListener('focusin',()=>{
               delete textarea.parentElement.querySelector('[data-reference-source]').dataset.provisional

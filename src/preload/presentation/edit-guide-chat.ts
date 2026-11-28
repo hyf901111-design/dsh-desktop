@@ -170,16 +170,20 @@ export async function mountPresentationEditGuideChat(document: Document, options
         input.focus({ preventScroll: true })
       }
       await click(composer, focusInput, '当前演示会话的输入框尚未就绪。')
-      let retriedChip: Element | undefined
+      let retryAfter = 0
+      let retries = 0
       await waitFor(() => {
         const input = composer()
         if (!input) return
         if (matches(input, existing ? text : '', referenceLabel)) return true
-        // A re-render can replace the provisional chip after the original focus event.
+        // The native reference can reach the textarea before its provisional
+        // chip settles. An empty draft or just its marker is safe to refocus.
         const chip = chips()[0]
-        if (!input.value && referenceLabel && document.hasFocus() && chip && chip !== retriedChip &&
-            chip.getAttribute('data-provisional') === 'true' && chipLabel(chip) === referenceLabel) {
-          retriedChip = chip
+        const referenceOnly = /^(?:[\uFFFC\uE000-\uF8FF]\s*)?$/u.test(input.value)
+        if (referenceOnly && referenceLabel && document.hasFocus() && chip?.getAttribute('data-provisional') === 'true' &&
+            chipLabel(chip) === referenceLabel && retries < 4 && win.performance.now() >= retryAfter) {
+          retries++
+          retryAfter = win.performance.now() + 150
           focusInput(input)
         }
       }, '输入框已有草稿，或选区尚未就绪。')
