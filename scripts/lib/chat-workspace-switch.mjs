@@ -1,6 +1,5 @@
-// The center Chat picker creates a conversation in the selected workspace.
-// Native workspace connection also restores blank document sessions, so it
-// cannot express this specific New Chat intent.
+// Selecting a workspace for a local draft only changes where its first send
+// will go. An existing Chat retains its directory when the draft moves.
 export function createChatWorkspaceSwitch({ sessions, workspaces, pending, shellFor, viewFor, isChat, beforeCreate, openChat }) {
   let flight
   const current = () => sessions.list.getSnapshot().current
@@ -8,25 +7,16 @@ export function createChatWorkspaceSwitch({ sessions, workspaces, pending, shell
   async function change(source, workspaceId) {
     const project = target(workspaceId)
     if (!project) throw Error('工作区已不可用，请重新选择。')
-    if (source !== undefined && project.sessionIds.includes(source)) return source
+    if (project.sessionIds.includes(source)) return source
     if (current() !== source || !isChat(source)) return
-    const originalView = source === undefined ? undefined : viewFor(source)
+    const originalView = viewFor(source)
     const valid = () => {
-      const owner = source === undefined ? undefined : sessions.list.getSnapshot().byId[source]
+      const owner = sessions.list.getSnapshot().byId[source]
       return current() === source && isChat(source) && !owner?.running && owner?.blank !== false &&
-        (source === undefined || viewFor(source) === originalView) && target(workspaceId)?.path === project.path
+        viewFor(source) === originalView && target(workspaceId)?.path === project.path
     }
     await beforeCreate()
     if (!valid()) return
-    if (source === undefined) {
-      const draft = pending()
-      draft.selectWorkspace(workspaceId)
-      await draft.activate({workspaceSwitch:true, view:'chat'})
-      const id = draft.getSnapshot().rightSession
-      if (!id || current() !== id) return
-      if (!target(workspaceId)?.sessionIds.includes(id)) await workspaces.refresh()
-      return id
-    }
     const from = shellFor(source)
     if (!from || from.disposed) throw Error('当前输入尚未就绪，请稍后重试。')
     const id = await sessions.create({workspaceId})
@@ -58,6 +48,11 @@ export function createChatWorkspaceSwitch({ sessions, workspaces, pending, shell
     return id
   }
   function select(source, workspaceId) {
+    if (source === undefined) {
+      return Promise.resolve().then(() => {
+        if (current() === undefined && isChat(undefined)) pending().selectWorkspace(workspaceId)
+      })
+    }
     if (flight) {
       if (flight.source === source && flight.workspaceId === workspaceId) return flight.promise
       // A second select can occur before the first host response. Continue

@@ -29,17 +29,17 @@ export function createPendingConversation({makeShell,sessions,workspaces,getInpu
   const ownsProject=()=>!disposed&&(!detached||detached.isActive())&&projectRevision===revision&&(standalone||target()?.path===project?.path)&&currentSurface?.()===surface;
   publish(control?{activating:true}:{busy:true});
   if(!control)shell.setResearchContextPreparing(true);
-  let handedOff;
+  let handedOff,createdId;
   try{
    const context=control?undefined:await prepareContext?.(draft,Boolean(external));
    if(!ownsProject()||sessions.list.getSnapshot().current!==before||(!control&&shell.snapshot.draftRev!==draft.draftRev))throw Error('输入或项目已变化，请重试。');
    const options=standalone?{cwd:await standaloneDirectory()}:{workspaceId:project.workspaceId};
    if(!ownsProject()||sessions.list.getSnapshot().current!==before||(!control&&shell.snapshot.draftRev!==draft.draftRev))throw Error('输入或项目已变化，请重试。');
-   const id=await sessions.create(options);
+   const id=createdId=await sessions.create(options);
    const canOpen=()=>ownsProject()&&[before,id].includes(sessions.list.getSnapshot().current);
    if(!canOpen())throw Error('当前会话已变化，输入已保留。');
    const view=control?.view??detached?.mode;
-   if(control?.workspaceSwitch||view==='notes'){
+   if(['notes','research','spreadsheet','presentation'].includes(view)){
     await initializeWorkspaceSession?.(id,view);
     if(!canOpen())throw Error('当前会话已变化，输入已保留。');
    }
@@ -55,7 +55,7 @@ export function createPendingConversation({makeShell,sessions,workspaces,getInpu
    publish({rightSession:id});
    const handoff=detached?onCreated(id,context,detached):onCreated(id,context);
    if(view)setView(id,view);
-   if(command||control?.workspaceSwitch)detached?.adoptBrowserSession?.(id);
+   detached?.adoptBrowserSession?.(id);
    if(detached?.open)detached.open(id);else sessions.open(id);
    shell.commitSend([...(transfer.imageIds??[])],transfer.draft);
    const transferredRevision=real.snapshot.draftRev;
@@ -70,7 +70,18 @@ export function createPendingConversation({makeShell,sessions,workspaces,getInpu
    // The real shell owns file/reference serialization and command adjudication.
    real.setResearchContextPreparing?.(false);
    if(external)await external(id);else real.submit(mode);
-  }catch(error){if(external)throw error;(handedOff??shell).notify?.('error',error?.message||'会话未能创建，输入已保留。')}
+  }catch(error){
+   if(createdId&&!handedOff){
+    const {current,byId}=sessions.list.getSnapshot(),item=byId?.[createdId];
+    if(current!==createdId&&item?.blank===true&&!item.running&&!item.title){
+     const input=getInput(createdId,detached?.mode)?.snapshot;
+     if(!input?.draft&&!input?.imageIds?.length&&!input?.occurrences?.length)
+      await Promise.resolve().then(()=>workspaces.archiveSession?.(createdId)).catch(()=>{});
+    }
+   }
+   if(external)throw error;
+   (handedOff??shell).notify?.('error',error?.message||'会话未能创建，输入已保留。');
+  }
   finally{if(!control){handedOff?.setResearchContextPreparing?.(false);shell.setResearchContextPreparing(false)}publish(control?{activating:false}:{busy:false});detached?.settled?.()}
  };
  const shell=makeShell({defaultSink:send});

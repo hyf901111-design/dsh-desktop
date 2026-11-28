@@ -14,6 +14,7 @@ import {stripConversationPermissionDefault} from '../scripts/lib/conversation-pe
 import {patchSpreadsheetClient,stripSpreadsheetClient} from '../scripts/lib/spreadsheet-client.mjs'
 import {stripKnowledgeSharedResearch} from '../scripts/lib/knowledge-shared-research.mjs'
 import {stripResearchBoardHeaderClient} from '../scripts/lib/research-board-header-client.mjs'
+import {stripResidentConversationClient} from '../scripts/lib/resident-conversation-client.mjs'
 let browser,script,input,css
 const base='node_modules/@deepseek-ai/',expose=(source,names)=>source.replace('exports.apply = apply;',`exports.apply = apply;${names.map(name=>`exports.__test${name}=${name};`).join('')}`)
 const imageAssets={name:'image-assets',setup(build){
@@ -29,7 +30,7 @@ const imageAssets={name:'image-assets',setup(build){
  });
 }};
 beforeAll(async()=>{
- const installed=stripComposerWorkspaceBar(stripTurnModeConversation(await readFile(base+'dsh-client-ui-conversation/lib/client.js','utf8')))
+ const installed=stripComposerWorkspaceBar(stripTurnModeConversation(stripResidentConversationClient(await readFile(base+'dsh-client-ui-conversation/lib/client.js','utf8'))))
  const baseConversation=stripResearchBoardHeaderClient(stripConversationPermissionDefault(stripSpreadsheetClient(stripKnowledgeSharedResearch(installed))))
  const raw=patchComposerWorkspaceBar(patchSpreadsheetClient(patchBrowserAppNative(baseConversation))),conversation=expose(raw,['SessionInputShell','InputBar','HomeGuideNativeOriginalConversationRoot','ResearchSidebarConversationTab','installModeWelcomeShortcuts']).replace('exports.apply = apply;','exports.apply = apply;exports.__testSetPending=value=>eworkPendingConversation=value;exports.__testSetRightProjects=value=>eworkRightProjects=value;exports.__testSetSidebarWorkspace=value=>eworkSidebarWorkspace=value;exports.__testSetImageFactory=value=>eworkImageFactory=value;')
  input={panel:expose(patchPendingConversationPanel(await readFile('build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js','utf8')),['Workbench','SidebarStore']),wrapper:EWorkPendingInputBar.toString(),runtime:await readFile(base+'dsh-client-runtime/lib/client.js','utf8'),conversation,workspace:expose(patchBoardDirectoryWorkspace(await readFile(base+'dsh-client-ui-workspace/lib/client.js','utf8')),['WorkspacePicker'])}
@@ -252,19 +253,21 @@ it.each(['empty button','button with draft','typed slash','research tab'])('hand
   ]);
  }finally{await page.close()}
 },15000)
-it('renders native welcome and opens the selected right project before the first send',async()=>{
+it('keeps the selected right project local until the first send',async()=>{
  const page=await browser.newPage({viewport:{width:600,height:800}}),errors=[];page.setDefaultTimeout(4500);page.on('pageerror',error=>errors.push(error.stack));try{
   await page.route('http://127.0.0.1/right-project-first',route=>route.fulfill({contentType:'text/html',body:'<!doctype html>'}))
   await page.goto('http://127.0.0.1/right-project-first')
   await page.setContent('<html><head><style>'+css+'body{margin:0;background:#eee}#app{height:100vh}#right{position:fixed;right:10px;top:10px;bottom:10px;width:340px}#right>.t8lSSG_workbench{height:100%}</style></head><body><div id="app" class="pI_x6G_centerCol"></div><aside id="right" class="t8lSSG_panel"><div id="right-body" class="t8lSSG_panelBody"></div></aside></body></html>');await page.evaluate(input=>window.pendingInput=input,input);await page.addScriptTag({content:script});await page.evaluate(()=>window.pendingFixture.openSurface('browser'));
   await page.locator('#right [data-mode-welcome=browser]').getByRole('button',{name:'总结当前页面',exact:true}).waitFor({timeout:5000}).catch(error=>{console.log('pending errors',errors);throw error})
-  expect(await page.locator('.sRp_composer .uV2eYG_accessory').count()).toBe(0);await page.evaluate(()=>{const root=document.createElement('section');root.className='eb-root';Object.assign(root.dataset,{currentPageUrl:'https://example.com/',currentPageTitle:'Example Domain'});document.body.append(root)});expect(await page.getByText('参考当前网页',{exact:false}).count()).toBe(0);expect(await page.locator('.sRp_composer .uV2eYG_accessory').count()).toBe(0);await page.getByRole('tab',{name:'对话',exact:true}).waitFor({state:'visible'});await page.getByRole('tab',{name:'文件',exact:true}).waitFor({state:'visible'});await page.screenshot({path:'/tmp/browser-pending-native-empty.png'});expect(await page.locator('[data-research-conversation-panel]').evaluate(el=>el.getBoundingClientRect().width)).toBe(340);const project=page.locator('.sRp_composer .wSkVaW_heroWorkspaceRow .pXSMma_workspace');await project.click();await page.getByText('研究项目 B',{exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.pendingFixture.events)).toEqual([{type:'create',workspaceId:'B'},{type:'open',id:'new-session'}])
+  expect(await page.locator('.sRp_composer .uV2eYG_accessory').count()).toBe(0);await page.evaluate(()=>{const root=document.createElement('section');root.className='eb-root';Object.assign(root.dataset,{currentPageUrl:'https://example.com/',currentPageTitle:'Example Domain'});document.body.append(root)});expect(await page.getByText('参考当前网页',{exact:false}).count()).toBe(0);expect(await page.locator('.sRp_composer .uV2eYG_accessory').count()).toBe(0);await page.getByRole('tab',{name:'对话',exact:true}).waitFor({state:'visible'});await page.getByRole('tab',{name:'文件',exact:true}).waitFor({state:'visible'});await page.screenshot({path:'/tmp/browser-pending-native-empty.png'});expect(await page.locator('[data-research-conversation-panel]').evaluate(el=>el.getBoundingClientRect().width)).toBe(340)
+  const project=page.locator('.sRp_composer .wSkVaW_heroWorkspaceRow .pXSMma_workspace');await project.click();await page.getByText('研究项目 B',{exact:true}).click();await project.getByText('研究项目 B',{exact:true}).waitFor()
+  expect(await page.evaluate(()=>window.pendingFixture.events)).toEqual([])
   const textbox=page.locator('.sRp_composer textarea');await textbox.fill('请总结当前网页').catch(async error=>{throw Error(JSON.stringify({errors,right:await page.locator('#right').innerText(),center:(await page.locator('#app').innerText()).slice(0,240)}),{cause:error})});await page.getByRole('button',{name:'发送消息',exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.pendingFixture.events)).toContainEqual({type:'create',workspaceId:'B'});await expect.poll(()=>page.evaluate(()=>window.pendingFixture.events)).toContainEqual({type:'send',text:'请总结当前网页',images:[]});expect(errors).toEqual([])
   await page.screenshot({path:'/tmp/browser-pending-native-input.png'})
  }finally{await page.close()}
 },15000)
 
-it('keeps the native draft editable when creating a session from the picker fails',async()=>{
+it('keeps the native draft editable when the first send fails to create a session',async()=>{
  const page=await browser.newPage({viewport:{width:1180,height:800}});
  page.setDefaultTimeout(4500);
  try{
@@ -279,13 +282,16 @@ it('keeps the native draft editable when creating a session from the picker fail
   await page.evaluate(()=>window.pendingFixture.failOnce());
   await picker.click();
   await page.getByText('研究项目 B',{exact:true}).click();
+  await picker.getByText('研究项目 B',{exact:true}).waitFor();
+  expect(await page.evaluate(()=>window.pendingFixture.events)).toEqual([]);
+  const send=right.getByRole('button',{name:'发送消息',exact:true});
+  await send.click();
   await page.getByText('测试创建失败，输入保留',{exact:true}).waitFor();
   expect(await inputBox.inputValue()).toBe('保留这个问题');
   expect(await inputBox.isEditable()).toBe(true);
-  await picker.click();
-  await page.getByRole('menuitem').filter({hasText:'研究项目 B'}).click();
+  await send.click();
   await expect.poll(()=>page.evaluate(()=>window.pendingFixture.current.current)).toBe('new-session');
-  expect(await inputBox.inputValue()).toBe('保留这个问题');
+  await expect.poll(()=>page.evaluate(()=>window.pendingFixture.events)).toContainEqual({type:'send',text:'保留这个问题',images:[]});
  }finally{await page.close()}
 },15000)
 
@@ -354,10 +360,14 @@ it('opens the native command menu for a selected browser project without sending
   const right=page.locator('#right');
   await right.locator('.pXSMma_workspace').click();
   await page.getByText('研究项目 B',{exact:true}).click();
+  const pending=right.locator('.sRp_composer textarea');
+  await pending.fill('保留浏览器草稿');
+  const events=()=>page.evaluate(()=>window.pendingFixture.events);
+  expect(await events()).toEqual([]);
+  await right.getByRole('button',{name:'命令',exact:true}).click();
   const project=right.locator('[data-mounted-project=new-session]');
   await project.waitFor();
   expect(await page.evaluate(()=>window.pendingFixture.right.getSnapshot())).toBeUndefined();
-  const events=()=>page.evaluate(()=>window.pendingFixture.events);
   const opened=[{type:'create',workspaceId:'B'},{type:'view',id:'new-session',view:'chat'},{type:'open',id:'new-session'}];
   expect(await events()).toEqual(opened);
   await page.evaluate(()=>window.pendingFixture.readySession());
@@ -552,8 +562,8 @@ it('keeps the research welcome and shows the chosen right project in the picker'
   await page.getByText('研究项目 B',{exact:true}).click()
   await right.locator('.pXSMma_workspace').getByText('研究项目 B',{exact:true}).waitFor()
   expect(await welcome.isVisible()).toBe(true)
-  await expect.poll(()=>page.evaluate(()=>window.pendingFixture.current.current)).toBe('new-session')
-  expect(await page.evaluate(()=>window.pendingFixture.initialized)).toEqual([{id:'new-session',view:'research'}])
+  expect(await page.evaluate(()=>window.pendingFixture.current.current)).toBe('existing-canvas')
+  expect(await page.evaluate(()=>window.pendingFixture.initialized)).toEqual([])
  } finally { await page.close() }
 })
 
@@ -586,14 +596,14 @@ it('restores the chosen project and unsent text separately for each browser tab'
   await picker.click()
   await page.getByText('研究项目 B',{exact:true}).click()
   await picker.getByText('研究项目 B',{exact:true}).waitFor()
-  await expect.poll(()=>page.evaluate(()=>window.pendingFixture.current.current)).toBe('new-session')
+  expect(await page.evaluate(()=>window.pendingFixture.current.current)).toBe('existing-canvas')
   await switchTab('one')
   await picker.getByText('研究项目 A',{exact:true}).waitFor()
   await expect.poll(()=>field.inputValue()).toBe('第一个网页的草稿')
   await switchTab('two')
   await picker.getByText('研究项目 B',{exact:true}).waitFor()
   await expect.poll(()=>field.inputValue()).toBe('')
-  expect(await page.evaluate(()=>window.pendingFixture.events.map(event=>event.type))).toEqual(['create','view','open'])
+  expect(await page.evaluate(()=>window.pendingFixture.events)).toEqual([])
   await field.fill('第二个网页的消息')
   await right.getByRole('button',{name:'发送消息',exact:true}).click()
   await expect.poll(()=>page.evaluate(()=>window.pendingFixture.events)).toEqual([
@@ -777,7 +787,7 @@ it.each(projectModes.flatMap(mode=>[false,true].map(dark=>({mode,dark}))))(
    if(image)await project.press('Enter');else await project.click();
    await chip.getByText('研究项目 B',{exact:true}).waitFor();
    expect(await seat.locator('[data-right-project-draft-hint]').count()).toBe(0);
-   await expect.poll(center).toEqual({...original,owner:image?expect.stringMatching(/^image-task-/):'new-session'});
+   await expect.poll(center).toEqual({...original,owner:image?expect.stringMatching(/^image-task-/):original.owner});
    const firstOwner=(await center()).owner;
    expect(await seat.locator('textarea').isEditable()).toBe(true);
    expect(await seat.locator('[data-note-context-anchor]').count()).toBe(0);
@@ -803,12 +813,10 @@ it.each(projectModes.flatMap(mode=>[false,true].map(dark=>({mode,dark}))))(
     expect(errors).toEqual([]);
     return;
    }
-   await expect.poll(center).toEqual({...original,owner:'new-session'});
+   await expect.poll(center).toEqual(original);
    expect(await page.evaluate(()=>window.pendingFixture.record.getManualWorkspace())).toBeNull();
-   expect(events).toEqual([
-    {type:'create',workspaceId:'B'},{type:'view',id:'new-session',view:app?'chat':mode},{type:'open',id:'new-session'},
-   ]);
-   expect(await page.evaluate(()=>window.pendingFixture.initialized)).toEqual([{id:'new-session',view:app?'chat':mode}]);
+   expect(events).toEqual([]);
+   expect(await page.evaluate(()=>window.pendingFixture.initialized)).toEqual([]);
    expect(errors).toEqual([]);
   } finally {await page.close()}
  },
@@ -816,7 +824,7 @@ it.each(projectModes.flatMap(mode=>[false,true].map(dark=>({mode,dark}))))(
 );
 
 
-it('creates the selected workspace Chat immediately from the empty center and submits the original draft there',async()=>{
+it('creates the selected workspace Chat when the original draft is submitted',async()=>{
  const page=await browser.newPage({viewport:{width:1100,height:800}})
  try{
   await page.route('http://workspace.test/',r=>r.fulfill({contentType:'text/html',body:'<meta charset="utf-8">'}))
@@ -829,13 +837,11 @@ it('creates the selected workspace Chat immediately from the empty center and su
   expect(await page.evaluate(()=>window.pendingFixture.events)).toEqual([])
   await home.locator('.pXSMma_workspace').click()
   await page.getByRole('menuitem',{name:'研究项目 B',exact:true}).click()
-  await expect.poll(()=>page.evaluate(()=>window.pendingFixture.events)).toEqual([
-   {type:'create',workspaceId:'B'},{type:'view',id:'new-session',view:'chat'},{type:'open',id:'new-session'}
-  ])
-  const composer=page.locator('[data-mounted-project=new-session]')
-  expect(await composer.locator('textarea').inputValue()).toBe('保留原文，发到工作区 B')
+  await home.getByText('研究项目 B',{exact:true}).waitFor()
+  expect(await home.locator('textarea').inputValue()).toBe('保留原文，发到工作区 B')
+  expect(await page.evaluate(()=>window.pendingFixture.events)).toEqual([])
   await page.evaluate(()=>window.pendingFixture.readySession())
-  await composer.getByRole('button',{name:'发送消息',exact:true}).click()
+  await home.getByRole('button',{name:'发送消息',exact:true}).click()
   await expect.poll(()=>page.evaluate(()=>window.pendingFixture.events.filter(e=>e.type==='send'))).toEqual([{type:'send',text:'保留原文，发到工作区 B',images:[]}])
   expect(await page.evaluate(()=>window.pendingFixture.events.filter(e=>e.type==='create').length)).toBe(1)
  }finally{await page.close()}

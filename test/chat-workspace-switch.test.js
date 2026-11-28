@@ -19,20 +19,28 @@ function fixture(initial) {
   const workspaces={list:{getSnapshot:()=>({items:folders,recentWorkspaceId:'A',phase:'ready'})},
     refresh:vi.fn(async()=>{for(const [id,owner] of ownership){const group=folders.find(x=>x.workspaceId===owner);if(!group.sessionIds.includes(id))group.sessionIds.push(id)}}),
     archiveSession:vi.fn(async id=>{archived.push(id)})}
-  const pending=createPendingConversation({makeShell:shell,sessions,workspaces,getInput:editor,setView:(id,view)=>views.set(id,view),onCreated:()=>{}})
+  const pending=createPendingConversation({makeShell:shell,sessions,workspaces,getInput:editor,setView:(id,view)=>views.set(id,view),onCreated:id=>views.set(id,'chat')})
   const hooks={sessions,workspaces,pending:()=>pending,shellFor:editor,viewFor:id=>views.get(id),
     isChat:id=>id===undefined||views.get(id)==='chat',beforeCreate:vi.fn(async()=>{}),openChat:id=>views.set(id,'chat')}
   return {state,sessions,workspaces,views,folders,editor,pending,hooks,select:createChatWorkspaceSwitch(hooks)}
 }
-it('explicitly materializes the chosen folder from a sideless Chat, uses one ID for first send, and creates a new Chat when switching again',async()=>{
+it('selects a folder for a local draft and only materializes it on the first send',async()=>{
  const f=fixture(undefined)
  const draft={draft:'核对原字段',draftRev:7,imageIds:['picture'],occurrences:[{trigger:'@',occurrenceId:2,offset:1}]}
  f.pending.shell.snapshot=structuredClone(draft)
  expect(f.sessions.create).not.toHaveBeenCalled()
- const [first,same]=await Promise.all([f.select(undefined,'B'),f.select(undefined,'B')])
- expect(first).toBe('new-1');expect(same).toBe(first);expect(f.folders[1].sessionIds).toEqual(['sheet','deck','image',first])
+ await Promise.all([f.select(undefined,'B'),f.select(undefined,'A'),f.select(undefined,'B')])
+ expect(f.pending.getSnapshot().workspaceId).toBe('B')
+ expect(f.sessions.create).not.toHaveBeenCalled()
+ expect(f.pending.shell.snapshot).toEqual(draft)
+ await f.pending.shell.submit('queue')
+ const first=f.state.current
+ expect(first).toBe('new-1')
+ await f.workspaces.refresh()
+ expect(f.folders[1].sessionIds).toEqual(['sheet','deck','image',first])
  expect(f.editor(first).snapshot).toEqual(draft)
  expect(f.views.get(first)).toBe('chat');expect(f.sessions.open).toHaveBeenCalledExactlyOnceWith(first)
+ expect(f.editor(first).submit).toHaveBeenCalledExactlyOnceWith('queue')
  expect(await f.select(first,'B')).toBe(first);expect(f.sessions.create).toHaveBeenCalledTimes(1)
  const next=await f.select(first,'A')
  expect(f.folders[0].sessionIds).toEqual(['old',next])

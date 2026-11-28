@@ -30,9 +30,9 @@ it('creates and names the chosen workspace session once before opening it',async
  const initializeWorkspaceSession=vi.fn(()=>new Promise(resolve=>{finish=resolve}))
  const setView=vi.fn()
  const f=fixture({initializeWorkspaceSession,setView})
- const opening=f.pending.activate({workspaceSwitch:true,view:'notes'})
+ const opening=f.pending.activate({view:'notes'})
  await vi.waitFor(()=>expect(initializeWorkspaceSession).toHaveBeenCalledExactlyOnceWith('new','notes'))
- await f.pending.activate({workspaceSwitch:true,view:'notes'})
+ await f.pending.activate({view:'notes'})
  expect(f.sessions.create).toHaveBeenCalledTimes(1)
  expect(f.sessions.open).not.toHaveBeenCalled()
  finish();await opening
@@ -60,18 +60,22 @@ it('does not allocate an output folder until a first send, and keeps an explicit
 })
 it('leaves the center session selected if a right draft is superseded during creation', async () => {
  let active=true, finishCreate;
- const f=fixture({initialWorkspace:'B',detached:{sessionId:'center',mode:'notes',isActive:()=>active}});
+ const archiveSession=vi.fn();
+ const workspaces={list:{getSnapshot:()=>({items:[{workspaceId:'B',path:'/b'}]})},archiveSession};
+ const f=fixture({workspaces,initialWorkspace:'B',detached:{sessionId:'center',mode:'notes',isActive:()=>active}});
  f.session.current='center';
  f.sessions.create.mockImplementation(()=>new Promise(resolve=>{finishCreate=resolve}));
  const sending=f.send();
  await vi.waitFor(()=>expect(f.sessions.create).toHaveBeenCalledExactlyOnceWith({workspaceId:'B'}));
  active=false;
+ f.session.byId={new:{blank:true}};
  finishCreate('new');
  await sending;
  expect(f.session.current).toBe('center');
  expect(f.sessions.open).not.toHaveBeenCalled();
  expect(f.shell.commitSend).not.toHaveBeenCalled();
  expect(f.shell.snapshot.draft).toBe('请总结当前网页');
+ expect(archiveSession).toHaveBeenCalledExactlyOnceWith('new');
 });
 
 it('moves a right draft and its references to the edited document before closing the project picker', () => {
@@ -154,6 +158,21 @@ it('never opens the old project when the picker changes during a command handoff
  expect(f.sessions.open).not.toHaveBeenCalled();
  expect(f.shell.commitSend).not.toHaveBeenCalled();
  expect(f.pending.getSnapshot()).toMatchObject({workspaceId:'A',activating:false});
+});
+
+it('selects an alternate right workspace without opening a second session', () => {
+ const globalDraft={getSnapshot:()=>({}),getManualWorkspace:()=>undefined,selectWorkspace:vi.fn(),activate:vi.fn()};
+ const localDraft={shell:{snapshot:{draft:'',imageIds:[],occurrences:[]}},getSnapshot:()=>({}),activate:vi.fn(),dispose:vi.fn()};
+ const drafts=createRightProjectDrafts({globalDraft,makeDraft:()=>localDraft});
+ drafts.switchWorkspace({mode:'browser',sessionId:undefined,workspaceId:'A'},'B');
+ expect(globalDraft.selectWorkspace).toHaveBeenLastCalledWith('B');
+ expect(globalDraft.activate).not.toHaveBeenCalled();
+ const context={mode:'browser',sessionId:'original',tabId:'web-tab',workspaceId:'A',useSharedSession:true};
+ drafts.switchWorkspace(context,'B');
+ expect(drafts.getSnapshot()).toMatchObject({sessionId:'original',workspaceId:'B',pending:localDraft});
+ expect(localDraft.activate).not.toHaveBeenCalled();
+ drafts.switchWorkspace(context,'A');
+ expect(drafts.getSnapshot()).toBeUndefined();
 });
 
 it('uses the latest input and keeps webpage research out of opening a home command',async()=>{

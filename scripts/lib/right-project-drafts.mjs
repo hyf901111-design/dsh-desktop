@@ -156,8 +156,7 @@ export function createRightProjectDrafts({ globalDraft, makeDraft, getInput }) {
       if (state?.busy || state?.activating) return
       if (context.sessionId === undefined && !context.tabId) {
         globalDraft.selectWorkspace(workspaceId)
-        const view = ['notes', 'spreadsheet', 'research', 'presentation'].includes(context.mode) ? context.mode : undefined
-        return globalDraft.activate({ workspaceSwitch: true, view })
+        return
       }
       if (context.sessionId !== undefined && workspaceId === context.workspaceId) {
         globalDraft.selectWorkspace(workspaceId)
@@ -166,7 +165,6 @@ export function createRightProjectDrafts({ globalDraft, makeDraft, getInput }) {
         return
       }
       this.select(context, workspaceId)
-      return active?.pending.activate({ workspaceSwitch: true })
     },
     reset() {
       visible = undefined
