@@ -104,9 +104,51 @@ it('uses actual paired same-unit observations to show gaps while keeping a plain
   expect(sharedChart({ ...view, title: '各区处理量' }).panels[0].artifact.variant).toBe('bar')
 })
 
+it('prioritizes paired distances for benchmark deviation while preserving a requested grouped bar', () => {
+  const records = [
+    { id: 'tech', category: '科技', amount: 34, target: 25 },
+    { id: 'industry', category: '工业', amount: 24, target: 26 }
+  ]
+  const view = { axis: '行业', keys: ['amount', 'target'], records, title: '组合与基准对比', variant: 'groupedBar' }
+  expect(sharedChart({ ...view, originalRequest: '比较组合相对基准偏离。' }).panels[0].artifact.variant).toBe('dumbbell')
+  expect(sharedChart({ ...view, originalRequest: '用分组柱状图比较组合相对基准偏离。' }).panels[0].artifact.variant).toBe('groupedBar')
+})
+
 it('preserves a named horizontal bar during the market-to-chart correction', () => {
   const result = validateWorkbench({ requestId: 'horizontal-chart', title: '业务台账', panels: [
     { title: '进件量横向条形图', type: 'market', prompt: '比较各组进件量。' }
   ] })
   expect(result.panels[0]).toMatchObject({ type: 'chart', prompt: expect.stringContaining('chart.horizontal') })
+})
+
+it('compiles shared industry observations into a bubble chart with per-axis units', () => {
+  const result = validateWorkbench({
+    requestId: 'industry-bubble', title: '行业对比', dataMode: 'simulated',
+    sharedDatasets: [{ id: 'industries', label: '行业记录', fields: [
+      { key: 'sector', label: '行业' }, { key: 'growth', label: '营收同比', unit: '%' },
+      { key: 'margin', label: '毛利率', unit: '%' }, { key: 'pe', label: '市盈率', unit: '倍' }
+    ], records: [{ id: 'a', sector: '设备', growth: -3, margin: 29, pe: 28 }, { id: 'b', sector: '软件', growth: 26, margin: 58, pe: 41 }] }],
+    panels: [{ type: 'chart', title: '增长与盈利关系', view: {
+      type: 'chart', variant: 'bubble', dataset: 'industries', unit: '%',
+      sections: [{ kind: 'records', label: 'sector', fields: ['growth', 'margin', 'pe'] }]
+    } }]
+  })
+  expect(result.panels[0].artifact).toMatchObject({
+    variant: 'bubble', xAxis: { label: '营收同比', unit: '%' }, yAxis: { label: '毛利率', unit: '%' },
+    sizeLabel: '市盈率', sizeUnit: '倍', points: [{ label: '设备', x: -3, y: 29, size: 28 }, { label: '软件', x: 26, y: 58, size: 41 }]
+  })
+})
+
+it('accepts a finished event timeline and actionable checklist without repeating the prompt', () => {
+  const result = validateWorkbench({ requestId: 'event-timeline', title: '事件追踪', dataMode: 'simulated', panels: [
+    { type: 'timeline', title: '事件进展', artifact: { version: 1, type: 'timeline', mode: 'snapshot', title: '事件进展',
+      asOf: '2026-11-28', items: [{ id: 'e', title: '说明会', time: '2026-12-03', status: '已确认' }] } },
+    { type: 'tasks', title: '跟进行动', artifact: { version: 1, type: 'tasks', mode: 'local', title: '跟进行动',
+      asOf: '2026-11-28', items: [{ id: 'a', title: '读说明会材料', completed: false, due: '2026-12-03' }] } },
+    { type: 'kpi', title: '6 条节点构成', artifact: { version: 1, type: 'kpi', mode: 'snapshot', title: '6 条节点构成',
+      asOf: '2026-11-28', items: [{ label: '总节点', value: 6, unit: '条' }] } }
+  ] })
+  expect(result.panels.map(panel => panel.artifact.type)).toEqual(['timeline', 'tasks', 'kpi'])
+  expect(result.panels[0].artifact.items[0]).toMatchObject({ time: '2026-12-03', status: '已确认' })
+  expect(result.panels[1].artifact).toMatchObject({ mode: 'local', items: [{ title: '读说明会材料', completed: false }] })
 })

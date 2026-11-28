@@ -72,7 +72,8 @@ export function workbenchQuantityDeclarations(text='') {
             /(?:根据|基于|针对|对于|对|覆盖(?:产品|样本|记录|对象)?)(?:全部|所有|已有|这批|同批)*\s*$/u.test(prefix)||
             /^(?:后|之后)/u.test(match[3]+suffix)&&/(?:剔除|排除|扣除)[\p{L}\s]{0,8}$/u.test(prefix);
         const displayCount=!sourceOnly&&/(?:显示|展示|列出|呈现|输出|交付)(?:全部|所有|完整|全量|这|的|\s)*$/u.test(prefix);
-        const reportedCount=/(?:新上市|清盘|异动|装载|核验通过|渠道小结|总数|总量|合计)\s*$/u.test(prefix)||/^出备注/u.test(match[3]);
+        const reportedCount=/(?:新上市|清盘|异动|装载|核验通过|渠道小结|总数|总量|合计)\s*$/u.test(prefix)||/^出备注/u.test(match[3])||
+            /(?:构成|组成)(?:[（(]|$)/u.test(match[3]);
         return [{expected,entity,unit:match[2],sourceOnly,displayCount,...(reportedCount?{reportedCount:true}:{})}];
     });
 }
@@ -634,8 +635,19 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false} = {}
     const ledger = !deferred && !parallel ? authoredFinanceLedger(value.originalRequest) : undefined;
     const compilePanel = candidate => {
         // A shared-data view already describes its presentation and has no child prompt to execute.
-        if (candidate?.view && candidate.prompt === undefined && typeof candidate.title === 'string')
-            candidate = {...candidate, prompt:candidate.title};
+        if (candidate?.artifact?.type===candidate?.type&&candidate?.artifact?.mode==='snapshot'&&['timeline','kpi'].includes(candidate.type)) {
+            const {mode,...artifact}=candidate.artifact;
+            candidate={...candidate,artifact};
+        }
+        if (candidate?.view?.type===candidate?.type&&['chart','timeline','kpi'].includes(candidate.type)) {
+            const {type,...view}=candidate.view;
+            candidate={...candidate,view};
+        }
+        if ((candidate?.view||candidate?.artifact) && candidate.prompt === undefined &&
+            typeof (candidate.title??candidate.artifact?.title) === 'string') {
+            const title=candidate.title??candidate.artifact.title;
+            candidate = {...candidate, title, prompt:title};
+        }
         if(candidate?.content!==undefined&&candidate.library!==undefined)throw Error('已取得的content不能与组件库取数配置混用。');
         let p=expandMappedWorkbenchChart(applyAuthoredFinanceLedger(resolveWorkbenchLibraryPanel(candidate,value.originalRequest,!isSimulated),ledger,value.originalRequest));
         if(!deferred&&!parallel){
@@ -661,8 +673,12 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false} = {}
         if (p?.type === 'table' && p.artifact) p = {...p,artifact:normalizeKeyedTableProjection(p.artifact).data};
         if (p?.type === 'chart' && p.artifact) p = {...p,artifact:normalizeChartMetadata(p.artifact)};
         if (p?.type === 'market' && p.artifact) p = {...p,artifact:normalizeSpecializedMarketData(p.artifact)};
-        if (!p || !str(p.title, !isSimulated&&p.artifact?256:80) || !str(p.prompt, 5000) || !WORKBENCH_PANEL_TYPES.includes(p.type) || ((p.size !== undefined || p.height !== undefined) && !Object.hasOwn(PANEL_SIZES, p.size) && (!Number.isInteger(p.height) || p.height < 220 || p.height > 1200)) || seen.has(p.title.trim()))
-            throw Error('面板标题、内容类型或规划尺寸无效。');
+        if (!p || !str(p.title, !isSimulated&&p.artifact?256:80)) throw Error('每个面板需要有效的 title。');
+        if (!str(p.prompt,5000)) throw Error(`面板「${p.title}」缺少 prompt；待生成面板需描述研究问题，已有成品可从标题复用。`);
+        if (!WORKBENCH_PANEL_TYPES.includes(p.type)) throw Error(`面板「${p.title}」不支持类型 ${p.type??'未指定'}。`);
+        if ((p.size!==undefined||p.height!==undefined)&&!Object.hasOwn(PANEL_SIZES,p.size)&&(!Number.isInteger(p.height)||p.height<220||p.height>1200))
+            throw Error(`面板「${p.title}」的规划尺寸无效；请选择 small、medium、large、wide，或省略尺寸。`);
+        if (seen.has(p.title.trim())) throw Error(`面板标题「${p.title}」重复，请给每张卡不同的标题。`);
         if (!p.artifact && !p.view && placeholderPanelText.test(p.title.trim()) && placeholderPanelText.test(p.prompt.trim()))
             throw Error('面板只有占位文字。请沿用本轮已取得的资料，提交用户实际要求的组件标题、内容和交互。');
         // A flat table cannot implement per-row detail panels. Keep the actual
@@ -728,9 +744,12 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false} = {}
                 p={...p,view:{...p.view,variant}};
             }
             const title = isSimulated && !simulated(declaredTitle) ? `${declaredTitle}（模拟）` : declaredTitle;
-            const artifact = compileDatasetChart(p.view,datasets,title,variant,`${p.title}\n${p.prompt}`);
-            if (p.artifact !== undefined && !isDeepStrictEqual(p.artifact,artifact)) throw Error('图表内容与共同记录不一致。');
-            p = {...p,artifact};
+            const intent=`${p.title}\n${p.prompt}`;
+            const artifact = compileDatasetChart(p.view,datasets,title,variant,intent);
+            if (p.artifact !== undefined && !isDeepStrictEqual(p.artifact,artifact) &&
+                (artifact.variant!=='horizontal'||!isDeepStrictEqual(p.artifact,compileDatasetChart(p.view,datasets,title,variant,intent,{legacyOrder:true}))))
+                throw Error(`面板「${p.title}」的图表内容与共同记录不一致。`);
+            p = {...p,artifact:p.artifact??artifact};
         }
         if (p.type === 'view') {
             if (!datasets || p.view === undefined) throw Error('type:view必须同时提供完整sharedDatasets及每卡view配置，即使deferred也不能作为缺数据的占位类型；尚未有完整数据请选原业务组件类型。');

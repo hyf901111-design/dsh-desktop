@@ -312,7 +312,7 @@ export function compileDatasetHierarchy(declaration,datasets,title){
  return artifact
 }
 
-export function compileDatasetChart(config,datasets,title,variant,intent=''){
+export function compileDatasetChart(config,datasets,title,variant,intent='',{legacyOrder=false}={}){
  if(object(config)&&Object.hasOwn(config,'label')&&config.sections?.length===1){
   const {label,...view}=config, [section]=view.sections;
   check(typeof label==='string'&&object(section)&&(section.label===undefined||section.label===label),'图表分类字段与记录区的分类字段不一致。');
@@ -391,6 +391,21 @@ export function compileDatasetChart(config,datasets,title,variant,intent=''){
  check(config.subject===undefined||text(config.subject,256),'共同数据图表的副标题无效。')
  const note=[...new Set([dataset.note,config.note].filter(Boolean))].join('\n');
  const base={version:1,type:'chart',title,variant,...(unit?{unit}:{}),...(config.subject?{subtitle:config.subject}:{}),asOf:dataset.asOf,note,sources:[{label:dataset.note.split('\n',1)[0],...(dataset.sourceUrl?{url:dataset.sourceUrl}:{})}]}
+ if(variant==='scatter'||variant==='bubble'){
+  const needed=variant==='bubble'?3:2;
+  const [x,y,size]=fields.slice(0,needed);
+  const plotted=fields.slice(0,needed);
+  check(axes.length===1&&plotted.length===needed&&plotted.every(field=>measures.includes(field)&&chartFieldUnit(field)),
+   `面板「${title}」需一个样本名称字段，fields 依次填写有原始单位的 X、Y${needed===3?'、气泡大小':''}数值字段；其他字段留在共享记录明细。`);
+  const axis=field=>({label:field.label,unit:chartFieldUnit(field)});
+  const {unit:_,...metadata}=base;
+  const artifact={...metadata,xAxis:axis(x),yAxis:axis(y),
+   ...(size?{sizeLabel:size.label,sizeUnit:chartFieldUnit(size)}:{}),
+   points:records.map((row,index)=>({label:labels[index],x:row[x.key],y:row[y.key],...(size?{size:row[size.key]}:{})}))};
+  const issue=chartDataIssue(artifact);
+  check(!issue,`面板「${title}」无法完整显示：${issue}`);
+  return artifact;
+ }
  if(variant==='funnel'){
   check(axes.length===1&&fields.length===1&&measures.length===1,'漏斗图引用一列有序阶段及一列同批次的数值。')
   const artifact={...base,stages:records.map(row=>({label:row[axes[0].key],value:row[measures[0].key]}))}
@@ -427,10 +442,16 @@ export function compileDatasetChart(config,datasets,title,variant,intent=''){
   :[];
  const detailFields=[...fields,...countDetails];
  const detailLabel=field=>field.unit&&field.unit!==unit&&!field.label.includes(field.unit)?`${field.label}（${field.unit}）`:field.label
- const artifact={...base,labels,
-  series:plotted.map(field=>({name:field.label,values:records.map(row=>row[field.key])})),
+ const indices=records.map((_,i)=>i);
+ if(!legacyOrder&&variant==='horizontal'&&plotted.length===1&&/排行|排名|排序|\brank(?:ing|ed)?\b/iu.test(intent)){
+  const key=plotted[0].key,ascending=/从小到大|从低到高|升序|\bascending\b/iu.test(intent);
+  indices.sort((a,b)=>(records[b][key]-records[a][key])*(ascending?-1:1));
+ }
+ const series=plotted.map(field=>({name:field.label,values:indices.map(i=>records[i][field.key])}));
+ const signed=!legacyOrder&&variant==='horizontal'&&series.length===1&&series[0].values.some(value=>value>0)&&series[0].values.some(value=>value<0);
+ const artifact={...base,labels:indices.map(i=>labels[i]),series,...(signed?{colorBySign:true}:{}),
   detailColumns:[...(separateLabel?['图表分类']:[]),...axes.map(field=>field.label),...detailFields.map(detailLabel)],
-  detailRows:records.map((row,index)=>[...(separateLabel?[labels[index]]:[]),...keys[index],...detailFields.map(field=>row[field.key])])}
+  detailRows:indices.map(i=>[...(separateLabel?[labels[i]]:[]),...keys[i],...detailFields.map(field=>records[i][field.key])])}
  const issue=chartDataIssue(artifact)
  check(!issue,`共同数据图表无法完整显示：${issue}`)
  return artifact
@@ -573,7 +594,7 @@ export const DATASET_HIERARCHY_SCHEMA={type:'object',additionalProperties:false,
  dataset:{type:'string',required:true},levels:{...fieldKeysSchema,required:true},details:{...fieldKeysSchema,description:'可选。来源快照内额外保留的原表字段。'}
 }};
 export const DATASET_VIEW_SCHEMA={type:'object',additionalProperties:false,properties:{
- dataset:{type:'string',required:true},label:{type:'string',description:'仅图表使用分类字段，优先放在唯一的 sections[0].label。明细表只填 records 分区的 fields。'},type:{type:'string',enum:['view','table','chart','kpi','timeline'],description:'面板类型由 panel.type 声明。明细表使用 panel.type=view 和 records 分区，省略内层 type。'},variant:{type:'string',enum:['bar','horizontal','line','area','groupedBar','dumbbell','funnel','candlestick','scatter'],description:'原生图表变体。用户贴出的完整金融台账可用 candlestick 或 scatter。'},unit:{type:'string',description:'仅 type:chart 的来源原单位。'},note:{type:'string',description:'组件的额外业务说明，不替代共同数据来源。'},subject:{type:'string'},filters:{...fieldKeysSchema,description:'最多4个用户可切换筛选字段；范围子集另用where声明。'},details:fieldKeysSchema,reorder:{type:'boolean'},navigation:{type:'string',enum:['flow','tabs','stack'],description:'连续显示各分区用 flow（兼容 stack），标签切换用 tabs。'},layout:{type:'string',enum:['stack','split']},
+ dataset:{type:'string',required:true},label:{type:'string',description:'仅图表使用分类字段，优先放在唯一的 sections[0].label。明细表只填 records 分区的 fields。'},type:{type:'string',enum:['view','table','chart','kpi','timeline'],description:'面板类型由 panel.type 声明。明细表使用 panel.type=view 和 records 分区，省略内层 type。'},variant:{type:'string',enum:['bar','horizontal','line','area','groupedBar','dumbbell','funnel','candlestick','scatter','bubble'],description:'散点 fields 按 X、Y 顺序；气泡按 X、Y、面积顺序。每个字段在共同数据集中声明自己的原始单位。'},unit:{type:'string',description:'仅同单位系列使用。散点和气泡各轴读取字段的原始单位，可省略此项。'},note:{type:'string',description:'组件的额外业务说明，不替代共同数据来源。'},subject:{type:'string'},filters:{...fieldKeysSchema,description:'最多4个用户可切换筛选字段；范围子集另用where声明。'},details:fieldKeysSchema,reorder:{type:'boolean'},navigation:{type:'string',enum:['flow','tabs','stack'],description:'连续显示各分区用 flow（兼容 stack），标签切换用 tabs。'},layout:{type:'string',enum:['stack','split']},
  where:{type:'array',description:'最多8个默认范围条件，多个条件为且。in用values；gt/gte（大于/含等号）、lt/lte（小于/含等号）、ne（不等于）对数值列用value；notNull不提供值。',items:{type:'object',additionalProperties:false,properties:{field:{type:'string',required:true},op:{type:'string',required:true,enum:['in','notNull','gt','gte','lt','lte','ne']},value:{type:'number'},values:{type:'array',items:{type:'json',description:'来源字段的原始字符串、数字、布尔或null，不接受对象或表达式。'}}}}},
  groupBy:{...fieldKeysSchema,description:'可省略。仅用于引用全表汇总的指标卡时可写 []，计算项仍须在 sharedDatasets.aggregate 声明。'},
  sections:{type:'array',description:'显式声明记录、图表和排程字段。只引用一条全表汇总的指标卡，或直接显示已声明筛选范围内所有字段的记录表，可省略。',items:{type:'object',additionalProperties:false,properties:{kind:{type:'string',required:true,enum:['records','compare','schedule']},title:{type:'string'},fields:fieldKeysSchema,label:{type:'string'},start:{type:'string'},end:{type:'string'},owner:{type:'string'},resource:{type:'string'}}}}

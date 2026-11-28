@@ -70,6 +70,23 @@ async function open(spec, width=970) {
   return {page, card, panel:card.getByRole('tabpanel'), tabs:card.getByRole('tab'), errors}
 }
 
+it('opens the first decision with its short source-date preface still visible',async()=>{
+  const spec=markdown('样本组合分析',[
+    '**期末口径**：2026-11-28，用户给出的模拟数据。',
+    '## 配置集中在哪里',
+    '科技与工业组成组合的主要暴露。'.repeat(14),
+    '## 相对基准偏离',
+    '逐行业比较组合与基准的权重。'.repeat(12)
+  ].join('\n\n'))
+  const {page,card,panel,tabs}=await open(spec)
+  try{
+    await card.getByRole('tab',{name:'配置集中在哪里',selected:true}).waitFor()
+    expect(await tabs.allTextContents()).toEqual(['配置集中在哪里','相对基准偏离'])
+    expect(await panel.getByText(/科技与工业/).isVisible()).toBe(true)
+    expect(await panel.getByText(/期末口径/).isVisible()).toBe(true)
+  }finally{await page.close()}
+})
+
 it('closes the component menu and export submenu on the first click inside a separately focused frame',async()=>{
   const {page,card}=await open(commentary)
   try {

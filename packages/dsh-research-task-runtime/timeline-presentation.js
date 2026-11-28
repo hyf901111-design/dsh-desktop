@@ -5,9 +5,10 @@ body[data-sherlock-template="timeline"] .activity-heading{display:flex;align-ite
 body[data-sherlock-template="timeline"] .activity-heading strong{font-size:16px!important;font-weight:700!important;line-height:24px!important;overflow-wrap:anywhere;}
 body[data-sherlock-template="timeline"] .activity-range{margin-left:auto;border-radius:4px;background:var(--sherlock-control-bg);color:var(--sherlock-control-muted,var(--sherlock-muted));font-size:11px!important;line-height:17px!important;padding:2px 8px;max-width:100%;overflow-wrap:anywhere;}
 body[data-sherlock-template="timeline"] .activity-list{display:flex;flex-direction:column;gap:12px;max-height:480px;overflow:auto;min-width:0;margin:0;padding:0;}
-body[data-sherlock-template="timeline"] .activity-row{position:relative;display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:24px;align-items:start;min-width:0;padding:0;border:0;background:transparent;}
-body[data-sherlock-template="timeline"] .activity-row:not(:last-child)::before{content:"";position:absolute;left:56.5px!important;top:6px;bottom:-18px;width:1px!important;background:var(--sherlock-chart-grid,var(--sherlock-border))!important;}
-body[data-sherlock-template="timeline"] .activity-row::after{content:"";position:absolute;left:54px;top:6px;width:6px;height:6px;border-radius:50%;background:color-mix(in srgb,var(--sherlock-muted) 64%,var(--sherlock-bg));pointer-events:none;}
+body[data-sherlock-template="timeline"][data-wide-date]{--activity-date-width:77px;}
+body[data-sherlock-template="timeline"] .activity-row{position:relative;display:grid;grid-template-columns:var(--activity-date-width,44px) minmax(0,1fr);column-gap:24px;align-items:start;min-width:0;padding:0;border:0;background:transparent;}
+body[data-sherlock-template="timeline"] .activity-row:not(:last-child)::before{content:"";position:absolute;left:calc(var(--activity-date-width,44px) + 12.5px)!important;top:6px;bottom:-18px;width:1px!important;background:var(--sherlock-chart-grid,var(--sherlock-border))!important;}
+body[data-sherlock-template="timeline"] .activity-row::after{content:"";position:absolute;left:calc(var(--activity-date-width,44px) + 10px);top:6px;width:6px;height:6px;border-radius:50%;background:color-mix(in srgb,var(--sherlock-muted) 64%,var(--sherlock-bg));pointer-events:none;}
 body[data-sherlock-template="timeline"] .activity-row[data-selected="true"]::after{background:var(--sherlock-control-primary);}
 body[data-sherlock-template="timeline"] .activity-dot{display:none!important;}
 body[data-sherlock-template="timeline"] .activity-time{display:block;text-align:right;color:var(--sherlock-muted);font-size:11px!important;line-height:18px!important;overflow-wrap:anywhere;}
@@ -16,6 +17,10 @@ body[data-sherlock-template="timeline"] .activity-details{min-width:0;border:0;m
 body[data-sherlock-template="timeline"] .activity-summary{display:flex;flex-direction:column;gap:4px;cursor:pointer;padding:0!important;margin:0!important;background:transparent!important;border:0!important;list-style:none;color:var(--sherlock-text)!important;line-height:18px!important;}
 body[data-sherlock-template="timeline"] .activity-summary::-webkit-details-marker{display:none;}
 body[data-sherlock-template="timeline"] .activity-title{font-weight:700!important;font-size:12px!important;line-height:18px!important;overflow-wrap:anywhere;}
+body[data-sherlock-template="timeline"] .activity-title-line{display:flex;align-items:baseline;flex-wrap:wrap;gap:3px 8px;min-width:0;}
+body[data-sherlock-template="timeline"] .activity-event-status{--activity-tone:var(--sherlock-muted);padding:0 5px;border-radius:4px;background:color-mix(in srgb,var(--activity-tone) 14%,transparent);color:var(--sherlock-text);font-size:10px!important;line-height:16px!important;overflow-wrap:anywhere;}
+body[data-sherlock-template="timeline"] .activity-event-status[data-status-tone="upcoming"]{--activity-tone:var(--sherlock-control-primary);}
+body[data-sherlock-template="timeline"] .activity-event-status[data-status-tone="tentative"]{background:transparent;outline:1px dashed var(--sherlock-border);}
 body[data-sherlock-template="timeline"] .activity-description{font-size:11px!important;line-height:17px!important;font-weight:400;color:var(--sherlock-muted)!important;white-space:pre-wrap;overflow-wrap:anywhere;}
 body[data-sherlock-template="timeline"] .activity-fields{border-top:1px solid var(--sherlock-border);margin-top:8px;padding-top:8px;min-width:0;}
 body[data-sherlock-template="timeline"] .activity-fields p,body[data-sherlock-template="timeline"] .activity-footer p{margin:0 0 4px!important;padding:0!important;font-size:11px!important;line-height:17px!important;white-space:pre-wrap;overflow-wrap:anywhere;}

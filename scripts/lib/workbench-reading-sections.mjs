@@ -60,7 +60,9 @@ export function workbenchReadingOutline(markdown) {
   }
   const intro = blocks.slice(0, sections[0].start)
   const lead = intro.filter(block => !/^H[1-6]$/u.test(block.tagName) && block.textContent.trim())
-  if (lead.length && !(lead.length === 1 && lead[0].textContent.length <= 64 && /[：:]\s*$/u.test(lead[0].textContent)))
+  const shortLead=lead.length===1?clean(lead[0].textContent):''
+  const metadataLead=shortLead.length<=140&&/^(?:(?:期末|统计|数据|样本)?口径|数据时点|参考日|截至日期|统计范围|as of|scope|data date|reference date)\s*[：:]/iu.test(shortLead)
+  if (lead.length&&!metadataLead&&!(shortLead.length<=64&&/[：:]\s*$/u.test(shortLead)))
     sections.unshift({start:0, kind:'overview'})
   else sections[0].start = 0
 

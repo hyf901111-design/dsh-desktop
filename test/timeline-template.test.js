@@ -43,3 +43,17 @@ it('直接显示日期精度的事件，保持同一天的记录次序',async()=
  expect(timelineOrder(day).items.map(i=>i.id)).toEqual(['b','c','a'])
  expect(timelineDisplayTime(day.items[0],day)).toEqual({clock:'2026-10-01',date:''})
 })
+it('在折叠的事件行保留全日期与来源状态',async()=>{
+ const fixture=new Window()
+ try{
+  fixture.document.write(JSON.parse(acceptArtifactOutput(JSON.stringify({...source,items:[
+   {id:'next',title:'说明会',time:'2026-12-03',status:'已确认'},
+   {id:'later',title:'复核',time:'2026-12-21',status:'预计'}
+  ]}))).html)
+  const document=fixture.document
+  expect(document.body.hasAttribute('data-wide-date')).toBe(true)
+  expect([...document.querySelectorAll('.activity-summary .activity-event-status')].map(node=>[node.textContent,node.dataset.statusTone]))
+   .toEqual([['预计','tentative'],['已确认','upcoming']])
+  expect(document.querySelector('.activity-summary').getAttribute('aria-label')).toContain('预计')
+ }finally{await fixture.happyDOM.abort()}
+})

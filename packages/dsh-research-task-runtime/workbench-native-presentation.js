@@ -236,7 +236,7 @@ export function labelRequestedReportSeries(panel,request){
 export function normalizeSharedChart(panel,datasets,request=''){
     const view=panel?.view;
     if(!view||panel.artifact!==undefined||panel.content!==undefined||panel.library||panel.publicData||panel.profile||panel.requests)return panel;
-    if(!['chart','view'].includes(panel.type)||!['bar','horizontal','line','area','groupedBar','dumbbell','funnel'].includes(view.variant))return panel;
+    if(!['chart','view'].includes(panel.type)||!['bar','horizontal','line','area','groupedBar','dumbbell','funnel','scatter','bubble'].includes(view.variant))return panel;
     if(Object.keys(view).some(key=>!['dataset','variant','unit','note','subject','sections'].includes(key))||
        view.subject!==undefined&&typeof view.subject!=='string')return panel;
     const dataset=datasets?.find(item=>item.id===view.dataset);
@@ -248,7 +248,12 @@ export function normalizeSharedChart(panel,datasets,request=''){
     if(view.sections.length!==1&&!duplicateComparison)return panel;
     const section=first;
     if(!section||!['compare','records'].includes(section.kind)||Object.keys(section).some(key=>!['kind','title','label','fields'].includes(key)))return panel;
-    return {...panel,type:'chart',view:{...view,sections:[{...section,kind:'records'}]}};
+    const pairedBenchmark=view.variant==='groupedBar'&&/(?:基准.{0,12}偏离|偏离.{0,12}基准|benchmark.{0,26}deviation|deviation.{0,26}benchmark)/iu.test(request)&&
+        /基准|benchmark/iu.test(panel.title+' '+panel.prompt)&&!/柱状图|条形图|柱形图|grouped bar|bar chart/iu.test(request);
+    const pair=pairedBenchmark&&section.fields?.length===2?section.fields.map(key=>dataset.fields.find(field=>field.key===key)):[];
+    const variant=pair[0]?.unit&&pair[0].unit===pair[1]?.unit&&
+        dataset.records.every(row=>pair.every(field=>Number.isFinite(row[field.key])))?'dumbbell':view.variant;
+    return {...panel,type:'chart',view:{...view,variant,sections:[{...section,kind:'records'}]}};
 }
 
 export function normalizeSharedKpi(panel,datasets,request){
