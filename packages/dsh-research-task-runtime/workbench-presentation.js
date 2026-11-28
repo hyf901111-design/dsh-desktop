@@ -7,10 +7,10 @@ import {CALENDAR_PRESENTATION_CSS} from './calendar-presentation.js'
 import {WORKBENCH_TABLE_COLUMNS_CSS} from './workbench-table-columns.js'
 // Presentation only: the artifact's data, DOM and event handlers stay intact.
 export const WORKBENCH_DISCLOSURE_CSS = `
-body details>summary{list-style:none!important;cursor:pointer;position:relative;padding-inline-start:18px!important}
-body details>summary::-webkit-details-marker{display:none}
-body details>summary::before{content:'';display:block;position:absolute;inset-inline-start:0;top:calc(.5lh - 6px);width:12px;height:12px;margin:0;flex:0 0 12px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='black' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;transform:rotate(-90deg);transform-origin:center}
-body details[open]>summary::before{transform:rotate(0deg)}
+body details:not(.ew-dividend-event)>summary{list-style:none!important;cursor:pointer;position:relative;padding-inline-start:18px!important}
+body details:not(.ew-dividend-event)>summary::-webkit-details-marker{display:none}
+body details:not(.ew-dividend-event)>summary::before{content:'';display:block;position:absolute;inset-inline-start:0;top:calc(.5lh - 6px);width:12px;height:12px;margin:0;flex:0 0 12px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='black' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;transform:rotate(-90deg);transform-origin:center}
+body details[open]:not(.ew-dividend-event)>summary::before{transform:rotate(0deg)}
 /* Price-volume labels are centered in a padded flex row. Saved cards use the same markup. */
 body .price-volume>details>summary::before{top:50%;translate:0 -50%}
 `

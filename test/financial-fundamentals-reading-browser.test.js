@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { it, expect } from 'vitest'
+import { WORKBENCH_DISCLOSURE_CSS } from '../packages/dsh-research-task-runtime/workbench-presentation.js'
 import { FinancialReleaseSummary, FinancialDividendTimeline } from '../scripts/lib/financial-fundamentals-reading.mjs'
 
 it('renders the serialized reports and dividend disclosure timeline at desktop and narrow widths', async () => {
@@ -13,7 +14,7 @@ it('renders the serialized reports and dividend disclosure timeline at desktop a
   page.on('pageerror',error=>errors.push(error.message))
   await page.setContent('<main data-financial-theme="light"></main>')
   const css = await Promise.all(['financial-widget.css','financial-fundamentals-reading.css'].map(name=>readFile(new URL('../scripts/lib/'+name,import.meta.url),'utf8')))
-  await page.addStyleTag({content:css.join('\n')+'\nmain {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.ew-financial-widget {height:370px!important;border:1px solid var(--fw-border)}@media(max-width:660px){main{grid-template-columns:minmax(0,1fr)}}'})
+  await page.addStyleTag({content:css.join('\n')+WORKBENCH_DISCLOSURE_CSS+'\nmain {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.ew-financial-widget {height:370px!important;border:1px solid var(--fw-border)}@media(max-width:660px){main{grid-template-columns:minmax(0,1fr)}}'})
   const fixture = await build({stdin:{resolveDir:process.cwd(),contents:`
    import {createRoot} from 'react-dom/client'
    import * as runtime from 'react/jsx-runtime'
@@ -59,6 +60,20 @@ it('renders the serialized reports and dividend disclosure timeline at desktop a
   const proposal=timeline.locator('summary').first()
   expect(await proposal.textContent()).toContain('Reported statusApproved by the board')
   expect(await proposal.textContent()).toContain('0.0000')
+  const alignment=await proposal.evaluate(el=>{
+   const day=el.closest('.ew-dividend-day'),stamp=day.querySelector('time').getBoundingClientRect()
+   const firstLine=el.querySelector('.ew-dividend-sum').getBoundingClientRect(),dot=getComputedStyle(day,'::after')
+   return {
+    marker:getComputedStyle(el,'::before').content,padding:getComputedStyle(el).paddingInlineStart,
+    stampOffset:Math.abs(stamp.top+stamp.height/2-firstLine.top-firstLine.height/2),
+    dotOffset:Math.abs(day.getBoundingClientRect().top+parseFloat(dot.top)+parseFloat(dot.height)/2-firstLine.top-firstLine.height/2),
+    rowHeight:el.getBoundingClientRect().height
+   }
+  })
+  expect(alignment).toMatchObject({marker:'none',padding:'8px'})
+  expect(alignment.stampOffset,JSON.stringify(alignment)).toBeLessThanOrEqual(2)
+  expect(alignment.dotOffset).toBeLessThanOrEqual(2)
+  expect(alignment.rowHeight).toBeLessThan(60)
   expect(await timeline.locator('.ew-dividend-status strong[data-ui-preserve]').textContent()).toBe('来源原状态')
   await proposal.focus()
   await page.keyboard.press('Enter')
