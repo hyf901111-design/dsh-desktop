@@ -4,6 +4,12 @@ export function generalFuturesWorkbench(request) {
   return typeof request==='string' && /^(?:(?:请|帮我|给我|为我|我想|我需要|生成|搭建|创建|构建|制作|做|一个|一套|国内|中国|商品|\s)+|(?:please\s+)?(?:build|create|generate)\s+(?:an?\s+)?)?(?:期货(?:及其|及|与|和|和其)?衍生品|商品期货|期货|futures)(?:市场)?\s*(?:研究|分析|research)?\s*(?:工作台|看板|dashboard|workbench)[。.!！\s]*$/iu.test(request.trim())
 }
 
+export function taskManagementRequest(request) {
+  return typeof request==='string' && /交付|项目|任务|事项|工单|milestones?|deliverables?|project|tasks?/iu.test(request) &&
+    /负责人|经办人|执行人|指派|assignees?|owners?/iu.test(request) &&
+    /阻塞|待办|完成|状态|逾期|临期|里程碑|blocked|status|due dates?/iu.test(request)
+}
+
 export function initialWorkbenchInformationPlan(request, english = false) {
   if (typeof request !== 'string' || !request.trim()) return ''
   const text = request.normalize('NFKC')
@@ -19,6 +25,9 @@ export function initialWorkbenchInformationPlan(request, english = false) {
     return say('先从指定材料提取对象、指标和来源。按这次要求组织图表和明细，并保留原始依据。', 'I’ll extract the subjects, measures and sources from the specified material, arrange the charts and details as requested, and retain the original evidence.')
   }
   if (/禁止|不要|不需要|仅限|只需|只看|只做|只要|仅做|\b(?:only|exclude|without|do not)\b/iu.test(text)) return ''
+  if (/交付|项目|工单|project|deliverables?/iu.test(text)&&/负责人|assignees?|owners?/iu.test(text)) {
+    return say('会先汇总临期和卡住的事项，再用一份可按状态或负责人筛选的清单查看进度。已有日期的里程碑和有依据的风险单独保留。', 'I’ll put upcoming and blocked work first, then provide a single status and owner view. Dated milestones and documented risks will stay available for review.')
+  }
   if (/(?:调调|调整|改改|改动|改一下|修改|adjust|change)/iu.test(text) &&
       /比(?:较|比|两)|对比|比较|compare/iu.test(text) && /差多少|差额|划算|成本|费用|总价|人均|difference|cost/iu.test(text)) {
     return say('会把各方案的可调输入放在同一个比较工具里。改动一个数字，就能看到总额和方案间的差额怎样变化。', 'I’ll put the scenarios and their editable inputs in one comparison tool so you can see how each adjustment changes the totals and their difference.')
@@ -82,16 +91,19 @@ export const WORKBENCH_PRESENTATION_GUIDANCE = [
   '看趋势用可比时序；看排序用条形，差距用同口径成对哑铃。看分布用原始样本或已核实分箱的直方图，跨组用同口径箱线图。看关系用同一样本的双数值散点，气泡须有第三个数值，相关性热力图使用已计算的相关矩阵。',
   '看构成用同一整体的非负分项环图或有真实层级的矩形树图。增减归因用可勾稽期初与期末的瀑布图，转化用同批次阶段计数的漏斗图，有来源和去向且流量守恒才用桑基图。金融 K 线需要同标的开高低收，成交量按实际提供；风险矩阵需要来源中的概率和影响等级。',
   '有日期的事件用 timeline，有起止时间的任务排期用 gantt；待办、审批、进度和提醒各用实际状态及动作所支持的原生组件。原生形式符合需求时优先使用，完整高级结构用 artifact。业务交互确实超出原生能力才用自包含 HTML；缺字段时保留已知事实。',
-  '首屏先放用户用来判断的主证据，关系图、长横轴和宽对照可用 layout:wide。短结论放主图注释或紧凑卡，精确明细放后。行业对比的关系与横向排名各回答不同问题；显式要求核对原值时保留明细。事件追踪把日期和状态交给 timeline，能执行的跟进交给 tasks，少量事件可在时间线展开查看。组合与基准比较重点是偏离时优先用同单位哑铃图；正负贡献适合公用零轴的横条，核算或归因有明确累积过程再用瀑布图。',
+  '首屏先放用户用来判断的主证据，关系图、长横轴和宽对照可用 layout:wide。短结论放主图注释或紧凑卡，精确明细放后。方法、解释和备注集中写在数据说明或行详情，避免在表格前复制整段文字；重要缺失、口径差异和模拟身份要在主视图可见。行业对比的关系与横向排名各回答不同问题；显式要求核对原值时保留明细。事件追踪把日期和状态交给 timeline，能执行的跟进交给 tasks，少量事件可在时间线展开查看。组合与基准比较重点是偏离时优先用同单位哑铃图；正负贡献适合公用零轴的横条，核算或归因有明确累积过程再用瀑布图。',
   '用户已给出数据时直接提交成品。共享散点 fields 按 X、Y，气泡加第三个非负面积字段，字段保存源单位；分类用 sections[0].label。短事件追踪先放时间线和待办，工作台可并排显示。概述只写新增的判断或依赖，时间和任务原文各自保留在对应卡里。时间线用 artifact.items:[{id,title,time,status}] 并保留明确参考日 asOf；待办必填 asOf 与 artifact.items:[{id,title,completed:false,due}]，可勾选时填 mode:local。静态时间线无需 mode。返回某卡错误时只修正该卡并以原请求标识重提。',
 ].join('')
 
 export function workbenchPlanningContext(now = new Date(), request = '') {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const date = new Intl.DateTimeFormat('sv-SE', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  const management = taskManagementRequest(request) ? '\n【项目与事项跟进】同一批任务使用一份完整 sharedDatasets，字段保留事项、负责人、状态、截止日和已知依赖；用户未给出的值留空。首屏先显示实际阻塞与临期范围，随后在同一张宽 records 视图以 filters 提供状态或负责人筛选。里程碑按已知日期用 timeline，没有起止时间时不补造甘特区间。风险用真实阻塞及依赖说明；能用筛选列表和行详情完成时合并，不把同一条事项复制成多个卡片。只有用户要执行勾选或分配时再规划单独的可操作视图，负责人数量只有能回答负载问题时才作图。需要计数时从主集计算；派生集只填 id、label、aggregate 和可选 note，不能填 fields、records 或 asOf。' : '';
+  const crossCompany = /报告期|财报|季报|财务指标|reporting periods?|earnings/iu.test(request) && /比较|对比|横比|横向|compar/iu.test(request)
+    ? '\n【跨公司财务对照】同一报告期与计算口径的公司数据共用一个证据集。首卡让用户直接比较同单位或同口径指标，异单位分组展示；在同处保留可查的原值、期间、单位和出处。一个对照能解释的差异不再抄一遍成独立表或口径卡。可换标的的披露、公告用于后续追踪，与冻结的跨公司比较区分。缺失指标保留为空，不用别的指标替代。' : '';
   return `【宿主规划口径】当前日期 ${date}（${zone}）。相对日期以此为锚点；用户明确指定的具体/虚构日期或历史范围原样保留。仅描述实际支持的交互；未实现的跨卡自动执行、冲突校验或撤销不能声称可用。独立判断当前任务需要哪些面板，利用已有原生交互，保留用户明确指定的独立展示。
 【先设计信息入口】先用一两句向用户说明准备让他看什么、比较什么、如何追踪变化。由用户要做的判断反推出各卡的研究问题、对象、取数来源、更新节奏和首屏交互，再开始查资料。持续监测用覆盖该对象的原生可刷新面板或成功请求的可重放绑定；指定历史区间保留快照，知识框架作为参考。行情、资讯、公告按各自发布节奏，刷新时点和数据时点分开。
 【取数与交付】确认指定来源、范围和联网限制后，直接挂载已有原生入口；同批历史记录用已有授权工具取得。只使用已暴露的真实工具名和已发现的参数 schema；统计在可用工具或脚本中计算，模型接收完整汇总字段和来源定位，原始明细保留可读取的文件引用，不逐卡重复注入。再按实际内容决定呈现。多卡复用同一份数据，保留来源、日期、单位和真实缺失，不为迁就模板改动问题或补造数据。正文、明细或可视化可提交 panel.content；多卡共享 sharedDatasets/view，完整组件可用 artifact；原生能力不足时保留自定义 HTML。实际取得内容前不把占位、规划受理或来源目录当作完成。
-${WORKBENCH_PRESENTATION_GUIDANCE}
+${WORKBENCH_PRESENTATION_GUIDANCE}${management}${crossCompany}
 【阅读与布局】每卡回答一个问题。合并同一对象、指标和期间的重复卡，保留明确要求的独立卡及对照。核账用原序，追问先看例外，交接先给可核验结论。同一基金同日持仓的净值权重是公允价值除以基金净值；只问权重排名时金额留在明细。同主题内容可在卡内切换，详情保留完整材料。布局取决于内容密度与交互；给图例、坐标、换行和来源留足空间，长明细独立滚动，筛选器和页签可键盘操作。跟随用户语言，仅回报新增结果、重要缺失或必要操作。${fundDecisionGuidance(request)}`;
 }

@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildResearchTaskPrompt } from '../packages/dsh-research-task-runtime/index.js'
 import { registerWorkbenchExecutionPolicy } from '../packages/dsh-research-task-runtime/workbench-execution-policy.js'
-import { validateWorkbench, workbenchPanelPrompt } from '../packages/dsh-research-task-runtime/workbench-plan.js'
+import { validateWorkbench, workbenchPanelPrompt, workbenchScopeDeficits } from '../packages/dsh-research-task-runtime/workbench-plan.js'
 import { registerWorkbench } from '../packages/dsh-research-task-runtime/workbench.js'
-import { eventTrackingWorkbenchPanels } from '../packages/dsh-research-task-runtime/workbench-layout.js'
+import { eventTrackingWorkbenchPanels, taskManagementWorkbenchPanels } from '../packages/dsh-research-task-runtime/workbench-layout.js'
 
 it('gives the active planner evidence requirements for different visual questions', () => {
   let context
@@ -75,6 +75,26 @@ function sharedChart({ title = '处理量', prompt, axis = '日期', keys = ['am
       sections: [{ kind: 'records', label: 'category', fields: keys }] } }
   return validateWorkbench({ requestId: 'shared-chart', title: '运营交付', originalRequest, sharedDatasets, panels: [panel] })
 }
+
+it('counts chart measures separately from the companies on the category axis', () => {
+ const artifact={version:1,type:'chart',variant:'groupedBar',title:'关键财务指标',labels:['甲公司','乙公司','丙公司'],
+  series:['营收同比','毛利率','净利同比','现金流同比'].map(name=>({name,values:[1,0,-1]}))}
+ const deficits=(prompt,series=artifact.series)=>workbenchScopeDeficits({originalRequest:'',panels:[{title:artifact.title,type:'chart',prompt,artifact:{...artifact,series}}]})
+ expect(deficits('四项核心指标横比')).toEqual([])
+ expect(deficits('四项核心指标横比',artifact.series.slice(0,3))).toContainEqual(expect.objectContaining({expected:4,actual:3}))
+ expect(deficits('四家公司横比')).toContainEqual(expect.objectContaining({expected:4,actual:3}))
+})
+
+it('places the actionable filtered register directly after the due and blocked summary', () => {
+ const risk={type:'table',title:'风险'}
+ const summary={type:'kpi',title:'临期与阻塞'}
+ const records={type:'view',title:'交付事项',view:{filters:['lead'],dataset:'backlog',sections:[{kind:'records'}]}}
+ const request='项目交付管理，首屏看临期和阻塞，按负责人筛选，再看里程碑和风险。'
+ const input={originalRequest:request,panels:[risk,summary,records],sharedDatasets:[{id:'backlog',fields:[{key:'lead',label:'负责人'}]}]}
+ expect(taskManagementWorkbenchPanels(input)).toEqual([summary,{...records,layout:'wide'},risk])
+ expect(taskManagementWorkbenchPanels({...input,originalRequest:request+'从上到下依次显示风险、汇总和事项。'})).toBe(input.panels)
+ expect(taskManagementWorkbenchPanels({...input,tabs:[{name:'周会',panelIndexes:[0,1,2]}]})).toBe(input.panels)
+})
 
 it('chooses chronology only for comparable dated observations and preserves explicit or saved variants', () => {
   const records = [

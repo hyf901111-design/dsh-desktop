@@ -21,3 +21,28 @@ export function financialIndexCatalog(){
   ['其他','INDEX','^GSPTSE','加拿大TSX综合指数','Canada S&P/TSX Composite'],['其他','INDEX','^BVSP','巴西圣保罗指数','Brazil BOVESPA']
  ].map(([group,market,code,name,keywords])=>({group,symbol:{market,code,name},keywords}))
 }
+
+const quoteAliases={'HSTECH.HK':['HSTECH','恒生科技','Hang Seng TECH'],'^HSI':['HSI'],'^HSCE':['HSCEI'],'^GSPC':['SPX','S&P 500'],'^IXIC':['NASDAQ Composite'],'^NDX':['NDX100','NASDAQ 100']}
+
+export function namedFinancialIndices(text){
+ const input=String(text).normalize('NFKC');
+ return financialIndexCatalog().flatMap(({symbol})=>{
+  const positions=[symbol.name,...(quoteAliases[symbol.code]??[])].map(name=>{
+   const escaped=name.replace(/[.*+?^${}()|[\]\\]/gu,'\\$&')
+   const token=/^[a-z\d]/iu.test(name)?`(?<![a-z\\d])${escaped}(?![a-z\\d]|\\s*(?:ETF|基金|期货|期权))`:escaped+'(?![0-9]|(?:指数)?\\s*(?:ETF|基金|联接|期货|期权))'
+   return input.search(new RegExp(token,'iu'))
+  }).filter(index=>index>=0)
+  return positions.length?[{symbol,index:Math.min(...positions)}]:[]
+ }).sort((a,b)=>a.index-b.index).map(entry=>entry.symbol)
+}
+
+export function canonicalFinancialIndex(symbol){
+ if(typeof symbol?.code!=='string')return undefined
+ const code=symbol.code.toUpperCase()
+ const exact=financialIndexCatalog().find(row=>row.symbol.code===code&&row.symbol.market===symbol.market)?.symbol
+ if(exact)return exact
+ if(!['HK','US','INDEX'].includes(symbol.market))return undefined
+ return namedFinancialIndices(symbol.name).find(index=>index.market==='INDEX'&&
+  (symbol.market==='INDEX'||(symbol.market==='HK')===['^HSI','^HSCE','HSTECH.HK'].includes(index.code))&&
+  (index.code===code||index.code.replace(/^\^/u,'')===code||(quoteAliases[index.code]??[]).some(alias=>alias.toUpperCase()===code)))
+}

@@ -249,7 +249,6 @@ export function createPublicFinancialWidgetData(options:{identity:()=>string|nul
     for(let i=0;i<global.length;i+=4)await Promise.all(global.slice(i,i+4).map(async(s:SymbolRef)=>{try{
      const url=new URL('https://query1.finance.yahoo.com/v8/finance/chart/'+encodeURIComponent(s.code));url.searchParams.set('interval','1d');url.searchParams.set('range','3mo')
      const quote=parsePublicIndexChart(s,await json(url))
-     if(quote.series.length<2&&s.code==='HSTECH.HK')try{quote.series=(await history({code:'HSTECH',market:'HK',name:s.name},'1d','none')).bars.slice(-60).map((b:Row)=>b.close);quote.seriesSource='腾讯财经'}catch{check()}
      values.set(symbolId(s),quote)
     }catch(error){check();missing.set(symbolId(s),{...s,error:(error as Error).message})}}))
     // Only absent/invalid mainland quotes use the backup. Never overwrite a
@@ -308,6 +307,15 @@ export function createPublicFinancialWidgetData(options:{identity:()=>string|nul
      return matched&&title&&seconds!==null&&seconds>=946656000&&seconds<4102416000&&url?[{id:String(r.docid??url),title:title.slice(0,1000),source:plain(r.media_name)||'新浪财经',time:new Date(seconds*1000).toISOString(),url,summary:plain(r.summary).slice(0,1000)}]:[]
     })}
    }
+   const hangSengTech=q.asset==='index'&&result.quotes?.find((quote:Row)=>quote.market==='INDEX'&&quote.code==='HSTECH.HK'&&!(quote.series?.length>1))
+   if(hangSengTech)try{
+    const trend=await history({code:'HSTECH',market:'HK',name:hangSengTech.name},'1d','none')
+    const series=trend.bars.slice(-60).map((bar:Row)=>bar.close)
+    if(series.length>1){
+     hangSengTech.series=series;hangSengTech.seriesSource=trend.source;delete hangSengTech.seriesError
+     result.errors=result.errors?.filter((error:Row)=>error.code!=='HSTECH.HK'||!String(error.error).startsWith('走势更新失败'))
+    }
+   }catch{check()}
    if(result.news){const seen=new Set<string>();result.news=result.news.sort((a:Row,b:Row)=>(Date.parse(b.time)||0)-(Date.parse(a.time)||0)).filter((n:Row)=>{if(seen.has(n.id))return false;seen.add(n.id);return true}).slice(0,20)}
    check()
    // The guide hands the same index card back to the normal canvas after the

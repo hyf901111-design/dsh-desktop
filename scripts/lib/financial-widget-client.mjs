@@ -322,11 +322,11 @@ export function financialQuoteInfo(quotes,now=new Date(),fallbackSource=''){
   if(q.market==='CRYPTO')state=time&&now.getTime()-stamp>=-60000&&now.getTime()-stamp<=180000?'更新中':'时效待确认'
   if(q.market==='INDEX')state=q.marketState==='closed'?'休市':q.marketState==='open'&&time&&now.getTime()-stamp>=-60000&&now.getTime()-stamp<=180000?'更新中':'时效待确认'
   const day=time?time.month+'/'+time.day:q.asOf?.slice(5).replace('-','/')||'',clock=time?time.hour+':'+time.minute:'',full=time?`${time.year}-${time.month}-${time.day} ${clock}:${time.second}`:(q.asOf||'日期未提供')+' · 时刻未提供'
-  return {zone,state,day,clock,stamp,source:q.source||fallbackSource,title:`${q.name||q.code} ${q.code||''} · ${q.source||fallbackSource} · 行情 ${full} (${zone}) · ${state}${q.seriesSource?' · 走势来源：'+q.seriesSource:''}`}
+  return {key:q.market+':'+q.code,zone,state,day,clock,stamp,source:q.source||fallbackSource,title:`${q.name||q.code} ${q.code||''} · ${q.source||fallbackSource} · 行情 ${full} (${zone}) · ${state}${q.seriesSource?' · 走势来源：'+q.seriesSource:''}`}
  })
  const sources=[...new Set(rows.map(r=>r.source).filter(Boolean))].join(' / ')||fallbackSource,states=[...new Set(rows.map(r=>r.state))],zones=new Set(rows.map(r=>r.zone)),oldest=rows.filter(r=>Number.isFinite(r.stamp)).sort((a,b)=>a.stamp-b.stamp)[0]||rows[0],state=states.length===1?states[0]:states.length?'分市场':''
  const time=zones.size>1?'各市场时刻':oldest?.clock?oldest.day+' '+oldest.clock:oldest?.day?oldest.day+' · 时刻未确认':'时刻未确认'
- return {state,text:sources?`${sources} · 行情 ${time}`:'未取得数据',title:rows.map(r=>r.title).join('\n')}
+ return {state,text:sources?`${sources} · 行情 ${time}`:'未取得数据',title:rows.map(r=>r.title).join('\n'),rows}
 }
 export function FinancialNewsItem({news,pulse}){
  const {jsx,jsxs}=react_jsx_runtime,[expanded,setExpanded]=react.useState(false),time=financialNewsTime(news.time),summary=String(news.summary||'').trim()
@@ -461,7 +461,21 @@ export function FinancialWidget({node,sessionId,visible,onSpecChange}){
   const emptyMessage=!spec.symbols.length?workbenchText('尚未选择市场指数，请在标题栏配置指数')
    :busy||shown&&!status?workbenchText('正在载入指数行情…')
    :status?workbenchText(financialMessage(status)):workbenchText('指数行情将在组件可见时加载')
-  content=jsxs(react.Fragment,{children:[!spec.symbols.length||!data?.quotes?.length?jsx(FinancialEmptyState,{message:emptyMessage,busy,onRetry:failed&&canRefresh&&spec.symbols.length?()=>refresh.current?.():null}):jsx('div',{className:'ew-indices-grid',children:spec.symbols.map(s=>{const p=quotes.get(s.market+':'+s.code);return jsxs('div',{children:[jsx('span',{children:s.name}),jsx('strong',{children:format(p?.price)}),jsx('small',{'data-direction':p?.changePercent>0?'up':p?.changePercent<0?'down':undefined,children:percent(p?.changePercent)}),p?.series?.length>1?jsx(FinancialSparkline,{values:p.series,change:p.changePercent}):jsx('small',{children:'暂无走势'}),jsx(FinancialDataPulse,{marker:pulse?.quotes[s.market+':'+s.code]})]},s.market+':'+s.code)})}),notice,footer]})
+  const quoteTimes=new Map(info.rows.map(row=>[row.key,row]))
+  const tiles=spec.symbols.map(symbol=>{
+   const key=symbol.market+':'+symbol.code,quote=quotes.get(key),time=quoteTimes.get(key)
+   const date=[time?.day,time?.clock].filter(Boolean).join(' ')
+   const state=workbenchText(time?.state??'暂无报价')
+   return jsxs('div',{children:[
+    jsx('span',{children:symbol.name}),jsx('strong',{children:format(quote?.price)}),
+    jsx('small',{'data-direction':quote?.changePercent>0?'up':quote?.changePercent<0?'down':undefined,children:percent(quote?.changePercent)}),
+    jsxs('small',{className:'ew-index-quote-meta',title:time?.title,children:[date&&jsx('span',{children:date}),jsx('span',{children:state})]}),
+    quote?.series?.length>1?jsx(FinancialSparkline,{values:quote.series,change:quote.changePercent}):jsx('small',{children:workbenchText('暂无走势')}),
+    jsx(FinancialDataPulse,{marker:pulse?.quotes[key]})]},key)
+  })
+  content=jsxs(react.Fragment,{children:[!spec.symbols.length||!data?.quotes?.length
+   ?jsx(FinancialEmptyState,{message:emptyMessage,busy,onRetry:failed&&canRefresh&&spec.symbols.length?()=>refresh.current?.():null})
+   :jsx('div',{className:'ew-indices-grid',style:{'--index-columns':Math.min(6,tiles.length)},children:tiles}),notice,footer]})
  }
  else if(announcement)content=jsxs(react.Fragment,{children:[jsx('div',{className:'ew-news-list ew-announcement-list',children:entries.length?entries.map(n=>jsx(FinancialAnnouncementItem,{announcement:n,pulse:pulse?.news[n.id]},n.id)):jsx(FinancialEmptyState,{message:busy?'正在获取公告…':status?financialMessage(status):'暂无相关公告',busy,onRetry:failed&&canRefresh?()=>refresh.current?.():null})}),notice,footer]})
  else content=jsxs(react.Fragment,{children:[jsx('div',{className:'ew-news-list',children:data?.news?.length?data.news.map(n=>jsx(FinancialNewsItem,{news:n,pulse:pulse?.news[n.id]},n.id)):jsx(FinancialEmptyState,{message:busy?'正在获取新闻…':status?financialMessage(status):'暂无相关新闻',busy,onRetry:failed&&canRefresh?()=>refresh.current?.():null})}),notice,footer]})

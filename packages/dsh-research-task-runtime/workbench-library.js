@@ -1,7 +1,7 @@
 import {componentLibraryBuiltins} from './component-library-catalog.js'
 import {isDeepStrictEqual} from 'node:util'
 import {financialFundamentalWidgets,financialWidgetDefaults,financialWidgetSpec,financialCanLink,synchronizeFinancialLinks} from './financial-widget-contract.js'
-import {financialIndexCatalog} from './financial-index-catalog.js'
+import {canonicalFinancialIndex,namedFinancialIndices} from './financial-index-catalog.js'
 import {retrospectiveNewsRecords} from './news-source-scope.js'
 import {generalFuturesWorkbench} from './workbench-planning-context.js'
 import {sourcedFuturesDirectoryPanel} from './futures-directory.js'
@@ -50,6 +50,16 @@ export const WORKBENCH_LIBRARY_GUIDANCE=[
  '联动用根级 links:[{sourcePanel:0,targetPanel:1}]，panels 从零计数。允许自选→行情/新闻/公告/财务摘要/业绩趋势/盈利与现金流/分红记录/研报/财报、行情→新闻/公告，每个目标至多一个来源。按实体或主题分页用根级 tabs。',
  '工作台可同时包含库组件和独立数据卡。自定义量价图、组合对比、估值、经营、风险、指定历史区间及库组件无法覆盖的来源、周期或筛选沿用用户要求和实际数据。原生配置挂载后由客户端取数，报价来源、时点和刷新状态以实际返回为准。'
 ].join('\n')
+
+export function nativeMarketMonitoringGuidance(request){
+ if(typeof request!=='string'||!/监控|看盘|盯盘|实时|自动刷新|\b(?:live|monitor)\b/iu.test(request)||
+    !/自选|watchlist/iu.test(request)||!/联动|跟随|\b(?:link|follow)/iu.test(request)||
+    /回测|历史区间|仅用|只用|只允许|离线|不联网|数据源.{0,6}(?:指定|限定)|使用.{0,8}(?:Tushare|通联|火山)|\b(?:backtest|offline)\b/iu.test(request))return ''
+ const indices=namedFinancialIndices(request)
+ if(indices.length<2)return ''
+ const feeds=[[/新闻|资讯|\bnews\b/iu,'builtin-news'],[/公告|\bannouncements?\b/iu,'builtin-announcements']].flatMap(([match,id])=>match.test(request)?[id]:[])
+ return '【日常看盘优先交付】这些指数的标识已由内置目录确认：'+JSON.stringify(indices)+'。首行用一张 layout:"wide" 的 builtin-indices，直接配置以上 symbols；卡内显示各市场的报价时点、状态和走势。自选池用一张 builtin-watchlist，个股行情用 builtin-quote'+(feeds.length?'，按原需求增加 '+feeds.join('、'):'')+'，用根级 links 将自选连接到各下游，沿用用户选定的初始标的。按配置调用 research_workbench_create 即可挂载这些可用卡，报价在客户端加载和刷新。只在自选股身份有歧义时核对代码；不要拿指数调用个股报价接口或等待所有报价才挂载。只为用户另外要求且原生卡不覆盖的数据或交互补查。'
+}
 
 function requestedNewsSource(request){
  const names={doubao:/豆包|\bdoubao\b/iu,eastmoney:/东方财富|\beastmoney\b/iu,sina:/新浪|\bsina\b/iu}
@@ -110,13 +120,15 @@ export function resolveWorkbenchLibraryPanel(panel, originalRequest='', currentD
  const quotesOnly=requested==='quote'||requested==='watchlist'&&
   /(?:盘中|实时).{0,8}报价|指数行情/u.test(content)&&
   !/自选|增删|联动/u.test(originalRequest);
- const indexCatalog=quotesOnly&&Array.isArray(options.symbols)&&options.symbols.length>1?financialIndexCatalog():[]
+ const indexSymbols=Array.isArray(options.symbols)?options.symbols.map(canonicalFinancialIndex):[]
  const missingFinancialFields=requested==='quote'&&/市盈率|市净率|\bPE\b|\bPB\b|研发费用率|毛利率|净利率|营业收入|财务报表/iu.test(content)
- const aggregateQuote=indexCatalog.length&&!missingFinancialFields&&/指数/u.test(content)&&
-  options.symbols.every(symbol=>indexCatalog.some(({symbol:index})=>index.code===symbol?.code&&index.market===symbol.market))&&
-  !/K\s*线|蜡烛图|分时图|日线|周线|月线|复权|均线|\b(?:MA|MACD|VOL)\b/iu.test(content)&&
+ const aggregateQuote=quotesOnly&&indexSymbols.length&&indexSymbols.every(Boolean)&&!missingFinancialFields&&
+  (options.dataSource===undefined||['default','backup'].includes(options.dataSource))&&
+  !/K\s*线|(?:日|周|月|年|分钟)\s*K|蜡烛图|分时图|日线|周线|月线|复权|均线|\b(?:MA|MACD|VOL)\b/iu.test(content)&&
   (options.adjustment===undefined||options.adjustment==='none')&&!options.indicators?.length&&options.visibleBars===undefined&&options.selectedSymbol===undefined
  const widget=aggregateQuote?'indices':requested
+ if(aggregateQuote)options={...options,symbols:indexSymbols}
+ else if(widget==='indices'&&indexSymbols.length)options={...options,symbols:options.symbols.map((symbol,i)=>indexSymbols[i]??symbol)}
  const seconds=/\b(\d+)\s*秒(?:钟)?(?:自动)?刷新/u.exec(originalRequest)?.[1];
  if(widget==='indices'&&seconds&&Number(seconds)%60===0&&Number(seconds)>=60&&Number(seconds)<=86400&&
     /自动刷新/u.test(content)&&!/(?:不要|禁止|不使用)自动刷新/u.test(originalRequest)){
@@ -140,7 +152,7 @@ export function resolveWorkbenchLibraryPanel(panel, originalRequest='', currentD
  }
  const safeKeys=['title','symbols','query','period','adjustment','indicators','market','selectedSymbol','visibleBars','dataSource','refreshMinutes','refreshEnabled','directory']
  const knownIndices=widget==='indices'&&(options.symbols===undefined||Array.isArray(options.symbols)&&!options.symbols.length)
-  ? defaults.symbols.filter(symbol=>content.includes(symbol.name)) : []
+  ? namedFinancialIndices(content) : []
  const preferTopicSearch=widget==='news'&&options.dataSource===undefined&&typeof options.query==='string'&&options.query.trim()&&
   /加密货币|数字资产|\bcrypto\b/iu.test(originalRequest)&&/实时|持续更新|\b(?:live|real.time)\b/iu.test(originalRequest)&&
   !/新浪|东方财富|通联|腾讯|豆包|彭博|路透|\b(?:sina|eastmoney|datayes|doubao|reuters|bloomberg|gdelt)\b|(?:仅|只).{0,8}(?:来源|使用|使用网页)|(?:数据源|来源).{0,8}(?:指定|限定)|禁止联网|不要联网|不联网/iu.test(originalRequest)
@@ -153,7 +165,8 @@ export function resolveWorkbenchLibraryPanel(panel, originalRequest='', currentD
   const searchScope=scope.query||scope.symbols?.length?`\n沿用原检索主题与标的：${JSON.stringify(scope)}。`:''
   return {...rest,type:'market',prompt:`market.table；variant: table；${panel.prompt}${searchScope}`}
  }
- if(spec&&!missingFinancialFields)return {...rest,type:'financial-widget',artifact:spec}
+ const unsupportedIndexQuote=widget==='quote'&&indexSymbols.some(index=>index?.market==='INDEX')
+ if(spec&&!missingFinancialFields&&!unsupportedIndexQuote)return {...rest,type:'financial-widget',artifact:spec}
  // Keep all authored requirements when the library cannot represent them.
  // A wrong market/unsupported indicator is not permission to substitute a ticker.
  const candle=/K\s*线|蜡烛图|candlestick/iu.test(content)

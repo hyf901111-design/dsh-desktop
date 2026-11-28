@@ -119,6 +119,16 @@ it('uses the built-in index list for multi-index quotes and preserves refresh co
  expect(kline.type).toBe('chart');
  expect(kline.artifact).toBeUndefined();
 });
+it('routes a single recognized index quote to the native overview and preserves unrelated securities and chart requests',()=>{
+ const index={code:'HSTECH',market:'HK',name:'恒生科技'}
+ const panel={...native('quote',{symbols:[index]}),title:'恒生科技行情',prompt:'展示实时涨跌、报价时点与交易状态。'}
+ expect(resolveWorkbenchLibraryPanel(panel).artifact).toMatchObject({widget:'indices',symbols:[{code:'HSTECH.HK',market:'INDEX',name:'恒生科技指数'}]})
+ expect(resolveWorkbenchLibraryPanel({...panel,prompt:'展示恒生科技日K线。'})).toMatchObject({type:'chart',prompt:expect.stringContaining('日K线')})
+ const etf={code:'513130',market:'SH',name:'恒生科技ETF'}
+ expect(resolveWorkbenchLibraryPanel({...panel,library:{...panel.library,options:{symbols:[etf]}}}).artifact).toMatchObject({widget:'quote',symbols:[etf]})
+ const overview=resolveWorkbenchLibraryPanel({...native('indices'),title:'沪深300、创业板指、恒生科技与标普500涨跌',prompt:''}).artifact
+ expect(overview.symbols.map(s=>s.code)).toEqual(['000300','399006','HSTECH.HK','^GSPC'])
+})
 it('links actual IDs in dependency order and follows stock selection across dependent feeds',()=>{
  const plan=validateWorkbench(mixed)
  const panels=bindWorkbenchLibraryLinks(plan.panels.map((p,i)=>({...p,nodeId:'actual-'+i})),plan.links)

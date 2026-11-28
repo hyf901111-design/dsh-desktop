@@ -1,4 +1,12 @@
 {
+  "暂无报价": "No quote yet",
+  "暂无走势": "No trend available",
+  "休市": "Closed",
+  "盘前": "Pre-market",
+  "午间休市": "Midday break",
+  "更新中": "Updating",
+  "时效待确认": "Timeliness unconfirmed",
+  "收盘日线": "Daily close",
   "尚未选择市场指数，请在标题栏配置指数": "Select market indices in the card header",
   "正在载入指数行情…": "Loading index quotes…",
   "指数行情将在组件可见时加载": "Index quotes will load when the card is visible",

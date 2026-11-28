@@ -1,6 +1,6 @@
 import {admittedResearchTurn, completedResearchWebpages} from './workbench-webpage-delivery.js'
 import {workbenchRequestedStyle} from './workbench-request-style.js';
-import {eventTrackingWorkbenchPanels} from './workbench-layout.js';
+import {eventTrackingWorkbenchPanels,taskManagementWorkbenchPanels} from './workbench-layout.js';
 import {WORKBENCH_COMPANY_LIBRARY_GUIDANCE,WORKBENCH_LIBRARY_GUIDANCE,WORKBENCH_LIBRARY_IDS,bindWorkbenchLibraryLinks,consolidateDailyNewsFeeds,includeFuturesInformationSources} from './workbench-library.js';
 import {workbenchExplicitScope,usesHumanSourceScope} from './workbench-explicit-scope.js';
 import {workbenchSourcePolicy,workbenchObservedSourcesForPolicy} from './workbench-source-policy.js';
@@ -565,8 +565,9 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                 return { ...refreshReceipt(), planId: old.id, tabs: old.tabs?.map(t=>t.name)??[], panels: old.panels.map(p => p.title), templateIds: templateIds(old.panels), status: old.ready ? incompleteWorkbench(old) ? 'incomplete' : (old.sharedComparisonPrepared || preparedWorkbench(old)) && old.panels.every(p=>p.taskId&&!p.error) ? 'prepared' : 'accepted' : 'preparing', ...workbenchReceiptDetail(old) };
             }
             const id = randomUUID();
+            const orderedPanels = taskManagementWorkbenchPanels({...input,panels:eventTrackingWorkbenchPanels(input)});
             const plan = { ...input, input:recoveredDraftHash?input:submitted, id, parentSessionId, ...(originalHumanRequest?.messageId ? {sourceMessageId:originalHumanRequest.messageId} : {}), createdAt: Date.now(), ready: false,...(scopeDeficits.length?{scopeDeficits}:{}),...(recoveredDraftHash ? {recoveredDraftHash} : {}),...(sourceCaptureWarnings.size ? {sourceCaptureWarning:[...sourceCaptureWarnings].join('\n')} : {}),
-                panels: bindWorkbenchLibraryLinks(layoutWorkbench(eventTrackingWorkbenchPanels(input),undefined,input.tabs).map((p, i) => ({ ...p, nodeId: `${id}-${i}` })),input.links) };
+                panels: bindWorkbenchLibraryLinks(layoutWorkbench(orderedPanels,undefined,input.tabs).map((p, i) => ({ ...p, nodeId: `${id}-${i}` })),input.links) };
             if (plans.length >= 200)
                 plans = plans.filter(p => !p.applied || p.createdAt > Date.now() - 30 * 86400000);
             if (plans.length >= 1000)
@@ -650,7 +651,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
             generationMode: { type: 'string', enum: ['parallel','deferred'], description: '用户允许模拟时，多卡同一对象优先sharedDatasets+type:view直接准备；模板能力之外且未提供完整数据才用deferred：首轮只提交面板规划和sharedContext，受理后由受限子卡生成完整记录；普通延后卡不混用artifact/preset，已解析的view直接准备。parallel保留旧本地固定样例行为。真实来源省略。' },
             sharedContext: { type: 'string', description: '仅deferred或完整sharedDatasets。最多3000字符，跨卡共用的事实、总额及紧凑分配、日期、容量、单位和口径；不填逐行明细或完整图表序列。原始用户需求由宿主自动保留，用户明确约束优先。' },
             preset: { type: 'string', enum: [...LIVE_WORKBENCH_PRESETS, ...SIMULATED_WORKBENCH_PRESETS], description: 'cn-hot-etf-live为国内代表性基金ETF真实行情8卡，dataMode:source、panels:[]，无需先query或抄写数据，由宿主取数并自动刷新。其余为模拟预设，须dataMode:simulated。预设不能混用自定义面板。' },
-            links:{type:'array',description:'组件节点联动。panels零基序号；自选→行情/新闻/公告/财务摘要/业绩趋势/盈利与现金流/分红记录，行情→新闻/公告，每目标至多一个来源。',items:{type:'object',additionalProperties:false,properties:{sourcePanel:{type:'integer',required:true},targetPanel:{type:'integer',required:true}}}},
+            links:{type:'array',description:'组件节点联动。panels零基序号；自选→行情/新闻/公告/财务摘要/业绩趋势/盈利与现金流/分红记录/研报/财报，行情→新闻/公告，每目标至多一个来源。',items:{type:'object',additionalProperties:false,properties:{sourcePanel:{type:'integer',required:true},targetPanel:{type:'integer',required:true}}}},
             tabs: {type:'array',description:'原生看板页签。要求分页面/按页签切换时必填；每卡恰好归属一页，不在 prompt 中假装有页签。',items:{type:'object',additionalProperties:false,properties:{name:{type:'string',required:true},panelIndexes:{type:'array',required:true,description:'本页 panels 的零起始下标，如 [0,1,2]。',items:{type:'integer'}}}}},
             panels: { type: 'array', required: true, description: '必填。自定义工作台提交1–30个含title/prompt/type的完整面板，size可省略由宿主按内容排版；已取得内容直接提交content，已有规范组件可提交artifact；完整共同记录用sharedDatasets+view。仅内置preset使用空数组[]。', items: { type: 'object', additionalProperties: false, properties: {
                         title: { type: 'string', description: '卡片标题；已有 content.title 或 artifact.title 时可复用，其他面板必填。' }, prompt: { type: 'string', description: '待取数或生成的卡必须描述研究问题、范围、来源和所需操作。已有完整 content、artifact 或共同数据 view 可省略，沿用标题；子任务可用 workbench_source_read 复用已授权的资料。' },

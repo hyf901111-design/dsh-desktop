@@ -177,7 +177,12 @@ export function workbenchScopeDeficits(plan) {
             const kpiItems=scope.unit==='项'&&!scope.entity&&data?.type==='kpi'&&
                 [...panel.prompt.matchAll(/(?:指标(?:卡)?|kpi(?:\s*卡)?)\s*(?:共|含|展示|显示|列出)?\s*(\d+|[一二两三四五六七八九十]+)\s*项/giu)]
                     .some(match=>scopeNumber(match[1])===scope.expected)?data.items.filter(item=>item.value!==null).length:undefined;
-            const actual=comparisonNamesForScope(data,scope.unit,scope.entity)?.length??kpiItems??(aggregateSourceScope(scope)?aggregateCount:
+            // Category labels count companies or periods. Each populated
+            // series represents one metric when the request counts metrics.
+            const metricCount=scope.unit==='项'&&/^(?:(?:核心|关键|主要|财务|经营|业务|业绩|风险))*指标/u.test(scope.entity)&&
+                data?.type==='chart'&&Array.isArray(data.series)
+                ? new Set(data.series.filter(series=>typeof series?.name==='string'&&series.name.trim()&&Array.isArray(series.values)&&series.values.some(Number.isFinite)).map(series=>series.name.trim())).size : undefined;
+            const actual=comparisonNamesForScope(data,scope.unit,scope.entity)?.length??kpiItems??metricCount??(aggregateSourceScope(scope)?aggregateCount:
                 outlineCount??wordCoverage?.(scope)??prototypeReportCount(panel,scope,plan.sharedDatasets)??workbenchReadingScopeCount(data,scope.entity)??
                 countWorkbenchRecords(panel,{visible:scope.visible,dated:isDatedRecordScope(scope.unit,scope.entity),datesOnly:isCalendarDateScope(scope.unit,scope.entity)}));
             if(actual!==null&&actual>=scope.expected)continue;

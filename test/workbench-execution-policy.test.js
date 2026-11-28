@@ -233,6 +233,17 @@ describe('workbench planning continuation', () => {
     }finally{run.dispose()}
   })
 
+  it('offers the confirmed index configuration before raw quote lookup for live monitoring',async()=>{
+    const request='搭建日常行情监控看板，先看沪深300、恒生科技和标普500，自选股联动个股行情、新闻与公告，自动刷新。'
+    const run=await planningRun(request)
+    try{
+      expect(run.wire.system).toMatch(/日常看盘优先交付.*HSTECH\.HK.*\^GSPC/u)
+      expect(run.wire.system).toMatch(/builtin-indices.*builtin-watchlist.*builtin-quote.*builtin-news.*builtin-announcements.*links/u)
+    }finally{run.dispose()}
+    const historical=await planningRun(request+'另按指定历史区间进行回测。')
+    try{expect(historical.wire.system).not.toContain('日常看盘优先交付')}finally{historical.dispose()}
+  })
+
   it.each([
     '我想给同事做一份组织架构速查看板，按附件保留出处和待核标记。',
     '给投研组做一组美股财报观察看板。',
