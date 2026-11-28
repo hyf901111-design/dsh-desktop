@@ -18,6 +18,14 @@ const modes = {
   browser: '浏览器。用户问当前页面时先用随消息附带的网页正文。需要补读、刷新或定位控件时，用 browser_use 的 observe 读取当前标签；明确要求打开网址时用 open，后续操作沿用实际观察回执。',
   trajectory: '轨迹。可以讨论工作过程及其他话题。仅依据可见会话记录或用户提供的证据说明执行状态。',
 }
+// A welcome page supplies UI context while the user is still in a chat turn.
+const welcomePages = {
+  'research-welcome': '研究看板欢迎页。研究看板把行情、资讯、公告、财务和自定义研究组件放在一个画布上，支持联动。点击「新建研究看板」开始搭建，再添加组件或描述研究任务。「最近项目」可打开已有研究看板。',
+  'notes-welcome': '笔记欢迎页。笔记用于撰写、整理和 AI 辅助修改内容。点击「新建笔记」开始撰写，「最近项目」可打开已有笔记。',
+  'spreadsheet-welcome': '表格欢迎页。表格用于整理数据、计算、分析和制图。点击「新建表格」开始，「最近项目」可打开已有工作簿。',
+  'presentation-welcome': '演示欢迎页。演示用于制作和编辑幻灯片。点击「新建演示」开始，「最近项目」可打开已有演示文稿。',
+}
+const welcomeHelpQuestion = /^(?:(?:请问|请介绍一下|介绍一下|请解释一下)\s*)?(?:这(?:个|项|是什么|里|一页)(?:的)?(?:功能|页面|界面|是)?(?:是)?(?:干(?:嘛|吗|什么)(?:的)?|做什么(?:的)?|用来做什么|有什么用|有什么功能|怎么用|是什么)?|有什么用|怎么用|这是干嘛的|what (?:is|does) this(?: (?:feature|page))?(?: for| do)?|what can i do here)[。！？?!\s]*$/iu
 const projections = new WeakMap()
 let catalog
 
@@ -71,16 +79,20 @@ export function clientModeTurn(session) {
   if ((['spreadsheet','presentation'].includes(message?.source?.clientMode) || appFactoryTurnId(message)) && message?.id && message.id === previous?.id && message.source?.clientMode === previous?.source?.clientMode &&
       JSON.stringify(message.content) === JSON.stringify(previous.content)) return state.profile
   state.profile = undefined
-  if (!Object.hasOwn(modes, message?.source?.clientMode)) return
+  const stamp = message?.source?.clientMode
+  const welcome = Object.hasOwn(welcomePages, stamp) ? stamp : undefined
+  const mode = welcome ? 'conversation' : stamp
+  if (!Object.hasOwn(modes, mode)) return
   const blocks = (message.content ?? []).filter(block => block.type === 'text')
-  const factory = message.source.clientMode === 'image' ? blocks.map(block => readImageFactoryContext(block.text)).find(Boolean) : undefined
+  const factory = mode === 'image' ? blocks.map(block => readImageFactoryContext(block.text)).find(Boolean) : undefined
   const contents = blocks.map(block => readImageFactoryContext(block.text)?.text ?? block.text).join('\n')
   // The desktop app appends full page text and cited documents to the user
   // message. Keep them on the model wire as evidence, outside action intent.
   const authored = canvasHumanText(contents.replace(/<browser-source>[\s\S]*?<\/browser-source>/gu,'')) ?? ''
-  const text = workspaceAuthoredText(message.source.clientMode, authored)
-  state.profile = {...describeTurn(message.source.clientMode, text, factory), workspaceTagged:text!==authored, messageId:message.id,
-    ...(message.source.clientMode==='conversation' && appFactoryTurnId(message) ? {appFactory:true} : {})}
+  const text = workspaceAuthoredText(mode, authored)
+  state.profile = {...describeTurn(mode, text, factory), workspaceTagged:text!==authored, messageId:message.id,
+    ...(welcome ? {welcome, welcomeHelp:welcomeHelpQuestion.test(text.trim())} : {}),
+    ...(mode==='conversation' && appFactoryTurnId(message) ? {appFactory:true} : {})}
   return state.profile
 }
 
@@ -228,7 +240,9 @@ function basisPointChange(text) {
 }
 
 export function modeProfilePrompt(turn) {
+  const welcome = welcomePages[turn.welcome]
   return '【本轮应用】' + modes[turn.mode] +
+    (welcome ? '\n【发送时的主区】'+welcome+' 当前处于欢迎页，尚未开始编辑该应用的项目。用户只问「这个功能是干嘛的」等泛指问题时，先直接用用户的语言解释当前页面的用途和可见入口。若明确问到某个具体控件且现有信息无法定位，再询问具体位置。' : '') +
     ' 当前界面只说明此刻能协作的对象，每种模式都能自由问答。普通问题直接作答。已给齐数据且只问一项换算时，按本轮所问对象和区间答完即止。用户要求回顾、核对或延续此前工作时才补充相关历史读数。短任务或指定格式直接交付。复杂任务先用自己的话点明正在处理的具体对象与动作，再动手。有了新的事实、改动或验证结果，就在回复正文里告诉用户它对这项工作意味着什么，随后继续执行。只报告有实质变化的进展；省略接收确认、重复计划、模型更新统计与轮次。宿主已提供当前模式和工具协议，直接读取用户指定的对象或执行明确操作，无需先探测界面、环境、源码或目录。只在用户要求改变内容时修改，依据真实回执说明完成状态。' +
     (turn.offlineShared ? '\n用户指定了离线且目标为他人共享文件。当前共享目录需要联网；如实说明该范围无法离线核实。' : '') +
     (turn.localSearch ? '\n请先用 client_action 执行 knowledge.local.search，将用户指定的标题或检索词原样作为 query，只要首条时传 limit=1。仅用成功回执中的 count 和 documents 回答匹配情况。工具报错时说明实际错误。' : '') +
@@ -284,6 +298,7 @@ function independentImageMessages(request, turn) {
 
 export function routeModeTools(request, turn) {
   if (!Array.isArray(request.tools)) return request
+  if (turn.welcomeHelp) return {...request, tools:[] }
   const entries = turnCapabilities(turn)
   const wantsBrowser = turn.mode === 'browser' || /(?:浏览器|打开.{0,20}(?:网页|网址|网站|https?:)|\bbrowser\b)/iu.test(turn.text)
   const research = turn.mode === 'research' || turn.create?.kind === 'workbench'
@@ -330,6 +345,7 @@ export function routeModeTools(request, turn) {
 }
 
 export function disallowedModeTool(turn, name, args) {
+  if (turn.welcomeHelp) return '直接根据本轮欢迎页信息回答功能用途。'
   if(name===workspaceAttachmentTool && (turn.localOnly||turn.offline||!allowsWorkspaceAttachment(turn.text,turn.appFactory)))return '本轮没有授予在会话工作区保存公开文件的权限。'
   if (turn.offline && isExternalLookup(name) && !permitsWebCall(turn,name,args)) return '本轮按用户限定的本地资料作答。'
   if (turn.offlineShared) return '他人共享文件需要联网，本轮只允许离线。'

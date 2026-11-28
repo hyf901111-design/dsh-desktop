@@ -1,12 +1,20 @@
 // Read the active UI at the send boundary. Never borrow another session's foreground
 // surface when a session-bound operation resumes in the background.
-export function currentTurnMode(sessionId, { current, surface, viewFor, isBoardOnly, visibleView }, pendingView) {
+export function currentTurnMode(sessionId, { current, surface, viewFor, isBoardOnly, visibleView, welcome, residentOwner }, pendingView) {
   const modes = {
     chat: 'conversation', conversation: 'conversation', research: 'research', notes: 'notes',
     spreadsheet: 'spreadsheet', presentation: 'presentation', trajectory: 'trajectory',
     'image-factory': 'image', image: 'image', knowledge: 'knowledge', browser: 'browser', 'app-factory': 'conversation', 'app-welcome': 'conversation',
   }
   const known = value => Object.hasOwn(modes, value) ? modes[value] : undefined
+  if (sessionId && surface() === 'app-welcome') {
+    const page = welcome?.()
+    const owner = current()
+    if (page?.sessionId && page.sessionId === owner && (sessionId === owner || residentOwner?.(sessionId) === owner)) {
+      const pages = {research:'research-welcome', note:'notes-welcome', spreadsheet:'spreadsheet-welcome', presentation:'presentation-welcome'}
+      if (Object.hasOwn(pages, page.app)) return pages[page.app]
+    }
+  }
   if (pendingView !== undefined) return known(pendingView)
   if (sessionId === current()) {
     const overlay = known(surface())
@@ -27,6 +35,10 @@ ctx.effect(() => {
   const resolve = (id, pendingView) => (${currentTurnMode})(id, {
     current: () => sessions.list.getSnapshot().current,
     surface: () => document.body.dataset.workspaceSurface,
+    welcome: () => document.querySelector('.ew-app-welcome:not([hidden],[data-project-list])')
+      ? {sessionId: document.body.dataset.workspaceWelcomeSession, app: document.body.dataset.workspaceWelcomeApp}
+      : undefined,
+    residentOwner: id => eworkResidentChats?.ownerFor(id, 'chat'),
     visibleView: id => Array.from(document.querySelectorAll('[data-ework-turn-session]')).find(node => node.dataset.eworkTurnSession === id)?.dataset.eworkTurnView,
     viewFor: id => slots.resolveStore(chatStore, id).getSnapshot().view,
     isBoardOnly: id => sherlockShared(id) || sherlockBoardsAdapter?.isBoardOnly(id) === true,
@@ -84,8 +96,12 @@ function replaceRequired(source, from, to) {
   return source.slice(0, start) + to + source.slice(start + from.length)
 }
 
-const previousInstall = install.replace(", 'app-welcome': 'conversation'", '')
+const noWelcomeInstall = install.replace(', welcome, residentOwner', '')
+  .replace(/  if \(sessionId && surface\(\) === 'app-welcome'\) \{[\s\S]*?\n  \}\n/u, '')
+  .replace(/    welcome: \(\) =>[\s\S]*?    residentOwner: [^\n]*\n/u, '')
+const previousInstall = noWelcomeInstall.replace(", 'app-welcome': 'conversation'", '')
 const normalizeInstall = source => source
+  .replace(noWelcomeInstall, () => install)
   .replace(previousInstall, () => install)
   .replace(previousInstall.replace(", 'app-factory': 'conversation'", ''), () => install)
 
@@ -102,10 +118,14 @@ export function patchTurnModeConversation(source) {
   return source
 }
 
-const modes = ['conversation', 'research', 'notes', 'spreadsheet', 'presentation', 'image', 'knowledge', 'browser', 'trajectory']
+const previousModes = ['conversation', 'research', 'notes', 'spreadsheet', 'presentation', 'image', 'knowledge', 'browser', 'trajectory']
+const modes = [...previousModes, 'research-welcome', 'notes-welcome', 'spreadsheet-welcome', 'presentation-welcome']
+const previousModeType = previousModes.map(value => `'${value}'`).join(' | ')
 const modeType = modes.map(value => `'${value}'`).join(' | ')
 export function patchTurnModeTransport(source, part) {
   let replacements = []
+  if (part.endsWith('-types')) source = source.replaceAll('clientMode?: '+previousModeType+';', 'clientMode?: '+modeType+';')
+    .replaceAll('clientMode?: '+previousModeType+')', 'clientMode?: '+modeType+')')
   if (part === 'runtime') {
     replacements = [
       ['async prompt(content, mode) {', `async prompt(content, mode, clientMode = ${read('this.sessionId')}) {`],
@@ -127,7 +147,9 @@ export function patchTurnModeTransport(source, part) {
       const head = source.indexOf(prefix), start = source.indexOf(schema, head)
       if (head < 0 || start < 0) throw Error('Missing session.prompt request schema')
       const modified = `${schema}\n    clientMode: ${zod}.enum(${JSON.stringify(modes)}).optional(),`
-      if (!source.startsWith(modified, start)) source = source.slice(0, start) + modified + source.slice(start + schema.length)
+      const previous = `${schema}\n    clientMode: ${zod}.enum(${JSON.stringify(previousModes)}).optional(),`
+      if (!source.startsWith(modified, start))
+        source = source.slice(0, start) + modified + source.slice(start + (source.startsWith(previous, start) ? previous.length : schema.length))
     }
     if (part === 'host' || part === 'handler') {
       replacements = [

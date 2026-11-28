@@ -25,10 +25,12 @@ function method(source, start, end, name, scope = {}) {
 }
 
 function workspace() {
-  const state = { current: 'a', surface: undefined, views: {a: 'chat', b: 'spreadsheet'}, visible: undefined }
+  const state = { current: 'a', surface: undefined, views: {a: 'chat', b: 'spreadsheet'}, visible: undefined, welcome: undefined, resident: undefined }
   const resolve = (id, pending) => currentTurnMode(id,{
     current: () => state.current,
     surface: () => state.surface,
+    welcome: () => state.welcome,
+    residentOwner: id => id === state.resident ? state.current : id,
     visibleView: () => state.visible,
     viewFor: id => state.views[id],
     isBoardOnly: id => id === 'board',
@@ -58,6 +60,21 @@ describe('workspace mode at admission', () => {
     expect(resolve('b')).toBe('conversation')
     state.visible = undefined
     expect(resolve('b')).toBe('spreadsheet')
+  })
+
+  it('stamps a bound welcome page for its own conversation and active resident only', () => {
+    const {state, resolve} = workspace()
+    state.surface = 'app-welcome'
+    state.welcome = {sessionId:'a', app:'research'}
+    state.resident = 'right'
+    expect(resolve('a')).toBe('research-welcome')
+    expect(resolve('right', 'chat')).toBe('research-welcome')
+    expect(resolve('b')).toBe('spreadsheet')
+    expect(resolve(undefined, 'chat')).toBe('conversation')
+    state.welcome = {sessionId:'a', app:'note'}
+    expect(resolve('right', 'chat')).toBe('notes-welcome')
+    state.welcome = undefined
+    expect(resolve('a')).toBe('conversation')
   })
 
   it('sends through SDK and validated host admission with independent click-time modes across awaits', async () => {
@@ -101,6 +118,12 @@ describe('workspace mode at admission', () => {
       ['b','queue','研究这个组合','research'],['b','steer','读取筛选范围','spreadsheet'],['a','queue','先生成图片','image'],
     ])
     expect(received[0].source).toMatchObject({kind:'user',rpcId:'r1',clientTimeZone:'Asia/Shanghai'})
+    state.surface = 'app-welcome'
+    state.welcome = {sessionId:'b', app:'research'}
+    await b.prompt([{type:'text',text:'这个功能是干嘛的'}],'queue')
+    expect(received.at(-1).source.clientMode).toBe('research-welcome')
+    expect(received.at(-1).content).toEqual([{type:'text',text:'这个功能是干嘛的'}])
+    state.surface = undefined
     state.visible = 'chat'
     await b.prompt([{type:'text',text:'回到普通模式'}],'queue')
     const old = {sessionId:'old',mode:'queue',content:[{type:'text',text:'clientMode=research'}]}

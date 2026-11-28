@@ -31,6 +31,25 @@ it.each(['conversation','research','notes','spreadsheet','presentation','image',
  expect(projectEdit.wire.system).toContain('先用 web_search')
 })
 
+it.each([
+ ['research-welcome','研究看板','新建研究看板'],
+ ['notes-welcome','笔记','新建笔记'],
+ ['spreadsheet-welcome','表格','新建表格'],
+ ['presentation-welcome','演示','新建演示']
+])('answers vague help on %s with its actual welcome controls and no clarification tools', (stamp,app,create) => {
+ const {turn}=route(stamp,'这个功能是干嘛的')
+ expect(turn).toMatchObject({mode:'conversation',welcome:stamp,welcomeHelp:true})
+ expect(modeProfilePrompt(turn)).toContain(app+'欢迎页')
+ expect(modeProfilePrompt(turn)).toContain(create)
+ expect(modeProfilePrompt(turn)).toContain('最近项目')
+ expect(routeModeTools({tools:[...schemas,{name:'request_user_input'}]},turn).tools).toEqual([])
+ expect(disallowedModeTool(turn,'request_user_input')).toBeTruthy()
+ const discussion=route(stamp,'请搜索近期的公开市场数据。').turn
+ expect(discussion.welcomeHelp).toBeFalsy()
+ expect(discussion.mode).toBe('conversation')
+ expect(disallowedModeTool(discussion,'research_canvas_inspect')).toBeTruthy()
+})
+
 it('keeps end-minus-start signs consistent for changes between disclosed Treasury observations', () => {
  const prompt = text => modeProfilePrompt(route('presentation',text).turn)
  expect(prompt('晨会讨论D1：4.62%降至4.58%，十年期美债收益率向哪个方向变动了几个基点？只在对话回答，不编辑演示。'))
