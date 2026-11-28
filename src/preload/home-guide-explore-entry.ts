@@ -1,7 +1,7 @@
 import {homeGuideTargetPoint,type HomeGuidePointerAction} from './home-guide-pointer'
 import type {HomeOperationActionContext} from './home-operations'
 import type {HomeGuideKind} from './home-guides'
-import {homeGuideMode,isSidebarNewSessionEntry,isSidebarNewSpreadsheetEntry,isSidebarNewPresentationEntry,sidebarHomeSelector,sidebarMoreItemSelector,type HomeGuideEntryAction} from './home-guide-entry-native'
+import {homeGuideMode,homeGuideWelcomeCreate,isSidebarNewSessionEntry,isSidebarNewSpreadsheetEntry,isSidebarNewPresentationEntry,sidebarHomeSelector,sidebarMoreItemSelector,type HomeGuideEntryAction} from './home-guide-entry-native'
 type Options={homeEmpty?:boolean;context:HomeOperationActionContext;signal:AbortSignal;pointer:{perform(action:HomeGuidePointerAction):Promise<void>};assert():void;nativeClick(target:HTMLElement):void;activate(target:HTMLElement,action:HomeGuideEntryAction,beforeCommit:()=>Promise<void>):Promise<void>}
 /** Only visible native controls. The final click consumes one prepared-session lease. */
 export async function playExploreHomeGuideEntry(document:Document,kind:HomeGuideKind,options:Options){
@@ -31,49 +31,44 @@ export async function playExploreHomeGuideEntry(document:Document,kind:HomeGuide
   const more=await wait(()=>unique(document.querySelectorAll<HTMLButtonElement>('[data-dsh-sidebar-root] button.st-more')))
   if(more.getAttribute('aria-expanded')!=='true')await click(more)
  }
- if(kind==='spreadsheet'||kind==='presentation-edit'){
-  const isEntry=kind==='spreadsheet'?isSidebarNewSpreadsheetEntry:isSidebarNewPresentationEntry
-  let target=unique([...document.querySelectorAll<HTMLButtonElement>('[data-navigation-rail] button')].filter(isEntry))
-  if(!target){
-   await openMore()
-   target=await wait(()=>unique([...document.querySelectorAll<HTMLButtonElement>(sidebarMoreItemSelector)].filter(isEntry)))
+ const mode=homeGuideMode(kind)
+ if(mode!=='chat'){
+  const create=()=>{
+   const button=homeGuideWelcomeCreate(document,kind)
+   return button&&visible(button)?button:undefined
   }
-  await activate(target,kind==='spreadsheet'?'new-spreadsheet':'new-presentation')
+  if(!create()){
+   const sidebar=await wait(()=>unique(document.querySelectorAll<HTMLElement>('[data-dsh-sidebar-root]')))
+   const isEntry=mode==='spreadsheet'?isSidebarNewSpreadsheetEntry:mode==='presentation'?isSidebarNewPresentationEntry:
+    (target:HTMLElement)=>isSidebarNewSessionEntry(target,mode==='notes'?'new-note':'new-research')
+   const matching=(nodes:Iterable<HTMLButtonElement>)=>unique([...nodes].filter(isEntry))
+   let launcher=matching(sidebar.querySelectorAll<HTMLButtonElement>('[data-navigation-rail] button'))??
+    matching(sidebar.querySelectorAll<HTMLButtonElement>('button'))
+   if(!launcher){
+    await openMore()
+    launcher=await wait(()=>matching(document.querySelectorAll<HTMLButtonElement>(sidebarMoreItemSelector)))
+   }
+   await click(launcher)
+  }
+  // Opening an app from the rail does not create a session. Its Welcome
+  // button is the only click that consumes the prepared demo session.
+  await activate(await wait(create),'workspace-create')
   return
  }
- // An app's back button follows surface history. Choose the real sidebar
- // entry while an app owns the center, and reveal the new session at commit.
  const root=document.body.dataset.workspaceSurface?undefined:await wait(()=>unique(document.querySelectorAll<HTMLElement>('.pI_x6G_centerCol .wSkVaW_root')))
- const mode=homeGuideMode(kind)
  const emptyHome=options.homeEmpty!==false&&root?.dataset.odysseyPage==='home'&&![...root.querySelectorAll<HTMLTextAreaElement>('textarea')].some(input=>input.value.trim())&&!root.querySelector('[data-note-reference-chip],[data-research-inline-reference],[data-input-attachment]')
- if(mode==='chat'){
-  const input=emptyHome&&root&&unique([...root.querySelectorAll<HTMLTextAreaElement>('textarea')].filter(node=>!node.readOnly))
-  if(input){await activate(input,'home-input');return}
-  const home=unique(document.querySelectorAll<HTMLButtonElement>(sidebarHomeSelector))
-  if(home){await activate(home,'sidebar-home');return}
- }
- if(emptyHome){
-  const tab=unique(root.querySelectorAll<HTMLElement>('[data-srb-tabs] [data-conversation-view-id="'+mode+'"]'))
-  if(tab){
-   if(tab.getAttribute('aria-selected')!=='true'){
-    await activate(tab,('home-'+mode) as HomeGuideEntryAction);return
-   }
-   const input=unique([...document.querySelectorAll<HTMLTextAreaElement>('.pI_x6G_centerCol textarea,[data-research-composer-host] textarea')].filter(node=>!node.readOnly))
-   if(input){if(input.value.trim())throw Error('输入框已有草稿，未用于演示。');await activate(input,'home-input');return}
-   // A selected empty Notes/Research view may have no visible composer. Its
-   // ordinary sidebar New control is the visible entry; do not click the
-   // selected tab again or force a hidden right-hand input to appear.
-  }
- }
+ const input=emptyHome&&root&&unique([...root.querySelectorAll<HTMLTextAreaElement>('textarea')].filter(node=>!node.readOnly))
+ if(input){await activate(input,'home-input');return}
+ const home=unique(document.querySelectorAll<HTMLButtonElement>(sidebarHomeSelector))
+ if(home){await activate(home,'sidebar-home');return}
  const sidebar=await wait(()=>unique(document.querySelectorAll<HTMLElement>('[data-dsh-sidebar-root]')))
- const action=mode==='notes'?'new-note':mode==='research'?'new-research':'new-chat'
- const matching=(nodes:Iterable<HTMLButtonElement>)=>unique([...nodes].filter(node=>isSidebarNewSessionEntry(node,action)))
+ const matching=(nodes:Iterable<HTMLButtonElement>)=>unique([...nodes].filter(node=>isSidebarNewSessionEntry(node,'new-chat')))
  let target=matching(sidebar.querySelectorAll<HTMLButtonElement>('button'))
  if(!target){
   await openMore()
   target=await wait(()=>matching(document.querySelectorAll<HTMLButtonElement>(sidebarMoreItemSelector)))
  }
- await activate(target,action)
+ await activate(target,'new-chat')
 }
 
 /** Wait for the SDK's target session and mode to own a stable visible root.

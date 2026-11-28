@@ -15,6 +15,7 @@ import {installHomeGuideEntryNative} from '../../src/preload/home-guide-entry-na
 import {createSidebarNewNoteAction} from '../../src/preload/sidebar-new-note'
 import {ScheduledTaskView} from '../../src/preload/scheduled/view'
 import {WorkspaceSurfaceHost} from '../../src/preload/workspace-surface-host'
+import {mountWorkspaceAppWelcome} from '../../src/preload/workspace-welcome'
 import {createResearchBoardsPage} from '../../src/preload/research-boards-ui'
 
 const input=window.entryInput,probe=window.entryProbe={registry:undefined,frames:[],requests:[],actions:[],loads:[],started:false,sourceChanges:[],sent:0,stops:[],saves:[],entryPhases:[],beforeOpenCalls:[]}
@@ -60,12 +61,13 @@ if(input.explore){
  const sidebarNative=load(input.sidebar,modules),host=document.createElement('aside');host.id='native-sidebar';document.body.append(host)
  const rail=createRoot(host),newNote=createSidebarNewNoteAction(document,async()=>{probe.actions.push({type:'new-note-before-create',time:performance.now()});await notes.flushCurrent()})
  const noBlank=()=>{probe.extraBlank=(probe.extraBlank??0)+1;throw Error('演示入口不应额外创建空会话')}
- rail.render(<sidebarNative.__Root collapsed={input.collapsedSidebar===true} width={220} t={key=>({'session.new.label':'新建对话','session.new':'新对话','session.newResearch.label':'新建研究','session.newResearch':'新研究','session.newNote.label':'新建笔记'})[key]??key} startSession={noBlank} startResearchSession={noBlank} toggleSidebar={()=>{}} renderSlot={()=>null}/>)
- const more=new ScheduledTaskView(document,{},workspace,undefined,{newNote:()=>newNote.create()});more.mount()
+ const welcome=mountWorkspaceAppWelcome(document,workspace,{create:async()=>noBlank(),flush:async()=>{}})
+ rail.render(<sidebarNative.__Root collapsed={input.collapsedSidebar===true} width={220} t={key=>({'session.new.label':'新建对话','session.new':'新对话','session.newResearch.label':'新建研究','session.newResearch':'新研究','session.newNote.label':'新建笔记'})[key]??key} startSession={noBlank} startResearchSession={()=>welcome.open('research')} toggleSidebar={()=>{}} renderSlot={()=>null}/>)
+ const more=new ScheduledTaskView(document,{},workspace,undefined,{newNote:()=>newNote.create(),openWorkspaceApp:app=>welcome.open(app)});more.mount()
  const offNative=input.nativeBoards?(()=>{}):installHomeGuideEntryNative({document,context:()=>{const sessionId=sessions.list.getSnapshot().current;return{owner:'owner',generation:1,identityRevision:1,sessionId,input:sessionId?shellFor(sessionId):undefined}},subscribe:listener=>sessions.list.subscribe(listener),
   async prepare(kind,runId,check,signal){probe.requests.push({command:'prepare',kind,runId,time:performance.now(),sourceMode:storeFor('source').getSnapshot().view});probe.preparing=true;if(input.holdPrepare)await new Promise(resolve=>probe.releasePrepare=resolve);else await new Promise(resolve=>setTimeout(resolve,input.prepareDelay??650));check();if(input.failPrepare)throw Error('真实准备失败');const sessionId='example-'+kind;await install(sessionId);check();probe.prepared=performance.now();return{sessionId,cwd:'/qa/'+sessionId,title:'演示案例',fresh:true}},
-  open(entry,kind,check){check();const mode=kind==='board'||kind==='workbench'?'research':kind==='note'?'notes':'chat';storeFor(entry.sessionId).actions.setView(mode);check();probe.requests.push({command:'open',kind,time:performance.now(),sourceMode:storeFor('source').getSnapshot().view});sessions.open(entry.sessionId);probe.opened=performance.now()}
- });cleanups.push(()=>{offNative();newNote.dispose();more.close();rail.unmount();host.remove()})
+  open(entry,kind,check){check();workspace.revealConversation();const mode=kind==='board'||kind==='workbench'?'research':kind==='note'?'notes':'chat';storeFor(entry.sessionId).actions.setView(mode);check();probe.requests.push({command:'open',kind,time:performance.now(),sourceMode:storeFor('source').getSnapshot().view});sessions.open(entry.sessionId);probe.opened=performance.now()}
+ });cleanups.push(()=>{offNative();newNote.dispose();welcome.dispose();more.close();rail.unmount();host.remove()})
  if(input.nativeBoards){
   const memory=new Map(),subscribers=new Set(),workspaceListeners=new Set();let workspaceState={phase:'ready',items:[{workspaceId:'qa',title:'原工作区',path:'/qa/source',sessionIds:['source']}]},boardState={version:1,eventSeq:1,account:{status:'ready',generation:1,user:{userId:'owner'}},favorites:input.completedWorkbench?[{sessionId:'source',title:'白酒龙头研究工作台（演示案例）',cwd:'/qa/source',workspaceId:'qa',pinned:true,dedicated:true}]:[],boards:[],current:null,recoveries:[],notifications:{cursor:0,pendingCount:0,unreadCount:0,notifications:[]}}
   if(input.completedWorkbench)memory.set('sherlock.home-guide.sessions.v1:account%3Aowner',JSON.stringify({version:1,scope:'account:owner',entries:[{kind:'workbench',sessionId:'source',cwd:'/qa/source',title:'白酒龙头研究工作台（演示案例）',createdAt:1}]}));

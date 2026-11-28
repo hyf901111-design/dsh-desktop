@@ -208,8 +208,12 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
     const sessionId = surface === 'app-welcome'
       ? document.body.dataset.workspaceWelcomeSession
       : document.body.dataset.sessionWorkspaceSwitch
-    const session = sessionId ? findWorkspaceSession(document, sessionId) : undefined
-    const current = session?.querySelector('.wSkVaW_crumbCurrent')?.textContent?.trim()
+    // Sidebar launches have their own creation flow, but the selected
+    // conversation still supplies the window title until a new one opens.
+    const resident = sessionId ? findWorkspaceSession(document, sessionId)
+      : surface === 'app-welcome' ? findWorkspaceSession(document) : undefined
+    const current = resident && !resident.closest('[data-odyssey-page=home]')
+      ? resident.querySelector('.wSkVaW_crumbCurrent')?.textContent?.trim() : undefined
     const root = document.querySelector(`[data-workspace-surface="${surface}"]:not(body, [hidden])`)
     const destination = surface === 'app-welcome'
       ? root?.querySelector('#ew-app-welcome-recent:not([hidden]) > header') ?? header

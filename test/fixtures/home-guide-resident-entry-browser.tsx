@@ -4,6 +4,7 @@ import {createRoot} from 'react-dom/client'
 import {flushSync} from 'react-dom'
 import * as cordis from '@deepseek-ai/cordis'
 import {mountHomeGuides} from '../../src/preload/home-guides'
+import {WorkspaceSurfaceHost} from '../../src/preload/workspace-surface-host'
 import {installHomeGuideEntryNative} from '../../src/preload/home-guide-entry-native'
 
 /** A real SDK selection, with the header projection and optional textarea reuse
@@ -24,11 +25,16 @@ export async function installResidentEntryFixture(descriptor,holdRoot=false){
  const sourceRoot=document.querySelector('.wSkVaW_root');probe.sourceRoot=sourceRoot;probe.sourceTextarea=sourceRoot.querySelector('textarea')
  const replace=()=>{if(sessions.list.getSnapshot().current!=='prepared')return;render('prepared','research');probe.replaced=true}
  let selected='source';const offSelection=sessions.list.subscribe(()=>{const id=sessions.list.getSnapshot().current;if(id===selected)return;selected=id;if(id==='prepared'){probe.opened=true;document.querySelector('[data-srb-session-header]').dataset.eworkNotesSession=id;if(options.reuseTextarea){const input=document.querySelector('textarea');input.value=inputs.prepared.snapshot.draft;probe.reusedTextarea=input===probe.sourceTextarea&&input.isConnected}if(!options.holdRoot)requestAnimationFrame(()=>requestAnimationFrame(replace))}else render(id,'chat')})
- const offNative=installHomeGuideEntryNative({document,context:()=>({owner:'owner',generation:1,identityRevision:1,sessionId:sessions.list.getSnapshot().current,input:inputs[sessions.list.getSnapshot().current]}),subscribe:listener=>sessions.list.subscribe(listener),prepare:async(_kind,_run,check)=>{check();await sessions.create({sessionId:'prepared',cwd:'/qa/prepared'});check();return{sessionId:'prepared',cwd:'/qa/prepared',title:'实例',fresh:true}},open:(entry,_kind,check)=>{check();sessions.open(entry.sessionId)}})
+ const host=new WorkspaceSurfaceHost(document),welcome=document.createElement('section')
+ welcome.innerHTML='<header data-workspace-welcome-view="research"></header><button data-workspace-app-create>新建研究看板</button>'
+ welcome.style.cssText='position:fixed;inset:30px 80px 100px 220px;background:white;z-index:10'
+ host.register('app-welcome',welcome)
+ document.querySelector('[aria-label="新建研究"]').onclick=()=>host.open('app-welcome')
+ const offNative=installHomeGuideEntryNative({document,context:()=>({owner:'owner',generation:1,identityRevision:1,sessionId:sessions.list.getSnapshot().current,input:inputs[sessions.list.getSnapshot().current]}),subscribe:listener=>sessions.list.subscribe(listener),prepare:async(_kind,_run,check)=>{check();await sessions.create({sessionId:'prepared',cwd:'/qa/prepared'});check();return{sessionId:'prepared',cwd:'/qa/prepared',title:'实例',fresh:true}},open:(entry,_kind,check)=>{check();host.revealConversation();sessions.open(entry.sessionId)}})
  const nativeRequests=event=>{const d=event.detail;probe.steps.push(d.command);if(d.command==='mount-board')window.dispatchEvent(new CustomEvent('sherlock:home-guide-native-reply',{detail:{requestId:d.requestId,runId:d.runId,ok:true}}))}
  window.addEventListener('sherlock:home-guide-native-request',nativeRequests)
  const guide=mountHomeGuides(document,{mountNotes:async()=>({runStep:async()=>{},dispose(){}}),mountPresentation:async()=>({runStep:async()=>{},dispose(){}})})
  const controller=new AbortController(),dialog=document.querySelector('dialog'),close=document.querySelector('[data-explore-close]');close.onclick=()=>dialog.close();dialog.showModal()
- Object.assign(probe,{replace,controller,start:()=>{probe.starts++;return guide.start('board',{replay:true,entry:{signal:controller.signal,revealComposer:async()=>{throw Error('hidden navigation forbidden')},demoEntry:{closeTarget:close,closeOwned:async()=>close.click()}}})},dispose:async()=>{await guide.dispose();offNative();offSelection();window.removeEventListener('sherlock:home-guide-native-request',nativeRequests);root.unmount();await ctx.scope?.dispose?.()}})
+ Object.assign(probe,{replace,controller,start:()=>{probe.starts++;return guide.start('board',{replay:true,entry:{signal:controller.signal,revealComposer:async()=>{throw Error('hidden navigation forbidden')},demoEntry:{closeTarget:close,closeOwned:async()=>close.click()}}})},dispose:async()=>{await guide.dispose();offNative();offSelection();host.dispose();window.removeEventListener('sherlock:home-guide-native-request',nativeRequests);root.unmount();await ctx.scope?.dispose?.()}})
  return probe
 }

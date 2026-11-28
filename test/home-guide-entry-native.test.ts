@@ -62,6 +62,35 @@ it.each(['board','workbench','note','ppt','report','spreadsheet','presentation-e
  if(kind==='note')expect(f.document.querySelector('[role="menu"]')).toBeNull()
  client.dispose()
 })
+it.each([['board','research'],['workbench','research'],['note','notes'],['spreadsheet','spreadsheet'],['presentation-edit','presentation']] as const)(
+ 'creates the %s demo only through the matching welcome page button',async(kind,mode)=>{
+  const f=await fixture(),client=await f.client(kind)
+  const host=new WorkspaceSurfaceHost(f.document)
+  const welcome=f.document.createElement('section')
+  welcome.innerHTML='<header data-workspace-welcome-view="wrong"></header><button data-workspace-app-create>新建</button>'
+  host.register('app-welcome',welcome)
+  host.open('app-welcome')
+  const create=welcome.querySelector('button')!
+  create.getBoundingClientRect=f.target(kind).getBoundingClientRect
+  const ordinaryClick=vi.fn()
+  create.onclick=ordinaryClick
+  const action='workspace-create'
+  try{
+   await expect(client.prepare(create,action)).rejects.toThrow()
+   expect(f.requests.filter(row=>row[0]==='create')).toHaveLength(0)
+   welcome.querySelector('header')!.dataset.workspaceWelcomeView=mode
+   const matching=await f.client(kind)
+   try{
+    const prepared=await matching.prepare(create,action)
+    expect(f.list.getSnapshot().current).toBe('A')
+    await matching.commit(create)
+    expect(host.current()).toBeUndefined()
+    expect(f.requests.filter(row=>row[0]==='create')).toHaveLength(1)
+    expect(f.opened).toEqual([prepared.sessionId])
+    expect(ordinaryClick).not.toHaveBeenCalled()
+   }finally{matching.dispose()}
+  }finally{client.dispose();host.dispose()}
+ })
 it.each(['board','workbench','ppt','report'] as const)('releases Images before selecting the %s Explore session', async kind => {
  const f = await fixture()
  const host = new WorkspaceSurfaceHost(f.document)

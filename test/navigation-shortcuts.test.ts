@@ -431,7 +431,7 @@ it('opens each project welcome from the top bar and keeps switching without crea
 
     welcome.open('note')
     await vi.waitFor(() => expect(mode('notes').getAttribute('aria-current')).toBe('true'))
-    expect(doc.querySelector('[data-workspace-session-title]')).toBeNull()
+    expect(doc.querySelector('[data-workspace-session-title]')?.textContent).toBe('重命名后的会话')
     mode('spreadsheet').click()
     await vi.waitFor(() => expect(mode('spreadsheet').getAttribute('aria-current')).toBe('true'))
     expect(open).toHaveBeenLastCalledWith('spreadsheet', expect.anything(), undefined)
@@ -444,6 +444,7 @@ it('opens each project welcome from the top bar and keeps switching without crea
     mode('notes').click()
     await vi.waitFor(() => expect(host.current()?.route).toBe('note'))
     await vi.waitFor(() => expect(mode('notes').getAttribute('aria-current')).toBe('true'))
+    expect(doc.querySelector('[data-workspace-session-title]')).toBeNull()
     mode('chat').click()
     expect(host.current()).toBeUndefined()
     expect(open).toHaveBeenCalledTimes(6)
