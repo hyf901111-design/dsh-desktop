@@ -1,5 +1,6 @@
 import { officeOwnerSlot } from '../state/office-session-access'
 import {randomUUID} from 'node:crypto'
+import {isArrayBuffer} from 'node:util/types'
 import {isKnowledgeFileId} from '../../shared/knowledge-drag'
 import {fileEditorMode} from '../../shared/file-editor.mjs'
 import {rename,unlink,writeFile} from 'node:fs/promises'
@@ -272,9 +273,10 @@ export function installSpreadsheet(options:{ipcMain:IpcMain;assertAccess?(id:str
    case 'import':{
     if(input.file!==undefined) {
      const {bytes,name}=input.file??{}
-     if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>MAX_SPREADSHEET_FILE||
-       typeof name!=='string'||name.length>255||basename(name)!==name||!/\.(xlsx|csv)$/i.test(name))
+     if(typeof name!=='string'||name.length>255||basename(name)!==name||!/\.(xlsx|csv)$/i.test(name))
       throw Error('请选择不超过 12 MB 的 Excel 或 CSV 文件。')
+     if(!isArrayBuffer(bytes)||!bytes.byteLength||bytes.byteLength>MAX_SPREADSHEET_FILE)
+      throw Error('未能读取 Excel 或 CSV 文件内容，请重新选择。')
      const workbook=await readWorkbookFile(Buffer.from(bytes),name,randomUUID())
      guard(true)
      return store.create(key,input.revision,workbook)

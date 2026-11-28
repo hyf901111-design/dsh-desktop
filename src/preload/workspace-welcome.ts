@@ -27,7 +27,7 @@ const appLabels = {
 } as const
 
 export type WorkspaceWelcomeApp = keyof typeof appLabels
-export type WelcomeFile = { bytes: Uint8Array; name: string }
+export type WelcomeFile = { bytes: ArrayBuffer; name: string }
 type Project = { id: string; title?: string; workspace?: string; updatedAt: number }
 type ProjectReply = { projects: Project[]; loading: boolean }
 
@@ -227,14 +227,14 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
     if (host.current()?.surface !== 'app-welcome') reset()
   }
   create.onclick = () => void run(actions.create)
-  importButton.onclick = () => fileInput.click()
+  importButton.onclick = () => { fileInput.value = ''; fileInput.click() }
   fileInput.onchange = () => {
     const file = fileInput.files?.[0]
-    fileInput.value = ''
     if (file && host.current()?.surface === 'app-welcome') void run(async (mode, signal) => {
       const limit = (mode === 'spreadsheet' ? 12 : 64) * 1024 * 1024
-      if (file.size > limit) throw Error('File too large')
-      const bytes = new Uint8Array(await file.arrayBuffer())
+      if (!file.size || file.size > limit) throw Error('File size is invalid')
+      const bytes = await file.arrayBuffer()
+      fileInput.value = ''
       signal.throwIfAborted()
       await actions.create(mode, signal, {bytes, name: file.name})
     })

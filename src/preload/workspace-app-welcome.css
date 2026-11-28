@@ -4,6 +4,9 @@
   --app-welcome-muted: #656565;
   --app-welcome-border: #e2e2e2;
   --app-welcome-hover: #f2f2f2;
+  --app-welcome-create-fill: #111;
+  --app-welcome-create-ink: #fff;
+  --app-welcome-create-hover: #333;
   position: fixed;
   z-index: 15;
   box-sizing: border-box;
@@ -18,6 +21,9 @@
   --app-welcome-muted: #a2a2a2;
   --app-welcome-border: #3c3c3c;
   --app-welcome-hover: #303030;
+  --app-welcome-create-fill: #fff;
+  --app-welcome-create-ink: #111;
+  --app-welcome-create-hover: #e7e7e7;
 }
 .ew-app-welcome-icon {
   background-color: currentColor;
@@ -45,6 +51,14 @@
   justify-content: center;
 }
 .ew-app-welcome .ew-workspace-empty-actions > [hidden] { display: none; }
+.ew-app-welcome [data-workspace-app-create] {
+  background: var(--app-welcome-create-fill);
+  color: var(--app-welcome-create-ink);
+  border-color: transparent;
+}
+.ew-app-welcome [data-workspace-app-create]:hover {
+  background: var(--app-welcome-create-hover);
+}
 .ew-app-welcome [data-workspace-app-create] svg {
   flex: none;
 }
