@@ -86,10 +86,21 @@ export function createAssistantTextPaint(root,record,route){
     for(const part of segments){if(part.from<previous.length){if(old){retained.push({...part,at:old.at});at=old.at+step}continue}retained.push({...part,at});at+=step}
     units=retained;lastStart=segments.at(-1)?.from??start
    }else{
-    // Grammar changes expose only the rewritten span; an unchanged suffix keeps
-    // its original timeline and follows its new offsets instead of popping in.
-    let left=0,right=0;while(left<previous.length&&left<text.length&&previous[left]===text[left])left++;while(right<previous.length-left&&right<text.length-left&&previous[previous.length-1-right]===text[text.length-1-right])right++
-    const shift=text.length-previous.length;units=units.flatMap(u=>u.to<=left?[u]:u.from>=previous.length-right?[{...u,from:u.from+shift,to:u.to+shift}]:[]);lastStart=undefined
+    // Markdown can replace delimiters, insert text, or split text nodes as a
+    // fragment closes. Requeue from the unread edge so no later glyph can
+    // bypass an earlier pending range.
+    let left=0,right=0
+    while(left<previous.length&&left<text.length&&previous[left]===text[left])left++
+    while(right<previous.length-left&&right<text.length-left&&previous[previous.length-1-right]===text[text.length-1-right])right++
+    const settled=units[0]?.from??previous.length,oldSuffix=previous.length-right
+    const translated=right&&settled>=oldSuffix?settled+text.length-previous.length:settled
+    const segments=segment(text,0)
+    const unchanged=segments.find(part=>part.to>left)?.from??left
+    const retained=units.filter(unit=>unit.to<=unchanged)
+    const start=Math.min(text.length,Math.max(translated,retained.at(-1)?.to??0))
+    let at=Math.max((retained.at(-1)?.at??-Infinity)+step,units[retained.length]?.at??clock)
+    for(const part of segments)if(part.from>=start){retained.push({...part,at});at+=step}
+    units=retained;lastStart=segments.at(-1)?.from
    }
    // Sustained real fragments share one monotonic frontier. Compress only its
    // future schedule when necessary; already fading characters never restart.

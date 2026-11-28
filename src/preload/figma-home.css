@@ -77,6 +77,11 @@ body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_header[dat
 body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_header[data-srb-session-header]:not([data-odyssey-subagent-panel] *) .wSkVaW_crumbs { display:none; }
 .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"]:has(> .workspace-home-topbar) .wSkVaW_header :is(.wSkVaW_crumbs,[data-srb-tabs],[data-session-workspace-controls]):not([data-odyssey-subagent-panel] *) { display:none!important; }
 .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_heroGlow { display:none; }
+/* The main conversation acknowledges the send in its composer and message list. */
+.pI_x6G_centerCol .wSkVaW_root:is([data-odyssey-page="home"],[data-odyssey-page="conversation"][data-ework-turn-view="chat"])
+  :is([data-chat-preparing-send],[data-conversation-live-activity="sending"]):not([data-odyssey-subagent-panel] *,[data-odyssey-panel-right] *) {
+  display:none;
+}
 .wSkVaW_root[data-odyssey-page="home"]>[data-center-composer-host] {
   box-sizing:border-box;
   width:100%;

@@ -111,7 +111,7 @@ function owner(id) {
 function Workspace(){
   const id=useCatalog(value=>value.current)
   return <>
-    <main><ui.HomeGuideNativeOriginalConversationRoot {...owner(id)} useComposerBlock={noop} useProjection={noop}
+    <main className="pI_x6G_centerCol"><ui.HomeGuideNativeOriginalConversationRoot {...owner(id)} useComposerBlock={noop} useProjection={noop}
       actions={actions} researchSidebar={sidebar} researchWorkspaces={registry}/></main>
     <aside id="odyssey-right-workspace-panel"><header>对话</header><div className="panel-body">
       <ui.ResearchSidebarConversationTab scope={{sessionId:id}} visible coordinator={sidebar}/>

@@ -1896,6 +1896,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     },
     isShared,
     isBoardOnly: (id: string) => boardOnlySession(state, id),
+    isBoardViewLocked: (id: string) => boardOnlySession(state, id) && !isGuideWorkspaceOriginal(id),
     call,
     activate,
     isLoading: (id: string) => activations.has(id),
