@@ -711,8 +711,11 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
           }
           const submit=card()?.querySelector('[data-research-container-submit]')
           await settle(ticket,()=>!submit?.disabled&&workspace.getSnapshot().artifacts.find(current=>current.id===node.id)?.containerPrompt===homeGuideNativeSmartPrompt)
-          await click(ticket,submit,'创建自选股研究观察清单')
-          await settle(ticket,()=>{const current=workspace.getSnapshot().artifacts.find(current=>current.id===node.id);if(!current)throw changed();if(['failed','cancelled','interrupted'].includes(current.generationStatus))throw Error(current.generationError||'示例组件未能生成。');return current.generationStatus==='completed'&&current.containerSpec?.type==='table'},2,20000,true)
+          const activity=active=>window.dispatchEvent(new CustomEvent('sherlock:home-guide-workspace-activity',{detail:{runId:ticket.detail.runId,sessionId,active}}))
+          try{
+            await click(ticket,submit,'创建自选股研究观察清单',()=>activity(true))
+            await settle(ticket,()=>{const current=workspace.getSnapshot().artifacts.find(current=>current.id===node.id);if(!current)throw changed();if(['failed','cancelled','interrupted'].includes(current.generationStatus))throw Error(current.generationError||'示例组件未能生成。');return current.generationStatus==='completed'&&current.containerSpec?.type==='table'},2,20000,true)
+          }finally{activity(false)}
         }
         await playing(ticket);layoutBoard()
         await revealBoard(ticket,node.id)

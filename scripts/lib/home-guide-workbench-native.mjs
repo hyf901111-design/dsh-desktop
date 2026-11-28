@@ -44,6 +44,7 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
   let stopped=false,owned=null,latestPlayback=null
   const requests=new Map(),released=new Map(),changed=reason=>new DOMException('工作台演示或当前会话已变化。'+(reason?' ['+reason+']':''),'AbortError')
   const reply=(d,ok,message)=>{if(!stopped||d.command==='flush')window.dispatchEvent(new CustomEvent('sherlock:home-guide-workbench-reply',{detail:{requestId:d.requestId,runId:d.runId,sessionId,ok,...message?{message}:{}}}))}
+  const activity=(t,active)=>window.dispatchEvent(new CustomEvent('sherlock:home-guide-workspace-activity',{detail:{runId:t.detail.runId,sessionId,active}}))
   const hostFor=d=>{
    const host=document.getElementById(d.hostId)
    if(!host?.isConnected)throw changed('HWB_HOST_MISSING')
@@ -104,7 +105,7 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
    await playing(t);if(!target.isConnected||target.disabled)throw changed()
   }
   const dispose=()=>{
-   const t=owned;if(!t)return;owned=null;t.controller.abort();for(const animation of t.animations)animation.cancel();for(const p of HomeWorkbenchPanels)HomeWorkbenchGenerationStages.delete(nodeId(p.tab,p.role))
+   const t=owned;if(!t)return;owned=null;t.controller.abort();activity(t,false);for(const animation of t.animations)animation.cancel();for(const p of HomeWorkbenchPanels)HomeWorkbenchGenerationStages.delete(nodeId(p.tab,p.role))
    let saved=false
    if(t.resource.owner===t){const w=t.resource.workspace;if(!t.complete){const ids=new Set(HomeWorkbenchPanels.map(p=>nodeId(p.tab,p.role)));w.setArtifacts(w.getSnapshot().artifacts.map(n=>ids.has(n.id)&&['running','queued'].includes(n.generationStatus)?{...n,generationStatus:'cancelled',generationCompletedAt:Date.now()}:n))}saved=w.persist()===true;w.cancelTransient?.();t.resource.owner=null}t.offProgress?.();publishResearchWorkbenchProgress(window,sessionId,t.resource.workspace.getSnapshot().artifacts,false,false)
    const receipt={ticket:t,saved,promise:fetch('/sherlock/home-guide/workbench',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'dispose',sessionId,runId:t.detail.runId}),keepalive:true}).then(async response=>{const result=await response.json();if(!response.ok||!result.ok)throw Error(result.message||'研究会话尚未保存。');return result})};receipt.promise.catch(()=>{});released.set(t.detail.runId,receipt);if(released.size>8)released.delete(released.keys().next().value)
@@ -194,7 +195,7 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
     const button=inputFor(t)?.closest('.uV2eYG_root')?.querySelector('button.uV2eYG_primary')
     await cue(t,button,'发送研究需求');if(!unchanged())throw changed()
     t.submitting=true
-    button.click();await waitFor(t,()=>t.shell.snapshot.draft==='');await rpc(t,'checkpoint',{stage:'accepted'});await playing(t)
+    button.click();await waitFor(t,()=>t.shell.snapshot.draft==='');activity(t,true);await rpc(t,'checkpoint',{stage:'accepted'});await playing(t)
     setPlanning({phase:'明确研究范围',detail:'三家公司 · 股价、业绩、估值与分红',startedAt:Date.now(),dealing:false})
    }
    if(index>=3)await rpc(t,'checkpoint',{stage:d.command})
@@ -239,7 +240,7 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
    if(index===14)await revealLinks(t,'overview','watchlist')
    if(index===19)await revealLinks(t,'valuation','valuation')
    if(index===24)await revealLinks(t,'documents','directory')
-   if(index===24){if(!HomeWorkbenchPanels.every(p=>{const node=panelNode(t,p);return node?.generationStatus==='completed'&&node.containerSpec}))throw Error('仍有研究组件未生成完成。');save(t);await rpc(t,'checkpoint',{stage:'completed'});t.complete=true;await rpc(t,'flush');save(t)}t.index=index
+   if(index===24){if(!HomeWorkbenchPanels.every(p=>{const node=panelNode(t,p);return node?.generationStatus==='completed'&&node.containerSpec}))throw Error('仍有研究组件未生成完成。');save(t);await rpc(t,'checkpoint',{stage:'completed'});t.complete=true;await rpc(t,'flush');save(t);activity(t,false)}t.index=index
   }
   const receive=e=>{const d=e.detail;if(stopped||!d||d.sessionId!==sessionId||typeof d.requestId!=='string')return;const fingerprint=JSON.stringify(d),prior=requests.get(d.requestId);if(prior){if(prior.fingerprint!==fingerprint)return reply(d,false,'请求标识已使用。');prior.promise.then(()=>reply(d,true),error=>reply(d,false,error.message));return}const promise=execute(d);requests.set(d.requestId,{fingerprint,promise});if(requests.size>128)requests.delete(requests.keys().next().value);promise.then(()=>reply(d,true),error=>{if(owned?.detail.runId===d.runId)dispose();reply(d,false,error.message)})}
   const playback=e=>{const d=e.detail;if(d?.sessionId!==sessionId)return;latestPlayback=d;const t=owned;if(!t||d.runId!==t.detail.runId)return;t.playing=d.playing===true;for(const animation of t.animations)(t.playing&&!document.hidden?animation.play():animation.pause());t.playbackTask=(t.playbackTask??Promise.resolve()).catch(()=>{}).then(()=>rpc(t,'playback',{playing:t.playing&&!document.hidden}));void t.playbackTask.catch(()=>{if(owned===t)dispose()})}

@@ -133,6 +133,7 @@ export function mountImagePosterGuide(doc: Document, options: HomeGuideMountOpti
             send.click()
           })
         await rpc('accepted')
+        options.workspaceActivity?.(true)
         return
       }
       if (step !== 'poster-edit') throw Error('Unknown image poster step')
@@ -182,6 +183,7 @@ export function mountImagePosterGuide(doc: Document, options: HomeGuideMountOpti
       await flushCanvas()
       await rpc('advance', { stage:'poster-edit' })
       await rpc('flush')
+      options.workspaceActivity?.(false)
       finished = true
     },
     async flush() { if (finished) await flushCanvas() },

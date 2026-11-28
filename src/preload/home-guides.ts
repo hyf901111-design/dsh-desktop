@@ -10,7 +10,6 @@ import type {HomeOperationActionContext} from './home-operations'
 import {playExploreHomeGuideEntry,waitForHomeGuideNativeView} from './home-guide-explore-entry'
 import {createHomeGuideEntryClient,homeGuideMode,type HomeGuideEntryKind} from './home-guide-entry-native'
 import {createWorkspaceAgentGlow} from '../../scripts/lib/workspace-agent-activity.mjs'
-import {homeGuideWorkspaceActivity} from './home-guide-workspace-activity'
 
 export type HomeGuideKind = HomeGuideEntryKind
 export type HomeGuideAdapter = { runStep(step: any): Promise<void>; canRetry?(step: string): boolean; finishPlayback?(): Promise<void>; flush?(): Promise<void>; dispose(): void }
@@ -402,10 +401,20 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
    target.dataset.eworkDemoAgent=phase
   })
   const syncWorkspaceActivity=(state=run.timeline?.snapshot())=>{
-   if(active!==run||state?.phase!=='playing'){glow.reset();return}
-   const step=definition.steps[state.index]?.[0]
-   glow.update(adapterWorking||!!step&&homeGuideWorkspaceActivity(kind,step,state.holding))
+   if(active!==run)return
+   if(state?.phase==='playing')glow.update(adapterWorking)
+   else glow.settle()
   }
+  const workspaceActivity=(working:boolean)=>{
+   if(active!==run||controller.signal.aborted)return
+   adapterWorking=working;syncWorkspaceActivity()
+  }
+  const nativeActivity=(event:Event)=>{
+   const detail=(event as CustomEvent).detail
+   if(detail?.runId===run.id&&detail.sessionId===run.sessionId&&typeof detail.active==='boolean')workspaceActivity(detail.active)
+  }
+  const nativeWork=kind==='board'||kind==='workbench'
+  if(nativeWork)win.addEventListener('sherlock:home-guide-workspace-activity',nativeActivity)
   active=run;resident.dataset.homeGuideResident=id;center.dataset.homeGuideActive=id;center.dataset.homeGuideKind=kind;if(kind==='ppt'||kind==='report'||kind==='workbench'||kind==='spreadsheet'||kind==='presentation-edit'||kind==='image-poster')resident.dataset.homeGuideLive='true';if(kind==='ppt'||kind==='report')resident.dataset.homeGuidePlanning=id
   const blockResident=()=>{if(kind==='ppt'||kind==='report'||kind==='workbench'||kind==='spreadsheet'||kind==='presentation-edit'||kind==='image-poster')return;const chrome=resident.querySelector('[data-srb-session-header],.wSkVaW_header');for(const child of resident.children){if(!(child instanceof win.HTMLElement)||child===chrome||child.contains(chrome))continue;if(!blocked.has(child))blocked.set(child,child.inert);child.inert=true}}
   blockResident();(kind==='image-poster'?document.body:center).append(root);releaseTransition();playback(run,false)
@@ -413,12 +422,12 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   const resize=new win.ResizeObserver(position);resize.observe(center);const chrome=resident.querySelector('[data-srb-session-header],.wSkVaW_header');if(chrome)resize.observe(chrome);win.addEventListener('resize',position);position()
   const context=new win.MutationObserver(()=>{if(active!==run)return;const reason=selected()!==run.sessionId?'owner-changed':!resident.isConnected?'source-removed':document.querySelector('.VOzbGW_overlay')?'settings-opened':document.body.hasAttribute('data-workspace-surface')&&!(kind==='image-poster'&&document.body.dataset.workspaceSurface==='image-factory')?'surface-changed':undefined;if(reason)void close(false,false,reason);else blockResident()})
   context.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-ework-notes-session','data-workspace-surface']})
-  run.cleanup=()=>{glow.reset();resize.disconnect();context.disconnect();win.removeEventListener('resize',position);for(const[body,inert]of blocked)body.inert=inert}
+  run.cleanup=()=>{glow.reset();if(nativeWork)win.removeEventListener('sherlock:home-guide-workspace-activity',nativeActivity);resize.disconnect();context.disconnect();win.removeEventListener('resize',position);for(const[body,inert]of blocked)body.inert=inert}
   const guideTab=homeGuideMode(kind),tab=resident.querySelector<HTMLButtonElement>('[data-srb-tabs] [data-conversation-view-id="'+guideTab+'"]')
   if(!input.entry?.demoEntry){ownedNavigation++;try{if(tab?.getAttribute('aria-selected')!=='true')tab?.click()}finally{ownedNavigation--}}
   const ensure=()=>{if(active!==run||controller.signal.aborted||selected()!==run.sessionId)throw aborted()}
   const options:HomeGuideMountOptions={kind,signal:controller.signal,sessionId:run.sessionId,cwd:session.cwd,runId:id,fresh:session.fresh!==false,waitUntilPlaying:()=>run.timeline?run.timeline.waitUntilPlaying():Promise.resolve(),wait:(ms,signal)=>run.timeline?run.timeline.wait(ms,signal):new Promise((resolve,reject)=>{const signals=[controller.signal,...(signal?[signal]:[])];if(signals.some(item=>item.aborted)){reject(aborted());return}const clean=()=>{win.clearTimeout(timer);for(const item of signals)item.removeEventListener('abort',stop)},stop=()=>{clean();reject(aborted())},timer=win.setTimeout(()=>{clean();resolve()},ms);for(const item of signals)item.addEventListener('abort',stop,{once:true})}),onStatus:text=>{if(active===run)status.textContent=text},point:async action=>{await run.pointer?.perform(action)},onTakeover:()=>{if(active===run)void close(false,false,'editor-input')}}
-  options.workspaceActivity=working=>{adapterWorking=working;syncWorkspaceActivity()}
+  options.workspaceActivity=workspaceActivity
   mountedOptions=options;run.pointer=entryPointer??createHomeGuidePointer(document,options);document.documentElement.dataset.homeGuidePointerRun=id
   try{
    // Saved workspaces hydrate through their native editors.

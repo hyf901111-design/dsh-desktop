@@ -242,6 +242,7 @@ export function mountCashFlowGuide(document: Document, options: HomeGuideMountOp
       if (composer() !== input || !matchesDraft(input, expected, prefix)) throw abort()
     })
     await rpc('accepted')
+    options.workspaceActivity?.(true)
   }
   const prepareReplay = async () => {
     if (preparing) return
@@ -301,6 +302,7 @@ export function mountCashFlowGuide(document: Document, options: HomeGuideMountOp
         const target = await check().applyCashFlowGuide(step, check)
         await rpc('advance', step)
         await rpc('flush')
+        options.workspaceActivity?.(false)
         if (target) await moveWhenVisible(target)
         return
       }
@@ -331,8 +333,8 @@ export function mountCashFlowGuide(document: Document, options: HomeGuideMountOp
         await clickAt(submit, () => {
           check()
           if (input.value !== prompt || submit.disabled) throw abort()
-          options.workspaceActivity?.(true)
           inserting = check().insertCashFlowGuideComponent(async () => {
+            options.workspaceActivity?.(true)
             await options.wait(2600, requestAbort.signal)
             check()
           })

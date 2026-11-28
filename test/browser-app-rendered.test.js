@@ -68,6 +68,43 @@ it('paints the agent glow inside the visible workspace and leaves browser bounds
  }finally{await page.close()}
 })
 
+it('fades the workspace glow from transparent and back without interrupting its breathing animation', async () => {
+ const {page}=await fixture(900,760)
+ try {
+  const samples=await page.evaluate(()=>{
+   const workspace=document.querySelector('.pI_x6G_centerCol').appendChild(document.createElement('div'))
+   workspace.className='wSkVaW_root'
+   const style=()=>getComputedStyle(workspace,'::after')
+   const sample=()=>{
+    const value=style().filter
+    return Number(value.match(/^opacity\(([^)]+)\)$/)?.[1] ?? NaN)
+   }
+   const phases=()=>{
+    const transition=workspace.getAnimations({subtree:true}).find(animation=>animation.transitionProperty==='filter')
+    if(!transition)return [sample()]
+    transition.pause();transition.currentTime=0;const start=sample()
+    transition.currentTime=230;const middle=sample()
+    transition.finish();return [start,middle,sample()]
+   }
+   const idle=style().boxShadow
+   workspace.dataset.eworkDemoAgent='active';style().filter
+   const entry=phases()
+   workspace.dataset.eworkDemoAgent='settling';style().filter
+   return {idle,entry,exit:phases(),breathing:style().animationName}
+  })
+  expect(samples.idle).toBe('none')
+  expect(samples.entry[0]).toBe(0)
+  expect(samples.entry[1]).toBeGreaterThan(0)
+  expect(samples.entry[1]).toBeLessThan(1)
+  expect(samples.entry[2]).toBe(1)
+  expect(samples.exit[0]).toBe(1)
+  expect(samples.exit[1]).toBeGreaterThan(0)
+  expect(samples.exit[1]).toBeLessThan(1)
+  expect(samples.exit[2]).toBe(0)
+  expect(samples.breathing).toBe('ework-workspace-agent-breathe')
+ }finally{await page.close()}
+})
+
 it('moves trailing collapsed shortcuts into More as vertical space runs out and restores their original order', async () => {
  const { page, errors } = await fixture(800, 900)
  try {

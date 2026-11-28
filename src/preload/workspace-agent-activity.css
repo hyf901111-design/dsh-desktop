@@ -25,6 +25,9 @@ body[data-workspace-surface=app-factory]:has(.pI_x6G_centerCol .wSkVaW_root[data
   opacity: .64;
   transition: var(--ework-workspace-agent-transition, filter 460ms ease-out);
   animation: var(--ework-workspace-agent-animation, ework-workspace-agent-breathe 3.6s ease-in-out infinite);
+  @starting-style {
+    filter: opacity(0);
+  }
 }
 
 :is(.wSkVaW_root, body > [data-workspace-surface]):is(

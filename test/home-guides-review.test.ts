@@ -31,7 +31,7 @@ test('keeps the underlying note input inert but the real session header navigabl
  expect(document.querySelector<HTMLElement>('header')?.inert).not.toBe(true)
  await f.controller.reset();expect(f.text.parentElement?.inert).toBe(false);expect(f.text.value).toBe('已有草稿')
 })
-test('lights the resident research pane after the workbench demo sends and clears it on pause',async()=>{
+test('lights only after an owned workbench submission and fades on pause',async()=>{
  vi.useFakeTimers()
  const f=fixture()
  await f.controller.start('workbench')
@@ -40,16 +40,47 @@ test('lights the resident research pane after the workbench demo sends and clear
  expect(resident.hasAttribute('data-ework-demo-agent')).toBe(false)
  await vi.advanceTimersByTimeAsync(1000)
  expect(f.runStep).toHaveBeenCalledWith('wb-03')
+ expect(resident.hasAttribute('data-ework-demo-agent')).toBe(false)
+ const runId=document.querySelector<HTMLElement>('[data-home-guide]')!.dataset.homeGuide
+ const notify=(value:object)=>window.dispatchEvent(new CustomEvent('sherlock:home-guide-workspace-activity',{detail:{runId,sessionId:'sample-note',active:true,...value}}))
+ notify({runId:'another-run'})
+ notify({sessionId:'another-session'})
+ expect(resident.hasAttribute('data-ework-demo-agent')).toBe(false)
+ notify({})
  expect(resident.dataset.eworkDemoAgent).toBe('active')
  await vi.advanceTimersByTimeAsync(4000)
  expect(resident.dataset.eworkDemoAgent).toBe('active')
  Object.defineProperty(document,'hidden',{configurable:true,value:true})
  document.dispatchEvent(new Event('visibilitychange'))
+ expect(resident.dataset.eworkDemoAgent).toBe('settling')
+ await vi.advanceTimersByTimeAsync(480)
  expect(resident.hasAttribute('data-ework-demo-agent')).toBe(false)
  Object.defineProperty(document,'hidden',{configurable:true,value:false})
  document.dispatchEvent(new Event('visibilitychange'))
  expect(resident.dataset.eworkDemoAgent).toBe('active')
  document.getElementById('another-session')!.click()
+ expect(resident.hasAttribute('data-ework-demo-agent')).toBe(false)
+})
+test('keeps the note pane dark while the virtual cursor is still approaching an AI control',async()=>{
+ vi.useFakeTimers()
+ const f=fixture(),resident=document.querySelector<HTMLElement>('.wSkVaW_root')!
+ let finishClick!:()=>void
+ f.runStep.mockImplementation(async(step?:string)=>{
+  if(step!=='note-chart-review')return
+  await new Promise<void>(resolve=>{finishClick=resolve})
+  f.mountNotes.mock.calls[0]![2].workspaceActivity(true)
+ })
+ await f.controller.start('note')
+ await vi.advanceTimersByTimeAsync(2000)
+ expect(f.runStep).toHaveBeenCalledWith('note-chart-review')
+ expect(resident.hasAttribute('data-ework-demo-agent')).toBe(false)
+ finishClick()
+ await vi.advanceTimersByTimeAsync(0)
+ expect(resident.dataset.eworkDemoAgent).toBe('active')
+ f.mountNotes.mock.calls[0]![2].workspaceActivity(false)
+ await vi.advanceTimersByTimeAsync(2200)
+ expect(resident.dataset.eworkDemoAgent).toBe('settling')
+ await vi.advanceTimersByTimeAsync(480)
  expect(resident.hasAttribute('data-ework-demo-agent')).toBe(false)
 })
 test('acknowledges a scoped visual pointer only after travel and a click pulse without invoking the target',async()=>{

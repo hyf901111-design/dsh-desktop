@@ -67,18 +67,22 @@ export function createWorkspaceAgentGlow(publish) {
     if (phase !== next) { phase = next; publish(next) }
   }
   const cancel = () => { clearTimeout(timer); timer = undefined }
+  const settle = () => {
+    if (phase !== 'active') return
+    cancel()
+    change('settling')
+    timer = setTimeout(() => { timer = undefined; change(null) }, 480)
+  }
   return {
     update(/** @type {boolean} */ active) {
       if (active) {
         cancel()
         if (phase !== 'active') { startedAt = Date.now(); change('active') }
       } else if (phase === 'active' && timer === undefined) {
-        timer = setTimeout(() => {
-          change('settling')
-          timer = setTimeout(() => { timer = undefined; change(null) }, 480)
-        }, Math.max(780, 2200 - (Date.now() - startedAt)))
+        timer = setTimeout(settle, Math.max(780, 2200 - (Date.now() - startedAt)))
       }
     },
+    settle,
     reset() { cancel(); change(null) }
   }
 }
