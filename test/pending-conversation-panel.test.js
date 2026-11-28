@@ -44,6 +44,33 @@ it('uses the global sidebar store without persisting a fake session, then hands 
  store.adoptPending('first');store.setSession('first');expect(store.getSnapshot().state.width).toBe(400);expect(store.getSnapshot().state.panelOpen).toBe(true);expect(persist).toHaveBeenCalledWith('first',expect.any(Object));store.setSession(undefined);expect(store.getSnapshot().state.width).toBe(400);
 })
 
+it('projects the file tabs on the app welcome without changing the selected project tab', () => {
+ const source = patchPendingConversationPanel(readFileSync('build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js', 'utf8'))
+ const start = source.indexOf('const { state, tree, newTabOptions, actions, onNewTab, renderTab, getTabIcon, getTabBadge, pendingSession }')
+ const end = source.indexOf('\n\t\t\treturn', start)
+ const document = { body: { dataset: { workspaceSurface: 'app-welcome' } } }
+ const react = { useSyncExternalStore: (_subscribe, snapshot) => snapshot() }
+ const allLeaves = tree => tree.children ?? [tree]
+ const mapLeaf = (tree, id, update) => ({ ...tree, children: tree.children.map(pane => {
+  if (pane.id !== id) return pane
+  const copy = { ...pane }
+  update(copy)
+  return copy
+ }) })
+ const project = new Function('props', 'react', 'document', 'subscribePendingPanelSurface', 'allLeaves', 'mapLeaf',
+  source.slice(start, end) + '\nreturn visibleTree;')
+ const chat = { id: 'sherlock-research-conversation' }
+ const files = { id: 'files' }
+ const pane = { id: 'pane', tabs: [chat, files], active: chat.id }
+ const openFile = { id: 'other', tabs: [{ id: 'opened-file' }], active: 'opened-file' }
+ const splits = { children: [pane, openFile] }
+ const render = () => project({ state: { splits }, pendingSession: false }, react, document, () => {}, allLeaves, mapLeaf)
+ expect(render().children).toEqual([{ ...pane, tabs: [files], active: files.id }, openFile])
+ expect(pane.active).toBe(chat.id)
+ delete document.body.dataset.workspaceSurface
+ expect(render()).toBe(splits)
+})
+
 it('collapses Home and New Chat panes while retaining tabs, widths and other sessions',()=>{
  const source=patchPendingConversationPanel(readFileSync('build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js','utf8'))
  const start=source.indexOf('function makePendingPanelState'),end=source.indexOf('\n\t\t//#endregion',start)

@@ -33,13 +33,13 @@ var SidebarStore = class {
 }
 function Workbench(props) {`);
  rendered=exact(rendered,'const { state, tree, newTabOptions, actions, onNewTab, renderTab, getTabIcon, getTabBadge } = props;',`const { state, tree, newTabOptions, actions, onNewTab, renderTab, getTabIcon, getTabBadge, pendingSession } = props;
- const pendingHome=react.useSyncExternalStore(subscribePendingPanelSurface,
-  ()=>pendingSession===true && !document.body.dataset.workspaceSurface,()=>false);
+ const surface=react.useSyncExternalStore(subscribePendingPanelSurface,
+  ()=>document.body.dataset.workspaceSurface,()=>undefined);
  let visibleTree=tree ?? state.splits;
- if(pendingHome && !tree){
+ if(surface==='app-welcome' || pendingSession===true && !surface && !tree){
   const chatId='sherlock-research-conversation';
-  const pane=allLeaves(visibleTree).find(leaf=>leaf.tabs.some(tab=>tab.id===chatId));
-  if(pane)visibleTree=mapLeaf(visibleTree,pane.id,leaf=>{
+  const panes=allLeaves(visibleTree).filter(leaf=>leaf.tabs.some(tab=>tab.id===chatId));
+  for(const pane of panes)visibleTree=mapLeaf(visibleTree,pane.id,leaf=>{
    leaf.tabs=leaf.tabs.filter(tab=>tab.id!==chatId);
    if(leaf.active===chatId)leaf.active=leaf.tabs.at(-1)?.id ?? null;
   });

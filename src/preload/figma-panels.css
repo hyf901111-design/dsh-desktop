@@ -17,12 +17,10 @@ body:has([data-dsh-panel-host][data-odyssey-panel-right="open"]) {
   --odyssey-right-occupancy: calc(var(--dsh-sidebar-width, 340px) + var(--odyssey-panel-gap));
 }
 
-/* Preview and app entry surfaces have no project conversation of their own.
-   Keep the resident panel mounted so its state returns with the project. */
-body:is([data-workspace-surface="shared-session"],[data-workspace-surface="app-welcome"]) {
+body[data-workspace-surface="shared-session"] {
   --odyssey-right-occupancy: 0px !important;
 }
-body:is([data-workspace-surface="shared-session"],[data-workspace-surface="app-welcome"]) [data-dsh-panel-host] {
+body[data-workspace-surface="shared-session"] [data-dsh-panel-host] {
   display:none !important;
 }
 
