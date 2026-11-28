@@ -14,7 +14,7 @@ import {historyCapabilities,financialCryptoSources,financialMainlandSources,fina
 import {financialIndexCatalog} from '../../packages/dsh-research-task-runtime/financial-index-catalog.js'
 import {financialWidgetSources,financialWidgetSourceId} from '../../packages/dsh-research-task-runtime/financial-widget-sources.js'
 import {workbenchStylePalette} from '../../packages/dsh-research-task-runtime/workbench-style.js'
-import {componentLibraryBuiltins,componentLibraryCategories} from '../../packages/dsh-research-task-runtime/component-library-catalog.js'
+import {componentLibraryBuiltins,componentLibraryCategories,componentLibraryMenuCategories} from '../../packages/dsh-research-task-runtime/component-library-catalog.js'
 import * as customLibrary from './custom-component-library.mjs'
 import {financialCandlestickSnapshot,FinancialCandlestickSnapshot,financialCandlestickSnapshotCss} from './financial-candlestick-snapshot.mjs'
 
@@ -68,7 +68,7 @@ export function FinancialLibrary({rootRef,workspace,sessionId}){
  const trigger=react.useRef(null),menu=react.useRef(null),submenu=react.useRef(null),customMenu=react.useRef(null)
  const focusChild=react.useRef(false)
  const builtins=componentLibraryBuiltins()
- const categories=[...componentLibraryCategories,{id:'custom',name:'自定义',icon:'custom',widgets:[]}]
+ const categories=componentLibraryMenuCategories
  const focusSubmenu=()=>(submenu.current?.querySelector('[role=menuitem]:not(:disabled)')??submenu.current)?.focus({preventScroll:true})
  const categoryButton=id=>menu.current?.querySelector('[data-financial-category="'+id+'"]')
  const enterCategory=(id,keyboard=false)=>{
@@ -547,7 +547,7 @@ export function patchFinancialWidgetClient(source){
  const icons=Object.fromEntries(['watchlist','quote','indices','news','announcements','calendar','search','chevron','check','plus','close','remove','custom','rename','dots'].map(name=>[name,'data:image/svg+xml;base64,'+Buffer.from(readFileSync(new URL('../../build/'+(['plus','close','remove','rename'].includes(name)?'figma-workbench-icons/':'figma-component-library/')+name+'.svg',import.meta.url),'utf8')).toString('base64')]))
  const iconAliases={disclosure:'announcements',performance:'quote',cashflow:'indices',dividends:'calendar','research-reports':'news','financial-filings':'announcements'}
  const iconCss=Object.entries({...icons,...Object.fromEntries(Object.entries(iconAliases).map(([name,icon])=>[name,icons[icon]]))}).map(([name,url])=>'.ew-financial-icon[data-financial-icon='+name+']{mask-image:url("'+url+'");-webkit-mask-image:url("'+url+'")}').join('\n')
- const sourceContracts={historyCapabilities,financialCryptoSources,financialMainlandSources,financialNewsSources,financialCryptoCodes,financialDocumentWidgets,financialFundamentalWidgets,componentLibraryCategories}
+ const sourceContracts={historyCapabilities,financialCryptoSources,financialMainlandSources,financialNewsSources,financialCryptoCodes,financialDocumentWidgets,financialFundamentalWidgets,componentLibraryCategories,componentLibraryMenuCategories}
  const definitions=start+'\nconst financialWidgetSinks=new Map(),financialLinkSinks=new Map();\n'+Object.entries(sourceContracts).map(([name,value])=>'const '+name+'='+JSON.stringify(value)+';').join('\n')+'\n'+[...Object.values(customLibrary),componentLibraryBuiltins,financialFundamentalSymbol,...fundamentalViews,financialWidgetSources,financialWidgetSourceId,financialMergeWidgetData,financialIndexCatalog,FinancialIndicesSettings,financialPopoverPosition,financialCanvasBounds,financialObserveTheme,financialMessage,FinancialEmptyState,financialWidgetDefaults,financialWidgetSpec,changeWatchlist,financialSelectedSymbol,financialLinkSourceId,financialCanLink,financialNewsQuery,synchronizeFinancialLinks,financialWidgetDimensions,financialIndicators,financialPeriodBars,financialCandlestickSnapshot,FinancialCandlestickSnapshot,FinancialLibraryIcon,FinancialLibrary,FinancialSymbolSearch,FinancialQuoteSelector,FinancialNewsSearch,financialOpenArticle,FinancialDataPulse,financialNewsTime,financialQuoteInfo,FinancialNewsItem,FinancialAnnouncementItem,FinancialConnectionPort,FinancialConnections,FinancialFuturesDirectory,validFuturesDirectory,FinancialFuturesPanel,FinancialWidget,FinancialSparkline,FinancialPriceChart].map(fn=>fn.toString()).join('\n')+'\nif(typeof document!=="undefined"){let style=document.getElementById("ework-financial-widget-style");if(!style){style=document.createElement("style");style.id="ework-financial-widget-style";document.head.appendChild(style)}style.textContent='+JSON.stringify(css+'\n'+iconCss+'\n.ew-financial-widget{--fw-chevron:url(\"'+icons.chevron+'\")}')+';}\n'+end
  if(source.includes(start)){const a=source.indexOf(start),b=source.indexOf(end,a);if(b<0)throw Error('Financial widget boundary missing');source=source.slice(0,a)+definitions+source.slice(b+end.length)}else{const a='function createResearchWorkspaceSession(storage, sessionId) {';if(source.split(a).length!==2)throw Error('Financial workspace missing');source=source.replace(a,definitions+'\n'+a)}
  source=source.replace(/createFinancialWidget\(widget\)\{[\s\S]*?\},\s*(?=createContainerDraft\(placement)/, '');

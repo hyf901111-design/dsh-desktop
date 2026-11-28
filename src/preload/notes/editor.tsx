@@ -2,6 +2,8 @@ import {createNoteInlineProposals,NoteInlineProposalHighlights,type NoteInlinePr
 import {createNoteHtmlInteraction} from './html-interaction'
 import {noteGenerationError} from '../../shared/workspace-notes'
 import { noteUiText as t } from '../../../packages/dsh-research-task-runtime/notes-locale.js'
+import {componentLibraryMenuGroups} from '../../../packages/dsh-research-task-runtime/component-library-catalog.js'
+import {workbenchText} from '../../../packages/dsh-research-task-runtime/workbench-locale.js'
 import {capabilityReceiptText} from '../../../packages/dsh-research-task-runtime/client-capability-receipts.js'
 import {createWorkspaceAgentGlow} from '../../../scripts/lib/workspace-agent-activity.mjs'
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, createContext, useContext } from 'react'
@@ -1041,8 +1043,9 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
     const library:any={key:'library',title:t("组件库"),group:t("插入"),aliases:['组件','研究','library'],onItemClick:()=>{}}
     // Load on each opening/query so research-side renames and additions stay current.
     try{
-      const items=await props.bridge.request('library-list',{sessionId:props.sessionId})
-      library.children=items.map((item:any)=>({key:item.id,title:item.id.startsWith('builtin-')?t(item.title):item.title,group:t(item.group),iconKey:item.icon,onItemClick:async()=>{
+      const items=await props.bridge.request('library-list',{sessionId:props.sessionId}) as {id:string;title:string;icon:string}[]
+      const entries=componentLibraryMenuGroups(items)
+      const component=(item:typeof items[number])=>({key:item.id,title:item.id.startsWith('builtin-')?workbenchText(item.title):item.title,iconKey:item.icon,onItemClick:async()=>{
         const reference=editor.getTextCursorPosition().block
         try{
           const node=await props.bridge.request('library-read',{sessionId:props.sessionId,id:item.id})
@@ -1053,7 +1056,8 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
           editor.insertBlocks([block],reference.id,current.type==='paragraph'&&!noteText(current.content).trim()?'before':'after')
           undo?.stopCapturing();editor.focus()
         }catch(e){if(!disposed.current)setError((e as Error).message)}
-      }}))
+      }})
+      library.children=entries.map(({id,name,icon,items})=>({key:'component-library-'+id,title:workbenchText(name),iconKey:icon,onItemClick:()=>{},children:items.length?items.map(component):[{key:'component-library-empty-'+id,title:workbenchText(id==='custom'?'暂无自定义组件':'暂无可用组件'),disabled:true,onItemClick:()=>{}}]}))
     }catch(e){library.children=[{key:'library_retry',title:t("组件库暂不可用，重新打开重试"),group:t("组件库"),onItemClick:()=>setError((e as Error).message)}]}
     const fileIndex=defaults.findIndex((item:any)=>item.key==='file')
     const documentEntry={key:'import_document',iconKey:'file',title:t('导入文档'),group:t('插入'),aliases:['导入','正文','import','pdf','txt','word','docx','markdown','md'],onItemClick:importDocument}

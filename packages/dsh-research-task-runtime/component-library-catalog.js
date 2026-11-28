@@ -7,9 +7,20 @@ export const componentLibraryCategories=Object.freeze([
  {id:'tools',name:'画布工具',icon:'calendar',widgets:['calendar']}
 ])
 
+export const componentLibraryMenuCategories=Object.freeze([
+ ...componentLibraryCategories,{id:'custom',name:'自定义',icon:'custom',widgets:[]}
+])
+
 // One catalog for research, notes and the workbench planner.
 export function componentLibraryBuiltins(){
  return componentLibraryCategories.flatMap(({id:category,widgets})=>widgets.map(widget=>({
   id:'builtin-'+widget,widget,category,name:widget==='calendar'?'日历':financialWidgetDefaults(widget).title
  })))
+}
+
+export function componentLibraryMenuGroups(items){
+ const supplied=new Map(items.map(item=>[item.id,item]))
+ return componentLibraryMenuCategories.map(category=>({...category,items:category.id==='custom'
+  ?items.filter(item=>!item.id.startsWith('builtin-'))
+  :category.widgets.flatMap(widget=>{const item=supplied.get('builtin-'+widget);return item?[item]:[]})}))
 }

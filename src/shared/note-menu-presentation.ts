@@ -1,5 +1,5 @@
 import {noteUiText} from '../../packages/dsh-research-task-runtime/notes-locale.js'
-import type {NoteMenuState} from './notes-menu'
+import {noteMenuItem,type NoteMenuItem,type NoteMenuState} from './notes-menu'
 import {noteLibraryIcons} from '../main/notes/library-icons'
 import {noteCreationIcon} from './note-creation-icons'
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]!))
@@ -22,35 +22,41 @@ export function validateNoteMenu(input: NoteMenuState): void {
       input.anchor.width < 0 || input.anchor.height < 0 || !Array.isArray(input.items) || input.items.length > 80 ||
       (input.selectedIndex !== undefined && (!Number.isInteger(input.selectedIndex) || input.selectedIndex < 0 || input.selectedIndex >= input.items.length))) throw Error('菜单内容无效。')
   const ids = new Set<string>()
-  const check = (items:NoteMenuState['items'], child=false) => { for (const item of items) {
+  const check = (items:NoteMenuState['items'], depth=0) => { for (const item of items) {
     if (!item || !/^[\w-]{1,80}$/.test(item.id) || ids.has(item.id) ||
-        !(['title','subtext','group','badge','icon'] as const).every(key => typeof item[key] === 'string' && item[key].length <= 256)) throw Error('菜单选项无效。')
+        !(['title','subtext','group','badge','icon'] as const).every(key => typeof item[key] === 'string' && item[key].length <= 256) ||
+        item.disabled!==undefined&&typeof item.disabled!=='boolean') throw Error('菜单选项无效。')
     ids.add(item.id)
-    if(item.children){if(child||!Array.isArray(item.children)||item.children.length>110)throw Error('子菜单无效。');check(item.children,true)}
+    if(item.children){if(depth>=2||!Array.isArray(item.children)||item.children.length>110)throw Error('子菜单无效。');check(item.children,depth+1)}
   }}
   check(input.items)
-  if(input.submenu){const parent=input.items.find(item=>item.id===input.submenu!.parentId);if(!parent?.children?.length||!Number.isInteger(input.submenu.selectedIndex)||input.submenu.selectedIndex<0||input.submenu.selectedIndex>=parent.children.length||(input.submenu.keyboardActive!==undefined&&typeof input.submenu.keyboardActive!=='boolean'))throw Error('子菜单选择无效。')}
+  if(input.submenu){
+    const {parentId,categoryId,selectedIndex,keyboardActive}=input.submenu
+    const active=categoryId===undefined?noteMenuItem(input,parentId):noteMenuItem(input,categoryId,parentId)
+    if(!active?.children?.length||!Number.isInteger(selectedIndex)||selectedIndex<0||selectedIndex>=active.children.length||keyboardActive!==undefined&&typeof keyboardActive!=='boolean')throw Error('子菜单选择无效。')
+  }
 }
 
 /** Native and replay panels share the same bounded, scrollable menu content. */
 type MenuPane={html:string;height:number;width:number}
-export function noteMenuPresentation(state: NoteMenuState, ticket: string, limits: {height?:number;rootHeight?:number;width?:number;shadowInset?:number} = {}): MenuPane&{root:MenuPane;child?:MenuPane} {
+export function noteMenuPresentation(state: NoteMenuState, ticket: string, limits: {height?:number;rootHeight?:number;width?:number;shadowInset?:number} = {}): MenuPane&{root:MenuPane;child?:MenuPane;grandchild?:MenuPane} {
   const shadowInset=limits.shadowInset??MENU_SHADOW_INSET
   const t=(value:string)=>noteUiText(value,state.locale)
   const grid=state.items.some(item=>item.icon==='paragraph')&&state.items.some(item=>item.icon==='heading')&&state.items.some(item=>item.icon==='bullet_list')
   const basic=grid?state.items.filter(item=>BASIC_ICONS.includes(item.icon)):[],rest=grid?state.items.filter(item=>!BASIC_ICONS.includes(item.icon)):state.items
-  const parent=state.items.find(item=>item.id===state.submenu?.parentId)
-  const row=(item:NoteMenuState['items'][number],iconOnly=false,parentId?:string)=>{
-    const index=parentId?parent!.children!.indexOf(item):state.items.indexOf(item),selected=parentId?state.submenu?.keyboardActive!==false&&index===state.submenu?.selectedIndex:!state.submenu&&index===state.selectedIndex
-    const route=item.children?'open':'select',suffix=parentId?'&parent='+parentId:''
-    return `<a role="option" aria-label="${escapeHtml(item.title)}" title="${escapeHtml(item.title+(item.badge?' · '+item.badge:''))}" aria-selected="${selected}" ${item.children?'aria-haspopup="menu" aria-expanded="'+(state.submenu?.parentId===item.id)+'" data-submenu=""':''} id="item-${parentId||'root'}-${index}" href="ework-note-menu://${ticket}/${route}/${item.id}?revision=${state.revision}${suffix}" class="${iconOnly?'basic-item':''}"><span class="icon ${parentId?'library-icon':tone(item.icon)}">${menuIcon(item.icon,!!parentId)}</span>${iconOnly?'':`<span class="label">${escapeHtml(item.title)}</span>`}${item.children?'<span class="chevron">›</span>':''}</a>`
+  const parent=noteMenuItem(state,state.submenu?.parentId),category=noteMenuItem(state,state.submenu?.categoryId,parent?.id)
+  const row=(item:NoteMenuItem,iconOnly=false,scope?:NoteMenuItem)=>{
+    const index=(scope?.children??state.items).indexOf(item),selected=scope?scope===(category??parent)&&state.submenu?.keyboardActive!==false&&index===state.submenu?.selectedIndex:!state.submenu&&index===state.selectedIndex
+    const route=item.children?'open':'select',suffix=scope?'&parent='+scope.id:''
+    const glyph=item.children?(scope?`<span class="library-chevron">${menuIcon('chevron',true)}</span>`:'<span class="chevron">›</span>'):scope&&!item.disabled?`<span class="library-add">${menuIcon('plus',true)}</span>`:''
+    return `<a role="option" aria-label="${escapeHtml(item.title)}" title="${escapeHtml(item.title+(item.badge?' · '+item.badge:''))}" aria-selected="${selected}" ${item.children?'aria-haspopup="menu" aria-expanded="'+(item===parent||item===category)+'" data-submenu=""':''} ${item.disabled?'aria-disabled="true"':''} id="item-${scope?.id||'root'}-${index}" data-note-menu-item="${item.id}" ${item.disabled?'':`href="ework-note-menu://${ticket}/${route}/${item.id}?revision=${state.revision}${suffix}"`} class="${iconOnly?'basic-item':''}"><span class="icon ${scope?'library-icon':tone(item.icon)}">${menuIcon(item.icon,!!scope)}</span>${iconOnly?'':`<span class="label">${escapeHtml(item.title)}</span>`}${glyph}</a>`
   }
   const maxHeight=limits.height??Infinity,maxWidth=limits.width??Infinity
   // Keep native and replay menus at their established width. Long rosters
   // scroll within one pane instead of adding columns across the document.
-  const list=(items:NoteMenuState['items'],baseHeight:number,columnWidth:number,parentId?:string)=>{
+  const list=(items:NoteMenuState['items'],baseHeight:number,columnWidth:number,scope?:NoteMenuItem)=>{
     const positions=new Map(items.map((item,index)=>[item.id,baseHeight-7+index*32]))
-    return {html:'<div class="menu-list">'+items.map(item=>row(item,false,parentId)).join('')+'</div>',height:Math.min(maxHeight,baseHeight+items.length*32),width:Math.min(maxWidth,columnWidth),positions}
+    return {html:'<div class="menu-list">'+items.map(item=>row(item,false,scope)).join('')+'</div>',height:Math.min(maxHeight,baseHeight+items.length*32),width:Math.min(maxWidth,columnWidth),positions}
   }
   const gridColumns=6
   const basicHeight=basic.length?24+Math.ceil(basic.length/gridColumns)*32+8:0
@@ -60,14 +66,18 @@ export function noteMenuPresentation(state: NoteMenuState, ticket: string, limit
   if(!state.items.length)root.height=50
   root.height=Math.min(root.height,Math.max(0,limits.rootHeight??maxHeight))
   const rootHtml=`<section class="menu root-menu" style="height:${root.height}px;width:${root.width}px"><div id="items" role="listbox" aria-label="${t('笔记斜杠菜单')}">${state.items.length?basicHtml+(grid&&rest.length?'<h2>'+t('插入')+'</h2>':'')+root.html:'<p class="empty">'+t('没有匹配的命令')+'</p>'}</div></section>`
-  const child=parent?list(parent.children!,14,260,parent.id):undefined,showRoot=!child||root.width+4+child.width<=maxWidth
+  const categorized=parent?.children?.some(item=>!!item.children)===true
+  const child=parent?.children?list(parent.children,14,categorized?240:260,parent):undefined,showRoot=!child||root.width+4+child.width<=maxWidth
   const childHtml=child?`<section class="menu child-menu" style="height:${child.height}px;width:${child.width}px"><div role="listbox" aria-label="${t('组件库')}">${child.html}</div></section>`:''
+  const leaf=category?.children?list(category.children,14,222,category):undefined
+  const grandchild=leaf?{html:`<section class="menu grandchild-menu" style="height:${leaf.height}px;width:${leaf.width}px"><div role="listbox" aria-label="${escapeHtml(category!.title)}">${leaf.html}</div></section>`,height:leaf.height+shadowInset*2,width:leaf.width+shadowInset*2}:undefined
   const childTop=showRoot&&child?Math.max(0,Math.min(root.positions.get(parent!.id)||0,maxHeight-child.height)):0
   const html=(showRoot?rootHtml:'')+(child?childHtml.replace('style="height:','style="margin-top:'+childTop+'px;height:'):'')
-  return {html,height:Math.max(showRoot?root.height:0,(child?.height||0)+childTop)+shadowInset*2,width:(showRoot?root.width:0)+(child?(showRoot?4:0)+child.width:0)+shadowInset*2,root:{html:rootHtml,height:root.height+shadowInset*2,width:root.width+shadowInset*2},...(child?{child:{html:childHtml,height:child.height+shadowInset*2,width:child.width+shadowInset*2}}:{})}
+  return {html,height:Math.max(showRoot?root.height:0,(child?.height||0)+childTop)+shadowInset*2,width:(showRoot?root.width:0)+(child?(showRoot?4:0)+child.width:0)+shadowInset*2,root:{html:rootHtml,height:root.height+shadowInset*2,width:root.width+shadowInset*2},...(child?{child:{html:childHtml,height:child.height+shadowInset*2,width:child.width+shadowInset*2}}:{}),grandchild}
 }
 export const noteMenuDocumentHtml = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; base-uri 'none'; form-action 'none'"><title>Note commands</title><style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}body{font:13px/20px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#252525;user-select:none;--bg:rgba(255, 255, 255, 0.78);--hover:#e7e7e7;--muted:#777;--line:rgba(0,0,0,.10);--shadow:0 8px 24px -4px rgba(0,0,0,.16)}body.dark{color:#eee;--bg:rgba(43, 43, 43, 0.68);--hover:#383838;--muted:#aaa;--line:rgba(255,255,255,.10);--shadow:0 8px 24px -4px rgba(0,0,0,.32)}
 main{height:100%;display:flex;align-items:flex-start;gap:4px;padding:24px}.menu{width:264px;max-height:100%;display:flex;flex-direction:column;border:0;border-radius:10px;background:var(--bg);box-shadow:var(--shadow);backdrop-filter:blur(36px) saturate(1.2);-webkit-backdrop-filter:blur(36px) saturate(1.2);overflow:hidden;padding:6px 5px}.menu>[role=listbox]{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--muted) transparent}.menu-list{display:block}.menu>[role=listbox]::-webkit-scrollbar{width:4px}.menu>[role=listbox]::-webkit-scrollbar-thumb{background:var(--muted);border-radius:4px}.library-icon{width:16px;height:16px;color:#667085}body.dark .library-icon{color:#9da5b2}h2{font-size:12px;font-weight:400;line-height:24px;margin:0;padding:0 8px;color:var(--muted)}a{height:32px;display:flex;align-items:center;gap:10px;padding:0 8px;text-decoration:none;color:inherit;border-radius:5px;cursor:pointer}a:hover,a[data-pointer-hover=true],a[aria-selected=true],a[aria-expanded=true]{background:var(--hover)}.icon{width:18px;height:18px;flex:none;display:flex;align-items:center;justify-content:center;color:var(--muted)}.icon svg{display:block}.label{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.basic-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;margin:0 2px 8px}.basic-item{justify-content:center;padding:0}.basic-item .icon{color:inherit}.basic-item[aria-selected=true]{color:#568ef7;background:rgb(65 117 226 / .18)}.gold{color:#d7a23d}.cyan{color:#33b4d6}.green{color:#42aa85}.blue{color:#7988f3}.empty{padding:8px;margin:0}.chevron{color:var(--muted)}.child-menu{width:260px}
 body.native-material main{padding:0}body.native-material .menu{box-shadow:none}
+.library-chevron,.library-add{display:grid;place-items:center;width:16px;height:16px;color:var(--muted);flex:none}.library-chevron svg{width:14px;height:14px;transform:rotate(-90deg)}.library-add svg{width:14px;height:14px}.menu a[aria-disabled=true]{color:var(--muted);cursor:default;pointer-events:none}
 </style><main></main>`

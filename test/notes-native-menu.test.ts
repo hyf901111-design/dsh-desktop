@@ -198,6 +198,26 @@ it('opens the second level without closing the native menu and validates child s
  childPopup.webContents.emit('will-navigate',event,`ework-note-menu://${ticket}/select/library-one?revision=2&parent=library`)
  expect(parent.webContents.send).toHaveBeenLastCalledWith('notes:menu-event',expect.objectContaining({action:'select',parentId:'library',itemId:'library-one',revision:2}));expect(popup.destroyed).toBe(true);expect(childPopup.destroyed).toBe(true)
 })
+it('opens a library category in a third native pane and admits only its current component',async()=>{
+ const {parent,menu}=fixture(),item=(id:string,title:string,children?:NoteMenuState['items'])=>({id,title,subtext:'',group:'',badge:'',icon:id,...children?{children}:{}})
+ const items=[item('library','组件库',[item('market','市场行情',[item('builtin-quote','行情面板')]),item('tools','画布工具',[item('builtin-calendar','日历')])])]
+ const submenu={parentId:'library',categoryId:'market',selectedIndex:0,keyboardActive:false}
+ const presentation=noteMenuPresentation(input({items,submenu}),'ticket')
+ expect(presentation.child?.html).toContain('市场行情')
+ expect(presentation.child?.html).not.toContain('行情面板')
+ expect(presentation.grandchild?.html).toContain('data-note-menu-item="builtin-quote"')
+ expect(()=>validateNoteMenu(input({items,submenu:{...submenu,categoryId:'missing'}}))).toThrow()
+ menu.sync(input({items,submenu}),'alice')
+ await vi.waitFor(()=>expect(instances()).toHaveLength(4))
+ const [root,category,leaf]=instances().slice(-3)
+ await vi.waitFor(()=>expect(leaf.showInactive).toHaveBeenCalled())
+ const ticket=root.webContents.executeJavaScript.mock.calls[0][0].match(/ework-note-menu:\/\/([\w-]+)\//)[1],event={preventDefault:vi.fn()}
+ leaf.webContents.emit('will-navigate',event,`ework-note-menu://${ticket}/select/builtin-calendar?revision=1&parent=tools`)
+ expect(parent.webContents.send).not.toHaveBeenCalled()
+ leaf.webContents.emit('will-navigate',event,`ework-note-menu://${ticket}/select/builtin-quote?revision=1&parent=market`)
+ expect(parent.webContents.send).toHaveBeenCalledWith('notes:menu-event',expect.objectContaining({action:'select',parentId:'market',itemId:'builtin-quote'}))
+ expect([root,category,leaf].every(pane=>pane.destroyed)).toBe(true)
+})
 it('switches directly between adjacent submenu parents when the pointer moves',async()=>{
  const {parent,menu}=fixture(),items=['export','mind'].map(id=>({id,title:id,icon:'',subtext:'',badge:'',group:'',children:[{id:id+'-one',title:'子项',icon:'',subtext:'',badge:'',group:''}]}))
  menu.sync(input({items,submenu:{parentId:'export',selectedIndex:0,keyboardActive:false}}),'alice')

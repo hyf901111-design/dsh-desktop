@@ -8,6 +8,8 @@ import {sheetIcon as icon} from './icons'
 import {translateSpreadsheetCopy} from './ui-copy'
 import {browserIcons} from '../browser/icons'
 import {workbenchStylePalette} from '../../../packages/dsh-research-task-runtime/workbench-style.js'
+import {componentLibraryMenuGroups} from '../../../packages/dsh-research-task-runtime/component-library-catalog.js'
+import {workbenchText} from '../../../packages/dsh-research-task-runtime/workbench-locale.js'
 import {serializeWorkbenchContent,workbenchImageExportRequest} from '../../../packages/dsh-research-task-runtime/workbench-export.js'
 import type {ResearchCanvasExportRequest,ResearchCanvasExportResult} from '../../main/state/research-canvas-export'
 import {CASH_FLOW_GUIDE_ADJUSTMENTS,CASH_FLOW_GUIDE_ANALYSIS,CASH_FLOW_GUIDE_BOOK_PREFIX,CASH_FLOW_GUIDE_COMPONENT_ID,CASH_FLOW_GUIDE_TREND} from '../../shared/spreadsheet/cash-flow-guide'
@@ -20,13 +22,14 @@ import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots, type OfficeWelcomeLa
 
 type Recent={id:string;name:string;sheetCount:number}
 type Selection={sheetId:string;range:string}
-type LibraryItem={id:string;title:string;group:string;icon:string}
+type LibraryItem={id:string;title:string;icon:string}
+type LibraryMenu={target:Selection;workbookId:string;items?:LibraryItem[];error?:string;query:string}
 type ComponentCard={instance:string;element:HTMLElement;refresh:number}
 type ComponentJob={card:ComponentCard;node:Record<string,unknown>;stage?:string;detail?:string}
 type ComponentGesture={card:ComponentCard;id:string;pointerId:number;startX:number;startY:number;resize:boolean;started:boolean;start:WorkbookChartLayout;preview:WorkbookChartLayout}
 type Bridge={request(method:string,input:Record<string,unknown>):Promise<any>;flushResult(input:Record<string,unknown>):Promise<unknown>;saveImage(input:ResearchCanvasExportRequest):Promise<ResearchCanvasExportResult>;subscribe(event:'changed'|'flush'|'identity'|'component-progress',callback:(value:any)=>void):()=>void}
 type Menu={key:string;label:string;anchor:HTMLElement;parents:{key:string;label:string;value:string}[]}
-type Item={label:string;action:string;value?:string;detail?:string;icon?:string;browserIcon?:keyof typeof browserIcons;divider?:boolean;disabled?:boolean;shortcut?:string;checked?:boolean;remove?:{action:string;label:string}}
+type Item={label:string;action:string;value?:string;detail?:string;icon?:string;libraryIcon?:string;preserve?:boolean;browserIcon?:keyof typeof browserIcons;divider?:boolean;disabled?:boolean;shortcut?:string;checked?:boolean;remove?:{action:string;label:string}}
 type Tool=Item & {toolbarCopy?:string;pressed?:boolean}
 type ChartGesture={chartId:string;pointerId:number;x:number;y:number;resize:boolean;start:WorkbookChartLayout;preview:WorkbookChartLayout}
 type ObjectViewport=NonNullable<ReturnType<SheetEngine['objectViewport']>>
@@ -100,7 +103,7 @@ class SpreadsheetView{
  private componentSidebarDrag?:{pointerId:number;startX:number;width:number;previous?:number}
  private componentTarget?:Selection
  private componentRequest?:string
- private libraryItems:LibraryItem[]=[]
+ private libraryMenu?:LibraryMenu
  private componentPicking=false
  private readonly releaseKnowledgeDrop?:()=>void
  private readonly releaseComponentProgress:()=>void
@@ -322,7 +325,7 @@ class SpreadsheetView{
   return this.record.workbook?.components?.find(item=>item.componentId===CASH_FLOW_GUIDE_COMPONENT_ID)?.theme==='enterprise'
  }
  async insertCashFlowGuideComponent(wait:()=>Promise<void>){
-  await this.addComponent('component-cash-flow-guide','',wait)
+  await this.addComponent('component-cash-flow-guide',wait)
   if(!this.record.workbook?.components?.some(item=>item.componentId===CASH_FLOW_GUIDE_COMPONENT_ID))throw Error('现金流拆解台尚未保存。')
   this.jump(CASH_FLOW_GUIDE_TREND.range)
   const chart=this.record.workbook?.charts?.find(item=>item.chartId==='cash-flow-guide-trend')
@@ -457,7 +460,7 @@ class SpreadsheetView{
    insert:menu('insert','插入','plus','插入'),
    addSheet:edit('add-sheet','新增工作表','grid',{disabled:!this.editable||this.record.workbook!.sheetOrder.length>=MAX_SHEETS}),
    row:edit('row','插入行','insert-row'),column:edit('column','插入列','insert-column'),chart:edit('chart','创建图表','chart'),
-   library:edit('library','组件库','grid'),smart:edit('smart','智能组件','sparkles'),
+   library:menu('component-library','组件库','grid'),smart:edit('smart','智能组件','sparkles'),
    font:menu('font','字体',undefined,'默认字体'),fontSize:menu('font-size','字号',undefined,'11'),
    bold:edit('bold','加粗','bold'),italic:edit('italic','斜体','italic'),color:menu('color','颜色','color'),
    border:menu('border','边框','border'),align:menu('align','对齐',this.alignmentIcon()),merge:edit('merge','合并单元格','merge'),
@@ -815,6 +818,14 @@ class SpreadsheetView{
  private items(key:string):Item[]{
   const items=(values:string[],action:string)=>values.map(value=>({label:value,action,value}))
   const sheet=this.current()
+  if(key.startsWith('component-library')){
+   const library=this.libraryMenu,groups=componentLibraryMenuGroups(library?.items??[])
+   if(key==='component-library')return groups.map(group=>({label:workbenchText(group.name),action:'menu',value:'component-library-'+group.id,libraryIcon:group.icon,disabled:!library}))
+   const group=groups.find(group=>'component-library-'+group.id===key)
+   const results=group?.items.filter(item=>[item.id,item.title,workbenchText(item.title)].some(value=>value.toLocaleLowerCase().includes(library?.query??'')))??[]
+   if(results.length)return results.map(item=>({label:item.id.startsWith('builtin-')?workbenchText(item.title):item.title,action:'component-add',value:item.id,libraryIcon:item.icon,preserve:!item.id.startsWith('builtin-'),disabled:this.busy||!this.editable}))
+   return [{label:library?.error??(!library?.items?'正在读取组件…':library.query?'没有匹配的组件':group?.id==='custom'?workbenchText('暂无自定义组件'):'暂无可用组件'),action:'component-library-status',disabled:true}]
+  }
   switch(key){
    case 'export':return [
     {label:'Excel 工作簿 (.xlsx)',action:'export-format',value:'xlsx',browserIcon:'file'},
@@ -906,7 +917,8 @@ class SpreadsheetView{
   return []
  }
  private get cascadingMenu(){
-  return !!this.menu?.anchor.closest('.ew-sheet-ribbon,.ew-sheet-charts')&&this.root.clientWidth>=400
+  const library=this.menu?.key.startsWith('component-library')
+  return !!this.menu?.anchor.closest('.ew-sheet-ribbon,.ew-sheet-charts')&&this.root.clientWidth>=(library?700:400)
  }
  private menuPanels(){return [this.pop,...this.root.querySelectorAll<HTMLElement>('.ew-sheet-menu-cascade')]}
  private menuContains(target:Node){return this.menuPanels().some(panel=>panel.contains(target))}
@@ -942,6 +954,7 @@ class SpreadsheetView{
   }
   this.menu?.anchor.setAttribute('aria-expanded','false')
   this.menu={key,label,anchor,parents}
+  if(key==='component-library')this.loadLibraryMenu()
   this.renderMenu(undefined,focus)
  }
  private renderMenu(focus?:{action?:string;value?:string},moveFocus=true){
@@ -958,13 +971,15 @@ class SpreadsheetView{
    panel.hidden=false
    panel.dataset.menu=key
    panel.dataset.menuLevel=String(cascade?i:parents.length)
+   panel.toggleAttribute('data-component-library-menu',key.startsWith('component-library'))
    panel.setAttribute('role','menu')
    panel.setAttribute('aria-label',label)
    const back=!cascade&&parents.length
    const child=cascade?parents[i]?.value:undefined
-   const markup=(back?'<div class="ew-sheet-menu-title"><button type="button" role="menuitem" data-action="menu-back" aria-label="返回上一级" title="返回上一级">'+icon('left',16)+'</button><span>'+text(label)+'</span></div>':'')+this.items(key).map((item,index)=>{
-    const glyph=item.browserIcon?'<i class="ew-sheet-browser-icon" aria-hidden="true" style="--menu-icon:url(&quot;'+text(browserIcons[item.browserIcon].replaceAll('"','%22'))+'&quot;)"></i>':item.icon?icon(item.icon):''
-    const entry='<button type="button" '+(item.checked!==undefined?'role="menuitemradio" aria-checked="'+item.checked+'"':'role="menuitem"')+' data-action="'+item.action+'"'+(item.value!==undefined?' data-value="'+text(item.value)+'"':'')+(item.disabled?' disabled':'')+(item.action==='menu'?' aria-haspopup="menu" aria-expanded="'+(!!child&&item.value===child)+'"':'')+'>'+glyph+'<span'+(['sheets','charts','components','component-tabs','recent-books'].includes(key)?' data-ui-preserve':'')+'>'+text(item.label)+(item.detail?'<small>'+text(item.detail)+'</small>':'')+'</span>'+(item.action==='menu'?icon('right',12):item.checked?'<i class="ew-sheet-menu-check">'+icon('check',14)+'</i>':item.shortcut?'<kbd>'+text(item.shortcut)+'</kbd>':'')+'</button>'
+   const search=key==='component-library'?'<input data-field="component-search" type="search" aria-label="搜索组件" placeholder="搜索组件">':''
+   const markup=(back?'<div class="ew-sheet-menu-title"><button type="button" role="menuitem" data-action="menu-back" aria-label="返回上一级" title="返回上一级">'+icon('left',16)+'</button><span>'+text(label)+'</span></div>':'')+search+this.items(key).map((item,index)=>{
+    const glyph=item.libraryIcon?'<i class="ew-financial-icon" aria-hidden="true" data-financial-icon="'+text(item.libraryIcon==='futures'?'indices':item.libraryIcon)+'"></i>':item.browserIcon?'<i class="ew-sheet-browser-icon" aria-hidden="true" style="--menu-icon:url(&quot;'+text(browserIcons[item.browserIcon].replaceAll('"','%22'))+'&quot;)"></i>':item.icon?icon(item.icon):''
+    const entry='<button type="button" '+(item.checked!==undefined?'role="menuitemradio" aria-checked="'+item.checked+'"':'role="menuitem"')+' data-action="'+item.action+'"'+(item.value!==undefined?' data-value="'+text(item.value)+'"':'')+(item.disabled?' disabled':'')+(item.action==='menu'?' aria-haspopup="menu" aria-expanded="'+(!!child&&item.value===child)+'"':'')+'>'+glyph+'<span'+(item.preserve||['sheets','charts','components','component-tabs','recent-books'].includes(key)?' data-ui-preserve':'')+'>'+text(item.label)+(item.detail?'<small>'+text(item.detail)+'</small>':'')+'</span>'+(item.action==='menu'?icon('right',12):item.action==='component-add'?'<i class="ew-financial-icon ew-sheet-library-add" aria-hidden="true" data-financial-icon="plus"></i>':item.checked?'<i class="ew-sheet-menu-check">'+icon('check',14)+'</i>':item.shortcut?'<kbd>'+text(item.shortcut)+'</kbd>':'')+'</button>'
     const remove=item.remove
     const row=remove?'<div class="ew-sheet-object-menu-row" role="none">'+entry+
      '<button type="button" role="menuitem" class="ew-sheet-menu-remove" data-action="'+remove.action+'" data-value="'+text(item.value)+'" aria-label="'+text(remove.label)+'" title="'+text(remove.label)+'">'+icon('trash')+'</button></div>':entry
@@ -975,10 +990,12 @@ class SpreadsheetView{
     panel.dataset.menuContent=markup.replaceAll(/ aria-expanded="(?:true|false)"/g,'')
     panel.innerHTML=markup
    }
+   const field=panel.querySelector<HTMLInputElement>('[data-field=component-search]')
+   if(field&&this.doc.activeElement!==field)field.value=this.libraryMenu?.query??''
    panel.querySelectorAll<HTMLElement>('button[aria-haspopup=menu]').forEach(item=>item.setAttribute('aria-expanded',String(!!child&&item.dataset.value===child)))
   })
   this.place()
-  if(!moveFocus){if(this.menuContains(this.doc.activeElement??this.root))anchor.focus({preventScroll:true});return}
+  if(!moveFocus){if(!(this.doc.activeElement instanceof HTMLInputElement)&&this.menuContains(this.doc.activeElement??this.root))anchor.focus({preventScroll:true});return}
   const panel=this.menuPanels().at(-1)!
   const enabled=Array.from(panel.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
   const target=focus&&enabled.find(b=>b.dataset.action===focus.action&&b.dataset.value===focus.value)
@@ -1016,6 +1033,7 @@ class SpreadsheetView{
  }
  private closeMenu(){
   this.clearMenuHover()
+  this.libraryMenu=undefined
   this.menu?.anchor.setAttribute('aria-expanded','false');this.menu=undefined;this.pop.hidden=true
   this.menuPanels().slice(1).forEach(panel=>panel.remove())
  }
@@ -1026,7 +1044,7 @@ class SpreadsheetView{
   if(!inMenu&&!this.chartLayer.contains(target))this.deselectChart()
   if(!inMenu&&!this.componentLayer.contains(target)&&!target.closest('.ew-grid-menu,.ew-grid-submenu'))this.clearComponentSelection()
  }
- private dialog(title:string,body:string,action:string|null,copy='确定',dock?:'chart'|'library'|'smart'){
+ private dialog(title:string,body:string,action:string|null,copy='确定',dock?:'chart'|'smart'){
   this.closeMenu()
   this.modal.hidden=false
   this.modal.toggleAttribute('data-docked',!!dock)
@@ -1512,48 +1530,25 @@ class SpreadsheetView{
  private selectionDescription(target:Selection){
   return text((this.record.workbook?.sheets[target.sheetId]?.name??'')+'!'+target.range)
  }
- private async openLibrary(){
-  const target=this.currentSelection()
-  if(!target||!this.editable)return
-  this.cancelComponentRequest();this.closeDialog()
-  this.componentTarget=target
-  this.dialog('组件库','<div class="ew-sheet-insert-content"><input data-field="component-search" type="search" aria-label="搜索组件" placeholder="搜索组件"><div class="ew-sheet-component-library" role="list"><p role="status">正在读取组件…</p></div></div>',null,undefined,'library')
-  this.libraryItems=[]
-  const dialog=this.modal.firstElementChild
-  try{
-   const items=await this.request('component-library') as LibraryItem[]
-   if(this.disposed||this.modal.firstElementChild!==dialog)return
-   this.libraryItems=items
-   this.renderLibrary()
-  }catch(error){if(this.modal.firstElementChild===dialog)this.dialogFeedback(errorMessage(error),true)}
+ private loadLibraryMenu(){
+  const target=this.currentSelection(),workbookId=this.record.workbook?.id
+  if(!target||!workbookId||!this.editable||this.busy||this.libraryMenu)return
+  const library:LibraryMenu={target,workbookId,query:''}
+  this.libraryMenu=library
+  void this.request('component-library').then(items=>{library.items=items},error=>{library.error=errorMessage(error)}).then(()=>{
+   if(this.disposed||this.libraryMenu!==library||!this.menu?.key.startsWith('component-library'))return
+   const focused=this.doc.activeElement as HTMLElement|null
+   this.renderMenu({action:focused?.dataset.action,value:focused?.dataset.value},false)
+  })
  }
- private renderLibrary(){
-  const list=this.modal.querySelector('.ew-sheet-component-library')
-  const query=this.modal.querySelector<HTMLInputElement>('[data-field=component-search]')?.value.trim().toLowerCase()??''
-  if(!list)return
-  const groups=new Map<string,LibraryItem[]>()
-  for(const item of this.libraryItems){
-   if(![item.title,translateSpreadsheetCopy(item.title),item.id].some(value=>value?.toLowerCase().includes(query)))continue
-   const group=groups.get(item.group)??[]
-   group.push(item);groups.set(item.group,group)
-  }
-  const presentation:Record<string,string>={
-   'builtin-watchlist':'跟踪自选证券的报价和涨跌',
-   'builtin-quote':'查看单只证券的报价和走势',
-   'builtin-indices':'跟踪多个市场指数',
-   'builtin-news':'按关键词筛选市场资讯',
-   'builtin-announcements':'查看证券公告和披露',
-   'builtin-disclosure':'查看已披露财务指标',
-   'builtin-performance':'比较各报告期收入与归母净利润',
-   'builtin-cashflow':'比较归母净利润与经营现金流',
-   'builtin-dividends':'查看分红预案与实施记录'
-  }
-  list.innerHTML=[...groups].map(([group,items])=>'<h3>'+text(group)+'</h3>'+items.map(item=>{
-   const detail=presentation[item.id]??'从组件库插入已保存的组件'
-   return '<div role="listitem"><button type="button" class="ew-sheet-library-card" data-action="component-add" data-value="'+text(item.id)+'"'+(this.busy?' disabled':'')+'>'+
-    '<span aria-hidden="true" class="ew-financial-icon" data-financial-icon="'+text(item.icon)+'"></span>'+
-    '<span><strong'+(item.id.startsWith('builtin-')?'':' data-ui-preserve')+'>'+text(item.title)+'</strong><small>'+detail+'</small></span>'+icon('plus',16)+'</button></div>'
-  }).join('')).join('')||'<p>没有匹配的组件</p>'
+ private async insertLibraryComponent(value:string,library:LibraryMenu|undefined){
+  if(!library?.items?.some(item=>item.id===value)||!this.editable||this.busy)return
+  const current=()=>this.record.workbook?.id===library.workbookId
+  if(!current())return
+  const known=new Set(this.record.workbook?.components?.map(item=>item.componentId))
+  const saved=await this.run('component-add',{...library.target,libraryId:value},'组件已插入',current)
+  const inserted=saved&&current()?this.record.workbook?.components?.find(item=>!known.has(item.componentId)):undefined
+  if(inserted){this.closeDialog();this.selectDockedComponent(inserted.componentId)}
  }
  private openSmart(){
   const target=this.currentSelection()
@@ -1769,7 +1764,7 @@ class SpreadsheetView{
   if(this.componentJob?.card.instance===value.instanceId){
    if(value.action==='generation-stop'&&this.componentRequest)
     void this.request('component-stop',{requestId:this.componentRequest}).then(stopped=>ack(!!stopped),error=>ack(false,errorMessage(error)))
-   else if(value.action==='generation-retry'&&!this.componentRequest&&!this.busy){ack(true);void this.addComponent('component-generate','')}
+   else if(value.action==='generation-retry'&&!this.componentRequest&&!this.busy){ack(true);void this.addComponent('component-generate')}
    else ack(false)
    return
   }
@@ -1930,28 +1925,24 @@ class SpreadsheetView{
  }
  private endComponentGesture=(event:PointerEvent)=>this.finishComponentGesture(event,true)
  private cancelComponentGesture=(event:PointerEvent)=>this.finishComponentGesture(event,false)
- private async addComponent(action:string,value:string,prepareDemo?:()=>Promise<void>){
+ private async addComponent(action:string,prepareDemo?:()=>Promise<void>){
   const target=this.componentTarget,dialog=this.modal.firstElementChild
   if(!target||!dialog||!this.editable||this.busy)return
-  const library=action==='component-add'
   const prompt=this.modal.querySelector<HTMLTextAreaElement>('[data-field=component-prompt]')?.value.trim()
-  if(library?!this.libraryItems.some(item=>item.id===value):!prompt)return
-  const requestId=library?undefined:crypto.randomUUID()
+  if(!prompt)return
+  const requestId=crypto.randomUUID()
   this.componentRequest=requestId
-  if(requestId){
-   const card=this.componentJob?.card??this.createComponentCard(requestId,true)
-   const id=card.element.dataset.researchNodeId
-   this.componentJob={card,node:{id,title:'智能组件',kind:'generated-container',generationStatus:'running',
-    generationTaskId:requestId,generationStartedAt:Date.now(),generationEvents:[],generationPartialText:'',containerPrompt:prompt}}
-   dialog.append(card.element)
-   this.modal.dataset.componentGeneration=''
-   this.publishGeneration()
-  }
+  const card=this.componentJob?.card??this.createComponentCard(requestId,true)
+  const id=card.element.dataset.researchNodeId
+  this.componentJob={card,node:{id,title:'智能组件',kind:'generated-container',generationStatus:'running',
+   generationTaskId:requestId,generationStartedAt:Date.now(),generationEvents:[],generationPartialText:'',containerPrompt:prompt}}
+  dialog.append(card.element)
+  this.modal.dataset.componentGeneration=''
+  this.publishGeneration()
   const known=new Set(this.record.workbook?.components?.map(item=>item.componentId))
-  if(library){this.modal.querySelectorAll<HTMLButtonElement>('[data-action=component-add]').forEach(button=>button.disabled=true);this.dialogFeedback('正在插入组件…')}
   try{
    if(prepareDemo)await prepareDemo()
-   const saved=await this.run(action,{...target,...library?{libraryId:value}:{requestId,prompt}},'组件已插入',()=>this.modal.firstElementChild===dialog)
+   const saved=await this.run(action,{...target,requestId,prompt},'组件已插入',()=>this.modal.firstElementChild===dialog)
    if(!saved||this.modal.firstElementChild!==dialog)return
    const inserted=this.record.workbook?.components?.find(item=>!known.has(item.componentId))
    this.closeDialog()
@@ -1964,7 +1955,6 @@ class SpreadsheetView{
    else this.dialogFeedback(message,true)
   }finally{
    if(this.componentRequest===requestId)this.componentRequest=undefined
-   if(this.modal.firstElementChild===dialog&&library)this.renderLibrary()
   }
  }
  private search(){
@@ -1996,7 +1986,7 @@ class SpreadsheetView{
   return sheet.getRange(firstRow,firstCol,lastRow-firstRow+1,lastCol-firstCol+1)
  }
  private async handle(action:string,value:string,trigger:HTMLElement){
-  if(this.busy&&['undo','redo','undo-ai','redo-ai','chart','edit-chart','library','smart','component-show'].includes(action))return
+  if(this.busy&&['undo','redo','undo-ai','redo-ai','chart','edit-chart','smart','component-show'].includes(action))return
   const sheet=this.current(),range=this.selected(),api=this.engine?.api,model=this.engine?.model
   if(action==='menu-back'){this.backMenu();return}
   if(action==='menu'){
@@ -2004,6 +1994,7 @@ class SpreadsheetView{
    else this.openMenu(value,trigger)
    return
   }
+  const library=this.libraryMenu
   const chartId=action==='chart-export-image'?this.menu?.anchor.closest<HTMLElement>('[data-chart-id]')?.dataset.chartId:undefined
   this.closeMenu()
   switch(action){
@@ -2118,12 +2109,12 @@ class SpreadsheetView{
    }
    case 'confirm-remove-chart':if(this.editable&&this.record.workbook?.charts?.some(item=>item.chartId===value)){this.dialog('删除图表','<p>删除图表后，源数据仍保留在工作表中。</p>','remove-chart','删除');this.modal.querySelector<HTMLButtonElement>('[data-action=remove-chart]')!.dataset.value=value}return
    case 'remove-chart':if(await this.run('remove-chart',{chartId:value},'图表已删除'))this.closeDialog();return
-   case 'library':await this.openLibrary();return
    case 'smart':this.openSmart();return
    case 'component-pick':this.pickComponentRange(true);return
    case 'component-pick-cancel':this.pickComponentRange(false);return
    case 'component-pick-apply':this.pickComponentRange(false,true);return
-   case 'component-add':case 'component-generate':await this.addComponent(action,value);return
+   case 'component-add':await this.insertLibraryComponent(value,library);return
+   case 'component-generate':await this.addComponent(action);return
    case 'component-show':{
     const component=this.record.workbook?.components?.find(item=>item.componentId===value)
     if(!component)return
@@ -2275,7 +2266,10 @@ class SpreadsheetView{
  private input=(event:Event)=>{
   const target=event.target as HTMLElement
   if(target.dataset.field==='formula')this.formulaDirty=true
-  if(target.dataset.field==='component-search')this.renderLibrary()
+  if(target.dataset.field==='component-search'&&target instanceof HTMLInputElement&&this.libraryMenu){
+   this.libraryMenu.query=target.value.trim().toLocaleLowerCase()
+   this.renderMenu(undefined,false)
+  }
   if(target.dataset.field==='component-prompt')this.updateComponentSubmit()
   if(!this.chartEditor||!this.modal.contains(target))return
   this.dialogFeedback('')

@@ -1,6 +1,6 @@
 import { BrowserWindow, screen } from 'electron'
 import { randomUUID } from 'node:crypto'
-import type { NoteMenuState, NoteMenuEvent, NoteMenuItem, NotesNativeMenu } from '../../shared/notes-menu'
+import { noteMenuItem, type NoteMenuState, type NoteMenuEvent, type NoteMenuItem, type NotesNativeMenu } from '../../shared/notes-menu'
 import {validateNoteMenu,noteMenuPresentation,noteMenuDocumentHtml} from '../../shared/note-menu-presentation'
 export {validateNoteMenu,noteMenuPresentation,noteMenuDocumentHtml} from '../../shared/note-menu-presentation'
 import {noteMenuBounds,noteSubmenuBounds,noteMenuWorkArea} from '../../shared/note-menu-geometry'
@@ -11,7 +11,7 @@ const MENU_SHADOW_INSET=24
 export function noteMenuPointerScript(x:number,y:number):string {
   return `(()=>{const a=document.elementFromPoint(${JSON.stringify(x)},${JSON.stringify(y)})?.closest('a'),list=document.querySelector('[role=listbox]');document.querySelectorAll('a[data-pointer-hover]').forEach(item=>{if(item!==a)item.removeAttribute('data-pointer-hover')});if(a)a.setAttribute('data-pointer-hover','true');return {href:a?.href??null,submenu:a?.hasAttribute('data-submenu')??false,scroll:list?.scrollTop||0,scrollable:!!list&&list.scrollHeight>list.clientHeight}})()`
 }
-type OpenMenu = { input: NoteMenuState; painted?:NoteMenuState; owner: string; ticket: string; parent: BrowserWindow; popup: BrowserWindow; childPopup?:BrowserWindow; childReady?:Promise<unknown>; ready: Promise<unknown>; pending: boolean; updating: boolean; pointerTimer?:ReturnType<typeof setInterval>; pointerPending?:boolean; pointerSignature?:string; pointerPoint?:string; pointerScroll?:Map<BrowserWindow,number>; pointerScrollable?:boolean; unlisten(): void }
+type OpenMenu = { input: NoteMenuState; painted?:NoteMenuState; owner: string; ticket: string; parent: BrowserWindow; popup: BrowserWindow; childPopup?:BrowserWindow; childReady?:Promise<unknown>; leafPopup?:BrowserWindow; leafReady?:Promise<unknown>; ready: Promise<unknown>; pending: boolean; updating: boolean; pointerTimer?:ReturnType<typeof setInterval>; pointerPending?:boolean; pointerSignature?:string; pointerPoint?:string; pointerScroll?:Map<BrowserWindow,number>; pointerScrollable?:boolean; unlisten(): void }
 export class NoteNativeMenu implements NotesNativeMenu {
   private readonly nativeMaterial = process.platform === 'darwin'
   private readonly shadowInset = this.nativeMaterial ? 0 : MENU_SHADOW_INSET
@@ -30,7 +30,7 @@ export class NoteNativeMenu implements NotesNativeMenu {
   private checkBlur(state: OpenMenu): void {
     // Activating a menu briefly blurs the editor. Decide after focus has settled.
     setTimeout(() => {
-      if (this.current === state && ![state.parent,state.popup,state.childPopup].some(win => win && !win.isDestroyed() && win.isFocused())) this.dismiss(state)
+      if (this.current === state && ![state.parent,state.popup,state.childPopup,state.leafPopup].some(win => win && !win.isDestroyed() && win.isFocused())) this.dismiss(state)
     }, 0)
   }
   private configurePopup(state: OpenMenu, popup: BrowserWindow): Promise<unknown> {
@@ -38,7 +38,7 @@ export class NoteNativeMenu implements NotesNativeMenu {
     popup.webContents.session.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
     // Keep the editor key throughout a native click, including IME input.
     popup.on('blur', () => this.checkBlur(state))
-    popup.on('closed', () => { if (this.current === state && (popup === state.popup || popup === state.childPopup)) this.dismiss(state) })
+    popup.on('closed', () => { if (this.current === state && (popup === state.popup || popup === state.childPopup || popup === state.leafPopup)) this.dismiss(state) })
     popup.webContents.on('will-navigate', (event, url) => {
       event.preventDefault()
       if (this.current !== state) return
@@ -51,9 +51,10 @@ export class NoteNativeMenu implements NotesNativeMenu {
         const link = new URL(url), [,action,id] = link.pathname.split('/'), revision = Number(link.searchParams.get('revision')), parentId=link.searchParams.get('parent')||undefined
         if (link.protocol !== 'ework-note-menu:' || link.hostname !== state.ticket || revision !== state.input.revision) return
         if (this.options.owner() !== state.owner || !this.options.canRead(state.input.sessionId)) { this.close(); return }
-        const parentItem=state.input.items.find(item=>item.id===parentId),item=parentId?parentItem?.children?.find(item=>item.id===id):state.input.items.find(item=>item.id===id)
-        if(!item||this.options.selectable?.(item)===false||parentId&&state.input.submenu?.parentId!==parentId||!['open','back','select'].includes(action!))return
-        if(action==='open'||action==='back'){if(!item.children?.length||parentId)return}else{if(item.children)return;this.close()}
+        const item=noteMenuItem(state.input,id,parentId),submenu=state.input.submenu
+        if(!item||item.disabled||this.options.selectable?.(item)===false||!['open','back','select'].includes(action!))return
+        if(action==='back'&&id!==(parentId?submenu?.categoryId:submenu?.parentId))return
+        if(action==='open'||action==='back'){if(!item.children?.length)return}else{if(item.children)return;this.close()}
         state.parent.focus()
         this.emit(state,{revision,action:action as NoteMenuEvent['action'],itemId:id,...(parentId?{parentId}:{})})
       } catch { /* Invalid navigation never leaves the isolated menu. */ }
@@ -70,24 +71,27 @@ export class NoteNativeMenu implements NotesNativeMenu {
       const input=state.input
       if(!this.currentInput(state,input)){if(this.current===state)this.close();return}
       const point=screen.getCursorScreenPoint(),pointKey=point.x+','+point.y,zoom=state.parent.webContents.getZoomFactor()
-      const panes=[state.popup,state.childPopup].filter((pane):pane is BrowserWindow=>!!pane&&!pane.isDestroyed()&&pane.isVisible()).map(pane=>({pane,bounds:pane.getBounds()}))
+      const panes=[state.popup,state.childPopup,state.leafPopup].filter((pane):pane is BrowserWindow=>!!pane&&!pane.isDestroyed()&&pane.isVisible()).map(pane=>({pane,bounds:pane.getBounds()}))
       const signature=JSON.stringify([input.revision,point,zoom,panes.map(({bounds})=>bounds)])
       if(state.pointerSignature===signature&&!state.pointerScrollable)return
       const moved=state.pointerPoint!==pointKey
       state.pointerSignature=signature;state.pointerPoint=pointKey;state.pointerPending=true
       let scrollable=false
       try {
-        for(const {pane,bounds} of panes){
-          const hit=await pane.webContents.executeJavaScript(noteMenuPointerScript((point.x-bounds.x)/zoom,(point.y-bounds.y)/zoom)) as {href:string|null;submenu:boolean;scroll?:number;scrollable?:boolean}|null
+        for(const [index,{pane,bounds}] of panes.entries()){
+          const covered=panes.slice(index+1).some(({bounds:r})=>point.x>=r.x&&point.x<r.x+r.width&&point.y>=r.y&&point.y<r.y+r.height)
+          const hit=await pane.webContents.executeJavaScript(noteMenuPointerScript(covered?-1:(point.x-bounds.x)/zoom,covered?-1:(point.y-bounds.y)/zoom)) as {href:string|null;submenu:boolean;scroll?:number;scrollable?:boolean}|null
           if(!this.currentInput(state,input))return
           scrollable||=hit?.scrollable===true
           const previousScroll=state.pointerScroll?.get(pane),scrolled=previousScroll!==undefined&&previousScroll!==(hit?.scroll||0);state.pointerScroll?.set(pane,hit?.scroll||0)
           // A wheel scroll changes the row under a stationary mouse. A normal
           // keyboard repaint resets this baseline and must not close its child.
-          if(scrolled&&pane===state.popup&&input.submenu)this.navigate(state,`ework-note-menu://${state.ticket}/back/${input.submenu.parentId}?revision=${input.revision}`)
-          else if((moved||scrolled)&&pane===state.popup&&typeof hit?.href==='string'){
-            if(hit.submenu&&new URL(hit.href).pathname.split('/')[2]!==input.submenu?.parentId)this.navigate(state,hit.href)
-            else if(!hit.submenu&&input.submenu)this.navigate(state,`ework-note-menu://${state.ticket}/back/${input.submenu.parentId}?revision=${input.revision}`)
+          const root=pane===state.popup,child=pane===state.childPopup,openId=root?input.submenu?.parentId:child?input.submenu?.categoryId:undefined
+          const back=()=>this.navigate(state,`ework-note-menu://${state.ticket}/back/${openId}?revision=${input.revision}${child?'&parent='+input.submenu?.parentId:''}`)
+          if(scrolled&&openId)back()
+          else if((root||child)&&(moved||scrolled)&&!covered&&hit?.href){
+            if(hit.submenu&&new URL(hit.href).pathname.split('/')[2]!==openId)this.navigate(state,hit.href)
+            else if(!hit.submenu&&openId)back()
           }
         }
       }catch { /* A dismissed pane may finish its last pointer update. */ }
@@ -142,8 +146,13 @@ export class NoteNativeMenu implements NotesNativeMenu {
     return this.current === state && state.input === input && this.options.owner() === state.owner && this.options.canRead(input.sessionId) && !state.popup.isDestroyed()
   }
   private closeChild(state: OpenMenu): void {
+    this.closeLeaf(state)
     const child=state.childPopup;state.childPopup=undefined;state.childReady=undefined
     if (child && !child.isDestroyed()) child.destroy()
+  }
+  private closeLeaf(state:OpenMenu):void {
+    const leaf=state.leafPopup;state.leafPopup=undefined;state.leafReady=undefined
+    if(leaf&&!leaf.isDestroyed())leaf.destroy()
   }
   private async paint(state: OpenMenu): Promise<void> {
     if (state.updating) return
@@ -172,13 +181,28 @@ export class NoteNativeMenu implements NotesNativeMenu {
           if (!state.childPopup) { state.childPopup=this.createPopup(state.parent);state.childReady=this.configurePopup(state,state.childPopup) }
           const child=state.childPopup;await state.childReady
           if (!this.currentInput(state,input) || child.isDestroyed()) continue
-          const screenRect=(rect:Electron.Rectangle)=>({x:bounds.x+rect.x*zoom,y:bounds.y+rect.y*zoom,width:rect.width*zoom,height:rect.height*zoom})
-          child.setBounds(noteSubmenuBounds(screenRect(geometry.pane),screenRect(geometry.item),work,presentation.child.height,presentation.child.width,zoom,this.shadowInset))
+          const screenRect=(rect:Electron.Rectangle,panel:Electron.Rectangle)=>({x:panel.x+rect.x*zoom,y:panel.y+rect.y*zoom,width:rect.width*zoom,height:rect.height*zoom})
+          const rootPane=screenRect(geometry.pane,bounds),childBounds=noteSubmenuBounds(rootPane,screenRect(geometry.item,bounds),work,presentation.child.height,presentation.child.width,zoom,this.shadowInset)
+          child.setBounds(childBounds)
           child.webContents.setZoomFactor(zoom)
-          const oldParent=previous?.items.find(item=>item.id===previous.submenu?.parentId),newParent=input.items.find(item=>item.id===input.submenu?.parentId),keepChild=previous?.submenu?.parentId===input.submenu?.parentId&&sameRows(oldParent?.children,newParent?.children||[]),revealChild=input.submenu?.keyboardActive!==false&&(previous?.submenu?.parentId!==input.submenu?.parentId||previous?.submenu?.selectedIndex!==input.submenu?.selectedIndex||previous?.submenu?.keyboardActive===false)
-          await child.webContents.executeJavaScript(`(()=>{const top=${keepChild?"document.querySelector('[role=listbox]')?.scrollTop||0":'0'};document.body.className=${JSON.stringify((input.dark?'dark':'')+(this.nativeMaterial?' native-material':''))};document.querySelector('main').innerHTML=${JSON.stringify(presentation.child.html)};const list=document.querySelector('[role=listbox]');if(list){list.scrollTop=top;${revealChild?"list.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest'});":''}}})()`)
-
-          if (this.currentInput(state,input) && !child.isDestroyed()) child.showInactive()
+          const oldParent=previous&&noteMenuItem(previous,previous.submenu?.parentId),newParent=noteMenuItem(input,input.submenu?.parentId)
+          const oldCategory=previous&&noteMenuItem(previous,previous.submenu?.categoryId,oldParent?.id),category=noteMenuItem(input,input.submenu?.categoryId,newParent?.id)
+          const reveal=input.submenu?.keyboardActive!==false&&(previous?.submenu?.parentId!==input.submenu?.parentId||previous?.submenu?.categoryId!==input.submenu?.categoryId||previous?.submenu?.selectedIndex!==input.submenu?.selectedIndex||previous?.submenu?.keyboardActive===false)
+          const bodyClass=(input.dark?'dark':'')+(this.nativeMaterial?' native-material':'')
+          const draw=(popup:BrowserWindow,html:string,keep:boolean,reveal:boolean,pane:string,anchor?:string)=>popup.webContents.executeJavaScript(`(()=>{const top=${keep?"document.querySelector('[role=listbox]')?.scrollTop||0":'0'};document.body.className=${JSON.stringify(bodyClass)};document.querySelector('main').innerHTML=${JSON.stringify(html)};const list=document.querySelector('[role=listbox]');if(list){list.scrollTop=top;${reveal?"list.querySelector('[aria-selected=true]')?.scrollIntoView({block:'nearest'});":''}}return{pane:document.querySelector(${JSON.stringify(pane)}).getBoundingClientRect().toJSON(),item:document.querySelector(${JSON.stringify(anchor??'main>hr')})?.getBoundingClientRect().toJSON()};})()`) as Promise<{pane:Electron.Rectangle;item?:Electron.Rectangle}>
+          const itemSelector=category?'[data-note-menu-item="'+category.id+'"]':undefined
+          const childGeometry=await draw(child,presentation.child.html,oldParent?.id===newParent?.id&&sameRows(oldParent?.children,newParent?.children||[]),reveal&&!category,'.child-menu',itemSelector)
+          if(!this.currentInput(state,input)||child.isDestroyed())continue
+          child.showInactive()
+          if(presentation.grandchild&&childGeometry.item){
+            if(!state.leafPopup){state.leafPopup=this.createPopup(state.parent);state.leafReady=this.configurePopup(state,state.leafPopup)}
+            const leaf=state.leafPopup;await state.leafReady
+            if(!this.currentInput(state,input)||leaf.isDestroyed())continue
+            leaf.setBounds(noteSubmenuBounds(screenRect(childGeometry.pane,childBounds),screenRect(childGeometry.item,childBounds),work,presentation.grandchild.height,presentation.grandchild.width,zoom,this.shadowInset,rootPane))
+            leaf.webContents.setZoomFactor(zoom)
+            await draw(leaf,presentation.grandchild.html,oldCategory?.id===category?.id&&sameRows(oldCategory?.children,category?.children||[]),reveal,'.grandchild-menu')
+            if(this.currentInput(state,input)&&!leaf.isDestroyed())leaf.showInactive()
+          }else this.closeLeaf(state)
         } else this.closeChild(state)
         state.painted=input
         this.trackPointer(state)

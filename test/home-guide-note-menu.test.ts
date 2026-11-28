@@ -27,6 +27,25 @@ it.each(['cancel','mode','abort','owner','aba'])('retires the owned menu after %
  if(kind==='cancel')document.body.dispatchEvent(new Event('pointerdown',{bubbles:true}));if(kind==='mode')document.dispatchEvent(new CustomEvent('sherlock:workspace-surface-change',{detail:{surface:'chat'}}));if(kind==='abort')f.controller.abort();if(kind==='owner'){f.expire();link.click()};if(kind==='aba'){document.documentElement.dataset.homeGuidePointerRun='other';document.documentElement.dataset.homeGuidePointerRun='menu-run';await Promise.resolve()}
  const count=f.events.length;link.click();expect(f.events).toHaveLength(count);expect(()=>f.menu.sync(f.input)).toThrow();if(kind!=='owner')expect(root.isConnected).toBe(false)
 })
+it('opens both library levels during replay and picks only its active category item',()=>{
+ vi.spyOn(window,'innerWidth','get').mockReturnValue(900);vi.spyOn(window,'innerHeight','get').mockReturnValue(720)
+ const f=fixture(),library=f.input.items[0]!,quote=library.children![0]!
+ const category={...quote,id:'component-library-market',title:'市场行情',children:[quote]}
+ const input={...f.input,items:[{...library,children:[category]}]}
+ f.menu.sync(input)
+ const host=f.menu.element()!
+ const row=(id:string)=>host.querySelector<HTMLAnchorElement>('[data-note-menu-item="'+id+'"]')!
+ row('library').dispatchEvent(new Event('pointerover',{bubbles:true}))
+ f.menu.sync({...input,revision:2,submenu:{parentId:'library',selectedIndex:0,keyboardActive:false}})
+ row(category.id).dispatchEvent(new Event('pointerover',{bubbles:true}))
+ expect(f.events.at(-1)).toMatchObject({action:'open',parentId:'library',itemId:category.id,revision:2})
+ expect(host.querySelector('.grandchild-menu')).toBeNull()
+ f.menu.sync({...input,revision:3,submenu:{parentId:'library',categoryId:category.id,selectedIndex:0,keyboardActive:false}})
+ expect(row(quote.id).closest('.grandchild-menu')).toBeTruthy()
+ row(quote.id).click()
+ expect(f.events.at(-1)).toMatchObject({action:'select',parentId:category.id,itemId:quote.id,revision:3})
+ expect(f.menu.element()).toBeUndefined()
+})
 it('rejects an unadmitted session or malformed menu before attaching any visible surface',()=>{const f=fixture();expect(()=>f.menu.sync({...f.input,sessionId:'other'})).toThrow();expect(()=>f.menu.sync({...f.input,items:[{id:'bad',title:'bad'} as any]})).toThrow();expect(f.menu.element()).toBeUndefined()})
 
 it.each([{x:20,y:700},{x:980,y:700},{x:980,y:40}])('keeps the root menu anchored while a taller library submenu opens and closes at $x/$y',anchor=>{

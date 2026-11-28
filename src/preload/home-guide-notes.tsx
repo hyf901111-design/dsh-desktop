@@ -244,19 +244,20 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
   await playing();nativeReady();await emptyTail('guide-note-quote-anchor');editor!.typeSlash();expected=fingerprint()
   const menuEditor=query<HTMLElement>('.bn-editor')
   const list=await until(()=>{nativeReady();unchanged();const body=query<HTMLElement>('.bn-editor'),id=body?.getAttribute('aria-controls'),menu=id?document.getElementById(id):undefined;return body===menuEditor&&body?.getAttribute('aria-expanded')==='true'&&menu?.getAttribute('role')==='listbox'&&menu.getAttribute('aria-label')===t('笔记斜杠菜单')?menu:undefined})
-  const itemsFor=(surface:HTMLElement,child=false)=>{
+  type MenuPane='root'|'child'|'grandchild'
+  const itemsFor=(surface:HTMLElement,pane:MenuPane)=>{
    nativeReady();unchanged();const body=query<HTMLElement>('.bn-editor'),owned=menu?.element()
    if(body!==menuEditor||body?.getAttribute('aria-expanded')!=='true'||body.getAttribute('aria-controls')!==list.id||document.getElementById(list.id)!==list||owned!==surface||!surface.isConnected)throw Error('组件库菜单已变化。')
-   return [...surface.querySelectorAll<HTMLAnchorElement>(child?'.child-menu a[role="option"]':'.root-menu a[role="option"]')]
+   return [...surface.querySelectorAll<HTMLAnchorElement>('.'+pane+'-menu a[role="option"]')]
   }
-  const revealItem=async(surface:HTMLElement,item:HTMLAnchorElement,child=false)=>{
-   const menuId=surface.dataset.noteMenuId,id=item.id,label=item.getAttribute('aria-label'),reduced=document.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const revealItem=async(surface:HTMLElement,item:HTMLAnchorElement,pane:MenuPane)=>{
+   const menuId=surface.dataset.noteMenuId,id=item.dataset.noteMenuItem,reduced=document.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches
    let previous:DOMRect|undefined,stable=0
    return until(()=>{
     if(surface.dataset.noteMenuId!==menuId)throw Error('组件库菜单已变化。')
     // Scrolling can refresh BlockNote's reference position and menu revision.
     // Reacquire only the same command in the still-owned current menu.
-    const current=itemsFor(surface,child).find(row=>row.id===id&&row.getAttribute('aria-label')===label),list=current?.closest<HTMLElement>((child?'.child-menu':'.root-menu')+'>[role="listbox"]')
+    const current=itemsFor(surface,pane).find(row=>row.dataset.noteMenuItem===id),list=current?.closest<HTMLElement>('.'+pane+'-menu>[role="listbox"]')
     if(!current||!list||!surface.contains(list))throw Error('组件库菜单已变化。')
     validTarget(current);const box=current.getBoundingClientRect(),area=list.getBoundingClientRect(),delta=box.top<area.top+2?box.top-area.top-2:box.bottom>area.bottom-2?box.bottom-area.bottom+2:0
     const distance=reduced?delta:Math.max(-24,Math.min(24,delta)),top=Math.max(0,Math.min(list.scrollHeight-list.clientHeight,list.scrollTop+distance))
@@ -268,14 +269,22 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
     validTarget(current,true);stable=previous&&Math.abs(previous.x-box.x)<.5&&Math.abs(previous.y-box.y)<.5?stable+1:0;previous=box;return stable>=2?current:undefined
    })
   }
-  const surface=await until(()=>menu?.element());let parent=await until(()=>itemsFor(surface).find(item=>item.getAttribute('aria-label')===t('组件库')))
-  const parentRevision=surface.dataset.noteMenuRevision;await wait(1000);parent=await revealItem(surface,parent);await point(parent,'移动到组件库，展开二级菜单','move');itemsFor(surface)
-  parent.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}))
-  let child=await until(()=>surface.dataset.noteMenuRevision!==parentRevision&&itemsFor(surface,true).find(item=>item.getAttribute('aria-label')===t('行情面板')))
-  child=await revealItem(surface,child,true)
-  let childBox:DOMRect|undefined,childStable=0
-  await until(()=>{if(!itemsFor(surface,true).includes(child))throw Error('组件库菜单已变化。');validTarget(child,true);const box=child.getBoundingClientRect();childStable=childBox&&Math.abs(box.x-childBox.x)<.5&&Math.abs(box.y-childBox.y)<.5?childStable+1:0;childBox=box;return childStable>=2})
-  await wait(1000);await point(child,'在组件库二级菜单选择行情面板');if(!itemsFor(surface,true).includes(child))throw Error('组件库菜单已变化。');child.click()
+  const surface=await until(()=>menu?.element())
+  const locate=(pane:MenuPane,key:string)=>until(()=>itemsFor(surface,pane).find(item=>item.dataset.noteMenuItem?.startsWith(key+'-')))
+  const open=async(pane:MenuPane,key:string,label:string)=>{
+   await wait(1000)
+   const target=await revealItem(surface,await locate(pane,key),pane)
+   await point(target,label,'move')
+   if(!itemsFor(surface,pane).includes(target))throw Error('组件库菜单已变化。')
+   target.dispatchEvent(new PointerEvent('pointerover',{bubbles:true,pointerType:'mouse'}))
+  }
+  await open('root','library','移动到组件库，展开组件分类')
+  await open('child','component-library-market','移动到市场行情，展开行情组件')
+  await wait(1000)
+  const quote=await revealItem(surface,await locate('grandchild','builtin-quote'),'grandchild')
+  await point(quote,'在市场行情分类选择行情面板')
+  if(!itemsFor(surface,'grandchild').includes(quote))throw Error('组件库菜单已变化。')
+  quote.click()
   await until(()=>editor!.snapshot().blocks.some(block=>{try{return block.type==='research'&&JSON.parse(block.props.payload).containerSpec?.widget==='quote'}catch{return false}}))
   await frame();expected=fingerprint();await flush()
  }

@@ -51,14 +51,14 @@ beforeAll(async () => {
 }, 30000)
 afterAll(async () => { await browser?.close(); if (root) await rm(root, {force:true,recursive:true}) })
 
-function fixture(name) {
+function fixture(name, library) {
   const frame = {processId: 1, routingId: 2}, contents = {mainFrame: frame}
   const handlers = new Map()
   const context = {ownerAccountId: key.owner, sessionId: key.sessionId, generation: 'view', mode: 'spreadsheet'}
   const state = {writable: true, beforeRead: () => {}}
   const service = installSpreadsheet({
     ipcMain: {handle: (channel, fn) => handlers.set(channel,fn)}, dataPath: join(root,name),
-    canWrite: () => state.writable, visible: () => context, getWindow: () => ({isDestroyed: () => false, webContents: contents}),
+    canWrite: () => state.writable, visible: () => context, getWindow: () => ({isDestroyed: () => false, webContents: contents}),library,
     knowledgeFile: async id => {
       state.beforeRead()
       if (id === local.id) return {document:local, path:sample}
@@ -69,6 +69,37 @@ function fixture(name) {
   const request = (action, input) => handlers.get('spreadsheet:request')({senderFrame:frame,sender:contents},action,input)
   return {request, store:service.store, context, state}
 }
+
+it('uses the shared component categories in the spreadsheet Insert menu and inserts into the saved selection',async()=>{
+ const {request,store}=fixture('categorized-library',()=>({list:()=>[{id:'real-saved',name:'团队原始名称'}]}))
+ await request('create',{sessionId:'sheet',owner:key.owner,generation:'view',revision:0,name:'组件分类验收'})
+ const page=await browser.newPage({viewport:{width:1250,height:750}})
+ page.setDefaultTimeout(6000)
+ try{
+  await page.exposeFunction('requestSheet',request)
+  await page.exposeFunction('snapshot',()=>({folders:[],documents:[]}))
+  await page.exposeFunction('received',()=>[])
+  await page.route('http://localhost/**',route=>route.fulfill({contentType:'text/html',body:`<style>body{margin:0}main{height:100vh;display:flex;flex-direction:column}main>header{flex:0 0 40px}</style><main data-odyssey-page="spreadsheet"><header><div data-ework-spreadsheet-actions="sheet"></div></header><div data-ework-spreadsheet-view="sheet"></div></main>`}))
+  await page.goto('http://localhost/');await page.addScriptTag({content:script})
+  await page.locator('.ew-sheet-grid canvas:visible').first().waitFor()
+  await page.locator('[data-field=address]').fill('B3');await page.locator('[data-field=address]').press('Enter')
+  await page.locator('.ew-sheet-ribbon [data-value=insert]').click()
+  const insert=page.locator('.ew-sheet-menu[data-menu=insert]'),categories=page.locator('.ew-sheet-menu[data-menu=component-library]')
+  await insert.locator('[data-value=component-library]').hover()
+  await categories.waitFor()
+  expect(await categories.locator('[role=menuitem]').allTextContents()).toEqual(['市场行情','资讯与研报','公司财务','画布工具','自定义'])
+  await categories.locator('[data-field=component-search]').fill('行情面板')
+  await categories.locator('[data-value=component-library-market]').hover()
+  const market=page.locator('.ew-sheet-menu[data-menu=component-library-market]')
+  const quote=market.locator('[data-action=component-add][data-value=builtin-quote]')
+  await quote.waitFor()
+  expect(await market.locator('[data-action=component-add]').count()).toBe(1)
+  await quote.click()
+  await expect.poll(()=>store.load(key).workbook?.components?.length).toBe(1)
+  expect(store.load(key).workbook.components[0]).toMatchObject({range:'B3',sheetId:'sheet-1',node:{containerSpec:{widget:'quote'}}})
+  expect(await categories.isVisible()).toBe(false)
+ }finally{await page.close()}
+},24000)
 
 it('opens a local Excel file and a received CSV by mouse drag, then restores the original workbook from the menu', async () => {
   const {request,store,context} = fixture('mouse')

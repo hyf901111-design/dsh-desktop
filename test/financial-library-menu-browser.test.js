@@ -23,7 +23,7 @@ it('opens categorized library items beside their parent and supports mouse, keyb
    import * as react_dom from 'react-dom'
    import * as react_jsx_runtime from 'react/jsx-runtime'
    import {createRoot} from 'react-dom/client'
-   import {componentLibraryBuiltins,componentLibraryCategories} from './packages/dsh-research-task-runtime/component-library-catalog.js'
+   import {componentLibraryBuiltins,componentLibraryMenuCategories} from './packages/dsh-research-task-runtime/component-library-catalog.js'
    import {financialWidgetDefaults} from './packages/dsh-research-task-runtime/financial-widget-contract.js'
    const financialCanvasBounds=${financialCanvasBounds.toString()}
    const financialPopoverPosition=${financialPopoverPosition.toString()}

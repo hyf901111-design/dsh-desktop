@@ -19,9 +19,12 @@ export function noteMenuBounds(anchor: NoteMenuState['anchor'], work: NoteMenuRe
     y: Math.round(Math.max(work.y + margin, Math.min(y, work.y + work.height - height - margin))), width, height }
 }
 
-export function noteSubmenuBounds(pane:NoteMenuRectangle,item:NoteMenuRectangle,work:NoteMenuRectangle,desiredHeight:number,desiredWidth:number,zoom=1,shadowInset=24):NoteMenuRectangle {
+export function noteSubmenuBounds(pane:NoteMenuRectangle,item:NoteMenuRectangle,work:NoteMenuRectangle,desiredHeight:number,desiredWidth:number,zoom=1,shadowInset=24,avoid?:NoteMenuRectangle):NoteMenuRectangle {
   const inset=shadowInset*zoom,margin=8,gap=4*zoom,width=Math.min(Math.ceil(desiredWidth*zoom),work.width-margin*2),height=Math.min(Math.ceil(desiredHeight*zoom),work.height-margin*2)
   const right=pane.x+pane.width+gap-inset,left=pane.x-gap-(width-inset*2)-inset
-  const x=right+width<=work.x+work.width-margin?right:left
-  return {x:Math.round(Math.max(work.x+margin,Math.min(x,work.x+work.width-width-margin))),y:Math.round(Math.max(work.y+margin,Math.min(item.y-inset,work.y+work.height-height-margin))),width,height}
+  const y=Math.round(Math.max(work.y+margin,Math.min(item.y-inset,work.y+work.height-height-margin)))
+  const fits=(x:number)=>x>=work.x+margin&&x+width<=work.x+work.width-margin
+  const covers=(x:number)=>!!avoid&&y<avoid.y+avoid.height&&y+height>avoid.y&&x+inset<avoid.x+avoid.width&&x+width-inset>avoid.x
+  const x=[right,left].find(x=>fits(x)&&!covers(x))??(fits(right)?right:left)
+  return {x:Math.round(Math.max(work.x+margin,Math.min(x,work.x+work.width-width-margin))),y,width,height}
 }
