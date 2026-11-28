@@ -19,6 +19,38 @@ describe('spreadsheet interchange',()=>{
   expect(imported.sheetOrder.map(id=>imported.sheets[id]!.name)).toEqual(['Sheet1','盈利预测'])
   expect(imported.sheets[imported.sheetOrder[1]!]!.cellData[0]!).toMatchObject({0:{v:'=literal',s:{vt:3,ht:2}},1:{v:125.25},2:{f:'=B1/1000',s:{n:{pattern:'0.00%'},bl:1,cl:{rgb:'#92bcff'}}}})
  })
+ it('exports an editable chart on its source worksheet with live references to formula cells',async()=>{
+  const book=applyOperations(blankWorkbook('book','Valuation'),[
+   {op:'addSheet',sheetId:'forecast',name:"O'Brien & Co"},
+   {op:'write',sheetId:'forecast',range:'A1:C4',cells:[
+    [{value:'期次'},{value:'原始'},{value:'预测'}],
+    [{value:'一月'},{value:12},{formula:'=B2*2'}],
+    [{value:'二月'},{value:14},{formula:'=B3*2'}],
+    [{value:'三月'},{value:16},{formula:'=B4*2'}]
+   ]},
+   {op:'addChart',chartId:'forecast-chart',sheetId:'forecast',range:'A1:C4',title:'预测 & 基准',kind:'bar'}
+  ])
+  book.sheets.forecast!.cellData[1]![2]!.v=24
+  const file=await writeWorkbookFile(book,'xlsx','sheet-1')
+  const parts=unzipSync(file)
+  expect(parts).toHaveProperty('xl/charts/chart1.xml')
+  const part=(name:string)=>strFromU8(parts[name]!)
+  expect(part('[Content_Types].xml')).toContain('PartName="/xl/charts/chart1.xml"')
+  expect(part('xl/worksheets/sheet1.xml')).not.toContain('<drawing')
+  expect(part('xl/worksheets/sheet2.xml')).toContain('<drawing r:id="rId1"')
+  expect(part('xl/worksheets/_rels/sheet2.xml.rels')).toContain('Target="../drawings/drawing2.xml"')
+  expect(part('xl/drawings/drawing2.xml')).toContain('<c:chart r:id="rId1"')
+  expect(part('xl/drawings/_rels/drawing2.xml.rels')).toContain('Target="../charts/chart1.xml"')
+  const chart=part('xl/charts/chart1.xml')
+  expect(chart).toContain('<c:barDir val="col"/>')
+  expect(chart).toContain('预测 &amp; 基准')
+  expect(chart).toContain('<c:pt idx="0"><c:v>24</c:v></c:pt>')
+  for(const range of ['$A$2:$A$4','$B$2:$B$4','$C$2:$C$4','$C$1']){
+   expect(chart).toContain(`<c:f>'O''Brien &amp; Co'!${range}</c:f>`)
+  }
+  const imported=await readWorkbookFile(file,'valuation.xlsx','restored')
+  expect(imported.sheets[imported.sheetOrder[1]!]!.cellData[1]![2]!.f).toBe('=B2*2')
+ })
  it('opens the source workbook with namespace-prefixed SpreadsheetML from the native file picker',async()=>{
   const path=fileURLToPath(new URL('./fixtures/treasury-rate-curve-december-2024.xlsx',import.meta.url))
   const book=await readWorkbookPath(path,'美国财政部曲线.xlsx','treasury')

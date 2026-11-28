@@ -3,6 +3,7 @@ import ExcelJS from 'exceljs'
 import {DOMParser,XMLSerializer} from '@xmldom/xmldom'
 import {unzipSync,zipSync} from 'fflate'
 import {blankWorkbook,blankSheet,label,MAX_COLUMNS,MAX_ROWS,MAX_SHEETS,safeFormula,sheetName,styleOf,toFormat,validateWorkbook,type Cell,type Sheet,type Workbook} from '../../shared/spreadsheet/workbook'
+import {attachXlsxCharts} from './xlsx-charts'
 
 export const MAX_SPREADSHEET_FILE=12*1024*1024
 const MAX_XML=48*1024*1024
@@ -242,5 +243,5 @@ export async function writeWorkbookFile(book:Workbook,format:'xlsx'|'csv',sheetI
    if([r,e,c,f].every(Number.isInteger)&&r>=0&&c>=0&&e>=r&&f>=c&&e<sheet.rowCount&&f<sheet.columnCount&&(e-r+1)*(f-c+1)<=MAX_CELLS)xlsSheet.mergeCells(r+1,c+1,e+1,f+1)
   }
  }
- return Buffer.from(await xls.xlsx.writeBuffer() as never)
+ return attachXlsxCharts(Buffer.from(await xls.xlsx.writeBuffer() as never),book)
 }
