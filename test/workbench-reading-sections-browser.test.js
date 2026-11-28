@@ -11,7 +11,7 @@ beforeAll(async () => {
   browser = await pw.chromium.launch({headless:true, executablePath:process.env.SHERLOCK_TEST_CHROMIUM ||
     '/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
   resident = notesResidentProductionSource().replace('exports.ResearchCanvas = ResearchCanvas;',
-    'exports.__containerContent=ResearchContainerContent; exports.__export=exportWorkbenchContent; exports.ResearchCanvas = ResearchCanvas;')
+    'exports.__containerContent=ResearchContainerContent; exports.__export=exportWorkbenchContent; exports.__measure=measureWorkbenchContents; exports.__arrange=arrangeWorkbenchContents; exports.ResearchCanvas = ResearchCanvas;')
   const entry = `
     import * as react from 'react';import * as reactDom from 'react-dom';import * as jsx from 'react/jsx-runtime';
     import {createRoot} from 'react-dom/client';import * as primitives from '@deepseek-ai/dsh-client-ui-primitives';
@@ -28,6 +28,7 @@ beforeAll(async () => {
           title:spec.title,excerpt:spec.content,containerSpec:spec,containerPrompt:'原始组件需求',sizeMode:'manual',x:320,y:170,width:640,height:340,...extra};
         workspace.setArtifacts([node]);return node;
       }, showOther:node=>ordinary.render(react.createElement(bundle.__containerContent,{node,sessionId,visible:true,preserveHeading:true})),
+      arrange:()=>{const canvas=document.querySelector('[data-ework-grid]');return bundle.__arrange(canvas,workspace,bundle.__measure(canvas,workspace.getSnapshot().artifacts),'standard')},
       export:()=>bundle.__export(document.querySelector('[data-research-node-id="brief"]'),workspace.getSnapshot().artifacts[0],
         'svg',{save:async request=>request.content})};
       root.render(react.createElement(bundle.ResearchCanvas,{sessionId,t:x=>x,researchWorkspaces:registry,selectionGeneration:{disabled:false},actions:{}}));
@@ -69,6 +70,45 @@ async function open(spec, width=970) {
   await card.waitFor()
   return {page, card, panel:card.getByRole('tabpanel'), tabs:card.getByRole('tab'), errors}
 }
+
+it('aligns the tab strip with the text and fits a short active section after arranging', async () => {
+  const scope = markdown('数据来源与口径说明', [
+    '## 行业规模与关键指标', ...Array.from({length:30}, (_,i)=>'第' + (i+1) + '项。按本期公开记录核对统计口径、披露日期与对照范围。'),
+    '## 实时部分', '行情与资讯以组件内标注的时间为准。', '研究样本与市场数据口径独立。'
+  ].join('\n\n'))
+  const {page,card,tabs,errors}=await open(scope,1120)
+  try {
+    const geometry=()=>card.evaluate(card=>{
+      const nav=card.querySelector('.ew-reading-nav').getBoundingClientRect()
+      const panel=card.querySelector('.ew-reading-body')
+      const text=panel.firstElementChild.getBoundingClientRect(),box=card.getBoundingClientRect()
+      return {height:box.height,left:text.left-nav.left,right:text.right-nav.right,gap:text.top-nav.bottom,empty:box.bottom-text.bottom,overflow:panel.scrollHeight-panel.clientHeight}
+    })
+    const short=card.getByRole('tab',{name:'实时部分',exact:true})
+    await short.waitFor()
+    await expect.poll(async () => (await geometry()).overflow).toBeGreaterThan(10)
+    const long=await geometry()
+    await short.click()
+    await expect.poll(async () => (await geometry()).height).toBeLessThan(long.height-100)
+    const fittedHeight=(await geometry()).height
+    await page.evaluate(() => {
+      const {workspace}=reader
+      workspace.applyWorkbenchCells(workspace.getWorkbenchCells().map(cell=>({...cell,h:cell.h+18})))
+    })
+    await expect.poll(async () => (await geometry()).height).toBeGreaterThan(fittedHeight+100)
+    expect(await page.evaluate(() => reader.arrange())).toBe(true)
+    await expect.poll(async () => (await geometry()).empty).toBeLessThan(100)
+    const compact=await geometry()
+    expect(Math.abs(compact.left)).toBeLessThan(2)
+    expect(Math.abs(compact.right)).toBeLessThan(2)
+    expect(compact.gap).toBeGreaterThanOrEqual(14)
+    await expect.poll(async () => (await geometry()).overflow).toBeLessThanOrEqual(1)
+    await tabs.first().click()
+    await expect.poll(async () => (await geometry()).overflow).toBeGreaterThan(10)
+    expect((await geometry()).height).toBeGreaterThan(compact.height+100)
+    expect(errors).toEqual([])
+  } finally { await page.close() }
+}, 22000)
 
 it('opens the first decision with its short source-date preface still visible',async()=>{
   const spec=markdown('样本组合分析',[

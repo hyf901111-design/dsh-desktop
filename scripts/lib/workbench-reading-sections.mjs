@@ -126,6 +126,11 @@ export function WorkbenchReadingSections(props) {
         block.tagName === 'P' && block.firstChild?.nodeName === 'STRONG')
     })
     body.current.scrollTop = 0
+    const reportSize = () => body.current?.dispatchEvent(new CustomEvent('ework:reading-section-size', {bubbles:true}))
+    reportSize()
+    const observer = new ResizeObserver(reportSize)
+    observer.observe(markdown)
+    return () => observer.disconnect()
   }, [sections, active])
   react.useLayoutEffect(() => {
     if (!sections?.length) return

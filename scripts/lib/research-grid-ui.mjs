@@ -709,6 +709,18 @@ export function workbenchWebpageKey(node) {
   if(node?.containerSpec?.presentation==='webpage')return node.containerSpec.items?.[0]?.relativePath
   if(!node?.containerSpec&&node?.name?.toLowerCase().endsWith('.workbench.html'))return node.authorizationId
 }
+export function workbenchReadingDimensions(root, card, preferred) {
+  const panel=card?.querySelector('[data-workbench-reading] .ew-reading-body[role=tabpanel]'),markdown=panel?.firstElementChild
+  if(!markdown?.offsetWidth||!markdown.offsetHeight||card.hasAttribute('open'))return null
+  const zoom=workbenchCanvasZoom(root),style=root.ownerDocument.defaultView.getComputedStyle(panel)
+  const px=value=>parseFloat(value)||0
+  const chrome=Math.max(0,(card.getBoundingClientRect().height-panel.getBoundingClientRect().height)/zoom)
+  // The inner document has only the selected section in flow. The outer
+  // panel is a viewport and would keep reporting its own oversized height.
+  const natural=chrome+px(style.paddingTop)+markdown.offsetHeight+px(style.paddingBottom)+4
+  const limit=Math.min(680,Math.max(320,Math.round((root.clientHeight||740)*.74)))
+  return {width:preferred.width,height:Math.ceil(Math.min(natural,limit))}
+}
 export function measureWorkbenchContents(root,nodes,availableHeight=0) {
   const measured=new Map(),cache=root?.__eworkContentMeasurements
   for(const node of nodes){
@@ -786,6 +798,8 @@ export function measureWorkbenchContents(root,nodes,availableHeight=0) {
     // content. Native snapshots are images of that viewport, so they must not
     // replace the readable template height after a manual resize.
     if(!body||body.querySelector('iframe,[data-research-native-web]')||card.hasAttribute('open'))continue
+    const reading=workbenchReadingDimensions(root,card,preferred)
+    if(reading){measured.set(node.id,reading);continue}
     const nativeRoot=body.querySelector('[data-sherlock-market-native="table"]')
     if(nativeRoot){const size=workbenchNativeTableDimensions(nativeRoot);if(size){measured.set(node.id,size);continue}}
     const attachments=body.querySelector('[data-research-attachment-preset]');
@@ -1122,7 +1136,7 @@ export function useWorkbenchGrid({rootRef,workspace,sessionId,snapshot,toolRef,s
     // Only flowing inner details count; the outer card and iframes do not.
     const nativeDisclosure=event=>{
       const details=event.target,card=details?.closest?.('[data-research-node-id]'),body=card?.querySelector('[data-research-preview-body]')
-      if(details?.tagName!=='DETAILS'||!body?.contains(details)||body.querySelector('iframe'))return
+      if(details?.tagName!=='DETAILS'||!body?.contains(details)||body.querySelector('iframe,[data-workbench-reading]'))return
       const node=workspace.getSnapshot().artifacts.find(n=>n.id===card.getAttribute('data-research-node-id'))
       if(!node?.containerSpec||node.containerSpec.type==='html')return
       const open=[...body.querySelectorAll('details[open]')],disclosureOpen=open.length>0
@@ -1137,6 +1151,15 @@ export function useWorkbenchGrid({rootRef,workspace,sessionId,snapshot,toolRef,s
     }
     root.addEventListener('toggle',nativeDisclosure,true)
     root.__eworkNativeDisclosure=nativeDisclosure
+    const sizeReadingSection=event=>{
+      if(root.hasAttribute('data-grid-operation'))return
+      const card=event.target.closest?.('[data-research-node-id]'),id=card?.getAttribute('data-research-node-id')
+      const node=workspace.getSnapshot().artifacts.find(node=>node.id===id)
+      if(node?.containerSpec?.type!=='markdown'||node.preserveGenerationSize)return
+      const size=workbenchReadingDimensions(root,card,researchOptimalDimensions({...node,width:0,height:0}))
+      if(size)workspace.setWorkbenchContentHeight(id,{native:true,contentKey:JSON.stringify(node.containerSpec),width:node.width,height:size.height,layoutFit:true})
+    }
+    root.addEventListener('ework:reading-section-size',sizeReadingSection)
     root.__eworkMeasureViewport=(bounds,panelBounds)=>{
       if(!(bounds.width>0))return
       const zoom=workbenchCanvasZoom(root),width=workbenchAvailableWidth(root,bounds,panelBounds)
@@ -1153,7 +1176,7 @@ export function useWorkbenchGrid({rootRef,workspace,sessionId,snapshot,toolRef,s
     root.__eworkMeasureViewport(root.getBoundingClientRect(),panel?.getBoundingClientRect())
     const scroll=()=>{root.style.setProperty('--grid-scroll-top',root.scrollTop+'px');const s=workspace.getSnapshot();if(Math.abs(s.viewport.y+root.scrollTop)>.5)workspace.setViewport({x:0,y:-root.scrollTop,scale:1})}
     root.addEventListener('scroll',scroll,{passive:true})
-    return()=>{stopTableColumns();stopChartMotion();root.__eworkContentFit?.finish();delete root.__eworkMeasureViewport;window.removeEventListener('message',contentSize);root.removeEventListener('toggle',nativeDisclosure,true);delete root.__eworkNativeDisclosure;delete root.__eworkNativeInitialFits;if(root.__eworkContentMeasurements===contentMeasurements)delete root.__eworkContentMeasurements;for(const bar of scrollbars.values())bar.destroy();delete root.__eworkScrollbars;root.removeEventListener('scroll',scroll);for(const key of ['--grid-pattern','--grid-step','--grid-scroll-top'])root.style.removeProperty(key);root.removeAttribute('data-ework-grid')}
+    return()=>{stopTableColumns();stopChartMotion();root.__eworkContentFit?.finish();delete root.__eworkMeasureViewport;window.removeEventListener('message',contentSize);root.removeEventListener('toggle',nativeDisclosure,true);root.removeEventListener('ework:reading-section-size',sizeReadingSection);delete root.__eworkNativeDisclosure;delete root.__eworkNativeInitialFits;if(root.__eworkContentMeasurements===contentMeasurements)delete root.__eworkContentMeasurements;for(const bar of scrollbars.values())bar.destroy();delete root.__eworkScrollbars;root.removeEventListener('scroll',scroll);for(const key of ['--grid-pattern','--grid-step','--grid-scroll-top'])root.style.removeProperty(key);root.removeAttribute('data-ework-grid')}
   },[workspace,sessionId,readOnly])
   react.useLayoutEffect(()=>{
     const root=rootRef.current;if(!root)return

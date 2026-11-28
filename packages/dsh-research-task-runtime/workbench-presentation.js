@@ -115,7 +115,7 @@ body .feed-copy{min-width:0!important;overflow-wrap:anywhere!important}
 body a{color:var(--sherlock-link)!important}body summary{background:transparent!important;color:var(--sherlock-muted)!important;font-size:11px!important;line-height:17px!important}
 ${WORKBENCH_DISCLOSURE_CSS}
 
-body :is(.rScV5Q_containerTableScroll,.rScV5Q_containerMarkdown){padding:8px 10px!important;min-height:0!important;overflow:auto!important}
+body :is(.rScV5Q_containerTableScroll,.rScV5Q_containerMarkdown){padding:var(--ework-native-reading-padding,8px 10px)!important;min-height:0!important;overflow:auto!important}
 body .rScV5Q_containerKpis{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;padding:8px 10px!important;gap:6px 12px!important;overflow:auto!important}
 body .rScV5Q_containerKpis>div{padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;min-width:0!important}
 body .rScV5Q_containerKpis strong{font-size:18px!important;line-height:25px!important;font-weight:600!important;color:var(--sherlock-text)!important;overflow-wrap:anywhere!important}

@@ -40,8 +40,8 @@ body [data-ework-grid] .rScV5Q_containerDraft textarea{flex:1;min-height:48px!im
 body [data-ework-grid] .rScV5Q_containerDraftFooter{flex:none}
 
 /* Keep section navigation in view as the original Markdown scrolls below it. */
-.ew-reading-sections{display:flex;flex:1 1 0;flex-direction:column;min-width:0;min-height:0}
-.ew-reading-nav{flex:none;display:flex;align-items:center;gap:4px;min-width:0;margin-inline:12px;border-bottom:1px solid var(--grid-border,#8885)}
+.ew-reading-sections{--ew-reading-width:min(960px,calc(100% - clamp(28px,6%,48px)));display:flex;flex:1 1 0;flex-direction:column;min-width:0;min-height:0}
+.ew-reading-nav{flex:none;display:flex;align-items:center;gap:4px;min-width:0;width:var(--ew-reading-width);margin-inline:auto;border-bottom:1px solid var(--grid-border,#8885)}
 .ew-reading-scroll{flex:1;min-width:0;overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:none}
 .ew-reading-nav [role=tablist]{display:flex;gap:4px;align-items:stretch;width:max-content;padding:2px 0}
 .ew-reading-nav [role=tab],.ew-reading-picker{box-sizing:border-box;position:relative;flex:none;min-height:30px;padding:4px 8px;border:0;border-radius:3px;background:transparent;color:var(--grid-text,currentColor);font:500 12px/18px var(--ds-font-sans,system-ui,sans-serif);cursor:pointer}
@@ -53,7 +53,8 @@ body [data-ework-grid] .rScV5Q_containerDraftFooter{flex:none}
 .ew-reading-picker{display:grid;place-items:center;width:28px;padding:0}
 .ew-reading-picker select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 body [data-ework-grid] .ew-reading-sections .ew-reading-body{box-sizing:border-box;flex:1 1 0;min-width:0;min-height:0;overflow:auto;overflow-wrap:anywhere}
-.ew-reading-body[role=tabpanel]>:first-child{display:block;columns:auto;max-width:78ch;margin-inline:auto}
+body [data-ework-grid] .ew-reading-sections .ew-reading-body[role=tabpanel]{--ework-native-reading-padding:16px 0 18px;width:var(--ew-reading-width);margin-inline:auto;padding:var(--ework-native-reading-padding);overscroll-behavior:contain}
+.ew-reading-body[role=tabpanel]>:first-child{display:flow-root;columns:auto;max-width:none;margin:0}
 .ew-reading-body [data-reading-hidden]{display:none!important}
 .ew-reading-body [data-reading-heading]>strong:first-child{display:block;margin-bottom:6px;font-size:1.08em}
 
