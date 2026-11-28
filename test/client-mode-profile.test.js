@@ -34,8 +34,8 @@ it.each(['conversation','research','notes','spreadsheet','presentation','image',
 it.each([
  ['research-welcome','研究看板','新建研究看板'],
  ['notes-welcome','笔记','新建笔记'],
- ['spreadsheet-welcome','表格','新建表格'],
- ['presentation-welcome','演示','新建演示']
+ ['spreadsheet-welcome','表格','新建空白工作簿'],
+ ['presentation-welcome','演示','新建空白演示文稿']
 ])('answers vague help on %s with its actual welcome controls and no clarification tools', (stamp,app,create) => {
  const {turn}=route(stamp,'这个功能是干嘛的')
  expect(turn).toMatchObject({mode:'conversation',welcome:stamp,welcomeHelp:true})

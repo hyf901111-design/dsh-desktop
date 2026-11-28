@@ -77,6 +77,22 @@ describe('workspace mode at admission', () => {
     expect(resolve('a')).toBe('conversation')
   })
 
+  it('follows the visible central app even when a resident chat still carries its previous mode', () => {
+    const {state, resolve} = workspace()
+    state.resident = 'right'
+    for (const view of ['research','notes','spreadsheet','presentation']) {
+      state.visible = view
+      expect(resolve('a','chat')).toBe(view)
+      expect(resolve('right','chat')).toBe(view)
+      expect(resolve('b')).toBe('spreadsheet')
+    }
+    for (const [view,mode] of [['browser','browser'],['knowledge','knowledge'],['image-factory','image'],['app-factory','conversation']]) {
+      state.surface = view
+      expect(resolve('right','presentation')).toBe(mode)
+    }
+    expect(resolve('background','notes')).toBe('notes')
+  })
+
   it('sends through SDK and validated host admission with independent click-time modes across awaits', async () => {
     const {state, resolve} = workspace()
     const schemaText = between(host, 'const sessionPromptRequestSchema = ', ';').replace('const sessionPromptRequestSchema = ', '')
