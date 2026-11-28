@@ -24,9 +24,31 @@ export async function initializeWorkspaceSession(_sessions,id,view,locale) {
 }
 
 
+export function workspaceAppProjects(sessions, workspaces, mode, savedView, usage = {}) {
+  const officeMode = mode === 'notes' ? 'note' : mode
+  const excluded = new Set([...(workspaces.archivedSessionIds ?? []), ...(workspaces.deletedSessionIds ?? [])])
+  const areas = new Map(), paths = new Map()
+  for(const workspace of workspaces.items ?? []) {
+    const name=workspace.title || workspace.name
+    if(!name)continue
+    for(const id of workspace.sessionIds ?? [])areas.set(id,name)
+    if(workspace.path)paths.set(workspace.path,name)
+  }
+  return sessions.ids.flatMap(id => {
+    const item = sessions.byId[id]
+    if (!item || item.removed || item.parentId || item.origin === 'subagent' || excluded.has(id)) return []
+    const office = item.projectionValues?.sessionListMetadata?.office?.[officeMode]
+    if (!office && savedView(id) !== mode) return []
+    return [{
+      id, title: item.title?.trim() || item.displayTitle?.trim(),
+      workspace: areas.get(id) || paths.get(item.cwd), updatedAt: Math.max(item.updatedAt || 0, usage[id] || 0)
+    }]
+  }).sort((a, b) => b.updatedAt - a.updatedAt)
+}
+
 // Serialized into the native conversation plugin. The preload first reserves
 // this exact owner, flushes its Note, then commits the same ticket.
-export function installSidebarNewNote({sessions,workspaces,chatStore,inputHub,getInput,getPending,standaloneDirectory,initializeSession=initializeWorkspaceSession}) {
+export function installSidebarNewNote({sessions,workspaces,chatStore,inputHub,getInput,getPending,standaloneDirectory,initializeSession=initializeWorkspaceSession,projectsFor=workspaceAppProjects}) {
   const tickets=new Map(),requests=new Map();let disposed=false,epoch=0,creating=false
   const abort=()=>new DOMException('当前会话已变化，请重新新建。','AbortError')
   const fingerprint=shell=>{const s=shell?.snapshot;return s?JSON.stringify([s.draft,s.draftRev,s.imageIds,s.occurrences,s.phase,s.researchContextPreparing,s.composing,s.isComposing,s.compositionActive]):null}
@@ -65,7 +87,7 @@ export function installSidebarNewNote({sessions,workspaces,chatStore,inputHub,ge
   const reply=(requestId,value)=>window.dispatchEvent(new CustomEvent('sherlock:sidebar-new-note-reply',{detail:{requestId,...value}}))
   const handle=async detail=>{
     if(disposed)throw abort()
-    const kind=detail.kind??'note', noun=kind==='spreadsheet'?'表格':kind==='presentation'?'演示':'笔记'
+    const kind=detail.kind??'note', noun=kind==='spreadsheet'?'表格':kind==='presentation'?'演示':kind==='research'?'研究看板':'笔记'
     if(detail.phase==='cancel'){if(tickets.get(detail.token)?.kind===kind)drop(detail.token);return {}}
     if(detail.phase==='prepare'){
       const target=workspace();if(!target)throw Error('请先选择工作区，再新建'+noun+'。')
@@ -79,6 +101,7 @@ export function installSidebarNewNote({sessions,workspaces,chatStore,inputHub,ge
     if(!ticket||ticket.kind!==kind||!valid(ticket))throw abort()
     if(creating)throw Error('正在新建，请稍候。')
     creating=true
+    let provisionalId
     try{
       // Create a separate session so an existing draft remains with its owner.
       const options=ticket.workspaceId===null
@@ -86,34 +109,54 @@ export function installSidebarNewNote({sessions,workspaces,chatStore,inputHub,ge
         : {workspaceId:ticket.workspaceId}
       if(!valid(ticket))throw abort()
       const id=await sessions.create(options)
-      if(!valid(ticket))throw abort()
       if(typeof id!=='string'||!id||ticket.ids.has(id)||!sessions.list.getSnapshot().ids.includes(id))throw Error('新'+noun+'会话未能创建。')
+      provisionalId=id
+      if(!valid(ticket))throw abort()
       const binding=sessions.binding(id)
       if(!binding||binding.state==='removed'||binding.kind==='subagent')throw Error('新'+noun+'会话不可用。')
       const view=kind==='note'?'notes':kind
       await initializeSession(sessions,id,view,document.documentElement.dataset.odysseyLocale==='en'?'en':'zh')
       if(!valid(ticket))throw abort()
       chatStore.create(id).actions.setView(view)
+      provisionalId=undefined
+      if(view==='research') window.dispatchEvent(new CustomEvent('sherlock:conversation-initial-research',{detail:{sessionId:id,newResearch:true}}))
       // Release the overlay before the selection update reaches its subscribers.
       document.dispatchEvent(new CustomEvent('sherlock:sidebar-document-will-open',{detail:{view}}))
       sessions.open(id)
       return {sessionId:id}
-    }finally{creating=false;drop(detail.token)}
+    }finally{
+      creating=false;drop(detail.token)
+      if(provisionalId)void Promise.resolve().then(()=>workspaces.archiveSession?.(provisionalId)).catch(()=>{})
+    }
   }
   const listener=event=>{
     const d=event.detail
-    if(!d||typeof d.requestId!=='string'||d.requestId.length>100||!['prepare','create','cancel'].includes(d.phase)||d.kind!==undefined&&!['spreadsheet','presentation'].includes(d.kind)||Object.keys(d).some(key=>!['requestId','phase','token','kind'].includes(key))||(d.phase!=='prepare'&&typeof d.token!=='string'))return
+    if(!d||typeof d.requestId!=='string'||d.requestId.length>100||!['prepare','create','cancel'].includes(d.phase)||d.kind!==undefined&&!['spreadsheet','presentation','research'].includes(d.kind)||Object.keys(d).some(key=>!['requestId','phase','token','kind'].includes(key))||(d.phase!=='prepare'&&typeof d.token!=='string'))return
     let request=requests.get(d.requestId)
     if(!request){request=handle(d).then(value=>({ok:true,...value}),error=>({ok:false,cancelled:error?.name==='AbortError',message:error?.message||'新笔记未能创建。'}));requests.set(d.requestId,request);if(requests.size>64)requests.delete(requests.keys().next().value)}
     void request.then(value=>{if(!disposed)reply(d.requestId,value)})
   }
+  const projectRequest=event=>{
+    const { requestId, mode } = event.detail ?? {}
+    if(disposed || typeof requestId!=='string' || !['notes','research','spreadsheet','presentation'].includes(mode) ||
+        document.body.dataset.workspaceSurface!=='app-welcome')return
+    const state=sessions.list.getSnapshot()
+    let usage={}
+    try{usage=JSON.parse(window.localStorage.getItem('sherlock.sidebar.activity.v2')||'{}')??{}}catch{}
+    const projects=projectsFor(state,workspaces.list.getSnapshot(),mode,view,usage)
+      .filter(row=>!sessions.officeSessionHidden?.(row.id))
+    window.dispatchEvent(new CustomEvent('sherlock:workspace-app-projects-reply',{
+      detail:{requestId,projects,loading:state.phase==='pending'}
+    }))
+  }
+  window.addEventListener('sherlock:workspace-app-projects-request',projectRequest)
   window.addEventListener('sherlock:sidebar-new-note-request',listener)
   window.addEventListener('sherlock:notes-reset',invalidate)
   window.addEventListener('sherlock:skill-menu-reset',invalidate)
   document.addEventListener('sherlock:notes-edited',edited)
   document.addEventListener('sherlock:workspace-surface-change',invalidate)
   document.addEventListener('click',navigation,true)
-  return()=>{disposed=true;invalidate();unsubscribe();window.removeEventListener('sherlock:sidebar-new-note-request',listener);window.removeEventListener('sherlock:notes-reset',invalidate);window.removeEventListener('sherlock:skill-menu-reset',invalidate);document.removeEventListener('sherlock:notes-edited',edited);document.removeEventListener('sherlock:workspace-surface-change',invalidate);document.removeEventListener('click',navigation,true)}
+  return()=>{disposed=true;invalidate();unsubscribe();window.removeEventListener('sherlock:workspace-app-projects-request',projectRequest);window.removeEventListener('sherlock:sidebar-new-note-request',listener);window.removeEventListener('sherlock:notes-reset',invalidate);window.removeEventListener('sherlock:skill-menu-reset',invalidate);document.removeEventListener('sherlock:notes-edited',edited);document.removeEventListener('sherlock:workspace-surface-change',invalidate);document.removeEventListener('click',navigation,true)}
 }
 
 // Hiding an empty image before finding its destination lets the image cleanup
@@ -170,7 +213,7 @@ export const stripSidebarNewNoteShell=source=>restore(source,'shell')
 export function patchSidebarNewNoteConversation(input){
   const source=stripSidebarNewNoteConversation(input),anchor='const composerBlocks = new ComposerBlockRegistry();'
   if(source.includes('Sherlock sidebar new note'))throw Error('Orphan Sidebar New Note action')
-  const code='\nctx.effect(()=>{if(window.top!==window)return;return ('+installSidebarNewNote.toString()+')({sessions,workspaces,chatStore,inputHub,getInput:id=>eworkActiveInput(id,inputHub.shell(id)),getPending:()=>window[Symbol.for("sherlock:pending-conversation")],standaloneDirectory:()=>window.dshDesktop.standaloneConversationDirectory(),initializeSession:('+initializeWorkspaceSession.toString()+')});},"Sherlock sidebar new note");'
+  const code='\nctx.effect(()=>{if(window.top!==window)return;return ('+installSidebarNewNote.toString()+')({sessions,workspaces,chatStore,inputHub,getInput:id=>eworkActiveInput(id,inputHub.shell(id)),getPending:()=>window[Symbol.for("sherlock:pending-conversation")],standaloneDirectory:()=>window.dshDesktop.standaloneConversationDirectory(),initializeSession:('+initializeWorkspaceSession.toString()+'),projectsFor:('+workspaceAppProjects.toString()+')});},"Sherlock sidebar new note");'
   return apply(source,'conversation',[[anchor,anchor+code]])
 }
 export function patchSidebarNewNoteShell(input){

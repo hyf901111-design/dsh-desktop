@@ -30,6 +30,7 @@ import type { FileEditorMode, FileEditorSource } from '../shared/file-editor.mjs
 import { parsePresentationFile } from './presentation/import-file'
 import { mountNotes } from './notes/mount'
 import {createSidebarNewNoteAction} from './sidebar-new-note'
+import { mountWorkspaceAppWelcome, type WorkspaceWelcomeApp } from './workspace-welcome'
 import {createNoteHistoryLoader} from './notes/history-loader'
 import {noteUiError} from '../../packages/dsh-research-task-runtime/notes-locale.js'
 import { IntegrationView } from './integrations/view'
@@ -481,6 +482,8 @@ function initializeUi(): void {
   const sidebarNewNote=createSidebarNewNoteAction(document,flushBeforeCreate)
   const sidebarNewSpreadsheet=createSidebarNewNoteAction(document,flushBeforeCreate,'spreadsheet')
   const sidebarNewPresentation=createSidebarNewNoteAction(document,flushBeforeCreate,'presentation')
+  const sidebarNewResearch=createSidebarNewNoteAction(document,flushBeforeCreate,'research')
+  const workspaceAppActions = { note: sidebarNewNote, spreadsheet: sidebarNewSpreadsheet, presentation: sidebarNewPresentation, research: sidebarNewResearch }
   presentationView=mountPresentation(document, ipcRenderer)
   mountAccountUi(document, async (action, input) => {
     if (['login', 'register', 'logout', 'password'].includes(action)) {
@@ -519,13 +522,14 @@ function initializeUi(): void {
     },
     mountWorkbench: mountHomeWorkbenchGuide,
     mountSpreadsheet: async (doc, _host, options) => mountCashFlowGuide(doc, options, spreadsheetView!) })
-  const openSidebarDocument = async (app: 'note' | 'spreadsheet' | 'presentation', signal?: AbortSignal) => {
+  const openSidebarDocument = async (app: WorkspaceWelcomeApp, signal?: AbortSignal) => {
     const previousSurface = workspaceSurfaceHost.current()?.surface
-    const id = await (app === 'note' ? sidebarNewNote : app === 'spreadsheet' ? sidebarNewSpreadsheet : sidebarNewPresentation).create(signal)
+    const id = await workspaceAppActions[app].create(signal)
     if (previousSurface && workspaceSurfaceHost.current()?.surface === previousSurface &&
         !(app === 'note' && previousSurface === 'notes')) workspaceSurfaceHost.close(previousSurface)
     return id
   }
+  const appWelcome = mountWorkspaceAppWelcome(document, workspaceSurfaceHost, { create: openSidebarDocument, flush: flushBeforeCreate })
   const disposeHomeOperations = process.platform === 'darwin' ? mountExploreMenu(document, {
     themeController: getHomeThemeController(document)!,
     onBeforeOpen: () => { void homeGuides.reset(false) },
@@ -545,6 +549,7 @@ function initializeUi(): void {
     visibleApps: () => navigationShortcuts?.visibleSidebar() ?? [],
     sidebarFull: () => navigationShortcuts?.sidebarFull() ?? true,
     openFactoryApp: app => navigationShortcuts?.openSidebar(app),
+    openWorkspaceApp: app => navigationShortcuts?.openSidebar(app),
     pinApp: app => navigationShortcuts?.pinSidebar(app)})
   scheduledView.mount()
   const imageFactory = mountImageFactory(document, workspaceSurfaceHost, {
@@ -607,24 +612,21 @@ function initializeUi(): void {
     const inheritSidebarWorkspace = () => {
       if (region === 'side') document.dispatchEvent(new CustomEvent('sherlock:sidebar-launch-workspace-app', { detail: app }))
     }
-    if (app === 'note') { await openSidebarDocument('note', signal); return }
-    if (app === 'new-workspace' || app === 'new-chat' || (region === 'side' && app === 'research')) {
+    if (app === 'note' || app === 'spreadsheet' || app === 'presentation' || app === 'research') {
+      await flushBeforeCreate()
+      if (!signal.aborted && request === workspaceViewRequest && workspaceSurfaceHost.current() === origin)
+        appWelcome.open(app)
+      return
+    }
+    if (app === 'new-workspace' || app === 'new-chat') {
       const sidebar = document.querySelector('[data-dsh-sidebar-root]')
       if (app === 'new-workspace') sidebar?.querySelector<HTMLButtonElement>('[data-sidebar-add-workspace]')?.click()
-      else {
-        const event = app === 'research' ? 'sherlock:sidebar-new-research' : 'sherlock:sidebar-new-chat'
-        sidebar?.querySelector('.hHd-Xa_newSessionGroup')?.dispatchEvent(new CustomEvent(event, { bubbles: true }))
-      }
+      else sidebar?.querySelector('.hHd-Xa_newSessionGroup')?.dispatchEvent(new CustomEvent('sherlock:sidebar-new-chat', { bubbles: true }))
       return
     }
     if (app === 'image-factory') {
       await flushBeforeCreate()
       if (!signal.aborted) { inheritSidebarWorkspace(); imageFactory.open() }
-      return
-    }
-    if (app === 'spreadsheet' || app === 'presentation') { await openSidebarDocument(app, signal); return }
-    if (app === 'research') {
-      await homeActions.run('board', { signal, revealComposer: async () => {} })
       return
     }
     await notes.flushCurrent()
@@ -661,15 +663,22 @@ function initializeUi(): void {
       ipcRenderer.sendSync('navigation-shortcuts:set', { key: shortcutProfile, config })),
     open: openNavigationApp
   })
+  const openAppWelcomeFromHome = (event: Event) => {
+    const app = (event as CustomEvent<unknown>).detail
+    if (app === 'note' || app === 'research' || app === 'spreadsheet' || app === 'presentation')
+      navigationShortcuts?.openSidebar(app)
+  }
+  document.addEventListener('sherlock:workspace-app-welcome', openAppWelcomeFromHome)
   window.addEventListener('unload', () => {
     navigationShortcuts?.dispose(); disposeHomeAppShortcuts(); disposeSessionWorkspaceViews(); disposeWorkspaceViewCustomization(); disposeWorkspaceContent(); imageFactory.dispose()
     document.removeEventListener(sessionWorkspaceViewEvent, onSessionWorkspaceView)
+    document.removeEventListener('sherlock:workspace-app-welcome', openAppWelcomeFromHome)
     window.removeEventListener(imageFactoryOpenEvent, openImageFactory)
   }, { once: true })
-  const resetIntegrationIdentity = () => { document.getElementById('ework-office-access-notice')?.remove(); navigationShortcuts?.reload(); imageFactory.reset(); document.dispatchEvent(new Event('sherlock:knowledge-identity-changed'));window.dispatchEvent(new CustomEvent('sherlock:explore-close',{detail:{restoreFocus:false}}));sidebarNewNote.reset();sidebarNewSpreadsheet.reset();sidebarNewPresentation.reset();presentationView?.reset();noteIdentityEpoch++; homeGuides.reset(false); noteHistory.reset(); notes.resetIdentity(); noteOwners.clear(); homeActions.reset(); skillCommand.reset(); skillUse.reset(); scheduledView.resetIntegrationIdentity(); integrationView.resetIdentity(); memoryUi.resetIdentity() }
+  const resetIntegrationIdentity = () => { document.getElementById('ework-office-access-notice')?.remove(); navigationShortcuts?.reload(); imageFactory.reset(); document.dispatchEvent(new Event('sherlock:knowledge-identity-changed'));window.dispatchEvent(new CustomEvent('sherlock:explore-close',{detail:{restoreFocus:false}}));appWelcome.reset();Object.values(workspaceAppActions).forEach(action=>action.reset());presentationView?.reset();noteIdentityEpoch++; homeGuides.reset(false); noteHistory.reset(); notes.resetIdentity(); noteOwners.clear(); homeActions.reset(); skillCommand.reset(); skillUse.reset(); scheduledView.resetIntegrationIdentity(); integrationView.resetIdentity(); memoryUi.resetIdentity() }
   ipcRenderer.on('integrations:identity-changed', resetIntegrationIdentity)
   window.addEventListener('unload', () => ipcRenderer.removeListener('integrations:identity-changed', resetIntegrationIdentity), { once: true })
-  window.addEventListener('unload', () => { sidebarNewNote.dispose();sidebarNewSpreadsheet.dispose();sidebarNewPresentation.dispose();presentationView?.dispose();disposeHomeOperations(); homeGuides.dispose(); homeActions.dispose(); noteHistory.reset(); memoryUi.dispose(); memoryListeners.clear(); notes.dispose(); skillCommand.dispose(); skillUse.dispose(); scheduledView.close(); integrationView.dispose(); workspaceSurfaceHost.dispose() }, { once: true })
+  window.addEventListener('unload', () => { appWelcome.dispose();Object.values(workspaceAppActions).forEach(action=>action.dispose());presentationView?.dispose();disposeHomeOperations(); homeGuides.dispose(); homeActions.dispose(); noteHistory.reset(); memoryUi.dispose(); memoryListeners.clear(); notes.dispose(); skillCommand.dispose(); skillUse.dispose(); scheduledView.close(); integrationView.dispose(); workspaceSurfaceHost.dispose() }, { once: true })
   checkBootFailureInDom()
   domObserver.observe(document.documentElement, {
     childList: true,

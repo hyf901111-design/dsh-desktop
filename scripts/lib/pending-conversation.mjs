@@ -112,7 +112,11 @@ export function EWorkPendingHomeHeader({pending,busy}){
  return react.createElement('header',{className:css.header,'data-srb-session-header':'','data-odyssey-home-header':true},
   react.createElement('span',{className:css.crumbs},react.createElement('span',{className:css.crumb},document.documentElement.dataset.odysseyLocale==='en'?'New Session':'新会话')),
   react.createElement('div',{className:css.tabs,'data-srb-tabs':'',role:'tablist'},views.list().map(tab=>
-   react.createElement('button',{...conversationViewTabProps(tab,'chat',view=>{if(view!=='chat')void pending.activate({view})}),disabled:busy,key:tab.id}))));
+   react.createElement('button',{...conversationViewTabProps(tab,'chat',view=>{
+    if(['notes','research','spreadsheet','presentation'].includes(view))
+     document.dispatchEvent(new CustomEvent('sherlock:workspace-app-welcome',{detail:view==='notes'?'note':view}));
+    else if(view!=='chat')void pending.activate({view});
+   }),disabled:busy,key:tab.id}))));
 }
 /** Same native InputBar as ordinary chat, supplied by the pending draft. */
 export function EWorkPendingInputBar(props){

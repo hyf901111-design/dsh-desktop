@@ -125,6 +125,10 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   function currentShortcut(): NavigationShortcut | 'home' | undefined {
     if (doc.documentElement.hasAttribute(workspaceModeNavigationAttribute)) return
     const surface = doc.body.dataset.workspaceSurface
+    if (surface === 'app-welcome') {
+      const app = doc.body.dataset.workspaceWelcomeApp
+      return isNavigationApp(app) ? app : undefined
+    }
     if (surface === 'app-factory' && isFactoryAppId(doc.body.dataset.appFactoryAppId)) return doc.body.dataset.appFactoryAppId
     if (surface === 'integrations') return 'plugin'
     if (surface === 'notes') return 'note'

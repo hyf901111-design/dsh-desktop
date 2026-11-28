@@ -1,9 +1,9 @@
-export type WorkspaceSurface = 'scheduled' | 'integrations' | 'notes' | 'browser' | 'knowledge' | 'shared-session' | 'image-factory' | 'app-factory';
+export type WorkspaceSurface = 'scheduled' | 'integrations' | 'notes' | 'browser' | 'knowledge' | 'shared-session' | 'image-factory' | 'app-factory' | 'app-welcome';
 type SurfaceLocation = {
     surface: WorkspaceSurface;
     route?: string;
 };
-const switchableApps = new Set<WorkspaceSurface>(['browser', 'image-factory', 'knowledge', 'integrations', 'scheduled', 'app-factory']);
+const switchableApps = new Set<WorkspaceSurface>(['browser', 'image-factory', 'knowledge', 'integrations', 'scheduled', 'app-factory', 'app-welcome']);
 /** Native theme markers precede the text-color fallback for older client shells. */
 export function workspaceColorScheme(doc: Document): 'light' | 'dark' {
     const html = doc.documentElement;
@@ -38,6 +38,7 @@ export class WorkspaceSurfaceHost {
             document.head.append(style);
         }
         document.addEventListener('sherlock:search-session-opened', this.onSessionOpened);
+        document.addEventListener('sherlock:history-session-selected', this.onHistorySelected);
         document.addEventListener('sherlock:sidebar-document-will-open', this.onSidebarDocumentWillOpen);
         document.addEventListener('sherlock:sidebar-home-opened', this.closeAll);
         document.addEventListener('click', this.onNavigate, true);
@@ -64,7 +65,7 @@ export class WorkspaceSurfaceHost {
         element.dataset.workspaceSurface = surface;
         // Notes use viewport coordinates from the shared header and pane.
         // The blurred frame creates a fixed-position containing block.
-        (['notes','browser','knowledge','shared-session','image-factory','app-factory'].includes(surface) ? this.document.body : this.document.querySelector('.pI_x6G_frame') || this.document.body).append(element);
+        (['notes','browser','knowledge','shared-session','image-factory','app-factory','app-welcome'].includes(surface) ? this.document.body : this.document.querySelector('.pI_x6G_frame') || this.document.body).append(element);
         if (this.current()?.surface === surface) this.position();
     }
     open(surface: WorkspaceSurface, route?: string, navigation: 'switch' | 'visit' = 'switch') {
@@ -161,11 +162,11 @@ export class WorkspaceSurfaceHost {
         for (const [name, element] of this.surfaces) {
             if (name !== current.surface) continue;
             element.dataset.settingsOpen = String(this.settingsOpen());
-            if (name !== 'knowledge' && name !== 'shared-session' && name !== 'image-factory' && name !== 'app-factory' && element.style.left !== left)
+            if (name !== 'knowledge' && name !== 'shared-session' && name !== 'image-factory' && name !== 'app-factory' && name !== 'app-welcome' && element.style.left !== left)
                 element.style.left = left;
             if (element.dataset.dark !== String(dark))
                 element.dataset.dark = String(dark);
-            if (name === 'knowledge' || name === 'shared-session' || name === 'image-factory' || name === 'app-factory') {
+            if (name === 'knowledge' || name === 'shared-session' || name === 'image-factory' || name === 'app-factory' || name === 'app-welcome') {
                 const center = this.document.querySelector<HTMLElement>('.pI_x6G_centerCol');
                 if (center) {
                     const box = center.getBoundingClientRect();
@@ -216,6 +217,7 @@ export class WorkspaceSurfaceHost {
     // The native notes view owns its lifecycle. Opening the same session does
     // not unmount it and must not hide its content behind a selected tab.
     private onSessionOpened = () => { if (this.current()?.surface !== 'notes') this.closeAll(); };
+    private onHistorySelected = () => { if (this.current()?.surface === 'app-welcome') this.closeAll(); };
     private onSidebarDocumentWillOpen = (event: Event) => {
         const view = (event as CustomEvent<{ view: 'chat' | 'research' | 'notes' | 'spreadsheet' | 'presentation' }>).detail?.view;
         const surface = this.current()?.surface;
@@ -241,6 +243,7 @@ export class WorkspaceSurfaceHost {
         this.observer?.disconnect();
         this.resizeObserver?.disconnect();
         this.document.removeEventListener('sherlock:search-session-opened', this.onSessionOpened);
+        this.document.removeEventListener('sherlock:history-session-selected', this.onHistorySelected);
         this.document.removeEventListener('sherlock:sidebar-document-will-open', this.onSidebarDocumentWillOpen);
         this.document.removeEventListener('sherlock:sidebar-home-opened', this.closeAll);
         this.document.removeEventListener('click', this.onNavigate, true);

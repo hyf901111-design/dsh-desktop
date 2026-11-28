@@ -1,6 +1,6 @@
 /** Pure-data bridge to the native workspace/session owner; never a demo route. */
-export function createSidebarNewNoteAction(document:Document,beforeCreate:()=>Promise<void>,kind:'note'|'spreadsheet'|'presentation'='note'){
- const noun=kind==='spreadsheet'?'表格':kind==='presentation'?'演示':'笔记'
+export function createSidebarNewNoteAction(document:Document,beforeCreate:()=>Promise<void>,kind:'note'|'spreadsheet'|'presentation'|'research'='note'){
+ const noun=kind==='spreadsheet'?'表格':kind==='presentation'?'演示':kind==='research'?'研究看板':'笔记'
  const win=document.defaultView!;let flight:Promise<string>|null=null,controller:AbortController|null=null
  const request=(phase:'prepare'|'create'|'cancel',token:string|undefined,signal:AbortSignal)=>new Promise<{token?:string;sessionId?:string}>((resolve,reject)=>{
   const requestId=crypto.randomUUID(),cleanup=()=>{clearTimeout(timer);win.removeEventListener('sherlock:sidebar-new-note-reply',reply);signal.removeEventListener('abort',abort)}

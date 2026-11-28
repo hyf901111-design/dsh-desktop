@@ -1,0 +1,152 @@
+.ew-app-welcome {
+  --app-welcome-background: #fff;
+  --app-welcome-text: #242424;
+  --app-welcome-muted: #656565;
+  --app-welcome-border: #e2e2e2;
+  --app-welcome-hover: #f2f2f2;
+  position: fixed;
+  z-index: 15;
+  box-sizing: border-box;
+  background: var(--app-welcome-background);
+  color: var(--app-welcome-text);
+  border-radius: 12px 12px 0 0;
+  padding-block: 10px;
+}
+.ew-app-welcome[data-dark=true] {
+  --app-welcome-background: #191919;
+  --app-welcome-text: #f3f3f3;
+  --app-welcome-muted: #a2a2a2;
+  --app-welcome-border: #3c3c3c;
+  --app-welcome-hover: #303030;
+}
+.ew-app-welcome-icon {
+  background-color: currentColor;
+  mask: var(--ew-app-welcome-glyph) center / contain no-repeat;
+}
+.ew-app-welcome button {
+  appearance: none;
+  cursor: pointer;
+  border: 1px solid var(--app-welcome-border);
+  border-radius: 8px;
+  background: var(--app-welcome-background);
+  color: var(--app-welcome-text);
+}
+.ew-app-welcome button:hover, .ew-app-welcome button[aria-expanded=true] {
+  background: var(--app-welcome-hover);
+}
+.ew-app-welcome button:focus-visible {
+  outline: 2px solid #0d99ff;
+  outline-offset: 2px;
+}
+.ew-app-welcome button:disabled { opacity: .55; cursor: default; }
+.ew-app-welcome button.ew-app-welcome-create {
+  background: #0d72ba;
+  border-color: transparent;
+  color: #fff;
+}
+.ew-app-welcome button.ew-app-welcome-create:hover { background: #0967aa; }
+.ew-app-welcome [hidden] { display: none; }
+.ew-app-welcome[data-project-list] {
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  padding: 16px clamp(12px, 4%, 36px) 0;
+  overflow: hidden;
+}
+.ew-app-welcome[data-project-list] .ew-welcome-dots { display: none; }
+.ew-app-projects {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 820px);
+  min-height: 0;
+  text-align: start;
+}
+.ew-app-projects-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-block: 0 12px;
+  border-bottom: 1px solid var(--app-welcome-border);
+}
+.ew-app-projects-header h2 {
+  flex: 1 0 110px;
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.ew-app-projects-header input {
+  width: min(220px, 100%);
+  box-sizing: border-box;
+  padding: 7px 10px;
+  height: 32px;
+  border: 1px solid var(--app-welcome-border);
+  border-radius: 7px;
+  background: var(--app-welcome-background);
+  color: var(--app-welcome-text);
+  font: inherit;
+}
+.ew-app-projects-back {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+}
+.ew-app-projects-back span, .ew-app-project-next {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(135deg);
+}
+.ew-app-project-next { transform: rotate(-45deg); flex: none; }
+.ew-app-projects-results {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--app-welcome-border) transparent;
+}
+.ew-app-projects-results ul { margin: 0; padding: 5px 3px; list-style: none; }
+.ew-app-projects-results li + li { margin-top: 4px; }
+.ew-app-projects-results button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 0;
+  text-align: start;
+  font-size: 13px;
+}
+.ew-app-projects-results button:focus-visible { outline-offset: -2px; }
+.ew-app-project-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 8px;
+  background: var(--app-welcome-hover);
+}
+.ew-app-project-icon::before {
+  content: '';
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  mask: var(--ew-app-welcome-glyph) center / contain no-repeat;
+}
+.ew-app-project-title { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.ew-app-project-title > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ew-app-projects-results :is(small, time, .ew-app-project-next) { color: var(--app-welcome-muted); }
+.ew-app-projects-results time { flex: none; white-space: nowrap; font-size: 12px; }
+.ew-app-projects-results p, .ew-app-welcome-status {
+  margin: 0;
+  padding: 16px 12px;
+  color: var(--app-welcome-muted);
+  font-size: 13px;
+}
+.ew-app-welcome-status:empty { display: none; }

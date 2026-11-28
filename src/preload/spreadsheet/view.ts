@@ -17,7 +17,6 @@ import { markWorkspaceProjectEdited } from '../workspace-project-lock'
 import { setWorkspaceSidebars, type WorkspaceSidebars } from '../workspace-sidebars'
 import {mountSpreadsheetKnowledgeDrop} from './knowledge-drop'
 import css from './view.css?raw'
-import workspaceEmptyCss from '../../shared/workspace-empty.css?raw'
 import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots } from '../workspace-welcome'
 
 type Recent={id:string;name:string;sheetCount:number}
@@ -2429,8 +2428,8 @@ class SpreadsheetView{
 export function mountSpreadsheet(doc:Document,bridge:Bridge){
  let view:SpreadsheetView|undefined,anchor:HTMLElement|undefined,sessionId:string|undefined,queued=false,disposed=false
  const openSheets=new Map<string,OpenSheet>()
- const style=doc.createElement('style');style.id='ework-spreadsheet-style';style.textContent=css+workspaceEmptyCss;doc.head.append(style)
  mountWorkspaceWelcomeStyles(doc)
+ const style=doc.createElement('style');style.id='ework-spreadsheet-style';style.textContent=css;doc.head.append(style)
  const scan=()=>{
   queued=false;if(disposed)return
   const next=!doc.body.dataset.workspaceSurface?doc.querySelector<HTMLElement>('[data-odyssey-page=spreadsheet] [data-ework-spreadsheet-view]')??undefined:undefined

@@ -7,6 +7,7 @@ import { Window } from 'happy-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { patchSessionViewPreferences } from '../scripts/lib/session-view-preferences.mjs'
 import { WorkspaceSurfaceHost } from '../src/preload/workspace-surface-host'
+import { mountWorkspaceAppWelcome } from '../src/preload/workspace-welcome'
 
 type ClientBundle = Record<string, unknown>
 type BundleDescriptor = {
@@ -14,6 +15,7 @@ type BundleDescriptor = {
 }
 
 const requireModule = createRequire(import.meta.url)
+const { installKnowledgeSourceNavigation } = requireModule('../scripts/lib/knowledge-client.mjs')
 const { installInitialChatViewIntent, patchNewChatSessionRuntime, patchDesktopStartupHome } = requireModule('../scripts/lib/session-view-preferences.mjs')
 const { installImageFactoryContext } = requireModule('../scripts/lib/image-factory-native.mjs')
 const react = requireModule('react') as Record<string, unknown>
@@ -201,6 +203,7 @@ const flushResearchEffects = () => new Promise<void>((resolve) => setTimeout(res
 
 async function newNoteFixture(pendingWorkspace?: string | null, manualWorkspace?: string | null){
  const w=new Window({url:'https://sherlock.local/'});installBrowserGlobals(w);vi.stubGlobal('CustomEvent',w.CustomEvent)
+ vi.stubGlobal('fetch',vi.fn(async () => Response.json({ok:true})))
  let sequence=0
  const api:any={
   sessions:{create:vi.fn(async(input:any)=>({result:{ok:true,value:{sessionId:input.sessionId??'new-note-'+(++sequence)}}}))},
@@ -225,6 +228,52 @@ async function newNoteFixture(pendingWorkspace?: string | null, manualWorkspace?
 }
 
 describe('normal new Note workspace flow',()=>{
+ it.each([
+  ['note','notes','笔记','/sherlock/notes/session'],
+  ['research','research','研究看板','/sherlock/research/session-title'],
+  ['spreadsheet','spreadsheet','表格','/sherlock/spreadsheet/session'],
+  ['presentation','presentation','演示','/sherlock/presentation/session']
+ ] as const)('%s welcome only creates a session after New and reopens an existing project', async (app, mode, heading, endpoint) => {
+  const f = await newNoteFixture()
+  const doc = f.w.document as unknown as Document
+  const host = new WorkspaceSurfaceHost(doc)
+  const fetch = vi.fn(async () => Response.json({ok:true}))
+  vi.stubGlobal('fetch', fetch)
+  const action = createSidebarNewNoteAction(doc, async () => {}, app)
+  const offKnowledge = installKnowledgeSourceNavigation({
+   sessions:f.sessions, workspaces:f.workspaces, document:doc,
+   selectView:(id:string, view:string)=>f.chatStore.create(id).actions.setView(view)
+  })
+  const welcome = mountWorkspaceAppWelcome(doc, host, { create: (_app, signal) => action.create(signal), flush: async () => {} })
+  const click = (selector: string) => doc.querySelector<HTMLButtonElement>(selector)!.click()
+  try {
+   f.chatStore.create('old').actions.setView(mode)
+   const createBefore = f.api.sessions.create.mock.calls.length
+   welcome.open(app)
+   expect(doc.querySelector('h1')?.textContent).toBe(heading)
+   expect(f.sessions.list.getSnapshot().current).toBe('old')
+   click('[data-workspace-app-recent]')
+   const search = doc.querySelector<HTMLInputElement>('#ew-app-welcome-recent input')!
+   search.value = 'missing result'
+   search.dispatchEvent(new f.w.Event('input') as unknown as Event)
+   expect(doc.querySelectorAll('[data-workspace-app-project]')).toHaveLength(0)
+   search.value = ''
+   search.dispatchEvent(new f.w.Event('input') as unknown as Event)
+   click('[data-workspace-app-project=old]')
+   await vi.waitFor(() => expect(host.current()).toBeUndefined())
+   expect(f.sessions.list.getSnapshot().current).toBe('old')
+   expect(f.api.sessions.create).toHaveBeenCalledTimes(createBefore)
+   welcome.open(app)
+   click('[data-workspace-app-create]')
+   await vi.waitFor(() => expect(f.sessions.list.getSnapshot().current).not.toBe('old'))
+   const id = f.sessions.list.getSnapshot().current
+   expect(f.api.sessions.create).toHaveBeenCalledTimes(createBefore + 1)
+   expect(f.api.sessions.create).toHaveBeenLastCalledWith({workspaceId:'active'})
+   expect(f.chatStore.create(id).getSnapshot().view).toBe(mode)
+   expect(fetch).toHaveBeenCalledWith(endpoint, expect.objectContaining({ body: expect.stringContaining(id) }))
+  } finally { welcome.dispose(); offKnowledge(); host.dispose(); action.dispose(); f.stop() }
+ })
+
  it.each(['note','spreadsheet'] as const)('hands off Images before opening a new %s session',async kind=>{
   const f=await newNoteFixture()
   const doc=f.w.document as unknown as Document

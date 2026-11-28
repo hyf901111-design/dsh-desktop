@@ -3,6 +3,7 @@ import { factoryCatalogChanged, factoryManagementIcon, factoryPlusIcon, listFact
 import type { IntegrationBridge, TaskCapabilitySummary } from '../../shared/integration-ui'
 import type { IntegrationBinding } from '../../shared/integrations'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
+import type { WorkspaceWelcomeApp } from '../workspace-welcome'
 import { mountWorkspaceTopbarStyles, workspaceBackButton, workspaceAppHeading } from '../workspace-topbar'
 import {
   nextRun,
@@ -61,7 +62,7 @@ type MenuItem = {
   disabled?: boolean
   app?: NavigationShortcut
   footer?: 'create-app' | 'manage-apps'
-  run: () => void
+  run: (event: MouseEvent) => void
 }
 
 export class ScheduledTaskView {
@@ -104,7 +105,7 @@ export class ScheduledTaskView {
     private bridge: ScheduledTaskBridge,
     private surfaceHost?: WorkspaceSurfaceHost,
     private integrationsBridge?: IntegrationBridge,
-    private sidebarActions?: {newNote:()=>Promise<unknown>;newSpreadsheet?:()=>Promise<unknown>;newPresentation?:()=>Promise<unknown>;pinnedApps?:()=>readonly (NavigationShortcut|null)[];visibleApps?:()=>readonly NavigationShortcut[];sidebarFull?:()=>boolean;pinApp?:(app:NavigationShortcut)=>void;openFactoryApp?:(app:FactoryAppDestination)=>void},
+    private sidebarActions?: {newNote:()=>Promise<unknown>;newSpreadsheet?:()=>Promise<unknown>;newPresentation?:()=>Promise<unknown>;pinnedApps?:()=>readonly (NavigationShortcut|null)[];visibleApps?:()=>readonly NavigationShortcut[];sidebarFull?:()=>boolean;pinApp?:(app:NavigationShortcut)=>void;openFactoryApp?:(app:FactoryAppDestination)=>void;openWorkspaceApp?:(app:WorkspaceWelcomeApp)=>void},
   ) {}
   mount() {
     mountWorkspaceTopbarStyles(this.document)
@@ -260,6 +261,13 @@ export class ScheduledTaskView {
       const pinned = this.sidebarActions?.pinnedApps?.()
       const addWorkspace = sidebar?.querySelector<HTMLButtonElement>('[data-sidebar-add-workspace]')
       const english = this.document.documentElement.dataset.odysseyLocale === 'en'
+      const openApp = this.sidebarActions?.openWorkspaceApp
+      const documentEntry = (kind: Exclude<WorkspaceWelcomeApp, 'research'>) => (event: MouseEvent) => {
+        // The Explore note guide consumes the real menu item's create request.
+        if (!openApp || (event.currentTarget as Element).hasAttribute('data-home-guide-entry-click'))
+          void this.createDocument(kind)
+        else openApp(kind)
+      }
       const entries: MenuItem[] = []
       if (!wide || pinned?.includes('new-workspace')) entries.push(
         { app: 'new-workspace', label: english ? 'New workspace' : '新建工作区', icon: 'workspaceAdd', disabled: !addWorkspace || addWorkspace.disabled, run: () => addWorkspace?.click() }
@@ -268,19 +276,22 @@ export class ScheduledTaskView {
         { app: 'new-chat', label: english ? 'Chat' : '对话', icon: 'chat', run: () => group.dispatchEvent(new CustomEvent('sherlock:sidebar-new-chat', { bubbles: true })) }
       )
       if (!wide || pinned) entries.push(
-        { app: 'research', label: english ? 'Research' : '研究', icon: 'research', run: () => group.dispatchEvent(new CustomEvent('sherlock:sidebar-new-research', { bubbles: true })) }
+        { app: 'research', label: english ? 'Research' : '研究', icon: 'research', run: () => {
+          if (openApp) openApp('research')
+          else group.dispatchEvent(new CustomEvent('sherlock:sidebar-new-research', { bubbles: true }))
+        } }
       )
       if (this.sidebarActions) entries.push({
         app: 'note', label: english ? 'Notes' : '笔记', icon: 'note',
-        disabled: this.newDocumentBusy, run: () => void this.createDocument('note')
+        disabled: this.newDocumentBusy, run: documentEntry('note')
       })
       if (this.sidebarActions?.newSpreadsheet) entries.push({
         app: 'spreadsheet', label: english ? 'Spreadsheet' : '表格', icon: 'spreadsheet',
-        disabled: this.newDocumentBusy, run: () => void this.createDocument('spreadsheet')
+        disabled: this.newDocumentBusy, run: documentEntry('spreadsheet')
       })
       if (this.sidebarActions?.newPresentation) entries.push({
         app:'presentation', label:english?'Presentation':'演示', icon:'presentation',
-        disabled:this.newDocumentBusy, run:()=>void this.createDocument('presentation')
+        disabled:this.newDocumentBusy, run:documentEntry('presentation')
       })
       if (this.surfaceHost) {
         if (wide || pinned) entries.push(
@@ -1067,7 +1078,7 @@ export class ScheduledTaskView {
       action.append(item.label)
       action.onclick = event => {
         this.closeMenu()
-        if (!event.defaultPrevented) item.run()
+        if (!event.defaultPrevented) item.run(event)
       }
       const app = item.app
       if (item.footer) {
