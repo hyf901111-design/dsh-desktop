@@ -1,5 +1,10 @@
 export const imagePosterTemplate = 'efund-active-prism'
 export const imagePosterArtwork = 'blueprint-city'
+export const imagePosterReplayModel = {
+  provider: 'sherlock-home-image-poster',
+  id: 'v1',
+  names: { zh: '基金海报演示', en: 'Fund Poster Demo' }
+}
 export const imagePosterGuideCopy = {
   zh: {
     template: '主动有章法',

@@ -1,10 +1,10 @@
 import { createWorkspaceGuideChat, registerWorkspaceGuideChat } from './home-workspace-guide-chat.js'
 import { readImageFactoryContext } from './image-factory-context.js'
 
-import { imagePosterGuideCopy, imagePosterLayerPlan } from './image-poster-guide-copy.js'
+import { imagePosterGuideCopy, imagePosterLayerPlan, imagePosterReplayModel } from './image-poster-guide-copy.js'
 
 const guide = {
-  kind: 'image-poster', label: '基金海报', provider: 'sherlock-home-image-poster',
+  kind: 'image-poster', label: '基金海报', provider: imagePosterReplayModel.provider,
   path: '/sherlock/home-guide/image-poster', stages: ['poster-edit'],
   summary: '从海报模板出发，修改易方达沪深300ETF 产品海报的文案和主图。',
   armFields: ['prompt'],

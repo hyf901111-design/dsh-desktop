@@ -315,8 +315,10 @@ it('keeps a real preparation error distinct from source cancellation without exp
  expect(failure).toBeInstanceOf(Error);expect(failure.name).not.toBe('AbortError');expect(failure.message).toBe('演示准备未完成，请重新打开探索后重试。');expect(failure.message).not.toMatch(/private|credential/);expect(f.opened).toEqual([]);expect(f.requests.filter(row=>row[0]==='create')).toHaveLength(0);expect(f.ordinary.snapshot.draft).toBe('用户未发送的文字');client.dispose()
 })
 
-it('opens a dedicated poster session through the Images launcher without using its regular blank route', async () => {
- const f=await fixture()
+it.each(['source','home','replay'] as const)('shows the %s model during the poster demo and clears it after playback', async modelSource => {
+ const snapshot = { current: { provider:'custom', model:'vision-model' },
+  groups:[{ id:'custom', models:[{ id:'vision-model', name:'Vision Model' }] }] }
+ const f=await fixture({composerModel:id=>(modelSource==='source' && id==='A' || modelSource==='home' && id===undefined) ? snapshot : undefined})
  const rail=f.document.querySelector('[data-navigation-rail]')!
  const images=f.document.createElement('button')
  images.dataset.navigationApp='image-factory'
@@ -327,10 +329,21 @@ it('opens a dedicated poster session through the Images launcher without using i
  images.onclick=ordinary
  const client=await f.client('image-poster')
  const guide=await client.prepare(images,'open-images')
+ const modelFor=(f.win as any)[Symbol.for('sherlock:home-guide-model')]
+ const expected = modelSource==='replay' ? {
+  current:{provider:'sherlock-home-image-poster',model:'v1'},
+  groups:[{id:'sherlock-home-image-poster',models:[{id:'v1',name:'基金海报演示'}]}]
+ } : snapshot
+ expect(modelFor(guide.sessionId)).toEqual(expected)
+ expect(modelFor('A')).toBeUndefined()
  expect(f.opened).toEqual([])
  await client.commit(images)
  expect(f.opened).toEqual([guide.sessionId])
  expect(ordinary).not.toHaveBeenCalled()
+ f.win.dispatchEvent(new f.win.CustomEvent('sherlock:home-guide-playback',{detail:{sessionId:guide.sessionId,playing:true}}))
+ expect(modelFor(guide.sessionId)).toEqual(expected)
+ f.win.dispatchEvent(new f.win.CustomEvent('sherlock:home-guide-playback',{detail:{sessionId:guide.sessionId,ending:true}}))
+ expect(modelFor(guide.sessionId)).toBeUndefined()
  client.dispose()
 })
 

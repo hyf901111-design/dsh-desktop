@@ -10,6 +10,7 @@ import {waitForMemorySource} from './memory/source'
 import {homeGuideMode,installHomeGuideEntryNative,type HomeGuideEntryKind} from './home-guide-entry-native'
 import {emitHomeGuideEntryDiagnostic,type HomeGuideEntryDenial} from '../shared/home-guide-entry-diagnostics'
 import {homeGuideSessionTitle,isHomeGuideSessionTitle} from '../../packages/dsh-research-task-runtime/home-guide-session-titles.js'
+import { imagePosterReplayModel } from '../../packages/dsh-research-task-runtime/image-poster-guide-copy.js'
 import { researchBoardRunning } from './research-board-activity'
 import { orderBoardConversationGroups } from './research-board-conversation-order'
 import { ResearchBoardTaskProgress, componentTask, taskForMessage } from './research-board-task-progress'
@@ -55,7 +56,7 @@ type Store<T> = {
 }
 type ComposerModelSnapshot = {
   current: { provider: string; model: string; reasoningEffort?: string } | null
-  groups: readonly { id: string; models: readonly { id: string }[] }[]
+  groups: readonly { id: string; models: readonly { id: string; name?: string }[] }[]
 }
 type LegacyNode = Record<string, any>
 type Workspace = {
@@ -1134,7 +1135,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
   }
   listeners.add(repairSelectedGuideWorkspace)
   cleanups.push(() => listeners.delete(repairSelectedGuideWorkspace), deps.workspaces.list.subscribe(() => { repairSelectedGuideWorkspace(); notify() }))
-  const prepareHomeGuideSession = async (kind: GuideKind, replay: boolean, requester?:{check():void;runId?:string}) => {
+  const prepareHomeGuideSession = async (kind: GuideKind, replay: boolean, requester?:{check():void;runId?:string;signal?:AbortSignal}) => {
     requester?.check()
     await whenHomeGuideSessionsReady()
     const owner = guideOwner(), generation = state.account.generation, identityRevision = guideIdentityRevision
@@ -1156,9 +1157,16 @@ export function createResearchBoardsPage(deps: PageDependencies) {
         if (previous) { await ensureGuideWorkspace(previous, valid); return previous }
         const sourceSession = current()
         let sourceModel: ComposerModelSnapshot | undefined
-        if (kind === 'ppt' || kind === 'report' || kind === 'presentation-edit' || kind === 'workbench') {
+        if (kind === 'ppt' || kind === 'report' || kind === 'presentation-edit' || kind === 'workbench' || kind === 'image-poster') {
           sourceModel = copySelectedGuideModel((sourceSession ? readGuideModel(sourceSession) : undefined) ?? deps.composerModel?.(sourceSession))
           if (sourceSession && !sourceModel) sourceModel = copySelectedGuideModel(deps.composerModel?.())
+        }
+        if (kind === 'image-poster' && !sourceModel) {
+          const { provider, id, names } = imagePosterReplayModel
+          sourceModel = {
+            current: { provider, model: id },
+            groups: [{ id: provider, models: [{ id, name: names[doc.documentElement.dataset.odysseyLocale === 'en' ? 'en' : 'zh'] }] }]
+          }
         }
         const title = homeGuideSessionTitle(kind,replay)
         const basePath = await defaultDirectory(); valid()
@@ -1199,7 +1207,13 @@ export function createResearchBoardsPage(deps: PageDependencies) {
         const next = [...latest, entry]
         if (guideStorage().setItem(guidePrefix + encodeURIComponent(owner), JSON.stringify({ version: 1, scope: owner, entries: next })) !== true) throw Error('示例保存失败，已创建的会话仍保留在本地。')
         guideRecords.set(owner, next)
-        if (sourceModel) setGuideModel({ sessionId, snapshot: sourceModel })
+        if (sourceModel) {
+          const preview = { sessionId, snapshot: sourceModel }
+          setGuideModel(preview)
+          requester?.signal?.addEventListener('abort', () => {
+            if (guideModel === preview) clearGuideModel()
+          }, { once: true })
+        }
         notify()
         return entry
       })()
@@ -1291,7 +1305,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
       return{owner:guideOwner(),generation:state.account.generation,identityRevision:guideIdentityRevision,sessionId,selectionRevision:guideSelectionRevision,input:sessionId?(deps.getInput?deps.getInput(sessionId):deps.inputHub.shells.get(sessionId)):undefined,eligible:state.account.status!=='loading'&&(!sessionId||!!summary&&!summary.removed&&!summary.subagent&&!summary.parentId&&summary.origin!=='subagent'&&binding?.kind!=='subagent')}
     },
     subscribe:listener=>{listeners.add(listener);const off=deps.sessions.list.subscribe(listener);return()=>{listeners.delete(listener);off()}},
-    prepare:(kind,runId,check)=>prepareHomeGuideSession(kind,true,{check,runId}),
+    prepare:(kind,runId,check,signal)=>prepareHomeGuideSession(kind,true,{check,runId,signal}),
     open:(entry,kind,check)=>{
       check();const registered=getHomeGuideSession(entry.sessionId)
       if(!registered||registered.kind!==kind||registered.cwd!==entry.cwd||!deps.chatStore)throw Error('原生示例入口已变化。')

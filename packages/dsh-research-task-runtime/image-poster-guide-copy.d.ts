@@ -1,5 +1,8 @@
 export const imagePosterTemplate: 'efund-active-prism'
 export const imagePosterArtwork: 'blueprint-city'
+export const imagePosterReplayModel: {
+  provider: 'sherlock-home-image-poster'; id: 'v1'; names: Record<'zh' | 'en', string>
+}
 export const imagePosterGuideCopy: Record<'zh' | 'en', {
   template: string; prompt: string; title: string; intro: string; reply: string
 }>
