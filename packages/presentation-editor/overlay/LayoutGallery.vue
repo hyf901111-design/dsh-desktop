@@ -1,8 +1,8 @@
 <template>
-  <section class="layout-library" aria-label="幻灯片版式">
+  <section class="layout-library" :aria-label="t('幻灯片版式', 'Slide layouts')">
     <header>
-      <ToolbarSelect label="版式库" v-model="group" :options="[{value:'v6',label:'易方达 V6'},{value:'master',label:'易方达经典母版'}]" />
-      <ToolbarSelect label="应用方式" v-model="action" :options="[{value:'current',label:'应用到当前页'},{value:'new',label:'新建幻灯片'}]" />
+      <ToolbarSelect :label="t('版式库', 'Layout library')" v-model="group" :options="[{value:'v6',label:t('易方达 V6','E Fund V6')},{value:'master',label:t('易方达经典母版','E Fund classic masters')}]" />
+      <ToolbarSelect :label="t('应用方式', 'Apply to')" v-model="action" :options="[{value:'current',label:t('应用到当前页','Current slide')},{value:'new',label:t('新建幻灯片','New slide')}]" />
     </header>
     <div class="layout-grid">
       <button
@@ -10,7 +10,7 @@
         :key="layout.id"
         :data-layout-id="layout.id"
         :aria-pressed="active === layout.id"
-        :title="layout.name"
+        :title="t(layout.name, displayNames.get(layout.id))"
         @click="$emit('choose', layout, action)"
       >
         <span class="layout-preview">
@@ -36,16 +36,32 @@
 import { computed, ref } from 'vue'
 import ToolbarSelect from './ToolbarSelect.vue'
 import catalog from './efund-layouts.json'
+import { editorText as t } from './editor-locale'
 const props = defineProps({ active: String })
 defineEmits(['choose'])
 const group = ref(catalog.find((l) => l.id === props.active)?.group || 'v6'),
   action = ref('current')
 const choices = computed(() => catalog.filter((l) => l.group === group.value))
+const englishNames = {
+  '中文封面页': 'Cover slide (Chinese)',
+  '中文目录页': 'Contents (Chinese)',
+  '标题和内容': 'Title and content',
+  '图形内容1': 'Graphic content 1',
+  '图形内容2': 'Graphic content 2',
+  '结尾页': 'Closing slide',
+  '首页': 'Title slide',
+  '章节页': 'Section divider',
+  '文字内容页': 'Text content',
+  '表格内容1': 'Table content 1',
+  '业务介绍': 'Business overview',
+  '易方达公司概况': 'About E Fund'
+}
 const displayNames = computed(() => {
   const counts = new Map()
   return new Map(
     choices.value.map((l) => {
-      const name = l.name.replace(/^([0-9]+)_(.+)$/, '$2 · $1')
+      const [, variant, base] = l.name.match(/^([0-9]+)_(.+)$/) ?? [null, null, l.name]
+      const name = t(base, englishNames[base] ?? base) + (variant ? ' · ' + variant : '')
       const n = (counts.get(name) || 0) + 1
       counts.set(name, n)
       return [l.id, n === 1 ? name : name + ' · ' + n]

@@ -46,6 +46,12 @@ body[data-ds-dark-theme] {
   max-height: calc(100vh - 8px);
   overflow: auto;
 }
+html[lang='en'] .contextmenu .menu-content {
+  width: max-content;
+  min-width: min(180px, calc(100vw - 8px));
+}
+html[lang='en'] .contextmenu .menu-item-content { column-gap: 12px; }
+html[lang='en'] .contextmenu .has-children > .text { margin-inline-end: 15px; }
 .contextmenu .menu-item .menu-item-content.has-children.opens-left::before {
   transform: translateY(-50%) rotate(-135deg);
 }

@@ -86,12 +86,17 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
     if (!editor?.ready || !editor.documentId || doc.querySelector('.presentation-archive-dialog[open]')) return
     const documentId = editor.documentId
     const sessionTitle = editor.host.closest('[data-odyssey-page=presentation]')?.querySelector<HTMLElement>('[title="双击修改会话标题"]')?.textContent?.trim() ||
-      doc.title.replace(/\s*[—–-]\s*EWork Odyssey.*$/iu, '').trim() || '新演示'
+      doc.title.replace(/\s*[—–-]\s*EWork Odyssey.*$/iu, '').trim() || (locale() === 'en' ? 'New presentation' : '新演示')
     closeArchive = openPresentationArchiveDialog(doc, sessionTitle, async (name, format) => {
       await flushEditor(editor)
       if (current !== editor || editor.documentId !== documentId) throw Error('文稿已切换，请重新保存。')
       const saved = await request(editor, 'archive', { name, format, sessionTitle, documentId, revision: editor.revision })
-      if (current === editor) post(editor, 'status', { message: (saved.updated ? '已更新知识库文件 · ' : '已保存至知识库 · ') + saved.name })
+      if (current === editor) {
+        const message = locale() === 'en'
+          ? (saved.updated ? 'Updated in Knowledge Base' : 'Saved to Knowledge Base')
+          : (saved.updated ? '已更新知识库文件' : '已保存至知识库')
+        post(editor, 'status', { message: message + ' · ' + saved.name })
+      }
     })
   }
   const header = presentationHeader(doc, {

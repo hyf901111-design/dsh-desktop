@@ -52,19 +52,40 @@ edit('src/components/Contextmenu/index.vue', [
   [/const style = computed\(\(\) => \{[\s\S]*?\n\}\)\n/, '']
 ])
 edit('src/components/Contextmenu/MenuContent.vue', [
+  ['{{menu.text}}', '{{ editorMenuText(menu.text) }}'],
+  ["import type { ContextmenuItem } from './types'", "import type { ContextmenuItem } from './types'\nimport { editorMenuText } from '@/editor-menu-copy'"],
   ['width: $subMenuWidth;\n    position: absolute;', 'width: $subMenuWidth;\n    position: fixed;']
 ])
 // The upstream pickers listen for pointer events. Expose the same selection
 // actions to the keyboard without changing the shape/chart/table definitions.
 edit('src/views/Editor/CanvasTool/ShapePool.vue', [
-  ['class="shape-item"', 'class="shape-item" role="button" tabindex="0" :aria-label="shape.title || shape.pptxShapeType || item.type + (index + 1)" @keydown.enter.prevent.stop="selectShape(shape)" @keydown.space.prevent.stop="selectShape(shape)"']
+  ["import ShapeItemThumbnail from './ShapeItemThumbnail.vue'", "import ShapeItemThumbnail from './ShapeItemThumbnail.vue'\nimport { editorMenuText } from '@/editor-menu-copy'"],
+  ['{{item.type}}', '{{ editorMenuText(item.type) }}'],
+  ['class="shape-item"', 'class="shape-item" role="button" tabindex="0" :aria-label="shape.title || shape.pptxShapeType || editorMenuText(item.type) + \' \' + (index + 1)" @keydown.enter.prevent.stop="selectShape(shape)" @keydown.space.prevent.stop="selectShape(shape)"']
 ])
 edit('src/views/Editor/CanvasTool/ChartPool.vue', [
-  ['class="chart-content" @click', 'class="chart-content" role="button" tabindex="0" :aria-label="CHART_TYPE_MAP[chart]" @keydown.enter.prevent.stop="selectChart(chart)" @keydown.space.prevent.stop="selectChart(chart)" @click']
+  ["import { CHART_TYPE_MAP } from '@/configs/chart'", "import { CHART_TYPE_MAP } from '@/configs/chart'\nimport { editorMenuText } from '@/editor-menu-copy'"],
+  ['{{ CHART_TYPE_MAP[chart] }}', '{{ editorMenuText(CHART_TYPE_MAP[chart]) }}'],
+  ['class="chart-content" @click', 'class="chart-content" role="button" tabindex="0" :aria-label="editorMenuText(CHART_TYPE_MAP[chart])" @keydown.enter.prevent.stop="selectChart(chart)" @keydown.space.prevent.stop="selectChart(chart)" @click']
 ])
 edit('src/views/Editor/CanvasTool/TableGenerator.vue', [
+  ["import { ref } from 'vue'", "import { computed, ref } from 'vue'\nimport { editorText as t } from '@/editor-locale'"],
+  ['>表格 {{', ">{{ t('表格', 'Table') }} {{"],
+  ["isCustom ? '返回' : '自定义'", "isCustom ? t('返回', 'Back') : t('自定义', 'Custom size')"],
+  ['>行数：</div>', ">{{ t('行数：', 'Rows') }}</div>"],
+  ['>列数：</div>', ">{{ t('列数：', 'Columns') }}</div>"],
+  ['>取消</Button>', ">{{ t('取消', 'Cancel') }}</Button>"],
+  ['>确认</Button>', ">{{ t('确认', 'Insert table') }}</Button>"],
+  ["message.warning('行数/列数必须在0~20之间！')", "message.warning(t('行数和列数必须在 1 到 20 之间。', 'Use between 1 and 20 rows and columns.'))"],
   ['class="right" @click', 'class="right" role="button" tabindex="0" @keydown.enter.prevent.stop="isCustom = !isCustom" @keydown.space.prevent.stop="isCustom = !isCustom" @click'],
-  ['@click="handleClickTable()"', `@click="handleClickTable()" tabindex="0" :aria-label="endCell.length ? endCell[0] + '行 ' + endCell[1] + '列；回车插入' : '选择表格大小，方向键调整，回车插入'" @focus="endCell = endCell.length ? endCell : [1,1]" @keydown="gridKey"`],
+  ['@click="handleClickTable()"', `@click="handleClickTable()" tabindex="0" :aria-label="gridLabel" @focus="endCell = endCell.length ? endCell : [1,1]" @keydown="gridKey"`],
+  ['const customRow = ref(3)', `const gridLabel = computed(() => {
+  const [rows, columns] = endCell.value
+  return endCell.value.length
+    ? t(\`\${rows}行 \${columns}列；回车插入\`, \`\${rows} rows, \${columns} columns. Press Enter to insert.\`)
+    : t('选择表格大小，方向键调整，回车插入', 'Use arrow keys to choose a table size, then press Enter to insert.')
+})
+const customRow = ref(3)`],
   ['const insertCustomTable = () => {', `const gridKey = (event: KeyboardEvent) => {
   if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', ' '].includes(event.key)) return
   event.preventDefault(); event.stopPropagation()

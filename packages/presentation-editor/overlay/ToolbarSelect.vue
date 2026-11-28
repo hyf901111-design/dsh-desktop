@@ -2,7 +2,7 @@
   <button v-bind="$attrs" ref="trigger" type="button" class="deck-choice" :disabled="disabled"
     :aria-label="label" aria-haspopup="listbox" :aria-expanded="open" :aria-controls="open ? id : undefined"
     @mousedown.prevent @click="toggle" @keydown.down.prevent.stop="show()" @keydown.up.prevent.stop="show()">
-    <span class="choice-value">{{ selected?.label ?? placeholder }}</span>
+    <span class="choice-value">{{ selected?.label ?? placeholder ?? t('混合', 'Mixed') }}</span>
     <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12"><path d="m3 4.5 3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
   </button>
   <Teleport to="body">
@@ -18,13 +18,14 @@
 </template>
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, useId } from 'vue'
+import { editorText as t } from './editor-locale'
 
 defineOptions({ inheritAttrs: false })
 const props = defineProps({
   label: { type: String, required: true },
   options: { type: Array, required: true },
   modelValue: [String, Number],
-  placeholder: { type: String, default: '混合' },
+  placeholder: String,
   disabled: Boolean
 })
 const emit = defineEmits(['open', 'update:modelValue'])

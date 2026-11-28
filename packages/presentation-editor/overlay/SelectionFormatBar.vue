@@ -1,5 +1,5 @@
 <template>
-  <nav v-if="controls.length" class="selection-format" aria-label="选区格式" @keydown.esc.stop="palette = ''">
+  <nav v-if="controls.length" class="selection-format" :aria-label="t('选区格式', 'Selection formatting')" @keydown.esc.stop="palette = ''">
     <button
       v-for="tool in controls"
       :key="tool.id"
@@ -26,10 +26,10 @@
       {{ tool.label }}
     </button>
     <template v-if="outlineTargets.length">
-      <span class="format-field">线宽<ToolbarSelect label="描边粗细" :model-value="width" @open="close"
+      <span class="format-field">{{ t('线宽', 'Weight') }}<ToolbarSelect :label="t('描边粗细', 'Outline weight')" :model-value="width" @open="close"
         :options="widths.map(value=>({value,label:value+' px'}))" @update:model-value="applyOutline('width',$event)" /></span>
-      <span class="format-field">线型<ToolbarSelect label="描边线型" :model-value="lineStyle" @open="close"
-        :options="[{value:'solid',label:'实线'},{value:'dashed',label:'虚线'},{value:'dotted',label:'点线'}]"
+      <span class="format-field">{{ t('线型', 'Style') }}<ToolbarSelect :label="t('描边线型', 'Outline style')" :model-value="lineStyle" @open="close"
+        :options="[{value:'solid',label:t('实线','Solid')},{value:'dashed',label:t('虚线','Dashed')},{value:'dotted',label:t('点线','Dotted')}]"
         @update:model-value="applyOutline('style',$event)" /></span>
     </template>
     <div v-if="palette" class="format-palette menu" :style="position" role="group" :aria-label="paletteLabel">
@@ -45,9 +45,9 @@
         ></button>
       </div>
       <label class="custom-color"
-        >自定义颜色<input
+        >{{ t('自定义颜色', 'Custom color') }}<input
           type="color"
-          aria-label="自定义颜色"
+          :aria-label="t('自定义颜色', 'Custom color')"
           :value="customValue"
           @change="applyColor($event.target.value)"
       /></label>
@@ -60,6 +60,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import ToolbarSelect from './ToolbarSelect.vue'
+import { editorText as t } from './editor-locale'
 import tinycolor from 'tinycolor2'
 import { useMainStore, useSlidesStore } from '@/store'
 import useHistorySnapshot from '@/hooks/useHistorySnapshot'
@@ -75,25 +76,25 @@ const fillTargets = computed(() => targets.value.filter((e) => ['text', 'shape']
 const outlineTargets = computed(() =>
   targets.value.filter((e) => ['text', 'shape', 'image', 'line', 'chart'].includes(e.type))
 )
-const tools = [
-  { id: 'color', label: '文字颜色', path: 'M5 13l4.5-10L14 13M7 9h5', targets: textTargets },
-  { id: 'backcolor', label: '文字高亮', path: 'm4 12 6-7 4 3-6 7-4-1zM10 5l2-2 4 3-2 2', targets: textTargets },
+const tools = computed(() => [
+  { id: 'color', label: t('文字颜色', 'Text color'), path: 'M5 13l4.5-10L14 13M7 9h5', targets: textTargets },
+  { id: 'backcolor', label: t('文字高亮', 'Text highlight'), path: 'm4 12 6-7 4 3-6 7-4-1zM10 5l2-2 4 3-2 2', targets: textTargets },
   {
     id: 'fill',
-    label: '填充颜色',
+    label: t('填充颜色', 'Fill color'),
     path: 'm3 9 6-6 6 6-6 6zM3 9h12M5 2l4 4m7 6s2 2 2 3a2 2 0 0 1-3 0c0-1 1-3 1-3',
     targets: fillTargets
   },
-  { id: 'outline', label: '描边颜色', path: 'm4 13 1-4 8-7 3 3-8 7zM11 4l3 3', targets: outlineTargets }
-]
-const controls = computed(() => tools.filter((t) => t.targets.value.length))
+  { id: 'outline', label: t('描边颜色', 'Outline color'), path: 'm4 13 1-4 8-7 3 3-8 7zM11 4l3 3', targets: outlineTargets }
+])
+const controls = computed(() => tools.value.filter(tool => tool.targets.value.length))
 const palette = ref(''),
   position = ref({})
 const close = () => {
   palette.value = ''
 }
-const paletteLabel = computed(() => tools.find((t) => t.id === palette.value)?.label)
-const emptyLabel = computed(() => ({ fill: '无填充', outline: '无描边', backcolor: '无高亮' })[palette.value])
+const paletteLabel = computed(() => tools.value.find(tool => tool.id === palette.value)?.label)
+const emptyLabel = computed(() => ({ fill: t('无填充','No fill'), outline: t('无描边','No outline'), backcolor: t('无高亮','No highlight') })[palette.value])
 const colors = computed(() => [
   ...new Set([
     ...(slides.theme.themeColors || []),

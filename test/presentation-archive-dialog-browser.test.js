@@ -17,15 +17,20 @@ beforeAll(async () => {
 })
 afterAll(async () => { await browser?.close() })
 
-it.each(['dark','light'])('keeps the archive form legible and usable in the %s client theme', async theme => {
+it.each([['dark','zh'], ['light','zh'], ['light','en']])('keeps the archive form legible and usable in the %s client theme (%s)', async (theme, locale) => {
   const page = await browser.newPage({viewport:{width:400,height:540},colorScheme:theme})
   try {
     await page.setContent('<body></body>')
-    await page.evaluate(dark => document.body.toggleAttribute('data-ds-dark-theme', dark), theme==='dark')
+    await page.evaluate(({ dark, locale }) => {
+      document.body.toggleAttribute('data-ds-dark-theme', dark)
+      document.documentElement.dataset.odysseyLocale = locale
+    }, { dark: theme==='dark', locale })
     for (const content of styles) await page.addStyleTag({content})
     await page.addScriptTag({content:script})
     await page.evaluate(() => archive.openPresentationArchiveDialog(document,'投委会汇报',async (name,format) => { window.saved={name,format} }))
-    const dialog=page.getByRole('dialog'), name=dialog.getByLabel('文件名'), format=dialog.getByLabel('文件格式')
+    const en = locale === 'en'
+    const dialog=page.getByRole('dialog',{name:en?'Save to Knowledge Base':'保存至知识库'})
+    const name=dialog.getByLabel(en?'File name':'文件名'), format=dialog.getByLabel(en?'File type':'文件格式')
     expect(await name.inputValue()).toBe('投委会汇报')
     expect(await format.inputValue()).toBe('pptx')
     const colors=await dialog.evaluate(el=>{
@@ -48,7 +53,7 @@ it.each(['dark','light'])('keeps the archive form legible and usable in the %s c
     expect(Math.min(...colors.checks)).toBeGreaterThanOrEqual(4.5)
     await name.fill('投委会讨论稿')
     await format.selectOption('pdf')
-    await dialog.getByRole('button',{name:'保存',exact:true}).click()
+    await dialog.getByRole('button',{name:en?'Save':'保存',exact:true}).click()
     expect(await page.evaluate(()=>window.saved)).toEqual({name:'投委会讨论稿',format:'pdf'})
     expect(await dialog.count()).toBe(0)
   } finally { await page.close() }

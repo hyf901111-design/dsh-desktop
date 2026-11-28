@@ -151,7 +151,7 @@
         />
         <LayoutGallery v-if="menu === 'layout'" :active="slide?.odysseyLayoutId" @choose="chooseLayout" />
         <template v-if="menu === 'align'">
-          <button v-for="(v, k) in { left: '左对齐', center: '居中', right: '右对齐' }" @click="alignText(k)">
+          <button v-for="(v, k) in alignCommands" :key="k" @click="alignText(k)">
             {{ v }}
           </button>
         </template>
@@ -322,6 +322,7 @@ import useGlobalHotkey from '@/hooks/useGlobalHotkey'
 import usePasteEvent from '@/hooks/usePasteEvent'
 import emitter, { EmitterEvents } from '@/utils/emitter'
 import { slideTitle } from './presentation-slide-title'
+import { editorLocale, editorText as t, setEditorLocale } from './editor-locale'
 import { presentationTextSegments } from './presentation-element-text'
 import {restoreOfficeFormatting, trimEmptyOfficeSublists} from './office-import'
 import { upgradeEfundTemplate } from './legacy-office'
@@ -350,12 +351,7 @@ const importer = useImport(),
 useGlobalHotkey()
 usePasteEvent()
 const editable = ref(true)
-const locale = ref('zh')
-const t = (zh, en) => locale.value === 'en' ? en : zh
-function setLocale(value) {
-  if (value === 'en' || value === 'zh') locale.value = value
-}
-watch(locale, () => {
+watch(editorLocale, () => {
   document.documentElement.lang = t('zh-CN', 'en')
   document.title = t('演示', 'Presentation')
 }, { immediate: true })
@@ -539,7 +535,7 @@ function remember() {
   recent.value = [{ id: docId.value, title: store.title }, ...recent.value.filter((d) => d.id !== docId.value)]
 }
 async function hydrate(d) {
-  setLocale(d.locale)
+  setEditorLocale(d.locale)
   narrator.stop()
   const seq = ++hydration
   loading = true
@@ -625,7 +621,7 @@ function receive(event) {
     stylesOpen.value = false
   } else if (d.type === 'workspace-focus') workspaceFocused.value = !!d.active
   else if (d.type === 'load') void hydrate(d)
-  else if (d.type === 'locale') setLocale(d.locale)
+  else if (d.type === 'locale') setEditorLocale(d.locale)
   else if (d.type === 'insert-reply') {
     if (!editable.value || freeze || loading || importing || d.documentId !== docId.value ||
         !slide.value || d.slideId !== slide.value.id || typeof d.text !== 'string' || !d.text.trim())
@@ -699,55 +695,54 @@ const open = (id) => {
   send('open', { id })
 }
 const row = (id, label, icon, children) => ({ id, label, icon, children })
-const insertCommands = [
-  row('text', '文本框', 'menu-text'),
-  row('shape', '形状', 'menu-shape'),
-  row('line', '直线', 'line'),
-  row('arrow', '箭头', 'arrow'),
-  row('image', '图片…', 'menu-image'),
-  row('chart', '图表…', 'chart'),
-  row('table', '表格', 'layout')
-]
+const insertCommands = computed(() => [
+  row('text', t('文本框', 'Text box'), 'menu-text'),
+  row('shape', t('形状', 'Shape'), 'menu-shape'),
+  row('line', t('直线', 'Line'), 'line'),
+  row('arrow', t('箭头', 'Arrow'), 'arrow'),
+  row('image', t('图片…', 'Image…'), 'menu-image'),
+  row('chart', t('图表…', 'Chart…'), 'chart'),
+  row('table', t('表格', 'Table'), 'layout')
+])
+const alignCommands = computed(() => ({ left: t('左对齐', 'Align left'), center: t('居中', 'Center'), right: t('右对齐', 'Align right') }))
 function openArchive() { menu.value = ''; send('open-archive') }
-const archiveCommand = row('archive', '保存至知识库…', 'library')
+const archiveCommand = computed(() => row('archive', t('保存至知识库…', 'Save to Knowledge Base…'), 'library'))
 const focusLabel = computed(() => workspaceFocused.value ? t('退出全屏', 'Exit full screen') : t('全屏', 'Full screen'))
 const focusIcon = computed(() => workspaceFocused.value ? 'exit-focus' : 'fit')
-const commandTree = computed(() => !editable.value ? [archiveCommand, row('pptx', '导出 PowerPoint…', 'menu-download'), row('first','从头放映','play'), row('fullscreen',focusLabel.value,focusIcon.value)] : [
-  row('file', '演示文稿', 'menu-slide', [
-    archiveCommand,
-    row('import', '导入 PowerPoint…', 'menu-upload'),
-    row('export', '导出演示文稿', 'menu-download', [row('pptx', 'PowerPoint 演示文稿 (.pptx)', 'menu-file')]),
-    row('create', '新建空白演示文稿', 'menu-plus'),
-    row('template', '从易方达 V6 模板新建', 'menu-slide'),
+const commandTree = computed(() => !editable.value ? [archiveCommand.value, row('pptx', t('导出 PowerPoint…', 'Export PowerPoint…'), 'menu-download'), row('first',t('从头放映', 'Play from beginning'),'play'), row('fullscreen',focusLabel.value,focusIcon.value)] : [
+  row('file', t('演示文稿', 'Presentation'), 'menu-slide', [
+    archiveCommand.value,
+    row('import', t('导入 PowerPoint…', 'Import PowerPoint…'), 'menu-upload'),
+    row('export', t('导出演示文稿', 'Export presentation'), 'menu-download', [row('pptx', t('PowerPoint 演示文稿 (.pptx)', 'PowerPoint presentation (.pptx)'), 'menu-file')]),
+    row('create', t('新建空白演示文稿', 'Create blank presentation'), 'menu-plus'),
+    row('template', t('从易方达 V6 模板新建', 'New from E Fund V6 template'), 'menu-slide'),
     ...(recent.value.length > 1
       ? [
           row(
             'files',
-            '最近使用',
+            t('最近使用', 'Recent presentations'),
             'menu-file',
             recent.value.map((d) => row('open:' + d.id, d.title, 'slide'))
           )
         ]
       : [])
   ]),
-  row('edit', '编辑', 'menu-edit', [
-    { ...row('undo-ai', '撤销 AI 修改', 'undo'), disabled: !canUndoAI.value },
-    row('undo', '撤销编辑', 'undo'),
-    row('redo', '重做编辑', 'redo')
+  row('edit', t('编辑', 'Edit'), 'menu-edit', [
+    { ...row('undo-ai', t('撤销 AI 修改', 'Undo AI edit'), 'undo'), disabled: !canUndoAI.value },
+    row('undo', t('撤销编辑', 'Undo edit'), 'undo'),
+    row('redo', t('重做编辑', 'Redo edit'), 'redo')
   ]),
-  row('insert', '插入', 'menu-plus', insertCommands),
-  row('format', '格式', 'menu-text', [
-    { ...row('styles', '对象样式', 'menu-shape'), disabled: !main.activeElementIdList.length },
-    { ...row('position', '排列与尺寸', 'align'), disabled: !main.activeElementIdList.length },
-    { ...row('group', '组合', 'layout'), disabled: main.activeElementIdList.length < 2 },
-    { ...row('ungroup', '取消组合', 'layout'), disabled: !main.activeElementList.some((e) => e.groupId) },
-    row('left', '左对齐', 'align'),
-    row('center', '居中', 'align'),
-    row('right', '右对齐', 'align')
+  row('insert', t('插入', 'Insert'), 'menu-plus', insertCommands.value),
+  row('format', t('格式', 'Format'), 'menu-text', [
+    { ...row('styles', t('对象样式', 'Object style'), 'menu-shape'), disabled: !main.activeElementIdList.length },
+    { ...row('position', t('排列与尺寸', 'Arrange and resize'), 'align'), disabled: !main.activeElementIdList.length },
+    { ...row('group', t('组合', 'Group'), 'layout'), disabled: main.activeElementIdList.length < 2 },
+    { ...row('ungroup', t('取消组合', 'Ungroup'), 'layout'), disabled: !main.activeElementList.some((e) => e.groupId) },
+    ...Object.entries(alignCommands.value).map(([id, label]) => row(id, label, 'align'))
   ]),
-  row('view', '视图', 'menu-screen', [
-    row('first', '从头放映', 'play'),
-    row('play', '从当前页放映', 'play'),
+  row('view', t('视图', 'View'), 'menu-screen', [
+    row('first', t('从头放映', 'Play from beginning'), 'play'),
+    row('play', t('从当前页放映', 'Play from current slide'), 'play'),
     row('fullscreen', focusLabel.value, focusIcon.value)
   ])
 ])
@@ -809,16 +804,16 @@ function dropPage(index) {
 const copiedPage = ref(null)
 const pageCommands = computed(() =>
   [
-    row('new', '新建幻灯片', 'newslide'),
-    row('duplicate', '创建副本', 'slide'),
-    row('copy', '复制', 'menu-file'),
-    { ...row('paste', '粘贴', 'insert'), disabled: !copiedPage.value },
-    row('cut', '剪切', 'menu-edit'),
-    { ...row('up', '上移一页'), disabled: index.value === 0 },
-    { ...row('down', '下移一页'), disabled: index.value === store.slides.length - 1 },
-    row('layout', '更改版式', 'layout'),
-    row('play', '从此页放映', 'play'),
-    row('delete', '删除幻灯片', 'minus')
+    row('new', t('新建幻灯片', 'New slide'), 'newslide'),
+    row('duplicate', t('创建副本', 'Duplicate slide'), 'slide'),
+    row('copy', t('复制', 'Copy'), 'menu-file'),
+    { ...row('paste', t('粘贴', 'Paste'), 'insert'), disabled: !copiedPage.value },
+    row('cut', t('剪切', 'Cut'), 'menu-edit'),
+    { ...row('up', t('上移一页', 'Move slide up')), disabled: index.value === 0 },
+    { ...row('down', t('下移一页', 'Move slide down')), disabled: index.value === store.slides.length - 1 },
+    row('layout', t('更改版式', 'Change layout'), 'layout'),
+    row('play', t('从此页放映', 'Play from this slide'), 'play'),
+    row('delete', t('删除幻灯片', 'Delete slide'), 'minus')
   ].filter((item) => editable.value || ['copy', 'play'].includes(item.id))
 )
 function openPageMenu(i, e) {

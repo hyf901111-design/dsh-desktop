@@ -95,6 +95,7 @@ body[data-ds-dark-theme] {
 }
 .deck-app .chart-pool .chart-item { height: 54px; }
 .deck-app .chart-pool .chart-content { color: var(--ink); border-radius: 4px; }
+.deck-app .chart-pool .name { text-align: center; line-height: 1.15; }
 .deck-app .table-generator .title {
   margin: 0 0 6px;
   padding: 0 4px;
