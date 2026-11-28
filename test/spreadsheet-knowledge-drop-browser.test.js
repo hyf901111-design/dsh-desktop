@@ -189,9 +189,11 @@ it('opens a new workbook without painting the editor’s empty welcome while cre
 })
 
 it.each([
-  ['spreadsheet',{...local}],
-  ['presentation',{...local,name:'投委会研究简报.pptx'}]
-])('accepts a Knowledge file in the %s welcome before opening any project', async (mode,file) => {
+  ['spreadsheet',{...local},'normal'],
+  ['presentation',{...local,name:'投委会研究简报.pptx'},'normal'],
+  ['spreadsheet',{...local},'interrupted'],
+  ['presentation',{...local,name:'投委会研究简报.pptx'},'interrupted']
+])('accepts a Knowledge file in the %s welcome (%s, %s OS drag)', async (mode,file,platformDrag) => {
   const page = await browser.newPage({viewport:{width:1200,height:800}})
   try {
     await page.exposeFunction('snapshot',()=>({folders:[],documents:[{source:'upload',updatedAt:1,size:200,saved:false,starred:false,...file}]}))
@@ -199,7 +201,22 @@ it.each([
     await page.setContent('<div class="pI_x6G_centerCol" style="width:800px;height:700px"></div><aside style="position:absolute;left:810px;right:10px;top:20px;height:740px" id="odyssey-right-workspace-panel"><div data-knowledge-panel-host></div></aside>')
     await page.addScriptTag({content:script})
     await page.evaluate(app=>window.openOfficeWelcome(app),mode)
-    await page.locator('[data-knowledge-file-id="'+file.id+'"]').dragTo(page.locator('#ew-app-welcome-title'))
+    const row = page.locator('[data-knowledge-file-id="'+file.id+'"] .knowledge-panel-name')
+    const target = page.locator('#ew-app-welcome-title')
+    if (platformDrag === 'interrupted') {
+      // macOS can deliver a real press and movement without producing a drop.
+      await page.evaluate(() => document.addEventListener('dragstart', event => {
+        if (event.isTrusted) event.preventDefault()
+      }, true))
+      const source = await row.boundingBox()
+      const destination = await target.boundingBox()
+      await page.mouse.move(source.x + 8, source.y + 9)
+      await page.mouse.down()
+      await page.mouse.move(destination.x + 12, destination.y + 12)
+      await page.mouse.up()
+    } else {
+      await row.dragTo(target)
+    }
     expect(await page.evaluate(()=>({app:window.welcomeApp,file:window.welcomeFile}))).toEqual({app:mode,file:{id:file.id,label:file.name}})
   } finally {await page.close()}
 })

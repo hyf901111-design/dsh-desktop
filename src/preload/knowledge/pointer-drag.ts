@@ -1,0 +1,112 @@
+import { isKnowledgeDragSource, readKnowledgeDrag } from '../../shared/knowledge-drag'
+
+const rowSelector = '#odyssey-right-workspace-panel [data-knowledge-panel-host] [draggable=true][data-knowledge-file-id]'
+const dragDistance = 6
+
+type Gesture = {
+  row: HTMLElement
+  pointerId: number
+  x: number
+  y: number
+  session?: string
+  transfer?: DataTransfer
+  target?: Element
+}
+
+/** Keep knowledge files inside the window, including drops over native editor surfaces. */
+export function mountKnowledgePointerDrag(doc: Document) {
+  const win = doc.defaultView!
+  let gesture: Gesture | undefined
+  let suppressClick = false
+  const emit = (target: EventTarget, type: string, transfer: DataTransfer, point?: PointerEvent, relatedTarget?: Element) =>
+    target.dispatchEvent(new win.DragEvent(type, {
+      bubbles: true, cancelable: true, dataTransfer: transfer, relatedTarget,
+      clientX: point?.clientX, clientY: point?.clientY, screenX: point?.screenX, screenY: point?.screenY
+    }))
+  const finish = (active: Gesture, point?: PointerEvent) => {
+    gesture = undefined
+    if (!active.transfer) return
+    suppressClick = true
+    emit(active.row.isConnected ? active.row : doc, 'dragend', active.transfer, point)
+  }
+  const cancel = () => { if (gesture) finish(gesture) }
+  const prepare = (event: PointerEvent) => {
+    if (!event.isTrusted || !event.isPrimary || event.button !== 0 || gesture) return
+    suppressClick = false
+    if (!(event.target instanceof win.Element) || event.target.closest('.knowledge-panel-action button')) return
+    const row = event.target.closest<HTMLElement>(rowSelector)
+    if (!row) return
+    const session = row.closest<HTMLElement>('[data-knowledge-panel-host]')?.dataset.knowledgePanelSession
+    gesture = { row, pointerId: event.pointerId, x: event.clientX, y: event.clientY, session }
+  }
+  const route = (active: Gesture, point: PointerEvent) => {
+    if (!active.transfer) {
+      if (Math.hypot(point.clientX - active.x, point.clientY - active.y) < dragDistance) return
+      const transfer = new win.DataTransfer()
+      emit(active.row, 'dragstart', transfer, point)
+      if (!readKnowledgeDrag(transfer)) { finish(active); return }
+      active.transfer = transfer
+      if (point.type === 'pointermove') active.row.setPointerCapture(point.pointerId)
+    }
+    const transfer = active.transfer
+    const file = readKnowledgeDrag(transfer)
+    const host = active.row.closest<HTMLElement>('[data-knowledge-panel-host]')
+    if (!file || host?.dataset.knowledgePanelSession !== active.session ||
+        !active.row.getClientRects().length || !isKnowledgeDragSource(active.row, file, active.session)) {
+      finish(active, point)
+      return
+    }
+    const target = doc.elementFromPoint(point.clientX, point.clientY) ?? undefined
+    if (active.target !== target) {
+      if (active.target) emit(active.target, 'dragleave', transfer, point, target)
+      if (target) emit(target, 'dragenter', transfer, point, active.target)
+      active.target = target
+    }
+    if (target && !emit(target, 'dragover', transfer, point)) return target
+  }
+  const move = (event: PointerEvent) => {
+    if (!event.isTrusted || gesture?.pointerId !== event.pointerId) return
+    route(gesture, event)
+    if (gesture?.transfer) event.preventDefault()
+  }
+  const release = (event: PointerEvent) => {
+    const active = gesture
+    if (!event.isTrusted || active?.pointerId !== event.pointerId) return
+    const target = route(active, event)
+    if (gesture !== active) return
+    if (target && active.transfer) emit(target, 'drop', active.transfer, event)
+    finish(active, event)
+  }
+  const nativeDrag = (event: DragEvent) => {
+    if (!event.isTrusted || !gesture || !(event.target instanceof win.Node) || !gesture.row.contains(event.target)) return
+    // The desktop drag may start without yielding any dragover/drop in this window.
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  const click = (event: MouseEvent) => {
+    if (!suppressClick || !event.isTrusted || event.detail === 0) return
+    suppressClick = false
+    event.preventDefault()
+    event.stopPropagation()
+  }
+  const key = (event: KeyboardEvent) => { if (event.key === 'Escape') cancel() }
+  doc.addEventListener('pointerdown', prepare, true)
+  doc.addEventListener('pointermove', move, true)
+  doc.addEventListener('pointerup', release, true)
+  doc.addEventListener('pointercancel', cancel, true)
+  doc.addEventListener('dragstart', nativeDrag, true)
+  doc.addEventListener('click', click, true)
+  doc.addEventListener('keydown', key, true)
+  win.addEventListener('blur', cancel)
+  return () => {
+    cancel()
+    doc.removeEventListener('pointerdown', prepare, true)
+    doc.removeEventListener('pointermove', move, true)
+    doc.removeEventListener('pointerup', release, true)
+    doc.removeEventListener('pointercancel', cancel, true)
+    doc.removeEventListener('dragstart', nativeDrag, true)
+    doc.removeEventListener('click', click, true)
+    doc.removeEventListener('keydown', key, true)
+    win.removeEventListener('blur', cancel)
+  }
+}

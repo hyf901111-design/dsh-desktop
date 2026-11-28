@@ -13,6 +13,7 @@ import { KnowledgeMemory } from './memory'
 import { countFileFacets, emptyFileFacets, FilterMenu } from './filter-menu'
 import { categoryIcons, KnowledgeIcon, KnowledgeItemIcon } from './icons'
 import { KnowledgePreviewContent, type KnowledgePreview } from './preview'
+import { mountKnowledgePointerDrag } from './pointer-drag'
 import css from './panel.css?raw'
 
 type PanelBridge = {
@@ -32,6 +33,7 @@ const size = (value: number) => value >= 1024 * 1024
   ? `${(value / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(value / 1024))} KB`
 
 export function mountKnowledgePanels(document: Document, bridge: PanelBridge) {
+  const disposeDrag = mountKnowledgePointerDrag(document)
   const roots = new Map<HTMLElement, { root: ReturnType<typeof createRoot>; referenceFile?: string }>()
   const style = document.createElement('style')
   style.textContent = css
@@ -64,6 +66,7 @@ export function mountKnowledgePanels(document: Document, bridge: PanelBridge) {
     attributeFilter: ['data-home-presentation-reference-file', 'data-ework-presentation-guide-file', 'data-cash-flow-guide-file', 'data-knowledge-panel-session'] })
   scan()
   return () => {
+    disposeDrag()
     observer.disconnect()
     roots.forEach(({ root }) => root.unmount())
     roots.clear()
