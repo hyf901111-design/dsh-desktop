@@ -3,6 +3,7 @@ import {createNoteHtmlInteraction} from './html-interaction'
 import {noteGenerationError} from '../../shared/workspace-notes'
 import { noteUiText as t } from '../../../packages/dsh-research-task-runtime/notes-locale.js'
 import {capabilityReceiptText} from '../../../packages/dsh-research-task-runtime/client-capability-receipts.js'
+import {createWorkspaceAgentGlow} from '../../../scripts/lib/workspace-agent-activity.mjs'
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, createContext, useContext } from 'react'
 import { createPortal } from 'react-dom'
 import { BlockNoteEditor, BlockNoteSchema, defaultBlockSpecs, createUserStore } from '@blocknote/core'
@@ -581,9 +582,13 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
     // Composer requests can run directly in the note editor without a native agent turn.
     const activityHost=scroll.current?.closest('.en-body')
     const composerOperations=new Set<string>()
+    const glow=createWorkspaceAgentGlow(phase=>{
+      if(phase)activityHost?.setAttribute('data-ework-note-agent',phase)
+      else activityHost?.removeAttribute('data-ework-note-agent')
+    })
     const finishOperation=(id:string)=>{
       if(!live||!composerOperations.delete(id))return
-      activityHost?.toggleAttribute('data-ework-note-agent',composerOperations.size>0)
+      glow.update(composerOperations.size>0)
     }
     const receive=(event:Event)=>{
       const input=(event as CustomEvent).detail
@@ -595,7 +600,7 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
         typeof input.requestId==='string'&&typeof input.action==='string'&&input.action.startsWith('notes.')
       if(composerOperation){
         composerOperations.add(input.requestId)
-        activityHost?.setAttribute('data-ework-note-agent','')
+        glow.update(true)
       }
       const result=externalInput?external.handle(input):handler(input)
       void result.finally(()=>{if(composerOperation)finishOperation(input.requestId)}).then(result=>{
@@ -604,7 +609,7 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
     }
     document.addEventListener('sherlock:notes-capability-action',receive)
     document.addEventListener('sherlock:workspace-surface-change',ready);document.addEventListener('visibilitychange',ready);ready();const timer=setInterval(ready,10000)
-    return()=>{live=false;clearInterval(timer);composerOperations.clear();activityHost?.removeAttribute('data-ework-note-agent');external.dispose();externalCapabilities.current=undefined;handler.dispose();noteDataCapability.current=undefined;document.removeEventListener('sherlock:notes-capability-action',receive);document.removeEventListener('sherlock:workspace-surface-change',ready);document.removeEventListener('visibilitychange',ready);void props.bridge.request('capability-ready',{sessionId:props.sessionId,documentId:client.current,active:false}).catch(()=>{})}
+    return()=>{live=false;clearInterval(timer);composerOperations.clear();glow.reset();external.dispose();externalCapabilities.current=undefined;handler.dispose();noteDataCapability.current=undefined;document.removeEventListener('sherlock:notes-capability-action',receive);document.removeEventListener('sherlock:workspace-surface-change',ready);document.removeEventListener('visibilitychange',ready);void props.bridge.request('capability-ready',{sessionId:props.sessionId,documentId:client.current,active:false}).catch(()=>{})}
   },[editor,props.sessionId,props.recovery,props.bridge])
   const locate = (id: string) => { const element = scroll.current?.querySelector<HTMLElement>('[data-id="' + CSS.escape(id) + '"]'); if (element) { element.scrollIntoView({ block: 'start', behavior: 'smooth' }); setActive(id) } }
   const track = () => { const top = scroll.current?.getBoundingClientRect().top ?? 0; let current = outline[0]?.id; for (const h of outline) { const el = scroll.current?.querySelector('[data-id="' + CSS.escape(h.id) + '"]'); if (el && el.getBoundingClientRect().top <= top + 140) current = h.id } setActive(current || '') }

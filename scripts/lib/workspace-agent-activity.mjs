@@ -20,17 +20,83 @@ export function workspaceAgentToolMatches(mode, tool) {
   return ['notes', 'spreadsheet', 'presentation'].includes(mode) && capability.startsWith(mode + '.')
 }
 
-export function workspaceAgentIsActive(session, mode, currentTurn) {
+export function workspaceAgentActivity(session, mode, currentTurn, isWorkbenchRequest) {
   if (!mode || !session?.running || session.openState !== 'open') return false
   const chat = session.chat
   const turn = currentTurn(chat.timeline)?.turn
   if (turn == null) return false
+  let lastReceipt = 0, submittedWorkbench = false, waitingForUser = false
   for (let index = chat.order.length - 1; index >= 0; index--) {
     const node = chat.nodes.get(chat.order[index])
     if (node?.kind !== 'tool-call' || (node.location?.turn?.turn ?? node.data?.turn) !== turn) continue
-    const root = node.data?.root
-    // The projector replaces the dispatched call with a tool-result once it settles.
-    if (root && typeof root === 'object' && !('kind' in root) && workspaceAgentToolMatches(mode, root)) return true
+    const pending = [node.data?.root]
+    while (pending.length) {
+      const root = pending.pop()
+      if (!root || typeof root !== 'object') continue
+      const settled = root.kind === 'tool-result'
+      const call = settled ? root.call : root
+      if (settled && call?.name === 'research_workbench_create') submittedWorkbench = true
+      if (!settled && /^(ask_user_question|request_user_input)$/.test(call?.name)) waitingForUser = true
+      if (call && workspaceAgentToolMatches(mode, call)) {
+        if (!('kind' in root)) return true
+        // A very fast local operation may dispatch and settle in one renderer update.
+        if (settled && !root.isError && !root.error && Number.isFinite(root.time)) lastReceipt = Math.max(lastReceipt, root.time)
+      }
+      if (Array.isArray(root.subCalls)) {
+        for (const child of root.subCalls) if (!settled || child.kind === 'tool-result') pending.push(child)
+      }
+    }
   }
-  return false
+  if (mode === 'research' && !submittedWorkbench && !waitingForUser && isWorkbenchRequest?.(chat, turn)) return true
+  return lastReceipt || false
+}
+
+export function workspaceAgentWorkbenchActive(intent, artifacts) {
+  return (intent?.kind === 'workbench' && ['dealing', 'syncing'].includes(intent.state)) ||
+    artifacts.some(node => node.workbenchId && ['queued', 'running', 'retrying'].includes(node.generationStatus))
+}
+
+/**
+ * Coalesce short operations and settle independently of the breathing cycle.
+ * @param {(phase: 'active' | 'settling' | null) => void} publish
+ */
+export function createWorkspaceAgentGlow(publish) {
+  let phase = null, startedAt = 0
+  let timer
+  const change = (/** @type {'active' | 'settling' | null} */ next) => {
+    if (phase !== next) { phase = next; publish(next) }
+  }
+  const cancel = () => { clearTimeout(timer); timer = undefined }
+  return {
+    update(/** @type {boolean} */ active) {
+      if (active) {
+        cancel()
+        if (phase !== 'active') { startedAt = Date.now(); change('active') }
+      } else if (phase === 'active' && timer === undefined) {
+        timer = setTimeout(() => {
+          change('settling')
+          timer = setTimeout(() => { timer = undefined; change(null) }, 480)
+        }, Math.max(780, 2200 - (Date.now() - startedAt)))
+      }
+    },
+    reset() { cancel(); change(null) }
+  }
+}
+
+export function useWorkspaceAgentGlow(scope, activity) {
+  const [visible, setVisible] = react.useState(null)
+  const owner = react.useRef(null)
+  react.useLayoutEffect(() => {
+    let mounted = true
+    const glow = createWorkspaceAgentGlow(phase => { if (mounted) setVisible(phase ? {scope, phase} : null) })
+    owner.current = {glow, enteredAt: Date.now()}
+    setVisible(null)
+    return () => { mounted = false; glow.reset() }
+  }, [scope])
+  react.useLayoutEffect(() => {
+    const {glow, enteredAt} = owner.current
+    if (typeof activity === 'number' && activity >= enteredAt && Date.now() - activity < 2200) glow.update(true)
+    glow.update(!!scope && activity === true)
+  }, [scope, activity])
+  return scope && visible?.scope === scope ? visible.phase : undefined
 }

@@ -331,6 +331,7 @@ export function mountCashFlowGuide(document: Document, options: HomeGuideMountOp
         await clickAt(submit, () => {
           check()
           if (input.value !== prompt || submit.disabled) throw abort()
+          options.workspaceActivity?.(true)
           inserting = check().insertCashFlowGuideComponent(async () => {
             await options.wait(2600, requestAbort.signal)
             check()
@@ -338,6 +339,7 @@ export function mountCashFlowGuide(document: Document, options: HomeGuideMountOp
           void inserting.catch(() => {})
         })
         const card = await inserting
+        options.workspaceActivity?.(false)
         if (card) await moveWhenVisible(card)
         return
       }

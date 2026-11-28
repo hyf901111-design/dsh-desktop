@@ -8,8 +8,12 @@ function fixture(){
  document.body.innerHTML='<main class="pI_x6G_centerCol"><div class="wSkVaW_root"><header data-srb-session-header data-ework-notes-session="a"><button id="header-action">会话操作</button></header><div class="wSkVaW_scrollBody"><p>原生历史</p></div><div data-center-composer-host><textarea>已有草稿</textarea></div></div></main><aside data-dsh-sidebar-root><button id="another-session">另一会话</button></aside>'
  const listener=(event:Event)=>{const d=(event as CustomEvent).detail;if(d.command==='open')document.querySelector<HTMLElement>('header')!.dataset.eworkNotesSession=d.sessionId;window.dispatchEvent(new CustomEvent('sherlock:home-guide-session-reply',{detail:{requestId:d.requestId,ok:true,sessionId:d.command==='open'?d.sessionId:'sample-note',cwd:'/tmp/sample',title:'示例笔记',fresh:true}}))}
  window.addEventListener('sherlock:home-guide-session-request',listener);off=()=>window.removeEventListener('sherlock:home-guide-session-request',listener)
+ document.getElementById('another-session')!.addEventListener('click',()=>{
+  document.querySelector<HTMLElement>('header')!.dataset.eworkNotesSession='other-session'
+  window.dispatchEvent(new Event('sherlock:home-action-context-changed'))
+ })
  const runStep=vi.fn(async()=>{}),release=vi.fn(),mountNotes=vi.fn(async(_doc:Document,_host:HTMLElement,_options:any)=>({runStep,dispose:release}))
- const controller=mountHomeGuides(document,{mountNotes,mountPresentation:mountNotes});dispose=controller.dispose
+ const controller=mountHomeGuides(document,{mountNotes,mountPresentation:mountNotes,mountWorkbench:mountNotes});dispose=controller.dispose
  return{controller,runStep,release,mountNotes,text:document.querySelector('textarea')!}
 }
 test('does not autoplay a late mount after the page became hidden while preparing',async()=>{
@@ -26,6 +30,27 @@ test('keeps the underlying note input inert but the real session header navigabl
  expect(f.text.parentElement?.inert).toBe(true);expect(document.querySelector<HTMLElement>('.wSkVaW_scrollBody')?.inert).toBe(true)
  expect(document.querySelector<HTMLElement>('header')?.inert).not.toBe(true)
  await f.controller.reset();expect(f.text.parentElement?.inert).toBe(false);expect(f.text.value).toBe('已有草稿')
+})
+test('lights the resident research pane after the workbench demo sends and clears it on pause',async()=>{
+ vi.useFakeTimers()
+ const f=fixture()
+ await f.controller.start('workbench')
+ const resident=document.querySelector<HTMLElement>('.wSkVaW_root')!
+ await vi.advanceTimersByTimeAsync(2000)
+ expect(resident.hasAttribute('data-ework-demo-agent')).toBe(false)
+ await vi.advanceTimersByTimeAsync(1000)
+ expect(f.runStep).toHaveBeenCalledWith('wb-03')
+ expect(resident.dataset.eworkDemoAgent).toBe('active')
+ await vi.advanceTimersByTimeAsync(4000)
+ expect(resident.dataset.eworkDemoAgent).toBe('active')
+ Object.defineProperty(document,'hidden',{configurable:true,value:true})
+ document.dispatchEvent(new Event('visibilitychange'))
+ expect(resident.hasAttribute('data-ework-demo-agent')).toBe(false)
+ Object.defineProperty(document,'hidden',{configurable:true,value:false})
+ document.dispatchEvent(new Event('visibilitychange'))
+ expect(resident.dataset.eworkDemoAgent).toBe('active')
+ document.getElementById('another-session')!.click()
+ expect(resident.hasAttribute('data-ework-demo-agent')).toBe(false)
 })
 test('acknowledges a scoped visual pointer only after travel and a click pulse without invoking the target',async()=>{
  vi.useFakeTimers();const f=fixture();await f.controller.start('note');const target=document.getElementById('header-action')!,clicked=vi.fn(),replies:any[]=[]

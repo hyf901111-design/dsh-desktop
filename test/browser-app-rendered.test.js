@@ -53,6 +53,17 @@ it('paints the agent glow inside the visible workspace and leaves browser bounds
   expect(switched.browser[0]).toBe('none')
   expect(switched.main[0]).toContain('inset')
   expect((await applyMode('spreadsheet','app-welcome')).main[0]).toBe('none')
+  await applyMode(undefined,'browser')
+  const demo=await page.evaluate(()=>{
+   const browser=document.querySelector('.eb-root')
+   browser.dataset.eworkDemoAgent='active'
+   const active=getComputedStyle(browser,'::after').filter
+   browser.dataset.eworkDemoAgent='settling'
+   const settling=getComputedStyle(browser,'::after').filter
+   delete browser.dataset.eworkDemoAgent
+   return {active,settling,cleared:getComputedStyle(browser,'::after').boxShadow}
+  })
+  expect(demo).toEqual({active:'opacity(1)',settling:'opacity(0)',cleared:'none'})
   expect(errors).toEqual([])
  }finally{await page.close()}
 })

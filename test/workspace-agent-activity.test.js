@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest'
-import { workspaceAgentIsActive, workspaceAgentToolMatches } from '../scripts/lib/workspace-agent-activity.mjs'
+import { expect, it, vi } from 'vitest'
+import { createWorkspaceAgentGlow, workspaceAgentActivity, workspaceAgentToolMatches, workspaceAgentWorkbenchActive } from '../scripts/lib/workspace-agent-activity.mjs'
 
 const tool = (name, args) => ({ name, argsRaw: JSON.stringify(args) })
 const capability = name => tool('client_action', { capability: name })
@@ -38,17 +38,58 @@ it('uses only dispatched, unsettled tools in the active conversation turn', () =
   const stopped = call({ kind: 'tool-result', isError: true, call: capability('spreadsheet.inspect') })
   const old = call(capability('spreadsheet.apply'), 1)
   const streamed = { kind: 'assistant-step', location: location(2), data: { blocks: [inspecting.data.root] } }
-  const active = (nodes, mode = 'spreadsheet', running = true) => workspaceAgentIsActive({
+  const active = (nodes, mode = 'spreadsheet', running = true, request) => workspaceAgentActivity({
     openState: 'open', running, chat: {
       timeline: { current: { turn: 2 } },
       order: nodes.map((_, index) => index),
       nodes: new Map(nodes.entries())
     }
-  }, mode, timeline => timeline.current)
+  }, mode, timeline => timeline.current, request)
   expect(active([old, streamed])).toBe(false)
   expect(active([old, streamed, inspecting, call(tool('web_search'))])).toBe(true)
   expect(active([old, stopped, updating])).toBe(true)
   expect(active([old, stopped])).toBe(false)
   expect(active([updating], 'notes')).toBe(false)
   expect(active([updating], 'spreadsheet', false)).toBe(false)
+  const instant = call({ kind: 'tool-result', time: 1234, call: capability('spreadsheet.inspect') })
+  expect(active([instant])).toBe(1234)
+  expect(active([call({name:'parent',subCalls:[updating.data.root]})])).toBe(true)
+  expect(active([streamed], 'research', true, () => true)).toBe(true)
+  expect(active([call(tool('ask_user_question'))], 'research', true, () => true)).toBe(false)
+  const submitted = call({ kind:'tool-result', time:2345, call:tool('research_workbench_create') })
+  expect(active([submitted], 'research', true, () => true)).toBe(2345)
+})
+
+it('keeps workbench generation active through delivery and parallel canvas jobs', () => {
+  const card = generationStatus => ({ workbenchId: 'plan', generationStatus })
+  expect(workspaceAgentWorkbenchActive({ kind:'workbench', state:'syncing' }, [])).toBe(true)
+  expect(workspaceAgentWorkbenchActive(null, [card('completed'), card('retrying')])).toBe(true)
+  expect(workspaceAgentWorkbenchActive(null, [card('completed'), card('failed')])).toBe(false)
+  expect(workspaceAgentWorkbenchActive({ kind:'workbench', state:'stopped' }, [{generationStatus:'running'}])).toBe(false)
+})
+
+it('holds brief operations, coalesces successive calls and clears immediately on navigation', () => {
+  vi.useFakeTimers()
+  try {
+    const phases = []
+    const glow = createWorkspaceAgentGlow(phase => phases.push(phase))
+    glow.update(true)
+    glow.update(false)
+    vi.advanceTimersByTime(1800)
+    expect(phases).toEqual(['active'])
+    glow.update(true)
+    vi.advanceTimersByTime(1200)
+    glow.update(false)
+    vi.advanceTimersByTime(779)
+    expect(phases).toEqual(['active'])
+    vi.advanceTimersByTime(1)
+    expect(phases).toEqual(['active', 'settling'])
+    vi.advanceTimersByTime(480)
+    expect(phases).toEqual(['active', 'settling', null])
+    glow.update(true)
+    glow.update(false)
+    glow.reset()
+    vi.advanceTimersByTime(5000)
+    expect(phases).toEqual(['active', 'settling', null, 'active', null])
+  } finally { vi.useRealTimers() }
 })

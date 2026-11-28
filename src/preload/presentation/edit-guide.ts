@@ -221,6 +221,7 @@ export async function mountPresentationEditGuide(
     await c.draft(prompt, { existing, referenceText })
     if (draftHoldMs > 0) await wait(draftHoldMs)
     await c.send()
+    options.workspaceActivity?.(true)
     await wait(content.executionMs)
   }
   const dispose = () => {
@@ -273,6 +274,7 @@ export async function mountPresentationEditGuide(
           await until((s) => s.notes === content.notes[s.page - 1], '演讲稿尚未写入。')
           await command('expand-notes')
           await chat!.reply(content.replies.notes)
+          options.workspaceActivity?.(false)
           break
         case 'review-notes':
           for (const number of content.reviewPages) {
@@ -301,6 +303,7 @@ export async function mountPresentationEditGuide(
           await native('chart', chartMarkId)
           await until((s) => s.page === content.table.page && !s.marking, '表格调整尚未显示。')
           await chat!.reply(content.replies.chart)
+          options.workspaceActivity?.(false)
           await wait(2200)
           break
         case 'review-chart':
@@ -319,6 +322,7 @@ export async function mountPresentationEditGuide(
           await request(content.title.prompt, { referenceText: content.title.original })
           await native('title', titleId)
           await chat!.reply(content.replies.title)
+          options.workspaceActivity?.(false)
           break
         case 'select-notes': {
           await command('expand-notes')
@@ -348,6 +352,7 @@ export async function mountPresentationEditGuide(
           await native('notes-selection')
           await until(s => s.notes.includes(content.notesSelection.replacement), '所选逐字稿尚未优化。')
           await chat!.reply(content.replies['notes-selection'])
+          options.workspaceActivity?.(false)
           await wait(2400)
           break
         case 'return-first':

@@ -9,10 +9,12 @@ import {observeHomeGuideUserActions} from './home-guide-user-actions'
 import type {HomeOperationActionContext} from './home-operations'
 import {playExploreHomeGuideEntry,waitForHomeGuideNativeView} from './home-guide-explore-entry'
 import {createHomeGuideEntryClient,homeGuideMode,type HomeGuideEntryKind} from './home-guide-entry-native'
+import {createWorkspaceAgentGlow} from '../../scripts/lib/workspace-agent-activity.mjs'
+import {homeGuideWorkspaceActivity} from './home-guide-workspace-activity'
 
 export type HomeGuideKind = HomeGuideEntryKind
 export type HomeGuideAdapter = { runStep(step: any): Promise<void>; canRetry?(step: string): boolean; finishPlayback?(): Promise<void>; flush?(): Promise<void>; dispose(): void }
-export type HomeGuideMountOptions = { kind?:HomeGuideKind; signal: AbortSignal; runId: string; sessionId: string; cwd: string; fresh: boolean; wait(ms: number, signal?: AbortSignal): Promise<void>; waitUntilPlaying(): Promise<void>; onStatus(text: string): void; point?(action:HomeGuidePointerAction):Promise<void>; onTakeover?():void }
+export type HomeGuideMountOptions = { kind?:HomeGuideKind; signal: AbortSignal; runId: string; sessionId: string; cwd: string; fresh: boolean; wait(ms: number, signal?: AbortSignal): Promise<void>; waitUntilPlaying(): Promise<void>; onStatus(text: string): void; point?(action:HomeGuidePointerAction):Promise<void>; onTakeover?():void; workspaceActivity?(active:boolean):void }
 type Adapters = {
  flushEntrySource?(kind:HomeGuideKind): Promise<void>
  beforeOpen?(session: Session & {kind:HomeGuideKind},sourceFlushed?:boolean): void | Promise<void>
@@ -388,6 +390,22 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   }
   const blocked=new Map<HTMLElement,boolean>()
   const run:Run={id,kind,sessionId:session.sessionId,abort:controller,root,resident,center,content,status,cleanup:()=>{}}
+  let glowTarget:HTMLElement|undefined, adapterWorking=false
+  const glow=createWorkspaceAgentGlow(phase=>{
+   if(glowTarget&&!phase){delete glowTarget.dataset.eworkDemoAgent;glowTarget=undefined}
+   if(!phase||active!==run||controller.signal.aborted)return
+   const target=kind==='image-poster'
+    ?document.querySelector<HTMLElement>('body > [data-workspace-surface=image-factory]:not([hidden])') : resident
+   if(!target)return
+   if(glowTarget&&glowTarget!==target)delete glowTarget.dataset.eworkDemoAgent
+   glowTarget=target
+   target.dataset.eworkDemoAgent=phase
+  })
+  const syncWorkspaceActivity=(state=run.timeline?.snapshot())=>{
+   if(active!==run||state?.phase!=='playing'){glow.reset();return}
+   const step=definition.steps[state.index]?.[0]
+   glow.update(adapterWorking||!!step&&homeGuideWorkspaceActivity(kind,step,state.holding))
+  }
   active=run;resident.dataset.homeGuideResident=id;center.dataset.homeGuideActive=id;center.dataset.homeGuideKind=kind;if(kind==='ppt'||kind==='report'||kind==='workbench'||kind==='spreadsheet'||kind==='presentation-edit'||kind==='image-poster')resident.dataset.homeGuideLive='true';if(kind==='ppt'||kind==='report')resident.dataset.homeGuidePlanning=id
   const blockResident=()=>{if(kind==='ppt'||kind==='report'||kind==='workbench'||kind==='spreadsheet'||kind==='presentation-edit'||kind==='image-poster')return;const chrome=resident.querySelector('[data-srb-session-header],.wSkVaW_header');for(const child of resident.children){if(!(child instanceof win.HTMLElement)||child===chrome||child.contains(chrome))continue;if(!blocked.has(child))blocked.set(child,child.inert);child.inert=true}}
   blockResident();(kind==='image-poster'?document.body:center).append(root);releaseTransition();playback(run,false)
@@ -395,11 +413,12 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   const resize=new win.ResizeObserver(position);resize.observe(center);const chrome=resident.querySelector('[data-srb-session-header],.wSkVaW_header');if(chrome)resize.observe(chrome);win.addEventListener('resize',position);position()
   const context=new win.MutationObserver(()=>{if(active!==run)return;const reason=selected()!==run.sessionId?'owner-changed':!resident.isConnected?'source-removed':document.querySelector('.VOzbGW_overlay')?'settings-opened':document.body.hasAttribute('data-workspace-surface')&&!(kind==='image-poster'&&document.body.dataset.workspaceSurface==='image-factory')?'surface-changed':undefined;if(reason)void close(false,false,reason);else blockResident()})
   context.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-ework-notes-session','data-workspace-surface']})
-  run.cleanup=()=>{resize.disconnect();context.disconnect();win.removeEventListener('resize',position);for(const[body,inert]of blocked)body.inert=inert}
+  run.cleanup=()=>{glow.reset();resize.disconnect();context.disconnect();win.removeEventListener('resize',position);for(const[body,inert]of blocked)body.inert=inert}
   const guideTab=homeGuideMode(kind),tab=resident.querySelector<HTMLButtonElement>('[data-srb-tabs] [data-conversation-view-id="'+guideTab+'"]')
   if(!input.entry?.demoEntry){ownedNavigation++;try{if(tab?.getAttribute('aria-selected')!=='true')tab?.click()}finally{ownedNavigation--}}
   const ensure=()=>{if(active!==run||controller.signal.aborted||selected()!==run.sessionId)throw aborted()}
   const options:HomeGuideMountOptions={kind,signal:controller.signal,sessionId:run.sessionId,cwd:session.cwd,runId:id,fresh:session.fresh!==false,waitUntilPlaying:()=>run.timeline?run.timeline.waitUntilPlaying():Promise.resolve(),wait:(ms,signal)=>run.timeline?run.timeline.wait(ms,signal):new Promise((resolve,reject)=>{const signals=[controller.signal,...(signal?[signal]:[])];if(signals.some(item=>item.aborted)){reject(aborted());return}const clean=()=>{win.clearTimeout(timer);for(const item of signals)item.removeEventListener('abort',stop)},stop=()=>{clean();reject(aborted())},timer=win.setTimeout(()=>{clean();resolve()},ms);for(const item of signals)item.addEventListener('abort',stop,{once:true})}),onStatus:text=>{if(active===run)status.textContent=text},point:async action=>{await run.pointer?.perform(action)},onTakeover:()=>{if(active===run)void close(false,false,'editor-input')}}
+  options.workspaceActivity=working=>{adapterWorking=working;syncWorkspaceActivity()}
   mountedOptions=options;run.pointer=entryPointer??createHomeGuidePointer(document,options);document.documentElement.dataset.homeGuidePointerRun=id
   try{
    // Saved workspaces hydrate through their native editors.
@@ -432,6 +451,7 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
     }catch(error){diagnostic(run,'step-fail',notesGuideFailureReason(error),step,error);throw error}
    },onChange:state=>{
     if(active!==run||state.phase==='disposed')return
+    syncWorkspaceActivity(state)
     if(run.diagnosticPhase!==state.phase){
      if(kind==='presentation-edit'&&(state.phase==='playing'||state.phase==='paused')){
       const playing=state.phase==='playing'
@@ -453,7 +473,7 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
     else if(state.index===0)status.textContent=definition.intro
    },onError:error=>{
     if(active!==run)return
-    playback(run,false);hideCue();if(kind==='spreadsheet')void adapter.flush?.().catch(()=>{})
+    adapterWorking=false;playback(run,false);hideCue();if(kind==='spreadsheet')void adapter.flush?.().catch(()=>{})
     const step=scenes[run.timeline?.snapshot().index??0]?.[0]
     const retry=!!step&&(applied.has(step)||adapter.canRetry?.(step))
     fault(error instanceof Error?error.message:'演示已中断，已保留当前内容。',retry?()=>run.timeline?.retry():restart,retry?'继续播放演示':'重新播放演示')
