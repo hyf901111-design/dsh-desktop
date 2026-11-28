@@ -183,8 +183,8 @@ it('refuses a different chart selection and never sends a cancelled presentation
   expect(f.outside).toHaveLength(0)
 })
 
-it('replays the fund poster reply only after the real whole-canvas request and edit acknowledgement', async () => {
-  const example = imagePosterGuideCopy.zh
+it.each(['zh', 'en'])('waits for a real whole-canvas request and edit acknowledgement before the %s poster reply', async locale => {
+  const example = imagePosterGuideCopy[locale]
   const template = marketingExamples.find(example => example.id === imagePosterTemplate)
   const size = { width:1008, height:1792 }
   expect(template.material[0]).toBe('新品首发海报')
@@ -194,28 +194,27 @@ it('replays the fund poster reply only after the real whole-canvas request and e
       key:i+2, kind:layer.kind, label:layer.kind, description:JSON.stringify({content:layer.text})
     }))
   ]
-  const layers = layout(0)
-  for (const [language, locale] of ['zh', 'en'].entries()) {
-    const nativeLayers = layout(language)
-    const plan = imagePosterLayerPlan(nativeLayers, locale)
-    expect(plan.edits.map(edit => edit.patch.text)).toEqual(imagePosterText.map(([, copy]) => copy[language]))
-    expect(nativeLayers.filter(layer => plan.edits.some(edit => edit.key === layer.key)).every(layer => layer.kind === 'text')).toBe(true)
-    expect(plan.edits.map(edit => edit.patch.text)).toContain('510310')
-    expect(plan.imageKey).toBe(1)
-    expect(imagePosterLayerPlan(nativeLayers.slice(0,-1), locale)).toBeUndefined()
-  }
+  const language = locale === 'en' ? 1 : 0
+  const layers = layout(language)
+  const plan = imagePosterLayerPlan(layers, locale)
+  expect(plan.edits.map(edit => edit.patch.text)).toEqual(imagePosterText.map(([, copy]) => copy[language]))
+  expect(layers.filter(layer => plan.edits.some(edit => edit.key === layer.key)).every(layer => layer.kind === 'text')).toBe(true)
+  expect(plan.edits.map(edit => edit.patch.text)).toContain('510310')
+  expect(plan.imageKey).toBe(1)
+  expect(imagePosterLayerPlan(layers.slice(0,-1), locale)).toBeUndefined()
   const f = await fixture('把模板改成基金产品海报（演示案例）', createImagePosterGuideChat)
-  await f.runtime.prepare(f.input)
-  await f.runtime.arm({ ...f.input, prompt:example.prompt })
+  const input = { ...f.input, locale }
+  await f.runtime.prepare(input)
+  await f.runtime.arm({ ...input, prompt:example.prompt })
   const text = imageFactoryPrompt(example.prompt, { id:'12345678-1234-1234-1234-123456789012',
     operation:'layer', title:example.template, size:'1024x1536', ...size,
     internalReference:true, wholeCanvas:true, targetLayers:layers })
   f.agent.followup(createUserMessage({ source:{kind:'user'}, content:[
     {type:'text',text}, {type:'image',attachment:{attachmentId:'test-image',mediaType:'image/png'}}
   ] }))
-  await f.runtime.accepted(f.input)
-  await f.runtime.advance({ ...f.input, stage:'poster-edit' })
-  expect(await f.runtime.flush(f.input)).toEqual({saved:true})
+  await f.runtime.accepted(input)
+  await f.runtime.advance({ ...input, stage:'poster-edit' })
+  expect(await f.runtime.flush(input)).toEqual({saved:true})
   expect(JSON.stringify(f.agent.session.events)).toContain(example.reply)
   expect(f.agent.session.requestHeader()?.config.provider).toBe('outside')
   expect(f.outside).toEqual([])

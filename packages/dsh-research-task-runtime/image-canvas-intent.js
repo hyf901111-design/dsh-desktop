@@ -21,7 +21,7 @@ export function imageFactoryNeedsCanvas(text, targeted = false) {
     if (/^(?:生成|制作|创建|画|绘制|设计|做|弄|来|输出|修改|编辑|优化|调整|替换|重绘|重做|更换)/u.test(output) && artwork.test(output)) return true
     if (/^(?:把|将|给|为).*(?:换|改|调|移|删除|去掉|加上|替换|裁剪|重绘)/u.test(output) && (targeted || artwork.test(output))) return true
     if (targeted && /^(?:改|换|调|移|替换|缩放|放大|缩小|删除|去掉|加上|居中|对齐)/u.test(output)) return true
-    return /^(?:generate|create|make|render|design|edit|retouch|recolor|crop|replace|remove)\s/iu.test(output) && (targeted || visualOutput.test(output))
+    return /^(?:generate|create|make|render|design|adapt|edit|retouch|recolor|crop|replace|remove)\s/iu.test(output) && (targeted || visualOutput.test(output))
   })
 }
 

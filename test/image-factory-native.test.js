@@ -2,6 +2,7 @@ import { Window } from 'happy-dom'
 import { expect, it, vi } from 'vitest'
 import { installImageFactoryContext } from '../scripts/lib/image-factory-native.mjs'
 import { readImageFactoryContext } from '../packages/dsh-research-task-runtime/image-factory-context.js'
+import { imagePosterGuideCopy } from '../packages/dsh-research-task-runtime/image-poster-guide-copy.js'
 
 function fixture(taskStorage, removeProvisionalReference, workspace = () => 'test-workspace', options = {}) {
   const win = new Window(), doc = win.document
@@ -684,7 +685,7 @@ it('sends greetings, image analysis and advice as ordinary messages in Images', 
     f.doc.body.dataset.workspaceSurface = 'image-factory'
     const image = { type: 'image', data: 'QkJC', mediaType: 'image/png', name: '参考.png' }
     for (const text of ['视觉讨论D1：给基金晨会做一幅16:9封面时，标题区放左侧，哪种构图能留出足够空间？这轮只讨论构图，不生成或修改图片。', '帮我分析这句话：“现在生成一张封面”。', '你好', '看看这张图片有什么问题', '帮我分析这张海报，怎么改更好？',
-      '生成图片的提示词怎么写？', '现在生成图片需要多久？', '先讨论财政部收益率晨会的封面配色和构图，只给建议，暂时不要出图。', 'Please write a prompt to generate an image', '不要生成图片，先给建议']) {
+      '生成图片的提示词怎么写？', '现在生成图片需要多久？', '先讨论财政部收益率晨会的封面配色和构图，只给建议，暂时不要出图。', 'Please write a prompt to generate an image', 'How can I adapt this poster?', 'Adapt this copy for the poster.', '不要生成图片，先给建议']) {
       const content = [{ type: 'text', text }, image]
       expect(await f.binding.prompt(f.session, content, 'queue')).toEqual({ ok: true })
       expect(f.session.prompt).toHaveBeenLastCalledWith(content, 'queue')
@@ -1239,9 +1240,12 @@ it('keeps a saved image tab and its canvas name when the same native session acq
   } finally {await f.dispose()}
 })
 
-it('sends a template brief without layer chips with every admitted layer and its original image', async () => {
+it.each([
+  ['custom', '把这个宣传海报改成“易方达蓝筹基金”的宣传海报，上面要提供对应的产品代码、产品介绍信息，配图也要符合产品定位和气质。'],
+  ['Chinese guide', imagePosterGuideCopy.zh.prompt],
+  ['English guide', imagePosterGuideCopy.en.prompt]
+])('sends the %s poster brief with every admitted layer and its original image', async (_source, prompt) => {
   const f = fixture()
-  const prompt = '把这个宣传海报改成“易方达蓝筹基金”的宣传海报，上面要提供对应的产品代码、产品介绍信息，配图也要符合产品定位和气质。'
   try {
     f.doc.body.dataset.workspaceSurface = 'image-factory'
     const targetLayers = [
