@@ -51,9 +51,46 @@ it('uses the global sidebar store without persisting a fake session, then hands 
  store.reduce(state=>({...state,panelOpen:true,width:400}));expect(store.getSnapshot().sessionId).toBeUndefined();expect(store.getSnapshot().state.splits.tabs[0].type).toBe('sherlock-research-conversation');expect(store.bySession.has(undefined)).toBe(false);expect(persist).not.toHaveBeenCalled();
  store.adoptPending('first');store.setSession('first');expect(store.getSnapshot().state.width).toBe(400);expect(store.getSnapshot().state.panelOpen).toBe(true);expect(persist).toHaveBeenCalledWith('first',expect.any(Object));store.setSession(undefined);expect(store.getSnapshot().state.width).toBe(400);
  const library='sherlock-knowledge-library'
- expect(store.getSnapshot().state.splits.tabs.filter(tab=>tab.type===library)).toEqual([expect.objectContaining({id:library,meta:{sherlockPanel:'right',sherlockPinned:true,sherlockClosable:false}})])
+ expect(store.getSnapshot().state.splits.tabs.map(tab=>tab.id)).toEqual(['sherlock-research-conversation',library,'files'])
+ expect(store.getSnapshot().state.splits.tabs[1].meta?.sherlockClosable).not.toBe(false)
  store.setSession('project');expect(store.getSnapshot().state.splits.active).toBe('files')
- expect(store.getSnapshot().state.splits.tabs.map(tab=>tab.id)).toEqual(['files',library])
+ expect(store.getSnapshot().state.splits.tabs.map(tab=>tab.id)).toEqual([library,'files'])
+})
+
+it('migrates the old default but preserves explicit close and reopen order when loading the panel again',()=>{
+ const source=patchPendingConversationPanel(readFileSync('build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js','utf8'))
+ const extract=(name,end)=>source.slice(source.indexOf(name),source.indexOf(end,source.indexOf(name)))
+ const sanitize=new Function('sanitizeNode','odysseyClampPanelWidth',
+  extract('function sanitizeState(parsed)', '\n\t\t/**')+';return sanitizeState')((node)=>node,value=>value)
+ const library={id:'sherlock-knowledge-library',type:'sherlock-knowledge-library'}
+ const files={id:'files',type:'editor'}
+ const chat={id:'sherlock-research-conversation',type:'sherlock-research-conversation'}
+ const make=(tabs=[files],active='files')=>({width:340,panelOpen:true,activePane:'main',nextTerminal:1,expanded:[],
+  splits:{id:'main',kind:'leaf',tabs,active},bottomSplits:{id:'bottom',kind:'leaf',tabs:[],active:null}})
+ const stored=new Map([
+  ['legacy',make([chat,files,{...library,meta:{sherlockPinned:true,sherlockClosable:false,sherlockPanel:'right'}}],library.id)],
+  ['manual',make([chat,files,library])]
+ ])
+ const Store=new Function('makeDefaultState','SIDEBAR_PREFS_DEFAULTS','localStorage','loadState','maxCounterId','allLeaves','mapLeaf',
+  'let nextIdCounter=0;'+extract('function makePendingPanelState','\n\t\t//#endregion')+';return SidebarStore')(
+  ()=>make(),{},{getItem:()=>null,setItem:()=>{}},id=>sanitize(stored.get(id)),()=>0,allLeaves,mapLeaf)
+ const open=id=>{
+  const store=new Store()
+  store.schedulePersist=(key,state)=>stored.set(key,JSON.parse(JSON.stringify(state)))
+  store.setSession(id)
+  return store
+ }
+ const tabs=store=>store.getSnapshot().state.splits.tabs
+ const migrated=open('legacy')
+ expect(tabs(migrated)).toEqual([chat,{...library,meta:{sherlockPanel:'right'}},files])
+ expect(migrated.getSnapshot().state.splits.active).toBe(library.id)
+ expect(tabs(open('manual'))).toEqual([chat,files,library])
+ const setTabs=(store,next)=>store.reduce(state=>({...state,splits:{...state.splits,tabs:next,active:next.at(-1).id}}))
+ setTabs(migrated,[chat,files])
+ const restored=open('legacy')
+ expect(tabs(restored)).toEqual([chat,files])
+ setTabs(restored,[chat,files,library])
+ expect(tabs(open('legacy'))).toEqual([chat,files,library])
 })
 
 it('projects the file tabs on the app welcome without changing the selected project tab', () => {

@@ -13,15 +13,31 @@ export function patchPendingConversationPanel(input){
  state.splits.tabs.unshift(chat);state.splits.active=chat.id;return state;
 }
 function withKnowledgeLibrary(state){
+ if(state.knowledgeLibrarySeeded)return state;
  const id='sherlock-knowledge-library';
- const tabs=allLeaves(state.splits);
- const pane=tabs.find(leaf=>leaf.tabs.some(tab=>tab.type===id))??tabs[0];
- const existing=pane.tabs.find(tab=>tab.type===id);
- if(existing?.id===id&&existing.meta?.sherlockPinned===true&&existing.meta?.sherlockClosable===false)return state;
- const tab={...existing,id,type:id,title:'知识库',meta:{...existing?.meta,sherlockPanel:'right',sherlockPinned:true,sherlockClosable:false}};
- return {...state,splits:mapLeaf(state.splits,pane.id,leaf=>{
-  leaf.tabs=existing?leaf.tabs.map(item=>item===existing||item.id===existing.id?tab:item):[...leaf.tabs,tab];
-  if(!leaf.active||existing&&leaf.active===existing.id)leaf.active=id;
+ const panes=allLeaves(state.splits);
+ const trees=[['splits',panes],['bottomSplits',state.bottomSplits?allLeaves(state.bottomSplits):[]]];
+ const marked={...state,knowledgeLibrarySeeded:true};
+ for(const [tree,leaves] of trees){
+  const pane=leaves.find(leaf=>leaf.tabs.some(tab=>tab.type===id));
+  if(!pane)continue;
+  const library=pane.tabs.find(tab=>tab.type===id);
+  // The old default was a pinned tab appended after Files. User-created tabs keep their position.
+  if(library.meta?.sherlockPinned!==true||library.meta?.sherlockClosable!==false)return marked;
+  const {sherlockPinned,sherlockClosable,...meta}=library.meta;
+  return {...marked,[tree]:mapLeaf(state[tree],pane.id,leaf=>{
+   const index=leaf.tabs.indexOf(library);
+   leaf.tabs.splice(index,1);
+   const files=leaf.tabs.findIndex(tab=>tab.type==='editor'&&!tab.path);
+   leaf.tabs.splice(tree==='splits'&&files>=0?Math.min(index,files):index,0,{...library,meta});
+  })};
+ }
+ const filesTab=tab=>tab.type==='editor'&&!tab.path;
+ const pane=panes.find(leaf=>leaf.tabs.some(filesTab))??panes[0];
+ return {...marked,splits:mapLeaf(state.splits,pane.id,leaf=>{
+  const files=leaf.tabs.findIndex(filesTab);
+  leaf.tabs.splice(files<0?leaf.tabs.length:files,0,{id,type:id,title:'知识库',meta:{sherlockPanel:'right'}});
+  if(!leaf.active)leaf.active=id;
  })};
 }
 var SidebarStore = class {
@@ -37,6 +53,7 @@ var SidebarStore = class {
  store=store.replace('this.bySession.set(sessionId, next);','if(sessionId===undefined)this.savePending(next);else this.bySession.set(sessionId, next);');
  store=store.replace('this.schedulePersist(sessionId, next);','if(sessionId!==undefined)this.schedulePersist(sessionId, next);');
  replace(original,store);
+ replace('panelOpen: record.panelOpen,','panelOpen: record.panelOpen,\n                knowledgeLibrarySeeded: record.knowledgeLibrarySeeded === true,');
  replace('if (targetSessionId === void 0) return;','if (targetSessionId === void 0 && store.getSnapshot().state === void 0) return;');
  const workbenchStart=source.indexOf('function Workbench(props) {'),workbenchEnd=source.indexOf('\n\t\t//#endregion',workbenchStart);
  const workbench=source.slice(workbenchStart,workbenchEnd);

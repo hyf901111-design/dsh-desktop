@@ -252,9 +252,10 @@ export function installKnowledgeReferences({sessions,getInput,getPending,getRigh
 }
 
 export function installKnowledgeSidebar({service,document:doc=document}) {
+ const libraryId='sherlock-knowledge-library'
  const off=service.registerTab({
-  id:'sherlock-knowledge-library',title:()=>doc.documentElement.dataset.odysseyLocale==='en'?'Knowledge Base':'知识库',
-  order:15,single:true,hidden:true,component:({scope})=>react.createElement('div',{'data-knowledge-panel-host':'','data-knowledge-panel-session':scope?.sessionId})
+  id:libraryId,title:()=>doc.documentElement.dataset.odysseyLocale==='en'?'Knowledge Base':'知识库',
+  order:15,single:true,component:({scope})=>react.createElement('div',{'data-knowledge-panel-host':'','data-knowledge-panel-session':scope?.sessionId})
  })
  const offFile=service.registerTab({
   id:'sherlock-knowledge-file',title:'知识库文件',hidden:true,
@@ -278,6 +279,7 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   }
  })
  const scope=()=>({sessionId:service.getSnapshot().sessionId})
+ const openLibrary=()=>service.openTab({type:libraryId,meta:{sherlockPanel:'right'}},scope())
  const preview=event=>{
   const detail=event.detail
   if(!detail||!/^([a-f0-9]{32}|[a-f0-9-]{36})$/.test(detail.id))return
@@ -314,8 +316,9 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
  doc.addEventListener('sherlock:image-factory-show-chat',openFactoryChat)
  doc.addEventListener('sherlock:knowledge-session-chat',openSessionChat)
  doc.addEventListener('sherlock:knowledge-preview-file',preview)
+ doc.addEventListener('sherlock:knowledge-library-open-tab',openLibrary)
  doc.addEventListener('sherlock:knowledge-activate-chat',activate)
- return()=>{off();offFile();doc.removeEventListener('sherlock:app-factory-show-chat',openFactoryChat);doc.removeEventListener('sherlock:image-factory-show-chat',openFactoryChat);doc.removeEventListener('sherlock:knowledge-session-chat',openSessionChat);doc.removeEventListener('sherlock:knowledge-preview-file',preview);doc.removeEventListener('sherlock:knowledge-activate-chat',activate)}
+ return()=>{off();offFile();doc.removeEventListener('sherlock:app-factory-show-chat',openFactoryChat);doc.removeEventListener('sherlock:image-factory-show-chat',openFactoryChat);doc.removeEventListener('sherlock:knowledge-session-chat',openSessionChat);doc.removeEventListener('sherlock:knowledge-preview-file',preview);doc.removeEventListener('sherlock:knowledge-library-open-tab',openLibrary);doc.removeEventListener('sherlock:knowledge-activate-chat',activate)}
 }
 
 export function installKnowledgeSourceNavigation({ sessions, workspaces, selectView, boards, document: doc = document }) {

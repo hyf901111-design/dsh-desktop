@@ -80,8 +80,12 @@ export async function openHomePresentationReference(document,fileId,{waitFor,cue
  const library=()=>[...(panel()?.querySelectorAll('[data-knowledge-panel-host]:not([data-knowledge-panel-file])')??[])]
   .find(host=>host.checkVisibility({checkVisibilityCSS:true})&&!host.closest('[hidden],[inert],[aria-hidden=true]'))
  if(!library()){
+  await waitFor(()=>Boolean(panel()),'右侧栏尚未就绪，请重试。')
   const tab=()=>panel()?.querySelector('[role="tab"][data-odyssey-panel-tab-id="sherlock-knowledge-library"]')
-  await click(tab,'打开知识库')
+  if(!library()){
+   if(tab()&&tab().dataset.odysseyTabClipped!=='true')await click(tab,'打开知识库')
+   else document.dispatchEvent(new win.CustomEvent('sherlock:knowledge-library-open-tab'))
+  }
  }
  const row=()=>library()?.querySelector('.knowledge-panel-rows[data-ready=true] > [draggable=true]:first-child[data-knowledge-file-id="'+fileId+'"]')
  return {file: await target(row,'知识库中的示例文件尚未就绪，请重试。'),row}

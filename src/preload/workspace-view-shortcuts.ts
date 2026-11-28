@@ -199,6 +199,27 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
   nav.id = 'odyssey-session-workspace-views'
   nav.className = 'eb-workspace-tabs'
   controls.append(toggle, nav)
+  const surfaceTitle = document.createElement('span')
+  surfaceTitle.dataset.workspaceSessionTitle = ''
+  surfaceTitle.dataset.uiPreserve = ''
+
+  function syncSurfaceTitle(surface: string | undefined, header?: HTMLElement) {
+    if (!surface) { surfaceTitle.remove(); return }
+    const sessionId = surface === 'app-welcome'
+      ? document.body.dataset.workspaceWelcomeSession
+      : document.body.dataset.sessionWorkspaceSwitch
+    const session = sessionId ? findWorkspaceSession(document, sessionId) : undefined
+    const current = session?.querySelector('.wSkVaW_crumbCurrent')?.textContent?.trim()
+    const root = document.querySelector(`[data-workspace-surface="${surface}"]:not(body, [hidden])`)
+    const destination = surface === 'app-welcome'
+      ? root?.querySelector('#ew-app-welcome-recent:not([hidden]) > header') ?? header
+      : header ?? root?.querySelector('.workspace-app-topbar')
+    if (!current || !destination || destination.matches(sessionHeading)) { surfaceTitle.remove(); return }
+    if (surfaceTitle.textContent !== current) surfaceTitle.textContent = surfaceTitle.title = current
+    if (surfaceTitle.parentElement !== destination) {
+      destination.insertBefore(surfaceTitle, destination.querySelector(':scope > .eb-workspace-controls'))
+    }
+  }
   let owner: ReturnType<typeof activeWorkspace>, ownerId: string | undefined, expanded = false, frame = 0
   let openingHome: AbortController | undefined
   if (openHome) globalWorkspaceNavigation.set(document, (view, sessionId) => {
@@ -235,7 +256,7 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
   function activeWorkspace() {
     const surface = document.body.dataset.workspaceSurface
     if (surface === 'app-welcome') {
-      const header = document.querySelector<HTMLElement>('[data-workspace-welcome-view]:not([hidden], [hidden] *)')
+      const header = document.querySelector<HTMLElement>('[data-workspace-surface=app-welcome]:not(body, [hidden]) [data-workspace-welcome-view]')
       const sessionId = document.body.dataset.workspaceWelcomeSession
       if (header) return { header, mode: 'welcome' as const, view: header.dataset.workspaceWelcomeView,
         session: sessionId ? findWorkspaceSession(document, sessionId) : undefined }
@@ -301,13 +322,17 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
       expand(arrivingExpanded || (!app && enteringNativeView) || (sameViewOwner && expanded))
       updated = ''
     } else if (arrivingExpanded) expand(true)
-    if (!header) return
+    if (!header) {
+      syncSurfaceTitle(document.body.dataset.workspaceSurface)
+      return
+    }
     if (onHome && homeTopbar.parentElement !== header) header.append(homeTopbar)
     const container = onHome ? homeTopbar : header
     if (controls.parentElement !== container) {
       const next = app ? header.querySelector(':scope > .workspace-app-title')?.nextSibling : null
       container.insertBefore(controls, onHome ? homeDragArea : next ?? null)
     }
+    syncSurfaceTitle(document.body.dataset.workspaceSurface, header)
     const language = english() ? 'en' : 'zh'
     const native = session?.querySelector('[data-srb-tabs]')
     const views = sessionWorkspaceViews(document)
@@ -338,9 +363,10 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
   }
   const schedule = () => { if (!frame) frame = win.requestAnimationFrame(sync) }
   const observer = new win.MutationObserver(schedule)
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: [
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: [
     'data-ework-notes-session', 'data-odyssey-home-header', 'data-odyssey-page', 'data-home-guide-board-only', 'data-home-guide-active',
-    'data-workspace-app-view', 'data-workspace-welcome-view', 'data-app-factory-app-id', 'aria-selected', 'disabled', 'aria-hidden', 'hidden'
+    'data-workspace-app-view', 'data-workspace-welcome-view', 'data-workspace-welcome-session', 'data-session-workspace-switch',
+    'data-app-factory-app-id', 'aria-selected', 'disabled', 'aria-hidden', 'hidden'
   ] })
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-odyssey-locale'] })
   document.addEventListener('sherlock:workspace-surface-change', schedule)
@@ -353,6 +379,7 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
     if (openHome) globalWorkspaceNavigation.delete(document)
     document.removeEventListener('sherlock:workspace-surface-change', schedule)
     unobserve()
+    surfaceTitle.remove()
     controls.remove()
     homeTopbar.remove()
   }

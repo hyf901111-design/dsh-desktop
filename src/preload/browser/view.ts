@@ -246,8 +246,9 @@ export class BrowserAppView {
   }
   bar.dataset.crowded=incoming.dataset.crowded
   const children=[...incoming.children], split=children.indexOf(proposed)
-  for(const child of [...bar.children])if(child!==controls)child.remove()
-  controls.before(...children.slice(0,split))
+  for(const child of [...bar.children])if(child!==controls&&!child.hasAttribute('data-workspace-session-title'))child.remove()
+  const leadingAnchor=bar.querySelector(':scope > [data-workspace-session-title]')??controls
+  leadingAnchor.before(...children.slice(0,split))
   controls.after(...children.slice(split+1))
   while(bar.nextSibling)bar.nextSibling.remove()
   incoming.remove()

@@ -68,6 +68,11 @@ body{
 .workspace-app-title{display:flex;align-items:center;gap:var(--odyssey-app-title-gap);height:32px;margin:0;font:var(--odyssey-app-title-font);flex:none;white-space:nowrap}
 .workspace-app-title>i{display:inline-block;flex:none;width:var(--odyssey-app-title-icon-size);height:var(--odyssey-app-title-icon-size);background:currentColor;mask-position:center;mask-size:contain;mask-repeat:no-repeat}
 .workspace-app-title,.workspace-app-title *{-webkit-app-region:drag;user-select:none;cursor:default}
+[data-workspace-session-title]{
+  flex:0 1 auto;min-width:0;min-width:calc-size(max-content,min(size,60px,20%));max-width:200px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font:var(--odyssey-app-title-font);-webkit-app-region:drag;user-select:none;
+}
 @container(max-width:480px){html:not([data-navigation-sidebar-only]) .workspace-app-title:not(.workspace-app-heading)>span{display:none}}
 @container(max-width:480px){.workspace-app-topbar{gap:4px}}
 .workspace-home-topbar{

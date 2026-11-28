@@ -5,7 +5,7 @@ import {mountSpreadsheetKnowledgeDrop} from '../src/preload/spreadsheet/knowledg
 import {KNOWLEDGE_FILE_DRAG_TYPE} from '../src/shared/knowledge-drag'
 import type {HomeGuidePointerAction} from '../src/preload/home-guide-pointer'
 
-it('maintains the right chat and switches the generated component through the native More menu',async()=>{
+it.each([true,false])('maintains the right chat and can import with the knowledge tab initially open: %s',async(hasLibrary)=>{
  const controller=new AbortController()
  const toggle=document.createElement('button')
  toggle.dataset.odysseyPanelEntry='right'
@@ -51,6 +51,9 @@ it('maintains the right chat and switches the generated component through the na
  library.checkVisibility=()=>!library.hidden
  chatTab!.onclick=()=>{chatTab!.setAttribute('aria-selected','true');library.hidden=true}
  libraryTab!.onclick=()=>{chatTab!.setAttribute('aria-selected','false');library.hidden=false}
+ const openLibrary=vi.fn(()=>{panel.prepend(libraryTab!);libraryTab!.click()})
+ if(!hasLibrary)libraryTab!.remove()
+ document.addEventListener('sherlock:knowledge-library-open-tab',openLibrary)
  const nativeDragEvent=window.DragEvent
  class TestDragEvent extends MouseEvent {
   readonly dataTransfer: DataTransfer | null
@@ -101,7 +104,8 @@ it('maintains the right chat and switches the generated component through the na
   expect(imported).toBe(true)
   expect(importWorkbook).toHaveBeenCalledExactlyOnceWith({id:fileId,label:'三家公司季度财报.xlsx'})
   expect(chatTab!.getAttribute('aria-selected')).toBe('true')
-  expect(point.mock.calls[1]?.[0]).toMatchObject({target:dropTarget,fromTarget:file,action:'drag'})
+  expect(openLibrary).toHaveBeenCalledTimes(hasLibrary?0:1)
+  expect(point.mock.calls.find(([action])=>action.action==='drag')?.[0]).toMatchObject({target:dropTarget,fromTarget:file})
   await adapter.runStep('select-component')
   await adapter.runStep('open-component')
   expect(shown).toBe(true)
@@ -113,12 +117,13 @@ it('maintains the right chat and switches the generated component through the na
   expect(input.value).toContain('现金流拆解台')
   expect(view.insertCashFlowGuideComponent).toHaveBeenCalledOnce()
   expect(wait).toHaveBeenCalledWith(1500,expect.any(AbortSignal))
-  expect(point.mock.calls.map(([action])=>action.target)).toEqual([libraryTab,dropTarget,chatTab,insert,smart,input,submit,more,theme,enterprise])
+  expect(point.mock.calls.map(([action])=>action.target)).toEqual([...(hasLibrary?[libraryTab]:[]),dropTarget,chatTab,insert,smart,input,submit,more,theme,enterprise])
   expect(point.mock.lastCall?.[0]).toMatchObject({target:enterprise,action:'click',hover:'none',onClick:expect.any(Function)})
  }finally{
   adapter.dispose()
   release()
   hit.mockRestore()
+  document.removeEventListener('sherlock:knowledge-library-open-tab',openLibrary)
   window.DragEvent=nativeDragEvent
   toggle.remove()
   form.remove()

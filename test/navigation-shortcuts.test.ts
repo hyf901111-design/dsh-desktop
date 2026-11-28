@@ -388,7 +388,7 @@ it('opens each project welcome from the top bar and keeps switching without crea
   const win = new Window({ url: 'https://odyssey.test/' })
   const doc = win.document as unknown as Document
   doc.body.innerHTML = `<main class="pI_x6G_centerCol"><article class="wSkVaW_root" data-odyssey-page="conversation">
-    <header data-srb-session-header data-ework-notes-session="existing"><div data-srb-tabs>
+    <header data-srb-session-header data-ework-notes-session="existing"><button class="wSkVaW_crumbCurrent">原有会话 · 行业研究</button><div data-srb-tabs>
       <button data-conversation-view-id="chat" aria-selected="true">对话</button><button data-conversation-view-id="notes">笔记</button>
     </div></header></article></main>`
   const resident = doc.querySelector<HTMLElement>('article')!
@@ -410,10 +410,17 @@ it('opens each project welcome from the top bar and keeps switching without crea
       mode(view).click()
       await vi.waitFor(() => expect(mode(view).getAttribute('aria-current')).toBe('true'))
       expect(mode(view).closest('[data-workspace-welcome-view]')?.getAttribute('data-workspace-welcome-view')).toBe(view)
+      expect(doc.querySelector('[data-workspace-welcome-view] [data-workspace-session-title]')?.textContent).toBe('原有会话 · 行业研究')
       expect(button('.eb-workspace-toggle').getAttribute('aria-expanded')).toBe('true')
       expect(host.current()).toEqual({ surface: 'app-welcome', route: app })
       expect(open).toHaveBeenLastCalledWith(app, expect.anything(), 'existing')
     }
+    resident.querySelector('.wSkVaW_crumbCurrent')!.firstChild!.nodeValue = '重命名后的会话'
+    await vi.waitFor(() => expect(doc.querySelector('[data-workspace-session-title]')?.textContent).toBe('重命名后的会话'))
+    button('[data-workspace-app-recent]').click()
+    await vi.waitFor(() => expect(doc.querySelector('#ew-app-welcome-recent header [data-workspace-session-title]')?.textContent).toBe('重命名后的会话'))
+    button('[data-workspace-app-back]').click()
+    await vi.waitFor(() => expect(doc.querySelector('[data-workspace-welcome-view] [data-workspace-session-title]')?.textContent).toBe('重命名后的会话'))
     mode('research').click()
     expect(open).toHaveBeenCalledTimes(4)
     expect(nativeNote).not.toHaveBeenCalled()
@@ -424,6 +431,7 @@ it('opens each project welcome from the top bar and keeps switching without crea
 
     welcome.open('note')
     await vi.waitFor(() => expect(mode('notes').getAttribute('aria-current')).toBe('true'))
+    expect(doc.querySelector('[data-workspace-session-title]')).toBeNull()
     mode('spreadsheet').click()
     await vi.waitFor(() => expect(mode('spreadsheet').getAttribute('aria-current')).toBe('true'))
     expect(open).toHaveBeenLastCalledWith('spreadsheet', expect.anything(), undefined)
