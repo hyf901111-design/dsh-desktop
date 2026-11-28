@@ -7,6 +7,7 @@ import { setWorkspaceSidebars, type WorkspaceSidebars } from '../workspace-sideb
 import styles from './view.css?raw'
 import icon from '../../../build/brand/odyssey-app-presentation.svg?raw'
 import { markWorkspaceProjectEdited } from '../workspace-project-lock'
+import type { OfficeWelcomeLaunch } from '../workspace-welcome'
 
 const origin = 'odyssey-presentation://editor'
 type Editor = {
@@ -26,6 +27,7 @@ type Editor = {
   narrationIds: Set<string>
   beforeFocus?: WorkspaceSidebars
   failure?: string
+  opening?: AbortController
 }
 function restoreSidebars(doc: Document, editor: Editor) {
   if (!editor.beforeFocus) return
@@ -33,7 +35,8 @@ function restoreSidebars(doc: Document, editor: Editor) {
   editor.beforeFocus = undefined
 }
 
-export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke' | 'on' | 'removeListener'>) {
+export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke' | 'on' | 'removeListener'>,
+  takeWelcome?: (sessionId: string) => OfficeWelcomeLaunch | undefined) {
   const win = doc.defaultView!
   const style = doc.createElement('style')
   style.textContent =
@@ -154,8 +157,37 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
         e.editable = state.editable
         e.locked = !!state.locked
         e.slideId = state.slideId
+        const launch = takeWelcome?.(e.sessionId)
+        let record = state.record
+        let launchError: string | undefined
+        if (launch && e.editable && !e.locked) {
+          const controller = new AbortController()
+          e.opening = controller
+          try {
+            const file = launch.file
+            if (file) {
+              const { bytes, name } = 'id' in file
+                ? await ipc.invoke('knowledge:request', 'presentation-drop-file', file) : file
+              const deck = await parsePresentationFile(doc, new Uint8Array(bytes), name, controller.signal)
+              if (current !== e) return
+              const slideId = deck.slides[0]?.id
+              const revision = await request(e, 'save', { revision: record.revision, deck, create: true, slideId })
+              record = { revision, deck }
+              e.slideId = slideId
+            } else if (!record.deck) {
+              record = await request(e, 'create', { revision: record.revision })
+              e.slideId = record.deck?.slides[0]?.id
+            }
+            if (current !== e) return
+            if (record.revision !== state.record.revision) markSaved(e)
+          } catch (error) {
+            if (current !== e) return
+            launchError = String((error as Error)?.message ?? error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '')
+          } finally { e.opening = undefined }
+        }
         e.ready = true
-        hydrate(e, state.record, state.recent)
+        hydrate(e, record, state.recent)
+        if (launchError) post(e, 'error', { message: launchError })
         return
       } catch (err) {
         if (i === 44) {
@@ -190,6 +222,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
   const flushEditor = (e: Editor, locking = false) => editorCommand(e, 'flush', {locking})
   const reset = () => {
     if (current) {
+      current.opening?.abort()
       publishSelection(current)
       closeArchive?.()
       closeArchive = undefined
@@ -207,10 +240,10 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
   }
   const sync = () => {
     if (disposed) return
-    const host = doc.querySelector<HTMLElement>(
+    const host = doc.body.dataset.workspaceSurface === 'app-welcome' ? null : doc.querySelector<HTMLElement>(
       '.pI_x6G_centerCol [data-odyssey-page=presentation] [data-ework-presentation-view]:not([data-odyssey-subagent-panel] *)'
     )
-    if (current && current.host === host) {
+    if (current && current.host === host && current.sessionId === host?.dataset.eworkPresentationView) {
       paintHeader()
       return
     }
@@ -422,7 +455,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ['data-odyssey-page', 'data-ework-presentation-view']
+    attributeFilter: ['data-odyssey-page', 'data-ework-presentation-view', 'data-workspace-surface']
   })
   const theme = new win.MutationObserver(() => {
     if (current?.ready) post(current, 'theme', { dark: dark() })
@@ -434,13 +467,6 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
   win.addEventListener('message', onMessage)
   sync()
   return {
-    startWelcomeProject(sessionId: string, file?: {bytes: ArrayBuffer; name: string}) {
-      const e = current
-      if (!e?.ready || !e.editable || e.sessionId !== sessionId) return false
-      if (file) post(e, 'header-import', {bytes: file.bytes, title: file.name})
-      else post(e, 'welcome-create')
-      return true
-    },
     reset: () => {
       reset()
       sync()

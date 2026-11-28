@@ -632,8 +632,6 @@ function receive(event) {
     if (docId.value) exportDeck()
   } else if (d.type === 'header-import') {
     if (editable.value) readFile(new File([d.bytes], d.title))
-  } else if (d.type === 'welcome-create') {
-    if (!docId.value) create()
   } else if (d.type === 'import') {
     if (d.revision !== revision || !editable.value || importing || freeze) {
       send('import-error', { importId: d.importId })

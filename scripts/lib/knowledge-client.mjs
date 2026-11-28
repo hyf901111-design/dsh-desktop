@@ -299,6 +299,10 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
  const openSessionChat=({detail})=>{
   if(typeof detail?.sessionId!=='string'||!detail.sessionId)return
   const target={sessionId:detail.sessionId}
+  if(detail.preserveTab){
+   service.setPanelState?.({open:true},target)
+   return
+  }
   const id='sherlock-research-conversation'
   const title=service.getTab?.(id)?.title
   service.openTab({id,type:id,title:typeof title==='function'?title():title??'对话',
@@ -349,7 +353,7 @@ export function installKnowledgeSourceNavigation({ sessions, workspaces, selectV
  const unsubscribeSessions = sessions.list.subscribe?.(changed)
  const unsubscribeWorkspaces = workspaces?.list.subscribe?.(changed)
  const open = event => {
-  const { id, requestId, view = 'chat', retained } = event.detail ?? {}
+  const { id, requestId, view = 'chat', retained, preserveTab } = event.detail ?? {}
   event.preventDefault()
   const reply = ok => dispatch('sherlock:knowledge-source-result', { requestId, ok })
   if (typeof requestId !== 'string' || !['chat', 'research', 'notes', 'spreadsheet', 'presentation'].includes(view)) return reply(false)
@@ -362,7 +366,7 @@ export function installKnowledgeSourceNavigation({ sessions, workspaces, selectV
     const adapter = view === 'research' ? boards?.() : undefined
     const shared = adapter?.getState?.().boards.find(board => board.localSessionId === id && board.pinned)
     selectView(id, view)
-    if (view !== 'chat') dispatch('sherlock:knowledge-session-chat', { sessionId: id })
+    if (view !== 'chat') dispatch('sherlock:knowledge-session-chat', { sessionId: id, preserveTab: preserveTab === true })
     if (shared) {
      void adapter.openBoard(shared.boardId).then(opened => reply(opened === id), () => reply(false))
      return

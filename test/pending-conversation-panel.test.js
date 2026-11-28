@@ -45,11 +45,15 @@ it('preserves native pane behavior, removes eager creation, and keeps compact fi
  select('research');expect(values.at(-1)).toBe(true)
 })
 it('uses the global sidebar store without persisting a fake session, then hands its tabs to the created session',()=>{
- const source=patchPendingConversationPanel(readFileSync('build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js','utf8')),start=source.indexOf('function makePendingPanelState'),end=source.indexOf('\n\t\t//#endregion',start);
+ const source=patchPendingConversationPanel(readFileSync('build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js','utf8')),start=source.indexOf('function seedRightTab'),end=source.indexOf('\n\t\t//#endregion',start);
  const makeDefaultState=(width,panelOpen)=>({width,panelOpen,splits:{id:'main',kind:'leaf',tabs:[{id:'files',type:'editor'}],active:'files'}}),values=new Map(),storage={getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value)};
  const Store=new Function('makeDefaultState','SIDEBAR_PREFS_DEFAULTS','localStorage','loadState','maxCounterId','allLeaves','mapLeaf','let nextIdCounter=0;'+source.slice(start,end)+';return SidebarStore')(makeDefaultState,{},storage,()=>makeDefaultState(340,false),()=>0,allLeaves,mapLeaf),store=new Store(),persist=vi.fn();store.schedulePersist=persist;
  store.reduce(state=>({...state,panelOpen:true,width:400}));expect(store.getSnapshot().sessionId).toBeUndefined();expect(store.getSnapshot().state.splits.tabs[0].type).toBe('sherlock-research-conversation');expect(store.bySession.has(undefined)).toBe(false);expect(persist).not.toHaveBeenCalled();
- store.adoptPending('first');store.setSession('first');expect(store.getSnapshot().state.width).toBe(400);expect(store.getSnapshot().state.panelOpen).toBe(true);expect(persist).toHaveBeenCalledWith('first',expect.any(Object));store.setSession(undefined);expect(store.getSnapshot().state.width).toBe(400);
+ store.reduce(state=>({...state,splits:{...state.splits,active:'files'}}))
+ store.adoptPending('first');store.setSession('first')
+ expect(store.getSnapshot().state.splits.active).toBe('sherlock-research-conversation')
+ expect(store.pendingState.splits.active).toBe('files')
+ expect(store.getSnapshot().state.width).toBe(400);expect(store.getSnapshot().state.panelOpen).toBe(true);expect(persist).toHaveBeenCalledWith('first',expect.any(Object));store.setSession(undefined);expect(store.getSnapshot().state.width).toBe(400);
  const library='sherlock-knowledge-library'
  expect(store.getSnapshot().state.splits.tabs.map(tab=>tab.id)).toEqual(['sherlock-research-conversation',library,'files'])
  expect(store.getSnapshot().state.splits.tabs[1].meta?.sherlockClosable).not.toBe(false)
@@ -72,7 +76,7 @@ it('migrates the old default but preserves explicit close and reopen order when 
   ['manual',make([chat,files,library])]
  ])
  const Store=new Function('makeDefaultState','SIDEBAR_PREFS_DEFAULTS','localStorage','loadState','maxCounterId','allLeaves','mapLeaf',
-  'let nextIdCounter=0;'+extract('function makePendingPanelState','\n\t\t//#endregion')+';return SidebarStore')(
+  'let nextIdCounter=0;'+extract('function seedRightTab','\n\t\t//#endregion')+';return SidebarStore')(
   ()=>make(),{},{getItem:()=>null,setItem:()=>{}},id=>sanitize(stored.get(id)),()=>0,allLeaves,mapLeaf)
  const open=id=>{
   const store=new Store()
@@ -109,12 +113,13 @@ it('projects the file tabs on the app welcome without changing the selected proj
  const project = new Function('props', 'react', 'document', 'subscribePendingPanelSurface', 'allLeaves', 'mapLeaf',
   source.slice(start, end) + '\nreturn visibleTree;')
  const chat = { id: 'sherlock-research-conversation' }
+ const knowledge = { id: 'sherlock-knowledge-library' }
  const files = { id: 'files' }
- const pane = { id: 'pane', tabs: [chat, files], active: chat.id }
+ const pane = { id: 'pane', tabs: [chat, knowledge, files], active: chat.id }
  const openFile = { id: 'other', tabs: [{ id: 'opened-file' }], active: 'opened-file' }
  const splits = { children: [pane, openFile] }
  const render = () => project({ state: { splits }, pendingSession: false }, react, document, () => {}, allLeaves, mapLeaf)
- expect(render().children).toEqual([{ ...pane, tabs: [files], active: files.id }, openFile])
+ expect(render().children).toEqual([{ ...pane, tabs: [knowledge, files], active: knowledge.id }, openFile])
  expect(pane.active).toBe(chat.id)
  document.body.dataset.workspaceWelcomeSession = 'existing-session'
  expect(render()).toBe(splits)
@@ -124,7 +129,7 @@ it('projects the file tabs on the app welcome without changing the selected proj
 
 it('collapses Home and New Chat panes while retaining tabs, widths and other sessions',()=>{
  const source=patchPendingConversationPanel(readFileSync('build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js','utf8'))
- const start=source.indexOf('function makePendingPanelState'),end=source.indexOf('\n\t\t//#endregion',start)
+ const start=source.indexOf('function seedRightTab'),end=source.indexOf('\n\t\t//#endregion',start)
  const makeDefaultState=(width,panelOpen)=>({width,panelOpen,splits:{id:'main',kind:'leaf',tabs:[{id:'files',type:'editor'}],active:'files'}})
  const storage={getItem:()=>null,setItem:()=>{}}
  const Store=new Function('makeDefaultState','SIDEBAR_PREFS_DEFAULTS','localStorage','loadState','maxCounterId','allLeaves','mapLeaf','let nextIdCounter=0;'+source.slice(start,end)+';return SidebarStore')(makeDefaultState,{},storage,()=>makeDefaultState(420,true),()=>0,allLeaves,mapLeaf)
@@ -164,4 +169,36 @@ it('collapses Home and New Chat panes while retaining tabs, widths and other ses
  expect(compact.at(-1)).toBe(false)
  dispose()
  expect(documentHandlers.size+windowHandlers.size).toBe(0)
+})
+
+it('selects the first tab on a fresh session and keeps a subsequent selection when the resident Chat tab is installed again',()=>{
+ const raw=readFileSync('build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js','utf8')
+ const source=patchPendingConversationPanel(raw)
+ const extract=(from,to)=>source.slice(source.indexOf(from),source.indexOf(to,source.indexOf(from)))
+ const leafWithTab=(node,id)=>allLeaves(node).find(leaf=>leaf.tabs.some(tab=>tab.id===id))
+ const insert=(state,tab)=>({...state,splits:mapLeaf(state.splits,'main',leaf=>{
+  leaf.tabs.unshift(tab);leaf.active=tab.id
+ })})
+ const update=(state,id,patch)=>({...state,splits:mapLeaf(state.splits,'main',leaf=>{
+  leaf.tabs=leaf.tabs.map(tab=>tab.id===id?{...tab,...patch}:tab)
+ })})
+ const { seedRightTab, withKnowledgeLibrary, activateTab, applyDedupe } = new Function(
+  'allLeaves','mapLeaf','leafWithTab','openTabInActivePane','patchTab','treeOf',
+  extract('function seedRightTab','var SidebarStore = class')+
+  extract('function activateTab(state, paneId, tabId)','/** Update the display')+
+  extract('function applyDedupe','/** Find which pane')+
+  ';return {seedRightTab,withKnowledgeLibrary,activateTab,applyDedupe};'
+ )(allLeaves,mapLeaf,leafWithTab,insert,update,()=> 'splits')
+ const files={id:'files',type:'editor'}
+ const chat={id:'sherlock-research-conversation',meta:{sherlockPinned:true}}
+ const first=seedRightTab(withKnowledgeLibrary({splits:{id:'main',tabs:[files],active:files.id}}))
+ expect(first.splits.active).toBe('sherlock-knowledge-library')
+ const withChat=applyDedupe(first,chat,{})
+ expect(withChat.splits.active).toBe(chat.id)
+ const selected=activateTab(withChat,'main',files.id)
+ expect(selected.rightTabDefault).toBe(false)
+ expect(applyDedupe(selected,chat,{}).splits.active).toBe(files.id)
+ // A previously saved choice also survives bringing the Chat tab back from a different mode.
+ const restored=applyDedupe({...selected,splits:{...selected.splits,tabs:first.splits.tabs}},chat,{})
+ expect(restored.splits.active).toBe(files.id)
 })

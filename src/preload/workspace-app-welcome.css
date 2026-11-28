@@ -15,6 +15,10 @@
   border-radius: 12px 12px 0 0;
   padding-block: 10px;
 }
+.ew-app-welcome[data-knowledge-drop-over] {
+  outline: 2px solid #298fdf;
+  outline-offset: -2px;
+}
 .ew-app-welcome[data-dark=true] {
   --app-welcome-background: #191919;
   --app-welcome-text: #f3f3f3;

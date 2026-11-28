@@ -5,7 +5,7 @@ import { open, realpath, writeFile, rename, rm } from 'node:fs/promises'
 import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { registerTrustedMainWindowHandler } from '../ipc-trust'
-import { PresentationStore, type Key, type Deck } from './store'
+import { blankDeck, PresentationStore, type Key, type Deck } from './store'
 import { editGuideDocument } from './edit-guide'
 import type { KnowledgeStore } from '../knowledge/store'
 import { renderPresentationArchive } from './archive-renderer'
@@ -106,7 +106,7 @@ export function installPresentation(options: {
       const { key, generation } = scope(
         input.sessionId,
         input.generation,
-        ['save', 'open', 'undo', 'edit-guide'].includes(action)
+        ['create', 'save', 'open', 'undo', 'edit-guide'].includes(action)
       )
       const owner = who(key)
       if (action === 'narrate') {
@@ -171,6 +171,16 @@ export function installPresentation(options: {
           recent: store.recent(key),
           slideId: store.position(key)
         }
+      }
+      if (action === 'create') {
+        const record = store.read(key)
+        if (record.deck) return record
+        const deck = blankDeck()
+        const revision = store.save(key, input.revision, deck, true)
+        const slide = deck.slides[0]
+        if (slide) store.setPosition(key, deck.id, slide.id)
+        retain(key, deck.title)
+        return { revision, deck }
       }
       if (action === 'save') {
         const pending = input.importId ? imports.get(input.importId) : undefined

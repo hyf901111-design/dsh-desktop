@@ -62,7 +62,7 @@ it.each(['board','workbench','note','ppt','report','spreadsheet','presentation-e
  if(kind==='note')expect(f.document.querySelector('[role="menu"]')).toBeNull()
  client.dispose()
 })
-it.each([['board','research'],['workbench','research'],['note','notes'],['spreadsheet','spreadsheet'],['presentation-edit','presentation']] as const)(
+it.each([['board','research'],['workbench','research'],['note','notes']] as const)(
  'creates the %s demo only through the matching welcome page button',async(kind,mode)=>{
   const f=await fixture(),client=await f.client(kind)
   const host=new WorkspaceSurfaceHost(f.document)

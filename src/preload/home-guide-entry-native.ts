@@ -67,7 +67,7 @@ function available(document:Document,target:HTMLElement){
 }
 function matches(document:Document,target:HTMLElement,action:HomeGuideEntryAction,kind:HomeGuideEntryKind){
  if(!available(document,target))return false
- if(action==='workspace-create')return target===homeGuideWelcomeCreate(document,kind)
+ if(action==='workspace-create')return kind!=='spreadsheet'&&kind!=='presentation-edit'&&target===homeGuideWelcomeCreate(document,kind)
  if(kind==='presentation-edit')return action==='new-presentation'&&isSidebarNewPresentationEntry(target)
  if(kind==='spreadsheet')return action==='new-spreadsheet'&&isSidebarNewSpreadsheetEntry(target)
  const mode=homeGuideMode(kind)

@@ -25,7 +25,7 @@ export function reconcileResearchConversation(coordinator) {
   if (!tab) {
     service.openTab({ id: 'sherlock-research-conversation', type: 'sherlock-research-conversation',
       title: coordinator.title, path: 'sherlock://research/conversation', meta }, scope);
-    if (active) service.activateTab?.(active, scope);
+    if (active && snapshot.state?.rightTabDefault !== true) service.activateTab?.(active, scope);
     // Restoring a resident tab must preserve an explicitly collapsed panel.
     if (snapshot.state?.panelOpen === false) service.setPanelState?.({ open: false }, scope);
   } else if (tab.meta?.sherlockPinned !== true || tab.meta?.sherlockClosable !== false) {
@@ -59,6 +59,24 @@ export function patchResearchResidentConversation(source) {
     source=source.replace(publishAnchor,publishAnchor+'\n                '+publishHook+reconcileBinding);
   } else {
     source=source.replace(publishHook+'if(binding?.active)queueMicrotask(()=>reconcileResearchConversation(this));',publishHook+reconcileBinding);
+  }
+  const selectionMarker = '/* sherlock:restore-session-sidebar-selection */';
+  if (!source.includes(selectionMarker)) {
+    const change = (before, after) => {
+      if (source.split(before).length !== 2) throw Error('Sidebar selection anchor missing: '+before);
+      source = source.replace(before, after);
+    };
+    change('leave(sessionId) {', 'leave(sessionId, detached = false) {\n                '+selectionMarker+' if (detached) return;');
+    // Session switches retain the old session's tab and current selection.
+    change('if (sessionChanged && previous.active && previous.sessionId !== void 0) researchSidebar.leave(previous.sessionId);',
+           'if (sessionChanged && previous.active && previous.sessionId !== void 0) researchSidebar.leave(previous.sessionId, true);');
+    change('if (previous.active && previous.sessionId !== void 0) researchSidebar.leave(previous.sessionId);',
+           'if (previous.active && previous.sessionId !== void 0) researchSidebar.leave(previous.sessionId, sessionChanged);');
+    change('researchSidebar.leave(current.sessionId);','researchSidebar.leave(current.sessionId, true);');
+    change('const researchWidth = service.getSnapshot?.().state?.width;',
+           'const sidebarState = service.getSnapshot?.().state;\n                const selectedChat = activeSidebarTabId(sidebarState) === "sherlock-research-conversation";\n                const researchWidth = sidebarState?.width;');
+    change('if (previous?.activeTabId !== null && previous?.activeTabId !== void 0) service.activateTab(previous.activeTabId, scope);',
+           'if (selectedChat && previous?.activeTabId != null) service.activateTab(previous.activeTabId, scope);');
   }
   if (source.includes(marker)) return source;
   const replace = (before, after) => {

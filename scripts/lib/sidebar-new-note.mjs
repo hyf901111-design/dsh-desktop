@@ -121,7 +121,7 @@ export function installSidebarNewNote({sessions,workspaces,chatStore,inputHub,ge
       provisionalId=undefined
       if(view==='research') window.dispatchEvent(new CustomEvent('sherlock:conversation-initial-research',{detail:{sessionId:id,newResearch:true}}))
       // Release the overlay before the selection update reaches its subscribers.
-      document.dispatchEvent(new CustomEvent('sherlock:sidebar-document-will-open',{detail:{view}}))
+      document.dispatchEvent(new CustomEvent('sherlock:sidebar-document-will-open',{detail:{view,sessionId:id}}))
       sessions.open(id)
       return {sessionId:id}
     }finally{

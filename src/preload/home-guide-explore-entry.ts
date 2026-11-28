@@ -37,7 +37,8 @@ export async function playExploreHomeGuideEntry(document:Document,kind:HomeGuide
    const button=homeGuideWelcomeCreate(document,kind)
    return button&&visible(button)?button:undefined
   }
-  if(!create()){
+  const dropFromWelcome=kind==='spreadsheet'||kind==='presentation-edit'
+  if(dropFromWelcome||!create()){
    const sidebar=await wait(()=>unique(document.querySelectorAll<HTMLElement>('[data-dsh-sidebar-root]')))
    const isEntry=mode==='spreadsheet'?isSidebarNewSpreadsheetEntry:mode==='presentation'?isSidebarNewPresentationEntry:
     (target:HTMLElement)=>isSidebarNewSessionEntry(target,mode==='notes'?'new-note':'new-research')
@@ -47,6 +48,12 @@ export async function playExploreHomeGuideEntry(document:Document,kind:HomeGuide
    if(!launcher){
     await openMore()
     launcher=await wait(()=>matching(document.querySelectorAll<HTMLButtonElement>(sidebarMoreItemSelector)))
+   }
+   // Prepare the dedicated demo on the app launcher. Its empty editor is
+   // the welcome scene, so the next action can be the Knowledge Base drag.
+   if(dropFromWelcome){
+    await activate(launcher,kind==='spreadsheet'?'new-spreadsheet':'new-presentation')
+    return
    }
    await click(launcher)
   }

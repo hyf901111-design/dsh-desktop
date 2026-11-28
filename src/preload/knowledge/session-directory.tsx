@@ -74,7 +74,7 @@ export function useKnowledgeSessions(document: Document, enabled: boolean,
   return directories
 }
 
-export function openKnowledgeSession(document: Document, id: string, view: KnowledgeSessionMode | 'chat' | 'presentation', retained: boolean | 'imported' = false): Promise<boolean> {
+export function openKnowledgeSession(document: Document, id: string, view: KnowledgeSessionMode | 'chat' | 'presentation', retained: boolean | 'imported' = false, preserveTab = false): Promise<boolean> {
   const win = document.defaultView!
   return new Promise(resolve => {
     const requestId = crypto.randomUUID()
@@ -90,7 +90,7 @@ export function openKnowledgeSession(document: Document, id: string, view: Knowl
     const timer = win.setTimeout(() => complete(false), 8000)
     document.addEventListener('sherlock:knowledge-source-result', reply)
     if (document.dispatchEvent(new win.CustomEvent('sherlock:knowledge-source-open', {
-      detail: { id, requestId, view, retained }, cancelable: true
+      detail: { id, requestId, view, retained, preserveTab }, cancelable: true
     }))) complete(false)
   })
 }

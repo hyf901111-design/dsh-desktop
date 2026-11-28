@@ -1,7 +1,10 @@
 import {fileEditorMode} from '../../shared/file-editor.mjs'
 import {isKnowledgeDragSource, KNOWLEDGE_FILE_DRAG_TYPE, readKnowledgeDrag, type KnowledgeDragFile} from '../../shared/knowledge-drag'
 
-export function mountSpreadsheetKnowledgeDrop(root: HTMLElement, sessionId: string, open: (file: KnowledgeDragFile) => void) {
+type OfficeMode = 'spreadsheet' | 'presentation'
+
+export function mountOfficeKnowledgeDrop(root: HTMLElement, sessionId: string | undefined, open: (file: KnowledgeDragFile) => void,
+  mode: () => OfficeMode | undefined = () => 'spreadsheet') {
   const doc = root.ownerDocument
   let source: { row: Element; file: KnowledgeDragFile } | undefined
   const end = () => {
@@ -9,16 +12,17 @@ export function mountSpreadsheetKnowledgeDrop(root: HTMLElement, sessionId: stri
     delete root.dataset.knowledgeDropOver
   }
   // Chromium only exposes the payload on dragstart and drop. Keep the row
-  // identity so dragover can accept a workbook without handling other files.
+  // identity so dragover can accept the right type without handling other files.
   const start = (event: DragEvent) => {
     end()
     const row = (event.target as Element | null)?.closest('[draggable=true][data-knowledge-file-id]')
     const file = readKnowledgeDrag(event.dataTransfer)
-    if (row && file && fileEditorMode(file.label) === 'spreadsheet' && isKnowledgeDragSource(row, file, sessionId))
+    const current = mode()
+    if (current && row && file && fileEditorMode(file.label) === current && isKnowledgeDragSource(row, file, sessionId))
       source = { row, file }
   }
   const over = (event: DragEvent) => {
-    if (!source || !event.dataTransfer?.types.includes(KNOWLEDGE_FILE_DRAG_TYPE) ||
+    if (!source || fileEditorMode(source.file.label) !== mode() || !event.dataTransfer?.types.includes(KNOWLEDGE_FILE_DRAG_TYPE) ||
         !isKnowledgeDragSource(source.row, source.file, sessionId)) return
     event.preventDefault()
     event.stopPropagation()
@@ -32,7 +36,7 @@ export function mountSpreadsheetKnowledgeDrop(root: HTMLElement, sessionId: stri
     const drag = source
     end()
     const file = readKnowledgeDrag(event.dataTransfer)
-    if (!drag || !file || file.id !== drag.file.id || file.label !== drag.file.label ||
+    if (!drag || !file || fileEditorMode(file.label) !== mode() || file.id !== drag.file.id || file.label !== drag.file.label ||
         !isKnowledgeDragSource(drag.row, file, sessionId)) return
     event.preventDefault()
     event.stopPropagation()

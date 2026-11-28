@@ -14,9 +14,9 @@ import {CASH_FLOW_GUIDE_ADJUSTMENTS,CASH_FLOW_GUIDE_ANALYSIS,CASH_FLOW_GUIDE_BOO
 import type {HomeGuidePointerAction} from '../home-guide-pointer'
 import { markWorkspaceProjectEdited } from '../workspace-project-lock'
 import { setWorkspaceSidebars, type WorkspaceSidebars } from '../workspace-sidebars'
-import {mountSpreadsheetKnowledgeDrop} from './knowledge-drop'
+import {mountOfficeKnowledgeDrop} from '../knowledge/office-drop'
 import css from './view.css?raw'
-import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots, type WelcomeFile } from '../workspace-welcome'
+import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots, type OfficeWelcomeLaunch } from '../workspace-welcome'
 
 type Recent={id:string;name:string;sheetCount:number}
 type Selection={sheetId:string;range:string}
@@ -111,12 +111,12 @@ class SpreadsheetView{
  private readonly root:HTMLElement
  private readonly doc:Document
  private readonly win:Window
- constructor(private host:HTMLElement,private sessionId:string,private bridge:Bridge,private sharedReadOnly=false,private initialSheet?:OpenSheet){
+ constructor(private host:HTMLElement,private sessionId:string,private bridge:Bridge,private sharedReadOnly=false,private initialSheet?:OpenSheet,private welcomeLaunch?:OfficeWelcomeLaunch){
   this.doc=host.ownerDocument;this.win=this.doc.defaultView!
   this.root=this.doc.createElement('div');this.root.className='ew-sheet';host.append(this.root)
   for(const [key,value] of enterpriseChartColors)this.root.style.setProperty('--sheet-efund-'+key,value)
   this.root.innerHTML='<div class="ew-sheet-chrome"></div><div class="ew-sheet-empty ew-workspace-empty"></div><div class="ew-sheet-grid"></div><div class="ew-sheet-foot"></div><div class="ew-sheet-object-viewport" hidden><div class="ew-sheet-chart-objects"></div><div class="ew-sheet-component-layer"></div></div><div class="ew-sheet-components" id="'+crypto.randomUUID()+'" hidden><div class="ew-sheet-component-tabbar" hidden><div class="ew-sheet-component-tabs" role="tablist" aria-label="侧栏组件"></div>'+button('menu','',{glyph:'more',label:'更多组件页签',value:'component-tabs'})+'</div><div class="ew-sheet-component-panels"></div></div><div class="ew-sheet-component-divider" role="separator" aria-orientation="vertical" aria-label="调整组件边栏宽度" tabindex="0" hidden></div><div class="ew-sheet-menu" hidden></div><div class="ew-sheet-dialog" hidden></div><div class="ew-sheet-chart-preview" hidden></div>'
-  if(!sharedReadOnly)this.releaseKnowledgeDrop=mountSpreadsheetKnowledgeDrop(this.root,sessionId,file=>{
+  if(!sharedReadOnly)this.releaseKnowledgeDrop=mountOfficeKnowledgeDrop(this.root,sessionId,file=>{
    if(!this.ready||this.disposed||!this.host.isConnected||this.host.dataset.eworkSpreadsheetView!==this.sessionId||
       this.doc.body.dataset.eworkSpreadsheetSession!==this.sessionId)return
    if(!this.editable){this.say('当前工作簿为只读。',true);return}
@@ -232,12 +232,6 @@ class SpreadsheetView{
  private nativeCell(){return this.current()?.getRange(this.active)}
  private request(method:string,fields:Record<string,unknown>={}){return this.bridge.request(method,{sessionId:this.sessionId,owner:this.owner,generation:this.generation,...fields})}
  get cashFlowGuideReady(){return this.ready&&!this.disposed&&this.host.isConnected&&this.editable}
- startWelcomeProject(file?: WelcomeFile) {
-  if(!file&&this.record.workbook)return Promise.resolve()
-  const action=file?'import':'create'
-  return this.run(action,file?{file}:{name:this.sessionTitle()},file?'工作簿已导入':'空白工作簿已创建')
-    .catch(error=>{if(!this.disposed)this.say(String(error?.message??error),true)})
- }
  cashFlowGuideDropTarget(){return this.cashFlowGuideReady&&!this.record.workbook?this.root:undefined}
  get cashFlowGuideImported(){return !!this.engine&&this.record.workbook?.id.startsWith(CASH_FLOW_GUIDE_BOOK_PREFIX)===true}
  async applyCashFlowGuide(step:'analysis'|'trend',check:()=>void){
@@ -351,12 +345,23 @@ class SpreadsheetView{
    try{
     const state=await this.request('load')
     if(this.disposed)return
-    this.owner=state.owner;this.generation=state.generation;this.canEdit=state.editable;this.recent=state.recent;this.ready=true
+    this.owner=state.owner;this.generation=state.generation;this.canEdit=state.editable;this.recent=state.recent
+    let record:WorkbookRecord=state.record
+    if(this.welcomeLaunch && this.editable){
+     const file=this.welcomeLaunch.file
+     const revision=record.revision
+     if(file)record='id' in file?await this.request('import-knowledge',{...file,revision}):await this.request('import',{file,revision})
+     else if(!record.workbook)record=await this.request('create',{revision,name:this.sessionTitle()})
+     if(this.disposed)return
+     if(record.revision!==revision)markWorkspaceProjectEdited(this.doc,this.sessionId)
+     this.welcomeLaunch=undefined
+    }
+    this.ready=true
     if(this.host.isConnected&&!this.sharedReadOnly)this.doc.body.dataset.eworkSpreadsheetSession=this.sessionId
     const initial=this.initialSheet
-    const position=initial&&initial.owner===this.owner&&initial.workbookId===state.record.workbook?.id
+    const position=initial&&initial.owner===this.owner&&initial.workbookId===record.workbook?.id
      ? {sheetId:initial.sheetId,range:'A1'} : undefined
-    await this.install(state.record,position)
+    await this.install(record,position)
     return
    }catch(error){
     if(this.disposed)return
@@ -413,7 +418,7 @@ class SpreadsheetView{
    this.empty.innerHTML=!this.ready?
     '<div class="ew-workspace-empty-hero"><p role="status">'+text(this.notice||'正在打开表格…')+'</p>'+(this.error?button('reload','重试'):'')+'</div>':
     workspaceWelcomeDots+'<div class="ew-workspace-empty-hero"><div class="ew-sheet-empty-icon ew-workspace-empty-icon">'+icon('grid',32)+'</div>'+
-    '<h1>把分析，放进表格。</h1><p>从 Excel 继续工作，或让 AI 帮你搭起第一张分析表。</p>'+
+    '<h1>把分析，放进表格。</h1><p>从知识库拖入 Excel 或 CSV，或新建工作簿开始分析。</p>'+
     '<div class="ew-sheet-empty-actions ew-workspace-empty-actions">'+
     button('new','新建空白工作簿',{glyph:'plus',className:'primary',withLabel:true,disabled})+
     button('import','导入 Excel / CSV',{glyph:'upload',className:'outlined',withLabel:true,disabled})+
@@ -2404,7 +2409,7 @@ class SpreadsheetView{
  }
 }
 
-export function mountSpreadsheet(doc:Document,bridge:Bridge){
+export function mountSpreadsheet(doc:Document,bridge:Bridge,takeWelcome?: (id:string)=>OfficeWelcomeLaunch|undefined){
  let view:SpreadsheetView|undefined,anchor:HTMLElement|undefined,sessionId:string|undefined,queued=false,disposed=false
  const openSheets=new Map<string,OpenSheet>()
  mountWorkspaceWelcomeStyles(doc)
@@ -2417,7 +2422,7 @@ export function mountSpreadsheet(doc:Document,bridge:Bridge){
   const openSheet=view?.openSheet
   if(sessionId&&openSheet)openSheets.set(sessionId,openSheet)
   view?.dispose();anchor=next;sessionId=nextSession
-  view=next&&sessionId?new SpreadsheetView(next,sessionId,bridge,false,openSheets.get(sessionId)):undefined
+  view=next&&sessionId?new SpreadsheetView(next,sessionId,bridge,false,openSheets.get(sessionId),takeWelcome?.(sessionId)):undefined
   if(view)doc.body.dataset.eworkSpreadsheetMode='true';else delete doc.body.dataset.eworkSpreadsheetMode
  }
  const schedule=()=>{if(!queued){queued=true;queueMicrotask(scan)}}
@@ -2434,8 +2439,6 @@ export function mountSpreadsheet(doc:Document,bridge:Bridge){
   return view.admit(prompt,references,useWorkbook)
  },
   cashFlowGuideView:(id:string)=>doc.body.dataset.eworkSpreadsheetSession===id&&view?.cashFlowGuideReady?view:undefined,
-  startWelcomeProject:(id:string,file?:WelcomeFile)=>
-    sessionId===id&&view?.cashFlowGuideReady?view.startWelcomeProject(file):undefined,
   flush:(id:string)=>doc.body.dataset.eworkSpreadsheetSession===id&&view?view.flush():Promise.resolve(),
   dispose:()=>{disposed=true;delete doc.body.dataset.eworkSpreadsheetMode;observer.disconnect();off.forEach(fn=>fn());view?.dispose();style.remove()}}
 }

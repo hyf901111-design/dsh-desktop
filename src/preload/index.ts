@@ -30,7 +30,7 @@ import type { FileEditorMode, FileEditorSource } from '../shared/file-editor.mjs
 import { parsePresentationFile } from './presentation/import-file'
 import { mountNotes } from './notes/mount'
 import {createSidebarNewNoteAction} from './sidebar-new-note'
-import { mountWorkspaceAppWelcome, type WelcomeFile, type WorkspaceWelcomeApp } from './workspace-welcome'
+import { mountWorkspaceAppWelcome, type OfficeWelcomeLaunch, type WelcomeFile, type WorkspaceWelcomeApp } from './workspace-welcome'
 import {createNoteHistoryLoader} from './notes/history-loader'
 import {noteUiError} from '../../packages/dsh-research-task-runtime/notes-locale.js'
 import { IntegrationView } from './integrations/view'
@@ -464,12 +464,19 @@ function initializeUi(): void {
     draft: async input => {try{await ipcRenderer.invoke('notes:request', 'draft', { ...input, owner: noteOwners.get(input.sessionId) })}catch(error){if(error instanceof Error){const message=noteUiError(error.message);if(message!==error.message)error.message=message}throw error}}
   }
   notesComponentDataAccess={request:notesBridge.request,owns:(sessionId,owner)=>owner===noteOwners.get(sessionId)}
+  let officeWelcomeLaunch: { app: 'spreadsheet' | 'presentation'; sessionId: string; project: OfficeWelcomeLaunch; expires: number } | undefined
+  const takeOfficeWelcome = (app: 'spreadsheet' | 'presentation', sessionId: string) => {
+    const launch = officeWelcomeLaunch
+    if (launch?.app !== app || launch.sessionId !== sessionId) return
+    officeWelcomeLaunch = undefined
+    if (Date.now() < launch.expires) return launch.project
+  }
   spreadsheetView=mountSpreadsheet(document,{
     request:(method,input)=>ipcRenderer.invoke('spreadsheet:request',method,input),
     flushResult:input=>ipcRenderer.invoke('spreadsheet:flush-result',input),
     saveImage:createResearchCanvasExportBridge((channel,value)=>ipcRenderer.invoke(channel,value)).save,
     subscribe:(name,callback)=>{const channel=name==='identity'?'integrations:identity-changed':'spreadsheet:'+name;const receive=(_event:unknown,value:unknown)=>callback(value);ipcRenderer.on(channel,receive);return()=>ipcRenderer.removeListener(channel,receive)}
-  })
+  }, id => takeOfficeWelcome('spreadsheet', id))
   ipcRenderer.on('spreadsheet:session-saved',(_event,detail)=>document.dispatchEvent(new CustomEvent('sherlock:spreadsheet-saved',{detail})))
   window.addEventListener('unload',()=>spreadsheetView?.dispose(),{once:true})
   const notes = mountNotes(document, notesBridge, workspaceSurfaceHost)
@@ -486,7 +493,7 @@ function initializeUi(): void {
   const sidebarNewPresentation=createSidebarNewNoteAction(document,flushBeforeCreate,'presentation')
   const sidebarNewResearch=createSidebarNewNoteAction(document,flushBeforeCreate,'research')
   const workspaceAppActions = { note: sidebarNewNote, spreadsheet: sidebarNewSpreadsheet, presentation: sidebarNewPresentation, research: sidebarNewResearch }
-  presentationView=mountPresentation(document, ipcRenderer)
+  presentationView=mountPresentation(document, ipcRenderer, id => takeOfficeWelcome('presentation', id))
   mountAccountUi(document, async (action, input) => {
     if (['login', 'register', 'logout', 'password'].includes(action)) {
       await flushBeforeCreate()
@@ -536,6 +543,10 @@ function initializeUi(): void {
     document.dispatchEvent(new CustomEvent('sherlock:workspace-project-chat-handoff', { detail: { sessionId, mode } }))
   const launchWorkspaceProject = async (app: WorkspaceWelcomeApp, signal: AbortSignal, file?: WelcomeFile, sessionId?: string) => {
     signal.throwIfAborted()
+    const stageOfficeProject = (id: string) => {
+      if (app === 'spreadsheet' || app === 'presentation')
+        officeWelcomeLaunch = { app, sessionId: id, project: { file }, expires: Date.now() + 15_000 }
+    }
     let id: string
     if (sessionId) {
       const checkOwner = () => {
@@ -554,21 +565,24 @@ function initializeUi(): void {
         checkOwner()
       }
       handoffWorkspaceChat(id, view)
-      if (!await openKnowledgeSession(document, id, view)) throw Error('无法打开此会话的项目。')
+      stageOfficeProject(id)
+      if (!await openKnowledgeSession(document, id, view, false, true)) {
+        if (officeWelcomeLaunch?.sessionId === id) officeWelcomeLaunch = undefined
+        throw Error('无法打开此会话的项目。')
+      }
       if (app === 'research') ipcRenderer.sendSync('research:canvas-storage:set', 'sherlock.research.session-engaged.v1:' + id, '1')
       if (!signal.aborted && workspaceSurfaceHost.current()?.surface === 'app-welcome') workspaceSurfaceHost.revealConversation()
       else if (workspaceSurfaceHost.current()?.surface === 'notes' && app === 'note') workspaceSurfaceHost.close('app-welcome')
     } else {
-      id = await openSidebarDocument(app)
+      const onOpen = (event: Event) => {
+        const { view, sessionId } = (event as CustomEvent).detail ?? {}
+        if (view === app && typeof sessionId === 'string') stageOfficeProject(sessionId)
+      }
+      document.addEventListener('sherlock:sidebar-document-will-open', onOpen)
+      try { id = await openSidebarDocument(app) }
+      finally { document.removeEventListener('sherlock:sidebar-document-will-open', onOpen) }
     }
-    document.dispatchEvent(new CustomEvent('sherlock:knowledge-session-chat', { detail: { sessionId: id } }))
-    if (app !== 'spreadsheet' && app !== 'presentation') return id
-    for (let attempt = 0; attempt < 120; attempt++) {
-      const start = app === 'spreadsheet' ? spreadsheetView?.startWelcomeProject(id, file) : presentationView?.startWelcomeProject(id, file)
-      if (start) { await start; break }
-      if (workspaceSurfaceHost.current()) break
-      await new Promise(resolve => setTimeout(resolve, 50))
-    }
+    document.dispatchEvent(new CustomEvent('sherlock:knowledge-session-chat', { detail: { sessionId: id, preserveTab: true } }))
     return id
   }
   const appWelcome = mountWorkspaceAppWelcome(document, workspaceSurfaceHost, { create: launchWorkspaceProject, flush: flushBeforeCreate })
@@ -660,7 +674,7 @@ function initializeUi(): void {
           (!sessionId || findWorkspaceSession(document)?.dataset.eworkNotesSession === sessionId)) {
         if (sessionId) handoffWorkspaceChat(sessionId, 'chat')
         appWelcome.open(app, sessionId)
-        if (sessionId) document.dispatchEvent(new CustomEvent('sherlock:knowledge-session-chat', { detail: { sessionId } }))
+        if (sessionId) document.dispatchEvent(new CustomEvent('sherlock:knowledge-session-chat', { detail: { sessionId, preserveTab: true } }))
       }
       return
     }
@@ -721,7 +735,7 @@ function initializeUi(): void {
     document.removeEventListener('sherlock:workspace-app-welcome', openAppWelcomeFromHome)
     window.removeEventListener(imageFactoryOpenEvent, openImageFactory)
   }, { once: true })
-  const resetIntegrationIdentity = () => { document.getElementById('ework-office-access-notice')?.remove(); navigationShortcuts?.reload(); imageFactory.reset(); document.dispatchEvent(new Event('sherlock:knowledge-identity-changed'));window.dispatchEvent(new CustomEvent('sherlock:explore-close',{detail:{restoreFocus:false}}));appWelcome.reset();Object.values(workspaceAppActions).forEach(action=>action.reset());presentationView?.reset();noteIdentityEpoch++; homeGuides.reset(false); noteHistory.reset(); notes.resetIdentity(); noteOwners.clear(); homeActions.reset(); skillCommand.reset(); skillUse.reset(); scheduledView.resetIntegrationIdentity(); integrationView.resetIdentity(); memoryUi.resetIdentity() }
+  const resetIntegrationIdentity = () => { officeWelcomeLaunch = undefined; document.getElementById('ework-office-access-notice')?.remove(); navigationShortcuts?.reload(); imageFactory.reset(); document.dispatchEvent(new Event('sherlock:knowledge-identity-changed'));window.dispatchEvent(new CustomEvent('sherlock:explore-close',{detail:{restoreFocus:false}}));appWelcome.reset();Object.values(workspaceAppActions).forEach(action=>action.reset());presentationView?.reset();noteIdentityEpoch++; homeGuides.reset(false); noteHistory.reset(); notes.resetIdentity(); noteOwners.clear(); homeActions.reset(); skillCommand.reset(); skillUse.reset(); scheduledView.resetIntegrationIdentity(); integrationView.resetIdentity(); memoryUi.resetIdentity() }
   ipcRenderer.on('integrations:identity-changed', resetIntegrationIdentity)
   window.addEventListener('unload', () => ipcRenderer.removeListener('integrations:identity-changed', resetIntegrationIdentity), { once: true })
   window.addEventListener('unload', () => { appWelcome.dispose();Object.values(workspaceAppActions).forEach(action=>action.dispose());presentationView?.dispose();disposeHomeOperations(); homeGuides.dispose(); homeActions.dispose(); noteHistory.reset(); memoryUi.dispose(); memoryListeners.clear(); notes.dispose(); skillCommand.dispose(); skillUse.dispose(); scheduledView.close(); integrationView.dispose(); workspaceSurfaceHost.dispose() }, { once: true })

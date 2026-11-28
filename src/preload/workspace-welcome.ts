@@ -4,6 +4,8 @@ import launchStyles from './workspace-app-welcome.css?raw'
 import { navigationAppIcon } from './home-app-shortcuts'
 import { openKnowledgeSession } from './knowledge/session-directory'
 import { mountProjectDirectoryTopbar } from './project-directory-topbar'
+import { mountOfficeKnowledgeDrop } from './knowledge/office-drop'
+import type { KnowledgeDragFile } from '../shared/knowledge-drag'
 import type { WorkspaceSurfaceHost } from './workspace-surface-host'
 
 export const workspaceWelcomeDots = '<span class="ew-welcome-dots" aria-hidden="true"></span>'
@@ -21,10 +23,10 @@ const appLabels = {
     en: ['Start writing a note', 'Open a blank note to capture your ideas or ask AI to organize them.', 'New note'] },
   research: { mode: 'research', zh: ['开始搭建研究看板', '添加组件搭建看板，或新建看板后描述你的研究任务。', '新建研究看板'],
     en: ['Start building a research board', 'Create a board to add components or describe your research task to AI.', 'New research board'] },
-  spreadsheet: { mode: 'spreadsheet', zh: ['把分析，放进表格。', '从 Excel 继续工作，或让 AI 帮你搭起第一张分析表。', '新建空白工作簿', '导入 Excel / CSV'],
-    en: ['Bring your analysis into a spreadsheet', 'Continue from Excel or ask AI to help build your first analysis sheet.', 'Create blank workbook', 'Import Excel / CSV'] },
-  presentation: { mode: 'presentation', zh: ['开始制作演示文稿', '导入已有 PowerPoint，或新建文稿后在右侧对话里描述你的需求。', '新建空白演示文稿', '导入 PowerPoint'],
-    en: ['Start creating a presentation', 'Import an existing PowerPoint or create a blank presentation and describe what you need in chat.', 'Create blank presentation', 'Import PowerPoint'] }
+  spreadsheet: { mode: 'spreadsheet', zh: ['把分析，放进表格。', '从知识库拖入 Excel 或 CSV，或新建工作簿开始分析。', '新建空白工作簿', '导入 Excel / CSV'],
+    en: ['Bring your analysis into a spreadsheet', 'Drag in an Excel or CSV file from the Knowledge Base, or create a blank workbook.', 'Create blank workbook', 'Import Excel / CSV'] },
+  presentation: { mode: 'presentation', zh: ['开始制作演示文稿', '从知识库拖入 PowerPoint，或新建空白演示文稿。', '新建空白演示文稿', '导入 PowerPoint'],
+    en: ['Start creating a presentation', 'Drag in a PowerPoint file from the Knowledge Base, or create a blank presentation.', 'Create blank presentation', 'Import PowerPoint'] }
 } as const
 const appNames = {
   note: ['笔记', 'Notes'], research: ['研究看板', 'Research board'],
@@ -33,7 +35,8 @@ const appNames = {
 const createIcon = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>'
 
 export type WorkspaceWelcomeApp = keyof typeof appLabels
-export type WelcomeFile = { bytes: ArrayBuffer; name: string }
+export type WelcomeFile = { bytes: ArrayBuffer; name: string } | KnowledgeDragFile
+export type OfficeWelcomeLaunch = { file?: WelcomeFile }
 type Project = { id: string; title?: string; workspace?: string; updatedAt: number }
 type ProjectReply = { projects: Project[]; loading: boolean }
 
@@ -275,6 +278,12 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
       await actions.create(mode, signal, {bytes, name: file.name}, sessionId)
     })
   }
+  const releaseDrop = mountOfficeKnowledgeDrop(root, undefined, file => {
+    void run((app, signal) => actions.create(app, signal, file, doc.body.dataset.workspaceWelcomeSession))
+  }, () => {
+    if ((app === 'spreadsheet' || app === 'presentation') &&
+        host.current()?.surface === 'app-welcome' && projects.hidden && !pending) return app
+  })
   recent.onclick = () => {
     recent.setAttribute('aria-expanded', 'true')
     root.dataset.projectList = ''
@@ -314,6 +323,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
     dispose() {
       reset()
       observer.disconnect()
+      releaseDrop()
       doc.removeEventListener('sherlock:workspace-surface-change', surfaceChanged)
       delete doc.body.dataset.workspaceWelcomeApp
       delete doc.body.dataset.workspaceWelcomeSession

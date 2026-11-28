@@ -6,7 +6,14 @@ export function patchPendingConversationPanel(input){
  let source=stripPendingConversationPanel(input);const pairs=[],replace=(a,b)=>{source=exact(source,a,b);pairs.push([a,b])}
  const storeStart=source.indexOf('var SidebarStore = class {'),storeEnd=source.indexOf('\n\t\t//#endregion',storeStart);
  let store=source.slice(storeStart,storeEnd),original=store;
- store=exact(store,'var SidebarStore = class {',`function makePendingPanelState(){
+ store=exact(store,'var SidebarStore = class {',`function seedRightTab(state){
+ const pane=allLeaves(state.splits)[0];
+ return {...state,rightTabDefault:true,activePane:pane.id,splits:mapLeaf(state.splits,pane.id,leaf=>{
+  const chat=leaf.tabs.find(tab=>tab.id==='sherlock-research-conversation');
+  leaf.active=chat?.id??leaf.tabs[0]?.id??null;
+ })};
+}
+function makePendingPanelState(){
  const state=withKnowledgeLibrary(makeDefaultState(340,false,'editor-home'));
  try{state.width=Number(localStorage.getItem('odyssey-global-panel-width'))||340;state.panelOpen=localStorage.getItem('odyssey-pending-chat-open')==='true'}catch{}
  const chat={id:'sherlock-research-conversation',type:'sherlock-research-conversation',title:'对话',meta:{sherlockPinned:true,sherlockClosable:false}};
@@ -43,7 +50,7 @@ function withKnowledgeLibrary(state){
 var SidebarStore = class {
  pendingState = makePendingPanelState();
  savePending(state){this.pendingState=state;try{localStorage.setItem('odyssey-pending-chat-open',String(state.panelOpen));localStorage.setItem('odyssey-global-panel-width',String(state.width))}catch{}}
- adoptPending(sessionId){if(typeof sessionId!=='string'||!sessionId||this.snapshot.sessionId!==undefined)return;const state={...this.pendingState};this.bySession.set(sessionId,state);this.schedulePersist(sessionId,state)}
+ adoptPending(sessionId){if(typeof sessionId!=='string'||!sessionId||this.snapshot.sessionId!==undefined)return;const state=seedRightTab(this.pendingState);this.bySession.set(sessionId,state);this.schedulePersist(sessionId,state)}
 `);
  store=store.replaceAll('state = loadState(sessionId, this.prefs);','state = withKnowledgeLibrary(loadState(sessionId, this.prefs));');
  if(store.split('state: void 0,').length!==3)throw Error('Pending store empty state drift');store=store.replaceAll('state: void 0,','state: this.pendingState,');
@@ -53,7 +60,31 @@ var SidebarStore = class {
  store=store.replace('this.bySession.set(sessionId, next);','if(sessionId===undefined)this.savePending(next);else this.bySession.set(sessionId, next);');
  store=store.replace('this.schedulePersist(sessionId, next);','if(sessionId!==undefined)this.schedulePersist(sessionId, next);');
  replace(original,store);
- replace('panelOpen: record.panelOpen,','panelOpen: record.panelOpen,\n                knowledgeLibrarySeeded: record.knowledgeLibrarySeeded === true,');
+ const fresh = 'makeDefaultState(viewport === void 0 ? 400 : defaultWidthFor(viewport, prefs.defaultWidthPercent), prefs.openByDefault && (viewport === void 0 || !isNarrowWidth(viewport)), prefs.tabsEnabled["editor"] === false ? "none" : "editor-home")';
+ replace('return '+fresh+';', 'return seedRightTab(withKnowledgeLibrary('+fresh+'));');
+ replace('panelOpen: record.panelOpen,','panelOpen: record.panelOpen,\n                knowledgeLibrarySeeded: record.knowledgeLibrarySeeded === true,\n                rightTabDefault: record.rightTabDefault === true,');
+ const activation = '...state,\n\t\t\t\tactivePane: paneId,\n\t\t\t\t[key]: mapLeaf';
+ if(source.split(activation).length<2)throw Error('Right tab activation anchor missing');
+ const startActivation=source.indexOf('function activateTab(state, paneId, tabId)');
+ const endActivation=source.indexOf('function patchTab(',startActivation);
+ const activate=source.slice(startActivation,endActivation);
+ replace(activate,exact(activate,activation,'...state,\n                rightTabDefault: false,\n\t\t\t\tactivePane: paneId,\n\t\t\t\t[key]: mapLeaf'));
+ const apply=source.indexOf('function applyDedupe(state, tab, descriptor)');
+ const endApply=source.indexOf('function findPaneIdOf',apply);
+ const dedupe=source.slice(apply,endApply);
+ let resident=exact(dedupe,'const dedupeKey = descriptor.dedupeKey',`if(tab.id==='sherlock-research-conversation'&&tab.meta?.sherlockPinned===true){
+  // Installing or refreshing the resident tab is not a user selection.
+  if(leafWithTab(state.splits,tab.id))
+   return patchTab(state,tab.id,{title:tab.title,path:tab.path,meta:tab.meta});
+  const landed=openTabInActivePane(state,tab);
+  const pane=allLeaves(state.splits)[0];
+  if(state.rightTabDefault===true||!pane.active)return landed;
+  return {...landed,activePane:state.activePane??landed.activePane,splits:mapLeaf(landed.splits,pane.id,leaf=>{
+   leaf.active=pane.active;
+  })};
+ }
+ const dedupeKey = descriptor.dedupeKey`);
+ replace(dedupe,exact(resident,'return openTabInActivePane(state, tab);','return {...openTabInActivePane(state, tab),rightTabDefault:false};'));
  replace('if (targetSessionId === void 0) return;','if (targetSessionId === void 0 && store.getSnapshot().state === void 0) return;');
  const workbenchStart=source.indexOf('function Workbench(props) {'),workbenchEnd=source.indexOf('\n\t\t//#endregion',workbenchStart);
  const workbench=source.slice(workbenchStart,workbenchEnd);
@@ -72,7 +103,7 @@ function Workbench(props) {`);
   const panes=allLeaves(visibleTree).filter(leaf=>leaf.tabs.some(tab=>tab.id===chatId));
   for(const pane of panes)visibleTree=mapLeaf(visibleTree,pane.id,leaf=>{
    leaf.tabs=leaf.tabs.filter(tab=>tab.id!==chatId);
-   if(leaf.active===chatId)leaf.active=leaf.tabs.at(-1)?.id ?? null;
+   if(leaf.active===chatId)leaf.active=leaf.tabs[0]?.id ?? null;
   });
  }`);
  replace(workbench,exact(rendered,'node: tree ?? state.splits,','node: visibleTree,'));

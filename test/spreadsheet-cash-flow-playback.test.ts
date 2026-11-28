@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import {expect,it,vi} from 'vitest'
 import {mountCashFlowGuide} from '../src/preload/spreadsheet/cash-flow-guide'
-import {mountSpreadsheetKnowledgeDrop} from '../src/preload/spreadsheet/knowledge-drop'
+import {mountOfficeKnowledgeDrop} from '../src/preload/knowledge/office-drop'
 import {KNOWLEDGE_FILE_DRAG_TYPE} from '../src/shared/knowledge-drag'
 import type {HomeGuidePointerAction} from '../src/preload/home-guide-pointer'
 
@@ -62,7 +62,7 @@ it.each([true,false])('maintains the right chat and can import with the knowledg
  window.DragEvent=TestDragEvent as typeof DragEvent
  file.addEventListener('dragstart',event=>event.dataTransfer?.setData(KNOWLEDGE_FILE_DRAG_TYPE,JSON.stringify({id:fileId,label:file.textContent})))
  const importWorkbook=vi.fn(()=>{imported=true})
- const release=mountSpreadsheetKnowledgeDrop(dropTarget,'test-session',importWorkbook)
+ const release=mountOfficeKnowledgeDrop(dropTarget,'test-session',importWorkbook)
  const insert=control('插入',()=>{menu=true})
  const smart=control('智能组件',()=>{if(menu)shown=true})
  const input=document.createElement('textarea')

@@ -51,8 +51,8 @@ beforeAll(async()=>{
    welcome.querySelector('button').onclick=()=>{actions.push('create:'+mode);welcome.remove();delete document.body.dataset.workspaceSurface};
    document.body.append(welcome);
   };
-  for(const node of sidebar.querySelectorAll('button'))node.addEventListener('click',()=>{
-   const label=node.getAttribute('aria-label');nativeClicks.push(label);openWelcome(label);
+  for(const node of sidebar.querySelectorAll('button'))node.addEventListener('click',event=>{
+   const label=node.getAttribute('aria-label');nativeClicks.push(label);if(!event.defaultPrevented)openWelcome(label);
   });
   const more=sidebar.querySelector('.st-more');if(more)more.onclick=()=>{
    actions.push('more');const menu=document.createElement('div');menu.className='st-menu';menu.dataset.sidebarMore='true';
@@ -60,13 +60,13 @@ beforeAll(async()=>{
    const collapsed=sidebar.querySelector('[data-sidebar-home]');
    menu.innerHTML=(collapsed?'<button role="menuitem">新建对话</button><button role="menuitem">新建研究</button>':'')+'<button role="menuitem">新笔记</button><button role="menuitem">新建表格</button><button role="menuitem">演示</button>';
    document.body.append(menu);menu.showPopover();more.setAttribute('aria-expanded','true');
-   for(const button of menu.querySelectorAll('button'))button.onclick=()=>{nativeClicks.push(button.textContent);menu.remove();more.setAttribute('aria-expanded','false');openWelcome(button.textContent)};
+   for(const button of menu.querySelectorAll('button'))button.onclick=event=>{nativeClicks.push(button.textContent);menu.remove();more.setAttribute('aria-expanded','false');if(!event.defaultPrevented)openWelcome(button.textContent)};
   };
   close.onclick=()=>{actions.push('close');dialog.close()};document.querySelector('#other-session').onclick=()=>owner='foreign';dialog.showModal();
   const pointer=createHomeGuidePointer(document,{runId:'entry-'+kind,signal:controller.signal,initialPosition:{x:430,y:260},wait:ms=>new Promise(resolve=>setTimeout(resolve,ms)),waitUntilPlaying:()=>Promise.resolve()});
   const frames=[];const drawn={perform:action=>pointer.perform({...action,onFrame:frame=>frames.push({target:action.target.dataset.conversationViewId||action.target.getAttribute('aria-label')||action.target.tagName,phase:frame.phase})})};
   const context={signal:controller.signal,revealComposer:async()=>{throw Error('programmatic reveal forbidden')},demoEntry:{closeTarget:close,closeOwned:async()=>close.click()}};
-  window.entryProbe={controller,actions,nativeClicks,pointer,frames,preparing:false,snapshot:()=>({owner,draft:input.value,body:root.querySelector('article').textContent,activated}),start:()=>playExploreHomeGuideEntry(document,kind,{homeEmpty:window.entryHomeEmpty,context,signal:controller.signal,pointer:drawn,assert:()=>{if(owner!=='source')throw new DOMException('owner changed','AbortError')},nativeClick:node=>node.click(),activate:async(node,action,beforeCommit)=>{window.entryProbe.preparing=true;await window.entryPrepareGate;await beforeCommit();actions.push('activate:'+action);node.click();if(node===input)node.focus();activated=true}}).finally(()=>pointer.dispose())};
+  window.entryProbe={controller,actions,nativeClicks,pointer,frames,preparing:false,snapshot:()=>({owner,draft:input.value,body:root.querySelector('article').textContent,activated}),start:()=>playExploreHomeGuideEntry(document,kind,{homeEmpty:window.entryHomeEmpty,context,signal:controller.signal,pointer:drawn,assert:()=>{if(owner!=='source')throw new DOMException('owner changed','AbortError')},nativeClick:node=>node.click(),activate:async(node,action,beforeCommit)=>{window.entryProbe.preparing=true;await window.entryPrepareGate;await beforeCommit();actions.push('activate:'+action);if(action==='new-spreadsheet'||action==='new-presentation'){const event=new MouseEvent('click',{bubbles:true,cancelable:true});event.preventDefault();node.dispatchEvent(event);delete document.body.dataset.workspaceSurface}else node.click();if(node===input)node.focus();activated=true}}).finally(()=>pointer.dispose())};
   if(page==='surface'||page.startsWith('knowledge-')){document.body.dataset.workspaceSurface=page==='surface'?'plugin':'knowledge';root.style.display='none';const back=document.createElement('button');const label=page==='surface'?'返回应用':'返回工作区';back.className='workspace-back-button';back.setAttribute('aria-label',label);back.textContent=label;back.onclick=()=>{actions.push('back');delete document.body.dataset.workspaceSurface;root.style.display=''};document.body.append(back)}
   if(page.endsWith('browser-over-image')||page==='settings-over-browser'){
    const host=new WorkspaceSurfaceHost(document)
@@ -142,7 +142,7 @@ it.each(['home','chat','knowledge-collapsed'])('opens the presentation editor fr
   const before=await page.evaluate(()=>window.entryProbe.snapshot())
   await page.evaluate(()=>window.entryProbe.start())
   expect(await page.evaluate(()=>({actions:window.entryProbe.actions,clicks:window.entryProbe.nativeClicks,state:window.entryProbe.snapshot()})))
-   .toEqual({actions:['close','more','welcome:presentation','activate:workspace-create','create:presentation'],clicks:['更多','演示'],state:{...before,activated:true}})
+   .toEqual({actions:['close','more','activate:new-presentation'],clicks:['更多','演示'],state:{...before,activated:true}})
  }finally{await context.close()}
 })
 it.each(['knowledge-collapsed','knowledge-surface','home','chat'])('uses sidebar More to create the spreadsheet demo from %s',async start=>{
@@ -151,7 +151,7 @@ it.each(['knowledge-collapsed','knowledge-surface','home','chat'])('uses sidebar
   const before=await page.evaluate(()=>window.entryProbe.snapshot())
   await page.evaluate(()=>window.entryProbe.start())
   const result=await page.evaluate(()=>({actions:window.entryProbe.actions,clicks:window.entryProbe.nativeClicks,state:window.entryProbe.snapshot()}))
-  expect(result.actions).toEqual(['close','more','welcome:spreadsheet','activate:workspace-create','create:spreadsheet'])
+  expect(result.actions).toEqual(['close','more','activate:new-spreadsheet'])
   expect(result.clicks).toEqual(['更多','新建表格'])
   expect(result.state).toMatchObject({...before,activated:true})
   expect(await page.locator('[data-sidebar-more]').count()).toBe(0)
@@ -163,7 +163,7 @@ it.each(['browser-over-image','settings-over-browser'])('uses More and New Sprea
   const before=await page.evaluate(()=>window.entryProbe.snapshot())
   await page.evaluate(()=>window.entryProbe.start())
   const result=await page.evaluate(()=>({actions:window.entryProbe.actions,clicks:window.entryProbe.nativeClicks,state:window.entryProbe.snapshot(),surface:document.body.dataset.workspaceSurface}))
-  expect(result.actions).toEqual(['close',...start==='settings-over-browser'?['close-settings']:[],'more','welcome:spreadsheet','activate:workspace-create','create:spreadsheet'])
+  expect(result.actions).toEqual(['close',...start==='settings-over-browser'?['close-settings']:[],'more','activate:new-spreadsheet'])
   expect(result.clicks).toEqual(['更多','新建表格'])
   expect(result.state).toMatchObject({...before,activated:true})
   expect(result.surface).toBeUndefined()
