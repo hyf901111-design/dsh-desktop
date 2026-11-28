@@ -1,14 +1,15 @@
-/* Keep the effect inside the active pane, including apps mounted through body portals. */
-body:not([data-workspace-surface]) .pI_x6G_centerCol > .wSkVaW_root:is(
+/* The session provider can wrap the conversation root in a display:contents
+   element. Scope the effect to the center pane across that wrapper. */
+body:not([data-workspace-surface]) .pI_x6G_centerCol .wSkVaW_root:is(
   [data-ework-workspace-agent],
   [data-ework-turn-view=notes]:has([data-ework-note-agent]:not([hidden] *, [data-note-editor-active=false] *))
 )::after,
 body[data-workspace-surface=notes] > [data-workspace-surface=notes]:not([hidden]):has([data-ework-note-agent]:not([hidden] *, [data-note-editor-active=false] *))::after,
-body[data-workspace-surface=notes]:has(.pI_x6G_centerCol > .wSkVaW_root[data-ework-workspace-agent=notes]) > [data-workspace-surface=notes]:not([hidden])::after,
-body[data-workspace-surface=browser]:has(.pI_x6G_centerCol > .wSkVaW_root[data-ework-workspace-agent=browser]) > [data-workspace-surface=browser]:not([hidden])::after,
-body[data-workspace-surface=knowledge]:has(.pI_x6G_centerCol > .wSkVaW_root[data-ework-workspace-agent=knowledge]) > [data-workspace-surface=knowledge]:not([hidden])::after,
-body[data-workspace-surface=image-factory]:has(.pI_x6G_centerCol > .wSkVaW_root[data-ework-workspace-agent=image-factory]) > [data-workspace-surface=image-factory]:not([hidden])::after,
-body[data-workspace-surface=app-factory]:has(.pI_x6G_centerCol > .wSkVaW_root[data-ework-workspace-agent=app-factory]) > [data-workspace-surface=app-factory]:not([hidden])::after {
+body[data-workspace-surface=notes]:has(.pI_x6G_centerCol .wSkVaW_root[data-ework-workspace-agent=notes]) > [data-workspace-surface=notes]:not([hidden])::after,
+body[data-workspace-surface=browser]:has(.pI_x6G_centerCol .wSkVaW_root[data-ework-workspace-agent=browser]) > [data-workspace-surface=browser]:not([hidden])::after,
+body[data-workspace-surface=knowledge]:has(.pI_x6G_centerCol .wSkVaW_root[data-ework-workspace-agent=knowledge]) > [data-workspace-surface=knowledge]:not([hidden])::after,
+body[data-workspace-surface=image-factory]:has(.pI_x6G_centerCol .wSkVaW_root[data-ework-workspace-agent=image-factory]) > [data-workspace-surface=image-factory]:not([hidden])::after,
+body[data-workspace-surface=app-factory]:has(.pI_x6G_centerCol .wSkVaW_root[data-ework-workspace-agent=app-factory]) > [data-workspace-surface=app-factory]:not([hidden])::after {
   content: '';
   position: absolute;
   inset: 0;

@@ -22,7 +22,10 @@ it('paints the agent glow inside the visible workspace and leaves browser bounds
  try {
   const applyMode=(mode, surface)=>page.evaluate(([mode,surface])=>{
    const center=document.querySelector('.pI_x6G_centerCol')
-   const workspace=center.querySelector('.wSkVaW_root')??center.appendChild(document.createElement('div'))
+   const wrapper=center.querySelector('[data-session-provider]')??center.appendChild(document.createElement('div'))
+   wrapper.setAttribute('data-session-provider','')
+   wrapper.style.display='contents'
+   const workspace=wrapper.querySelector('.wSkVaW_root')??wrapper.appendChild(document.createElement('div'))
    workspace.className='wSkVaW_root'
    if(mode)workspace.dataset.eworkWorkspaceAgent=mode
    else delete workspace.dataset.eworkWorkspaceAgent
