@@ -40,19 +40,23 @@ const columns = computed(() => {
   }
   return cols
 })
-function reveal(item, level, button) {
+async function reveal(item, level, button) {
   path.value = path.value.slice(0, level)
   if (!item.children?.length) return
   const box = button.getBoundingClientRect(),
     parent = button.parentElement.getBoundingClientRect()
-  const width = Math.min(210, innerWidth - 16),
-    height = item.children.length * 32 + 12
+  const width = Math.min(210, innerWidth - 16)
   const left = parent.right + width <= innerWidth - 4 ? parent.right - 1 : Math.max(4, parent.left - width + 1)
   childrenPos.value = [
     ...childrenPos.value.slice(0, level),
-    { left: left + 'px', top: Math.max(4, Math.min(box.top - 6, innerHeight - height - 4)) + 'px' }
+    { left: left + 'px', top: Math.max(4, box.top - 6) + 'px' }
   ]
   path.value.push(item.id)
+  await nextTick()
+  if (path.value[level] !== item.id || !button.isConnected) return
+  const child = button.parentElement.parentElement.querySelector('[data-command-level="' + (level + 1) + '"]')
+  const height = child?.getBoundingClientRect().height ?? 0
+  childrenPos.value[level].top = Math.max(4, Math.min(box.top - 6, innerHeight - height - 4)) + 'px'
 }
 function activate(item, level, button) {
   if (!item.children) {
@@ -97,11 +101,15 @@ async function keys(e, level) {
 }
 .command-column button {
   flex: none;
+  align-items: center;
+}
+.command-column .glyph {
+  flex: none;
 }
 .command-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .command-column button[aria-expanded='true'] {
   background: var(--hover, #80808022);

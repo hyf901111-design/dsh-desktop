@@ -240,6 +240,11 @@ it('keeps toolbar pickers in the iframe and applies pointer and keyboard selecti
     const menuitem = (name: string) => frame.getByRole('menuitem', { name, exact: true })
     await menuitem('Presentation').click()
     await menuitem('Import PowerPoint…').waitFor()
+    for (const label of ['Save to Knowledge Base…', 'New from E Fund V6 template']) {
+      const fits = await menuitem(label).locator('.command-label').evaluate((el: HTMLElement) =>
+        el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)
+      expect(fits).toBe(true)
+    }
     await menuitem('Export presentation').click()
     await menuitem('PowerPoint presentation (.pptx)').waitFor()
     await page.keyboard.press('Escape')
