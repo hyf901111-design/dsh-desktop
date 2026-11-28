@@ -305,8 +305,13 @@ describe('normal new Note workspace flow',()=>{
    expect(doc.querySelectorAll('[data-workspace-app-project]')).toHaveLength(0)
    search.value = ''
    search.dispatchEvent(new f.w.Event('input') as unknown as Event)
+   const projectChat = vi.fn()
+   doc.addEventListener('sherlock:knowledge-session-chat', projectChat, { once: true })
    click('[data-workspace-app-project=old]')
    await vi.waitFor(() => expect(host.current()).toBeUndefined())
+   expect(projectChat).toHaveBeenCalledWith(expect.objectContaining({
+    detail: { sessionId: 'old', preserveTab: true }
+   }))
    expect(f.sessions.list.getSnapshot().current).toBe('old')
    expect(f.api.sessions.create).toHaveBeenCalledTimes(createBefore)
    welcome.open(app)

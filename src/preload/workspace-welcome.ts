@@ -210,7 +210,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
       button.onclick = () => void run(async (active, signal) => {
         await actions.flush()
         if (signal.aborted) return
-        if (!await openKnowledgeSession(doc, row.id, appLabels[active].mode)) throw Error('Project unavailable')
+        if (!await openKnowledgeSession(doc, row.id, appLabels[active].mode, false, true)) throw Error('Project unavailable')
         if (!signal.aborted && host.current()?.surface === 'app-welcome') host.revealConversation()
       })
       item.append(button)
