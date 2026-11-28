@@ -62,7 +62,7 @@ it.each([true,false])('maintains the right chat and can import with the knowledg
  window.DragEvent=TestDragEvent as typeof DragEvent
  file.addEventListener('dragstart',event=>event.dataTransfer?.setData(KNOWLEDGE_FILE_DRAG_TYPE,JSON.stringify({id:fileId,label:file.textContent})))
  const importWorkbook=vi.fn(()=>{imported=true})
- const release=mountOfficeKnowledgeDrop(dropTarget,'test-session',importWorkbook)
+ const release=mountOfficeKnowledgeDrop(dropTarget,'test-session',importWorkbook,()=>!imported)
  const insert=control('插入',()=>{menu=true})
  const smart=control('智能组件',()=>{if(menu)shown=true})
  const input=document.createElement('textarea')
@@ -87,6 +87,7 @@ it.each([true,false])('maintains the right chat and can import with the knowledg
  }
  const point=vi.fn(async(action:HomeGuidePointerAction)=>{
   if(action.action==='drag'){
+   expect(dropTarget.querySelector('[data-knowledge-drop-mask]:not([hidden])')?.textContent).toBe('松开以导入工作簿')
    expect(action.canvasPoints?.from()).toEqual({x:242.5,y:112.5})
    expect(action.canvasPoints?.to()).toEqual({x:282.5,y:112.5})
   }
@@ -102,6 +103,7 @@ it.each([true,false])('maintains the right chat and can import with the knowledg
   expect(imported).toBe(false)
   await adapter.runStep('import-file')
   expect(imported).toBe(true)
+  expect(dropTarget.querySelector('[data-knowledge-drop-mask][hidden]')).toBeTruthy()
   expect(importWorkbook).toHaveBeenCalledExactlyOnceWith({id:fileId,label:'三家公司季度财报.xlsx'})
   expect(chatTab!.getAttribute('aria-selected')).toBe('true')
   expect(openLibrary).toHaveBeenCalledTimes(hasLibrary?0:1)

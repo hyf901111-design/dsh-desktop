@@ -13,7 +13,7 @@ function destination(doc: Document) {
   if (floating) {
     if (!['image-factory', 'browser'].includes(floating)) return
     const host = doc.querySelector<HTMLElement>(`body > [data-workspace-surface="${floating}"]:not([hidden])`)
-    if (host) return { host, mode: floating }
+    if (host && !(floating === 'image-factory' && host.querySelector('.if-gallery') && !host.querySelector('.if-raster-artwork'))) return { host, mode: floating }
   } else {
     const host = doc.querySelector<HTMLElement>('.pI_x6G_centerCol [data-odyssey-page]:not([data-odyssey-subagent-panel] *)')
     if (!host) return
@@ -46,8 +46,8 @@ export function mountKnowledgeAppDrop(doc: Document, actions: DropActions) {
     }
     const editor = fileEditorMode(file.label)
     // These two native editors own their in-place import and read-only checks.
-    if (target.mode === 'spreadsheet' && editor === 'spreadsheet' ||
-        target.mode === 'presentation' && editor === 'presentation' && target.host.querySelector('[data-presentation-empty-ready=true]')) return
+    if (target.mode === 'spreadsheet' && (editor === 'spreadsheet' || target.host.querySelector('.ew-sheet-empty:not([hidden])')) ||
+        target.mode === 'presentation' && target.host.querySelector('[data-presentation-empty-ready=true]')) return
     const copyDeck = target.mode === 'presentation' && editor === 'presentation'
     const copyImage = target.mode === 'image-factory' && canOpenKnowledgeImage(file.label)
     const area = target.host.getBoundingClientRect()

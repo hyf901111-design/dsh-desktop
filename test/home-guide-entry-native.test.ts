@@ -314,3 +314,22 @@ it('keeps a real preparation error distinct from source cancellation without exp
  const f=await fixture({reserveFailure:true}),client=await f.client('board');let failure:any;try{await client.prepare(f.target('board'),'new-research')}catch(error){failure=error}
  expect(failure).toBeInstanceOf(Error);expect(failure.name).not.toBe('AbortError');expect(failure.message).toBe('演示准备未完成，请重新打开探索后重试。');expect(failure.message).not.toMatch(/private|credential/);expect(f.opened).toEqual([]);expect(f.requests.filter(row=>row[0]==='create')).toHaveLength(0);expect(f.ordinary.snapshot.draft).toBe('用户未发送的文字');client.dispose()
 })
+
+it('opens a dedicated poster session through the Images launcher without using its regular blank route', async () => {
+ const f=await fixture()
+ const rail=f.document.querySelector('[data-navigation-rail]')!
+ const images=f.document.createElement('button')
+ images.dataset.navigationApp='image-factory'
+ images.getBoundingClientRect=f.target('spreadsheet').getBoundingClientRect
+ images.textContent='图像'
+ rail.append(images)
+ const ordinary=vi.fn()
+ images.onclick=ordinary
+ const client=await f.client('image-poster')
+ const guide=await client.prepare(images,'open-images')
+ expect(f.opened).toEqual([])
+ await client.commit(images)
+ expect(f.opened).toEqual([guide.sessionId])
+ expect(ordinary).not.toHaveBeenCalled()
+ client.dispose()
+})

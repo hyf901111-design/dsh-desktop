@@ -122,7 +122,7 @@ class SpreadsheetView{
    if(!this.editable){this.say('当前工作簿为只读。',true);return}
    if(this.busy||this.switchingMode){this.say('正在处理…');return}
    void this.run('import-knowledge',file,'工作簿已导入').catch(error=>this.say(errorMessage(error),true))
-  })
+  },()=>!this.record.workbook)
   this.componentDivider.setAttribute('aria-controls',this.components.id)
   this.modal.id=crypto.randomUUID()
   try{

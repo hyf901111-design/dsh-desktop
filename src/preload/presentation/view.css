@@ -122,6 +122,13 @@ body[data-ds-dark-theme] .presentation-header-menu{background:#252525;color:#eee
 .presentation-knowledge-drop[data-over] {
   border-color: var(--dsw-alias-interactive-primary, #3279c7);
 }
+.presentation-knowledge-drop[data-unsupported] {border-color:var(--text-warning,#ad6c25)}
+.presentation-drop-toast:not([hidden]) {
+  position:absolute;z-index:3;bottom:16px;left:50%;transform:translateX(-50%);
+  max-width:calc(100% - 32px);padding:8px 14px;border-radius:9px;
+  background:var(--dsw-alias-layer-menu,#fff);color:var(--dsw-alias-label-primary,#222);
+  font-size:13px;text-align:center;pointer-events:none;box-shadow:0 4px 20px #0003;
+}
 .knowledge-panel-row[data-presentation-dragging] {
   background: var(--dsw-alias-interactive-secondary, #5784ae20);
 }

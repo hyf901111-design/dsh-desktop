@@ -19,6 +19,7 @@ type Adapters = {
  revealConversation?():void
  mountNotes(document: Document, host: HTMLElement, options: HomeGuideMountOptions): Promise<HomeGuideAdapter>
  mountPresentationEdit?(document: Document, host: HTMLElement, options: HomeGuideMountOptions): Promise<HomeGuideAdapter>
+ mountImagePoster?(document: Document, host: HTMLElement, options: HomeGuideMountOptions): Promise<HomeGuideAdapter>
  mountSpreadsheet?(document: Document, host: HTMLElement, options: HomeGuideMountOptions): Promise<HomeGuideAdapter>
  mountWorkbench?(document: Document, host: HTMLElement, options: HomeGuideMountOptions): Promise<HomeGuideAdapter>
  mountPresentation(document: Document, host: HTMLElement, options: HomeGuideMountOptions): Promise<HomeGuideAdapter>
@@ -26,6 +27,11 @@ type Adapters = {
 type Session = {sessionId: string; cwd: string; title: string; fresh?: boolean}
 type Scene = readonly [id: string, title: string, result: string, hold: number]
 const EXAMPLES: Record<HomeGuideKind,{title:string;view:string;intro:string;steps:readonly Scene[]}> = {
+ 'image-poster':{title:'把模板改成基金产品海报',view:'图像',intro:'选择海报模板，通过右侧对话同时替换文案和主图。',steps:[
+  ['poster-template','从灵感画廊选择模板','打开「山海长跑」海报，保留它的竖版布局。',1450],
+  ['poster-ask','在右侧对话提交修改要求','将现有海报改为易方达沪深300ETF 的产品介绍。',950],
+  ['poster-edit','在原画板查看改稿','产品名、说明和主图都已更新，图层仍可单独编辑。',2500]
+ ]},
  spreadsheet:{title:'利润涨了，现金去哪了？',view:'表格',intro:'整理财报数据，追踪利润与经营现金流背离，再试算回款情景。',steps:[
   ['empty','打开表格欢迎页','在右侧知识库找到要分析的示例工作簿。',2000],
   ['import-file','从知识库拖入季度财报','将 Excel 文件拖到欢迎页，打开三家公司八季财报。',2800],
@@ -179,7 +185,7 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
  const releaseTransition=()=>{if(transition&&document.documentElement.dataset.homeGuideTransition===transition){delete document.documentElement.dataset.homeGuideTransition;delete document.documentElement.dataset.homeGuideTransitionSession;delete document.documentElement.dataset.homeGuideTransitionSidebar}transition=undefined}
  const bindTransitionSession=(sessionId:string,kind:HomeGuideKind)=>{
   document.documentElement.dataset.homeGuideTransitionSession=sessionId
-  document.documentElement.toggleAttribute('data-home-guide-transition-sidebar',homeGuideMode(kind)!=='chat')
+  document.documentElement.toggleAttribute('data-home-guide-transition-sidebar',(kind==='image-poster'||homeGuideMode(kind)!=='chat'))
  }
  const playback=(run:Run,playing:boolean,ending=false)=>win.dispatchEvent(new win.CustomEvent('sherlock:home-guide-playback',{detail:{runId:run.id,sessionId:run.sessionId,playing,...ending?{ending:true}:{}}}))
  const hideCue=()=>active?.pointer?.hide()
@@ -366,12 +372,12 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   }
   const blocked=new Map<HTMLElement,boolean>()
   const run:Run={id,kind,sessionId:session.sessionId,abort:controller,root,resident,center,content,status,cleanup:()=>{}}
-  active=run;resident.dataset.homeGuideResident=id;center.dataset.homeGuideActive=id;center.dataset.homeGuideKind=kind;if(kind==='ppt'||kind==='report'||kind==='workbench'||kind==='spreadsheet'||kind==='presentation-edit')resident.dataset.homeGuideLive='true';if(kind==='ppt'||kind==='report')resident.dataset.homeGuidePlanning=id
-  const blockResident=()=>{if(kind==='ppt'||kind==='report'||kind==='workbench'||kind==='spreadsheet'||kind==='presentation-edit')return;const chrome=resident.querySelector('[data-srb-session-header],.wSkVaW_header');for(const child of resident.children){if(!(child instanceof win.HTMLElement)||child===chrome||child.contains(chrome))continue;if(!blocked.has(child))blocked.set(child,child.inert);child.inert=true}}
-  blockResident();center.append(root);releaseTransition();playback(run,false)
+  active=run;resident.dataset.homeGuideResident=id;center.dataset.homeGuideActive=id;center.dataset.homeGuideKind=kind;if(kind==='ppt'||kind==='report'||kind==='workbench'||kind==='spreadsheet'||kind==='presentation-edit'||kind==='image-poster')resident.dataset.homeGuideLive='true';if(kind==='ppt'||kind==='report')resident.dataset.homeGuidePlanning=id
+  const blockResident=()=>{if(kind==='ppt'||kind==='report'||kind==='workbench'||kind==='spreadsheet'||kind==='presentation-edit'||kind==='image-poster')return;const chrome=resident.querySelector('[data-srb-session-header],.wSkVaW_header');for(const child of resident.children){if(!(child instanceof win.HTMLElement)||child===chrome||child.contains(chrome))continue;if(!blocked.has(child))blocked.set(child,child.inert);child.inert=true}}
+  blockResident();(kind==='image-poster'?document.body:center).append(root);releaseTransition();playback(run,false)
   const position=()=>{if(!root.isConnected)return;const bounds=center.getBoundingClientRect(),chrome=resident.querySelector('[data-srb-session-header],.wSkVaW_header')?.getBoundingClientRect(),top=Math.max(bounds.top,chrome?.bottom??bounds.top+44);root.style.left=bounds.left+'px';root.style.top=top+'px';root.style.width=bounds.width+'px';root.style.height=Math.max(1,bounds.bottom-top)+'px'}
   const resize=new win.ResizeObserver(position);resize.observe(center);const chrome=resident.querySelector('[data-srb-session-header],.wSkVaW_header');if(chrome)resize.observe(chrome);win.addEventListener('resize',position);position()
-  const context=new win.MutationObserver(()=>{if(active!==run)return;const reason=selected()!==run.sessionId?'owner-changed':!resident.isConnected?'source-removed':document.querySelector('.VOzbGW_overlay')?'settings-opened':document.body.hasAttribute('data-workspace-surface')?'surface-changed':undefined;if(reason)void close(false,false,reason);else blockResident()})
+  const context=new win.MutationObserver(()=>{if(active!==run)return;const reason=selected()!==run.sessionId?'owner-changed':!resident.isConnected?'source-removed':document.querySelector('.VOzbGW_overlay')?'settings-opened':document.body.hasAttribute('data-workspace-surface')&&!(kind==='image-poster'&&document.body.dataset.workspaceSurface==='image-factory')?'surface-changed':undefined;if(reason)void close(false,false,reason);else blockResident()})
   context.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-ework-notes-session','data-workspace-surface']})
   run.cleanup=()=>{resize.disconnect();context.disconnect();win.removeEventListener('resize',position);for(const[body,inert]of blocked)body.inert=inert}
   const guideTab=homeGuideMode(kind),tab=resident.querySelector<HTMLButtonElement>('[data-srb-tabs] [data-conversation-view-id="'+guideTab+'"]')
@@ -382,8 +388,8 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   try{
    // Saved workspaces hydrate through their native editors.
    // The generation actor only accepts a new, empty session.
-   if((kind==='workbench'||kind==='spreadsheet'||kind==='presentation-edit')&&session.fresh===false){await close(false,true);return}
-   const adapter=await(kind==='board'?mountBoard(document,content,options):kind==='note'?adapters.mountNotes(document,content,options):kind==='workbench'?adapters.mountWorkbench?.(document,content,options):kind==='presentation-edit'?adapters.mountPresentationEdit?.(document,content,options):kind==='spreadsheet'?adapters.mountSpreadsheet?.(document,content,options):adapters.mountPresentation(document,content,options))
+   if((kind==='workbench'||kind==='spreadsheet'||kind==='presentation-edit'||kind==='image-poster')&&session.fresh===false){await close(false,true);return}
+   const adapter=await(kind==='board'?mountBoard(document,content,options):kind==='note'?adapters.mountNotes(document,content,options):kind==='workbench'?adapters.mountWorkbench?.(document,content,options):kind==='presentation-edit'?adapters.mountPresentationEdit?.(document,content,options):kind==='spreadsheet'?adapters.mountSpreadsheet?.(document,content,options):kind==='image-poster'?adapters.mountImagePoster?.(document,content,options):adapters.mountPresentation(document,content,options))
    if(!adapter)throw Error('示例尚未就绪，请重试。')
    if(active!==run||controller.signal.aborted){adapter.dispose();throw aborted()}run.adapter=adapter;ensure()
    if(session.fresh===false){await close(false,true);return}
@@ -402,7 +408,7 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
     try{
      if((kind==='ppt'||kind==='report')&&step==='plan')resident.dataset.homeGuidePlanReady=run.id
      if(!applied.has(step)){await adapter.runStep(step);ensure();applied.add(step)}
-     if(kind==='presentation-edit'&&step==='drag-import'||kind==='spreadsheet'&&step==='import-file'||kind==='workbench'&&step==='wb-03'||kind==='board'&&step==='board-indices'||kind==='note'&&step==='write'||(kind==='ppt'||kind==='report')&&step==='send'){
+     if(kind==='image-poster'&&step==='poster-template'||kind==='presentation-edit'&&step==='drag-import'||kind==='spreadsheet'&&step==='import-file'||kind==='workbench'&&step==='wb-03'||kind==='board'&&step==='board-indices'||kind==='note'&&step==='write'||(kind==='ppt'||kind==='report')&&step==='send'){
       await options.waitUntilPlaying();ensure()
       await exchangeSession(document,{kind,command:'activate-title',sessionId:run.sessionId},controller.signal);ensure()
      }

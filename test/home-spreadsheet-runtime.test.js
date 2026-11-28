@@ -12,6 +12,9 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { createHomeSpreadsheetRuntime } from '../packages/dsh-research-task-runtime/home-spreadsheet-runtime.js'
+import { createImagePosterGuideChat } from '../packages/dsh-research-task-runtime/image-poster-guide.js'
+import { imagePosterGuideCopy, imagePosterLayerPlan } from '../packages/dsh-research-task-runtime/image-poster-guide-copy.js'
+import { imageFactoryPrompt } from '../packages/dsh-research-task-runtime/image-factory-context.js'
 import { createPresentationEditGuideChat } from '../packages/dsh-research-task-runtime/presentation-edit-guide-chat.js'
 import { HOME_SPREADSHEET_GUIDE_PROMPTS } from '../packages/dsh-research-task-runtime/home-spreadsheet-guide-contract.js'
 
@@ -176,4 +179,33 @@ it('refuses a different chart selection and never sends a cancelled presentation
   await failed
   await f.runtime.disposeRun(f.input)
   expect(f.outside).toHaveLength(0)
+})
+
+it('replays the fund poster reply only after the real whole-canvas request and edit acknowledgement', async () => {
+  const example = imagePosterGuideCopy.zh
+  const layers = [
+    { key:1, kind:'image', label:'主图', description:'{}' },
+    { key:2, kind:'text', label:'标题', description:JSON.stringify({content:example.template}) },
+    { key:3, kind:'text', label:'副标题', description:JSON.stringify({content:example.subtitle}) }
+  ]
+  const plan = imagePosterLayerPlan(layers, 'zh')
+  expect(plan).toEqual({ imageKey:1, edits:[
+    {key:2,patch:{text:example.title}}, {key:3,patch:{text:example.description}}
+  ] })
+  expect(imagePosterLayerPlan(layers.slice(0,-1), 'zh')).toBeUndefined()
+  const f = await fixture('把模板改成基金产品海报（演示案例）', createImagePosterGuideChat)
+  await f.runtime.prepare(f.input)
+  await f.runtime.arm({ ...f.input, prompt:example.prompt })
+  const text = imageFactoryPrompt(example.prompt, { id:'12345678-1234-1234-1234-123456789012',
+    operation:'layer', title:example.template, size:'1024x1536', width:1200, height:1600,
+    internalReference:true, wholeCanvas:true, targetLayers:layers })
+  f.agent.followup(createUserMessage({ source:{kind:'user'}, content:[
+    {type:'text',text}, {type:'image',attachment:{attachmentId:'test-image',mediaType:'image/png'}}
+  ] }))
+  await f.runtime.accepted(f.input)
+  await f.runtime.advance({ ...f.input, stage:'poster-edit' })
+  expect(await f.runtime.flush(f.input)).toEqual({saved:true})
+  expect(JSON.stringify(f.agent.session.events)).toContain(example.reply)
+  expect(f.agent.session.requestHeader()?.config.provider).toBe('outside')
+  expect(f.outside).toEqual([])
 })

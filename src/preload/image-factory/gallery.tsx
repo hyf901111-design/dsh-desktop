@@ -240,7 +240,7 @@ export const ImageFactoryGallery = memo(function ImageFactoryGallery({ t, busy, 
             const ratio = size ? size.width / size.height : templateRatio(example)
             const useLabel = t('做同款', 'Make something like this')
             const templateLabel = t('可编辑模板', 'Editable template')
-            return <article className="if-gallery-card" key={example.id} data-gallery-kind="template"
+            return <article className="if-gallery-card" key={example.id} data-gallery-kind="template" data-gallery-template={example.id}
               style={{ '--if-card-ratio': ratio } as CSSProperties}>
               <button type="button" className="if-gallery-art if-gallery-hover" disabled={busy} tabIndex={repeated ? -1 : undefined}
                 aria-label={title + ' · ' + useLabel + ' · ' + templateLabel} onClick={() => onTemplate(example)}>

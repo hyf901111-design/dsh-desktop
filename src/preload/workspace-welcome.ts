@@ -4,7 +4,8 @@ import launchStyles from './workspace-app-welcome.css?raw'
 import { navigationAppIcon } from './home-app-shortcuts'
 import { openKnowledgeSession } from './knowledge/session-directory'
 import { mountProjectDirectoryTopbar } from './project-directory-topbar'
-import { mountOfficeKnowledgeDrop } from './knowledge/office-drop'
+import { mountWorkspaceKnowledgeDrop } from './knowledge/office-drop'
+import { fileEditorMode } from '../shared/file-editor.mjs'
 import type { KnowledgeDragFile } from '../shared/knowledge-drag'
 import type { WorkspaceSurfaceHost } from './workspace-surface-host'
 
@@ -43,6 +44,8 @@ type ProjectReply = { projects: Project[]; loading: boolean }
 export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHost, actions: {
   create(app: WorkspaceWelcomeApp, signal: AbortSignal, file?: WelcomeFile, sessionId?: string): Promise<unknown>
   flush(): Promise<void>
+  addResearchFile?(file: KnowledgeDragFile, signal: AbortSignal, sessionId?: string): Promise<void>
+  openNoteFile?(file: KnowledgeDragFile, signal: AbortSignal): Promise<void>
 }) {
   const win = doc.defaultView!
   mountWorkspaceWelcomeStyles(doc)
@@ -278,11 +281,26 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
       await actions.create(mode, signal, {bytes, name: file.name}, sessionId)
     })
   }
-  const releaseDrop = mountOfficeKnowledgeDrop(root, undefined, file => {
-    void run((app, signal) => actions.create(app, signal, file, doc.body.dataset.workspaceWelcomeSession))
-  }, () => {
-    if ((app === 'spreadsheet' || app === 'presentation') &&
-        host.current()?.surface === 'app-welcome' && projects.hidden && !pending) return app
+  const releaseDrop = mountWorkspaceKnowledgeDrop(root, {
+    available: () => !!app && host.current()?.surface === 'app-welcome' && projects.hidden && !pending,
+    accepts: file => {
+      const mode = fileEditorMode(file.label)
+      if (app === 'research') return !!actions.addResearchFile
+      if (app === 'note') return mode === 'notes' && !!actions.openNoteFile
+      return mode === app
+    },
+    instruction: () => app === 'research' ? label('松开以添加文件到研究看板', 'Drop to add the file to a research board')
+      : app === 'spreadsheet' ? label('松开以导入工作簿', 'Drop to import the workbook')
+      : app === 'presentation' ? label('松开以导入演示文稿', 'Drop to import the presentation')
+      : label('松开以在笔记中打开', 'Drop to open in Notes'),
+    open(file) {
+      void run((mode, signal) => {
+        const sessionId = doc.body.dataset.workspaceWelcomeSession
+        if (mode === 'research' && actions.addResearchFile) return actions.addResearchFile(file, signal, sessionId)
+        if (mode === 'note' && actions.openNoteFile) return actions.openNoteFile(file, signal)
+        return actions.create(mode, signal, file, sessionId)
+      })
+    }
   })
   recent.onclick = () => {
     recent.setAttribute('aria-expanded', 'true')

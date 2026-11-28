@@ -36,9 +36,10 @@ export function createWorkspaceGuideChat(ctx, spec, { env = process.env } = {}) 
     .filter(event => event.type === 'user/message' && event.data.source?.kind === 'user')
   const isReplayPrompt = (run, index, message) => {
     const content = message?.data?.content
-    if (!Array.isArray(content) || !content.every(block => block.type === 'text')) return false
-    const text = content.map(block => block.text).join('')
-    return spec.matches(run.turns[index], text, run.locale, index)
+    if (!Array.isArray(content)) return false
+    const text = spec.userText ? spec.userText(content)
+      : content.every(block => block.type === 'text') ? content.map(block => block.text).join('') : undefined
+    return typeof text === 'string' && spec.matches(run.turns[index], text, run.locale, index)
   }
   const empty = agent => agent && agent.status !== 'running' &&
     !agent.session.events.some(event => occupiedEvents.has(event.type))

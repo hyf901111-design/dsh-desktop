@@ -34,7 +34,7 @@ it('shows only E Fund templates and offers a separate image-only prompt gallery 
       item.classList.contains('if-gallery-art') && item.querySelector('.if-gallery-use')?.textContent === '做同款')).toBe(true)
     expect(cards()).toHaveLength(0)
     await act(async () => prompts.find(item => item.getAttribute('aria-label')?.startsWith('动力棱镜'))!.click())
-    expect(use).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/画面比例为 9:16。$/u))
+    expect(use).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/画面比例为 9:16。$/u), '动力棱镜')
     expect(onTemplate).not.toHaveBeenCalled()
   } finally {
     await act(() => root.unmount())

@@ -27,7 +27,15 @@ export function mountPresentationKnowledgeDrop(host: HTMLElement, options: {
   zone.hidden = true
   zone.setAttribute('role', 'status')
   zone.setAttribute('aria-live', 'polite')
-  host.append(zone)
+  const toast = doc.createElement('div')
+  toast.className = 'ew-workspace-drop-toast presentation-drop-toast'
+  toast.hidden = true
+  toast.setAttribute('role', 'status')
+  host.append(zone, toast)
+  const win = doc.defaultView!
+  let toastTimer = 0
+  const english = () => doc.documentElement.dataset.odysseyLocale === 'en'
+  const unsupported = () => english() ? 'This file format cannot be opened here.' : '此处不支持该文件格式。'
   let drag: { row: HTMLElement; id: string } | undefined
   let importing: AbortController | undefined
   const end = () => {
@@ -35,16 +43,21 @@ export function mountPresentationKnowledgeDrop(host: HTMLElement, options: {
     drag = undefined
     if (!importing) zone.hidden = true
     delete zone.dataset.over
+    delete zone.dataset.unsupported
   }
   const start = (event: DragEvent) => {
     end()
     const row = (event.target as Element | null)?.closest<HTMLElement>('#odyssey-right-workspace-panel [data-knowledge-panel-host] [draggable=true][data-knowledge-file-id]')
     if (importing || !options.empty() || !row?.dataset.knowledgeFileId || !event.dataTransfer?.types.includes(format)) return
     const file = readKnowledgeDrag(event.dataTransfer)
-    if (!file || fileEditorMode(file.label) !== 'presentation' || !isKnowledgeDragSource(row, file, host.dataset.eworkPresentationView)) return
+    if (!file || !isKnowledgeDragSource(row, file, host.dataset.eworkPresentationView)) return
     drag = { row, id: row.dataset.knowledgeFileId }
     row.dataset.presentationDragging = 'true'
-    zone.textContent = options.writable() ? '松开以导入演示文稿副本' : '当前演示文稿只读。'
+    const supported = fileEditorMode(file.label) === 'presentation'
+    zone.toggleAttribute('data-unsupported', !supported)
+    zone.textContent = !supported ? unsupported()
+      : options.writable() ? (english() ? 'Drop to import the presentation' : '松开以导入演示文稿副本')
+      : (english() ? 'This presentation is read-only.' : '当前演示文稿只读。')
     zone.hidden = false
   }
   zone.ondragover = event => {
@@ -59,6 +72,16 @@ export function mountPresentationKnowledgeDrop(host: HTMLElement, options: {
     event.preventDefault()
     event.stopPropagation()
     const source = drag
+    const payload = readKnowledgeDrag(event.dataTransfer)
+    if (payload?.id === source.id && isKnowledgeDragSource(source.row, payload, host.dataset.eworkPresentationView) &&
+        fileEditorMode(payload.label) !== 'presentation') {
+      end()
+      win.clearTimeout(toastTimer)
+      toast.textContent = unsupported()
+      toast.hidden = false
+      toastTimer = win.setTimeout(() => { toast.hidden = true; toast.textContent = '' }, 2800)
+      return
+    }
     const controller = new AbortController()
     importing = controller
     end()
@@ -83,6 +106,8 @@ export function mountPresentationKnowledgeDrop(host: HTMLElement, options: {
   doc.addEventListener('drop', end)
   return () => {
     importing?.abort()
+    win.clearTimeout(toastTimer)
+    toast.remove()
     doc.removeEventListener('dragstart', start)
     doc.removeEventListener('dragend', end, true)
     doc.removeEventListener('drop', end)

@@ -1,7 +1,7 @@
 import {homeGuideTargetPoint,type HomeGuidePointerAction} from './home-guide-pointer'
 import type {HomeOperationActionContext} from './home-operations'
 import type {HomeGuideKind} from './home-guides'
-import {homeGuideMode,homeGuideWelcomeCreate,isSidebarNewSessionEntry,isSidebarNewSpreadsheetEntry,isSidebarNewPresentationEntry,sidebarHomeSelector,sidebarMoreItemSelector,type HomeGuideEntryAction} from './home-guide-entry-native'
+import {homeGuideMode,homeGuideWelcomeCreate,isSidebarImageEntry,isSidebarNewSessionEntry,isSidebarNewSpreadsheetEntry,isSidebarNewPresentationEntry,sidebarHomeSelector,sidebarMoreItemSelector,type HomeGuideEntryAction} from './home-guide-entry-native'
 type Options={homeEmpty?:boolean;context:HomeOperationActionContext;signal:AbortSignal;pointer:{perform(action:HomeGuidePointerAction):Promise<void>};assert():void;nativeClick(target:HTMLElement):void;activate(target:HTMLElement,action:HomeGuideEntryAction,beforeCommit:()=>Promise<void>):Promise<void>}
 /** Only visible native controls. The final click consumes one prepared-session lease. */
 export async function playExploreHomeGuideEntry(document:Document,kind:HomeGuideKind,options:Options){
@@ -32,15 +32,16 @@ export async function playExploreHomeGuideEntry(document:Document,kind:HomeGuide
   if(more.getAttribute('aria-expanded')!=='true')await click(more)
  }
  const mode=homeGuideMode(kind)
- if(mode!=='chat'){
+ const imagePoster=kind==='image-poster'
+ if(mode!=='chat'||imagePoster){
   const create=()=>{
    const button=homeGuideWelcomeCreate(document,kind)
    return button&&visible(button)?button:undefined
   }
-  const dropFromWelcome=kind==='spreadsheet'||kind==='presentation-edit'
-  if(dropFromWelcome||!create()){
+  const nativeAppEntry=imagePoster||kind==='spreadsheet'||kind==='presentation-edit'
+  if(nativeAppEntry||!create()){
    const sidebar=await wait(()=>unique(document.querySelectorAll<HTMLElement>('[data-dsh-sidebar-root]')))
-   const isEntry=mode==='spreadsheet'?isSidebarNewSpreadsheetEntry:mode==='presentation'?isSidebarNewPresentationEntry:
+   const isEntry=imagePoster?isSidebarImageEntry:mode==='spreadsheet'?isSidebarNewSpreadsheetEntry:mode==='presentation'?isSidebarNewPresentationEntry:
     (target:HTMLElement)=>isSidebarNewSessionEntry(target,mode==='notes'?'new-note':'new-research')
    const matching=(nodes:Iterable<HTMLButtonElement>)=>unique([...nodes].filter(isEntry))
    let launcher=matching(sidebar.querySelectorAll<HTMLButtonElement>('[data-navigation-rail] button'))??
@@ -49,10 +50,9 @@ export async function playExploreHomeGuideEntry(document:Document,kind:HomeGuide
     await openMore()
     launcher=await wait(()=>matching(document.querySelectorAll<HTMLButtonElement>(sidebarMoreItemSelector)))
    }
-   // Prepare the dedicated demo on the app launcher. Its empty editor is
-   // the welcome scene, so the next action can be the Knowledge Base drag.
-   if(dropFromWelcome){
-    await activate(launcher,kind==='spreadsheet'?'new-spreadsheet':'new-presentation')
+   // These demos begin on the app's own landing surface.
+   if(nativeAppEntry){
+    await activate(launcher,imagePoster?'open-images':kind==='spreadsheet'?'new-spreadsheet':'new-presentation')
     return
    }
    await click(launcher)

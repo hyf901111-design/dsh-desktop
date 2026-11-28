@@ -1,3 +1,5 @@
+import { mountWorkspaceKnowledgeDrop } from '../knowledge/office-drop'
+import { canOpenKnowledgeImage } from '../../shared/knowledge-library'
 import { startsNewImage } from '../../../packages/dsh-research-task-runtime/image-canvas-intent.js'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -29,6 +31,7 @@ import styles from './style.css?raw'
 export const imageFactoryOpenEvent = 'sherlock:image-factory-open'
 type FactoryProject = { sceneId: string; scope: CanvasScope; epoch: number; data: Uint8Array }
 type Bridge = {
+  openKnowledgeImage?(id: string, current: () => boolean): Promise<void>
   storage: CanvasStorage
   saveProject(value: FactoryProject): Promise<unknown>
   save(value: { action: 'download'; data: Uint8Array; name: string; format: 'png' | 'jpg' }): Promise<{ cancelled?: boolean }>
@@ -181,8 +184,8 @@ function TextControls({ layer, change, t }: { layer: TextLayer; change(patch: Pa
   </div>
 }
 
-function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
-  doc: Document; bridge: Bridge; workspace: CanvasWorkspace; close(): void; revealConversation(): void; t: T
+function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTemplateTarget }: {
+  doc: Document; bridge: Bridge; workspace: CanvasWorkspace; close(): void; revealConversation(): void; t: T; guideTemplateTarget(template: string): string | undefined
 }) {
   const { scope, scene, status, save: saveStatus, canUndo, canRedo } = useSyncExternalStore(workspace.subscribe, workspace.getSnapshot)
   const previousCanvas = useRef({ scope, sceneId: scene?.id })
@@ -1108,7 +1111,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
       const { id, sessionId, scope: requestedScope, prompt, uploaded, region, cutout, layers } = (event as CustomEvent).detail ?? {}
       if (doc.body.dataset.workspaceSurface !== 'image-factory' || typeof id !== 'string' ||
           typeof sessionId !== 'string' || !validCanvasScope(sessionId) || typeof prompt !== 'string') return
-      const reply = (data: object) => emit('prepared', { id, ...data })
+      const reply = (data: object) => emit('prepared', { id, sessionId, ...data })
       const resident = doc.body.dataset.eworkResidentChatMode === 'image-factory' && doc.body.dataset.eworkResidentChatSession === sessionId
       if ((requestedScope !== null && requestedScope !== sessionId && !resident) || requestedScope !== workspace.getSnapshot().scope)
         return reply({ error: t('当前工作区已变化。', 'The active workspace changed.') })
@@ -1239,7 +1242,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
       if (typeof id === 'string' && typeof error === 'string' && error) finishCutout(id, error)
     }
     const deliverLayers = async (event: Event) => {
-      const { id, sessionId, edits, url, imageKey, imageError } = (event as CustomEvent).detail ?? {}
+      const { id, sessionId, edits, url, imageKey, imageError, title } = (event as CustomEvent).detail ?? {}
       const job = active.current.get(id)
       const blobUrl = typeof url === 'string' && url.startsWith('blob:') ? url : undefined
       if (!job?.targets || job.sessionId !== sessionId || job.delivering) {
@@ -1277,7 +1280,8 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
         if (!mounted.current || active.current.get(id) !== job) return
         const changed = workspace.change(target, live => {
           if (!replacements.size || !live || live.id !== job.scene?.id || job.targets!.some(({ layer }) => !live.layers.includes(layer))) return live
-          return { ...live, layers: live.layers.map(layer => replacements.get(layer) ?? layer) }
+          return { ...live, title: typeof title === 'string' && title.trim() && title.length <= 128 ? title : live.title,
+            layers: live.layers.map(layer => replacements.get(layer) ?? layer) }
         })
         if (changed) pendingRaster = undefined
         if (workspace.getSnapshot().scope === target) {
@@ -1414,7 +1418,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t }: {
     refreshBusy()
     let background: Awaited<ReturnType<typeof createImageLayer>> | undefined
     try {
-      const target = await requestGalleryTask(doc, t(...example.title))
+      const target = guideTemplateTarget(example.id) ?? await requestGalleryTask(doc, t(...example.title))
       if (!target) throw Error(t('未能打开新的图片任务。', 'Could not open a new image task.'))
       await workspace.ready(target)
       if (!inImages() || workspace.getSnapshot().scope !== target) return
@@ -1925,7 +1929,25 @@ export function mountImageFactory(doc: Document, host: WorkspaceSurfaceHost, bri
   let identity = 0
   let workspace = new CanvasWorkspace(doc, bridge.storage)
   let session: CanvasScope | undefined
+  let posterGuide: {sessionId: string; template: string; signal: AbortSignal} | undefined
+  const guideTemplateTarget = (template: string) => {
+    const guide = posterGuide
+    if (guide && !guide.signal.aborted && guide.template === template && workspace.getSnapshot().scope === guide.sessionId)
+      return guide.sessionId
+  }
   const activeHere = () => host.current()?.surface === 'image-factory'
+  const releaseKnowledgeWelcome = mountWorkspaceKnowledgeDrop(root, {
+    available: () => activeHere() && !!root.querySelector('.if-gallery') && !workspace.getSnapshot().scene,
+    accepts: file => !!bridge.openKnowledgeImage && canOpenKnowledgeImage(file.label),
+    instruction: () => doc.documentElement.dataset.odysseyLocale === 'en' ? 'Drop to open the image' : '松开以打开图像',
+    open: file => {
+      const scope = workspace.getSnapshot().scope
+      void bridge.openKnowledgeImage?.(file.id, () => activeHere() && workspace.getSnapshot().scope === scope)
+        .catch(error => doc.dispatchEvent(new CustomEvent('sherlock:image-factory-task-error', {
+          detail: { message: errorLabel(error, '无法打开图像。') }
+        })))
+    }
+  })
   const select = (event: Event) => {
     const scope = (event as CustomEvent).detail?.sessionId
     if (scope !== undefined && !validCanvasScope(scope)) return
@@ -1953,7 +1975,7 @@ export function mountImageFactory(doc: Document, host: WorkspaceSurfaceHost, bri
   doc.addEventListener('sherlock:image-factory-adopt', adopt)
   let english = doc.documentElement.dataset.odysseyLocale === 'en'
   const render = () => react.render(<Editor key={identity} doc={doc} bridge={bridge} workspace={workspace}
-    close={() => host.back()} revealConversation={() => host.revealConversation()} t={(zh, en) => english ? en : zh}/>)
+    guideTemplateTarget={guideTemplateTarget} close={() => host.back()} revealConversation={() => host.revealConversation()} t={(zh, en) => english ? en : zh}/>)
   const language = new MutationObserver(() => {
     const now = doc.documentElement.dataset.odysseyLocale === 'en'
     if (now !== english) { english = now; render() }
@@ -1980,6 +2002,16 @@ export function mountImageFactory(doc: Document, host: WorkspaceSurfaceHost, bri
   return {
     open: () => open(undefined, true),
     openInSession: (id: string) => open(id),
+    openPosterGuide(sessionId: string, template: string, signal: AbortSignal) {
+      const guide = {sessionId, template, signal}
+      posterGuide = guide
+      signal.addEventListener('abort', () => { if (posterGuide === guide) posterGuide = undefined }, { once: true })
+      open(sessionId)
+      return async () => {
+        const scene = await workspace.ready(sessionId)
+        if (scene) await workspace.flush(sessionId, scene)
+      }
+    },
     async openSessionCanvas(id: string, activateSession: () => Promise<boolean>, expectedCanvasId?: string) {
       if (!validCanvasScope(id)) throw Error('来源会话已不可用。')
       const origin = host.current()
@@ -2004,7 +2036,7 @@ export function mountImageFactory(doc: Document, host: WorkspaceSurfaceHost, bri
       }
     },
     reset() {
-      identity++; host.close('image-factory'); workspace.dispose()
+      identity++; posterGuide = undefined; host.close('image-factory'); workspace.dispose()
       workspace = new CanvasWorkspace(doc, bridge.storage)
       session = undefined
       doc.dispatchEvent(new Event('sherlock:image-factory-reset')); render()
@@ -2014,7 +2046,7 @@ export function mountImageFactory(doc: Document, host: WorkspaceSurfaceHost, bri
       doc.removeEventListener('sherlock:image-factory-rebind-canvas', rebind)
       doc.removeEventListener('sherlock:image-factory-session', select)
       doc.removeEventListener('sherlock:image-factory-adopt', adopt)
-      language.disconnect(); react.unmount(); workspace.dispose(); root.remove(); style.remove()
+      releaseKnowledgeWelcome(); language.disconnect(); react.unmount(); workspace.dispose(); root.remove(); style.remove()
     },
   }
 }

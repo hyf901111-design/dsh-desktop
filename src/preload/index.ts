@@ -3,6 +3,7 @@ import { configureFactoryAssetStorage } from './app-factory/board'
 import { createNativeFactoryAssetStorage } from './app-factory/native-asset-storage'
 import { mountAppFactory } from './app-factory/workspace'
 import { mountKnowledgeAppDrop } from './knowledge/app-drop'
+import { dropKnowledgeOnResearchCanvas, writableResearchCanvas } from './research-knowledge-drop'
 import { showOfficeAccessNotice } from './office-access-notice'
 import { mountSharedKnowledgeSessions } from './knowledge/shared-session'
 import { mountKnowledgePanels } from './knowledge/panel'
@@ -71,6 +72,7 @@ import { mountNavigationShortcuts } from './navigation-shortcuts'
 import { defaultNavigationShortcuts, isFactoryAppId, type FactoryAppDestination, type NavigationRegion, type NavigationShortcut } from '../shared/navigation-shortcuts'
 import { mountImageGenerationFlow } from './image-generation-flow'
 import { imageFactoryOpenEvent, mountImageFactory } from './image-factory/view'
+import { mountImagePosterGuide } from './image-factory/poster-guide'
 import { mountHomeThemes, getHomeThemeController } from './home-themes'
 import {toggleHomeAppearance} from './home-theme-controls'
 import {mountPowerSettings} from './power-settings'
@@ -530,6 +532,7 @@ function initializeUi(): void {
       return { ...adapter, flush: async () => { await presentationView?.flush(options.sessionId) } }
     },
     mountWorkbench: mountHomeWorkbenchGuide,
+    mountImagePoster: async (doc, _host, options) => mountImagePosterGuide(doc, options, imageFactory.openPosterGuide),
     mountSpreadsheet: async (doc, _host, options) => mountCashFlowGuide(doc, options, spreadsheetView!,
       () => ipcRenderer.invoke('knowledge:spreadsheet-guide-source')) })
   const openSidebarDocument = async (app: WorkspaceWelcomeApp, signal?: AbortSignal) => {
@@ -585,7 +588,26 @@ function initializeUi(): void {
     document.dispatchEvent(new CustomEvent('sherlock:knowledge-session-chat', { detail: { sessionId: id, preserveTab: true } }))
     return id
   }
-  const appWelcome = mountWorkspaceAppWelcome(document, workspaceSurfaceHost, { create: launchWorkspaceProject, flush: flushBeforeCreate })
+  const appWelcome = mountWorkspaceAppWelcome(document, workspaceSurfaceHost, {
+    create: launchWorkspaceProject,
+    flush: flushBeforeCreate,
+    openNoteFile: (file, signal) => openFileInEditor({ id: file.id }, 'notes', () => !signal.aborted),
+    async addResearchFile(file, signal, sessionId) {
+      const id = await launchWorkspaceProject('research', signal, undefined, sessionId)
+      for (let attempt = 0; attempt < 80; attempt++) {
+        if (workspaceSurfaceHost.current()) return
+        const selected = findWorkspaceSession(document)?.dataset.eworkNotesSession
+        const canvas = document.querySelector<HTMLElement>(writableResearchCanvas)
+        if (canvas?.dataset.researchPreviewSession === id && selected === id) {
+          const bounds = canvas.getBoundingClientRect()
+          if (!dropKnowledgeOnResearchCanvas(canvas, file, { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 }))
+            throw Error('未能将文件添加到研究看板。')
+          return
+        }
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+    }
+  })
   const disposeHomeOperations = process.platform === 'darwin' ? mountExploreMenu(document, {
     themeController: getHomeThemeController(document)!,
     onBeforeOpen: () => { void homeGuides.reset(false) },
@@ -615,6 +637,7 @@ function initializeUi(): void {
       adopt: (sessionId, epoch) => ipcRenderer.invoke('image-factory:canvas-adopt', sessionId, epoch),
     },
     saveProject: value => ipcRenderer.invoke('image-factory:save-to-library', value),
+    openKnowledgeImage: (id, current) => openImageFactoryCopy(id, current),
     save: value => ipcRenderer.invoke('conversation:image-action', value),
   })
   const openImageFactory = () => { void flushBeforeCreate().then(imageFactory.open).catch(() => {}) }
