@@ -655,7 +655,12 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false} = {}
             candidate = {...candidate, title, prompt:title};
         }
         if(candidate?.content!==undefined&&candidate.library!==undefined)throw Error('已取得的content不能与组件库取数配置混用。');
-        let p=expandMappedWorkbenchChart(applyAuthoredFinanceLedger(resolveWorkbenchLibraryPanel(candidate,value.originalRequest,!isSimulated),ledger,value.originalRequest));
+        const resolved=resolveWorkbenchLibraryPanel(candidate,value.originalRequest,!isSimulated);
+        // A resolved library component loads its own data. It has no child
+        // prompt to execute, just like a fully supplied view or artifact.
+        const preparedLibrary=resolved.artifact&&candidate.library!==undefined&&resolved.prompt===undefined
+            ? {...resolved,prompt:resolved.title} : resolved;
+        let p=expandMappedWorkbenchChart(applyAuthoredFinanceLedger(preparedLibrary,ledger,value.originalRequest));
         if(!deferred&&!parallel){
             p=prepareAuthoredLocalForm(p,value.originalRequest);
             p=prepareWorkbenchPomodoro(p,value.originalRequest);

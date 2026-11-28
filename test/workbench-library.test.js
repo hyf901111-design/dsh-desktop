@@ -108,6 +108,12 @@ it('accepts a redundant display title without downgrading a linked native panel'
  expect(plan.panels[1].artifact).toMatchObject({type:'financial-widget',widget:'quote',title:'quote'})
  expect(plan.links).toEqual(mixed.links)
 })
+it('accepts a complete company library panel without a child prompt',()=>{
+ const plan=validateWorkbench({requestId:'native-company',title:'公司披露',panels:[
+  {title:'财务摘要',type:'financial-widget',library:{id:'builtin-disclosure',options:{symbols:[a]}}}
+ ]})
+ expect(plan.panels[0]).toMatchObject({prompt:'财务摘要',artifact:{widget:'disclosure',symbols:[a]}})
+})
 it('uses the built-in index list for multi-index quotes and preserves refresh configuration',()=>{
  const indices=[{code:'000001',market:'SH',name:'上证指数'},{code:'000300',market:'SH',name:'沪深300'}];
  const input={requestId:'index-quotes',title:'盘中指数研究',panels:[
