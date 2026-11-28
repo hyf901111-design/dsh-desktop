@@ -19,7 +19,7 @@ export function updateNoteComponentPresentation(editor:any,ids:string[],style:No
  return ids
 }
 const applyingPreviewOnly=(input:any)=>input.action==='notes.components.apply'&&input.previewOnly===true
-export function createNoteCapabilityActions(options:{editor:any;snapshot():NoteContent;current():boolean;generationId():string;initialFingerprint?():string;anchoredCreate?(generationId:string):boolean;componentPreview?(generationId:string):{blocks:any[];stage(plan:NativeNotePreviewPlan):void}|undefined;refreshGuard?:NoteDataRefreshGuard;documentId:string;selectedBlockIds():string[];selectedParagraphIds?():string[];componentWidth?(blockId:string):number;nativeOperations?:{execute(input:any,current:()=>boolean,advance:()=>void):Promise<any>};dataCapability?:{cancel(id:string):void;execute(input:any,current:()=>boolean,advance:()=>void):Promise<any>};challenge?():{configure(settings:ClientCapabilityArguments['notes.challenge.configure']):void;getConfiguration():CapabilityChallengeConfiguration}|undefined;createComponent?(args:any,current:()=>boolean,requestId:string,report:(effect:CapabilityCreateEffect)=>Promise<void>):Promise<any>;cancelComponent?(requestId:string):void;reportEffect?(requestId:string,effect:CapabilityStyleEffect|CapabilityCreateEffect|CapabilityChallengeEffect|CapabilityDataEffect|CapabilityNativeBlocksEffect):Promise<unknown>;persist():Promise<void>;exportNote(args:any,current:()=>boolean):Promise<any>;settle():Promise<void>}){
+export function createNoteCapabilityActions(options:{editor:any;snapshot():NoteContent;current(input:any):boolean;generationId():string;initialFingerprint?():string;anchoredCreate?(generationId:string):boolean;componentPreview?(generationId:string):{blocks:any[];stage(plan:NativeNotePreviewPlan):void}|undefined;refreshGuard?:NoteDataRefreshGuard;documentId:string;selectedBlockIds():string[];selectedParagraphIds?():string[];componentWidth?(blockId:string):number;nativeOperations?:{execute(input:any,current:()=>boolean,advance:()=>void):Promise<any>};dataCapability?:{cancel(id:string):void;execute(input:any,current:()=>boolean,advance:()=>void):Promise<any>};challenge?():{configure(settings:ClientCapabilityArguments['notes.challenge.configure']):void;getConfiguration():CapabilityChallengeConfiguration}|undefined;createComponent?(args:any,current:()=>boolean,requestId:string,report:(effect:CapabilityCreateEffect)=>Promise<void>):Promise<any>;cancelComponent?(requestId:string):void;reportEffect?(requestId:string,effect:CapabilityStyleEffect|CapabilityCreateEffect|CapabilityChallengeEffect|CapabilityDataEffect|CapabilityNativeBlocksEffect):Promise<unknown>;persist():Promise<void>;exportNote(args:any,current:()=>boolean):Promise<any>;settle():Promise<void>}){
  let generation='',fingerprint=''
  const cancelled=new Set<string>(),activeData=new Set<string>()
  const advanceFingerprint=(next:string)=>{options.refreshGuard?.advanceOwn(generation,fingerprint,next);fingerprint=next}
@@ -30,7 +30,7 @@ export function createNoteCapabilityActions(options:{editor:any;snapshot():NoteC
  })
  const execute=async(input:any)=>{
   if(input?.cancel){cancelled.add(input.requestId);options.cancelComponent?.(input.requestId);options.dataCapability?.cancel(input.requestId);return}
-  const current=()=>options.current()&&options.generationId()===input.generationId&&options.documentId===input.context?.documentId&&!cancelled.has(input.requestId)
+  const current=()=>options.current(input)&&options.generationId()===input.generationId&&options.documentId===input.context?.documentId&&!cancelled.has(input.requestId)
   const assertCurrent=()=>{if(!current())throw Error(t('笔记会话已变化或操作已取消。'))}
   assertCurrent()
   if(generation!==input.generationId){generation=input.generationId;fingerprint=options.initialFingerprint?.()||noteCapabilityFingerprint(options.snapshot())}
@@ -128,7 +128,7 @@ export function createNoteCapabilityActions(options:{editor:any;snapshot():NoteC
    if(applying&&preview&&projected&&patch){
     const change=patch
     assertCurrent()
-    preview.stage({generationId:input.generationId,blocks:projected,changedBlockIds:[block.id],movedIds:[],dependent:false,check:()=>{const actual=noteInlineBlockIdentities(options.editor);if(!options.current()||noteCapabilityFingerprint(options.snapshot())!==baseline||[...identities!].some(([id,identity])=>actual.get(id)!==identity))throw Error(t('笔记已有较新编辑，请重新生成建议。'))},apply:()=>options.editor.updateBlock(change.id,{props:{payload:JSON.stringify(change.node)}})})
+    preview.stage({generationId:input.generationId,blocks:projected,changedBlockIds:[block.id],movedIds:[],dependent:false,check:()=>{const actual=noteInlineBlockIdentities(options.editor);if(!options.current(input)||noteCapabilityFingerprint(options.snapshot())!==baseline||[...identities!].some(([id,identity])=>actual.get(id)!==identity))throw Error(t('笔记已有较新编辑，请重新生成建议。'))},apply:()=>options.editor.updateBlock(change.id,{props:{payload:JSON.stringify(change.node)}})})
     return{status:'succeeded',data:{pendingPreview:true,actionId:input.generationId,blockId:block.id,revision:reply.result.revision},message:t('组件内容建议已准备，等待用户确认；笔记正文尚未修改。')}
    }
    return applying?saveMutation([block.id],'content',data):{status:'succeeded',data}

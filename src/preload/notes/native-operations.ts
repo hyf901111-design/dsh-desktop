@@ -15,7 +15,7 @@ export function nativeBlankTable(rows:number,columns:number,availableWidth:numbe
 }
 type Journal={list():any[];begin(id:string,prompt:string,anchor:any):void;run<T>(fn:()=>T):T;runFor<T>(id:string,fn:()=>T,movedIds?:readonly string[],dependent?:boolean):T;undo(id:string):{complete:boolean;retained:number};previewUndo?(id:string):{blocks:any[];check():void};confirm(id:string):void;setError(id:string,error:string):void;restore(value:any):void}
 export type NativeNotePreviewPlan={generationId:string;blocks:any[];changedBlockIds:string[];movedIds:string[];dependent:boolean;check():void;apply():void}
-type Options={comments?(allowed:ReadonlySet<string>):NoteCommentSnapshot|undefined;editor:any;documentId:string;previewing?(generationId:string):boolean;stage?(plan:NativeNotePreviewPlan):boolean;previewBlocks?(generationId:string):any[]|undefined;current():boolean;snapshot():NoteContent;selected():string[];journal:Journal;prompt():string;persist():Promise<void>;changed():void;ready(id:string,summary:string,partial?:boolean,visible?:boolean):void;settled?(id:string):void;availableWidth():number;report?(requestId:string,effect:any):Promise<unknown>}
+type Options={comments?(allowed:ReadonlySet<string>):NoteCommentSnapshot|undefined;editor:any;documentId:string;previewing?(generationId:string):boolean;stage?(plan:NativeNotePreviewPlan):boolean;previewBlocks?(generationId:string):any[]|undefined;current(generationId?:string):boolean;snapshot():NoteContent;selected(generationId:string):string[];journal:Journal;prompt():string;persist():Promise<void>;changed():void;ready(id:string,summary:string,partial?:boolean,visible?:boolean):void;settled?(id:string):void;availableWidth():number;report?(requestId:string,effect:any):Promise<unknown>}
 type Snapshot={comments:string;scope:string;fullNote:boolean;generationId:string;fingerprint:string;allowed:Set<string>;identities:Map<string,string>}
 const flatten=(blocks:any[],parentId?:string):any[]=>blocks.flatMap((block,index)=>[{block,parentId,index},...flatten(block.children??[],block.id)])
 function locate(blocks:any[],id:string):{siblings:any[];index:number;block:any}|undefined{
@@ -42,12 +42,12 @@ export function createNativeNoteOperations(options:Options){
  const sourceFingerprint=(id:string)=>noteCapabilityFingerprint({...options.snapshot(),blocks:source(id)})
  const sourceIdentities=(id:string)=>{const identities=noteInlineBlockIdentities(options.editor);for(const {block}of flatten(source(id)))if(!identities.has(block.id))identities.set(block.id,'preview:'+id+':'+block.id);return identities}
  const enter=(id:string)=>{if(generation!==id){generation=id;reads.clear();receipts.clear();used.clear()}}
- const assert=(current:()=>boolean=()=>true)=>{if(!options.current()||!current())throw Error('笔记会话已变化或操作已取消。')}
+ const assert=(current:()=>boolean=()=>true,generationId?:string)=>{if(!options.current(generationId)||!current())throw Error('笔记会话已变化或操作已取消。')}
  const read=(args:any,generationId:string,current:()=>boolean=()=>true)=>{
-  assert(current);enter(generationId);if(!only(args,['scope','ids'])||!['note','selected'].includes(args.scope))throw Error('笔记读取范围无效。')
+  assert(current,generationId);enter(generationId);if(!only(args,['scope','ids'])||!['note','selected'].includes(args.scope))throw Error('笔记读取范围无效。')
   const editor=options.editor
   if(editor.document.length===1&&editor.document[0].type==='paragraph'&&!editor.document[0].content?.length)captureNoteInlineAnchor(editor,options.documentId,editor.document[0].id)
-  const blocks=source(generationId),all=flatten(blocks),selected=new Set(options.selected()),scope=all.filter(row=>args.scope==='note'||selected.has(row.block.id)),permitted=new Set(scope.flatMap(row=>flatten([row.block]).map(x=>x.block.id)))
+  const blocks=source(generationId),all=flatten(blocks),selected=new Set(options.selected(generationId)),scope=all.filter(row=>args.scope==='note'||selected.has(row.block.id)),permitted=new Set(scope.flatMap(row=>flatten([row.block]).map(x=>x.block.id)))
   const ids=args.ids??scope.map(row=>row.block.id)
   if(!Array.isArray(ids)||!ids.length||new Set(ids).size!==ids.length||ids.some(id=>!permitted.has(id)))throw Error('读取目标不在当前笔记授权范围内。')
   const allIdentities=sourceIdentities(generationId),allowed=new Set<string>(ids.flatMap(id=>flatten([locate(blocks,id)!.block]).map(x=>x.block.id))),identities=new Map<string,string>()
@@ -58,7 +58,7 @@ export function createNativeNoteOperations(options:Options){
   return{status:'succeeded',data:{revision,comments:commentSnapshot,blocks:scope.filter(row=>ids.includes(row.block.id)).map(({block,parentId,index})=>({block:copy(block),parentId,index})),actions:options.journal.list().filter(value=>value.state==='ready'&&(snapshot.fullNote||value.changes.every((entry:any)=>allowed.has(entry.id)))).map(value=>({actionId:value.id,summary:value.summary}))}}
  }
  const admitted=(revision:string,generationId:string,current:()=>boolean)=>{
-  assert(current);if(!options.editor.isEditable)throw Error('笔记当前不可编辑。')
+  assert(current,generationId);if(!options.editor.isEditable&&!options.previewing?.(generationId))throw Error('笔记当前不可编辑。')
   const value=reads.get(revision)
   if(!value||value.generationId!==generationId||value.fingerprint!==sourceFingerprint(generationId))throw Error('笔记修订已变化，请重新读取后操作。')
   if(value.comments!==fingerprint(comments(value.allowed)))throw Error('笔记评论已变化，请重新读取后操作。')
@@ -155,6 +155,7 @@ export function createNativeNoteOperations(options:Options){
   // A right-hand request prepares a host-owned transaction. It does not write
   // a draft, create an inline journal or claim an applied/saved effect.
   if(options.stage?.({generationId,blocks:copy(projected),changedBlockIds:[...changedIds],movedIds:[...movedIds],dependent,check:checkPreview,apply:()=>{for(const plan of plans)plan()}}))return{status:'succeeded',data:{pendingPreview:true,actionId:generationId},message:'修改建议已准备，等待用户确认；笔记正文尚未修改。'}
+  if(options.previewing?.(generationId))throw Error('笔记预览请求已变化，本次未写入正文。')
   if(fingerprint(projected)===fingerprint(editor.document))return saveEffect({kind:'native-blocks',state:'applied',actionId:generationId,changedBlockIds:[],revision:crypto.randomUUID()},requestId,current,'当前内容与目标一致').then(receipt=>({...receipt,data:{...receipt.data,unchanged:true},message:receipt.status==='succeeded'?'当前内容与目标一致，无需修改。':receipt.message}))
   if(!options.journal.list().some(value=>value.id===actionId))options.journal.begin(actionId,prompt,{documentId:options.documentId,blockId:feedback,position:{}})
   // BlockNote dispatches this accumulated transaction only after a successful
@@ -195,9 +196,9 @@ export function createNativeNoteOperations(options:Options){
   return result.complete?receipt:{...receipt,status:'failed',message:'已撤销可安全回退的内容；较新编辑已保留。'}
  }
  const execute=async(input:any,current:()=>boolean=()=>true,advance:()=>void=()=>{})=>{
-  assert(current);enter(input.generationId)
+  assert(current,input.generationId);enter(input.generationId)
   if(input.previewOnly===true&&!options.previewing?.(input.generationId))throw Error('笔记预览请求已变化，本次未写入正文。')
-  if(input.action==='notes.blocks.read'){if(input.args?.scope==='selected'&&JSON.stringify(options.selected())!==JSON.stringify(input.context?.selectedNativeBlockIds??[]))throw Error('原生选区已变化，请重新选择。');return read(input.args,input.generationId,current)}
+  if(input.action==='notes.blocks.read'){if(input.args?.scope==='selected'&&JSON.stringify(options.selected(input.generationId))!==JSON.stringify(input.context?.selectedNativeBlockIds??[]))throw Error('原生选区已变化，请重新选择。');return read(input.args,input.generationId,current)}
   if(!['notes.blocks.apply','notes.blocks.undo'].includes(input.action))throw Error('不支持的原生笔记操作。')
   const key=input.generationId+':'+input.requestId,serialized=fingerprint([input.action,input.args]),cached=receipts.get(key),inflight=pending.get(key)
   if(used.has(key)&&used.get(key)!==serialized)throw Error('请求标识已用于不同操作。')

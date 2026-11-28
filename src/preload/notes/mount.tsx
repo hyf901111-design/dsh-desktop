@@ -15,7 +15,7 @@ export function mountNotes(document: Document, bridge: NotesBridge, host: Worksp
   const editorHost = document.createElement('div'); editorHost.className = 'en-editor-host'
   surface.append(editorHost)
   let reactRoot: Root | undefined, sessionId = '', frame = 0, lastAnchor: Element | null = null
-  type Entry={instanceId:string;retaining:boolean;capabilityRetaining:boolean;saveBinding:NotesSaveBinding;flush?:()=>Promise<void>}
+  type Entry={instanceId:string;retaining:boolean;capabilityRetaining:boolean;composerRetaining:boolean;saveBinding:NotesSaveBinding;flush?:()=>Promise<void>}
   const entries=new Map<string,Entry>(),handoffPreloads=new Set<string>();let resetting=false
   const nativeTab = (id: string) => document.querySelector<HTMLButtonElement>(`[data-srb-tabs] [data-conversation-view-id="${id}"]`)
   const navigate = (id: string) => { host.close('notes'); if (id === 'new') document.querySelector<HTMLButtonElement>('.hHd-Xa_newSession')?.click(); else nativeTab(id)?.click() }
@@ -27,11 +27,11 @@ export function mountNotes(document: Document, bridge: NotesBridge, host: Worksp
   const render = () => {
     if(!sessionId||resetting)return
     if(!entries.has(sessionId)){
-      const entry={instanceId:crypto.randomUUID(),retaining:false,capabilityRetaining:false,saveBinding:{}} as Entry
+      const entry={instanceId:crypto.randomUUID(),retaining:false,capabilityRetaining:false,composerRetaining:false,saveBinding:{}} as Entry
       entry.saveBinding={ready:flush=>{entry.flush=flush},dispose:flush=>{if(entry.flush===flush)entry.flush=undefined}}
       entries.set(sessionId,entry)
     }
-    for(const [id,entry]of entries)if(id!==sessionId&&!entry.retaining&&!entry.capabilityRetaining)entries.delete(id)
+    for(const [id,entry]of entries)if(id!==sessionId&&!entry.retaining&&!entry.capabilityRetaining&&!entry.composerRetaining)entries.delete(id)
     renderEntries()
   }
   const flushCurrent=async()=>{
@@ -43,13 +43,13 @@ export function mountNotes(document: Document, bridge: NotesBridge, host: Worksp
   }
   const prepareGuide=async(id:string)=>{
     const entry=entries.get(id);if(!entry)return
-    if(entry.retaining||entry.capabilityRetaining)throw Error('此笔记仍有任务正在完成，请稍后重新打开示例。')
+    if(entry.retaining||entry.capabilityRetaining||entry.composerRetaining)throw Error('此笔记仍有任务正在完成，请稍后重新打开示例。')
     if(!entry.flush)throw Error('笔记尚在读取，请稍后重新打开示例。')
     // A failed/conflicting save leaves the original instance alive. Only a
     // confirmed snapshot may hand the session to the tutorial's editor.
     await entry.flush()
     if(entries.get(id)!==entry)return
-    if(entry.retaining||entry.capabilityRetaining)throw Error('此笔记仍有任务正在完成，请稍后重新打开示例。')
+    if(entry.retaining||entry.capabilityRetaining||entry.composerRetaining)throw Error('此笔记仍有任务正在完成，请稍后重新打开示例。')
     entries.delete(id)
     handoffPreloads.delete(id)
     if(sessionId===id){sessionId='';lastAnchor=null;host.close('notes')}
@@ -87,8 +87,10 @@ export function mountNotes(document: Document, bridge: NotesBridge, host: Worksp
   }
   const capabilityActivity=(event:Event)=>{
     const value=(event as CustomEvent).detail,entry=entries.get(value?.sessionId)
-    if(resetting||!entry||entry.instanceId!==value.instanceId||typeof value.retaining!=='boolean'||entry.capabilityRetaining===value.retaining)return
-    entry.capabilityRetaining=value.retaining;render()
+    if(resetting||!entry||entry.instanceId!==value.instanceId||typeof value.retaining!=='boolean')return
+    const key=value.source==='composer'?'composerRetaining':'capabilityRetaining'
+    if(entry[key]===value.retaining)return
+    entry[key]=value.retaining;render()
   }
   const open = (event?: Event) => {
     if (document.querySelector('[data-home-guide]') || document.documentElement.hasAttribute('data-home-guide-transition')) return

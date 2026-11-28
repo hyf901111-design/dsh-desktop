@@ -73,6 +73,28 @@ async function submit(page:any,prompt:string){
  return page.evaluate(()=>(window as any).calls.find((x:any)=>x.method==='generate').input)
 }
 const body=(page:any)=>page.evaluate(()=>JSON.parse(JSON.stringify((window as any).editor.document)))
+it('prepares the original note edit while another app is open and applies it only on return',async()=>{
+ const f=await open();try{
+  const before=await body(f.page),parent=await submit(f.page,'把前段改为跨应用完成的段落')
+  const read=await capability(f.page,parent,'notes.blocks.read',{scope:'note'})
+  await f.page.locator('.en-root').evaluate((surface:HTMLElement)=>{surface.style.display='none'})
+  const context={owner:'fixture',sessionId:'native-fixture',documentId:parent.capabilityContext.documentId,mode:'notes' as const,editable:true,selectedBlockIds:[],selectedNativeBlockIds:[]}
+  const edit={revision:read.result.data.revision,operations:[{op:'update',blockId:'before',block:{content:'跨应用完成的段落'}}]}
+  const signal=new AbortController().signal
+  await expect(f.main.request('notes.blocks.apply',edit,context,parent.requestId,signal,()=>true)).rejects.toThrow('笔记会话已变化')
+  const result=await f.main.request('notes.blocks.apply',edit,context,parent.requestId,signal,()=>true,true)
+  expect(result).toMatchObject({status:'succeeded',data:{pendingPreview:true,actionId:parent.requestId}})
+  expect(result.effect).toBeUndefined()
+  await f.page.evaluate(()=>(window as any).modelResolve({kind:'conversation',markdown:''}))
+  await f.page.locator('[data-note-preview-state=ready]').waitFor({state:'attached'})
+  expect(await body(f.page)).toEqual(before)
+  await f.page.locator('.en-root').evaluate((surface:HTMLElement)=>{surface.style.display=''})
+  await f.page.locator('[data-note-preview-apply]').click()
+  await expect.poll(()=>JSON.stringify(f.store.load('fixture','native-fixture').saved.blocks)).toContain('跨应用完成的段落')
+  expect((await body(f.page)).slice(1)).toEqual(before.slice(1))
+  expect(f.errors).toEqual([])
+ }finally{await f.close()}
+},15000)
 it('keeps ordinary summary in the right conversation without a document loading card',async()=>{
  const f=await open();try{const before=await body(f.page);await submit(f.page,'总结全文');expect(await f.page.locator('[data-note-preview-state=generating]').count()).toBe(0);await f.page.evaluate(()=>(window as any).modelResolve({kind:'conversation',markdown:'这是笔记观点摘要。'}));await expect.poll(()=>f.page.locator('[data-note-preview-state]').count()).toBe(0);expect(await body(f.page)).toEqual(before);expect(f.errors).toEqual([])}finally{await f.close()}
 },15000)

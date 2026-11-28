@@ -294,7 +294,12 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
   const references=useNoteReferenceContext(editor,props.sessionId,scroll,!!props.recovery||props.active===false||!!props.sharedReadOnly,
     props.guide ? HOME_NOTES_GUIDE_REFERENCE_LIMIT : undefined)
   const [assistantVisible,setAssistantVisible]=useState(false),[writing,setWriting]=useState(false),anchorVersion=useRef(0)
-  const [documentWriting,setDocumentWriting]=useState(false),composerPlans=useRef<{requestId:string;plans:NativeNotePreviewPlan[];components:any[];projected?:any[];fingerprint:string}>(),composerPreview=useRef<{requestId:string;plans:NativeNotePreviewPlan[];components:any[];updates?:any[];markdown?:string;inlineOrder?:string}>(),composerChildren=useRef(new Set<string>())
+  const [documentWriting,setDocumentWriting]=useState(false),composerPlans=useRef<{requestId:string;plans:NativeNotePreviewPlan[];components:any[];projected?:any[];fingerprint:string;selectedNativeBlockIds:string[]}>(),composerPreview=useRef<{requestId:string;plans:NativeNotePreviewPlan[];components:any[];updates?:any[];markdown?:string;inlineOrder?:string}>(),composerChildren=useRef(new Set<string>())
+  const writableDocument=useRef(false);writableDocument.current=!viewPreview&&!props.recovery
+  // Only a submitted composer request can prepare a preview in its own hidden editor.
+  const backgroundPreview=(id?:string)=>!props.guide&&!!id&&request.current===id&&composerPlans.current?.requestId===id&&writableDocument.current&&!disposed.current&&!!scroll.current?.isConnected
+  const retainComposer=(retaining:boolean)=>{if(!props.guide)document.dispatchEvent(new CustomEvent('sherlock:notes-capability-activity',{detail:{source:'composer',sessionId:props.sessionId,instanceId:props.activityId,retaining}}))}
+  useLayoutEffect(()=>{if(!writing&&!preview&&!request.current)retainComposer(false)},[writing,preview])
   const [guideSummaryRequest,setGuideSummaryRequest]=useState(''),guideSummary=useRef<{lease():boolean;requestId?:string}>()
   const [inlineDraft,setInlineDraft]=useState<NoteInlineAiDraft>(),inlineDraftRef=useRef<NoteInlineAiDraft>(),inlinePrompt=useRef(''),inlineRequest=useRef<{requestId:string;anchor:NoteInsertionAnchor}>(),composing=useRef(false)
   // The inline demand and component fields own their IME lifecycle. A removed
@@ -427,12 +432,12 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
     if(lastWritten.current!==JSON.stringify(snapshot()))throw Error('笔记尚未保存，较新内容已保留为草稿。')
   }
   const nativeOperations=useMemo(()=>createNativeNoteOperations({editor,documentId:client.current,journal:proposals,
-    current:()=>!disposed.current&&!props.recovery&&editorActive()&&nativeCurrent(),snapshot:()=>snapshot(),
+    current:id=>!disposed.current&&!props.recovery&&nativeCurrent()&&(editorActive()||backgroundPreview(id)),snapshot:()=>snapshot(),
     previewBlocks:id=>composerPlans.current?.requestId===id?composerPlans.current.projected:undefined,
     previewing:id=>composerPlans.current?.requestId===id&&!inlineRequest.current&&!generatingBlock.current,
     stage:plan=>{if(!request.current||inlineRequest.current||generatingBlock.current)return false;const state=composerPlans.current;if(!state)return false;if(state.requestId!==plan.generationId)throw Error('笔记预览请求已变化。');state.plans.push(plan);state.projected=plan.blocks;setDocumentWriting(true);return true},
     comments:allowed=>challengeController.current?.readComments(allowed),
-    selected:()=>selectedNativeNoteBlocks(editor,references.capture(false).range),prompt:()=>lastRequest.current?.prompt||'原生笔记操作',
+    selected:id=>backgroundPreview(id)?composerPlans.current!.selectedNativeBlockIds:selectedNativeNoteBlocks(editor,references.capture(false).range),prompt:()=>lastRequest.current?.prompt||'原生笔记操作',
     persist:()=>persistConfirmed(),changed:()=>changed(),
     availableWidth:()=>Math.max(35,(scroll.current?.querySelector<HTMLElement>('.bn-editor')?.clientWidth||820)-31),
     report:(requestId,effect)=>props.bridge.request('capability-reply',{sessionId:props.sessionId,requestId,effect}),
@@ -558,7 +563,13 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
       settle:()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))
     }
     const current=()=>live&&!disposed.current&&!props.recovery&&editor.isEditable&&editorActive()
-    const handler=createNoteCapabilityActions({...sharedActions,initialFingerprint:()=>capabilityFingerprint.current,generationId:()=>request.current,current,componentPreview:generationId=>{const state=composerPlans.current;if(!state||state.requestId!==generationId||inlineRequest.current||generatingBlock.current)return;return{blocks:state.projected??editor.document,stage:(plan:NativeNotePreviewPlan)=>{if(composerPlans.current!==state||request.current!==generationId)throw Error('笔记预览请求已变化。');state.plans.push(plan);state.projected=plan.blocks;setDocumentWriting(true)}}},anchoredCreate:(generationId:string)=>{const inline=inlineRequest.current;if(!inline||inline.requestId!==generationId)return false;noteInlineAnchorBlock(editor,inline.anchor,client.current);return true}})
+    const handler=createNoteCapabilityActions({
+      ...sharedActions,initialFingerprint:()=>capabilityFingerprint.current,generationId:()=>request.current,
+      current:input=>current()||live&&backgroundPreview(input?.generationId)&&
+        (input.action==='notes.blocks.read'||input.previewOnly===true&&['notes.blocks.apply','notes.blocks.undo'].includes(input.action)),
+      componentPreview:generationId=>{const state=composerPlans.current;if(!state||state.requestId!==generationId||inlineRequest.current||generatingBlock.current)return;return{blocks:state.projected??editor.document,stage:(plan:NativeNotePreviewPlan)=>{if(composerPlans.current!==state||request.current!==generationId)throw Error('笔记预览请求已变化。');state.plans.push(plan);state.projected=plan.blocks;setDocumentWriting(true)}}},
+      anchoredCreate:(generationId:string)=>{const inline=inlineRequest.current;if(!inline||inline.requestId!==generationId)return false;noteInlineAnchorBlock(editor,inline.anchor,client.current);return true}
+    })
     const external=createExternalNoteCapabilityLease({sessionId:props.sessionId,documentId:client.current,current,busy:()=>!!request.current||exportPending.current||!!importing.current.size||noteResearchBlocks(editor.document).some(block=>inlineComponents.isGenerating(block.id)&&![...capabilityCards.current.values()].includes(block.id)),snapshot,
       capture:async()=>{const context=references.capture(),range=context.range;return{selectedBlockIds:sharedActions.selectedBlockIds(),selectedParagraphIds:sharedActions.selectedParagraphIds(),selectedNativeBlockIds:selectedNativeNoteBlocks(editor,range),requestContext:{images:[],title:titleRef.current,markdown:context.scope==='note'?await editor.blocksToMarkdownLossy(editor.document):'',selection:range?.text||'',context:{scope:context.scope,components:context.components}}}},
       begin:id=>dataRefreshGuard.current.begin(id,snapshot()),
@@ -667,8 +678,10 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
     publishTask(requestId,'preparing',{prompt,references:noteMessageReferences(context,captured.text),operation:component?'component':captured.text?'rewrite':'write'})
     if(!component&&captured.text)paintSelection(captured)
     if(inlineTarget){inlineCreations.current.clear();inlineRequest.current={requestId,anchor:inlineTarget};setInlineDraft(value=>value?{...value,error:undefined,reply:undefined}:value)}
-    composerPlans.current=inlineTarget||component?undefined:{requestId,plans:[],components:[],fingerprint};composerPreview.current=undefined
+    const selectedNativeBlockIds=selectedNativeNoteBlocks(editor,context.range)
+    composerPlans.current=inlineTarget||component?undefined:{requestId,plans:[],components:[],fingerprint,selectedNativeBlockIds};composerPreview.current=undefined
     request.current = requestId;setWriting(true);setDocumentWriting(!!inlineTarget||component||!!guideSummary.current); publishComposer({running:true}); setError(''); setPreview(undefined)
+    if(composerPlans.current)retainComposer(true)
     let pending = ''
     try {
       const emptyTable=!component&&(!!inlineTarget||!captured.text)&&nativeBlankTableIntent(prompt,images)
@@ -713,7 +726,7 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
       capabilityFingerprint.current=noteCapabilityFingerprint(snapshot())
       dataRefreshGuard.current.begin(requestId,snapshot())
       if(inlineTarget)proposals.begin(requestId,prompt,inlineTarget)
-      const result: NoteAiResult = await props.bridge.request('generate', { sessionId: props.sessionId, requestId, capabilityContext:{documentId:client.current,nativeSnapshot:1,selectedNativeBlockIds:selectedNativeNoteBlocks(editor,context.range),selectedParagraphIds:context.range?selectedNoteParagraphIds(editor,captured):[],selectedBlockIds:context.scope==='selection'?context.components.filter(item=>item.type==='research').map(item=>item.blockId):[]}, ...inlineTarget?{entryPoint:'inline',insertionAnchor:inlineTarget}:{entryPoint:'composer'}, title:context.scope==='note'?title:'', markdown, selection: captured.text, context:{scope:context.scope,components:context.components}, prompt, images, ...targetBlockId?{targetBlockId}:{},mode: component ? 'component' : 'write' })
+      const result: NoteAiResult = await props.bridge.request('generate', { sessionId: props.sessionId, requestId, capabilityContext:{documentId:client.current,nativeSnapshot:1,selectedNativeBlockIds,selectedParagraphIds:context.range?selectedNoteParagraphIds(editor,captured):[],selectedBlockIds:context.scope==='selection'?context.components.filter(item=>item.type==='research').map(item=>item.blockId):[]}, ...inlineTarget?{entryPoint:'inline',insertionAnchor:inlineTarget}:{entryPoint:'composer'}, title:context.scope==='note'?title:'', markdown, selection: captured.text, context:{scope:context.scope,components:context.components}, prompt, images, ...targetBlockId?{targetBlockId}:{},mode: component ? 'component' : 'write' })
       if (disposed.current || epoch.current !== attempt||!nativeCurrent()||inlineTarget&&(!editorActive()||inlineRequest.current?.requestId!==requestId)) return
       // A successful native insertion can intentionally consume this empty
       // anchor. Only our reversible proposal and its saved host receipt prove
