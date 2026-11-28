@@ -3,6 +3,7 @@ import emptyStyles from '../shared/workspace-empty.css?raw'
 import launchStyles from './workspace-app-welcome.css?raw'
 import { navigationAppIcon } from './home-app-shortcuts'
 import { openKnowledgeSession } from './knowledge/session-directory'
+import { mountProjectDirectoryTopbar } from './project-directory-topbar'
 import type { WorkspaceSurfaceHost } from './workspace-surface-host'
 
 export const workspaceWelcomeDots = '<span class="ew-welcome-dots" aria-hidden="true"></span>'
@@ -25,6 +26,11 @@ const appLabels = {
   presentation: { mode: 'presentation', zh: ['开始制作演示文稿', '导入已有 PowerPoint，或新建文稿后在右侧对话里描述你的需求。', '新建空白演示文稿', '导入 PowerPoint'],
     en: ['Start creating a presentation', 'Import an existing PowerPoint or create a blank presentation and describe what you need in chat.', 'Create blank presentation', 'Import PowerPoint'] }
 } as const
+const appNames = {
+  note: ['笔记', 'Notes'], research: ['研究看板', 'Research board'],
+  spreadsheet: ['表格', 'Spreadsheet'], presentation: ['演示', 'Presentation']
+} as const
+const createIcon = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>'
 
 export type WorkspaceWelcomeApp = keyof typeof appLabels
 export type WelcomeFile = { bytes: ArrayBuffer; name: string }
@@ -48,7 +54,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
       <h1 id="ew-app-welcome-title"></h1>
       <p class="ew-app-welcome-copy"></p>
       <div class="ew-workspace-empty-actions">
-        <button type="button" data-workspace-app-create><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg><span></span></button>
+        <button type="button" data-workspace-app-create>${createIcon}<span></span></button>
         <button type="button" data-workspace-app-import hidden></button>
         <button type="button" data-workspace-app-recent aria-controls="ew-app-welcome-recent" aria-expanded="false"></button>
         <input type="file" hidden>
@@ -56,13 +62,22 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
       <div class="ew-app-welcome-status" role="status"></div>
     </div>
     <div class="ew-app-projects" id="ew-app-welcome-recent" hidden>
-      <header class="ew-app-projects-header">
-        <button type="button" class="ew-app-projects-back" data-workspace-app-back><span aria-hidden="true"></span></button>
-        <h2 id="ew-app-projects-title"></h2>
-        <input type="search" autocomplete="off">
-      </header>
-      <div class="ew-app-welcome-status" role="status"></div>
-      <div class="ew-app-projects-results"></div>
+      <header></header>
+      <div class="af-directory af-directory-documents">
+        <div class="af-directory-inner">
+          <div class="af-directory-heading">
+            <h1 id="ew-app-projects-title"></h1>
+            <div class="af-directory-toolbar">
+              <input type="search" autocomplete="off">
+              <button type="button" class="af-directory-create">${createIcon}<span></span></button>
+            </div>
+          </div>
+          <div class="af-directory-columns" aria-hidden="true"><span></span><span></span></div>
+          <div class="ew-app-welcome-status" role="status"></div>
+          <ul></ul>
+          <p class="af-directory-empty" role="status" hidden></p>
+        </div>
+      </div>
     </div>`
   root.setAttribute('aria-labelledby', 'ew-app-welcome-title')
   const title = root.querySelector('h1')!
@@ -73,10 +88,16 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
   const fileInput = root.querySelector<HTMLInputElement>('input[type=file]')!
   const recent = root.querySelector<HTMLButtonElement>('[data-workspace-app-recent]')!
   const projects = root.querySelector<HTMLElement>('#ew-app-welcome-recent')!
-  const projectTitle = projects.querySelector('h2')!
-  const back = projects.querySelector<HTMLButtonElement>('[data-workspace-app-back]')!
+  const projectTitle = projects.querySelector('h1')!
+  const back = doc.createElement('button')
+  back.type = 'button'
+  back.dataset.workspaceAppBack = ''
+  const updateTopbar = mountProjectDirectoryTopbar(projects.querySelector('header')!, back)
   const search = projects.querySelector<HTMLInputElement>('input')!
-  const results = projects.querySelector<HTMLElement>('.ew-app-projects-results')!
+  const results = projects.querySelector('ul')!
+  const empty = projects.querySelector<HTMLElement>('.af-directory-empty')!
+  const columns = projects.querySelector('.af-directory-columns')!
+  const projectCreate = projects.querySelector<HTMLButtonElement>('.af-directory-create')!
   const english = () => doc.documentElement.dataset.odysseyLocale === 'en'
   const label = (zh: string, en: string) => english() ? en : zh
   let app: WorkspaceWelcomeApp | undefined
@@ -107,8 +128,8 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
     const controller = new AbortController()
     pending = controller
     root.setAttribute('aria-busy', 'true')
-    create.disabled = importButton.disabled = recent.disabled = back.disabled = true
-    const status = (projects.hidden ? hero : projects).querySelector<HTMLElement>('[role=status]')!
+    create.disabled = importButton.disabled = recent.disabled = back.disabled = projectCreate.disabled = true
+    const status = (projects.hidden ? hero : projects).querySelector<HTMLElement>('.ew-app-welcome-status')!
     status.textContent = ''
     try {
       await operation(app, controller.signal)
@@ -118,7 +139,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
     } finally {
       if (pending === controller) {
         pending = undefined
-        create.disabled = importButton.disabled = recent.disabled = back.disabled = false
+        create.disabled = importButton.disabled = recent.disabled = back.disabled = projectCreate.disabled = false
         root.removeAttribute('aria-busy')
       }
     }
@@ -138,47 +159,49 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
     const rows = projectSnapshot?.projects.filter(row =>
       !needle || [row.title, row.workspace].some(value => value?.toLocaleLowerCase().includes(needle))) ?? []
     results.replaceChildren()
+    empty.hidden = rows.length > 0
     if (!rows.length) {
-      const empty = doc.createElement('p')
-      empty.setAttribute('role', 'status')
       empty.textContent = !projectSnapshot || projectSnapshot.loading && !projectSnapshot.projects.length
         ? retry ? label('正在读取最近项目…', 'Loading recent projects…')
           : label('暂时无法读取最近项目', 'Recent projects are temporarily unavailable')
         : needle ? label('没有符合搜索条件的项目', 'No matching projects') : label('暂无最近项目', 'No recent projects')
-      results.append(empty)
       return
     }
-    const list = doc.createElement('ul')
-    const format = new Intl.DateTimeFormat(english() ? 'en' : 'zh-CN', { year: 'numeric', month: 'short', day: 'numeric' })
+    const format = new Intl.DateTimeFormat(english() ? 'en' : 'zh-CN', {
+      year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false
+    })
     for (const row of rows) {
       const item = doc.createElement('li')
+      item.className = 'af-directory-row'
       const button = doc.createElement('button')
       button.type = 'button'
+      button.className = 'af-directory-open'
       button.dataset.workspaceAppProject = row.id
       const tile = doc.createElement('span')
-      tile.className = 'ew-app-project-icon'
+      tile.className = 'af-directory-avatar'
       tile.setAttribute('aria-hidden', 'true')
-      const name = doc.createElement('span')
+      tile.append(doc.createElement('i'))
+      const name = doc.createElement('strong')
       name.textContent = row.title || label('未命名项目', 'Untitled project')
       name.title = name.textContent
       const summary = doc.createElement('span')
-      summary.className = 'ew-app-project-title'
+      summary.className = 'af-directory-identity'
       summary.append(name)
       if (row.workspace) {
         const workspace = doc.createElement('small')
         workspace.textContent = row.workspace
         summary.append(workspace)
       }
-      button.append(tile, summary)
-      if (Number.isFinite(row.updatedAt) && row.updatedAt > 0) {
-        const time = doc.createElement('time')
+      const identity = doc.createElement('span')
+      identity.className = 'af-directory-document-name'
+      identity.append(tile, summary)
+      const time = doc.createElement('time')
+      const updated = new Date(row.updatedAt)
+      if (row.updatedAt > 0 && Number.isFinite(updated.getTime())) {
+        time.dateTime = updated.toISOString()
         time.textContent = format.format(row.updatedAt)
-        button.append(time)
-      }
-      const arrow = doc.createElement('span')
-      arrow.className = 'ew-app-project-next'
-      arrow.setAttribute('aria-hidden', 'true')
-      button.append(arrow)
+      } else time.textContent = '—'
+      button.append(identity, time)
       button.onclick = () => void run(async (active, signal) => {
         await actions.flush()
         if (signal.aborted) return
@@ -186,9 +209,8 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
         if (!signal.aborted && host.current()?.surface === 'app-welcome') host.revealConversation()
       })
       item.append(button)
-      list.append(item)
+      results.append(item)
     }
-    results.append(list)
   }
 
   function translate() {
@@ -202,7 +224,11 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
     fileInput.accept = app === 'presentation' ? '.pptx' : '.xlsx,.csv'
     recent.textContent = label('最近项目', 'Recent projects')
     projectTitle.textContent = recent.textContent
-    back.setAttribute('aria-label', label('返回欢迎页', 'Back to welcome'))
+    updateTopbar(appNames[app][english() ? 1 : 0], navigationAppIcon(app), label('返回欢迎页', 'Back to welcome'))
+    projectCreate.querySelector('span')!.textContent = newLabel
+    columns.children[0]!.textContent = label('项目名称', 'Project name')
+    columns.children[1]!.textContent = label('最近更新', 'Last updated')
+    results.setAttribute('aria-label', label('项目列表', 'Projects'))
     search.setAttribute('aria-label', label('搜索项目', 'Search projects'))
     search.placeholder = label('搜索项目…', 'Search projects…')
     if (!projects.hidden) renderProjects()
@@ -211,7 +237,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
     pending?.abort()
     pending = undefined
     win.clearTimeout(retryTimer)
-    create.disabled = importButton.disabled = recent.disabled = back.disabled = false
+    create.disabled = importButton.disabled = recent.disabled = back.disabled = projectCreate.disabled = false
     root.removeAttribute('aria-busy')
     recent.setAttribute('aria-expanded', 'false')
     projects.hidden = true
@@ -221,12 +247,14 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
     search.value = ''
     projectSnapshot = undefined
     results.replaceChildren()
+    empty.hidden = true
     for (const notice of root.querySelectorAll<HTMLElement>('.ew-app-welcome-status')) notice.textContent = ''
   }
   const surfaceChanged = () => {
     if (host.current()?.surface !== 'app-welcome') reset()
   }
   create.onclick = () => void run(actions.create)
+  projectCreate.onclick = create.onclick
   importButton.onclick = () => { fileInput.value = ''; fileInput.click() }
   fileInput.onchange = () => {
     const file = fileInput.files?.[0]

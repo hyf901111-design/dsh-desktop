@@ -15,6 +15,7 @@ it('opens the central project directory and edits, manages and confirms deletion
     stdin: {resolveDir:process.cwd(),contents:`
       import {mountAppFactory} from './src/preload/app-factory/workspace'
       import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host'
+      import {mountWorkspaceAppWelcome} from './src/preload/workspace-welcome'
       import {ScheduledTaskView} from './src/preload/scheduled/view'
       import {mountNavigationShortcuts} from './src/preload/navigation-shortcuts'
       import {getFactoryAppListing,setFactoryProfile,writeFactoryApp} from './src/preload/app-factory/catalog'
@@ -23,6 +24,12 @@ it('opens the central project directory and edits, manages and confirms deletion
       window.listing=getFactoryAppListing
       const host=new WorkspaceSurfaceHost(document)
       window.factory=mountAppFactory(document,host,()=> '')
+      window.officeWelcome=mountWorkspaceAppWelcome(document,host,{create:async()=>{},flush:async()=>{}})
+      window.addEventListener('sherlock:workspace-app-projects-request',({detail})=>{
+        window.dispatchEvent(new CustomEvent('sherlock:workspace-app-projects-reply',{detail:{
+          requestId:detail.requestId,loading:false,projects:[{id:'existing',title:'已有项目',workspace:'原工作区',updatedAt:Date.now()}]
+        }}))
+      })
       document.addEventListener('sherlock:app-factory-chat-scope',event=>{window.scope=event.detail})
       const shortcuts=mountNavigationShortcuts(document,{read:()=>({side:[]}),save:()=>true,open:action=>{
         window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{manage:action==='manage-apps',create:action==='app-factory'}}))
@@ -74,7 +81,7 @@ it('opens the central project directory and edits, manages and confirms deletion
     const creator = page.getByRole('region',{name:'创建新应用',exact:true})
     await creator.getByRole('heading',{name:'创建新应用',exact:true}).waitFor()
     await creator.getByRole('button',{name:'最近项目'}).click()
-    expect(await creator.locator('.af-factory-title').textContent()).toBe('创建新应用')
+    expect(await creator.locator('.af-directory-brand').textContent()).toBe('创建新应用')
     expect(await creator.getByRole('button',{name:'返回「创建新应用」'}).getAttribute('title')).toBe('返回「创建新应用」')
     const recent = page.getByRole('region',{name:'最近项目'})
     const row = (id:string) => recent.locator('li[data-project-id="'+id+'"]')
@@ -182,8 +189,14 @@ it('opens the central project directory and edits, manages and confirms deletion
     await sidebarMenu.getByRole('menuitem',{name:'管理我的应用',exact:true}).click()
     const manager=page.getByRole('region',{name:'管理我的应用',exact:true})
     await manager.getByRole('heading',{name:'最近项目',exact:true}).waitFor()
-    expect(await manager.locator('.af-factory-title').textContent()).toBe('管理我的应用')
-    expect(await manager.locator('.af-factory-title .af-plus').evaluate((el:HTMLElement)=>el.style.maskImage)).toContain(factoryManagementIcon)
+    expect(await manager.locator('.af-directory-brand').textContent()).toBe('管理我的应用')
+    expect(await manager.locator('.af-directory-brand i').evaluate((el:HTMLElement)=>el.style.maskImage)).toContain(factoryManagementIcon)
+    const headerLayout = (el: HTMLElement) => {
+      const style = getComputedStyle(el)
+      const back = el.querySelector('button')!.getBoundingClientRect()
+      return [style.height, style.backgroundColor, style.borderBottomColor, style.gap, back.width, back.height]
+    }
+    const managerHeader = await manager.locator('.af-directory-topbar').evaluate(headerLayout)
     await row(draft.id).getByText('个人进度',{exact:true}).waitFor()
     expect(await manager.getByRole('button',{name:'编辑',exact:true}).count()).toBe(2)
     expect(await sidebarMenu.count()).toBe(0)
@@ -205,6 +218,18 @@ it('opens the central project directory and edits, manages and confirms deletion
     await restore(editSession)
     await page.getByRole('tab',{name:'原型',selected:true}).waitFor()
     expect(await page.evaluate(()=>(window as any).scope)).toMatchObject({scope:'draft',restoreSession:editSession})
+
+    for (const [mode, label] of [['note','笔记'],['spreadsheet','表格'],['presentation','演示'],['research','研究看板']]) {
+      await page.evaluate((app: string)=>(window as any).officeWelcome.open(app),mode)
+      const welcome = page.locator('.ew-app-welcome')
+      await welcome.getByRole('button',{name:'最近项目'}).click()
+      const header = welcome.locator('.af-directory-topbar')
+      expect(await header.locator('.af-directory-brand').textContent()).toBe(label)
+      expect(await header.evaluate(headerLayout)).toEqual(managerHeader)
+      await welcome.getByRole('button',{name:/已有项目/}).waitFor()
+      await header.getByRole('button',{name:'返回欢迎页'}).click()
+      expect(await welcome.getByRole('button',{name:'最近项目'}).evaluate((el:HTMLElement)=>document.activeElement===el)).toBe(true)
+    }
     expect(errors).toEqual([])
   } finally { await browser.close(); store.close(); await rm(directory,{recursive:true,force:true}) }
 },25000)

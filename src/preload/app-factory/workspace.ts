@@ -12,7 +12,7 @@ import { factoryProjects as projects, type ProjectDraft, type ProjectVersion } f
 import { defaultFactoryIcon, showFactoryDraftDetails, showFactoryManagement, showFactoryPublish } from './publish-dialog'
 import { displayFactoryIcon } from './display-icon'
 import { factoryProjectSummary, mountFactoryProjectDirectory, type FactoryDirectoryTarget } from './project-directory'
-import directoryStyles from './project-directory.css?raw'
+import { mountProjectDirectoryTopbar } from '../project-directory-topbar'
 import { mountAppFactoryPreview, openAppFactoryVerificationPreview } from './runtime'
 import { factoryMarkButton, mountFactoryPreviewMarks } from './preview-marks'
 import { factoryPreviewKey, type FactoryPreviewMarkSubmission } from '../../shared/app-factory-preview-marks'
@@ -43,7 +43,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     node.textContent = text
     return node
   }
-  const style = el('style', '', [styles,editorMenuStyles,generationStyles,directoryStyles,previewMarkStyles].join('\n'))
+  const style = el('style', '', [styles,editorMenuStyles,generationStyles,previewMarkStyles].join('\n'))
   doc.head.append(style)
   const root = el('section', 'od-app-factory')
   root.setAttribute('aria-label', createAppLabel)
@@ -129,7 +129,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     pendingPreview=Promise.resolve()
     root.removeAttribute('aria-labelledby')
     root.setAttribute('aria-label',createAppLabel)
-    header.replaceChildren(); header.classList.remove('workspace-app-topbar','af-editor-header'); delete header.dataset.workspaceAppView
+    header.replaceChildren(); header.classList.remove('workspace-app-topbar','af-editor-header','af-directory-topbar'); delete header.dataset.workspaceAppView
     content.replaceChildren(); status.textContent = ''
   }
   const conversationScope=():FactoryConversationScope=>view==='run'?'published':'draft'
@@ -400,17 +400,13 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       if (fromSidebar) {host.back();return}
       const draft = previous?.revision ? await projects.load(owner, previous.id) : previous
       if (isOpen()) change(draft ? previousView : 'home', draft)
-    }, 'af-directory-back')
-    back.title = fromSidebar ? '返回上一页' :
+    })
+    const backLabel = fromSidebar ? '返回上一页' :
       previousView === 'board' || previousView === 'preview' ? '返回编辑器' : `返回「${createAppLabel}」`
-    back.setAttribute('aria-label', back.title)
-    back.innerHTML = sheetIcon('left', 17)
     const title=fromSidebar ? '管理我的应用' : createAppLabel
-    const brand = el('span','af-factory-title',title)
-    const glyph=plus(fromSidebar?factoryManagementIcon:factoryPlusIcon)
     if(fromSidebar)root.setAttribute('aria-label',title)
-    brand.prepend(glyph)
-    header.append(back, brand)
+    const updateTopbar = mountProjectDirectoryTopbar(header, back)
+    updateTopbar(title, `url("${fromSidebar ? factoryManagementIcon : factoryPlusIcon}")`, backLabel)
     mountFactoryProjectDirectory(content, {
       read: async () => {
         await queue

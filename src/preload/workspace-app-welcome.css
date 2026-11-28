@@ -29,7 +29,7 @@
   background-color: currentColor;
   mask: var(--ew-app-welcome-glyph) center / contain no-repeat;
 }
-.ew-app-welcome button {
+.ew-app-welcome .ew-workspace-empty-hero button {
   appearance: none;
   cursor: pointer;
   border: 1px solid var(--app-welcome-border);
@@ -37,10 +37,10 @@
   background: var(--app-welcome-background);
   color: var(--app-welcome-text);
 }
-.ew-app-welcome button:hover, .ew-app-welcome button[aria-expanded=true] {
+.ew-app-welcome .ew-workspace-empty-hero button:is(:hover, [aria-expanded=true]) {
   background: var(--app-welcome-hover);
 }
-.ew-app-welcome button:focus-visible {
+.ew-app-welcome .ew-workspace-empty-hero button:focus-visible {
   outline: 2px solid #0d99ff;
   outline-offset: 2px;
 }
@@ -51,117 +51,44 @@
   justify-content: center;
 }
 .ew-app-welcome .ew-workspace-empty-actions > [hidden] { display: none; }
-.ew-app-welcome [data-workspace-app-create] {
+.ew-app-welcome .ew-workspace-empty-hero [data-workspace-app-create] {
   background: var(--app-welcome-create-fill);
   color: var(--app-welcome-create-ink);
   border-color: transparent;
 }
-.ew-app-welcome [data-workspace-app-create]:hover {
+.ew-app-welcome .ew-workspace-empty-hero [data-workspace-app-create]:hover {
   background: var(--app-welcome-create-hover);
 }
-.ew-app-welcome [data-workspace-app-create] svg {
+.ew-app-welcome .ew-workspace-empty-hero [data-workspace-app-create] svg {
   flex: none;
 }
 .ew-app-welcome-copy { color: var(--app-welcome-muted); }
 .ew-app-welcome [hidden] { display: none; }
 .ew-app-welcome[data-project-list] {
-  display: flex;
-  justify-content: center;
-  align-items: stretch;
-  padding: 16px clamp(12px, 4%, 36px) 0;
-  overflow: hidden;
-}
-.ew-app-welcome[data-project-list] .ew-welcome-dots { display: none; }
-.ew-app-projects {
-  display: flex;
-  flex-direction: column;
-  width: min(100%, 820px);
-  min-height: 0;
-  text-align: start;
-}
-.ew-app-projects-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding-block: 0 12px;
-  border-bottom: 1px solid var(--app-welcome-border);
-}
-.ew-app-projects-header h2 {
-  flex: 1 0 110px;
-  margin: 0;
-  font-size: 17px;
-  font-weight: 600;
-}
-.ew-app-projects-header input {
-  width: min(220px, 100%);
-  box-sizing: border-box;
-  padding: 7px 10px;
-  height: 32px;
-  border: 1px solid var(--app-welcome-border);
-  border-radius: 7px;
-  background: var(--app-welcome-background);
-  color: var(--app-welcome-text);
-  font: inherit;
-}
-.ew-app-projects-back {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-}
-.ew-app-projects-back span, .ew-app-project-next {
+  color-scheme: light;
+  --af-canvas: light-dark(#fff, #1e1e1e);
+  --af-header: light-dark(#fff, #262626);
+  --af-text: var(--dsw-alias-label-primary, light-dark(#26282c, #e6e6e6));
+  --af-muted: var(--dsw-alias-label-secondary, light-dark(#686a70, #a5a5a5));
+  --af-line: var(--dsw-alias-border-l2, light-dark(#dedee2, #404040));
+  --af-control: light-dark(#f1f1f2, #343434);
+  --af-hover: light-dark(#e7e7e9, #414141);
+  --af-focus: light-dark(#366cc1, #99bfff);
   display: block;
-  width: 7px;
-  height: 7px;
-  border: solid currentColor;
-  border-width: 0 1.5px 1.5px 0;
-  transform: rotate(135deg);
+  padding: 0;
+  overflow: hidden;
+  border-radius: 15px;
+  background: var(--af-canvas);
+  color: var(--af-text);
+  font: 14px var(--odyssey-font-family, -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif);
 }
-.ew-app-project-next { transform: rotate(-45deg); flex: none; }
-.ew-app-projects-results {
-  flex: 1;
-  overflow: auto;
-  min-height: 0;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--app-welcome-border) transparent;
-}
-.ew-app-projects-results ul { margin: 0; padding: 5px 3px; list-style: none; }
-.ew-app-projects-results li + li { margin-top: 4px; }
-.ew-app-projects-results button {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 48px;
-  padding: 8px 12px;
-  border: 0;
-  text-align: start;
-  font-size: 13px;
-}
-.ew-app-projects-results button:focus-visible { outline-offset: -2px; }
-.ew-app-project-icon {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  flex: none;
-  border-radius: 8px;
-  background: var(--app-welcome-hover);
-}
-.ew-app-project-icon::before {
-  content: '';
-  width: 18px;
-  height: 18px;
-  background: currentColor;
-  mask: var(--ew-app-welcome-glyph) center / contain no-repeat;
-}
-.ew-app-project-title { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.ew-app-project-title > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ew-app-projects-results :is(small, time, .ew-app-project-next) { color: var(--app-welcome-muted); }
-.ew-app-projects-results time { flex: none; white-space: nowrap; font-size: 12px; }
-.ew-app-projects-results p, .ew-app-welcome-status {
+.ew-app-welcome[data-project-list][data-dark=true] { color-scheme: dark; }
+.ew-app-welcome[data-project-list] .ew-welcome-dots { display: none; }
+.ew-app-projects { display: flex; flex-direction: column; height: 100%; }
+.ew-app-projects .af-directory { flex: 1; min-height: 0; }
+.ew-app-projects .af-directory-avatar i { mask: var(--ew-app-welcome-glyph) center / contain no-repeat; }
+.ew-app-projects .af-directory-create { display: inline-flex; align-items: center; gap: 5px; }
+.ew-app-welcome-status {
   margin: 0;
   padding: 16px 12px;
   color: var(--app-welcome-muted);
