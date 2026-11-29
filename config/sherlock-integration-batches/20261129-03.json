@@ -9,17 +9,17 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "恢复长会话中断前的原任务、工单及已保存进度",
+        "featureName": "为接近网关上限的上下文摘要腾出工具定义空间",
         "branch": "codex/feat/interrupted-task-recovery-20261129",
-        "baseCommit": "b5c386ae876dab35dc60484c59f3236af427622a",
-        "tipCommit": "b44d99317d1cd21c4b08e4668d4ca5c13d2a5df0",
+        "baseCommit": "b44d99317d1cd21c4b08e4668d4ca5c13d2a5df0",
+        "tipCommit": "23e070c2f10119087c216d4ded2ab08feafbda23",
         "commits": [
           {
-            "commit": "b44d99317d1cd21c4b08e4668d4ca5c13d2a5df0",
+            "commit": "23e070c2f10119087c216d4ded2ab08feafbda23",
             "parents": [
-              "b5c386ae876dab35dc60484c59f3236af427622a"
+              "b44d99317d1cd21c4b08e4668d4ca5c13d2a5df0"
             ],
-            "subject": "提前触发托管请求压缩并保留原任务进度"
+            "subject": "修复高压力摘要的工具定义挤占网关请求空间"
           }
         ],
         "files": [
@@ -29,15 +29,7 @@
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/interrupted-task-recovery.js"
-          },
-          {
-            "status": "M",
             "path": "test/hosted-ark-runtime.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/task-opening-sdk-recovery.test.js"
           }
         ],
         "checks": [
@@ -47,16 +39,12 @@
               "test",
               "--",
               "test/hosted-ark-runtime.test.js",
-              "test/task-opening-sdk-recovery.test.js",
-              "test/hosted-quota-notice.test.js",
-              "test/chat-output-budget.test.js",
-              "test/conversation-compaction-lifecycle.test.js",
-              "test/workbench-resume-request.test.js"
+              "test/task-opening-sdk-recovery.test.js"
             ],
             "outcome": "passed",
-            "summary": "59 项聚焦检查通过，覆盖续跑、托管上下文预算、压缩后的任务事实及图片限制。",
-            "verifiedCommit": "b44d99317d1cd21c4b08e4668d4ca5c13d2a5df0",
-            "completedAt": "2026-11-29T13:48:07.126Z",
+            "summary": "35 项聚焦测试通过，覆盖真实请求序列化、近上限摘要和续跑上下文。",
+            "verifiedCommit": "23e070c2f10119087c216d4ded2ab08feafbda23",
+            "completedAt": "2026-11-29T14:15:02.608Z",
             "timeoutMs": 120000
           },
           {
@@ -67,70 +55,23 @@
             ],
             "outcome": "passed",
             "summary": "类型检查通过。",
-            "verifiedCommit": "b44d99317d1cd21c4b08e4668d4ca5c13d2a5df0",
-            "completedAt": "2026-11-29T13:48:07.126Z",
+            "verifiedCommit": "23e070c2f10119087c216d4ded2ab08feafbda23",
+            "completedAt": "2026-11-29T14:15:02.608Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
-          "outcome": "passed",
-          "summary": "通过实际会话组件的 DOM 点击测试，核对超限后的继续按钮、草稿保留与重复提交防护。"
+          "outcome": "not-applicable",
+          "summary": "改动位于模型传输层。集成包会通过现有客户端交互单独复测近上限场景。"
         },
         "acceptanceCriteria": [
-          "连续工具调用触发上下文超限后，继续按钮发送精简请求，恢复原始任务、工单编号、已保存文件路径及待办。",
-          "通过普通授权工具重新读取已保存证据，继续未完成的步骤，避开重做已完成写入。",
-          "近托管网关上限时触发一次原生压缩候选，普通图片限制继续生效。",
-          "摘要遗漏当前工单、文件和待办时从会话原始记录补齐。"
+          "近上限的摘要请求保留原始消息和完整历史工具调用及回执，对未执行的工具定义不预留带宽。",
+          "普通大小的摘要和日常任务保持现有请求格式。"
         ],
         "risks": [
-          "未记录来源或路径的文件不会被自动发现。"
+          "最终原生包近上限复测需要从该交接的集成 tip 构建。"
         ],
-        "generatedAt": "2026-11-29T13:48:07.126Z"
-      },
-      "merged": {
-        "mergeCommit": "67a43d0510244e51f33016683fa68b150ad87a01",
-        "verificationCommit": "67a43d0510244e51f33016683fa68b150ad87a01",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/task-opening-sdk-recovery.test.js",
-              "test/hosted-quota-notice.test.js",
-              "test/chat-output-budget.test.js",
-              "test/conversation-compaction-lifecycle.test.js",
-              "test/workbench-resume-request.test.js",
-              "test/task-progress-client.test.js",
-              "test/task-continuation-upgrade.test.js",
-              "test/workbench-execution-policy.test.js",
-              "test/mac-update-download.test.ts",
-              "test/mac-update-resume.test.ts",
-              "test/mac-update-recovery.test.ts",
-              "test/cloudflare-release-retention.test.ts",
-              "test/cloudflare-release.test.ts",
-              "test/release-download-range.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/task-opening-sdk-recovery.test.js test/hosted-quota-notice.test.js test/chat-output-budget.test.js test/conversation-compaction-lifecycle.test.js test/workbench-resume-request.test.js test/task-progress-client.test.js test/task-continuation-upgrade.test.js test/workbench-execution-policy.test.js test/mac-update-download.test.ts test/mac-update-resume.test.ts test/mac-update-recovery.test.ts test/cloudflare-release-retention.test.ts test/cloudflare-release.test.ts test/release-download-range.test.js",
-            "verifiedCommit": "67a43d0510244e51f33016683fa68b150ad87a01",
-            "completedAt": "2026-11-29T13:49:46.133Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "67a43d0510244e51f33016683fa68b150ad87a01",
-            "completedAt": "2026-11-29T13:49:46.133Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-11-29T13:49:46.133Z"
+        "generatedAt": "2026-11-29T14:15:02.608Z"
       }
     },
     {
