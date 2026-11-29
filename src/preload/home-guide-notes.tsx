@@ -237,8 +237,8 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
   expected=fingerprint();await flush();options.workspaceActivity?.(false)
  }
  const chartApply=async()=>{
-  unchanged();host.dataset.notesGuideCaretHidden='true';await click(await until(()=>query<HTMLButtonElement>('.en-space-ai[data-review] button[aria-label="'+t('确认本次 AI 生成')+'"]:not(:disabled)')),'确认一年股价与基准对比图',true)
-  await until(()=>!query('.en-space-ai[data-review]'));await frame();expected=fingerprint();await flush();options.workspaceActivity?.(false)
+  unchanged();host.dataset.notesGuideCaretHidden='true';await click(await until(()=>query<HTMLButtonElement>('.en-space-ai[data-review] button[aria-label="'+t('确认本次 AI 生成')+'"]:not(:disabled)')),'确认一年股价与基准对比图')
+  await until(()=>!query('.en-space-ai[data-review]'));await frame();expected=fingerprint();await flush()
  }
  const slashQuote=async()=>{
   await playing();nativeReady();await emptyTail('guide-note-quote-anchor');editor!.typeSlash();expected=fingerprint()
