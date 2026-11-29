@@ -9,24 +9,20 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "优化粒子潮汐海面光照与交互",
+        "featureName": "按同屏采样校准粒子潮汐",
         "branch": "codex/feat/contour-tide-theme-20261129",
-        "baseCommit": "da0c6793a6a0f4819ca06e086ca9d9932bd63c47",
-        "tipCommit": "f07a0f77528b599a3940701eab35c9725238f8b7",
+        "baseCommit": "f07a0f77528b599a3940701eab35c9725238f8b7",
+        "tipCommit": "ce8cc8994d2f5272377816f7ddb28804ec10f692",
         "commits": [
           {
-            "commit": "f07a0f77528b599a3940701eab35c9725238f8b7",
+            "commit": "ce8cc8994d2f5272377816f7ddb28804ec10f692",
             "parents": [
-              "da0c6793a6a0f4819ca06e086ca9d9932bd63c47"
+              "f07a0f77528b599a3940701eab35c9725238f8b7"
             ],
-            "subject": "重做粒子潮汐的海面光照并加入交互波纹"
+            "subject": "按同屏采样校准粒子潮汐的浪形、密度与速度"
           }
         ],
         "files": [
-          {
-            "status": "M",
-            "path": "src/preload/figma-home.css"
-          },
           {
             "status": "M",
             "path": "src/preload/home-contour-tide-renderer.ts"
@@ -38,18 +34,6 @@
           {
             "status": "M",
             "path": "src/preload/home-theme-assets/contour-tide-light.png"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/home-theme-renderer.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/home-themes.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/home-theme-motion-browser.test.js"
           }
         ],
         "checks": [
@@ -61,8 +45,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过。",
-            "verifiedCommit": "f07a0f77528b599a3940701eab35c9725238f8b7",
-            "completedAt": "2026-11-29T02:54:28.556Z",
+            "verifiedCommit": "ce8cc8994d2f5272377816f7ddb28804ec10f692",
+            "completedAt": "2026-11-29T03:19:16.703Z",
             "timeoutMs": 120000
           },
           {
@@ -77,8 +61,8 @@
             ],
             "outcome": "passed",
             "summary": "63 项首页主题、实时涌浪、叠加涟漪和预览测试通过。",
-            "verifiedCommit": "f07a0f77528b599a3940701eab35c9725238f8b7",
-            "completedAt": "2026-11-29T02:54:28.556Z",
+            "verifiedCommit": "ce8cc8994d2f5272377816f7ddb28804ec10f692",
+            "completedAt": "2026-11-29T03:19:16.703Z",
             "timeoutMs": 120000
           },
           {
@@ -92,74 +76,24 @@
             ],
             "outcome": "passed",
             "summary": "22 项主题选择、分页、窄窗口布局与悬停预览测试通过。",
-            "verifiedCommit": "f07a0f77528b599a3940701eab35c9725238f8b7",
-            "completedAt": "2026-11-29T02:54:28.556Z",
+            "verifiedCommit": "ce8cc8994d2f5272377816f7ddb28804ec10f692",
+            "completedAt": "2026-11-29T03:19:16.703Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "比较公开预览的深浅色外观和独立实现在 Chromium 的多个时刻。重点核对窄条浪脊、斜向分布的反光、前景颗粒、鼠标涌浪及空白区点击涟漪。"
+          "summary": "原版 Silver 与 Paper 各采样约 5 秒。以相同画幅与时间间隔对照功能渲染，亮浪脊重心从画面 40% 调到 32%–33%，中位波速从约 7 调到约 17.5 像素/秒。验证本地同屏播放器可切换深浅色和两个客户端版本。"
         },
         "acceptanceCriteria": [
-          "深浅色波面有远近透视，细颗粒完整铺到前景，浪脊反光集中成局部短带。",
-          "鼠标经过会抬起局部海面，空白处点击可叠加涟漪，首页输入控件正常操作。",
-          "壁纸预览和静态图为同一实现，支持减少动态效果与显卡不可用回退。"
+          "同画幅下海面有多层低幅交叠的浪脊，亮纹集中在中远景，前景细颗粒覆盖增加。",
+          "常速下的波峰向前移动接近公开预览的采样范围，空白处涟漪和悬停浮动仍可用。",
+          "深浅色预览、静态回退以及客户端主题持久化正常。"
         ],
         "risks": [
-          "重做版尚待本地 Electron 包验证。独立实现使用客户端自己的配色。"
+          "独立波形的相位、亮点位置与配色仍与发布者的公开预览有差异。"
         ],
-        "generatedAt": "2026-11-29T02:54:28.556Z"
-      },
-      "merged": {
-        "mergeCommit": "e5826e5c0d727e27576ac4f04948574a3b2b4e04",
-        "verificationCommit": "e5826e5c0d727e27576ac4f04948574a3b2b4e04",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "e5826e5c0d727e27576ac4f04948574a3b2b4e04",
-            "completedAt": "2026-11-29T02:54:39.909Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/home-theme-motion-browser.test.js",
-              "test/home-theme-preview-browser.test.js",
-              "test/home-theme-controller.test.ts",
-              "test/home-theme-preferences.test.ts",
-              "test/home-theme-controls.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/home-theme-motion-browser.test.js test/home-theme-preview-browser.test.js test/home-theme-controller.test.ts test/home-theme-preferences.test.ts test/home-theme-controls.test.ts",
-            "verifiedCommit": "e5826e5c0d727e27576ac4f04948574a3b2b4e04",
-            "completedAt": "2026-11-29T02:54:39.909Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/explore-random-wallpapers-browser.test.ts",
-              "test/home-operations-browser.test.js",
-              "-t",
-              "wallpaper previews only|keeps the gallery tab|gallery by keyboard|all wallpaper previews and full names|wallpaper pages with wheel|Contour Tide through"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/explore-random-wallpapers-browser.test.ts test/home-operations-browser.test.js -t wallpaper previews only|keeps the gallery tab|gallery by keyboard|all wallpaper previews and full names|wallpaper pages with wheel|Contour Tide through",
-            "verifiedCommit": "e5826e5c0d727e27576ac4f04948574a3b2b4e04",
-            "completedAt": "2026-11-29T02:54:39.909Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-11-29T02:54:39.909Z"
+        "generatedAt": "2026-11-29T03:19:16.703Z"
       }
     }
   ],
