@@ -10,7 +10,7 @@ export type HomeShaderThemeId = OpenShaderThemeId | ReactBitsThemeId | 'koi-pond
 export type HomeThemePoint = readonly [x: number, y: number]
 
 export interface HomeThemeRenderer {
-  readonly backend: 'webgl2' | 'webgl'
+  readonly backend: 'webgl2' | 'webgl' | '2d'
   /** CSS dimensions. The renderer bounds Retina backing storage itself. */
   resize(width: number, height: number): void
   /** Elapsed animation seconds; false asks the caller to replace this canvas. */

@@ -26,7 +26,7 @@ for(const dark of [false,true])it(`matches the bundled static cards to their act
  const{page,errors}=await fixture(dark)
  try{
   const results=[]
-  for(const id of ['dither','koi-pond','contour-tide']){
+  for(const id of ['dither','koi-pond','contour-tide','galaxy','letter-glitch']){
    await page.evaluate(({id,dark})=>{const view=window.themes.createPreview(id);if(!view)throw Error('Preview unavailable');window.preview=view;document.body.append(view.canvas);view.resize(163.2,163.2*78/146.4);view.render(0,dark)},{id,dark})
    if(id==='koi-pond')await page.waitForFunction(()=>window.preview.canvas.dataset.homeKoiState==='ready')
    const result=await page.evaluate(async({id,dark})=>{
@@ -39,7 +39,9 @@ for(const dark of [false,true])it(`matches the bundled static cards to their act
     for(let i=0;i<actual.length;i+=4){for(let c=0;c<3;c++)difference+=Math.abs(actual[i+c]-expected[i+c]);if(actual[i]>actual[i+2]*1.2&&actual[i]>90)fish++;hash=Math.imul(hash^actual[i],16777619)}
     for(let frame=1;frame<=48;frame++)view.render(frame/24,dark)
     const moving=canvas.toDataURL('image/png');view.dispose()
-    return{id,dark,difference:difference/(actual.length/4*3),fishFraction:fish/(actual.length/4),hash,initial,moving,selected:window.themes.getSelected(),released:canvas.getContext(id==='koi-pond'?'webgl':'webgl2').isContextLost()}
+    const twoDimensional = id === 'galaxy' || id === 'letter-glitch'
+    const released = twoDimensional ? canvas.width === 1 && !view.render(3, dark) : canvas.getContext(id === 'koi-pond' ? 'webgl' : 'webgl2').isContextLost()
+    return{id,dark,difference:difference/(actual.length/4*3),fishFraction:fish/(actual.length/4),hash,initial,moving,selected:window.themes.getSelected(),released}
    },{id,dark})
    expect(result.difference,id).toBeLessThan(id==='dither'?2:0.01)
    expect(result.initial,id).not.toBe(result.moving)

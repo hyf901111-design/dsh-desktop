@@ -21,7 +21,7 @@ const runtime = await import(pathToFileURL(process.env.SHERLOCK_TEST_PLAYWRIGHT 
 const browser = await (runtime.default??runtime).chromium.launch({headless:true,executablePath:process.env.SHERLOCK_TEST_CHROMIUM || '/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell',args:['--enable-unsafe-swiftshader']})
 const manifest = {renderer:'HomeThemeController.createPreview',seconds:0,cssSize:[width,height],deviceScaleFactor:2,assets:[]}
 try {
-  for (const id of ['dither','koi-pond','contour-tide']) for (const dark of [false,true]) {
+  for (const id of ['dither','koi-pond','contour-tide','galaxy','letter-glitch']) for (const dark of [false,true]) {
     const page = await browser.newPage({viewport:{width:800,height:600},deviceScaleFactor:2})
     try {
       await page.setContent('<body'+(dark?' data-ds-dark-theme':'')+'></body>')
@@ -38,7 +38,7 @@ try {
         if(!view.render(0,dark))throw Error('Theme preview draw failed')
         return {url:view.canvas.toDataURL(extension==='jpg'?'image/jpeg':'image/png',.98),pixels:[view.canvas.width,view.canvas.height]}
       },{dark,extension})
-      const relative=(id==='dither'?'react-bits/':'')+id+'-'+(dark?'dark':'light')+'.'+extension
+      const relative=(['dither','galaxy','letter-glitch'].includes(id)?'react-bits/':'')+id+'-'+(dark?'dark':'light')+'.'+extension
       const bytes=Buffer.from(captured.url.split(',')[1],'base64'),path=resolve(write?'src/preload/home-theme-assets':output,relative)
       await mkdir(dirname(path),{recursive:true});await writeFile(path,bytes)
       manifest.assets.push({id,dark,path,pixels:captured.pixels,sha256:createHash('sha256').update(bytes).digest('hex')})

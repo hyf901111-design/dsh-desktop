@@ -13,7 +13,8 @@ const LABELS: Record<HomeTheme, readonly [string, string]> = {
   haseeb: ['极光之境', 'Aurora Realm'], kirian: ['远星尘光', 'Distant Stardust'],
   splines: ['虹光跃迁', 'Prismatic Drift'], antiquue: ['日曜航线', 'Solar Passage'],
   'crt-warp': ['时空回声', 'Temporal Echo'], dither: ['墨海流岚', 'Inksea Mist'],
-  'koi-pond': ['锦鲤浮光', 'Koi Shimmer'], 'contour-tide': ['粒子潮汐', 'Contour Tide']
+  'koi-pond': ['锦鲤浮光', 'Koi Shimmer'], 'contour-tide': ['粒子潮汐', 'Contour Tide'],
+  galaxy: ['星河漫游', 'Galaxy'], 'letter-glitch': ['字符扰动', 'Letter Glitch']
 }
 
 // Exact 18px vectors from the approved Figma appearance control.
