@@ -447,6 +447,40 @@ try {
   await longConversation.text()
   assert.ok(chatWires.at(-1).max_tokens > 95000 && chatWires.at(-1).max_tokens < 115000,
     'long history reduces the 128k cap without counting each transport byte as one token')
+
+  // Apply the admin console's reset marker to the shared D1 ledger.
+  await db.exec('ALTER TABLE ai_quota_pool ADD COLUMN reset_revision INTEGER NOT NULL DEFAULT 0')
+  const pendingBeforeReset = { userId: 'alice', requestId: 'pending-before-reset', amountUnits: 10_000_000 }
+  await admin.reserve(pendingBeforeReset)
+  const beforeReset = (await (await send('quota', token)).json()).quota
+  const monthBeforeReset = (await admin.summary()).month
+  for (const kind of ['fiveHour', 'week']) {
+    assert.ok(beforeReset[kind].used > 0)
+    assert.ok(beforeReset[kind].reserved >= 10)
+  }
+  await db.prepare(`UPDATE ai_quota_pool SET reset_revision=revision+1, revision=revision+1,
+    roster_version=roster_version+1 WHERE id=1`).run()
+  const resetQuota = (await (await send('quota', token)).json()).quota
+  for (const kind of ['fiveHour', 'week']) {
+    assert.deepEqual(resetQuota[kind], {
+      limit: 1000, used: 0, reserved: 0, remaining: 1000, resetAt: beforeReset[kind].resetAt
+    }, kind)
+  }
+  assert.deepEqual((await admin.summary()).month, monthBeforeReset)
+
+  const afterReset = { userId: 'alice', requestId: 'first-after-reset', amountUnits: 1_000_000_000 }
+  await admin.reserve(afterReset)
+  await admin.settle({ ...afterReset, actualUnits: 3_000_000 })
+  await admin.settle({ ...pendingBeforeReset, actualUnits: 4_000_000 })
+  const chargedQuota = (await (await send('quota', token)).json()).quota
+  for (const kind of ['fiveHour', 'week']) {
+    assert.equal(chargedQuota[kind].used, 3, kind)
+    assert.equal(chargedQuota[kind].remaining, 997, kind)
+  }
+  const monthAfterSettlement = (await admin.summary()).month
+  assert.equal(Math.round((monthAfterSettlement.used - monthBeforeReset.used) * 1_000_000), 7_000_000)
+  assert.equal(Math.round((monthBeforeReset.reserved - monthAfterSettlement.reserved) * 1_000_000), 10_000_000)
+
   await db.prepare('UPDATE ai_quota_pool SET monthly_limit_units=? WHERE id=1').bind(0).run()
   assert.equal((await admin.user('alice')).fiveHour.remaining,0)
   await assert.rejects(admin.reserve({userId:'alice',requestId:'month-hard-limit',amountUnits:1}),{code:'AI_QUOTA_MONTH'})

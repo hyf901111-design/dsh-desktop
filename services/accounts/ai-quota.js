@@ -143,7 +143,7 @@ export class AiQuotaLedger {
     return { week: pool.weekly_limit_units / AFP_UNITS, fiveHour: pool.five_hour_limit_units / AFP_UNITS }
   }
 
-  windowUsage(kind, startAt, at) {
+  windowUsage(kind, startAt, at, resetRevision) {
     const column = kind === 'week' ? 'week' : 'five_hour'
     return this.statement(`SELECT r.user_id,
       COALESCE(SUM(r.billed_units),0) AS used,
@@ -151,7 +151,8 @@ export class AiQuotaLedger {
       COALESCE(SUM(COALESCE(r.billed_units,r.held_units)) FILTER (WHERE r.${column}_generation=w.generation),0) AS epochUnits
       FROM ai_quota_windows w JOIN ai_quota_requests r ON r.${column}_at=w.start_at
       WHERE w.kind=? AND w.start_at>=? AND w.start_at<=? AND w.end_at>?
-      GROUP BY r.user_id`, kind, startAt, at, at)
+        AND r.${column}_generation>?
+      GROUP BY r.user_id`, kind, startAt, at, at, resetRevision)
   }
 
   async snapshot(key) {
@@ -163,6 +164,8 @@ export class AiQuotaLedger {
     const monday = at - (at + BEIJING_OFFSET + 3 * DAY) % WEEK
     const weekStart = Math.max(cycle.startAt, monday)
     const weekEnd = Math.min(cycle.endAt, monday + WEEK)
+    // The admin console records the last reset in the same revision sequence as window allocations.
+    const resetRevision = pool.reset_revision ?? 0
     const [revision, people, windows, grants, monthUsage, weekUsage, shortUsage, existing] = await this.db.batch([
       this.statement('SELECT revision FROM ai_quota_pool WHERE id=1'),
       this.statement(`SELECT u.id, u.disabled, s.weekly_limit_units, s.five_hour_limit_units,
@@ -174,8 +177,8 @@ export class AiQuotaLedger {
       this.statement(`SELECT
         (SELECT COALESCE(SUM(billed_units),0) FROM ai_quota_requests WHERE charged_month_at=?) AS used,
         (SELECT COALESCE(SUM(held_units),0) FROM ai_quota_requests WHERE billed_units IS NULL) AS reserved`, cycle.startAt),
-      this.windowUsage('week', weekStart, at),
-      this.windowUsage('fiveHour', weekStart, at),
+      this.windowUsage('week', weekStart, at, resetRevision),
+      this.windowUsage('fiveHour', weekStart, at, resetRevision),
       ...(key ? [this.statement('SELECT * FROM ai_quota_requests WHERE ' + requestWhere, ...key)] : [])
     ])
     if (revision.results[0].revision !== pool.revision) throw stale()
