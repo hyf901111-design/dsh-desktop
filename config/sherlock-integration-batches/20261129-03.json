@@ -266,6 +266,72 @@
         ],
         "recordedAt": "2026-11-29T13:34:56.659Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "关于页补齐 1.8.1 与 1.8.2 更新日志",
+        "branch": "codex/feat/about-release-history-181-20261129",
+        "baseCommit": "eb99a78aacc81b8b2eb407548223dffd63fbda35",
+        "tipCommit": "f5ec221cf74e0b17ce38eabe64a39afd9f3d741a",
+        "commits": [
+          {
+            "commit": "f5ec221cf74e0b17ce38eabe64a39afd9f3d741a",
+            "parents": [
+              "eb99a78aacc81b8b2eb407548223dffd63fbda35"
+            ],
+            "subject": "修复：补齐关于页 1.8.1 和 1.8.2 更新日志"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/about-info.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/update-release-notes.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/update-release-notes.test.ts",
+              "test/settings-about.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "15 项关于页及版本日志聚焦检查通过，包含完整中英文内容及版本顺序。",
+            "verifiedCommit": "f5ec221cf74e0b17ce38eabe64a39afd9f3d741a",
+            "completedAt": "2026-11-29T13:49:34.750Z",
+            "timeoutMs": 30000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "f5ec221cf74e0b17ce38eabe64a39afd9f3d741a",
+            "completedAt": "2026-11-29T13:49:34.750Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "仅补齐关于页历史数据，沿用现有展示流程。"
+        },
+        "acceptanceCriteria": [
+          "关于页从 1.8.2、1.8.1 到 1.8.0 顺序展示历史。",
+          "1.8.1 两种语言均为正式发布的 19 条，1.8.2 两种语言各 5 条。"
+        ],
+        "risks": [],
+        "generatedAt": "2026-11-29T13:49:34.750Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -298,6 +364,16 @@
         "typecheck"
       ],
       "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/update-release-notes.test.ts",
+        "test/settings-about.test.ts"
+      ],
+      "timeoutMs": 30000
     }
   ],
   "mainSynchronizations": []
