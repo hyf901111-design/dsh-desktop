@@ -14,6 +14,7 @@ import {apply as installRetry} from '@deepseek-ai/dsh-llm-retry'
 import {registerModelTaskReplies} from '../packages/dsh-research-task-runtime/model-task-replies.js'
 import {registerFirstResponseEffort} from '../packages/dsh-research-task-runtime/first-response-effort.js'
 import {registerConversationComponentsPolicy} from '../packages/dsh-research-task-runtime/conversation-components-policy.js'
+import {interruptedTaskContinueText,registerInterruptedTaskRecovery} from '../packages/dsh-research-task-runtime/interrupted-task-recovery.js'
 import sample from './fixtures/task-opening-deepseek-public.json'
 const require=createRequire(import.meta.url)
 const {patchHumanSteeringYield}=require('../scripts/lib/human-steering-yield.mjs')
@@ -32,7 +33,7 @@ function textStream(deltas) {
 const callStream=()=>[{type:'block-start',index:0,blockType:'tool-call'},{type:'block-end',index:0,block:tool},{type:'finish',reason:{kind:'tool-calls'}}]
 const cleanup=[]
 afterEach(async()=>{for(const dispose of cleanup.splice(0).reverse())await dispose()})
-async function fullTurn(prompt,produce, toolName = 'inspect_workbook', {mode = 'spreadsheet', configure, patchLoop = source => source} = {}) {
+async function fullTurn(prompt,produce, toolName = 'inspect_workbook', {mode = 'spreadsheet', configure, followup, patchLoop = source => source} = {}) {
  const folder=await mkdtemp(join(tmpdir(),'sherlock-opening-sdk-'))
  cleanup.push(()=>rm(folder,{force:true,recursive:true}))
  await symlink(join(process.cwd(),'node_modules'),join(folder,'node_modules'),'dir')
@@ -52,7 +53,7 @@ async function fullTurn(prompt,produce, toolName = 'inspect_workbook', {mode = '
   output:{schema:{type:'string'},render:(_args,data)=>[{type:'text',text:data}]},
   execute:async()=>{actions.push(toolName);return '工作表包含真实观测日。'}}))
  registerFirstResponseEffort(ctx);registerModelTaskReplies(ctx)
- configure?.(ctx)
+ configure?.(ctx,folder)
  class Adapter extends LlmAdapter {
   async resolveModel(provider,id){return {provider,id,name:id,defaultMaxTokens:1000}}
   async *stream(req){requests.push(req);yield*produce(requests.length,req)}
@@ -61,10 +62,102 @@ async function fullTurn(prompt,produce, toolName = 'inspect_workbook', {mode = '
  const {agent}=await ctx.agents.create({sessionId:'native-task-opening',agentOptions:{provider:'fixture',model:'selected',maxTokens:1000}})
  agent.followup(createUserMessage({source:{kind:'user',clientMode:mode},content:[{type:'text',text:prompt}]}))
  await agent.whenIdle()
+ if(followup){
+  agent.followup(createUserMessage({source:{kind:'user',clientMode:mode},content:[{type:'text',text:followup}]}))
+  await agent.whenIdle()
+ }
  return {events:agent.session.events, requests, actions, errors}
 }
 const endOf=events=>events.findLast(e=>e.type==='turn/end').data.reason
 const publicChunks=events=>events.filter(e=>e.type==='assistant/chunk'&&e.data.chunk.type==='text-delta').map(e=>e.data.chunk.text).join('')
+
+it('continues an oversized research conversation from its original ticket, checklist and actual saved file',async()=>{
+ const resume=interruptedTaskContinueText.zh
+ const bulkResult='长工具结果'.repeat(1_350)
+ const prompt='调查工单 RISK-741，保留证据文件，然后核对剩余的回归范围。'
+ const saved='保留的 RISK-741 证据：已确认网关拒绝的是下一步请求。'
+ const todos=[{content:'保存拒绝证据',status:'completed'},{content:'核对剩余的回归范围',status:'pending'}]
+ let evidencePath, phase=0, resumed=false
+ const toolCall=(name,args,id)=>[{type:'block-start',index:0,blockType:'tool-call'},
+  {type:'block-end',index:0,block:{type:'tool-call',name,id,arguments:JSON.stringify(args)}},
+  {type:'finish',reason:{kind:'tool-calls'}}]
+ const usage=({messages})=>Buffer.byteLength(JSON.stringify(messages))
+ const {events,requests}=await fullTurn(prompt,(_n,req)=>{
+  if(usage(req)>100_000)return [{type:'finish',reason:{kind:'error',failure:{code:'CONTEXT_WINDOW_EXCEEDED',message:'fixture rejected the oversized request'}}}]
+  if(!req.tools?.some(tool=>tool.name==='write'))return textStream(['我先整理已查到的拒绝证据。'])
+  const transcript=JSON.stringify(req.messages)
+  if(transcript.includes(resume)){
+   if(!resumed){
+    for(const detail of [prompt,evidencePath,todos[0].content,todos[1].content])expect(transcript).toContain(detail)
+    resumed=true
+    return toolCall('read_evidence',{file_path:evidencePath},'inspect-evidence')
+   }
+   expect(transcript).toContain(saved)
+   return textStream(['已接续 RISK-741 并核对剩余的回归范围。'])
+  }
+  phase++
+  if(phase===1)return toolCall('todo_write',{},'save-todos')
+  if(phase===2)return toolCall('write',{file_path:evidencePath},'save-evidence')
+  return toolCall('read_bulk',{},'large-tool-result-'+phase)
+ },'inspect_workbook',{mode:'research',followup:resume,configure(ctx,folder){
+  registerInterruptedTaskRecovery(ctx)
+  evidencePath=join(folder,'ticket-evidence.md')
+  const register=(name,execute)=>ctx.tools.register(defineTool({
+   name,description:name,parameters:['write','read_evidence'].includes(name)
+    ?{file_path:{type:'string',required:true}}:{},
+   output:{schema:{type:'string'},render:(_args,value)=>[{type:'text',text:value}]},execute
+  }))
+  register('todo_write',(_args,{agent})=>{agent.session.append('todo/write',{todos});return 'saved'})
+  register('write',async({file_path})=>{
+   expect(file_path).toBe(evidencePath)
+   await writeFile(file_path,saved)
+   return `<path>${file_path}</path>\n<type>file</type>\n<content>\nCreated file\n</content>`
+  })
+  register('read_bulk',async()=>bulkResult)
+  register('read_evidence',({file_path})=>readFile(file_path,'utf8'))
+ }})
+ const ends=events.filter(event=>event.type==='turn/end').map(event=>event.data.reason)
+ expect(events.find(event=>event.type==='todo/write'),
+  JSON.stringify(events.filter(event=>event.type==='tool/result'&&event.data.error).map(event=>event.data.error))).toMatchObject({data:{todos}})
+ expect(ends[0]).toMatchObject({kind:'error',error:{code:'CONTEXT_WINDOW_EXCEEDED'}})
+ const rejected=requests.findIndex(request=>usage(request)>100_000)
+ expect(rejected).toBeGreaterThanOrEqual(6)
+ expect(usage(requests[rejected+1])).toBeLessThan(16_000)
+ expect(ends.at(-1)).toEqual({kind:'completed'})
+ expect(events.filter(event=>event.type==='tool/call'&&event.data.name!=='read_bulk').map(event=>event.data.name)).toEqual([
+  'todo_write','write','read_evidence'
+ ])
+})
+
+it('recovers the original task and its steering after a legacy empty continuation', async()=>{
+ const human=(id,text,clientMode='research')=>({
+  type:'user/message',data:{role:'user',id,source:{kind:'user',clientMode},content:[{type:'text',text}]}
+ })
+ const boundary=(type,turn,reason)=>({type:'turn/'+type,data:{turn,reason}})
+ const failure={kind:'error',error:{code:'INVALID_REQUEST'}}
+ const original=human('original','查工单 RISK-42。')
+ const resume=human('resume',interruptedTaskContinueText.en)
+ const events=[
+  boundary('start',1),human('unrelated','关闭已完成的工单 OTHER-20。'),boundary('end',1,{kind:'completed'}),
+  boundary('start',2),original,human('steering','补充：只核对周报。'),boundary('end',2,failure),
+  boundary('start',3),human('legacy-resume','继续'),boundary('end',3,{kind:'completed'}),
+  boundary('start',4),resume,human('new-steering','另外给出证据页码。')
+ ]
+ let recover
+ registerInterruptedTaskRecovery({on:(_event,handler)=>{recover=handler}})
+ const request={messages:[original.data,resume.data,events.at(-1).data]}
+ const run=()=>recover({agent:{session:{events}},turn:4},()=>request)
+ const recovered=await run()
+ expect(recovered.messages[0].content[0].text).toContain('查工单 RISK-42。')
+ expect(recovered.messages[0].content[0].text).toContain('只核对周报。')
+ expect(recovered.messages[0].content[0].text).not.toContain('OTHER-20')
+ expect(recovered.messages[1]).toBe(events.at(-1).data)
+ original.data.source.clientMode='spreadsheet'
+ expect(await run()).toBe(request)
+ original.data.source.clientMode='research'
+ failure.error.code='AI_QUOTA_WEEK'
+ expect(await run()).toBe(request)
+})
 
 it.each([true,false])('retries interrupted model requests in the native turn without repeating a completed tool: %s',async succeeds=>{
  const {patchModelReconnect}=require('../scripts/lib/model-reconnect.mjs')
@@ -72,7 +165,7 @@ it.each([true,false])('retries interrupted model requests in the native turn wit
   if(n===1)return callStream()
   if(n===7&&succeeds)return textStream([closing])
   return [{type:'finish',reason:{kind:'error',failure:{code:n%2?'HOSTED_AI_STREAM_INTERRUPTED':'TRANSPORT',message:'Connection lost'}}}]
- },'inspect_workbook',{mode:'conversation',configure:installRetry,patchLoop:source=>
+ },'inspect_workbook',{mode:'conversation',configure:ctx=>installRetry(ctx),patchLoop:source=>
   patchModelReconnect(source).replace('initialDelayMs: 500, maxDelayMs: 5000','initialDelayMs: 1, maxDelayMs: 1')})
  expect(actions).toEqual(['inspect_workbook'])
  expect(requests).toHaveLength(7)

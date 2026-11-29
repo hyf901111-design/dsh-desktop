@@ -215,6 +215,11 @@ it('continues only the latest interrupted conversation through its composer and 
     failure.data.code = 'AI_QUOTA_MONTH'
     await render()
     expect(host.querySelector('button')).toBeNull()
+    failure.data.code = 'CONTEXT_WINDOW_EXCEEDED'
+    await render({}, {draftRev:4})
+    expect(host.textContent).toBe('继续任务')
+    host.querySelector('button').click()
+    expect(actions.submit).toHaveBeenCalledTimes(3)
     failure.data = { code: 'EMPTY_RESPONSE', turn: 12 }
     const goalChat = { ...session.chat, locations: { getTurn: () => ['scope', 'error-1'] },
       nodes: new Map([...session.chat.nodes, ['scope', { kind: 'context', data: { source: { kind: 'goal', goalId: 'original', round: 5 } } }]]) }
