@@ -7,12 +7,16 @@ import { createContourTideRenderer } from './home-contour-tide-renderer'
 
 export type HomeShaderThemeId = OpenShaderThemeId | ReactBitsThemeId | 'koi-pond' | 'contour-tide'
 
+export type HomeThemePoint = readonly [x: number, y: number]
+
 export interface HomeThemeRenderer {
   readonly backend: 'webgl2' | 'webgl'
   /** CSS dimensions. The renderer bounds Retina backing storage itself. */
   resize(width: number, height: number): void
   /** Elapsed animation seconds; false asks the caller to replace this canvas. */
   render(seconds: number, dark?: boolean): boolean
+  /** Optional pointer interaction in clip space, with positive Y toward the top. */
+  interact?(position: HomeThemePoint | null, ripple?: boolean): void
   dispose(): void
 }
 

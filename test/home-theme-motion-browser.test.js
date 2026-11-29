@@ -187,6 +187,31 @@ describe('real homepage theme motion and interaction', () => {
     } finally { await page.close() }
   })
 
+  it('moves Contour Tide under the pointer and ripples only from empty wallpaper clicks', async () => {
+    const page = await fixture({ theme: 'contour-tide', dark: true })
+    try {
+      const canvas = page.locator('canvas[data-home-theme-canvas="contour-tide"]')
+      const readInteraction = () => canvas.evaluate(element => {
+        const gl = element.getContext('webgl2'), program = gl.getParameter(gl.CURRENT_PROGRAM)
+        const pointer = gl.getUniform(program, gl.getUniformLocation(program, 'uPointer'))
+        const rings = gl.getUniform(program, gl.getUniformLocation(program, 'uRippleCount'))
+        return { influence: pointer?.[2] ?? 0, rings }
+      })
+      await page.mouse.move(450, 588)
+      await expect.poll(async () => (await readInteraction()).influence).toBeGreaterThan(.5)
+      await page.locator('textarea').click()
+      expect((await readInteraction()).rings).toBe(0)
+      await page.mouse.click(450, 588)
+      await expect.poll(async () => (await readInteraction()).rings).toBe(1)
+      await page.mouse.click(522, 600)
+      await expect.poll(async () => (await readInteraction()).rings).toBe(2)
+      await page.mouse.move(10, 760)
+      await expect.poll(async () => (await readInteraction()).influence).toBeLessThan(.1)
+      await page.locator('textarea').fill('draft')
+      expect(await page.locator('textarea').inputValue()).toBe('draft')
+    } finally { await page.close() }
+  })
+
   it('releases the wallpaper GPU context when the main home leaves the document', async () => {
     const page = await fixture({ theme: 'shashidhar', dark: true })
     try {

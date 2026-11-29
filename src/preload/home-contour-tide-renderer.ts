@@ -1,4 +1,10 @@
-import type { HomeThemeRenderer } from './home-theme-renderer'
+import type { HomeThemePoint, HomeThemeRenderer } from './home-theme-renderer'
+
+const EYE_HEIGHT = 2.36
+const FOCAL_LENGTH = 1.58
+const HORIZON = 0.80
+const RIPPLE_SECONDS = 2.35
+const MAX_RIPPLES = 3
 
 const VERTEX_SHADER = `#version 300 es
 precision highp float;
@@ -6,17 +12,56 @@ uniform vec2 uGrid;
 uniform float uAspect;
 uniform float uPixelRatio;
 uniform float uTime;
-out float vCrest;
+uniform vec3 uPointer;
+uniform vec2 uParallax;
+uniform vec3 uRipples[${MAX_RIPPLES}];
+uniform int uRippleCount;
+out float vGlint;
 out float vOpacity;
+
+const float eyeHeight = ${EYE_HEIGHT};
+const float focalLength = ${FOCAL_LENGTH};
+const float horizon = ${HORIZON.toFixed(2)};
+
+struct Wave {
+  vec2 shift;
+  vec2 gradient;
+  float height;
+  float compression;
+};
 
 float hash(float value) {
   return fract(sin(value) * 43758.5453);
 }
 
-// Gerstner waves lift the surface and crowd neighboring particles at the crests.
-vec3 wave(vec2 point, vec2 direction, float frequency, float amplitude, float speed) {
-  float phase = dot(point, direction) * frequency + uTime * speed;
-  return vec3(direction * (-0.55 * amplitude * sin(phase)), amplitude * cos(phase));
+void addSwell(inout Wave shape, vec2 point, vec2 direction, float frequency, float amplitude, float phaseOffset) {
+  float phase = dot(point, direction) * frequency + phaseOffset;
+  float bottomToCrest = cos(phase);
+  float slope = -amplitude * frequency * sin(phase);
+  shape.shift += direction * (slope * 0.66 / frequency);
+  shape.gradient += direction * slope;
+  shape.height += amplitude * bottomToCrest;
+  shape.compression += amplitude * frequency * bottomToCrest;
+}
+
+void addPointerSurface(inout Wave shape, vec2 point) {
+  if (uPointer.z > 0.001) {
+    vec2 offset = point - uPointer.xy;
+    float bump = 0.23 * uPointer.z * exp(-dot(offset, offset) / 1.50);
+    shape.height += bump;
+    shape.gradient -= offset * (bump * 1.33);
+  }
+  for (int index = 0; index < uRippleCount; index++) {
+    vec3 pulse = uRipples[index];
+    vec2 offset = point - pulse.xy;
+    float radius = length(offset);
+    float travel = radius - pulse.z * 3.1;
+    float life = 1.0 - smoothstep(0.0, ${RIPPLE_SECONDS}, pulse.z);
+    float envelope = 0.115 * life * exp(-travel * travel * 2.6);
+    float ring = cos(travel * 8.2) * envelope;
+    shape.height += ring;
+    shape.gradient -= offset / max(radius, 0.05) * (sin(travel * 8.2) * envelope * 8.2);
+  }
 }
 
 void main() {
@@ -24,25 +69,40 @@ void main() {
   float grain = hash(id + 0.73);
   vec2 cell = vec2(mod(id, uGrid.x), floor(id / uGrid.x));
   vec2 uv = (cell + vec2(grain, hash(id + 71.31))) / uGrid;
-  // The near rows have more samples per world unit. Each row widens to fill
-  // the view frustum so that window shape doesn't stretch the wave geometry.
-  float depth = 1.35 * exp(uv.y * 3.28);
-  vec2 point = vec2((uv.x - 0.5) * 1.55 * depth * uAspect, depth);
-  vec3 swell = wave(point, vec2(0.20, 0.98), 1.16, 0.37, 0.72)
-    + wave(point, vec2(-0.48, 0.88), 1.68, 0.22, 0.94)
-    + wave(point, vec2(0.81, 0.59), 2.35, 0.10, 1.19)
-    + wave(point, vec2(-0.22, 0.98), 4.8, 0.034, 1.58);
-  point += swell.xy;
-  vec2 view = vec2(1.52 * point.x / uAspect, 1.52 * (swell.z - 2.25)) / point.y;
-  view.y += 0.75;
+  // Sampling in reciprocal depth keeps the foreground populated. The curved
+  // distribution reserves enough samples for compressed swells at the horizon.
+  float depth = 1.0 / mix(1.0 / 1.64, 1.0 / 58.0, pow(uv.y, 0.72));
+  vec2 point = vec2((uv.x - 0.5) * 1.47 * depth * uAspect, depth);
+  float modulation = sin(point.x * 0.25 - point.y * 0.22 + uTime * 0.27);
+  Wave shape = Wave(vec2(0.0), vec2(0.0), 0.0, 0.0);
+  addSwell(shape, point, vec2(0.13, 0.99), 1.05, 0.34, uTime * 0.96 + 0.57 * modulation);
+  addSwell(shape, point, vec2(-0.34, 0.94), 1.41, 0.21, uTime * 1.15 + 1.7);
+  addSwell(shape, point, vec2(0.47, 0.88), 2.25, 0.109, uTime * 1.43 - 0.49 * modulation);
+  addSwell(shape, point, vec2(-0.59, 0.81), 3.19, 0.057, uTime * 1.67 + 2.9);
+  addSwell(shape, point, vec2(0.28, 0.96), 5.40, 0.028, uTime * 2.07);
+  addPointerSurface(shape, point);
+
+  point += shape.shift;
+  vec2 view = focalLength * vec2(point.x / uAspect, shape.height - eyeHeight) / point.y;
+  view.y += horizon;
+  view += uParallax / (1.0 + 0.12 * point.y);
   gl_Position = vec4(view, 0.0, 1.0);
 
-  float distanceFade = 1.0 - smoothstep(8.0, 29.0, point.y);
-  vec2 fromComposer = (view + vec2(0.0, 0.05)) * vec2(1.8, 2.45);
-  float quietCenter = 1.0 - 0.45 * exp(-dot(fromComposer, fromComposer));
-  vCrest = smoothstep(0.08, 0.56, swell.z);
-  vOpacity = (0.048 + 0.64 * vCrest * vCrest) * (0.48 + 0.52 * grain) * distanceFade * quietCenter;
-  gl_PointSize = max(1.0, uPixelRatio * (0.75 + 0.75 / (1.0 + 0.16 * point.y) + 0.32 * vCrest));
+  vec3 normal = normalize(vec3(-shape.gradient.x, 1.0, -shape.gradient.y));
+  vec3 toCamera = normalize(vec3(-point.x, eyeHeight - shape.height, -point.y));
+  vec3 halfVector = normalize(toCamera + vec3(-0.20, 0.69, 0.70));
+  float specular = pow(max(dot(normal, halfVector), 0.0), 36.0);
+  float crest = smoothstep(0.08, 0.54, shape.compression);
+  float depthFade = 1.0 - smoothstep(20.0, 55.0, point.y);
+  float foreground = 1.0 - 0.91 * smoothstep(0.05, 0.89, -view.y);
+  float grainLight = 0.52 + 0.48 * grain;
+  float brokenFoam = 0.45 + 0.55 * smoothstep(-0.5, 0.7, sin(point.x * 1.55 + point.y * 1.13 + uTime * 0.31));
+  vGlint = clamp(specular * crest * foreground * brokenFoam * 2.35, 0.0, 1.0);
+  vOpacity = (0.085 + 0.10 * crest + 1.02 * vGlint) * grainLight * depthFade;
+
+  // The glow stays sub-pixel at normal desktop scale. Brighter particles
+  // grow slightly, so a highlight looks like foam rather than a solid stroke.
+  gl_PointSize = max(1.40, uPixelRatio * (0.92 + 0.40 * grain + 0.51 * vGlint));
 }
 `
 
@@ -51,28 +111,28 @@ precision mediump float;
 uniform vec3 uWater;
 uniform vec3 uFoam;
 uniform float uInkStrength;
-in float vCrest;
+in float vGlint;
 in float vOpacity;
 out vec4 color;
 
 void main() {
-  float distanceToCenter = length(gl_PointCoord - 0.5);
-  float coverage = 1.0 - smoothstep(0.12, 0.58, distanceToCenter);
-  color = vec4(mix(uWater, uFoam, vCrest), coverage * vOpacity * uInkStrength);
+  float radius = length(gl_PointCoord - 0.5);
+  float coverage = 1.0 - smoothstep(0.055, 0.51, radius);
+  color = vec4(mix(uWater, uFoam, sqrt(vGlint)), coverage * vOpacity * uInkStrength);
 }
 `
 
 const DARK = {
-  background: [18 / 255, 20 / 255, 27 / 255],
-  water: [0.38, 0.45, 0.58],
-  foam: [0.86, 0.91, 0.98],
+  background: [12 / 255, 14 / 255, 18 / 255],
+  water: [0.42, 0.47, 0.55],
+  foam: [0.86, 0.91, 0.99],
   strength: 1
 } as const
 const LIGHT = {
   background: [247 / 255, 248 / 255, 251 / 255],
-  water: [0.45, 0.50, 0.59],
-  foam: [0.28, 0.34, 0.45],
-  strength: 0.82
+  water: [0.49, 0.54, 0.62],
+  foam: [0.19, 0.26, 0.39],
+  strength: 0.95
 } as const
 
 /** The homepage and gallery own animation scheduling, so this surface only draws on demand. */
@@ -136,12 +196,35 @@ export function createContourTideRenderer(
     const viewAspect = gl.getUniformLocation(program, 'uAspect')
     const pixelRatio = gl.getUniformLocation(program, 'uPixelRatio')
     const time = gl.getUniformLocation(program, 'uTime')
+    const pointerUniform = gl.getUniformLocation(program, 'uPointer')
+    const parallax = gl.getUniformLocation(program, 'uParallax')
+    const ripplesUniform = gl.getUniformLocation(program, 'uRipples[0]')
+    const rippleCount = gl.getUniformLocation(program, 'uRippleCount')
     const water = gl.getUniformLocation(program, 'uWater')
     const foam = gl.getUniformLocation(program, 'uFoam')
     const strength = gl.getUniformLocation(program, 'uInkStrength')
     const preview = options.preview || options.thumbnail
     const maxDimension = Math.min(4096, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE))
     let lastMode: boolean | undefined
+    let lastTime = 0
+    let target: HomeThemePoint | null = null
+    let pointerX = 0, pointerY = 0, pointerStrength = 0
+    const ripples: { position: HomeThemePoint; started: number }[] = []
+    const pulses = new Float32Array(MAX_RIPPLES * 3)
+
+    function toWorld(position: HomeThemePoint): HomeThemePoint {
+      const z = EYE_HEIGHT * FOCAL_LENGTH / Math.max(0.17, HORIZON - position[1])
+      return [position[0] * z * aspect / FOCAL_LENGTH, z]
+    }
+
+    function interact(position: HomeThemePoint | null, ripple = false) {
+      if (disposed || preview) return
+      target = position && position[1] < HORIZON - 0.17 ? position : null
+      if (ripple && target) {
+        if (ripples.length === MAX_RIPPLES) ripples.shift()
+        ripples.push({ position: toWorld(target), started: lastTime })
+      }
+    }
 
     function resize(width: number, height: number) {
       if (disposed || !Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return
@@ -154,8 +237,8 @@ export function createContourTideRenderer(
       aspect = width / height
       // Bound the work on large and Retina windows while keeping preview dots
       // dense enough to retain the shape of each crest at card size.
-      columns = Math.min(560, Math.max(144, Math.round(w * 0.56)))
-      rows = Math.min(216, Math.max(96, Math.round(h * 0.34)))
+      columns = Math.min(860, Math.max(176, Math.round(w * (preview ? 0.92 : 0.86))))
+      rows = Math.min(360, Math.max(136, Math.round(h * 0.56)))
     }
 
     function render(seconds: number, dark = options.dark) {
@@ -174,13 +257,34 @@ export function createContourTideRenderer(
       gl.uniform2f(grid, columns, rows)
       gl.uniform1f(viewAspect, aspect)
       gl.uniform1f(pixelRatio, ratio)
-      gl.uniform1f(time, 2.8 + (Number.isFinite(seconds) ? seconds : 0))
+      const elapsed = Number.isFinite(seconds) ? seconds : 0
+      const blend = 1 - Math.exp(-9 * Math.max(0, Math.min(0.1, elapsed - lastTime)))
+      lastTime = elapsed
+      if (target) {
+        // Start the movement at the cursor after entering from outside the sea.
+        const smoothing = pointerStrength < 0.005 ? 1 : blend
+        pointerX += (target[0] - pointerX) * smoothing
+        pointerY += (target[1] - pointerY) * smoothing
+      }
+      pointerStrength += ((target ? 1 : 0) - pointerStrength) * blend
+      const [x, z] = toWorld([pointerX, pointerY])
+      gl.uniform3f(pointerUniform, x, z, pointerStrength)
+      gl.uniform2f(parallax, pointerX * 0.033 * pointerStrength, pointerY * 0.025 * pointerStrength)
+      while (ripples.length && elapsed - ripples[0]!.started > RIPPLE_SECONDS) ripples.shift()
+      for (const [index, pulse] of ripples.entries()) {
+        pulses[index * 3] = pulse.position[0]
+        pulses[index * 3 + 1] = pulse.position[1]
+        pulses[index * 3 + 2] = Math.max(0, elapsed - pulse.started)
+      }
+      gl.uniform1i(rippleCount, ripples.length)
+      if (ripples.length) gl.uniform3fv(ripplesUniform, pulses, 0, ripples.length * 3)
+      gl.uniform1f(time, 3.65 + elapsed * 0.85)
       gl.drawArrays(gl.POINTS, 0, columns * rows)
       return !gl.isContextLost()
     }
 
     canvas.addEventListener('webglcontextlost', onContextLost)
-    return { backend: 'webgl2', resize, render, dispose }
+    return { backend: 'webgl2', resize, render, interact, dispose }
   } catch {
     dispose()
     return null
