@@ -11,33 +11,29 @@
         "schemaVersion": 1,
         "featureName": "恢复长会话中断前的原任务、工单及已保存进度",
         "branch": "codex/feat/interrupted-task-recovery-20261129",
-        "baseCommit": "eb99a78aacc81b8b2eb407548223dffd63fbda35",
-        "tipCommit": "b5c386ae876dab35dc60484c59f3236af427622a",
+        "baseCommit": "b5c386ae876dab35dc60484c59f3236af427622a",
+        "tipCommit": "b44d99317d1cd21c4b08e4668d4ca5c13d2a5df0",
         "commits": [
           {
-            "commit": "b5c386ae876dab35dc60484c59f3236af427622a",
+            "commit": "b44d99317d1cd21c4b08e4668d4ca5c13d2a5df0",
             "parents": [
-              "eb99a78aacc81b8b2eb407548223dffd63fbda35"
+              "b5c386ae876dab35dc60484c59f3236af427622a"
             ],
-            "subject": "修复长会话超限后续跑丢失原任务和研究进度"
+            "subject": "提前触发托管请求压缩并保留原任务进度"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/index.js"
+            "path": "packages/dsh-research-task-runtime/hosted-ai.js"
           },
           {
-            "status": "A",
+            "status": "M",
             "path": "packages/dsh-research-task-runtime/interrupted-task-recovery.js"
           },
           {
             "status": "M",
-            "path": "scripts/lib/conversation-failure-copy.mjs"
-          },
-          {
-            "status": "M",
-            "path": "test/hosted-quota-notice.test.js"
+            "path": "test/hosted-ark-runtime.test.js"
           },
           {
             "status": "M",
@@ -50,19 +46,17 @@
               "npm",
               "test",
               "--",
+              "test/hosted-ark-runtime.test.js",
               "test/task-opening-sdk-recovery.test.js",
               "test/hosted-quota-notice.test.js",
               "test/chat-output-budget.test.js",
               "test/conversation-compaction-lifecycle.test.js",
-              "test/workbench-resume-request.test.js",
-              "test/task-progress-client.test.js",
-              "test/task-continuation-upgrade.test.js",
-              "test/workbench-execution-policy.test.js"
+              "test/workbench-resume-request.test.js"
             ],
             "outcome": "passed",
-            "summary": "92 项聚焦测试通过。模拟网关拒绝超限后，实际 AgentLoop 读取原会话记录和临时磁盘成果并完成原待办。",
-            "verifiedCommit": "b5c386ae876dab35dc60484c59f3236af427622a",
-            "completedAt": "2026-11-29T13:33:36.673Z",
+            "summary": "59 项聚焦检查通过，覆盖续跑、托管上下文预算、压缩后的任务事实及图片限制。",
+            "verifiedCommit": "b44d99317d1cd21c4b08e4668d4ca5c13d2a5df0",
+            "completedAt": "2026-11-29T13:48:07.126Z",
             "timeoutMs": 120000
           },
           {
@@ -73,8 +67,8 @@
             ],
             "outcome": "passed",
             "summary": "类型检查通过。",
-            "verifiedCommit": "b5c386ae876dab35dc60484c59f3236af427622a",
-            "completedAt": "2026-11-29T13:33:36.673Z",
+            "verifiedCommit": "b44d99317d1cd21c4b08e4668d4ca5c13d2a5df0",
+            "completedAt": "2026-11-29T13:48:07.126Z",
             "timeoutMs": 120000
           }
         ],
@@ -84,57 +78,14 @@
         },
         "acceptanceCriteria": [
           "连续工具调用触发上下文超限后，继续按钮发送精简请求，恢复原始任务、工单编号、已保存文件路径及待办。",
-          "通过普通授权工具重新读取已保存证据，继续未完成的步骤，避开重做已完成写入。"
+          "通过普通授权工具重新读取已保存证据，继续未完成的步骤，避开重做已完成写入。",
+          "近托管网关上限时触发一次原生压缩候选，普通图片限制继续生效。",
+          "摘要遗漏当前工单、文件和待办时从会话原始记录补齐。"
         ],
         "risks": [
           "未记录来源或路径的文件不会被自动发现。"
         ],
-        "generatedAt": "2026-11-29T13:33:36.673Z"
-      },
-      "merged": {
-        "mergeCommit": "28d525772e2b535852b542af1ce55400e95f74b0",
-        "verificationCommit": "28d525772e2b535852b542af1ce55400e95f74b0",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/task-opening-sdk-recovery.test.js",
-              "test/hosted-quota-notice.test.js",
-              "test/chat-output-budget.test.js",
-              "test/conversation-compaction-lifecycle.test.js",
-              "test/workbench-resume-request.test.js",
-              "test/task-progress-client.test.js",
-              "test/task-continuation-upgrade.test.js",
-              "test/workbench-execution-policy.test.js",
-              "test/mac-update-download.test.ts",
-              "test/mac-update-resume.test.ts",
-              "test/mac-update-recovery.test.ts",
-              "test/cloudflare-release-retention.test.ts",
-              "test/cloudflare-release.test.ts",
-              "test/release-download-range.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/task-opening-sdk-recovery.test.js test/hosted-quota-notice.test.js test/chat-output-budget.test.js test/conversation-compaction-lifecycle.test.js test/workbench-resume-request.test.js test/task-progress-client.test.js test/task-continuation-upgrade.test.js test/workbench-execution-policy.test.js test/mac-update-download.test.ts test/mac-update-resume.test.ts test/mac-update-recovery.test.ts test/cloudflare-release-retention.test.ts test/cloudflare-release.test.ts test/release-download-range.test.js",
-            "verifiedCommit": "28d525772e2b535852b542af1ce55400e95f74b0",
-            "completedAt": "2026-11-29T13:34:31.334Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "28d525772e2b535852b542af1ce55400e95f74b0",
-            "completedAt": "2026-11-29T13:34:31.334Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-11-29T13:34:31.334Z"
+        "generatedAt": "2026-11-29T13:48:07.126Z"
       }
     },
     {
