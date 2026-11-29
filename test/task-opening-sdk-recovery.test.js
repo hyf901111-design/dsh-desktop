@@ -10,6 +10,7 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import LlmRuntime,{LlmAdapter,createUserMessage} from '@deepseek-ai/dsh-llm'
 import ToolRuntime,{defineTool} from '@deepseek-ai/dsh-tools'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import {apply as installRetry} from '@deepseek-ai/dsh-llm-retry'
 import {registerModelTaskReplies} from '../packages/dsh-research-task-runtime/model-task-replies.js'
 import {registerFirstResponseEffort} from '../packages/dsh-research-task-runtime/first-response-effort.js'
 import {registerConversationComponentsPolicy} from '../packages/dsh-research-task-runtime/conversation-components-policy.js'
@@ -31,7 +32,7 @@ function textStream(deltas) {
 const callStream=()=>[{type:'block-start',index:0,blockType:'tool-call'},{type:'block-end',index:0,block:tool},{type:'finish',reason:{kind:'tool-calls'}}]
 const cleanup=[]
 afterEach(async()=>{for(const dispose of cleanup.splice(0).reverse())await dispose()})
-async function fullTurn(prompt,produce, toolName = 'inspect_workbook', {mode = 'spreadsheet', configure} = {}) {
+async function fullTurn(prompt,produce, toolName = 'inspect_workbook', {mode = 'spreadsheet', configure, patchLoop = source => source} = {}) {
  const folder=await mkdtemp(join(tmpdir(),'sherlock-opening-sdk-'))
  cleanup.push(()=>rm(folder,{force:true,recursive:true}))
  await symlink(join(process.cwd(),'node_modules'),join(folder,'node_modules'),'dir')
@@ -40,7 +41,7 @@ async function fullTurn(prompt,produce, toolName = 'inspect_workbook', {mode = '
  const upgraded=patchFirstResponseEffort(prior)
  expect(patchFirstResponseEffort(patchHumanSteeringYield(upgraded))===upgraded).toBe(true)
  const modulePath=join(folder,'loop.mjs')
- await writeFile(modulePath,upgraded)
+ await writeFile(modulePath,patchLoop(upgraded))
  const {default:AgentLoop}=await import(pathToFileURL(modulePath).href)
  const ctx=new Context(),requests=[],actions=[],errors=[]
  new SessionStore(ctx);new AgentRegistry(ctx);new LlmRuntime(ctx);new SystemPrompt(ctx,{})
@@ -64,6 +65,23 @@ async function fullTurn(prompt,produce, toolName = 'inspect_workbook', {mode = '
 }
 const endOf=events=>events.findLast(e=>e.type==='turn/end').data.reason
 const publicChunks=events=>events.filter(e=>e.type==='assistant/chunk'&&e.data.chunk.type==='text-delta').map(e=>e.data.chunk.text).join('')
+
+it.each([true,false])('retries interrupted model requests in the native turn without repeating a completed tool: %s',async succeeds=>{
+ const {patchModelReconnect}=require('../scripts/lib/model-reconnect.mjs')
+ const {events,requests,actions}=await fullTurn('调用 inspect_workbook 一次，然后报告结果。',n=>{
+  if(n===1)return callStream()
+  if(n===7&&succeeds)return textStream([closing])
+  return [{type:'finish',reason:{kind:'error',failure:{code:n%2?'HOSTED_AI_STREAM_INTERRUPTED':'TRANSPORT',message:'Connection lost'}}}]
+ },'inspect_workbook',{mode:'conversation',configure:installRetry,patchLoop:source=>
+  patchModelReconnect(source).replace('initialDelayMs: 500, maxDelayMs: 5000','initialDelayMs: 1, maxDelayMs: 1')})
+ expect(actions).toEqual(['inspect_workbook'])
+ expect(requests).toHaveLength(7)
+ const retries=events.filter(event=>event.type==='llm/retry').map(event=>event.data)
+ expect(retries.map(({retry,maxRetries})=>[retry,maxRetries])).toEqual([[1,5],[2,5],[3,5],[4,5],[5,5]])
+ expect(new Set(retries.map(({turn,step,retryId})=>JSON.stringify([turn,step,retryId]))).size).toBe(1)
+ expect(events.filter(event=>event.type==='llm/retry-started')).toHaveLength(5)
+ expect(endOf(events)).toMatchObject(succeeds?{kind:'completed'}:{kind:'error',error:{code:'MODEL_RECONNECT_EXHAUSTED'}})
+})
 
 function updateRuntimeContextAfterReply(ctx) {
  ctx.systemPrompt.context({name:'fixture:source-guidance',order:150,text:({agent})=>
