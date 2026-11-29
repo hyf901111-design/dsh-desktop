@@ -5,6 +5,8 @@ const FOCAL_LENGTH = 1.58
 const HORIZON = 0.80
 const RIPPLE_SECONDS = 2.35
 const MAX_RIPPLES = 3
+// Keep ambient travel independent of the pointer ripple clock.
+const SWELL_RATE = 2.10
 
 const VERTEX_SHADER = `#version 300 es
 precision highp float;
@@ -68,18 +70,26 @@ void main() {
   float id = float(gl_VertexID);
   float grain = hash(id + 0.73);
   vec2 cell = vec2(mod(id, uGrid.x), floor(id / uGrid.x));
-  vec2 uv = (cell + vec2(grain, hash(id + 71.31))) / uGrid;
+  vec2 jitter = 0.5 + (vec2(grain, hash(id + 71.31)) - 0.5) * 0.74;
+  vec2 uv = (cell + jitter) / uGrid;
   // Sampling in reciprocal depth keeps the foreground populated. The curved
   // distribution reserves enough samples for compressed swells at the horizon.
-  float depth = 1.0 / mix(1.0 / 1.64, 1.0 / 58.0, pow(uv.y, 0.72));
+  float depth = 1.0 / mix(1.0 / 1.64, 1.0 / 58.0, pow(uv.y, 0.83));
   vec2 point = vec2((uv.x - 0.5) * 1.47 * depth * uAspect, depth);
-  float modulation = sin(point.x * 0.25 - point.y * 0.22 + uTime * 0.27);
+  float modulation = sin(point.x * 0.32 - point.y * 0.16 + uTime * 0.19);
+  float crossSwell = sin(point.x * 0.46 + point.y * 0.27 - uTime * 0.24);
   Wave shape = Wave(vec2(0.0), vec2(0.0), 0.0, 0.0);
-  addSwell(shape, point, vec2(0.13, 0.99), 1.05, 0.34, uTime * 0.96 + 0.57 * modulation);
-  addSwell(shape, point, vec2(-0.34, 0.94), 1.41, 0.21, uTime * 1.15 + 1.7);
-  addSwell(shape, point, vec2(0.47, 0.88), 2.25, 0.109, uTime * 1.43 - 0.49 * modulation);
-  addSwell(shape, point, vec2(-0.59, 0.81), 3.19, 0.057, uTime * 1.67 + 2.9);
-  addSwell(shape, point, vec2(0.28, 0.96), 5.40, 0.028, uTime * 2.07);
+  addSwell(shape, point, vec2(0.12, 0.99), 1.22, 0.32, uTime * 0.96 + 0.64 * modulation + 0.44 * crossSwell);
+  addSwell(shape, point, vec2(-0.24, 0.97), 1.66, 0.20, uTime * 1.17 + 1.7 - 0.50 * crossSwell);
+  addSwell(shape, point, vec2(0.32, 0.95), 2.51, 0.105, uTime * 1.47 - 0.48 * modulation);
+  addSwell(shape, point, vec2(-0.45, 0.89), 3.38, 0.052, uTime * 1.73 + 2.9);
+  addSwell(shape, point, vec2(0.18, 0.98), 5.76, 0.027, uTime * 2.13);
+  // The near water is a sheet of fine particles. The taller, overlapping
+  // swells are farther out where perspective compresses their crests.
+  float swellDepth = mix(0.49, 1.0, smoothstep(2.35, 5.4, depth));
+  shape.shift *= swellDepth;
+  shape.height *= swellDepth;
+  shape.gradient *= swellDepth;
   addPointerSurface(shape, point);
 
   point += shape.shift;
@@ -91,18 +101,22 @@ void main() {
   vec3 normal = normalize(vec3(-shape.gradient.x, 1.0, -shape.gradient.y));
   vec3 toCamera = normalize(vec3(-point.x, eyeHeight - shape.height, -point.y));
   vec3 halfVector = normalize(toCamera + vec3(-0.20, 0.69, 0.70));
-  float specular = pow(max(dot(normal, halfVector), 0.0), 36.0);
+  float specular = pow(max(dot(normal, halfVector), 0.0), 38.0);
   float crest = smoothstep(0.08, 0.54, shape.compression);
-  float depthFade = 1.0 - smoothstep(20.0, 55.0, point.y);
-  float foreground = 1.0 - 0.91 * smoothstep(0.05, 0.89, -view.y);
+  float depthFade = 1.0 - smoothstep(22.0, 56.0, point.y);
+  float reflectionDepth = mix(0.075, 1.0, smoothstep(-0.37, 0.35, view.y));
+  float distantReflection = mix(1.0, 1.74, smoothstep(0.23, 0.69, view.y));
+  float foreground = 1.0 - smoothstep(-0.82, 0.03, view.y);
+  float grainBands = 0.89 + 0.22 * smoothstep(-0.7, 0.7, sin(point.x * 0.86 + point.y * 8.1 + modulation));
+  float visibleGrain = mix(0.112, 0.134 * grainBands, foreground);
   float grainLight = 0.52 + 0.48 * grain;
   float brokenFoam = 0.45 + 0.55 * smoothstep(-0.5, 0.7, sin(point.x * 1.55 + point.y * 1.13 + uTime * 0.31));
-  vGlint = clamp(specular * crest * foreground * brokenFoam * 2.35, 0.0, 1.0);
-  vOpacity = (0.085 + 0.10 * crest + 1.02 * vGlint) * grainLight * depthFade;
+  vGlint = clamp(specular * crest * reflectionDepth * distantReflection * brokenFoam * 3.15, 0.0, 1.0);
+  vOpacity = (visibleGrain + 0.082 * crest * reflectionDepth + 1.02 * vGlint) * grainLight * depthFade;
 
   // The glow stays sub-pixel at normal desktop scale. Brighter particles
   // grow slightly, so a highlight looks like foam rather than a solid stroke.
-  gl_PointSize = max(1.40, uPixelRatio * (0.92 + 0.40 * grain + 0.51 * vGlint));
+  gl_PointSize = max(1.47, uPixelRatio * (0.93 + 0.41 * grain + 0.55 * vGlint));
 }
 `
 
@@ -131,8 +145,8 @@ const DARK = {
 const LIGHT = {
   background: [247 / 255, 248 / 255, 251 / 255],
   water: [0.49, 0.54, 0.62],
-  foam: [0.19, 0.26, 0.39],
-  strength: 0.95
+  foam: [0.16, 0.22, 0.34],
+  strength: 1.14
 } as const
 
 /** The homepage and gallery own animation scheduling, so this surface only draws on demand. */
@@ -237,8 +251,8 @@ export function createContourTideRenderer(
       aspect = width / height
       // Bound the work on large and Retina windows while keeping preview dots
       // dense enough to retain the shape of each crest at card size.
-      columns = Math.min(860, Math.max(176, Math.round(w * (preview ? 0.92 : 0.86))))
-      rows = Math.min(360, Math.max(136, Math.round(h * 0.56)))
+      columns = Math.min(920, Math.max(176, Math.round(w * (preview ? 0.92 : 0.97))))
+      rows = Math.min(390, Math.max(136, Math.round(h * 0.64)))
     }
 
     function render(seconds: number, dark = options.dark) {
@@ -278,7 +292,7 @@ export function createContourTideRenderer(
       }
       gl.uniform1i(rippleCount, ripples.length)
       if (ripples.length) gl.uniform3fv(ripplesUniform, pulses, 0, ripples.length * 3)
-      gl.uniform1f(time, 3.65 + elapsed * 0.85)
+      gl.uniform1f(time, 3.65 + elapsed * SWELL_RATE)
       gl.drawArrays(gl.POINTS, 0, columns * rows)
       return !gl.isContextLost()
     }
