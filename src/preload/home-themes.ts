@@ -1,6 +1,6 @@
 import type {HomeThemeController, HomeThemePreview} from './home-theme-controls'
 import { createHomeFlowField } from './home-flow'
-import { createHomeThemeRenderer, type HomeShaderThemeId } from './home-theme-renderer'
+import { createHomeThemeRenderer, type HomeShaderThemeId, type HomeThemeRenderer } from './home-theme-renderer'
 import { isReactBitsTheme } from './home-reactbits-renderer'
 import { REACT_BITS_PREVIEWS } from './home-reactbits-previews'
 import defaultLight from './home-theme-assets/default-light.png?inline'
@@ -26,7 +26,7 @@ const PENDING_STORAGE_KEY = `${STORAGE_KEY}.pending-native`
 const mounted = new WeakMap<Document, () => void>()
 const controllers = new WeakMap<Document, HomeThemeController>()
 export function getHomeThemeController(doc: Document = document): HomeThemeController | undefined { return controllers.get(doc) }
-type Surface = { canvas: HTMLCanvasElement; render(seconds: number, dark: boolean): boolean; resize(width: number, height: number): void; dispose(): void }
+type Surface = { canvas: HTMLCanvasElement } & Pick<HomeThemeRenderer, 'resize' | 'render' | 'interact' | 'dispose'>
 
 /** One owner for homepage decoration; the native composer and appearance store stay native. */
 export function mountHomeThemes(doc: Document = document, preferences?: HomeThemePreferences): () => void {
@@ -73,6 +73,22 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
   let focused = doc.hasFocus(), lastFrame = 0, slowFrames = 0, slowUntil = 0
   let still: HTMLImageElement | null = null
   const canAnimate = () => visible && focused && !doc.hidden && !reduced.matches
+  const clearPointer = () => surface?.interact?.(null)
+  const interact = (event: PointerEvent, ripple = false) => {
+    if (!host || !surface?.interact || !canAnimate() || !event.isPrimary) return
+    // Receive pointer events on the host without intercepting composer input.
+    if (ripple && (event.button !== 0 || (event.target instanceof win.Element && event.target.closest(
+      'a, button, input, textarea, select, [contenteditable], [role="button"], [role="menuitem"], .uV2eYG_root, header'
+    )))) return
+    const bounds = host.getBoundingClientRect()
+    if (bounds.width <= 0 || bounds.height <= 0) return
+    surface.interact([
+      (event.clientX - bounds.left) / bounds.width * 2 - 1,
+      1 - (event.clientY - bounds.top) / bounds.height * 2
+    ], ripple)
+  }
+  const movePointer = (event: PointerEvent) => interact(event)
+  const pulsePointer = (event: PointerEvent) => interact(event, true)
   const thumbs = new Map<string, string>(), listeners = new Set<() => void>()
   const previews = new Set<HomeThemePreview>()
   const transitions = new Set<Animation>()
@@ -107,7 +123,7 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
         canvas.height = Math.round(ratio >= 1 ? 256 / ratio : 256)
         pixels = ctx.createImageData(canvas.width, canvas.height)
       },
-      render(seconds, mode) { if (pixels) { field.paint(pixels, seconds, mode); ctx.putImageData(pixels, 0, 0) }; return true },
+      render(seconds, mode = dark) { if (pixels) { field.paint(pixels, seconds, mode); ctx.putImageData(pixels, 0, 0) }; return true },
       dispose() { pixels = null }
     }
   }
@@ -280,11 +296,17 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
   controllers.set(doc, controller)
   const teardown = () => {
     stop(); clearTransition()
+    host?.removeEventListener('pointermove', movePointer)
+    host?.removeEventListener('pointerdown', pulsePointer)
+    host?.removeEventListener('pointerleave', clearPointer)
     observer.disconnect(); surface?.dispose(); surface = null
     background?.remove(); background = null; still = null; host = null
   }
   const attach = (next: HTMLElement) => {
     host = next
+    host.addEventListener('pointermove', movePointer, { passive: true })
+    host.addEventListener('pointerdown', pulsePointer, { passive: true })
+    host.addEventListener('pointerleave', clearPointer, { passive: true })
     background = doc.createElement('div'); background.dataset.odysseyHomeThemeBackground = ''; background.setAttribute('aria-hidden', 'true')
     host.prepend(background)
     // Context loss can arrive while RAF is stopped (blur or reduced motion).
@@ -310,16 +332,16 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
     visible = nextVisible
     if (background && background.hidden === visible) background.hidden = !visible
     if (themeChanged) notify()
-    if (!visible) { stop(); clearTransition(); return }
+    if (!visible) { clearPointer(); stop(); clearTransition(); return }
     if (background?.dataset.homeThemeId !== renderedTheme) replaceSurface(false)
     else if (still && (themeChanged || !wasVisible)) updateStill()
     else if (!wasVisible) resume()
     else if (themeChanged && !canAnimate()) render()
   }
-  const onVisibility = () => { if (doc.hidden) { stop(); clearTransition(); win.clearTimeout(rotationTimer); rotationTimer = 0 } else { sync(); resume(); scheduleRotation() } }
-  const onBlur = () => { focused = false; stop(); win.clearTimeout(rotationTimer) }
+  const onVisibility = () => { if (doc.hidden) { clearPointer(); stop(); clearTransition(); win.clearTimeout(rotationTimer); rotationTimer = 0 } else { sync(); resume(); scheduleRotation() } }
+  const onBlur = () => { focused = false; clearPointer(); stop(); win.clearTimeout(rotationTimer) }
   const onFocus = () => { focused = true; resume(); scheduleRotation() }
-  const onReduced = () => { clearTransition(); resume() }
+  const onReduced = () => { clearPointer(); clearTransition(); resume() }
   const onStorage = (event: StorageEvent) => { if (event.key !== STORAGE_KEY) return; const value = event.newValue === null ? 'default' : event.newValue; if (isHomeThemeSelection(value)) select(value, false) }
   const changes = new win.MutationObserver(sync)
   changes.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-odyssey-page', 'data-ds-dark-theme', 'data-workspace-surface', 'hidden', 'class', 'style'] })
