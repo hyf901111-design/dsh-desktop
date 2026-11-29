@@ -159,6 +159,32 @@ it('recovers the original task and its steering after a legacy empty continuatio
  expect(await run()).toBe(request)
 })
 
+it('preserves exact active task facts when native compaction lands a lossy summary', async()=>{
+ const original={id:'original',role:'user',source:{kind:'user'},content:[{type:'text',text:'核对工单 RISK-741 的回归边界。'}]}
+ const summary={id:'summary',role:'user',source:{kind:'plugin',plugin:'compact',compactionId:'cmp-1'},
+  content:[{type:'text',text:'Investigate the remaining boundary.'}]}
+ const result={role:'tool',source:{kind:'tool',callId:'save'},content:[{type:'tool-result',toolCallId:'save',isError:false,content:[]}]}
+ const events=[
+  {type:'turn/start',seq:1,data:{turn:1}},
+  {type:'user/message',seq:2,data:original},
+  {type:'todo/write',seq:3,data:{todos:[{status:'pending',content:'核对网关回归'}]}},
+  {type:'tool/call',seq:4,data:{turn:1,callId:'save',name:'write',arguments:{file_path:'evidence.md'}}},
+  {type:'tool/result',seq:5,data:{turn:1,message:result}},
+  {type:'compaction/summary',seq:6,data:{turn:1,compactionId:'cmp-1',shadowedSeqs:[2,4,5]}}
+ ]
+ let project
+ registerInterruptedTaskRecovery({on:(_event,handler)=>{project=handler}})
+ const run=messages=>project({agent:{session:{events}},turn:1},()=>({messages}))
+ const pending={id:'latest',role:'user',source:{kind:'plugin',plugin:'test'},content:[{type:'text',text:'Continue.'}]}
+ const projected=await run([summary,pending])
+ expect(projected.messages.slice(0,2)).toEqual([summary,pending])
+ const facts=projected.messages[2].content[0].text
+ expect(facts).toContain('RISK-741')
+ expect(facts).toContain('evidence.md')
+ expect(facts).toContain('核对网关回归')
+ expect((await run([original,pending])).messages).toEqual([original,pending])
+})
+
 it.each([true,false])('retries interrupted model requests in the native turn without repeating a completed tool: %s',async succeeds=>{
  const {patchModelReconnect}=require('../scripts/lib/model-reconnect.mjs')
  const {events,requests,actions}=await fullTurn('调用 inspect_workbook 一次，然后报告结果。',n=>{
