@@ -29,6 +29,21 @@
   background-color: currentColor;
   mask: var(--ew-app-welcome-glyph) center / contain no-repeat;
 }
+.ew-app-welcome [data-workspace-session-title] {
+  display: flex;
+  align-items: center;
+  gap: var(--odyssey-app-title-gap);
+}
+.ew-app-welcome [data-workspace-session-title] > i {
+  flex: 0 0 var(--odyssey-app-title-icon-size);
+  height: var(--odyssey-app-title-icon-size);
+  background-color: currentColor;
+  mask: var(--ew-app-welcome-glyph) center / contain no-repeat;
+}
+.ew-app-welcome [data-workspace-session-title] > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .ew-app-welcome .ew-workspace-empty-hero button {
   appearance: none;
   cursor: pointer;

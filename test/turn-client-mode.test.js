@@ -77,6 +77,18 @@ describe('workspace mode at admission', () => {
     expect(resolve('a')).toBe('conversation')
   })
 
+  it('carries the top-bar project mode into the first message from a new chat', () => {
+    const {state, resolve} = workspace()
+    state.current = undefined
+    state.surface = 'app-welcome'
+    state.welcome = {app:'note'}
+    expect(resolve(undefined, 'app-welcome')).toBe('conversation')
+    state.welcome.pending = true
+    expect(resolve(undefined, 'app-welcome')).toBe('notes-welcome')
+    expect(resolve(undefined, 'browser')).toBe('browser')
+    expect(resolve('b')).toBe('spreadsheet')
+  })
+
   it('follows the visible central app even when a resident chat still carries its previous mode', () => {
     const {state, resolve} = workspace()
     state.resident = 'right'

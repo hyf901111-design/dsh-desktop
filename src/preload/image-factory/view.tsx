@@ -5,7 +5,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, us
 import { createRoot } from 'react-dom/client'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import { mountWorkspaceTopbarStyles } from '../workspace-topbar'
-import { canNavigateGlobalWorkspace, findWorkspaceSession, navigateGlobalWorkspace, navigateWorkspaceView, sessionWorkspaceViews, observeWorkspaceViews, takeWorkspaceViewsExpansion } from '../workspace-view-shortcuts'
+import { canNavigateGlobalWorkspace, findWorkspaceSession, navigateGlobalWorkspace, navigateWorkspaceView, sessionWorkspaceViews, observeWorkspaceViews, takeWorkspaceViewsExpansion, workspaceModeNavigationAttribute } from '../workspace-view-shortcuts'
 import { canvasImageTypes, maximumCanvasLayers, validCanvasScope, brandArtworkIds, type BrandArtworkId, type BrandOverlay, type CanvasImageType, type CanvasScope, type CanvasStorage } from '../../shared/image-factory-canvas'
 import { CanvasWorkspace, createImageLayer } from './canvas-workspace'
 import { CanvasActionsMenu, type CanvasToolAction } from './actions-menu'
@@ -1493,16 +1493,23 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
     if (detail.kind === 'select' || detail.kind === 'new' || detail.kind === 'close' || detail.kind === 'restore') releaseText()
     doc.dispatchEvent(new CustomEvent('sherlock:image-factory-task-action', { detail }))
   }
+  const fromWorkspaceTopbar = doc.documentElement.hasAttribute(workspaceModeNavigationAttribute)
+  const workspaceOwner = fromWorkspaceTopbar
+    ? doc.body.dataset.sessionWorkspaceSwitch
+    : findWorkspaceSession(doc)?.dataset.eworkNotesSession
   function openWorkspaceView(view: string) {
-    const sessionId = findWorkspaceSession(doc)?.dataset.eworkNotesSession
     if (view === 'image-factory') return
-    if (!sessionId) { navigateGlobalWorkspace(doc, view, revealConversation); return }
-    if (!navigateWorkspaceView(doc, sessionId, view, revealConversation))
+    if (!workspaceOwner) { navigateGlobalWorkspace(doc, view, revealConversation); return }
+    if (!navigateWorkspaceView(doc, workspaceOwner, view, revealConversation))
       setToast(t('此会话视图暂不可用。', 'This conversation view is unavailable.'))
   }
 
   const rectangle = rubberband ?? area
   const hasWorkspaceSession = workspaceExpanded && (!!findWorkspaceSession(doc) || canNavigateGlobalWorkspace(doc))
+  const ownerHeader = fromWorkspaceTopbar && workspaceOwner ? findWorkspaceSession(doc, workspaceOwner) : undefined
+  const workspaceTitle = fromWorkspaceTopbar
+    ? (ownerHeader && !ownerHeader.closest('[data-odyssey-page=home]') && ownerHeader.querySelector('.wSkVaW_crumbCurrent')?.textContent?.trim()) || t('新对话', 'New chat')
+    : t('图像', 'Images')
   const tabsLabel = workspaceExpanded ? t('收起工作区页签', 'Collapse workspace tabs') : t('展开工作区页签', 'Expand workspace tabs')
   const watermark = current?.aiWatermark ? aiWatermarkLayout(current, displayScale) : undefined
   function renderLayerRows(canvas: ImageScene) {
@@ -1634,7 +1641,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
     }}>
       <button type="button" className="workspace-back-button t8lSSG_toggleButton" aria-label={t('返回工作区', 'Back to workspace')}
         title={t('返回工作区', 'Back to workspace')} onClick={close}><i className="workspace-back-icon" aria-hidden="true"/></button>
-      <div className="workspace-app-title"><Icon name="factory"/><span>{t('图像', 'Images')}</span></div>
+      <div className="workspace-app-title"><Icon name="factory"/><span title={workspaceTitle}>{workspaceTitle}</span></div>
       <div className="eb-workspace-controls">
         <button type="button" className="eb-workspace-toggle" ref={workspaceToggle} aria-label={tabsLabel} title={tabsLabel}
           aria-expanded={workspaceExpanded} aria-controls="image-factory-workspace-tabs" onClick={() => setWorkspaceExpanded(value => !value)}><i aria-hidden="true"/></button>
@@ -2044,6 +2051,7 @@ export function mountImageFactory(doc: Document, host: WorkspaceSurfaceHost, bri
   return {
     open: () => open(undefined, true),
     openInSession: (id: string) => open(id),
+    restoreNewChat: () => doc.dispatchEvent(new Event('sherlock:image-factory-restore-new-chat')),
     currentSession: () => session ?? undefined,
     openPosterGuide(sessionId: string, template: string, playback: PosterPlayback) {
       const guide = {sessionId, template, ...playback}

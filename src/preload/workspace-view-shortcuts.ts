@@ -202,6 +202,10 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
   const surfaceTitle = document.createElement('span')
   surfaceTitle.dataset.workspaceSessionTitle = ''
   surfaceTitle.dataset.uiPreserve = ''
+  const surfaceIcon = document.createElement('i')
+  surfaceIcon.setAttribute('aria-hidden', 'true')
+  const surfaceLabel = document.createElement('span')
+  surfaceTitle.append(surfaceIcon, surfaceLabel)
 
   function syncSurfaceTitle(surface: string | undefined, header?: HTMLElement) {
     if (!surface) { surfaceTitle.remove(); return }
@@ -212,14 +216,18 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
     // conversation still supplies the window title until a new one opens.
     const resident = sessionId ? findWorkspaceSession(document, sessionId)
       : surface === 'app-welcome' ? findWorkspaceSession(document) : undefined
-    const current = resident && !resident.closest('[data-odyssey-page=home]')
-      ? resident.querySelector('.wSkVaW_crumbCurrent')?.textContent?.trim() : undefined
+    const fromHome = surface === 'app-welcome' &&
+      (sessionId ? !!resident?.closest('[data-odyssey-page=home]')
+        : document.documentElement.hasAttribute(workspaceModeNavigationAttribute) && !!document.querySelector(homeRoot))
+    const current = fromHome ? homeTitleText()
+      : resident && !resident.closest('[data-odyssey-page=home]')
+        ? resident.querySelector('.wSkVaW_crumbCurrent')?.textContent?.trim() : undefined
     const root = document.querySelector(`[data-workspace-surface="${surface}"]:not(body, [hidden])`)
     const destination = surface === 'app-welcome'
       ? root?.querySelector('#ew-app-welcome-recent:not([hidden]) > header') ?? header
       : header ?? root?.querySelector('.workspace-app-topbar')
     if (!current || !destination || destination.matches(sessionHeading)) { surfaceTitle.remove(); return }
-    if (surfaceTitle.textContent !== current) surfaceTitle.textContent = surfaceTitle.title = current
+    if (surfaceLabel.textContent !== current) surfaceLabel.textContent = surfaceTitle.title = current
     if (surfaceTitle.parentElement !== destination) {
       destination.insertBefore(surfaceTitle, destination.querySelector(':scope > .eb-workspace-controls'))
     }
@@ -239,6 +247,7 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
     })
   })
   const english = () => document.documentElement.dataset.odysseyLocale === 'en'
+  const homeTitleText = () => english() ? 'New chat' : '新对话'
   function makeButton(view: string) {
     const button = document.createElement('button')
     button.type = 'button'
@@ -350,7 +359,7 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
     const signature = JSON.stringify([id, selected, language, availability, views])
     if (updated === signature) return
     updated = signature
-    if (onHome) homeLabel.textContent = language === 'en' ? 'New chat' : '新对话'
+    if (onHome) homeLabel.textContent = homeTitleText()
     expand(expanded)
     labelWorkspaceCustomization(edit, english())
     nav.setAttribute('aria-label', language === 'en' ? 'Workspace views' : '工作区视图')

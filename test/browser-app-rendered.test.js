@@ -8,6 +8,7 @@ const evidence=process.env.BROWSER_APP_EVIDENCE||'/tmp/browser-app-figma-2026110
 beforeAll(async()=>{
  const result=await build({stdin:{resolveDir:process.cwd(),contents:`import {mountDesktopShellStyles} from './src/preload/shell-style';mountDesktopShellStyles(document);import {mountNavigationShortcuts} from './src/preload/navigation-shortcuts';window.mountNavigationShortcuts=mountNavigationShortcuts;import {mountWorkspaceContentIndicators} from './src/preload/workspace-content-indicators';window.mountWorkspaceContentIndicators=mountWorkspaceContentIndicators;import {keepWorkspaceViewsExpanded,mountSessionWorkspaceViewShortcuts,mountWorkspaceViewCustomization,setWorkspaceViewPreferences} from './src/preload/workspace-view-shortcuts';window.mountSessionWorkspaceViewShortcuts=mountSessionWorkspaceViewShortcuts;window.keepWorkspaceViewsExpanded=keepWorkspaceViewsExpanded;window.mountWorkspaceViewCustomization=mountWorkspaceViewCustomization;window.setWorkspaceViewPreferences=setWorkspaceViewPreferences;import homeShortcutStyles from './src/preload/home-app-shortcuts.css?raw';window.homeShortcutStyles=homeShortcutStyles;import {BrowserAppView} from './src/preload/browser/view';import {scheduledStyles} from './src/preload/scheduled/style';import {ScheduledTaskView} from './src/preload/scheduled/view';window.scheduledMenuView=new ScheduledTaskView(document,{});const railStyle=document.createElement('style');railStyle.textContent=scheduledStyles;document.head.append(railStyle);
 import {NativeBrowserMenuProjection} from './src/preload/browser/native-menus';window.mountNativeBrowserMenuProjection=bridge=>new NativeBrowserMenuProjection(document,bridge);
+import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host';import {mountWorkspaceAppWelcome} from './src/preload/workspace-welcome';window.mountTestWelcome=()=>{const host=new WorkspaceSurfaceHost(document);const welcome=mountWorkspaceAppWelcome(document,host,{create:async()=>{}});return {host,welcome}};
 let listener;let n=0;const data={tabs:[{id:'tab0',url:'',title:'新标签页',private:false,pinned:false,muted:false,zoom:1,loading:false,canBack:false,canForward:false}],activeId:'tab0',history:[],closed:[],bookmarks:[],folders:[],downloads:[],settings:{engine:'Google',startup:'restore',bookmarksBar:true,askDownload:false,downloadPath:''}};
 window.setBrowserState=value=>{Object.assign(data,value);listener(structuredClone(data))};window.browserCalls=[];window.snapshot=()=>structuredClone(data);window.update=()=>listener(structuredClone(data));
 const bridge={subscribe:f=>{listener=f;return()=>{}},source:async(...args)=>window.browserCalls.push(['source',...args]),request:async(method,input={})=>{if(method==='site')return{permissions:data.sitePermissions??{}};window.browserCalls.push([method,input]);const t=data.tabs.find(t=>t.id===data.activeId);if(method==='capture'){if(window.browserCapture)return await window.browserCapture();const c=document.createElement('canvas');c.width=20;c.height=20;return c.toDataURL()};if(method==='new'){const tab={...t,id:'tab'+(++n),title:input.url?'Example Domain':'新标签页',url:input.url??'',private:!!input.private};delete tab.page;data.tabs.push(tab);data.activeId=tab.id}if(method==='internal-page'){let page=data.tabs.find(tab=>tab.page===input.page);if(!page){page={...t,id:'tab'+(++n),url:'',page:input.page,title:input.page==='history'?'历史记录':'下载内容',private:false,loading:false,canBack:false,canForward:false};data.tabs.push(page)}data.activeId=page.id}if(method==='select')data.activeId=input.id;if(method==='reorder'){const tab=data.tabs.find(t=>t.id===input.id),before=data.tabs.find(t=>t.id===input.beforeId);if(tab&&tab!==before){data.tabs.splice(data.tabs.indexOf(tab),1);data.tabs.splice(before?data.tabs.indexOf(before):data.tabs.length,0,tab)}}if(method==='zoom')data.tabs.find(tab=>tab.id===input.id).zoom=input.value;if(method==='close'){const index=data.tabs.findIndex(t=>t.id===input.id);data.tabs.splice(index,1);if(data.activeId===input.id)data.activeId=data.tabs[Math.min(index,data.tabs.length-1)].id}if(method==='home'){delete t.page;t.url='';t.title='新标签页';t.canBack=false;t.canForward=false}if(method==='history-remove')data.history=data.history.filter(row=>row.id!==input.id);if(method==='navigate'){delete t.page;t.url=input.url;t.title='Example Domain';data.history.unshift({id:'h'+n,url:input.url,title:t.title,at:Date.now()})}if(method==='bookmark'){const old=data.bookmarks.find(b=>b.url===input.url);if(input.remove)data.bookmarks=data.bookmarks.filter(b=>b.url!==input.url);else if(old)Object.assign(old,{title:input.title,folder:input.folder});else data.bookmarks.push({id:'b'+n,url:input.url,title:input.title,folder:input.folder,at:Date.now()})}if(method==='bookmark-update')Object.assign(data.bookmarks.find(b=>b.id===input.id),input);if(method==='bookmarks-remove')data.bookmarks=data.bookmarks.filter(b=>!input.ids.includes(b.id));if(method==='folder')data.folders.push(input.name);if(method==='settings')Object.assign(data.settings,input);if(method==='clear'&&input.history)data.history=[];if(method==='find')t.find={matches:6,activeMatchOrdinal:1};return structuredClone(data)}};
@@ -726,7 +727,13 @@ it('keeps the shared switcher expanded and carries the current session through m
     })
     tabs.append(button)
    }
-   window.mountSessionWorkspaceViewShortcuts(document,()=>{},app=>window.unscopedOpens.push(app))
+   window.mountSessionWorkspaceViewShortcuts(document,()=>{},(app,_signal,sessionId)=>{
+    const view=app==='note'?'notes':app
+    // This fixture continues into the native project, where the dots are measured.
+    const tab=sessionId===header.dataset.eworkNotesSession&&tabs.querySelector('[data-conversation-view-id="'+view+'"]')
+    if(tab)tab.click()
+    else window.unscopedOpens.push(app)
+   })
    header.setAttribute('data-workspace-chat-content','')
    window.contentRequests=[]
    window.mountWorkspaceContentIndicators(document,async(id,views)=>{
@@ -886,6 +893,61 @@ it('keeps the shared switcher expanded and carries the current session through m
   }
   expect(errors).toEqual([])
  } finally { await page.close() }
+})
+
+it('keeps More and customization reachable on the new-chat application welcome',async()=>{
+ const {page,errors}=await fixture(980,760)
+ try {
+  await page.evaluate(()=>{
+   document.querySelector('.eb-root').hidden=true
+   document.querySelector('.pI_x6G_centerCol').innerHTML='<article class="wSkVaW_root" data-odyssey-page="home"></article>'
+   const {host,welcome}=window.mountTestWelcome()
+   window.setWorkspaceViewPreferences(document,{get:()=>['research','note','spreadsheet','presentation'],replace:()=>true})
+   window.mountWorkspaceViewCustomization(document)
+   window.mountSessionWorkspaceViewShortcuts(document,()=>host.revealConversation(),app=>welcome.open(app))
+  })
+  await page.getByRole('button',{name:'展开工作区页签'}).click()
+  await page.getByRole('button',{name:'切换到研究'}).click()
+  const header=page.locator('[data-workspace-welcome-view]')
+  const nav=header.getByRole('navigation',{name:'工作区视图'})
+  const gear=nav.getByRole('button',{name:'自定义顶栏'})
+  const more=nav.getByRole('button',{name:'更多工作区页签'})
+  const menu=page.getByRole('menu',{name:'更多工作区页签'})
+  const title=header.locator('[data-workspace-session-title]')
+  await title.waitFor()
+  expect(await title.innerText()).toBe('新对话')
+  expect(await title.locator('i').evaluate(icon=>getComputedStyle(icon).maskImage)).not.toBe('none')
+  await gear.click()
+  await page.getByRole('button',{name:'完成编辑'}).click()
+  await nav.evaluate(element=>{element.style.maxWidth='155px'})
+  await more.waitFor()
+  // A view refresh can replace the source buttons one frame before layout.
+  await nav.evaluate(element=>{
+   const list=element.querySelector('.eb-workspace-tab-list')
+   list.replaceChildren(...[...list.children].map(source=>{
+    const replacement=source.cloneNode(true)
+    replacement.removeAttribute('data-workspace-overflowed')
+    replacement.onclick=()=>source.click()
+    return replacement
+   }))
+   const gear=element.querySelector('.eb-workspace-edit'), bounds=gear.getBoundingClientRect()
+   if(!gear.contains(document.elementFromPoint(bounds.left+bounds.width/2,bounds.top+bounds.height/2)))
+    throw Error('The app tabs are covering the top-bar settings button')
+   element.querySelector('.eb-workspace-overflow').click()
+  })
+  await menu.getByRole('menuitem',{name:'演示'}).click()
+  await menu.waitFor({state:'detached'})
+  await header.locator('[data-workspace-native-view=presentation][aria-current=true]').waitFor({state:'attached'})
+  expect(await title.innerText()).toBe('新对话')
+  await gear.click()
+  await page.getByRole('button',{name:'完成编辑'}).waitFor()
+  await page.getByRole('button',{name:'完成编辑'}).click()
+  await nav.evaluate(element=>{element.style.removeProperty('max-width')})
+  await more.waitFor({state:'hidden'})
+  await gear.click()
+  await page.getByRole('button',{name:'完成编辑'}).waitFor()
+  expect(errors).toEqual([])
+ }finally{await page.close()}
 })
 
 it('uses the owner-matched native workspace tabs and preserves browser documents without creating a session',async()=>{

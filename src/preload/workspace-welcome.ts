@@ -5,6 +5,7 @@ import { navigationAppIcon } from './home-app-shortcuts'
 import { openKnowledgeSession } from './knowledge/session-directory'
 import { mountProjectDirectoryTopbar } from './project-directory-topbar'
 import { mountWorkspaceKnowledgeDrop } from './knowledge/office-drop'
+import { workspaceModeNavigationAttribute } from './workspace-view-shortcuts'
 import { fileEditorMode } from '../shared/file-editor.mjs'
 import type { KnowledgeDragFile } from '../shared/knowledge-drag'
 import type { WorkspaceSurfaceHost } from './workspace-surface-host'
@@ -316,6 +317,14 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
   search.oninput = () => renderProjects()
   const observer = new win.MutationObserver(translate)
   observer.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-odyssey-locale'] })
+  const adoptPendingChat = (event: Event) => {
+    const sessionId = (event as CustomEvent<{ sessionId?: string }>).detail?.sessionId
+    if (!sessionId || !app || host.current()?.surface !== 'app-welcome' || doc.body.dataset.workspaceWelcomeSession ||
+        !doc.documentElement.hasAttribute(workspaceModeNavigationAttribute)) return
+    doc.body.dataset.workspaceWelcomeSession = sessionId
+    host.open('app-welcome', app)
+  }
+  win.addEventListener('sherlock:pending-conversation-created', adoptPendingChat)
   doc.addEventListener('sherlock:workspace-surface-change', surfaceChanged)
   return {
     open(next: WorkspaceWelcomeApp, sessionId?: string) {
@@ -342,6 +351,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
       reset()
       observer.disconnect()
       releaseDrop()
+      win.removeEventListener('sherlock:pending-conversation-created', adoptPendingChat)
       doc.removeEventListener('sherlock:workspace-surface-change', surfaceChanged)
       delete doc.body.dataset.workspaceWelcomeApp
       delete doc.body.dataset.workspaceWelcomeSession

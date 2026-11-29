@@ -95,7 +95,8 @@ var SidebarStore = class {
 function Workbench(props) {`);
  rendered=exact(rendered,'const { state, tree, newTabOptions, actions, onNewTab, renderTab, getTabIcon, getTabBadge } = props;',`const { state, tree, newTabOptions, actions, onNewTab, renderTab, getTabIcon, getTabBadge, pendingSession } = props;
  const surface=react.useSyncExternalStore(subscribePendingPanelSurface,
-  ()=>document.body.dataset.workspaceSurface==='app-welcome'&&document.body.dataset.workspaceWelcomeSession
+  ()=>document.body.dataset.workspaceSurface==='app-welcome'&&
+   (document.body.dataset.workspaceWelcomeSession||document.documentElement.hasAttribute('data-workspace-mode-navigation'))
    ? 'session-project-welcome' : document.body.dataset.workspaceSurface,()=>undefined);
  let visibleTree=tree ?? state.splits;
  if(surface==='app-welcome' || pendingSession===true && !surface && !tree){
@@ -128,6 +129,7 @@ function Workbench(props) {`);
  react.useLayoutEffect(()=>{
   const showChat=({detail})=>{
    const id=detail?.sessionId;
+   if(detail?.pending===true&&id===undefined&&store.getSnapshot().sessionId===undefined){setCompactPanelOpen(true);return;}
    if(typeof id!=='string'||!id)return;
    if(store.getSnapshot().sessionId===id)setCompactPanelOpen(true);
    else knowledgeCompactHandoff.current=id;

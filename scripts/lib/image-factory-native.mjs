@@ -497,6 +497,7 @@ export function installImageFactoryContext({
     tasks.reset()
   }
   const events = { state: stateChange, 'request-session': event => event.detail?.fresh ? tasks.enterFresh() : syncSession(true, event.detail?.reopen, event.detail?.entry), 'use-prompt': usePrompt, 'reference-layer': referenceLayer, 'reference-clear': () => clearLayerPreview(),
+    'restore-new-chat': () => { if (isActive() && currentId()?.startsWith('image-task-')) sessions.clear() },
     comment: event => { void submitCanvasAction(event, 'region') },
     cutout: event => { void submitCanvasAction(event, 'cutout') },
     'focus-chat': focus, reset,

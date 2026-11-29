@@ -700,12 +700,20 @@ function initializeUi(): void {
       if (!signal.aborted && request === workspaceViewRequest && workspaceSurfaceHost.current() === origin &&
           (!sessionId || findWorkspaceSession(document)?.dataset.eworkNotesSession === sessionId)) {
         if (sessionId) handoffWorkspaceChat(sessionId, 'chat')
+        else if (region === 'top' && surface === 'image-factory') imageFactory.restoreNewChat()
         appWelcome.open(app, sessionId)
-        if (sessionId) document.dispatchEvent(new CustomEvent('sherlock:knowledge-session-chat', { detail: { sessionId, preserveTab: true } }))
+        if (sessionId || region === 'top') document.dispatchEvent(new CustomEvent('sherlock:knowledge-session-chat', {
+          detail: { sessionId, pending: !sessionId, preserveTab: true }
+        }))
       }
       return
     }
     if (app === 'new-workspace' || app === 'new-chat') {
+      if (app === 'new-chat' && region === 'top' && surface === 'image-factory' && !sessionId) {
+        imageFactory.restoreNewChat()
+        workspaceSurfaceHost.revealConversation()
+        return
+      }
       const sidebar = document.querySelector('[data-dsh-sidebar-root]')
       if (app === 'new-workspace') sidebar?.querySelector<HTMLButtonElement>('[data-sidebar-add-workspace]')?.click()
       else sidebar?.querySelector('.hHd-Xa_newSessionGroup')?.dispatchEvent(new CustomEvent('sherlock:sidebar-new-chat', { bubbles: true }))

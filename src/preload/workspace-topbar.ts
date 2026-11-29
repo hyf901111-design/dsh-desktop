@@ -128,7 +128,7 @@ ${workspaceSessionHeader} .wSkVaW_crumbs::before{
 .eb-workspace-tabs[aria-hidden=false]{min-width:28px}
 .eb-workspace-tabs:has(>.eb-workspace-overflow:not([hidden]))[aria-hidden=false]{min-width:calc(56px + var(--workspace-menu-gap,4px))}
 @container(max-width:480px){.eb-workspace-tabs{--workspace-menu-gap:2px}}
-.eb-workspace-tab-list{position:relative;flex:none;overflow:hidden}
+.eb-workspace-tab-list{position:relative;overflow:hidden}
 .eb-workspace-tab-list:not(:has(>button:not([data-workspace-overflowed]))){position:absolute}
 body button.eb-workspace-overflow{position:relative;flex:none;display:grid;place-items:center;box-sizing:border-box;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,#888);cursor:pointer;-webkit-app-region:no-drag}
 body .eb-workspace-overflow:is(:hover,:focus-visible,[aria-expanded=true]){background:var(--dsw-alias-interactive-bg-hover,#8882);color:var(--dsw-alias-label-primary,currentColor)}

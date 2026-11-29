@@ -9,17 +9,19 @@ export function currentTurnMode(sessionId, { current, surface, viewFor, isBoardO
   const known = value => Object.hasOwn(modes, value) ? modes[value] : undefined
   const owner = current()
   const attached = sessionId && owner && residentOwner?.(sessionId) === owner
-  if ((sessionId === owner || attached) && (sessionId !== undefined || pendingView === undefined)) {
+  if (sessionId === owner || attached) {
     const active = surface()
-    if (sessionId && active === 'app-welcome') {
+    if (active === 'app-welcome' && (sessionId || pendingView === undefined || pendingView === 'app-welcome')) {
       const page = welcome?.()
       const pages = {research:'research-welcome', note:'notes-welcome', spreadsheet:'spreadsheet-welcome', presentation:'presentation-welcome'}
-      if (page?.sessionId === owner && page.sessionId && Object.hasOwn(pages, page.app)) return pages[page.app]
+      if (page && page.sessionId === owner && (owner || page.pending) && Object.hasOwn(pages, page.app)) return pages[page.app]
     }
-    const overlay = known(active)
-    if (overlay) return overlay
-    const visible = known(visibleView?.(owner))
-    if (visible) return visible
+    if (sessionId !== undefined || pendingView === undefined) {
+      const overlay = known(active)
+      if (overlay) return overlay
+      const visible = known(visibleView?.(owner))
+      if (visible) return visible
+    }
   }
   if (pendingView !== undefined) return known(pendingView)
   if (sessionId === undefined) return 'conversation'
@@ -36,7 +38,8 @@ ctx.effect(() => {
     current: () => sessions.list.getSnapshot().current,
     surface: () => document.body.dataset.workspaceSurface,
     welcome: () => document.querySelector('section.ew-app-welcome[data-workspace-surface="app-welcome"]:not([hidden])')
-      ? {sessionId: document.body.dataset.workspaceWelcomeSession, app: document.body.dataset.workspaceWelcomeApp}
+      ? {sessionId: document.body.dataset.workspaceWelcomeSession, app: document.body.dataset.workspaceWelcomeApp,
+          pending: document.documentElement.hasAttribute('data-workspace-mode-navigation')}
       : undefined,
     residentOwner: id => eworkResidentChats?.ownerFor(id, eworkResidentChats?.modeFor(id)),
     visibleView: id => Array.from(document.querySelectorAll('[data-ework-turn-session]')).find(node => node.dataset.eworkTurnSession === id)?.dataset.eworkTurnView,
@@ -96,36 +99,16 @@ function replaceRequired(source, from, to) {
   return source.slice(0, start) + to + source.slice(start + from.length)
 }
 
-const currentResolution = install.slice(install.indexOf('  const owner = current()'), install.indexOf("  if (sessionId === undefined)"))
-const originalResolution = `  if (pendingView !== undefined) return known(pendingView)
-  if (sessionId === current()) {
-    const overlay = known(surface())
-    if (overlay) return overlay
-    const visible = known(visibleView?.(sessionId))
-    if (visible) return visible
-  }
-`
-const welcomeReader = install.slice(install.indexOf('    welcome:'), install.indexOf('    visibleView: id =>'))
-const noWelcomeInstall = install.replace(', welcome, residentOwner', '')
-  .replace(currentResolution, originalResolution)
-  .replace(welcomeReader, '')
-const firstWelcomeInstall = install.replace(currentResolution, `  if (sessionId && surface() === 'app-welcome') {
-    const page = welcome?.()
-    const owner = current()
-    if (page?.sessionId && page.sessionId === owner && (sessionId === owner || residentOwner?.(sessionId) === owner)) {
-      const pages = {research:'research-welcome', note:'notes-welcome', spreadsheet:'spreadsheet-welcome', presentation:'presentation-welcome'}
-      if (Object.hasOwn(pages, page.app)) return pages[page.app]
-    }
-  }
-`+originalResolution)
-  .replace('section.ew-app-welcome[data-workspace-surface="app-welcome"]:not([hidden])', '.ew-app-welcome:not([hidden],[data-project-list])')
-  .replace("eworkResidentChats?.ownerFor(id, eworkResidentChats?.modeFor(id))", "eworkResidentChats?.ownerFor(id, 'chat')")
-const previousInstall = noWelcomeInstall.replace(", 'app-welcome': 'conversation'", '')
-const normalizeInstall = source => source
-  .replace(firstWelcomeInstall, () => install)
-  .replace(noWelcomeInstall, () => install)
-  .replace(previousInstall, () => install)
-  .replace(previousInstall.replace(", 'app-factory': 'conversation'", ''), () => install)
+function normalizeInstall(source) {
+  const footer = "}, 'Workspace mode for each conversation turn');\n"
+  const start = source.indexOf(marker)
+  const end = source.indexOf(footer, start)
+  if (end < 0) throw Error('Missing client mode integration footer')
+  const residentResolution = '\n  }, pendingView ?? eworkResidentChats?.modeFor(id))'
+  const updated = source.slice(start, end).includes(residentResolution)
+    ? install.replace('\n  }, pendingView)', residentResolution) : install
+  return source.slice(0, start) + updated + source.slice(end + footer.length)
+}
 
 export function stripTurnModeConversation(source) {
   if (!source.includes(marker)) return source

@@ -273,6 +273,27 @@ it.each(['research', 'notes', 'spreadsheet'])('opens Knowledge %s with the desti
   } finally { disposeNavigation(); disposeSidebar(); await window.happyDOM.abort() }
 })
 
+it('expands a pending chat’s right pane without replacing the selected tab', async () => {
+  const window = new Window(), { document } = window
+  let sessionId
+  const service = {
+    registerTab: () => () => {}, getSnapshot: () => ({ sessionId }),
+    openTab: vi.fn(), activateTab: vi.fn(), setPanelState: vi.fn(),
+  }
+  const dispose = installKnowledgeSidebar({ service, document })
+  try {
+    const show = () => document.dispatchEvent(new window.CustomEvent('sherlock:knowledge-session-chat', {
+      detail: { pending: true, preserveTab: true },
+    }))
+    show()
+    sessionId = 'other-chat'
+    show()
+    expect(service.setPanelState).toHaveBeenCalledExactlyOnceWith({ open: true }, { sessionId: undefined })
+    expect(service.openTab).not.toHaveBeenCalled()
+    expect(service.activateTab).not.toHaveBeenCalled()
+  } finally { dispose(); await window.happyDOM.abort() }
+})
+
 it('opens a newly imported file session after refreshing a catalog with an empty conversation', async () => {
   const window = new Window()
   const { document } = window

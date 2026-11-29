@@ -154,9 +154,16 @@ for (const name of ['browser','image-factory','knowledge','app-factory','app-wel
  surface.firstElementChild!.addEventListener('click',()=>surfaces.back())
  surfaces.register(name,surface)
 }
-const openSurface=(name:'browser'|'image-factory'|'knowledge'|'app-factory'|'app-welcome')=>{
- if(name==='app-welcome')document.body.dataset.workspaceWelcomeSession=current.current!
- return name==='image-factory'&&images?images.open():surfaces.open(name)
+const openSurface=(name:'browser'|'image-factory'|'knowledge'|'app-factory'|'app-welcome', app?:string)=>{
+ if(name==='app-welcome'){
+  if(current.current)document.body.dataset.workspaceWelcomeSession=current.current
+  else delete document.body.dataset.workspaceWelcomeSession
+  if(app){
+   document.body.dataset.workspaceWelcomeApp=app
+   document.documentElement.setAttribute('data-workspace-mode-navigation','')
+  }
+ }
+ return name==='image-factory'&&images?images.open():surfaces.open(name,app)
 }
 window.pendingFixture={sidebarWorkspace,imageFactory,openViaRail(name:'browser'|'image-factory'|'knowledge'|'app-factory'){
  document.dispatchEvent(new CustomEvent('sherlock:sidebar-launch-workspace-app',{detail:name}))

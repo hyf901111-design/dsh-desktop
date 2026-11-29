@@ -722,6 +722,42 @@ it.each([true,false])('edits browser and knowledge suggestions in the visible ri
  }finally{await page.close()}
 },20000)
 
+it.each([true,false])('switches the new chat right welcome with top-bar project modes (has an existing blank session: %s)', async hasOwner => {
+ const page=await browser.newPage({viewport:{width:1380,height:900}}),errors=[]
+ page.setDefaultTimeout(3500)
+ page.on('pageerror',error=>errors.push(error.message))
+ try {
+  await page.route('http://workspace.test/project-welcome',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta charset=utf-8>'}))
+  await page.goto('http://workspace.test/project-welcome')
+  await page.setContent('<style>'+css+'#app{height:100vh;width:66%}#right{position:fixed;right:10px;top:10px;bottom:10px;width:340px}</style><div id="app" class="pI_x6G_centerCol"></div><aside id="right" class="t8lSSG_panel"><div id="right-body" class="t8lSSG_panelBody"></div></aside>')
+  await page.addStyleTag({content:await readFile('src/preload/spreadsheet/view.css','utf8')})
+  await page.evaluate(({input,hasOwner})=>{window.pendingInput={...input,recentWorkspaceId:'A',verifyRightProject:hasOwner,verifyModeWelcome:true}}, {input,hasOwner})
+  await page.addScriptTag({content:script})
+  const right=page.locator('#right'),field=right.locator('textarea')
+  for(const [app,mode,label,content] of [
+   ['research','research','搭建行业研究看板','请围绕我指定的行业搭建研究看板'],
+   ['note','notes','整理会议纪要','请根据我提供的会议记录'],
+   ['spreadsheet','spreadsheet','制作消费行业可比估值表','消费'],
+   ['presentation','presentation','起草季度经营汇报','起草一份季度经营汇报']
+  ]){
+   await page.evaluate(app=>window.pendingFixture.openSurface('app-welcome',app),app)
+   const welcome=right.locator('[data-mode-welcome="'+mode+'"]')
+   await welcome.waitFor()
+   expect(await right.locator('[data-mode-welcome]').count()).toBe(1)
+   expect(await right.locator('.pXSMma_headline').count()).toBe(0)
+   expect(await field.count()).toBe(1)
+   const gap=await right.locator('[data-composer-card]').evaluate(card=>card.closest('#right').getBoundingClientRect().bottom-card.getBoundingClientRect().bottom)
+   expect(gap).toBeGreaterThanOrEqual(0)
+   expect(gap).toBeLessThan(24)
+   await welcome.getByRole('button',{name:label,exact:true}).click()
+   await expect.poll(()=>field.inputValue()).toMatch(new RegExp(content))
+   await field.fill('')
+   expect(await page.evaluate(()=>window.pendingFixture.current.current)).toBe(hasOwner?'existing-canvas':undefined)
+  }
+  expect(errors).toEqual([])
+ } finally { await page.close() }
+},15000)
+
 it.each(['research','browser','knowledge','app-factory','app-welcome'])('continues the saved right-hand conversation in %s without a project selector', async mode => {
  const page=await browser.newPage({viewport:{width:1380,height:900}}),errors=[]
  page.setDefaultTimeout(3500)
@@ -733,7 +769,7 @@ it.each(['research','browser','knowledge','app-factory','app-welcome'])('continu
   const surface=mode!=='research'
   await page.evaluate(({input,mode,surface})=>{window.pendingInput={...input,recentWorkspaceId:'B',verifyRightProject:true,verifyHistory:true,initialView:surface?'chat':mode}}, {input,mode,surface})
   await page.addScriptTag({content:script})
-  if(surface) await page.evaluate(mode=>window.pendingFixture.openSurface(mode),mode)
+  if(surface) await page.evaluate(mode=>window.pendingFixture.openSurface(mode,mode==='app-welcome'?'research':undefined),mode)
   const right=page.locator('#right')
   const composer=right.locator('textarea')
   await composer.waitFor().catch(async error=>{

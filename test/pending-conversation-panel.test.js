@@ -101,7 +101,11 @@ it('projects the file tabs on the app welcome without changing the selected proj
  const source = patchPendingConversationPanel(readFileSync('build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js', 'utf8'))
  const start = source.indexOf('const { state, tree, newTabOptions, actions, onNewTab, renderTab, getTabIcon, getTabBadge, pendingSession }')
  const end = source.indexOf('\n\t\t\treturn', start)
- const document = { body: { dataset: { workspaceSurface: 'app-welcome' } } }
+ let topBarNavigation = false
+ const document = {
+  body: { dataset: { workspaceSurface: 'app-welcome' } },
+  documentElement: { hasAttribute: key => topBarNavigation && key === 'data-workspace-mode-navigation' },
+ }
  const react = { useSyncExternalStore: (_subscribe, snapshot) => snapshot() }
  const allLeaves = tree => tree.children ?? [tree]
  const mapLeaf = (tree, id, update) => ({ ...tree, children: tree.children.map(pane => {
@@ -121,6 +125,9 @@ it('projects the file tabs on the app welcome without changing the selected proj
  const render = () => project({ state: { splits }, pendingSession: false }, react, document, () => {}, allLeaves, mapLeaf)
  expect(render().children).toEqual([{ ...pane, tabs: [knowledge, files], active: knowledge.id }, openFile])
  expect(pane.active).toBe(chat.id)
+ topBarNavigation = true
+ expect(render()).toBe(splits)
+ topBarNavigation = false
  document.body.dataset.workspaceWelcomeSession = 'existing-session'
  expect(render()).toBe(splits)
  delete document.body.dataset.workspaceSurface

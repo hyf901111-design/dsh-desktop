@@ -393,7 +393,7 @@ ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').
  replace(failed,`window[Symbol.for('sherlock:browser-question')]?.settled(shell,attempt.draftState,attempt.imageIds,false,'发送失败，草稿已保留。');
 						`+failed)
  const mode="const sidebarMode=(research || activeView==='notes')&&(!homeGuideResident||homeGuideSidebar);"
- replace(mode,`const sidebarMode=(research || activeView==='notes' || browserAppActive || pendingRight || boundProjectWelcome)&&(!homeGuideResident||homeGuideSidebar||browserAppActive||pendingRight);`)
+ replace(mode,`const sidebarMode=(research || activeView==='notes' || browserAppActive || pendingRight || boundProjectWelcome || projectWelcomeMode)&&(!homeGuideResident||homeGuideSidebar||browserAppActive||pendingRight);`)
  replace('if (sessionId === void 0 || homeGuideResident&&!homeGuideSidebar) return;', 'if (sessionId === void 0 || homeGuideResident&&!homeGuideSidebar&&!browserAppActive) return;')
  replace('[resolvedActions, detailsSelection, sidebarMode, homeGuideResident, researchSidebar, sessionId]', '[resolvedActions, detailsSelection, sidebarMode, homeGuideResident, homeGuideSidebar, browserAppActive, researchSidebar, sessionId]')
  replace('}, EWorkSharedInputBar);','}, EWorkPendingInputBar);')
@@ -402,11 +402,24 @@ ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').
  // rather than constructing another conversation layout for the Browser.
  const referenceInput='"data-odyssey-file-reference-session": sessionId,';
  replace(referenceInput,referenceInput+'\n "data-pending-conversation-input": sessionId===undefined&&keyboard?true:undefined,');
- {const signature=source.match(/function HomeGuideNativeOriginalConversationRoot\([^\n]+\) \{/)?.[0];if(!signature)throw Error('Native conversation root signature drift');replace(signature,signature+`
- const composerApp=react.useSyncExternalStore(callback=>{document.addEventListener('sherlock:workspace-surface-change',callback);return()=>document.removeEventListener('sherlock:workspace-surface-change',callback)},()=>subagentPanel?undefined:
+ {const signature=source.match(/function HomeGuideNativeOriginalConversationRoot\([^\n]+\) \{/)?.[0];if(!signature)throw Error('Native conversation root signature drift');replace(signature,`
+function subscribeComposerSurface(callback) {
+ document.addEventListener('sherlock:workspace-surface-change',callback);
+ return ()=>document.removeEventListener('sherlock:workspace-surface-change',callback);
+}
+function eworkProjectWelcomeMode(sessionId) {
+ const {workspaceSurface,workspaceWelcomeSession,workspaceWelcomeApp}=document.body.dataset;
+ if(workspaceSurface!=='app-welcome'||workspaceWelcomeSession!==sessionId||
+  (sessionId===undefined&&!document.documentElement.hasAttribute('data-workspace-mode-navigation')))return;
+ if(workspaceWelcomeApp==='note')return 'notes';
+ if(['research','spreadsheet','presentation'].includes(workspaceWelcomeApp))return workspaceWelcomeApp;
+}
+`+signature+`
+ const composerApp=react.useSyncExternalStore(subscribeComposerSurface,()=>subagentPanel?undefined:
   document.body.dataset.workspaceSurface==='app-welcome'&&sessionId&&document.body.dataset.workspaceWelcomeSession===sessionId
    ? 'session-project-welcome' : document.body.dataset.workspaceSurface,()=>undefined);
  const boundProjectWelcome=composerApp==='session-project-welcome';
+ const projectWelcomeMode=react.useSyncExternalStore(subscribeComposerSurface,()=>subagentPanel?undefined:eworkProjectWelcomeMode(sessionId),()=>undefined);
  const browserTabId=react.useSyncExternalStore(callback=>{document.addEventListener('sherlock:browser-active-tab-change',callback);return()=>document.removeEventListener('sherlock:browser-active-tab-change',callback)},()=>composerApp==='browser'?document.body.dataset.browserActiveTab:undefined,()=>undefined);
  const imageFactoryActive=composerApp==='image-factory';
  const imageSubmitting=react.useSyncExternalStore(
@@ -439,6 +452,7 @@ ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').
  replace('renderSlot("conversation.session.header", {})','pendingConversation && !composerApp && pendingChatState?.workspaceId !== undefined ? react.createElement(EWorkPendingHomeHeader,{pending:eworkPendingConversation,busy:pendingChatState.busy||pendingChatState.activating}) : renderSlot("conversation.session.header", {})')
  replace('pendingWorkspaceId ?? sessionWorkspace?.workspaceId,','(pendingConversation ? pendingWorkspace?.workspaceId : pendingWorkspaceId) ?? sessionWorkspace?.workspaceId,')
  replace('const hero = (activeView == null || activeView === "chat")', 'const hero = !pendingRight && !browserAppActive && (activeView == null || activeView === "chat")')
+ replace('hero ? { placeholder: t("placeholder.hero") }', 'hero && !projectWelcomeMode ? { placeholder: t("placeholder.hero") }')
  replace('const researchEmpty = research && sessionId !== void 0 && conversationVacant;', 'const researchEmpty = pendingRight || browserAppActive && conversationVacant || research && sessionId !== void 0 && conversationVacant;')
  replace('researchEmpty ? { placeholder: "描述你想研究的问题…" }', `researchEmpty ? { placeholder: document.body.dataset.workspaceSurface==='knowledge' ? "筛选、排序或查找文件…" : browserAppActive ? "输入你的问题…" : "描述你想研究的问题…" }`)
  replace('const inert = sessionId === void 0 || hero && chipTitle === void 0;', 'const inert = imageTaskCreating || (sessionId === undefined ? !pendingConversation || pendingChatState?.workspaceId === undefined : hero && chipTitle === undefined && !cwd);')
@@ -446,7 +460,7 @@ ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').
  replace(inputRow,`const rightProjectMode=boundProjectWelcome?'chat':browserAppActive?composerApp:activeView??'chat';
  const locksRightProject=['notes','spreadsheet','research','presentation','image-factory','app-factory'].includes(rightProjectMode);
  const rightProjectLocked=locksRightProject&&directoryLocked;
- const canChooseRightProject=sidebarMode&&!boundProjectWelcome&&!subagentPanel&&!rightProjectLocked&&(pendingConversation||conversationVacant);
+ const canChooseRightProject=sidebarMode&&!boundProjectWelcome&&!projectWelcomeMode&&!subagentPanel&&!rightProjectLocked&&(pendingConversation||conversationVacant);
  const sessionScopedWorkspace=sessionId!==undefined&&document.body.dataset.sessionWorkspaceSwitch===sessionId;
  const launchWorkspaceId=eworkSidebarWorkspace?.forSurface(rightProjectMode,sessionId);
  const rightProjectContext=react.useMemo(()=>canChooseRightProject?{
@@ -494,7 +508,7 @@ ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').
  const composerSession='inputBar,\n\t\t\t\tpending,\n\t\t\t\tsession,';
  replace(composerSession,composerSession.replace('pending,','pending:rightProjectDraft?[]:pending,').replace('session,','session:rightProjectDraft?undefined:session,'));
  const composerProps='\n\t\t\t\tzone,\n\t\t\t\thero,\n\t\t\t\tresearchEmpty,';
- replace(composerProps,composerProps.replace('zone,','zone:rightProjectDraft?undefined:zone,'));
+ replace(composerProps,composerProps.replace('zone,','zone:rightProjectDraft?undefined:zone,').replace('hero,','hero:hero&&!projectWelcomeMode,'));
  replace('\n\t\t\t\theroWorkspaceRow,\n\t\t\t\trenderSlot,','\n\t\t\t\theroWorkspaceRow:sidebarMode?rightWorkspaceRow:heroWorkspaceRow,\n\t\t\t\trenderSlot,');
  replace(inputRow,inputRow+`
  accessory:imagePreparing ? react_jsx_runtime.jsx('span',{role:'status','data-image-submission-status':'',
@@ -555,6 +569,9 @@ ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').
  replace('const researchActive = this.researchActiveSessions.has(session.sessionId);',"const researchActive = this.researchActiveSessions.has(session.sessionId) && !['browser','image-factory'].includes(document.body.dataset.workspaceSurface);")
  replace('const researchConversationPortal = sidebarMode && researchSidebarSnapshot.conversationHost !== null ? (0, react_dom.createPortal)(', `const researchConversationPortal = sidebarMode && researchSidebarSnapshot.conversationHost !== null ? (0, react_dom.createPortal)(composerApp==='app-factory'
   ? (!sessionId||conversationVacant ? react.createElement(EWorkFactoryWelcome,{sessionId,pending:!!rightProjectDraft||pendingRight}) : sessionPresentation.conversationView)
+  : projectWelcomeMode
+  ? (conversationVacant||pendingConversation&&!pendingChatState?.busy&&!pendingChatState?.activating
+    ? react.createElement(EWorkModeWelcome,{sessionId,mode:projectWelcomeMode,pending:pendingConversation}) : sessionPresentation.conversationView)
   : rightProjectDraft
   ? (imageFactoryActive ? react.createElement(EWorkImageFactoryWelcome) : ['research','notes','spreadsheet','presentation'].includes(rightProjectMode) ? react.createElement(EWorkModeWelcome,{sessionId,mode:rightProjectMode}) : researchConversationView)
   : imageFactoryActive ? (imageTaskCreating || pendingRight || conversationVacant ? react.createElement(EWorkImageFactoryWelcome) : researchConversationView) : `)

@@ -33,6 +33,7 @@ export function installWorkspaceViewOverflow(document: Document) {
     menu.style.top = Math.round(bounds.bottom + 5) + 'px'
   }
   const open = (nav: HTMLElement, trigger: HTMLButtonElement, last = false) => {
+    layout(nav, true)
     const hidden = sources(nav)
     if (!hidden.length || nav.inert) return
     close()
@@ -79,7 +80,7 @@ export function installWorkspaceViewOverflow(document: Document) {
     resize.observe(nav)
     return trigger
   }
-  const layout = (nav: HTMLElement) => {
+  const layout = (nav: HTMLElement, immediate = false) => {
     const list = nav.querySelector<HTMLElement>('.eb-workspace-tab-list')
     const gear = nav.querySelector<HTMLElement>('.eb-workspace-edit')
     if (!list || !gear) return
@@ -113,7 +114,7 @@ export function installWorkspaceViewOverflow(document: Document) {
     }
     // A wide header passes through narrow widths while opening. Repartitioning
     // during those frames briefly shows More and removes keyboard focus from tabs.
-    if (nav.getAnimations?.().some(animation => 'transitionProperty' in animation && animation.transitionProperty === 'width' && animation.playState !== 'finished')) return
+    if (!immediate && nav.getAnimations?.().some(animation => 'transitionProperty' in animation && animation.transitionProperty === 'width' && animation.playState !== 'finished')) return
     const available = nav.getBoundingClientRect().width
     let visible = 0
     if (available + 0.5 >= total) visible = buttons.length
@@ -147,7 +148,7 @@ export function installWorkspaceViewOverflow(document: Document) {
         resize.unobserve(nav)
         triggers.delete(nav)
       }
-      document.querySelectorAll<HTMLElement>(selector).forEach(layout)
+      document.querySelectorAll<HTMLElement>(selector).forEach(nav => layout(nav))
     })
   }
   const resize = new win.ResizeObserver(schedule)

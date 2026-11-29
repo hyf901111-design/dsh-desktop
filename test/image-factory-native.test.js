@@ -105,6 +105,23 @@ it('keeps an image request out of the board while its application conversation o
   } finally { f.binding.dispose(); await f.win.happyDOM.abort() }
 })
 
+it('returns from a temporary image task to the pending chat without deleting the task', async () => {
+  const f = fixture()
+  try {
+    f.doc.body.dataset.workspaceSurface = 'image-factory'
+    f.events('restore-new-chat')
+    expect(f.sessionsState.current).toBe('native-session')
+    f.events('request-session', { fresh: true })
+    await vi.waitFor(() => expect(f.sessionsState.current).toMatch(/^image-task-/))
+    const task = f.sessionsState.current
+    f.shells.get(task).setDraft('图像草稿')
+    f.events('restore-new-chat')
+    expect(f.sessionsState.current).toBeUndefined()
+    expect(f.sessionsState.byId[task]).toBeDefined()
+    expect(f.shells.get(task).snapshot.draft).toBe('图像草稿')
+  } finally { f.binding.dispose(); await f.win.happyDOM.abort() }
+})
+
 it('updates only the selected image tab and restores each tab’s project and draft', async () => {
   const f = fixture(undefined, undefined, id => f.sessionsState.byId[id]?.workspaceId ?? null)
   let tasks

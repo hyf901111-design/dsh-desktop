@@ -297,7 +297,8 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
  }
  const activate=()=>service.activateTab?.('sherlock-research-conversation',scope())
  const openSessionChat=({detail})=>{
-  if(typeof detail?.sessionId!=='string'||!detail.sessionId)return
+  const pending=detail?.pending===true&&detail.sessionId===undefined&&scope().sessionId===undefined
+  if(!pending&&(typeof detail?.sessionId!=='string'||!detail.sessionId))return
   const target={sessionId:detail.sessionId}
   if(detail.preserveTab){
    service.setPanelState?.({open:true},target)
