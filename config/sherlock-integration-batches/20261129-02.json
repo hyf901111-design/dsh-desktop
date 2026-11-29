@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261129-02",
+  "branch": "codex/integration/20261129-02",
+  "baseMainCommit": "233fa39129efbe3bd03f9ecef61c8f84ee00f040",
+  "expectedMainCommit": "233fa39129efbe3bd03f9ecef61c8f84ee00f040",
+  "createdAt": "2026-11-29T08:26:29.102Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "应用项目源码流式呼吸光与修改任务接续",
+        "branch": "codex/feat/app-factory-stream-continuity-20261129",
+        "baseCommit": "233fa39129efbe3bd03f9ecef61c8f84ee00f040",
+        "tipCommit": "6b089bcb026db0f64dbe811d56364a2b7c891e72",
+        "commits": [
+          {
+            "commit": "a8f4144fcd9344d4f9be765b3768ede3634caae8",
+            "parents": [
+              "233fa39129efbe3bd03f9ecef61c8f84ee00f040"
+            ],
+            "subject": "修复：应用修改只回复计划时自动接续原任务"
+          },
+          {
+            "commit": "6b089bcb026db0f64dbe811d56364a2b7c891e72",
+            "parents": [
+              "a8f4144fcd9344d4f9be765b3768ede3634caae8"
+            ],
+            "subject": "修复：应用源码流式输出时显示工作区蓝色呼吸光"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/app-factory.js"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/workspace-agent-activity.css"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-agent.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-generation-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/app-factory-agent.test.js",
+              "test/app-factory-generation-stream.test.js",
+              "test/app-factory-goal-scope.test.js",
+              "test/app-factory-goal-loop.test.js",
+              "test/workspace-agent-activity.test.js",
+              "test/app-factory-generation-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "6 组聚焦测试，75 项通过。",
+            "verifiedCommit": "6b089bcb026db0f64dbe811d56364a2b7c891e72",
+            "completedAt": "2026-11-29T08:22:11.187Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 运行实际工作区界面，检查创建和修改时的四周蓝光、减少动态效果与操作完成后的退场。"
+        },
+        "acceptanceCriteria": [
+          "创建和修改应用流式输出源码时，中央工作区周围显示原有蓝色呼吸光。",
+          "模型只发送执行计划时，在同一轮自动接续一次，并保留真实保存回执。",
+          "主动停止、排队的新消息和等待用户决策继续沿用原生处理。"
+        ],
+        "risks": [
+          "回放采用可控模型输出，未进行在线 Kimi 复测。当前运行的桌面客户端待集成验收。",
+          "重复只回复计划时报告未完成，避免无限续作。"
+        ],
+        "generatedAt": "2026-11-29T08:22:11.187Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/app-factory-agent.test.js",
+        "test/app-factory-generation-stream.test.js",
+        "test/app-factory-goal-scope.test.js",
+        "test/app-factory-goal-loop.test.js",
+        "test/workspace-agent-activity.test.js",
+        "test/app-factory-generation-browser.test.ts"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}
