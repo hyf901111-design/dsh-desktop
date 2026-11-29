@@ -11,7 +11,7 @@ function fixture(source=process.env.SHERLOCK_COMPACTION_RAW==='1'?base:patchConv
  const window=new Window({url:'https://compaction.test/'}),descriptors=[]
  cleanup.push(()=>window.happyDOM.abort())
  window.__ModuleLoader__={load:descriptor=>descriptors.push(descriptor)}
- const context=vm.createContext({window,document:window.document,console,setTimeout,clearTimeout,queueMicrotask,AbortController,requestAnimationFrame:fn=>setTimeout(fn,0),cancelAnimationFrame:clearTimeout})
+ const context=vm.createContext({window,document:window.document,console,setTimeout,clearTimeout,setInterval:window.setInterval.bind(window),clearInterval:window.clearInterval.bind(window),queueMicrotask,AbortController,requestAnimationFrame:fn=>setTimeout(fn,0),cancelAnimationFrame:clearTimeout})
  vm.runInContext(runtime,context);vm.runInContext(source.replace('exports.apply = apply;','exports.apply = apply;exports.__register=registerConversationNodes;'),context)
  let fake;fake=new Proxy(function(){},{get:()=>fake,apply:()=>fake,construct:()=>({})})
  const modules=id=>id==='react'?require('react'):id==='react/jsx-runtime'?require('react/jsx-runtime'):id==='react-dom'?require('react-dom'):id==='@deepseek-ai/cordis'?{Service:class{constructor(ctx){this.ctx=ctx}}}:fake
