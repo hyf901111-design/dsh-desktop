@@ -41,14 +41,32 @@ it('uses the native fallback, safe byte limits and source seqs without changing 
  service.rename(session,'/skill 我的原样标题');const writes=events.length;service.onUserMessage(session,events[0]);expect(events.length).toBe(writes);expect(service.get(session).title).toBe('/skill 我的原样标题')
 })
 
-it('keeps the existing model title route, request budget and nonblocking service policy',async()=>{
+it('uses the existing model title route and budgets for hosted reasoning before the title text',async()=>{
  const source=patchSessionTitleLlmSubject(await readFile('node_modules/@deepseek-ai/dsh-session-title-llm/lib/index.js','utf8'));parse(source,{sourceType:'module'});expect(patchSessionTitleLlmSubject(source)).toBe(source)
  const api=runInNewContext(source.slice(source.indexOf('/* ework:session-title-subject:v1 */'),source.indexOf('/** Translate terminal finish reasons'))+';({systemPrompt,frameMessages})',{})
  const json=api.frameMessages([{seq:4,text:'/efund-ppt-maker 文件: "/Users/test/行业观点.pdf" 把材料做成分享PPT'}]);expect(json).toContain('行业观点');expect(json).not.toContain('/Users');expect(json).toContain('"seq":4')
  expect(api.systemPrompt({targetWords:8,targetCjkCharacters:16})).toContain('not the first words')
- // No new calls, routing policy, deadlines, event receipts or manual rename path.
- const original=await readFile('node_modules/@deepseek-ai/dsh-session-title-llm/lib/index.js','utf8')
- expect(source.slice(source.indexOf('async function generateSessionTitleWithLlm'))).toBe(original.slice(original.indexOf('async function generateSessionTitleWithLlm')))
+ const start=source.indexOf('async function generateSessionTitleWithLlm')
+ const generate=runInNewContext(source.slice(start,source.indexOf('//#endregion',start))+';generateSessionTitleWithLlm',{
+  Buffer,frameMessages:api.frameMessages,systemPrompt:api.systemPrompt,
+  createUserMessage:message=>message,resolveRoute:(_config,request)=>request.route,deepFreeze:Object.freeze,
+  SESSION_TITLE_TIMEOUT_CODE:'SESSION_TITLE_TIMEOUT',deadline:signal=>({signal}),
+  __addDisposableResource:(_env,resource)=>resource,__disposeResources:env=>{if(env.hasError)throw env.error},
+  BlockAssembler:class {push(){} blocks(){return [{type:'text',text:'河口盐度变化'}]}},
+  finishError:()=>undefined,normalizeSessionTitle:title=>title,
+ })
+ for(const [provider,model,configured,limit] of [
+  ['ework-ark','glm-5.3',64,1024],['ework-ark','deepseek-v4.1-flash',64,1024],
+  ['ework-ark','glm-5.3',2048,2048],['direct','other-model',64,64],
+ ]){
+  const calls=[],events=[],route={provider,model},signal=new AbortController().signal
+  const result=await generate({llm:{async *stream(options){calls.push(options)}}},
+   {targetWords:5,targetCjkCharacters:10,maxInputBytes:4096,maxOutputTokens:configured,timeoutMs:60000},
+   {route,signal,session:{id:'test',append:(type,data)=>events.push({type,data})}},[{seq:4,text:'河口盐度变化'}],'title')
+  expect(result).toMatchObject({title:'河口盐度变化',messageSeqs:[4],model:route})
+  expect(calls).toMatchObject([{...route,maxTokens:limit,purpose:'session-title'}])
+  expect(events).toMatchObject([{type:'session/title-llm-request',data:{route,maxTokens:limit,messageSeqs:[4]}}])
+ }
 })
 
 it('omits spreadsheet markers and their internal ids from generated titles',()=>{

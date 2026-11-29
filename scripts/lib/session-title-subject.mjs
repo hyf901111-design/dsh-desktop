@@ -202,10 +202,23 @@ export function patchResearchSessionTitle(source) {
 
 export function patchSessionTitleLlmSubject(source){
  const block=START+'\n'+[sessionTitleSubject,sessionTitlePrompt,sessionTitleFramedMessages].map(fn=>fn.toString()).join('\n')+'\n'+END
- const refreshed=refresh(source,block);if(refreshed!==null)return refreshed
- const a=source.indexOf('function systemPrompt(config) {'),b=source.indexOf('/** Translate terminal finish reasons',a)
- if(a<0||b<a)throw Error('Title LLM prompt boundary drifted')
- return source.slice(0,a)+block+'\nfunction systemPrompt(config){return sessionTitlePrompt(config)}\nfunction frameMessages(messages){return sessionTitleFramedMessages(messages)}\n'+source.slice(b)
+ const refreshed=refresh(source,block)
+ if(refreshed!==null)source=refreshed
+ else {
+  const a=source.indexOf('function systemPrompt(config) {'),b=source.indexOf('/** Translate terminal finish reasons',a)
+  if(a<0||b<a)throw Error('Title LLM prompt boundary drifted')
+  source=source.slice(0,a)+block+'\nfunction systemPrompt(config){return sessionTitlePrompt(config)}\nfunction frameMessages(messages){return sessionTitleFramedMessages(messages)}\n'+source.slice(b)
+ }
+ // The hosted response budget includes reasoning tokens. A 64-token limit
+ // can finish the request before any of the short title reaches the client.
+ const budget='const titleBudget = route.provider === "ework-ark" ? Math.max(1024, config.maxOutputTokens) : config.maxOutputTokens;'
+ if(source.includes(budget))return source
+ const installedBudget=/const titleBudget = route\.provider === "ework-ark" \? Math\.max\(\d+, config\.maxOutputTokens\) : config\.maxOutputTokens;/
+ if(installedBudget.test(source))return source.replace(installedBudget,budget)
+ const route='const route = resolveRoute(config, request);'
+ source=once(source,route,route+'\n\t\t'+budget)
+ source=once(source,'maxTokens: config.maxOutputTokens,\n','maxTokens: titleBudget,\n')
+ return once(source,'maxTokens: config.maxOutputTokens\n','maxTokens: titleBudget\n')
 }
 
 // Seeded image tab names have no source message. Let the first real topic
