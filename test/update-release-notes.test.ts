@@ -1,5 +1,7 @@
+import { readFile } from 'node:fs/promises'
 import { expect, it } from 'vitest'
 import { buildSherlockAboutInfo } from '../src/preload/about-info'
+import { updateReleaseNoteBlocks } from '../src/preload/update-view'
 it.each(['zh','en'] as const)('includes both 0.9.10 and 0.9.11 in the %s About history', locale => {
  const notes=buildSherlockAboutInfo('0.9.11',locale).releaseNotes
  expect(notes.slice(0,2).map(n=>n.version)).toEqual(['0.9.11','0.9.10'])
@@ -30,4 +32,25 @@ it.each(['zh', 'en'] as const)('shows 1.4.1 before the complete retained 1.4.0 h
  expect(new Set(current.releaseNotes[0]!.items).size).toBe(10)
  expect(current.releaseNotes.slice(1)).toEqual(previous.releaseNotes)
  expect(previous.releaseNotes.some(note => note.version === '1.4.1')).toBe(false)
+})
+
+it.each([
+  ['1.8.1', '1.8.0', 19],
+  ['1.8.2', '1.8.1', 5]
+] as const)('includes the full published %s history in About', async (version, previousVersion, count) => {
+  const published = await readFile(new URL(`../docs/releases/sherlock-${version}.md`, import.meta.url), 'utf8')
+  const notes = published.split('\n## 发布范围\n')[0]!
+
+  for (const locale of ['zh', 'en'] as const) {
+    const publishedItems = updateReleaseNoteBlocks(notes, locale).flatMap((block) =>
+      block.kind === 'list' ? block.items.map((item) => item.replace(/^\*\*(.*?)\*\* · /, '$1 · ')) : []
+    )
+    const current = buildSherlockAboutInfo(version, locale).releaseNotes
+    const previous = buildSherlockAboutInfo(previousVersion, locale).releaseNotes
+
+    expect(publishedItems, locale).toHaveLength(count)
+    expect(current[0], locale).toEqual({ version, date: '2026-11-29', items: publishedItems })
+    expect(current.slice(1), locale).toEqual(previous)
+    expect(previous[0]?.version, locale).toBe(previousVersion)
+  }
 })
