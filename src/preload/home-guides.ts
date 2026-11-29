@@ -256,6 +256,7 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   clearRecovery()
   const token=++generation;preparing?.controller.abort();preparing=undefined
   await close(false,false,'restart');releaseTransition();if(disposed||token!==generation)throw aborted()
+  const sourceSurface=document.body.dataset.workspaceSurface
   const controller=new win.AbortController(),pending={controller,kind,source:kind==='image-poster'&&adapters.currentImageSession?adapters.currentImageSession():selected(),target:undefined as string|undefined};preparing=pending
   let entryPointer:ReturnType<typeof createHomeGuidePointer>|undefined,mountedOptions:HomeGuideMountOptions|undefined,checkDraft:(()=>void)|undefined,clearEntry=()=>{},clearTakeover=()=>{}
   const id=win.crypto.randomUUID()
@@ -345,7 +346,13 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
    }
    session=prepared??await exchangeSession(document,{kind,command:'prepare',replay:input.replay===true},controller.signal);ensurePending();pending.target=session.sessionId
    transition||=win.crypto.randomUUID();document.documentElement.dataset.homeGuideTransition=transition;if(!input.entry)bindTransitionSession(session.sessionId,kind)
-   if(!preflighted)await adapters.beforeOpen?.({...session,kind});ensurePending();adapters.revealConversation?.();ensurePending()
+   if(!preflighted)await adapters.beforeOpen?.({...session,kind})
+   ensurePending()
+   // Explore owns its app navigation. Other starts may close their source
+   // during preparation, but a newly opened workspace belongs to the user.
+   const surface=document.body.dataset.workspaceSurface
+   if(!input.entry?.demoEntry&&surface&&surface!==sourceSurface)throw aborted()
+   adapters.revealConversation?.();ensurePending()
    let opening:Promise<Session>
    bindTransitionSession(session.sessionId,kind)
    if(!openedFromEntry){ownedNavigation++;try{opening=exchangeSession(document,{kind,command:'open',sessionId:session.sessionId},controller.signal)}finally{ownedNavigation--};await opening}

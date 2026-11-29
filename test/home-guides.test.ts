@@ -6,7 +6,7 @@ const hiddenDescriptor=Object.getOwnPropertyDescriptor(document,'hidden')
 const focusDescriptor=Object.getOwnPropertyDescriptor(document,'hasFocus')
 function focus(focused:boolean){Object.defineProperty(document,'hasFocus',{configurable:true,value:()=>focused});window.dispatchEvent(new Event(focused?'focus':'blur'))}
 function visibility(hidden:boolean){Object.defineProperty(document,'hidden',{configurable:true,get:()=>hidden});document.dispatchEvent(new Event('visibilitychange'))}
-afterEach(async () => { await dispose(); off(); document.body.innerHTML = ''; delete document.documentElement.dataset.homeGuideTransition; delete document.documentElement.dataset.homeGuideTransitionSession;hiddenDescriptor?Object.defineProperty(document,'hidden',hiddenDescriptor):delete(document as any).hidden;focusDescriptor?Object.defineProperty(document,'hasFocus',focusDescriptor):delete(document as any).hasFocus; vi.useRealTimers() })
+afterEach(async () => { await dispose(); off(); document.body.innerHTML = ''; delete document.body.dataset.workspaceSurface; delete document.documentElement.dataset.homeGuideTransition; delete document.documentElement.dataset.homeGuideTransitionSession;hiddenDescriptor?Object.defineProperty(document,'hidden',hiddenDescriptor):delete(document as any).hidden;focusDescriptor?Object.defineProperty(document,'hasFocus',focusDescriptor):delete(document as any).hasFocus; vi.useRealTimers() })
 function fixture(fresh = true) {
  focus(true)
  document.body.innerHTML = '<main class="pI_x6G_centerCol"><div class="wSkVaW_root"><header data-srb-session-header data-ework-notes-session="original"><div data-srb-tabs><button data-conversation-view-id="chat" aria-selected="true">对话</button><button data-conversation-view-id="notes" aria-selected="false">笔记</button><button data-conversation-view-id="research" aria-selected="false">研究</button></div></header><div class="wSkVaW_scrollBody">已保存历史</div><div data-center-composer-host><textarea>原有草稿</textarea></div></div></main>'
@@ -220,15 +220,19 @@ test('revisits the saved example without replaying over it and replay requests a
  expect(f.requests.filter(r=>r.command==='prepare').at(-1)?.replay).toBe(true);expect(f.header.dataset.eworkNotesSession).toBe('example-note-new')
 })
 
- test('respects a manual tab click while an owned open acknowledgement is pending',async()=>{
-  const f=fixture();let reply:((value:any)=>void)|undefined
-  f.setOpen((_detail,done)=>{reply=done})
-  const starting=f.controller.start('note');const result=starting.catch(error=>error.name)
-  await vi.waitFor(()=>expect(reply).toBeTypeOf('function'))
-  f.header.querySelector<HTMLButtonElement>('[data-conversation-view-id=chat]')!.click()
-  reply!({sessionId:'example-note',cwd:'/tmp/example',title:'示例'})
-  expect(await result).toBe('AbortError');expect(document.querySelector('[data-home-guide]')).toBeNull()
- })
+test.each([
+ ['research','AbortError'],
+ ['chat',undefined]
+] as const)('respects a %s tab click while an owned open acknowledgement is pending',async(tab,abortName)=>{
+ const f=fixture();let reply:((value:any)=>void)|undefined
+ f.setOpen((_detail,done)=>{reply=done})
+ const result=f.controller.start('note').catch(error=>error.name)
+ await vi.waitFor(()=>expect(reply).toBeTypeOf('function'))
+ f.header.querySelector<HTMLButtonElement>(`[data-conversation-view-id=${tab}]`)!.click()
+ reply!({sessionId:'example-note',cwd:'/tmp/example',title:'示例'})
+ expect(await result).toBe(abortName)
+ expect(document.querySelector('[data-home-guide]')!==null).toBe(abortName===undefined)
+})
 
 test('reports a failed save after leaving without trapping navigation or claiming success',async()=>{
  const f=fixture();await f.controller.start('note');f.flush.mockRejectedValueOnce(Error('版本冲突，请保留草稿后重试'))
@@ -312,13 +316,19 @@ test('keeps the stock search budget at ninety active seconds while excluding pau
 })
 
 test('reveals the native conversation only after a still-owned handover has finished',async()=>{
- const f=fixture(),reveal=vi.fn();await f.controller.dispose()
+ const f=fixture(),reveal=vi.fn(()=>{delete document.body.dataset.workspaceSurface});await f.controller.dispose()
  const save=vi.fn(async()=>{}),controller=mountHomeGuides(document,{...f.adapters,beforeOpen:save,revealConversation:reveal});dispose=controller.dispose
  await controller.start('note');expect(save).toHaveBeenCalledOnce();expect(reveal).toHaveBeenCalledOnce()
  await controller.reset(false);let finish!:()=>void;save.mockImplementationOnce(()=>new Promise<void>(resolve=>{finish=resolve}));reveal.mockClear()
  const starting=controller.start('note').catch(error=>error.name);await vi.waitFor(()=>expect(finish).toBeTypeOf('function'))
- const sidebar=document.createElement('aside');sidebar.setAttribute('data-dsh-sidebar-root','');sidebar.innerHTML='<button>打开技能页面</button>';document.body.append(sidebar);sidebar.querySelector('button')!.click();document.body.dataset.workspaceSurface='integrations';finish()
- expect(await starting).toBe('AbortError');expect(reveal).not.toHaveBeenCalled();delete document.body.dataset.workspaceSurface
+ const sidebar=document.createElement('aside');sidebar.setAttribute('data-dsh-sidebar-root','');sidebar.innerHTML='<button>打开技能页面</button>';document.body.append(sidebar)
+ const integrations=sidebar.querySelector('button')!
+ integrations.addEventListener('click',()=>{document.body.dataset.workspaceSurface='integrations'})
+ integrations.click();finish()
+ expect(await starting).toBe('AbortError')
+ expect(reveal).not.toHaveBeenCalled()
+ expect(document.body.dataset.workspaceSurface).toBe('integrations')
+ expect(f.requests.filter(request=>request.command==='open')).toHaveLength(1)
 })
 test('PPT assigns reading holds to the visible work without an introduction or bottom instruction slot',async()=>{
  vi.useFakeTimers();const f=fixture();await f.controller.start('ppt');await vi.advanceTimersByTimeAsync(0)
