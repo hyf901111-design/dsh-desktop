@@ -17,7 +17,7 @@ async function openCanvas(factory: ReturnType<typeof mountImageFactory>) {
   })
 }
 
-it('shows one original session title in Images and updates it after the first message', async () => {
+it('shows one original session title in Images through the first message and history reopening', async () => {
   const center = document.createElement('main')
   center.className = 'pI_x6G_centerCol'
   center.innerHTML = '<article class="wSkVaW_root" data-odyssey-page="conversation"><header data-srb-session-header data-ework-notes-session="new-chat" data-odyssey-home-header="true"><span class="wSkVaW_crumbCurrent">新会话</span></header></article>'
@@ -36,7 +36,12 @@ it('shows one original session title in Images and updates it after the first me
   const disposeShortcuts = mountSessionWorkspaceViewShortcuts(document, () => host.revealConversation())
   const headline = () => document.querySelector('.if-top .workspace-app-title')?.textContent
   try {
-    await act(async () => factory.openInSession('new-chat'))
+    await act(async () => {
+      factory.openInSession('new-chat')
+      document.dispatchEvent(new CustomEvent('sherlock:image-factory-task-state', {
+        detail: { tabs: [{ scope: 'new-chat', title: '新图像' }], active: 'new-chat', busy: false },
+      }))
+    })
     expect(headline()).toBe('新对话')
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
     expect(document.querySelector('.if-top [data-workspace-session-title]')).toBeNull()
@@ -45,6 +50,22 @@ it('shows one original session title in Images and updates it after the first me
     })
     await vi.waitFor(() => expect(headline()).toBe('山地插画的色彩方案'))
     expect(document.querySelector('.if-top')?.textContent?.match(/山地插画的色彩方案/g)).toHaveLength(1)
+
+    await act(async () => {
+      host.revealConversation()
+      const resident = center.querySelector('header')!
+      resident.dataset.eworkNotesSession = 'saved-chat'
+      resident.dataset.odysseyHomeHeader = 'false'
+      resident.querySelector('.wSkVaW_crumbCurrent')!.textContent = '极光展海报配色'
+      document.dispatchEvent(new CustomEvent('sherlock:image-factory-restore-history', { detail: { sessionId: 'saved-chat' } }))
+      document.dispatchEvent(new CustomEvent('sherlock:image-factory-session', { detail: { sessionId: 'saved-chat' } }))
+      document.dispatchEvent(new CustomEvent('sherlock:image-factory-task-state', {
+        detail: { tabs: [{ scope: 'saved-chat', title: '极光展海报配色' }], active: 'saved-chat', busy: false },
+      }))
+    })
+    expect(headline()).toBe('极光展海报配色')
+    expect(document.querySelector('.if-top [data-workspace-session-title]')).toBeNull()
+    expect(document.querySelector('.if-top [role=tab][aria-selected=true]')?.textContent).toContain('极光展海报配色')
   } finally {
     disposeShortcuts()
     await act(async () => factory.dispose())

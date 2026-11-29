@@ -1506,7 +1506,9 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
 
   const rectangle = rubberband ?? area
   const hasWorkspaceSession = workspaceExpanded && (!!findWorkspaceSession(doc) || canNavigateGlobalWorkspace(doc))
-  const ownerHeader = fromWorkspaceTopbar && workspaceOwner ? findWorkspaceSession(doc, workspaceOwner) : undefined
+  const titleScope = fromWorkspaceTopbar ? workspaceOwner : scope
+  const ownerHeader = titleScope ? findWorkspaceSession(doc, titleScope) : undefined
+  const savedTitle = titleScope ? tasks.tabs.find(tab => tab.scope === titleScope)?.title?.trim() : undefined
   const workspaceTitle = useSyncExternalStore(useCallback(notify => {
     if (!ownerHeader) return () => {}
     const observer = new MutationObserver(notify)
@@ -1514,10 +1516,11 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       attributes: true, attributeFilter: ['data-odyssey-home-header'] })
     return () => observer.disconnect()
   }, [ownerHeader]), () => {
-    if (!fromWorkspaceTopbar) return t('图像', 'Images')
     const title = ownerHeader?.querySelector('.wSkVaW_crumbCurrent')?.textContent?.trim()
     const placeholder = ownerHeader?.dataset.odysseyHomeHeader === 'true' && title === t('新会话', 'New Session')
-    return title && !placeholder ? title : t('新对话', 'New chat')
+    if (placeholder && fromWorkspaceTopbar) return t('新对话', 'New chat')
+    if (title && !placeholder) return title
+    return savedTitle || (fromWorkspaceTopbar ? t('新对话', 'New chat') : t('图像', 'Images'))
   })
   const tabsLabel = workspaceExpanded ? t('收起工作区页签', 'Collapse workspace tabs') : t('展开工作区页签', 'Expand workspace tabs')
   const watermark = current?.aiWatermark ? aiWatermarkLayout(current, displayScale) : undefined
@@ -2045,6 +2048,8 @@ export function mountImageFactory(doc: Document, host: WorkspaceSurfaceHost, bri
   const restoreHistory = (event: Event) => {
     const id = (event as CustomEvent).detail?.sessionId
     if (typeof id !== 'string' || !validCanvasScope(id)) return
+    doc.documentElement.removeAttribute(workspaceModeNavigationAttribute)
+    delete doc.body.dataset.sessionWorkspaceSwitch
     open(id)
     doc.dispatchEvent(new Event('sherlock:image-factory-show-canvas'))
   }
