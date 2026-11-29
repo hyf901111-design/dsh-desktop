@@ -1,6 +1,10 @@
-import {afterEach,it,expect,vi} from 'vitest'
-import {financialClientFixture} from './helpers/financial-widget-client-fixture.js'
+import {afterEach,beforeAll,it,expect,vi} from 'vitest'
+import {financialClientFixture,prepareFinancialClientSource} from './helpers/financial-widget-client-fixture.js'
 let f
+beforeAll(async()=>{
+ await prepareFinancialClientSource({boardTabs:true})
+ await prepareFinancialClientSource({boardTabs:true,refreshState:true})
+},30000)
 afterEach(async()=>{await f?.dispose();f=null})
 const fixture=async(options={})=>f=await financialClientFixture({}, {boardTabs:true,sourceTransform:source=>source.replace('exports.ResearchCanvas = ResearchCanvas;',"exports.__setBoardTabsPlanningIntent=value=>odysseyCreationIntents.set('financial-test',value);exports.ResearchCanvas = ResearchCanvas;"),...options})
 const nav=w=>w.getSnapshot().artifacts.find(n=>n.containerSpec?.type==='board-tabs')
