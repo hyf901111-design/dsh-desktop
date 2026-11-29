@@ -170,13 +170,17 @@ it('preserves exact active task facts when native compaction lands a lossy summa
   {type:'todo/write',seq:3,data:{todos:[{status:'pending',content:'核对网关回归'}]}},
   {type:'tool/call',seq:4,data:{turn:1,callId:'save',name:'write',arguments:{file_path:'evidence.md'}}},
   {type:'tool/result',seq:5,data:{turn:1,message:result}},
-  {type:'compaction/summary',seq:6,data:{turn:1,compactionId:'cmp-1',shadowedSeqs:[2,4,5]}}
+  {type:'compaction/start',seq:6,data:{turn:1,compactionId:'cmp-1'}},
+  {type:'compaction/summary',seq:7,data:{compactionId:'cmp-1',shadowedSeqs:[2,4,5]}},
+  {type:'user/message',seq:8,data:summary},
+  {type:'compaction/end',seq:9,data:{turn:1,compactionId:'cmp-1'}}
  ]
  let project
  registerInterruptedTaskRecovery({on:(_event,handler)=>{project=handler}})
  const run=messages=>project({agent:{session:{events}},turn:1},()=>({messages}))
  const pending={id:'latest',role:'user',source:{kind:'plugin',plugin:'test'},content:[{type:'text',text:'Continue.'}]}
  const projected=await run([summary,pending])
+ expect(projected.messages).toHaveLength(3)
  expect(projected.messages.slice(0,2)).toEqual([summary,pending])
  const facts=projected.messages[2].content[0].text
  expect(facts).toContain('RISK-741')
