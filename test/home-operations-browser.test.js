@@ -1991,14 +1991,14 @@ it('keeps the actual Play click origin while its hover tilt settles during the s
  }finally{await page.close()}
 },15000)
 
-const wallpaperKeys = ['default','berber','vghodki','jarrick','lowfreez','accelbia','boz','shashidhar','haseeb','kirian','splines','antiquue','crt-warp','dither','koi-pond']
-const wallpaperNamesZh = ['静谧起航','星海航迹','碧海潮汐','星门微光','银河帆影','翡翠秘境','深空讯号','星云风暴','极光之境','远星尘光','虹光跃迁','日曜航线','时空回声','墨海流岚','锦鲤浮光']
-const wallpaperNamesEn = ['Quiet Departure','Star Trails','Ocean Tides','Stargate Glow','Galactic Sails','Emerald Haven','Deep Space Signal','Nebula Storm','Aurora Realm','Distant Stardust','Prismatic Drift','Solar Passage','Temporal Echo','Inksea Mist','Koi Shimmer']
+const wallpaperKeys = ['default','berber','vghodki','jarrick','lowfreez','accelbia','boz','shashidhar','haseeb','kirian','splines','antiquue','crt-warp','dither','koi-pond','contour-tide']
+const wallpaperNamesZh = ['静谧起航','星海航迹','碧海潮汐','星门微光','银河帆影','翡翠秘境','深空讯号','星云风暴','极光之境','远星尘光','虹光跃迁','日曜航线','时空回声','墨海流岚','锦鲤浮光','粒子潮汐']
+const wallpaperNamesEn = ['Quiet Departure','Star Trails','Ocean Tides','Stargate Glow','Galactic Sails','Emerald Haven','Deep Space Signal','Nebula Storm','Aurora Realm','Distant Stardust','Prismatic Drift','Solar Passage','Temporal Echo','Inksea Mist','Koi Shimmer','Contour Tide']
 const wallpaperTab = page => page.locator('[data-odyssey-operations-tab="wallpapers"]')
 const quickTab = page => page.locator('[data-odyssey-operations-tab="quick"]')
 const wallpaperCards = page => page.locator('[data-odyssey-theme-gallery] [data-home-theme-id]')
 
-it('opens all fifteen native wallpaper previews only in the visible gallery and matches the standard Figma grid', async () => {
+it('opens all native wallpaper previews only in the visible gallery and keeps consistent card geometry', async () => {
   const page = await fixture({themes:true,deviceScaleFactor:2})
   try {
     expect(await page.evaluate(() => window.homeOperations.thumbnailRequests)).toEqual([])
@@ -2008,15 +2008,15 @@ it('opens all fifteen native wallpaper previews only in the visible gallery and 
     await wallpaperTab(page).click()
     expect(await wallpaperCards(page).evaluateAll(cards=>cards.map(card=>card.dataset.homeThemeId))).toEqual(wallpaperKeys)
     expect(await wallpaperCards(page).locator('.odyssey-wallpaper-name').allTextContents()).toEqual(wallpaperNamesZh)
-    expect(await wallpaperCards(page).locator('img').evaluateAll(images=>Promise.all(images.map(async image=>{await image.decode();return image.naturalWidth>0&&image.naturalHeight>0})))).toEqual(Array(15).fill(true))
+    expect(await wallpaperCards(page).locator('img').evaluateAll(images=>Promise.all(images.map(async image=>{await image.decode();return image.naturalWidth>0&&image.naturalHeight>0})))).toEqual(Array(wallpaperKeys.length).fill(true))
     expect(await page.locator('[data-odyssey-theme-dock]').count()).toBe(0)
     expect(await page.locator('[data-home-theme-canvas]').count()).toBe(1)
     const geometry=await wallpaperCards(page).evaluateAll(cards=>cards.map(card=>{const preview=card.querySelector('.odyssey-wallpaper-preview').getBoundingClientRect(),label=card.querySelector('.odyssey-wallpaper-name'),style=getComputedStyle(label);return {x:preview.x,y:preview.y,width:preview.width,height:preview.height,font:parseFloat(style.fontSize),line:parseFloat(style.lineHeight)}}))
-    expect(new Set(geometry.map(card=>Math.round(card.x))).size).toBe(5)
+    expect(new Set(geometry.map(card=>Math.round(card.x))).size).toBe(6)
     expect(new Set(geometry.map(card=>Math.round(card.y))).size).toBe(3)
-    for(const card of geometry){expect(card.width).toBeCloseTo(146.4,0);expect(card.height).toBeCloseTo(78,0);expect(card.font).toBe(12);expect(card.line).toBe(18)}
+    for(const card of geometry){expect(card.width / card.height).toBeCloseTo(146.4/78,1);expect(card.font).toBe(12);expect(card.line).toBe(18)}
     expect(await wallpaperCards(page).locator('svg').count()).toBe(0)
-    expect(await wallpaperCards(page).filter({has:page.locator('.odyssey-wallpaper-preview')}).count()).toBe(15)
+    expect(await wallpaperCards(page).filter({has:page.locator('.odyssey-wallpaper-preview')}).count()).toBe(wallpaperKeys.length)
     expect(await wallpaperCards(page).first().locator('.odyssey-wallpaper-preview').evaluate(element=>getComputedStyle(element).boxShadow)).toMatch(/0px 0px 0px 3px$/)
     const count=await page.evaluate(()=>window.homeOperations.thumbnailRequests.length)
     await quickTab(page).click()
@@ -2036,7 +2036,7 @@ it('keeps the gallery tab, native wallpaper and Quick Start instances through ap
     await page.locator('.odyssey-operations-pagination button').nth(2).click();await waitCase(page,2)
     await page.evaluate(()=>{window.homeOperations.retained=[document.querySelector('.odyssey-operations-grid'),document.querySelector('.odyssey-operations-usecase'),document.querySelector('.odyssey-operations-quick-card')];window.homeOperations.appearanceRequests=[];document.addEventListener('sherlock:home-appearance-request',event=>window.homeOperations.appearanceRequests.push(event.detail))})
     await wallpaperTab(page).click();await wallpaperCards(page).last().click()
-    expect(await page.locator('[data-odyssey-home-theme-background]').getAttribute('data-home-theme-id')).toBe('koi-pond')
+    expect(await page.locator('[data-odyssey-home-theme-background]').getAttribute('data-home-theme-id')).toBe('contour-tide')
     const mode=page.locator('[data-odyssey-operations-appearance]')
     expect(await mode.getAttribute('aria-label')).toBe('切换为深色')
     expect(await mode.evaluate(element=>({button:element.offsetWidth,image:element.querySelector('img').offsetWidth}))).toEqual({button:32,image:18})
@@ -2051,14 +2051,14 @@ it('keeps the gallery tab, native wallpaper and Quick Start instances through ap
     expect(await mode.locator('img').evaluate(async image=>{await image.decode();return [image.naturalWidth,image.naturalHeight]})).toEqual([18,18])
     expect(await wallpaperTab(page).getAttribute('aria-selected')).toBe('true')
     expect(await wallpaperCards(page).last().getAttribute('aria-pressed')).toBe('true')
-    expect(await page.evaluate(()=>localStorage.getItem('ework.home-background.v1'))).toBe('koi-pond')
+    expect(await page.evaluate(()=>localStorage.getItem('ework.home-background.v1'))).toBe('contour-tide')
     await quickTab(page).click();await waitCase(page,2)
     expect(await page.evaluate(()=>window.homeOperations.retained.every(element=>element.isConnected)&&window.homeOperations.retained[0]===document.querySelector('.odyssey-operations-grid'))).toBe(true)
     expect(await page.locator('textarea').inputValue()).toBe('保留原生输入草稿\n第二行 🔎')
   }finally{await page.close()}
 },30000)
 
-it('navigates wallpaper tabs and the five-column gallery by keyboard and keeps a failed appearance request recoverable',async()=>{
+it('navigates wallpaper tabs and the wallpaper gallery by keyboard and keeps a failed appearance request recoverable',async()=>{
   const page=await fixture({themes:true})
   try{
     await toggle(page).click();await waitState(page,'operations')
@@ -2066,11 +2066,11 @@ it('navigates wallpaper tabs and the five-column gallery by keyboard and keeps a
     expect(await wallpaperTab(page).getAttribute('aria-selected')).toBe('true')
     await page.keyboard.press('Tab');expect(await page.locator('[data-odyssey-operations-appearance]').evaluate(element=>element===document.activeElement)).toBe(true)
     await page.keyboard.press('Tab');expect(await wallpaperCards(page).first().evaluate(element=>element===document.activeElement)).toBe(true)
-    await page.keyboard.press('ArrowDown');expect(await wallpaperCards(page).nth(5).evaluate(element=>element===document.activeElement)).toBe(true)
+    await page.keyboard.press('ArrowDown');expect(await wallpaperCards(page).nth(6).evaluate(element=>element===document.activeElement)).toBe(true)
     await page.keyboard.press('End');expect(await wallpaperCards(page).last().evaluate(element=>element===document.activeElement)).toBe(true)
     expect(await wallpaperCards(page).last().evaluate(element=>getComputedStyle(element).outlineStyle)).toBe('solid')
     await page.keyboard.press('Space')
-    expect(await page.locator('[data-odyssey-home-theme-background]').getAttribute('data-home-theme-id')).toBe('koi-pond')
+    expect(await page.locator('[data-odyssey-home-theme-background]').getAttribute('data-home-theme-id')).toBe('contour-tide')
     await page.evaluate(()=>document.addEventListener('sherlock:home-appearance-request',event=>document.dispatchEvent(new CustomEvent('sherlock:home-appearance-reply',{detail:{requestId:event.detail.requestId,ok:false,error:'原生明暗设置暂不可用'}}))))
     const mode=page.locator('[data-odyssey-operations-appearance]');await mode.click()
     await expect.poll(()=>page.getByRole('alert').textContent()).toContain('原生明暗设置暂不可用')
@@ -2099,7 +2099,7 @@ it.each([
     })
     if(options.contentWidth)expect(geometry.galleryWidth).toBeCloseTo(options.contentWidth,0)
     if(options.contentHeight)expect(geometry.returnClearance).toBeCloseTo(options.contentHeight===480?48:104,1)
-    expect(geometry.scrollX).toBe(false);expect(geometry.scrollY).toBe(false);expect(geometry.cards).toHaveLength(15)
+    expect(geometry.scrollX).toBe(false);expect(geometry.scrollY).toBe(false);expect(geometry.cards).toHaveLength(wallpaperKeys.length)
     for(const card of geometry.cards){expect(card.inside,card.id).toBe(true);expect(card.hit,card.id).toBe(true);expect(card.nameClipped,card.id).toBe(false);expect(card.font).toBe(12);expect(card.previewHeight).toBeGreaterThanOrEqual(24);expect(card.previewWidth/card.previewHeight).toBeCloseTo(146.4/78,1);expect(card.nameLines).toBeLessThanOrEqual(2)}
     expect(await wallpaperCards(page).locator('.odyssey-wallpaper-name').allTextContents()).toEqual(options.en?wallpaperNamesEn:wallpaperNamesZh)
     const name=`${options.dark?'dark':'light'}-${options.en?'en':'zh'}-${options.width}x${options.height}-${options.panelWidth||0}`

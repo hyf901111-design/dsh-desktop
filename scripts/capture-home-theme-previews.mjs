@@ -5,7 +5,7 @@ import {dirname,resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 
 // Capture actual, deterministic card views, never an independently drawn image.
-// --output /tmp/theme-previews produces reviewable assets; --write updates the four bundled fills.
+// --output /tmp/theme-previews produces reviewable assets; --write updates the bundled fills.
 const write = process.argv.includes('--write'), outputIndex = process.argv.indexOf('--output')
 const output = resolve(outputIndex >= 0 ? process.argv[outputIndex + 1] : 'output/playwright/theme-previews')
 const width = 163.2, height = width * 78 / 146.4
@@ -21,7 +21,7 @@ const runtime = await import(pathToFileURL(process.env.SHERLOCK_TEST_PLAYWRIGHT 
 const browser = await (runtime.default??runtime).chromium.launch({headless:true,executablePath:process.env.SHERLOCK_TEST_CHROMIUM || '/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell',args:['--enable-unsafe-swiftshader']})
 const manifest = {renderer:'HomeThemeController.createPreview',seconds:0,cssSize:[width,height],deviceScaleFactor:2,assets:[]}
 try {
-  for (const id of ['dither','koi-pond']) for (const dark of [false,true]) {
+  for (const id of ['dither','koi-pond','contour-tide']) for (const dark of [false,true]) {
     const page = await browser.newPage({viewport:{width:800,height:600},deviceScaleFactor:2})
     try {
       await page.setContent('<body'+(dark?' data-ds-dark-theme':'')+'></body>')

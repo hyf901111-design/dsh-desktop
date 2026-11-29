@@ -13,7 +13,7 @@ const LABELS: Record<HomeTheme, readonly [string, string]> = {
   haseeb: ['极光之境', 'Aurora Realm'], kirian: ['远星尘光', 'Distant Stardust'],
   splines: ['虹光跃迁', 'Prismatic Drift'], antiquue: ['日曜航线', 'Solar Passage'],
   'crt-warp': ['时空回声', 'Temporal Echo'], dither: ['墨海流岚', 'Inksea Mist'],
-  'koi-pond': ['锦鲤浮光', 'Koi Shimmer']
+  'koi-pond': ['锦鲤浮光', 'Koi Shimmer'], 'contour-tide': ['粒子潮汐', 'Contour Tide']
 }
 
 // Exact 18px vectors from the approved Figma appearance control.
@@ -242,8 +242,8 @@ export function createHomeThemeGallery(doc: Document, controller: HomeThemeContr
           const hiddenLines = english() ? column < 65 ? 3 : column < 115 ? 2 : 1 : column < 48 ? 2 : 1
           const labelHeight = Math.max(20, ...[...cards.values()].map(card => { const label = card.querySelector<HTMLElement>('.odyssey-wallpaper-name')!; return Math.max(label.offsetHeight, label.scrollHeight) || hiddenLines * 18 }))
           previewHeight = column * 78 / 146.4
-          // Fit small height differences before adding columns, preserving the
-          // balanced five-by-three desktop grid and every full wallpaper label.
+          // Fit small height differences before adding columns so the cards
+          // retain enough room for full wallpaper labels.
           const fittedPreviewHeight = (availableHeight - gaps) / rows - nameGap - labelHeight
           if (options.fitHeight !== false && (options.paged || fittedPreviewHeight >= previewHeight * .75)) {
             previewHeight = Math.max(24, Math.min(previewHeight, fittedPreviewHeight))
@@ -253,6 +253,7 @@ export function createHomeThemeGallery(doc: Document, controller: HomeThemeContr
           if (options.fitHeight === false || totalHeight <= availableHeight) break
         }
         element.style.setProperty('--odyssey-wallpaper-preview-height', `${previewHeight}px`)
+        if (!options.paged) element.style.setProperty('--odyssey-wallpaper-preview-width', `${previewHeight * 146.4 / 78}px`)
         element.style.setProperty('--odyssey-wallpaper-row-height', `${rowHeight}px`)
         if (options.paged) { capacity = columns * 3; pageStep = totalHeight + 32; element.style.setProperty('--odyssey-wallpaper-page-height', `${totalHeight}px`); paginate(); labels() }
         sizePreview()

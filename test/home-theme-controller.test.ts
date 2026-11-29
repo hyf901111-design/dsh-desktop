@@ -10,7 +10,7 @@ import koiLight from '../src/preload/home-theme-assets/koi-pond-light.png?inline
 import koiDark from '../src/preload/home-theme-assets/koi-pond-dark.png?inline'
 
 const STORAGE_KEY = 'ework.home-background.v1'
-const THEME_IDS = ['default', 'berber', 'vghodki', 'jarrick', 'lowfreez', 'accelbia', 'boz', 'shashidhar', 'haseeb', 'kirian', 'splines', 'antiquue', 'crt-warp', 'dither', 'koi-pond']
+const THEME_IDS = ['default', 'berber', 'vghodki', 'jarrick', 'lowfreez', 'accelbia', 'boz', 'shashidhar', 'haseeb', 'kirian', 'splines', 'antiquue', 'crt-warp', 'dither', 'koi-pond', 'contour-tide']
 const fixtures: Array<{ dispose(): void; win: Window }> = []
 const userDataDirectories: string[] = []
 
@@ -165,7 +165,7 @@ describe('home background theme controller', () => {
         expect(f.current()).toBe('boz');
         expect(saved).toBe('boz');
     });
-    it.each(['emreturan', 'abramovdesign', 'pattern-waves', 'gradient-ascii', 'faulty-terminal', 'liquid-chrome'])('migrates removed %s to default without changing the 15 native choices', initial => {
+    it.each(['emreturan', 'abramovdesign', 'pattern-waves', 'gradient-ascii', 'faulty-terminal', 'liquid-chrome'])('migrates removed %s to default while retaining the native choices', initial => {
         const f = fixture({ initial });
         f.mount();
         expect(f.current()).toBe('default');

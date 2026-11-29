@@ -3,8 +3,9 @@ import { createReactBitsRenderer, isReactBitsTheme, type ReactBitsThemeId } from
 import { HOME_THEME_FIELD_SHADER, HOME_THEME_POST_SHADERS, HOME_THEME_VERTEX_SHADER } from './home-theme-shaders'
 import glyphRuns from './home-theme-assets/boz-glyph-atlas.json'
 import { createKoiRenderer } from './home-koi-renderer'
+import { createContourTideRenderer } from './home-contour-tide-renderer'
 
-export type HomeShaderThemeId = OpenShaderThemeId | ReactBitsThemeId | 'koi-pond'
+export type HomeShaderThemeId = OpenShaderThemeId | ReactBitsThemeId | 'koi-pond' | 'contour-tide'
 
 export interface HomeThemeRenderer {
   readonly backend: 'webgl2' | 'webgl'
@@ -35,6 +36,7 @@ export function createHomeThemeRenderer(
 ): HomeThemeRenderer | null {
   if (isReactBitsTheme(theme)) return createReactBitsRenderer(canvas, theme, options)
   if (theme === 'koi-pond') return createKoiRenderer(canvas, options)
+  if (theme === 'contour-tide') return createContourTideRenderer(canvas, options)
   const config = HOME_THEME_CONFIGS[theme]
   if (!config) return null
   let gl: WebGL2RenderingContext | null
