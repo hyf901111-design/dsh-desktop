@@ -9,47 +9,35 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "粒子潮汐动态首页壁纸",
+        "featureName": "优化粒子潮汐海面光照与交互",
         "branch": "codex/feat/contour-tide-theme-20261129",
-        "baseCommit": "33a867a9a39482f56bc0c2791716588e00c1a18b",
-        "tipCommit": "da0c6793a6a0f4819ca06e086ca9d9932bd63c47",
+        "baseCommit": "da0c6793a6a0f4819ca06e086ca9d9932bd63c47",
+        "tipCommit": "f07a0f77528b599a3940701eab35c9725238f8b7",
         "commits": [
           {
-            "commit": "da0c6793a6a0f4819ca06e086ca9d9932bd63c47",
+            "commit": "f07a0f77528b599a3940701eab35c9725238f8b7",
             "parents": [
-              "33a867a9a39482f56bc0c2791716588e00c1a18b"
+              "da0c6793a6a0f4819ca06e086ca9d9932bd63c47"
             ],
-            "subject": "新增粒子潮汐动态首页壁纸"
+            "subject": "重做粒子潮汐的海面光照并加入交互波纹"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "scripts/capture-home-theme-previews.mjs"
-          },
-          {
-            "status": "M",
             "path": "src/preload/figma-home.css"
           },
           {
-            "status": "A",
+            "status": "M",
             "path": "src/preload/home-contour-tide-renderer.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/home-operations.css"
-          },
-          {
-            "status": "A",
             "path": "src/preload/home-theme-assets/contour-tide-dark.png"
           },
           {
-            "status": "A",
-            "path": "src/preload/home-theme-assets/contour-tide-light.png"
-          },
-          {
             "status": "M",
-            "path": "src/preload/home-theme-gallery.ts"
+            "path": "src/preload/home-theme-assets/contour-tide-light.png"
           },
           {
             "status": "M",
@@ -61,31 +49,7 @@
           },
           {
             "status": "M",
-            "path": "src/shared/home-themes.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/explore-random-wallpapers-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/home-operations-browser.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/home-theme-controller.test.ts"
-          },
-          {
-            "status": "M",
             "path": "test/home-theme-motion-browser.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/home-theme-preferences.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/home-theme-preview-browser.test.js"
           }
         ],
         "checks": [
@@ -97,8 +61,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过。",
-            "verifiedCommit": "da0c6793a6a0f4819ca06e086ca9d9932bd63c47",
-            "completedAt": "2026-11-29T02:31:16.826Z",
+            "verifiedCommit": "f07a0f77528b599a3940701eab35c9725238f8b7",
+            "completedAt": "2026-11-29T02:54:28.556Z",
             "timeoutMs": 120000
           },
           {
@@ -112,9 +76,9 @@
               "test/home-theme-controls.test.ts"
             ],
             "outcome": "passed",
-            "summary": "62 项首页壁纸、预览、动效和主题持久化测试通过。",
-            "verifiedCommit": "da0c6793a6a0f4819ca06e086ca9d9932bd63c47",
-            "completedAt": "2026-11-29T02:31:16.826Z",
+            "summary": "63 项首页主题、实时涌浪、叠加涟漪和预览测试通过。",
+            "verifiedCommit": "f07a0f77528b599a3940701eab35c9725238f8b7",
+            "completedAt": "2026-11-29T02:54:28.556Z",
             "timeoutMs": 120000
           },
           {
@@ -128,74 +92,24 @@
             ],
             "outcome": "passed",
             "summary": "22 项主题选择、分页、窄窗口布局与悬停预览测试通过。",
-            "verifiedCommit": "da0c6793a6a0f4819ca06e086ca9d9932bd63c47",
-            "completedAt": "2026-11-29T02:31:16.826Z",
+            "verifiedCommit": "f07a0f77528b599a3940701eab35c9725238f8b7",
+            "completedAt": "2026-11-29T02:54:28.556Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 测试中通过探索主题壁纸第 2 页预览并应用，从保留的偏好恢复。核对深浅色首页、减少动态效果、WebGL 上下文丢失后的对应静态帧，以及窄窗口的壁纸列表。"
+          "summary": "比较公开预览的深浅色外观和独立实现在 Chromium 的多个时刻。重点核对窄条浪脊、斜向分布的反光、前景颗粒、鼠标涌浪及空白区点击涟漪。"
         },
         "acceptanceCriteria": [
-          "从探索的主题壁纸选择粒子潮汐后，首页显示有透视的粒子海浪。",
-          "支持深浅色和悬停预览，选择可持久化。",
-          "系统减少动态效果或 WebGL 不可用时可显示静态粒子海面。"
+          "深浅色波面有远近透视，细颗粒完整铺到前景，浪脊反光集中成局部短带。",
+          "鼠标经过会抬起局部海面，空白处点击可叠加涟漪，首页输入控件正常操作。",
+          "壁纸预览和静态图为同一实现，支持减少动态效果与显卡不可用回退。"
         ],
         "risks": [
-          "尚未验证共享 Electron 客户端的打包产物。"
+          "重做版尚待本地 Electron 包验证。独立实现使用客户端自己的配色。"
         ],
-        "generatedAt": "2026-11-29T02:31:16.826Z"
-      },
-      "merged": {
-        "mergeCommit": "3eac7c5d925bef01b1a2d208caab21f15505319b",
-        "verificationCommit": "3eac7c5d925bef01b1a2d208caab21f15505319b",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "3eac7c5d925bef01b1a2d208caab21f15505319b",
-            "completedAt": "2026-11-29T02:33:33.710Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/home-theme-motion-browser.test.js",
-              "test/home-theme-preview-browser.test.js",
-              "test/home-theme-controller.test.ts",
-              "test/home-theme-preferences.test.ts",
-              "test/home-theme-controls.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/home-theme-motion-browser.test.js test/home-theme-preview-browser.test.js test/home-theme-controller.test.ts test/home-theme-preferences.test.ts test/home-theme-controls.test.ts",
-            "verifiedCommit": "3eac7c5d925bef01b1a2d208caab21f15505319b",
-            "completedAt": "2026-11-29T02:33:33.710Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/explore-random-wallpapers-browser.test.ts",
-              "test/home-operations-browser.test.js",
-              "-t",
-              "wallpaper previews only|keeps the gallery tab|gallery by keyboard|all wallpaper previews and full names|wallpaper pages with wheel|Contour Tide through"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/explore-random-wallpapers-browser.test.ts test/home-operations-browser.test.js -t wallpaper previews only|keeps the gallery tab|gallery by keyboard|all wallpaper previews and full names|wallpaper pages with wheel|Contour Tide through",
-            "verifiedCommit": "3eac7c5d925bef01b1a2d208caab21f15505319b",
-            "completedAt": "2026-11-29T02:33:33.710Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-11-29T02:33:33.710Z"
+        "generatedAt": "2026-11-29T02:54:28.556Z"
       }
     }
   ],
