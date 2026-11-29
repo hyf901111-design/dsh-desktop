@@ -88,8 +88,8 @@ function exceedsHostedHistoryBudget(request) {
 
 class HostedPiAiAdapter extends PiAiAdapter {
   async *stream(options) {
-    // The summarizer may need the small headroom between the soft and hard limits.
-    if (!options.signal?.aborted && options.purpose !== 'compaction' && exceedsHostedHistoryBudget(options)) {
+    const underPressure = !options.signal?.aborted && exceedsHostedHistoryBudget(options)
+    if (underPressure && options.purpose !== 'compaction') {
       yield {type: 'finish', reason: {kind: 'error', failure: {
         code: 'CONTEXT_WINDOW_EXCEEDED', message: '托管请求的历史消息或文本体积接近网关上限。'
       }}}
@@ -97,9 +97,13 @@ class HostedPiAiAdapter extends PiAiAdapter {
     }
     const started = Date.now()
     let hasOutput = false
+    // Near the gateway limit, summarize the history without advertising executable
+    // tools. The SDK can include definitions here that a direct reply did not send.
+    // The historical tool calls and results are part of messages and stay paired.
+    const prepared = underPressure && options.tools?.length ? { ...options, tools: undefined } : options
     const request = options[recoveringHostedStep]
-      ? { ...options, maxTokens: Math.min(options.maxTokens ?? recoveryMaxTokens, recoveryMaxTokens) }
-      : options
+      ? { ...prepared, maxTokens: Math.min(options.maxTokens ?? recoveryMaxTokens, recoveryMaxTokens) }
+      : prepared
     for await (const event of super.stream(request)) {
       // Pi initializes usage to zero before any usage frame arrives. A missing
       // accounting tail leaves token counts unknown; the gateway owns settlement.

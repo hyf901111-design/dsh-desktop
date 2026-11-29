@@ -150,9 +150,9 @@ test('the real model adapter only registers entitled chat models and uses its ca
     catalog={...catalog,models:[{...model,supportsImageInput:true}]}
     await service.refresh()
     const visionAdapter=route.get(HOSTED_ARK_PROVIDER)
-    const run=async (messages,purpose)=>{
+    const run=async (messages,purpose,tools)=>{
       const events=[]
-      for await(const event of visionAdapter.stream({provider:HOSTED_ARK_PROVIDER,model:model.id,maxTokens:512,messages,purpose}))events.push(event)
+      for await(const event of visionAdapter.stream({provider:HOSTED_ARK_PROVIDER,model:model.id,maxTokens:512,messages,purpose,tools}))events.push(event)
       return events.at(-1)
     }
     const history=[image(1,3_000_000),image(2,3_000_000),image(3,4_000_000)]
@@ -175,6 +175,25 @@ test('the real model adapter only registers entitled chat models and uses its ca
     expect(requests).toHaveLength(beforePressure)
     expect(await run(longHistory,'compaction')).toMatchObject({type:'finish',reason:{kind:'stop'}})
     expect(requests.at(-1).data.messages).toHaveLength(501)
+    const receipt = [
+      {role:'assistant',source:{kind:'model',provider:HOSTED_ARK_PROVIDER,model:model.id},
+        content:[{type:'tool-call',id:'saved',name:'save',arguments:'{}'}]},
+      {role:'tool',content:[{type:'tool-result',toolCallId:'saved',isError:false,content:[{type:'text',text:'evidence.md'}]}]}
+    ]
+    const definitions = [{name:'save',description:'Save result. '.repeat(10_000),parameters:{type:'object'}}]
+    const shortPrefix = {role:'user',content:[{type:'text',text:'Brief background'}]}
+    expect(await run([shortPrefix,...receipt],'compaction',definitions)).toMatchObject({reason:{kind:'stop'}})
+    expect(requests.at(-1).data.tools).toHaveLength(1)
+    const longPrefix = {role:'user',content:[{type:'text',text:'x'.repeat(1_915_000)}]}
+    expect(await run([longPrefix,...receipt],'compaction',definitions)).toMatchObject({reason:{kind:'stop'}})
+    const summaryRequest = requests.at(-1).data
+    expect(Buffer.byteLength(JSON.stringify(summaryRequest))).toBeLessThan(2_000_000)
+    expect(summaryRequest.tools ?? []).toHaveLength(0)
+    expect(summaryRequest.messages).toMatchObject([
+      {role:'user',content:longPrefix.content[0].text},
+      {role:'assistant',tool_calls:[{id:'saved',function:{name:'save'}}]},
+      {role:'tool',tool_call_id:'saved',content:'evidence.md'}
+    ])
     expect(await run([{role:'user',content:[{type:'text',text:'quota-denied'}]}])).toMatchObject({
       type:'finish',reason:{kind:'error',failure:{code:'AI_QUOTA_FIVE_HOUR',message:'5 小时剩余额度不足以开始本次模型调用。'}}
     })
@@ -220,8 +239,8 @@ test('the real model adapter only registers entitled chat models and uses its ca
     expect(service.image.available()).toBe(false)
     expect(service.image.unavailable()).toBe(false)
     await expect(oldGenerate({},{signal:new AbortController().signal,maxBytes:100})).rejects.toThrow('账号已切换')
-    expect(requests).toHaveLength(9)
-    expect(new Set(requests.map(request=>request.requestId)).size).toBe(9)
+    expect(requests).toHaveLength(11)
+    expect(new Set(requests.map(request=>request.requestId)).size).toBe(requests.length)
   }finally{service.dispose();server.closeAllConnections();await new Promise(resolve=>server.close(resolve))}
 })
 
