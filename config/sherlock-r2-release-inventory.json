@@ -10,10 +10,7 @@
       "releases/v1.8.0/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.8.1": [
-      "releases/v1.8.1/sherlock-mac-arm64-legacy.zip",
       "releases/v1.8.1/sherlock-mac-arm64-legacy.zip.blockmap",
-      "releases/v1.8.1/sherlock-mac-arm64.dmg",
-      "releases/v1.8.1/sherlock-mac-arm64.zip",
       "releases/v1.8.1/sherlock-mac-arm64.zip.blockmap"
     ],
     "1.8.2": [
@@ -22,6 +19,13 @@
       "releases/v1.8.2/sherlock-mac-arm64.dmg",
       "releases/v1.8.2/sherlock-mac-arm64.zip",
       "releases/v1.8.2/sherlock-mac-arm64.zip.blockmap"
+    ],
+    "1.8.3": [
+      "releases/v1.8.3/sherlock-mac-arm64-legacy.zip",
+      "releases/v1.8.3/sherlock-mac-arm64-legacy.zip.blockmap",
+      "releases/v1.8.3/sherlock-mac-arm64.dmg",
+      "releases/v1.8.3/sherlock-mac-arm64.zip",
+      "releases/v1.8.3/sherlock-mac-arm64.zip.blockmap"
     ]
   }
 }
