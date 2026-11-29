@@ -40,7 +40,10 @@ function TurnErrorItem({ node }) {
     case 'TRANSPORT':
     case 'HOSTED_AI_STREAM_INTERRUPTED':
       message = copy('模型连接中断了，已经生成的内容仍在会话里。', 'The model connection was interrupted. Any content already generated is still in the conversation.')
-      break
+      return react_jsx_runtime.jsx('p', { className: 'odyssey-conversation-failure odyssey-conversation-failure-body', role: 'status', children: message })
+    case 'MODEL_RECONNECT_EXHAUSTED':
+      message = copy('已尝试重新建立模型连接 5 次，连接仍未恢复。任务暂停在这里，已保存的结果仍在本会话，可以继续任务。', 'Five attempts to reconnect to the model failed. The task paused here. Saved results are still in this conversation, and you can continue the task.')
+      return react_jsx_runtime.jsx('p', { className: 'odyssey-conversation-failure odyssey-conversation-failure-body', role: 'status', children: message })
     case 'CONTEXT_WINDOW_EXCEEDED':
     case 'HOSTED_AI_PAYLOAD_TOO_LARGE':
       message = copy('这次发送的内容太多了。请缩短消息，或减少随消息发送的附件。', 'This request contained too much content. Try a shorter message or fewer attachments.')
@@ -158,9 +161,9 @@ function ConversationTaskDock(props) {
 }
 
 export function patchConversationFailureCopy(source) {
-  const marker = '/* odyssey-conversation-failure-copy:v9 */'
+  const marker = '/* odyssey-conversation-failure-copy:v10 */'
   if (source.includes(marker)) return source
-  const installed = ['/* odyssey-conversation-failure-copy:v8 */', '/* odyssey-conversation-failure-copy:v7 */', '/* odyssey-conversation-failure-copy:v6 */', '/* odyssey-conversation-failure-copy:v5 */', '/* odyssey-conversation-failure-copy:v4 */', '/* odyssey-conversation-failure-copy:v3 */', '/* odyssey-conversation-failure-copy:v2 */']
+  const installed = ['/* odyssey-conversation-failure-copy:v9 */', '/* odyssey-conversation-failure-copy:v8 */', '/* odyssey-conversation-failure-copy:v7 */', '/* odyssey-conversation-failure-copy:v6 */', '/* odyssey-conversation-failure-copy:v5 */', '/* odyssey-conversation-failure-copy:v4 */', '/* odyssey-conversation-failure-copy:v3 */', '/* odyssey-conversation-failure-copy:v2 */']
     .find(version => source.includes(version))
   const previous = source.indexOf(installed ?? '/* odyssey-conversation-failure-copy:v1 */')
   const start = previous >= 0 ? previous : source.indexOf('function TurnErrorItem({ node, t }) {')

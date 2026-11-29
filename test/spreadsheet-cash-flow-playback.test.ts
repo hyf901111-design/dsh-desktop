@@ -87,9 +87,20 @@ it.each([true,false])('maintains the right chat and can import with the knowledg
  }
  const point=vi.fn(async(action:HomeGuidePointerAction)=>{
   if(action.action==='drag'){
-   expect(dropTarget.querySelector('[data-knowledge-drop-mask]:not([hidden])')?.textContent).toBe('松开以导入工作簿')
    expect(action.canvasPoints?.from()).toEqual({x:242.5,y:112.5})
    expect(action.canvasPoints?.to()).toEqual({x:282.5,y:112.5})
+   const mask=dropTarget.querySelector<HTMLElement>('[data-knowledge-drop-mask]')!
+   expect(mask.hidden).toBe(true)
+   action.onFrame?.({phase:'pressed',x:242.5,y:112.5})
+   expect(mask.hidden).toBe(true)
+   action.onFrame?.({phase:'dragging',x:242.5,y:112.5})
+   expect(mask.hidden).toBe(true)
+   action.onFrame?.({phase:'dragging',x:282.5,y:112.5})
+   expect(mask.hidden).toBe(false)
+   expect(mask.textContent).toBe('松开以导入工作簿')
+   expect(imported).toBe(false)
+   action.onFrame?.({phase:'released',x:282.5,y:112.5})
+   expect(imported).toBe(true)
   }
   action.onClick?.()
  })

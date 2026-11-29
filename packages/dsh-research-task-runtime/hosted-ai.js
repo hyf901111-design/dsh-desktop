@@ -30,8 +30,8 @@ function registerHostedRetryContext(ctx) {
     for (let index = events.length - 1; index >= 0; index--) {
       const event = events[index]
       if (event.type === 'step/start') break
-      if (event.type === 'llm/retry-started' && event.data.turn === turn && event.data.step === step)
-        return { ...request, [recoveringHostedStep]: true }
+      if (event.type === 'llm/retry' && event.data.turn === turn && event.data.step === step)
+        return recoveryCodes.includes(event.data.failure?.code) ? { ...request, [recoveringHostedStep]: true } : request
     }
     return request
   })

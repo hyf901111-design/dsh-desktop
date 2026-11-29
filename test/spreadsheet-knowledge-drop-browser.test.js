@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {installSpreadsheet} from '../src/main/spreadsheet/ipc'
+import {createCashFlowGuideWorkbook,cashFlowGuideAnalysisOperations} from '../src/shared/spreadsheet/cash-flow-guide'
 
 vi.mock('electron', () => ({clipboard: {}, dialog: {}}))
 const local = {id: 'a0000000-1111-4222-8333-abababababab', name: '国债曲线.xlsx'}
@@ -24,7 +25,18 @@ beforeAll(async () => {
       import {mountKnowledgePanels} from './src/preload/knowledge/panel'
       import {mountWorkspaceAppWelcome} from './src/preload/workspace-welcome'
       import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host'
-      mountSpreadsheet(document,{request:window.requestSheet,subscribe:()=>()=>{}},()=>window.initialOfficeProject)
+      import {createHomeGuidePointer} from './src/preload/home-guide-pointer'
+      import {installSpreadsheetReferences} from './scripts/lib/spreadsheet-inline-references.mjs'
+      const spreadsheet = mountSpreadsheet(document,{request:window.requestSheet,subscribe:()=>()=>{}},()=>window.initialOfficeProject)
+      window.selectGuideRange = async target => {
+        const pointer = createHomeGuidePointer(document,{runId:'range-guide',signal:new AbortController().signal,waitUntilPlaying:async()=>{},wait:async()=>{}})
+        const view = spreadsheet.cashFlowGuideView('sheet')
+        try { await view.dragCashFlowGuideRange(target,action=>pointer.perform(action),()=>{}) }
+        finally { pointer.dispose() }
+      }
+      installSpreadsheetReferences({win:window,doc:document,
+        sessions:{list:{getSnapshot:()=>({current:'sheet'}),subscribe:()=>()=>{}}},
+        getInput:()=>({snapshot:{phase:'plain',draft:'',occurrences:[]}})})
       window.openOfficeWelcome = mode => {
         const host = new WorkspaceSurfaceHost(document)
         const welcome = mountWorkspaceAppWelcome(document,host,{
@@ -100,6 +112,31 @@ it('uses the shared component categories in the spreadsheet Insert menu and inse
   expect(await categories.isVisible()).toBe(false)
  }finally{await page.close()}
 },24000)
+
+it('updates the right composer coordinate chip for both cash flow guide selections', async () => {
+  const {request,store}=fixture('guide-selection')
+  const workbook=createCashFlowGuideWorkbook('cash-flow-guide-selection')
+  const initial=store.create(key,0,workbook)
+  store.apply(key,'guide-analysis',{revision:initial.revision,operations:cashFlowGuideAnalysisOperations(workbook)})
+  const page=await browser.newPage({viewport:{width:1250,height:750},reducedMotion:'reduce'})
+  try {
+    await page.exposeFunction('requestSheet',request)
+    await page.route('http://localhost/**',route=>route.fulfill({contentType:'text/html',body:`<style>
+      body{margin:0;display:flex;height:100vh}main{width:74%;display:flex;flex-direction:column}aside{flex:1}
+      </style><main data-odyssey-page="spreadsheet"><header><div data-ework-spreadsheet-actions="sheet"></div></header>
+      <div data-ework-spreadsheet-view="sheet"></div></main><aside data-research-composer-host>
+      <textarea data-odyssey-file-reference-session="sheet"></textarea><div data-input-backdrop></div></aside>`}))
+    await page.goto('http://localhost/')
+    await page.addScriptTag({content:script})
+    await page.locator('.ew-sheet-grid canvas:visible').first().waitFor({timeout:6000})
+    await page.getByRole('tab',{name:'季度分析'}).click({timeout:6000})
+    const chip=page.locator('[data-input-backdrop] [data-reference-source="spreadsheet-range"]')
+    for (const [range, label] of [['trend','季度分析!A1:C5'],['component','季度分析!A35:E41']]) {
+      await page.evaluate(range=>window.selectGuideRange(range),range)
+      expect(await chip.textContent({timeout:1500})).toBe(label)
+    }
+  } finally { await page.close() }
+}, 20000)
 
 it('opens a local Excel file and a received CSV by mouse drag, then restores the original workbook from the menu', async () => {
   const {request,store,context} = fixture('mouse')

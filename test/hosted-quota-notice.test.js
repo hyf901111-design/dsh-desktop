@@ -60,7 +60,7 @@ it('shows turn interruptions in normal reply prose without leaking runtime excep
   const start = patched.indexOf('function TurnErrorItem(')
   const end = patched.indexOf('/** Persistent, turn-positioned notice', start)
   const Failure = new Function('react_jsx_runtime', patched.slice(start, end) + '\nreturn TurnErrorItem;')(jsx)
-  const dom = new JSDOM('<html><body><div id="app"></div></body></html>')
+  const dom = new JSDOM('<html><body><div id="app"></div></body></html>', {url:'http://localhost/'})
   vi.stubGlobal('window', dom.window)
   vi.stubGlobal('document', dom.window.document)
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
@@ -76,14 +76,21 @@ it('shows turn interruptions in normal reply prose without leaking runtime excep
       ['HOSTED_AI_UPSTREAM_TIMEOUT', /未及时开始输出.*可以继续任务/],
       ['APP_FACTORY_WORKSPACE_DISCONNECTED', /已保存的修改仍在原项目中/],
       ['TRANSPORT', /模型连接中断了/],
+      ['HOSTED_AI_STREAM_INTERRUPTED', /模型连接中断了/],
+      ['MODEL_RECONNECT_EXHAUSTED', /已尝试重新建立模型连接 5 次.*已保存的结果仍在本会话/],
       ['AI_QUOTA_FIVE_HOUR', /输入框上方查看/],
     ]) {
       await react.act(() => root.render(jsx.jsx(Failure, { node: {
         code, message: "Cannot read properties of undefined (reading 'includes')",
       } })))
       const disclosure=host.querySelector('details')
-      expect(disclosure.open).toBe(false)
-      expect(disclosure.querySelector('summary').textContent).toBe('任务中断')
+      if (['TRANSPORT', 'HOSTED_AI_STREAM_INTERRUPTED', 'MODEL_RECONNECT_EXHAUSTED'].includes(code)) {
+        expect(disclosure).toBeNull()
+        expect(host.querySelector(':scope > .odyssey-conversation-failure-body')).toBeTruthy()
+      } else {
+        expect(disclosure.open).toBe(false)
+        expect(disclosure.querySelector('summary').textContent).toBe('任务中断')
+      }
       expect(host.querySelector('p.odyssey-conversation-failure[role="status"]')?.textContent).toMatch(expected)
       expect(host.textContent).not.toMatch(/Cannot read|includes|UNKNOWN|AI_QUOTA/)
       expect(host.querySelector('code')).toBeNull()

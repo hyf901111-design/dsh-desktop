@@ -39,6 +39,8 @@ const renderSlot=(name:string,props:any,options?:any)=>{
  if(node.kind==='note-conversation'&&native.__responseNote)return h(native.__responseNote,{...props,row:node.data,t,UserBubble:()=>null})
  if(node.kind==='user')return h('div',null,...(node.data?.content??[]).map((block:any)=>block.text??''))
  if(node.kind==='assistant-step')return h(native.__responseAssistant,{...props,t,useTurnData:()=>undefined,fileMentions:()=>[]})
+ if(node.kind==='compaction'&&native.__responseCompaction)return h(native.__responseCompaction,{...props,t})
+ if(node.kind==='turn-error'&&native.__responseTurnError)return h(native.__responseTurnError,{...props,t})
  if(node.kind==='turn-tail'&&native.__responseTail&&node.data?.closing?.finalNode)return h(native.__responseTail,{
   ...props,t,renderSlot:()=>null,renderSlotChain:()=>null,useSession:()=>false,forkAt:()=>{}
  })
@@ -232,6 +234,18 @@ w.responseFixture={
   if(kind==='waiting')node.data.root.name='request_user_input'
   const activityRows=context?[first,prose,node]:[node]
   projection.set({...current,running:kind!=='done',chat:{order:activityRows.map(item=>item.key),nodes:new Map(activityRows.map(item=>[item.key,item])),timeline:{turns:new Map([[2,{turn:2,status:kind==='done'?'closed':'open',start:{time:Date.now()-20000},end:kind==='done'?{time:Date.now()}:null}]])}}})
+ },
+ maintenance(phase:string,attempt=1){
+  const running=phase!=='failed',now=Date.now(),turn=2,step=1
+  const position={kind:'step',turn:{turn,status:running?'open':'closed'},step:{step,status:running?'open':'closed'}}
+  const compact=phase==='compressing', resumed=phase==='resumed'
+  const assistant=resumed?{status:'running',lastActivityAt:now+1,blocks:[{kind:'text',text:'连接已恢复，继续核对。'}]}:null
+  const rows:any[]=[{key:'maintenance-user',kind:'user',location:position,data:{content:[{type:'text',text:'继续检查'}]}},
+   {key:'maintenance-compaction',kind:'compaction',visibility:'visible',location:position,data:{running:compact,summary:compact?null:'压缩后的摘要',shadowedItemCount:4,shadowedTokenCount:100}}]
+  if(!compact)rows.push({key:'maintenance-retries',kind:'model-retry',location:position,data:{current:{turn,step,time:now,retry:attempt,maxRetries:5,retryState:'started',failure:{code:'TRANSPORT'}}}})
+  if(assistant)rows.push({key:'maintenance-reply',kind:'assistant-step',location:position,data:assistant})
+  if(!running)rows.push({key:'maintenance-error',kind:'turn-error',location:position,data:{code:'MODEL_RECONNECT_EXHAUSTED',turn}})
+  projection.set({...projection.getSnapshot(),running,chat:{order:rows.map(row=>row.key),nodes:new Map(rows.map(row=>[row.key,row])),timeline:{turns:new Map([[turn,{turn,status:running?'open':'closed',start:{time:now-10000},end:running?null:{time:now},steps:[{step,data:new Map(assistant?[['assistant-step',assistant]]:[])}]}]])}}})
  },
  pendingAfterHistory(){pendingObservedAt=Date.now()-3000;admittedPending=false;root.render(h(PendingAfterHistory))},
  admitAfterHistory(){admittedPending=true;projection.set({...projection.getSnapshot()})},

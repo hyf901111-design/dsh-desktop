@@ -295,7 +295,7 @@ class SpreadsheetView{
   }})
   check()
   select(r1,c1)
-  if(target==='trend')this.referenceSelection()
+  this.referenceSelection()
  }
  referenceCashFlowGuideRange(){
   if(this.selectionSignature()!==CASH_FLOW_GUIDE_TREND.sheetId+'!'+CASH_FLOW_GUIDE_TREND.range)throw Error('引用的表格选区已变化。')

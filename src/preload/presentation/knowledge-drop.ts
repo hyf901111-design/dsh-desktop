@@ -2,6 +2,7 @@ import { fileEditorMode } from '../../shared/file-editor.mjs'
 import { KNOWLEDGE_FILE_DRAG_TYPE as format, readKnowledgeDrag, isKnowledgeDragSource, type KnowledgeDragFile as KnowledgeFile } from '../../shared/knowledge-drag'
 import type { IpcRenderer } from 'electron'
 import { openHomePresentationReference } from '../../../scripts/lib/home-guide-presentation-native.mjs'
+import type { HomeGuidePointerAction } from '../home-guide-pointer'
 
 const completed = new WeakMap<DragEvent, { done: Promise<void>; cancel(): void }>()
 type Controls = { waitFor(read: () => boolean, message: string): Promise<void>; cue(node: HTMLElement, label: string): Promise<void> }
@@ -58,15 +59,19 @@ export function mountPresentationKnowledgeDrop(host: HTMLElement, options: {
     zone.textContent = !supported ? unsupported()
       : options.writable() ? (english() ? 'Drop to import the presentation' : '松开以导入演示文稿副本')
       : (english() ? 'This presentation is read-only.' : '当前演示文稿只读。')
-    zone.hidden = false
+    zone.hidden = row.hasAttribute('data-home-guide-file-source')
   }
   zone.ondragover = event => {
     if (!drag || !event.dataTransfer?.types.includes(format)) return
     event.preventDefault()
     event.dataTransfer.dropEffect = 'copy'
+    zone.hidden = false
     zone.dataset.over = 'true'
   }
-  zone.ondragleave = () => { delete zone.dataset.over }
+  zone.ondragleave = () => {
+    delete zone.dataset.over
+    if (drag?.row.hasAttribute('data-home-guide-file-source')) zone.hidden = true
+  }
   zone.ondrop = event => {
     if (!drag || importing || !event.dataTransfer?.types.includes(format)) return
     event.preventDefault()
@@ -145,25 +150,52 @@ export async function preparePresentationGuideDrop(doc: Document, sessionId: str
     await controls.waitFor(() => host.dataset.presentationEmptyReady === 'true', '演示空白页尚未就绪。')
     const target = host.querySelector<HTMLElement>('[data-presentation-knowledge-drop]')!
     return {
-      row: source, target, dispose,
-      begin() {
-        if (!host.isConnected || result.row() !== source || !target?.isConnected) throw Error('演示示例的来源文件或页签已变化。')
-        transfer = new win.DataTransfer()
-        send(source, 'dragstart', transfer)
-        if (target.hidden || readFile(transfer).id !== fileId) throw Error('未能从知识库拖出示例演示文稿。')
-        return transfer
-      },
-      async drop(payload: DataTransfer) {
-        if (payload !== transfer || !source.isConnected || !target.isConnected || target.hidden)
-          throw Error('演示页签已变化，请重试。')
-        send(target, 'dragover', payload)
-        const accepted = completed.get(send(target, 'drop', payload))
-        if (!accepted) throw Error('演示空白页未接收文件。')
-        cancelDrop = accepted.cancel
+      row: source, dispose,
+      async play(runId: string, point: ((action: HomeGuidePointerAction) => Promise<void>) | undefined, check: () => void) {
+        const validate = () => {
+          check()
+          if (!host.isConnected || result.row() !== source || !target?.isConnected) throw Error('演示示例的来源文件或页签已变化。')
+        }
+        const begin = () => {
+          validate()
+          transfer = new win.DataTransfer()
+          send(source, 'dragstart', transfer)
+          if (source.dataset.presentationDragging !== 'true' || readFile(transfer).id !== fileId) throw Error('未能从知识库拖出示例演示文稿。')
+          return transfer
+        }
+        let over = false
+        let imported: Promise<void> | undefined
+        const drop = () => {
+          validate()
+          const payload = transfer ?? begin()
+          if (!over) send(target, 'dragover', payload)
+          const accepted = completed.get(send(target, 'drop', payload))
+          if (!accepted) throw Error('演示空白页未接收文件。')
+          cancelDrop = accepted.cancel
+          imported = accepted.done
+        }
+        source.dataset.homeGuideFileSource = runId
         try {
-          await accepted.done
+          await point?.({ fromTarget: source, target: host, action: 'drag', onFrame: ({x,y,phase}) => {
+            if (phase === 'dragging') {
+              const payload = transfer ?? begin()
+              const hit = doc.elementFromPoint(x,y)
+              const inside = hit !== null && host.contains(hit)
+              if (inside !== over) {
+                over = inside
+                send(target, over ? 'dragover' : 'dragleave', payload)
+              }
+            }
+            if (phase === 'released') drop()
+          } })
+          if (!imported) drop()
+          await imported
           await controls.waitFor(() => host.isConnected && !!host.dataset.presentationDisplayedDocument, '文稿已导入，编辑画布尚未就绪。')
-        } finally { cancelDrop = undefined; dispose() }
+          cancelDrop = undefined
+        } finally {
+          delete source.dataset.homeGuideFileSource
+          dispose()
+        }
       }
     }
   } catch (error) { dispose(); throw error }

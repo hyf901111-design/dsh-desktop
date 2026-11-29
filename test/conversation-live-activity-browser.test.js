@@ -8,13 +8,16 @@ let browser,source,bundle,css,runtimeSource
 const liveSelector='[data-conversation-live-activity]'
 const evidence=process.env.SHERLOCK_LIVE_ACTIVITY_EVIDENCE||'/tmp/conversation-live-activity-20261104',require=createRequire(import.meta.url)
 const {patchConversationLiveActivity,stripConversationLiveActivity}=require('../scripts/lib/conversation-live-activity.mjs')
+const {patchConversationMaintenanceStatus,stripConversationMaintenanceStatus}=require('../scripts/lib/conversation-maintenance-status.mjs')
+const {patchConversationFailureCopy}=require('../scripts/lib/conversation-failure-copy.mjs')
 beforeAll(async()=>{
  runtimeSource=await readFile('node_modules/@deepseek-ai/dsh-client-runtime/lib/client.js','utf8')
- let native=stripConversationLiveActivity(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'))
+ let native=stripConversationLiveActivity(stripConversationMaintenanceStatus(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')))
  native=require('../scripts/lib/canvas-use-client.mjs').patchCanvasUseClient(native)
  native=require('../scripts/lib/notes-activity.mjs').patchNotesActivity(native)
  native=require('../scripts/lib/conversation-response-history.mjs').patchConversationResponseHistory(patchConversationLiveActivity(patchFigmaReadingConversation(native)))
- source=native.replace(/^\s*exports\.\w+ = [^;\n]+;$/gm,'').replace('\n\t\treturn module.exports;','\n\t\texports.__setCanvasTasks=tasks=>canvasTaskStore("demo").update(tasks);exports.__responseNote=EWorkNoteConversationRow;exports.__registerActualNodes=registerConversationNodes;exports.__responseChat=ChatView;exports.__responseAssistant=AssistantNodeView;exports.__responseExecution=ExecutionStatusGroup;exports.__responseUseProgress=useConversationResponseProgress;exports.__responseShared=SharedResearchRequest;exports.__responseDictionaries={zh,en};exports.__responseBind=()=>{sherlockBoardsPage.PersonalResearchHistory=()=>null;sherlockBoardsAdapter=null};exports.__watchSubmissions=deps=>NativeConversationSubmissions.watch(deps);return module.exports;')
+ native=patchConversationMaintenanceStatus(patchConversationFailureCopy(native))
+ source=native.replace(/^\s*exports\.\w+ = [^;\n]+;$/gm,'').replace('\n\t\treturn module.exports;','\n\t\texports.__setCanvasTasks=tasks=>canvasTaskStore("demo").update(tasks);exports.__responseNote=EWorkNoteConversationRow;exports.__registerActualNodes=registerConversationNodes;exports.__responseChat=ChatView;exports.__responseAssistant=AssistantNodeView;exports.__responseExecution=ExecutionStatusGroup;exports.__responseUseProgress=useConversationResponseProgress;exports.__responseShared=SharedResearchRequest;exports.__responseDictionaries={zh,en};exports.__responseBind=()=>{sherlockBoardsPage.PersonalResearchHistory=()=>null;sherlockBoardsAdapter=null};exports.__watchSubmissions=deps=>NativeConversationSubmissions.watch(deps);exports.__responseCompaction=CompactionNodeView;exports.__responseTurnError=TurnErrorNodeView;return module.exports;')
  bundle=(await build({entryPoints:['test/fixtures/conversation-response-progress-browser.tsx'],bundle:true,platform:'browser',format:'iife',write:false,loader:{'.svg':'dataurl','.css':'empty'},define:{'process.env.NODE_ENV':'"development"'}})).outputFiles[0].text
  const assets='node_modules/@deepseek-ai/dsh-web-frontend/dist/assets',names=(await readdir(assets)).filter(name=>/^index-.*\.css$/.test(name));css=(await Promise.all(names.map(name=>readFile(assets+'/'+name,'utf8')))).join('\n')+'\n'+await readFile('src/preload/figma-reading.css','utf8')
  const pw=await import(pathToFileURL('/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href);browser=await(pw.default??pw).chromium.launch({headless:true,executablePath:'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
@@ -37,8 +40,8 @@ it.each([{locale:'zh',width:980},{locale:'en',width:380}])('uses one brief indic
   const operation=page.locator('[data-conversation-live-operation]')
   expect(await operation.innerText()).toBe(locale==='en'?'Reading relevant content':'正在读取相关内容')
   expect(await line.count()).toBe(0)
-  const stages=locale==='en'?['Thinking','Compacting context','Retrying the model connection']:['正在思考','正在压缩上下文','正在重试模型连接']
-  for(const [index,phase] of ['thinking','compact','retry'].entries()){
+  const stages=locale==='en'?['Thinking','Retrying the model connection']:['正在思考','正在重试模型连接']
+  for(const [index,phase] of ['thinking','retry'].entries()){
    await page.evaluate(phase=>window.responseFixture.activity(phase),phase)
    await expect.poll(()=>line.locator('[data-activity-prefix]').innerText()).toBe(stages[index])
    expect(await line.locator('[data-activity-copy]').count()).toBe(0)
@@ -53,6 +56,28 @@ it.each([{locale:'zh',width:980},{locale:'en',width:380}])('uses one brief indic
   expect(await page.locator('body').innerText()).not.toContain('private')
   expect(errors).toEqual([])
  }finally{await page.close()}
+})
+it('shows five quiet reconnect states, keeps automatic compaction visible, and reports exhaustion in prose',async()=>{
+ const {page,errors}=await fixture()
+ try {
+  await page.evaluate(()=>window.responseFixture.maintenance('compressing'))
+  const compact=page.locator('[data-conversation-compaction]')
+  await expect.poll(()=>compact.innerText({timeout:300})).toBe('正在自动压缩上下文…')
+  expect(await page.locator(liveSelector).count()).toBe(0)
+  const reconnect=page.locator('[data-conversation-maintenance="reconnect"]')
+  for(let attempt=1;attempt<=5;attempt++){
+   await page.evaluate(attempt=>window.responseFixture.maintenance('retry',attempt),attempt)
+   await expect.poll(()=>reconnect.innerText({timeout:300})).toBe(`正在重新建立连接 ${attempt}/5`)
+  }
+  expect(await compact.innerText()).toBe('上下文已自动压缩')
+  await page.evaluate(()=>window.responseFixture.maintenance('resumed',5))
+  await expect.poll(()=>reconnect.count()).toBe(0)
+  await page.evaluate(()=>window.responseFixture.maintenance('failed',5))
+  await expect.poll(()=>page.locator('.odyssey-conversation-failure-body').innerText()).toContain('已尝试重新建立模型连接 5 次')
+  expect(await reconnect.count()).toBe(0)
+  expect(await page.locator('.odyssey-conversation-interruption').count()).toBe(0)
+  expect(errors).toEqual([])
+ } finally {await page.close()}
 })
 it('keeps pre-tool and post-tool public replies in the native shared right panel after settlement',async()=>{
  const {page,errors}=await fixture()
