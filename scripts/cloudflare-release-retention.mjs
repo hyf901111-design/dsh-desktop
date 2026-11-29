@@ -55,14 +55,23 @@ export function buildReleaseRetentionPlan({ inventory, currentVersion, currentKe
   for (const key of normalizedCurrentKeys) validateImmutableKey(key, currentVersion)
 
   const previousVersions = Object.keys(inventory.releases).sort(compareVersions)
-  if (previousVersions.length === 0) {
-    throw new Error('No older release exists; refusing to prune the current release.')
+  // Installed macOS clients can still request the old ZIP's external blockmap.
+  const isZipBlockmap = (key) => key.endsWith('.zip.blockmap')
+  const deletedVersion = previousVersions.find((version) =>
+    inventory.releases[version].some((key) => !isZipBlockmap(key))
+  )
+  if (!deletedVersion) {
+    throw new Error(
+      'No older release with removable objects exists; refusing to prune the current release.'
+    )
   }
-  const deletedVersion = previousVersions[0]
-  const deleteKeys = [...inventory.releases[deletedVersion]]
+  const oldestKeys = inventory.releases[deletedVersion]
+  const deleteKeys = oldestKeys.filter((key) => !isZipBlockmap(key))
+  const keptBlockmaps = oldestKeys.filter(isZipBlockmap)
   const retainedEntries = previousVersions
-    .slice(1)
+    .filter((version) => version !== deletedVersion)
     .map((version) => [version, [...inventory.releases[version]]])
+  if (keptBlockmaps.length) retainedEntries.push([deletedVersion, keptBlockmaps])
   retainedEntries.push([currentVersion, normalizedCurrentKeys])
   retainedEntries.sort(([left], [right]) => compareVersions(left, right))
 

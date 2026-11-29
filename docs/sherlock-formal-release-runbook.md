@@ -278,7 +278,7 @@ hdiutil detach "$mount_point"
   sherlock-releases/notarized/latest/latest-mac.yml --remote
 ```
 
-全部适用的公开元数据、不可变资源、差分更新、签名及包完整性检查均成功后，先完成下节 5.1 的 Homebrew 软件源同步，再执行滚动清理。先预演并确认 `deletedVersion` 是服务器中最早的版本，`deleteKeys` 全部严格位于同一个 `releases/v<deletedVersion>/` 下；再执行正式清理：
+全部适用的公开元数据、不可变资源、差分更新、签名及包完整性检查均成功后，先完成下节 5.1 的 Homebrew 软件源同步，再执行滚动清理。先预演，确认 `deletedVersion` 是服务器中仍有可清理对象的最早版本，并核对 `deleteKeys` 只包含同一个 `releases/v<deletedVersion>/` 下的可清理对象。核对后执行正式清理。
 
 ```bash
 npm run release:cloudflare:prune-oldest -- \
@@ -295,7 +295,7 @@ npm run release:cloudflare:prune-oldest -- \
   --inventory config/sherlock-r2-release-inventory.json
 ```
 
-清理脚本只接受上传预演中标记为 `immutable` 且严格属于当前版本的 key；它逐个精确删除清单中最早版本的对象，并且仅在全部删除成功后更新仓库内的版本清单。若预演版本不符合预期、清单缺失或删除失败，停止清理并保留现场，不能改用模糊前缀或批量删除补救。
+清理脚本只接受上传预演中标记为 `immutable` 且严格属于当前版本的 key；它逐个精确删除该版本的可清理对象，并且仅在全部删除成功后更新仓库内的版本清单。标准与兼容通道的 `.zip.blockmap` 保留在原来的公开地址和清单中，供跳过中间版本的 macOS 客户端使用。后续清理会跳过只剩这些索引的版本。清理后核对删除对象返回 404，保留索引返回 200。若预演版本不符合预期、清单缺失或删除失败，停止清理并保留现场，不能改用模糊前缀或批量删除补救。
 
 ## 5.1. Homebrew 软件源同步
 
