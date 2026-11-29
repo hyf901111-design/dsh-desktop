@@ -82,11 +82,11 @@ Select **Create new app** in the home screen shortcuts. Describe what you need i
 
 **极品卡车** (Truck Demo) shows an existing project running inside Odyssey. Use the arrow keys to drive and press M to open the map. [Bruno Simon's interactive 3D portfolio](https://bruno-simon.com/)
 
-![A red truck in the interactive 3D scene running inside EWork Odyssey](docs/images/app-factory-truck-run.png)
+![A red truck in the interactive 3D scene running inside EWork Odyssey](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@bad89c5b49df68d2012283e0ab09a860545bc183/docs/odyssey/app-factory-truck-run.png)
 
 To request a change, select a control or mark a region in the preview and send the annotation to chat. Once ready, publish the app to open it from the home screen. App management shows the version and listing status and lets you update the name, description, and icon.
 
-![Truck Demo app management showing the name, description, truck icon, version, and listing status](docs/images/app-factory-truck-manage.png)
+![Truck Demo app management showing the name, description, truck icon, version, and listing status](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@bad89c5b49df68d2012283e0ab09a860545bc183/docs/odyssey/app-factory-truck-manage.png)
 
 ### Plugins, MCP, and skills
 
