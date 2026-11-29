@@ -13,13 +13,13 @@ const vec2 corners[3] = vec2[3](vec2(-1.0,-1.0), vec2(3.0,-1.0), vec2(-1.0,3.0))
 void main() { gl_Position = vec4(corners[gl_VertexID], 0.0, 1.0); }
 `
 
-export function wallpaperProgram<const Names extends readonly string[]>(gl: WebGL2RenderingContext, fragment: string, names: Names) {
+export function wallpaperProgram<const Names extends readonly string[]>(gl: WebGL2RenderingContext, fragment: string, names: Names, vertexSource = TRIANGLE) {
   const vertex = gl.createShader(gl.VERTEX_SHADER)
   const pixel = gl.createShader(gl.FRAGMENT_SHADER)
   const program = gl.createProgram()
   try {
     if (!vertex || !pixel || !program) throw Error('Cannot allocate wallpaper shader')
-    for (const [shader, source] of [[vertex, TRIANGLE], [pixel, fragment]] as const) {
+    for (const [shader, source] of [[vertex, vertexSource], [pixel, fragment]] as const) {
       gl.shaderSource(shader, source)
       gl.compileShader(shader)
       if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader) ?? 'Wallpaper shader compilation failed')
@@ -28,7 +28,7 @@ export function wallpaperProgram<const Names extends readonly string[]>(gl: WebG
     gl.linkProgram(program)
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program) ?? 'Wallpaper shader linking failed')
     const uniforms = {} as Record<Names[number], WebGLUniformLocation | null>
-    for (const name of names as Names[number][]) uniforms[name] = gl.getUniformLocation(program, name)
+    for (const name of names as readonly Names[number][]) uniforms[name] = gl.getUniformLocation(program, name)
     return { program, uniforms }
   } catch (error) {
     gl.deleteProgram(program)

@@ -26,7 +26,7 @@ for(const dark of [false,true])it(`matches the bundled static cards to their act
  const{page,errors}=await fixture(dark)
  try{
   const results=[]
-  for(const id of ['dither','koi-pond','contour-tide','galaxy','letter-glitch','plasma','line-waves']){
+  for(const id of ['dither','koi-pond','contour-tide','galaxy','letter-glitch','plasma','line-waves','ghost-fibers']){
    await page.evaluate(({id,dark})=>{const view=window.themes.createPreview(id);if(!view)throw Error('Preview unavailable');window.preview=view;document.body.append(view.canvas);view.resize(163.2,163.2*78/146.4);view.render(0,dark)},{id,dark})
    if(id==='koi-pond')await page.waitForFunction(()=>window.preview.canvas.dataset.homeKoiState==='ready')
    const result=await page.evaluate(async({id,dark})=>{

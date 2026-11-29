@@ -13,6 +13,8 @@ import plasma_light from './home-theme-assets/react-bits/plasma-light.png?inline
 import plasma_dark from './home-theme-assets/react-bits/plasma-dark.png?inline'
 import line_waves_light from './home-theme-assets/react-bits/line-waves-light.png?inline'
 import line_waves_dark from './home-theme-assets/react-bits/line-waves-dark.png?inline'
+import ghost_fibers_light from './home-theme-assets/react-bits/ghost-fibers-light.png?inline'
+import ghost_fibers_dark from './home-theme-assets/react-bits/ghost-fibers-dark.png?inline'
 
 export const REACT_BITS_PREVIEWS: Record<ReactBitsThemeId, { light: string; dark: string }> = {
   'crt-warp': { light: crt_warp_light, dark: crt_warp_dark },
@@ -21,4 +23,5 @@ export const REACT_BITS_PREVIEWS: Record<ReactBitsThemeId, { light: string; dark
   'letter-glitch': { light: letter_glitch_light, dark: letter_glitch_dark },
   'plasma': { light: plasma_light, dark: plasma_dark },
   'line-waves': { light: line_waves_light, dark: line_waves_dark },
+  'ghost-fibers': { light: ghost_fibers_light, dark: ghost_fibers_dark },
 }

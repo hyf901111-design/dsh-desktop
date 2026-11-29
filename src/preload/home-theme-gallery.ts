@@ -15,7 +15,8 @@ const LABELS: Record<HomeTheme, readonly [string, string]> = {
   'crt-warp': ['时空回声', 'Temporal Echo'], dither: ['墨海流岚', 'Inksea Mist'],
   'koi-pond': ['锦鲤浮光', 'Koi Shimmer'], 'contour-tide': ['粒子潮汐', 'Contour Tide'],
   galaxy: ['星河漫游', 'Galaxy'], 'letter-glitch': ['字符扰动', 'Letter Glitch'],
-  plasma: ['等离子流光', 'Plasma'], 'line-waves': ['弦波流光', 'Line Waves']
+  plasma: ['等离子流光', 'Plasma'], 'line-waves': ['弦波流光', 'Line Waves'],
+  'ghost-fibers': ['幽丝浮光', 'Ghost Fibers']
 }
 
 // Exact 18px vectors from the approved Figma appearance control.
@@ -232,7 +233,11 @@ export function createHomeThemeGallery(doc: Document, controller: HomeThemeContr
         if (options.paged && win.innerWidth < 1040) width = Math.max(1, width - 44)
         element.style.width = `${width}px`
         element.style.setProperty('--odyssey-wallpaper-width', `${width}px`)
-        const gap = width < 420 ? 8 : 12, nameGap = width < 420 ? 4 : 8
+        const compact = width < 420
+        const compactEnglish = compact && !options.paged && english()
+        element.classList.toggle('odyssey-theme-gallery-compact-english', compactEnglish)
+        const gap = compactEnglish ? 4 : compact ? 8 : 12
+        const nameGap = compact ? 4 : 8
         let previewHeight = 78, rowHeight = 106, totalHeight = 342
         for (let count = width >= 650 ? 5 : 3; count <= (options.paged ? (width >= 650 ? 5 : 3) : 8); count++) {
           columns = count

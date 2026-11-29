@@ -37,7 +37,8 @@ it.each([
   ['Galaxy', 'galaxy', '星河漫游'],
   ['Letter Glitch', 'letter-glitch', '字符扰动'],
   ['Plasma', 'plasma', '等离子流光'],
-  ['Line Waves', 'line-waves', '弦波流光']
+  ['Line Waves', 'line-waves', '弦波流光'],
+  ['Ghost Fibers', 'ghost-fibers', '幽丝浮光']
 ])('previews and persists %s through the Explore wallpaper picker', async (_name, id, label) => {
   const f = await fixture({ width: 850, height: 700, dark: true, reduced: false })
   try {
