@@ -110,6 +110,56 @@
           "重做版尚待本地 Electron 包验证。独立实现使用客户端自己的配色。"
         ],
         "generatedAt": "2026-11-29T02:54:28.556Z"
+      },
+      "merged": {
+        "mergeCommit": "e5826e5c0d727e27576ac4f04948574a3b2b4e04",
+        "verificationCommit": "e5826e5c0d727e27576ac4f04948574a3b2b4e04",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "e5826e5c0d727e27576ac4f04948574a3b2b4e04",
+            "completedAt": "2026-11-29T02:54:39.909Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/home-theme-motion-browser.test.js",
+              "test/home-theme-preview-browser.test.js",
+              "test/home-theme-controller.test.ts",
+              "test/home-theme-preferences.test.ts",
+              "test/home-theme-controls.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/home-theme-motion-browser.test.js test/home-theme-preview-browser.test.js test/home-theme-controller.test.ts test/home-theme-preferences.test.ts test/home-theme-controls.test.ts",
+            "verifiedCommit": "e5826e5c0d727e27576ac4f04948574a3b2b4e04",
+            "completedAt": "2026-11-29T02:54:39.909Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/explore-random-wallpapers-browser.test.ts",
+              "test/home-operations-browser.test.js",
+              "-t",
+              "wallpaper previews only|keeps the gallery tab|gallery by keyboard|all wallpaper previews and full names|wallpaper pages with wheel|Contour Tide through"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/explore-random-wallpapers-browser.test.ts test/home-operations-browser.test.js -t wallpaper previews only|keeps the gallery tab|gallery by keyboard|all wallpaper previews and full names|wallpaper pages with wheel|Contour Tide through",
+            "verifiedCommit": "e5826e5c0d727e27576ac4f04948574a3b2b4e04",
+            "completedAt": "2026-11-29T02:54:39.909Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-29T02:54:39.909Z"
       }
     }
   ],
