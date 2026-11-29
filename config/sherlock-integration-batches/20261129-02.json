@@ -9,102 +9,27 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "演示用例拖入与选区引用、模型重连和上下文压缩提示",
+        "featureName": "修复实机导入后虚拟指针读取过期落点",
         "branch": "codex/feat/app-factory-stream-continuity-20261129",
-        "baseCommit": "ae11fcb9078484a6e56d837d8e009fb638b07fe3",
-        "tipCommit": "305f3495a512f970830b1413ad0a7220e0f67756",
+        "baseCommit": "305f3495a512f970830b1413ad0a7220e0f67756",
+        "tipCommit": "8d393f364de66492fb996d5ef39a26b51a25060d",
         "commits": [
           {
-            "commit": "b15dbd7bbe9d84fa9f35c20946da6583c72f4d16",
+            "commit": "8d393f364de66492fb996d5ef39a26b51a25060d",
             "parents": [
-              "ae11fcb9078484a6e56d837d8e009fb638b07fe3"
+              "305f3495a512f970830b1413ad0a7220e0f67756"
             ],
-            "subject": "修复：按指针时序显示演示拖入提示并补齐表格坐标引用"
-          },
-          {
-            "commit": "305f3495a512f970830b1413ad0a7220e0f67756",
-            "parents": [
-              "b15dbd7bbe9d84fa9f35c20946da6583c72f4d16"
-            ],
-            "subject": "修复：模型断线自动重连并在对话中显示压缩状态"
+            "subject": "修复：演示文件导入后保留释放落点并继续播放"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/hosted-ai.js"
+            "path": "src/preload/home-guide-pointer.ts"
           },
           {
             "status": "M",
-            "path": "scripts/lib/conversation-failure-copy.mjs"
-          },
-          {
-            "status": "A",
-            "path": "scripts/lib/conversation-maintenance-status.mjs"
-          },
-          {
-            "status": "A",
-            "path": "scripts/lib/model-reconnect.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/profile-runtime-patches.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/patch-web-frontend-loading.mjs"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/figma-reading.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/knowledge/office-drop.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/presentation/edit-guide.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/presentation/knowledge-drop.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/spreadsheet/cash-flow-guide.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/spreadsheet/view.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/conversation-live-activity-browser.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/fixtures/conversation-response-progress-browser.tsx"
-          },
-          {
-            "status": "M",
-            "path": "test/hosted-quota-notice.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/presentation-knowledge-drop-browser.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/spreadsheet-cash-flow-playback.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/spreadsheet-knowledge-drop-browser.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/task-opening-sdk-recovery.test.js"
+            "path": "test/home-guide-pointer.test.ts"
           }
         ],
         "checks": [
@@ -116,86 +41,34 @@
             ],
             "outcome": "passed",
             "summary": "类型检查通过",
-            "verifiedCommit": "305f3495a512f970830b1413ad0a7220e0f67756",
-            "completedAt": "2026-11-29T10:13:26.046Z",
+            "verifiedCommit": "8d393f364de66492fb996d5ef39a26b51a25060d",
+            "completedAt": "2026-11-29T10:28:27.965Z",
             "timeoutMs": 120000
           },
           {
             "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
               "./node_modules/.bin/vitest",
               "run",
-              "test/spreadsheet-cash-flow-playback.test.ts",
-              "test/spreadsheet-knowledge-drop-browser.test.js",
-              "test/presentation-knowledge-drop-browser.test.js",
-              "test/conversation-live-activity-browser.test.js",
-              "test/task-opening-sdk-recovery.test.js",
-              "test/hosted-ark-runtime.test.js",
-              "test/hosted-quota-notice.test.js",
-              "test/profile-runtime-patches.test.js"
+              "test/home-guide-pointer.test.ts",
+              "test/home-guides.test.ts",
+              "test/spreadsheet-cash-flow-playback.test.ts"
             ],
             "outcome": "passed",
-            "summary": "八份聚焦测试共 66 项通过，覆盖导入时序、两处选区引用、断线回路及灰色状态。",
-            "verifiedCommit": "305f3495a512f970830b1413ad0a7220e0f67756",
-            "completedAt": "2026-11-29T10:13:26.046Z",
+            "summary": "95 项聚焦测试通过，新增拖放释放导致源和目标移除的回归覆盖",
+            "verifiedCommit": "8d393f364de66492fb996d5ef39a26b51a25060d",
+            "completedAt": "2026-11-29T10:28:27.965Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 用真实表格网格、演示导入和客户端会话渲染验证。桌面包另行验收。"
+          "summary": "实机复现了导入后落点消失，直接受影响的指针和演示测试通过，等待新包复验。"
         },
         "acceptanceCriteria": [
-          "工作区仅在文件拖入后提示松开导入。",
-          "右侧显示第二处选区坐标。",
-          "模型断线最多尝试五次，耗尽以正文报告。",
-          "会话显示自动压缩进度和结果。"
+          "导入画面可以在鼠标松手时替换；使用演示继续播放到第二处选区。"
         ],
-        "risks": [
-          "旧单独压缩投影测试夹具缺少 setInterval，未作为本次交接的通过证据。"
-        ],
-        "generatedAt": "2026-11-29T10:13:26.046Z"
-      },
-      "merged": {
-        "mergeCommit": "bf4d9a3d8d4fe112365eb2f6c0a43a1fc5169a53",
-        "verificationCommit": "bf4d9a3d8d4fe112365eb2f6c0a43a1fc5169a53",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "bf4d9a3d8d4fe112365eb2f6c0a43a1fc5169a53",
-            "completedAt": "2026-11-29T10:13:29.608Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-generation-stream.test.js",
-              "test/app-factory-goal-scope.test.js",
-              "test/app-factory-goal-loop.test.js",
-              "test/workspace-agent-activity.test.js",
-              "test/app-factory-generation-browser.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell ./node_modules/.bin/vitest run test/app-factory-agent.test.js test/app-factory-generation-stream.test.js test/app-factory-goal-scope.test.js test/app-factory-goal-loop.test.js test/workspace-agent-activity.test.js test/app-factory-generation-browser.test.ts",
-            "verifiedCommit": "bf4d9a3d8d4fe112365eb2f6c0a43a1fc5169a53",
-            "completedAt": "2026-11-29T10:13:29.608Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-11-29T10:13:29.608Z"
+        "risks": [],
+        "generatedAt": "2026-11-29T10:28:27.965Z"
       }
     }
   ],
