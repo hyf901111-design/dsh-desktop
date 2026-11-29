@@ -122,7 +122,7 @@ brew update
 brew upgrade --cask ework-odyssey
 ```
 
-The client also offers in-app updates. [Read the 1.8.2 release notes](docs/releases/sherlock-1.8.2.md). If you installed it manually, follow the [Homebrew migration guide](docs/sherlock-homebrew.md).
+The client also offers in-app updates. [Read the 1.8.3 release notes](docs/releases/sherlock-1.8.3.md). If you installed it manually, follow the [Homebrew migration guide](docs/sherlock-homebrew.md).
 
 ## Local development
 

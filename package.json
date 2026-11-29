@@ -1,6 +1,6 @@
 {
   "name": "sherlock",
-  "version": "1.8.2",
+  "version": "1.8.3",
   "description": "EWork Odyssey local-first desktop knowledge assistant.",
   "private": true,
   "type": "module",
@@ -189,7 +189,10 @@
       {
         "from": "build/app-factory-libraries",
         "to": "app-factory-libraries",
-        "filter": ["*.br", "*LICENSE.txt"]
+        "filter": [
+          "*.br",
+          "*LICENSE.txt"
+        ]
       },
       {
         "from": "docs/licenses/peekaboo-MIT.txt",

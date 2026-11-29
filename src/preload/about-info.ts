@@ -19,6 +19,16 @@ type ManualUpdateChecker = () => Promise<UpdateStatus>
 const releaseNotes: Record<SherlockAboutLocale, SherlockReleaseNote[]> = {
   zh: [
     {
+      "version": "1.8.3",
+      "date": "2026-11-29",
+      "items": [
+        "继续任务 · 长会话超限后，点击「继续任务」可恢复原请求、工单编号、已保存成果的位置和待办状态，接着完成剩余工作。",
+        "长会话压缩 · 托管请求接近网关上限时提前压缩。压缩后的自动重试会保留原任务、已保存文件和待办。",
+        "macOS 更新 · 保留旧版差分索引，修复因索引缺失而停在「下载未完成」的问题。确实无法使用差分索引时可改用完整安装包。",
+        "关于 · 补齐 1.8.1 和 1.8.2 的中英文更新日志。"
+      ]
+    },
+    {
       "version": "1.8.2",
       "date": "2026-11-29",
       "items": [
@@ -847,6 +857,16 @@ const releaseNotes: Record<SherlockAboutLocale, SherlockReleaseNote[]> = {
     }
   ],
   en: [
+    {
+      "version": "1.8.3",
+      "date": "2026-11-29",
+      "items": [
+        "Continue task · After a long conversation exceeds the context limit, Continue Task restores the original request, ticket ID, saved file locations, and checklist so work can resume from the last completed step.",
+        "Long conversation compaction · Hosted requests compact history as they approach the gateway limits. Automatic retries retain the original task, saved files, and checklist.",
+        "macOS updates · Older differential indexes are retained to prevent the download from stopping when an index is missing. The updater can use the full installer when it cannot use the differential index.",
+        "About · Added the missing Chinese and English release notes for 1.8.1 and 1.8.2."
+      ]
+    },
     {
       "version": "1.8.2",
       "date": "2026-11-29",

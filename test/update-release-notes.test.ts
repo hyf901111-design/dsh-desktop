@@ -36,7 +36,8 @@ it.each(['zh', 'en'] as const)('shows 1.4.1 before the complete retained 1.4.0 h
 
 it.each([
   ['1.8.1', '1.8.0', 19],
-  ['1.8.2', '1.8.1', 5]
+  ['1.8.2', '1.8.1', 5],
+  ['1.8.3', '1.8.2', 4]
 ] as const)('includes the full published %s history in About', async (version, previousVersion, count) => {
   const published = await readFile(new URL(`../docs/releases/sherlock-${version}.md`, import.meta.url), 'utf8')
   const notes = published.split('\n## 发布范围\n')[0]!
