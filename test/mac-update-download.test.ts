@@ -16,8 +16,15 @@ async function fixture(withBase=true){
  const root=await mkdtemp(join(tmpdir(),'ework-mac-native-'));roots.push(root);const cache=join(root,'sherlock-updater');await mkdir(cache,{recursive:true})
  const old=Buffer.concat([Buffer.alloc(64*1024,65),Buffer.alloc(64*1024,66)]),target=Buffer.concat([Buffer.alloc(64*1024,65),Buffer.alloc(64*1024,99)])
  const blockmap=(data:Buffer)=>({version:'2',files:[{name:'file',offset:0,sizes:[65536,65536],checksums:[hash(data.subarray(0,65536)),hash(data.subarray(65536))]}]})
- const requests:string[]=[],control={failures:0,ignore:false,mapFailures:0},server=createServer((request,response)=>{
-  const url=new URL(request.url!,'http://fixture');if(url.pathname.endsWith('.blockmap')){const bytes=gzipSync(JSON.stringify(blockmap(url.pathname.includes('1.3.4')?old:target)));if(control.mapFailures>0){control.mapFailures--;response.end(bytes.subarray(0,Math.floor(bytes.length/2)))}else response.end(bytes);return}
+ const requests:string[]=[],control={failures:0,ignore:false,mapFailures:0,oldMapStatus:0},server=createServer((request,response)=>{
+  const url=new URL(request.url!,'http://fixture')
+  if(url.pathname.endsWith('.blockmap')){
+   const isOld=url.pathname.includes('1.3.4')
+   if(isOld&&control.oldMapStatus){response.writeHead(control.oldMapStatus);response.end();return}
+   const bytes=gzipSync(JSON.stringify(blockmap(isOld?old:target)))
+   if(control.mapFailures>0){control.mapFailures--;response.end(bytes.subarray(0,Math.floor(bytes.length/2)))}else response.end(bytes)
+   return
+  }
   requests.push(String(request.headers.range??''));const match=/^bytes=(\d+)-(\d+)$/.exec(String(request.headers.range??'')),start=Number(match?.[1]??0),end=Number(match?.[2]??target.length-1)
   if(!match||control.ignore){response.writeHead(200,{'Content-Length':target.length,ETag:'"fixed"'});response.end(target);return}
   response.writeHead(206,{'Content-Length':end-start+1,'Content-Range':`bytes ${start}-${end}/${target.length}`,ETag:'"fixed"'})
@@ -60,6 +67,24 @@ it('retries a chunked truncated gzip blockmap instead of promoting one network f
 })
 it('stops after bounded incomplete blockmap attempts without downloading the full archive',async()=>{
  const f=await fixture();f.control.mapFailures=10;f.install();await expect(f.updater.downloadUpdate()).rejects.toThrow();expect(f.requests).toEqual([]);expect(f.native.setFeedURL).not.toHaveBeenCalled()
+})
+it.each([404,410])('uses the verified archive fallback when the SDK reports old blockmap HTTP %i',async(status)=>{
+ const f=await fixture()
+ await rm(join(f.cache,'current.blockmap'))
+ f.control.oldMapStatus=status
+ f.install()
+ const paths=await f.updater.downloadUpdate()
+ expect(await readFile(paths[0])).toEqual(f.target)
+ expect(f.progress.at(-1)).toMatchObject({downloadKind:'full',fallbackReason:'no-blockmap'})
+ expect(f.downloaded).toHaveLength(1)
+})
+it('surfaces old blockmap permission errors without requesting any archive bytes',async()=>{
+ const f=await fixture()
+ await rm(join(f.cache,'current.blockmap'))
+ f.control.oldMapStatus=403
+ f.install()
+ await expect(f.updater.downloadUpdate()).rejects.toThrow(/status 403/)
+ expect(f.requests).toEqual([])
 })
 it('never installs this transport on a check/download-only adapter without the actual native identity',()=>{
  const executeDownload=vi.fn();expect(installMacUpdateTransfer({executeDownload},{nativeUpdater:new EventEmitter()})).toBe(false);expect(executeDownload).not.toHaveBeenCalled()

@@ -51,9 +51,12 @@ async function plan(owner:MacBoundary,task:DownloadExecutorTask,token:Cancellati
   newMap=await blockmap(owner,urls[1]!,options)
   try{const path=join(cache,'current.blockmap'),stat=await lstat(path);if(!stat.isFile()||stat.isSymbolicLink()||stat.size>4*1024*1024)throw Error('Unsafe cached blockmap.');oldMap=unpack(await readFile(path))}catch{oldMap=await blockmap(owner,urls[0]!,options)}
  }catch(error){
-  cancelled(token);const code=(error as {statusCode?:number}).statusCode
-  // Only a missing/unsupported map warrants full download, never a socket error.
-  if(code===404||code===410||error instanceof UnsupportedBlockmap)return{reason:'no-blockmap'}
+  cancelled(token)
+  const status=(error as {statusCode?:number}|null)?.statusCode
+  // The SDK's downloadToBuffer reports HTTP failures as plain Error messages.
+  const sdkMissing=status===undefined&&error instanceof Error&&
+   /^Cannot download "[^"\r\n]+", status (?:404|410):/.test(error.message)
+  if(status===404||status===410||sdkMissing||error instanceof UnsupportedBlockmap)return{reason:'no-blockmap'}
   throw error
  }
  const sum=(map:BlockMap)=>map.files[0]!.sizes.reduce((a,b)=>a+b,0)
