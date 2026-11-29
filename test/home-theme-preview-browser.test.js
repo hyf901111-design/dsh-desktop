@@ -22,11 +22,11 @@ async function fixture(dark){
  await page.setContent('<body'+(dark?' data-ds-dark-theme':'')+'></body>');await page.addScriptTag({content:script})
  return{page,errors}
 }
-for(const dark of [false,true])it(`matches the last two static cards to their actual initial live scene in ${dark?'dark':'light'}`,async()=>{
+for(const dark of [false,true])it(`matches the bundled static cards to their actual initial live scene in ${dark?'dark':'light'}`,async()=>{
  const{page,errors}=await fixture(dark)
  try{
   const results=[]
-  for(const id of ['dither','koi-pond']){
+  for(const id of ['dither','koi-pond','contour-tide']){
    await page.evaluate(({id,dark})=>{const view=window.themes.createPreview(id);if(!view)throw Error('Preview unavailable');window.preview=view;document.body.append(view.canvas);view.resize(163.2,163.2*78/146.4);view.render(0,dark)},{id,dark})
    if(id==='koi-pond')await page.waitForFunction(()=>window.preview.canvas.dataset.homeKoiState==='ready')
    const result=await page.evaluate(async({id,dark})=>{

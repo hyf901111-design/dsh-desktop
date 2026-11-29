@@ -99,7 +99,7 @@ describe('real homepage theme motion and interaction', () => {
       await expect.poll(() => page.locator('[data-odyssey-home-theme-background]').getAttribute('data-render-state')).toBe('paused')
       await page.evaluate(() => window.themeMotion.surface())
       await expect.poll(() => page.locator('[data-odyssey-home-theme-background]').getAttribute('data-render-state')).toBe(reduced ? 'paused' : 'running')
-      await page.evaluate(() => window.themeMotion.next())
+      await page.evaluate(() => window.themeMotion.select('default'))
       expect(await current(page)).toBe('default')
       expect(await page.evaluate(() => window.koiSurface.dataset.homeKoiState)).toBe('disposed')
       await page.evaluate(() => window.themeMotion.select('koi-pond'))
@@ -165,6 +165,28 @@ describe('real homepage theme motion and interaction', () => {
     } finally { await page.close() }
   })
 
+  it('renders Contour Tide behind the composer and keeps its own still frame when WebGL is lost', async () => {
+    const page = await fixture({ theme: 'contour-tide', dark: true, reduced: true })
+    try {
+      const canvas = page.locator('canvas[data-home-theme-canvas="contour-tide"]')
+      const fallback = page.locator('img[data-home-theme-fallback]')
+      expect(await canvas.count()).toBe(1)
+      expect(await background(page).getAttribute('data-render-state')).toBe('paused')
+      await page.locator('textarea').fill('粒子潮汐')
+      await page.locator('textarea').clear()
+      const dark = summary(await page.locator('.pI_x6G_centerCol').screenshot({ path: `${evidence}/contour-tide-home-dark.png` }))
+      await page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'))
+      const light = summary(await page.locator('.pI_x6G_centerCol').screenshot({ path: `${evidence}/contour-tide-home-light.png` }))
+      expect(light.mean - dark.mean).toBeGreaterThan(150)
+      await canvas.evaluate(element => element.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext())
+      await expect.poll(() => fallback.evaluateAll(images => images.filter(image => image.naturalWidth > 0).length)).toBe(1)
+      expect(await fallback.getAttribute('src')).toBe(await page.evaluate(() => window.themeMotion.thumbnail()))
+      expect(await current(page)).toBe('contour-tide')
+      await page.locator('textarea').fill('draft')
+      expect(await page.locator('textarea').inputValue()).toBe('draft')
+    } finally { await page.close() }
+  })
+
   it('releases the wallpaper GPU context when the main home leaves the document', async () => {
     const page = await fixture({ theme: 'shashidhar', dark: true })
     try {
@@ -184,16 +206,16 @@ describe('real homepage theme motion and interaction', () => {
     page.on('pageerror', error => errors.push(error.message))
     try {
             const ids = []
-      for (let i = 0; i < 15; i++) {
+      for (let i = 0; i < 16; i++) {
         await page.evaluate(() => window.themeMotion.next())
         await expect.poll(() => page.locator('[data-theme-freeze]').count()).toBe(0)
         const id = await current(page); ids.push(id)
         expect(await page.locator('[data-home-theme-canvas]').getAttribute('data-home-theme-canvas')).toBe(id)
         expect(await page.locator('[data-odyssey-home-theme-background]').getAttribute('data-home-theme-id')).toBe(id)
       }
-      expect(ids).toEqual(['berber', 'vghodki', 'jarrick', 'lowfreez', 'accelbia', 'boz', 'shashidhar', 'haseeb', 'kirian', 'splines', 'antiquue', 'crt-warp', 'dither', 'koi-pond', 'default'])
+      expect(ids).toEqual(['berber', 'vghodki', 'jarrick', 'lowfreez', 'accelbia', 'boz', 'shashidhar', 'haseeb', 'kirian', 'splines', 'antiquue', 'crt-warp', 'dither', 'koi-pond', 'contour-tide', 'default'])
       const rapid = await page.evaluate(() => {
-        for (let i = 0; i < 16; i++) window.themeMotion.next()
+        for (let i = 0; i < 17; i++) window.themeMotion.next()
         const freeze = document.querySelector('[data-theme-freeze]'), bytes = freeze.getContext('2d').getImageData(0, 0, freeze.width, freeze.height).data
         let transparent = 0, chroma = 0
         for (let i = 0; i < bytes.length; i += 4) { if (bytes[i + 3] < 255) transparent++; chroma += Math.max(bytes[i], bytes[i + 1], bytes[i + 2]) - Math.min(bytes[i], bytes[i + 1], bytes[i + 2]) }
@@ -201,7 +223,7 @@ describe('real homepage theme motion and interaction', () => {
       })
       expect(rapid.current).toBe('berber'); expect(rapid.canvases).toBe(1)
       expect(rapid.transparent).toBe(0)
-      // All sixteen clicks happen before any new GL frame gains opacity. The
+      // All rapid clicks happen before any new GL frame gains opacity. The
       // frozen composite must therefore still show the original grayscale.
       expect(rapid.chroma).toBeLessThan(.1)
       await page.evaluate(() => {

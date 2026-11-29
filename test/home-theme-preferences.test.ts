@@ -54,10 +54,10 @@ it('rejects invalid choices without changing the existing valid record', () => {
   }
 })
 
-it('persists Koi Pond as a native theme across application restarts', () => {
+it.each(['koi-pond', 'contour-tide'] as const)('persists %s as a native theme across application restarts', theme => {
   const userData = directory(), store = new HomeThemePreferenceStore(userData)
-  expect(store.set('koi-pond')).toBe(true)
-  expect(new HomeThemePreferenceStore(userData).get()).toBe('koi-pond')
+  expect(store.set(theme)).toBe(true)
+  expect(new HomeThemePreferenceStore(userData).get()).toBe(theme)
 })
 
 it.each(['{broken', 'null', '[]', '{"version":2,"theme":"jarrick"}', '{"version":1,"theme":"unknown"}', 'x'.repeat(513)])('ignores malformed preference data without rewriting the file (%#)', value => {

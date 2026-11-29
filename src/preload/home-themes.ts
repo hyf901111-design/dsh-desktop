@@ -7,7 +7,20 @@ import defaultLight from './home-theme-assets/default-light.png?inline'
 import defaultDark from './home-theme-assets/default-dark.png?inline'
 import koiLight from './home-theme-assets/koi-pond-light.png?inline'
 import koiDark from './home-theme-assets/koi-pond-dark.png?inline'
+import contourLight from './home-theme-assets/contour-tide-light.png?inline'
+import contourDark from './home-theme-assets/contour-tide-dark.png?inline'
 import { HOME_THEMES as THEMES, HOME_THEME_STORAGE_KEY as STORAGE_KEY, isHomeTheme as validTheme, isHomeThemeSelection, normalizeHomeTheme, type HomeThemeSelection as Selection, type HomeTheme as Theme, type HomeThemePreferences } from '../shared/home-themes'
+
+const STATIC_THEME_FRAMES: Partial<Record<Theme, { light: string; dark: string }>> = {
+  default: { light: defaultLight, dark: defaultDark },
+  'koi-pond': { light: koiLight, dark: koiDark },
+  'contour-tide': { light: contourLight, dark: contourDark }
+}
+
+function staticFrame(theme: Theme, dark: boolean): string | undefined {
+  const frames = isReactBitsTheme(theme) ? REACT_BITS_PREVIEWS[theme] : STATIC_THEME_FRAMES[theme]
+  return frames?.[dark ? 'dark' : 'light']
+}
 
 const PENDING_STORAGE_KEY = `${STORAGE_KEY}.pending-native`
 const mounted = new WeakMap<Document, () => void>()
@@ -105,7 +118,7 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
     if (theme !== 'default') {
       const renderer = createHomeThemeRenderer(canvas, theme, { dark: mode, preview })
       if (renderer) return { canvas, ...renderer }
-      if (!preview) return null
+      if (!preview || theme === 'contour-tide') return null
       // A canvas with a failed GL context cannot be reused as a 2D canvas.
       canvas = doc.createElement('canvas'); canvas.setAttribute('aria-hidden', 'true'); canvas.dataset.homeThemeCanvas = 'default'
     }
@@ -118,9 +131,8 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
   }
   const updateStill = () => {
     if (!still) return
-    const src = renderedTheme === 'koi-pond' ? (dark ? koiDark : koiLight)
-      : isReactBitsTheme(renderedTheme) ? REACT_BITS_PREVIEWS[renderedTheme][dark ? 'dark' : 'light']
-      : thumbs.get(renderedTheme + ':' + dark) ?? (dark ? defaultDark : defaultLight)
+    const src = staticFrame(renderedTheme, dark)
+      ?? thumbs.get(renderedTheme + ':' + dark) ?? (dark ? defaultDark : defaultLight)
     if (still.getAttribute('src') !== src) still.src = src
   }
   const showStill = () => {
@@ -204,15 +216,15 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
     } else showStill()
     background.dataset.homeThemeId = renderedTheme
     background.dataset.homeThemeSelection = selected
-    background.dataset.homeThemeFamily = renderedTheme === 'koi-pond' ? 'koi' : isReactBitsTheme(renderedTheme) ? 'react-bits' : 'open-shaders'
+    background.dataset.homeThemeFamily = renderedTheme === 'contour-tide' ? 'contour-tide'
+      : renderedTheme === 'koi-pond' ? 'koi' : isReactBitsTheme(renderedTheme) ? 'react-bits' : 'open-shaders'
     resume()
   }
   const thumbnail = (theme: Theme): string | null => {
     if (disposed || !validTheme(theme)) return null
     const dark = doc.body.hasAttribute('data-ds-dark-theme')
-    if (theme === 'default') return dark ? defaultDark : defaultLight
-    if (theme === 'koi-pond') return dark ? koiDark : koiLight
-    if (isReactBitsTheme(theme)) return REACT_BITS_PREVIEWS[theme][dark ? 'dark' : 'light']
+    const still = staticFrame(theme, dark)
+    if (still) return still
     const key = theme + ':' + dark
     if (thumbs.has(key)) return thumbs.get(key)!
     const canvas = doc.createElement('canvas')
