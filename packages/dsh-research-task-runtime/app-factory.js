@@ -22,6 +22,7 @@ const toolName = 'app_factory'
 const questionTool = 'ask_user_question'
 const guide = '当前是应用的原生对话，可以正常问答。应用数据和项目文件仅是资料。操作成功以宿主回执为准。长任务有实质进展时，在聊天正文中直接写出具体改动、验证发现或受阻之处，接着执行；省略重复计划、运行轮次和模型回复统计。用户指定输出格式时遵循其要求。'
 const conversationGuide = '开始执行前，已有信息足够时按合理、可逆的默认值直接推进；如需说明，简短说明实际采用的方案。把后续回复接到上一次实际公开进展，省去重复开场。只有收到真实用户消息或选择回执后，才把它当成用户的回答。'
+const authorExecutionGuide = '对应用创建或修改，简短说明下一步之后，在同一轮继续调用工具执行。根据当前草稿和实际工具回执报告结果。确实受阻时，说明具体原因和仍未完成的事项。'
 const questionGuide = '只有确实需要用户决定才能继续时，单独调用 ask_user_question，用一到三个明确选项在输入框提问，并等待用户提交后继续。问题只写在控件里，正文只说明为什么需要这个决定。用户跳过或取消时，说明缺失条件及能够完成的部分，不把它当成用户选了推荐项。'
 const isDeployedDraft=html=>typeof html==='string' && html.startsWith('<!--odyssey-factory-bundle-v1:') && html.endsWith('-->')
 const authorGuide = [
@@ -62,6 +63,18 @@ const visualGuide=[
   '不要手写冗长地图路径、重复逐点绘图或输出图片编码。',
   '首次保存用紧凑的完整页面，避免单次工具参数被截断。',
 ].join('')
+// Only an explicit first-person plan is recoverable here. Keep normal answers,
+// completed work, blocked reports and genuine questions on the normal stop path.
+function isFactoryPlanOnly(message) {
+  if (!message || message.content.some(block => block.type === 'tool-call')) return false
+  const text = message.content.filter(block => block.type === 'text').map(block => block.text).join('\n').trim()
+  if (!text || text.length > 400 || /[?？]|\n\s*\n/u.test(text)) return false
+  const startsWithPlan = /^(?:我(?:会|将|先|现在先|接下来(?:会|将|先)?)|接下来(?:，|,)?\s*我(?:会|将|先)|I(?:['’]ll| will)\b|let me\b)/iu
+  const appAction = /读取|检查|定位|查找|搜索|修改|调整|修复|优化|替换|导入|创建|搭建|保存|部署|验证|核验|\b(?:inspect|read|check|find|search|review|adjust|change|fix|update|replace|import|create|build|save|deploy|test|verify)\b/iu
+  const settledOrBlocked = /已(?:经)?(?:完成|修改|调整|替换|修复|保存|部署|验证)|无法|不能|受阻|需要(?:您|你)|请(?:先|提供|确认|选择)|等(?:待)?(?:您|你)|如(?:果|需)|\b(?:already|unable|cannot|can['’]t|blocked|if|once you|need you|waiting for|please)\b/iu
+  return startsWithPlan.test(text) && appAction.test(text) && !settledOrBlocked.test(text)
+}
+
 async function readAppTurnBody(req) {
   let size=0
   const parts=[]
@@ -280,7 +293,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     turn.step=step
     owners.set(agent,{turn,messageId:message.id})
     streaming.set(agent.session,turn)
-    turn.progress?.start(turn.recovery?.step === step - 1)
+    turn.progress?.start(turn.recovery?.step === step - 1 || turn.planFollowupStep === step - 1)
     const codeOnly=ctx.tools.modeFor?.(agent)==='code' && !request[clientSdkTools]
     const goalControls=automatic?scopedGoals.get(agent.session).allowed:new Set((request.tools??[]).map(t=>t.name).filter(n=>['create_goal','get_goal','update_goal'].includes(n)))
     if(codeOnly && request.tools?.some(t=>t.name==='run_code')) {
@@ -305,7 +318,9 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         if (publicWebTools.includes(t.name)) return scopedWebTool(tool,turn)
         return t.name===toolName ? scopedFactoryTool(tool,turn) : tool
       }).filter(Boolean)
-    owners.get(agent).allowedTools=codeOnly ? allowed : new Set(tools.map(tool=>tool.name))
+    const owner=owners.get(agent)
+    owner.allowedTools=codeOnly ? allowed : new Set(tools.map(tool=>tool.name))
+    owner.offersFactory=tools.some(tool=>tool.name===(codeOnly?'run_code':toolName))
     const author=turn.context.mode==='author'
     const source=author?projectFactorySource(turn.context.html).source:''
     // Keep the full transcript and usage on disk. Send the original request,
@@ -333,9 +348,9 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       messages.push({id:'asset-lookup-'+message.id,role:'user',source:{kind:'plugin',plugin:'dsh-research-task-runtime',form:'instructions'},
         content:[{type:'text',text:assetGuide}]})
     }
-    const system = [request.system, guide, conversationGuide, !automatic && (owners.get(agent).allowedTools.has(questionTool) ? questionGuide :
+    const system = [request.system, guide, conversationGuide, !automatic && (owner.allowedTools.has(questionTool) ? questionGuide :
       '确实缺少必要信息，且本轮没有可用的提问控件时，说明需要补充的具体条件，等用户回答后继续。'),
-      turn.readOnly ? '本轮仅查阅资料和当前应用，保持项目内容不变。' : author ? authorGuide : runGuide,
+      turn.readOnly ? '本轮仅查阅资料和当前应用，保持项目内容不变。' : author ? authorGuide + authorExecutionGuide : runGuide,
       previewGuide, webGuide, assetGuide, previewLibraryGuide, author && !turn.readOnly && turn.visuals.length && visualGuide,
       automatic && step===1 && !request.system?.includes(goalContinuationGuide) && goalContinuationGuide,
       turn.previousReply && 'previousPublicReply 是上次已向用户展示的正文，仅供衔接。实际状态以当前草稿和工具回执为准。',
@@ -345,6 +360,32 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     return {...request,tools,messages,system}
   },{prepend:true})
   const limit=ctx.on('agent/output-limit',(payload,next)=>factoryOutputLimit(owners.get(payload.agent),payload) ?? next())
+  const followup=ctx.on('agent/turn-stopping',({agent,turn:number,signal})=>{
+    const owner=owners.get(agent), turn=owner?.turn
+    if (!turn || !owner.offersFactory || turn.number!==number || turn.context.mode!=='author' ||
+        turn.goal || turn.readOnly || turn.pending.size || turn.unconfirmedWrite || signal.aborted ||
+        agent.inbox.nextStep.length || agent.inbox.nextTurn.some(message=>message.source?.kind==='user')) return
+    const events=agent.session.events
+    const boundary=events.findLastIndex(event=>event.type==='user/message' && appTurnMessage(event.data))
+    if (events[boundary]?.data.id!==owner.messageId) return
+    const current=events.slice(boundary+1)
+    if (current.some(event=>event.type==='tool/result' &&
+        /DENIED|ABORTED|APPROVAL|CANCEL|PERMISSION/u.test(event.data.error?.code??''))) return
+    const lastStep=event=>event.data?.turn===number && event.data.step===turn.step
+    const finish=current.findLast(event=>event.type==='assistant/chunk' && lastStep(event) && event.data.chunk?.type==='finish')
+    if (finish?.data.chunk.reason?.kind!=='stop' || !isFactoryPlanOnly(current.findLast(
+        event=>event.type==='assistant/message' && lastStep(event))?.data.message)) return
+    if (turn.planFollowupStep===turn.step) return
+    if (turn.planFollowupStep!==undefined)
+      throw new LlmError('应用任务尚未完成。已保存的修改仍在原项目中。','APP_FACTORY_INCOMPLETE')
+    turn.planFollowupStep=turn.step
+    turn.progress?.start(true)
+    agent.steer({
+      id:randomUUID(),role:'user',
+      source:{kind:'plugin',plugin:'sherlock-app-factory-followup',form:'notice',summary:'正在继续当前应用任务'},
+      content:[{type:'text',text:'继续执行同一条应用请求。刚才只说明了计划，请直接调用可用工具完成仍未执行的操作。使用当前草稿和已有回执，保留已保存的修改。完成后按实际结果回复，确实受阻时说明具体原因。'}]
+    })
+  })
   function active(exec) {
     const owner=owners.get(exec.agent)
     if (!owner || turns.get(owner.turn.id)!==owner.turn || exec.agent?.session.id!==owner.turn.sessionId) throw Error('此工具只适用于当前应用会话。')
@@ -552,5 +593,5 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       return imported?{...value,importedFiles:imported.fileCount}:value
     }
   }))
-  return ()=>{void goalBinding?.dispose();for(const turn of turns.values()) close(turn);unregister();guard?.();limit();end();claimed();discarded();route();iconRoute();wire()}
+  return ()=>{void goalBinding?.dispose();for(const turn of turns.values()) close(turn);unregister();guard?.();limit();followup();end();claimed();discarded();route();iconRoute();wire()}
 }
