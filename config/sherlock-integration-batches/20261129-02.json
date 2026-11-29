@@ -157,6 +157,45 @@
           "旧单独压缩投影测试夹具缺少 setInterval，未作为本次交接的通过证据。"
         ],
         "generatedAt": "2026-11-29T10:13:26.046Z"
+      },
+      "merged": {
+        "mergeCommit": "bf4d9a3d8d4fe112365eb2f6c0a43a1fc5169a53",
+        "verificationCommit": "bf4d9a3d8d4fe112365eb2f6c0a43a1fc5169a53",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "bf4d9a3d8d4fe112365eb2f6c0a43a1fc5169a53",
+            "completedAt": "2026-11-29T10:13:29.608Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/app-factory-agent.test.js",
+              "test/app-factory-generation-stream.test.js",
+              "test/app-factory-goal-scope.test.js",
+              "test/app-factory-goal-loop.test.js",
+              "test/workspace-agent-activity.test.js",
+              "test/app-factory-generation-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell ./node_modules/.bin/vitest run test/app-factory-agent.test.js test/app-factory-generation-stream.test.js test/app-factory-goal-scope.test.js test/app-factory-goal-loop.test.js test/workspace-agent-activity.test.js test/app-factory-generation-browser.test.ts",
+            "verifiedCommit": "bf4d9a3d8d4fe112365eb2f6c0a43a1fc5169a53",
+            "completedAt": "2026-11-29T10:13:29.608Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-29T10:13:29.608Z"
       }
     }
   ],
