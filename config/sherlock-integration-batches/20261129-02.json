@@ -9,84 +9,49 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "应用项目源码流式呼吸光与修改任务接续",
+        "featureName": "侧栏应用欢迎页隐藏未绑定会话的页签",
         "branch": "codex/feat/app-factory-stream-continuity-20261129",
-        "baseCommit": "233fa39129efbe3bd03f9ecef61c8f84ee00f040",
-        "tipCommit": "6b089bcb026db0f64dbe811d56364a2b7c891e72",
+        "baseCommit": "6b089bcb026db0f64dbe811d56364a2b7c891e72",
+        "tipCommit": "ae11fcb9078484a6e56d837d8e009fb638b07fe3",
         "commits": [
           {
-            "commit": "a8f4144fcd9344d4f9be765b3768ede3634caae8",
+            "commit": "ae11fcb9078484a6e56d837d8e009fb638b07fe3",
             "parents": [
-              "233fa39129efbe3bd03f9ecef61c8f84ee00f040"
+              "6b089bcb026db0f64dbe811d56364a2b7c891e72"
             ],
-            "subject": "修复：应用修改只回复计划时自动接续原任务"
-          },
-          {
-            "commit": "6b089bcb026db0f64dbe811d56364a2b7c891e72",
-            "parents": [
-              "a8f4144fcd9344d4f9be765b3768ede3634caae8"
-            ],
-            "subject": "修复：应用源码流式输出时显示工作区蓝色呼吸光"
+            "subject": "修复：侧栏应用欢迎页隐藏未绑定会话的页签切换"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/app-factory.js"
+            "path": "scripts/lib/browser-app-native.mjs"
           },
           {
             "status": "M",
-            "path": "src/preload/workspace-agent-activity.css"
+            "path": "src/preload/browser/view.ts"
           },
           {
             "status": "M",
-            "path": "test/app-factory-agent.test.js"
+            "path": "src/preload/index.ts"
           },
           {
             "status": "M",
-            "path": "test/app-factory-generation-browser.test.ts"
+            "path": "src/preload/workspace-topbar.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/workspace-view-shortcuts.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/browser-app-native.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/browser-app-rendered.test.js"
           }
         ],
-        "checks": [
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-generation-stream.test.js",
-              "test/app-factory-goal-scope.test.js",
-              "test/app-factory-goal-loop.test.js",
-              "test/workspace-agent-activity.test.js",
-              "test/app-factory-generation-browser.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "6 组聚焦测试，75 项通过。",
-            "verifiedCommit": "6b089bcb026db0f64dbe811d56364a2b7c891e72",
-            "completedAt": "2026-11-29T08:22:11.187Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "uiVerification": {
-          "outcome": "passed",
-          "summary": "Chromium 运行实际工作区界面，检查创建和修改时的四周蓝光、减少动态效果与操作完成后的退场。"
-        },
-        "acceptanceCriteria": [
-          "创建和修改应用流式输出源码时，中央工作区周围显示原有蓝色呼吸光。",
-          "模型只发送执行计划时，在同一轮自动接续一次，并保留真实保存回执。",
-          "主动停止、排队的新消息和等待用户决策继续沿用原生处理。"
-        ],
-        "risks": [
-          "回放采用可控模型输出，未进行在线 Kimi 复测。当前运行的桌面客户端待集成验收。",
-          "重复只回复计划时报告未完成，避免无限续作。"
-        ],
-        "generatedAt": "2026-11-29T08:22:11.187Z"
-      },
-      "merged": {
-        "mergeCommit": "e8e4358c81bbe10ad64dd4e39887050703333d41",
-        "verificationCommit": "e8e4358c81bbe10ad64dd4e39887050703333d41",
         "checks": [
           {
             "argv": [
@@ -95,9 +60,9 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "e8e4358c81bbe10ad64dd4e39887050703333d41",
-            "completedAt": "2026-11-29T08:27:08.899Z",
+            "summary": "类型检查通过",
+            "verifiedCommit": "ae11fcb9078484a6e56d837d8e009fb638b07fe3",
+            "completedAt": "2026-11-29T09:03:06.622Z",
             "timeoutMs": 120000
           },
           {
@@ -107,21 +72,44 @@
               "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
               "./node_modules/.bin/vitest",
               "run",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-generation-stream.test.js",
-              "test/app-factory-goal-scope.test.js",
-              "test/app-factory-goal-loop.test.js",
-              "test/workspace-agent-activity.test.js",
-              "test/app-factory-generation-browser.test.ts"
+              "test/browser-app-rendered.test.js",
+              "-t",
+              "keeps session tabs off each sidebar welcome|hides only the session switcher|keeps More and customization reachable|uses the owner-matched native workspace tabs|hides the session switcher for board-only|keeps the shared switcher expanded|opens workspace tabs on click|shares editable shortcuts"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell ./node_modules/.bin/vitest run test/app-factory-agent.test.js test/app-factory-generation-stream.test.js test/app-factory-goal-scope.test.js test/app-factory-goal-loop.test.js test/workspace-agent-activity.test.js test/app-factory-generation-browser.test.ts",
-            "verifiedCommit": "e8e4358c81bbe10ad64dd4e39887050703333d41",
-            "completedAt": "2026-11-29T08:27:08.899Z",
+            "summary": "8 项浏览器界面测试通过",
+            "verifiedCommit": "ae11fcb9078484a6e56d837d8e009fb638b07fe3",
+            "completedAt": "2026-11-29T09:03:06.622Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/browser-app-native.test.js",
+              "test/navigation-shortcuts.test.ts",
+              "-t",
+              "without creating|navigation|sidebar shortcuts"
+            ],
+            "outcome": "passed",
+            "summary": "4 项原生入口和导航测试通过",
+            "verifiedCommit": "ae11fcb9078484a6e56d837d8e009fb638b07fe3",
+            "completedAt": "2026-11-29T09:03:06.622Z",
             "timeoutMs": 120000
           }
         ],
-        "recordedAt": "2026-11-29T08:27:08.899Z"
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 验证四个应用欢迎页、浏览器起始页及绑定会话后的切换控件。"
+        },
+        "acceptanceCriteria": [
+          "未绑定的侧栏应用欢迎页隐藏工作区页签和展开按钮。",
+          "进入有对应会话的工作区时显示页签切换。"
+        ],
+        "risks": [
+          "额外运行的两份旧浏览器测试存在 10 项基线同样可复现的失败，涉及对话补丁夹具和 Happy DOM 事件。"
+        ],
+        "generatedAt": "2026-11-29T09:03:06.622Z"
       }
     }
   ],
