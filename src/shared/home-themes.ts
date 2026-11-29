@@ -1,4 +1,4 @@
-export const HOME_THEMES = ['default', 'berber', 'vghodki', 'jarrick', 'lowfreez', 'accelbia', 'boz', 'shashidhar', 'haseeb', 'kirian', 'splines', 'antiquue', 'crt-warp', 'dither', 'koi-pond', 'contour-tide'] as const
+export const HOME_THEMES = ['default', 'berber', 'vghodki', 'jarrick', 'lowfreez', 'accelbia', 'boz', 'shashidhar', 'haseeb', 'kirian', 'splines', 'antiquue', 'crt-warp', 'dither', 'koi-pond', 'contour-tide', 'galaxy', 'letter-glitch'] as const
 export type HomeTheme = typeof HOME_THEMES[number]
 export type HomeThemeSelection = HomeTheme | 'random'
 export function isHomeThemeSelection(value: unknown): value is HomeThemeSelection { return value === 'random' || isHomeTheme(value) }

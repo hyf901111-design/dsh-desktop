@@ -10,7 +10,7 @@ import koiLight from '../src/preload/home-theme-assets/koi-pond-light.png?inline
 import koiDark from '../src/preload/home-theme-assets/koi-pond-dark.png?inline'
 
 const STORAGE_KEY = 'ework.home-background.v1'
-const THEME_IDS = ['default', 'berber', 'vghodki', 'jarrick', 'lowfreez', 'accelbia', 'boz', 'shashidhar', 'haseeb', 'kirian', 'splines', 'antiquue', 'crt-warp', 'dither', 'koi-pond', 'contour-tide']
+const THEME_IDS = ['default', 'berber', 'vghodki', 'jarrick', 'lowfreez', 'accelbia', 'boz', 'shashidhar', 'haseeb', 'kirian', 'splines', 'antiquue', 'crt-warp', 'dither', 'koi-pond', 'contour-tide', 'galaxy', 'letter-glitch']
 const fixtures: Array<{ dispose(): void; win: Window }> = []
 const userDataDirectories: string[] = []
 
@@ -33,6 +33,7 @@ function fixture({ reducedMotion = false, initial = undefined as string | undefi
   win.HTMLCanvasElement.prototype.getContext = ((kind: string) => kind === '2d' ? {
     createImageData: (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }),
     putImageData() { drawCount++ }, clearRect() {}, fillRect() {}, drawImage() {},
+    setTransform() {}, translate() {}, rotate() {}, fillText() {},
     createLinearGradient: () => ({ addColorStop() {} }),
     createRadialGradient: () => ({ addColorStop() {} })
   } : null) as unknown as typeof win.HTMLCanvasElement.prototype.getContext

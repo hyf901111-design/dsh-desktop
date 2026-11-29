@@ -32,22 +32,26 @@ it.each([[1600,1000],[850,700]])('keeps the random card first and changes entire
 },30000)
 
 
-it('previews and persists Contour Tide through the Explore wallpaper picker', async () => {
+it.each([
+  ['Contour Tide', 'contour-tide', '粒子潮汐'],
+  ['Galaxy', 'galaxy', '星河漫游'],
+  ['Letter Glitch', 'letter-glitch', '字符扰动']
+])('previews and persists %s through the Explore wallpaper picker', async (_name, id, label) => {
   const f = await fixture({ width: 850, height: 700, dark: true, reduced: false })
   try {
     await open(f.page)
     await f.page.getByRole('tab', { name: '主题壁纸', exact: true }).click()
     await f.page.getByRole('button', { name: '主题第 2 页', exact: true }).click()
-    const card = f.page.getByRole('button', { name: '粒子潮汐', exact: true })
-    const preview = card.locator('canvas[data-home-theme-preview="contour-tide"]')
+    const card = f.page.getByRole('button', { name: label, exact: true })
+    const preview = card.locator(`canvas[data-home-theme-preview="${id}"]`)
     await card.hover()
     await uiExpect(preview).toHaveCount(1)
     expect(await f.page.evaluate(() => (window as any).fixture.selected())).toBe('default')
     await card.click()
     await uiExpect(card).toHaveAttribute('aria-pressed', 'true')
     await f.page.evaluate(() => (window as any).fixture.restart())
-    expect(await f.page.evaluate(() => (window as any).fixture.selected())).toBe('contour-tide')
-    await uiExpect(f.page.locator('canvas[data-home-theme-canvas="contour-tide"]')).toHaveCount(1)
+    expect(await f.page.evaluate(() => (window as any).fixture.selected())).toBe(id)
+    await uiExpect(f.page.locator(`canvas[data-home-theme-canvas="${id}"]`)).toHaveCount(1)
     expect(f.errors).toEqual([])
   } finally { await f.close() }
 }, 20000)
