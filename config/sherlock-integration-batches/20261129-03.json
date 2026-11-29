@@ -331,6 +331,65 @@
         ],
         "risks": [],
         "generatedAt": "2026-11-29T13:49:34.750Z"
+      },
+      "merged": {
+        "mergeCommit": "c747acf32c19ad0530abfc174a1caea4a46b577e",
+        "verificationCommit": "c747acf32c19ad0530abfc174a1caea4a46b577e",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-quota-notice.test.js",
+              "test/chat-output-budget.test.js",
+              "test/conversation-compaction-lifecycle.test.js",
+              "test/workbench-resume-request.test.js",
+              "test/task-progress-client.test.js",
+              "test/task-continuation-upgrade.test.js",
+              "test/workbench-execution-policy.test.js",
+              "test/mac-update-download.test.ts",
+              "test/mac-update-resume.test.ts",
+              "test/mac-update-recovery.test.ts",
+              "test/cloudflare-release-retention.test.ts",
+              "test/cloudflare-release.test.ts",
+              "test/release-download-range.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/task-opening-sdk-recovery.test.js test/hosted-quota-notice.test.js test/chat-output-budget.test.js test/conversation-compaction-lifecycle.test.js test/workbench-resume-request.test.js test/task-progress-client.test.js test/task-continuation-upgrade.test.js test/workbench-execution-policy.test.js test/mac-update-download.test.ts test/mac-update-resume.test.ts test/mac-update-recovery.test.ts test/cloudflare-release-retention.test.ts test/cloudflare-release.test.ts test/release-download-range.test.js",
+            "verifiedCommit": "c747acf32c19ad0530abfc174a1caea4a46b577e",
+            "completedAt": "2026-11-29T13:50:25.015Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "c747acf32c19ad0530abfc174a1caea4a46b577e",
+            "completedAt": "2026-11-29T13:50:25.015Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/update-release-notes.test.ts",
+              "test/settings-about.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/update-release-notes.test.ts test/settings-about.test.ts",
+            "verifiedCommit": "c747acf32c19ad0530abfc174a1caea4a46b577e",
+            "completedAt": "2026-11-29T13:50:25.015Z",
+            "timeoutMs": 30000
+          }
+        ],
+        "recordedAt": "2026-11-29T13:50:25.015Z"
       }
     }
   ],
