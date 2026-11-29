@@ -83,6 +83,45 @@
           "重复只回复计划时报告未完成，避免无限续作。"
         ],
         "generatedAt": "2026-11-29T08:22:11.187Z"
+      },
+      "merged": {
+        "mergeCommit": "e8e4358c81bbe10ad64dd4e39887050703333d41",
+        "verificationCommit": "e8e4358c81bbe10ad64dd4e39887050703333d41",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "e8e4358c81bbe10ad64dd4e39887050703333d41",
+            "completedAt": "2026-11-29T08:27:08.899Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/app-factory-agent.test.js",
+              "test/app-factory-generation-stream.test.js",
+              "test/app-factory-goal-scope.test.js",
+              "test/app-factory-goal-loop.test.js",
+              "test/workspace-agent-activity.test.js",
+              "test/app-factory-generation-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell ./node_modules/.bin/vitest run test/app-factory-agent.test.js test/app-factory-generation-stream.test.js test/app-factory-goal-scope.test.js test/app-factory-goal-loop.test.js test/workspace-agent-activity.test.js test/app-factory-generation-browser.test.ts",
+            "verifiedCommit": "e8e4358c81bbe10ad64dd4e39887050703333d41",
+            "completedAt": "2026-11-29T08:27:08.899Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-29T08:27:08.899Z"
       }
     }
   ],
