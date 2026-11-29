@@ -142,7 +142,7 @@ export function createHomeGuidePointer(document:Document,options:Options){
    // Coordinate resolvers validate the live control they currently point to.
    const knowledgeDrag=action.action==='drag'&&action.fromTarget?.dataset.homeGuideFileSource===options.runId
    const readTarget=()=>action.targetPoint?viewportPoint(action.targetPoint()):action.canvasPoints?readCanvasPoint(action.canvasPoints.to):homeGuideTargetPoint(document,action.target,knowledgeDrag)
-   let clickPosition:Point|undefined
+   let committedPosition:Point|undefined
    try{
     await gate();const target=await settlePoint(readTarget)
     if(action.action==='drag'){
@@ -158,7 +158,12 @@ export function createHomeGuidePointer(document:Document,options:Options){
       hover.clear()
       validateDrag=()=>{if(!source.isConnected||source.dataset.homeGuideFileSource!==options.runId)throw aborted()}
      }
-     await travel(readTarget,780,'dragging');clearDraggedFile();paint(await settlePoint(readTarget),'released');await wait(reduced()?0:208)
+     await travel(readTarget,780,'dragging');clearDraggedFile()
+     const releasedAt=await settlePoint(readTarget)
+     paint(releasedAt,'released')
+     // The native drop may replace the source and target during the release frame.
+     committedPosition=releasedAt;validateDrag=undefined
+     await wait(reduced()?0:208)
     }else{
      const distance=position?Math.hypot(target.x-position.x,target.y-position.y):120
      await travel(readTarget,Math.max(280,Math.min(620,230+distance*.4)))
@@ -166,11 +171,11 @@ export function createHomeGuidePointer(document:Document,options:Options){
       paint(await settlePoint(readTarget),'pressed');await wait(reduced()?0:104)
       const releasedAt=await settlePoint(readTarget)
       paint(releasedAt,'released')
-      if(action.onClick){ensure();action.onClick();clickPosition=releasedAt}
+      if(action.onClick){ensure();action.onClick();committedPosition=releasedAt}
       await wait(reduced()?0:208)
      }
     }
-    ensure();paint(clickPosition??await settlePoint(readTarget),'idle');completed=true
+    ensure();paint(committedPosition??await settlePoint(readTarget),'idle');completed=true
    }finally{onFrame=undefined;validateDrag=undefined;hoverMode=undefined;if(!completed)hover.clear();clearDraggedFile();busy=false;if(!closed){state='idle';element.dataset.state='idle'}}
   },
   dispose(){stop();options.signal.removeEventListener('abort',stop);element.remove()}

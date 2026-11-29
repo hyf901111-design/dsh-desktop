@@ -51,6 +51,17 @@ test('runs the native click on visible release even when the control disappears'
  await action
  expect(events.slice(-4)).toEqual(['pressed','released','click','idle'])
 })
+test('keeps the release position when native file import replaces the drag surfaces',async()=>{
+ const {pointer,source,target}=fixture()
+ source.dataset.homeGuideFileSource='run'
+ const action=pointer.perform({target,fromTarget:source,action:'drag',onFrame:frame=>{
+  if(frame.phase==='released'){target.remove();source.remove()}
+ }})
+ void action.catch(()=>{})
+ await vi.runAllTimersAsync()
+ await expect(action).resolves.toBeUndefined()
+ expect(pointer.snapshot()).toMatchObject({x:360,y:240,state:'idle'})
+})
 test('waits for a temporarily clipped target without repeating its action',async()=>{
  const f=fixture(),parent=document.createElement('div'),click=vi.fn()
  parent.style.overflow='hidden';document.body.append(parent);parent.append(f.target)
