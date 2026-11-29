@@ -10,7 +10,7 @@ const jsx = require('react/jsx-runtime')
 const reactDOM = require('react-dom')
 const {createRoot} = require('react-dom/client')
 
-it('restores the two-level menu and keeps mouse selection alive across null-focus blur', async () => {
+it('opens the model list directly unless the current model has a choice of reasoning effort', async () => {
   const win = new Window()
   for (const key of ['window','document','Node','HTMLElement','Event','CustomEvent'] as const) vi.stubGlobal(key, key === 'window' ? win : win[key])
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true)
@@ -19,7 +19,7 @@ it('restores the two-level menu and keeps mouse selection alive across null-focu
   const start=source.indexOf('function ModelSelect('), end=source.indexOf('\n\t\t//#endregion',start)
   const ModelSelect=new Function('react','react_jsx_runtime','odysseyReactDOM','ModelSelect_module_css_default','_deepseek_ai_dsh_client_ui_primitives','clsx',source.slice(start,end)+'\nreturn ModelSelect;')(
     react,jsx,reactDOM,new Proxy({}, {get:(_,key)=>'_7KE1Ra_'+String(key)}),new Proxy({}, {get:()=>()=>null}),(...x:unknown[])=>x.filter(Boolean).join(' '))
-  let state={status:'ready',current:{provider:'kimi',model:'k3'},error:null,failures:[],groups:[
+  let state={status:'ready',current:{provider:'kimi',model:'k3'} as {provider:string;model:string}|null,error:null,failures:[],groups:[
     {id:'kimi',name:'Kimi',models:[{id:'k3',name:'Kimi K3',supportsImageInput:true,reasoning:{efforts:[{id:'high',name:'High'}]}}]},
     {id:'other',name:'Other',models:[{id:'k3',name:'Second Model'}]},
     {id:'ework-ark',name:'EWork · 火山方舟',models:[
@@ -32,8 +32,8 @@ it('restores the two-level menu and keeps mouse selection alive across null-focu
   ]}
   const listeners=new Set<()=>void>()
   const select=vi.fn(async()=>true),directory={subscribe:(listener:()=>void)=>{listeners.add(listener);return()=>listeners.delete(listener)},getSnapshot:()=>state}
-  const updateGroups=async(groups:typeof state.groups)=>react.act(async()=>{
-    state={...state,groups}
+  const update=async(change:Partial<typeof state>)=>react.act(async()=>{
+    state={...state,...change}
     for(const listener of listeners)listener()
   })
   const host=win.document.createElement('div');host.className='t8lSSG_panel';host.getBoundingClientRect=()=>new DOMRect(600,0,280,800);win.document.body.append(host);const root=createRoot(host)
@@ -44,7 +44,8 @@ it('restores the two-level menu and keeps mouse selection alive across null-focu
   const modelMenu=()=>win.document.querySelector('[role=menu]')!
   const showModels=async(trigger:Element)=>{
     await click(trigger)
-    await click(modelMenu().querySelector('[role=menuitem]')!)
+    const entry=[...modelMenu().querySelectorAll('[role=menuitem]')].find(row=>row.textContent?.startsWith('menu.model'))
+    if(entry)await click(entry)
   }
   try {
     const props = {locked:false,available:true,directory,sessionId:'example',load:()=>{},select,t:(key:string)=>copy[key]??key}
@@ -67,11 +68,31 @@ it('restores the two-level menu and keeps mouse selection alive across null-focu
       win.dispatchEvent(new win.Event('sherlock:home-guide-model-changed'))
     })
     const trigger=host.querySelector('button')!;trigger.getBoundingClientRect=()=>new DOMRect(700,550,120,28)
+    const escape=async()=>react.act(async()=>trigger.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})))
+    for(const current of [{provider:'other',model:'k3'},null,{provider:'other',model:'removed'}]){
+      await update({current})
+      await click(trigger)
+      expect(modelMenu().querySelectorAll('[role=menuitemradio]')).toHaveLength(2)
+      expect(modelMenu().textContent).not.toContain('menu.model')
+      expect(modelMenu().textContent).not.toContain('menu.effort')
+      await escape()
+      expect(modelMenu()).toBeNull()
+    }
+    const originalGroups=state.groups
+    const fixed={id:'fixed',name:'Fixed effort model',reasoning:{defaultEffort:'high',efforts:[{id:'high',name:'High'}]}}
+    await update({current:{provider:'other',model:'fixed'},groups:originalGroups.map(group=>group.id==='other'?{...group,models:[...group.models,fixed]}:group)})
+    await click(trigger)
+    expect(modelMenu().querySelector('[aria-checked=true]')?.textContent).toContain('Fixed effort model')
+    expect(modelMenu().textContent).not.toContain('menu.effort')
+    await escape()
+    expect(modelMenu()).toBeNull()
+    await update({current:{provider:'kimi',model:'k3'},groups:originalGroups})
     expect(trigger.querySelector('.odyssey-model-vision-tag')?.textContent).toBe('视觉')
     await click(trigger)
     const menu=win.document.querySelector<HappyHTMLElement>('[role=menu]')!;expect(parseFloat(menu.style.left)).toBeGreaterThanOrEqual(612);expect(parseFloat(menu.style.left)+parseFloat(menu.style.width)).toBeLessThanOrEqual(868);expect(parseFloat(menu.style.width)).toBe(256);
     expect(win.document.querySelector('input[type=search]')).toBeNull()
     expect(win.document.querySelector('[role=menu]')?.textContent).toContain('menu.model')
+    expect(modelMenu().textContent).toContain('menu.effort')
     const model=win.document.querySelector('[role=menuitem]')!
     await click(model)
     const rows = win.document.querySelectorAll('[role=menuitemradio]')
@@ -123,7 +144,7 @@ it('restores the two-level menu and keeps mouse selection alive across null-focu
     await toggleLogin(false)
     expect(win.document.querySelector('[role=menu]')?.textContent).not.toContain('Doubao Seed 2.1 Lite')
     // The footer is available without a configured provider or a hosted account.
-    await updateGroups([])
+    await update({groups:[]})
     const openAccount = vi.fn()
     win.addEventListener('sherlock:account-open', openAccount)
     const signIn = () => [...modelMenu().querySelectorAll('[role=menuitem]')].find(row => row.textContent === 'action.signInHosted')
@@ -142,7 +163,7 @@ it('restores the two-level menu and keeps mouse selection alive across null-focu
     expect(openModelSettings).toHaveBeenCalledTimes(1)
     expect(win.document.querySelector('[role=menu]')).toBeNull()
     // A catalog refresh after saving settings populates the same picker.
-    await updateGroups([{id:'new-provider',name:'Example provider',models:[{id:'new-model',name:'新配置的模型'}]}])
+    await update({groups:[{id:'new-provider',name:'Example provider',models:[{id:'new-model',name:'新配置的模型'}]}]})
     await showModels(trigger)
     expect(modelMenu().querySelector('[role=group]')?.textContent).toBe('自定义模型新配置的模型')
     await click(modelMenu().querySelector('[role=menuitemradio]')!)

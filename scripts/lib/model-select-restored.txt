@@ -71,6 +71,8 @@ function ModelSelect({ locked, available, directory, load, select, t }) {
 				label: effort.name,
 				...effort.description === void 0 ? {} : { description: effort.description }
 			}))], [reasoning, t]);
+			const hasEffortChoice = effortChoices.length > 1;
+			const activePane = hasEffortChoice ? pane : "model";
 			const busy = state.status === "selecting";
 			const reload = () => {
 				lastActionRef.current = "load";
@@ -115,7 +117,8 @@ function ModelSelect({ locked, available, directory, load, select, t }) {
 			const onRootKeyDown = (event) => {
 				if (event.key === "Escape" && open) {
 					event.preventDefault();
-					if (pane !== "root") setPane("root");
+					event.stopPropagation();
+					if (hasEffortChoice && pane !== "root") setPane("root");
 					else close(true);
 					return;
 				}
@@ -220,10 +223,10 @@ function ModelSelect({ locked, available, directory, load, select, t }) {
 						id: `${id}-menu`,
 						className: ModelSelect_module_css_default.menu,
 						role: "menu",
-						"aria-label": t("menu.aria"),
+						"aria-label": t(hasEffortChoice ? "menu.aria" : "menu.model"),
 						"aria-busy": state.status === "loading" || busy,
 						children: [
-							pane === "root" && (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [(0, react_jsx_runtime.jsxs)("button", {
+							activePane === "root" && (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [(0, react_jsx_runtime.jsxs)("button", {
 								ref: itemRef(),
 								type: "button",
 								role: "menuitem",
@@ -242,7 +245,7 @@ function ModelSelect({ locked, available, directory, load, select, t }) {
 									}),
 									(0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconChevronRightOutline14, { className: ModelSelect_module_css_default.cellChevron })
 								]
-							}), reasoning !== void 0 && (0, react_jsx_runtime.jsxs)("button", {
+							}), (0, react_jsx_runtime.jsxs)("button", {
 								ref: itemRef(),
 								type: "button",
 								role: "menuitem",
@@ -262,7 +265,7 @@ function ModelSelect({ locked, available, directory, load, select, t }) {
 									(0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconChevronRightOutline14, { className: ModelSelect_module_css_default.cellChevron })
 								]
 							})] }),
-							pane === "model" && (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+							activePane === "model" && (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
 								hostedAccount && (catalogStatus === "stale" || catalogStatus === "unavailable") && (0, react_jsx_runtime.jsxs)("div", {
 									className: ModelSelect_module_css_default.warning,
 									role: "status",
@@ -380,7 +383,7 @@ function ModelSelect({ locked, available, directory, load, select, t }) {
 									})
 								})
 							] }),
-							pane === "effort" && (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [state.error !== null && lastActionRef.current === "load" && (0, react_jsx_runtime.jsxs)("div", {
+							activePane === "effort" && (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [state.error !== null && lastActionRef.current === "load" && (0, react_jsx_runtime.jsxs)("div", {
 								className: ModelSelect_module_css_default.error,
 								children: [(0, react_jsx_runtime.jsx)("span", { children: t("error.action", { message: state.error }) }), (0, react_jsx_runtime.jsx)("button", {
 									type: "button",
@@ -388,10 +391,7 @@ function ModelSelect({ locked, available, directory, load, select, t }) {
 									onClick: reload,
 									children: t("action.reload")
 								})]
-							}), effortChoices.length === 0 ? (0, react_jsx_runtime.jsx)("div", {
-								className: ModelSelect_module_css_default.empty,
-								children: t("empty.efforts")
-							}) : effortChoices.map((level) => (0, react_jsx_runtime.jsxs)("button", {
+								}), effortChoices.map((level) => (0, react_jsx_runtime.jsxs)("button", {
 								ref: itemRef(),
 								type: "button",
 								role: "menuitemradio",

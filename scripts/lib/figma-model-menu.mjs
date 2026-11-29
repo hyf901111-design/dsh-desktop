@@ -66,7 +66,6 @@ export function patchFigmaModelMenu(source) {
       onMouseDown:event=>event.preventDefault(),`)
     .replace('}),\n\t\t\t\t\ttoast !== null', '}), document.body),\n\t\t\t\t\ttoast !== null')
     .replace('items[(Math.max(active, 0) + offset + items.length) % items.length]?.focus();', 'items[(active < 0 ? (offset > 0 ? 0 : items.length-1) : (active+offset+items.length)%items.length)]?.focus({preventScroll:true});')
-    .replace('if (pane !== "root") setPane("root");', 'event.stopPropagation(); if (pane !== "root") setPane("root");')
     .replaceAll('triggerRef.current?.focus();', 'triggerRef.current?.focus({preventScroll:true});')
   if (!source.includes('let odysseyReactDOM = require("react-dom");')) source = source.replace('let react = require("react");', 'let react = require("react");\nlet odysseyReactDOM = require("react-dom");')
   const freshStart = source.indexOf('function ModelSelect('), freshEnd = source.indexOf('\n\t\t//#endregion',freshStart)
