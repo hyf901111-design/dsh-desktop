@@ -78,13 +78,15 @@ Use the image app to turn reviewed material into a poster, event backdrop, or lo
 
 ### Create your own app
 
-Select **Create new app** in the home screen shortcuts. Describe the tool in the chat on the right, or sketch it on the prototype canvas and ask the agent to build from that sketch. You can also deploy a supported Vite project from GitHub through the same entry point.
+Select **Create new app** in the home screen shortcuts. Describe what you need in the chat on the right, or sketch the layout on the prototype canvas and ask the agent to build from it. The same entry point can deploy supported Vite projects from GitHub.
 
-![The App Factory welcome screen with the New Prototype button and chat composer](docs/images/app-factory-start.png)
+**极品卡车** (Truck Demo) shows an existing project running inside Odyssey. Use the arrow keys to drive and press M to open the map. [Bruno Simon's interactive 3D portfolio](https://bruno-simon.com/)
 
-Try the result in **App preview**. The screenshot shows a vote counter built from a single request. The original request stays on the right while you try the controls and check local persistence in the center. To revise a control, select it or mark a region in the preview, then send the annotation to chat. Use app management to find drafts, review versions, or publish the app when it is ready.
+![A red truck in the interactive 3D scene running inside EWork Odyssey](docs/images/app-factory-truck-run.png)
 
-![A working vote counter in the EWork Odyssey desktop preview, with its original request in the side conversation](docs/images/app-factory-preview.png)
+To request a change, select a control or mark a region in the preview and send the annotation to chat. Once ready, publish the app to open it from the home screen. App management shows the version and listing status and lets you update the name, description, and icon.
+
+![Truck Demo app management showing the name, description, truck icon, version, and listing status](docs/images/app-factory-truck-manage.png)
 
 ### Plugins, MCP, and skills
 
