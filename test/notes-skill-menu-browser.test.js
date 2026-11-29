@@ -5,6 +5,7 @@ import {pathToFileURL} from 'node:url'
 import {execFileSync} from 'node:child_process'
 import {createSourceFile,ScriptTarget,ScriptKind,isCallExpression,forEachChild} from 'typescript'
 import {notesComposerSource} from '../scripts/lib/notes-composer.mjs'
+import {esbuildRawSource} from './helpers/esbuild-raw-source.mjs'
 
 const artifacts=process.env.SHERLOCK_TEST_NOTES_SKILL_EVIDENCE||'/tmp/notes-skill-owner-20261026'
 let browser,script,css,sources
@@ -15,23 +16,44 @@ beforeAll(async()=>{
  const native=execFileSync(process.execPath,['--input-type=module','-e',"import{readFileSync}from'node:fs';import{stripConversationGridOverlays}from'./test/fixtures/strip-conversation-transient-ui.mjs';import{stripPlainSlashInput}from'./scripts/lib/plain-slash-input.mjs';import{stripSidebarNewNoteConversation}from'./scripts/lib/sidebar-new-note.mjs';import{stripPptxAnnotationMessages}from'./scripts/lib/pptx-annotation-message.mjs';import{stripPptxAnnotationInput}from'./scripts/lib/pptx-annotation-native.mjs';import{stripHomeGuideNative}from'./scripts/lib/home-guide-native.mjs';import{stripHomeGuidePresentationNative}from'./scripts/lib/home-guide-presentation-native.mjs';import{patchNotesComposer}from'./scripts/lib/notes-composer.mjs';import{patchIntegrationSkillComposer}from'./scripts/lib/patch-integration-skill-composer.mjs';let source=stripConversationGridOverlays(readFileSync(0,'utf8'));for(const patch of [stripPlainSlashInput,stripSidebarNewNoteConversation,stripPptxAnnotationMessages,stripPptxAnnotationInput,stripHomeGuidePresentationNative,stripHomeGuideNative,patchNotesComposer,patchIntegrationSkillComposer])source=patch(source);process.stdout.write(source)"],{input:await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'),encoding:'utf8',maxBuffer:64*1024*1024})
  sources={runtime:await readFile('node_modules/@deepseek-ai/dsh-client-runtime/lib/client.js','utf8'),conversation:native.replace('exports.SessionInputShell = SessionInputShell;','exports.SessionInputShell = SessionInputShell;exports.__InputBar=InputBar;'),commands:(await readFile('node_modules/@deepseek-ai/dsh-client-ui-commands/lib/client.js','utf8')).replace('exports.apply = apply;','exports.__Popup=PopupSelectView;exports.apply = apply;'),triggers:(await readFile('node_modules/@deepseek-ai/dsh-client-ui-input-trigger/lib/client.js','utf8')).replace('exports.apply = apply;','exports.__Menu=MenuView;exports.apply = apply;')}
  const fixture=await readFile('test/fixtures/notes-skill-menu-browser.tsx','utf8')
- const output=await build({stdin:{resolveDir:process.cwd()+'/test/fixtures',loader:'tsx',contents:fixture.replace('/* NOTES_SOURCE */',notesComposerSource).replace('/* INSTALL_COMPOSER_EFFECT */',installer(native))},bundle:true,platform:'browser',conditions:['browser','import','style'],format:'iife',write:false,outfile:'fixture.js',logLevel:'silent',define:{'process.env.NODE_ENV':'"production"'},loader:{'.woff':'dataurl','.woff2':'dataurl','.svg':'dataurl'},plugins:[{name:'expose-real-editor',setup(b){b.onLoad({filter:/preload\/notes\/editor\.tsx$/},async args=>{const source=await readFile(args.path,'utf8'),anchor='  const slashMenu = useMemo';if(source.split(anchor).length!==2)throw Error('Native Notes test exposure drift');return{contents:source.replace(anchor,'  window.noteEditor=editor; '+anchor),loader:'tsx'}})}}]})
+ const output=await build({stdin:{resolveDir:process.cwd()+'/test/fixtures',loader:'tsx',contents:fixture.replace('/* NOTES_SOURCE */',notesComposerSource).replace('/* INSTALL_COMPOSER_EFFECT */',installer(native))},bundle:true,platform:'browser',conditions:['browser','import','style'],format:'iife',write:false,outfile:'fixture.js',logLevel:'silent',define:{'process.env.NODE_ENV':'"production"'},loader:{'.woff':'dataurl','.woff2':'dataurl','.svg':'dataurl'},plugins:[esbuildRawSource(),{name:'expose-real-editor',setup(b){b.onLoad({filter:/preload\/notes\/editor\.tsx$/},async args=>{const source=await readFile(args.path,'utf8'),anchor='  const slashMenu = useMemo';if(source.split(anchor).length!==2)throw Error('Native Notes test exposure drift');return{contents:source.replace(anchor,'  window.noteEditor=editor; '+anchor),loader:'tsx'}})}}]})
  script=output.outputFiles.find(file=>file.path.endsWith('.js')).text;css=output.outputFiles.find(file=>file.path.endsWith('.css'))?.text||''
  const playwright=await import(pathToFileURL(process.env.SHERLOCK_TEST_PLAYWRIGHT||'/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href)
  browser=await(playwright.chromium??playwright.default.chromium).launch({headless:true,executablePath:process.env.SHERLOCK_TEST_CHROMIUM||'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
 },60000)
 afterAll(async()=>browser?.close())
-async function fixture(){
+async function fixture(seed=true){
  const context=await browser.newContext({viewport:{width:1280,height:900},reducedMotion:'reduce'}),page=await context.newPage(),errors=[];page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(4000)
  await page.route('http://127.0.0.1/note-skill-owner',route=>route.fulfill({contentType:'text/html',body:'<body data-workspace-surface="notes"><section id="note-surface" class="en-root" style="left:0;right:380px"><div id="notes" class="en-editor-host"></div></section><aside id="composer" data-ework-notes-composer-host="notes-skill-owner" style="position:fixed;bottom:20px;right:20px;width:340px"></aside><div id="menus" style="position:fixed;right:20px;bottom:180px;width:340px"></div></body>'}))
  await page.goto('http://127.0.0.1/note-skill-owner')
  await page.evaluate(sources=>{window.nativeModules={};for(const [key,source]of Object.entries(sources)){window.__ModuleLoader__={load:descriptor=>window.nativeModules[key]=descriptor};new Function(source)()}},sources)
  await page.addStyleTag({content:css});await page.addScriptTag({content:script});await page.locator('#composer textarea').waitFor().catch(async error=>{console.error('Native fixture errors',errors,await page.locator('body').innerText());throw error});await expect.poll(()=>page.evaluate(()=>window.probe.record.ready)).toBe(true)
- await page.evaluate(()=>window.noteEditor.replaceBlocks(window.noteEditor.document,[{id:'body',type:'paragraph',content:'这段笔记选区和正文都必须保留。'},{id:'other',type:'paragraph',content:'另一段保持原样。'}]))
+ if(seed)await page.evaluate(()=>window.noteEditor.replaceBlocks(window.noteEditor.document,[{id:'body',type:'paragraph',content:'这段笔记选区和正文都必须保留。'},{id:'other',type:'paragraph',content:'另一段保持原样。'}]))
  return{context,page,errors,input:page.locator('#composer textarea')}
 }
 async function open(page){await page.locator('#composer button[aria-haspopup=listbox]').click();await page.getByRole('option',{name:/技能/}).click();await expect.poll(()=>page.evaluate(()=>window.probe.popup.state.getSnapshot().status)).toBe('ready')}
 async function choose(page,label){await page.locator('[data-ework-command=skills]').getByRole('option',{name:new RegExp(label)}).click()}
+
+it('keeps the first slash menu open if the right Notes composer remounts after the edit',async()=>{
+ const{context,page,input,errors}=await fixture(false);try{
+  const note=page.locator('.bn-editor'),originalComposer=await input.elementHandle()
+  await page.evaluate(()=>{
+   const host=document.querySelector('#notes')
+   host.dataset.noteEditorSession=window.probe.sessionId
+   host.dataset.noteEditorActive='true'
+  })
+  await note.focus()
+  await page.keyboard.type('/')
+  await expect.poll(()=>note.getAttribute('aria-expanded')).toBe('true')
+  await page.evaluate(()=>window.probe.remountComposer())
+  await expect.poll(()=>input.evaluate((el,original)=>el!==original,originalComposer)).toBe(true)
+  expect(await note.evaluate(el=>el.contains(document.activeElement))).toBe(true)
+  expect(await note.getAttribute('aria-expanded')).toBe('true')
+  await page.evaluate(()=>document.dispatchEvent(new CustomEvent('sherlock:notes-composer-draft',{detail:{sessionId:window.probe.sessionId,focus:true}})))
+  await expect.poll(()=>input.evaluate(el=>el===document.activeElement)).toBe(true)
+  expect(errors).toEqual([])
+ }finally{await page.evaluate(()=>window.probe.dispose());await context.close()}
+},15000)
 
 it('chooses a skill through the real empty Notes launcher and native popup, without switching to or changing chat',async()=>{
  const{context,page,input,errors}=await fixture();try{

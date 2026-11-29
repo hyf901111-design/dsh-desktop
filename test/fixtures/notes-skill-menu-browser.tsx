@@ -50,5 +50,10 @@ function NativeComposer(){
  return <EWorkSharedInputBar {...props}/>
 }
 function Menus(){return <div id="native-menus"><triggers.__Menu menu={trigger.menu} onPick={(source,index)=>trigger.pick(source,index)} onHighlight={highlight=>trigger.reduce({type:'point',highlight})} onDismiss={()=>trigger.dismiss()} t={key=>({'command.skills.name':'技能','suggestions.aria':'原生命令菜单'})[key]||key}/><commands.__Popup popup={popup} t={key=>key}/></div>}
-const composerRoot=createRoot(document.querySelector('#composer'));composerRoot.render(<NativeComposer/>);const menuRoot=createRoot(document.querySelector('#menus'));menuRoot.render(<Menus/>)
+const composerRoot=createRoot(document.querySelector('#composer'))
+let composerVersion=0
+const remountComposer=()=>composerRoot.render(<NativeComposer key={++composerVersion}/>)
+remountComposer()
+const menuRoot=createRoot(document.querySelector('#menus'));menuRoot.render(<Menus/>)
+Object.assign(probe,{remountComposer})
 Object.assign(probe,{ordinary,shell,record,popup,trigger,sessionId,sessions,researchSidebar,useSkill:skillUse.useSkill,leave:()=>leaveNotes(),skillIds:skills.map(skill=>skill.id),state:()=>({notes:shell.snapshot,ordinary:ordinary.snapshot,popup:popup.state.getSnapshot(),surface:document.body.dataset.workspaceSurface,reveals:probe.reveals}),dispose(){commandBridge.dispose();skillUse.dispose();popup.dismiss();trigger.dispose();composerRoot.unmount();noteRoot.unmount();menuRoot.unmount();for(const off of effects.reverse())off();shell.dispose();ordinary.dispose()}})

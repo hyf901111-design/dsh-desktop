@@ -117,7 +117,7 @@ ctx.effect(()=>{const reset=()=>{for(const record of eworkNotesInputs.values())e
 `;
 
 export function patchNotesComposer(source) {
-  source=patchNotesNativeDrop(source);
+  source=patchNotesComposerFocus(patchNotesNativeDrop(source));
   if (source.includes('ework:notes-native-composer:v1')) {
     const marker=source.indexOf('/* ework:notes-native-composer:v1 */'),start=source.indexOf('\n',marker)+1,footer=source.indexOf("document.addEventListener('sherlock:notes-reset',",start),end=source.indexOf('\n',footer);
     if(start<0||footer<0||end<0)throw Error('笔记原生输入框适配器不完整。');
@@ -138,6 +138,19 @@ react.useEffect(()=>{const ready=event=>{if(event.detail?.sessionId===sessionId)
   source=source.replaceAll('odysseyCreationAnnounce(sessionId, draft, subagentPanel, running || canvasRunning);','if(!eworkNotes)odysseyCreationAnnounce(sessionId, draft, subagentPanel, running || canvasRunning);');
   replace("const canvasRunning=canvasExecution.tasks.some(task=>['running','waiting'].includes(task.state));","const canvasRunning=!eworkNotes&&canvasExecution.tasks.some(task=>['running','waiting'].includes(task.state));");
   return patchNotesInputRoutingScope(patchNotesSidebar(patchNotesCommands(patchNotesSlots(patchNotesAdmission(source)))));
+}
+
+function patchNotesComposerFocus(source) {
+  const marker='/* ework:notes-composer-focus:v1 */'
+  if(source.includes(marker))return source
+  const autofocus='if (locked || el === null) return;\n\t\t\t\tel.focus({ preventScroll: true });\n\t\t\t\trevealSelectionFocus(el);'
+  if(source.split(autofocus).length!==2)throw Error('笔记无法定位右侧输入框的自动聚焦。')
+  return source.replace(autofocus,`if (locked || el === null) return;
+                ${marker}
+                const activeNote = eworkNotes && document.activeElement?.closest('[data-note-editor-session][data-note-editor-active=true]');
+                if (activeNote && activeNote.dataset.noteEditorSession === sessionId) return;
+                el.focus({ preventScroll: true });
+                revealSelectionFocus(el);`)
 }
 
 function patchNotesInputRoutingScope(source) {
