@@ -76,6 +76,16 @@ EWork Odyssey 是面向金融机构的 **AI 工作操作系统**。它为研究�
 
 ![深色图像应用中的模板画廊、画幅信息和做同款入口](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/image.png)
 
+### 创建自己的应用
+
+在首页应用快捷区点击「创建新应用」。可以在右侧对话里描述任务，也可以先在中央画板画出原型，再让智能体根据画板生成应用。已有项目时，可从同一入口部署受支持的 GitHub Vite 项目。
+
+![EWork Odyssey 应用工厂欢迎页，中央可新建原型，右侧可直接输入需求](docs/images/app-factory-start.png)
+
+生成后，在「应用预览」里直接点击操作。下图是用一句需求生成的投票计数器，右侧保留原始需求，中央可以试投并检查本机保存。发现需要改动的地方，可在预览里点选控件或框选区域、写下修改要求，再交给右侧对话。确认后可在「应用管理」中找回草稿、查看版本或发布应用。
+
+![真实客户端中的投票计数器，中央是可操作预览，右侧保留生成应用的需求](docs/images/app-factory-preview.png)
+
 ### 插件、MCP 与技能
 
 机构的资料和工具可以通过扩展进入工作流程。插件页列出安装及启用状态，MCP 连接提供外部工具接口，技能则保存一项工作的步骤和输出要求。比如研究报告技能规定报告要包含哪些证据，已启用的数据工具负责取数，人员负责核对口径和结论。日常使用前可以在这里确认有哪些能力可用，再按任务选择。
@@ -110,7 +120,7 @@ brew update
 brew upgrade --cask ework-odyssey
 ```
 
-客户端也支持应用内更新。从手动安装版迁移到 Homebrew，请参阅[安装说明](docs/sherlock-homebrew.md)。
+客户端也支持应用内更新。[查看 1.8.1 更新日志](docs/releases/sherlock-1.8.1.md)。从手动安装版迁移到 Homebrew，请参阅[安装说明](docs/sherlock-homebrew.md)。
 
 ## 本地开发
 

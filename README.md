@@ -76,6 +76,16 @@ Use the image app to turn reviewed material into a poster, event backdrop, or lo
 
 ![Dark image gallery with templates, aspect ratios, and actions to use a design](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@3d0b849693deadfa6f8da84c2c4d3cb40c1918d8/docs/odyssey/image.png)
 
+### Create your own app
+
+Select **Create new app** in the home screen shortcuts. Describe the tool in the chat on the right, or sketch it on the prototype canvas and ask the agent to build from that sketch. You can also deploy a supported Vite project from GitHub through the same entry point.
+
+![The App Factory welcome screen with the New Prototype button and chat composer](docs/images/app-factory-start.png)
+
+Try the result in **App preview**. The screenshot shows a vote counter built from a single request. The original request stays on the right while you try the controls and check local persistence in the center. To revise a control, select it or mark a region in the preview, then send the annotation to chat. Use app management to find drafts, review versions, or publish the app when it is ready.
+
+![A working vote counter in the EWork Odyssey desktop preview, with its original request in the side conversation](docs/images/app-factory-preview.png)
+
 ### Plugins, MCP, and skills
 
 Extensions bring an institution's tools and methods into the workflow. The plugin manager shows what is installed and enabled. MCP connections expose external tools, while skills describe how a task should be performed and what it should deliver. For example, a research skill can specify the evidence a report needs, an enabled data tool can retrieve it, and a reviewer can check the definitions and findings before delivery.
@@ -110,7 +120,7 @@ brew update
 brew upgrade --cask ework-odyssey
 ```
 
-The client also offers in-app updates. If you installed it manually, follow the [Homebrew migration guide](docs/sherlock-homebrew.md).
+The client also offers in-app updates. [Read the 1.8.1 release notes](docs/releases/sherlock-1.8.1.md). If you installed it manually, follow the [Homebrew migration guide](docs/sherlock-homebrew.md).
 
 ## Local development
 
