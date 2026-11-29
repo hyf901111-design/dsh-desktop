@@ -895,6 +895,35 @@ it('keeps the shared switcher expanded and carries the current session through m
  } finally { await page.close() }
 })
 
+it('keeps session tabs off each sidebar welcome until a conversation is bound',async()=>{
+ const {page,errors}=await fixture(980,760)
+ try {
+  await page.evaluate(()=>{
+   document.querySelector('.eb-root').hidden=true
+   document.querySelector('.pI_x6G_centerCol').innerHTML='<article class="wSkVaW_root"><header data-srb-session-header data-ework-notes-session="session-A"><div data-srb-tabs><button data-conversation-view-id="chat">对话</button></div></header></article>'
+   const {host,welcome}=window.mountTestWelcome()
+   window.testWelcome=welcome
+   window.mountSessionWorkspaceViewShortcuts(document,()=>host.revealConversation(),(app,_signal,session)=>welcome.open(app,session))
+  })
+  const header=page.locator('[data-workspace-welcome-view]')
+  const controls=header.locator('[data-session-workspace-controls]')
+  const tick=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  for(const [app,view] of [['research','research'],['spreadsheet','spreadsheet'],['presentation','presentation'],['note','notes']]){
+   await page.evaluate(app=>window.testWelcome.open(app),app)
+   await header.waitFor()
+   await tick()
+   expect(await header.getAttribute('data-workspace-welcome-view')).toBe(view)
+   expect(await controls.count()).toBe(0)
+  }
+  await page.evaluate(()=>window.testWelcome.open('note','session-A'))
+  await controls.getByRole('button',{name:'展开工作区页签'}).click()
+  await controls.getByRole('button',{name:'切换到笔记'}).waitFor()
+  await page.evaluate(()=>window.testWelcome.open('note'))
+  await controls.waitFor({state:'detached'})
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+})
+
 it('keeps More and customization reachable on the new-chat application welcome',async()=>{
  const {page,errors}=await fixture(980,760)
  try {
@@ -946,6 +975,25 @@ it('keeps More and customization reachable on the new-chat application welcome',
   await more.waitFor({state:'hidden'})
   await gear.click()
   await page.getByRole('button',{name:'完成编辑'}).waitFor()
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+})
+
+it('hides only the session switcher on the unbound sidebar browser start page',async()=>{
+ const {page,errors}=await fixture(980,760)
+ try {
+  const browser=page.locator('.eb-root')
+  const toggle=browser.locator('.eb-workspace-toggle')
+  await page.evaluate(()=>document.dispatchEvent(new CustomEvent('sherlock:browser-open',{detail:{fromSidebar:true}})))
+  await toggle.waitFor({state:'hidden'})
+  await browser.getByRole('tablist',{name:'网页标签页'}).waitFor()
+  await page.evaluate(()=>document.dispatchEvent(new CustomEvent('sherlock:browser-context',{detail:{sessionId:'session-A'}})))
+  await toggle.waitFor({state:'visible'})
+  expect(await toggle.getAttribute('aria-expanded')).toBe('false')
+  await page.evaluate(()=>document.dispatchEvent(new CustomEvent('sherlock:browser-context')))
+  await toggle.waitFor({state:'hidden'})
+  await page.evaluate(()=>window.browserView.open(''))
+  await toggle.waitFor({state:'visible'})
   expect(errors).toEqual([])
  }finally{await page.close()}
 })

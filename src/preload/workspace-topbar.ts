@@ -108,6 +108,7 @@ ${workspaceSessionHeader} .wSkVaW_crumbs::before{
   background:currentColor;mask:var(--workspace-title-icon) center/var(--workspace-title-art-size,contain) no-repeat;
 }
 .eb-workspace-controls{--workspace-switch-duration:340ms;--workspace-switch-ease:cubic-bezier(.22,.61,.36,1);display:flex;align-items:center;gap:4px;flex:0 1 auto;min-width:32px;margin-left:-4px;-webkit-app-region:no-drag}
+.eb-workspace-controls[hidden]{display:none}
 :is(.workspace-app-topbar,[data-srb-session-header]) .eb-workspace-toggle{display:grid;place-items:center;width:32px;height:32px;padding:0;flex:none;color:var(--eb-muted,var(--knowledge-muted));-webkit-app-region:no-drag}
 :is(.workspace-app-topbar,[data-srb-session-header]) .eb-workspace-toggle[aria-expanded=true]{background:transparent}
 .eb-workspace-toggle>i{width:17px;height:17px;background:currentColor;mask:url('${workspaceIcon.replaceAll("'", '%27')}') center/contain no-repeat;transition:transform var(--workspace-switch-duration) var(--workspace-switch-ease)}

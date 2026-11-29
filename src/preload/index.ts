@@ -728,7 +728,9 @@ function initializeUi(): void {
     if (signal.aborted) return
     if (app === 'browser' || app === 'knowledge') {
       inheritSidebarWorkspace()
-      window.dispatchEvent(new CustomEvent(app === 'browser' ? 'sherlock:browser-request' : knowledgeOpenEvent))
+      window.dispatchEvent(app === 'browser'
+        ? new CustomEvent('sherlock:browser-request', { detail: { fromSidebar: region === 'side' } })
+        : new CustomEvent(knowledgeOpenEvent))
     }
     else if (app === 'plugin') window.dispatchEvent(new CustomEvent('sherlock:integrations-open'))
     else await scheduledView.open()
