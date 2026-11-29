@@ -63,7 +63,11 @@ export function createHomeThemeGallery(doc: Document, controller: HomeThemeContr
       navigation.append(anchor); anchors.push(anchor)
     }
     while (pages.length > count) { pages.pop()!.remove(); anchors.pop()!.remove() }
-    ids.forEach((id, i) => { const card = cards.get(id)!, page = pages[Math.floor(i / capacity)]!; if (card.parentElement !== page) page.append(card) })
+    ids.forEach((id, i) => {
+      const card = cards.get(id)!, page = pages[Math.floor(i / capacity)]!
+      const next = page.children[i % capacity] ?? null
+      if (next !== card) page.insertBefore(card, next)
+    })
     goToPage(pageIndex, false)
   }
   let visible = false, columns = 5, layoutSignature = '', layoutHeight = 0

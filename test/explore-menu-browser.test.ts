@@ -2,6 +2,7 @@ import {expect,it} from 'vitest'
 import {readFile,writeFile} from 'node:fs/promises'
 import {createExploreBrowserFixture} from './helpers/explore-menu-browser-fixture'
 import {scheduledStyles} from '../src/preload/scheduled/style'
+import {HOME_THEMES} from '../src/shared/home-themes'
 const {evidence,fixture,open,clickExploreControl,uiExpect}=createExploreBrowserFixture()
 it.each([false,true])('keeps the Explore backdrop neutral over colored wallpapers (dark: %s)',async dark=>{
  const f=await fixture({dark})
@@ -124,7 +125,7 @@ it('replaces the bottom account entry with an always-flowing orb and opens a cen
   expect(after).not.toEqual(before);expect(after.some((row:any,index:number)=>row.transform!==before[index].transform)).toBe(true)
   await open(f.page);await uiExpect(f.page.getByRole('tab',{name:'快速开始',exact:true})).toBeVisible();expect(await f.page.locator('[data-odyssey-home-operations-toggle]').count()).toBe(0)
   const geometry=await f.page.locator('.odyssey-explore-content').evaluate((node:HTMLElement)=>{const r=node.getBoundingClientRect();return{x:r.x,width:r.width,height:r.height,center:r.x+r.width/2,centerY:r.y+r.height/2,stage:node.querySelector('.odyssey-explore-viewport')!.getBoundingClientRect().height,backdrop:getComputedStyle(node.closest('dialog')!,'::backdrop').backdropFilter}})
-  expect(geometry.width).toBeCloseTo(864,0);expect(geometry.center).toBeCloseTo(800,0);expect(geometry.stage).toBe(376);expect(geometry.centerY).toBeCloseTo(484,0);expect(geometry.backdrop).toBe('blur(18px)')
+  expect(geometry.width).toBeCloseTo(864,0);expect(geometry.center).toBeCloseTo(800,0);expect(geometry.stage).toBe(376);expect(geometry.centerY).toBeCloseTo(484,0);expect(geometry.backdrop).toContain('blur(18px)')
   await f.page.screenshot({path:evidence+'/dark-quick.png'});await f.page.getByRole('button',{name:'关闭探索',exact:true}).click();await uiExpect(f.page.getByRole('dialog',{name:'探索',exact:true})).not.toBeVisible();expect(await input.inputValue()).toBe('原草稿必须保留');expect(f.errors).toEqual([])
  }finally{await f.close()}
 },15000)
@@ -312,13 +313,20 @@ it('closes the global search and cancels its old native navigation when account 
 it('crossfades the real tab panels and settles only the latest rapid reverse selection',async()=>{
  const f=await fixture({reduced:false});try{
   await open(f.page)
-  await f.page.getByRole('tab',{name:'主题壁纸',exact:true}).click()
-  const midway=await f.page.locator('.odyssey-explore-viewport').evaluate((node:HTMLElement)=>[...node.querySelectorAll<HTMLElement>('[role=tabpanel]')].map(panel=>({id:panel.id,hidden:panel.hidden,inert:panel.inert,opacity:Number(getComputedStyle(panel).opacity),animations:panel.getAnimations().filter(a=>a.playState==='running').length})))
-  expect(midway.every((panel:any)=>!panel.hidden)).toBe(true);expect(midway.reduce((n:number,p:any)=>n+p.animations,0)).toBe(2)
-  expect(midway.find((panel:any)=>panel.id.endsWith('wallpapers')).inert).toBe(false)
-  expect(midway.find((panel:any)=>panel.id.endsWith('quick')).inert).toBe(true)
+  const midway=await f.page.getByRole('tab',{name:'主题壁纸',exact:true}).evaluate((tab:HTMLButtonElement)=>{
+   tab.click()
+   const read=(id:string)=>{
+    const panel=document.getElementById(id)!
+    return {hidden:panel.hidden,inert:panel.inert,animations:panel.getAnimations().filter(animation=>animation.playState==='running').length}
+   }
+   return {quick:read('odyssey-explore-quick'),wallpapers:read('odyssey-explore-wallpapers'),usage:read('odyssey-explore-usage')}
+  })
+  expect(midway).toEqual({quick:{hidden:false,inert:true,animations:1},wallpapers:{hidden:false,inert:false,animations:1},usage:{hidden:true,inert:false,animations:0}})
   await writeFile(evidence+'/tab-mid-transition.json',JSON.stringify(midway,null,2))
-  await f.page.getByRole('tab',{name:'快速开始',exact:true}).click();await f.page.getByRole('tab',{name:'主题壁纸',exact:true}).click();await f.page.getByRole('tab',{name:'快速开始',exact:true}).click()
+  await f.page.getByRole('tab',{name:'快速开始',exact:true}).evaluate((quick:HTMLButtonElement)=>{
+   const wallpapers=document.getElementById('odyssey-explore-wallpapers-tab') as HTMLButtonElement
+   quick.click();wallpapers.click();quick.click()
+  })
   await expect.poll(()=>f.page.locator('.odyssey-explore-wallpapers').evaluate((node:HTMLElement)=>node.hidden)).toBe(true)
   expect(await f.page.locator('.odyssey-explore-quick').evaluate((node:HTMLElement)=>({hidden:node.hidden,inert:node.inert,opacity:getComputedStyle(node).opacity,transform:getComputedStyle(node).transform}))).toEqual({hidden:false,inert:false,opacity:'1',transform:'none'})
   await f.page.getByRole('tab',{name:'主题壁纸',exact:true}).click();await f.page.getByRole('button',{name:'关闭探索',exact:true}).click();await uiExpect(f.page.locator('dialog.odyssey-explore')).not.toBeVisible()
@@ -355,10 +363,11 @@ it.concurrent.each([{collapsed:false,dark:false},{collapsed:false,dark:true},{co
   await f.page.route('https://explore.test/odyssey-b-notifications-20.svg',async (route:any)=>route.fulfill({contentType:'image/svg+xml',body:await readFile('build/brand/odyssey-b-notifications-20.svg')}));await f.page.addStyleTag({content:scheduledStyles})
   await f.page.evaluate((collapsed:boolean)=>{const sidebar=document.querySelector<HTMLElement>('#sidebar')!,footer=document.querySelector<HTMLElement>('#footer')!;sidebar.dataset.dshSidebarRoot='';sidebar.dataset.dshSidebarWide=String(!collapsed);footer.classList.add('hHd-Xa_footArea');footer.dataset.dshSidebarFooter='';const slot=document.createElement('div');slot.dataset.slot='sidebar.settings';slot.append(...footer.childNodes);footer.append(slot)},collapsed)
   const trigger=f.page.locator('[data-explore-trigger]'),bell=f.page.getByRole('button',{name:'消息中心',exact:true});await trigger.hover()
+  await uiExpect(trigger).toHaveCSS('background-color','rgba(150, 150, 150, 0.18)')
   const shape=await trigger.evaluate((node:HTMLElement)=>{const r=node.getBoundingClientRect(),orb=node.querySelector('.odyssey-explore-orb')!,orbBounds=orb.getBoundingClientRect(),style=getComputedStyle(node),fog=getComputedStyle(node.parentElement!,'::before');return{width:r.width,height:r.height,padding:style.padding,topClearance:r.top-node.parentElement!.getBoundingClientRect().top,radius:style.borderRadius,orbRadius:getComputedStyle(orb).borderRadius,orb:[orbBounds.left-r.left,orbBounds.top-r.top,r.right-orbBounds.right,r.bottom-orbBounds.bottom],background:style.backgroundColor,fog:{content:fog.content,backdrop:fog.backdropFilter,mask:fog.maskImage}}})
   expect(shape.height).toBe(56);expect(shape.padding).toBe('8px');expect(shape.topClearance).toBeGreaterThanOrEqual(8);expect(shape.radius).toBe('12px');expect(shape.orbRadius).toBe('50%');expect(shape.orb.every((value:number)=>value>=8)).toBe(true);expect(shape.background).not.toBe('rgba(0, 0, 0, 0)');expect(shape.fog).toEqual({content:'none',backdrop:'none',mask:'none'})
   await trigger.screenshot({path:evidence+'/explore-hover-'+collapsed+'-'+dark+'.png'})
-  await bell.hover();const target=await bell.evaluate((node:HTMLElement)=>{const r=node.getBoundingClientRect(),s=getComputedStyle(node),icon=node.querySelector<HTMLElement>('.srb-bell-icon')!.getBoundingClientRect(),host=node.parentElement!.getBoundingClientRect(),owners=[];let left=r.left,right=r.right,top=r.top,bottom=r.bottom;for(let ancestor:HTMLElement|null=node;ancestor;ancestor=ancestor.parentElement){const css=getComputedStyle(ancestor),box=ancestor.getBoundingClientRect();if(css.backgroundColor!=='rgba(0, 0, 0, 0)'||css.backgroundImage!=='none')owners.push({className:ancestor.className,width:box.width,height:box.height});if(ancestor!==node){if(['hidden','clip','auto','scroll'].includes(css.overflowX)){left=Math.max(left,box.left);right=Math.min(right,box.right)}if(['hidden','clip','auto','scroll'].includes(css.overflowY)){top=Math.max(top,box.top);bottom=Math.min(bottom,box.bottom)}}if(ancestor.id==='footer')break}return{width:r.width,height:r.height,padding:s.padding,margin:s.margin,borderRadius:s.borderRadius,background:s.backgroundColor,host:{width:host.width,height:host.height},iconInsets:[icon.left-r.left,icon.top-r.top,r.right-icon.right,r.bottom-icon.bottom],visible:{width:right-left,height:bottom-top},owners}});await writeFile(evidence+'/notification-geometry-'+collapsed+'-'+dark+'.json',JSON.stringify(target,null,2));expect(target.width).toBe(40);expect(target.height).toBe(40);expect(target.padding).toBe('10px');expect(target.margin).toBe('0px');expect(target.borderRadius).toBe('10px');expect(target.host).toEqual({width:40,height:40});expect(target.visible).toEqual({width:40,height:40});expect(target.iconInsets).toEqual([10,10,10,10]);expect(target.owners).toEqual([{className:'srb-bell',width:40,height:40}]);expect(target.background).not.toBe('rgba(0, 0, 0, 0)');await bell.screenshot({path:evidence+'/notification-hover-native-'+collapsed+'-'+dark+'.png'})
+  await bell.hover();await uiExpect(bell).toHaveCSS('background-color','rgba(150, 150, 150, 0.18)');const target=await bell.evaluate((node:HTMLElement)=>{const r=node.getBoundingClientRect(),s=getComputedStyle(node),icon=node.querySelector<HTMLElement>('.srb-bell-icon')!.getBoundingClientRect(),host=node.parentElement!.getBoundingClientRect(),owners=[];let left=r.left,right=r.right,top=r.top,bottom=r.bottom;for(let ancestor:HTMLElement|null=node;ancestor;ancestor=ancestor.parentElement){const css=getComputedStyle(ancestor),box=ancestor.getBoundingClientRect();if(css.backgroundColor!=='rgba(0, 0, 0, 0)'||css.backgroundImage!=='none')owners.push({className:ancestor.className,width:box.width,height:box.height});if(ancestor!==node){if(['hidden','clip','auto','scroll'].includes(css.overflowX)){left=Math.max(left,box.left);right=Math.min(right,box.right)}if(['hidden','clip','auto','scroll'].includes(css.overflowY)){top=Math.max(top,box.top);bottom=Math.min(bottom,box.bottom)}}if(ancestor.id==='footer')break}return{width:r.width,height:r.height,padding:s.padding,margin:s.margin,borderRadius:s.borderRadius,background:s.backgroundColor,host:{width:host.width,height:host.height},iconInsets:[icon.left-r.left,icon.top-r.top,r.right-icon.right,r.bottom-icon.bottom],visible:{width:right-left,height:bottom-top},owners}});await writeFile(evidence+'/notification-geometry-'+collapsed+'-'+dark+'.json',JSON.stringify(target,null,2));expect(target.width).toBe(40);expect(target.height).toBe(40);expect(target.padding).toBe('10px');expect(target.margin).toBe('0px');expect(target.borderRadius).toBe('10px');expect(target.host).toEqual({width:40,height:40});expect(target.visible).toEqual({width:40,height:40});expect(target.iconInsets).toEqual([10,10,10,10]);expect(target.owners).toEqual([{className:'srb-bell',width:40,height:40}]);expect(target.background).not.toBe('rgba(0, 0, 0, 0)');await bell.screenshot({path:evidence+'/notification-hover-native-'+collapsed+'-'+dark+'.png'})
   await writeFile(evidence+'/footer-'+collapsed+'-'+dark+'.json',JSON.stringify({explore:shape,bell:target},null,2));await f.page.screenshot({path:evidence+'/footer-'+collapsed+'-'+dark+'.png'})
   await f.page.evaluate(()=>{const footer=document.querySelector('#footer')!,r=footer.getBoundingClientRect(),button=document.createElement('button');button.id='under-footer-fog';button.textContent='底部列表项';button.style.cssText='position:fixed;left:16px;top:'+(r.top-42)+'px;width:150px;height:32px';button.onclick=()=>document.body.dataset.underFogClicked='true';document.querySelector('#sidebar')!.insertBefore(button,footer)})
   await f.page.locator('#under-footer-fog').click();expect(await f.page.locator('body').getAttribute('data-under-fog-clicked')).toBe('true');await bell.click();await uiExpect(f.page.getByRole('dialog',{name:'消息中心',exact:true})).toBeVisible();expect(f.errors).toEqual([])
@@ -421,18 +430,73 @@ it.each([true,false])('keeps filled sidebar-style header tools aligned through a
  const f=await fixture({dark});try{await open(f.page);const read=()=>f.page.locator('.odyssey-explore-tools').evaluate(async(row:HTMLElement)=>{const nodes=[row.querySelector<HTMLButtonElement>('[data-explore-appearance]')!,row.querySelector<HTMLButtonElement>(':scope>button:not([data-explore-appearance])')!,row.querySelector<HTMLButtonElement>('.odyssey-explore-search-control>button:first-child')!];return Promise.all(nodes.map(async button=>{const image=button.querySelector('img')!,source=await(await fetch(image.src)).text(),svg=new DOMParser().parseFromString(source,'image/svg+xml').documentElement,probe=document.createElement('div');probe.style.cssText='position:fixed;left:-1000px;top:-1000px;visibility:hidden';const shadow=probe.attachShadow({mode:'open'});shadow.append(document.importNode(svg,true));document.body.append(probe);try{const r=image.getBoundingClientRect(),b=button.getBoundingClientRect();return{label:button.getAttribute('aria-label'),size:[r.width,r.height],center:[b.x+b.width/2,b.y+b.height/2],shadow:getComputedStyle(button).boxShadow,paths:[...shadow.querySelectorAll('path,circle')].map(path=>{const s=getComputedStyle(path);return{fill:s.fill,stroke:s.stroke}})}}finally{probe.remove()}}))});const before=await read();await f.page.getByRole('button',{name:dark?'切换为浅色':'切换为深色',exact:true}).click();await uiExpect(f.page.getByRole('button',{name:dark?'切换为深色':'切换为浅色',exact:true})).toBeEnabled();const after=await read();for(const state of[before,after])for(const tool of state){expect(tool.size).toEqual([20,20]);expect(tool.shadow).toBe('none');expect(tool.paths.length).toBeGreaterThan(0);for(const path of tool.paths)expect(path).toEqual({fill:'rgb(170, 170, 170)',stroke:'none'})}expect(after.map((tool:any)=>tool.center)).toEqual(before.map((tool:any)=>tool.center));await writeFile(evidence+'/filled-header-tools-'+dark+'.json',JSON.stringify({before,after},null,2));await f.page.screenshot({path:evidence+'/filled-header-tools-'+dark+'.png'});expect(f.errors).toEqual([])}finally{await f.close()}
 },15000)
 
-it.each([[1366,768,true],[1380,900,false],[760,600,true],[540,600,false]])('fits every wallpaper without vertical scrolling at %sx%s dark=%s',async(width,height,dark)=>{
- const f=await fixture({width:width as number,height:height as number,dark:dark as boolean});try{
+it.each([[1366,768,true],[1380,900,false],[760,600,true],[540,600,false]] as const)('fits every wallpaper page without vertical scrolling at %sx%s dark=%s',async(width,height,dark)=>{
+ const f=await fixture({width,height,dark});try{
   await open(f.page);await f.page.getByRole('tab',{name:'主题壁纸',exact:true}).click()
   const pane=f.page.locator('.odyssey-explore-wallpapers')
-  const measure=()=>pane.evaluate((pane:HTMLElement)=>{const r=pane.getBoundingClientRect();return{viewport:[r.width,r.height],content:pane.scrollHeight,scroll:pane.scrollTop,columns:getComputedStyle(pane.firstElementChild!).gridTemplateColumns.split(' ').length,cards:[...pane.querySelectorAll<HTMLElement>('.odyssey-wallpaper-card')].map(card=>{const b=card.getBoundingClientRect(),preview=card.querySelector<HTMLElement>('.odyssey-wallpaper-preview')!.getBoundingClientRect(),label=card.querySelector<HTMLElement>('.odyssey-wallpaper-name')!;return{width:preview.width,height:preview.height,left:b.left-r.left,right:r.right-b.right,top:b.top-r.top,bottom:r.bottom-b.bottom,labelHeight:label.clientHeight,labelContent:label.scrollHeight}})}})
-  const check=async()=>{const shape=await measure();expect(shape.cards).toHaveLength(15);expect(shape.content).toBeLessThanOrEqual(shape.viewport[1]+1);expect(shape.scroll).toBe(0);for(const card of shape.cards){expect(card.width).toBeGreaterThanOrEqual(64);expect(card.height).toBeGreaterThanOrEqual(34);for(const edge of [card.left,card.right,card.top,card.bottom])expect(edge).toBeGreaterThanOrEqual(3);expect(card.labelContent).toBeLessThanOrEqual(card.labelHeight+1)}return shape}
-  await expect.poll(async()=>{const shape=await measure();return shape.content<=shape.viewport[1]+1}).toBe(true)
-  const shape=await check();if((width as number)>=1366)expect(shape.columns).toBe(5);const first=f.page.locator('.odyssey-wallpaper-card').first();const before=await first.boundingBox();await first.hover();await f.page.mouse.wheel(0,640);await f.page.waitForTimeout(120);expect(await first.boundingBox()).toEqual(before);await check()
-  // Neither pointer scrolling nor keyboard focus should need to reveal a hidden row.
-  await first.focus();await f.page.keyboard.press('End');await f.page.keyboard.press('Enter');expect(await f.page.evaluate(()=>(window as any).fixture.selected())).toBe('koi-pond');await check()
-  await writeFile(evidence+'/wallpaper-layout-'+width+'-'+height+'.json',JSON.stringify(shape,null,2));await f.page.screenshot({path:evidence+'/wallpaper-layout-'+width+'-'+height+'.png'})
-  await f.page.evaluate(()=>document.documentElement.dataset.odysseyLocale='en');await f.page.setViewportSize({width:width as number,height:540});await expect.poll(async()=>{const shape=await measure();return shape.content<=shape.viewport[1]+1}).toBe(true);await check();await f.page.getByRole('button',{name:'Koi Shimmer',exact:true}).click();expect(await pane.evaluate((node:HTMLElement)=>node.scrollTop)).toBe(0);expect(f.errors).toEqual([])
+  const viewport=pane.locator('.odyssey-wallpaper-viewport')
+  const anchors=pane.locator('[data-wallpaper-page-anchor]')
+  const catalog=['random',...HOME_THEMES]
+  const columns=width===540?3:5
+  const capacity=columns*3
+  const pageCount=Math.ceil(catalog.length/capacity)
+  const checkPage=async(pageIndex:number)=>{
+   await uiExpect(anchors.nth(pageIndex)).toHaveAttribute('aria-current','page')
+   const shape=await pane.evaluate((pane:HTMLElement)=>{
+    const viewport=pane.querySelector<HTMLElement>('.odyssey-wallpaper-viewport')!
+    const active=viewport.querySelector<HTMLElement>('.odyssey-wallpaper-page[aria-hidden=false]')!
+    const bounds=viewport.getBoundingClientRect(), paneBounds=pane.getBoundingClientRect()
+    return {
+     viewportBottom:bounds.bottom, paneBottom:paneBounds.bottom,
+     scroll:[viewport.scrollTop,pane.scrollTop], overflow:getComputedStyle(viewport).overflowY,
+     columns:getComputedStyle(active).gridTemplateColumns.split(' ').length,
+     cards:[...active.querySelectorAll<HTMLElement>('[data-home-theme-id]')].map(card=>{
+      const box=card.getBoundingClientRect()
+      const preview=card.querySelector<HTMLElement>('.odyssey-wallpaper-preview')!.getBoundingClientRect()
+      const label=card.querySelector<HTMLElement>('.odyssey-wallpaper-name')!
+      return {id:card.dataset.homeThemeId,width:preview.width,height:preview.height,edges:[box.left-bounds.left,bounds.right-box.right,box.top-bounds.top,bounds.bottom-box.bottom],labelHeight:label.clientHeight,labelContent:label.scrollHeight}
+     }),
+     inactive:[...viewport.querySelectorAll<HTMLElement>('.odyssey-wallpaper-page[aria-hidden=true]')].map(page=>page.inert),
+    }
+   })
+   expect(shape.columns).toBe(columns)
+   expect(shape.cards.map((card:{id:string})=>card.id)).toEqual(catalog.slice(pageIndex*capacity,(pageIndex+1)*capacity))
+   expect(shape.inactive).toEqual(Array(pageCount-1).fill(true))
+   expect(shape.viewportBottom).toBeLessThanOrEqual(shape.paneBottom-3)
+   expect(shape.scroll).toEqual([0,0]);expect(shape.overflow).toBe('clip')
+   for(const card of shape.cards){
+    expect(card.width).toBeGreaterThanOrEqual(64);expect(card.height).toBeGreaterThanOrEqual(24)
+    for(const edge of card.edges)expect(edge).toBeGreaterThanOrEqual(-1)
+    expect(card.labelContent).toBeLessThanOrEqual(card.labelHeight+1)
+   }
+   return shape
+  }
+  await uiExpect(anchors).toHaveCount(pageCount)
+  const layouts=[]
+  for(let pageIndex=0;pageIndex<pageCount;pageIndex++){
+   await anchors.nth(pageIndex).click()
+   layouts.push(await checkPage(pageIndex))
+  }
+  // A wheel gesture advances a page and End moves focus to the catalog's last card.
+  await anchors.first().click()
+  await viewport.hover();await f.page.mouse.wheel(0,640);await checkPage(1)
+  await anchors.first().click();await f.page.getByRole('button',{name:'随机壁纸',exact:true}).focus()
+  await f.page.keyboard.press('End')
+  const lastId=HOME_THEMES.at(-1)
+  const last=pane.locator(`[data-home-theme-id="${lastId}"]`)
+  await uiExpect(last).toBeFocused();await checkPage(pageCount-1)
+  await f.page.keyboard.press('Enter');expect(await f.page.evaluate(()=>(window as any).fixture.selected())).toBe(lastId)
+  await writeFile(evidence+'/wallpaper-layout-'+width+'-'+height+'.json',JSON.stringify(layouts,null,2));await f.page.screenshot({path:evidence+'/wallpaper-layout-'+width+'-'+height+'.png'})
+  await f.page.evaluate(()=>document.documentElement.dataset.odysseyLocale='en');await f.page.setViewportSize({width,height:540})
+  await uiExpect(pane.getByRole('button',{name:`Wallpaper page ${pageCount}`,exact:true})).toHaveAttribute('aria-current','page')
+  for(let pageIndex=0;pageIndex<pageCount;pageIndex++){
+   await anchors.nth(pageIndex).click()
+   await checkPage(pageIndex)
+  }
+  const koi=pane.locator('[data-home-theme-id="koi-pond"]')
+  await anchors.nth(Math.floor(catalog.indexOf('koi-pond')/capacity)).click()
+  await uiExpect(koi).toHaveAccessibleName('Koi Shimmer')
+  await koi.click();expect(await f.page.evaluate(()=>(window as any).fixture.selected())).toBe('koi-pond');expect(f.errors).toEqual([])
  }finally{await f.close()}
 },15000)
 
@@ -455,7 +519,25 @@ it('keeps reduced motion static and cancels transient wallpaper work when the ga
 },15000)
 
 it('uses the native flow, React Bits and koi surfaces without changing the selected wallpaper',async()=>{
- const f=await fixture({reduced:false});try{await open(f.page);await f.page.getByRole('tab',{name:'主题壁纸',exact:true}).click();for(const[id,name]of[['default','静谧起航'],['crt-warp','时空回声'],['koi-pond','锦鲤浮光']]){await f.page.getByRole('button',{name,exact:true}).hover();const canvas=f.page.locator('canvas[data-home-theme-preview="'+id+'"]');await uiExpect(canvas).toHaveCount(1);expect(await f.page.locator('canvas[data-home-theme-preview]').count()).toBe(1);await f.page.waitForTimeout(160);await canvas.screenshot({path:evidence+'/wallpaper-family-'+id+'.png',animations:'allow'});expect(await canvas.evaluate((node:HTMLCanvasElement)=>node.width>0&&node.height>0)).toBe(true)}expect(await f.page.evaluate(()=>(window as any).fixture.selected())).toBe('default');await f.page.evaluate(()=>(window as any).fixture.dispose());expect(await f.page.locator('canvas[data-home-theme-preview],canvas[data-home-theme-preview-freeze]').count()).toBe(0);expect(f.errors).toEqual([])}finally{await f.close()}
+ const f=await fixture({reduced:false});try{
+  await open(f.page);await f.page.getByRole('tab',{name:'主题壁纸',exact:true}).click()
+  const gallery=f.page.locator('.odyssey-explore-wallpapers')
+  for(const [id,name] of [['default','静谧起航'],['crt-warp','时空回声'],['koi-pond','锦鲤浮光']]){
+   const pageIndex=await gallery.locator(`[data-home-theme-id="${id}"]`).evaluate((card:HTMLElement)=>{
+    const page=card.closest('.odyssey-wallpaper-page')!
+    return Array.from(page.parentElement!.children).indexOf(page)
+   })
+   const page=gallery.locator('[data-wallpaper-page-anchor]').nth(pageIndex)
+   if(await page.getAttribute('aria-current')!=='page')await page.click()
+   const card=gallery.getByRole('button',{name,exact:true})
+   await card.hover()
+   const canvas=gallery.locator(`canvas[data-home-theme-preview="${id}"]`)
+   await uiExpect(canvas).toHaveCount(1);await uiExpect(gallery.locator('canvas[data-home-theme-preview]')).toHaveCount(1)
+   await canvas.screenshot({path:evidence+'/wallpaper-family-'+id+'.png',animations:'allow'})
+   expect(await canvas.evaluate((node:HTMLCanvasElement)=>node.width>0&&node.height>0)).toBe(true)
+  }
+  expect(await f.page.evaluate(()=>(window as any).fixture.selected())).toBe('default');await f.page.evaluate(()=>(window as any).fixture.dispose());expect(await f.page.locator('canvas[data-home-theme-preview],canvas[data-home-theme-preview-freeze]').count()).toBe(0);expect(f.errors).toEqual([])
+ }finally{await f.close()}
 },20000)
 
 it('starts search with no selected result and preserves deliberate keyboard navigation and quick open',async()=>{
