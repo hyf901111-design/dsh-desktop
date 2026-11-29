@@ -12,6 +12,9 @@ export const HOSTED_ARK_PROVIDER = 'ework-ark'
 const legacyMaxOutputTokens = 32768
 const displayName = 'EWork'
 const hostedRequestBytes = 12_000_000
+// Leave room for gateway serialization and for compaction to run before its hard limits.
+const hostedTextPressureBytes = 1_900_000
+const hostedMessagePressure = 500
 const recoveryCodes = ['HOSTED_AI_UPSTREAM_TIMEOUT', 'HOSTED_AI_UPSTREAM_BEFORE_OUTPUT', 'HOSTED_AI_BUSY']
 const retryPolicy = resolveRetryPolicy({
   mode: 'normal', maxRetries: 1, retryableCodes: recoveryCodes,
@@ -76,8 +79,22 @@ export function isInterruptedModelStream(message) {
     message.includes('HOSTED_AI_STREAM_INTERRUPTED') || message === '方舟输出中断，未自动重试。')
 }
 
+function exceedsHostedHistoryBudget(request) {
+  if (request.messages.length + Number(Boolean(request.system)) > hostedMessagePressure) return true
+  const messages = request.messages.map(({role, content}) =>
+    ({role, content: content.filter(part => part.type !== 'image')}))
+  return Buffer.byteLength(JSON.stringify({system: request.system, tools: request.tools, messages})) > hostedTextPressureBytes
+}
+
 class HostedPiAiAdapter extends PiAiAdapter {
   async *stream(options) {
+    // The summarizer may need the small headroom between the soft and hard limits.
+    if (!options.signal?.aborted && options.purpose !== 'compaction' && exceedsHostedHistoryBudget(options)) {
+      yield {type: 'finish', reason: {kind: 'error', failure: {
+        code: 'CONTEXT_WINDOW_EXCEEDED', message: '托管请求的历史消息或文本体积接近网关上限。'
+      }}}
+      return
+    }
     const started = Date.now()
     let hasOutput = false
     const request = options[recoveringHostedStep]

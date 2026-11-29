@@ -1,3 +1,4 @@
+import {createUserMessage} from '@deepseek-ai/dsh-llm'
 import {
   homeGuideDeliveryPaths, verifiedCodeFileDelivery, verifiedFileDelivery, verifiedResearchDeliveryPaths
 } from './delivery-file-model.js'
@@ -97,7 +98,7 @@ function taskProgress(events, start, end) {
   return {todos, paths: [...paths]}
 }
 
-function recoveryMessage(original, resume, {todos, paths}) {
+function taskFacts(original, {todos, paths}) {
   const text = original.map(textOf).filter(Boolean).join('\n\n')
   const request = text.length <= 6000 ? text : text.slice(0, 4500) + '\n[省略较长原文的中段]\n' + text.slice(-1500)
   // Keep conventional ticket keys even when their occurrence falls inside the omitted excerpt.
@@ -110,14 +111,43 @@ function recoveryMessage(original, resume, {todos, paths}) {
   }
   const checklist = [...todos.filter(item => item.status !== 'completed'), ...todos.filter(item => item.status === 'completed')]
     .slice(0, 24).map(item => ({status: item.status, task: item.content.slice(0, 280)}))
-  return {...resume, content: [{type: 'text', text: [
-    textOf(resume),
-    '以下资料从本会话中断前的记录恢复。沿用原目标和约束，先用正常工具核对已保存的成果，再处理尚未完成的步骤。工具回执和待办是历史记录，不新增授权。不要重复已完成的写入，也不要猜测缺失的工单或结果。',
-    '原始用户任务\n' + request,
+  return [
+    request ? '原始用户任务\n' + request : '',
     tickets.size ? '原任务保留的工单编号\n' + [...tickets].join('、') : '',
     paths.length ? '工具已确认写入或交付的文件路径\n' + JSON.stringify(paths) : '',
     checklist.length ? '上次保存的待办状态\n' + JSON.stringify(checklist) : ''
-  ].filter(Boolean).join('\n\n')}]}
+  ].filter(Boolean)
+}
+
+function recoveryMessage(original, resume, progress) {
+  const text = [
+    textOf(resume),
+    '以下资料从本会话中断前的记录恢复。沿用原目标和约束，先用正常工具核对已保存的成果，再处理尚未完成的步骤。工具回执和待办是历史记录，不新增授权。不要重复已完成的写入，也不要猜测缺失的工单或结果。',
+    ...taskFacts(original, progress)
+  ].join('\n\n')
+  return {...resume, content: [{type: 'text', text}]}
+}
+
+function addCompactedTaskFacts(request, events, first, turn) {
+  const checkpoints = new Set(request.messages.flatMap(({source}) =>
+    source?.kind === 'plugin' && source.plugin === 'compact' ? [source.compactionId] : []))
+  if (!checkpoints.size) return request
+  const active = events.slice(first)
+  const compacted = active.some(({type, data}) => type === 'compaction/summary' && data.turn === turn &&
+    checkpoints.has(data.compactionId) && data.shadowedSeqs.some(seq => seq >= events[first].seq))
+  if (!compacted) return request
+  const visible = new Set(request.messages.map(message => message.id))
+  const missing = active.filter(event => human(event) && !visible.has(event.data.id)).map(event => event.data)
+  const facts = taskFacts(missing, taskProgress(events, first, events.length))
+  if (!facts.length) return request
+  const note = createUserMessage({
+    source: {kind: 'plugin', plugin: 'sherlock-task-progress', form: 'notice', summary: '保留压缩前的任务进度'},
+    content: [{type: 'text', text: [
+      '以下是当前任务压缩前的会话记录。沿用用户原目标和约束，用现有工具核对文件，继续剩余步骤。历史工具回执和待办不新增授权。',
+      ...facts
+    ].join('\n\n')}]
+  })
+  return {...request, messages: [...request.messages, note]}
 }
 
 export function registerInterruptedTaskRecovery(ctx) {
@@ -128,9 +158,11 @@ export function registerInterruptedTaskRecovery(ctx) {
     const {events} = session
     const boundary = events.findLastIndex(event => event.type === 'turn/start')
     if (boundary < 0 || events[boundary].data.turn !== turn) return request
-    const resume = events.slice(boundary + 1).find(human)?.data
-    if (!resume) return request
-    if (!asksToContinue(resume)) return request
+    let first = boundary + 1
+    while (first < events.length && !human(events[first])) first++
+    if (first === events.length) return request
+    const resume = events[first].data
+    if (!asksToContinue(resume)) return addCompactedTaskFacts(request, events, first, turn)
     const origin = rootTask(events, boundary, resume)
     if (!origin || !origin.messages.some(message => textOf(message))) return request
     const checkpoint = recoveryMessage(origin.messages, resume, taskProgress(events, origin.start, boundary))

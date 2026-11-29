@@ -150,9 +150,9 @@ test('the real model adapter only registers entitled chat models and uses its ca
     catalog={...catalog,models:[{...model,supportsImageInput:true}]}
     await service.refresh()
     const visionAdapter=route.get(HOSTED_ARK_PROVIDER)
-    const run=async messages=>{
+    const run=async (messages,purpose)=>{
       const events=[]
-      for await(const event of visionAdapter.stream({provider:HOSTED_ARK_PROVIDER,model:model.id,maxTokens:512,messages}))events.push(event)
+      for await(const event of visionAdapter.stream({provider:HOSTED_ARK_PROVIDER,model:model.id,maxTokens:512,messages,purpose}))events.push(event)
       return events.at(-1)
     }
     const history=[image(1,3_000_000),image(2,3_000_000),image(3,4_000_000)]
@@ -164,6 +164,17 @@ test('the real model adapter only registers entitled chat models and uses its ca
     expect(await run([{role:'user',content:[image(4,9_000_000)]}])).toMatchObject({
       type:'finish',reason:{kind:'error',failure:{message:expect.stringContaining('请压缩图片')}}
     })
+    const beforePressure=requests.length
+    const longHistory=Array.from({length:501},(_,i)=>({role:'user',content:[{type:'text',text:'历史段 '+i}]}))
+    for(const messages of [
+      longHistory,
+      [{role:'user',content:[{type:'text',text:'研究材料'.repeat(160_000)}]}]
+    ]){
+      expect(await run(messages)).toMatchObject({type:'finish',reason:{kind:'error',failure:{code:'CONTEXT_WINDOW_EXCEEDED'}}})
+    }
+    expect(requests).toHaveLength(beforePressure)
+    expect(await run(longHistory,'compaction')).toMatchObject({type:'finish',reason:{kind:'stop'}})
+    expect(requests.at(-1).data.messages).toHaveLength(501)
     expect(await run([{role:'user',content:[{type:'text',text:'quota-denied'}]}])).toMatchObject({
       type:'finish',reason:{kind:'error',failure:{code:'AI_QUOTA_FIVE_HOUR',message:'5 小时剩余额度不足以开始本次模型调用。'}}
     })
@@ -209,8 +220,8 @@ test('the real model adapter only registers entitled chat models and uses its ca
     expect(service.image.available()).toBe(false)
     expect(service.image.unavailable()).toBe(false)
     await expect(oldGenerate({},{signal:new AbortController().signal,maxBytes:100})).rejects.toThrow('账号已切换')
-    expect(requests).toHaveLength(8)
-    expect(new Set(requests.map(request=>request.requestId)).size).toBe(8)
+    expect(requests).toHaveLength(9)
+    expect(new Set(requests.map(request=>request.requestId)).size).toBe(9)
   }finally{service.dispose();server.closeAllConnections();await new Promise(resolve=>server.close(resolve))}
 })
 
