@@ -90,6 +90,51 @@
           "未记录来源或路径的文件不会被自动发现。"
         ],
         "generatedAt": "2026-11-29T13:33:36.673Z"
+      },
+      "merged": {
+        "mergeCommit": "28d525772e2b535852b542af1ce55400e95f74b0",
+        "verificationCommit": "28d525772e2b535852b542af1ce55400e95f74b0",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-quota-notice.test.js",
+              "test/chat-output-budget.test.js",
+              "test/conversation-compaction-lifecycle.test.js",
+              "test/workbench-resume-request.test.js",
+              "test/task-progress-client.test.js",
+              "test/task-continuation-upgrade.test.js",
+              "test/workbench-execution-policy.test.js",
+              "test/mac-update-download.test.ts",
+              "test/mac-update-resume.test.ts",
+              "test/mac-update-recovery.test.ts",
+              "test/cloudflare-release-retention.test.ts",
+              "test/cloudflare-release.test.ts",
+              "test/release-download-range.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/task-opening-sdk-recovery.test.js test/hosted-quota-notice.test.js test/chat-output-budget.test.js test/conversation-compaction-lifecycle.test.js test/workbench-resume-request.test.js test/task-progress-client.test.js test/task-continuation-upgrade.test.js test/workbench-execution-policy.test.js test/mac-update-download.test.ts test/mac-update-resume.test.ts test/mac-update-recovery.test.ts test/cloudflare-release-retention.test.ts test/cloudflare-release.test.ts test/release-download-range.test.js",
+            "verifiedCommit": "28d525772e2b535852b542af1ce55400e95f74b0",
+            "completedAt": "2026-11-29T13:34:31.334Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "28d525772e2b535852b542af1ce55400e95f74b0",
+            "completedAt": "2026-11-29T13:34:31.334Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-29T13:34:31.334Z"
       }
     },
     {
