@@ -9,27 +9,27 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "为接近网关上限的上下文摘要腾出工具定义空间",
+        "featureName": "按实际 SDK 事件保留自动压缩重试的原任务进度",
         "branch": "codex/feat/interrupted-task-recovery-20261129",
-        "baseCommit": "b44d99317d1cd21c4b08e4668d4ca5c13d2a5df0",
-        "tipCommit": "23e070c2f10119087c216d4ded2ab08feafbda23",
+        "baseCommit": "23e070c2f10119087c216d4ded2ab08feafbda23",
+        "tipCommit": "4921b3f750f4ac5efd79f8b710f6dc8b08fd9e1d",
         "commits": [
           {
-            "commit": "23e070c2f10119087c216d4ded2ab08feafbda23",
+            "commit": "4921b3f750f4ac5efd79f8b710f6dc8b08fd9e1d",
             "parents": [
-              "b44d99317d1cd21c4b08e4668d4ca5c13d2a5df0"
+              "23e070c2f10119087c216d4ded2ab08feafbda23"
             ],
-            "subject": "修复高压力摘要的工具定义挤占网关请求空间"
+            "subject": "修复自动压缩重试遗漏工单及已保存进度"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/hosted-ai.js"
+            "path": "packages/dsh-research-task-runtime/interrupted-task-recovery.js"
           },
           {
             "status": "M",
-            "path": "test/hosted-ark-runtime.test.js"
+            "path": "test/task-opening-sdk-recovery.test.js"
           }
         ],
         "checks": [
@@ -42,9 +42,9 @@
               "test/task-opening-sdk-recovery.test.js"
             ],
             "outcome": "passed",
-            "summary": "35 项聚焦测试通过，覆盖真实请求序列化、近上限摘要和续跑上下文。",
-            "verifiedCommit": "23e070c2f10119087c216d4ded2ab08feafbda23",
-            "completedAt": "2026-11-29T14:15:02.608Z",
+            "summary": "35 项聚焦测试通过，包含原生压缩摘要、工单和已有成果恢复。",
+            "verifiedCommit": "4921b3f750f4ac5efd79f8b710f6dc8b08fd9e1d",
+            "completedAt": "2026-11-29T14:28:24.443Z",
             "timeoutMs": 120000
           },
           {
@@ -55,82 +55,23 @@
             ],
             "outcome": "passed",
             "summary": "类型检查通过。",
-            "verifiedCommit": "23e070c2f10119087c216d4ded2ab08feafbda23",
-            "completedAt": "2026-11-29T14:15:02.608Z",
+            "verifiedCommit": "4921b3f750f4ac5efd79f8b710f6dc8b08fd9e1d",
+            "completedAt": "2026-11-29T14:28:24.443Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "not-applicable",
-          "summary": "改动位于模型传输层。集成包会通过现有客户端交互单独复测近上限场景。"
+          "summary": "改动位于 SDK 持久事件读取，集成包会使用相同桌面入口复测。"
         },
         "acceptanceCriteria": [
-          "近上限的摘要请求保留原始消息和完整历史工具调用及回执，对未执行的工具定义不预留带宽。",
-          "普通大小的摘要和日常任务保持现有请求格式。"
+          "摘要验收按 compaction/start 内的轮次识别原任务。",
+          "在本轮压缩遮盖原始任务时，首次自动重试能够获得工单、保存路径和待办状态。"
         ],
         "risks": [
-          "最终原生包近上限复测需要从该交接的集成 tip 构建。"
+          "最终原生包仍须完成长会话和关于页验收。"
         ],
-        "generatedAt": "2026-11-29T14:15:02.608Z"
-      },
-      "merged": {
-        "mergeCommit": "42b8cc3fd5be4c9189d5eed92756d49f9adbfdfa",
-        "verificationCommit": "42b8cc3fd5be4c9189d5eed92756d49f9adbfdfa",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/task-opening-sdk-recovery.test.js",
-              "test/hosted-quota-notice.test.js",
-              "test/chat-output-budget.test.js",
-              "test/conversation-compaction-lifecycle.test.js",
-              "test/workbench-resume-request.test.js",
-              "test/task-progress-client.test.js",
-              "test/task-continuation-upgrade.test.js",
-              "test/workbench-execution-policy.test.js",
-              "test/mac-update-download.test.ts",
-              "test/mac-update-resume.test.ts",
-              "test/mac-update-recovery.test.ts",
-              "test/cloudflare-release-retention.test.ts",
-              "test/cloudflare-release.test.ts",
-              "test/release-download-range.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/task-opening-sdk-recovery.test.js test/hosted-quota-notice.test.js test/chat-output-budget.test.js test/conversation-compaction-lifecycle.test.js test/workbench-resume-request.test.js test/task-progress-client.test.js test/task-continuation-upgrade.test.js test/workbench-execution-policy.test.js test/mac-update-download.test.ts test/mac-update-resume.test.ts test/mac-update-recovery.test.ts test/cloudflare-release-retention.test.ts test/cloudflare-release.test.ts test/release-download-range.test.js",
-            "verifiedCommit": "42b8cc3fd5be4c9189d5eed92756d49f9adbfdfa",
-            "completedAt": "2026-11-29T14:15:09.582Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "42b8cc3fd5be4c9189d5eed92756d49f9adbfdfa",
-            "completedAt": "2026-11-29T14:15:09.582Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/update-release-notes.test.ts",
-              "test/settings-about.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/update-release-notes.test.ts test/settings-about.test.ts",
-            "verifiedCommit": "42b8cc3fd5be4c9189d5eed92756d49f9adbfdfa",
-            "completedAt": "2026-11-29T14:15:09.582Z",
-            "timeoutMs": 30000
-          }
-        ],
-        "recordedAt": "2026-11-29T14:15:09.582Z"
+        "generatedAt": "2026-11-29T14:28:24.443Z"
       }
     },
     {
