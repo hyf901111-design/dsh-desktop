@@ -197,7 +197,7 @@
       },
       {
         "from": "build/figma-generation/LICENSE-react-bits.md",
-        "to": "third-party/React-Bits-ShapeGrid-LICENSE.md"
+        "to": "third-party/React-Bits-LICENSE.md"
       },
       {
         "from": "build/integration-catalog",

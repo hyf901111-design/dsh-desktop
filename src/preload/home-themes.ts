@@ -134,7 +134,7 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
     if (theme !== 'default') {
       const renderer = createHomeThemeRenderer(canvas, theme, { dark: mode, preview })
       if (renderer) return { canvas, ...renderer }
-      if (!preview || theme === 'contour-tide') return null
+      if (!preview || theme === 'contour-tide' || theme === 'plasma' || theme === 'line-waves' || theme === 'ghost-fibers') return null
       // A canvas with a failed GL context cannot be reused as a 2D canvas.
       canvas = doc.createElement('canvas'); canvas.setAttribute('aria-hidden', 'true'); canvas.dataset.homeThemeCanvas = 'default'
     }

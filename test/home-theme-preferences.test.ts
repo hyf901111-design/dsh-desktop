@@ -54,7 +54,7 @@ it('rejects invalid choices without changing the existing valid record', () => {
   }
 })
 
-it.each(['koi-pond', 'contour-tide', 'galaxy', 'letter-glitch'] as const)('persists %s as a native theme across application restarts', theme => {
+it.each(['koi-pond', 'contour-tide', 'galaxy', 'letter-glitch', 'plasma', 'line-waves', 'ghost-fibers'] as const)('persists %s as a native theme across application restarts', theme => {
   const userData = directory(), store = new HomeThemePreferenceStore(userData)
   expect(store.set(theme)).toBe(true)
   expect(new HomeThemePreferenceStore(userData).get()).toBe(theme)

@@ -112,6 +112,7 @@
 .odyssey-wallpaper-card[aria-pressed="true"] .odyssey-wallpaper-preview { box-shadow:0 0 0 3px rgb(145 145 145 / .32); }
 [data-ds-dark-theme] .odyssey-wallpaper-card[aria-pressed="true"] .odyssey-wallpaper-preview { box-shadow:0 0 0 1.5px currentColor; }
 .odyssey-wallpaper-name { display:block; width:100%; min-height:20px; font:400 12px/18px "Noto Sans SC","PingFang SC",sans-serif; white-space:normal; overflow-wrap:anywhere; }
+.odyssey-theme-gallery-compact-english .odyssey-wallpaper-name { letter-spacing:-.24px; }
 [data-odyssey-operations-active-tab="wallpapers"] .odyssey-operations-grid * { animation-play-state:paused !important; }
 .odyssey-operations-grid {
   position:absolute;
