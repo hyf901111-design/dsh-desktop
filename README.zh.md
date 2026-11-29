@@ -82,11 +82,11 @@ EWork Odyssey 是面向金融机构的 **AI 工作操作系统**。它为研究�
 
 「极品卡车」是部署现有项目的示例。打开后，可以直接在 Odyssey 里用方向键驾驶，按 M 查看地图。 [Bruno Simon 的交互式 3D 作品集](https://bruno-simon.com/)
 
-![极品卡车在 EWork Odyssey 中运行，红色卡车位于可探索的三维场景内](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@bad89c5b49df68d2012283e0ab09a860545bc183/docs/odyssey/app-factory-truck-run.png)
+![极品卡车在 EWork Odyssey 中运行，红色卡车位于可探索的三维场景内](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@1ab2a5190e1b6e29b326fb06fb5fee728d600f81/docs/odyssey/app-factory-truck-run.png)
 
 在预览中可点选控件或框选区域，把修改要求交给右侧对话。准备好后可发布应用，从首页快捷区打开。在「应用管理」中可以修改名字、说明和图标，以及查看版本和上架状态。
 
-![极品卡车的应用管理面板，显示应用名称、说明、卡车图标、版本和上架状态](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@bad89c5b49df68d2012283e0ab09a860545bc183/docs/odyssey/app-factory-truck-manage.png)
+![极品卡车的应用管理面板，显示应用名称、说明、卡车图标、版本和上架状态](https://cdn.jsdelivr.net/gh/awake-ai-lab/homebrew-tap@1ab2a5190e1b6e29b326fb06fb5fee728d600f81/docs/odyssey/app-factory-truck-manage.png)
 
 ### 插件、MCP 与技能
 
