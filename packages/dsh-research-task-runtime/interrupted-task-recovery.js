@@ -133,8 +133,11 @@ function addCompactedTaskFacts(request, events, first, turn) {
     source?.kind === 'plugin' && source.plugin === 'compact' ? [source.compactionId] : []))
   if (!checkpoints.size) return request
   const active = events.slice(first)
-  const compacted = active.some(({type, data}) => type === 'compaction/summary' && data.turn === turn &&
-    checkpoints.has(data.compactionId) && data.shadowedSeqs.some(seq => seq >= events[first].seq))
+  // The SDK records the owning turn on compaction/start, not on the summary.
+  const activeCheckpoints = new Set(active.flatMap(({type, data}) =>
+    type === 'compaction/start' && data.turn === turn && checkpoints.has(data.compactionId) ? [data.compactionId] : []))
+  const compacted = active.some(({type, data}) => type === 'compaction/summary' &&
+    activeCheckpoints.has(data.compactionId) && data.shadowedSeqs.some(seq => seq >= events[first].seq))
   if (!compacted) return request
   const visible = new Set(request.messages.map(message => message.id))
   const missing = active.filter(event => human(event) && !visible.has(event.data.id)).map(event => event.data)
