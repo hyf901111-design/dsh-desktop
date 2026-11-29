@@ -299,6 +299,76 @@ it('uses the selected model with the bound draft immediately and preserves conti
  } finally {factory.dispose()}
 })
 
+it.each([
+  {name:'a plan-only update', reply:'我先定位演示中的角色模型和动画加载逻辑，再换成带待机等动作的模型并验证效果。', retry:true},
+  {name:'a repeated plan-only update', retry:true, repeated:true},
+  {name:'an English plan-only update', reply:"I'll inspect the current character and then replace the model and verify the preview.", retry:true},
+  {name:'a completed reply', reply:'已调整角色比例并核验预览。'},
+  {name:'a real question', reply:'我会替换角色。你希望使用哪个模型？'},
+  {name:'a reported blocker', reply:'我会调整角色比例，但需要你先提供模型文件。'},
+  {name:'a cancellation', kind:'aborted'},
+  {name:'an explicit stop', stopped:true},
+  {name:'a queued user request', queued:true, retry:false},
+  {name:'a permission denial', denied:true, retry:false},
+  {name:'a read-only request', readOnly:true, retry:false},
+  {name:'a superseding user request', superseded:true, retry:false}
+])('handles a normal stop after $name without treating a plan as completed work',async scenario=>{
+ const factory=setup(), steer=vi.fn(), saved=[]
+ try {
+  const html='<!doctype html><main>原角色</main>'
+  const input=enter({prompt:scenario.readOnly?'只读。检查角色比例。':'调整角色比例并替换庄家模型',context:{...enter().context,html}})
+  let key
+  const res=response(packet=>{
+   if(packet.ready){key=packet.key;return}
+   if(!packet.requestId)return
+   saved.push(packet.args.html)
+   void factory.rpc({op:'ack',id,key,requestId:packet.requestId,result:{saved:true}})
+  })
+  await factory.rpc(input,res)
+  const id=res.writeHead.mock.calls[0][1]['x-app-turn']
+  const first={id:'initial',role:'user',source:{kind:'user'},content:[{type:'text',text:'角色比例太小了'}]}
+  const message={id:'follow-up',role:'user',source:{kind:'user'},content:[{type:'text',text:input.prompt+'\n<odyssey-app-turn id="'+id+'"/>'}]}
+  const session={id:input.sessionId,header:{},events:[{type:'user/message',data:first},{type:'user/message',data:message}]}
+  const agent={session,steer,inbox:{nextStep:[],nextTurn:scenario.queued?[{source:{kind:'user'}}]:[]}},turn=5
+  const prompt=(step,messages)=>factory.handlers['agent/request-context']({agent,turn,step},
+    ()=>({messages,tools:[factory.tool]}))
+  await prompt(2,[first,message])
+  if(scenario.superseded)session.events.push({type:'user/message',data:{id:'superseded',role:'user',source:{kind:'user'}}})
+  if(scenario.denied)session.events.push({type:'tool/result',data:{turn,step:1,error:{code:'TOOL_PERMISSION_DENIED'}}})
+  const reply={id:'planned',role:'assistant',content:[{type:'text',text:scenario.reply??'我先读取源码，再替换角色并验证。'}]}
+  session.events.push(
+    {type:'assistant/chunk',data:{turn,step:2,chunk:{type:'finish',reason:{kind:scenario.kind??'stop'}}}},
+    {type:'assistant/message',data:{turn,step:2,message:reply}}
+  )
+  const signal=scenario.stopped?AbortSignal.abort():abort()
+  const stop=()=>factory.handlers['agent/turn-stopping']?.({agent,turn,signal})
+  await stop()
+  if(!scenario.retry) {
+   expect(steer).not.toHaveBeenCalled()
+   expect(saved).toEqual([])
+   return
+  }
+  expect(steer).toHaveBeenCalledOnce()
+  const notice=steer.mock.calls[0][0]
+  expect(notice.source).toMatchObject({kind:'plugin',form:'notice'})
+  await stop()
+  const resumed=await prompt(3,[first,message,reply,notice])
+  expect(resumed.messages.map(item=>item.id)).toEqual([first.id,message.id,reply.id,notice.id])
+  expect(resumed.tools.map(tool=>tool.name)).toContain('app_factory')
+  if (scenario.repeated) {
+   session.events.push(
+     {type:'assistant/chunk',data:{turn,step:3,chunk:{type:'finish',reason:{kind:'stop'}}}},
+     {type:'assistant/message',data:{turn,step:3,message:reply}}
+   )
+   await expect(async()=>stop()).rejects.toThrow('应用任务尚未完成')
+   expect(steer).toHaveBeenCalledOnce()
+   return
+  }
+  await expect(factory.tool.execute({op:'patch',edits:[{find:'原角色',replace:'新角色'}]},{agent,signal:abort()})).resolves.toEqual({saved:true})
+  expect(saved).toEqual([html.replace('原角色','新角色')])
+ } finally {factory.dispose()}
+})
+
 it('reuses a confirmed repository build on automatic continuation and lets a superseding user message take over',async()=>{
  const factory=setup(), deployed=[]
  const repository='example/folio', commit='a'.repeat(40)

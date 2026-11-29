@@ -11,6 +11,7 @@ body[data-workspace-surface=notes]:has(.pI_x6G_centerCol .wSkVaW_root[data-ework
 body[data-workspace-surface=browser]:has(.pI_x6G_centerCol .wSkVaW_root[data-ework-workspace-agent=browser]) > [data-workspace-surface=browser]:not([hidden])::after,
 body[data-workspace-surface=knowledge]:has(.pI_x6G_centerCol .wSkVaW_root[data-ework-workspace-agent=knowledge]) > [data-workspace-surface=knowledge]:not([hidden])::after,
 body[data-workspace-surface=image-factory]:has(.pI_x6G_centerCol .wSkVaW_root[data-ework-workspace-agent=image-factory]) > [data-workspace-surface=image-factory]:not([hidden])::after,
+body[data-workspace-surface=app-factory] > [data-workspace-surface=app-factory][data-generating]:not([hidden])::after,
 body[data-workspace-surface=app-factory]:has(.pI_x6G_centerCol .wSkVaW_root[data-ework-workspace-agent=app-factory]) > [data-workspace-surface=app-factory]:not([hidden])::after {
   content: '';
   position: absolute;
@@ -36,7 +37,13 @@ body[data-workspace-surface=app-factory]:has(.pI_x6G_centerCol .wSkVaW_root[data
   :has([data-ework-note-agent=settling])
 ):not([data-ework-demo-agent=active], [data-ework-workspace-agent-phase=active], :has([data-ework-note-agent=active]))::after,
 body[data-workspace-surface]:has(.pI_x6G_centerCol .wSkVaW_root[data-ework-workspace-agent-phase=settling])
-  > [data-workspace-surface]:not([hidden], [data-ework-demo-agent=active], :has([data-ework-note-agent=active]))::after {
+  > [data-workspace-surface]:not([hidden], [data-generating], [data-ework-demo-agent=active], :has([data-ework-note-agent=active]))::after {
+  --ework-workspace-agent-visible: 0;
+}
+
+/* App builds can stream source before the chat has a complete tool call. The
+   mounted overlay owns the glow during that work and its exit transition. */
+body[data-workspace-surface=app-factory] > [data-workspace-surface=app-factory][data-generating]:has(> .af-generation[data-leaving])::after {
   --ework-workspace-agent-visible: 0;
 }
 
