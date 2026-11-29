@@ -35,7 +35,9 @@ it.each([[1600,1000],[850,700]])('keeps the random card first and changes entire
 it.each([
   ['Contour Tide', 'contour-tide', '粒子潮汐'],
   ['Galaxy', 'galaxy', '星河漫游'],
-  ['Letter Glitch', 'letter-glitch', '字符扰动']
+  ['Letter Glitch', 'letter-glitch', '字符扰动'],
+  ['Plasma', 'plasma', '等离子流光'],
+  ['Line Waves', 'line-waves', '弦波流光']
 ])('previews and persists %s through the Explore wallpaper picker', async (_name, id, label) => {
   const f = await fixture({ width: 850, height: 700, dark: true, reduced: false })
   try {

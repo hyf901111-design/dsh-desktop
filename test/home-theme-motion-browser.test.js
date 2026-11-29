@@ -231,16 +231,16 @@ describe('real homepage theme motion and interaction', () => {
     page.on('pageerror', error => errors.push(error.message))
     try {
             const ids = []
-      for (let i = 0; i < 18; i++) {
+      for (let i = 0; i < 20; i++) {
         await page.evaluate(() => window.themeMotion.next())
         await expect.poll(() => page.locator('[data-theme-freeze]').count()).toBe(0)
         const id = await current(page); ids.push(id)
         expect(await page.locator('[data-home-theme-canvas]').getAttribute('data-home-theme-canvas')).toBe(id)
         expect(await page.locator('[data-odyssey-home-theme-background]').getAttribute('data-home-theme-id')).toBe(id)
       }
-      expect(ids).toEqual(['berber', 'vghodki', 'jarrick', 'lowfreez', 'accelbia', 'boz', 'shashidhar', 'haseeb', 'kirian', 'splines', 'antiquue', 'crt-warp', 'dither', 'koi-pond', 'contour-tide', 'galaxy', 'letter-glitch', 'default'])
+      expect(ids).toEqual(['berber', 'vghodki', 'jarrick', 'lowfreez', 'accelbia', 'boz', 'shashidhar', 'haseeb', 'kirian', 'splines', 'antiquue', 'crt-warp', 'dither', 'koi-pond', 'contour-tide', 'galaxy', 'letter-glitch', 'plasma', 'line-waves', 'default'])
       const rapid = await page.evaluate(() => {
-        for (let i = 0; i < 19; i++) window.themeMotion.next()
+        for (let i = 0; i < 21; i++) window.themeMotion.next()
         const freeze = document.querySelector('[data-theme-freeze]'), bytes = freeze.getContext('2d').getImageData(0, 0, freeze.width, freeze.height).data
         let transparent = 0, chroma = 0
         for (let i = 0; i < bytes.length; i += 4) { if (bytes[i + 3] < 255) transparent++; chroma += Math.max(bytes[i], bytes[i + 1], bytes[i + 2]) - Math.min(bytes[i], bytes[i + 1], bytes[i + 2]) }

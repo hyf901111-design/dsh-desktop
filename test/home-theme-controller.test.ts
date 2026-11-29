@@ -10,7 +10,7 @@ import koiLight from '../src/preload/home-theme-assets/koi-pond-light.png?inline
 import koiDark from '../src/preload/home-theme-assets/koi-pond-dark.png?inline'
 
 const STORAGE_KEY = 'ework.home-background.v1'
-const THEME_IDS = ['default', 'berber', 'vghodki', 'jarrick', 'lowfreez', 'accelbia', 'boz', 'shashidhar', 'haseeb', 'kirian', 'splines', 'antiquue', 'crt-warp', 'dither', 'koi-pond', 'contour-tide', 'galaxy', 'letter-glitch']
+const THEME_IDS = ['default', 'berber', 'vghodki', 'jarrick', 'lowfreez', 'accelbia', 'boz', 'shashidhar', 'haseeb', 'kirian', 'splines', 'antiquue', 'crt-warp', 'dither', 'koi-pond', 'contour-tide', 'galaxy', 'letter-glitch', 'plasma', 'line-waves']
 const fixtures: Array<{ dispose(): void; win: Window }> = []
 const userDataDirectories: string[] = []
 

@@ -9,10 +9,16 @@ import galaxy_light from './home-theme-assets/react-bits/galaxy-light.png?inline
 import galaxy_dark from './home-theme-assets/react-bits/galaxy-dark.png?inline'
 import letter_glitch_light from './home-theme-assets/react-bits/letter-glitch-light.png?inline'
 import letter_glitch_dark from './home-theme-assets/react-bits/letter-glitch-dark.png?inline'
+import plasma_light from './home-theme-assets/react-bits/plasma-light.png?inline'
+import plasma_dark from './home-theme-assets/react-bits/plasma-dark.png?inline'
+import line_waves_light from './home-theme-assets/react-bits/line-waves-light.png?inline'
+import line_waves_dark from './home-theme-assets/react-bits/line-waves-dark.png?inline'
 
 export const REACT_BITS_PREVIEWS: Record<ReactBitsThemeId, { light: string; dark: string }> = {
   'crt-warp': { light: crt_warp_light, dark: crt_warp_dark },
   'dither': { light: dither_light, dark: dither_dark },
   'galaxy': { light: galaxy_light, dark: galaxy_dark },
   'letter-glitch': { light: letter_glitch_light, dark: letter_glitch_dark },
+  'plasma': { light: plasma_light, dark: plasma_dark },
+  'line-waves': { light: line_waves_light, dark: line_waves_dark },
 }

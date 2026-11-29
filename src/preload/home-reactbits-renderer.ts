@@ -3,6 +3,8 @@ import { createCrtWarpRenderer } from './home-reactbits-crt-pattern'
 import { createDitherRenderer } from './home-reactbits-dither-chrome'
 import { createGalaxyRenderer } from './home-galaxy-renderer'
 import { createLetterGlitchRenderer } from './home-letter-glitch-renderer'
+import { createPlasmaRenderer } from './home-plasma-renderer'
+import { createLineWavesRenderer } from './home-line-waves-renderer'
 
 /** React Bits backgrounds and native renderers based on their public previews. */
 const RENDERERS = {
@@ -10,6 +12,8 @@ const RENDERERS = {
   dither: createDitherRenderer,
   galaxy: createGalaxyRenderer,
   'letter-glitch': createLetterGlitchRenderer,
+  plasma: createPlasmaRenderer,
+  'line-waves': createLineWavesRenderer,
 } as const
 
 export type ReactBitsThemeId = keyof typeof RENDERERS
