@@ -122,7 +122,7 @@ brew update
 brew upgrade --cask ework-odyssey
 ```
 
-客户端也支持应用内更新。[查看 1.8.1 更新日志](docs/releases/sherlock-1.8.1.md)。从手动安装版迁移到 Homebrew，请参阅[安装说明](docs/sherlock-homebrew.md)。
+客户端也支持应用内更新。[查看 1.8.2 更新日志](docs/releases/sherlock-1.8.2.md)。从手动安装版迁移到 Homebrew，请参阅[安装说明](docs/sherlock-homebrew.md)。
 
 ## 本地开发
 
