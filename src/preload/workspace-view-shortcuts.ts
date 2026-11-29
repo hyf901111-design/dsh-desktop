@@ -335,8 +335,12 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
       expand(arrivingExpanded || (!app && enteringNativeView) || (sameViewOwner && expanded))
       updated = ''
     } else if (arrivingExpanded) expand(true)
-    if (!header) {
-      syncSurfaceTitle(document.body.dataset.workspaceSurface)
+    const withoutWelcomeSession = onWelcome && !document.body.dataset.workspaceWelcomeSession &&
+      !document.documentElement.hasAttribute(workspaceModeNavigationAttribute)
+    if (!header || withoutWelcomeSession) {
+      controls.remove()
+      if (withoutWelcomeSession && expanded) expand(false)
+      syncSurfaceTitle(document.body.dataset.workspaceSurface, header)
       return
     }
     if (onHome && homeTopbar.parentElement !== header) header.append(homeTopbar)
@@ -381,7 +385,7 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
     'data-workspace-app-view', 'data-workspace-welcome-view', 'data-workspace-welcome-session', 'data-session-workspace-switch',
     'data-app-factory-app-id', 'aria-selected', 'disabled', 'aria-hidden', 'hidden'
   ] })
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-odyssey-locale'] })
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-odyssey-locale', workspaceModeNavigationAttribute] })
   document.addEventListener('sherlock:workspace-surface-change', schedule)
   const unobserve = observeWorkspaceViews(document, schedule)
   sync()

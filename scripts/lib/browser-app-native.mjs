@@ -84,7 +84,7 @@ export function installBrowserNative({sessions,getInput,getRightDraft,isBoardOnl
    if(d.close){document.dispatchEvent(new CustomEvent('sherlock:browser-close'));reply('sherlock:browser-request-reply',d.requestId,{ok:true});return}
    if(d.url){const url=new URL(d.url);if(!['http:','https:'].includes(url.protocol)||url.username||url.password)throw Error('网页地址无效。')}
    const sessionId=context()
-   document.dispatchEvent(new CustomEvent('sherlock:browser-open',{detail:{sessionId,url:d.url}}))
+   document.dispatchEvent(new CustomEvent('sherlock:browser-open',{detail:{sessionId,url:d.url,...(d.fromSidebar===true&&{fromSidebar:true})}}))
    reply('sherlock:browser-request-reply',d.requestId,{ok:true,sessionId})
   }catch(error){reply('sherlock:browser-request-reply',d.requestId,{ok:false,message:error.message})}
  }
