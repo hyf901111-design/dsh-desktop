@@ -139,6 +139,9 @@ export function mountCashFlowGuide(document: Document, options: HomeGuideMountOp
     if (check().cashFlowGuideDropTarget() !== target || !isKnowledgeFileId(fileId)) throw abort()
     target.dataset.cashFlowGuideFile = fileId
     let source: HTMLElement | undefined
+    let started = false
+    let over = false
+    let dropped = false
     const transfer = new win.DataTransfer()
     const send = (element: HTMLElement, type: string) => element.dispatchEvent(new win.DragEvent(type, {
       bubbles: true, cancelable: true, dataTransfer: transfer
@@ -151,18 +154,44 @@ export function mountCashFlowGuide(document: Document, options: HomeGuideMountOp
       const row: HTMLElement = file.file
       source = row
       row.dataset.homeGuideFileSource = options.runId
-      send(row, 'dragstart')
-      if (readKnowledgeDrag(transfer)?.id !== fileId) throw Error('未能从知识库拖出示例工作簿。')
+      const validate = () => {
+        if (check().cashFlowGuideDropTarget() !== target || file.row() !== row) throw abort()
+      }
+      const start = () => {
+        validate()
+        started = true
+        send(row, 'dragstart')
+        if (readKnowledgeDrag(transfer)?.id !== fileId) throw Error('未能从知识库拖出示例工作簿。')
+      }
+      const drop = () => {
+        validate()
+        if (!over) send(target, 'dragover')
+        if (send(target, 'drop')) throw Error('表格尚未接收知识库中的示例文件。')
+        dropped = true
+      }
       await options.point?.({target, action:'drag', fromTarget:row, canvasPoints:{
         from: () => controlPoint(row),
         to: () => controlPoint(target.querySelector<HTMLElement>('.ew-sheet-empty h1') ?? target)
+      }, onFrame: ({x,y,phase}) => {
+        if (phase === 'dragging') {
+          if (!started) start()
+          const hit = document.elementFromPoint(x, y)
+          const inside = hit !== null && target.contains(hit)
+          if (inside !== over) {
+            over = inside
+            send(target, over ? 'dragover' : 'dragleave')
+          }
+        }
+        if (phase === 'released') drop()
       }})
-      if (check().cashFlowGuideDropTarget() !== target || file.row() !== row) throw abort()
-      send(target, 'dragover')
-      if (send(target, 'drop')) throw Error('表格尚未接收知识库中的示例文件。')
+      if (!started) start()
+      if (!dropped) drop()
       await waitFor(() => check().cashFlowGuideImported || undefined, '示例 Excel 尚未导入。')
     } finally {
-      if (source) { send(source, 'dragend'); delete source.dataset.homeGuideFileSource }
+      if (source) {
+        if (started) send(source, 'dragend')
+        delete source.dataset.homeGuideFileSource
+      }
       delete target.dataset.cashFlowGuideFile
     }
     const chat = () => document.querySelector<HTMLElement>('#odyssey-right-workspace-panel [role="tab"][data-odyssey-panel-tab-id="sherlock-research-conversation"]') ?? undefined

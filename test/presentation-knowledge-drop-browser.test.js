@@ -130,8 +130,18 @@ it('imports the actual company deck through both native mouse drag and guide dra
       } else {
         await page.evaluate(async () => {
           await window.prepare('guide')
-          const transfer = window.guide.begin()
-          await window.guide.drop(transfer)
+          await window.guide.play('presentation-test', async action => {
+            const zone=action.target.querySelector('[data-presentation-knowledge-drop]')
+            const center=node=>{const box=node.getBoundingClientRect();return {x:box.left+box.width/2,y:box.top+box.height/2}}
+            const start=center(action.fromTarget), end=center(action.target)
+            action.onFrame({...start,phase:'pressed'})
+            if(!zone.hidden)throw Error('Drop hint appeared before pickup')
+            action.onFrame({...start,phase:'dragging'})
+            if(!zone.hidden)throw Error('Drop hint appeared outside the workspace')
+            action.onFrame({...end,phase:'dragging'})
+            if(zone.hidden||zone.dataset.over!=='true')throw Error('Drop hint did not appear over the workspace')
+            action.onFrame({...end,phase:'released'})
+          }, () => {})
         })
       }
       await frame.locator('.slide-area .viewport').waitFor()
@@ -150,7 +160,7 @@ it('keeps a read-only blank session untouched and rejects an invalid PowerPoint 
   try {
     const error = await page.evaluate(async () => {
       await window.prepare('read-only')
-      try { await window.guide.drop(window.guide.begin()) } catch (err) { return err.message }
+      try { await window.guide.play('readonly-test', undefined, () => {}) } catch (err) { return err.message }
     })
     expect(error).toContain('只读')
     expect(await frame.locator('.empty-notice').textContent()).toContain('只读')

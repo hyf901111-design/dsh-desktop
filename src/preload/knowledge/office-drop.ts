@@ -54,7 +54,7 @@ export function mountWorkspaceKnowledgeDrop(root: HTMLElement, options: DropOpti
     dismissTimer = win.setTimeout(hideToast, 2800)
   }
   // Chromium protects the payload between dragstart and drop. Keep the source
-  // row so the mask can appear before the pointer reaches the workspace.
+  // row and let guide playback reveal the mask when its pointer arrives.
   const start = (event: DragEvent) => {
     end()
     if (!available()) return
@@ -66,7 +66,7 @@ export function mountWorkspaceKnowledgeDrop(root: HTMLElement, options: DropOpti
       const accepted = options.accepts(file)
       mask.textContent = accepted ? options.instruction() : unsupported()
       mask.toggleAttribute('data-unsupported', !accepted)
-      mask.hidden = false
+      mask.hidden = row.hasAttribute('data-home-guide-file-source')
     }
   }
   const over = (event: DragEvent) => {
@@ -76,6 +76,7 @@ export function mountWorkspaceKnowledgeDrop(root: HTMLElement, options: DropOpti
     event.preventDefault()
     event.stopPropagation()
     event.dataTransfer.dropEffect = 'copy'
+    if (welcome()) mask.hidden = false
     mask.dataset.over = ''
     root.dataset.knowledgeDropOver = 'true'
   }
@@ -83,6 +84,7 @@ export function mountWorkspaceKnowledgeDrop(root: HTMLElement, options: DropOpti
     if (!(event.relatedTarget instanceof Node) || !root.contains(event.relatedTarget)) {
       delete mask.dataset.over
       delete root.dataset.knowledgeDropOver
+      if (source?.row.hasAttribute('data-home-guide-file-source')) mask.hidden = true
     }
   }
   const drop = (event: DragEvent) => {

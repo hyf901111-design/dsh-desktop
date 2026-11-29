@@ -252,15 +252,7 @@ export async function mountPresentationEditGuide(
           break
         case 'drag-import': {
           if (!drag) throw Error('请先在知识库中选择演示文稿。')
-          drag.row.dataset.homeGuideFileSource = runId
-          try {
-            const transfer = drag.begin()
-            await point?.({ fromTarget: drag.row, target: drag.target, action: 'drag' })
-            await drag.drop(transfer)
-          } finally {
-            delete drag.row.dataset.homeGuideFileSource
-            drag.dispose()
-          }
+          await drag.play(runId, point, current)
           documentId = (await native()).documentId
           await until((s) => s.count === content.notes.length, '导入的演示文稿页数与用例不符。')
           break
