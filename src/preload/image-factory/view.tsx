@@ -1507,9 +1507,18 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
   const rectangle = rubberband ?? area
   const hasWorkspaceSession = workspaceExpanded && (!!findWorkspaceSession(doc) || canNavigateGlobalWorkspace(doc))
   const ownerHeader = fromWorkspaceTopbar && workspaceOwner ? findWorkspaceSession(doc, workspaceOwner) : undefined
-  const workspaceTitle = fromWorkspaceTopbar
-    ? (ownerHeader && !ownerHeader.closest('[data-odyssey-page=home]') && ownerHeader.querySelector('.wSkVaW_crumbCurrent')?.textContent?.trim()) || t('新对话', 'New chat')
-    : t('图像', 'Images')
+  const workspaceTitle = useSyncExternalStore(useCallback(notify => {
+    if (!ownerHeader) return () => {}
+    const observer = new MutationObserver(notify)
+    observer.observe(ownerHeader, { childList: true, characterData: true, subtree: true,
+      attributes: true, attributeFilter: ['data-odyssey-home-header'] })
+    return () => observer.disconnect()
+  }, [ownerHeader]), () => {
+    if (!fromWorkspaceTopbar) return t('图像', 'Images')
+    const title = ownerHeader?.querySelector('.wSkVaW_crumbCurrent')?.textContent?.trim()
+    const placeholder = ownerHeader?.dataset.odysseyHomeHeader === 'true' && title === t('新会话', 'New Session')
+    return title && !placeholder ? title : t('新对话', 'New chat')
+  })
   const tabsLabel = workspaceExpanded ? t('收起工作区页签', 'Collapse workspace tabs') : t('展开工作区页签', 'Expand workspace tabs')
   const watermark = current?.aiWatermark ? aiWatermarkLayout(current, displayScale) : undefined
   function renderLayerRows(canvas: ImageScene) {

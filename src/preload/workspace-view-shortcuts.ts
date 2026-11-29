@@ -208,7 +208,7 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
   surfaceTitle.append(surfaceIcon, surfaceLabel)
 
   function syncSurfaceTitle(surface: string | undefined, header?: HTMLElement) {
-    if (!surface) { surfaceTitle.remove(); return }
+    if (!surface || surface === 'image-factory') { surfaceTitle.remove(); return }
     const sessionId = surface === 'app-welcome'
       ? document.body.dataset.workspaceWelcomeSession
       : document.body.dataset.sessionWorkspaceSwitch

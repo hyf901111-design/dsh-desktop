@@ -4,6 +4,7 @@ import { act } from 'react'
 import { expect, it, vi } from 'vitest'
 import { mountImageFactory } from '../src/preload/image-factory/view'
 import { WorkspaceSurfaceHost } from '../src/preload/workspace-surface-host'
+import { mountSessionWorkspaceViewShortcuts, workspaceModeNavigationAttribute } from '../src/preload/workspace-view-shortcuts'
 import type { CanvasWrite, StoredCanvas, TextLayer } from '../src/shared/image-factory-canvas'
 
 async function openCanvas(factory: ReturnType<typeof mountImageFactory>) {
@@ -15,6 +16,45 @@ async function openCanvas(factory: ReturnType<typeof mountImageFactory>) {
     }))
   })
 }
+
+it('shows one original session title in Images and updates it after the first message', async () => {
+  const center = document.createElement('main')
+  center.className = 'pI_x6G_centerCol'
+  center.innerHTML = '<article class="wSkVaW_root" data-odyssey-page="conversation"><header data-srb-session-header data-ework-notes-session="new-chat" data-odyssey-home-header="true"><span class="wSkVaW_crumbCurrent">新会话</span></header></article>'
+  document.body.append(center)
+  document.documentElement.setAttribute(workspaceModeNavigationAttribute, '')
+  document.body.dataset.sessionWorkspaceSwitch = 'new-chat'
+  const host = new WorkspaceSurfaceHost(document)
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  let factory!: ReturnType<typeof mountImageFactory>
+  await act(async () => {
+    factory = mountImageFactory(document, host, {
+      storage: { read: async () => ({ epoch: 1 }), write: async () => {}, adopt: async () => false },
+      saveProject: async () => {}, save: async () => ({})
+    })
+  })
+  const disposeShortcuts = mountSessionWorkspaceViewShortcuts(document, () => host.revealConversation())
+  const headline = () => document.querySelector('.if-top .workspace-app-title')?.textContent
+  try {
+    await act(async () => factory.openInSession('new-chat'))
+    expect(headline()).toBe('新对话')
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+    expect(document.querySelector('.if-top [data-workspace-session-title]')).toBeNull()
+    await act(async () => {
+      center.querySelector('.wSkVaW_crumbCurrent')!.textContent = '山地插画的色彩方案'
+    })
+    await vi.waitFor(() => expect(headline()).toBe('山地插画的色彩方案'))
+    expect(document.querySelector('.if-top')?.textContent?.match(/山地插画的色彩方案/g)).toHaveLength(1)
+  } finally {
+    disposeShortcuts()
+    await act(async () => factory.dispose())
+    host.dispose()
+    center.remove()
+    delete document.body.dataset.sessionWorkspaceSwitch
+    document.documentElement.removeAttribute(workspaceModeNavigationAttribute)
+    vi.unstubAllGlobals()
+  }
+})
 
 it('saves the layer order when capture is lost before pointerup reaches a sibling row', async () => {
   const layer = (text: string): TextLayer => ({
