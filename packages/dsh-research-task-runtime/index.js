@@ -59,6 +59,7 @@ import { extractDocxEvidence } from './docx-evidence.js'
 import { completeWordReadingPanel } from './workbench-word-grid.js'
 import { loadPdfLibrary } from './pdf-library.js'
 import {registerModelTaskReplies} from './model-task-replies.js'
+import {registerInterruptedTaskRecovery} from './interrupted-task-recovery.js'
 import {registerFirstResponseEffort} from './first-response-effort.js'
 import {registerConversationComponentsPolicy} from './conversation-components-policy.js'
 import { registerWorkbenchModelQueue, workbenchModelQueueWaitMs, forgetWorkbenchModelQueueWait } from './workbench-model-queue.js'
@@ -3752,6 +3753,7 @@ export async function apply(ctx) {
     const disposePublicData = registerPublicDataTool(ctx)
     const disposeSourceGuidance = registerComponentSourceGuidance(ctx)
     const disposeModelTaskReplies = registerModelTaskReplies(ctx)
+    const disposeInterruptedTaskRecovery = registerInterruptedTaskRecovery(ctx)
     const disposeWorkbenchPolicy = registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence })
     const disposeFirstResponseEffort = registerFirstResponseEffort(ctx)
     const disposeConversationComponentsPolicy = registerConversationComponentsPolicy(ctx, {readWorkspaceReference})
@@ -3795,6 +3797,7 @@ export async function apply(ctx) {
     } catch (error) {
       disposePublicData(); disposeSourceGuidance?.()
       disposeModelTaskReplies()
+      disposeInterruptedTaskRecovery()
       disposeWorkbenchPolicy()
       disposeFirstResponseEffort()
       disposeConversationComponentsPolicy()
@@ -3830,6 +3833,7 @@ export async function apply(ctx) {
     return async () => {
       disposePublicData(); disposeSourceGuidance?.()
       disposeModelTaskReplies()
+      disposeInterruptedTaskRecovery()
       disposeWorkbenchPolicy()
       disposeFirstResponseEffort()
       disposeConversationComponentsPolicy()

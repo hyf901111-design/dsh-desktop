@@ -1,3 +1,7 @@
+import {interruptedTaskContinueText as recoveryCopy} from '../../packages/dsh-research-task-runtime/interrupted-task-recovery.js'
+
+const interruptedTaskContinueText = recoveryCopy
+
 function TurnErrorItem({ node }) {
   const en = document.documentElement.dataset.odysseyLocale === 'en'
   const copy = (zh, english) => en ? english : zh
@@ -46,7 +50,7 @@ function TurnErrorItem({ node }) {
       return react_jsx_runtime.jsx('p', { className: 'odyssey-conversation-failure odyssey-conversation-failure-body', role: 'status', children: message })
     case 'CONTEXT_WINDOW_EXCEEDED':
     case 'HOSTED_AI_PAYLOAD_TOO_LARGE':
-      message = copy('这次发送的内容太多了。请缩短消息，或减少随消息发送的附件。', 'This request contained too much content. Try a shorter message or fewer attachments.')
+      message = copy('这次发送的内容太多了。可继续任务以恢复原需求和已保存进度，也可缩短消息或减少附件。', 'This request contained too much content. Continue the task to recover its original request and saved progress, or shorten the message or reduce attachments.')
       break
     case 'AUTH':
     case 'FORBIDDEN':
@@ -80,8 +84,8 @@ function interruptedTurnKey(snapshot, goalId, modelFailure = false) {
         const source = nodes.get(key)?.data?.source
         return source?.kind === 'goal' && source.goalId === goalId && source.round > 0
       })) return null
-      // Authentication, quota and oversized input require a change before another turn.
-      if (/^(?:AI_QUOTA_|QUOTA$|AUTH$|FORBIDDEN$|(?:INVALID|MISSING)_CREDENTIAL$|CONTEXT_WINDOW_EXCEEDED$|HOSTED_AI_PAYLOAD_TOO_LARGE$)/.test(node.data?.code ?? '')) return null
+      // Authentication and quota failures require a change before another turn.
+      if (/^(?:AI_QUOTA_|QUOTA$|AUTH$|FORBIDDEN$|(?:INVALID|MISSING)_CREDENTIAL$)/.test(node.data?.code ?? '')) return null
       if (modelFailure) {
         const {code,message}=node.data ?? {}
         const upstream=['HOSTED_AI_UPSTREAM','HOSTED_AI_UPSTREAM_TIMEOUT','HOSTED_AI_UPSTREAM_BEFORE_OUTPUT'].includes(code)||
@@ -117,9 +121,7 @@ function InterruptedTurnAction({ useSession, useInput, useProjection, inputActio
     if (busy || switching.current || submitted.current?.key === key) return
     submitted.current = { key, revision: input.draftRev }
     try {
-      inputActions.setDraft(en
-        ? 'Continue from the interruption. Check the existing results and actions already taken, then finish the remaining work.'
-        : '请从上次中断的地方继续。先核对已有结果和已执行的操作，再完成剩余工作。')
+      inputActions.setDraft(interruptedTaskContinueText[en ? 'en' : 'zh'])
       inputActions.submit()
     } catch {
       submitted.current = null
@@ -161,16 +163,18 @@ function ConversationTaskDock(props) {
 }
 
 export function patchConversationFailureCopy(source) {
-  const marker = '/* odyssey-conversation-failure-copy:v10 */'
+  const marker = '/* odyssey-conversation-failure-copy:v11 */'
   if (source.includes(marker)) return source
-  const installed = ['/* odyssey-conversation-failure-copy:v9 */', '/* odyssey-conversation-failure-copy:v8 */', '/* odyssey-conversation-failure-copy:v7 */', '/* odyssey-conversation-failure-copy:v6 */', '/* odyssey-conversation-failure-copy:v5 */', '/* odyssey-conversation-failure-copy:v4 */', '/* odyssey-conversation-failure-copy:v3 */', '/* odyssey-conversation-failure-copy:v2 */']
+  const installed = ['/* odyssey-conversation-failure-copy:v10 */', '/* odyssey-conversation-failure-copy:v9 */', '/* odyssey-conversation-failure-copy:v8 */', '/* odyssey-conversation-failure-copy:v7 */', '/* odyssey-conversation-failure-copy:v6 */', '/* odyssey-conversation-failure-copy:v5 */', '/* odyssey-conversation-failure-copy:v4 */', '/* odyssey-conversation-failure-copy:v3 */', '/* odyssey-conversation-failure-copy:v2 */']
     .find(version => source.includes(version))
   const previous = source.indexOf(installed ?? '/* odyssey-conversation-failure-copy:v1 */')
   const start = previous >= 0 ? previous : source.indexOf('function TurnErrorItem({ node, t }) {')
   const end = source.indexOf('/** Persistent, turn-positioned notice for a turn ended at the output-token cap. */', start)
   if (start < 0 || end < start) throw Error('Conversation failure view boundary drifted')
-  const views = [TurnErrorItem, interruptedTurnKey, InterruptedTurnAction, ConversationTaskDock]
-  source = source.slice(0, start) + [marker, ...views.map(view => view.toString())].join('\n') + '\n\t\t' + source.slice(end)
+  const views = [TurnErrorItem, interruptedTurnKey,
+    `const interruptedTaskContinueText = ${JSON.stringify(interruptedTaskContinueText)};`,
+    InterruptedTurnAction, ConversationTaskDock]
+  source = source.slice(0, start) + [marker, ...views].join('\n') + '\n\t\t' + source.slice(end)
   if (installed) return source
   const dock = '}, TodoDock));'
   const failure = 'return chatNode(context, "turn-error", node.seq, node);'
