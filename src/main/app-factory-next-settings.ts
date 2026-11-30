@@ -3,7 +3,7 @@ import {constants} from 'node:fs'
 import {open,realpath,stat} from 'node:fs/promises'
 import {dirname,join} from 'node:path'
 
-export type FactoryNextSettings = {env:Record<string,string>; socket?:string; scripts?:string[]; frames?:string[]}
+export type FactoryNextSettings = {env:Record<string,string>; socket?:string; scripts?:string[]; frames?:string[]; upstreams?:string[]}
 
 function approvedOrigins(values:unknown):string[] {
   if(values===undefined)return []
@@ -37,7 +37,7 @@ export async function readFactoryNextSettings(root:string,host:string,commit:str
         typeof value!=='string' || value.includes('\0') || value.length>8192)throw Error('项目服务环境变量名称或内容无效。')
       env[key]=value
     }
-    const result:FactoryNextSettings={env,scripts:approvedOrigins(settings.scripts),frames:approvedOrigins(settings.frames)}
+    const result:FactoryNextSettings={env,scripts:approvedOrigins(settings.scripts),frames:approvedOrigins(settings.frames),upstreams:approvedOrigins(settings.upstreams)}
     if(settings.localService===true){
       const key=createHash('sha256').update(JSON.stringify([root,host,commit])).digest('hex').slice(0,32)
       const parent='/private/tmp/ework-service-'+key

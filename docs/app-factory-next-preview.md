@@ -11,3 +11,5 @@
 - `env` 是传给服务端的环境变量对象。构建可使用的 Google Fonts 下载独立处理。构建流程不会读取此文件中的密钥。
 - `scripts` 和 `frames` 是用户为该项目允许的 HTTPS 脚本和嵌入页面来源，例如 `https://s3.tradingview.com` 和 `https://www.tradingview-widget.com`。只配置愿意让该应用执行和显示的提供方。
 - `localService: true` 允许访问专属本地服务套接字。路径为 `/private/tmp/ework-service-<标识>/service.sock`。标识取 UTF-8 编码的 `JSON.stringify([bundles目录绝对路径, 应用来源主机, 提交SHA])` 的 SHA-256 前 32 位十六进制。套接字目录属于当前用户且权限为 700。本地数据库需先启动。未设置时，服务端只通过预览进程的私有套接字接收页面与 API 请求。
+
+- `upstreams` 列出服务端可以访问的公共 HTTPS 来源。运行时的 Node fetch 使用独立代理连接这些域名，每次连接校验解析地址。数据库连接与浏览器图表分别使用上述本地服务和嵌入来源设置。
