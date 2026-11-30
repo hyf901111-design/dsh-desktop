@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261130-01",
+  "branch": "codex/integration/20261130-01",
+  "baseMainCommit": "f8d5fcd6aeeaa54ba17a083a4f6322f21ece9769",
+  "expectedMainCommit": "f8d5fcd6aeeaa54ba17a083a4f6322f21ece9769",
+  "createdAt": "2026-11-30T03:20:47.614Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "应用工厂部署并预览 Next.js 全栈项目",
+        "branch": "codex/feat/factory-next-preview-20261130",
+        "baseCommit": "f8d5fcd6aeeaa54ba17a083a4f6322f21ece9769",
+        "tipCommit": "3b6a254dc94787fdcb78da895569ead18ba67f08",
+        "commits": [
+          {
+            "commit": "3b6a254dc94787fdcb78da895569ead18ba67f08",
+            "parents": [
+              "f8d5fcd6aeeaa54ba17a083a4f6322f21ece9769"
+            ],
+            "subject": "应用工厂支持隔离部署和预览 Next.js 全栈项目"
+          }
+        ],
+        "files": [
+          {
+            "status": "A",
+            "path": "docs/app-factory-next-preview.md"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/app-factory.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-build.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-bundles.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/app-factory-next-fonts.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/app-factory-next-runtime.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/app-factory-next-settings.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/security.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-bundles.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/app-factory-build.test.ts",
+              "test/app-factory-bundles.test.ts",
+              "test/security.test.ts",
+              "test/app-factory-bundle-electron.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "应用工厂构建、服务端、协议和 Electron 预览的 33 项检查通过。",
+            "verifiedCommit": "3b6a254dc94787fdcb78da895569ead18ba67f08",
+            "completedAt": "2026-11-30T03:20:32.740Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "3b6a254dc94787fdcb78da895569ead18ba67f08",
+            "completedAt": "2026-11-30T03:20:32.740Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Electron 静态预览回归通过，服务端预览协议验证页面和同源写请求，真实 OpenStock 首页及苹果个股返回 200。完整客户端预览待集成后验证。"
+        },
+        "acceptanceCriteria": [
+          "静态 Vite 应用可继续运行。",
+          "Next.js 独立服务支持同源页面和 API。",
+          "在 EWork 客户端打开 OpenStock 并切换页面。"
+        ],
+        "risks": [
+          "真实行情和第三方通知需要用户配置对应服务。"
+        ],
+        "generatedAt": "2026-11-30T03:20:32.740Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/app-factory-build.test.ts",
+        "test/app-factory-bundles.test.ts",
+        "test/security.test.ts",
+        "test/app-factory-bundle-electron.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}
