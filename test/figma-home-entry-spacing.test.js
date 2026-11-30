@@ -143,7 +143,7 @@ it('keeps each shortcut painted on first hover while new icon requests are pendi
       }
       return count
     }
-    const order = ['browser', 'knowledge', 'image-factory', ...apps.slice(1), 'research', 'note', 'spreadsheet', 'presentation', 'app-factory']
+    const order = ['browser', 'knowledge', 'image-factory', ...apps.slice(1), 'research', 'note', 'spreadsheet', 'presentation', 'manage-apps', 'app-factory']
     expect(await nav.locator('[data-home-app]').evaluateAll(buttons => buttons.map(button => button.dataset.homeApp))).toEqual(order)
     const knowledge = nav.getByRole('button', { name: '知识库', exact: true })
     await knowledge.click()

@@ -14,8 +14,8 @@ export function isTopNavigationApp(value: unknown): value is TopNavigationApp {
 export const sidebarShortcutCount = 6
 
 export type NavigationApp = typeof navigationApps[number] | FactoryAppId
-export type HomeApp = NavigationApp | 'app-factory'
 export type FactoryAppDestination = FactoryAppId | 'app-factory' | 'manage-apps'
+export type HomeApp = NavigationApp | FactoryAppDestination
 const sidebarActions = ['new-workspace', 'new-chat'] as const
 export type NavigationShortcut = NavigationApp | typeof sidebarActions[number]
 export type NavigationRegion = 'top' | 'side'

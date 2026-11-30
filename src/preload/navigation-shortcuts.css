@@ -161,8 +161,8 @@ body[data-navigation-editing] [data-navigation-slot][data-drop-target] {
   background: var(--navigation-slot-target) !important;
   outline-color: currentColor;
 }
-body[data-navigation-editing] [data-home-app-shortcuts] button[data-home-app]:not([data-home-app=app-factory]) { cursor: grab; touch-action: none }
-body[data-navigation-editing] [data-home-app]:not([data-home-app=app-factory]) .home-app-shortcut-icon { animation: navigation-shortcut-wiggle 180ms ease-in-out alternate infinite }
+body[data-navigation-editing] [data-home-app-shortcuts] button[data-home-app]:not([data-home-app=app-factory],[data-home-app=manage-apps]) { cursor: grab; touch-action: none }
+body[data-navigation-editing] [data-home-app]:not([data-home-app=app-factory],[data-home-app=manage-apps]) .home-app-shortcut-icon { animation: navigation-shortcut-wiggle 180ms ease-in-out alternate infinite }
 body[data-navigation-editing] button:nth-of-type(even) > .home-app-shortcut-icon { animation-direction: alternate-reverse }
 body[data-navigation-editing] button:nth-of-type(3n) > .home-app-shortcut-icon { animation-delay: -80ms }
 @keyframes navigation-shortcut-wiggle { from { transform: rotate(-5deg) } to { transform: rotate(5deg) } }

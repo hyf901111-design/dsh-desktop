@@ -615,6 +615,7 @@ function initializeUi(): void {
   })
   const disposeHomeOperations = process.platform === 'darwin' ? mountExploreMenu(document, {
     themeController: getHomeThemeController(document)!,
+    onOpenApp: (app, signal) => openNavigationApp(app, signal),
     onBeforeOpen: () => { void homeGuides.reset(false) },
     onToggleAppearance: () => toggleHomeAppearance(document),
     onAction: (card, context) => homeActions.run(card, context),
