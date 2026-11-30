@@ -435,7 +435,9 @@ it('shows image chat admission, restores a custom canvas ratio and outlines only
    canvas.getContext('2d').fillRect(0,0,257,389)
    return canvas.toDataURL().split(',')[1]
   })
-  await surface.locator('input[type=file]').setInputFiles({name:'自定义海报.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')})
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),
+   surface.getByRole('button',{name:'导入图片',exact:true}).click()])
+  await chooser.setFiles({name:'自定义海报.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')})
   const readout=surface.locator('.if-canvas-readout')
   await expect.poll(()=>readout.textContent()).toContain('257 × 389')
   const ratio=surface.getByRole('button',{name:'画布比例',exact:true})
@@ -640,13 +642,22 @@ it('shows the app factory welcome in the native empty chat when the workspace op
  try{
   await page.route('http://workspace.test/',route=>route.fulfill({contentType:'text/html',body:'<style>'+css+'#app{height:100vh;width:64%}#right{position:fixed;right:10px;top:10px;bottom:10px;width:320px}</style><div id="app" class="pI_x6G_centerCol"></div><aside id="right" class="t8lSSG_panel"><div id="right-body"></div></aside>'}))
   await page.goto('http://workspace.test/')
-  await page.evaluate(value=>{window.pendingInput={...value,recentWorkspaceId:'A'}},input)
+  await page.evaluate(value=>{window.pendingInput={...value,recentWorkspaceId:'A',verifyModeWelcome:true}},input)
   await page.addScriptTag({content:script})
   await page.evaluate(()=>window.pendingFixture.openSurface('app-factory'))
   const right=page.locator('#right')
   await right.getByRole('button',{name:'创建打砖块游戏'}).waitFor()
   expect(await right.locator('[data-mode-welcome] button').count()).toBe(3)
-  expect(await right.locator('textarea').count()).toBe(1)
+  const field=right.locator('textarea')
+  await field.fill('已有需求')
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('sherlock:mode-quick-prompt',{
+   detail:{mode:'app-factory',action:'create-app',pending:true}
+  })))
+  await expect.poll(()=>field.inputValue()).toBe('已有需求\n请在左侧应用工作区创建一个应用，我的想法是：')
+  await expect.poll(()=>field.evaluate(node=>node===document.activeElement&&node.selectionStart===node.value.length)).toBe(true)
+  await field.pressSequentially('123')
+  expect(await field.inputValue()).toMatch(/想法是：123$/u)
+  expect(await page.evaluate(()=>window.pendingFixture.events.filter(event=>event.type==='send'))).toEqual([])
   await page.evaluate(()=>{document.body.dataset.appFactoryAppId='factory-app-published'})
   await right.getByRole('button',{name:'介绍这个应用'}).waitFor()
   await page.evaluate(()=>window.pendingFixture.openSurface('browser'))

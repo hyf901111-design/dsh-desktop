@@ -23,11 +23,11 @@ html[data-odyssey-native-window-move] .af-header .workspace-app-title,
 html[data-odyssey-native-window-move] .af-header .workspace-app-title * { -webkit-app-region:no-drag;touch-action:none; }
 .od-app-factory:has(> .af-shade, > .af-publish-overlay, > .af-editor-menu) .af-header { --odyssey-popup-window-drag:no-drag; }
 .od-app-factory .af-header img { width:20px;height:20px; }
-.od-app-factory :is(.af-welcome,.af-dialog) button { border:0;background:var(--af-control);color:var(--af-text);border-radius:6px;padding:7px 13px;font:inherit;cursor:pointer; }
-.od-app-factory :is(.af-welcome,.af-dialog) button:hover { background:var(--af-hover); }
+.od-app-factory .af-dialog button { border:0;background:var(--af-control);color:var(--af-text);border-radius:6px;padding:7px 13px;font:inherit;cursor:pointer; }
+.od-app-factory .af-dialog button:hover { background:var(--af-hover); }
 .od-app-factory :is(.af-welcome,.af-dialog) button:focus-visible { outline:2px solid var(--af-focus);outline-offset:2px; }
 .od-app-factory :is(.af-welcome,.af-dialog) button:disabled { opacity:.4;cursor:default; }
-.od-app-factory :is(.af-welcome,.af-dialog) button.af-primary { background:var(--af-primary);color:var(--af-on-primary); }
+.od-app-factory .af-dialog button.af-primary { background:var(--af-primary);color:var(--af-on-primary); }
 .od-app-factory .af-project-name { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 .od-app-factory .af-tools,.od-app-factory .af-buttons { display:flex;align-items:center;gap:6px; }
 .od-app-factory .af-factory-title { display:flex;align-items:center;gap:7px;font:var(--odyssey-app-title-font,500 14px/20px system-ui); }
@@ -96,7 +96,12 @@ html[data-odyssey-native-window-move] .af-header .workspace-app-title * { -webki
 body[data-workspace-surface="app-factory"] [data-dsh-panel-host][data-odyssey-panel-right="closed"] { z-index:46; }
 body[data-workspace-surface="app-factory"]:has([data-dsh-panel-host][data-odyssey-panel-right="closed"]) .af-header { padding-inline-end:40px; }
 .od-app-factory .af-content { flex:1;min-width:0;min-height:0;position:relative; }
-.od-app-factory .af-welcome { position:relative;isolation:isolate;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center; }
+.od-app-factory .af-welcome { container:workspace-empty / inline-size;position:relative;isolation:isolate;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center; }
+.od-app-factory .af-welcome .ew-workspace-empty-actions { width:calc(100% - 32px);margin-top:0; }
+.od-app-factory .af-welcome .ew-workspace-empty-actions > button { display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--af-line);border-radius:8px;background:var(--af-canvas);color:var(--af-text);cursor:pointer; }
+.od-app-factory .af-welcome .ew-workspace-empty-actions > button:hover { background:var(--af-hover); }
+.od-app-factory .af-welcome .ew-workspace-empty-actions > .af-welcome-primary { background:light-dark(#000,#fff);color:light-dark(#fff,#111);border-color:transparent; }
+.od-app-factory .af-welcome .ew-workspace-empty-actions > .af-welcome-primary:hover { background:light-dark(#252525,#e9e9e9); }
 .od-app-factory .af-welcome-icon { display:grid;place-items:center;width:58px;height:58px;border-radius:15px;background:var(--af-control);font-size:36px;font-weight:300;line-height:1; }
 .od-app-factory .af-welcome h1 { font-size:26px;font-weight:580;margin:18px 0 0; }
 .od-app-factory .af-welcome p,.od-app-factory .af-dialog p {color:var(--af-muted);margin:10px 0 24px;line-height:1.6}

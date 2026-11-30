@@ -314,6 +314,11 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
  const openFactoryChat=event=>{
   const surface=event.type==='sherlock:app-factory-show-chat'?'app-factory':'image-factory'
   if(doc.body.dataset.workspaceSurface!==surface)return
+  if(event.detail?.ensureTab){
+   const {sessionId}=scope()
+   openSessionChat({detail:{sessionId,pending:sessionId===undefined}})
+   return
+  }
   service.activateTab?.('sherlock-research-conversation',scope())
   service.setPanelState?.({open:true},scope())
  }

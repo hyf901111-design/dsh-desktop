@@ -21,8 +21,8 @@ export function mountWorkspaceWelcomeStyles(doc: Document) {
 }
 
 const appLabels = {
-  note: { mode: 'notes', zh: ['开始撰写笔记', '写下想记录的内容，或新建笔记后让 AI 帮你梳理思路。', '新建笔记'],
-    en: ['Start writing a note', 'Open a blank note to capture your ideas or ask AI to organize them.', 'New note'] },
+  note: { mode: 'notes', zh: ['开始撰写笔记', '新建笔记，或导入 PDF、Word（.docx）、TXT 和 Markdown 文件。', '新建笔记', '导入文件'],
+    en: ['Start writing a note', 'Create a note or import a PDF, Word (.docx), TXT, or Markdown file.', 'New note', 'Import file'] },
   research: { mode: 'research', zh: ['开始搭建研究看板', '添加组件搭建看板，或新建看板后描述你的研究任务。', '新建研究看板'],
     en: ['Start building a research board', 'Create a board to add components or describe your research task to AI.', 'New research board'] },
   spreadsheet: { mode: 'spreadsheet', zh: ['把分析，放进表格。', '从知识库拖入 Excel 或 CSV，或新建工作簿开始分析。', '新建空白工作簿', '导入 Excel / CSV'],
@@ -46,6 +46,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
   create(app: WorkspaceWelcomeApp, signal: AbortSignal, file?: WelcomeFile, sessionId?: string): Promise<unknown>
   flush(): Promise<void>
   addResearchFile?(file: KnowledgeDragFile, signal: AbortSignal, sessionId?: string): Promise<void>
+  pickNoteFile?(signal: AbortSignal, sessionId?: string): Promise<void>
   openNoteFile?(file: KnowledgeDragFile, signal: AbortSignal): Promise<void>
 }) {
   const win = doc.defaultView!
@@ -229,7 +230,7 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
     title.textContent = heading
     copy.textContent = description
     create.querySelector('span')!.textContent = newLabel
-    importButton.hidden = !importLabel
+    importButton.hidden = !importLabel || (app === 'note' && !actions.pickNoteFile)
     importButton.textContent = importLabel ?? ''
     fileInput.accept = app === 'presentation' ? '.pptx' : '.xlsx,.csv'
     recent.textContent = label('最近项目', 'Recent projects')
@@ -269,7 +270,15 @@ export function mountWorkspaceAppWelcome(doc: Document, host: WorkspaceSurfaceHo
   }
   create.onclick = () => void run((mode, signal) => actions.create(mode, signal, undefined, doc.body.dataset.workspaceWelcomeSession))
   projectCreate.onclick = create.onclick
-  importButton.onclick = () => { fileInput.value = ''; fileInput.click() }
+  importButton.onclick = () => {
+    if (app === 'note') {
+      const pick = actions.pickNoteFile
+      if (pick) void run((_app, signal) => pick(signal, doc.body.dataset.workspaceWelcomeSession))
+      return
+    }
+    fileInput.value = ''
+    fileInput.click()
+  }
   fileInput.onchange = () => {
     const file = fileInput.files?.[0]
     if (file && host.current()?.surface === 'app-welcome') void run(async (mode, signal) => {

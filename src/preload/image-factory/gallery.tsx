@@ -63,9 +63,9 @@ const TemplatePreview = memo(function TemplatePreview({ example, size, photo, t 
   </svg>
 })
 
-export const ImageFactoryGallery = memo(function ImageFactoryGallery({ t, busy, onUse, onTemplate, onClose, closeRef }: {
+export const ImageFactoryGallery = memo(function ImageFactoryGallery({ t, busy, onUse, onTemplate, onImport, onClose, closeRef }: {
   t: T; busy: boolean; onUse(prompt: string, title: string): void; onTemplate(example: GalleryExample): void
-  onClose?: () => void; closeRef?: RefObject<HTMLButtonElement>
+  onImport?: () => void; onClose?: () => void; closeRef?: RefObject<HTMLButtonElement>
 }) {
   const [sizes, setSizes] = useState<Record<string, Size>>({})
   const [mode, setMode] = useState<'templates' | 'prompts'>('templates')
@@ -221,6 +221,7 @@ export const ImageFactoryGallery = memo(function ImageFactoryGallery({ t, busy, 
         onClick={() => setMode('templates')}>{t('基于模板修改', 'Edit a template')}</button>
       <button type="button" className="if-button" data-current={mode === 'prompts'} aria-pressed={mode === 'prompts'}
         onClick={() => setMode('prompts')}>{t('基于提示词生成', 'Generate from a prompt')}</button>
+      {onImport && <button type="button" className="if-button" disabled={busy} onClick={onImport}>{t('导入图片', 'Import image')}</button>}
     </div>
     {onClose && <button ref={closeRef} type="button" className="if-button if-gallery-close" aria-label={t('关闭画廊', 'Close gallery')}
       title={t('返回画板 · Esc', 'Return to canvas · Esc')} onClick={onClose}>

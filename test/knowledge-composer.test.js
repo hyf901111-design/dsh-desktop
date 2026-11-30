@@ -195,7 +195,7 @@ it('composes with the installed native client patch sequence and keeps its resto
   // The packaged mode hook embeds Function.toString(). Unwind it in the same
   // Node runtime as the packager, before Vitest transforms the helper.
   const unwrapped = execFileSync(process.execPath, ['--input-type=module', '-e',
-    "import fs from 'node:fs'; import {stripTurnModeConversation} from './scripts/lib/turn-client-mode.mjs'; process.stdout.write(stripTurnModeConversation(fs.readFileSync(0,'utf8')))"],
+    "import fs from 'node:fs'; import {stripResidentConversationClient} from './scripts/lib/resident-conversation-client.mjs'; import {stripTurnModeConversation} from './scripts/lib/turn-client-mode.mjs'; process.stdout.write(stripTurnModeConversation(stripResidentConversationClient(fs.readFileSync(0,'utf8'))))"],
     {input: installed, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024})
   const base = stripKnowledgeConversation(withoutOuterPatches(stripKnowledgeSharedResearch(stripComposerWorkspaceBar(unwrapped))))
   const knowledge = patchKnowledgeConversation(base)
@@ -291,6 +291,22 @@ it('expands a pending chat’s right pane without replacing the selected tab', a
     expect(service.setPanelState).toHaveBeenCalledExactlyOnceWith({ open: true }, { sessionId: undefined })
     expect(service.openTab).not.toHaveBeenCalled()
     expect(service.activateTab).not.toHaveBeenCalled()
+  } finally { dispose(); await window.happyDOM.abort() }
+})
+
+it('reopens the right chat tab from the app creation welcome page', async () => {
+  const window = new Window(), { document } = window
+  const target = { sessionId: 'app-chat' }
+  const service = { registerTab: () => () => {}, getSnapshot: () => target,
+    openTab: vi.fn(), activateTab: vi.fn(), setPanelState: vi.fn() }
+  const dispose = installKnowledgeSidebar({ service, document })
+  try {
+    document.body.dataset.workspaceSurface = 'app-factory'
+    document.dispatchEvent(new window.CustomEvent('sherlock:app-factory-show-chat', { detail: { ensureTab: true } }))
+    const id = 'sherlock-research-conversation'
+    expect(service.openTab).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id }), target)
+    expect(service.activateTab).toHaveBeenCalledExactlyOnceWith(id, target)
+    expect(service.setPanelState).toHaveBeenCalledExactlyOnceWith({ open: true }, target)
   } finally { dispose(); await window.happyDOM.abort() }
 })
 

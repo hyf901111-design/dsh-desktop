@@ -12,11 +12,14 @@ it('shows only E Fund templates and offers a separate image-only prompt gallery 
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const mount = document.body.appendChild(document.createElement('div'))
   const root = createRoot(mount)
-  const use = vi.fn(), onTemplate = vi.fn()
+  const use = vi.fn(), onTemplate = vi.fn(), onImport = vi.fn()
   try {
-    await act(() => root.render(createElement(ImageFactoryGallery, { t: zh => zh, busy: false, onUse: use, onTemplate })))
+    await act(() => root.render(createElement(ImageFactoryGallery, { t: zh => zh, busy: false, onUse: use, onTemplate, onImport })))
     const cards = () => Array.from(mount.querySelectorAll('.if-gallery-cycle[data-repeat="false"] article'))
     const button = (label: string) => [...mount.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent === label)!
+    expect([...mount.querySelectorAll('.if-gallery-mode button')].map(item => item.textContent)).toEqual(['基于模板修改', '基于提示词生成', '导入图片'])
+    await act(async () => button('导入图片').click())
+    expect(onImport).toHaveBeenCalledOnce()
     expect(cards()).toHaveLength(24)
     expect(mount.querySelector('[aria-label="模板分类"]')).toBeNull()
     const rollup = cards().find(item => item.querySelector('h3')?.textContent === '线下易拉宝')!
