@@ -48,7 +48,7 @@ body[data-workspace-surface=app-factory] > [data-workspace-surface=app-factory][
 }
 
 @keyframes ework-workspace-agent-breathe {
-  0%, 100% { opacity: .5; }
+  0%, 100% { opacity: .16; }
   50% { opacity: .82; }
 }
 
