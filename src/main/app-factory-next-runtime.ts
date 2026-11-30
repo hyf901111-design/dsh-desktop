@@ -1,3 +1,4 @@
+import type {CookieJar} from 'tough-cookie'
 import {openFactoryHttpsProxy} from './app-factory-next-proxy'
 import type {FactoryNextSettings} from './app-factory-next-settings'
 import {spawn, type ChildProcess} from 'node:child_process'
@@ -122,7 +123,7 @@ export class FactoryNextRuntime {
     return slot
   }
   async prepare(key:string,site:string,settings:FactoryNextSettings) {await this.slot(key,site,settings).instance}
-  async forward(key:string,site:string,url:URL,req:Request,settings:FactoryNextSettings):Promise<Response> {
+  async forward(key:string,site:string,url:URL,req:Request,settings:FactoryNextSettings,cookies?:CookieJar):Promise<Response> {
     const slot=this.slot(key,site,settings)
     slot.active++
     let finished=false
@@ -133,6 +134,13 @@ export class FactoryNextRuntime {
       const headers:Record<string,string>={host:'localhost:3000','accept-encoding':'identity'}
       for(const name of requestHeaders){const value=req.headers.get(name);if(value)headers[name]=value}
       if(req.headers.has('origin'))headers.origin='http://localhost:3000'
+      // Chromium does not persist cookies for an embedded custom-scheme document.
+      // The registry grants a private jar only to the verified project frame.
+      const cookieUrl='https://localhost'+url.pathname
+      if(cookies) {
+        const saved=cookies.getCookieStringSync(cookieUrl)
+        if(saved)headers.cookie=saved
+      }
       const path=url.pathname+url.search
       if(path.startsWith('//') || path.includes('\\'))throw Error('预览请求路径无效。')
       return await new Promise<Response>((resolve,reject)=>{
@@ -147,7 +155,7 @@ export class FactoryNextRuntime {
               if(target.origin!=='http://localhost:3000'){res.resume();resolve(new Response(null,{status:403}));return}
               outgoing.set('location',target.pathname+target.search+target.hash)
             }
-            for(const cookie of res.headers['set-cookie']??[])outgoing.append('set-cookie',cookie)
+            for(const cookie of res.headers['set-cookie']??[])cookies?.setCookieSync(cookie,cookieUrl,{ignoreError:true})
             const empty=req.method==='HEAD'||[204,205,304].includes(status)
             if(empty)res.resume()
             const stream=limitBytes(responseLimit)

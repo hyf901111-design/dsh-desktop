@@ -121,6 +121,10 @@ it.skipIf(process.platform!=='darwin')('runs server-rendered documents and same-
     await writeFile(join(app,'node_modules/next/index.js'), `
       module.exports=()=>({prepare:async()=>{},getRequestHandler:()=>(req,res)=>{
         if(req.url==='/'){res.setHeader('content-type','text/html');res.end('<html><body>From server</body></html>');return}
+        if(req.url==='/login'){
+          res.setHeader('set-cookie',['sid=local; Path=/; HttpOnly; Secure','pref=cn; Path=/private']);res.end();return
+        }
+        if(req.url.startsWith('/private')){res.end(req.headers.cookie??'');return}
         let data='';req.on('data',b=>{data+=b});req.on('end',()=>{
           res.setHeader('content-type','application/json');res.end(JSON.stringify({route:req.url,data}))
         })
@@ -132,6 +136,13 @@ it.skipIf(process.platform!=='darwin')('runs server-rendered documents and same-
     const post=await registry.handle(new Request(api,{method:'POST',headers:{origin},body:'actual request'}))
     expect(await post.json()).toEqual({route:'/api/items?id=3',data:'actual request'})
     expect((await registry.handle(new Request(api,{method:'POST',body:'unbound'}))).status).toBe(403)
+    const login=await registry.handle(new Request(origin+'/login',{method:'POST',headers:{origin}}))
+    expect(login.status).toBe(200)
+    expect(login.headers.has('set-cookie')).toBe(false)
+    await login.text()
+    const privateUrl=origin+'/private'
+    expect(await (await registry.handle(new Request(privateUrl,{headers:{origin}}))).text()).toContain('sid=local')
+    expect(await (await registry.handle(new Request(privateUrl))).text()).toBe('')
     profile=null
     expect((await registry.handle(new Request(url))).status).toBe(403)
   } finally {registry.dispose();await rm(directory,{recursive:true,force:true})}

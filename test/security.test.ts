@@ -50,6 +50,21 @@ describe('main-window navigation security', () => {
     expect(open.mock.calls).toEqual([['https://example.com/read'],['https://example.com/popup']])
     expect(shellOpenExternal).not.toHaveBeenCalled()
   })
+  it('supplies missing custom-protocol origins only for an owned project frame in the main window', () => {
+    const origin='odyssey-factory://app-reviewed'
+    const {mainFrame,webContents}=secureWindowFixture(undefined,undefined,undefined,undefined,undefined,url=>url.startsWith(origin+'/'))
+    const handler=webContents.session.webRequest.onBeforeSendHeaders.mock.calls[0]?.[1]
+    const send=(frameUrl:string,webContentsId=12,requestHeaders:Record<string,string>={})=>{
+      const done=vi.fn()
+      handler({url:origin+'/api',webContentsId,resourceType:'xhr',frame:{url:frameUrl,parent:mainFrame},requestHeaders},done)
+      return done.mock.calls[0]?.[0].requestHeaders
+    }
+    expect(send(origin+'/sign-in')).toEqual({Origin:origin})
+    expect(send('odyssey-factory://app-reviewed-foreign/')).toEqual({})
+    expect(send('about:blank')).toEqual({})
+    expect(send(origin+'/',33)).toEqual({})
+    expect(send(origin+'/',12,{Origin:'https://other.test'})).toEqual({Origin:'https://other.test'})
+  })
   it('identifies the authorized YouTube embed using the desktop app ID without changing other headers', () => {
     const url = 'https://www.youtube.com/embed/M7lc1UVf-VE?start=90'
     const { mainFrame, webContents } = secureWindowFixture(() => false, frame => frame?.name === 'owned', () => url, 'com.evanarts.sherlock')
