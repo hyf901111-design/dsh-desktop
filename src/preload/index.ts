@@ -107,6 +107,11 @@ import { createResearchCanvasExportBridge } from './research-canvas-export'
 import { createResearchClipboardBridge } from './research-canvas-clipboard'
 
 if (process.isMainFrame) {
+if (process.platform === 'darwin') {
+  ipcRenderer.on('desktop-window:native-fullscreen', (_event, fullscreen: boolean) => {
+    document.documentElement?.toggleAttribute('data-native-fullscreen', fullscreen)
+  })
+}
 let appFactory:ReturnType<typeof mountAppFactory>|undefined
 let presentationView:ReturnType<typeof mountPresentation>|undefined
 let spreadsheetView:ReturnType<typeof mountSpreadsheet>|undefined

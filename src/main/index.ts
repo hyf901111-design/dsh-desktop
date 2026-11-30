@@ -366,17 +366,10 @@ function stopHarnessThemePreferenceSync(): void {
   harnessThemePreferenceSyncTimer = undefined
 }
 
-const nativeChromeConfigured = new WeakSet<BrowserWindow>()
 function applyWindowChromeTheme(window: BrowserWindow, isDark: boolean): void {
   if (window.isDestroyed()) return
   if (process.platform === 'darwin') {
-    // The window constructor already owns the transparent native material.
-    // Reapplying vibrancy during renderer theme/DOM updates can rebuild the
-    // whole NSVisualEffectView and briefly expose the backing window.
-    if (nativeChromeConfigured.has(window)) return
-    window.setBackgroundColor('#00000000')
-    window.setVibrancy('menu')
-    nativeChromeConfigured.add(window)
+    if (window.isFullScreen()) window.setBackgroundColor(isDark ? '#101010' : '#e6e6e6')
     return
   }
 
@@ -684,7 +677,22 @@ function createWindow(): BrowserWindow {
     }
   })
   if (process.platform === 'darwin') {
-    nativeChromeConfigured.add(window)
+    // Native fullscreen has no desktop behind the window to sample. Give the
+    // renderer an opaque backing for the entire display and restore material on exit.
+    const syncFullscreenSurface = () => {
+      window.webContents.send('desktop-window:native-fullscreen', window.isFullScreen())
+    }
+    window.on('enter-full-screen', () => {
+      applyWindowChromeTheme(window, nativeTheme.shouldUseDarkColors)
+      window.setVibrancy(null)
+      syncFullscreenSurface()
+    })
+    window.on('leave-full-screen', () => {
+      window.setVibrancy('menu')
+      window.setBackgroundColor('#00000000')
+      syncFullscreenSurface()
+    })
+    window.webContents.on('dom-ready', syncFullscreenSurface)
     installWindowResize(window)
     window.setWindowButtonVisibility(true)
     window.setWindowButtonPosition({ x: 12, y: 9 })

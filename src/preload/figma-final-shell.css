@@ -36,6 +36,13 @@
   --odyssey-input-chip: #393a3d;
 }
 .pI_x6G_frame { background: var(--odyssey-shell) !important; backdrop-filter: blur(16px); border-radius:12px; }
+/* The macOS window enters its own Space independently of DOM fullscreen. */
+:root[data-native-fullscreen] .pI_x6G_frame {
+  background: var(--odyssey-fullscreen-shell, #e6e6e6) !important;
+  backdrop-filter: none;
+  border-radius: 0;
+}
+:root[data-native-fullscreen] body[data-ds-dark-theme] { --odyssey-fullscreen-shell: #101010; }
 /* Figma 284:400 / 767 inherits the single window material. The legacy sidebar tint must not compound its opacity. */
 .hHd-Xa_root { background:transparent !important; }
 /* Keep the reserved macOS sidebar titlebar draggable in its own stacking

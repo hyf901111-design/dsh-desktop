@@ -145,3 +145,29 @@ it('makes only the reserved macOS sidebar strip draggable and keeps logo cursor 
   expect(await page.locator('.dsh-sidebar-drag-region').evaluate(e=>getComputedStyle(e).display)).toBe('none')
  } finally {await page.close()}
 })
+
+it('uses an opaque shell only in macOS native fullscreen and follows the live theme', async () => {
+  const page = await browser.newPage({ viewport: { width: 2560, height: 1440 }, deviceScaleFactor: 2 })
+  try {
+    await page.setContent('<div id="root"><div class="pI_x6G_frame" data-dsh-frame><aside>Sidebar</aside></div></div>')
+    await page.addScriptTag({content: script})
+    const frame = page.locator('[data-dsh-frame]')
+    const surface = () => frame.evaluate(node => {
+      const style = getComputedStyle(node)
+      return { background: style.backgroundColor, filter: style.backdropFilter, radius: style.borderRadius }
+    })
+    const windowed = await surface()
+    expect(windowed.filter).toBe('blur(16px)')
+    await page.evaluate(() => document.documentElement.setAttribute('data-native-fullscreen', ''))
+    expect(await surface()).toEqual({ background: 'rgb(230, 230, 230)', filter: 'none', radius: '0px' })
+    await page.evaluate(() => document.body.setAttribute('data-ds-dark-theme', ''))
+    expect(await surface()).toEqual({ background: 'rgb(16, 16, 16)', filter: 'none', radius: '0px' })
+    await page.evaluate(() => {
+      document.documentElement.removeAttribute('data-native-fullscreen')
+      document.body.removeAttribute('data-ds-dark-theme')
+    })
+    expect(await surface()).toEqual(windowed)
+  } finally {
+    await page.close()
+  }
+})
