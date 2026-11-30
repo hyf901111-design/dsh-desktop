@@ -187,6 +187,27 @@
           "本地 main 的侧栏测试另有 17 项既有失败，两边已复核相同结果。"
         ],
         "generatedAt": "2026-11-30T05:10:42.287Z"
+      },
+      "merged": {
+        "mergeCommit": "ae9ef5519f574ab68be9204322ab6d194c6c3909",
+        "verificationCommit": "ae9ef5519f574ab68be9204322ab6d194c6c3909",
+        "checks": [
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check",
+              "HEAD^",
+              "HEAD"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：git diff --check HEAD^ HEAD",
+            "verifiedCommit": "ae9ef5519f574ab68be9204322ab6d194c6c3909",
+            "completedAt": "2026-11-30T05:12:14.822Z",
+            "timeoutMs": 30000
+          }
+        ],
+        "recordedAt": "2026-11-30T05:12:14.822Z"
       }
     }
   ],
