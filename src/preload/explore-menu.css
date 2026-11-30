@@ -42,7 +42,7 @@ body:not([data-ds-dark-theme]) .odyssey-explore-tool>img,body:not([data-ds-dark-
 [data-explore-appearance]{flex:none}
 .odyssey-explore-viewport{position:relative;height:min(376px,calc(100dvh - 276px));min-height:260px}
 .odyssey-explore-apps{position:absolute;inset:0}
-.odyssey-apps-page{flex:none;display:grid;grid-template-columns:repeat(var(--apps-columns),minmax(0,1fr));align-content:start;grid-auto-rows:100px;gap:12px 8px;height:var(--apps-page-height);padding:6px}
+.odyssey-apps-page{flex:none;display:grid;grid-template-columns:repeat(var(--apps-columns),minmax(0,1fr));align-content:center;grid-auto-rows:100px;gap:12px 8px;height:var(--apps-page-height);padding:6px}
 .odyssey-explore .odyssey-apps-page button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;min-width:0;padding:4px 6px;border-radius:12px}
 .odyssey-explore .odyssey-apps-page button:is(:hover,:focus-visible){background:var(--explore-tool-hover)}
 .odyssey-apps-page i{display:block;flex:none;width:32px;height:32px;background:currentColor;mask-position:center;mask-repeat:no-repeat;mask-size:contain}
