@@ -27,9 +27,12 @@ const appIcons = {
 
 export const iconMask = (uri: string) => 'url("' + uri.replaceAll('"', '%22') + '")'
 
+export function navigationAppIconSource(app: NavigationShortcut | HomeApp) {
+  return isFactoryAppId(app) ? getFactoryApp(app)?.icon ?? appIcons['app-factory'] : appIcons[app]
+}
+
 export function navigationAppIcon(app: NavigationShortcut | HomeApp) {
-  const icon = isFactoryAppId(app) ? getFactoryApp(app)?.icon ?? appIcons['app-factory'] : appIcons[app]
-  return iconMask(icon)
+  return iconMask(navigationAppIconSource(app))
 }
 
 const labels = {

@@ -651,3 +651,62 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
     expect(f.errors).toEqual([])
   } finally {await f.close()}
 },25000)
+
+it('centers each application page and fits the visible artwork of stock and published icons', async () => {
+  const f = await fixture({ width: 1600, height: 1000, dark: true, reduced: true })
+  const page = f.page, panel = page.locator('#odyssey-explore-apps')
+  try {
+    await page.route(/\/odyssey-home-(browser|scheduled|plugin)-28\.svg$/, (route: any) =>
+      route.fulfill({contentType: 'image/svg+xml', path: 'build/brand/' + new URL(route.request().url()).pathname.slice(1)}))
+    await open(page)
+    await page.getByRole('tab', {name: '应用程序'}).click()
+    const visible = panel.locator('.odyssey-apps-page:not([inert])')
+    async function checkCentered() {
+      const margins = await visible.evaluate((p: HTMLElement) => {
+        const box = p.getBoundingClientRect()
+        const items = Array.from(p.querySelectorAll('button'), b => b.getBoundingClientRect())
+        return [items[0]!.top - box.top, box.bottom - items.at(-1)!.bottom]
+      })
+      expect(Math.abs(margins[0] - margins[1])).toBeLessThanOrEqual(1)
+    }
+    await checkCentered()
+    await page.evaluate(() => {
+      const catalog = (window as any).testAppCatalog
+      catalog.setFactoryProfile('optical-icons')
+      const icon = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 60"><rect x="8" y="42" width="16" height="6"/></svg>')
+      for (let i = 0; i < 11; i++) catalog.writeFactoryApp({id:'factory-app-44444444-1111-4444-8888-'+String(i).padStart(12,'0'), name:'宽图标 '+i, description:'', icon})
+    })
+    await uiExpect(panel.locator('[data-explore-app]')).toHaveCount(22)
+    const icons = visible.locator('i')
+    await expect.poll(() => icons.evaluateAll((nodes:HTMLElement[]) => nodes.every(n => !!n.style.maskSize))).toBe(true)
+    await page.addStyleTag({content:'.odyssey-explore .odyssey-apps-page button{background:#111!important;color:#fff!important}'})
+    // Read the painted mask, including SVG padding and strokes, from the real page.
+    const screenshot = (await visible.screenshot()).toString('base64')
+    const sizes = await visible.evaluate(async (p:HTMLElement, png:string) => {
+      const image = new Image(); image.src = 'data:image/png;base64,' + png; await image.decode()
+      const c = document.createElement('canvas'); c.width=image.width; c.height=image.height
+      const ctx=c.getContext('2d')!; ctx.drawImage(image,0,0)
+      const box=p.getBoundingClientRect()
+      return Array.from(p.querySelectorAll('i'), node => {
+        const r=node.getBoundingClientRect()
+        const x=Math.round(r.left)-Math.floor(box.left), y=Math.round(r.top)-Math.floor(box.top)
+        const pixels=ctx.getImageData(x,y,32,32).data
+        let left=32,top=32,right=-1,bottom=-1
+        for(let i=0;i<1024;i++) if(pixels[i*4]!>140) {
+          left=Math.min(left,i%32);right=Math.max(right,i%32)
+          top=Math.min(top,i>>5);bottom=Math.max(bottom,i>>5)
+        }
+        return {w:right-left+1,h:bottom-top+1,x:(right+left)/2,y:(bottom+top)/2}
+      })
+    }, screenshot)
+    for (const icon of sizes) {
+      expect(Math.abs(Math.max(icon.w,icon.h)-28)).toBeLessThanOrEqual(1)
+      expect(Math.abs(icon.x-15.5)).toBeLessThanOrEqual(1.5)
+      expect(Math.abs(icon.y-15.5)).toBeLessThanOrEqual(1.5)
+    }
+    expect(sizes[9].w/sizes[9].h).toBeGreaterThan(2)
+    await panel.getByRole('button',{name:'应用第 2 页'}).click()
+    await uiExpect(visible.locator('button')).toHaveCount(1)
+    await checkCentered()
+  } finally {await f.close()}
+}, 25000)
