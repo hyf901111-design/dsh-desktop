@@ -162,11 +162,10 @@ describe('GitHub release contract', () => {
     expect(packageJson.build.publish).toEqual([
       { provider: 'generic', url: 'https://updates.evanarts.com/latest/', useMultipleRangeRequest: false }
     ])
-    expect(packageJson.build.win.verifyUpdateCodeSignature).toBe(false)
+    expect(packageJson.build.win.verifyUpdateCodeSignature).toBe(true)
     for (const asset of [
       'latest-mac-arm64.yml',
       'latest-mac-x64.yml',
-      'latest-mac.yml',
       'latest.yml',
       'sherlock-mac-arm64.zip.blockmap',
       'sherlock-mac-x64.zip.blockmap',
@@ -174,7 +173,6 @@ describe('GitHub release contract', () => {
     ]) {
       expect(workflow).toContain(asset)
     }
-    expect(workflow).toContain('merge-mac-update-metadata.mjs')
   })
 
   it('keeps builder jobs from attempting implicit tag publishing', async () => {
@@ -298,7 +296,7 @@ describe('GitHub release contract', () => {
     expect(main).toContain('if (!developmentBuild && !acceptanceOrigin)')
   })
 
-  it('builds and publishes every supported platform', async () => {
+  it('collects tag build artifacts and preserves the isolated Windows preview', async () => {
     const workflow = await readFile(
       path.join(projectRoot, '.github', 'workflows', 'release.yml'),
       'utf8'
@@ -328,7 +326,7 @@ describe('GitHub release contract', () => {
     ).toHaveLength(3)
   })
 
-  it('signs both macOS architectures without Apple services and atomically publishes Cloudflare', async () => {
+  it('requires build signing and leaves public publication to the desktop cohort', async () => {
     const workflow = await readFile(
       path.join(projectRoot, '.github', 'workflows', 'release.yml'),
       'utf8'
@@ -337,8 +335,8 @@ describe('GitHub release contract', () => {
     for (const secret of [
       'SHERLOCK_MACOS_CSC_LINK',
       'SHERLOCK_MACOS_CSC_KEY_PASSWORD',
-      'CLOUDFLARE_API_TOKEN',
-      'CLOUDFLARE_ACCOUNT_ID'
+      'WIN_CSC_LINK',
+      'WIN_CSC_KEY_PASSWORD'
     ]) {
       expect(workflow).toContain(`secrets.${secret}`)
     }
@@ -350,10 +348,9 @@ describe('GitHub release contract', () => {
     expect(workflow.match(/CSC_IDENTITY_AUTO_DISCOVERY: 'false'/g)).toHaveLength(2)
     expect(workflow).toContain('npm run package:mac:arm64:unsigned-ci')
     expect(workflow).toContain('npm run package:mac:x64:unsigned-ci')
-    expect(workflow).toContain('npm run release:cloudflare')
-    expect(workflow).toContain('--bucket sherlock-releases')
-    expect(workflow).toContain('https://updates.evanarts.com/latest/latest-mac.yml')
-    expect(workflow).toContain('Mirror release assets to ModelScope')
+    expect(workflow).toContain('vars.SHERLOCK_WINDOWS_UPDATE_PUBLISHER')
+    expect(workflow).not.toContain('npm run release:cloudflare')
+    expect(workflow).not.toMatch(/^  publish:/m)
     expect(workflow).not.toContain('notarytool')
     expect(workflow).not.toContain('stapler')
     expect(workflow).not.toContain('spctl --assess')

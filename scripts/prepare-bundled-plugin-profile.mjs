@@ -130,10 +130,15 @@ async function validatePortableTree(root) {
 }
 
 async function main() {
+  if (process.platform === 'linux' && !process.env.SHERLOCK_PLUGIN_PROFILE_SOURCE) {
+    throw new Error('Linux packaging requires SHERLOCK_PLUGIN_PROFILE_SOURCE. See docs/sherlock-linux.md.')
+  }
   const sourceProfile = path.resolve(
     process.env.SHERLOCK_PLUGIN_PROFILE_SOURCE || defaultSourceProfile
   )
   const sourceManifestPath = path.join(sourceProfile, 'package.json')
+  const portableSource = process.env.SHERLOCK_PLUGIN_PROFILE_SOURCE_KIND === 'portable'
+  const pluginSources = portableSource ? 'vendor' : 'node_modules'
   const [policy, sourceManifest] = await Promise.all([
     readFile(policyPath, 'utf8').then(JSON.parse),
     readFile(sourceManifestPath, 'utf8').then(JSON.parse)
@@ -182,7 +187,7 @@ async function main() {
     await mkdir(vendorRoot, { recursive: true })
     const dependencies = {}
     for (const packageName of policy.plugins) {
-      const installedPath = path.join(sourceProfile, 'node_modules', ...packageName.split('/'))
+      const installedPath = path.join(sourceProfile, pluginSources, ...packageName.split('/'))
       const packageSource = await realpath(installedPath)
       const relativeVendorPath = vendorRelativePath(packageName)
       const vendorPath = path.join(stagedProfile, ...relativeVendorPath.split('/'))
@@ -244,6 +249,10 @@ async function main() {
         'utf8'
       )
     ])
+
+    if (portableSource) {
+      await cp(path.join(sourceProfile, 'pnpm-lock.yaml'), path.join(stagedProfile, 'pnpm-lock.yaml'))
+    }
 
     const pnpmPath = path.join(projectRoot, 'node_modules', 'pnpm', 'bin', 'pnpm.cjs')
     const install = spawnSync(

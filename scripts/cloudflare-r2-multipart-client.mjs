@@ -14,7 +14,7 @@ export function selectUploadTransport(size) {
 export function assertMultipartReleaseKey(key, version) {
   const escapedVersion = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const immutable = new RegExp(
-    `^releases/v${escapedVersion}/sherlock-mac-arm64(?:-legacy)?\\.(?:zip|dmg)$`
+    `^releases/v${escapedVersion}/(?:sherlock-mac-arm64(?:-legacy)?\\.(?:zip|dmg)|sherlock-linux-(?:x64|arm64)\\.(?:AppImage|deb)|sherlock-windows-x64-setup\\.exe)$`
   )
   if (immutable.test(key) || key === 'download/sherlock-mac-arm64.dmg') return
   if (/^releases\/v[^/]+\//.test(key)) {
@@ -117,6 +117,7 @@ export async function uploadFileMultipart(options) {
     source,
     contentType,
     cacheControl,
+    sha512,
     partSize = DEFAULT_MULTIPART_PART_SIZE,
     concurrency = DEFAULT_MULTIPART_CONCURRENCY,
     maxPartAttempts = 4,
@@ -162,7 +163,7 @@ export async function uploadFileMultipart(options) {
   const created = await request('/multipart/create', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ key, version, contentType, cacheControl })
+    body: JSON.stringify({ key, version, contentType, cacheControl, sha512 })
   })
   const { uploadId } = await created.json()
   if (typeof uploadId !== 'string' || !uploadId) {

@@ -1,14 +1,16 @@
 import { expect, it, vi } from 'vitest'
 import worker from '../scripts/sherlock-stable-download-worker.mjs'
+import { DESKTOP_ACTIVATION_KEY } from '../scripts/desktop-release-channels.mjs'
 
 const url = 'https://updates.evanarts.com/releases/v1.0.0/sherlock-mac-arm64.zip'
 function fixture() {
   const body = new TextEncoder().encode('0123456789')
   const info = { size: body.length, etag: 'test', httpEtag: '"test"', uploaded: new Date('2026-09-19T00:00:00Z'),
     writeHttpMetadata(headers) { headers.set('content-type', 'application/zip') } }
-  const bucket = { head: vi.fn(async () => info), get: vi.fn(async (_key, options) => ({
-    ...info, body: options.range ? body.slice(options.range.offset, options.range.offset + options.range.length) : body
-  })) }
+  const bucket = { head: vi.fn(async () => info), get: vi.fn(async (key, options) => {
+    if (key === DESKTOP_ACTIVATION_KEY) return null
+    return { ...info, body: options.range ? body.slice(options.range.offset, options.range.offset + options.range.length) : body }
+  }) }
   const fetch = (request) => worker.fetch(request, { SHERLOCK_RELEASES: bucket })
   return { fetch, bucket }
 }
@@ -54,7 +56,7 @@ it.each(['sherlock-mac-arm64.dmg', 'EWork-Odyssey-mac-arm64.dmg'])('preserves mu
   }
   const cached = await fetch(new Request(alias, { headers: { 'if-none-match': '"test"' } }))
   expect(cached.status).toBe(304)
-  expect(bucket.get).toHaveBeenCalledTimes(1)
+  expect(bucket.get.mock.calls.filter(([key]) => key === 'download/sherlock-mac-arm64.dmg')).toHaveLength(1)
 })
 it('does not expose unrelated bucket keys or accept writes', async () => {
   const { fetch, bucket } = fixture()

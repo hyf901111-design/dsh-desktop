@@ -60,7 +60,7 @@
     "verify:package:mac": "node scripts/verify-packaged-macos.mjs",
     "release:cloudflare": "node scripts/publish-cloudflare-release.mjs",
     "release:cloudflare:prune-oldest": "node scripts/prune-oldest-cloudflare-release.mjs",
-    "package:win": "node scripts/verify-target.mjs win32 x64 && npm run build && electron-builder --win --x64 --publish never",
+    "package:win": "node scripts/verify-target.mjs win32 x64 && node -e \"require('./electron-builder.windows.cjs')\" && npm run prepare:bundled-plugin-profile && npm run build && electron-builder --win --x64 --publish never --config electron-builder.windows.cjs && node scripts/desktop-release-cohort.mjs --verify-windows dist",
     "sync:plugins:to-dev": "node scripts/sync-plugin-profile.mjs formal-to-dev",
     "sync:plugins:to-formal": "node scripts/sync-plugin-profile.mjs dev-to-formal",
     "build:native:voice": "node scripts/build-research-voice.mjs",
@@ -292,7 +292,7 @@
     },
     "win": {
       "icon": "build/icon.ico",
-      "verifyUpdateCodeSignature": false,
+      "verifyUpdateCodeSignature": true,
       "target": [
         {
           "target": "nsis",

@@ -55,10 +55,10 @@ export function buildReleaseRetentionPlan({ inventory, currentVersion, currentKe
   for (const key of normalizedCurrentKeys) validateImmutableKey(key, currentVersion)
 
   const previousVersions = Object.keys(inventory.releases).sort(compareVersions)
-  // Installed macOS clients can still request the old ZIP's external blockmap.
-  const isZipBlockmap = (key) => key.endsWith('.zip.blockmap')
+  // Installed Mac and Windows clients can still request their old external blockmaps.
+  const keepBlockmap = (key) => /\.(?:zip|exe)\.blockmap$/.test(key)
   const deletedVersion = previousVersions.find((version) =>
-    inventory.releases[version].some((key) => !isZipBlockmap(key))
+    inventory.releases[version].some((key) => !keepBlockmap(key))
   )
   if (!deletedVersion) {
     throw new Error(
@@ -66,8 +66,8 @@ export function buildReleaseRetentionPlan({ inventory, currentVersion, currentKe
     )
   }
   const oldestKeys = inventory.releases[deletedVersion]
-  const deleteKeys = oldestKeys.filter((key) => !isZipBlockmap(key))
-  const keptBlockmaps = oldestKeys.filter(isZipBlockmap)
+  const deleteKeys = oldestKeys.filter((key) => !keepBlockmap(key))
+  const keptBlockmaps = oldestKeys.filter(keepBlockmap)
   const retainedEntries = previousVersions
     .filter((version) => version !== deletedVersion)
     .map((version) => [version, [...inventory.releases[version]]])
