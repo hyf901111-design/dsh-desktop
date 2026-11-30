@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261130-03",
+  "branch": "codex/integration/20261130-03",
+  "baseMainCommit": "31a603a6f23e4b52b426520d13029f4c76aa1587",
+  "expectedMainCommit": "31a603a6f23e4b52b426520d13029f4c76aa1587",
+  "createdAt": "2026-11-30T05:22:15.778Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "加强工作区蓝色呼吸光的明暗反差",
+        "branch": "codex/feat/workspace-breath-contrast-20261130",
+        "baseCommit": "31a603a6f23e4b52b426520d13029f4c76aa1587",
+        "tipCommit": "106669d1ea1f4a405a51a6e4490444dc9a7b28f5",
+        "commits": [
+          {
+            "commit": "106669d1ea1f4a405a51a6e4490444dc9a7b28f5",
+            "parents": [
+              "31a603a6f23e4b52b426520d13029f4c76aa1587"
+            ],
+            "subject": "降低工作区蓝色内发光的呼吸低点，增强明暗反差"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/workspace-agent-activity.css"
+          },
+          {
+            "status": "M",
+            "path": "test/browser-app-rendered.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/browser-app-rendered.test.js",
+              "-t",
+              "agent glow|workspace glow"
+            ],
+            "outcome": "passed",
+            "summary": "实测明暗两端、淡入淡出、减少动态效果和页面边界",
+            "verifiedCommit": "106669d1ea1f4a405a51a6e4490444dc9a7b28f5",
+            "completedAt": "2026-11-30T05:22:14.594Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 工作区光晕实际透明度在低点 0.16、峰值 0.82 之间循环。"
+        },
+        "acceptanceCriteria": [
+          "工作区蓝色内发光的呼吸低点降至 16%，维持原周期与峰值"
+        ],
+        "risks": [],
+        "generatedAt": "2026-11-30T05:22:14.594Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "npm",
+        "test",
+        "--",
+        "test/browser-app-rendered.test.js",
+        "-t",
+        "agent glow|workspace glow"
+      ],
+      "timeoutMs": 60000
+    }
+  ],
+  "mainSynchronizations": []
+}
