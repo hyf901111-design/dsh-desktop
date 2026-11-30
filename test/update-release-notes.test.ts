@@ -35,10 +35,11 @@ it.each(['zh', 'en'] as const)('shows 1.4.1 before the complete retained 1.4.0 h
 })
 
 it.each([
-  ['1.8.1', '1.8.0', 19],
-  ['1.8.2', '1.8.1', 5],
-  ['1.8.3', '1.8.2', 4]
-] as const)('includes the full published %s history in About', async (version, previousVersion, count) => {
+  ['1.8.1', '1.8.0', 19, '2026-11-29'],
+  ['1.8.2', '1.8.1', 5, '2026-11-29'],
+  ['1.8.3', '1.8.2', 4, '2026-11-29'],
+  ['1.8.4', '1.8.3', 6, '2026-11-30']
+] as const)('includes the full published %s history in About', async (version, previousVersion, count, date) => {
   const published = await readFile(new URL(`../docs/releases/sherlock-${version}.md`, import.meta.url), 'utf8')
   const notes = published.split('\n## 发布范围\n')[0]!
 
@@ -50,7 +51,7 @@ it.each([
     const previous = buildSherlockAboutInfo(previousVersion, locale).releaseNotes
 
     expect(publishedItems, locale).toHaveLength(count)
-    expect(current[0], locale).toEqual({ version, date: '2026-11-29', items: publishedItems })
+    expect(current[0], locale).toEqual({ version, date, items: publishedItems })
     expect(current.slice(1), locale).toEqual(previous)
     expect(previous[0]?.version, locale).toBe(previousVersion)
   }
