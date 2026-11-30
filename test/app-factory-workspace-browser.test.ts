@@ -101,7 +101,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     expect(await page.evaluate(()=>(window as any).factoryNativeList().ids)).toEqual(first.ids)
     expect(await page.locator('.af-welcome').getByRole('button').allTextContents()).toEqual(['对话创建应用','绘制参考原型','最近项目'])
     const primary=page.locator('.af-welcome-primary')
-    expect(await primary.locator('svg[aria-hidden=true]').count()).toBe(2)
+    expect(await primary.locator('svg[aria-hidden=true][fill=currentColor]').count()).toBe(2)
     const boxes=await page.locator('.af-welcome button').evaluateAll((buttons:Element[])=>buttons.map(button=>{
       const {top,width,height}=button.getBoundingClientRect()
       return {top,width,height}
