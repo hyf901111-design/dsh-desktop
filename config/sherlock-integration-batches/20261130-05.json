@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261130-05",
+  "branch": "codex/integration/20261130-05",
+  "baseMainCommit": "0b6d3130167da1a903cfeb7a4f6df1a8440bff7b",
+  "expectedMainCommit": "0b6d3130167da1a903cfeb7a4f6df1a8440bff7b",
+  "createdAt": "2026-11-30T05:51:41.703Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "应用创建欢迎页实心气泡与调色盘",
+        "branch": "codex/feat/factory-welcome-icons-20261130",
+        "baseCommit": "0b6d3130167da1a903cfeb7a4f6df1a8440bff7b",
+        "tipCommit": "c0e8bcf07b1e534111cd3eca88e030f8e3033538",
+        "commits": [
+          {
+            "commit": "c0e8bcf07b1e534111cd3eca88e030f8e3033538",
+            "parents": [
+              "0b6d3130167da1a903cfeb7a4f6df1a8440bff7b"
+            ],
+            "subject": "将应用欢迎页的两个入口图标改为实心气泡和调色盘"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/spreadsheet/icons.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-workspace-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过",
+            "verifiedCommit": "c0e8bcf07b1e534111cd3eca88e030f8e3033538",
+            "completedAt": "2026-11-30T05:51:14.093Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/app-factory-workspace-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "浏览器核对两个图标均为实心且沿用按钮配色，原型与对话入口正常",
+            "verifiedCommit": "c0e8bcf07b1e534111cd3eca88e030f8e3033538",
+            "completedAt": "2026-11-30T05:51:14.093Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "已查看真实渲染截图，深色白按钮上是黑色实心图标，浅色黑按钮上是白色实心图标。"
+        },
+        "acceptanceCriteria": [
+          "对话创建应用使用实心气泡，绘制参考原型使用实心调色盘"
+        ],
+        "risks": [],
+        "generatedAt": "2026-11-30T05:51:14.093Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "npm",
+        "test",
+        "--",
+        "test/app-factory-workspace-browser.test.ts"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}
