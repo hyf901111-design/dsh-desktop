@@ -61,6 +61,31 @@
         ],
         "risks": [],
         "generatedAt": "2026-11-30T05:22:14.594Z"
+      },
+      "merged": {
+        "mergeCommit": "9e54445a13f535d1c4a41667b4ffe7cb203494d7",
+        "verificationCommit": "9e54445a13f535d1c4a41667b4ffe7cb203494d7",
+        "checks": [
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/browser-app-rendered.test.js",
+              "-t",
+              "agent glow|workspace glow"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/browser-app-rendered.test.js -t agent glow|workspace glow",
+            "verifiedCommit": "9e54445a13f535d1c4a41667b4ffe7cb203494d7",
+            "completedAt": "2026-11-30T05:22:35.746Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "recordedAt": "2026-11-30T05:22:35.746Z"
       }
     }
   ],
