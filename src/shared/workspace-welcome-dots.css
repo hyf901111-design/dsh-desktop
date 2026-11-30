@@ -19,6 +19,11 @@
   content: '';
   position: absolute;
   inset: 0;
+  /* Keep the moving rings centered without allocating two display-sized GPU
+     textures on Retina screens. The stationary dot field still fills the pane. */
+  width: min(100%, 960px);
+  height: min(100%, 640px);
+  margin: auto;
   background: radial-gradient(ellipse closest-side, transparent 58%, color-mix(in srgb, currentColor 20%, transparent) 80%, transparent 100%);
   animation: ew-welcome-ripple 9s linear infinite;
 }

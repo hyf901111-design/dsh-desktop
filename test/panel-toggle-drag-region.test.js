@@ -162,6 +162,25 @@ it('uses an opaque shell only in macOS native fullscreen and follows the live th
     expect(await surface()).toEqual({ background: 'rgb(230, 230, 230)', filter: 'none', radius: '0px' })
     await page.evaluate(() => document.body.setAttribute('data-ds-dark-theme', ''))
     expect(await surface()).toEqual({ background: 'rgb(16, 16, 16)', filter: 'none', radius: '0px' })
+    // Use physical 5K dimensions while the sidebar and welcome surface are visible.
+    await frame.evaluate(node => {
+      const dots = document.createElement('span')
+      dots.className = 'ew-welcome-dots'
+      node.append(dots)
+    })
+    await page.addStyleTag({path: 'src/shared/workspace-welcome-dots.css'})
+    const ripple = await frame.locator('.ew-welcome-dots').evaluate(dots => {
+      const measure = pseudo => {
+        const ring = getComputedStyle(dots, pseudo)
+        return [parseFloat(ring.width), parseFloat(ring.height),
+          parseFloat(ring.marginLeft) - parseFloat(ring.marginRight),
+          parseFloat(ring.marginTop) - parseFloat(ring.marginBottom)]
+      }
+      return { field: dots.clientWidth, first: measure('::before'), second: measure('::after'),
+        waves: dots.getAnimations({subtree:true}).length }
+    })
+    expect(ripple.field).toBeGreaterThan(2000)
+    expect(ripple).toMatchObject({first:[960,640,0,0], second:[960,640,0,0], waves:2})
     await page.evaluate(() => {
       document.documentElement.removeAttribute('data-native-fullscreen')
       document.body.removeAttribute('data-ds-dark-theme')
