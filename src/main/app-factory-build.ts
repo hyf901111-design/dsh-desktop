@@ -1,4 +1,4 @@
-import {openFactoryFontProxy} from './app-factory-next-fonts'
+import {openFactoryHttpsProxy,fontOrigins} from './app-factory-next-proxy'
 import {spawn} from 'node:child_process'
 import {closeSync, mkdirSync, openSync, writeSync} from 'node:fs'
 import {lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile} from 'node:fs/promises'
@@ -349,7 +349,7 @@ async function build(input:FactoryBuildInput,tools:BuildTools,repository:string,
     await command(work,src,node,cliDir,[cli,...install],true,signal,progress)
     if(next) {
       const manifest=await jsonFile(join(src,'node_modules','next','package.json'),MiB)
-      const fonts=await openFactoryFontProxy()
+      const fonts=await openFactoryHttpsProxy(fontOrigins)
       const proxy='http://127.0.0.1:'+fonts.port
       try {
         progress('正在构建 Next.js 服务端与浏览器资源')

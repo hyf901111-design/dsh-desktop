@@ -1,6 +1,7 @@
 import {randomUUID,createHash} from 'node:crypto'
 import {lookup} from 'node:dns/promises'
-import {isIP,BlockList} from 'node:net'
+import {isIP} from 'node:net'
+import {isPublicNetworkAddress as isPublicRssAddress} from '../public-network-address'
 import {request as httpsRequest} from 'node:https'
 import {request as httpRequest,type IncomingHttpHeaders} from 'node:http'
 import {DOMParser,type Element} from '@xmldom/xmldom'
@@ -12,11 +13,8 @@ import {registerTrustedMainWindowHandler,type TrustedWindow} from '../ipc-trust'
 
 const MAX_FEED_BYTES=512000
 export const DEFAULT_RSS_URL='https://www.federalreserve.gov/feeds/press_all.xml'
-const blocked=new BlockList()
-for(const [address,prefix] of [['0.0.0.0',8],['10.0.0.0',8],['100.64.0.0',10],['127.0.0.0',8],['169.254.0.0',16],['172.16.0.0',12],['192.0.0.0',24],['192.0.2.0',24],['192.168.0.0',16],['198.18.0.0',15],['198.51.100.0',24],['203.0.113.0',24],['224.0.0.0',4],['240.0.0.0',4]] as const)blocked.addSubnet(address,prefix,'ipv4')
-const globalV6=new BlockList();globalV6.addSubnet('2000::',3,'ipv6')
-for(const [address,prefix] of [['2001::',32],['2001:db8::',32],['2002::',16]] as const)blocked.addSubnet(address,prefix,'ipv6')
-export function isPublicRssAddress(address:string){const family=isIP(address);return family===4?!blocked.check(address,'ipv4'):family===6&&globalV6.check(address,'ipv6')&&!blocked.check(address,'ipv6')}
+export {isPublicNetworkAddress as isPublicRssAddress} from '../public-network-address'
+
 function publicUrl(value:unknown):string{const normalized=rssUrl(value);if(!normalized)throw Error('订阅地址需不带登录信息的 http 或 https URL');const u=new URL(normalized),host=u.hostname.replace(/^\[|\]$/g,'');if(u.port||host==='localhost'||host.endsWith('.localhost')||isIP(host)&&!isPublicRssAddress(host))throw Error('只允许公开网站的标准端口订阅');u.hash='';return u.href}
 const children=(node:Element,name:string,ns:string|null=null)=>Array.from(node.childNodes).filter((n):n is Element=>n.nodeType===1&&n.localName===name&&(ns===null||n.namespaceURI===ns))
 const text=(node:Element,name:string,ns:string|null=null)=>children(node,name,ns)[0]?.textContent??''
