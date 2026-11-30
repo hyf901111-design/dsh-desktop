@@ -90,6 +90,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   const syncGeneration=()=>generation.setScope(active() && view!=='run'?project?.id:undefined,generationSession)
   const generationSessionChanged=(event:Event)=>{
     const sessionId=(event as CustomEvent<{sessionId?:string}>).detail?.sessionId
+    const chat=content.querySelector<HTMLButtonElement>('[data-factory-welcome-chat]')
+    if(chat)chat.disabled=!!project && !sessionId
     // The right pane briefly clears its binding while restoring the same session.
     if(!sessionId)return
     generationSession=sessionId
@@ -352,8 +354,20 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       const glyph=el('div','af-welcome-icon');glyph.append(plus())
       welcome.append(glyph,el('h1','',createAppLabel),
         el('p','','在右侧对话中描述你想创建的应用。'))
-      const actions=el('div','af-buttons')
-      actions.append(button('绘制参考原型',startDraft),button('最近项目',openDirectory))
+      const actions=el('div','ew-workspace-empty-actions')
+      const chat=button('对话创建应用',()=>{
+        doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat',{detail:{ensureTab:true}}))
+        const sessionId=doc.body.dataset.appFactoryChatSession
+        win.dispatchEvent(new win.CustomEvent('sherlock:mode-quick-prompt',{
+          detail:{mode:'app-factory',action:'create-app',sessionId,pending:!sessionId}
+        }))
+      },'af-welcome-primary')
+      chat.dataset.factoryWelcomeChat=''
+      chat.disabled=!!project && !doc.body.dataset.appFactoryChatSession
+      const sketch=button('绘制参考原型',startDraft,'af-welcome-primary')
+      chat.insertAdjacentHTML('afterbegin',sheetIcon('chat',16))
+      sketch.insertAdjacentHTML('afterbegin',sheetIcon('edit',16))
+      actions.append(chat,sketch,button('最近项目',openDirectory))
       welcome.append(actions);content.append(welcome)
     } else if(next==='run' && p) {
       doc.body.dataset.appFactoryAppId=p.id

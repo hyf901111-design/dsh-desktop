@@ -8,9 +8,11 @@ import {eworkWorkspaceDraftText,eworkWorkspaceDraftRevision,eworkBindWorkspaceDr
 const modeWelcome={
  'app-factory':{
   zh:{heading:['从一个想法，','开始创建应用。'],body:['说说你想做什么，或在中间画板绘制原型。','生成后可以在工作区试玩、修改和发布。'],
+   createPrompt:'请在左侧应用工作区创建一个应用，我的想法是：',
    labels:['部署 GitHub 项目','创建打砖块游戏','根据当前原型生成应用'],
    prompts:['请构建并部署下面的 GitHub 项目，在中间工作区预览原项目并验证主要交互。\n','请创建一个打砖块游戏。用左右方向键移动挡板，击碎砖块得分，游戏结束后可以重新开始。','请读取中间画板上的原型，根据布局、按钮和连接关系生成可交互的应用，并在中间工作区预览。']},
   en:{heading:['Start with an idea,','build an app.'],body:['Describe what you want or sketch it on the canvas.','Try the app in the workspace, refine it, and publish it.'],
+   createPrompt:'Create an app in the workspace on the left. My idea is: ',
    labels:['Deploy a GitHub project','Build a brick-breaker game','Build from this prototype'],
    prompts:['Build and deploy the following GitHub project. Preview the original project in the workspace and verify its main interactions.\n','Build a brick-breaker game with arrow-key paddle controls, scoring, and a restart button.','Read the current prototype and build an interactive app from its layout, controls, and connections. Show it in the workspace.']}
  },
@@ -100,19 +102,23 @@ function installModeWelcomeShortcuts(sessions,inputHub) {
  }
  const fill=({detail})=>{
   if(!detail)return
-  const prompt=eworkModeWelcome[detail.mode]?.[eworkModeLocale()]?.prompts[detail.index]
+  const copy=eworkModeWelcome[detail.mode]?.[eworkModeLocale()]
+  const createApp=detail.mode==='app-factory'&&detail.action==='create-app'
+  const prompt=createApp?copy?.createPrompt:copy?.prompts[detail.index]
   if(typeof prompt!=='string')return
   const shell=inputFor(detail),draft=shell?.snapshot
   if(!draft||shell.disposed||draft.phase!=='plain'||draft.researchContextPreparing)return
   if(!shell.insertText((draft.draft.trim()?'\n':'')+prompt,{start:draft.draft.length,end:draft.draft.length,draftRev:draft.draftRev}))return
   requestAnimationFrame(()=>{
    if(inputFor(detail)!==shell)return
-   const fields=document.querySelectorAll('[data-research-composer-host] textarea:not([disabled])')
+   const panel=createApp&&document.getElementById('odyssey-right-workspace-panel')
+   const fields=(panel||document).querySelectorAll('[data-research-composer-host] textarea:not([disabled])')
    const field=[...fields].find(input=>{
     const matches=detail.pending?input.hasAttribute('data-pending-conversation-input'):input.dataset.odysseyFileReferenceSession===detail.sessionId
     return matches&&input.getClientRects().length
    })
    field?.focus({preventScroll:true})
+   if(createApp&&field)field.setSelectionRange(field.value.length,field.value.length)
   })
  }
  window.addEventListener('sherlock:mode-quick-prompt',fill)

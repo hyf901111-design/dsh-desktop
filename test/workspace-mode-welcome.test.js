@@ -126,8 +126,14 @@ it('renders the shared welcome and fills the matching draft, and restores sheet 
       await welcome.waitFor()
       expect(await welcome.getByRole('button').allTextContents()).toEqual(labels)
       const existingText = await editor.inputValue()
+      await page.evaluate(kind=>window.dispatchEvent(new CustomEvent('sherlock:mode-quick-prompt',{detail:{
+        mode:'app-factory',action:'create-app',sessionId:kind==='pending'?undefined:'sample',pending:kind!=='session'
+      }})),kind)
+      const withIdea=existingText+(existingText?'\n':'')+'请在左侧应用工作区创建一个应用，我的想法是：'
+      await expect.poll(()=>editor.inputValue()).toBe(withIdea)
+      await expect.poll(()=>editor.evaluate(node=>node===document.activeElement&&node.selectionStart===node.value.length)).toBe(true)
       await welcome.getByRole('button',{name:labels[0]}).click()
-      await expect.poll(()=>editor.inputValue()).toBe(existingText+(existingText?'\n':'')+'请构建并部署下面的 GitHub 项目，在中间工作区预览原项目并验证主要交互。\n')
+      await expect.poll(()=>editor.inputValue()).toBe(withIdea+'\n请构建并部署下面的 GitHub 项目，在中间工作区预览原项目并验证主要交互。\n')
       await expect.poll(()=>editor.evaluate(node=>node===document.activeElement)).toBe(true)
       await welcome.getByRole('button',{name:labels[1]}).click()
       expect(await editor.inputValue()).toContain('左右方向键移动挡板')

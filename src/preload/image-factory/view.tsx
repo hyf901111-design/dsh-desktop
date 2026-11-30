@@ -1708,7 +1708,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
           <span>{t('画布暂时无法读取。', 'The canvas could not be opened.')}</span>
           <Button onClick={() => workspace.select(scope)}>{t('重新打开', 'Try again')}</Button>
         </div> : !current ? <ImageFactoryGallery t={t} busy={busy} onUse={useGalleryPrompt} onTemplate={openGalleryTemplate}
-          onClose={galleryOpen && !!scene ? closeGallery : undefined} closeRef={galleryClose}/> : <>
+          onImport={scene ? undefined : () => file.current?.click()} onClose={galleryOpen && !!scene ? closeGallery : undefined} closeRef={galleryClose}/> : <>
         <div className="if-stage-scroll" data-pan-ready={spaceHeld} data-panning={panning} ref={scroll}
           data-image-factory-layer-menu={layerMenuAllowed || undefined} onContextMenu={openLayerMenu}
           onPointerDownCapture={event => {

@@ -45,7 +45,7 @@
   width: 100%;
   margin-top: 20px;
 }
-.ew-workspace-empty-hero .ew-workspace-empty-actions > button {
+:is(.ew-workspace-empty-hero, .af-welcome) .ew-workspace-empty-actions > button {
   box-sizing: border-box;
   flex: 0 1 152px;
   min-width: max-content;
@@ -62,5 +62,5 @@
 }
 @container workspace-empty (max-width: 346px) {
   .ew-workspace-empty-actions { flex-direction: column; align-items: center; }
-  .ew-workspace-empty-hero .ew-workspace-empty-actions > button { flex: none; width: 152px; }
+  :is(.ew-workspace-empty-hero, .af-welcome) .ew-workspace-empty-actions > button { flex: none; width: 152px; }
 }

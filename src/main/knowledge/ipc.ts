@@ -16,6 +16,7 @@ import { maximumCanvasImageBytes, validCanvasSize } from '../../shared/image-fac
 import { fileEditorMode } from '../../shared/file-editor.mjs'
 import type { Deck } from '../presentation/store'
 import { presentationFileBytes, readDroppedPresentation } from '../presentation/import-file'
+import { pickNoteFiles } from '../notes/file-picker'
 import { readNoteDocumentContent } from '../notes/document-import'
 import { validateNoteContent } from '../notes/store'
 import { readWorkbookFile, readWorkbookPath } from '../spreadsheet/files'
@@ -273,12 +274,18 @@ export function installKnowledgeIpc({
       }
       case 'open-file-in-editor': {
         const fromSession = typeof args.sessionId === 'string' && args.sessionId.length <= 256 ? args.sessionId : undefined
+        const pickDocument = args.pick === 'note' && args.mode === 'notes'
+        const pickerWindow = window()
+        const selected = pickDocument ? (await pickNoteFiles('document', pickerWindow,
+          () => pickerWindow === window() && identityMatches(owner, identity()), args.locale === 'en' ? 'en' : undefined)).files[0] : undefined
+        if (pickDocument && !selected) return null
+        check()
         const signal = AbortSignal.timeout(20_000)
-        const documentId = args.id === undefined ? undefined : previewId(args.id)
+        const documentId = !pickDocument && args.id !== undefined ? previewId(args.id) : undefined
         const file = documentId
           ? documentId.length === 32 ? await sharing.read(documentId, signal) : await store.file(documentId)
           : await (async () => {
-            const { path } = await workspaceFile(fromSession, args.path)
+            const { path } = selected ?? await workspaceFile(fromSession, args.path)
             const info = await stat(path)
             if (!info.isFile()) throw Error('请选择可导入的文件。')
             return { path, document: { name: basename(path), size: info.size, source: 'upload' } }

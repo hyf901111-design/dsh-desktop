@@ -2,6 +2,7 @@
 export const factoryUiCopy: Record<string, string> = {
   '创建新应用': 'Create new app',
   '在右侧对话中描述你想创建的应用。': 'Describe the app you want to create in the conversation on the right.',
+  '对话创建应用': 'Create an app in chat',
   '绘制参考原型': 'Sketch a prototype',
   '管理我的应用': 'Manage my apps',
   '返回上一页': 'Back to previous page',

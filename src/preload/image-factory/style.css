@@ -180,7 +180,7 @@ body[data-workspace-surface="image-factory"]:has([data-dsh-panel-host][data-odys
 .if-gallery-art img {display:block;width:100%;height:100%;object-fit:contain;user-select:none}
 .if-gallery-mode {
   position:absolute;z-index:3;inset-inline-start:50%;inset-block-end:clamp(14px,3cqh,26px);
-  transform:translateX(-50%);display:flex;align-items:center;gap:8px;max-width:calc(100% - 24px);
+  transform:translateX(-50%);display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;width:max-content;max-width:calc(100% - 24px);
 }
 .image-factory .if-gallery-mode .if-button {
   position:relative;min-height:38px;height:auto;padding:8px 15px;border:0;border-radius:999px;

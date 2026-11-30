@@ -287,7 +287,8 @@ describe('normal new Note workspace flow',()=>{
    sessions:f.sessions, workspaces:f.workspaces, document:doc,
    selectView:(id:string, view:string)=>f.chatStore.create(id).actions.setView(view)
   })
-  const welcome = mountWorkspaceAppWelcome(doc, host, { create: (_app, signal) => action.create(signal), flush: async () => {} })
+  const pickNoteFile = vi.fn(async () => {})
+  const welcome = mountWorkspaceAppWelcome(doc, host, { create: (_app, signal) => action.create(signal), flush: async () => {}, pickNoteFile })
   const click = (selector: string) => doc.querySelector<HTMLButtonElement>(selector)!.click()
   try {
    f.chatStore.create('old').actions.setView(mode)
@@ -296,7 +297,15 @@ describe('normal new Note workspace flow',()=>{
    expect(doc.querySelector('h1')?.textContent).toBe(heading)
    expect(doc.querySelector('[data-workspace-app-create] svg')).toBeTruthy()
    expect(doc.querySelector<HTMLButtonElement>('[data-workspace-app-import]')?.hidden)
-     .toBe(app==='note'||app==='research')
+     .toBe(app==='research')
+   if (app === 'note') {
+    expect(doc.querySelector('.ew-workspace-empty-actions')?.textContent).toMatch(/新建笔记\s*导入文件\s*最近项目/u)
+    expect(doc.querySelector('.ew-app-welcome-copy')?.textContent).toContain('Word（.docx）')
+    click('[data-workspace-app-import]')
+    await vi.waitFor(() => expect(doc.querySelector<HTMLButtonElement>('[data-workspace-app-import]')?.disabled).toBe(false))
+    expect(pickNoteFile).toHaveBeenCalledOnce()
+    expect(host.current()?.surface).toBe('app-welcome')
+   }
    expect(f.sessions.list.getSnapshot().current).toBe('old')
    click('[data-workspace-app-recent]')
    const search = doc.querySelector<HTMLInputElement>('#ew-app-welcome-recent input')!

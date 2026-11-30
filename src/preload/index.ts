@@ -117,7 +117,7 @@ const DEVELOPER_MODE_STYLE_ID = 'sherlock-developer-mode-style'
 const DEVELOPER_MODE_NOTICE_ID = 'sherlock-developer-mode-notice'
 const locale = navigator.language.toLowerCase().startsWith('zh') ? 'zh' : 'en'
 
-let openFileInEditor = async (_source: FileEditorSource, _mode: FileEditorMode, _current?: () => boolean): Promise<void> => {
+let openFileInEditor = async (_source: FileEditorSource | { pick: 'note'; sessionId?: string }, _mode: FileEditorMode, _current?: () => boolean): Promise<void> => {
   throw Error('文件导入入口尚未就绪。')
 }
 let openKnowledgeImageCanvas = async (_kind: 'source' | 'copy', _id: string): Promise<void> => {
@@ -317,8 +317,8 @@ function initializeUi(): void {
       const locale = document.documentElement.dataset.odysseyLocale
       let result = await ipcRenderer.invoke('knowledge:request', 'open-file-in-editor', { ...source, mode, locale }) as {
         session?: { id: string; mode: FileEditorMode }; token?: string; bytes?: Uint8Array; name?: string; note?: { format: 'markdown' | 'text'; text: string }
-      }
-      if (!current()) return
+      } | null
+      if (!result || !current()) return
       if (result.token && result.bytes && result.name) {
         const deck = await parsePresentationFile(document, result.bytes, result.name)
         if (!current()) return
@@ -328,7 +328,7 @@ function initializeUi(): void {
         result = await ipcRenderer.invoke('knowledge:request', 'finish-note-file-import', { token: result.token, blocks })
       }
       if (!current()) return
-      const session = result.session
+      const session = result?.session
       if (!session) throw Error('文件导入失败。')
       if (!await openKnowledgeSession(document, session.id, session.mode, 'imported')) {
         throw Error('文件已导入，请从工作区打开对应会话。')
@@ -595,6 +595,7 @@ function initializeUi(): void {
   const appWelcome = mountWorkspaceAppWelcome(document, workspaceSurfaceHost, {
     create: launchWorkspaceProject,
     flush: flushBeforeCreate,
+    pickNoteFile: (signal, sessionId) => openFileInEditor({ pick: 'note', sessionId }, 'notes', () => !signal.aborted),
     openNoteFile: (file, signal) => openFileInEditor({ id: file.id }, 'notes', () => !signal.aborted),
     async addResearchFile(file, signal, sessionId) {
       const id = await launchWorkspaceProject('research', signal, undefined, sessionId)

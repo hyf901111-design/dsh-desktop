@@ -86,6 +86,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     await plus.click()
     await page.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'en' })
     await page.getByRole('heading',{name:'Create new app'}).waitFor()
+    await page.getByRole('button',{name:'Create an app in chat'}).waitFor()
     await page.getByRole('button',{name:'Sketch a prototype'}).waitFor()
     await page.getByRole('button',{name:'Recent projects'}).click()
     await page.getByRole('heading',{name:'Recent projects'}).waitFor()
@@ -98,7 +99,25 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     expect(first.ids).toEqual([first.current]);expect(first.byId[first.current].title).toBe('新应用')
     await page.evaluate(()=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{create:true}})))
     expect(await page.evaluate(()=>(window as any).factoryNativeList().ids)).toEqual(first.ids)
-    expect(await page.locator('.af-welcome').getByRole('button').allTextContents()).toEqual(['绘制参考原型','最近项目'])
+    expect(await page.locator('.af-welcome').getByRole('button').allTextContents()).toEqual(['对话创建应用','绘制参考原型','最近项目'])
+    const primary=page.locator('.af-welcome-primary')
+    expect(await primary.locator('svg[aria-hidden=true]').count()).toBe(2)
+    const boxes=await page.locator('.af-welcome button').evaluateAll((buttons:Element[])=>buttons.map(button=>{
+      const {top,width,height}=button.getBoundingClientRect()
+      return {top,width,height}
+    }))
+    expect(boxes).toEqual(Array(3).fill({top:boxes[0].top,width:152,height:34}))
+    for (const [theme,fill] of [['dark','rgb(255, 255, 255)'],['light','rgb(0, 0, 0)']]) {
+      await page.evaluate((theme:string)=>{document.documentElement.dataset.odysseyTheme=theme},theme)
+      await expect.poll(()=>primary.evaluateAll((buttons:Element[])=>buttons.map(b=>getComputedStyle(b).backgroundColor))).toEqual([fill,fill])
+    }
+    await page.evaluate(()=>{
+      document.addEventListener('sherlock:app-factory-show-chat',()=>document.body.dataset.testChatOpened='true',{once:true})
+      window.addEventListener('sherlock:mode-quick-prompt',event=>{(window as any).testCreatePrompt=(event as CustomEvent).detail},{once:true})
+    })
+    await primary.first().click()
+    expect(await page.evaluate(()=>document.body.dataset.testChatOpened)).toBe('true')
+    expect(await page.evaluate(()=>(window as any).testCreatePrompt)).toMatchObject({mode:'app-factory',action:'create-app',sessionId:first.current,pending:false})
     // An open stream stands in for the model's save call. The real preload, draft
     // store, publication, app catalog, iframe and standard DOM controls run here.
     await page.evaluate(async (artifact:string)=>{
