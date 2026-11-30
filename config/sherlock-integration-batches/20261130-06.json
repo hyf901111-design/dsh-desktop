@@ -1,0 +1,159 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261130-06",
+  "branch": "codex/integration/20261130-06",
+  "baseMainCommit": "e9428b89626cbf2b72f6176b048e41689b8bcbc2",
+  "expectedMainCommit": "e9428b89626cbf2b72f6176b048e41689b8bcbc2",
+  "createdAt": "2026-11-30T07:05:48.649Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "创建应用欢迎页随机灵感",
+        "branch": "codex/feat/factory-random-inspiration-20261130",
+        "baseCommit": "e9428b89626cbf2b72f6176b048e41689b8bcbc2",
+        "tipCommit": "9559b5aea1e2d28d62081887ed2bcb812b050d0a",
+        "commits": [
+          {
+            "commit": "9559b5aea1e2d28d62081887ed2bcb812b050d0a",
+            "parents": [
+              "e9428b89626cbf2b72f6176b048e41689b8bcbc2"
+            ],
+            "subject": "在创建应用欢迎页用骰子抽取五十条可编辑的随机灵感"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/spreadsheet-client.mjs"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/inspiration.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/ui-copy.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/spreadsheet/icons.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-workspace-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/pending-conversation-rendered.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/workspace-mode-welcome.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过",
+            "verifiedCommit": "9559b5aea1e2d28d62081887ed2bcb812b050d0a",
+            "completedAt": "2026-11-30T07:05:31.420448+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/app-factory-workspace-browser.test.ts",
+              "test/workspace-mode-welcome.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "浏览器验证骰子按钮、两轮去重抽取、中英文及三类对话的草稿替换",
+            "verifiedCommit": "9559b5aea1e2d28d62081887ed2bcb812b050d0a",
+            "completedAt": "2026-11-30T07:05:31.420448+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "shows the app factory welcome"
+            ],
+            "outcome": "passed",
+            "summary": "原生对话组件验证保留手写草稿、可编辑、没有自动发送",
+            "verifiedCommit": "9559b5aea1e2d28d62081887ed2bcb812b050d0a",
+            "completedAt": "2026-11-30T07:05:31.420448+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "浏览器渲染的创建页按钮与右侧对话组件聚焦检查通过"
+        },
+        "acceptanceCriteria": [
+          "实心骰子按钮按当前语言随机填入可编辑的应用提示词",
+          "每轮50条不重复，手写内容保留，由用户决定发送"
+        ],
+        "risks": [],
+        "generatedAt": "2026-11-30T07:05:31.420448+00:00"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "npm",
+        "test",
+        "--",
+        "test/app-factory-workspace-browser.test.ts",
+        "test/workspace-mode-welcome.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "npm",
+        "test",
+        "--",
+        "test/pending-conversation-rendered.test.js",
+        "-t",
+        "shows the app factory welcome"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}
