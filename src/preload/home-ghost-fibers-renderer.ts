@@ -359,11 +359,11 @@ void main() {
   float grain = hash(cell + uFrame * 17.31) + hash(cell * 1.31 + uFrame * 3.7 + 9.1) - 1.0;
   if (uLightMode > 0.5) {
     float amount = scene.a * uBrightness;
-    float ink = (1.0 - exp(-amount * 1.5)) * mask;
+    float ink = (1.0 - exp(-1.5 * pow(amount, 0.8))) * mask;
     ink = clamp(ink * (1.0 + grain * uGrain * 2.0), 0.0, 1.0);
-    vec3 hue = clamp(scene.rgb / max(scene.a, 1e-4), 0.0, 1.0);
-    vec3 tone = hue * mix(1.0, 0.72, clamp(amount * 0.35, 0.0, 1.0));
-    outColor = vec4(tone * ink + uPaper * (1.0 - ink), 1.0);
+    // On paper, particle density controls the coverage of a cool gray ink.
+    vec3 fiberInk = vec3(0.37, 0.41, 0.47);
+    outColor = vec4(mix(uPaper, fiberInk, ink), 1.0);
     return;
   }
   vec3 color = (1.0 - exp(-light * 1.25)) * mask;

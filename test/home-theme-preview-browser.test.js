@@ -72,3 +72,40 @@ it('keeps Koi fish proportion stable across responsive cards and leaves the main
   await writeFile(evidence+'/koi-responsive-main.json',JSON.stringify({cards:results,main},null,2))
  }finally{await page.close()}
 },30000)
+
+it('keeps light ghost fibers visible against the paper at home-page scale', async () => {
+  const {page, errors} = await fixture(false)
+  try {
+    const samples = await page.evaluate(() => {
+      const canvas = document.createElement('canvas')
+      const view = window.createTheme(canvas, 'ghost-fibers', {dark: false})
+      const pixels = document.createElement('canvas').getContext('2d')
+      try {
+        view.resize(1190, 880)
+        pixels.canvas.width = canvas.width
+        pixels.canvas.height = canvas.height
+        return [0, 4, 10].map(seconds => {
+          view.render(seconds, false)
+          pixels.drawImage(canvas, 0, 0)
+          const {data} = pixels.getImageData(0, 0, canvas.width, canvas.height)
+          const paper = data[0]
+          let visible = 0
+          for (let offset = 0; offset < data.length; offset += 4) {
+            if (paper - data[offset] >= 24) visible++
+          }
+          return {paper, coverage: visible / (canvas.width * canvas.height)}
+        })
+      } finally {
+        view.dispose()
+      }
+    })
+    for (const {paper, coverage} of samples) {
+      expect(paper).toBe(247)
+      expect(coverage).toBeGreaterThan(0.06)
+      expect(coverage).toBeLessThan(0.4)
+    }
+    expect(errors).toEqual([])
+  } finally {
+    await page.close()
+  }
+}, 30000)
