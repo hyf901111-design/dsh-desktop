@@ -213,12 +213,35 @@ export function factoryProcessSandbox(work:string,node:string,cliDir:string,onli
   ].join('\n')
 }
 
+const linuxSandbox = '/usr/bin/bwrap'
+
+function linuxSandboxArguments(work:string,src:string,node:string,cliDir:string,online:boolean,writeRoot:string) {
+  const mounts = ['/usr', '/bin', '/lib', '/lib64'].flatMap(path => ['--ro-bind-try', path, path])
+  return [
+    '--unshare-all', '--unshare-user', '--disable-userns', '--die-with-parent', '--new-session', '--cap-drop', 'ALL',
+    '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', ...mounts,
+    '--ro-bind', node, node, '--ro-bind', cliDir, cliDir,
+    ...(work === writeRoot
+      ? ['--bind', work, work]
+      : ['--ro-bind', work, work, '--bind', writeRoot, writeRoot]),
+    ...(online ? [
+      '--share-net',
+      ...['/etc/resolv.conf', '/etc/hosts', '/etc/nsswitch.conf', '/etc/ssl/certs']
+        .flatMap(path => ['--ro-bind-try', path, path])
+    ] : []),
+    '--chdir', src, '--', node
+  ]
+}
+
 async function command(work:string,src:string,node:string,cliDir:string,args:string[],online:boolean,signal:AbortSignal,progress:(line:string)=>void,writeRoot=work,options:{extra?:string[];env?:Record<string,string>;label?:string}={}) {
   signal.throwIfAborted()
-  const profile=factoryProcessSandbox(work,node,cliDir,online,writeRoot,options.extra)
   const env={PATH:dirname(node)+':/usr/bin:/bin',HOME:join(work,'home'),TMPDIR:join(work,'tmp'),
     ...options.env,CI:'1',NO_COLOR:'1',NPM_CONFIG_USERCONFIG:join(work,'home','user.npmrc'),NPM_CONFIG_GLOBALCONFIG:join(work,'home','global.npmrc')}
-  const child=spawn('/usr/bin/sandbox-exec',['-p',profile,node,...args],{cwd:src,env,stdio:['ignore','pipe','pipe'],detached:true})
+  const linux = process.platform === 'linux'
+  const executable = linux ? linuxSandbox : '/usr/bin/sandbox-exec'
+  const prefix = linux ? linuxSandboxArguments(work,src,node,cliDir,online,writeRoot)
+    : ['-p',factoryProcessSandbox(work,node,cliDir,online,writeRoot,options.extra),node]
+  const child=spawn(executable,[...prefix,...args],{cwd:src,env,stdio:['ignore','pipe','pipe'],detached:true})
   const kill=()=>{if(child.pid)try{process.kill(-child.pid,'SIGKILL')}catch{}}
   let checking:ReturnType<typeof spawn>|undefined,tooLarge=false
   const quota=setInterval(()=>{
@@ -322,7 +345,9 @@ function exportNextSite() {
 }
 
 async function build(input:FactoryBuildInput,tools:BuildTools,repository:string,commit:string,dir:string,signal:AbortSignal,progress:(s:string)=>void) {
-  if(process.platform!=='darwin')throw Error('此系统尚未提供受隔离的前端构建环境。')
+  if(process.platform==='linux') {
+    if(!(await present(linuxSandbox)))throw Error('从 GitHub 构建应用需要系统安装 Bubblewrap（bubblewrap）。')
+  } else if(process.platform!=='darwin')throw Error('此系统尚未提供受隔离的前端构建环境。')
   const work=await realpath(await mkdtemp(join(tmpdir(),'odyssey-app-build-')))
   let stage:string|undefined
   try {

@@ -42,6 +42,18 @@ describe('power preference lifecycle', () => {
     expect(f.starts()).toBe(0)
     next.dispose()
   })
+  it('supports idle sleep prevention without a lid adapter and keeps saved lid intent untouched', async () => {
+    const {store} = fixture()
+    store.setLid(true)
+    const stop = vi.fn(() => true)
+    const controller = new PowerSettingsController({store, blocker: {start: () => 15, stop, isStarted: () => true}})
+    expect(await controller.initialize()).toMatchObject({keepAwakeWhenLidClosed: false, error: null})
+    expect(await controller.set('preventAutoSleep', true)).toMatchObject({preventAutoSleep: true})
+    await expect(controller.set('keepAwakeWhenLidClosed', true)).rejects.toThrow('unavailable')
+    expect(store.getLid()).toBe(true)
+    controller.dispose()
+    expect(stop).toHaveBeenCalledWith(15)
+  })
   it('keeps both saved switches independent while stopping the closed-lid lease', async () => {
     const f = fixture()
     await f.controller.set('preventAutoSleep', true)

@@ -25,10 +25,15 @@ afterEach(async () => {
 })
 
 describe('desktop update policy', () => {
-  it('only enables updates for installed macOS and Windows builds', () => {
+  it('enables Linux updates only when launched from a packaged AppImage', () => {
     expect(supportsAutoUpdates(true, 'darwin')).toBe(true)
     expect(supportsAutoUpdates(true, 'win32')).toBe(true)
     expect(supportsAutoUpdates(true, 'linux')).toBe(false)
+    const image = { file: '/home/test/EWork.AppImage', directory: '/tmp/.mount_EWork', executable: '/tmp/.mount_EWork/ework-odyssey' }
+    expect(supportsAutoUpdates(true, 'linux', image)).toBe(true)
+    expect(supportsAutoUpdates(true, 'linux', { ...image, file: 'EWork.AppImage' })).toBe(false)
+    expect(supportsAutoUpdates(true, 'linux', { ...image, executable: '/opt/EWork Odyssey/ework-odyssey' })).toBe(false)
+    expect(supportsAutoUpdates(false, 'linux', image)).toBe(false)
     expect(supportsAutoUpdates(false, 'darwin')).toBe(false)
   })
 

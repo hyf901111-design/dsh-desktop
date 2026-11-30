@@ -1,7 +1,7 @@
 import type {PowerSettingKey, PowerSettingsBridge, PowerSettingsState} from '../shared/power-settings'
 
 /** Native desktop preferences added to the existing general settings surface. */
-export function mountPowerSettings(doc: Document, bridge: PowerSettingsBridge): () => void {
+export function mountPowerSettings(doc: Document, bridge: PowerSettingsBridge, platform: 'darwin' | 'linux' = 'darwin'): () => void {
   const win = doc.defaultView
   if (!win) return () => {}
   let disposed = false, inFlight = false, available = false, pendingGet = false
@@ -13,6 +13,7 @@ export function mountPowerSettings(doc: Document, bridge: PowerSettingsBridge): 
   function render(): void {
     if (!group) return
     const zh = chinese()
+    const linux = platform === 'linux'
     group.querySelector('h2')!.textContent = zh ? '电源与睡眠' : 'Power and sleep'
     for (const [key, button] of controls) {
       const lid = key === 'keepAwakeWhenLidClosed'
@@ -27,19 +28,23 @@ export function mountPowerSettings(doc: Document, bridge: PowerSettingsBridge): 
     }
     const errors = {
       'authorization-cancelled': zh ? '已取消管理员授权，合盖继续运行未开启。' : 'Administrator approval was cancelled. Closed-lid operation is off.',
-      'helper-unavailable': zh ? '电源辅助服务尚未就绪。请手动开启此开关以安装或修复；启动时不会自动弹出授权。' : 'The power helper is unavailable. Turn this switch on to install or repair it; startup never opens an approval dialog.',
-      'lid-unavailable': zh ? '无法开启合盖继续运行。请检查管理员授权，或稍后重试。' : 'Closed-lid operation is unavailable. Check administrator approval and try again.',
+      'helper-unavailable': linux
+        ? (zh ? '当前 Linux 会话无法连接系统电源服务（logind）。' : 'The Linux session could not connect to the system power service (logind).')
+        : (zh ? '电源辅助服务尚未就绪。请手动开启此开关以安装或修复；启动时不会自动弹出授权。' : 'The power helper is unavailable. Turn this switch on to install or repair it; startup never opens an approval dialog.'),
+      'lid-unavailable': linux
+        ? (zh ? '无法开启合盖继续运行。请检查系统授权，或稍后重试。' : 'Closed-lid operation is unavailable. Check system approval and try again.')
+        : (zh ? '无法开启合盖继续运行。请检查管理员授权，或稍后重试。' : 'Closed-lid operation is unavailable. Check administrator approval and try again.'),
       'restore-failed': zh ? '尚未确认系统睡眠已恢复，请再次关闭此开关。' : 'Sleep restoration is not confirmed. Turn this switch off again to retry.',
       'save-failed': zh ? '设置保存失败，本次变更未生效。' : 'Could not save this setting. The change was not applied.',
       'power-unavailable': zh ? '电源设置服务暂不可用，请稍后重试。' : 'Power settings are unavailable. Please try again.',
       'system-changed': zh ? '系统电源状态发生变化，合盖继续运行已停止。' : 'System power settings changed. Closed-lid operation has stopped.',
-      'safety-stop': zh ? '电脑过热或电量过低，已恢复正常睡眠。' : 'Sleep prevention stopped because the Mac is too hot or its battery is low.'
+      'safety-stop': zh ? '电脑过热或电量过低，已恢复正常睡眠。' : `Sleep prevention stopped because the ${linux ? 'computer' : 'Mac'} is too hot or its battery is low.`
     }
     status!.textContent = !available ? errors['power-unavailable'] : inFlight || state?.busy
       ? (zh ? '正在应用电源设置，请完成系统授权…' : 'Applying power settings. Complete any system approval…')
       : state?.error ? errors[state.error] : state?.lidMode === 'external'
         ? (zh ? '系统已由其他设置或应用禁用睡眠；关闭此开关不会更改原有设置。' : 'Sleep was already disabled by another setting or app. Turning this switch off preserves that setting.')
-        : (zh ? '合盖运行时请保持通风，留意电量。' : 'Keep the Mac ventilated and check its battery during closed-lid use.')
+        : (zh ? '合盖运行时请保持通风，留意电量。' : `Keep the ${linux ? 'computer' : 'Mac'} ventilated and check its battery during closed-lid use.`)
     group.setAttribute('aria-busy', String(inFlight || state?.busy === true))
   }
   async function load(): Promise<void> {
@@ -54,7 +59,8 @@ export function mountPowerSettings(doc: Document, bridge: PowerSettingsBridge): 
     group.dataset.powerSettings = ''; group.className = 'sherlock-settings-group sherlock-power-settings'
     const heading = doc.createElement('h2'); heading.className = 'sherlock-settings-group-title'; group.append(heading)
     const list = doc.createElement('div'); list.className = 'sherlock-settings-list'; group.append(list)
-    for (const key of ['keepAwakeWhenLidClosed', 'preventAutoSleep'] as const) {
+    const keys: readonly PowerSettingKey[] = ['keepAwakeWhenLidClosed', 'preventAutoSleep']
+    for (const key of keys) {
       const row = doc.createElement('div'); row.className = 'sherlock-settings-item sherlock-power-row'
       const text = doc.createElement('div'); text.className = 'sherlock-power-text'
       const title = doc.createElement('div'); title.dataset.powerTitle = ''; text.append(title)

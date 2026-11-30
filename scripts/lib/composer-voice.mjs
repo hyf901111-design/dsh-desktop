@@ -101,7 +101,7 @@ export function createComposerVoiceSession(options){
   if(event.type==='partial'||event.type==='final'){
    if(req.composing||req.compositionTimer||options.composing?.()){if(req.pending?.type!=='final')req.pending=event;return}
    applyTranscript(req,event)
-  }else if(event.type==='state'&&['authorizing','listening','transcribing'].includes(event.state))publish({state:event.state})
+  }else if(event.type==='state'&&['authorizing','listening','transcribing'].includes(event.state)&&(!req.finishing||event.state==='transcribing'))publish({state:event.state})
   else if(event.type==='level'&&Number.isFinite(event.level))publish({levels:[...state.levels.slice(1),Math.max(0,Math.min(1,event.level))]})
   else if(event.type==='cancelled')stop(false)
   else if(event.type==='error'){stop(false);onError(event.message||'语音识别失败，请重试。')}
@@ -141,7 +141,7 @@ export function createComposerVoiceSession(options){
    if(disposed||request||options.blocked?.()||keyboard?.disposed)return
    const input=options.input(),current=keyboard?.snapshot
    if(!visible(input)||current?.phase!=='plain'||current.draft.trim()||current.imageIds?.length)return
-   if(typeof bridge?.startComposer!=='function'){onError('当前客户端暂不支持语音输入，请使用 macOS 本地客户端。');return}
+   if(typeof bridge?.startComposer!=='function'){onError('当前客户端暂不支持语音输入，请使用 macOS 或 Linux 桌面客户端。');return}
    input.focus({preventScroll:true});if(doc.activeElement!==input)return
    clearCaret()
    const identity={sessionId:'composer-'+win.crypto.randomUUID(),requestId:'dictation-'+win.crypto.randomUUID()}
@@ -156,6 +156,17 @@ export function createComposerVoiceSession(options){
    }catch(error){if(request===req){stop();onError('无法开始语音输入，请重试。')}}
   },
   stop,reconcile,
+  async finish(){
+   if(!bridge?.shortcut){stop();return}
+   const req=request;if(!req||req.finishing||state.state==='transcribing')return
+   req.finishing=true;publish({state:'transcribing'})
+   try{
+    const result=await bridge.stop(req.identity)
+    if(request===req&&!result?.ok){stop();onError(result?.error||'语音识别未能完成，请重试。')}
+   }catch{
+    if(request===req){stop();onError('语音识别未能完成，请重试。')}
+   }
+  },
   dispose(){if(disposed)return;stop();disposed=true;unsubscribe();unsubscribeDraft();observer.disconnect();doc.removeEventListener('keydown',key,true);doc.removeEventListener('blur',blur,true);doc.removeEventListener('beforeinput',beforeEdit,true);doc.removeEventListener('input',input,true);doc.removeEventListener('compositionstart',compositionStart,true);doc.removeEventListener('compositionend',compositionEnd,true);doc.removeEventListener('select',selection,true);doc.removeEventListener('pointerdown',interaction,true);win.removeEventListener('blur',interaction)}
  }
 }
@@ -185,18 +196,18 @@ function useComposerVoice(react,options){
   if(document.querySelector('[data-composer-voice-style]'))return
   const style=document.createElement('style');style.dataset.composerVoiceStyle='';style.textContent=composerVoiceCss;document.head.append(style)
  },[])
- return{...state,idle:options.empty&&!options.blocked&&!state.active,start:()=>controller.current?.start(),stop:()=>controller.current?.stop()}
+ return{...state,idle:options.empty&&!options.blocked&&!state.active,localMicrophone:!!bridge?.shortcut,start:()=>controller.current?.start(),stop:()=>controller.current?.finish()}
 }
 function composerVoiceIcon(react){
  return react.createElement('svg',{viewBox:'0 0 18 18',width:18,height:18,'aria-hidden':true},react.createElement('path',{d:'M3 7v4M6 4v10M9 6v6M12 3v12M15 7v4',fill:'none',stroke:'currentColor',strokeWidth:1.5,strokeLinecap:'round'}))
 }
 function renderComposerVoicePill(react,voice){
  if(!voice.present)return null
- const label=voice.state==='authorizing'?'等待麦克风权限':voice.state==='transcribing'?'正在识别':'正在聆听'
+ const label=voice.state==='authorizing'?(voice.localMicrophone?'正在连接麦克风':'等待麦克风权限'):voice.state==='transcribing'?'正在识别':'正在聆听'
  return react.createElement('div',{'data-composer-voice-pill':'','data-open':String(voice.active),role:voice.active?'group':undefined,'aria-label':voice.active?label:undefined,'aria-hidden':!voice.active||undefined},
   react.createElement('div',{'data-composer-voice-content':''},
   react.createElement('span',{'data-composer-voice-wave':'','data-level':voice.levels.at(-1),'aria-hidden':true},voice.levels.map((level,index)=>react.createElement('i',{key:index,style:{height:2+level*14+'px',opacity:.3+level*.7}}))),
-  react.createElement('button',{type:'button',disabled:!voice.active,tabIndex:voice.active?undefined:-1,'aria-label':voice.active?'停止语音输入':undefined,title:voice.active?'停止语音输入':undefined,onPointerDown:voice.active?event=>{event.preventDefault();event.stopPropagation()}:undefined,onMouseDown:voice.active?event=>event.preventDefault():undefined,onClick:voice.active?event=>{event.preventDefault();event.stopPropagation();voice.stop()}:undefined},react.createElement('svg',{viewBox:'0 0 16 16',width:14,height:14,'aria-hidden':true},react.createElement('rect',{x:3,y:3,width:10,height:10,rx:1,fill:'currentColor'})))))
+  react.createElement('button',{type:'button',disabled:!voice.active||(voice.localMicrophone&&voice.state==='transcribing'),tabIndex:voice.active?undefined:-1,'aria-label':voice.active?'停止语音输入':undefined,title:voice.active?'停止语音输入':undefined,onPointerDown:voice.active?event=>{event.preventDefault();event.stopPropagation()}:undefined,onMouseDown:voice.active?event=>event.preventDefault():undefined,onClick:voice.active?event=>{event.preventDefault();event.stopPropagation();voice.stop()}:undefined},react.createElement('svg',{viewBox:'0 0 16 16',width:14,height:14,'aria-hidden':true},react.createElement('rect',{x:3,y:3,width:10,height:10,rx:1,fill:'currentColor'})))))
 }
 const START='/* sherlock:composer-voice:v1 */',END='/* sherlock:composer-voice:end */'
 const exportAnchor='exports.ConversationRoot = ConversationRoot;'

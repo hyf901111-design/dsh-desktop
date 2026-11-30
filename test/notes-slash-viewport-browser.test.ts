@@ -38,7 +38,7 @@ beforeAll(async()=>{
  browser=await pw.chromium.launch({headless:true,executablePath:process.env.SHERLOCK_TEST_CHROMIUM||'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
 },30000)
 afterAll(async()=>browser?.close())
-async function open(height:number,zoom:number,target:number){
+async function open(height:number,zoom:number,target:number,inline=false){
  const store=new NotesStore(await mkdtemp(resolve(tmpdir(),'slash-viewport-store-')))
  const page=await browser.newPage({viewport:{width:Math.round(1380/zoom),height:Math.round(height/zoom)}}),errors:string[]=[]
  page.setDefaultTimeout(4000);page.on('pageerror',(e:Error)=>errors.push(e.message));env.page=page;env.content={x:100,y:400,width:1380,height};env.zoom=zoom;env.windows=[];env.point={x:0,y:0}
@@ -52,15 +52,41 @@ async function open(height:number,zoom:number,target:number){
   if(method==='library-list')return noteLibraryItems({list:()=>[]} as any);return{}
  })
  await page.route('https://slash-viewport.test/**',(route:any)=>route.fulfill({contentType:'text/html',body:'<!doctype html><html data-odyssey-locale="en"><body data-workspace-surface="notes" data-ds-dark-theme style="margin:0;overflow:hidden"><header data-ework-notes-session="slash-viewport"></header><section class="en-root" style="left:'+307/zoom+'px;right:'+395/zoom+'px"><div id="root" class="en-editor-host"></div></section></body></html>'}))
- await page.goto('https://slash-viewport.test');await page.addStyleTag({content:css});await page.addScriptTag({content:script});await page.locator('.bn-editor').waitFor()
+ await page.goto('https://slash-viewport.test');await page.addStyleTag({content:css})
+ if(inline)await page.evaluate(()=>{Object.assign(window,{process:{platform:'linux'}})})
+ await page.addScriptTag({content:script});await page.locator('.bn-editor').waitFor()
  await page.evaluate(()=>{const e=(window as any).slashEditor;e.replaceBlocks(e.document,[{id:'above',type:'paragraph',content:'Research note above the table.'},{id:'wide-table',type:'table',content:{type:'tableContent',headerRows:0,columnWidths:[340,330,330],rows:Array.from({length:3},()=>({cells:['','','']}))}},{id:'below',type:'paragraph',content:'Keep this paragraph below the table.'},{id:'blank',type:'paragraph'}]);e.setTextCursorPosition('blank','start')})
  await page.locator('[data-id="blank"] p').waitFor()
  await page.evaluate(({target,zoom}:any)=>{const para=document.querySelector<HTMLElement>('[data-id="blank"] p')!,top=para.getBoundingClientRect().top,root=document.querySelector<HTMLElement>('.en-root')!;root.style.top=(target/zoom-top)+'px';root.style.bottom='0'}, {target,zoom})
  const blank=page.locator('[data-id="blank"] p');await blank.click();await page.keyboard.type('/')
- await expect.poll(()=>env.windows.filter(w=>w.options.parent&&!w.destroyed).length).toBe(1)
- await expect.poll(()=>page.locator('iframe').first().evaluate((el:HTMLElement)=>el.style.visibility)).toBe('visible')
+ if(inline)await page.locator('[data-note-slash-menu]:popover-open').waitFor()
+ else{
+  await expect.poll(()=>env.windows.filter(w=>w.options.parent&&!w.destroyed).length).toBe(1)
+  await expect.poll(()=>page.locator('iframe').first().evaluate((el:HTMLElement)=>el.style.visibility)).toBe('visible')
+ }
  return{page,menu,errors,root:()=>env.windows.find(w=>w.options.parent&&!w.destroyed),close:async()=>{menu.close();await page.close()}}
 }
+
+it('opens and selects the actual Linux slash menu in the editor document without moving its keyboard focus',async()=>{
+ const f=await open(820,1,500,true)
+ try{
+  const menu=f.page.locator('[data-note-slash-menu]:popover-open')
+  const palette=await menu.locator('.root-menu').evaluate((pane:HTMLElement)=>{
+   const style=getComputedStyle(pane)
+   return{color:style.backgroundColor,filter:style.backdropFilter,bottom:pane.getBoundingClientRect().bottom}
+  })
+  expect(palette).toMatchObject({color:'rgba(43, 43, 43, 0.68)',filter:'blur(36px) saturate(1.2)'})
+  expect(palette.bottom).toBeLessThanOrEqual(494)
+  expect(env.windows.filter(w=>w.options.parent)).toHaveLength(0)
+  await f.page.keyboard.type('quote')
+  await menu.locator('a[aria-label="Quote"]').click()
+  await f.page.locator('.bn-editor [data-content-type="quote"]').waitFor()
+  expect(await menu.count()).toBe(0)
+  expect(await f.page.evaluate(()=>!!document.activeElement?.closest('.bn-editor'))).toBe(true)
+  expect(f.errors).toEqual([])
+ }finally{await f.close()}
+},15000)
+
 for(const[height,zoom,target]of[[900,1.1,554],[820,1,500],[620,1,390]])it(`keeps the actual low-caret native slash root visible and scrollable at ${height}px / zoom${zoom}`,async()=>{
  const f=await open(height!,zoom!,target!);try{
   const popup=f.root(),frame=f.page.frame({name:popup.id}),bounds=popup.getBounds(),local={top:bounds.y-env.content.y,bottom:bounds.y+bounds.height-env.content.y}

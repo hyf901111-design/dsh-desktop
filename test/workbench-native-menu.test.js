@@ -17,3 +17,17 @@ it('ignores a stale native result after the component/menu has been removed',asy
  const dispose=mountWorkbenchNativeMenu(root,{},close);await vi.waitFor(()=>expect(window.dshDesktop.showComponentContextMenu).toHaveBeenCalledOnce());const input=window.dshDesktop.showComponentContextMenu.mock.calls[0][0];dispose();complete(input.items[0].id)
  await Promise.resolve();expect(action).not.toHaveBeenCalled();expect(close).not.toHaveBeenCalled();expect(window.dshDesktop.closeComponentContextMenu).toHaveBeenCalledWith(input.menuId)
 })
+it('keeps the component menu in its own document on Linux and supports keyboard selection',()=>{
+ document.body.innerHTML='<button id="trigger">更多</button><div id="menu"><button disabled>不可用</button><button id="copy">复制</button><button id="remove">移除</button></div>'
+ const platform=vi.spyOn(window.navigator,'platform','get').mockReturnValue('Linux x86_64')
+ const show=vi.fn(),copy=vi.fn(),root=document.querySelector('#menu'),trigger=document.querySelector('#trigger')
+ window.dshDesktop={showComponentContextMenu:show};root.querySelector('#copy').onclick=copy;trigger.focus()
+ const dispose=mountWorkbenchNativeMenu(root,{},vi.fn())
+ try{
+  const key=(key)=>document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))
+  expect(root.style.visibility).toBe('');expect(root.getAttribute('aria-hidden')).toBeNull();expect(show).not.toHaveBeenCalled()
+  key('ArrowDown');expect(document.activeElement.id).toBe('copy')
+  key('End');expect(document.activeElement.id).toBe('remove')
+  key('Home');key('Enter');expect(copy).toHaveBeenCalledOnce()
+ }finally{dispose();platform.mockRestore()}
+})

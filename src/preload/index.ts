@@ -64,6 +64,8 @@ import {
 } from './developer-mode'
 import { isPluginLoadError } from './plugin-error-view'
 import { mountDesktopShellStyles } from './shell-style'
+import { mountLinuxWindowControls } from './linux-window-controls'
+import { WINDOW_CONTROL_CHANNEL, WINDOW_CONTROL_STATE_CHANNEL, type WindowControlState } from '../shared/window-controls'
 import { mountFigmaMotionController } from './figma-motion-controller'
 import { mountHomeFlow } from './home-flow'
 import { getFactoryProfile, getFactoryApp, setFactoryCatalogStorage, setFactoryProfile } from './app-factory/catalog'
@@ -284,13 +286,25 @@ function initializeUi(): void {
   })
   window.addEventListener('unload', mountImageGenerationFlow(document), { once: true })
   mountDeveloperModeUi()
+  const useOdysseyShell = process.platform === 'darwin' || process.platform === 'linux'
+  if (process.platform === 'linux') {
+    window.addEventListener('unload', mountLinuxWindowControls(document, {
+      invoke: control => ipcRenderer.invoke(WINDOW_CONTROL_CHANNEL, control),
+      subscribe: listener => {
+        const receive = (_event: unknown, state: WindowControlState) => listener(state)
+        ipcRenderer.on(WINDOW_CONTROL_STATE_CHANNEL, receive)
+        return () => { ipcRenderer.removeListener(WINDOW_CONTROL_STATE_CHANNEL, receive) }
+      }
+    }, locale), { once: true })
+  }
   if (process.platform === 'win32') {
     mountWindowsTitlebar({ document, ipcRenderer, locale })
-  } else if (process.platform === 'darwin') {
+  }
+  if (useOdysseyShell) {
     window.addEventListener('unload', mountPowerSettings(document, {
       get: () => ipcRenderer.invoke('desktop-power:get'),
       set: (key, value) => ipcRenderer.invoke('desktop-power:set', key, value)
-    }), {once: true})
+    }, process.platform === 'linux' ? 'linux' : 'darwin'), {once: true})
     mountNativeThemeSync({ document, ipcRenderer })
     mountDesktopShellStyles(document)
     window.addEventListener('unload', mountFigmaMotionController(document), { once: true })
@@ -506,7 +520,7 @@ function initializeUi(): void {
       await flushBeforeCreate()
     }
     return ipcRenderer.invoke('account:invoke', action, input)
-  }, boards, {explore:process.platform==='darwin'})
+  }, boards, { explore: useOdysseyShell })
   const integrationBridge = { request: (command: import('../shared/integration-ui').IntegrationCommand) => ipcRenderer.invoke('integrations:request', command) }
   const skillUse = createSkillUseBridge(document, integrationBridge, () => { integrationView.close(); workspaceSurfaceHost.revealConversation() })
   const integrationView = new IntegrationView(document, { ...integrationBridge, getPathForFile: file => safePathForFile(file,webUtils.getPathForFile), useSkill: skillUse.useSkill, revealSource: async path => { await ipcRenderer.invoke('filesystem:show-item-in-folder', path) } }, workspaceSurfaceHost)
@@ -618,7 +632,7 @@ function initializeUi(): void {
       }
     }
   })
-  const disposeHomeOperations = process.platform === 'darwin' ? mountExploreMenu(document, {
+  const disposeHomeOperations = useOdysseyShell ? mountExploreMenu(document, {
     themeController: getHomeThemeController(document)!,
     onOpenApp: (app, signal) => openNavigationApp(app, signal),
     onBeforeOpen: () => { void homeGuides.reset(false) },

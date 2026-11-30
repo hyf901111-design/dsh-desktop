@@ -30,8 +30,8 @@ body [data-ework-grid] .ew-youtube-preset button{background:var(--youtube-contro
 body [data-ework-grid] .rScV5Q_containerContent:has(.ew-youtube-preset){padding:0!important;overflow:hidden!important;}
 body [data-ework-grid] .odyssey-component-content:has(.ew-youtube-preset),body [data-ework-grid] .odyssey-component-primary:has(.ew-youtube-preset){height:100%;min-height:0;min-width:0;overflow:hidden;}
 `
-export function ResearchSystemYoutubeFrame({node,sessionId,src,reload,onError,onNotice}){
- const ref=react.useRef(null),imageRef=react.useRef(null),[ready,setReady]=react.useState(false)
+export function ResearchSystemYoutubeFrame({node,sessionId,src,reload,browserLogin,thumbnailUrl,onError,onNotice}){
+ const ref=react.useRef(null),imageRef=react.useRef(null),[ready,setReady]=react.useState(false),[loading,setLoading]=react.useState(true)
  react.useEffect(()=>{
   const bridge=window.dshDesktop?.researchYoutube,identity={sessionId,nodeId:node.id},el=ref.current
   if(!el||!bridge?.update)return
@@ -47,9 +47,10 @@ export function ResearchSystemYoutubeFrame({node,sessionId,src,reload,onError,on
    const overlay=Array.from(document.querySelectorAll('[role=menu],dialog[open],[aria-modal=true],[data-research-context-menu]')).some(e=>!e.contains(el)&&e.getBoundingClientRect().width>0)
    const points=[[r.left+2,r.top+2],[r.right-2,r.bottom-2],[(r.left+r.right)/2,(r.top+r.bottom)/2]]
    const unobscured=points.every(([x,y])=>document.elementFromPoint(x,y)?.closest('[data-research-node-id]')===card)
-   const active=!held&&!moving&&!overlay&&unobscured&&card.getAttribute('data-selected')==='true'&&canvas.querySelectorAll('[data-research-node-id][data-selected=true]').length===1&&r.left>=c.left&&r.right<=c.right&&r.top>=c.top&&r.bottom<=c.bottom
+   const active=!held&&!moving&&!overlay&&unobscured&&document.visibilityState!=='hidden'&&card.getAttribute('data-selected')==='true'&&canvas.querySelectorAll('[data-research-node-id][data-selected=true]').length===1&&r.left>=c.left&&r.right<=c.right&&r.top>=c.top&&r.bottom<=c.bottom
    busy=true
    try{const state=await bridge.update({...identity,url:src,bounds:{x:r.left,y:r.top,width:r.width,height:r.height},active,reloadToken:reload});if(stopped)return
+    if(browserLogin)setLoading(state.loading)
     if(state.image&&state.imageRevision!==revision&&imageRef.current){revision=state.imageRevision;lastImage=state.image;imageRef.current.src=lastImage;setReady(true)}
     if(state.error)onError(state.error)
     if(state.loginStatus!==lastLogin){lastLogin=state.loginStatus;if(lastLogin==='returned')onNotice('已返回原组件，请点击播放验证。');else if(lastLogin==='cancelled')onNotice('登录窗口已关闭，未确认登录完成。');else if(lastLogin==='failed')onNotice('登录跳转未完成，请重试。')}
@@ -57,19 +58,21 @@ export function ResearchSystemYoutubeFrame({node,sessionId,src,reload,onError,on
   }
   const observer=new ResizeObserver(schedule);observer.observe(el)
   const mutation=new MutationObserver(()=>{hide();schedule()});mutation.observe(card,{attributes:true,attributeFilter:['data-selected']});mutation.observe(canvas,{attributes:true,attributeFilter:['data-grid-operation','data-research-operation']})
-  document.addEventListener('pointerdown',down,true);document.addEventListener('pointerup',up,true);document.addEventListener('pointercancel',up,true);canvas.addEventListener('scroll',wheel);window.addEventListener('resize',wheel);window.addEventListener('blur',blur)
+  document.addEventListener('pointerdown',down,true);document.addEventListener('pointerup',up,true);document.addEventListener('pointercancel',up,true);canvas.addEventListener('scroll',wheel);window.addEventListener('resize',wheel);if(!browserLogin)window.addEventListener('blur',blur)
   const timer=setInterval(tick,250);tick()
   return()=>{stopped=true;clearInterval(timer);if(frame)cancelAnimationFrame(frame);observer.disconnect();mutation.disconnect();document.removeEventListener('pointerdown',down,true);document.removeEventListener('pointerup',up,true);document.removeEventListener('pointercancel',up,true);canvas.removeEventListener('scroll',wheel);window.removeEventListener('resize',wheel);window.removeEventListener('blur',blur);hide()}
- },[sessionId,node.id,src,reload,onError,onNotice])
+ },[sessionId,node.id,src,reload,browserLogin,onError,onNotice])
+ if(browserLogin)return react_jsx_runtime.jsx('div',{ref,'data-youtube-system-player':'',className:'ew-youtube-system-player',children:!loading&&thumbnailUrl?react_jsx_runtime.jsx('img',{alt:'已提供的视频封面',src:thumbnailUrl,draggable:false,referrerPolicy:'no-referrer'}):react_jsx_runtime.jsx('span',{children:loading?'正在载入系统播放器…':'选中组件后播放'})})
  return react_jsx_runtime.jsxs('div',{ref,'data-youtube-system-player':'',className:'ew-youtube-system-player',children:[react_jsx_runtime.jsx('img',{ref:imageRef,alt:'',draggable:false,style:{display:ready?'block':'none'}}),!ready&&react_jsx_runtime.jsx('span',{children:'正在载入系统播放器…'})]})
 }
 export function ResearchYoutubePreset({node,sessionId}){
  const spec=node.containerSpec,ref=react.useRef(null),inputRef=react.useRef(null)
  const [editing,setEditing]=react.useState(false),[error,setError]=react.useState(''),[reload,setReload]=react.useState(0)
  const [frame,setFrame]=react.useState(null)
- const [systemPlayer,setSystemPlayer]=react.useState(false)
+ const [playerMode,setPlayerMode]=react.useState(null)
  const [notice,setNotice]=react.useState('')
- react.useEffect(()=>{let active=true;Promise.resolve(window.dshDesktop?.researchYoutube?.available?.()).then(value=>{if(active)setSystemPlayer(value?.available===true)}).catch(()=>{});return()=>{active=false}},[])
+ react.useEffect(()=>{let active=true;Promise.resolve(window.dshDesktop?.researchYoutube?.available?.()).then(value=>{if(active&&value?.available===true)setPlayerMode(value.loginMode==='browser'?'browser':'system')}).catch(()=>{});return()=>{active=false}},[])
+ const browserLogin=playerMode==='browser',systemPlayer=playerMode!==null
  react.useSyncExternalStore(sherlockBoardsAdapter?.subscribe??(()=>()=>{}),sherlockBoardsAdapter?.version??(()=>0))
  const readOnly=sherlockShared(sessionId)&&sherlockBoardsAdapter?.getView(sessionId)?.permissions.edit!==true
  react.useLayoutEffect(()=>{const host=ref.current;if(!host)return;host.__eworkEditYoutube=()=>{if(!readOnly){setEditing(true);setError('')}};host.__eworkReloadYoutube=()=>{if(!spec.url)throw Error('请先添加视频网址');setReload(n=>n+1);setError('')};return()=>{delete host.__eworkEditYoutube;delete host.__eworkReloadYoutube}},[readOnly,spec.url])
@@ -81,19 +84,29 @@ export function ResearchYoutubePreset({node,sessionId}){
  }
  const video=spec.url?youtubeVideo(spec.url):null,children=[]
  const src=video?'https://www.youtube.com/embed/'+video.id+'?autoplay=0&controls=1&playsinline=1'+(video.startSeconds?'&start='+video.startSeconds:''):null
+ const openInBrowser=kind=>{
+  setNotice('')
+  if(browserLogin){
+   window.dshDesktop.researchYoutube[kind]({sessionId,nodeId:node.id}).then(()=>{
+    if(kind==='login')setNotice('已在系统浏览器打开登录页。')
+   }).catch(()=>setError(kind==='login'?'登录窗口暂时无法打开，请重试。':'系统浏览器暂时无法打开，请重试。'))
+  }else if(kind==='watch')window.open(spec.url,'_blank','noopener,noreferrer')
+  else if(systemPlayer)window.dshDesktop.researchYoutube.login({sessionId,nodeId:node.id}).catch(()=>setError('登录窗口暂时无法打开，请重试。'))
+  else window.open(youtubeSignInUrl(spec.url),'_blank','noopener,noreferrer')
+ }
  react.useEffect(()=>{
   if(!src){setFrame(null);return}
   const bridge=window.dshDesktop?.researchLinkFrame,identity={sessionId,nodeId:node.id}
-  if(typeof bridge?.authorize!=='function'){setFrame({src,reload,name:''});return}
+  if(typeof bridge?.authorize!=='function'){setFrame({src,name:''});return}
   let active=true;setFrame(null)
   const unavailable=()=>{if(active){setFrame(null);setError('视频载入授权失败，请重试或打开原视频。')}}
   Promise.resolve().then(()=>bridge.authorize({...identity,url:src})).then(result=>{
    if(!active)return
    if(result?.url!==src||typeof result?.frameName!=='string'||!/^sherlock-research-link-[a-f0-9]{32}$/i.test(result.frameName)){unavailable();return}
-   setFrame({src,reload,name:result.frameName})
+   setFrame({src,name:result.frameName})
   }).catch(unavailable)
   return()=>{active=false;Promise.resolve(bridge.release?.(identity)).catch(()=>{})}
- },[sessionId,node.id,src,reload])
+ },[sessionId,node.id,src])
  if(!video||editing)children.push(react_jsx_runtime.jsxs('form',{className:'ew-youtube-empty',onSubmit:submit,onPointerDown:e=>e.stopPropagation(),children:[
   react_jsx_runtime.jsx('strong',{children:'YouTube 视频网址'}),
   react_jsx_runtime.jsx('input',{ref:inputRef,type:'url','aria-label':'YouTube视频网址',defaultValue:spec.url??'',placeholder:'输入 YouTube 视频网址',disabled:readOnly,autoFocus:editing,onKeyDown:e=>{e.stopPropagation();if(e.key==='Enter'&&!e.nativeEvent?.isComposing&&e.keyCode!==229)submit(e)}}),
@@ -102,11 +115,11 @@ export function ResearchYoutubePreset({node,sessionId}){
  ]}))
  else{
   children.push(react_jsx_runtime.jsxs('div',{className:'ew-youtube-loaded',children:[
-   frame?.src===src&&frame.reload===reload?(systemPlayer?react_jsx_runtime.jsx(ResearchSystemYoutubeFrame,{node,sessionId,src,reload,onError:setError,onNotice:setNotice}):react_jsx_runtime.jsx('iframe',{'data-youtube-player':'',name:frame.name,title:spec.title+'（YouTube 官方播放器）',src,sandbox:'allow-scripts allow-same-origin allow-presentation',allow:'encrypted-media; picture-in-picture; fullscreen',allowFullScreen:true,referrerPolicy:'strict-origin-when-cross-origin',loading:'lazy',onError:()=>setError('视频未能载入，请重试或打开原视频。')},String(reload)+spec.url)):react_jsx_runtime.jsx('div',{className:'ew-youtube-loading',role:'status',children:error?'视频尚未载入':'正在安全载入视频…'}),
+   frame?.src===src?(systemPlayer?react_jsx_runtime.jsx(ResearchSystemYoutubeFrame,{node,sessionId,src,reload,browserLogin,thumbnailUrl:spec.thumbnailUrl,onError:setError,onNotice:setNotice}):react_jsx_runtime.jsx('iframe',{'data-youtube-player':'',name:frame.name,title:spec.title+'（YouTube 官方播放器）',src,sandbox:'allow-scripts allow-same-origin allow-presentation',allow:'encrypted-media; picture-in-picture; fullscreen',allowFullScreen:true,referrerPolicy:'strict-origin-when-cross-origin',loading:'lazy',onError:()=>setError('视频未能载入，请重试或打开原视频。')},String(reload)+spec.url)):react_jsx_runtime.jsx('div',{className:'ew-youtube-loading',role:'status',children:error?'视频尚未载入':'正在安全载入视频…'}),
    notice&&react_jsx_runtime.jsx('p',{role:'status',children:notice}),
    error&&react_jsx_runtime.jsx('p',{role:'alert',className:'ew-youtube-error',children:error}),
-   react_jsx_runtime.jsxs('div',{className:'ew-youtube-actions',onPointerDown:e=>e.stopPropagation(),children:[react_jsx_runtime.jsx('button',{type:'button',onClick:()=>{setReload(n=>n+1);setError('')},children:'重试载入'}),react_jsx_runtime.jsx('button',{type:'button',onClick:()=>window.open(spec.url,'_blank','noopener,noreferrer'),children:'在浏览器观看'}),react_jsx_runtime.jsx('button',{type:'button',onClick:()=>systemPlayer?Promise.resolve(window.dshDesktop.researchYoutube.login({sessionId,nodeId:node.id})).catch(()=>setError('登录窗口暂时无法打开，请重试。')):window.open(youtubeSignInUrl(spec.url),'_blank','noopener,noreferrer'),children:systemPlayer?'登录 YouTube':'在浏览器登录'}),spec.durationSeconds!==undefined&&react_jsx_runtime.jsx('span',{children:'已提供时长：'+spec.durationSeconds+' 秒'})]}),
-   react_jsx_runtime.jsx('p',{className:'ew-youtube-login-hint',children:systemPlayer?'登录窗口与组件使用同一系统会话；完成后自动返回原视频。浏览器已有登录状态不共享。':'浏览器登录状态不会同步到组件；需要账号验证的视频请在浏览器观看。'}),
+   react_jsx_runtime.jsxs('div',{className:'ew-youtube-actions',onPointerDown:e=>e.stopPropagation(),children:[react_jsx_runtime.jsx('button',{type:'button',onClick:()=>{setReload(n=>n+1);setError('')},children:'重试载入'}),react_jsx_runtime.jsx('button',{type:'button',onClick:()=>openInBrowser('watch'),children:'在浏览器观看'}),react_jsx_runtime.jsx('button',{type:'button',onClick:()=>openInBrowser('login'),children:systemPlayer&&!browserLogin?'登录 YouTube':'在浏览器登录'}),spec.durationSeconds!==undefined&&react_jsx_runtime.jsx('span',{children:'已提供时长：'+spec.durationSeconds+' 秒'})]}),
+   react_jsx_runtime.jsx('p',{className:'ew-youtube-login-hint',children:systemPlayer&&!browserLogin?'登录窗口与组件使用同一系统会话，完成后自动返回原视频。':'账号验证在系统浏览器内完成，需要登录的视频也在浏览器观看。'}),
    (spec.description||spec.subtitles||spec.thumbnailUrl)&&react_jsx_runtime.jsxs('details',{children:[react_jsx_runtime.jsx('summary',{children:'已提供说明与字幕'}),react_jsx_runtime.jsxs('div',{children:[spec.description&&react_jsx_runtime.jsx('p',{children:spec.description}),spec.subtitles&&react_jsx_runtime.jsx('pre',{children:spec.subtitles}),spec.thumbnailUrl&&react_jsx_runtime.jsx('img',{src:spec.thumbnailUrl,alt:'已提供的视频封面',loading:'lazy',referrerPolicy:'no-referrer'})]})]})
   ]}))
  }

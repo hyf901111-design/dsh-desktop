@@ -64,6 +64,13 @@ describe('desktop app identity', () => {
     })
   })
 
+  it('uses the same Linux application data directory across installer formats', () => {
+    expect(resolveDesktopIdentity('/home/test/.config', 'linux', '')).toEqual({
+      name: 'EWork Odyssey',
+      userData: '/home/test/.config/sherlock-desktop'
+    })
+  })
+
   it('allows only an absolute explicit user-data path for an isolated launch', () => {
     expect(
       resolveDesktopIdentity('/Applications', 'legacy', '/tmp/sherlock-update-fixture').userData

@@ -231,7 +231,26 @@ export async function workbenchNativeMenuIcon(button){
   })
 }
 export function mountWorkbenchNativeMenu(root,submenus,onClose,anchor){
-  const bridge=window.dshDesktop?.showComponentContextMenu;if(typeof bridge!=='function'||!root)return()=>{}
+  if(!root)return()=>{}
+  const document=root.ownerDocument
+  if(/^Linux\b/.test(document.defaultView?.navigator.platform??'')){
+    // Keep the established renderer menu above the live canvas so its glass
+    // can sample the card underneath, even without OS compositor materials.
+    const key=event=>{
+      if(event.isComposing||event.altKey||event.ctrlKey||event.metaKey||!['ArrowUp','ArrowDown','Home','End','Enter'].includes(event.key))return
+      const active=document.activeElement,child=active?.closest('.ew-grid-submenu')
+      const pane=child?.parentElement===root.parentElement?child:root
+      const rows=[...pane.querySelectorAll(':scope > button:not(:disabled)')],index=rows.indexOf(active)
+      if(!rows.length||event.key==='Enter'&&index<0)return
+      event.preventDefault();event.stopImmediatePropagation()
+      if(event.key==='Enter'){active.click();return}
+      const next=event.key==='Home'?0:event.key==='End'?rows.length-1:event.key==='ArrowDown'?(index+1)%rows.length:(index<0?rows.length-1:(index-1+rows.length)%rows.length)
+      rows[next]?.focus()
+    }
+    document.addEventListener('keydown',key,true)
+    return()=>document.removeEventListener('keydown',key,true)
+  }
+  const bridge=window.dshDesktop?.showComponentContextMenu;if(typeof bridge!=='function')return()=>{}
   let active=true,pending=false;const menuId=window.crypto.randomUUID(),handlers=new Map(),previous=root.style.visibility
   const key=event=>{if(!active||event.isComposing||!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End','Enter','Escape'].includes(event.key))return;event.preventDefault();event.stopImmediatePropagation();void window.dshDesktop?.componentContextMenuKey?.(menuId,event.key)}
   root.ownerDocument.addEventListener('keydown',key,true)
@@ -382,7 +401,9 @@ export function WorkbenchMenu({target,workspace,readOnly,onClose,onDerived,onLeg
 }
 
 export function handleWorkbenchMultiSelect(root,workspace,event) {
-  if(event.button!==0||!event.shiftKey&&!event.metaKey||event.target?.closest?.('input,textarea,[contenteditable=true]'))return false
+  const isMac = /^Mac/i.test(root.ownerDocument.defaultView?.navigator?.platform ?? '')
+  const primaryModifier = isMac ? event.metaKey : event.ctrlKey
+  if(event.button!==0||!event.shiftKey&&!primaryModifier||event.target?.closest?.('input,textarea,[contenteditable=true]'))return false
   const card=event.target?.closest?.('[data-research-node-id]');if(!card||card.hasAttribute('open'))return false
   event.preventDefault();event.stopImmediatePropagation();root.ownerDocument.defaultView.getSelection()?.removeAllRanges()
   workspace.updateSelection([card.getAttribute('data-research-node-id')],'toggle');return true
@@ -555,7 +576,7 @@ export function installWorkbenchPointer(root,workspace,toolRef,selectTool,readOn
   const cancel=e=>{if(op&&(e?.pointerId===undefined||e.pointerId===op.pointerId)){e?.stopImmediatePropagation?.();finish(false,e)}}
   const key=e=>{if(e.key==='Shift'&&!e.target?.closest?.('input,textarea,[contenteditable=true]'))root.setAttribute('data-grid-multiselect','');if(op&&e.key==='Escape'){e.preventDefault();finish(false)}}
   const keyUp=e=>{if(e.key==='Shift')root.removeAttribute('data-grid-multiselect')}
-  const click=e=>{if(toolRef.current==='select'&&(e.shiftKey||e.metaKey)&&e.target?.closest?.('[data-research-node-id]')&&!e.target?.closest?.('input,textarea,[contenteditable=true]')){e.preventDefault();e.stopImmediatePropagation()}}
+  const click=e=>{if(toolRef.current==='select'&&(e.shiftKey||(/^Mac/i.test(view.navigator?.platform??'')?e.metaKey:e.ctrlKey))&&e.target?.closest?.('[data-research-node-id]')&&!e.target?.closest?.('input,textarea,[contenteditable=true]')){e.preventDefault();e.stopImmediatePropagation()}}
   // Window blur is shared by embedded-content lifecycles; cancel our gesture
   // without preventing their own held-key/pointer cleanup.
   const blur=e=>{root.removeAttribute('data-grid-multiselect');if(op)finish(false,e)}

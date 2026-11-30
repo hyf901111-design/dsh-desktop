@@ -3,6 +3,36 @@ import {boundedTaskFindingStream,boundedTaskOpeningStream,publicTaskOpeningStrea
 
 const openingFilter = '\n/* ework:public-task-opening:v9 */\n'+toolExecutionStream.toString()+'\n'+taskOpeningText.toString()+'\n'+publicTaskOpeningStream.toString()+'\n'+taskOpeningAttempts.toString()+'\n'+boundedTaskOpeningStream.toString()+'\n'
 const findingFilter = '\n/* ework:public-task-finding:v2 */\n'+boundedTaskFindingStream.toString()+'\n'
+const identityMarker = '/* ework:desktop-identity-reply:v1 */'
+const identityStreamAnchor = 'const stream = opening ? (finding ? boundedTaskFindingStream : boundedTaskOpeningStream)('
+const identityStreamLine = 'const reply = request[Symbol.for("ework.desktop-identity-reply")];\n\t\t\tconst stream = reply ? desktopIdentityStream(this.loopCtx.llm, preparedCall, request, reply) : opening ? (finding ? boundedTaskFindingStream : boundedTaskOpeningStream)('
+
+// Only a classified greeting or identity question uses this stream. Decide the
+// text before emitting any deltas so the renderer and transcript see one answer.
+async function* desktopIdentityStream(llm, preparedCall, request, reply) {
+  const summary = Symbol.for('ework.public-model-summary')
+  const wire = request[summary] === undefined ? request : markAgentLoopRequest(deepFreeze({...request, [summary]:undefined}))
+  const stream = publicTaskOpeningStream(preparedCall?.stream(wire) ?? llm.stream(wire))
+  const assembler = new BlockAssembler()
+  for await (const chunk of stream) assembler.push(chunk)
+  const reason = assembler.finish
+  if (reason.kind !== 'error' && reason.kind !== 'aborted') {
+    const modelText = assembler.blocks().filter(block => block.type === 'text').map(block => block.text).join('\n')
+    const selfIntroduction = /我\s*(?:是|叫|的名字)|可(?:以)?叫我|自我介绍|\b(?:my name is|you can call me|i(?: am|['’]m)\s+an? (?:\w+ ){0,3}(?:ai|assistant|model))\b/iu
+    const modelBrand = /\b(?:kimi|moonshot|deepseek|chatgpt|gpt|openai|claude|anthropic|qwen|gemini|grok|minimax|doubao|glm)\b|月之暗面|豆包|通义千问|智谱|阶跃星辰/iu
+    const greetingText = modelText.normalize('NFKC').replace(/[\p{Cf}*_]/gu, '')
+    const publicName = /\bEWork Odyssey Agent\b/iu
+    const text = reply.kind === 'greeting' && greetingText.trim() &&
+      !modelBrand.test(greetingText) && (!selfIntroduction.test(greetingText) || publicName.test(greetingText)) ? modelText : reply.text
+    yield {type:'block-start', index:0, blockType:'text'}
+    yield {type:'text-delta', index:0, text}
+    yield {type:'block-end', index:0, block:{type:'text', text}}
+  }
+  if (assembler.usage !== undefined) yield {type:'usage', usage:assembler.usage}
+  yield {type:'finish', reason:reason.kind === 'tool-calls' ? {kind:'stop'} : reason}
+}
+const identityFilter = '\n'+identityMarker+'\n'+desktopIdentityStream.toString()+'\n'
+
 const findingScope = [
   ['supportsTaskOpening: true,','supportsTaskOpening: true,\n\t\t\tsupportsTaskFindings: true,'],
   ['opening = step === 1 && request[Symbol.for("ework.model-task-opening")] === true && request.tools?.length === 0;',
@@ -40,6 +70,12 @@ function transformOpeningScope(source, inverse, scope = openingScope) {
 // A plugin can suggest an initial reasoning default only if the selected route
 // has no explicit effort. Like an adapter default, it expires before the next step.
 export function patchFirstResponseEffort(source) {
+  if (source.includes(identityMarker)) {
+    if (source.split(identityFilter).length!==2 || source.split(identityStreamLine).length!==2) {
+      throw Error('Desktop identity reply stream definition drifted')
+    }
+    source = source.replace(identityFilter,'').replace(identityStreamLine,identityStreamAnchor)
+  }
   if (source.includes('/* ework:public-task-finding:v2 */')) {
     if (source.split(findingFilter).length!==2) throw Error('Task finding stream definition drifted')
     source=transformOpeningScope(source.replace(findingFilter,''),true,findingScope)
@@ -112,5 +148,7 @@ export function patchFirstResponseEffort(source) {
     if (source.split(hasOpening ? replacement : original).length !== 2) throw Error('Model task opening anchor drifted')
     if (!hasOpening) source = source.replace(original, replacement)
   }
-  return transformOpeningScope(transformOpeningScope(source,false),false,findingScope)+openingFilter+findingFilter
+  source = transformOpeningScope(transformOpeningScope(source,false),false,findingScope)
+  if (source.split(identityStreamAnchor).length!==2) throw Error('Desktop identity reply stream anchor drifted')
+  return source.replace(identityStreamAnchor,identityStreamLine)+openingFilter+findingFilter+identityFilter
 }

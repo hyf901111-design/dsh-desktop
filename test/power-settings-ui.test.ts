@@ -39,4 +39,15 @@ describe('general power controls', () => {
     expect(doc.querySelector<HTMLButtonElement>('[role="switch"]')!.disabled).toBe(true)
     dispose(); await win.happyDOM.close()
   })
+  it('offers the same closed-lid control in Linux with logind status', async () => {
+    const win = new Window(), doc = win.document as unknown as Document
+    doc.body.innerHTML = '<div class="VOzbGW_overlay"><div class="sherlock-settings-general"><h1>General</h1></div></div>'
+    const state: PowerSettingsState = {
+      preventAutoSleep: false, keepAwakeWhenLidClosed: false, lidMode: 'off', busy: false, error: 'helper-unavailable'
+    }
+    const dispose = mountPowerSettings(doc, {get: async () => state, set: async () => state}, 'linux')
+    await vi.waitFor(() => expect(doc.querySelector('[role="status"]')?.textContent).toContain('logind'))
+    expect(doc.querySelector('[data-power-setting="keepAwakeWhenLidClosed"]')?.getAttribute('aria-label')).toBe('Keep running with lid closed')
+    dispose(); await win.happyDOM.close()
+  })
 })

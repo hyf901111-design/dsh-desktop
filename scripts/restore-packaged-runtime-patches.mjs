@@ -13,11 +13,11 @@ export default async function afterPack(context) {
     : path.join(appOutDir, 'resources/app')
   await syncProfileRuntimePatches(packager.projectDir, runtimeRoot)
   await verifyProfileRuntimePatches(packager.projectDir, path.join(runtimeRoot, 'node_modules'))
-  if (electronPlatformName === 'darwin') {
+  if (electronPlatformName === 'darwin' || electronPlatformName === 'linux') {
     // The factory installer runs with read access to this CLI directory. Preserve
     // npm's own bundled dependencies even when the packager hoists a shared copy.
     const npm = path.join('node_modules', 'npm')
     await cp(path.join(packager.projectDir, npm), path.join(runtimeRoot, npm), {recursive:true, verbatimSymlinks:true})
-    await installBundledTaskPython(packager.projectDir, path.dirname(runtimeRoot), builderUtil.Arch[context.arch])
+    await installBundledTaskPython(packager.projectDir, path.dirname(runtimeRoot), builderUtil.Arch[context.arch], electronPlatformName)
   }
 }

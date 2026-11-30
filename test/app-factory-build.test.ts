@@ -41,9 +41,11 @@ async function fixture(extra:Record<string,string>={},comment=sha){
   return {bundleRoot,input,opts:{request,npmCliPath:cli,pnpmCliPath:cli},urls,source}
 }
 afterEach(async()=>{await Promise.all(roots.splice(0).map(path=>rm(path,{recursive:true,force:true})))})
-const mac=it.skipIf(process.platform!=='darwin')
+const buildsInNativeSandbox = process.platform === 'darwin' ||
+  (process.platform === 'linux' && process.env.EWORK_TEST_LINUX_FACTORY_SANDBOX === '1')
+const sandboxed = it.skipIf(!buildsInNativeSandbox)
 
-mac('resolves public Git refs after a quota response, shares one build and reopens the exact offline multi-file snapshot',async()=>{
+sandboxed('resolves public Git refs after a quota response, shares one build and reopens the exact offline multi-file snapshot',async()=>{
   const f=await fixture(),progress:string[]=[]
   const [a,b]=await Promise.all([buildFactoryRepository({...f.input,onProgress:line=>progress.push(line)},f.opts),buildFactoryRepository(f.input,f.opts)])
   expect(a).toEqual(b);expect(a).toMatchObject({repository:'owner/example',commit:sha,entry:'index.html',title:'真实入口',files:2})
@@ -57,7 +59,7 @@ mac('resolves public Git refs after a quota response, shares one build and reope
   expect(hit).toEqual(a)
 })
 
-mac('keeps a private sentinel and loopback service inaccessible to the offline compiler',async()=>{
+sandboxed('keeps a private sentinel and loopback service inaccessible to the offline compiler',async()=>{
   const outside=await mkdtemp(join(tmpdir(),'factory-outside-'));roots.push(outside)
   const secret=join(outside,'sentinel');await writeFile(secret,'isolated fixture')
   let contacts=0;const server=createServer((_req,res)=>{contacts++;res.end('fixture')})
@@ -65,7 +67,7 @@ mac('keeps a private sentinel and loopback service inaccessible to the offline c
   try{
     const port=(server.address() as {port:number}).port
     const compiler=`const fs=require('node:fs'),path=require('node:path');(async()=>{
-      try{fs.readFileSync(`+JSON.stringify(secret)+`);throw Error('read outside')}catch(e){if(!['EACCES','EPERM'].includes(e.code))throw e}
+      try{fs.readFileSync(`+JSON.stringify(secret)+`);throw Error('read outside')}catch(e){if(!['EACCES','EPERM','ENOENT'].includes(e.code))throw e}
       const res=await fetch('http://127.0.0.1:`+port+`').catch(()=>null);if(res)throw Error('external request');
       const dest=process.argv.at(-1);fs.mkdirSync(dest);fs.copyFileSync('sources/index.html',path.join(dest,'index.html'));
     })().catch(e=>{console.error(e.message);process.exitCode=1})`
@@ -75,7 +77,7 @@ mac('keeps a private sentinel and loopback service inaccessible to the offline c
   }finally{await new Promise<void>(resolve=>server.close(()=>resolve()))}
 })
 
-mac('rejects altered archive commits, unsafe source paths, output links and unlocked dependencies without publishing partial files',async()=>{
+sandboxed('rejects altered archive commits, unsafe source paths, output links and unlocked dependencies without publishing partial files',async()=>{
   for(const [extra,comment,message] of [
     [{},'2'.repeat(40),'提交版本'],
     [{'../wrong':'x'},sha,'无效路径'],
@@ -88,7 +90,7 @@ mac('rejects altered archive commits, unsafe source paths, output links and unlo
   }
 })
 
-mac('cancels an active build and permits a clean retry',async()=>{
+sandboxed('cancels an active build and permits a clean retry',async()=>{
   const f=await fixture(),stop=new AbortController()
   const result=buildFactoryRepository({...f.input,revision:sha,signal:stop.signal,onProgress:line=>{
     if(line==='正在离线构建 Vite 静态站点')stop.abort()
@@ -98,7 +100,7 @@ mac('cancels an active build and permits a clean retry',async()=>{
   expect(fresh.files).toBe(2)
 })
 
-mac('accepts single-project pnpm v9 locks and validates the npm shrinkwrap when it takes precedence',async()=>{
+sandboxed('accepts single-project pnpm v9 locks and validates the npm shrinkwrap when it takes precedence',async()=>{
   const pnpm=await fixture({'pnpm-lock.yaml':"lockfileVersion: '9.0'\nimporters:\n  .: {}\npackages:\n  vite@8.0.0:\n    resolution: {integrity: sha512-fixture}\n"})
   const progress:string[]=[]
   expect((await buildFactoryRepository({...pnpm.input,revision:sha,onProgress:line=>progress.push(line)},pnpm.opts)).files).toBe(2)

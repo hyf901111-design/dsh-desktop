@@ -48,6 +48,16 @@ export function patchMarqueeInteraction(source) {
     if (commitMarquee && operation.kind === "marquee") {`)
   return source
 }
+function patchResearchVoiceShortcut(source) {
+  const original = '"aria-label": recording ? "结束语音并执行" : "语音创建 按住/双击fn", "data-tool-tooltip":"语音创建 按住/双击fn",'
+  const updated = '"aria-label": recording ? "结束语音并执行" : bridge?.shortcut ? workbenchText("语音创建") : "语音创建 按住/双击fn", "data-tool-tooltip":bridge?.shortcut ? workbenchText("语音创建") + " · " + bridge.shortcut : "语音创建 按住/双击fn", "aria-keyshortcuts":bridge?.shortcut,'
+  return source.replace(original, updated)
+    .replace('title: recording ? "完成语音输入（按 Fn 或松开长按）" : "重新录音"', 'title: recording ? bridge?.shortcut ? workbenchText("完成语音输入") + " · " + bridge.shortcut : "完成语音输入（按 Fn 或松开长按）" : "重新录音"')
+    .replace('status === "authorizing" ? "等待麦克风权限" :', 'status === "authorizing" ? (bridge?.shortcut ? workbenchText("正在连接麦克风") : "等待麦克风权限") :')
+    .replace('title: status === "authorizing" ? "请在系统提示中允许麦克风与语音识别权限" : undefined', 'title: status === "authorizing" && !bridge?.shortcut ? "请在系统提示中允许麦克风与语音识别权限" : undefined')
+    .replace('当前客户端暂不支持语音，请使用 macOS 本地客户端。', '当前客户端暂不支持语音，请使用 macOS 或 Linux 桌面客户端。')
+}
+
 export function patchCanvasCreationTools(source) {
   // Existing local installations already carry the link draft patch. Upgrade
   // their stored geometry as well as the fresh-patch path below.
@@ -64,7 +74,7 @@ export function patchCanvasCreationTools(source) {
   source = patchComponentDraftFocus(source)
   source = patchComponentDraftKeyboard(source)
   source = patchLinkDraftActions(patchNativeLinkDraft(patchLinkSelection(patchLinkDraftChrome(patchLinkCanvasFrame(source)))))
-  if (source.includes('/* ODYSSEY_CREATION_TOOLS */')) return patchCanvasToolShortcuts(patchResearchCanvasRenderPerformance(installCreationStyle(patchCanvasDraftTemplates(patchCanvasArrangeTool(source)))))
+  if (source.includes('/* ODYSSEY_CREATION_TOOLS */')) return patchResearchVoiceShortcut(patchCanvasToolShortcuts(patchResearchCanvasRenderPerformance(installCreationStyle(patchCanvasDraftTemplates(patchCanvasArrangeTool(source))))))
   const replace = (from, to) => {
     if (!source.includes(from)) throw Error('Canvas creation anchor missing: ' + from.slice(0, 100))
     source = source.replace(from, to)
@@ -109,7 +119,7 @@ export function patchCanvasCreationTools(source) {
   // Labels are kept in markup for older patch compatibility but visually hidden.
   source = patchLinkDraftActions(patchNativeLinkDraft(patchLinkSelection(patchLinkDraftChrome(patchLinkCanvasFrame(source)))))
   source = installCreationStyle(patchCanvasDraftTemplates(source))
-  return patchCanvasToolShortcuts(patchResearchCanvasRenderPerformance(patchCanvasArrangeTool(source)))
+  return patchResearchVoiceShortcut(patchCanvasToolShortcuts(patchResearchCanvasRenderPerformance(patchCanvasArrangeTool(source))))
 }
 function patchCanvasArrangeTool(source) {
   const marker="'data-research-global-arrange':''",start=source.indexOf(marker)

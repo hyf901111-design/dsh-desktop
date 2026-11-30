@@ -931,7 +931,10 @@ it('marquee-selects enclosed canvas elements and adds another element with Shift
 })
 
 
-it('moves the selected bottom image, resizes by its corners and rotates with Command', async () => {
+it.each(['MacIntel', 'Linux x86_64'])('moves, resizes and rotates an image using the primary modifier on %s', async (platform) => {
+  vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform)
+  const mac = platform.startsWith('Mac')
+  const modifier = (pressed: boolean) => ({ metaKey: pressed && mac, ctrlKey: pressed && !mac })
   const layer = { kind: 'image', id: randomUUID(), assetId: randomUUID(), mediaType: 'image/png' } as const
   const overlay = { id: randomUUID(), kind: 'shape', color: '#123456', x: .15, y: .2, width: .3, height: .2 } as const
   const canvas: StoredCanvas = { version: 1, id: randomUUID(), title: '测试画布', width: 800, height: 1000, layers: [layer, overlay] }
@@ -963,9 +966,9 @@ it('moves the selected bottom image, resizes by its corners and rotates with Com
     const corner = bounds.querySelector<HTMLButtonElement>('[data-text-resize-handle="se"]')!
     Object.defineProperty(corner, 'setPointerCapture', { value: vi.fn() })
     vi.spyOn(bounds, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 100, 400, 500))
-    const pointer = (type: string, x: number, y: number, metaKey = false) =>
+    const pointer = (type: string, x: number, y: number, rotate = false) =>
       corner.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 1,
-        buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y, metaKey }))
+        buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y, ...modifier(rotate) }))
     await act(async () => {
       pointer('pointerdown', 500, 600)
       pointer('pointerup', 400, 470)
@@ -975,7 +978,7 @@ it('moves the selected bottom image, resizes by its corners and rotates with Com
     const resized = write.mock.lastCall![0].canvas.layers[0]!
     expect(resized.kind === 'image' && resized.frame?.width).toBeLessThan(1)
     await act(async () => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Meta', metaKey: true }))
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: mac ? 'Meta' : 'Control', ...modifier(true) }))
       pointer('pointerdown', 500, 350, true)
       pointer('pointerup', 300, 550, true)
     })

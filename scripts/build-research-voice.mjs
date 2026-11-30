@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { buildLinuxResearchVoice } from './linux/research-voice/build.mjs'
 
 const execute = promisify(execFile)
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -39,9 +40,15 @@ export async function findNodeApiHeaders() {
 }
 
 export async function buildResearchVoice(options = {}) {
+  if (process.platform === 'linux') {
+    if (options.testing || options.output || options.arch && options.arch !== process.arch) {
+      throw new Error('Build Linux research voice on the target architecture without macOS test/output options.')
+    }
+    return buildLinuxResearchVoice(projectRoot)
+  }
   if (process.platform !== 'darwin') {
     await mkdir(path.join(projectRoot, 'build', 'native'), { recursive: true })
-    return { skipped: true, reason: 'macOS only' }
+    return { skipped: true, reason: 'unsupported platform' }
   }
   const arch = options.arch ?? process.arch
   if (!['arm64', 'x64'].includes(arch)) throw new Error(`Unsupported macOS voice architecture: ${arch}`)
@@ -79,7 +86,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       else throw new Error(`Unknown native voice build argument: ${key}`)
     }
     const result = await buildResearchVoice(options)
-    console.log(result.skipped ? 'Research voice native build skipped (macOS only).' : `Research voice native module built: ${result.output} (${result.arch}${result.testing ? ', test-only' : ''})`)
+    console.log(result.skipped ? 'Research voice build skipped (unsupported platform).' : `Research voice native module built: ${result.output} (${result.arch}${result.testing ? ', test-only' : ''})`)
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error))
     process.exitCode = 1

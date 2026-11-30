@@ -1,16 +1,30 @@
-import { app, globalShortcut, powerMonitor } from 'electron'
+import { app, globalShortcut, powerMonitor, webContents, type Input, type WebContents } from 'electron'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { COMPUTER_USE_PLUGINS } from '../integrations/bundled-computer-use'
+import { computerUsePluginForPlatform } from '../integrations/bundled-computer-use'
+
+const linuxEnvironment = ['DISPLAY', 'XAUTHORITY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'XDG_SESSION_TYPE',
+  'XDG_CURRENT_DESKTOP', 'XDG_SESSION_DESKTOP', 'XDG_DATA_HOME', 'XDG_DATA_DIRS', 'DBUS_SESSION_BUS_ADDRESS',
+  'AT_SPI_BUS_ADDRESS', 'SWAYSOCK', 'HYPRLAND_INSTANCE_SIGNATURE', 'NIRI_SOCKET']
+
+export function computerUseExecutableMap(nativeDirectory: string, platform = process.platform, arch = process.arch) {
+  const candidate = computerUsePluginForPlatform(platform, arch)
+  return candidate ? { [candidate.id]: join(nativeDirectory, candidate.executable) } : undefined
+}
 
 /** One desktop lease across all providers. Switching provider/account closes its process. */
-export function createComputerCandidates() {
+export function createComputerCandidates({ platform = process.platform }: { platform?: NodeJS.Platform } = {}) {
+  const candidate = computerUsePluginForPlatform(platform)
   let child: ChildProcessWithoutNullStreams | undefined
   let owner: string | undefined, plugin: string | undefined, started = 0, calls = 0, busy = false
   let ending: Promise<void> | undefined
   let locked = false
+  let linuxStopShortcut = false
+  let lockCheck: NodeJS.Timeout | undefined
+  const stopShortcut = 'CommandOrControl+Shift+Escape'
+  const fallbackContents = new Set<WebContents>()
   const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void }>()
   const stopped = new Set<string>()
   const failPending = (error: Error) => { for (const request of pending.values()) request.reject(error); pending.clear() }
@@ -18,6 +32,7 @@ export function createComputerCandidates() {
     if (owner && block) stopped.add(owner)
     const previous = child
     child = undefined; owner = undefined; plugin = undefined
+    removeLinuxStop()
     failPending(Error('桌面控制已停止；若输入已投递，请重新观察确认结果'))
     if (!previous) return ending
     const closing = new Promise<void>(resolve => {
@@ -33,21 +48,61 @@ export function createComputerCandidates() {
   const stop = () => { void cancel() }
   const lock = () => { locked = true; stop() }
   const unlock = () => { locked = false }
-  globalShortcut.register('CommandOrControl+Shift+Escape', stop)
+  const systemLocked = () => platform === 'linux' && powerMonitor.getSystemIdleState(1) === 'locked'
+  const stopInApp = (event: Electron.Event, input: Input) => {
+    if (!owner || input.type !== 'keyDown' || input.key !== 'Escape' || !input.control ||
+      !input.shift || input.alt || input.meta) return
+    event.preventDefault()
+    stop()
+  }
+  function trackContents(contents: WebContents) {
+    fallbackContents.add(contents)
+    contents.on('before-input-event', stopInApp)
+  }
+  const createdContents = (_event: Electron.Event, contents: WebContents) => trackContents(contents)
+  function removeLinuxStop() {
+    if (platform !== 'linux') return
+    if (linuxStopShortcut) {
+      globalShortcut.unregister(stopShortcut)
+      linuxStopShortcut = false
+    }
+    if (lockCheck) {
+      clearInterval(lockCheck)
+      lockCheck = undefined
+      app.removeListener('web-contents-created', createdContents)
+      for (const contents of fallbackContents) {
+        if (!contents.isDestroyed()) contents.removeListener('before-input-event', stopInApp)
+      }
+      fallbackContents.clear()
+    }
+  }
+  function installLinuxStop() {
+    if (platform !== 'linux') return
+    // Compositors may deny the portal binding after registration returns. Keep
+    // the focused-window shortcut available independently of that response.
+    linuxStopShortcut = globalShortcut.register(stopShortcut, stop)
+    webContents.getAllWebContents().forEach(trackContents)
+    app.on('web-contents-created', createdContents)
+    lockCheck = setInterval(() => { if (systemLocked()) stop() }, 500)
+    lockCheck.unref()
+  }
+  const hasStopShortcut = platform === 'darwin' && globalShortcut.register(stopShortcut, stop)
   powerMonitor.on('lock-screen', lock)
   powerMonitor.on('unlock-screen', unlock)
   powerMonitor.on('suspend', stop)
   function start(sessionId: string, pluginId: string) {
-    const candidate = COMPUTER_USE_PLUGINS.find(item => item.id === pluginId)
-    if (!candidate) throw Error('未知桌面操作插件')
+    if (!candidate || candidate.id !== pluginId) throw Error('未知桌面操作插件')
     const root = app.getAppPath()
     const node = join(root, 'node_modules/node/bin/node')
     const worker = join(root, 'node_modules/dsh-computer-backends/worker.js')
     const native = app.isPackaged ? join(process.resourcesPath, 'native') : join(root, 'build/native')
     const env: NodeJS.ProcessEnv = {}
-    for (const key of ['HOME', 'PATH', 'TMPDIR', 'USER', 'LOGNAME', 'SHELL', 'LANG']) if (process.env[key]) env[key] = process.env[key]
+    for (const key of ['HOME', 'PATH', 'TMPDIR', 'USER', 'LOGNAME', 'SHELL', 'LANG', ...(platform === 'linux' ? linuxEnvironment : [])]) {
+      if (process.env[key]) env[key] = process.env[key]
+    }
     const processChild = spawn(node, [worker, native], { env, stdio: ['pipe', 'pipe', 'pipe'] })
     child = processChild; owner = sessionId; plugin = pluginId; started = Date.now(); calls = 0
+    installLinuxStop()
     createInterface({ input: processChild.stdout }).on('line', line => {
       try {
         const response = JSON.parse(line), request = pending.get(response.id)
@@ -57,11 +112,14 @@ export function createComputerCandidates() {
       } catch { failPending(Error('桌面驱动响应格式无效')) }
     })
     processChild.stderr.on('data', () => {})
-    processChild.on('error', error => failPending(error))
-    processChild.on('exit', () => {
-      if (child === processChild) { child = undefined; owner = undefined; plugin = undefined; failPending(Error('桌面驱动已退出，请重新开始本轮任务')) }
-    })
-    return candidate
+    const exited = (error: Error) => {
+      if (child !== processChild) return
+      child = undefined; owner = undefined; plugin = undefined
+      removeLinuxStop()
+      failPending(error)
+    }
+    processChild.on('error', exited)
+    processChild.on('exit', () => exited(Error('桌面驱动已退出，请重新开始本轮任务')))
   }
   return {
     async run(input: unknown, signal: AbortSignal) {
@@ -76,10 +134,11 @@ export function createComputerCandidates() {
       if (stopped.has(value.sessionId)) throw Error('本轮桌面操作已经停止')
       if (busy || ending || owner && (owner !== value.sessionId || plugin !== value.pluginId)) throw Error('另一个桌面操作正在进行，请等待其结束')
       signal.throwIfAborted()
-      if (locked) throw Error('屏幕已锁定，请解锁后使用桌面操作')
+      if (locked || systemLocked()) throw Error('屏幕已锁定，请解锁后使用桌面操作')
       busy = true
       try {
-        const candidate = child ? COMPUTER_USE_PLUGINS.find(item => item.id === plugin)! : start(value.sessionId, value.pluginId)
+        if (!candidate || candidate.id !== value.pluginId) throw Error('未知桌面操作插件')
+        if (!child) start(value.sessionId, value.pluginId)
         if (++calls > 100 || Date.now() - started > 10 * 60 * 1000) { await cancel(); throw Error('桌面任务达到本轮预算，已停止') }
         const id = randomUUID()
         const combined = AbortSignal.any([signal, AbortSignal.timeout(80000)])
@@ -97,6 +156,6 @@ export function createComputerCandidates() {
       } finally { busy = false }
     },
     cancel: stop,
-    async dispose() { globalShortcut.unregister('CommandOrControl+Shift+Escape'); powerMonitor.removeListener('lock-screen', lock); powerMonitor.removeListener('unlock-screen', unlock); powerMonitor.removeListener('suspend', stop); await cancel() }
+    async dispose() { if (hasStopShortcut) globalShortcut.unregister(stopShortcut); powerMonitor.removeListener('lock-screen', lock); powerMonitor.removeListener('unlock-screen', unlock); powerMonitor.removeListener('suspend', stop); await cancel() }
   }
 }

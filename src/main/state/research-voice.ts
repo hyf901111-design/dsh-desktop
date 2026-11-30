@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
+import type { Input } from 'electron'
+import { createLinuxResearchVoice } from './research-voice-linux'
 import { registerTrustedMainWindowHandler, type TrustedWindow } from '../ipc-trust'
 import type { ResearchVoiceActiveRequest, ResearchVoiceEvent, ResearchVoiceNativeEvent, ResearchVoiceRequest, ResearchVoiceResult, ResearchVoiceState } from '../../shared/research-voice'
 
@@ -33,6 +35,7 @@ type ResearchVoiceOptions = {
   appPath?: string
   locale?: string
   loadNative?(path: string): ResearchVoiceNative
+  loadLinux?(root: string): ResearchVoiceNative
 }
 
 type ActiveResearch = {
@@ -41,7 +44,7 @@ type ActiveResearch = {
   frame: { processId: number; routingId: number }
 }
 type Capture = ResearchVoiceRequest & { nativeRequestId: string; active: ActiveResearch; state: ResearchVoiceState }
-const unavailable = (diagnostic?: string): ResearchVoiceResult => ({ ok: false, error: diagnostic || '此设备暂时无法使用语音识别，请在 macOS 版 EWork Odyssey 中重试。' })
+const unavailable = (diagnostic?: string): ResearchVoiceResult => ({ ok: false, error: diagnostic || '此设备暂时无法使用语音识别，请在 macOS 或 Linux 版 EWork Odyssey 中重试。' })
 const invalid = (): ResearchVoiceResult => ({ ok: false, error: '语音请求已失效，请返回当前研究重新开始。' })
 
 // Loading/initialization happens before microphone access; preserve the useful
@@ -97,13 +100,21 @@ export class ResearchVoiceController {
     const blur = () => {
       this.updateShortcut()
       if (this.capture?.active === this.composer && this.composer) return
-      if (this.capture?.state === 'authorizing') this.cancelAfterBlur(60_000)
+      if (this.platform === 'darwin' && this.capture?.state === 'authorizing') this.cancelAfterBlur(60_000)
       else this.cancelCapture()
     }
     const navigation = (_event: unknown, _url: string, _isInPlace: boolean, isMainFrame: boolean) => {
       if (isMainFrame) this.revokeActive()
     }
     const revoke = () => this.revokeActive()
+    const beforeInput = (event: { preventDefault(): void }, input: Input) => {
+      if (!this.native || this.composer || !this.currentActive(this.active, true)
+        || input.isComposing || input.code !== 'KeyV'
+        || !input.alt || !input.shift || input.control || input.meta) return
+      event.preventDefault()
+      if (input.type === 'keyDown' && !input.isAutoRepeat) this.receive({ type: 'toggle' })
+    }
+    if (this.platform === 'linux') webContents.on('before-input-event', beforeInput)
     window.on('focus', focus)
     window.on('blur', blur)
     window.on('closed', revoke)
@@ -115,6 +126,7 @@ export class ResearchVoiceController {
       window.removeListener('closed', revoke)
       webContents.removeListener('did-start-navigation', navigation)
       webContents.removeListener('render-process-gone', revoke)
+      if (this.platform === 'linux') webContents.removeListener('before-input-event', beforeInput)
     }
   }
 
@@ -140,7 +152,7 @@ export class ResearchVoiceController {
 
   start(value: unknown): ResearchVoiceResult {
     if (!requestPayload(value) || this.disposed) return invalid()
-    if ((this.options.platform ?? process.platform) !== 'darwin') return unavailable()
+    if (!this.supportedPlatform) return unavailable()
     if (this.nativeFailure) return unavailable(this.nativeFailure)
     const active = this.active
     if (!this.currentActive(active, true) || active.sessionId !== value.sessionId || this.capture) return invalid()
@@ -150,7 +162,7 @@ export class ResearchVoiceController {
   /** Temporary input dictation never replaces the research/Fn registration. */
   startComposer(value: unknown): ResearchVoiceResult {
     if (!requestPayload(value) || this.disposed) return invalid()
-    if ((this.options.platform ?? process.platform) !== 'darwin') return unavailable()
+    if (!this.supportedPlatform) return unavailable()
     if (this.nativeFailure) return unavailable(this.nativeFailure)
     const window = this.options.getMainWindow()
     if (!window || window.isDestroyed() || window.webContents.isDestroyed() || !window.isFocused() || this.capture) return invalid()
@@ -210,8 +222,16 @@ export class ResearchVoiceController {
     this.native = undefined
   }
 
+  private get platform(): NodeJS.Platform {
+    return this.options.platform ?? process.platform
+  }
+
+  private get supportedPlatform(): boolean {
+    return this.platform === 'darwin' || this.platform === 'linux'
+  }
+
   private ensureNative(): ResearchVoiceNative | undefined {
-    if (this.disposed || this.unavailable || (this.options.platform ?? process.platform) !== 'darwin') return undefined
+    if (this.disposed || this.unavailable || !this.supportedPlatform) return undefined
     if (this.native) return this.native
     let native: ResearchVoiceNative | undefined
     let stage: 'load' | 'init' = 'load'
@@ -219,8 +239,13 @@ export class ResearchVoiceController {
       const root = this.options.isPackaged
         ? this.options.resourcesPath || process.resourcesPath
         : join(this.options.appPath || process.cwd(), 'build')
-      const load = this.options.loadNative || createRequire(import.meta.url)
-      native = load(join(root, 'native', 'research-voice.node')) as ResearchVoiceNative
+      if (this.platform === 'linux') {
+        const directory = this.options.isPackaged ? join(root, 'linux-research-voice') : join(root, 'native', 'linux-research-voice')
+        native = (this.options.loadLinux || createLinuxResearchVoice)(directory)
+      } else {
+        const load = this.options.loadNative || createRequire(import.meta.url)
+        native = load(join(root, 'native', 'research-voice.node')) as ResearchVoiceNative
+      }
       if (!['init', 'setEnabled', 'start', 'stop', 'cancel', 'dispose'].every((key) => typeof native?.[key as keyof ResearchVoiceNative] === 'function')) throw new Error('Invalid native module')
       stage = 'init'
       native.init((event) => this.receive(event))

@@ -1,4 +1,4 @@
-import type { ResearchVoiceApi, ResearchVoiceEvent, ResearchVoiceResult } from '../shared/research-voice'
+import { LINUX_RESEARCH_VOICE_SHORTCUT, type ResearchVoiceApi, type ResearchVoiceEvent, type ResearchVoiceResult } from '../shared/research-voice'
 
 type ResearchVoiceIpcRenderer = {
   invoke(channel: string, value: unknown): Promise<unknown>
@@ -6,8 +6,9 @@ type ResearchVoiceIpcRenderer = {
   removeListener(channel: string, listener: (event: unknown, value: ResearchVoiceEvent) => void): unknown
 }
 
-export function createResearchVoiceBridge(ipcRenderer: ResearchVoiceIpcRenderer): ResearchVoiceApi {
+export function createResearchVoiceBridge(ipcRenderer: ResearchVoiceIpcRenderer, platform = process.platform): ResearchVoiceApi {
   return Object.freeze({
+    ...(platform === 'linux' ? { shortcut: LINUX_RESEARCH_VOICE_SHORTCUT } : {}),
     setActive: (value) => ipcRenderer.invoke('research:voice:set-active', value) as Promise<ResearchVoiceResult>,
     start: (value) => ipcRenderer.invoke('research:voice:start', value) as Promise<ResearchVoiceResult>,
     startComposer: (value) => ipcRenderer.invoke('research:voice:start-composer', value) as Promise<ResearchVoiceResult>,

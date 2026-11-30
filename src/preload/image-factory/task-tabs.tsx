@@ -1,3 +1,4 @@
+import { formatDesktopShortcut } from '../../shared/keyboard-shortcuts'
 import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
 import type { CanvasScope, ImageFactoryTaskTab } from '../../shared/image-factory-canvas'
 import { browserIcons } from '../browser/icons'
@@ -285,11 +286,11 @@ export function ImageTaskTabs({ doc, header, state, current, title, t, action }:
         <button type="button" role="menuitem" className="eb-menu-item" onClick={() => runContext('pin')} disabled={busy}>
           <TabIcon name="pin"/>{contextTab.pinned ? t('取消固定页签', 'Unpin tab') : t('固定页签', 'Pin tab')}</button>
         <button type="button" role="menuitem" className="eb-menu-item" onClick={() => runContext('close')} disabled={busy}>
-          <TabIcon name="close"/>{t('关闭页签', 'Close tab')}<kbd>⌘W</kbd></button>
+          <TabIcon name="close"/>{t('关闭页签', 'Close tab')}<kbd>{formatDesktopShortcut('⌘W', doc.defaultView?.navigator.platform)}</kbd></button>
         <button type="button" role="menuitem" className="eb-menu-item" onClick={() => runContext('close-others')} disabled={busy || tabs.length < 2}>
           <TabIcon name="close"/>{t('关闭其他页签', 'Close other tabs')}</button>
         <button type="button" role="menuitem" className="eb-menu-item" onClick={() => runContext('restore')} disabled={busy || !canRestore}>
-          <TabIcon name="history"/>{t('重新打开关闭的页签', 'Reopen closed tab')}<kbd>⇧⌘T</kbd></button>
+          <TabIcon name="history"/>{t('重新打开关闭的页签', 'Reopen closed tab')}<kbd>{formatDesktopShortcut('⇧⌘T', doc.defaultView?.navigator.platform)}</kbd></button>
       </> : <>
         <div className="eb-tab-heading"><span>{listLabel}</span><span>{tabs.length}</span></div>
         <hr/>

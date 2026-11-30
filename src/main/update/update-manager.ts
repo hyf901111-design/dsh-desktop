@@ -420,7 +420,11 @@ function checkAfterResume(): void {
 }
 
 function supportsUpdates(): boolean {
-  return supportsAutoUpdates(app.isPackaged, process.platform)
+  return supportsAutoUpdates(app.isPackaged, process.platform, {
+    file: process.env.APPIMAGE,
+    directory: process.env.APPDIR,
+    executable: process.execPath
+  })
 }
 
 function errorMessage(error: unknown): string {

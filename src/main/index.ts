@@ -1,5 +1,7 @@
 import {prepareFactoryGoalView} from './app-factory-goal'
 import { KnowledgeContent } from './knowledge/content'
+import { applyLinuxX11TitleBarHint, installLinuxWindowControls } from './linux-window-controls'
+import { beginLinuxUpgradeSwitch } from './linux-upgrade-restart'
 import { researchPdfModules } from './research/research-pdf-navigation'
 import { KnowledgeSharing } from './knowledge/sharing'
 import { KnowledgeViewBridge } from './knowledge/view-bridge'
@@ -54,7 +56,7 @@ import { TaskRunner, harnessRpc } from './scheduled/task-runner'
 import { ScheduledMarketWatchExecutor } from './scheduled/market-watch-executor'
 import { createScheduledTaskService } from './scheduled/task-service'
 import { createPublicDataClient } from '../../packages/dsh-research-task-runtime/public-data-client.js'
-import { createComputerCandidates } from './computer/candidates'
+import { computerUseExecutableMap, createComputerCandidates } from './computer/candidates'
 import { registerConversationBrowser } from './search/conversation-browser'
 import {openClientLink} from './search/open-client-link'
 import { guardUnexpectedErrorDownloads } from './search/research-web-downloads'
@@ -158,7 +160,7 @@ import {
 import { developerModeArgument } from '../shared/developer-mode'
 import { appVersionArgument } from '../shared/app-info'
 import { buildPluginRecoveryViewModel } from './plugin-recovery-view'
-import { configureDesktopName, resolveDesktopIdentity } from './app-identity'
+import { configureDesktopName, resolveDesktopIdentity, type DesktopChannel } from './app-identity'
 import { migrateLegacyUserData } from './app-data-migration'
 import { installBundledPluginProfile } from './bundled-plugin-profile'
 import { synchronizeBundledESkillOverrides } from './bundled-skill-sync'
@@ -181,6 +183,7 @@ import { registerFactoryDeployments } from './app-factory-deployment'
 import { registerNavigationShortcutPreferences } from './navigation-shortcut-preferences'
 import { initializeFirstLaunchAppearance, registerHomeThemePreferences } from './home-theme-preferences'
 import {PowerPreferenceStore, PowerSettingsController} from './power/controller'
+import {LinuxLidGuard, linuxSleepPreventionSafe} from './power/linux-lid-guard'
 import {MacOSLidGuard} from './power/macos-lid-guard'
 import {registerPowerSettingsIpc} from './power/ipc'
 import { ResearchVoiceController, registerResearchVoiceHandlers } from './state/research-voice'
@@ -318,7 +321,7 @@ function appendRendererPluginRecoveryLog(logs: readonly string[]): void {
   }
 }
 
-function resolveDesktopChannel(): 'development' | 'legacy' | 'legacy-bridge' | 'notarized' {
+function resolveDesktopChannel(): DesktopChannel {
   if (!app.isPackaged) return 'development'
 
   try {
@@ -328,6 +331,7 @@ function resolveDesktopChannel(): 'development' | 'legacy' | 'legacy-bridge' | '
     if (
       metadata.dshDesktopChannel === 'development' ||
       metadata.dshDesktopChannel === 'notarized' ||
+      metadata.dshDesktopChannel === 'linux' ||
       metadata.dshDesktopChannel === 'legacy-bridge' ||
       metadata.dshDesktopChannel === 'legacy'
     ) {
@@ -341,6 +345,9 @@ function resolveDesktopChannel(): 'development' | 'legacy' | 'legacy-bridge' | '
 
 const desktopChannel = resolveDesktopChannel()
 const developmentBuild = desktopChannel === 'development'
+const desktopAppId = desktopChannel === 'notarized' || desktopChannel === 'linux'
+  ? 'com.evanarts.sherlock'
+  : developmentBuild ? 'io.dsh.desktop.dev' : 'io.dsh.desktop'
 
 function windowsTitleBarOverlay(isDark: boolean): Electron.TitleBarOverlayOptions {
   return {
@@ -459,14 +466,14 @@ function configureAppIdentity(): () => void {
 async function syncNativeTheme(window: BrowserWindow): Promise<void> {
   if (window.isDestroyed()) return
 
-  // The sidebar already reserves enough room for macOS traffic lights. Read
+  // The sidebar already reserves enough room for the traffic lights. Read
   // Harness's resolved theme before showing the window so the native surface
   // matches the first rendered frame. The transparent drag strip restores the
   // native window gesture without adding a visual titlebar or covering the
   // traffic lights and right-side header actions.
   const isDark = await window.webContents.executeJavaScript(
     `(() => {
-      if (${process.platform === 'darwin'}) {
+      if (${process.platform === 'darwin' || process.platform === 'linux'}) {
         let dragRegion = document.getElementById('dsh-desktop-drag-region')
         if (!dragRegion) {
           dragRegion = document.createElement('div')
@@ -637,6 +644,7 @@ function installPluginRecoveryNavigation(window: BrowserWindow): void {
 function createWindow(): BrowserWindow {
   const isMacOS = process.platform === 'darwin'
   const isWindows = process.platform === 'win32'
+  const isLinux = process.platform === 'linux'
   const window = new BrowserWindow({
     width: 1380,
     height: 900,
@@ -645,14 +653,16 @@ function createWindow(): BrowserWindow {
     show: false,
     title: '',
     icon: desktopIconPath(),
-    frame: process.platform !== 'darwin',
+    frame: !isMacOS && !isLinux,
     ...(isWindows
       ? {
           titleBarStyle: 'hidden' as const,
           titleBarOverlay: windowsTitleBarOverlay(nativeTheme.shouldUseDarkColors),
           autoHideMenuBar: true
         }
-      : {}),
+      : isLinux
+        ? { titleBarStyle: 'hidden' as const, titleBarOverlay: false }
+        : {}),
     ...(isMacOS
       ? {
           acceptFirstMouse: true,
@@ -696,8 +706,13 @@ function createWindow(): BrowserWindow {
     installWindowResize(window)
     window.setWindowButtonVisibility(true)
     window.setWindowButtonPosition({ x: 12, y: 9 })
-  } else if (isWindows) {
+  } else {
     window.setMenuBarVisibility(false)
+    if (isLinux) {
+      const python = app.isPackaged ? desktopResourcePath('task-python/bin/python3') : '/usr/bin/python3'
+      applyLinuxX11TitleBarHint(window, python, desktopResourcePath('linux/hide-x11-titlebar.py'))
+      installLinuxWindowControls(window)
+    }
   }
   window.on('page-title-updated', (event) => {
     event.preventDefault()
@@ -721,7 +736,7 @@ function createWindow(): BrowserWindow {
   installPluginRecoveryNavigation(window)
   secureWindow(window, {
     openWebLink:url=>{void openClientLink(window,url).catch(()=>{})},
-    youtubeAppId: app.isPackaged ? desktopChannel === 'notarized' ? 'com.evanarts.sherlock' : developmentBuild ? 'io.dsh.desktop.dev' : 'io.dsh.desktop' : undefined,
+    youtubeAppId: app.isPackaged ? desktopAppId : undefined,
     allowsFactoryWidget: (parent,target) => factoryBundles?.allowsWidget(parent,target) ?? false,
     allowsFactoryBundleUrl: url => factoryBundles?.allowsNavigation(url) ?? false,
     allowsResearchFrameUrl: (url) => researchLinkFrameRegistry.allows(url),
@@ -885,10 +900,7 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage): 
     if (typeof isDark !== 'boolean') {
       throw new Error('The EWork Odyssey titlebar theme must be a boolean.')
     }
-    if (
-      (process.platform === 'win32' || process.platform === 'darwin') &&
-      mainWindow
-    ) {
+    if (mainWindow) {
       applyWindowChromeTheme(mainWindow, isDark)
     }
     return { ok: true }
@@ -987,7 +999,7 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage): 
   guardUnexpectedErrorDownloads(session.defaultSession)
   const nativeResearchWeb = registerResearchNativeWeb({ipcMain,getMainWindow:()=>mainWindow,registry:researchLinkFrameRegistry,locale:harnessLocale,navigation:new ResearchWebNavigationStore(join(app.getPath('userData'),'research-web-navigation.bin'),safeStorage),browserSession:new ResearchWebSessionPersistence(session.fromPartition('persist:research-web-pages'),join(app.getPath('userData'),'research-web-session-cookies.bin'),safeStorage)})
   flushResearchNativeWeb=()=>nativeResearchWeb.flush()
-  const nativeResearchYoutube = registerResearchYoutubeNative({ipcMain,getMainWindow:()=>mainWindow,registry:researchLinkFrameRegistry,appId:desktopChannel==='notarized'?'com.evanarts.sherlock':developmentBuild?'io.dsh.desktop.dev':'io.dsh.desktop'})
+  const nativeResearchYoutube = registerResearchYoutubeNative({ipcMain,getMainWindow:()=>mainWindow,registry:researchLinkFrameRegistry,appId:desktopAppId})
   registerCanvasUseWeb({ipcMain,getMainWindow:()=>mainWindow,registry:researchLinkFrameRegistry,native:nativeResearchWeb.contents,authorize:(id,write)=>{if(!researchBoardsService)throw Error('画板服务尚未就绪');researchBoardsService.authorizeCanvasUse(id,write)}})
   registerResearchLinkFrameHandlers({
     ipcMain,
@@ -1279,6 +1291,10 @@ function installMenu(): void {
           label: isChinese ? '查看 Harness 日志' : 'Show Harness Log',
           click: () => shell.showItemInFolder(join(app.getPath('logs'), 'harness.log'))
         },
+        ...(process.platform === 'linux' ? [{
+          label: isChinese ? '停止电脑控制' : 'Stop Desktop Control',
+          click: () => void desktopComputer?.cancel()
+        }] : []),
         ...(process.platform === 'darwin'
           ? []
           : [
@@ -1309,7 +1325,7 @@ function installMenu(): void {
     {
       label: 'View',
       submenu: [
-        { role: 'reload' },
+        { role: 'reload', registerAccelerator: process.platform !== 'linux' },
         { role: 'toggleDevTools' },
         { type: 'separator' },
         { role: 'resetZoom' },
@@ -1319,10 +1335,10 @@ function installMenu(): void {
         { role: 'togglefullscreen' }
       ]
     },
-    { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'close' }] }
+    { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'close', registerAccelerator: process.platform !== 'linux' }] }
   ]
   Menu.setApplicationMenu(Menu.buildFromTemplate(template))
-  if (process.platform === 'win32' && mainWindow && !mainWindow.isDestroyed()) {
+  if (process.platform !== 'darwin' && mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.setMenuBarVisibility(false)
   }
 }
@@ -1342,6 +1358,21 @@ async function bootstrap(): Promise<void> {
     const powerPoll = setInterval(() => {void powerSettings.refresh().catch(error => console.warn('[power-settings]', error))}, 5000)
     powerPoll.unref()
     app.once('before-quit', () => {clearInterval(powerPoll); powerMonitor.removeListener('thermal-state-change', thermalChanged); powerSettings.dispose()})
+  } else if (process.platform === 'linux') {
+    const store = new PowerPreferenceStore(app.getPath('userData'))
+    const python = app.isPackaged ? desktopResourcePath('task-python/bin/python3') : '/usr/bin/python3'
+    const guard = LinuxLidGuard.forHelper(python, desktopResourcePath('linux/power-inhibit.py'))
+    const powerSettings = new PowerSettingsController({ store, blocker: powerSaveBlocker, guard, canPreventSleep: linuxSleepPreventionSafe })
+    registerPowerSettingsIpc(ipcMain, () => mainWindow, powerSettings)
+    void powerSettings.initialize().catch(error => console.warn('[power-settings] unable to restore saved preference', error))
+    const powerPoll = setInterval(() => {
+      const state = powerSettings.get()
+      if (!state.keepAwakeWhenLidClosed && !state.preventAutoSleep && !state.busy) return
+      const check = linuxSleepPreventionSafe() ? powerSettings.refresh() : powerSettings.safetyStop()
+      void check.catch(error => console.warn('[power-settings]', error))
+    }, 5000)
+    powerPoll.unref()
+    app.once('before-quit', () => { clearInterval(powerPoll); powerSettings.dispose() })
   }
   launchDirectory = await ensureLaunchRoot(app.getPath('userData'))
   const acceptanceOrigin = localAcceptanceOrigin({
@@ -1362,7 +1393,7 @@ async function bootstrap(): Promise<void> {
     if (!researchBoardsService) throw Error('研究服务尚未就绪，应用尚未退出。')
     await researchBoardsService.prepareForUpdateRestart()
   }))
-  if (process.platform === 'darwin') startHarnessThemePreferenceSync()
+  if (process.platform === 'darwin' || process.platform === 'linux') startHarnessThemePreferenceSync()
   const dshHome = join(app.getPath('userData'), 'harness')
   researchFilePreviewRegistry = new ResearchFilePreviewRegistry({
     canReadAuthorization:record=>!record.sessionId.startsWith('note-files:')||record.sessionId.startsWith(noteFileOwnerPrefix(accountService?.authenticated?accountService.accountId||'local':'local')),
@@ -1691,6 +1722,7 @@ async function bootstrap(): Promise<void> {
   })
   createWindow()
   desktopComputer = createComputerCandidates()
+  const computerUseExecutables = computerUseExecutableMap(desktopResourcePath('native'))
   const browserApp = registerBrowserApp({
   runtimeUrl: () => runtime?.snapshot().url,ipcMain,getMainWindow:()=>mainWindow,root:join(app.getPath('userData'),'browser-app'),materialDirectory:async sessionId=>{const root=await new HarnessWorkspaceFileResolver(join(app.getPath('userData'),'harness')).resolveRoot(sessionId);if(!root)throw Error('会话工作区不可用。');return join(root,'浏览器工作材料')}})
   const conversationBrowser = registerConversationBrowser({ipcMain,getMainWindow:()=>mainWindow,locale:harnessLocale})
@@ -1912,7 +1944,7 @@ async function bootstrap(): Promise<void> {
       root: join(app.getPath('userData'), 'integrations'), encryption: safeStorage,
       getOwnerId: integrationOwner, bundledCatalogRoot: desktopResourcePath('integration-catalog'),
       bundledSkillDirectory: bundledSkillDirectory(),
-      bundledComputerUseRoot: process.platform === 'darwin' ? join(app.getAppPath(), 'node_modules/dsh-integration-runtime') : undefined,
+      bundledComputerUseRoot: computerUseExecutables ? join(app.getAppPath(), 'node_modules/dsh-integration-runtime') : undefined,
       onComputerUseRevoked: () => desktopComputer?.cancel(),
       bundledDatapro: { request: (body, signal) => accountService!.dataproMcpRequest(body, signal), authenticated: () => accountService!.authenticated },
       bundledTushare:{request:(body,signal)=>accountService!.tushareMcpRequest(body,signal),authenticated:()=>accountService!.authenticated},
@@ -1968,10 +2000,8 @@ async function bootstrap(): Promise<void> {
     bundledMarketInstallerEntry: bundledMarketInstallerEntry(),
     bundledResearchTaskEntry: bundledResearchTaskEntry(),
     bundledFundResearchEntry: bundledFundResearchEntry(),
-    computerUseBinary: process.platform === 'darwin' ? join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'build'), 'native', 'peekaboo') : undefined,
-    computerUseExecutables: process.platform === 'darwin' ? {
-      'builtin:computer-use-peekaboo': join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'build'), 'native', 'peekaboo')
-    } : undefined,
+    computerUseBinary: computerUseExecutables?.['builtin:computer-use-peekaboo'],
+    computerUseExecutables,
     bundledIntegrationEntry: pathToFileURL(join(app.getAppPath(), 'node_modules/dsh-integration-runtime/index.js')).href,
     bundledMemoryEntry: pathToFileURL(join(app.getAppPath(), 'node_modules/dsh-memory-runtime/index.js')).href,
     memoryEndpoint,
@@ -2146,8 +2176,11 @@ async function bootstrap(): Promise<void> {
 
 const initializeAppData = configureAppIdentity()
 configureApplicationLocale()
-const singleInstance = app.requestSingleInstanceLock()
-if (!singleInstance) {
+
+const upgradeSwitch = beginLinuxUpgradeSwitch(app, dialog, harnessLocale)
+if (upgradeSwitch) {
+  void upgradeSwitch.finally(() => app.quit())
+} else if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', () => {

@@ -1,3 +1,4 @@
+import { formatDesktopShortcut, primaryShortcutModifier } from '../../shared/keyboard-shortcuts'
 import { mountWorkspaceKnowledgeDrop } from '../knowledge/office-drop'
 import { canOpenKnowledgeImage } from '../../shared/knowledge-library'
 import { startsNewImage } from '../../../packages/dsh-research-task-runtime/image-canvas-intent.js'
@@ -200,8 +201,9 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
     listener => observeWorkspaceViews(doc, listener), () => sessionWorkspaceViews(doc))
   const [tool, setTool] = useState<CanvasTool>()
   const [rotateReady, setRotateReady] = useState(false)
+  const platform = doc.defaultView?.navigator.platform
   useEffect(() => {
-    const update = (event: KeyboardEvent) => setRotateReady(event.metaKey)
+    const update = (event: KeyboardEvent) => setRotateReady(primaryShortcutModifier(event, platform))
     const reset = () => setRotateReady(false)
     const win = doc.defaultView
     win?.addEventListener('keydown', update)
@@ -886,7 +888,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
     setScene(old => old && { ...old, layers: removeLayerUnits(old.layers, ids) })
   }
   function handleRotationCenter(event: PointerEvent<HTMLElement>) {
-    if (!event.metaKey) return
+    if (!primaryShortcutModifier(event, platform)) return
     const box = event.currentTarget.parentElement?.getBoundingClientRect()
     if (box) return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
   }
@@ -1585,9 +1587,9 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
   ]
   const toolbarGroups: ToolbarGroup[] = [
     { id: 'if-history-buttons', label: t('编辑历史', 'Edit history'), commands: [
-      { id: 'undo', icon: 'undo', label: t('上一步', 'Undo'), title: t('上一步 · ⌘Z / Ctrl+Z', 'Undo · ⌘Z / Ctrl+Z'),
+      { id: 'undo', icon: 'undo', label: t('上一步', 'Undo'), title: t('上一步', 'Undo') + ' · ' + formatDesktopShortcut('⌘Z', platform),
         iconOnly: true, shortcut: 'Meta+Z Control+Z', disabled: busy || !canUndo, run: () => changeHistory(false) },
-      { id: 'redo', icon: 'redo', label: t('下一步', 'Redo'), title: t('下一步 · ⇧⌘Z / Ctrl+Y', 'Redo · ⇧⌘Z / Ctrl+Y'),
+      { id: 'redo', icon: 'redo', label: t('下一步', 'Redo'), title: t('下一步', 'Redo') + ' · ' + formatDesktopShortcut('⇧⌘Z', platform),
         iconOnly: true, shortcut: 'Meta+Shift+Z Control+Shift+Z Control+Y', disabled: busy || !canRedo, run: () => changeHistory(true) },
     ] },
     { id: 'if-drawer-tabs', label: t('画板侧栏', 'Canvas sidebar'),

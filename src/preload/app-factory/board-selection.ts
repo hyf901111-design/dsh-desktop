@@ -1,11 +1,12 @@
+import { primaryShortcutModifier } from '../../shared/keyboard-shortcuts'
 import type { FactoryBoardItem } from './board'
 import {connectorInBounds} from './board-connections'
 
 type Point = { x: number; y: number }
 export type SelectionMode = 'replace' | 'add' | 'toggle'
 
-export function boardSelectionMode(event: PointerEvent): SelectionMode {
-  return event.metaKey ? 'toggle' : event.shiftKey ? 'add' : 'replace'
+export function boardSelectionMode(event: Pick<PointerEvent, 'ctrlKey' | 'metaKey' | 'shiftKey'>, platform?: string): SelectionMode {
+  return primaryShortcutModifier(event, platform) ? 'toggle' : event.shiftKey ? 'add' : 'replace'
 }
 
 export function selectBoardItems(previous: ReadonlySet<string>, ids: string[], mode: SelectionMode) {

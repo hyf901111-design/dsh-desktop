@@ -47,7 +47,9 @@ async function fixture(binary = process.execPath) {
   let runtime
   cleanups.push(async () => { await runtime?.dispose(); await ctx.fiber.dispose(); await bridge.dispose(); await service.dispose(); await rm(root, { recursive: true, force: true }) })
   await ctx.inject(inject, async pluginContext => {
-    runtime = createIntegrationRuntime(pluginContext, { env: { EWORK_INTEGRATION_BRIDGE: JSON.stringify(bridge), EWORK_COMPUTER_USE_BINARY: binary, SHERLOCK_LOCAL_SEARCH_URL: 'http://127.0.0.1:1234', SHERLOCK_LOCAL_SEARCH_TOKEN: 'test-only-token' }, fetch: fetchRequest, pollIntervalMs: 0 })
+    runtime = createIntegrationRuntime(pluginContext, { env: { EWORK_INTEGRATION_BRIDGE: JSON.stringify(bridge),
+      EWORK_COMPUTER_USE_EXECUTABLES: JSON.stringify({ [DEFAULT_COMPUTER_USE_PLUGIN_ID]: binary }),
+      SHERLOCK_LOCAL_SEARCH_URL: 'http://127.0.0.1:1234', SHERLOCK_LOCAL_SEARCH_TOKEN: 'test-only-token' }, fetch: fetchRequest, pollIntervalMs: 0 })
     await runtime.ready
   })
   const row = async () => { const reply = await service.request({ type: 'snapshot' }); if (reply.type !== 'snapshot') throw Error('No snapshot'); return reply.snapshot.rows.find(r => r.id === DEFAULT_COMPUTER_USE_PLUGIN_ID) }
@@ -113,13 +115,14 @@ it('retains byte-identical public plugin exports from the pinned distribution', 
   expect(receipt.archiveSha256).toBe('066d1c5e003a5e4776d322aff58cce74ffff0c4a2cda4de7eb6d7033adc73c9b')
 })
 
-it('only exposes Peekaboo and rejects stale retired plugin requests', async () => {
+it('only exposes the platform driver and rejects other platform and retired plugin requests', async () => {
   const f = await fixture()
   await f.invoke()
   const activeRequest = f.requests[0]
   const reply = await f.service.request({ type: 'snapshot' })
   expect(reply.snapshot.rows.filter(row => row.id.startsWith('builtin:computer-use')).map(row => row.id)).toEqual([DEFAULT_COMPUTER_USE_PLUGIN_ID])
-  for (const pluginId of ['builtin:computer-use', 'builtin:computer-use-uitars']) {
+  const mismatchedPlugin = process.platform === 'linux' ? 'builtin:computer-use-peekaboo' : 'builtin:computer-use-linux'
+  for (const pluginId of ['builtin:computer-use', 'builtin:computer-use-uitars', mismatchedPlugin]) {
     expect(() => f.service.assertComputerUseAccess({ ...activeRequest, pluginId })).toThrow()
     await expect(f.service.request({ type: 'set-enabled', kind: 'plugin', id: pluginId, enabled: true,
       meta: { requestId: crypto.randomUUID(), expectedRevision: 1 } })).rejects.toThrow()

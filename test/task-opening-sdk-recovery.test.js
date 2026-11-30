@@ -269,6 +269,7 @@ it('publishes a concrete finding from an admitted read before continuing a repai
  expect(publicChunks(events)).toContain(finding+closing)
  expect(requests.map(req=>req.maxTokens)).toEqual([384,1000,384,1000])
  expect(requests.every(req=>req.model==='selected')).toBe(true)
+ expect(requests.every(req=>req.system.startsWith('You are EWork Odyssey Agent.'))).toBe(true)
  expect(requests.at(-1).messages.some(m=>m.source?.callId==='inspect-sheet')).toBe(true)
  expect(requests.at(-1).tools.map(t=>t.name)).toContain('inspect_workbook')
 })

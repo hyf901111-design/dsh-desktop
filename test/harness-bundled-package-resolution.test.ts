@@ -1,11 +1,51 @@
 import { spawnSync } from 'node:child_process'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 describe('bundled Harness package resolution', () => {
+  it('loads core Harness services from the desktop CLI install when the profile has its own copies', async () => {
+    const fixture = await mkdtemp(join(tmpdir(), 'ework-bundled-core-'))
+    try {
+      const bundled = join(fixture, 'app')
+      const profile = join(fixture, 'profile')
+      const cli = join(bundled, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
+      const profileEntry = join(profile, 'runner.mjs')
+      await mkdir(dirname(cli), { recursive: true })
+      for (const [root, source] of [[bundled, 'bundled'], [profile, 'profile']] as const) {
+        for (const name of ['dsh-agent-loop', 'dsh-system-prompt', 'fixture-plugin']) {
+          const packageRoot = join(root, 'node_modules', '@deepseek-ai', name)
+          await mkdir(packageRoot, { recursive: true })
+          await writeFile(join(packageRoot, 'package.json'), JSON.stringify({
+            exports: { '.': './index.mjs', './invariant': './index.mjs' }
+          }))
+          await writeFile(join(packageRoot, 'index.mjs'), `export default ${JSON.stringify(source)}\n`)
+        }
+      }
+      await writeFile(cli, `import(${JSON.stringify(pathToFileURL(profileEntry).href)})\n`)
+      await writeFile(profileEntry, `
+        import loop from '@deepseek-ai/dsh-agent-loop'
+        import prompt from '@deepseek-ai/dsh-system-prompt'
+        import invariant from '@deepseek-ai/dsh-agent-loop/invariant'
+        import plugin from '@deepseek-ai/fixture-plugin'
+        console.log(JSON.stringify({ loop, prompt, invariant, plugin }))
+      `)
+
+      const result = spawnSync(resolve('node_modules/node/bin/node'), [
+        '--expose-internals', resolve('build/harness-node-entry.mjs'), cli
+      ], { encoding: 'utf8' })
+
+      expect(result.status, result.stderr).toBe(0)
+      expect(result.stdout).toContain(JSON.stringify({
+        loop: 'bundled', prompt: 'bundled', invariant: 'profile', plugin: 'profile'
+      }))
+    } finally {
+      await rm(fixture, { recursive: true, force: true })
+    }
+  })
+
   it('maps the managed integration runtime to app resources without a profile copy',async()=>{
     const fixture=await mkdtemp(join(tmpdir(),'ework-bundled-integrations-'))
     try{
