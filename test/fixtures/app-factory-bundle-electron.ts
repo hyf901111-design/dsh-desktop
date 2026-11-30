@@ -99,6 +99,18 @@ async function run() {
       await delay(20)
     }
     assert.equal(await draft.child.executeJavaScript('document.documentElement.dataset.odysseyTheme'),'dark')
+    const nativeColor = () => draft.child.executeJavaScript(`(() => {
+      const probe=document.createElement('div')
+      probe.style.color='light-dark(white, black)'
+      document.body.append(probe)
+      const color=getComputedStyle(probe).color
+      probe.remove()
+      return color
+    })()`)
+    assert.equal(await nativeColor(),'rgb(0, 0, 0)')
+    await host('document.documentElement.dataset.odysseyTheme="light";true')
+    for(let i=0;i<40 && await nativeColor()!=='rgb(255, 255, 255)';i++)await delay(20)
+    assert.equal(await nativeColor(),'rgb(255, 255, 255)')
     const nextVersion=await open(firstId,'draft','b')
     assert.equal(nextVersion.origin,draft.origin)
     assert.equal(await read(nextVersion.child),'1')
