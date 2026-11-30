@@ -90,8 +90,15 @@ it('fades the workspace glow from transparent and back without interrupting its 
    const idle=style().boxShadow
    workspace.dataset.eworkDemoAgent='active';style().filter
    const entry=phases()
+   const breath=workspace.getAnimations({subtree:true}).find(animation=>animation.animationName==='ework-workspace-agent-breathe')
+   breath.pause()
+   const duration=breath.effect.getTiming().duration
+   const cycle=[0,.5,1].map(fraction=>{
+    breath.currentTime=duration*fraction
+    return Number(style().opacity)
+   })
    workspace.dataset.eworkDemoAgent='settling';style().filter
-   return {idle,entry,exit:phases(),breathing:style().animationName}
+   return {idle,entry,cycle,exit:phases(),breathing:style().animationName}
   })
   expect(samples.idle).toBe('none')
   expect(samples.entry[0]).toBe(0)
@@ -103,6 +110,7 @@ it('fades the workspace glow from transparent and back without interrupting its 
   expect(samples.exit[1]).toBeLessThan(1)
   expect(samples.exit[2]).toBe(0)
   expect(samples.breathing).toBe('ework-workspace-agent-breathe')
+  expect(samples.cycle).toEqual([.16,.82,.16])
  }finally{await page.close()}
 })
 
