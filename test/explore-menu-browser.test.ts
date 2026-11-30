@@ -652,6 +652,34 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
   } finally {await f.close()}
 },25000)
 
+it.each([false, true])('fades application tile backgrounds on pointer entry and exit in dark=%s', async dark => {
+  const f = await fixture({dark, reduced:false})
+  try {
+    await open(f.page)
+    await f.page.getByRole('tab', {name:'应用程序'}).click()
+    const panel = f.page.locator('#odyssey-explore-apps')
+    const tile = panel.getByRole('button', {name:'知识库', exact:true})
+    const neighbor = panel.getByRole('button', {name:'图像', exact:true})
+    const transparent = 'rgba(0, 0, 0, 0)'
+    const hoverColor = dark ? 'rgba(255, 255, 255, 0.15)' : 'rgba(255, 255, 255, 0.52)'
+    await tile.evaluate((node:HTMLElement) => {
+      let completed = 0
+      node.addEventListener('transitionend', event => {
+        if (event.propertyName === 'background-color') node.dataset.completedFades = String(++completed)
+      })
+    })
+    await tile.hover()
+    await uiExpect(tile).toHaveAttribute('data-completed-fades', '1')
+    await uiExpect(tile).toHaveCSS('background-color', hoverColor)
+    await neighbor.hover()
+    await uiExpect(tile).toHaveAttribute('data-completed-fades', '2')
+    await uiExpect(tile).toHaveCSS('background-color', transparent)
+    await uiExpect(neighbor).toHaveCSS('background-color', hoverColor)
+    await f.page.emulateMedia({reducedMotion:'reduce'})
+    await uiExpect(tile).toHaveCSS('transition-duration', '0s')
+  } finally { await f.close() }
+})
+
 it('centers each application page and fits the visible artwork of stock and published icons', async () => {
   const f = await fixture({ width: 1600, height: 1000, dark: true, reduced: true })
   const page = f.page, panel = page.locator('#odyssey-explore-apps')
