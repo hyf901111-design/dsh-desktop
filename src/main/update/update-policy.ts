@@ -1,4 +1,5 @@
 import { posix } from 'node:path'
+import type { UpdateInfo } from 'builder-util-runtime'
 
 export const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1_000
 export const UPDATE_STARTUP_DELAY_MS = 15_000
@@ -15,6 +16,18 @@ export function supportsAutoUpdates(
   // A Debian installation can inherit APPIMAGE from an unrelated launcher.
   return posix.isAbsolute(appImage.file) && posix.isAbsolute(appImage.directory) &&
     posix.dirname(appImage.executable) === posix.normalize(appImage.directory).replace(/\/$/, '')
+}
+
+export function getDebianDownloadUrl(
+  version: string,
+  files: UpdateInfo['files'] | undefined,
+  arch: string
+): string | undefined {
+  if ((arch !== 'x64' && arch !== 'arm64') || !/^\d+\.\d+\.\d+$/.test(version)) return
+  const key = `releases/v${version}/sherlock-linux-${arch}.deb`
+  const match = files?.find(file => file?.url === '../' + key)
+  if (!match || !Number.isSafeInteger(match.size) || (match.size ?? 0) <= 0 || !/^[A-Za-z0-9+/]{86}==$/.test(match.sha512)) return
+  return 'https://updates.evanarts.com/' + key
 }
 
 export function shouldCheckAfterResume(lastCheckedAt: number, now = Date.now()): boolean {

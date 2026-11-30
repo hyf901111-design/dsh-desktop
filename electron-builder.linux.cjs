@@ -1,4 +1,5 @@
 const { build } = require('./package.json')
+const { existsSync } = require('node:fs')
 const isDeb = process.env.EWORK_LINUX_PACKAGE_FORMAT === 'deb'
 const artifact = 'sherlock-linux-' + process.arch
 
@@ -17,11 +18,18 @@ module.exports = {
     ...build.extraResources.filter(resource => !['native', 'update-recovery.cjs'].includes(resource.to)),
     { from: 'build/linux/power-inhibit.py', to: 'linux/power-inhibit.py' },
     { from: 'build/linux/hide-x11-titlebar.py', to: 'linux/hide-x11-titlebar.py' },
+    ...(isDeb ? [
+      { from: 'build/linux/package-type-deb', to: 'package-type' },
+      { from: 'build/linux/app-update-deb.yml', to: 'app-update.yml' }
+    ] : []),
     {
       from: 'build/native/linux-research-voice',
       to: 'linux-research-voice',
       filter: ['sherlock-research-voice', 'ggml-base-q5_1.bin', '*LICENSE.txt']
     },
+    ...(existsSync('build/native/linux-bubblewrap/bwrap')
+      ? [{ from: 'build/native/linux-bubblewrap', to: 'linux-bubblewrap' }]
+      : []),
     {
       from: 'build/native',
       to: 'native',

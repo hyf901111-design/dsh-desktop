@@ -1,11 +1,14 @@
+import { EventEmitter } from 'node:events'
+import type { BrowserWindow } from 'electron'
 import { Window } from 'happy-dom'
 import { describe, expect, it, vi } from 'vitest'
-import { runWindowControl } from '../src/main/linux-window-controls'
-import { mountLinuxWindowControls } from '../src/preload/linux-window-controls'
+import { installDesktopWindowControls, runWindowControl } from '../src/main/desktop-window-controls'
+import { mountDesktopWindowControls } from '../src/preload/desktop-window-controls'
+import { WINDOW_CONTROL_STATE_CHANNEL } from '../src/shared/window-controls'
 
-vi.mock('electron', () => ({ ipcMain: {} }))
+vi.mock('electron', () => ({ ipcMain: { handle: vi.fn(), removeHandler: vi.fn() } }))
 
-describe('Linux window controls', () => {
+describe('Desktop window controls', () => {
   it('enters and exits system fullscreen and uses native minimize and close', () => {
     let fullscreen = false
     const window = {
@@ -22,6 +25,22 @@ describe('Linux window controls', () => {
     expect(() => runWindowControl(window, { command: 'maximize' })).toThrow('Unknown window control')
   })
 
+  it('publishes the completed native transition even if the fullscreen query still has the previous state', () => {
+    const send = vi.fn()
+    const nativeWindow = Object.assign(new EventEmitter(), {
+      isDestroyed: () => false,
+      isFullScreen: vi.fn().mockReturnValueOnce(false).mockReturnValue(true),
+      webContents: { isDestroyed: () => false, send }
+    })
+    installDesktopWindowControls(nativeWindow as unknown as BrowserWindow)
+    nativeWindow.emit('enter-full-screen')
+    nativeWindow.emit('leave-full-screen')
+    expect(send.mock.calls).toEqual([
+      [WINDOW_CONTROL_STATE_CHANNEL, { fullscreen: true }],
+      [WINDOW_CONTROL_STATE_CHANNEL, { fullscreen: false }]
+    ])
+  })
+
   it('reuses one host, listens for state changes, and cleans up on navigation', async () => {
     const window = new Window()
     const doc = window.document as unknown as Document
@@ -33,10 +52,10 @@ describe('Linux window controls', () => {
         return () => listeners.delete(listener)
       }
     }
-    const dispose = mountLinuxWindowControls(doc, bridge, 'zh')
-    mountLinuxWindowControls(doc, bridge, 'zh')
-    const host = doc.getElementById('dsh-desktop-linux-window-controls')
-    expect(doc.querySelectorAll('#dsh-desktop-linux-window-controls')).toHaveLength(1)
+    const dispose = mountDesktopWindowControls(doc, bridge, 'zh')
+    mountDesktopWindowControls(doc, bridge, 'zh')
+    const host = doc.getElementById('dsh-desktop-window-controls')
+    expect(doc.querySelectorAll('#dsh-desktop-window-controls')).toHaveLength(1)
     expect(host).toBeTruthy()
     expect(invoke).toHaveBeenCalledWith('state')
     await Promise.resolve()
@@ -44,7 +63,7 @@ describe('Linux window controls', () => {
     expect(host?.dataset.fullscreen).toBe('true')
     dispose()
     expect(listeners.size).toBe(0)
-    expect(doc.getElementById('dsh-desktop-linux-window-controls')).toBeNull()
+    expect(doc.getElementById('dsh-desktop-window-controls')).toBeNull()
     await window.happyDOM.close()
   })
 })

@@ -44,7 +44,7 @@ export async function buildResearchVoice(options = {}) {
     if (options.testing || options.output || options.arch && options.arch !== process.arch) {
       throw new Error('Build Linux research voice on the target architecture without macOS test/output options.')
     }
-    return buildLinuxResearchVoice(projectRoot)
+    return buildLinuxResearchVoice(projectRoot, { uosSysroot: process.env.EWORK_LINUX_VOICE_UOS_SYSROOT })
   }
   if (process.platform !== 'darwin') {
     await mkdir(path.join(projectRoot, 'build', 'native'), { recursive: true })

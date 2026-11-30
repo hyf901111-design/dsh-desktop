@@ -7,7 +7,7 @@ import {connect, type Socket} from 'node:net'
 
 export const fontOrigins = ['https://fonts.googleapis.com', 'https://fonts.gstatic.com']
 
-export async function openFactoryHttpsProxy(origins:string[]) {
+export async function openFactoryHttpsProxy(origins:string[], socketPath?:string) {
   const endpoints=new Set(origins.map(origin=>new URL(origin).hostname+':443'))
   const sockets = new Set<Socket>()
   const server = createServer((_req, res) => { res.writeHead(403).end() })
@@ -37,7 +37,31 @@ export async function openFactoryHttpsProxy(origins:string[]) {
       client.pipe(upstream).pipe(client)
     })
   })
-  await new Promise<void>((ok, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', ok) })
-  const port = (server.address() as {port:number}).port
-  return {port, close() { server.close(); for (const socket of sockets) socket.destroy() }}
+  await new Promise<void>((ok, fail) => {
+    server.once('error', fail)
+    if(socketPath) server.listen(socketPath, ok)
+    else server.listen(0, '127.0.0.1', ok)
+  })
+  const address = server.address()
+  const port = typeof address === 'object' && address ? address.port : 31280
+  return {port, socketPath, close() { server.close(); for (const socket of sockets) socket.destroy() }}
+}
+
+// Runs inside the Linux sandbox's private network namespace. The only outbound
+// path leads to this project's allowlisted host proxy through a Unix socket.
+export async function forwardFactoryLinuxProxy(socketPath:string, port:number) {
+  const net = process.getBuiltinModule('net') as typeof import('node:net')
+  const local = net.createServer(client => {
+    const upstream = net.createConnection(socketPath)
+    client.on('error', () => upstream.destroy())
+    upstream.on('error', () => client.destroy())
+    client.once('close', () => upstream.destroy())
+    upstream.once('close', () => client.destroy())
+    client.pipe(upstream).pipe(client)
+  })
+  await new Promise<void>((ok, fail) => {
+    local.once('error', fail)
+    local.listen(port, '127.0.0.1', ok)
+  })
+  local.unref()
 }

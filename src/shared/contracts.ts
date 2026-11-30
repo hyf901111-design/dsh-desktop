@@ -33,6 +33,7 @@ export interface UpdateStatus {
   installStage?: 'preparing' | 'saving' | 'restarting'
   currentVersion: string
   availableVersion?: string
+  manualPackage?: 'deb'
   /** Plain release notes from the update feed for availableVersion. */
   releaseNotes?: string
   percent?: number

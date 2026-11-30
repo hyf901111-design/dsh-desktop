@@ -11,7 +11,7 @@ describe('Windows titlebar menu', () => {
     const main = await readFile('src/main/index.ts', 'utf8')
 
     expect(main).toContain("const isWindows = process.platform === 'win32'")
-    expect(main).toContain("frame: process.platform !== 'darwin'")
+    expect(main).toContain('frame: !isMacOS && !isLinux')
     expect(main).toContain("titleBarStyle: 'hidden' as const")
     expect(main).toContain('titleBarOverlay: windowsTitleBarOverlay')
     expect(main).toContain('autoHideMenuBar: true')

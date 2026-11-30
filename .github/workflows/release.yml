@@ -369,3 +369,81 @@ jobs:
             dist-dev/sherlock-dev-windows-x64-setup.exe.blockmap
             dist-dev/latest.yml
           if-no-files-found: error
+
+  linux:
+    name: Linux ${{ matrix.arch }}
+    env:
+      ONNXRUNTIME_NODE_INSTALL: skip
+      LINUX_ARCH: ${{ matrix.arch }}
+      DEB_ARCH: ${{ matrix.arch == 'arm64' && 'arm64' || 'amd64' }}
+    if: vars.SHERLOCK_LINUX_PROFILE_URL != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(vars.SHERLOCK_LINUX_ARM64 == 'true' && '["x64","arm64"]' || '["x64"]') }}
+    # Compile on glibc 2.35 so the Linux native code also runs on Debian 12.
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Set app version from release tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: npm version --no-git-tag-version --allow-same-version "$GITHUB_REF_NAME"
+      - name: Install Linux desktop and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ make pkg-config xvfb xauth dbus-x11 openbox wmctrl x11-utils xdotool libfuse2 libgtk-3-0 libgbm1 libnss3 libasound2 libpulse0 libxi6
+      - run: npm ci
+      - name: Restore the versioned portable plugin source
+        env:
+          PROFILE_URL: ${{ vars.SHERLOCK_LINUX_PROFILE_URL }}
+          PROFILE_SHA256: ${{ vars.SHERLOCK_LINUX_PROFILE_SHA256 }}
+        run: |
+          set -euo pipefail
+          [[ "$PROFILE_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          mkdir "$RUNNER_TEMP/ework-profile"
+          curl --proto '=https' --proto-redir '=https' --fail --silent --show-error --location --retry 2 --max-time 120 \
+            "$PROFILE_URL" -o "$RUNNER_TEMP/ework-profile.tar.gz"
+          printf '%s  %s\n' "$PROFILE_SHA256" "$RUNNER_TEMP/ework-profile.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/ework-profile.tar.gz" -C "$RUNNER_TEMP/ework-profile" --no-same-owner --no-same-permissions
+      - run: npm run typecheck
+      - name: Build same-version AppImage and Debian installer
+        env:
+          SHERLOCK_PLUGIN_PROFILE_SOURCE: ${{ runner.temp }}/ework-profile
+          SHERLOCK_PLUGIN_PROFILE_SOURCE_KIND: portable
+        run: npm run "package:linux:$LINUX_ARCH"
+      - name: Verify Linux features and updates
+        run: >-
+          npm test -- test/update.test.ts test/cloudflare-release.test.ts
+          test/runtime.test.ts
+          test/linux-lid-guard.test.ts test/research-voice-linux.test.ts
+          test/computer-backend-adapter.test.js test/research-youtube-native.test.ts
+          test/desktop-window-controls.test.ts test/sherlock-agent-wire-identity.test.js
+          test/home-guide-note-menu.test.ts test/pending-conversation-panel.test.js
+      - name: Verify the packaged Linux application
+        run: |
+          deb="$PWD/dist-linux/deb/sherlock-linux-$LINUX_ARCH.deb"
+          test "$(dpkg-deb -f "$deb" Architecture)" = "$DEB_ARCH"
+          test "$(dpkg-deb -f "$deb" Version)" = "$(node -p "require('./package.json').version")"
+          sudo apt-get install -y --no-install-recommends "$deb"
+          grep -Fx 'StartupWMClass=com.evanarts.sherlock' /usr/share/applications/com.evanarts.sherlock.desktop
+          test "$(readlink -f /usr/bin/ework-odyssey)" = /opt/ework-odyssey/ework-odyssey
+          cmp build/linux/icons/48x48.png /usr/share/icons/hicolor/48x48/apps/ework-odyssey.png
+          EWORK_VERIFY_X11_WINDOW_CONTROLS=1 xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -c '
+            openbox &
+            wmctrl -m >/dev/null 2>&1 || sleep 1
+            exec node scripts/verify-packaged-linux.mjs "$1" "$2"
+          ' -- /usr/bin/ework-odyssey "$RUNNER_TEMP/ework-linux.png"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: |
+            dist-linux/sherlock-linux-${{ matrix.arch }}.AppImage
+            dist-linux/latest-linux*.yml
+            dist-linux/deb/sherlock-linux-${{ matrix.arch }}.deb
+          if-no-files-found: error

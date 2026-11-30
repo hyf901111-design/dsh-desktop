@@ -88,7 +88,7 @@ try {
           returnByValue: true,
           expression: `({
             shell: !!document.getElementById('sherlock-desktop-shell-style'),
-            windowControls: !!document.getElementById('dsh-desktop-linux-window-controls'),
+            windowControls: !!document.getElementById('dsh-desktop-window-controls'),
             sidebar: !!document.querySelector('[data-dsh-sidebar-root]'),
             workspace: !!document.querySelector('.pI_x6G_centerCol'),
             failure: document.body?.innerText.includes('Failed to load plugins') ?? false
@@ -100,7 +100,7 @@ try {
     }
     await delay(800)
   }
-  assert.ok(state?.shell && state.windowControls && state.sidebar && state.workspace && !state.failure, 'The shared Odyssey shell and Linux window controls did not open')
+  assert.ok(state?.shell && state.windowControls && state.sidebar && state.workspace && !state.failure, 'The shared Odyssey shell and Desktop window controls did not open')
   await cdp('Runtime.evaluate', {
     expression: `document.addEventListener('keydown', event => {
       if (event.ctrlKey && event.code === 'KeyW') document.body.dataset.linuxShortcutVerified = 'true'
@@ -240,7 +240,7 @@ try {
       xdotool('mousemove', '--window', id, String(Math.round(x * scale)), String(Math.round(y * scale)), 'click', '1')
     }
     const nativeState = name => property('_NET_WM_STATE').includes('_NET_WM_STATE_' + name)
-    const host = 'document.getElementById("dsh-desktop-linux-window-controls")'
+    const host = 'document.getElementById("dsh-desktop-window-controls")'
     await waitFor(() => evaluate(`${host}.dataset.fullscreen === 'false'`), 'The controls must know the initial window state')
     await evaluate(`if (!document.querySelector('[data-dsh-frame]').hasAttribute('data-sidebar-collapsed')) document.querySelector('.hHd-Xa_toggle').click()`)
     await waitFor(() => evaluate(`(() => {

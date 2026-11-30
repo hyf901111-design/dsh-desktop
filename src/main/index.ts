@@ -1,6 +1,6 @@
 import {prepareFactoryGoalView} from './app-factory-goal'
 import { KnowledgeContent } from './knowledge/content'
-import { applyLinuxX11TitleBarHint, installLinuxWindowControls } from './linux-window-controls'
+import { applyLinuxX11TitleBarHint, installDesktopWindowControls } from './desktop-window-controls'
 import { beginLinuxUpgradeSwitch } from './linux-upgrade-restart'
 import { researchPdfModules } from './research/research-pdf-navigation'
 import { KnowledgeSharing } from './knowledge/sharing'
@@ -711,7 +711,7 @@ function createWindow(): BrowserWindow {
     if (isLinux) {
       const python = app.isPackaged ? desktopResourcePath('task-python/bin/python3') : '/usr/bin/python3'
       applyLinuxX11TitleBarHint(window, python, desktopResourcePath('linux/hide-x11-titlebar.py'))
-      installLinuxWindowControls(window)
+      installDesktopWindowControls(window)
     }
   }
   window.on('page-title-updated', (event) => {

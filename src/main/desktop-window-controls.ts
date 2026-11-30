@@ -44,17 +44,17 @@ export function runWindowControl(window: ControlledWindow, control: unknown): Wi
   return windowState(window)
 }
 
-export function installLinuxWindowControls(window: BrowserWindow): void {
+export function installDesktopWindowControls(window: BrowserWindow): void {
   ipcMain.removeHandler(WINDOW_CONTROL_CHANNEL)
   registerTrustedMainWindowHandler(ipcMain, WINDOW_CONTROL_CHANNEL, () => window, (_event, control: unknown) =>
     runWindowControl(window, control))
 
-  const publishState = () => {
+  const publishState = (fullscreen: boolean) => {
     if (!window.isDestroyed() && !window.webContents.isDestroyed()) {
-      window.webContents.send(WINDOW_CONTROL_STATE_CHANNEL, windowState(window))
+      window.webContents.send(WINDOW_CONTROL_STATE_CHANNEL, { fullscreen } satisfies WindowControlState)
     }
   }
-  window.on('enter-full-screen', publishState)
-  window.on('leave-full-screen', publishState)
+  window.on('enter-full-screen', () => publishState(true))
+  window.on('leave-full-screen', () => publishState(false))
   window.once('closed', () => ipcMain.removeHandler(WINDOW_CONTROL_CHANNEL))
 }

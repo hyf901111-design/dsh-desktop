@@ -12,6 +12,7 @@ const macCandidates = [
 ]
 
 const linuxVersion = '0.67.0'
+const linuxSourceCommit = '7ee02b7b435102e2d7f9088ac2e5208885a57b7e'
 const linuxArchives = {
   x64: { arch: 'x86_64', sha256: '1271252f549111658f1156b854411ca55e981e87a38d037ea2c31e2489552aa8' },
   arm64: { arch: 'arm64', sha256: 'c5b8dffb508a1f14fd95991254597d3eabad1d5d6d3376f13286e46cc9441f37' }
@@ -25,8 +26,20 @@ const linuxCandidates = Object.fromEntries(Object.entries(linuxArchives).map(([a
   }]
 }))
 
+const uosArchive = process.env.EWORK_LINUX_CUA_UOS_ARCHIVE
+const uosSha256 = process.env.EWORK_LINUX_CUA_UOS_SHA256
+if (uosArchive || uosSha256) {
+  if (process.platform !== 'linux' || process.arch !== 'x64' || !uosArchive || !/^[a-f0-9]{64}$/.test(uosSha256 ?? '')) {
+    throw Error('The UOS Cua Driver requires an archive and its SHA-256 on a Linux x64 build host.')
+  }
+}
+const linuxCandidate = linuxCandidates[process.arch]
+const uosCandidate = uosArchive && {
+  id: linuxCandidate.id, version: linuxCandidate.version, file: linuxCandidate.file, output: linuxCandidate.output,
+  platform: 'linux', arch: 'x64', sourceCommit: linuxSourceCommit, glibc: '2.28', sha256: uosSha256
+}
 export const candidates = process.platform === 'darwin' ? macCandidates
-  : process.platform === 'linux' && linuxCandidates[process.arch] ? [linuxCandidates[process.arch]] : []
+  : process.platform === 'linux' && linuxCandidate ? [uosCandidate || linuxCandidate] : []
 
 if (candidates.length) {
   if (process.platform === 'darwin' && process.arch !== 'arm64') throw Error('电脑控制目前仅验证 macOS arm64')
@@ -37,9 +50,10 @@ if (candidates.length) {
   const native = join(root, 'build/native')
   await mkdir(cache, { recursive: true }); await mkdir(native, { recursive: true })
   for (const candidate of candidates) {
-    const archive = join(cache, candidate.archive ?? `${candidate.id}-${candidate.version}.tgz`)
+    const archive = uosArchive || join(cache, candidate.archive ?? `${candidate.id}-${candidate.version}.tgz`)
     let data = await readFile(archive).catch(() => null)
     if (!data || createHash('sha256').update(data).digest('hex') !== candidate.sha256) {
+      if (uosArchive) throw Error('UOS Cua Driver archive checksum verification failed.')
       const response = await fetch(candidate.url, { signal: AbortSignal.timeout(600000) })
       if (!response.ok) throw Error(`下载 ${candidate.id}: ${response.status}`)
       data = Buffer.from(await response.arrayBuffer())

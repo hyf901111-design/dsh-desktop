@@ -64,7 +64,7 @@ import {
 } from './developer-mode'
 import { isPluginLoadError } from './plugin-error-view'
 import { mountDesktopShellStyles } from './shell-style'
-import { mountLinuxWindowControls } from './linux-window-controls'
+import { mountDesktopWindowControls } from './desktop-window-controls'
 import { WINDOW_CONTROL_CHANNEL, WINDOW_CONTROL_STATE_CHANNEL, type WindowControlState } from '../shared/window-controls'
 import { mountFigmaMotionController } from './figma-motion-controller'
 import { mountHomeFlow } from './home-flow'
@@ -288,7 +288,7 @@ function initializeUi(): void {
   mountDeveloperModeUi()
   const useOdysseyShell = process.platform === 'darwin' || process.platform === 'linux'
   if (process.platform === 'linux') {
-    window.addEventListener('unload', mountLinuxWindowControls(document, {
+    window.addEventListener('unload', mountDesktopWindowControls(document, {
       invoke: control => ipcRenderer.invoke(WINDOW_CONTROL_CHANNEL, control),
       subscribe: listener => {
         const receive = (_event: unknown, state: WindowControlState) => listener(state)

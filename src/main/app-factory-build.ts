@@ -1,4 +1,5 @@
-import {openFactoryHttpsProxy,fontOrigins} from './app-factory-next-proxy'
+import {openFactoryHttpsProxy,fontOrigins,forwardFactoryLinuxProxy} from './app-factory-next-proxy'
+import {factoryLinuxSandbox,factoryLinuxSandboxArguments} from './app-factory-linux-sandbox'
 import {spawn} from 'node:child_process'
 import {closeSync, mkdirSync, openSync, writeSync} from 'node:fs'
 import {lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile} from 'node:fs/promises'
@@ -213,35 +214,26 @@ export function factoryProcessSandbox(work:string,node:string,cliDir:string,onli
   ].join('\n')
 }
 
-const linuxSandbox = '/usr/bin/bwrap'
-
-function linuxSandboxArguments(work:string,src:string,node:string,cliDir:string,online:boolean,writeRoot:string) {
-  const mounts = ['/usr', '/bin', '/lib', '/lib64'].flatMap(path => ['--ro-bind-try', path, path])
-  return [
-    '--unshare-all', '--unshare-user', '--disable-userns', '--die-with-parent', '--new-session', '--cap-drop', 'ALL',
-    '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', ...mounts,
-    '--ro-bind', node, node, '--ro-bind', cliDir, cliDir,
-    ...(work === writeRoot
-      ? ['--bind', work, work]
-      : ['--ro-bind', work, work, '--bind', writeRoot, writeRoot]),
-    ...(online ? [
-      '--share-net',
-      ...['/etc/resolv.conf', '/etc/hosts', '/etc/nsswitch.conf', '/etc/ssl/certs']
-        .flatMap(path => ['--ro-bind-try', path, path])
-    ] : []),
-    '--chdir', src, '--', node
-  ]
-}
-
-async function command(work:string,src:string,node:string,cliDir:string,args:string[],online:boolean,signal:AbortSignal,progress:(line:string)=>void,writeRoot=work,options:{extra?:string[];env?:Record<string,string>;label?:string}={}) {
+async function command(work:string,src:string,node:string,cliDir:string,args:string[],online:boolean,signal:AbortSignal,progress:(line:string)=>void,writeRoot=work,options:{extra?:string[];env?:Record<string,string>;label?:string;linuxProxy?:{socketPath:string;port:number}}={}) {
   signal.throwIfAborted()
   const env={PATH:dirname(node)+':/usr/bin:/bin',HOME:join(work,'home'),TMPDIR:join(work,'tmp'),
     ...options.env,CI:'1',NO_COLOR:'1',NPM_CONFIG_USERCONFIG:join(work,'home','user.npmrc'),NPM_CONFIG_GLOBALCONFIG:join(work,'home','global.npmrc')}
   const linux = process.platform === 'linux'
-  const executable = linux ? linuxSandbox : '/usr/bin/sandbox-exec'
-  const prefix = linux ? linuxSandboxArguments(work,src,node,cliDir,online,writeRoot)
+  const executable = linux ? factoryLinuxSandbox : '/usr/bin/sandbox-exec'
+  const prefix = linux ? factoryLinuxSandboxArguments(src,node,writeRoot,[cliDir,work],online)
     : ['-p',factoryProcessSandbox(work,node,cliDir,online,writeRoot,options.extra),node]
-  const child=spawn(executable,[...prefix,...args],{cwd:src,env,stdio:['ignore','pipe','pipe'],detached:true})
+  const proxy = options.linuxProxy
+  // Next.js copies execArgv to forked workers. The private proxy belongs to
+  // the parent process and its entry point must run only once.
+  const program = proxy
+    ? ['-e', `(${forwardFactoryLinuxProxy.toString()})(${JSON.stringify(proxy.socketPath)}, ${proxy.port})
+      .then(() => {
+        process.execArgv = []
+        return import(process.getBuiltinModule('url').pathToFileURL(process.argv[1]).href)
+      })
+      .catch(error => { console.error(error); process.exitCode = 1 })`, ...args]
+    : args
+  const child=spawn(executable,[...prefix,...program],{cwd:src,env,stdio:['ignore','pipe','pipe'],detached:true})
   const kill=()=>{if(child.pid)try{process.kill(-child.pid,'SIGKILL')}catch{}}
   let checking:ReturnType<typeof spawn>|undefined,tooLarge=false
   const quota=setInterval(()=>{
@@ -346,7 +338,7 @@ function exportNextSite() {
 
 async function build(input:FactoryBuildInput,tools:BuildTools,repository:string,commit:string,dir:string,signal:AbortSignal,progress:(s:string)=>void) {
   if(process.platform==='linux') {
-    if(!(await present(linuxSandbox)))throw Error('从 GitHub 构建应用需要系统安装 Bubblewrap（bubblewrap）。')
+    if(!(await present(factoryLinuxSandbox)))throw Error('从 GitHub 构建应用需要系统安装 Bubblewrap（bubblewrap）。')
   } else if(process.platform!=='darwin')throw Error('此系统尚未提供受隔离的前端构建环境。')
   const work=await realpath(await mkdtemp(join(tmpdir(),'odyssey-app-build-')))
   let stage:string|undefined
@@ -374,14 +366,16 @@ async function build(input:FactoryBuildInput,tools:BuildTools,repository:string,
     await command(work,src,node,cliDir,[cli,...install],true,signal,progress)
     if(next) {
       const manifest=await jsonFile(join(src,'node_modules','next','package.json'),MiB)
-      const fonts=await openFactoryHttpsProxy(fontOrigins)
+      const socketPath=process.platform==='linux' ? join(work,'font-proxy.sock') : undefined
+      const fonts=await openFactoryHttpsProxy(fontOrigins,socketPath)
       const proxy='http://127.0.0.1:'+fonts.port
       try {
         progress('正在构建 Next.js 服务端与浏览器资源')
         await command(work,src,node,cliDir,[join(src,'node_modules','next','dist','bin','next'),'build',
           ...(parseInt(manifest.version,10)>=16?['--webpack']:[])],false,signal,progress,work,{
           label:'Next.js 构建失败',extra:['(allow network-outbound (remote tcp "localhost:'+fonts.port+'"))'],
-          env:{NEXT_TELEMETRY_DISABLED:'1',NEXT_PRIVATE_STANDALONE:'true',HTTPS_PROXY:proxy,HTTP_PROXY:proxy}
+          env:{NEXT_TELEMETRY_DISABLED:'1',NEXT_PRIVATE_STANDALONE:'true',HTTPS_PROXY:proxy,HTTP_PROXY:proxy},
+          ...(socketPath && {linuxProxy:{socketPath,port:fonts.port}})
         })
       } finally {fonts.close()}
     } else {

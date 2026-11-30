@@ -2,7 +2,7 @@ import type { UpdateStatus } from '../../shared/contracts'
 
 export type UpdateStateEvent =
   | { type: 'check'; manual: boolean }
-  | { type: 'available'; version: string; releaseNotes?: string }
+  | { type: 'available'; version: string; releaseNotes?: string; manualPackage?: UpdateStatus['manualPackage'] }
   | {
       type: 'progress'
       percent: number
@@ -46,7 +46,10 @@ export function reduceUpdateStatus(
     case 'check':
       return { ...base, phase: 'checking', manual: event.manual }
     case 'available':
-      return { ...base, phase: 'available', ...target(event.version, event.releaseNotes ?? '') }
+      return {
+        ...base, phase: 'available', ...target(event.version, event.releaseNotes ?? ''),
+        ...(event.manualPackage ? { manualPackage: event.manualPackage } : {})
+      }
     case 'progress':
       return {
         ...current,

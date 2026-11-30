@@ -21,8 +21,14 @@ async function fixture(extra:Record<string,string>={},comment=sha){
   await writeFile(cli,`const fs=require('node:fs');if(!process.argv.includes('--ignore-scripts'))process.exit(9);
     if(fs.existsSync('.npmrc'))process.exit(8);
     if(fs.existsSync('pnpm-lock.yaml') && !['--frozen-lockfile','--ignore-pnpmfile','--ignore-workspace'].every(flag=>process.argv.includes(flag)))process.exit(7);
-    fs.mkdirSync('node_modules/vite/bin',{recursive:true});
-    fs.copyFileSync('compiler.cjs','node_modules/vite/bin/vite.js');`)
+    if(require(process.cwd()+'/package.json').dependencies.next) {
+      fs.mkdirSync('node_modules/next/dist/bin',{recursive:true});
+      fs.writeFileSync('node_modules/next/package.json','{"version":"15.5.29"}');
+      fs.copyFileSync('compiler.cjs','node_modules/next/dist/bin/next');
+    } else {
+      fs.mkdirSync('node_modules/vite/bin',{recursive:true});
+      fs.copyFileSync('compiler.cjs','node_modules/vite/bin/vite.js');
+    }`)
   const source={'package.json':JSON.stringify({dependencies:{vite:'8'}}),'package-lock.json':npmLock,'.npmrc':'userconfig=private',
     'sources/index.html':'<!doctype html><title>真实入口</title><script type="module" src="./assets/app.js"></script>',
     'static/app.js':'document.body.dataset.ready="yes"','compiler.cjs':`const fs=require('node:fs'),path=require('node:path');const dest=process.argv.at(-1);
@@ -108,3 +114,29 @@ sandboxed('accepts single-project pnpm v9 locks and validates the npm shrinkwrap
   const shrink=await fixture({'npm-shrinkwrap.json':'{"lockfileVersion":1}'})
   await expect(buildFactoryRepository({...shrink.input,revision:sha},shrink.opts)).rejects.toThrow('完整 package-lock')
 })
+
+it.skipIf(process.platform !== 'linux' || !buildsInNativeSandbox)(
+  'starts the Linux font proxy once when the Next.js compiler forks a worker', async () => {
+    const next = await fixture({
+      'package.json': JSON.stringify({ dependencies: { next: '15.5.29' } }),
+      'package-lock.json': JSON.stringify({
+        lockfileVersion: 3,
+        packages: {
+          '': { name: 'fixture' },
+          'node_modules/next': { resolved: 'https://registry.npmjs.org/next/-/next-15.5.29.tgz', integrity: 'sha512-fixture' }
+        }
+      }),
+      'compiler.cjs': `const { fork } = require('node:child_process');
+        const fs = require('node:fs');
+        fork('./worker.cjs', [], { execArgv: [...process.execArgv] }).on('exit', code => {
+          if (code !== 0) { process.exitCode = 1; return; }
+          fs.mkdirSync('.next/standalone/.next', { recursive: true });
+          fs.writeFileSync('.next/standalone/.next/BUILD_ID', 'next-worker-proof');
+          fs.writeFileSync('.next/standalone/server.js', '/* fixture */');
+        });`,
+      'worker.cjs': 'if (process.execArgv.includes("-e")) process.exitCode = 1;'
+    })
+    const result = await buildFactoryRepository({ ...next.input, revision: sha }, next.opts)
+    expect(result).toMatchObject({ runtime: 'next', files: 2 })
+  }
+)

@@ -1,6 +1,6 @@
 import type { WindowControl, WindowControlState } from '../shared/window-controls'
 
-const HOST_ID = 'dsh-desktop-linux-window-controls'
+const HOST_ID = 'dsh-desktop-window-controls'
 
 type Bridge = {
   invoke(control: WindowControl): Promise<WindowControlState>
@@ -35,7 +35,7 @@ const styles = `
   @media (forced-colors:active) { .dot { forced-color-adjust:none; } }
 `
 
-export function mountLinuxWindowControls(doc: Document, bridge: Bridge, locale: 'en' | 'zh'): () => void {
+export function mountDesktopWindowControls(doc: Document, bridge: Bridge, locale: 'en' | 'zh'): () => void {
   if (!doc.body || doc.getElementById(HOST_ID)) return () => {}
   const zh = locale === 'zh'
   const host = doc.createElement('div')
@@ -50,6 +50,7 @@ export function mountLinuxWindowControls(doc: Document, bridge: Bridge, locale: 
   controls.className = 'controls'
   controls.setAttribute('role', 'group')
   controls.setAttribute('aria-label', zh ? '窗口控制' : 'Window controls')
+  let fullscreenRevision = 0
 
   const button = (control: WindowControl, label: string, symbol: string) => {
     const element = doc.createElement('button')
@@ -65,9 +66,11 @@ export function mountLinuxWindowControls(doc: Document, bridge: Bridge, locale: 
     dot.append(glyph)
     element.append(dot)
     element.addEventListener('click', event => {
-      if (event.isTrusted) {
-        void bridge.invoke(control).catch(error => console.error('[desktop] Linux window control failed', control, error))
-      }
+      if (!event.isTrusted) return
+      const revision = control === 'toggle-fullscreen' ? ++fullscreenRevision : fullscreenRevision
+      void bridge.invoke(control).then(state => {
+        if (control === 'toggle-fullscreen' && revision === fullscreenRevision && host.isConnected) applyState(state)
+      }).catch(error => console.error('[desktop] Window control failed', control, error))
     })
     return element
   }
@@ -84,13 +87,12 @@ export function mountLinuxWindowControls(doc: Document, bridge: Bridge, locale: 
     fullscreen.setAttribute('aria-label', label)
     fullscreen.title = label
   }
-  let receivedState = false
   const disposeSubscription = bridge.subscribe(state => {
-    receivedState = true
+    fullscreenRevision++
     applyState(state)
   })
   void bridge.invoke('state').then(state => {
-    if (!receivedState && host.isConnected) applyState(state)
+    if (fullscreenRevision === 0 && host.isConnected) applyState(state)
   }).catch(() => {})
   return () => { disposeSubscription(); host.remove() }
 }
