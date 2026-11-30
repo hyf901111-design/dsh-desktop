@@ -354,6 +354,129 @@
         ],
         "risks": [],
         "generatedAt": "2026-11-30T07:16:35.105163+00:00"
+      },
+      "merged": {
+        "mergeCommit": "ad2d2c04e331936bec0dfc9486a0e470116f5af8",
+        "verificationCommit": "ad2d2c04e331936bec0dfc9486a0e470116f5af8",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "ad2d2c04e331936bec0dfc9486a0e470116f5af8",
+            "completedAt": "2026-11-30T07:17:43.550Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/app-factory-workspace-browser.test.ts",
+              "test/workspace-mode-welcome.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/app-factory-workspace-browser.test.ts test/workspace-mode-welcome.test.js",
+            "verifiedCommit": "ad2d2c04e331936bec0dfc9486a0e470116f5af8",
+            "completedAt": "2026-11-30T07:17:43.550Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "shows the app factory welcome"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/pending-conversation-rendered.test.js -t shows the app factory welcome",
+            "verifiedCommit": "ad2d2c04e331936bec0dfc9486a0e470116f5af8",
+            "completedAt": "2026-11-30T07:17:43.550Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/home-app-pagination-browser.test.ts",
+              "test/figma-home-entry-spacing.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/home-app-pagination-browser.test.ts test/figma-home-entry-spacing.test.js",
+            "verifiedCommit": "ad2d2c04e331936bec0dfc9486a0e470116f5af8",
+            "completedAt": "2026-11-30T07:17:43.550Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/explore-menu-browser.test.ts",
+              "-t",
+              "pages the live application grid"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/explore-menu-browser.test.ts -t pages the live application grid",
+            "verifiedCommit": "ad2d2c04e331936bec0dfc9486a0e470116f5af8",
+            "completedAt": "2026-11-30T07:17:43.550Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/explore-random-wallpapers-browser.test.ts",
+              "-t",
+              "changes entire wallpaper pages"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/explore-random-wallpapers-browser.test.ts -t changes entire wallpaper pages",
+            "verifiedCommit": "ad2d2c04e331936bec0dfc9486a0e470116f5af8",
+            "completedAt": "2026-11-30T07:17:43.550Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/explore-quota-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/explore-quota-browser.test.ts",
+            "verifiedCommit": "ad2d2c04e331936bec0dfc9486a0e470116f5af8",
+            "completedAt": "2026-11-30T07:17:43.550Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-11-30T07:17:43.550Z"
       }
     }
   ],
