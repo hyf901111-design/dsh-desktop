@@ -1,6 +1,6 @@
 # EWork Odyssey Linux x86_64
 
-Linux 版沿用 1.8.3 的 Electron、应用界面、Harness、插件策略和产品版本。AppImage 与 Debian 安装包共同使用 `${XDG_CONFIG_HOME:-$HOME/.config}/sherlock-desktop`，包括工作区记录、会话和应用设置。
+Linux 与 macOS、Windows 从同一个正式 Git 提交和应用版本构建，共用 Electron、应用界面、Harness 和插件策略。AppImage 与 Debian 安装包共同使用 `${XDG_CONFIG_HOME:-$HOME/.config}/sherlock-desktop`，包括工作区记录、会话和应用设置。
 
 ## 安装
 
@@ -43,7 +43,7 @@ npm run package:linux:x64
 
 一个功能修改进入共用主分支后，由同一发布提交在各平台独立构建。Linux Release CI 从仓库变量 `SHERLOCK_LINUX_PROFILE_URL` 和 `SHERLOCK_LINUX_PROFILE_SHA256` 读取固定的插件源包，使用与 macOS 相同的版本号构建。配置后，启用的 Linux 构建和桌面启动检查必须通过，发布流程才会继续。
 
-正式手工发布使用同一提交生成 Linux 包并将三个产物加入本次版本的发布目录。Cloudflare 先写入不可变安装包，再提升 `latest/latest-linux.yml`。AppImage 由客户端更新器更新，Debian 包使用包管理器安装后续版本。应核对 Linux 清单版本、包的 SHA-512、不可变缓存和 Range/206。首次分发之后，用上一个 AppImage 的内嵌差分索引验证合成包。
+按[正式发布手册](sherlock-formal-release-runbook.md)归档 AppImage、Debian 包、更新清单和构建收据。三端安装验收通过且不可变资源验证完成后，Linux 更新与其他平台同时开放。AppImage 由客户端更新器更新。Debian 客户端从同架构更新清单打开版本化 `.deb` 的下载地址，再用系统包管理器安装。核对版本、SHA-512、不可变缓存和 Range/206。有上一版 AppImage 时，使用其差分索引校验合成包。
 
 ## ARM64 构建
 
