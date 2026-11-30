@@ -8,11 +8,12 @@ import knowledgeApp from '../../build/brand/odyssey-knowledge-base.svg?inline'
 import factoryIcon from './image-factory/assets/factory.svg?inline'
 import styles from './home-app-shortcuts.css?raw'
 import { navigationApps, isFactoryAppId, type HomeApp, type NavigationShortcut } from '../shared/navigation-shortcuts'
-import { factoryCatalogChanged, factoryPlusIcon, getFactoryApp, getFactoryProfile, listFactoryApps } from './app-factory/catalog'
+import { factoryCatalogChanged, factoryManagementIcon, factoryPlusIcon, getFactoryApp, getFactoryProfile, listFactoryApps } from './app-factory/catalog'
 import forwardIcon from './browser/assets/forward.svg?inline'
 
 const appIcons = {
   'app-factory': factoryPlusIcon,
+  'manage-apps': factoryManagementIcon,
   browser: '/odyssey-home-browser-28.svg',
   knowledge: knowledgeApp,
   'image-factory': factoryIcon,
@@ -28,7 +29,7 @@ const appIcons = {
 
 const iconMask = (uri: string) => 'url("' + uri.replaceAll('"', '%22') + '")'
 
-export function navigationAppIcon(app: NavigationShortcut | 'app-factory') {
+export function navigationAppIcon(app: NavigationShortcut | HomeApp) {
   const icon = isFactoryAppId(app) ? getFactoryApp(app)?.icon ?? appIcons['app-factory'] : appIcons[app]
   return iconMask(icon)
 }
@@ -72,7 +73,7 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
   const viewport = doc.createElement('div')
   viewport.className = 'home-app-viewport'
   viewport.id = 'sherlock-home-app-pages'
-  const plus = makeButton('app-factory')
+  const manage = makeButton('manage-apps'), plus = makeButton('app-factory')
   function pagingButton(direction: 'previous' | 'next') {
     const button = shortcutButton(iconMask(forwardIcon))
     button.dataset.homeAppPage = direction
@@ -81,7 +82,7 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
     return button
   }
   const previous = pagingButton('previous'), nextPage = pagingButton('next')
-  nav.append(previous, viewport, nextPage, plus, status)
+  nav.append(previous, viewport, nextPage, manage, plus, status)
   let buttons: HTMLButtonElement[] = []
   let pages: HTMLDivElement[] = []
   let page = 0, edgeCapacity = 0, middleCapacity = 0, width = -1, pagesDirty = false
@@ -126,11 +127,11 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
     if (nextWidth && nav.style.width !== nextWidth + 'px') nav.style.width = nextWidth + 'px'
     if (width === nextWidth && !force) return
     width = nextWidth
+    nav.toggleAttribute('data-compact', width < 360)
     const css = win!.getComputedStyle(nav)
     const cell = parseFloat(css.getPropertyValue('--app-cell')) || 48
     const gap = parseFloat(css.getPropertyValue('--app-gap')) || 12
-    const padding = (parseFloat(css.paddingLeft) || 0) + (parseFloat(css.paddingRight) || 0)
-    const space = width - padding - cell - gap
+    const space = viewport.clientWidth
     const fit = (available: number) => Math.max(1, Math.floor((available + gap) / (cell + gap)))
     // A very narrow split still leaves one full app between the paging controls.
     const inset = Math.min(cell + gap, Math.max(0, (space - cell) / 2))
@@ -187,10 +188,11 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
     }
     const english = doc.documentElement.dataset.odysseyLocale === 'en'
     nav.setAttribute('aria-label', english ? 'Apps' : '应用快捷入口')
-    for (const [index, button] of [...buttons, plus, previous, nextPage].entries()) {
+    for (const [index, button] of [...buttons, manage, plus, previous, nextPage].entries()) {
       const app = button.dataset.homeApp
       const label = button === previous ? (english ? 'Previous apps' : '上一页应用') :
         button === nextPage ? (english ? 'Next apps' : '下一页应用') :
+        button === manage ? (english ? 'Manage my apps' : '管理我的应用') :
         isFactoryAppId(app) ? getFactoryApp(app)!.name : app === 'app-factory' ?
         (english ? 'Create new app' : '创建新应用') : labels[english ? 'en' : 'zh'][index]!
       if (button.getAttribute('aria-label') !== label) {
