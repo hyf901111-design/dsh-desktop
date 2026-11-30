@@ -61,7 +61,10 @@ function withBridge(html:string,request:FactoryBundleRequest) {
   const tag='<script>'+(code+customization).replace(/<\/script/gi,'<\\/script')+'<\/script>'
   // Insert in the document head without wrapping or replacing authored html/body attributes.
   const prologue=/^(?:\s+|<!--[^]*?-->|<!doctype\b[^>]*>|<html\b[^>]*>)*(?:<head\b[^>]*>)?/i.exec(html)![0]
-  return prologue+tag+html.slice(prologue.length)
+  // The iframe supplies the preferred theme. Opt the child viewport and native
+  // controls into it when the bundled page hasn't declared its own color scheme.
+  const scheme='<style>@layer{:where(:root:not(:has(meta[name="color-scheme" i]))){color-scheme:light dark}}</style>'
+  return prologue+tag+scheme+html.slice(prologue.length)
 }
 
 export class FactoryBundleRegistry {
