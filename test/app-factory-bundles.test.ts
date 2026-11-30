@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module'
 import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -104,4 +105,34 @@ describe('read-only app bundle registry', () => {
     await symlink(site,join(second,'site'),'dir')
     await expect(registry.open({...request,ref:{...ref,commit:'b'.repeat(40)}})).rejects.toThrow('目录')
   })
+})
+
+it.skipIf(process.platform!=='darwin')('runs server-rendered documents and same-origin API requests in a private service, then revokes access',async()=>{
+  const directory=await mkdtemp(join(tmpdir(),'odyssey-next-test-'))
+  let profile:string|null=request.owner
+  const registry=new FactoryBundleRegistry(directory,()=>profile,()=>true,createRequire(import.meta.url).resolve('node/bin/node'))
+  try {
+    const deployment=join(directory,ref.repo,commit), app=join(deployment,'server')
+    await mkdir(join(app,'.next'),{recursive:true})
+    await mkdir(join(app,'node_modules/next'),{recursive:true})
+    await writeFile(join(deployment,'bundle.json'),JSON.stringify({repository:ref.repo,commit,runtime:'next'}))
+    await writeFile(join(app,'server.js'),'')
+    await writeFile(join(app,'.next/required-server-files.json'),'{"config":{}}')
+    await writeFile(join(app,'node_modules/next/index.js'), `
+      module.exports=()=>({prepare:async()=>{},getRequestHandler:()=>(req,res)=>{
+        if(req.url==='/'){res.setHeader('content-type','text/html');res.end('<html><body>From server</body></html>');return}
+        let data='';req.on('data',b=>{data+=b});req.on('end',()=>{
+          res.setHeader('content-type','application/json');res.end(JSON.stringify({route:req.url,data}))
+        })
+      }})`)
+    const {origin,url}=await registry.open(request)
+    expect(url).toBe(origin+'/')
+    expect(await (await registry.handle(new Request(url))).text()).toContain('From server')
+    const api=origin+'/api/items?id=3'
+    const post=await registry.handle(new Request(api,{method:'POST',headers:{origin},body:'actual request'}))
+    expect(await post.json()).toEqual({route:'/api/items?id=3',data:'actual request'})
+    expect((await registry.handle(new Request(api,{method:'POST',body:'unbound'}))).status).toBe(403)
+    profile=null
+    expect((await registry.handle(new Request(url))).status).toBe(403)
+  } finally {registry.dispose();await rm(directory,{recursive:true,force:true})}
 })

@@ -1,3 +1,4 @@
+import {openFactoryFontProxy} from './app-factory-next-fonts'
 import {spawn} from 'node:child_process'
 import {closeSync, mkdirSync, openSync, writeSync} from 'node:fs'
 import {lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile} from 'node:fs/promises'
@@ -17,6 +18,7 @@ const headers = {accept:'application/vnd.github.sha','user-agent':'EWork-Odyssey
 export interface FactoryRepositoryBuild {
   repository:string
   commit:string
+  runtime?:'next'
   entry:'index.html'
   title:string
   files:number
@@ -90,7 +92,7 @@ async function cached(dir:string,repository:string,commit:string):Promise<Factor
     const result=JSON.parse(await readFile(join(dir,'bundle.json'),'utf8'))
     if(result.repository!==repository || result.commit!==commit || result.entry!=='index.html' ||
       typeof result.title!=='string' || !Number.isSafeInteger(result.files) || !Number.isSafeInteger(result.bytes) ||
-      !(await lstat(join(dir,'site','index.html'))).isFile()) throw Error('本地构建记录不完整。')
+      !(await lstat(result.runtime==='next'?join(dir,'server','.next','BUILD_ID'):join(dir,'site','index.html'))).isFile()) throw Error('本地构建记录不完整。')
     return result
   } catch(error) {if(missing(error))return;throw error}
 }
@@ -160,7 +162,8 @@ async function jsonFile(file:string,max:number) {
 // project npmrc, git transports, arbitrary tarball URLs, or workstation configs participate.
 async function packageManager(src:string) {
   const pkg=await jsonFile(join(src,'package.json'),MiB)
-  if(typeof (pkg.devDependencies?.vite??pkg.dependencies?.vite)!=='string')throw Error('此仓库未声明 Vite 前端依赖。')
+  const next=typeof (pkg.dependencies?.next??pkg.devDependencies?.next)==='string'
+  if(!next && typeof (pkg.devDependencies?.vite??pkg.dependencies?.vite)!=='string')throw Error('此仓库未声明 Next.js 或 Vite 前端依赖。')
   const lockName=await present(join(src,'npm-shrinkwrap.json'))?'npm-shrinkwrap.json':'package-lock.json'
   if(await present(join(src,lockName))) {
     const lock=await jsonFile(join(src,lockName),16*MiB)
@@ -171,7 +174,7 @@ async function packageManager(src:string) {
         entry.link || (!entry.inBundle && (!entry.resolved?.startsWith(registry+'/') || !/^sha(?:256|384|512)-/.test(entry.integrity??''))))
         throw Error('仅支持锁定在公共 npm registry、附带完整性校验的依赖。')
     }
-    return 'npm'
+    return {manager:'npm',next} as const
   }
   const pnpm=join(src,'pnpm-lock.yaml')
   if(await present(pnpm)){
@@ -185,12 +188,12 @@ async function packageManager(src:string) {
       if(!/^sha(?:256|384|512)-/.test(resolved?.integrity??'') || (resolved?.tarball && !resolved.tarball.startsWith(registry+'/')))
         throw Error('pnpm 依赖需要公共 npm registry 和完整性校验。')
     }
-    return 'pnpm'
+    return {manager:'pnpm',next} as const
   }
   throw Error('此仓库需要提交 npm 或 pnpm 的依赖锁文件才能构建。')
 }
 
-function sandbox(work:string,node:string,cliDir:string,online:boolean,writeRoot:string) {
+export function factoryProcessSandbox(work:string,node:string,cliDir:string,online:boolean,writeRoot:string,extra:string[] = []) {
   const quote=JSON.stringify
   // sandbox-exec applies these permissions to the compiler and every descendant,
   // including native Vite/Rolldown plugins. No home directory or parent process environment is exposed.
@@ -203,17 +206,18 @@ function sandbox(work:string,node:string,cliDir:string,online:boolean,writeRoot:
     '(allow file-write* (literal "/dev/null") (subpath '+quote(writeRoot)+'))',
     '(allow file-map-executable (literal '+quote(node)+') (subpath '+quote(work)+'))',
     '(allow process-exec (literal '+quote(node)+')'+(online?'':' (subpath '+quote(work)+')')+')',
+    ...extra,
     ...(online?['(allow file-read* (literal "/private/etc/hosts") (literal "/private/etc/resolv.conf") (literal "/private/var/run/resolv.conf"))',
       '(allow system-socket)','(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo") (global-name "com.apple.dnssd.service") (global-name "com.apple.SystemConfiguration.DNSConfiguration") (global-name "com.apple.SystemConfiguration.configd"))',
       '(allow network-outbound (remote tcp "*:443") (remote udp "*:53") (remote tcp "*:53") (literal "/private/var/run/mDNSResponder"))']:[])
   ].join('\n')
 }
 
-async function command(work:string,src:string,node:string,cliDir:string,args:string[],online:boolean,signal:AbortSignal,progress:(line:string)=>void,writeRoot=work) {
+async function command(work:string,src:string,node:string,cliDir:string,args:string[],online:boolean,signal:AbortSignal,progress:(line:string)=>void,writeRoot=work,options:{extra?:string[];env?:Record<string,string>;label?:string}={}) {
   signal.throwIfAborted()
-  const profile=sandbox(work,node,cliDir,online,writeRoot)
+  const profile=factoryProcessSandbox(work,node,cliDir,online,writeRoot,options.extra)
   const env={PATH:dirname(node)+':/usr/bin:/bin',HOME:join(work,'home'),TMPDIR:join(work,'tmp'),
-    CI:'1',NO_COLOR:'1',NPM_CONFIG_USERCONFIG:join(work,'home','user.npmrc'),NPM_CONFIG_GLOBALCONFIG:join(work,'home','global.npmrc')}
+    ...options.env,CI:'1',NO_COLOR:'1',NPM_CONFIG_USERCONFIG:join(work,'home','user.npmrc'),NPM_CONFIG_GLOBALCONFIG:join(work,'home','global.npmrc')}
   const child=spawn('/usr/bin/sandbox-exec',['-p',profile,node,...args],{cwd:src,env,stdio:['ignore','pipe','pipe'],detached:true})
   const kill=()=>{if(child.pid)try{process.kill(-child.pid,'SIGKILL')}catch{}}
   let checking:ReturnType<typeof spawn>|undefined,tooLarge=false
@@ -240,7 +244,7 @@ async function command(work:string,src:string,node:string,cliDir:string,args:str
     const code=await new Promise<number|null>((ok,fail)=>{child.once('error',fail);child.once('close',ok)})
     signal.throwIfAborted()
     if(tooLarge)throw Error('临时构建文件超出 2.5 GiB。')
-    if(code!==0)throw Error((online?'安装依赖失败':'Vite 构建失败')+'。'+tail.trim().slice(-1400))
+    if(code!==0)throw Error((options.label??(online?'安装依赖失败':'Vite 构建失败'))+'。'+tail.trim().slice(-1400))
   } finally {clearInterval(quota);checking?.kill();signal.removeEventListener('abort',kill);kill()}
 }
 
@@ -276,6 +280,47 @@ function exportSite() {
   fs.writeFileSync(path.join(stage,'bundle.json'),JSON.stringify({bytes,files,title}),{mode:0o600})
 }
 
+// Runs after every compiler descendant has exited, in a separate read-confined
+// process. Relocate only traced links whose targets stay in the standalone tree.
+function exportNextSite() {
+  const fs=process.getBuiltinModule('fs') as typeof import('node:fs')
+  const path=process.getBuiltinModule('path') as typeof import('node:path')
+  const [src,stage]=process.argv.slice(1) as [string,string]
+  const built=path.join(src,'.next'), standalone=path.join(built,'standalone')
+  const target=path.join(stage,'server')
+  if(!fs.existsSync(path.join(standalone,'server.js')))throw Error('需要根目录的 Next.js standalone 服务产物。')
+  let bytes=0,files=0,entries=0
+  function copy(from:string,to:string,base:string,destination:string) {
+    const real=fs.realpathSync(from)
+    if(real!==base && !real.startsWith(base+path.sep))throw Error('Next.js 产物引用了项目外的文件。')
+    if(++entries>85000)throw Error('Next.js 产物文件数过多。')
+    if(fs.lstatSync(from).isSymbolicLink()){
+      if(from===base)throw Error('Next.js 产物根目录无效。')
+      const relocated=path.join(destination,path.relative(base,real))
+      fs.symlinkSync(path.relative(path.dirname(to),relocated),to)
+      return
+    }
+    const st=fs.statSync(real)
+    if(st.isDirectory()){
+      fs.mkdirSync(to,{recursive:true,mode:0o700})
+      for(const item of fs.readdirSync(real))copy(path.join(real,item),path.join(to,item),base,destination)
+    } else {
+      if(!st.isFile() || st.size>200*1024*1024 || (bytes+=st.size)>1200*1024*1024)throw Error('Next.js 服务产物过大或无效。')
+      files++
+      fs.copyFileSync(real,to)
+    }
+  }
+  copy(standalone,target,standalone,target)
+  for(const [from,to] of [[path.join(built,'static'),path.join(target,'.next/static')],[path.join(src,'public'),path.join(target,'public')]] as const){
+    if(fs.existsSync(from)) {
+      if(fs.existsSync(to) && fs.realpathSync(to)!==to)throw Error('Next.js 静态资源目录无效。')
+      copy(from,to,from,to)
+    }
+  }
+  if(!fs.statSync(path.join(target,'.next','BUILD_ID')).isFile())throw Error('缺少 Next.js 构建标识。')
+  fs.writeFileSync(path.join(stage,'bundle.json'),JSON.stringify({bytes,files}))
+}
+
 async function build(input:FactoryBuildInput,tools:BuildTools,repository:string,commit:string,dir:string,signal:AbortSignal,progress:(s:string)=>void) {
   if(process.platform!=='darwin')throw Error('此系统尚未提供受隔离的前端构建环境。')
   const work=await realpath(await mkdtemp(join(tmpdir(),'odyssey-app-build-')))
@@ -285,7 +330,7 @@ async function build(input:FactoryBuildInput,tools:BuildTools,repository:string,
     await Promise.all(['source','home','tmp'].map(p=>mkdir(join(work,p),{mode:0o700})))
     progress('正在下载 '+repository+' @ '+commit.slice(0,8))
     await download(repository,commit,src,tools.request??fetch,signal,progress)
-    const manager=await packageManager(src)
+    const {manager,next}=await packageManager(src)
     const require=createRequire(join(process.cwd(),'package.json'))
     const node=await realpath(input.nodePath??join(dirname(require.resolve('node/package.json')),'bin','node'))
     const modules=join(dirname(node),'..','..')
@@ -302,15 +347,34 @@ async function build(input:FactoryBuildInput,tools:BuildTools,repository:string,
     const install=manager==='npm'?['ci','--ignore-scripts','--legacy-peer-deps','--no-audit','--no-fund','--update-notifier=false','--registry='+registry,'--cache='+join(work,'cache')]:
       ['install','--frozen-lockfile','--ignore-scripts','--ignore-pnpmfile','--ignore-workspace','--config.manage-package-manager-versions=false','--config.registry='+registry,'--store-dir='+join(work,'cache')]
     await command(work,src,node,cliDir,[cli,...install],true,signal,progress)
-    progress('正在离线构建 Vite 静态站点')
-    await command(work,src,node,cliDir,[join(src,'node_modules','vite','bin','vite.js'),'build','--mode','production','--base','./','--outDir',out],false,signal,progress)
+    if(next) {
+      const manifest=await jsonFile(join(src,'node_modules','next','package.json'),MiB)
+      const fonts=await openFactoryFontProxy()
+      const proxy='http://127.0.0.1:'+fonts.port
+      try {
+        progress('正在构建 Next.js 服务端与浏览器资源')
+        await command(work,src,node,cliDir,[join(src,'node_modules','next','dist','bin','next'),'build',
+          ...(parseInt(manifest.version,10)>=16?['--webpack']:[])],false,signal,progress,work,{
+          label:'Next.js 构建失败',extra:['(allow network-outbound (remote tcp "localhost:'+fonts.port+'"))'],
+          env:{NEXT_TELEMETRY_DISABLED:'1',NEXT_PRIVATE_STANDALONE:'true',HTTPS_PROXY:proxy,HTTP_PROXY:proxy}
+        })
+      } finally {fonts.close()}
+    } else {
+      progress('正在离线构建 Vite 静态站点')
+      await command(work,src,node,cliDir,[join(src,'node_modules','vite','bin','vite.js'),'build','--mode','production','--base','./','--outDir',out],false,signal,progress)
+    }
     signal.throwIfAborted()
     await mkdir(dirname(dir),{recursive:true,mode:0o700})
     stage=await realpath(await mkdtemp(join(dirname(dir),'.build-')))
-    progress('正在检查并保存静态产物')
-    await command(work,src,node,cliDir,['-e','('+exportSite.toString()+')()',out,stage,String(siteLimit),String(fileLimit),String(filesLimit)],false,signal,progress,stage)
+    if(next) {
+      progress('正在保存 Next.js 独立服务与静态资源')
+      await command(work,src,node,cliDir,['-e','('+exportNextSite.toString()+')()',src,stage],false,signal,progress,stage,{label:'保存 Next.js 服务失败'})
+    } else {
+      progress('正在检查并保存静态产物')
+      await command(work,src,node,cliDir,['-e','('+exportSite.toString()+')()',out,stage,String(siteLimit),String(fileLimit),String(filesLimit)],false,signal,progress,stage)
+    }
     const site=await jsonFile(join(stage,'bundle.json'),4096)
-    const result:FactoryRepositoryBuild={repository,commit,entry:'index.html',title:site.title||basename(repository),files:site.files,bytes:site.bytes}
+    const result:FactoryRepositoryBuild={repository,commit,...(next && {runtime:'next' as const}),entry:'index.html',title:site.title||basename(repository),files:site.files,bytes:site.bytes}
     await writeFile(join(stage,'bundle.json'),JSON.stringify(result),{mode:0o600})
     signal.throwIfAborted()
     try{await rename(stage,dir);stage=undefined}catch(error){
@@ -318,7 +382,7 @@ async function build(input:FactoryBuildInput,tools:BuildTools,repository:string,
       if(winner)return winner
       throw error
     }
-    progress('已构建 '+result.files+' 个静态文件')
+    progress('已构建 '+result.files+(next?' 个 Next.js 服务文件':' 个静态文件'))
     return result
   } finally {await Promise.all([rm(work,{recursive:true,force:true}),...(stage?[rm(stage,{recursive:true,force:true})]:[])])}
 }

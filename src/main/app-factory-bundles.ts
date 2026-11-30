@@ -1,6 +1,8 @@
+import {readFactoryNextSettings,type FactoryNextSettings} from './app-factory-next-settings'
+import {FactoryNextRuntime} from './app-factory-next-runtime'
 import {createHash} from 'node:crypto'
 import {constants} from 'node:fs'
-import {open,realpath,stat} from 'node:fs/promises'
+import {open,readFile,realpath,stat} from 'node:fs/promises'
 import {extname,isAbsolute,join,relative,resolve,sep} from 'node:path'
 import {Readable} from 'node:stream'
 import type {IpcMain,Protocol} from 'electron'
@@ -40,7 +42,7 @@ const policy = [
   "form-action 'none'"
 ].join('; ')
 const noncePattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
-type Binding={owner:string;site:string;request:FactoryBundleRequest;origin:string}
+type Binding={settings:FactoryNextSettings;next:boolean;owner:string;site:string;request:FactoryBundleRequest;origin:string}
 type Authorize=(request:FactoryBundleRequest)=>boolean|Promise<boolean>
 
 function byteRange(header:string,size:number):[number,number]|undefined {
@@ -63,7 +65,11 @@ function withBridge(html:string,request:FactoryBundleRequest) {
 
 export class FactoryBundleRegistry {
   private bindings=new Map<string,Binding>()
-  constructor(private root:string,private currentOwner:()=>string|null|undefined,private authorize?:Authorize) {}
+  private runtime?:FactoryNextRuntime
+  constructor(private root:string,private currentOwner:()=>string|null|undefined,private authorize?:Authorize,nodePath?:string) {
+    if(nodePath)this.runtime=new FactoryNextRuntime(nodePath,host=>this.bindings.get(host)?.owner===this.currentOwner() && this.bindings.has(host))
+  }
+  dispose(){this.runtime?.dispose();this.bindings.clear()}
   async open(value:FactoryBundleRequest):Promise<FactoryBundleAddress> {
     const ref=normalizeFactoryBundle(value?.ref)
     if(!ref || !isFactoryAppId(value.projectId) || typeof value.owner!=='string' || !value.owner || value.owner!==this.currentOwner() ||
@@ -72,16 +78,31 @@ export class FactoryBundleRegistry {
     if(this.authorize && !await this.authorize(request))throw Error('当前项目无权打开此部署。')
     const root=await realpath(this.root).catch(()=>undefined)
     if(!root)throw Error('此设备缺少本地应用部署。')
-    const directory=join(root,...ref.repo.split('/'),ref.commit,'site')
+    const deployment=join(root,...ref.repo.split('/'),ref.commit)
+    const metadataPath=join(deployment,'bundle.json')
+    let next=false
+    // Earlier static bundles may have no manifest. Only a host-created build record
+    // can opt into server execution; the serialized draft cannot choose a command.
+    if(await realpath(metadataPath).catch(()=>undefined)===metadataPath) {
+      const manifest=JSON.parse(await readFile(metadataPath,'utf8'))
+      next=manifest.runtime==='next' && manifest.repository===ref.repo && manifest.commit===ref.commit
+    }
+    const directory=join(deployment,next?'server':'site')
     const site=await realpath(directory).catch(()=>undefined)
     if(site!==directory)throw Error('应用部署目录无效。')
-    const entry=await this.file(site,ref.entry).catch(()=>undefined)
+    const entry=await this.file(site,next?'server.js':ref.entry).catch(()=>undefined)
     if(!entry || !(await stat(entry).catch(()=>undefined))?.isFile())throw Error('应用部署入口不可用。')
     if(value.owner!==this.currentOwner())throw Error('当前账户已切换。')
     const host='app-'+createHash('sha256').update(JSON.stringify([value.owner,value.projectId,value.scope])).digest('hex').slice(0,48)
     const origin=FACTORY_BUNDLE_SCHEME+'://'+host
-    this.bindings.set(host,{site,owner:value.owner,origin,request})
-    return {origin,url:origin+'/'+ref.entry.split('/').map(encodeURIComponent).join('/')}
+    if(next && !this.runtime)throw Error('此客户端缺少 Next.js 运行环境。')
+    if(this.bindings.get(host)?.site!==site)this.runtime?.close(host)
+    const settings=next?await readFactoryNextSettings(root,host,ref.commit):{env:{}}
+    if(next && JSON.stringify(this.bindings.get(host)?.settings)!==JSON.stringify(settings))this.runtime?.close(host)
+    this.bindings.set(host,{settings,next,site,owner:value.owner,origin,request})
+    if(next)await this.runtime!.prepare(host,site,settings)
+    if(value.owner!==this.currentOwner())throw Error('当前账户已切换。')
+    return {origin,url:next?origin+'/':origin+'/'+ref.entry.split('/').map(encodeURIComponent).join('/')}
   }
   private binding(address:string) {
     let url:URL
@@ -91,6 +112,11 @@ export class FactoryBundleRegistry {
     if(binding && binding.owner===this.currentOwner())return {url,binding}
   }
   allowsNavigation=(address:string)=>!!this.binding(address)
+  allowsWidget=(parent:string,target:string)=>{
+    const active=this.binding(parent)
+    if(!active?.binding.next)return false
+    try{const url=new URL(target);return !url.username && !url.password && active.binding.settings.frames?.includes(url.origin)===true}catch{return false}
+  }
   private async file(site:string,name:string) {
     if(!validBundlePath(name))return
     const full=await realpath(resolve(site,...name.split('/')))
@@ -101,12 +127,33 @@ export class FactoryBundleRegistry {
   handle=async(request:Request):Promise<Response>=>{
     const active=this.binding(request.url)
     if(!active)return new Response(null,{status:403})
-    if(request.method!=='GET' && request.method!=='HEAD')return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}})
     const {url,binding}=active
     const source=request.headers.get('origin')
     const navigation=request.mode==='navigate' || request.headers.get('sec-fetch-mode')==='navigate' ||
       ['document','iframe'].includes(request.destination || request.headers.get('sec-fetch-dest') || '')
     if(source && source!==binding.origin && !navigation)return new Response(null,{status:403})
+    if(binding.next) {
+      const read=request.method==='GET'||request.method==='HEAD'
+      if(!read && (!['POST','PUT','PATCH','DELETE','OPTIONS'].includes(request.method)||source!==binding.origin))return new Response(null,{status:403})
+      try {
+        const response=await this.runtime!.forward(url.hostname,binding.site,url,request,binding.settings)
+        const headers=new Headers(response.headers)
+        let nextPolicy=policy.replace("form-action 'none'","form-action 'self'")
+        if(binding.settings.scripts?.length)nextPolicy=nextPolicy.replace("script-src 'self'", "script-src "+binding.settings.scripts.join(' ')+" 'self'")
+        if(binding.settings.frames?.length)nextPolicy=nextPolicy.replace("frame-src 'none'",'frame-src '+binding.settings.frames.join(' '))
+        headers.set('content-security-policy',nextPolicy)
+        headers.set('referrer-policy','no-referrer')
+        headers.set('cross-origin-resource-policy','same-origin')
+        headers.set('x-content-type-options','nosniff')
+        headers.set('cache-control','no-store')
+        if(request.method!=='HEAD' && headers.get('content-type')?.startsWith('text/html') && response.status<400)
+          return new Response(withBridge(await response.text(),binding.request),{status:response.status,headers})
+        return new Response(response.body,{status:response.status,headers})
+      }catch(error){
+        return new Response('Next.js 服务请求失败。'+(error instanceof Error?error.message:''),{status:502,headers:{'content-type':'text/plain; charset=utf-8'}})
+      }
+    }
+    if(request.method!=='GET' && request.method!=='HEAD')return new Response(null,{status:405,headers:{Allow:'GET, HEAD'}})
     let name:string
     try{
       const pieces=url.pathname.slice(1).split('/').map(decodeURIComponent)
@@ -148,8 +195,8 @@ export class FactoryBundleRegistry {
 }
 
 export function registerFactoryBundles(ipc:IpcMain,protocol:Protocol,getWindow:()=>TrustedWindow|undefined,root:string,
-  getProfile:()=>string|null|undefined,authorize?:Authorize) {
-  const registry=new FactoryBundleRegistry(root,getProfile,authorize)
+  getProfile:()=>string|null|undefined,authorize?:Authorize,nodePath?:string) {
+  const registry=new FactoryBundleRegistry(root,getProfile,authorize,nodePath)
   registerTrustedMainWindowHandler(ipc,'app-factory:bundle-open',getWindow,(_event,request:FactoryBundleRequest)=>registry.open(request))
   protocol.handle(FACTORY_BUNDLE_SCHEME,registry.handle)
   return registry

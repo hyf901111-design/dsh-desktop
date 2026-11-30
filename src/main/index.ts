@@ -714,6 +714,7 @@ function createWindow(): BrowserWindow {
   secureWindow(window, {
     openWebLink:url=>{void openClientLink(window,url).catch(()=>{})},
     youtubeAppId: app.isPackaged ? desktopChannel === 'notarized' ? 'com.evanarts.sherlock' : developmentBuild ? 'io.dsh.desktop.dev' : 'io.dsh.desktop' : undefined,
+    allowsFactoryWidget: (parent,target) => factoryBundles?.allowsWidget(parent,target) ?? false,
     allowsFactoryBundleUrl: url => factoryBundles?.allowsNavigation(url) ?? false,
     allowsResearchFrameUrl: (url) => researchLinkFrameRegistry.allows(url),
     ownsResearchFrame: (frame) => researchLinkFrameRegistry.ownsFrame(frame),
@@ -840,7 +841,8 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage): 
   registerFactoryPreviewLibraries(ipcMain,()=>mainWindow,desktopResourcePath('app-factory-libraries'))
   registerAppFactoryAssets(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
   const bundleRoot = join(app.getPath('userData'), 'app-factory', 'bundles')
-  factoryBundles = registerFactoryBundles(ipcMain, protocol, () => mainWindow, bundleRoot, factoryProfile, factoryProjects.allowsBundle)
+  factoryBundles = registerFactoryBundles(ipcMain, protocol, () => mainWindow, bundleRoot, factoryProfile, factoryProjects.allowsBundle, bundledNodePath())
+  app.once('before-quit',()=>factoryBundles?.dispose())
   registerFactoryDeployments(ipcMain, () => mainWindow, factoryProfile, bundleRoot, bundledNodePath())
   ipcMain.removeHandler('harness:restart')
   ipcMain.handle('harness:restart', async (event) => {
