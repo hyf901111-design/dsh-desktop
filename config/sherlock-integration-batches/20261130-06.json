@@ -170,6 +170,191 @@
         ],
         "recordedAt": "2026-11-30T07:06:36.073Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "首页应用管理与探索应用程序分页",
+        "branch": "codex/feat/home-manage-apps-20261130",
+        "baseCommit": "e9428b89626cbf2b72f6176b048e41689b8bcbc2",
+        "tipCommit": "88100a0c05ab6d6f4c2a105a1cdb67bae4f39746",
+        "commits": [
+          {
+            "commit": "7842463f285568722847986a5d4fc3eeabb0181c",
+            "parents": [
+              "e9428b89626cbf2b72f6176b048e41689b8bcbc2"
+            ],
+            "subject": "在对话首页加号左侧固定显示管理我的应用入口"
+          },
+          {
+            "commit": "88100a0c05ab6d6f4c2a105a1cdb67bae4f39746",
+            "parents": [
+              "7842463f285568722847986a5d4fc3eeabb0181c"
+            ],
+            "subject": "在探索页平铺全部应用并与主题壁纸共用纵向分页"
+          }
+        ],
+        "files": [
+          {
+            "status": "A",
+            "path": "src/preload/explore-apps.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/explore-menu.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/explore-menu.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/explore-pager.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-app-shortcuts.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-app-shortcuts.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/home-apps.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-theme-gallery.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/navigation-shortcuts.css"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/navigation-shortcuts.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/explore-menu-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-home-entry-spacing.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/home-guide-entry-handoff-browser.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/helpers/explore-menu-browser-fixture.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/home-app-pagination-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查",
+            "verifiedCommit": "88100a0c05ab6d6f4c2a105a1cdb67bae4f39746",
+            "completedAt": "2026-11-30T07:16:35.105163+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/home-app-pagination-browser.test.ts",
+              "test/figma-home-entry-spacing.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "首页管理入口、外观、宽窄窗口和键盘导航",
+            "verifiedCommit": "88100a0c05ab6d6f4c2a105a1cdb67bae4f39746",
+            "completedAt": "2026-11-30T07:16:35.105163+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/explore-menu-browser.test.ts",
+              "-t",
+              "pages the live application grid"
+            ],
+            "outcome": "passed",
+            "summary": "应用目录、实时账户切换、键盘滚轮及圆点分页和中英文导航",
+            "verifiedCommit": "88100a0c05ab6d6f4c2a105a1cdb67bae4f39746",
+            "completedAt": "2026-11-30T07:16:35.105163+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/explore-random-wallpapers-browser.test.ts",
+              "-t",
+              "changes entire wallpaper pages"
+            ],
+            "outcome": "passed",
+            "summary": "两种窗口尺寸下的壁纸分页回归",
+            "verifiedCommit": "88100a0c05ab6d6f4c2a105a1cdb67bae4f39746",
+            "completedAt": "2026-11-30T07:16:35.105163+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/explore-quota-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "管理用量页签切换回归",
+            "verifiedCommit": "88100a0c05ab6d6f4c2a105a1cdb67bae4f39746",
+            "completedAt": "2026-11-30T07:16:35.105163+00:00",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实浏览器验证首页管理入口和探索应用目录的宽窄窗口、滚轮、键盘及切换账户"
+        },
+        "acceptanceCriteria": [
+          "首页管理入口位于加号左侧",
+          "探索的应用程序页签展示首页所有图标与名称并可打开",
+          "放不下时可上下整页切换，圆点标识当前页"
+        ],
+        "risks": [],
+        "generatedAt": "2026-11-30T07:16:35.105163+00:00"
+      }
     }
   ],
   "integrationChecks": [
@@ -205,6 +390,59 @@
         "test/pending-conversation-rendered.test.js",
         "-t",
         "shows the app factory welcome"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "npm",
+        "test",
+        "--",
+        "test/home-app-pagination-browser.test.ts",
+        "test/figma-home-entry-spacing.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "npm",
+        "test",
+        "--",
+        "test/explore-menu-browser.test.ts",
+        "-t",
+        "pages the live application grid"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "npm",
+        "test",
+        "--",
+        "test/explore-random-wallpapers-browser.test.ts",
+        "-t",
+        "changes entire wallpaper pages"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "npm",
+        "test",
+        "--",
+        "test/explore-quota-browser.test.ts"
       ],
       "timeoutMs": 120000
     }
