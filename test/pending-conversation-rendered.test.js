@@ -650,13 +650,17 @@ it('shows the app factory welcome in the native empty chat when the workspace op
   expect(await right.locator('[data-mode-welcome] button').count()).toBe(3)
   const field=right.locator('textarea')
   await field.fill('已有需求')
-  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('sherlock:mode-quick-prompt',{
-   detail:{mode:'app-factory',action:'create-app',pending:true}
-  })))
-  await expect.poll(()=>field.inputValue()).toBe('已有需求\n请在左侧应用工作区创建一个应用，我的想法是：')
+  const roll=prompt=>page.evaluate(prompt=>window.dispatchEvent(new CustomEvent('sherlock:mode-quick-prompt',{
+   detail:{mode:'app-factory',action:'random-inspiration',pending:true,prompt}
+  })),prompt)
+  await roll('请做一个会议计时器。')
+  await expect.poll(()=>field.inputValue()).toBe('已有需求\n请做一个会议计时器。')
+  await roll('请做一个旅行分账本。')
+  await expect.poll(()=>field.inputValue()).toBe('已有需求\n请做一个旅行分账本。')
   await expect.poll(()=>field.evaluate(node=>node===document.activeElement&&node.selectionStart===node.value.length)).toBe(true)
   await field.pressSequentially('123')
-  expect(await field.inputValue()).toMatch(/想法是：123$/u)
+  await roll('请做一个习惯日历。')
+  await expect.poll(()=>field.inputValue()).toBe('已有需求\n请做一个旅行分账本。123\n请做一个习惯日历。')
   expect(await page.evaluate(()=>window.pendingFixture.events.filter(event=>event.type==='send'))).toEqual([])
   await page.evaluate(()=>{document.body.dataset.appFactoryAppId='factory-app-published'})
   await right.getByRole('button',{name:'介绍这个应用'}).waitFor()

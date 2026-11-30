@@ -30,8 +30,8 @@ it('renders the shared welcome and fills the matching draft, and restores sheet 
       ${client.slice(start, end)}
       const draft={draft:'已有草稿',draftRev:1,phase:'plain'}, notes={...draft};
       const makeShell=data=>({snapshot:data,insertText(text,span){
-        if(span.start!==data.draft.length||span.end!==span.start||span.draftRev!==data.draftRev)throw Error('Unexpected draft offset');
-        data.draft+=text;data.draftRev++;document.querySelector('textarea').value=data.draft;return true;
+        if(span.start<0||span.start>span.end||span.end>data.draft.length||span.draftRev!==data.draftRev)throw Error('Unexpected draft offset');
+        data.draft=data.draft.slice(0,span.start)+text+data.draft.slice(span.end);data.draftRev++;document.querySelector('textarea').value=data.draft;return true;
       }});
       const shell=makeShell(draft),noteShell=makeShell(notes),sessionId='sample';
       let current=sessionId;
@@ -126,10 +126,14 @@ it('renders the shared welcome and fills the matching draft, and restores sheet 
       await welcome.waitFor()
       expect(await welcome.getByRole('button').allTextContents()).toEqual(labels)
       const existingText = await editor.inputValue()
-      await page.evaluate(kind=>window.dispatchEvent(new CustomEvent('sherlock:mode-quick-prompt',{detail:{
-        mode:'app-factory',action:'create-app',sessionId:kind==='pending'?undefined:'sample',pending:kind!=='session'
-      }})),kind)
-      const withIdea=existingText+(existingText?'\n':'')+'请在左侧应用工作区创建一个应用，我的想法是：'
+      const roll=prompt=>page.evaluate(({kind,prompt})=>window.dispatchEvent(new CustomEvent('sherlock:mode-quick-prompt',{detail:{
+        mode:'app-factory',action:'random-inspiration',prompt,sessionId:kind==='pending'?undefined:'sample',pending:kind!=='session'
+      }})),{kind,prompt})
+      const prefix=existingText+(existingText?'\n':'')
+      await roll('请在左侧应用工作区做一个记账本。')
+      await expect.poll(()=>editor.inputValue()).toBe(prefix+'请在左侧应用工作区做一个记账本。')
+      await roll('请在左侧应用工作区做一个猜色游戏。')
+      const withIdea=prefix+'请在左侧应用工作区做一个猜色游戏。'
       await expect.poll(()=>editor.inputValue()).toBe(withIdea)
       await expect.poll(()=>editor.evaluate(node=>node===document.activeElement&&node.selectionStart===node.value.length)).toBe(true)
       await welcome.getByRole('button',{name:labels[0]}).click()

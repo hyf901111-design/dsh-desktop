@@ -86,7 +86,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     await plus.click()
     await page.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'en' })
     await page.getByRole('heading',{name:'Create new app'}).waitFor()
-    await page.getByRole('button',{name:'Create an app in chat'}).waitFor()
+    await page.getByRole('button',{name:'Get a random idea'}).waitFor()
     await page.getByRole('button',{name:'Sketch a prototype'}).waitFor()
     await page.getByRole('button',{name:'Recent projects'}).click()
     await page.getByRole('heading',{name:'Recent projects'}).waitFor()
@@ -99,7 +99,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     expect(first.ids).toEqual([first.current]);expect(first.byId[first.current].title).toBe('新应用')
     await page.evaluate(()=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{create:true}})))
     expect(await page.evaluate(()=>(window as any).factoryNativeList().ids)).toEqual(first.ids)
-    expect(await page.locator('.af-welcome').getByRole('button').allTextContents()).toEqual(['对话创建应用','绘制参考原型','最近项目'])
+    expect(await page.locator('.af-welcome').getByRole('button').allTextContents()).toEqual(['生成随机灵感','绘制参考原型','最近项目'])
     const primary=page.locator('.af-welcome-primary')
     expect(await primary.locator('svg[aria-hidden=true][fill=currentColor]').count()).toBe(2)
     const boxes=await page.locator('.af-welcome button').evaluateAll((buttons:Element[])=>buttons.map(button=>{
@@ -117,7 +117,30 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     })
     await primary.first().click()
     expect(await page.evaluate(()=>document.body.dataset.testChatOpened)).toBe('true')
-    expect(await page.evaluate(()=>(window as any).testCreatePrompt)).toMatchObject({mode:'app-factory',action:'create-app',sessionId:first.current,pending:false})
+    expect(await page.evaluate(()=>(window as any).testCreatePrompt)).toMatchObject({mode:'app-factory',action:'random-inspiration',prompt:expect.stringMatching(/^请在左侧应用工作区做一个.+。$/u),sessionId:first.current,pending:false})
+    const draws=await primary.first().evaluate((button:HTMLButtonElement)=>{
+      const draws:string[]=[(window as any).testCreatePrompt.prompt]
+      const record=(event:Event)=>draws.push((event as CustomEvent).detail.prompt)
+      window.addEventListener('sherlock:mode-quick-prompt',record)
+      for(let i=1;i<100;i++)button.click()
+      window.removeEventListener('sherlock:mode-quick-prompt',record)
+      return draws
+    })
+    expect(new Set(draws.slice(0,50)).size).toBe(50)
+    expect(new Set(draws.slice(50))).toEqual(new Set(draws.slice(0,50)))
+    expect(draws[49]).not.toBe(draws[50])
+    await page.evaluate(()=>{document.documentElement.dataset.odysseyLocale='en'})
+    const english=page.getByRole('button',{name:'Get a random idea'})
+    await english.waitFor()
+    const idea=await english.evaluate((button:HTMLButtonElement)=>{
+      let prompt=''
+      window.addEventListener('sherlock:mode-quick-prompt',event=>{prompt=(event as CustomEvent).detail.prompt},{once:true})
+      button.click()
+      return prompt
+    })
+    expect(idea).toMatch(/^In the workspace on the left, build .+\.$/)
+    await page.evaluate(()=>{document.documentElement.dataset.odysseyLocale='zh'})
+    await page.getByRole('button',{name:'生成随机灵感'}).waitFor()
     // An open stream stands in for the model's save call. The real preload, draft
     // store, publication, app catalog, iframe and standard DOM controls run here.
     await page.evaluate(async (artifact:string)=>{
