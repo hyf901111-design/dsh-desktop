@@ -40,7 +40,11 @@ const paths:Record<string,string>={
 const filledPaths:Record<string,string>={
  lock:headerEditLock.locked.path,
  'lock-open':headerEditLock.unlocked.path,
- chat:'M5.5 3.5h13a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H9L3.8 22a.85.85 0 0 1-1.3-.72V6.5a3 3 0 0 1 3-3Z',
+ dice:[
+  'M6.5 2h11A4.5 4.5 0 0 1 22 6.5v11a4.5 4.5 0 0 1-4.5 4.5h-11A4.5 4.5 0 0 1 2 17.5v-11A4.5 4.5 0 0 1 6.5 2Z',
+  ...([[7.5,7.5],[16.5,7.5],[12,12],[7.5,16.5],[16.5,16.5]] as const).map(([x,y])=>
+   `M${x-1.55} ${y}a1.55 1.55 0 1 0 3.1 0a1.55 1.55 0 1 0-3.1 0Z`),
+ ].join(' '),
  palette:[
   'M12 2a10 10 0 1 0 0 20c1.7 0 3-1.1 3-2.7 0-1.2-.85-1.8-.85-3 0-1.05.8-1.8 1.95-1.8h1.6c2.6 0 4.3-1.7 4.3-4.1C22 5.9 17.3 2 12 2Z',
   'M8 11a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 1 1 3.2 0Z',

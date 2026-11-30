@@ -11,6 +11,7 @@ import { isFactoryAppId } from '../../shared/navigation-shortcuts'
 import { factoryProjects as projects, type ProjectDraft, type ProjectVersion } from './projects'
 import { defaultFactoryIcon, showFactoryDraftDetails, showFactoryManagement, showFactoryPublish } from './publish-dialog'
 import { displayFactoryIcon } from './display-icon'
+import { createFactoryInspirationPicker } from './inspiration'
 import { factoryProjectSummary, mountFactoryProjectDirectory, type FactoryDirectoryTarget } from './project-directory'
 import { mountProjectDirectoryTopbar } from '../project-directory-topbar'
 import { mountAppFactoryPreview, openAppFactoryVerificationPreview } from './runtime'
@@ -37,6 +38,7 @@ const manageAppsRoute = 'manage-apps'
 export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, filePath: (file: File) => string) {
   mountWorkspaceWelcomeStyles(doc)
   const win = doc.defaultView!
+  const nextInspiration = createFactoryInspirationPicker()
   const el = (tag: string, className = '', text = '') => {
     const node = doc.createElement(tag)
     node.className = className
@@ -90,8 +92,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   const syncGeneration=()=>generation.setScope(active() && view!=='run'?project?.id:undefined,generationSession)
   const generationSessionChanged=(event:Event)=>{
     const sessionId=(event as CustomEvent<{sessionId?:string}>).detail?.sessionId
-    const chat=content.querySelector<HTMLButtonElement>('[data-factory-welcome-chat]')
-    if(chat)chat.disabled=!!project && !sessionId
+    const inspiration=content.querySelector<HTMLButtonElement>('[data-factory-welcome-inspiration]')
+    if(inspiration)inspiration.disabled=!!project && !sessionId
     // The right pane briefly clears its binding while restoring the same session.
     if(!sessionId)return
     generationSession=sessionId
@@ -355,19 +357,20 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       welcome.append(glyph,el('h1','',createAppLabel),
         el('p','','在右侧对话中描述你想创建的应用。'))
       const actions=el('div','ew-workspace-empty-actions')
-      const chat=button('对话创建应用',()=>{
+      const inspiration=button('生成随机灵感',()=>{
         doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat',{detail:{ensureTab:true}}))
         const sessionId=doc.body.dataset.appFactoryChatSession
         win.dispatchEvent(new win.CustomEvent('sherlock:mode-quick-prompt',{
-          detail:{mode:'app-factory',action:'create-app',sessionId,pending:!sessionId}
+          detail:{mode:'app-factory',action:'random-inspiration',sessionId,pending:!sessionId,
+            prompt:nextInspiration(doc.documentElement.dataset.odysseyLocale==='en')}
         }))
       },'af-welcome-primary')
-      chat.dataset.factoryWelcomeChat=''
-      chat.disabled=!!project && !doc.body.dataset.appFactoryChatSession
+      inspiration.dataset.factoryWelcomeInspiration=''
+      inspiration.disabled=!!project && !doc.body.dataset.appFactoryChatSession
       const sketch=button('绘制参考原型',startDraft,'af-welcome-primary')
-      chat.insertAdjacentHTML('afterbegin',sheetIcon('chat',16))
+      inspiration.insertAdjacentHTML('afterbegin',sheetIcon('dice',16))
       sketch.insertAdjacentHTML('afterbegin',sheetIcon('palette',16))
-      actions.append(chat,sketch,button('最近项目',openDirectory))
+      actions.append(inspiration,sketch,button('最近项目',openDirectory))
       welcome.append(actions);content.append(welcome)
     } else if(next==='run' && p) {
       doc.body.dataset.appFactoryAppId=p.id
