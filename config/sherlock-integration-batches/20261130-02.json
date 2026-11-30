@@ -1,0 +1,206 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261130-02",
+  "branch": "codex/integration/20261130-02",
+  "baseMainCommit": "932e64e46e9c7fe286a1aa6216e937c017f4803e",
+  "expectedMainCommit": "932e64e46e9c7fe286a1aa6216e937c017f4803e",
+  "createdAt": "2026-11-30T05:12:03.364Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "笔记、图像与应用工厂欢迎页入口",
+        "branch": "codex/feat/workspace-welcome-actions-20261130",
+        "baseCommit": "932e64e46e9c7fe286a1aa6216e937c017f4803e",
+        "tipCommit": "87277168b908bdedc027f12bc97b364e1f0ea63a",
+        "commits": [
+          {
+            "commit": "87277168b908bdedc027f12bc97b364e1f0ea63a",
+            "parents": [
+              "932e64e46e9c7fe286a1aa6216e937c017f4803e"
+            ],
+            "subject": "完善笔记与图像欢迎页导入入口，支持从对话创建应用"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/knowledge-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/spreadsheet-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/knowledge/ipc.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/ui-copy.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/gallery.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/style.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/view.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/spreadsheet/icons.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/workspace-welcome.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/workspace-empty.css"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-workspace-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/image-factory-gallery.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/knowledge-composer.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/note-welcome-file-import.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/pending-conversation-rendered.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/sidebar-new-session-actions.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/workspace-mode-welcome.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过",
+            "verifiedCommit": "87277168b908bdedc027f12bc97b364e1f0ea63a",
+            "completedAt": "2026-11-30T05:10:42.287Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "--testTimeout",
+              "15000",
+              "test/app-factory-workspace-browser.test.ts",
+              "test/workspace-mode-welcome.test.js",
+              "test/image-factory-gallery.test.ts",
+              "test/note-document-import.test.ts",
+              "test/note-welcome-file-import.test.js",
+              "test/knowledge-composer.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "27 项通过，包含系统文件导入、取消选择、按钮布局及配色、草稿输入与侧栏选项卡",
+            "verifiedCommit": "87277168b908bdedc027f12bc97b364e1f0ea63a",
+            "completedAt": "2026-11-30T05:10:42.287Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/sidebar-new-session-actions.test.ts",
+              "-t",
+              "welcome"
+            ],
+            "outcome": "passed",
+            "summary": "5 项欢迎页会话检查通过",
+            "verifiedCommit": "87277168b908bdedc027f12bc97b364e1f0ea63a",
+            "completedAt": "2026-11-30T05:10:42.287Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+              "npm",
+              "test",
+              "--",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "shows the app factory welcome|shows image chat admission"
+            ],
+            "outcome": "passed",
+            "summary": "2 项浏览器检查通过，验证从欢迎页选图并绘入画布及在原生对话草稿末尾续写",
+            "verifiedCommit": "87277168b908bdedc027f12bc97b364e1f0ea63a",
+            "completedAt": "2026-11-30T05:10:42.287Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "浏览器验证深浅主题、三个按钮的顺序与等宽布局、文件选择、画布像素大小及草稿光标。"
+        },
+        "acceptanceCriteria": [
+          "笔记欢迎页可导入指定文档，图片欢迎页可选本地图片",
+          "应用工厂首行提供对话、原型、最近项目，前两个主按钮随主题反色",
+          "对话入口打开侧栏并保留可续写、待手动发送的草稿"
+        ],
+        "risks": [
+          "本地 main 的侧栏测试另有 17 项既有失败，两边已复核相同结果。"
+        ],
+        "generatedAt": "2026-11-30T05:10:42.287Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "git",
+        "diff",
+        "--check",
+        "HEAD^",
+        "HEAD"
+      ],
+      "timeoutMs": 30000
+    }
+  ],
+  "mainSynchronizations": []
+}
