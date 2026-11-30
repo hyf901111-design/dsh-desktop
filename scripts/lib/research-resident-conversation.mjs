@@ -78,6 +78,12 @@ export function patchResearchResidentConversation(source) {
     change('if (previous?.activeTabId !== null && previous?.activeTabId !== void 0) service.activateTab(previous.activeTabId, scope);',
            'if (selectedChat && previous?.activeTabId != null) service.activateTab(previous.activeTabId, scope);');
   }
+  const placement = 'conversationPlacement: sessionId => coordinator.storeFor(sessionId),';
+  if (!source.includes(placement)) {
+    const title = 'title: () => t("research.right.conversation"),';
+    if (source.split(title).length !== 2) throw Error('Resident conversation placement anchor missing');
+    source = source.replace(title, title + '\n                    ' + placement);
+  }
   if (source.includes(marker)) return source;
   const replace = (before, after) => {
     if (source.split(before).length !== 2) throw Error('Research resident conversation anchor missing: '+before);

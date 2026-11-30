@@ -60,7 +60,11 @@ it.each(['notes','spreadsheet','research','image-factory'])('hides the right pro
   }else{
    await picker.getByText('研究项目 A',{exact:true}).click()
    await page.getByText('研究项目 B',{exact:true}).click()
-   await expect.poll(()=>page.evaluate(()=>window.pendingFixture.current.current)).toBe('new-session')
+   // Selecting a project prepares a draft. Return to the existing session's project before editing it.
+   await picker.getByText('研究项目 B',{exact:true}).click()
+   await page.getByText('研究项目 A',{exact:true}).click()
+   await picker.getByText('研究项目 A',{exact:true}).waitFor()
+   expect(await page.evaluate(()=>window.pendingFixture.current.current)).toBe('existing-canvas')
   }
   const owner=await page.evaluate(()=>window.pendingFixture.current.current)
   await page.evaluate(()=>{
@@ -312,11 +316,12 @@ it.each(['back', 'home'])('restores the conversation homepage with the right pan
   const center=home.locator('textarea');
   await center.waitFor({state:'visible'});
   const chatTab=page.locator('#right').getByRole('tab',{name:'对话',exact:true});
+  const knowledgeTab=page.locator('#right [data-odyssey-panel-tab-id="sherlock-knowledge-library"]');
   const filesTab=page.locator('#right [role=tab]').filter({hasText:'文件'});
   await page.evaluate(()=>window.pendingFixture.setPaneOpen(false));
   await page.evaluate(()=>window.pendingFixture.setPaneOpen(true));
   await filesTab.waitFor({state:'visible'});
-  expect(await filesTab.getAttribute('aria-selected')).toBe('true');
+  expect(await knowledgeTab.getAttribute('aria-selected')).toBe('true');
   expect(await chatTab.count()).toBe(0);
   expect(await center.isVisible()).toBe(true);
   await home.getByText('研究项目 B',{exact:true}).waitFor()
@@ -349,6 +354,31 @@ it.each(['back', 'home'])('restores the conversation homepage with the right pan
   expect(errors).toEqual([]);
  } finally { await page.close() }
 },15000)
+
+it('hides a retained right-hand Chat tab when an opened session returns to ordinary chat', async () => {
+ const page = await browser.newPage({ viewport: { width: 1380, height: 900 } });
+ try {
+  await page.route('http://workspace.test/chat-panel', route => route.fulfill({
+   contentType: 'text/html',
+   body: '<style>' + css + '</style><div id="app" class="pI_x6G_centerCol"></div><aside id="right" class="t8lSSG_panel"><div id="right-body" class="t8lSSG_panelBody"></div></aside>'
+  }));
+  await page.goto('http://workspace.test/chat-panel');
+  await page.evaluate(input => window.pendingInput = { ...input, recentWorkspaceId: 'A', verifyRightProject: true, verifyHistory: true }, input);
+  await page.addScriptTag({ content: script });
+  const right = page.locator('#right');
+  const chatTab = right.getByRole('tab', { name: '对话', exact: true });
+  const filesTab = right.locator('[role=tab]').filter({ hasText: '文件' });
+  await filesTab.waitFor();
+  expect(await chatTab.count()).toBe(0);
+  await page.evaluate(() => window.pendingFixture.openSurface('browser'));
+  await chatTab.waitFor();
+  await filesTab.click();
+  await page.getByRole('button', { name: '返回工作区' }).click();
+  await chatTab.waitFor({ state: 'detached' });
+  expect(await filesTab.getAttribute('aria-selected')).toBe('true');
+  expect(await page.locator('#app textarea').count()).toBe(1);
+ } finally { await page.close(); }
+}, 15000);
 
 it('opens the native command menu for a selected browser project without sending the draft', async () => {
  const page=await browser.newPage({viewport:{width:1180,height:800}});

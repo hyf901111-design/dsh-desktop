@@ -97,9 +97,9 @@ it('migrates the old default but preserves explicit close and reopen order when 
  expect(tabs(open('legacy'))).toEqual([chat,files,library])
 })
 
-it('projects the file tabs on the app welcome without changing the selected project tab', () => {
+it('shows the resident chat tab only when the current workspace places its conversation in the right pane', () => {
  const source = patchPendingConversationPanel(readFileSync('build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js', 'utf8'))
- const start = source.indexOf('const { state, tree, newTabOptions, actions, onNewTab, renderTab, getTabIcon, getTabBadge, pendingSession }')
+ const start = source.indexOf('const { state, tree, newTabOptions, actions, onNewTab, renderTab, getTabIcon, getTabBadge, conversationPlacement')
  const end = source.indexOf('\n\t\t\treturn', start)
  let topBarNavigation = false
  const document = {
@@ -114,7 +114,7 @@ it('projects the file tabs on the app welcome without changing the selected proj
   update(copy)
   return copy
  }) })
- const project = new Function('props', 'react', 'document', 'subscribePendingPanelSurface', 'allLeaves', 'mapLeaf',
+ const project = new Function('props', 'react', 'document', 'subscribePendingPanelSurface', 'subscribeAbsentConversationPlacement', 'allLeaves', 'mapLeaf',
   source.slice(start, end) + '\nreturn visibleTree;')
  const chat = { id: 'sherlock-research-conversation' }
  const knowledge = { id: 'sherlock-knowledge-library' }
@@ -122,7 +122,9 @@ it('projects the file tabs on the app welcome without changing the selected proj
  const pane = { id: 'pane', tabs: [chat, knowledge, files], active: chat.id }
  const openFile = { id: 'other', tabs: [{ id: 'opened-file' }], active: 'opened-file' }
  const splits = { children: [pane, openFile] }
- const render = () => project({ state: { splits }, pendingSession: false }, react, document, () => {}, allLeaves, mapLeaf)
+ let active = true
+ const conversationPlacement = { subscribe: () => () => {}, getSnapshot: () => ({ binding: active === undefined ? null : { active } }) }
+ const render = (placement = conversationPlacement) => project({ state: { splits }, conversationPlacement: placement }, react, document, () => {}, () => {}, allLeaves, mapLeaf)
  expect(render().children).toEqual([{ ...pane, tabs: [knowledge, files], active: knowledge.id }, openFile])
  expect(pane.active).toBe(chat.id)
  topBarNavigation = true
@@ -131,6 +133,14 @@ it('projects the file tabs on the app welcome without changing the selected proj
  document.body.dataset.workspaceWelcomeSession = 'existing-session'
  expect(render()).toBe(splits)
  delete document.body.dataset.workspaceSurface
+ delete document.body.dataset.workspaceWelcomeSession
+ expect(render(null).children[0].active).toBe(knowledge.id)
+ for (const mode of [undefined, false]) {
+  active = mode
+  expect(render().children).toEqual([{ ...pane, tabs: [knowledge, files], active: knowledge.id }, openFile])
+  expect(pane.active).toBe(chat.id)
+ }
+ active = true
  expect(render()).toBe(splits)
 })
 

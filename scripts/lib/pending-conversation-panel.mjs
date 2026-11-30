@@ -92,14 +92,18 @@ var SidebarStore = class {
  document.addEventListener('sherlock:workspace-surface-change',callback);
  return () => document.removeEventListener('sherlock:workspace-surface-change',callback);
 }
+function subscribeAbsentConversationPlacement(){return ()=>{};}
 function Workbench(props) {`);
- rendered=exact(rendered,'const { state, tree, newTabOptions, actions, onNewTab, renderTab, getTabIcon, getTabBadge } = props;',`const { state, tree, newTabOptions, actions, onNewTab, renderTab, getTabIcon, getTabBadge, pendingSession } = props;
+ rendered=exact(rendered,'const { state, tree, newTabOptions, actions, onNewTab, renderTab, getTabIcon, getTabBadge } = props;',`const { state, tree, newTabOptions, actions, onNewTab, renderTab, getTabIcon, getTabBadge, conversationPlacement } = props;
  const surface=react.useSyncExternalStore(subscribePendingPanelSurface,
   ()=>document.body.dataset.workspaceSurface==='app-welcome'&&
    (document.body.dataset.workspaceWelcomeSession||document.documentElement.hasAttribute('data-workspace-mode-navigation'))
    ? 'session-project-welcome' : document.body.dataset.workspaceSurface,()=>undefined);
+ const conversationActive=react.useSyncExternalStore(conversationPlacement?.subscribe??subscribeAbsentConversationPlacement,
+  ()=>conversationPlacement?.getSnapshot().binding?.active,()=>undefined);
  let visibleTree=tree ?? state.splits;
- if(surface==='app-welcome' || pendingSession===true && !surface && !tree){
+ // Adopted and hydrated panes may still contain the tab before the current conversation binds.
+ if(surface==='app-welcome' || (!tree && conversationActive !== true)){
   const chatId='sherlock-research-conversation';
   const panes=allLeaves(visibleTree).filter(leaf=>leaf.tabs.some(tab=>tab.id===chatId));
   for(const pane of panes)visibleTree=mapLeaf(visibleTree,pane.id,leaf=>{
@@ -110,11 +114,10 @@ function Workbench(props) {`);
  replace(workbench,exact(rendered,'node: tree ?? state.splits,','node: visibleTree,'));
  const start=source.indexOf('function Sidebar(props) {'),end=source.indexOf('\n\t\t//#endregion',start);if(start<0||end<0)throw Error('Pending panel Sidebar missing');const before=source.slice(start,end);let part=before;
  part=exact(part,'const current = sessionList.current;',`const current = sessionList.current;
- const pendingChat=current===undefined;
  react.useEffect(()=>{const created=event=>store.adoptPending(event.detail?.sessionId);window.addEventListener('sherlock:pending-conversation-created',created);return()=>window.removeEventListener('sherlock:pending-conversation-created',created)},[store]);`);
  part=exact(part,'if (state === void 0 || (!scheduledPanel.active && !workspacePanel.active && sessionId === void 0))','if (state === void 0)');
  const rightWorkbench='(Workbench, {\n\t\t\t\t\t\t\t\t\tstate,\n\t\t\t\t\t\t\t\t\tnewTabOptions:';
- part=exact(part,rightWorkbench,rightWorkbench.replace('newTabOptions:',`pendingSession: pendingChat && !scheduledPanel.active && !workspacePanel.active,
+ part=exact(part,rightWorkbench,rightWorkbench.replace('newTabOptions:',`conversationPlacement: ctx.betterSidebar?.getTab('sherlock-research-conversation')?.conversationPlacement?.(current),
                   newTabOptions:`));
  part=exact(part,'const collapsed = state === void 0 || !state.panelOpen;',`const collapsed = state === void 0 || !state.panelOpen;
  react.useLayoutEffect(()=>{const publish=()=>window.dispatchEvent(new Event('sherlock:global-right-panel-state'));document.body.dataset.odysseyGlobalRightOpen=String(!collapsed);publish();return()=>{delete document.body.dataset.odysseyGlobalRightOpen;publish()}},[collapsed]);`);
