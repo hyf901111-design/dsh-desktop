@@ -11,10 +11,35 @@ export function secureWindow(
   // Desktop embeds identify the installed application, not the loopback shell.
   // Scope this to the exact registered player document; never rewrite Google
   // sign-in, YouTube API requests, unrelated frames or the browser identity.
-  if (options.youtubeAppId && /^[a-z][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)+$/.test(options.youtubeAppId)) {
+  const youtube = options.youtubeAppId && /^[a-z][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)+$/.test(options.youtubeAppId)
+  if (youtube || options.allowsFactoryBundleUrl) {
     const referer = `https://${options.youtubeAppId}/`
     const requests = window.webContents.session.webRequest
-    requests.onBeforeSendHeaders({ urls: ['https://www.youtube.com/embed/*', 'https://youtube.com/embed/*'] }, (details, callback) => {
+    const urls = [
+      ...(youtube ? ['https://www.youtube.com/embed/*', 'https://youtube.com/embed/*'] : []),
+      ...(options.allowsFactoryBundleUrl ? [FACTORY_BUNDLE_SCHEME + '://*/*'] : [])
+    ]
+    requests.onBeforeSendHeaders({urls}, (details, callback) => {
+      if (details.url.startsWith(FACTORY_BUNDLE_SCHEME + '://')) {
+        // Custom protocols omit Origin even on POST. Chromium identifies the initiating
+        // document independently of headers supplied by page scripts.
+        const headers = details.requestHeaders
+        try {
+          const frame = details.frame
+          const target = new URL(details.url)
+          const origin = target.protocol + '//' + target.host
+          const sameProject = frame?.url.startsWith(origin + '/')
+          const shellMount = details.resourceType === 'subFrame' && (!frame?.url || frame.url === 'about:blank')
+          if (details.webContentsId === window.webContents.id && frame && sameFrame(frame.parent, window.webContents.mainFrame) &&
+              (sameProject || shellMount) && options.allowsFactoryBundleUrl?.(details.url) &&
+              !Object.keys(headers).some(key => key.toLowerCase() === 'origin')) {
+            callback({requestHeaders: {...headers, Origin: origin}})
+            return
+          }
+        } catch { /* Frames may disappear while a request is pending. */ }
+        callback({requestHeaders: headers})
+        return
+      }
       let authorized = false
       try {
         authorized = details.webContentsId === window.webContents.id && details.resourceType === 'subFrame' &&

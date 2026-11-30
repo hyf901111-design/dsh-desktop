@@ -1,5 +1,6 @@
 import {readFactoryNextSettings,type FactoryNextSettings} from './app-factory-next-settings'
 import {FactoryNextRuntime} from './app-factory-next-runtime'
+import {CookieJar} from 'tough-cookie'
 import {createHash} from 'node:crypto'
 import {constants} from 'node:fs'
 import {open,readFile,realpath,stat} from 'node:fs/promises'
@@ -42,7 +43,7 @@ const policy = [
   "form-action 'none'"
 ].join('; ')
 const noncePattern=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
-type Binding={settings:FactoryNextSettings;next:boolean;owner:string;site:string;request:FactoryBundleRequest;origin:string}
+type Binding={cookies?:CookieJar;settings:FactoryNextSettings;next:boolean;owner:string;site:string;request:FactoryBundleRequest;origin:string}
 type Authorize=(request:FactoryBundleRequest)=>boolean|Promise<boolean>
 
 function byteRange(header:string,size:number):[number,number]|undefined {
@@ -99,7 +100,9 @@ export class FactoryBundleRegistry {
     if(this.bindings.get(host)?.site!==site)this.runtime?.close(host)
     const settings=next?await readFactoryNextSettings(root,host,ref.commit):{env:{}}
     if(next && JSON.stringify(this.bindings.get(host)?.settings)!==JSON.stringify(settings))this.runtime?.close(host)
-    this.bindings.set(host,{settings,next,site,owner:value.owner,origin,request})
+    const prior=this.bindings.get(host)
+    const cookies=next?(prior?.site===site && prior.cookies ? prior.cookies : new CookieJar()):undefined
+    this.bindings.set(host,{cookies,settings,next,site,owner:value.owner,origin,request})
     if(next)await this.runtime!.prepare(host,site,settings)
     if(value.owner!==this.currentOwner())throw Error('当前账户已切换。')
     return {origin,url:next?origin+'/':origin+'/'+ref.entry.split('/').map(encodeURIComponent).join('/')}
@@ -136,7 +139,7 @@ export class FactoryBundleRegistry {
       const read=request.method==='GET'||request.method==='HEAD'
       if(!read && (!['POST','PUT','PATCH','DELETE','OPTIONS'].includes(request.method)||source!==binding.origin))return new Response(null,{status:403})
       try {
-        const response=await this.runtime!.forward(url.hostname,binding.site,url,request,binding.settings)
+        const response=await this.runtime!.forward(url.hostname,binding.site,url,request,binding.settings,source===binding.origin?binding.cookies:undefined)
         const headers=new Headers(response.headers)
         let nextPolicy=policy.replace("form-action 'none'","form-action 'self'")
         if(binding.settings.scripts?.length)nextPolicy=nextPolicy.replace("script-src 'self'", "script-src "+binding.settings.scripts.join(' ')+" 'self'")
