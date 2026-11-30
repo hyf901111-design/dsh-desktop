@@ -51,5 +51,47 @@ describe('Sherlock stable download Worker', () => {
     )
     expect(config).toContain('zone_id = "6f467b786713bdf33ed46e8a89d780d9"')
     expect(config).toContain('workers_dev = false')
+    expect(config).toContain('pattern = "updates.evanarts.com/latest/latest.yml"')
+    expect(config).toContain('pattern = "updates.evanarts.com/latest/latest-linux.yml"')
+  })
+
+  it('serves the legacy feeds until one activation switches the three platforms together', async () => {
+    const mac = 'latest/latest-mac.yml'
+    const stableDmg = 'download/sherlock-mac-arm64.dmg'
+    const feeds = [mac, 'notarized/latest/latest-mac.yml', 'latest/latest.yml', 'latest/latest-linux.yml']
+    let active: { json(): Promise<unknown> } | null = null
+    const bodyByKey = new Map([
+      [mac, 'version: 1.8.4\n'],
+      [stableDmg, 'old dmg'],
+      ['releases/v1.8.5/sherlock-mac-arm64.dmg', 'new dmg']
+    ])
+    const bucket = {
+      async head(key: string) {
+        const body = bodyByKey.get(key)
+        return body && { size: body.length, httpEtag: '"example"', uploaded: new Date(), writeHttpMetadata() {} }
+      },
+      async get(key: string) {
+        if (key === 'channels/desktop-stable.json') return active
+        return bodyByKey.has(key) ? { body: bodyByKey.get(key) } : null
+      }
+    }
+    const get = (key: string) => worker.fetch(new Request('https://updates.evanarts.com/' + key), { SHERLOCK_RELEASES: bucket })
+    await expect((await get(mac)).text()).resolves.toBe('version: 1.8.4\n')
+    expect((await get('latest/latest.yml')).status).toBe(404)
+    expect((await get('latest/latest-linux.yml')).status).toBe(404)
+    await expect((await get(stableDmg)).text()).resolves.toBe('old dmg')
+    active = { json: async () => ({
+      schemaVersion: 1, version: '1.8.5', feeds: Object.fromEntries(feeds.map(key => [key, 'version: 1.8.5\n']))
+    }) }
+    for (const key of feeds) {
+      const response = await get(key)
+      expect(response.headers.get('x-sherlock-desktop-version')).toBe('1.8.5')
+      expect(response.headers.get('cache-control')).toContain('no-store')
+      await expect(response.text()).resolves.toBe('version: 1.8.5\n')
+    }
+    await expect((await get(stableDmg)).text()).resolves.toBe('new dmg')
+    active = null
+    await expect((await get(mac)).text()).resolves.toBe('version: 1.8.4\n')
+    expect((await get('latest/latest.yml')).status).toBe(404)
   })
 })

@@ -1,8 +1,13 @@
+import { DESKTOP_ACTIVATION_KEY, DESKTOP_UPDATE_FEEDS } from './desktop-release-channels.mjs'
+
 // Serve public release objects directly from R2 so HEAD cannot poison a later Range response.
 const STABLE = 'download/sherlock-mac-arm64.dmg'
 const BRANDED_DOWNLOAD = 'download/EWork-Odyssey-mac-arm64.dmg'
-const IMMUTABLE = /^releases\/v\d+\.\d+\.\d+(?:-[\w.-]+)?\/sherlock-[\w.-]+\.(?:zip(?:\.blockmap)?|dmg(?:\.blockmap)?|exe(?:\.blockmap)?)$/
+const IMMUTABLE = /^releases\/v\d+\.\d+\.\d+(?:-[\w.-]+)?\/(?:sherlock-[\w.-]+\.(?:zip(?:\.blockmap)?|dmg(?:\.blockmap)?|exe(?:\.blockmap)?)|sherlock-linux-(?:x64|arm64)\.(?:AppImage|deb))$/
+const RELEASE_ROUTE_HEADER = 'x-sherlock-release-route'
 const NO_CACHE = 'no-store, no-cache, max-age=0, must-revalidate'
+const feedKeys = Object.values(DESKTOP_UPDATE_FEEDS)
+const requiredFeeds = feedKeys.filter(key => key !== DESKTOP_UPDATE_FEEDS['latest-linux-arm64.yml'])
 
 function singleRange(value, size) {
   const match = /^bytes=(\d*)-(\d*)$/.exec(value)
@@ -22,22 +27,55 @@ function singleRange(value, size) {
 export async function serveReleaseDownload(request, bucket) {
   const url = new URL(request.url)
   const requestedKey = url.pathname.slice(1)
-  // Both public URLs follow the same mutable object on every future release.
-  const key = requestedKey === BRANDED_DOWNLOAD ? STABLE : requestedKey
-  if (url.hostname !== 'updates.evanarts.com' || (key !== STABLE && !IMMUTABLE.test(key))) {
+  const stableDownload = requestedKey === BRANDED_DOWNLOAD || requestedKey === STABLE
+  const updateFeed = feedKeys.includes(requestedKey)
+  if (url.hostname !== 'updates.evanarts.com' || (!stableDownload && !updateFeed && !IMMUTABLE.test(requestedKey))) {
     return new Response('Not found', { status: 404 })
   }
   if (!['GET', 'HEAD'].includes(request.method)) {
     return new Response('Method not allowed', { status: 405, headers: { Allow: 'GET, HEAD' } })
   }
+  let key = stableDownload ? STABLE : requestedKey
+  if (stableDownload || updateFeed) {
+    const active = await bucket.get(DESKTOP_ACTIVATION_KEY)
+    if (active) {
+      const release = await active.json()
+      if (release?.schemaVersion !== 1 || typeof release.version !== 'string' ||
+          !/^\d+\.\d+\.\d+$/.test(release.version) ||
+          !requiredFeeds.every(feed => typeof release.feeds?.[feed] === 'string' && release.feeds[feed])) {
+        return new Response(null, { status: 503, headers: { 'cache-control': NO_CACHE } })
+      }
+      if (updateFeed) {
+        const yaml = release.feeds[requestedKey]
+        const headers = new Headers({
+          'cache-control': NO_CACHE,
+          [RELEASE_ROUTE_HEADER]: 'r2',
+          'x-sherlock-desktop-version': release.version
+        })
+        if (!yaml) return new Response(null, { status: 404, headers })
+        headers.set('content-type', 'application/yaml')
+        headers.set('content-length', String(new TextEncoder().encode(yaml).length))
+        return new Response(request.method === 'HEAD' ? null : yaml, { headers })
+      }
+      key = `releases/v${release.version}/sherlock-mac-arm64.dmg`
+    }
+  }
   const info = await bucket.head(key)
-  if (!info) return new Response('Not found', { status: 404, headers: { 'cache-control': NO_CACHE } })
-  const headers = new Headers()
+  if (!info) return new Response('Not found', {
+    status: 404, headers: { 'cache-control': NO_CACHE, [RELEASE_ROUTE_HEADER]: 'r2' }
+  })
+  const headers = new Headers({ [RELEASE_ROUTE_HEADER]: 'r2' })
   info.writeHttpMetadata(headers)
   headers.set('etag', info.httpEtag)
+  const sha512 = info.customMetadata?.sha512
+  if (sha512) headers.set('x-sherlock-sha512', sha512)
+  if (info.checksums?.md5) {
+    const md5 = Array.from(new Uint8Array(info.checksums.md5), byte => byte.toString(16).padStart(2, '0')).join('')
+    headers.set('x-sherlock-md5', md5)
+  }
   headers.set('last-modified', info.uploaded.toUTCString())
   headers.set('accept-ranges', 'bytes')
-  headers.set('cache-control', key === STABLE ? NO_CACHE : 'public, max-age=31536000, immutable')
+  headers.set('cache-control', stableDownload || updateFeed ? NO_CACHE : 'public, max-age=31536000, immutable')
   if (requestedKey === BRANDED_DOWNLOAD) {
     headers.set('content-disposition', 'attachment; filename="EWork-Odyssey-mac-arm64.dmg"')
   }

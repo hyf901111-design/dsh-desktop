@@ -1,21 +1,22 @@
 import { access, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parse, stringify } from 'yaml'
+import { isDesktopBuildReceipt, releaseFileDigest } from './desktop-release-cohort.mjs'
+import { DESKTOP_ACTIVATION_KEY, DESKTOP_UPDATE_FEEDS } from './desktop-release-channels.mjs'
 
 const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable'
 const REVALIDATE_CACHE = 'no-cache, max-age=0, must-revalidate'
 const STABLE_DOWNLOAD_CACHE = 'no-store, no-cache, max-age=0, must-revalidate'
-const METADATA_TARGETS = new Map([
-  ['latest.yml', 'latest/latest.yml'],
-  ['latest-mac.yml', 'latest/latest-mac.yml'],
-  ['latest-mac-notarized.yml', 'notarized/latest/latest-mac.yml']
+const METADATA_FILES = Object.keys(DESKTOP_UPDATE_FEEDS)
+const LINUX_METADATA_ARCHES = new Map([
+  ['latest-linux.yml', 'x64'],
+  ['latest-linux-arm64.yml', 'arm64']
 ])
-const METADATA_FILES = [...METADATA_TARGETS.keys()]
 
 /**
- * @typedef {'immutable' | 'stable' | 'metadata'} UploadPhase
+ * @typedef {'immutable' | 'stable' | 'metadata' | 'activation'} UploadPhase
  * @typedef {{ phase: UploadPhase, source: string, key: string, contentType: string, cacheControl: string }} UploadEntry
- * @typedef {{ version: string, tag?: string, assetDirectory: string, outputDirectory: string }} ReleasePlanOptions
+ * @typedef {{ version: string, tag?: string, assetDirectory: string, outputDirectory: string, activateDesktopCohort?: boolean }} ReleasePlanOptions
  */
 
 /**
@@ -36,7 +37,7 @@ export async function buildCloudflareReleasePlan(options) {
   const outputDirectory = path.resolve(options.outputDirectory)
   const directoryEntries = await readdir(assetDirectory, { withFileTypes: true })
   const assetNames = directoryEntries
-    .filter((entry) => entry.isFile() && !METADATA_FILES.includes(entry.name))
+    .filter((entry) => entry.isFile() && !METADATA_FILES.includes(entry.name) && !isDesktopBuildReceipt(entry.name))
     .map((entry) => entry.name)
     .sort((left, right) => left.localeCompare(right, 'en'))
 
@@ -47,16 +48,23 @@ export async function buildCloudflareReleasePlan(options) {
     }
   }
   if (metadataNames.length === 0) {
-    throw new Error('Release assets are missing latest.yml or latest-mac.yml metadata.')
+    throw new Error('Release assets are missing desktop update metadata.')
   }
 
   await mkdir(outputDirectory, { recursive: true })
+  const preparedFeeds = {}
   for (const name of metadataNames) {
     const source = path.join(assetDirectory, name)
     const metadata = parse(await readFile(source, 'utf8'))
     validateMetadata(metadata, name, version)
+    const linuxArch = LINUX_METADATA_ARCHES.get(name)
+    if (linuxArch && assetNames.includes(`sherlock-linux-${linuxArch}.deb`)) {
+      await addDebianDownload(metadata, assetDirectory, linuxArch)
+    }
     await validateAndRewriteReferences(metadata, assetDirectory, tag, name)
-    await writeFile(path.join(outputDirectory, name), stringify(metadata), 'utf8')
+    const yaml = stringify(metadata)
+    await writeFile(path.join(outputDirectory, name), yaml, 'utf8')
+    preparedFeeds[DESKTOP_UPDATE_FEEDS[name]] = yaml
   }
 
   /** @type {UploadEntry[]} */
@@ -67,6 +75,13 @@ export async function buildCloudflareReleasePlan(options) {
     contentType: contentTypeFor(name),
     cacheControl: IMMUTABLE_CACHE
   }))
+
+  if (options.activateDesktopCohort) {
+    const source = path.join(outputDirectory, path.basename(DESKTOP_ACTIVATION_KEY))
+    await writeFile(source, JSON.stringify({ schemaVersion: 1, version, feeds: preparedFeeds }), 'utf8')
+    return [...plan, { phase: 'activation', source, key: DESKTOP_ACTIVATION_KEY,
+      contentType: 'application/json', cacheControl: STABLE_DOWNLOAD_CACHE }]
+  }
 
   for (const name of assetNames.filter((name) => name.endsWith('.dmg'))) {
     plan.push({
@@ -82,7 +97,7 @@ export async function buildCloudflareReleasePlan(options) {
     plan.push({
       phase: 'metadata',
       source: path.join(outputDirectory, name),
-      key: METADATA_TARGETS.get(name),
+      key: DESKTOP_UPDATE_FEEDS[name],
       contentType: contentTypeFor(name),
       cacheControl: REVALIDATE_CACHE
     })
@@ -117,6 +132,16 @@ function validateMetadata(metadata, name, version) {
   if (metadata.path !== undefined && (typeof metadata.sha512 !== 'string' || !metadata.sha512.trim())) {
     throw new Error(`${name} contains a path without sha512.`)
   }
+}
+
+async function addDebianDownload(metadata, assetDirectory, arch) {
+  const appImage = `sherlock-linux-${arch}.AppImage`
+  if (metadata.files.length !== 1 || metadata.files[0].url !== appImage || metadata.path !== appImage) {
+    throw new Error(`Linux update metadata must reference only the ${arch} AppImage before assembly.`)
+  }
+  const url = `sherlock-linux-${arch}.deb`
+  const filename = path.join(assetDirectory, url)
+  metadata.files.push({ url, ...await releaseFileDigest(filename) })
 }
 
 async function validateAndRewriteReferences(metadata, assetDirectory, tag, metadataName) {
@@ -171,5 +196,6 @@ function contentTypeFor(filename) {
   if (filename.endsWith('.zip')) return 'application/zip'
   if (filename.endsWith('.dmg')) return 'application/x-apple-diskimage'
   if (filename.endsWith('.exe')) return 'application/vnd.microsoft.portable-executable'
+  if (filename.endsWith('.deb')) return 'application/vnd.debian.binary-package'
   return 'application/octet-stream'
 }

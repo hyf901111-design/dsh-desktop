@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 
 import { spawn } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
+import { createHash, randomBytes } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parse } from 'yaml'
 import { buildCloudflareReleasePlan } from './cloudflare-release-plan.mjs'
+import { releaseFileDigest, requireDesktopReleaseSource, verifyDesktopReleaseCohort } from './desktop-release-cohort.mjs'
 import {
   copyR2Object,
   fetchCloudflareWorker,
@@ -51,6 +54,8 @@ export function parsePublisherArguments(argv) {
     bucket,
     version: values.get('version'),
     tag: values.get('tag'),
+    sourceCommit: values.get('source-commit'),
+    acceptanceFile: values.get('acceptance'),
     assetDirectory: path.resolve(values.get('assets')),
     outputDirectory: path.resolve(values.get('prepared')),
     dryRun,
@@ -59,8 +64,17 @@ export function parsePublisherArguments(argv) {
 }
 
 export async function publishCloudflareRelease(options) {
-  const plan = await buildCloudflareReleasePlan(options)
+  const production = options.bucket === 'sherlock-releases' && !options.dryRun
+  if (production && !options.sourceCommit) throw new Error('Production publication requires --source-commit and a complete desktop release cohort.')
+  if (production && !options.acceptanceFile) throw new Error('Production publication requires --acceptance for every packaged desktop target.')
+  if (options.sourceCommit) await verifyDesktopReleaseCohort(options)
+  if (production) await requireDesktopReleaseSource(options.version, options.sourceCommit)
+  const plan = await buildCloudflareReleasePlan({
+    ...options,
+    activateDesktopCohort: options.bucket === 'sherlock-releases' && Boolean(options.sourceCommit)
+  })
   if (options.dryRun) return plan
+  if (production) await preflightProductionPublication(plan, options)
 
   let uploads = await Promise.all(
     plan.map(async (entry) => ({
@@ -68,14 +82,19 @@ export async function publishCloudflareRelease(options) {
       transport: selectUploadTransport((await stat(entry.source)).size)
     }))
   )
-  if (options.resume) uploads = await skipVerifiedImmutableUploads(uploads)
+  if (options.resume) uploads = await skipVerifiedImmutableUploads(uploads, production)
   const needsMultipart = uploads.some(({ transport }) => transport === 'multipart')
   const multipart = needsMultipart
     ? await startMultipartWorker({ bucket: options.bucket, version: options.version })
     : undefined
 
   try {
+    let verifiedImmutableUploads = false
     for (const { entry, transport } of uploads) {
+      if (production && !verifiedImmutableUploads && entry.phase !== 'immutable') {
+        await verifyPublishedArtifacts(plan)
+        verifiedImmutableUploads = true
+      }
       if (multipart && entry.key === 'download/sherlock-mac-arm64.dmg') {
         await copyR2Object({
           endpoint: multipart.endpoint,
@@ -96,6 +115,7 @@ export async function publishCloudflareRelease(options) {
           source: entry.source,
           contentType: entry.contentType,
           cacheControl: entry.cacheControl,
+          sha512: production && entry.phase === 'immutable' ? (await releaseFileDigest(entry.source)).sha512 : undefined,
           onProgress({ key, completedBytes, totalBytes }) {
             const percent = Math.floor((completedBytes / totalBytes) * 100)
             process.stderr.write(`R2 multipart ${key}: ${percent}%\n`)
@@ -120,26 +140,117 @@ export async function publishCloudflareRelease(options) {
   } finally {
     await multipart?.stop()
   }
+  if (production) await verifyDesktopActivation(plan.find(entry => entry.phase === 'activation'))
   return plan
 }
 
-async function skipVerifiedImmutableUploads(uploads) {
+const RELEASE_ORIGIN = 'https://updates.evanarts.com/'
+const PUBLIC_REQUEST = { cache: 'no-store', redirect: 'error', headers: { 'user-agent': 'EWork Release Check' } }
+
+async function verifyDesktopActivation(entry) {
+  const { version, feeds } = JSON.parse(await readFile(entry.source, 'utf8'))
+  await Promise.all(Object.entries(feeds).map(async ([key, yaml]) => {
+    const response = await fetch(new URL(key, RELEASE_ORIGIN), PUBLIC_REQUEST)
+    if (!response.ok || response.headers.get('x-sherlock-desktop-version') !== version ||
+        !(response.headers.get('cache-control') ?? '').includes('no-store') || await response.text() !== yaml) {
+      throw new Error(`Activation verification failed for ${key}. Restore the backed-up desktop activation record.`)
+    }
+  }))
+}
+
+export async function preflightProductionPublication(plan, { version, resume }, fetchImpl = fetch) {
+  const compareVersions = (left, right) => {
+    const leftParts = left.split('.').map(Number)
+    const rightParts = right.split('.').map(Number)
+    for (let index = 0; index < 3; index++) {
+      if (leftParts[index] !== rightParts[index]) return leftParts[index] - rightParts[index]
+    }
+    return 0
+  }
+
+  const activation = plan.find(entry => entry.phase === 'activation')
+  const feeds = activation
+    ? Object.keys(JSON.parse(await readFile(activation.source, 'utf8')).feeds)
+    : plan.filter(entry => entry.phase === 'metadata').map(entry => entry.key)
+  const armFeed = 'latest/latest-linux-arm64.yml'
+  if (!feeds.includes(armFeed)) {
+    const response = await fetchImpl(new URL(armFeed, RELEASE_ORIGIN), PUBLIC_REQUEST)
+    if (response.status !== 404) throw new Error('A previous Linux ARM64 feed or an unreadable feed requires an ARM64 release cohort.')
+  }
+
+  await Promise.all(feeds.map(async key => {
+    const response = await fetchImpl(new URL(key, RELEASE_ORIGIN), PUBLIC_REQUEST)
+    if (activation && response.headers.get('x-sherlock-release-route') !== 'r2') {
+      throw new Error(`The public release Worker is not ready for ${key}.`)
+    }
+    if (response.status === 404 && !key.endsWith('latest-mac.yml')) return
+    if (!response.ok) throw new Error(`Could not read the current update feed ${key}: HTTP ${response.status}.`)
+    const previous = parse(await response.text())?.version
+    if (typeof previous !== 'string' || !/^\d+\.\d+\.\d+$/.test(previous)) throw new Error(`Invalid current version in ${key}.`)
+    if (compareVersions(version, previous) <= 0) throw new Error(`The release must be newer than ${previous} in ${key}.`)
+  }))
+  await Promise.all(plan.filter(entry => entry.phase === 'immutable').map(async entry => {
+    const response = await fetchImpl(new URL(entry.key, RELEASE_ORIGIN), { ...PUBLIC_REQUEST, method: 'HEAD' })
+    if (response.headers.get('x-sherlock-release-route') !== 'r2') {
+      throw new Error(`The public release Worker is not ready for ${entry.key}.`)
+    }
+    if (response.status === 404 || (resume && response.ok)) return
+    if (response.ok) throw new Error(`Refusing to overwrite the immutable release object ${entry.key}.`)
+    throw new Error(`Could not verify that ${entry.key} is unused: HTTP ${response.status}.`)
+  }))
+}
+
+async function verifyPublishedArtifacts(plan) {
+  await Promise.all(plan.filter(entry => entry.phase === 'immutable').map(async entry => {
+    const response = await fetch(new URL(entry.key, RELEASE_ORIGIN), { ...PUBLIC_REQUEST, method: 'HEAD' })
+    await verifyPublishedArtifact(entry, response)
+    if (!entry.key.endsWith('.blockmap')) {
+      const range = await fetch(new URL(entry.key, RELEASE_ORIGIN), {
+        ...PUBLIC_REQUEST, headers: { ...PUBLIC_REQUEST.headers, range: 'bytes=0-0' }
+      })
+      if (range.status !== 206 || range.headers.get('content-range') !== `bytes 0-0/${(await stat(entry.source)).size}`) {
+        await range.body?.cancel()
+        throw new Error(`Could not verify single-range downloads for ${entry.key}.`)
+      }
+      if ((await range.arrayBuffer()).byteLength !== 1) throw new Error(`Incorrect single-range response for ${entry.key}.`)
+    }
+  }))
+}
+
+async function verifyPublishedArtifact(entry, response) {
+  validateExistingImmutableResponse({ key: entry.key, localSize: (await stat(entry.source)).size, response })
+  const remoteSha512 = response.headers.get('x-sherlock-sha512')
+  if (remoteSha512) {
+    if (remoteSha512 === (await releaseFileDigest(entry.source)).sha512) return
+  } else {
+    // R2 exposes its own computed checksum for objects uploaded in one PUT.
+    const remoteMd5 = response.headers.get('x-sherlock-md5')
+    if (remoteMd5) {
+      const hash = createHash('md5')
+      for await (const chunk of createReadStream(entry.source)) hash.update(chunk)
+      if (remoteMd5 === hash.digest('hex')) return
+    }
+  }
+  throw new Error(`Could not verify immutable object checksum for ${entry.key}.`)
+}
+
+async function skipVerifiedImmutableUploads(uploads, production) {
   const pending = []
   for (const upload of uploads) {
     if (upload.entry.phase !== 'immutable') {
       pending.push(upload)
       continue
     }
-    const localSize = (await stat(upload.entry.source)).size
     const response = await fetch(`https://updates.evanarts.com/${upload.entry.key}`, {
-      method: 'HEAD',
-      cache: 'no-store'
+      ...PUBLIC_REQUEST,
+      method: 'HEAD'
     })
     if (response.status === 404) {
       pending.push(upload)
       continue
     }
-    validateExistingImmutableResponse({ key: upload.entry.key, localSize, response })
+    if (production) await verifyPublishedArtifact(upload.entry, response)
+    else validateExistingImmutableResponse({ key: upload.entry.key, localSize: (await stat(upload.entry.source)).size, response })
     process.stderr.write(`R2 resume verified existing ${upload.entry.key}\n`)
   }
   return pending
