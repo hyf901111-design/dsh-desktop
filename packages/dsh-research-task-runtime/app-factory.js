@@ -38,7 +38,7 @@ const authorGuide = [
   '自定义 CSS 用 var() 引用页面 --od-bg、面板 --od-surface、正文 --od-text、次要文字 --od-muted、边框 --od-border、悬停 --od-hover、主按钮 --od-primary 与文字 --od-on-primary、强调 --od-accent 与浅底 --od-accent-soft、成功 --od-success、危险 --od-danger、字体 --od-font。',
   '深浅色跟随客户端，无需应用内主题开关。根元素 data-odyssey-theme 为 light 或 dark。Canvas 初次绘制及 window 的 odyssey:themechange 事件（event.detail.theme）发生时，从 getComputedStyle(document.documentElement) 读取变量重绘。',
 ].join('')
-const importGuide = '保留原项目界面和样式。用户要求部署 GitHub 源码时，直接调用 deploy，repository 为本轮用户提供的 owner/repo。桌面客户端会下载固定提交，安装锁定依赖并构建原项目的 Vite 多文件站点，完成后在中央运行本地产物。只有已构建的独立小型 HTML 可以使用 import。部署成功以 deploy 或 import 回执为准，失败在对话中报告原因和可重试项，保留原草稿。'
+const importGuide = '保留原项目界面和样式。用户要求部署 GitHub 源码时，直接调用 deploy，repository 为本轮用户提供的 owner/repo。桌面客户端会下载固定提交，安装锁定依赖，识别并构建 Next.js 全栈应用或 Vite 静态站点。Next.js 在设备上的隔离服务中运行，页面和服务端 API 在中央预览，第三方数据、账户服务以实测结果为准。只有已构建的独立小型 HTML 可以使用 import。部署成功以 deploy 或 import 回执为准，失败在对话中报告原因和可重试项，保留原草稿。'
 const sourcePageLength = 32000
 function findFactorySource(source, query, offset) {
   if (typeof query!=='string' || !query.trim() || query.length>250) throw Error('请输入 1–250 字符的源码搜索内容。')

@@ -5,7 +5,7 @@ import { youtubeSignInUrl } from '../../packages/dsh-research-task-runtime/youtu
 
 export function secureWindow(
   window: BrowserWindow,
-  options: { allowsFactoryBundleUrl?(url:string):boolean; openWebLink?(url:string):void; allowsResearchFrameUrl?(url: string): boolean; ownsResearchFrame?(frame: WebFrameMain | null | undefined): boolean; researchFrameUrl?(frame: WebFrameMain | null | undefined): string | null; youtubeAppId?: string } = {}
+  options: { allowsFactoryWidget?(parent:string,target:string):boolean; allowsFactoryBundleUrl?(url:string):boolean; openWebLink?(url:string):void; allowsResearchFrameUrl?(url: string): boolean; ownsResearchFrame?(frame: WebFrameMain | null | undefined): boolean; researchFrameUrl?(frame: WebFrameMain | null | undefined): string | null; youtubeAppId?: string } = {}
 ): void {
   const openWebLink=(url:string)=>{if(options.openWebLink)options.openWebLink(url);else void shell.openExternal(url)}
   // Desktop embeds identify the installed application, not the loopback shell.
@@ -74,6 +74,9 @@ export function secureWindow(
     const initiatorUrl = event.initiator?.url ?? ''
     const bundleTarget = options.allowsFactoryBundleUrl?.(event.url)
     const bundleScheme = FACTORY_BUNDLE_SCHEME + ':'
+    const widgetParent=event.frame?.parent
+    if(widgetParent && sameFrame(widgetParent.parent,mainFrame) && options.allowsFactoryWidget?.(widgetParent.url,event.url) &&
+      (sameFrame(event.initiator,widgetParent) || (event.frame && sameFrame(event.initiator,event.frame))))return
     if (bundleTarget || initiatorUrl.startsWith(bundleScheme) || event.frame?.url?.startsWith(bundleScheme)) {
       // Only the shell may mount a project. A project frame may follow its own local links.
       if (bundleTarget && sameFrame(event.frame?.parent, mainFrame)) {
