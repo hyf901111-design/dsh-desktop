@@ -25,3 +25,18 @@
 ## 发布范围
 
 本版提供 macOS Apple Silicon 安装包、标准更新和旧签名兼容更新，按本次发布要求跳过 Apple 公证。Linux x64 的独立开发分支保留在原工作区，单独验收与交付。
+
+## 发布验证
+
+- 构建提交为 `26a50ee742879f213a5486805a3066e6f3b04e48`。189 项聚焦测试和 TypeScript 类型检查通过。
+- Developer ID 安装包和旧签名兼容桥均通过签名校验。已从签名客户端核验普通对话恢复时的右栏、文件页签选择、1.8.4「关于」页、配置迁移及与旧客户端配置并存。
+- 两个公开更新源均提供 1.8.4 和中英文更新日志。已验证稳定下载入口、缓存策略、单段 Range 和安装包完整性。[macOS Apple Silicon 安装包](https://updates.evanarts.com/download/EWork-Odyssey-mac-arm64.dmg)
+- 使用 1.8.3 ZIP、公开差分索引与 Range/206 响应重建 1.8.4，两个通道的 SHA-512 均与签名构建一致。
+
+| 通道 | 传输字节 | 复用字节 | Range 请求 |
+| --- | ---: | ---: | ---: |
+| 标准通道 | 100,427,076 | 940,312,857 | 234 |
+| 旧签名兼容通道 | 144,196,422 | 983,120,228 | 393 |
+
+- Homebrew Cask 已同步。DMG 的 SHA-256 为 `6f4f928642de5e12c66cfb6b08d05bbf889f282a778befe60ec2b36eed0d4ec8`。[软件源提交](https://github.com/awake-ai-lab/homebrew-tap/commit/2782a7e8f2a956b13f0d9877a989ee0527d2424d)
+- R2 已清理 1.8.2 的 3 个旧安装包，并验证历史差分索引仍可访问。
