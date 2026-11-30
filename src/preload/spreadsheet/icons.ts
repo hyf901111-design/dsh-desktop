@@ -5,7 +5,6 @@ const paths:Record<string,string>={
  grid:'M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18',
  menu:'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM8 9h8m-8 3h8m-8 3h8',
  sparkles:'M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6z',
- chat:'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 3V6a2 2 0 0 1 2-2Z',
  edit:'m4 16-.5 4.5L8 20 20 8l-4-4L4 16Zm10-10 4 4',
  view:'M3 12s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6Zm11.5 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z',
  'insert-row':'M3 5h18v7H3zM12 5v7m0 3v6m-3-3h6',
@@ -38,9 +37,20 @@ const paths:Record<string,string>={
  chart:'M4 4v16h16M8 16v-4m5 4V8m5 8V5',sort:'M5 7h9m-9 5h7m-7 5h4m8-12v14m-3-3 3 3 3-3',
  link:'M5 12h14m-5-5 5 5-5 5',check:'m5 12 4 4L19 6'
 }
+const filledPaths:Record<string,string>={
+ lock:headerEditLock.locked.path,
+ 'lock-open':headerEditLock.unlocked.path,
+ chat:'M5.5 3.5h13a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H9L3.8 22a.85.85 0 0 1-1.3-.72V6.5a3 3 0 0 1 3-3Z',
+ palette:[
+  'M12 2a10 10 0 1 0 0 20c1.7 0 3-1.1 3-2.7 0-1.2-.85-1.8-.85-3 0-1.05.8-1.8 1.95-1.8h1.6c2.6 0 4.3-1.7 4.3-4.1C22 5.9 17.3 2 12 2Z',
+  'M8 11a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 1 1 3.2 0Z',
+  'M11.6 6.9a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 1 1 3.2 0Z',
+  'M17.2 7.6a1.6 1.6 0 1 1-3.2 0 1.6 1.6 0 1 1 3.2 0Z',
+ ].join(' ')
+}
 export function sheetIcon(name:string,size:number=headerMoreIcon.size){
- if(name==='lock'||name==='lock-open'){
-  const {path}=name==='lock'?headerEditLock.locked:headerEditLock.unlocked
+ const path=filledPaths[name]
+ if(path){
   return '<svg aria-hidden="true" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="'+path+'"/></svg>'
  }
  if(name==='more'){

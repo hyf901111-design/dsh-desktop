@@ -366,7 +366,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       chat.disabled=!!project && !doc.body.dataset.appFactoryChatSession
       const sketch=button('绘制参考原型',startDraft,'af-welcome-primary')
       chat.insertAdjacentHTML('afterbegin',sheetIcon('chat',16))
-      sketch.insertAdjacentHTML('afterbegin',sheetIcon('edit',16))
+      sketch.insertAdjacentHTML('afterbegin',sheetIcon('palette',16))
       actions.append(chat,sketch,button('最近项目',openDirectory))
       welcome.append(actions);content.append(welcome)
     } else if(next==='run' && p) {
