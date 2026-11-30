@@ -176,25 +176,29 @@
         "schemaVersion": 1,
         "featureName": "首页应用管理与探索应用程序分页",
         "branch": "codex/feat/home-manage-apps-20261130",
-        "baseCommit": "a4acd1beb36ab07b2483538f29345fda5cd4f7b5",
-        "tipCommit": "0cc7583f2f9860703ce7344b35e2ec7c9b3802a5",
+        "baseCommit": "0cc7583f2f9860703ce7344b35e2ec7c9b3802a5",
+        "tipCommit": "401d53feeb6524a1b4ac03d139644093920cd22a",
         "commits": [
           {
-            "commit": "0cc7583f2f9860703ce7344b35e2ec7c9b3802a5",
+            "commit": "401d53feeb6524a1b4ac03d139644093920cd22a",
             "parents": [
-              "a4acd1beb36ab07b2483538f29345fda5cd4f7b5"
+              "0cc7583f2f9860703ce7344b35e2ec7c9b3802a5"
             ],
-            "subject": "为探索页应用卡片添加悬停背景淡入淡出"
+            "subject": "加深浅色幽丝浮光壁纸的粒子与丝带纹理"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/preload/explore-menu.css"
+            "path": "src/preload/home-ghost-fibers-renderer.ts"
           },
           {
             "status": "M",
-            "path": "test/explore-menu-browser.test.ts"
+            "path": "src/preload/home-theme-assets/react-bits/ghost-fibers-light.png"
+          },
+          {
+            "status": "M",
+            "path": "test/home-theme-preview-browser.test.js"
           }
         ],
         "checks": [
@@ -206,8 +210,8 @@
             ],
             "outcome": "passed",
             "summary": "类型检查",
-            "verifiedCommit": "0cc7583f2f9860703ce7344b35e2ec7c9b3802a5",
-            "completedAt": "2026-11-30T08:10:23.420824+00:00",
+            "verifiedCommit": "401d53feeb6524a1b4ac03d139644093920cd22a",
+            "completedAt": "2026-11-30T08:14:46.866330+00:00",
             "timeoutMs": 120000
           },
           {
@@ -223,8 +227,8 @@
             ],
             "outcome": "passed",
             "summary": "首页管理入口、外观、宽窄窗口和键盘导航",
-            "verifiedCommit": "0cc7583f2f9860703ce7344b35e2ec7c9b3802a5",
-            "completedAt": "2026-11-30T08:10:27.594216+00:00",
+            "verifiedCommit": "401d53feeb6524a1b4ac03d139644093920cd22a",
+            "completedAt": "2026-11-30T08:14:50.553204+00:00",
             "timeoutMs": 120000
           },
           {
@@ -241,8 +245,8 @@
             ],
             "outcome": "passed",
             "summary": "验证深浅主题应用卡片悬停和移出过渡、减少动态效果、应用图标尺寸和分页",
-            "verifiedCommit": "0cc7583f2f9860703ce7344b35e2ec7c9b3802a5",
-            "completedAt": "2026-11-30T08:10:34.693449+00:00",
+            "verifiedCommit": "401d53feeb6524a1b4ac03d139644093920cd22a",
+            "completedAt": "2026-11-30T08:14:57.653643+00:00",
             "timeoutMs": 120000
           },
           {
@@ -259,8 +263,8 @@
             ],
             "outcome": "passed",
             "summary": "两种窗口尺寸下的壁纸分页回归",
-            "verifiedCommit": "0cc7583f2f9860703ce7344b35e2ec7c9b3802a5",
-            "completedAt": "2026-11-30T08:10:43.447511+00:00",
+            "verifiedCommit": "401d53feeb6524a1b4ac03d139644093920cd22a",
+            "completedAt": "2026-11-30T08:15:06.633064+00:00",
             "timeoutMs": 120000
           },
           {
@@ -275,156 +279,8 @@
             ],
             "outcome": "passed",
             "summary": "管理用量页签切换回归",
-            "verifiedCommit": "0cc7583f2f9860703ce7344b35e2ec7c9b3802a5",
-            "completedAt": "2026-11-30T08:10:48.422217+00:00",
-            "timeoutMs": 120000
-          }
-        ],
-        "uiVerification": {
-          "outcome": "passed",
-          "summary": "真实浏览器验证应用卡片在深浅主题的移入淡入、相邻卡片切换和移出淡出，验证减少动态效果偏好"
-        },
-        "acceptanceCriteria": [
-          "首页管理入口位于加号左侧",
-          "探索的应用程序页签展示首页所有图标与名称并可打开",
-          "放不下时可上下整页切换，圆点标识当前页",
-          "每一页包括末页垂直居中，各种留白和比例的图标等视觉尺寸",
-          "鼠标划入及划出应用卡片时背景平滑过渡"
-        ],
-        "risks": [],
-        "generatedAt": "2026-11-30T08:10:09.845930+00:00"
-      },
-      "merged": {
-        "mergeCommit": "dc5fcc98f31100dd6afc6a2780fd6fae997fd5a6",
-        "verificationCommit": "dc5fcc98f31100dd6afc6a2780fd6fae997fd5a6",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "dc5fcc98f31100dd6afc6a2780fd6fae997fd5a6",
-            "completedAt": "2026-11-30T08:10:52.582Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-              "npm",
-              "test",
-              "--",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/workspace-mode-welcome.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/app-factory-workspace-browser.test.ts test/workspace-mode-welcome.test.js",
-            "verifiedCommit": "dc5fcc98f31100dd6afc6a2780fd6fae997fd5a6",
-            "completedAt": "2026-11-30T08:10:52.582Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-              "npm",
-              "test",
-              "--",
-              "test/pending-conversation-rendered.test.js",
-              "-t",
-              "shows the app factory welcome"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/pending-conversation-rendered.test.js -t shows the app factory welcome",
-            "verifiedCommit": "dc5fcc98f31100dd6afc6a2780fd6fae997fd5a6",
-            "completedAt": "2026-11-30T08:10:52.582Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-              "npm",
-              "test",
-              "--",
-              "test/home-app-pagination-browser.test.ts",
-              "test/figma-home-entry-spacing.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/home-app-pagination-browser.test.ts test/figma-home-entry-spacing.test.js",
-            "verifiedCommit": "dc5fcc98f31100dd6afc6a2780fd6fae997fd5a6",
-            "completedAt": "2026-11-30T08:10:52.582Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-              "npm",
-              "test",
-              "--",
-              "test/explore-menu-browser.test.ts",
-              "-t",
-              "pages the live application grid"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/explore-menu-browser.test.ts -t pages the live application grid",
-            "verifiedCommit": "dc5fcc98f31100dd6afc6a2780fd6fae997fd5a6",
-            "completedAt": "2026-11-30T08:10:52.582Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-              "npm",
-              "test",
-              "--",
-              "test/explore-random-wallpapers-browser.test.ts",
-              "-t",
-              "changes entire wallpaper pages"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/explore-random-wallpapers-browser.test.ts -t changes entire wallpaper pages",
-            "verifiedCommit": "dc5fcc98f31100dd6afc6a2780fd6fae997fd5a6",
-            "completedAt": "2026-11-30T08:10:52.582Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-              "npm",
-              "test",
-              "--",
-              "test/explore-quota-browser.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/explore-quota-browser.test.ts",
-            "verifiedCommit": "dc5fcc98f31100dd6afc6a2780fd6fae997fd5a6",
-            "completedAt": "2026-11-30T08:10:52.582Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/sidebar-vibrancy.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/sidebar-vibrancy.test.ts",
-            "verifiedCommit": "dc5fcc98f31100dd6afc6a2780fd6fae997fd5a6",
-            "completedAt": "2026-11-30T08:10:52.582Z",
+            "verifiedCommit": "401d53feeb6524a1b4ac03d139644093920cd22a",
+            "completedAt": "2026-11-30T08:15:11.750081+00:00",
             "timeoutMs": 120000
           },
           {
@@ -434,18 +290,31 @@
               "npm",
               "test",
               "--",
-              "test/panel-toggle-drag-region.test.js",
+              "test/home-theme-preview-browser.test.js",
               "-t",
-              "uses an opaque shell"
+              "keeps light ghost fibers"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：env SHERLOCK_TEST_CHROMIUM=/Applications/Google Chrome.app/Contents/MacOS/Google Chrome npm test -- test/panel-toggle-drag-region.test.js -t uses an opaque shell",
-            "verifiedCommit": "dc5fcc98f31100dd6afc6a2780fd6fae997fd5a6",
-            "completedAt": "2026-11-30T08:10:52.582Z",
+            "summary": "浅色幽丝浮光首页在三个动画时刻的纸色与纹理对比度",
+            "verifiedCommit": "401d53feeb6524a1b4ac03d139644093920cd22a",
+            "completedAt": "2026-11-30T08:15:13.324207+00:00",
             "timeoutMs": 120000
           }
         ],
-        "recordedAt": "2026-11-30T08:10:52.582Z"
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实浏览器验证应用卡片在深浅主题的移入淡入、相邻卡片切换和移出淡出，验证减少动态效果偏好；渲染核验首页三个动画时刻并比对缩略图和深色输出"
+        },
+        "acceptanceCriteria": [
+          "首页管理入口位于加号左侧",
+          "探索的应用程序页签展示首页所有图标与名称并可打开",
+          "放不下时可上下整页切换，圆点标识当前页",
+          "每一页包括末页垂直居中，各种留白和比例的图标等视觉尺寸",
+          "鼠标划入及划出应用卡片时背景平滑过渡",
+          "浅色幽丝浮光在对话首页清晰可见，缩略图使用相同渲染"
+        ],
+        "risks": [],
+        "generatedAt": "2026-11-30T08:14:34.247557+00:00"
       }
     },
     {
