@@ -1,43 +1,11 @@
-import { icons } from './scheduled/icons'
-import noteIcon from '../../build/brand/odyssey-app-note.svg?inline'
-import researchIcon from '../../build/brand/odyssey-app-research.svg?inline'
-import presentationIcon from '../../build/brand/odyssey-app-presentation.svg?inline'
-import spreadsheetIcon from '../../build/brand/odyssey-app-spreadsheet.svg?inline'
-import newWorkspaceIcon from '../../build/brand/odyssey-b-workspace-add-18.svg?inline'
-import knowledgeApp from '../../build/brand/odyssey-knowledge-base.svg?inline'
-import factoryIcon from './image-factory/assets/factory.svg?inline'
 import styles from './home-app-shortcuts.css?raw'
-import { navigationApps, isFactoryAppId, type HomeApp, type NavigationShortcut } from '../shared/navigation-shortcuts'
-import { factoryCatalogChanged, factoryManagementIcon, factoryPlusIcon, getFactoryApp, getFactoryProfile, listFactoryApps } from './app-factory/catalog'
 import forwardIcon from './browser/assets/forward.svg?inline'
+import type { HomeApp } from '../shared/navigation-shortcuts'
+import { factoryCatalogChanged, getFactoryProfile } from './app-factory/catalog'
+import { homeAppLabel, iconMask, listHomeApps, navigationAppIcon } from './home-apps'
 
-const appIcons = {
-  'app-factory': factoryPlusIcon,
-  'manage-apps': factoryManagementIcon,
-  browser: '/odyssey-home-browser-28.svg',
-  knowledge: knowledgeApp,
-  'image-factory': factoryIcon,
-  plugin: '/odyssey-home-plugin-28.svg',
-  scheduled: '/odyssey-home-scheduled-28.svg',
-  research: researchIcon,
-  note: noteIcon,
-  spreadsheet: spreadsheetIcon,
-  presentation: presentationIcon,
-  'new-chat': icons.chat,
-  'new-workspace': newWorkspaceIcon
-} as const
+export { navigationAppIcon } from './home-apps'
 
-const iconMask = (uri: string) => 'url("' + uri.replaceAll('"', '%22') + '")'
-
-export function navigationAppIcon(app: NavigationShortcut | HomeApp) {
-  const icon = isFactoryAppId(app) ? getFactoryApp(app)?.icon ?? appIcons['app-factory'] : appIcons[app]
-  return iconMask(icon)
-}
-
-const labels = {
-  zh: ['浏览器', '知识库', '图像', '插件', '定时任务', '研究看板', '笔记', '表格', '演示'],
-  en: ['Browser', 'Knowledge Base', 'Images', 'Plugins', 'Scheduled tasks', 'Research board', 'Notes', 'Spreadsheet', 'Presentation']
-}
 const mounted = new WeakMap<Document, () => void>()
 
 /** A projection of existing app navigation; the composer and its draft stay native. */
@@ -188,13 +156,10 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
     }
     const english = doc.documentElement.dataset.odysseyLocale === 'en'
     nav.setAttribute('aria-label', english ? 'Apps' : '应用快捷入口')
-    for (const [index, button] of [...buttons, manage, plus, previous, nextPage].entries()) {
-      const app = button.dataset.homeApp
+    for (const button of [...buttons, manage, plus, previous, nextPage]) {
       const label = button === previous ? (english ? 'Previous apps' : '上一页应用') :
         button === nextPage ? (english ? 'Next apps' : '下一页应用') :
-        button === manage ? (english ? 'Manage my apps' : '管理我的应用') :
-        isFactoryAppId(app) ? getFactoryApp(app)!.name : app === 'app-factory' ?
-        (english ? 'Create new app' : '创建新应用') : labels[english ? 'en' : 'zh'][index]!
+        homeAppLabel(button.dataset.homeApp as HomeApp, english)
       if (button.getAttribute('aria-label') !== label) {
         button.setAttribute('aria-label', label)
       }
@@ -210,7 +175,7 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
     profile = getFactoryProfile()
     if (previousProfile !== profile) page = 0
     reset()
-    buttons = [...navigationApps, ...listFactoryApps().map(app => app.id)].map(app => {
+    buttons = listHomeApps().map(app => {
       const button = old.get(app) ?? makeButton(app)
       button.style.setProperty('--home-app-icon', navigationAppIcon(app))
       return button

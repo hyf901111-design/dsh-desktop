@@ -1,3 +1,4 @@
+import {createExplorePager} from './explore-pager'
 import { HOME_THEMES, type HomeTheme, type HomeThemeSelection } from '../shared/home-themes'
 import type { HomeThemeController, HomeThemePreview } from './home-theme-controls'
 import sun from './home-operations-icons/sun.svg?inline'
@@ -38,38 +39,9 @@ export function createHomeThemeGallery(doc: Document, controller: HomeThemeContr
   element.dataset.odysseyThemeGallery = ''
   const ids: readonly HomeThemeSelection[] = options.paged ? ['random', ...HOME_THEMES] : HOME_THEMES
   const cards = new Map<HomeThemeSelection, HTMLButtonElement>()
-  const viewport = doc.createElement('div'), track = doc.createElement('div'), navigation = doc.createElement('nav')
-  const pages: HTMLElement[] = [], anchors: HTMLButtonElement[] = []
-  let pageIndex = 0, capacity = 15, pageStep = 0, wheelTotal = 0, wheelAt = 0, lockedUntil = 0
-  if (options.paged) {
-    element.dataset.paged = ''; viewport.className = 'odyssey-wallpaper-viewport'; track.className = 'odyssey-wallpaper-track'; navigation.className = 'odyssey-wallpaper-pagination'
-    viewport.append(track); element.append(viewport, navigation)
-  }
-  const goToPage = (index: number, animate = true) => {
-    pageIndex = Math.max(0, Math.min(pages.length - 1, index))
-    track.style.transitionDuration = !animate || reduced.matches ? '0ms' : '480ms'
-    track.style.transform = `translateY(${-pageIndex * pageStep}px)`
-    element.dataset.wallpaperPage = String(pageIndex + 1)
-    pages.forEach((page, i) => { page.inert = i !== pageIndex; page.setAttribute('aria-hidden', String(i !== pageIndex)) })
-    anchors.forEach((anchor, i) => { if (i === pageIndex) anchor.setAttribute('aria-current', 'page'); else anchor.removeAttribute('aria-current') })
-  }
-  const paginate = () => {
-    if (!options.paged) return
-    const count = Math.ceil(ids.length / capacity)
-    while (pages.length < count) {
-      const page = doc.createElement('div'), anchor = doc.createElement('button'), index = pages.length
-      page.className = 'odyssey-wallpaper-page'; track.append(page); pages.push(page)
-      anchor.type = 'button'; anchor.dataset.wallpaperPageAnchor = String(index + 1); anchor.onclick = () => { pointer = keyboard = null; stopPreview(); goToPage(index) }
-      navigation.append(anchor); anchors.push(anchor)
-    }
-    while (pages.length > count) { pages.pop()!.remove(); anchors.pop()!.remove() }
-    ids.forEach((id, i) => {
-      const card = cards.get(id)!, page = pages[Math.floor(i / capacity)]!
-      const next = page.children[i % capacity] ?? null
-      if (next !== card) page.insertBefore(card, next)
-    })
-    goToPage(pageIndex, false)
-  }
+  let capacity = 15
+  const pager = options.paged ? createExplorePager(element, 'wallpaper', () => { pointer = keyboard = null; stopPreview() }) : undefined
+  if (pager) element.dataset.paged = ''
   let visible = false, columns = 5, layoutSignature = '', layoutHeight = 0
   let disposed = false, pointer: HomeThemeSelection | null = null, keyboard: HomeThemeSelection | null = null
   let pending = 0, frame = 0, active: { id: HomeTheme; view: HomeThemePreview; seconds: number; previous: number } | null = null
@@ -141,8 +113,7 @@ export function createHomeThemeGallery(doc: Document, controller: HomeThemeContr
       card.setAttribute('aria-label', name)
       card.setAttribute('aria-pressed', String(controller.getSelected() === id))
     }
-    navigation.setAttribute('aria-label', english() ? 'Wallpaper pages' : '主题页切换')
-    anchors.forEach((anchor, index) => { anchor.setAttribute('aria-label', english() ? `Wallpaper page ${index + 1}` : `主题第 ${index + 1} 页`); anchor.tabIndex = visible ? 0 : -1 })
+    pager?.labels()
   }
   const refresh = () => {
     labels()
@@ -182,25 +153,11 @@ export function createHomeThemeGallery(doc: Document, controller: HomeThemeContr
       const offset = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns } as Record<string, number>)[event.key]
       const target = event.key === 'Home' ? 0 : event.key === 'End' ? ids.length - 1 : offset === undefined ? null : Math.max(0, Math.min(ids.length - 1, index + offset))
       if (target === null || event.altKey || event.ctrlKey || event.metaKey) return
-      event.preventDefault(); if (options.paged) { stopPreview(); goToPage(Math.floor(target / capacity)) }; cards.get(ids[target]!)?.focus()
+      event.preventDefault(); if (options.paged) { stopPreview(); pager?.show(Math.floor(target / capacity)) }; cards.get(ids[target]!)?.focus()
     })
     cards.set(id, card); if (!options.paged) element.append(card)
   }
-  paginate()
-  const wheel = (event: WheelEvent) => {
-    if (!options.paged || !visible || event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY) || !event.deltaY) return
-    event.preventDefault(); event.stopPropagation()
-    const now = win.performance.now(), delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? Math.max(100, pageStep) : 1)
-    if (now < lockedUntil) return
-    if (now - wheelAt > 180 || Math.sign(delta) !== Math.sign(wheelTotal)) wheelTotal = 0
-    wheelAt = now; wheelTotal += delta
-    if (Math.abs(wheelTotal) < 60) return
-    const next = Math.max(0, Math.min(pages.length - 1, pageIndex + Math.sign(wheelTotal)))
-    wheelTotal = 0
-    if (next === pageIndex) return
-    lockedUntil = now + 550; pointer = keyboard = null; stopPreview(); goToPage(next)
-  }
-  if (options.paged) element.addEventListener('wheel', wheel, { passive: false })
+  pager?.layout([...cards.values()], capacity, 0)
   const unsubscribe = controller.subscribe(refresh)
   const leaveWindow = () => { pointer = keyboard = null; stopPreview(); for (const [freeze, timer] of freezes) { win.clearTimeout(timer); freeze.remove() }; freezes.clear() }
   const visibility = () => { if (doc.hidden) leaveWindow() }
@@ -224,8 +181,7 @@ export function createHomeThemeGallery(doc: Document, controller: HomeThemeContr
       visible = next
       if (!visible) leaveWindow()
       for (const card of cards.values()) card.tabIndex = visible ? 0 : -1
-      for (const anchor of anchors) anchor.tabIndex = visible ? 0 : -1
-      if (!visible) { wheelTotal = 0; lockedUntil = 0; goToPage(pageIndex, false) }
+      pager?.setVisible(visible)
       if (visible) refresh()
     },
     layout(width, availableHeight, fontRevision = 0) {
@@ -266,12 +222,12 @@ export function createHomeThemeGallery(doc: Document, controller: HomeThemeContr
         element.style.setProperty('--odyssey-wallpaper-preview-height', `${previewHeight}px`)
         if (!options.paged) element.style.setProperty('--odyssey-wallpaper-preview-width', `${previewHeight * 146.4 / 78}px`)
         element.style.setProperty('--odyssey-wallpaper-row-height', `${rowHeight}px`)
-        if (options.paged) { capacity = columns * 3; pageStep = totalHeight + 32; element.style.setProperty('--odyssey-wallpaper-page-height', `${totalHeight}px`); paginate(); labels() }
+        if (options.paged) { capacity = columns * 3; element.style.setProperty('--odyssey-wallpaper-page-height', `${totalHeight}px`); pager?.layout([...cards.values()], capacity, totalHeight + 32); labels() }
         sizePreview()
         layoutSignature = signature; layoutHeight = totalHeight
         return totalHeight
       } finally { if (wasHidden) { element.hidden = true; element.style.visibility = visibility } }
     },
-    dispose() { element.removeEventListener('wheel', wheel); disposed = true; visible = false; leaveWindow(); unsubscribe(); doc.removeEventListener('visibilitychange', visibility); doc.removeEventListener('scroll', scrolled, true); win.removeEventListener('blur', leaveWindow); reduced.removeEventListener('change', reducedChanged); element.remove() }
+    dispose() { pager?.dispose(); disposed = true; visible = false; leaveWindow(); unsubscribe(); doc.removeEventListener('visibilitychange', visibility); doc.removeEventListener('scroll', scrolled, true); win.removeEventListener('blur', leaveWindow); reduced.removeEventListener('change', reducedChanged); element.remove() }
   }
 }

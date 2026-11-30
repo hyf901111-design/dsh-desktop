@@ -596,3 +596,58 @@ it.concurrent.each([[1380,true],[1380,false],[820,true],[820,false]] as const)('
   await f.page.evaluate(()=>document.documentElement.dataset.odysseyLocale='zh');await uiExpect(dialog.getByRole('tab',{name:'快速开始',exact:true})).toBeVisible();await dialog.locator('.odyssey-explore-pages button').first().click();expect(await chinese()).toEqual(before);expect(f.errors).toEqual([])
  }finally{await f.close()}
 },20000)
+
+it('pages the live application grid with the wheel, dots and keyboard and opens the selected destinations', async () => {
+  const f=await fixture({width:1200,height:850,dark:true,reduced:true})
+  const page=f.page, panel=page.locator('#odyssey-explore-apps'), tiles=panel.locator('[data-explore-app]')
+  const selectApps=async()=>{await open(page);await page.getByRole('tab',{name:'应用程序',exact:true}).click()}
+  try {
+    await selectApps()
+    const builtins=['browser','knowledge','image-factory','plugin','scheduled','research','note','spreadsheet','presentation']
+    const ids=()=>tiles.evaluateAll((items:HTMLElement[])=>items.map(item=>item.dataset.exploreApp))
+    expect(await ids()).toEqual([...builtins,'manage-apps','app-factory'])
+    expect(await panel.getByRole('navigation').count()).toBe(0)
+    await page.evaluate(()=>{
+      const catalog=(window as any).testAppCatalog
+      catalog.setFactoryProfile('test-apps')
+      for(let n=0;n<42;n++) catalog.writeFactoryApp({id:'factory-app-44444444-1111-4444-8888-'+String(n).padStart(12,'0'),
+        name:'测试应用 '+n,description:'演示应用',icon:catalog.factoryManagementIcon})
+    })
+    await uiExpect(tiles).toHaveCount(53)
+    const first=panel.getByRole('button',{name:'应用第 1 页',exact:true})
+    const second=panel.getByRole('button',{name:'应用第 2 页',exact:true})
+    await uiExpect(first).toHaveAttribute('aria-current','page')
+    const browser=panel.getByRole('button',{name:'浏览器',exact:true})
+    const icon=await browser.locator('i').boundingBox(),name=await browser.locator('span').boundingBox()
+    expect(icon.y+icon.height).toBeLessThanOrEqual(name.y)
+    expect(await browser.locator('i').evaluate((i:HTMLElement)=>i.style.maskImage)).toContain('odyssey-home-browser')
+    await browser.hover();await page.mouse.wheel(0,140)
+    await uiExpect(second).toHaveAttribute('aria-current','page')
+    await page.waitForTimeout(560);await page.mouse.wheel(0,-140)
+    await uiExpect(first).toHaveAttribute('aria-current','page')
+    await second.click()
+    await panel.locator('.odyssey-apps-page:not([inert]) button').first().press('End')
+    const create=panel.getByRole('button',{name:'创建新应用',exact:true})
+    await uiExpect(create).toBeFocused()
+    await page.setViewportSize({width:650,height:510})
+    await uiExpect(create).toBeFocused()
+    const inside=()=>create.evaluate((b:HTMLElement)=>{const p=b.closest('[role=tabpanel]')!.getBoundingClientRect(),r=b.getBoundingClientRect();return r.bottom<=p.bottom+1&&r.top>=p.top-1})
+    await expect.poll(inside).toBe(true)
+    const management=panel.getByRole('button',{name:'管理我的应用',exact:true})
+    await management.click()
+    await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('manage-apps')
+    await selectApps()
+    await panel.locator('.odyssey-apps-page:not([inert]) button').first().press('End')
+    await create.press('Enter')
+    await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('app-factory')
+    await selectApps()
+    await page.evaluate(()=>(window as any).testAppCatalog.setFactoryProfile('other'))
+    await uiExpect(tiles).toHaveCount(11)
+    expect(await ids()).toEqual([...builtins,'manage-apps','app-factory'])
+    await page.evaluate(()=>{document.documentElement.dataset.odysseyLocale='en'})
+    await uiExpect(page.getByRole('tab',{name:'Applications',exact:true})).toHaveAttribute('aria-selected','true')
+    await panel.getByRole('button',{name:'Browser',exact:true}).click()
+    await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('browser')
+    expect(f.errors).toEqual([])
+  } finally {await f.close()}
+},25000)

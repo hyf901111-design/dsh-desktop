@@ -1,0 +1,49 @@
+import { icons } from './scheduled/icons'
+import noteIcon from '../../build/brand/odyssey-app-note.svg?inline'
+import researchIcon from '../../build/brand/odyssey-app-research.svg?inline'
+import presentationIcon from '../../build/brand/odyssey-app-presentation.svg?inline'
+import spreadsheetIcon from '../../build/brand/odyssey-app-spreadsheet.svg?inline'
+import newWorkspaceIcon from '../../build/brand/odyssey-b-workspace-add-18.svg?inline'
+import knowledgeApp from '../../build/brand/odyssey-knowledge-base.svg?inline'
+import factoryIcon from './image-factory/assets/factory.svg?inline'
+import { navigationApps, isFactoryAppId, type NavigationApp, type HomeApp, type NavigationShortcut } from '../shared/navigation-shortcuts'
+import { factoryManagementIcon, factoryPlusIcon, getFactoryApp, listFactoryApps } from './app-factory/catalog'
+
+const appIcons = {
+  'app-factory': factoryPlusIcon,
+  'manage-apps': factoryManagementIcon,
+  browser: '/odyssey-home-browser-28.svg',
+  knowledge: knowledgeApp,
+  'image-factory': factoryIcon,
+  plugin: '/odyssey-home-plugin-28.svg',
+  scheduled: '/odyssey-home-scheduled-28.svg',
+  research: researchIcon,
+  note: noteIcon,
+  spreadsheet: spreadsheetIcon,
+  presentation: presentationIcon,
+  'new-chat': icons.chat,
+  'new-workspace': newWorkspaceIcon
+} as const
+
+export const iconMask = (uri: string) => 'url("' + uri.replaceAll('"', '%22') + '")'
+
+export function navigationAppIcon(app: NavigationShortcut | HomeApp) {
+  const icon = isFactoryAppId(app) ? getFactoryApp(app)?.icon ?? appIcons['app-factory'] : appIcons[app]
+  return iconMask(icon)
+}
+
+const labels = {
+  browser: ['浏览器', 'Browser'], knowledge: ['知识库', 'Knowledge Base'],
+  'image-factory': ['图像', 'Images'], plugin: ['插件', 'Plugins'], scheduled: ['定时任务', 'Scheduled tasks'],
+  research: ['研究看板', 'Research board'], note: ['笔记', 'Notes'], spreadsheet: ['表格', 'Spreadsheet'],
+  presentation: ['演示', 'Presentation'], 'manage-apps': ['管理我的应用', 'Manage my apps'],
+  'app-factory': ['创建新应用', 'Create new app']
+} as const
+
+export function listHomeApps(): NavigationApp[] {
+  return [...navigationApps, ...listFactoryApps().map(app => app.id)]
+}
+
+export function homeAppLabel(app: HomeApp, english: boolean) {
+  return isFactoryAppId(app) ? getFactoryApp(app)?.name ?? '' : labels[app][english ? 1 : 0]
+}
