@@ -181,7 +181,7 @@ beforeAll(async () => {
       mountKnowledgePanels(document, {
         memory,
         revealConversation: () => host.revealConversation(),
-        snapshot: async () => structuredClone(window.data),
+        snapshot: async () => window.panelLocalPending ?? structuredClone(window.data),
         preview: async id => {
           if (id === 'decafbad'.repeat(4)) {
             window.sharedPreviewReads++
@@ -197,6 +197,7 @@ beforeAll(async () => {
           return { document: documents.find(row => row.id === id), revision: 'saved' }
         },
         received: async () => {
+          if (window.panelSharedPending) return window.panelSharedPending
           if (window.sharedCatalogError) throw Error(window.sharedCatalogError)
           return [
             ...(window.sharedPreview ? [structuredClone(window.sharedPreview.document)] : []),
@@ -2606,5 +2607,64 @@ it.each(['light', 'dark'])('aligns folder counts and more actions while keeping 
     await folderTag.waitFor({ state: 'detached' })
     expect(await heading.isVisible()).toBe(true)
     expect(await upload.isVisible()).toBe(true)
+  } finally { await page.close() }
+})
+
+it('sizes pending knowledge panel rows and discards outdated shared results after switching directories', async () => {
+  const page = await browser.newPage({ viewport: { width: 960, height: 700 }, reducedMotion: 'reduce' })
+  try {
+    await page.route('https://knowledge.test/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
+    await page.goto('https://knowledge.test/')
+    await page.setContent('<aside data-knowledge-panel-host style="width:340px;height:560px"></aside>')
+    await page.evaluate(() => {
+      window.panelLocalPending = new Promise(resolve => { window.finishLocalPanel = resolve })
+      window.panelSharedPending = new Promise(resolve => { window.finishSharedPanel = resolve })
+    })
+    await page.addScriptTag({ content: bundle })
+    const panel = page.getByRole('region', { name: '知识库资料' })
+    const rows = panel.locator('.knowledge-panel-rows')
+    const pending = rows.getByRole('status', { name: '正在加载文件…' })
+    await pending.waitFor({ timeout: 1200 })
+    expect(await rows.getAttribute('aria-busy')).toBe('true')
+    const row = pending.locator('.knowledge-panel-placeholder').first()
+    const bounds = await row.boundingBox()
+    expect(bounds.height).toBeGreaterThanOrEqual(52)
+    expect(bounds.width).toBeGreaterThan(200)
+    expect(await pending.locator('button,[tabindex]').count()).toBe(0)
+    expect(await rows.getByText('暂无符合条件的文件。').count()).toBe(0)
+
+    await page.evaluate(() => {
+      window.finishLocalPanel(structuredClone(window.data))
+      delete window.panelLocalPending
+    })
+    await rows.locator('[data-knowledge-file-id]').first().waitFor()
+    const choose = async name => {
+      await panel.locator('.knowledge-panel-location-label').click()
+      await panel.getByRole('button', { name, exact: true }).click()
+    }
+    await choose('他人共享')
+    await pending.waitFor()
+    expect(await rows.locator('[data-knowledge-file-id]').count()).toBe(0)
+    await choose('所有文件')
+    await rows.locator('[data-knowledge-file-id]').first().waitFor()
+    await page.evaluate(() => {
+      window.finishSharedPanel([])
+      delete window.panelSharedPending
+      window.sharedCatalogError = '目录暂时不可用'
+    })
+    await choose('他人共享')
+    await panel.getByRole('alert').waitFor()
+    expect(await pending.count()).toBe(0)
+    expect(await rows.locator('[data-knowledge-file-id]').count()).toBe(0)
+    await page.evaluate(() => {
+      delete window.sharedCatalogError
+      window.panelSharedPending = new Promise(resolve => { window.finishSharedPanel = resolve })
+    })
+    await panel.getByRole('button', { name: '重试' }).click()
+    await pending.waitFor()
+    await page.evaluate(() => window.finishSharedPanel([]))
+    await rows.getByText('暂无符合条件的文件。').waitFor()
+    expect(await pending.count()).toBe(0)
+    expect(await rows.getAttribute('aria-busy')).toBe('false')
   } finally { await page.close() }
 })
