@@ -2,15 +2,13 @@ import styles from './post-update-intro.css?inline'
 import closeIcon from './explore-assets/close.svg?inline'
 import light from './post-update-intro-assets/light.webp?inline'
 import dark from './post-update-intro-assets/dark.webp?inline'
-import lightStill from './post-update-intro-assets/light-still.webp?inline'
-import darkStill from './post-update-intro-assets/dark-still.webp?inline'
 
 function showPostUpdateIntro(doc: Document): () => void {
   const win = doc.defaultView!
   const english = doc.documentElement.dataset.odysseyLocale === 'en'
   const copy = english
-    ? { announce: 'New feature', title: 'Build your own app', body: 'Describe your idea or sketch it, then generate and publish an app.', start: 'Get started', close: 'Close' }
-    : { announce: '新功能上线', title: '打造专属应用', body: '想做应用只需说出想法或者画个草图，即刻生成并发布。', start: '开始使用', close: '关闭' }
+    ? { announce: 'New feature', title: 'Build your own app', body: 'Describe your idea or sketch it, then generate and publish an app.', start: 'Get started', close: 'Close', target: 'Create new app' }
+    : { announce: '新功能上线', title: '打造专属应用', body: '想做应用只需说出想法或者画个草图，即刻生成并发布。', start: '开始使用', close: '关闭', target: '创建新应用' }
 
   const style = doc.createElement('style')
   style.textContent = styles
@@ -21,7 +19,14 @@ function showPostUpdateIntro(doc: Document): () => void {
   dialog.setAttribute('aria-describedby', 'ework-post-update-copy')
   dialog.innerHTML = `
     <div class="ework-post-update-intro__media">
-      <picture><source media="(prefers-reduced-motion: reduce)"><img alt="" width="584" height="378"></picture>
+      <img class="ework-post-update-intro__scene" alt="" width="2760" height="1800" draggable="false">
+      <div class="ework-post-update-intro__cue" aria-hidden="true">
+        <span class="ework-post-update-intro__hover"></span>
+        <svg class="ework-post-update-intro__cursor" viewBox="0 0 24 28" width="24" height="28">
+          <path d="M2 2v20l5.4-5.3 4.4 8.1 3.6-1.9-4.4-8.2H19Z" fill="#131826" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/>
+        </svg>
+        <span class="ework-post-update-intro__tooltip"></span>
+      </div>
       <button type="button" class="ework-post-update-intro__close"></button>
     </div>
     <div class="ework-post-update-intro__body">
@@ -31,15 +36,11 @@ function showPostUpdateIntro(doc: Document): () => void {
       <button type="button" class="ework-post-update-intro__start"></button>
     </div>`
   const image = dialog.querySelector('img')!
-  const still = dialog.querySelector('source')!
   image.alt = english
     ? 'On the chat home screen, Create new app is the plus button below the prompt on the right.'
     : '对话首页的「创建新应用」入口是输入框下方右侧的加号。'
-  const syncTheme = () => {
-    const isDark = doc.body.hasAttribute('data-ds-dark-theme')
-    still.srcset = isDark ? darkStill : lightStill
-    image.src = isDark ? dark : light
-  }
+  dialog.querySelector('.ework-post-update-intro__tooltip')!.textContent = copy.target
+  const syncTheme = () => { image.src = doc.body.hasAttribute('data-ds-dark-theme') ? dark : light }
   const themeObserver = new win.MutationObserver(syncTheme)
   syncTheme()
   const close = dialog.querySelector<HTMLButtonElement>('.ework-post-update-intro__close')!
