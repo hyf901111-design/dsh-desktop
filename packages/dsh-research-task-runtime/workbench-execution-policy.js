@@ -214,7 +214,6 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
     const state = planningScopes.get(agent)
     if (!state) return
     state.signal?.removeEventListener('abort', state.abort)
-    clearWorkbenchPreSpillSources(state.session, state.messageId)
     activeScopes.delete(state)
     planningScopes.delete(agent)
   }
@@ -222,7 +221,11 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
     const state = planningScopes.get(agent)
     if (!state) return null
     const human = workbenchCreationRequest(agent?.session)
-    if (state.session !== agent.session || state.signal?.aborted || human?.messageId !== state.messageId || hasAcceptedPlan(agent.session, state.messageId)) {
+    if (state.session !== agent.session || state.signal?.aborted || human?.messageId !== state.messageId) {
+      releasePlanning(agent); return null
+    }
+    if (hasAcceptedPlan(agent.session, state.messageId)) {
+      clearWorkbenchPreSpillSources(state.session,state.sourceMessageId)
       releasePlanning(agent); return null
     }
     return state
@@ -234,7 +237,8 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       state = undefined
     }
     if (!state) {
-      state = { agent, session: agent.session, messageId: human.messageId, turn, allowedTools: new Set(),
+      state = { agent, session: agent.session, messageId: human.messageId, sourceMessageId:human.resumedFromMessageId??human.messageId,
+        resumedFromMessageId:human.resumedFromMessageId, priorResumeIds:human.priorResumeIds, turn, allowedTools: new Set(),
         sourceProgress: workbenchSourceProgress(human.text), abort: () => releasePlanning(agent) }
       planningScopes.set(agent, state); activeScopes.add(state)
     }
@@ -296,7 +300,7 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
     const call = state.session.events.findLast(event=>event.type==='tool/call' && event.data?.callId===exec.callId)
     if (!call || call.data.turn!==state.turn || call.data.name!==exec.name) return decision
     const content=decision.content??result.content
-    retainWorkbenchPreSpillSource(state.session,state.messageId,exec.callId,exec.name,exec.arguments,content,state.sourceSchemas)
+    retainWorkbenchPreSpillSource(state.session,state.sourceMessageId,exec.callId,exec.name,exec.arguments,content,state.sourceSchemas)
     if(typeof api!=='string'||ctx.tools?.get?.(exec.name,exec.agent)?.[builtinTushareRead]!==true)return decision
     if (!Array.isArray(content) || content.length!==1 || content[0]?.type!=='text' || typeof content[0].text!=='string' || Buffer.byteLength(content[0].text)>2_000_000) return decision
     try {
@@ -307,7 +311,7 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         const schemas = (ctx.tools.schemas?.(exec.agent) ?? []).filter(tool =>
           state.allowedTools.has(tool.name) && ctx.tools.get(tool.name, exec.agent)?.[builtinTushareRead] === true)
         const records = captureWorkbenchObservedSources({
-          session: state.session, messageId: state.messageId, schemas, onRejected: () => {}
+          session: state.session, messageId: state.messageId, resumedFromMessageId:state.resumedFromMessageId, priorResumeIds:state.priorResumeIds, schemas, onRejected: () => {}
         })
         metrics = observedFundComparison({
           count: state.fundComparisonCount,
@@ -344,8 +348,10 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
   const disposeEvents = ctx.on('session/event', (session, event) => {
     for (const state of activeScopes) {
       if (state.session !== session) continue
-      if (event.type === 'turn/end') releasePlanning(state.agent)
-      else currentPlanning(state.agent)?.sourceProgress.accept(event)
+      if (event.type === 'turn/end') {
+        if (['completed','aborted'].includes(event.data?.reason?.kind)) clearWorkbenchPreSpillSources(session,state.sourceMessageId)
+        releasePlanning(state.agent)
+      } else currentPlanning(state.agent)?.sourceProgress.accept(event)
     }
   })
   const disposeError = ctx.on('agent/error', ({ agent }) => releasePlanning(agent))
@@ -495,7 +501,8 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
     const observedSourceGuidance = !simulation && !documentPaths && !prototypeSource && !offline && !preferPasted
       ? OBSERVED_SOURCE_GUIDANCE : ''
     const observedSources = observedSourceGuidance
-      ? captureWorkbenchObservedSources({session:agent.session,messageId:human.messageId,schemas:request.tools,onRejected:()=>{}})
+      ? captureWorkbenchObservedSources({session:agent.session,messageId:human.messageId,resumedFromMessageId:human.resumedFromMessageId,
+          priorResumeIds:human.priorResumeIds,schemas:request.tools,onRejected:()=>{}})
       : undefined
     const availableSources = observedSourceViews(observedSources)
     const sourceDirectory = availableSources.length ? '本轮可引用的来源编号、记录条数及字段：'+JSON.stringify(
@@ -509,7 +516,7 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
     state.fundComparisonCount = state.projectSources ? fundComparisonCount(human.text) : null
     state.allowedTools = new Set()
     const tools = request.tools.flatMap(tool => {
-      if (tool.name === CREATE_TOOL) return [{ ...tool, description: documentPaths ? DOCUMENT_WORKBENCH_PLANNING : observedSourceGuidance+'优先评估组件库原生能力，已覆盖的面板用library:{id,options}直接挂载，其余按实际数据生成；links关联兼容节点，tabs组织真实页签，具体能力与配置见本轮系统说明。'+(prototypeSource ? PROTOTYPE_PLANNING_GUIDANCE : sourcePlanning ? SOURCE_PLANNING_TOOL_GUIDANCE : WORKBENCH_PLANNING_TOOL_GUIDANCE)+prototypeEvidenceGuidance(state.evidenceTargets),
+      if (tool.name === CREATE_TOOL) return [{ ...tool, description: documentPaths ? DOCUMENT_WORKBENCH_PLANNING : observedSourceGuidance+'优先评估组件库原生能力，已覆盖的面板用library:{id,options}直接挂载，其余按实际数据生成；只在有真实联动用途时为兼容原生组件配置 links。源数据表和普通图表独立展示；tabs 组织真实页签，具体能力与配置见本轮系统说明。'+(prototypeSource ? PROTOTYPE_PLANNING_GUIDANCE : sourcePlanning ? SOURCE_PLANNING_TOOL_GUIDANCE : WORKBENCH_PLANNING_TOOL_GUIDANCE)+prototypeEvidenceGuidance(state.evidenceTargets),
         ...(sourcePlanning ? { parameters: prototypeSource ? prototypeCreationParameters(tool.parameters, !documentPaths) : sourceCreationParameters(tool.parameters) } : {}) }]
       if (documentExclusive || state.directBoard && manualCanvasTool(tool.name)) return []
       if (tool.name === OBSERVED_SOURCES_TOOL && simulation) return []

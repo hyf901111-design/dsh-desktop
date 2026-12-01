@@ -4,7 +4,7 @@ import Ajv from 'ajv'
 import { compileComponentContent } from './component-content.js'
 
 export const OBSERVED_SOURCES_TOOL = 'research_workbench_source_catalog'
-export const OBSERVED_SOURCE_GUIDANCE = '【复用本轮数据】普通明细及折线、柱状、横条、面积图优先复用已列出的 sourceRef。同一编号可供多卡引用。已收到业务记录却缺编号时才调用 research_workbench_source_catalog；目录只读已有数据。明细用 type=table 与 sourceView:{sourceRef}；图表用 type=chart 与 sourceView:{sourceRef,chart_spec:{chartType,encodings:{x:{field},y:{field}},unit?}}。同卡省略 view、sharedDatasets、content 和 artifact。多卡需要共用筛选与行详情时，可提交 sharedDatasets:[{id,label,sourceRef,identity,fields}]，identity 填来源中唯一稳定的文本键，fields 使用来源原键和显示名，再用各卡 view 引用。可重放的动态来源由宿主保留原查询和渲染方式；固定历史区间及报告使用快照。'
+export const OBSERVED_SOURCE_GUIDANCE = '【复用本轮数据】普通明细及折线、柱状、横条、面积图优先复用已列出的 sourceRef。同一编号可供多卡引用。已收到业务记录却缺编号时才调用 research_workbench_source_catalog；工具回执过长时也先查来源目录，宿主可从完整快照生成组件。若没有完整快照，按原范围选必要字段并核对分页，只补查缺少的数据。明细用 type=table 与 sourceView:{sourceRef}；图表用 type=chart 与 sourceView:{sourceRef,chart_spec:{chartType,encodings:{x:{field},y:{field}},unit?}}。同卡省略 view、sharedDatasets、content 和 artifact。多卡需要共用筛选与行详情时，可提交 sharedDatasets:[{id,label,sourceRef,identity,fields}]，identity 填来源中唯一稳定的文本键，fields 使用来源原键和显示名，再用各卡 view 引用。可重放的动态来源由宿主保留原查询和渲染方式；固定历史区间及报告使用快照。'
 
 const variants = {
   'Line Chart': 'line',
@@ -98,7 +98,7 @@ export function compileObservedSourceView(title, view, observed, scope={}) {
   }
   const entries=observedWorkbenchSourceEntries(observed)
   const source = entries.find(entry => entry.sourceRef === view.sourceRef)
-  if (!source) throw Error('/sourceRef 没有对应的本轮完整数据，请重新查询来源目录')
+  if (!source) throw Error('/sourceRef 未找到当前任务可用的完整快照。先查看来源目录；如果该编号已不可用，只补查该面板的数据或明确标注缺失')
   const rowsForTable=!view.chart_spec&&combinedFundNavRows(source,entries,scope)
   const content = { title, rows: rowsForTable||source.rows, sources: [{ label: source.label }] }
   if (!view.chart_spec) return compileComponentContent(content,{tableOnly:true}).data

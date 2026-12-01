@@ -2,7 +2,7 @@ import {afterEach,expect,it,vi} from 'vitest'
 import {mkdtemp,readFile,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {captureWorkbenchObservedSources,restoreWorkbenchObservedSources,WORKBENCH_OBSERVED_SOURCE_LIMITS} from '../packages/dsh-research-task-runtime/workbench-observed-sources.js'
+import {captureWorkbenchObservedSources,restoreWorkbenchObservedSources,retainWorkbenchPreSpillSource,WORKBENCH_OBSERVED_SOURCE_LIMITS} from '../packages/dsh-research-task-runtime/workbench-observed-sources.js'
 import {restoreWorkbenchHostContext,workbenchObservedSourcesForPolicy} from '../packages/dsh-research-task-runtime/workbench-source-policy.js'
 import {createWorkbenchSourceSnapshot} from '../packages/dsh-research-task-runtime/workbench-source-snapshot.js'
 import {readTemplateModel} from '../packages/dsh-research-task-runtime/component-template-registry.js'
@@ -244,4 +244,62 @@ it('accepts the actual Treasury request with one plotted series covering three s
  const chart=saved.panels[0].artifact
  expect(chart.labels).toEqual(['2024-12-27','2024-12-30','2024-12-31'])
  expect(chart.series.map(series=>series.values)).toEqual([[4.62,4.55,4.58]])
+})
+
+it('reuses the original and resumed fixed-income snapshots through the same source catalog and create path',async()=>{
+ const f=await fixture('生成固收工作台')
+ const original=f.exec.agent.session.events[0]
+ original.data.source.clientMode='research'
+ const resume=id=>{const event=human(id,'请从上次中断的地方继续。先核对已有结果和已执行的操作，再完成剩余工作。');event.data.source.clientMode='research';return event}
+ const start=turn=>({type:'turn/start',data:{turn}})
+ const end=(turn,kind)=>({type:'turn/end',data:{turn,reason:{kind}}})
+ const snapshot=(api,code)=>({source:'Tushare',api,records:[{ts_code:code,trade_date:'20261130',close:100}],pagination:{returned:1,possiblyMore:false}})
+ const indexArgs={api_name:'index_daily'}
+ const indexResponse=snapshot('index_daily','H11001.CSI')
+ indexResponse.records=Array.from({length:124},(_,i)=>({
+   ts_code:'H11001.CSI',trade_date:new Date(Date.UTC(2026,10,30-i)).toISOString().slice(0,10).replaceAll('-',''),close:100+i
+ }))
+ indexResponse.pagination.returned=indexResponse.records.length
+ const index=pair('index','ework__business',indexArgs,indexResponse)
+ const [result]=index[1].data.message.content
+ retainWorkbenchPreSpillSource(f.exec.agent.session,'current','index','ework__business',indexArgs,result.content,schemas)
+ result.content=[{type:'text',text:'(Omitted 128059 bytes. Full formatted result stored at: tool-output.txt. Use read.)'}]
+ f.exec.agent.session.events=[start(1),original,...index,
+   end(1,'interrupted'),start(2),resume('resume-one'),
+   ...pair('etf','ework__business',{api_name:'etf_share_size'},snapshot('etf_share_size','511010.SH')),
+   end(2,'error'),start(3),resume('resume-two')]
+ const {sources}=await f.catalog()
+ expect(sources.map(({code,rows})=>[code,rows])).toEqual([['H11001.CSI',124],['511010.SH',1]])
+ await f.run({title:'固收工作台',panels:sources.map(source=>({title:source.code,type:'table',sourceView:{sourceRef:source.sourceRef}}))})
+ const [plan]=await f.plans()
+ expect(plan.sourceMessageId).toBe('current')
+ expect(plan.panels[0].artifact.rows).toHaveLength(124)
+ let canvas
+ await f.route().handler({method:'POST'},{writeHead:status=>expect(status).toBe(200),end:value=>{canvas=JSON.parse(value)}})
+ expect(canvas.plans).toMatchObject([{id:plan.id,ready:true,panels:[
+   {title:'H11001.CSI',preparedOutput:'retained-output'},{title:'511010.SH',preparedOutput:'retained-output'}
+ ]}])
+ const repeated=await f.run({requestId:'new-model-id',title:'固收工作台',panels:[{title:'同一个工作台',type:'table',sourceView:{sourceRef:'source-deadbeefdeadbeef'}}]})
+ expect(repeated.planId).toBe(plan.id)
+ expect(f.runtime.startPreparedBatch).toHaveBeenCalledOnce()
+})
+
+it('distinguishes a source that violates a panel policy from a missing snapshot',async()=>{
+ const records={source:'Tushare',api:'index_daily',records:[{trade_date:'20261130',close:100}]}
+ const f=await fixture('生成固收工作台。不要使用 Tushare。',pair('read','ework__business',{},records))
+ const {sourceRef}=(await f.catalog()).sources[0]
+ const plan=ref=>({title:'固收',panels:[{title:'行情明细',type:'table',sourceView:{sourceRef:ref}}]})
+ await expect(f.run(plan(sourceRef))).rejects.toThrow(/sourceRef 已取得完整数据，但不符合/)
+ await expect(f.run(plan('source-deadbeefdeadbeef'))).rejects.toThrow(/sourceRef 未找到当前任务可用的完整快照/)
+ expect(f.runtime.startPreparedBatch).not.toHaveBeenCalled()
+})
+
+it('keeps independently renderable cards when a planner adds an unsupported optional link',async()=>{
+ const panels=['利率时序','ETF 明细'].map(title=>({title,type:'table',content:{rows:[{日期:'2026-11-30',数值:1}]}}))
+ const plan={title:'固收工作台',panels,links:[{sourcePanel:0,targetPanel:1}]}
+ const implicit=await fixture('生成固收工作台')
+ await expect(implicit.run(plan)).resolves.toMatchObject({status:'prepared'})
+ expect((await implicit.plans())[0].links).toBeUndefined()
+ const explicit=await fixture('生成固收工作台，要求利率时序和 ETF 明细跨卡联动')
+ await expect(explicit.run(plan)).rejects.toThrow(/\/links\/0/)
 })

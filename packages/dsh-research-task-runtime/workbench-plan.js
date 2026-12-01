@@ -2,7 +2,7 @@ import {disclosureLedgerInput,expandDisclosureLedger} from './workbench-disclosu
 import {bindHoldingConcentrationMetrics,expandHoldingConcentration,holdingConcentrationInput} from './workbench-holding-concentration.js';
 import {omitRedundantHoldingValueRanking} from './holding-weight-ranking.js';
 import {preparePomodoroCompanion,prepareWorkbenchPomodoro} from './workbench-pomodoro.js';
-import {resolveWorkbenchLibraryPanel,validateWorkbenchLinks,workbenchCompanyScopeIssue} from './workbench-library.js';
+import {resolveWorkbenchLibraryPanel,validateWorkbenchLinks,workbenchCompanyScopeIssue,workbenchLinksRequested} from './workbench-library.js';
 import {validateWorkbenchTabs} from './workbench-tabs.js';
 import {comparisonWindowInstruction} from './workbench-comparison-window.js';
 import {workbenchLayoutFrames} from './workbench-layout.js';
@@ -606,7 +606,7 @@ function sourceTableLayoutPrompt(panel) {
     }
     return panel.prompt+'\n展示结构（不含业务数据）：'+JSON.stringify({columns:data.columns,...(artifact.title?{title:artifact.title}:{}),...(data.asOf?{timeInstruction:data.asOf}:{}),...(data.note!==undefined||data.source!==undefined?{unverifiedPlanningAnnotations:{...data.note===undefined?{}:{note:data.note},...data.source===undefined?{}:{source:data.source}}}:{})})+'。这是待取数的布局草稿；附注是未经来源验证的规划文本，不是已取得的数据、抓取时间或来源凭证，不直接复制为最终来源说明。按原需求取得真实响应并映射全部字段，来源与日期只采用实际响应，单位写入最终列名，不把空单元格或缺失占位当成查询结果。';
 }
-export function validateWorkbench(value, {recoverPreparedArtifacts = false} = {}) {
+export function validateWorkbench(value, {recoverPreparedArtifacts = false, omitOptionalLinks = false} = {}) {
     if (value?.generationMode === 'deferred' && value.preset !== undefined) throw Error('延后模拟生成不能混用固定预设。');
     value = expandSimulatedWorkbenchPreset(expandLiveWorkbenchPreset(value));
     if (value && value.panels === undefined)
@@ -954,8 +954,8 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false} = {}
     if (title.length > 100) throw Error('工作台标题过长，无法标注模拟。');
     const implicitPrototypeLinks=Array.isArray(value.links)&&
         authoredPrototypeEvidence(value.originalRequest).files.some(file=>/\.html?$/iu.test(file))&&
-        !/联动|跨卡|卡间|同步到.{0,12}(?:卡|面板)|linked panels|cross-card/iu.test(value.originalRequest??'');
-    const links=validateWorkbenchLinks(value.links,panels,{ignoreUnsupported:implicitPrototypeLinks});
+        !workbenchLinksRequested(value.originalRequest);
+    const links=validateWorkbenchLinks(value.links,panels,{ignoreUnsupported:implicitPrototypeLinks,omitOptionalLinks});
     const result = { ...(links ? {links} : {}), requestId: value.requestId.trim(), title, ...(tabs ? {tabs} : {}), ...(value.dataMode ? { dataMode: value.dataMode } : {}), ...(datasets ? {sharedDatasets:datasets} : {}), ...(parallel || deferred ? { generationMode: value.generationMode } : {}), ...(value.sharedContext ? { sharedContext: value.sharedContext.trim() } : {}), ...(value.originalRequest ? { originalRequest: value.originalRequest } : {}), panels };
     if ((deferred || value.originalRequest || value.sharedContext) && panels.some(panel => workbenchPanelPrompt(result, panel).length > 18000)) throw Error('共同场景与面板需求超过单卡生成上限，请压缩面板说明，保留原始需求。');
     const scopeDeficits=workbenchScopeDeficits(result);

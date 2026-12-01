@@ -1,7 +1,7 @@
 import {admittedResearchTurn, completedResearchWebpages} from './workbench-webpage-delivery.js'
 import {workbenchRequestedStyle} from './workbench-request-style.js';
 import {eventTrackingWorkbenchPanels,taskManagementWorkbenchPanels} from './workbench-layout.js';
-import {WORKBENCH_COMPANY_LIBRARY_GUIDANCE,WORKBENCH_LIBRARY_GUIDANCE,WORKBENCH_LIBRARY_IDS,bindWorkbenchLibraryLinks,consolidateDailyNewsFeeds,includeFuturesInformationSources} from './workbench-library.js';
+import {WORKBENCH_COMPANY_LIBRARY_GUIDANCE,WORKBENCH_LIBRARY_GUIDANCE,WORKBENCH_LIBRARY_IDS,bindWorkbenchLibraryLinks,consolidateDailyNewsFeeds,includeFuturesInformationSources,workbenchLinksRequested} from './workbench-library.js';
 import {workbenchExplicitScope,usesHumanSourceScope} from './workbench-explicit-scope.js';
 import {workbenchSourcePolicy,workbenchObservedSourcesForPolicy} from './workbench-source-policy.js';
 import {captureWorkbenchObservedSources} from './workbench-observed-sources.js';
@@ -39,8 +39,12 @@ import { PUBLIC_DATA_PROFILES } from './workbench-public-data.js';
 import {DATASET_HIERARCHY_SCHEMA,DATASET_VIEW_GUIDANCE,DATASET_VIEW_SCHEMA,WORKBENCH_DATASETS_SCHEMA,assertWorkbenchViewSources} from './dataset-view-contract.js';
 import {acquireFundComparison,fundComparisonArtifacts,fundComparisonCount,fundComparisonReader,includeFundComparisonOverview,prepareFundComparisonPanel} from './workbench-fund-comparison.js';
 export {validateWorkbench, layoutWorkbench, PANEL_SIZES} from './workbench-plan.js';
-export function listWorkbenchObservedSources(session,messageId,schemas) {
-    return observedSourceViews(captureWorkbenchObservedSources({session,messageId,schemas,onRejected:()=>{}}));
+function capturePlanningSources(ctx,exec,session,human,onRejected) {
+    const schemas = ctx.tools.schemas?.(exec.agent)??[];
+    const tushareDirectory = workbenchTushareDirectory(ctx.tools,exec.agent,schemas);
+    return { observed: captureWorkbenchObservedSources({ session, messageId:human.messageId,
+        resumedFromMessageId:human.resumedFromMessageId, priorResumeIds:human.priorResumeIds,
+        schemas, tushareDirectory, onRejected }), tushareDirectory, schemas };
 }
 const publicDataRequestsSchema = { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
     source: { type: 'string', required: true, enum: ['tencent-quotes','tencent-history','kraken-ticker','kraken-candles','sina-news','ecb-fx'] },
@@ -79,6 +83,16 @@ function panelForCanvas(plan, {artifact, ...panel}, runtime) {
     }
     const {taskId, ...expired} = panel;
     return {...expired, error:'组件任务记录已过期，请重试。'};
+}
+
+function workbenchPlanReceipt(plan, preparedInput=plan) {
+    let status = 'preparing';
+    if (plan.ready) {
+        const prepared = (plan.sharedComparisonPrepared || preparedWorkbench(preparedInput)) && plan.panels.every(panel=>panel.taskId&&!panel.error);
+        status = incompleteWorkbench(plan) ? 'incomplete' : prepared ? 'prepared' : 'accepted';
+    }
+    return { ...refreshReceipt(), planId:plan.id, tabs:plan.tabs?.map(tab=>tab.name)??[], panels:plan.panels.map(panel=>panel.title),
+        templateIds:templateIds(plan.panels), status, ...workbenchReceiptDetail(plan) };
 }
 
 function workbenchReceiptDetail(plan) {
@@ -248,7 +262,8 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         if(!originalHumanRequest&&args.sharedDatasets?.some?.(dataset=>dataset?.pastedTable!==undefined))
             throw Error('原始表格只能引用本轮用户消息。');
         const comparisonReferenceTime = new Date();
-        const originalImageMessageId = originalHumanRequest?.messageId && workbenchRequestImages(planningSession, originalHumanRequest.messageId).length ? originalHumanRequest.messageId : undefined;
+        const authoredMessageId = originalHumanRequest?.resumedFromMessageId ?? originalHumanRequest?.messageId;
+        const originalImageMessageId = authoredMessageId && workbenchRequestImages(planningSession, authoredMessageId).length ? authoredMessageId : undefined;
         if (originalRequest && planningDataIntent(originalRequest).sourceOnly && args?.dataMode === 'simulated')
             throw Error('用户要求真实数据，不能降级为模拟模式。保持dataMode:"source"；省略未取得的artifact及不匹配的publicData，只提交原需求的title/prompt/type/size，由独立面板真实取数，缺失如实标注。');
         if (originalRequest) args = { ...args, originalRequest };
@@ -291,12 +306,9 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         };
         const sourceCaptureWarnings = new Set();
         const captureSources=originalHumanRequest&&args?.dataMode!=='simulated'&&!documentExclusive;
-        const sourceSchemas=captureSources ? ctx.tools.schemas?.(exec.agent)??[] : [];
-        const tushareDirectory=workbenchTushareDirectory(ctx.tools,exec.agent,sourceSchemas);
-        const observedSources=captureSources?captureWorkbenchObservedSources({
-            session:planningSession,messageId:originalHumanRequest.messageId,schemas:sourceSchemas,tushareDirectory,
-            onRejected:reason=>sourceCaptureWarnings.add(reason)
-        }):undefined;
+        const {observed:observedSources,tushareDirectory,schemas:sourceSchemas=[]}=captureSources
+            ? capturePlanningSources(ctx,exec,planningSession,originalHumanRequest,warning=>sourceCaptureWarnings.add(warning))
+            : {};
         const sourceViewReferences=new Map();
         const replayTools=workbenchReplayTools(ctx.get?.('eworkIntegrations')?.snapshot?.tools,sourceSchemas);
         if (args.panels?.some(panel => panel?.sourceView !== undefined)) {
@@ -311,12 +323,16 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                 if (!['chart','table','market'].includes(rest.type) || rest.type === 'chart' && !sourceView?.chart_spec)
                     throw Error(scope + ' 图表需使用 type=chart 和 chart_spec，完整明细使用 type=table。');
                 const sourcePolicy = workbenchSourcePolicy(originalRequest, rest);
+                const allowed = workbenchObservedSourcesForPolicy(observedSources,sourcePolicy);
+                if (allowed?.length!==observedSources?.length && observedSourceViews(observedSources).some(source=>source.sourceRef===sourceView?.sourceRef) &&
+                    !observedSourceViews(allowed).some(source=>source.sourceRef===sourceView.sourceRef))
+                    throw Error(scope + '/sourceRef 已取得完整数据，但不符合该面板的用户来源限制。保留其他面板，仅替换这个来源。');
                 try {
+                    const artifact = compileObservedSourceView(rest.title,sourceView,allowed,{originalRequest,panelRequest:rest.prompt});
                     sourceViewReferences.set(rest.title?.trim(),sourceView);
-                    return {...rest, type:sourceView?.chart_spec?'chart':'table', artifact:compileObservedSourceView(rest.title, sourceView,
-                        workbenchObservedSourcesForPolicy(observedSources,sourcePolicy),{originalRequest,panelRequest:rest.prompt})};
+                    return {...rest,type:sourceView?.chart_spec?'chart':'table',artifact};
                 } catch (error) {
-                    throw Error(scope + error.message + '。沿用同一份来源和其他面板，只修正这个字段。');
+                    throw Error(scope + error.message + '。保留其他面板，只修正这个字段。');
                 }
             })};
         }
@@ -366,18 +382,19 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
             }
             return issues;
         };
-        args = preserveWorkbenchRefreshPreference(args, canvasHumanRequest(planningSession)?.text);
+        args = preserveWorkbenchRefreshPreference(args, originalRequest ?? canvasHumanRequest(planningSession)?.text);
         if (args?.requestId === undefined) {
-            const messageId = canvasHumanRequest(planningSession)?.messageId;
+            const messageId = authoredMessageId ?? canvasHumanRequest(planningSession)?.messageId;
             if (messageId) args = { ...args, requestId: `auto-${createHash('sha256').update(messageId).digest('hex')}` };
         }
+        const omitOptionalLinks = Boolean(originalRequest && !workbenchLinksRequested(originalRequest));
         const capture = sharedPlans.get(planningSession?.id);
         if (capture) {
             if (args.panels?.some(panel => panel?.htmlFile || panel?.artifact?.presentation === 'webpage'))
                 throw Error('此网页保存在个人项目内。共享画板请使用可共同读取的原生组件。');
             exec.signal?.throwIfAborted();
             return resolveSourceTables(args).then(async resolved=>{
-                const plan = validateWorkbench(resolved);
+                const plan = validateWorkbench(resolved,{omitOptionalLinks});
                 if (plan.panels.some(p => p.publicData)) throw Error('共享画板暂不支持内置免费源直通刷新，请使用普通面板取数流程。');
                 if (plan.dataMode === 'simulated') throw Error('共享画板的模拟数据快路径尚未启用，请使用现有面板生成流程。');
                 const issues = await verifyDocumentPanels(plan);
@@ -387,12 +404,15 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         }
         const run = async () => {
             const fundCount = !originalImageMessageId && fundComparisonCount(originalRequest);
-            const validationOptions = {recoverPreparedArtifacts:Boolean(documentPaths || observedSources?.length)};
+            const validationOptions = {recoverPreparedArtifacts:Boolean(documentPaths || observedSources?.length),omitOptionalLinks};
             const parentSessionId = planningSession?.id;
             if (!str(parentSessionId, 256) || !ctx.agents.get(parentSessionId))
                 throw Error('研究会话不可用');
             exec.signal?.throwIfAborted();
             await assertPrivateResearchSession(parentSessionId);
+            const recovered = originalHumanRequest?.resumedFromMessageId && plans.find(plan=>
+                plan.parentSessionId===parentSessionId && plan.sourceMessageId===authoredMessageId);
+            if (recovered) return workbenchPlanReceipt(recovered);
             const webpages=prepareWorkbenchWebpages(args,parentSessionId,originalHumanRequest?.text);
             const sources=await resolveSourceTables(webpages.args);
             const resolved=await resolveWorkbenchPrototypeTables(sources,ctx,exec,originalRequest);
@@ -562,11 +582,11 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                         }
                     }
                 }
-                return { ...refreshReceipt(), planId: old.id, tabs: old.tabs?.map(t=>t.name)??[], panels: old.panels.map(p => p.title), templateIds: templateIds(old.panels), status: old.ready ? incompleteWorkbench(old) ? 'incomplete' : (old.sharedComparisonPrepared || preparedWorkbench(old)) && old.panels.every(p=>p.taskId&&!p.error) ? 'prepared' : 'accepted' : 'preparing', ...workbenchReceiptDetail(old) };
+                return workbenchPlanReceipt(old);
             }
             const id = randomUUID();
             const orderedPanels = taskManagementWorkbenchPanels({...input,panels:eventTrackingWorkbenchPanels(input)});
-            const plan = { ...input, input:recoveredDraftHash?input:submitted, id, parentSessionId, ...(originalHumanRequest?.messageId ? {sourceMessageId:originalHumanRequest.messageId} : {}), createdAt: Date.now(), ready: false,...(scopeDeficits.length?{scopeDeficits}:{}),...(recoveredDraftHash ? {recoveredDraftHash} : {}),...(sourceCaptureWarnings.size ? {sourceCaptureWarning:[...sourceCaptureWarnings].join('\n')} : {}),
+            const plan = { ...input, input:recoveredDraftHash?input:submitted, id, parentSessionId, ...(authoredMessageId ? {sourceMessageId:authoredMessageId} : {}), createdAt: Date.now(), ready: false,...(scopeDeficits.length?{scopeDeficits}:{}),...(recoveredDraftHash ? {recoveredDraftHash} : {}),...(sourceCaptureWarnings.size ? {sourceCaptureWarning:[...sourceCaptureWarnings].join('\n')} : {}),
                 panels: bindWorkbenchLibraryLinks(layoutWorkbench(orderedPanels,undefined,input.tabs).map((p, i) => ({ ...p, nodeId: `${id}-${i}` })),input.links) };
             if (plans.length >= 200)
                 plans = plans.filter(p => !p.applied || p.createdAt > Date.now() - 30 * 86400000);
@@ -621,7 +641,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
             plan.ready = true;
             mountedPlans.delete(id);
             await persist();
-            return { ...refreshReceipt(), planId: id, tabs: plan.tabs?.map(t=>t.name)??[], panels: plan.panels.map(p => p.title), templateIds: templateIds(plan.panels), status: incompleteWorkbench(plan)?'incomplete':(plan.sharedComparisonPrepared||preparedWorkbench(input)) && plan.panels.every(p=>p.taskId&&!p.error) ? 'prepared' : 'accepted', ...workbenchReceiptDetail(plan) };
+            return workbenchPlanReceipt(plan,input);
         };
         const pending = chain.then(run);
         chain = pending.catch(() => { });
@@ -634,9 +654,14 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         output: { schema: {type:'object',additionalProperties:true}, render: (_args, value) => [{type:'text',text:JSON.stringify(value)}] },
         isConcurrencySafe: () => true,
         execute(_args, exec) {
-            const human = workbenchCreationRequest(exec.agent?.session);
-            if (!human) return {sources:[]};
-            return {sources:listWorkbenchObservedSources(exec.agent.session,human.messageId,ctx.tools.schemas?.(exec.agent)??[])};
+            const session = exec.agent?.session;
+            const human = workbenchCreationRequest(session);
+            if (!human || sharedPlans.has(session?.id)) return {sources:[]};
+            const request = workbenchSourceText(session,human);
+            if (workbenchDocumentInputs(request) && workbenchDocumentScope(request)) return {sources:[]};
+            const warnings = new Set();
+            const {observed} = capturePlanningSources(ctx,exec,session,human,warning=>warnings.add(warning));
+            return {sources:observedSourceViews(observed),...(warnings.size && {warnings:[...warnings]})};
         }
     }));
     const disposeTool = ctx.tools.register(defineTool({
@@ -651,7 +676,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
             generationMode: { type: 'string', enum: ['parallel','deferred'], description: '用户允许模拟时，多卡同一对象优先sharedDatasets+type:view直接准备；模板能力之外且未提供完整数据才用deferred：首轮只提交面板规划和sharedContext，受理后由受限子卡生成完整记录；普通延后卡不混用artifact/preset，已解析的view直接准备。parallel保留旧本地固定样例行为。真实来源省略。' },
             sharedContext: { type: 'string', description: '仅deferred或完整sharedDatasets。最多3000字符，跨卡共用的事实、总额及紧凑分配、日期、容量、单位和口径；不填逐行明细或完整图表序列。原始用户需求由宿主自动保留，用户明确约束优先。' },
             preset: { type: 'string', enum: [...LIVE_WORKBENCH_PRESETS, ...SIMULATED_WORKBENCH_PRESETS], description: 'cn-hot-etf-live为国内代表性基金ETF真实行情8卡，dataMode:source、panels:[]，无需先query或抄写数据，由宿主取数并自动刷新。其余为模拟预设，须dataMode:simulated。预设不能混用自定义面板。' },
-            links:{type:'array',description:'组件节点联动。panels零基序号；自选→行情/新闻/公告/财务摘要/业绩趋势/盈利与现金流/分红记录/研报/财报，行情→新闻/公告，每目标至多一个来源。',items:{type:'object',additionalProperties:false,properties:{sourcePanel:{type:'integer',required:true},targetPanel:{type:'integer',required:true}}}},
+            links:{type:'array',description:'可选。仅为实际需要联动的兼容原生组件填写；普通快照、表格和图表保持独立。panels 零基序号；自选→行情/新闻/公告/财务摘要/业绩趋势/盈利与现金流/分红记录/研报/财报，行情→新闻/公告，每目标至多一个来源。',items:{type:'object',additionalProperties:false,properties:{sourcePanel:{type:'integer',required:true},targetPanel:{type:'integer',required:true}}}},
             tabs: {type:'array',description:'原生看板页签。要求分页面/按页签切换时必填；每卡恰好归属一页，不在 prompt 中假装有页签。',items:{type:'object',additionalProperties:false,properties:{name:{type:'string',required:true},panelIndexes:{type:'array',required:true,description:'本页 panels 的零起始下标，如 [0,1,2]。',items:{type:'integer'}}}}},
             panels: { type: 'array', required: true, description: '必填。自定义工作台提交1–30个含title/prompt/type的完整面板，size可省略由宿主按内容排版；已取得内容直接提交content，已有规范组件可提交artifact；完整共同记录用sharedDatasets+view。仅内置preset使用空数组[]。', items: { type: 'object', additionalProperties: false, properties: {
                         title: { type: 'string', description: '卡片标题；已有 content.title 或 artifact.title 时可复用，其他面板必填。' }, prompt: { type: 'string', description: '待取数或生成的卡必须描述研究问题、范围、来源和所需操作。已有完整 content、artifact、共同数据 view 或可直接挂载的 library 可省略，沿用标题；子任务可用 workbench_source_read 复用已授权的资料。' },
@@ -681,7 +706,20 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         output: { schema: { type: 'object', additionalProperties: false, properties: { tabs:{type:'array',items:{type:'string'}}, planId: { type: 'string', required: true }, panels: { type: 'array', items: { type: 'string' }, required: true }, templateIds: { type: 'array', items: { type: 'string' }, required: true }, status: { type: 'string', required: true }, detail: { type: 'string', description: '未完成原因；保留现有计划，不重新创建同一工作台。' }, refreshStatus: { type: 'string', enum: ['unverified'] }, refreshGuidance: { type: 'string' } } }, render: (_a, v) => [{ type: 'text', text: JSON.stringify(v) }] },
         execute: async (args, exec) => {
             const authored = workbenchCreationRequest(exec.agent?.session);
-            const receipt = await create(args, exec);
+            let receipt;
+            if (authored?.resumedFromMessageId) {
+                await chain;
+                exec.signal?.throwIfAborted();
+                if (workbenchCreationRequest(exec.agent?.session)?.messageId !== authored.messageId)
+                    throw Error('工作台需求已更新，请按当前消息继续。');
+                const sessionId = exec.agent.session.id;
+                const existing = plans.find(plan=>plan.parentSessionId===sessionId && plan.sourceMessageId===authored.resumedFromMessageId);
+                if (existing) {
+                    await assertPrivateResearchSession(sessionId);
+                    receipt = workbenchPlanReceipt(existing);
+                }
+            }
+            receipt ??= await create(args, exec);
             // The durable plan is the parent turn's deliverable. Component
             // workers continue independently, including partial plans whose
             // canvas already provides a retry. Only a requested inline data

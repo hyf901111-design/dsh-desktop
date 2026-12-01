@@ -3,6 +3,9 @@ import {allowsWorkspaceAttachment,workspaceAttachmentTool,assetLookupGuidance, a
 import {isLostViewResult,isVisibleCapabilityTool} from './client-visible-binding.js'
 import {workspaceAuthoredText} from './client-mode-reference.js'
 import {canvasHumanText} from './canvas-task-routing.js'
+import {interruptedBoardRequest} from './workbench-resume-request.js'
+import {isInterruptedTaskContinueText} from './interrupted-task-recovery.js'
+import {workbenchPlanningSession} from './workbench-prototype-evidence.js'
 import {createClientCapabilityRegistry} from './client-capabilities.js'
 import {classifyResearchCreationRequest} from './component-delivery-intent.js'
 import {readImageFactoryContext} from './image-factory-context.js'
@@ -89,8 +92,10 @@ export function clientModeTurn(session) {
   // The desktop app appends full page text and cited documents to the user
   // message. Keep them on the model wire as evidence, outside action intent.
   const authored = canvasHumanText(contents.replace(/<browser-source>[\s\S]*?<\/browser-source>/gu,'')) ?? ''
-  const text = workspaceAuthoredText(mode, authored)
-  state.profile = {...describeTurn(mode, text, factory), workspaceTagged:text!==authored, messageId:message.id,
+  const recovered = mode === 'research' && isInterruptedTaskContinueText(authored) &&
+    interruptedBoardRequest(workbenchPlanningSession(session),{messageId:message.id,text:authored,researchComposer:true})
+  const text = workspaceAuthoredText(mode, recovered?.text ?? authored)
+  state.profile = {...describeTurn(mode, text, factory), workspaceTagged:text!==(recovered?.text ?? authored), messageId:message.id,
     ...(welcome ? {welcome, welcomeHelp:welcomeHelpQuestion.test(text.trim())} : {}),
     ...(mode==='conversation' && appFactoryTurnId(message) ? {appFactory:true} : {})}
   return state.profile

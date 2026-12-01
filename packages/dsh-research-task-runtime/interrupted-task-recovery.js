@@ -7,7 +7,8 @@ export const interruptedTaskContinueText = Object.freeze({
   zh: '请从上次中断的地方继续。先核对已有结果和已执行的操作，再完成剩余工作。',
   en: 'Continue from the interruption. Check the existing results and actions already taken, then finish the remaining work.'
 })
-const continueMessages = new Set(Object.values(interruptedTaskContinueText))
+const continueMessages = new Set([...Object.values(interruptedTaskContinueText), interruptedTaskContinueText.zh.slice(1)])
+export const isInterruptedTaskContinueText = text => continueMessages.has(text)
 const todoContinue = '继续完成上一次用户要求中尚未完成的工作。保留原目标和约束，不重复已完成的工作，不扩大任务范围；先核实当前工具与后台任务状态，再继续。未完成清单：\n'
 const blockedFailure = /^(?:AI_QUOTA_|QUOTA$|AUTH$|FORBIDDEN$|(?:INVALID|MISSING)_CREDENTIAL$)/
 const human = event => event.type === 'user/message' && event.data.source?.kind === 'user'
@@ -16,7 +17,7 @@ const textOf = message => message.content.filter(block => block.type === 'text')
 function asksToContinue(message, allowShort = false) {
   if (!message.content.every(block => block.type === 'text')) return false
   const text = textOf(message)
-  return continueMessages.has(text) || text.startsWith(todoContinue) ||
+  return isInterruptedTaskContinueText(text) || text.startsWith(todoContinue) ||
     allowShort && /^(?:继续(?:任务)?|continue(?: the task)?)[。.!！]?$/iu.test(text)
 }
 
