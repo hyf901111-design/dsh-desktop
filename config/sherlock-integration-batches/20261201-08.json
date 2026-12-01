@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261201-08",
+  "branch": "codex/integration/20261201-08",
+  "baseMainCommit": "d7469876459e870a7245bbf8c30def459c80b744",
+  "expectedMainCommit": "d7469876459e870a7245bbf8c30def459c80b744",
+  "createdAt": "2026-12-01T16:06:32.958Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "1.8.5 重看介绍时的 Escape 层级",
+        "branch": "codex/feat/release-185-intro-escape-20261202",
+        "baseCommit": "d7469876459e870a7245bbf8c30def459c80b744",
+        "tipCommit": "1aa28b8fb62e096c39e196c78bc3307c309f2e1e",
+        "commits": [
+          {
+            "commit": "1aa28b8fb62e096c39e196c78bc3307c309f2e1e",
+            "parents": [
+              "d7469876459e870a7245bbf8c30def459c80b744"
+            ],
+            "subject": "修复重看版本介绍时 Escape 同时关闭下层设置"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/post-update-intro.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/post-update-intro-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过。",
+            "verifiedCommit": "1aa28b8fb62e096c39e196c78bc3307c309f2e1e",
+            "completedAt": "2026-12-01T16:06:01.956057+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/post-update-intro-browser.test.ts",
+              "test/post-update-intro.test.ts",
+              "test/update-about-flow.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "三个聚焦文件共 15 项通过，覆盖原生 Chromium 两次单独 Esc 的画面和焦点。",
+            "verifiedCommit": "1aa28b8fb62e096c39e196c78bc3307c309f2e1e",
+            "completedAt": "2026-12-01T16:06:01.956057+00:00",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "实际 Chromium 验证第一次 Esc 只关介绍并恢复触发按钮焦点，第二次 Esc 才关闭设置。"
+        },
+        "acceptanceCriteria": [
+          "从设置重看介绍时按一次 Esc 可原生关闭弹窗并把焦点归还按钮，设置仍可用。",
+          "随后再次按 Esc 可以继续关闭设置。"
+        ],
+        "risks": [
+          "三个正式包重建后重新核对原生客户端操作。"
+        ],
+        "generatedAt": "2026-12-01T16:06:01.956057+00:00"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=2",
+        "test/post-update-intro-browser.test.ts",
+        "test/post-update-intro.test.ts",
+        "test/update-about-flow.test.js"
+      ],
+      "timeoutMs": 300000
+    }
+  ],
+  "mainSynchronizations": []
+}
