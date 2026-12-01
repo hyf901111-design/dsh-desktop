@@ -9,7 +9,7 @@ export function useExpandedCommandMenu(ref,state,enabled=true){
   let frame=0
   const originalWidth=element.getBoundingClientRect().width,originalMaxHeight=element.style.getPropertyValue('max-height'),originalMaxHeightPriority=element.style.getPropertyPriority('max-height')
   const card=element.closest('[data-composer-card]')
-  const launcher=[...(card??element.parentElement).querySelectorAll('button[aria-haspopup="listbox"]')].find(button=>button.textContent.trim()==='/')
+  const anchor=card?.querySelector('button[data-odyssey-command-launcher]')??element.closest('.uV2eYG_overlayAnchor')
   element.setAttribute('popover','manual');element.showPopover?.()
   const viewport=element.querySelector('._3e4SsG_viewport,.mufS8W_viewport')
   const clear=()=>{
@@ -26,8 +26,8 @@ export function useExpandedCommandMenu(ref,state,enabled=true){
     if(/hidden|clip/.test(style.overflowY)){bounds.top=Math.max(bounds.top,box.top+8);bounds.bottom=Math.min(bounds.bottom,box.bottom-8)}
     if(/hidden|clip/.test(style.overflowX)){bounds.left=Math.max(bounds.left,box.left+8);bounds.right=Math.min(bounds.right,box.right-8)}
    }
-   const anchor=launcher?.getBoundingClientRect()
-   const bottom=anchor?Math.min(bounds.bottom,anchor.top-4):bounds.bottom
+   const anchorBox=anchor?.getBoundingClientRect()
+   const bottom=anchorBox?Math.min(bounds.bottom,anchorBox.top-4):bounds.bottom
    const width=Math.max(1,bounds.right-bounds.left),height=Math.max(1,bottom-bounds.top)
    let box=element.getBoundingClientRect()
    // Command and skill rosters must never expand into multiple columns.
@@ -36,14 +36,15 @@ export function useExpandedCommandMenu(ref,state,enabled=true){
    element.style.setProperty('max-height',height+'px','important')
    if(viewport)viewport.style.maxHeight=Math.max(0,height-chrome)+'px'
    box=element.getBoundingClientRect()
-   const left=Math.min(Math.max(anchor?.left??box.left,bounds.left),Math.max(bounds.left,bounds.right-box.width))
-   const top=Math.min(Math.max(anchor?bottom-box.height:box.top,bounds.top),Math.max(bounds.top,bottom-box.height))
+   const left=Math.min(Math.max(anchorBox?.left??box.left,bounds.left),Math.max(bounds.left,bounds.right-box.width))
+   const top=Math.min(Math.max(anchorBox?bottom-box.height:box.top,bounds.top),Math.max(bounds.top,bottom-box.height))
    element.style.left=left+'px';element.style.top=top+'px'
    if(viewport)viewport.scrollTop=scrollTop
   }
   const schedule=()=>{if(!frame)frame=win.requestAnimationFrame(place)}
   place()
   const observer=new win.ResizeObserver(schedule);observer.observe(element)
+  if(card)observer.observe(card)
   const scroll=event=>{if(event.target!==viewport)schedule()}
   win.addEventListener('resize',schedule);win.addEventListener('scroll',scroll,true)
   return()=>{observer.disconnect();win.cancelAnimationFrame(frame);win.removeEventListener('resize',schedule);win.removeEventListener('scroll',scroll,true);element.hidePopover?.();element.removeAttribute('popover');clear();delete element.dataset.eworkExpandedCommand}

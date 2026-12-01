@@ -31,7 +31,15 @@ let setPage,setExtra,requestReflow
 function Composer({renderSlot,renderSlotChain}){
  const[page,changePage]=React.useState(window.positionOptions.mode),[extra,changeExtra]=React.useState(false),[reflow,force]=React.useReducer(value=>value+1,0);setPage=changePage;setExtra=changeExtra;requestReflow=force
  const inputBar=renderSlot('conversation.composer.bar',{sessionId,keyboard:shell,inputActions:shell.actions,useInput:use(shell.state),useNotices:use(shell.notices),useSession:selector=>selector({running:false,promptError:null,subagent:null,removed:false}),useLexicon:use(trigger.lexicon),useMenuLauncher:use(trigger.launcher),useProjection:()=>undefined,draftImages:()=>[],resolveSubmitMode:()=> 'queue',toggleCommandMenu:selection=>trigger.toggleSource('command',{trigger:'/',query:'',position:'leading',span:{...selection,draftRev:shell.snapshot.draftRev}}),t,overlay:renderSlot('conversation.input.overlay',{}),accessory:extra?<div style={{height:140}}>本地附件预览</div>:undefined})
- return <main className="pI_x6G_centerCol" data-qa-right-composer={page==='right'||undefined}><div className="wSkVaW_root" data-odyssey-page={page==='right'?'conversation':page} data-fixture-render={reflow}><div className="detail-background"/><div data-center-composer-host><native.ComposerSurface zone={{sessionId}} hero={page==='home'} inputBar={inputBar} t={t} renderSlot={renderSlot} renderSlotChain={renderSlotChain}/></div></div></main>
+ if(page==='right')return <main className="pI_x6G_centerCol" data-qa-right-composer>
+  <div className="sRp_root" style={{height:'100%',overflow:'hidden'}}>
+   <div className="sRp_body sRp_conversation" style={{height:'100%'}}>
+    <div className="sRp_messages"/>
+    <div className="sRp_composer" data-research-composer-host>{inputBar}</div>
+   </div>
+  </div>
+ </main>
+ return <main className="pI_x6G_centerCol"><div className="wSkVaW_root" data-odyssey-page={page} data-fixture-render={reflow}><div className="detail-background"/><div data-center-composer-host><native.ComposerSurface zone={{sessionId}} hero={page==='home'} inputBar={inputBar} t={t} renderSlot={renderSlot} renderSlotChain={renderSlotChain}/></div></div></main>
 }
 const core=new SlotCore(),stops=[]
 stops.push(core.register({name:'root',children:{'conversation.input.overlay':{kind:'list',scope:'session'},'conversation.input.dock':{kind:'list',scope:'session'},'conversation.composer.bar':{kind:'single',scope:'session-maybe'},'conversation.composer':{kind:'chain',scope:'session'}}},Composer))
