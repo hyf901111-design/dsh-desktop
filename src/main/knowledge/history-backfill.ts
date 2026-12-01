@@ -161,9 +161,10 @@ export async function scanKnowledgeHistory({ sessionRoot, store, allowSession, c
         const info = await stat(path)
         const revision = JSON.stringify([scanVersion, artifact.name, info.size, info.mtimeMs])
         if (revisions[session.name] === revision || previous[session.name] === revision) continue
-        // An archived top-level log can share a child's id, size and timestamp.
-        const childRevision = JSON.stringify([revision, relative(sessionRoot, path), info.ino, info.ctimeMs])
-        if (revisions[session.name] === childRevision || previous[session.name] === childRevision) continue
+        // An archived child can coexist with a top-level log of the same id.
+        const childKey = 'child/' + relative(dirname(sessionRoot), path)
+        const childRevision = JSON.stringify([revision, info.ino, info.ctimeMs])
+        if (revisions[childKey] === childRevision || previous[childKey] === childRevision) continue
         if (info.size > limit) { result.failed++; continue }
         const lines = logLines(await readFile(path), artifact.name.endsWith('.zstd'))
         const header = JSON.parse(lines.next().value ?? 'null') as SessionHeader | null
@@ -172,7 +173,7 @@ export async function scanKnowledgeHistory({ sessionRoot, store, allowSession, c
           if (typeof header.cwd === 'string' && isAbsolute(header.cwd) &&
               (header.parentSession === undefined || typeof header.parentSession === 'string') &&
               (header.origin === undefined || typeof header.origin === 'string')) {
-            revisions[session.name] = childRevision
+            revisions[childKey] = childRevision
           }
           continue
         }
