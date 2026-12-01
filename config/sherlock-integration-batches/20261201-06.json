@@ -22475,6 +22475,88 @@
         ],
         "generatedAt": "2026-12-01T13:37:07Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "首次打开专属图像与工坊时提前绘制对应工作区",
+        "branch": "codex/feat/history-cold-app-preview-20261201",
+        "baseCommit": "b0e69ccc78ffa3453f708b1e168923e704dc6879",
+        "tipCommit": "5ec8f9777c32c8f17a13cc620f996776d4b8010f",
+        "commits": [
+          {
+            "commit": "5ec8f9777c32c8f17a13cc620f996776d4b8010f",
+            "parents": [
+              "b0e69ccc78ffa3453f708b1e168923e704dc6879"
+            ],
+            "subject": "让已有画板和工坊的骨架在工作区恢复前实际绘制"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/image-history-navigation.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/history-opening-preview.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/history-opening-preview-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/image-history-navigation.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过。",
+            "verifiedCommit": "5ec8f9777c32c8f17a13cc620f996776d4b8010f",
+            "completedAt": "2026-12-01T13:59:14Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/history-opening-preview-browser.test.js",
+              "test/image-history-navigation.test.js",
+              "test/resident-conversations.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "三套聚焦测试（绘制顺序、历史类型与应用恢复），共 91 项通过。",
+            "verifiedCommit": "5ec8f9777c32c8f17a13cc620f996776d4b8010f",
+            "completedAt": "2026-12-01T13:59:14Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实 Chromium 逐帧检查新识别的旧图像即便立刻同步恢复，也已先绘制画板骨架；六种布局与全部裁切、取消和失败用例通过。"
+        },
+        "acceptanceCriteria": [
+          "旧图像页签、已关闭页签与保留画布在验证期间可显示不含作品内容的画板结构。",
+          "实际编辑器只在当前会话归属确认后接管；冷查询核实的图像与工坊能够先实际绘制正确占位。",
+          "最近有效轮次被确认为对话、数据无权限、快速切换或窗口关闭时遵循原生路由并清理等待。"
+        ],
+        "risks": [
+          "缺乏当前归属线索的混合历史在单目标核验期间先呈现公共标题。"
+        ],
+        "generatedAt": "2026-12-01T13:59:14Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -23276,6 +23358,21 @@
         "test/explore-menu-browser.test.ts",
         "-t",
         "searches actual"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=2",
+        "test/history-opening-preview-browser.test.js",
+        "test/image-history-navigation.test.js",
+        "test/resident-conversations.test.js"
       ],
       "timeoutMs": 300000
     }
