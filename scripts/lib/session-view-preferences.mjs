@@ -1,4 +1,4 @@
-import { sidebarUsageSnapshot, sidebarUsageTimes, recordSidebarSessionUse } from './sidebar-session-recency.mjs'
+import { sidebarUsageSnapshot, sidebarUsageTimes, recordSidebarSessionUse, recordSidebarDirectoryUse } from './sidebar-session-recency.mjs'
 
 export function isSessionViewId(value) {
   return ['chat', 'research', 'notes', 'trajectory', 'spreadsheet', 'presentation'].includes(value)
@@ -267,8 +267,8 @@ export function withSessionViewPreferences(handle) {
 export function patchSessionViewPreferences(source) {
   const begin = '/* ework:session-view-preferences:v1 */'
   const end = '/* ework:session-view-preferences:end */'
-  const sidebarActivity = [sidebarUsageSnapshot, sidebarUsageTimes, recordSidebarSessionUse].map(helper => helper.toString()).join('\n')
-  const helpers = `${begin}\nconst recordNewChatActivity = (() => {\n${sidebarActivity}\nreturn recordSidebarSessionUse;\n})();\n${isSessionViewId.toString()}\n${hasSessionViewPreference.toString()}\n${installInitialChatViewIntent.toString()}\n${useInitialChatSessionView.toString()}\n${withSessionViewPreferences.toString()}\nfunction createChatStore() { return withSessionViewPreferences(createNativeChatStore()); }\n${end}\n`
+  const sidebarActivity = [sidebarUsageSnapshot, sidebarUsageTimes, recordSidebarSessionUse, recordSidebarDirectoryUse].map(helper => helper.toString()).join('\n')
+  const helpers = `${begin}\nconst recordNewChatActivity = (() => {\n${sidebarActivity}\nreturn recordSidebarDirectoryUse;\n})();\n${isSessionViewId.toString()}\n${hasSessionViewPreference.toString()}\n${installInitialChatViewIntent.toString()}\n${useInitialChatSessionView.toString()}\n${withSessionViewPreferences.toString()}\nfunction createChatStore() { return withSessionViewPreferences(createNativeChatStore()); }\n${end}\n`
   if (source.includes(begin)) {
     const first = source.indexOf(begin), last = source.indexOf(end, first)
     if (last < 0) throw Error('Session view preference helper boundary missing')

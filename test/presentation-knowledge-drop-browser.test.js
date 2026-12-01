@@ -5,7 +5,8 @@ import { resolve, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { KnowledgeStore } from '../src/main/knowledge/store'
-import { PresentationStore } from '../src/main/presentation/store'
+import { authoredDeckChange,recordMeasuredTextSize,resetMeasuredTextSizes } from '../packages/presentation-editor/overlay/measured-text-sizes.js'
+import { blankDeck, PresentationStore } from '../src/main/presentation/store'
 import { readDroppedPresentation } from '../src/main/presentation/import-file'
 import { handleEditorAsset } from '../src/main/presentation/protocol'
 
@@ -48,7 +49,7 @@ beforeAll(async () => {
 }, 20000)
 afterAll(async () => { await browser?.close(); decks?.close(); if (root) await rm(root, { recursive: true, force: true }) })
 
-async function openPage(session, editable, locale = 'zh') {
+async function openPage(session, editable, locale = 'zh', control = {}) {
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } })
   const key = { owner: 'reader', sessionId: session }
   await page.exposeFunction('invokeMain', async (channel, action, args) => {
@@ -62,6 +63,7 @@ async function openPage(session, editable, locale = 'zh') {
     if (action === 'load') return { record: decks.read(key), recent: [], generation: '1', owner: 'reader', editable }
     if (action === 'save') {
       if (!editable) throw Error('只读')
+      if (control.failSave) throw Error('文稿保存失败')
       return decks.save(key, args.revision, args.deck, args.create)
     }
     if (action === 'position') return
@@ -79,9 +81,26 @@ async function openPage(session, editable, locale = 'zh') {
   await page.goto(app)
   await page.evaluate(locale => { document.documentElement.dataset.odysseyLocale = locale }, locale)
   await page.addScriptTag({ content: bundle })
-  await page.locator('[data-presentation-empty-ready=true]').waitFor()
+  await page.locator(decks.read(key).deck ? '[data-presentation-displayed-document]' : '[data-presentation-empty-ready=true]').waitFor()
   return { page, key, frame: page.frameLocator('[data-ework-presentation-view] > iframe') }
 }
+
+it('distinguishes automatic sizes from simultaneous authored changes and preserves the exact outgoing deck',()=>{
+  const deck={slides:[{id:'slide',elements:[{id:'text',height:60,content:'初稿'}]}]}
+  const element=deck.slides[0].elements[0],baseline=JSON.stringify(deck)
+  try{
+    recordMeasuredTextSize('slide','text','height',60,48)
+    recordMeasuredTextSize('slide','text','height',48,42)
+    element.height=42
+    expect(authoredDeckChange(deck,baseline)).toBe(false)
+    expect(element.height).toBe(42)
+    element.content='本地修改'
+    expect(authoredDeckChange(deck,baseline)).toBe(true)
+    element.content='初稿';element.height=81
+    expect(authoredDeckChange(deck,baseline)).toBe(true)
+    expect(element.height).toBe(81)
+  }finally{resetMeasuredTextSizes()}
+})
 
 it('uses the host language for the presentation editor and updates labels on the open deck', async () => {
   const { page, key, frame } = await openPage('language', true, 'en')
@@ -93,7 +112,11 @@ it('uses the host language for the presentation editor and updates labels on the
     const notes = frame.getByRole('textbox', { name: 'Speaker notes' })
     await notes.waitFor()
     expect(await notes.getAttribute('placeholder')).toBe('Click to add notes')
+    const activity=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('sherlock.sidebar.activity.v2')||'{}'))
+    expect(await activity()).toEqual({})
     await notes.fill('保留原备注')
+    await expect.poll(activity).toMatchObject({language:expect.any(Number)})
+    const edited=await activity()
     await frame.getByRole('button', { name: 'Play presentation' }).click()
     await frame.getByRole('navigation', { name: 'Slideshow controls' }).getByRole('button', { name: 'Next slide' }).waitFor()
     await frame.getByRole('button', { name: 'Exit slideshow' }).click()
@@ -108,8 +131,27 @@ it('uses the host language for the presentation editor and updates labels on the
     expect(await frame.locator('html').getAttribute('lang')).toBe('zh-CN')
     expect(await page.locator('iframe').getAttribute('title')).toBe('演示文稿编辑器')
     expect(decks.read(key)).toEqual(saved)
+    expect(await activity()).toEqual(edited)
   } finally { await page.close() }
 }, 20000)
+
+it('does not promote opening an automatically migrated legacy deck or a failed next user edit', async () => {
+  const session='migration',key={owner:'reader',sessionId:session},deck=blankDeck('旧文稿'),control={}
+  deck.slides[0].elements.push({id:'text-old',type:'text',left:30,top:30,width:250,height:90,rotate:0,
+    content:'<ul><li>旧文稿<ul><li data-pptx-level="1"></li></ul></li></ul>',defaultFontName:'Arial',defaultColor:'#222222'})
+  const initial=decks.save(key,0,deck,true)
+  const {page,frame}=await openPage(session,true,'en',control)
+  try{
+    await expect.poll(()=>decks.read(key).revision).toBeGreaterThan(initial)
+    expect(decks.read(key).deck.slides[0].elements[0].content).not.toContain('data-pptx-level')
+    const activity=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('sherlock.sidebar.activity.v2')||'{}'))
+    expect(await activity()).toEqual({})
+    control.failSave=true
+    await frame.getByRole('textbox',{name:'Speaker notes'}).fill('本地失败编辑')
+    await expect.poll(()=>frame.locator('footer').getByRole('status').textContent()).toContain('文稿保存失败')
+    expect(await activity()).toEqual({})
+  }finally{await page.close()}
+},15000)
 
 it('imports the actual company deck through both native mouse drag and guide drag as independent editable documents', async () => {
   const ids = []
@@ -148,6 +190,9 @@ it('imports the actual company deck through both native mouse drag and guide dra
       const record = decks.read(key)
       expect(record.deck.title).toBe(title.replace('.pptx', ''))
       expect(record.deck.slides).toHaveLength(20)
+      const times=await page.evaluate(()=>JSON.parse(localStorage.getItem('sherlock.sidebar.activity.v2')||'{}'))
+      if (session === 'manual') expect(times[key.sessionId]).toEqual(expect.any(Number))
+      else expect(times[key.sessionId]).toBeUndefined()
       ids.push(record.deck.id)
       expect(await readFile((await library.file(file.fileId)).path)).toEqual(original)
     } finally { await page.close() }

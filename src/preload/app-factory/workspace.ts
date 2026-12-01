@@ -4,6 +4,7 @@ import type { FactoryConversationLocation, FactoryConversationScope } from '../.
 import { workspaceBackButton } from '../workspace-topbar'
 import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots } from '../workspace-welcome'
 import { bindAppFactoryAgent, requestFactoryIcon, type AppFactoryContext } from './agent'
+import { recordSidebarSessionUse } from '../../../scripts/lib/sidebar-session-recency.mjs'
 import { emptyFactoryBoard, describeFactoryBoard, mountFactoryBoard } from './board'
 import { readFactoryDocument } from './attachments'
 import { factoryPlusIcon, factoryManagementIcon, factoryCatalogChanged, getFactoryProfile, getFactoryApp, getFactoryAppListing, readFactoryReleaseListing, saveFactoryAppListing, removeFactoryAppListing, publishFactoryRelease, unpublishFactoryApp, normalizeFactoryIcon } from './catalog'
@@ -114,13 +115,19 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     return {owner:profile, id:'factory-app-' + win.crypto.randomUUID(), name, description:'', icon:defaultFactoryIcon(),
       board:emptyFactoryBoard(), html:'', revision:0, updatedAt:Date.now()}
   }
-  // Capture the edit immediately. Serialize writes per window; each transaction also
-  // compares revisions so a second window cannot overwrite a newer edit.
-  function persist(p: ProjectDraft, label?: string) {
+  function editSession(p: ProjectDraft) {
+    return p.id === doc.body.dataset.appFactoryProject ? doc.body.dataset.appFactoryChatSession : undefined
+  }
+  // Capture edits before queuing the write. Each transaction checks the previous revision.
+  function persist(p: ProjectDraft, label?: string, sessionId?: string) {
     p.updatedAt = Date.now()
     const edit = {...p}
     const snapshot: ProjectVersion | undefined = label ? {...edit, versionId:win.crypto.randomUUID(), createdAt:p.updatedAt, label} : undefined
-    const done = queue.then(async () => { p.revision = await projects.save(edit, p.revision, snapshot); return snapshot })
+    const done = queue.then(async () => {
+      p.revision = await projects.save(edit, p.revision, snapshot)
+      if (sessionId) recordSidebarSessionUse(sessionId)
+      return snapshot
+    })
     queue = done.then(()=>{},()=>{})
     return done
   }
@@ -326,12 +333,12 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       previewMarks?.show(mode==='preview')
       if(mode==='preview')clearBoard?.finishDrawing()
       if(mode==='board' && !clearBoard) {
-        clearBoard=mountFactoryBoard(pane,p.board,board=>{
+        clearBoard=mountFactoryBoard(pane,p.board,(board, contentEdited)=>{
           // The host changes surfaces before disposing the old board. Its final
           // visible stroke still belongs to this draft and account.
           if(project!==p || getFactoryProfile()!==p.owner)return
           p.board=board
-          void persist(p).catch(e=>{if(current(p))report(e)})
+          void persist(p, undefined, contentEdited ? editSession(p) : undefined).catch(e=>{if(current(p))report(e)})
         },{filePath,readDocument:readFactoryDocument})
       } else if(mode==='preview' && !preview && !opening) {
         opening=true
@@ -524,12 +531,15 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     const box = dialog('恢复为草稿', anchor)
     const restore = button('恢复此版本', async () => {
       restore.disabled = true
+      const sessionId = editSession(p)
       try {
         await persist(p, '恢复前的草稿')
         if (!current(p) || !box.isConnected) return
         const {name,description,icon,board,html} = snapshot
         const restored = {...p,name,description,icon,board,html}
-        await persist(restored, '已恢复的版本')
+        const changed = name !== p.name || description !== p.description || icon !== p.icon ||
+          html !== p.html || JSON.stringify(board.items) !== JSON.stringify(p.board.items)
+        await persist(restored, '已恢复的版本', changed ? sessionId : undefined)
         if (current(p)) change(html ? 'preview' : 'board', restored)
       } finally { restore.disabled = false }
     }, 'af-primary')

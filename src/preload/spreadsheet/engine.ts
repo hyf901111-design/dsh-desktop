@@ -32,7 +32,7 @@ export const sheetContextCopy={
 } as const
 export type SheetContextCommand=keyof typeof sheetContextCopy
 
-export function createSheetEngine(host:HTMLElement,workbook:Workbook,editable:boolean,change:(derived?:boolean)=>void,selection:(navigation?:'expand'|'move')=>void,contextCommand?:(command:SheetContextCommand)=>void,viewportChanged?:()=>void,sharedReadOnly=false){
+export function createSheetEngine(host:HTMLElement,workbook:Workbook,editable:boolean,change:(derived?:boolean,content?:boolean)=>void,selection:(navigation?:'expand'|'move')=>void,contextCommand?:(command:SheetContextCommand)=>void,viewportChanged?:()=>void,sharedReadOnly=false){
  const doc=host.ownerDocument,win=doc.defaultView!
  const style=doc.createElement('style');style.textContent=editorStyles;doc.head.append(style)
  const originalDark=doc.documentElement.classList.contains('univer-dark')
@@ -295,7 +295,7 @@ export function createSheetEngine(host:HTMLElement,workbook:Workbook,editable:bo
     }
    }
    if(event.options?.fromFormula===true||event.options?.applyFormulaCalculationResult===true){if(event.id==='sheet.mutation.set-range-values')change(true)}
-   else if(event.id.startsWith('sheet.')&&(event.type===CommandType.MUTATION||/zoom|hide-grid|freeze/.test(event.id)))change()
+   else if(event.id.startsWith('sheet.')&&(event.type===CommandType.MUTATION||/zoom|hide-grid|freeze/.test(event.id)))change(false,!event.id.includes('zoom'))
    const navigation=event.id===ExpandSelectionCommand.id?'expand':event.id===MoveSelectionCommand.id?'move':undefined
    // Univer can keep keyboard focus in its hidden editor even when no cell is
    // being edited. The completed sheet command gives us the actual selection.

@@ -1,22 +1,53 @@
-export function sidebarUsageSnapshot() {
-  try { return localStorage.getItem('sherlock.sidebar.activity.v2') || '{}' } catch { return '{}' }
+export function sidebarUsageSnapshot(key = 'sherlock.sidebar.activity.v2') {
+  try { return localStorage.getItem(key) || '{}' } catch { return '{}' }
 }
-export function sidebarUsageTimes() {
+export function sidebarUsageTimes(key) {
   try {
-    const saved=JSON.parse(sidebarUsageSnapshot())
+    const saved=JSON.parse(sidebarUsageSnapshot(key))
     return Object.fromEntries(Object.entries(saved).filter(([key,time])=>key.length<512&&typeof time==='number'&&Number.isFinite(time)&&time>0))
   }catch{return {}}
 }
-export function recordSidebarSessionUse(id) {
+export function sidebarContentTimes() {
+  return sidebarUsageTimes('sherlock.sidebar.content-activity.v1')
+}
+export function recordSidebarSessionUse(id, content = true) {
   if(!id||typeof document==='undefined')return
   const times=sidebarUsageTimes()
   times[id]=Object.values(times).reduce((time,value)=>Math.max(time,value),Date.now())+1
   try{localStorage.setItem('sherlock.sidebar.activity.v2',JSON.stringify(times))}catch{/* Editing stays usable when persistence is unavailable. */}
+  if(content){
+    const key='sherlock.sidebar.content-activity.v1', edits=sidebarUsageTimes(key)
+    edits[id]=times[id]
+    try{localStorage.setItem(key,JSON.stringify(edits))}catch{}
+  }
   document.dispatchEvent(new Event('sherlock-sidebar-recency'))
+}
+export function recordSidebarDirectoryUse(id) {
+  recordSidebarSessionUse(id, false)
 }
 export function subscribeSidebarUsage(listener) {
   document.addEventListener('sherlock-sidebar-recency',listener)
   return ()=>document.removeEventListener('sherlock-sidebar-recency',listener)
+}
+
+function canvasContentChanged(before, after) {
+  // Pointer focus can raise stackOrder. A new reference alone can also be a grid projection.
+  const changed = (previous, next) => previous !== next && (
+    previous.length !== next.length || previous.some((oldNode, index) => {
+      const node = next[index]
+      if (oldNode === node) return false
+      if (oldNode.id !== node.id) return true
+      const fields = new Set([...Object.keys(oldNode), ...Object.keys(node)])
+      fields.delete('stackOrder')
+      for (const key of fields) {
+        if (oldNode[key] === node[key]) continue
+        if (!oldNode[key] || !node[key] || typeof oldNode[key] !== 'object' || typeof node[key] !== 'object' ||
+            JSON.stringify(oldNode[key]) !== JSON.stringify(node[key])) return true
+      }
+      return false
+    })
+  )
+  return changed(before.files, after.files) || changed(before.artifacts, after.artifacts)
 }
 
 export function flushSpreadsheetBeforeSessionChange(doc, destination) {
@@ -24,37 +55,42 @@ export function flushSpreadsheetBeforeSessionChange(doc, destination) {
   if (current && current !== destination) return doc.defaultView?.dshDesktop?.spreadsheetFlush?.(current)
 }
 
-/** Ignore viewport/selection persistence and reopening; count authored canvas changes. */
+/** Count successful content transactions and completed gestures. Mere persistence also saves viewport and responsive layout. */
 export function patchCanvasSessionActivity(source) {
-  const marker='/* ework:canvas-session-activity:v1 */'
   const start=source.indexOf('function createResearchWorkspaceSession('),end=source.indexOf('class ResearchWorkspaceRegistry',start)
   if(start<0||end<0)throw Error('无法定位画板编辑模块。')
   const prefix=source.slice(0,start),suffix=source.slice(end);source=source.slice(start,end)
-  const helpers=[sidebarUsageSnapshot,sidebarUsageTimes,recordSidebarSessionUse].map(f=>f.toString()).join('\n')
-  if(source.includes(marker)) {
-    const a=source.indexOf(marker),b=source.indexOf('let eworkLastCanvasContent=',a)
-    source=source.slice(0,a)+marker+'\n'+helpers+'\n'+source.slice(b)
-  } else {
-    const anchor='const persistSnapshot = () => {'
-    if(source.split(anchor).length!==2)throw Error('无法定位画板编辑排序时钟。')
-    source=source.replace(anchor,`${marker}\n${helpers}\nlet eworkLastCanvasContent=JSON.stringify([snapshot.files,snapshot.artifacts]);
-const recordCanvasActivity=()=>{const content=JSON.stringify([snapshot.files,snapshot.artifacts]);if(content!==eworkLastCanvasContent){eworkLastCanvasContent=content;recordSidebarSessionUse(sessionId)}};
-${anchor}`)
-    const shared='if (sherlockShared(sessionId)) return collaborationWritable;'
-    if(source.split(shared).length!==2)throw Error('无法定位共享画板编辑判定。')
-    source=source.replace(shared,'if (sherlockShared(sessionId)) {if(collaborationWritable)recordCanvasActivity();return collaborationWritable;}')
-    const saved='return filesDurable && artifactsDurable;'
-    if(source.split(saved).length!==2)throw Error('无法定位画板编辑持久化确认。')
-    source=source.replace(saved,'if(filesDurable && artifactsDurable)recordCanvasActivity();\n'+saved)
+  const marker='/* ework:canvas-session-activity:v2 */'
+  if(source.includes(marker))return prefix+source+suffix
+  const replace=(before,after)=>{
+    if(source.split(before).length!==2)throw Error('Canvas edit commit anchor drifted: '+before.slice(0,90))
+    source=source.replace(before,after)
   }
-  if(!source.includes('/* ework:canvas-hydration-baseline:v1 */')) {
-    const methods=/(apply(?:Remote|Directory)Canvas\([\s\S]*?)(listeners\.forEach\(listener=>listener\(\)\);)/g
-    if([...source.matchAll(methods)].length!==2)throw Error('无法定位画板同步基线。')
-    source=source.replace(methods,'$1/* ework:canvas-hydration-baseline:v1 */ eworkLastCanvasContent=JSON.stringify([snapshot.files,snapshot.artifacts]);\n$2')
+  const persist='const persistSnapshot = () => {'
+  const previous=source.indexOf('/* ework:canvas-session-activity:v1 */')
+  if(previous!==-1){
+    const saved=source.indexOf(persist,previous)
+    if(saved===-1)throw Error('无法定位旧画板编辑排序时钟。')
+    source=source.slice(0,previous)+source.slice(saved)
+    source=source.replaceAll('/* ework:canvas-hydration-baseline:v1 */ eworkLastCanvasContent=JSON.stringify([snapshot.files,snapshot.artifacts]);','')
+    replace('if (sherlockShared(sessionId)) {if(collaborationWritable)recordCanvasActivity();return collaborationWritable;}','if (sherlockShared(sessionId)) return collaborationWritable;')
+    replace('if(filesDurable && artifactsDurable)recordCanvasActivity();','')
   }
+  const helpers=[sidebarUsageSnapshot,sidebarUsageTimes,recordSidebarSessionUse,canvasContentChanged].map(fn=>fn.toString()).join('\n')
+  replace(persist,`${marker}\n${helpers}
+const recordCanvasActivity=before=>{if(before && canvasContentChanged(before,snapshot))recordSidebarSessionUse(sessionId)};
+${persist}`)
+  const recordHistory='const recordHistory = (before, clearRedo = true) => {'
+  replace(recordHistory,'const recordHistory = (before, clearRedo = true, authored = true) => {\n                if(authored)recordCanvasActivity(before);')
+  replace('pendingHistoryTransaction = null;\n\t\t\t\treturn recordHistory(before);','pendingHistoryTransaction = null;\n\t\t\t\treturn recordHistory(before,true,false);')
+  const commit='const result = update(patch, persist);\n\t\t\t\trecordHistory(before);'
+  replace(commit,commit.replace('recordHistory(before)','recordHistory(before,true,result)'))
+  const restore=/publish\(\{ \.\.\.snapshot, files: entry\.files, artifacts: artifacts2,[^\n]+?, true, true\);/
+  const restores=[...source.matchAll(new RegExp(restore,'g'))]
+  if(restores.length!==1)throw Error('无法定位画板撤销的持久化确认。')
+  replace(restores[0][0],'const beforeRestore=snapshot;const restored='+restores[0][0]+' if(restored)recordCanvasActivity(beforeRestore);')
   return prefix+source+suffix
 }
-
 export function patchSidebarSessionExperience(source) {
   const openRow = 'open: (sessionId) => {\n\t\t\t\t\tctx.sessions.open(sessionId);'
   const historyEvent = 'document.dispatchEvent(new CustomEvent("sherlock:history-session-selected", { detail: { sessionId } }));'

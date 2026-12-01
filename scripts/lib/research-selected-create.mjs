@@ -87,7 +87,7 @@ export function patchWorkbenchSelectedCreate(source,change) {
     const next=canonicalResearchCanvasArtifactNode({...base,...(ids.length?{creationMode:'selection',sourceNodeIds:ids,generationSources:ids.map(id=>{const n=all.find(n=>n.id===id);return {id,type:snapshot.files.includes(n)?'file':'artifact',title:n.displayName||n.title||n.name}})}:{})});
     if(!next)return false;
     if(JSON.stringify(next)===JSON.stringify(node))return true;
-    finalizeHistoryTransaction();const before=historyState();update({artifacts:snapshot.artifacts.map(n=>n.id===nodeId?next:n),selection:{selectedNodeIds:[nodeId],orderedFileIds:[]}},true);recordHistory(before);return true;
+    finalizeHistoryTransaction();const before=historyState();const saved=update({artifacts:snapshot.artifacts.map(n=>n.id===nodeId?next:n),selection:{selectedNodeIds:[nodeId],orderedFileIds:[]}},true);recordHistory(before,true,saved);return true;
   },
   beginSelectedCreateDraft(sourceNodeIds) {
     if(!collaborationCanWrite())return null;
@@ -106,7 +106,7 @@ export function patchWorkbenchSelectedCreate(source,change) {
     if(!artifacts.some(n=>n.id===id))return null;
     finalizeHistoryTransaction();const before=historyState();
     if(cells)workbenchGrid.set(cells);
-    update({artifacts,selection:{selectedNodeIds:[id],orderedFileIds:[]}},true);recordHistory(before);
+    const saved=update({artifacts,selection:{selectedNodeIds:[id],orderedFileIds:[]}},true);recordHistory(before,true,saved);
     return snapshot.artifacts.find(n=>n.id===id);
   },
   updateSelectedCreateDraft(nodeId,prompt) {

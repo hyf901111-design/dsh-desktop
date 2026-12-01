@@ -30,7 +30,7 @@ async function fixture({legacy=false,legacyDraft=false,legacyContent,legacyDraft
  page.on('pageerror',error=>errors.push(error.message));page.setDefaultTimeout(5000)
  await page.exposeFunction('noteTestLegacySeed',()=>legacySeed)
  await page.exposeFunction('noteTestPersistLegacy',seed=>{const clock=vi.spyOn(Date,'now').mockReturnValue(new Date(firstDay).getTime());try{store.save('owner','date-note',0,seed.saved,'legacy');if(seed.draft){clock.mockReturnValue(new Date(secondDay).getTime());store.draft('owner','date-note','old-client',1,seed.draft)}}finally{clock.mockRestore()}})
- await page.exposeFunction('noteTestRequest',(method,input)=>{if(method==='load')return store.load('owner',input.sessionId);if(method==='save'){if(control.failSaves)throw Error('离线保存');return store.save('owner',input.sessionId,input.revision,input.content,input.clientId)}if(method==='discard')return store.discardDraft('owner',input.sessionId,input.clientId);return{}})
+ await page.exposeFunction('noteTestRequest',async(method,input)=>{if(method==='load')return store.load('owner',input.sessionId);if(method==='save'){if(control.pauseSave)await new Promise(resolve=>{control.releaseSave=resolve});if(control.failSaves)throw Error('离线保存');return store.save('owner',input.sessionId,input.revision,input.content,input.clientId)}if(method==='discard')return store.discardDraft('owner',input.sessionId,input.clientId);return{}})
  await page.exposeFunction('noteTestDraft',input=>store.draft('owner',input.sessionId,input.clientId,input.revision,input.content))
  await page.route('http://127.0.0.1/edit-date',route=>route.fulfill({contentType:'text/html',body:'<meta charset="utf-8"><span data-ework-notes-session="date-note"></span><div data-ework-note-view="date-note"></div>'}))
  await page.goto('http://127.0.0.1/edit-date');await page.clock.setFixedTime(new Date(firstDay));await page.addScriptTag({content:script});await page.locator('.bn-editor').waitFor()
@@ -39,6 +39,26 @@ async function fixture({legacy=false,legacyDraft=false,legacyContent,legacyDraft
 async function saved(f,session='date-note'){await expect.poll(()=>f.store.load('owner',session).draft).toBeUndefined();await expect.poll(()=>f.page.evaluate(()=>document.querySelector('.en-document .en-edit-date')?.textContent)).not.toBeUndefined();await f.page.waitForTimeout(850);expect(f.store.load('owner',session).draft).toBeUndefined()}
 async function date(page,label){await expect.poll(()=>page.locator('.en-edit-date').textContent()).toBe(label)}
 async function writeBody(page){await page.evaluate(()=>window.editor.updateBlock(window.editor.document[0].id,{content:'这项结论的成度较高。'}))}
+
+const usage = page => page.evaluate(()=>JSON.parse(localStorage.getItem('sherlock.sidebar.activity.v2')||'{}'))
+
+it('records committed authored content against its source even if the note switches while saving',async()=>{
+ const f=await fixture();try{
+  expect(await usage(f.page)).toEqual({})
+  f.control.failSaves=true
+  await f.page.getByRole('textbox',{name:'笔记标题',exact:true}).fill('本地编辑')
+  await f.page.getByText('离线保存',{exact:false}).first().waitFor()
+  expect(await usage(f.page)).toEqual({})
+  f.control.failSaves=false;f.control.pauseSave=true
+  await f.page.getByRole('textbox',{name:'笔记标题',exact:true}).fill('重试并保存')
+  await expect.poll(()=>typeof f.control.releaseSave).toBe('function')
+  await f.page.evaluate(()=>window.switchNote('second-note'))
+  await f.page.locator('[data-note-source-session="second-note"] .bn-editor').waitFor()
+  f.control.pauseSave=false;f.control.releaseSave()
+  await expect.poll(()=>usage(f.page)).toMatchObject({'date-note':expect.any(Number)})
+  expect((await usage(f.page))['second-note']).toBeUndefined()
+ }finally{f.control.pauseSave=false;f.control.releaseSave?.();await f.close()}
+},15000)
 
 it('hides an untouched blank note, then immediately records actual title/body edits using the local calendar below the title',async()=>{
  const f=await fixture();try{
@@ -94,7 +114,9 @@ it('retains a known legacy save date without creating a draft merely by opening 
 it('persists background component refreshes without claiming a content edit, then dates an actual user component change',async()=>{
  const f=await fixture();try{
   await f.page.evaluate(()=>window.editor.insertBlocks([{id:'component',type:'research',props:{payload:JSON.stringify({id:'note-component',title:'组件草稿',noteDraft:'smart',containerPrompt:'',generationStatus:'draft'})}}],window.editor.document[0],'after'));await date(f.page,'编辑于2026年10月21日');await saved(f)
+  await saved(f);const firstActivity=await usage(f.page)
   await f.page.clock.setFixedTime(new Date(secondDay));await f.page.evaluate(()=>window.systemUpdate('component',{...JSON.parse(window.editor.getBlock('component').props.payload),refreshTime:Date.now()}));await saved(f);await date(f.page,'编辑于2026年10月21日')
+  expect(await usage(f.page)).toEqual(firstActivity)
   // A subsequent preference save must not rediscover the earlier system mutation as user content.
   await f.page.evaluate(()=>window.challenge.setMarginExpanded(false));await saved(f);await date(f.page,'编辑于2026年10月21日')
   await f.page.evaluate(()=>window.editor.updateBlock('component',{props:{payload:JSON.stringify({...JSON.parse(window.editor.getBlock('component').props.payload),title:'用户修改的组件标题'})}}));await date(f.page,'编辑于2026年10月22日');await saved(f);expect(f.errors).toEqual([])

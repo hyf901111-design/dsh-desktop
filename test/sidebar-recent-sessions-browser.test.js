@@ -16,7 +16,7 @@ beforeAll(async () => {
   const workspace = patchResearchBoardWorkspace(await vendor('dsh-client-ui-workspace'))
   expect(patchResearchBoardSidebar(sidebar)).toBe(sidebar)
   expect(patchResearchBoardWorkspace(workspace)).toBe(workspace)
-  native = [await vendor('dsh-client-runtime'),
+  native = [(await vendor('dsh-client-runtime')).replace('exports.apply = apply;', 'exports.SessionManager = SessionManager; exports.apply = apply;'),
     workspace.replace('exports.apply = apply;', 'exports.Browser = WorkspaceBrowser; exports.zh = zh; exports.apply = apply;'),
     sidebar.replace('exports.apply = apply;', 'exports.Root = SidebarRoot; exports.zh = zh; exports.apply = apply;')]
   style = (await Promise.all(['figma-final-shell.css', 'figma-refinements.css', 'figma-b-icons.css'].map(f => readFile('src/preload/' + f, 'utf8')))).join('\n')
@@ -43,6 +43,7 @@ it('persists a flat recent list across folders, restores app history, and leaves
     const toggle = page.getByRole('button', { name: '最近使用的会话', exact: true })
     const recent = page.getByRole('navigation', { name: '最近使用的会话' })
     const titles = () => recent.locator('button > span[data-ui-preserve]').allTextContents()
+    const keys = () => recent.locator('[data-recent-key]').evaluateAll(rows => rows.map(row => row.dataset.recentKey))
     const row = id => recent.locator('[data-recent-key="session:' + id + '"]')
     const directories = page.getByRole('button', { name: '测试目录' })
     await expect.poll(async () => errors.length ? errors.join(' | ') : await directories.count()).toBe(1)
@@ -59,14 +60,28 @@ it('persists a flat recent list across folders, restores app history, and leaves
     expect(await row('product').getByRole('img', { name: '等待审批' }).isVisible()).toBe(true)
     await row('review').click()
     expect(await page.locator('main').textContent()).toBe('review')
-    expect(await recent.locator('button').first().getAttribute('aria-current')).toBe('true')
-    expect(await recent.locator('button').first().getAttribute('data-recent-key')).toBe('session:review')
+    expect(await row('review').getAttribute('aria-current')).toBe('true')
+    const initial = ['session:newest', 'session:product', 'session:review', 'favorite:f', 'session:image']
+    expect(await keys()).toEqual(initial)
+    await row('review').click()
+    expect(await keys()).toEqual(initial)
     await row('product').click()
     expect(await page.locator('main').textContent()).toBe('product')
     await row('image').click()
     await expect.poll(() => page.locator('main').textContent()).toBe('图像应用 image')
     await recent.getByRole('button', { name: '个人看板' }).click()
     expect(await page.locator('main').textContent()).toBe('研究画板 pin')
+    expect(await keys()).toEqual(initial)
+    await page.getByRole('button', { name: '搜索会话' }).click()
+    const search = page.locator('.srb-session-search')
+    await search.getByRole('searchbox').fill('图像画布')
+    await search.locator('.srb-session-search-results button').click()
+    await expect.poll(() => page.locator('main').textContent()).toBe('图像应用 image')
+    expect(await keys()).toEqual(initial)
+    await page.evaluate(() => window.fixture.frame({type:'session/subscribed',sessionId:'review',lastSeq:4}))
+    expect(await keys()).toEqual(initial)
+    await page.evaluate(() => window.fixture.frame({type:'session/event',sessionId:'review',event:{type:'user/message',time:150,data:{source:{kind:'user'}}}}))
+    await expect.poll(keys).toEqual(['session:review', 'session:newest', 'session:product', 'favorite:f', 'session:image'])
     await page.evaluate(() => window.fixture.remove('newest'))
     await expect.poll(titles).not.toContain('简报')
     expect(await page.evaluate(() => localStorage.getItem('sherlock.sidebar.activity.v2'))).toBeNull()
@@ -78,15 +93,42 @@ it('persists a flat recent list across folders, restores app history, and leaves
     await recent.waitFor()
     await load()
     await recent.waitFor()
-    expect(await recent.locator('button').first().getAttribute('data-recent-key')).toBe('favorite:f')
+    expect(await keys()).toEqual(initial)
     await toggle.click()
     await directories.waitFor()
     await directories.click()
     await toggle.click()
-    expect(await recent.locator('button').first().getAttribute('data-recent-key')).toBe('session:review')
+    expect(await keys()).toEqual(initial)
     expect(errors).toEqual([])
   } catch (error) { if (errors.length) throw new Error(errors.join(" | "), { cause: error }); throw error } finally { await page.close() }
 }, 15000)
+
+it.each(['first', 'rebind'])('keeps remote board order on %s binding and promotes its next human prompt', async mode => {
+  const page = await browser.newPage()
+  try {
+    await page.route('https://recent.test/**', route => route.fulfill({contentType:'text/html', body:'<!doctype html><div id="root"></div>'}))
+    await page.addInitScript(sources => { window.native = sources }, native)
+    await page.goto('https://recent.test/?shared-board=' + mode)
+    await page.addScriptTag({content:bundle})
+    await page.getByRole('button', {name:'最近使用的会话', exact:true}).click()
+    const recent = page.locator('[data-sidebar-recent-list]'), board = recent.locator('[data-recent-key="board:remote"]')
+    const keys = () => recent.locator('[data-recent-key]').evaluateAll(rows => rows.map(row => row.dataset.recentKey))
+    const initial = ['session:newest', 'session:product', 'session:review', 'board:remote', 'favorite:f', 'session:image']
+    await expect.poll(keys).toEqual(initial)
+    await board.click()
+    await expect.poll(() => page.locator('main').textContent()).toBe('研究画板 new-binding')
+    expect(await board.getAttribute('aria-current')).toBe('true')
+    expect(await keys()).toEqual(initial)
+    await board.click()
+    expect(await keys()).toEqual(initial)
+    await page.evaluate(() => {
+      const sessionId = 'new-binding'
+      window.fixture.frame({type:'session/event', sessionId, event:{type:'user/message',time:950,data:{source:{kind:'user'}}}})
+      window.fixture.frame({type:'session/projection', sessionId, seq:2, key:'sessionListMetadata', value:{blank:false,lastPromptAt:950}})
+    })
+    await expect.poll(keys).toEqual(['board:remote', ...initial.filter(key => key !== 'board:remote')])
+  } finally { await page.close() }
+})
 
 it('reveals workspace session actions on recent rows and runs the native menu actions', async () => {
   const page = await browser.newPage(), errors = []
@@ -189,9 +231,9 @@ it('reveals workspace session actions on recent rows and runs the native menu ac
   } catch (error) { if (errors.length) throw new Error(errors.join(' | '), { cause: error }); throw error } finally { await page.close() }
 }, 15000)
 
-it('restores order and mode from desktop userData on a different loopback port and migrates legacy records', async () => {
+it('restores only content edits and the view mode across loopback ports, keeping ambiguous legacy clocks isolated', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'odyssey-sidebar-visits-'))
-  const modeKey = 'ework.sidebar.session-view.v1', visits = 'ework.sidebar.visits.v1'
+  const modeKey = 'ework.sidebar.session-view.v1', visits = 'ework.sidebar.visits.v1', edits = 'ework.sidebar.content-edits.v1'
   const contexts = []
   async function start(port, migrate = false) {
     const disk = new ResearchCanvasStorage(directory)
@@ -222,7 +264,8 @@ it('restores order and mode from desktop userData on a different loopback port a
       if (migrate) {
         localStorage.setItem('ework.sidebar.session-view.v1', 'recent')
         localStorage.setItem('ework.sidebar.visit.v1:review', '150')
-        localStorage.setItem('sherlock.sidebar.activity.v2', JSON.stringify({ product: 140 }))
+        localStorage.setItem('sherlock.sidebar.activity.v2', JSON.stringify({ review: 500 }))
+        localStorage.setItem('sherlock.sidebar.content-activity.v1', JSON.stringify({ product: 140 }))
       }
     }, { sources: native, migrate })
     await page.addScriptTag({ content: bundle })
@@ -231,15 +274,17 @@ it('restores order and mode from desktop userData on a different loopback port a
       toggle: page.locator('[data-sidebar-session-view]') }
   }
   try {
+    const seed = new ResearchCanvasStorage(directory)
+    expect(seed.setItem(visits, JSON.stringify([['image', 999]]))).toBe(true)
     const first = await start(4317, true)
     await first.rows.first().waitFor()
-    expect(await first.rows.first().getAttribute('data-recent-key')).toBe('session:review')
+    expect(await first.rows.first().getAttribute('data-recent-key')).toBe('session:product')
     expect(first.disk.getItem(modeKey)).toBe('recent')
-    expect(new Map(JSON.parse(first.disk.getItem(visits))).get('product')).toBe(140)
+    expect(new Map(JSON.parse(first.disk.getItem(edits))).get('product')).toBe(140)
     await first.page.locator('[data-recent-key="session:image"]').click()
     await first.page.evaluate(() => {
       const at = Date.now() + 10
-      localStorage.setItem('sherlock.sidebar.activity.v2', JSON.stringify({ product: at }))
+      localStorage.setItem('sherlock.sidebar.content-activity.v1', JSON.stringify({ review: at, product: 140 }))
       document.dispatchEvent(new Event('sherlock-sidebar-recency'))
     })
     await first.context.close()
@@ -248,7 +293,7 @@ it('restores order and mode from desktop userData on a different loopback port a
     await second.rows.first().waitFor()
     expect(await second.page.evaluate(() => localStorage.length)).toBe(0)
     expect(await second.rows.evaluateAll(rows => rows.slice(0, 3).map(row => row.dataset.recentKey)))
-      .toEqual(['session:product', 'session:image', 'session:review'])
+      .toEqual(['session:review', 'session:product', 'session:newest'])
     await second.toggle.click()
     expect(second.disk.getItem(modeKey)).toBe('directory')
     await second.context.close()
@@ -257,12 +302,13 @@ it('restores order and mode from desktop userData on a different loopback port a
     await third.toggle.waitFor()
     expect(await third.toggle.getAttribute('aria-pressed')).toBe('false')
     // An older renderer may submit a delayed write for one session only.
-    expect(third.disk.setItem(visits, JSON.stringify([['review', 100], ['elsewhere', 80]]))).toBe(true)
-    expect(third.disk.setItem(visits, '[["invalid","now"]]')).toBe(false)
+    expect(third.disk.setItem(edits, JSON.stringify([['review', 100], ['elsewhere', 80]]))).toBe(true)
+    expect(third.disk.setItem(edits, '[["invalid","now"]]')).toBe(false)
     expect(third.disk.setItem(modeKey, 'other')).toBe(false)
-    const restored = new Map(JSON.parse(new ResearchCanvasStorage(directory).getItem(visits)))
-    expect(restored.get('review')).toBe(150)
-    expect(restored.get('image')).toBeGreaterThan(150)
+    const restored = new Map(JSON.parse(new ResearchCanvasStorage(directory).getItem(edits)))
+    expect(new ResearchCanvasStorage(directory).getItem(visits)).toBe(JSON.stringify([['image', 999]]))
+    expect(restored.get('review')).toBeGreaterThan(150)
+    expect(restored.has('image')).toBe(false)
     expect(restored.get('elsewhere')).toBe(80)
   } finally {
     for (const context of contexts) await context.close()

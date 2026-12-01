@@ -9,7 +9,7 @@ import {
 } from 'node:fs'
 import path from 'node:path'
 
-import { sidebarVisitsKey, parseSidebarVisits } from '../../shared/sidebar-session-storage.mjs'
+import { sidebarEditsKey, parseSidebarTimes } from '../../shared/sidebar-session-storage.mjs'
 import { managerWorkbenchInstallKey } from '../../shared/research-boards'
 
 const RESEARCH_CANVAS_STORAGE_DIRECTORY = 'research-canvas'
@@ -45,10 +45,15 @@ const RESEARCH_CANVAS_STORAGE_MAX_FILE_BYTES = 48 * 1024 * 1024
 
 export const RESEARCH_CANVAS_STORAGE_MAX_VALUE_LENGTH = 8 * 1024 * 1024
 
+// Older windows may still write their mixed navigation/edit timestamps to the legacy key.
+function isSidebarTimesKey(key: unknown) {
+  return key === sidebarEditsKey || key === 'ework.sidebar.visits.v1'
+}
+
 function validResearchCanvasStorageKey(value: unknown): value is string {
   return typeof value === 'string' &&
     value.length <= RESEARCH_CANVAS_STORAGE_MAX_KEY_LENGTH &&
-    (value === SIDEBAR_VIEW_KEY || value === sidebarVisitsKey || value === WORKBENCH_TRIAL_KEY || value === managerWorkbenchInstallKey || RESEARCH_CANVAS_STORAGE_PREFIXES.some(
+    (value === SIDEBAR_VIEW_KEY || isSidebarTimesKey(value) || value === WORKBENCH_TRIAL_KEY || value === managerWorkbenchInstallKey || RESEARCH_CANVAS_STORAGE_PREFIXES.some(
       (prefix) => value.startsWith(prefix) && value.length > prefix.length
     ))
 }
@@ -149,12 +154,12 @@ export class ResearchCanvasStorage {
       return false
     }
     if (key === SIDEBAR_VIEW_KEY && value !== 'recent' && value !== 'directory') return false
-    if (key === sidebarVisitsKey) {
-      const updates = parseSidebarVisits(value)
+    if (isSidebarTimesKey(key)) {
+      const updates = parseSidebarTimes(value)
       if (!updates) return false
       // An IPC write can come from a window with an older snapshot. Merge its
       // changed sessions here, where writes are serialized, before replacing the file.
-      const stored = new Map(parseSidebarVisits(this.getItem(key)) ?? [])
+      const stored = new Map(parseSidebarTimes(this.getItem(key)) ?? [])
       for (const [id, time] of updates) stored.set(id, Math.max(stored.get(id) ?? 0, time))
       return this.persist(key, JSON.stringify([...stored]))
     }
@@ -221,7 +226,7 @@ export class ResearchCanvasStorage {
       const record = parsed as { key?: unknown; value?: unknown }
       if (record.key !== key || !validResearchCanvasStorageValue(record.value) ||
           (key === SIDEBAR_VIEW_KEY && record.value !== 'recent' && record.value !== 'directory') ||
-          (key === sidebarVisitsKey && !parseSidebarVisits(record.value)) ||
+          (isSidebarTimesKey(key) && !parseSidebarTimes(record.value)) ||
           (key.startsWith(HOME_GUIDE_SESSION_PREFIX) && !validHomeGuideRegistry(key, record.value)) ||
           (key === WORKBENCH_TRIAL_KEY && !['enabled', 'disabled'].includes(record.value)) ||
           (key === managerWorkbenchInstallKey && !MANAGER_WORKBENCH_MARKER.test(record.value)) ||

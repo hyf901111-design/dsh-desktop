@@ -1,6 +1,7 @@
 import { Window } from 'happy-dom'
 import { randomUUID } from 'node:crypto'
 import { expect, it, vi } from 'vitest'
+import * as recency from '../scripts/lib/sidebar-session-recency.mjs'
 import { CanvasWorkspace } from '../src/preload/image-factory/canvas-workspace'
 import type { CanvasRead, CanvasScope, CanvasStorage, CanvasWrite, StoredCanvas, TextLayer } from '../src/shared/image-factory-canvas'
 
@@ -161,4 +162,32 @@ it('undoes a complete pointer gesture per canvas and drops redo after a new edit
     workspace.change('one', move(.6))
     expect(workspace.redo('one')).toBe(false)
   } finally { workspace.dispose(); await win.happyDOM.abort() }
+})
+
+it('records saved image edits against their original session and ignores reads, failed saves and clean flushes', async () => {
+  const win = new Window()
+  const record = vi.spyOn(recency, 'recordSidebarSessionUse').mockImplementation(() => {})
+  const store = {
+    read: async () => ({ epoch: 1, canvas: scene('已有图片') }),
+    write: vi.fn(async (_: CanvasWrite) => {}),
+    adopt: async () => false,
+  }
+  const workspace = new CanvasWorkspace(win.document as unknown as Document, store)
+  try {
+    workspace.select('first')
+    const original = (await workspace.ready('first'))!
+    await workspace.flush('first', original)
+    expect(record).not.toHaveBeenCalled()
+    store.write.mockRejectedValueOnce(Error('offline'))
+    workspace.change('first', old => ({ ...old!, title: '编辑后的图片' }))
+    await vi.waitFor(() => expect(workspace.getSnapshot().save).toBe('error'))
+    expect(record).not.toHaveBeenCalled()
+
+    workspace.commit('first')
+    workspace.select('second')
+    await workspace.ready('second')
+    expect(record.mock.calls).toEqual([['first']])
+    expect(workspace.undo('first')).toBe(true)
+    await vi.waitFor(() => expect(record.mock.calls).toEqual([['first'], ['first']]))
+  } finally { workspace.dispose(); record.mockRestore(); await win.happyDOM.abort() }
 })

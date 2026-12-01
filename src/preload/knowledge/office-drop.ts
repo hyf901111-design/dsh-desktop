@@ -8,7 +8,7 @@ type DropOptions = {
   welcome?(): boolean
   accepts(file: KnowledgeDragFile): boolean
   instruction(): string
-  open(file: KnowledgeDragFile): void
+  open(file: KnowledgeDragFile, guide: boolean): void
 }
 
 export function mountWorkspaceKnowledgeDrop(root: HTMLElement, options: DropOptions) {
@@ -97,7 +97,7 @@ export function mountWorkspaceKnowledgeDrop(root: HTMLElement, options: DropOpti
     if (!accepted && !welcome()) return
     event.preventDefault()
     event.stopPropagation()
-    if (accepted) options.open(file)
+    if (accepted) options.open(file, drag.row.hasAttribute('data-home-guide-file-source'))
     else showUnsupported()
   }
   doc.addEventListener('dragstart', start)
