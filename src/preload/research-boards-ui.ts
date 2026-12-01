@@ -1918,6 +1918,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     switcherGroups(english: boolean): SwitcherGroup[] {
       return sidebarSwitcherGroups(visibleBoardState(), deps.sessions.list.getSnapshot(), deps.workspaces.list.getSnapshot(), english)
     },
+    sessionListLoading: () => deps.sessions.list.getSnapshot().phase === 'pending',
     recentSessions(english: boolean) {
       const sessions = deps.sessions.list.getSnapshot(), workspace = deps.workspaces.list.getSnapshot()
       const workspaceRows = (win as any).__sherlockWorkspaceSidebarSkin?.recentWorkspaceSessions?.(sessions, workspace, english) ?? []

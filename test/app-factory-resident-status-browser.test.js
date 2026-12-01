@@ -3,26 +3,12 @@ import {build} from 'esbuild'
 import {readFileSync,writeFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {pathToFileURL} from 'node:url'
-import * as composerBar from '../scripts/lib/patch-figma-final-shell.mjs'
 
 const require=createRequire(import.meta.url)
 const bundle=name=>readFileSync('node_modules/@deepseek-ai/'+name+'/lib/client.js','utf8')
 let browser,scripts,styles
 beforeAll(async()=>{
-  const layers=[['resident-conversation-client','ResidentConversationClient'],['turn-client-mode','TurnModeConversation'],
-    ['patch-figma-final-shell','ComposerWorkspaceBar'],['knowledge-shared-research','KnowledgeSharedResearch'],
-    ['spreadsheet-client','SpreadsheetClient'],['conversation-permission-default','ConversationPermissionDefault'],
-    ['research-board-header-client','ResearchBoardHeaderClient'],['browser-app-native','BrowserAppNative'],['knowledge-client','KnowledgeConversation']]
   let source=bundle('dsh-client-ui-conversation')
-  const patcher=file=>file==='patch-figma-final-shell'?composerBar:require('../scripts/lib/'+file+'.mjs')
-  for(const [file,name] of layers)source=patcher(file)['strip'+name](source)
-  const live=patcher('conversation-live-activity'),submission=patcher('conversation-submission'),history=patcher('conversation-response-history')
-  source=live.stripConversationLiveActivity(source)
-  source=patcher('figma-reading-client').patchComposerSubmissionScroll(source)
-  source=submission.patchConversationSubmission(source)
-  source=require('../scripts/lib/figma-inline-references-client.mjs').patchFigmaInlineReferences(source)
-  source=history.patchConversationResponseHistory(live.patchConversationLiveActivity(source))
-  for(const [file,name] of layers.reverse())source=patcher(file)['patch'+name](source)
   const pendingBar=require('../scripts/lib/pending-conversation.mjs').EWorkPendingInputBar
   source=source.replace('exports.apply = apply;',`exports.statusFixture={HomeGuideNativeOriginalConversationRoot,ResearchSidebarConversationTab,
     ResidentConversation,ResidentMessages,ConversationSession,InputBar,EWorkPendingInputBar:(conversationController=>(${pendingBar}))({draftImages:()=>[]}),
@@ -97,11 +83,15 @@ it('centers new app, session switch and native history statuses in the available
 
     // Exercise the native session renderer while its separate composer is visible.
     await page.evaluate(()=>window.statusProbe.reload())
-    await centered(pane.getByText('载入历史…'))
+    const loadingHistory = pane.getByText('载入历史…')
+    await centered(loadingHistory)
+    expect(await loadingHistory.evaluate(el => getComputedStyle(el, '::before').height)).toBe('20px')
     expect(await input.inputValue()).toBe('当前会话的草稿')
     await evidence('factory-native-history-narrow')
     await finish('history','暂时无法连接')
-    await centered(pane.getByText(/历史加载失败/))
+    const failedHistory = pane.getByText(/历史加载失败/)
+    await centered(failedHistory)
+    expect(await failedHistory.evaluate(el => getComputedStyle(el, '::before').content)).toBe('none')
     await page.evaluate(()=>window.statusProbe.reload())
     await finish('history')
     await pane.locator('[data-mode-welcome="app-factory"]').waitFor()
