@@ -45,8 +45,7 @@ function parkExperiment(repository: string, branch: string, tip: string) {
   runGit(repository, 'commit', '-m', '明确暂存实验并排除发布')
 }
 
-function createExperiment(repository: string) {
-  const branch = 'codex/feat/parked-experiment'
+function createExperiment(repository: string, branch = 'codex/feat/parked-experiment') {
   runGit(repository, 'switch', '-c', branch)
   writeFileSync(path.join(repository, 'experiment.txt'), 'not for release\n')
   runGit(repository, 'add', 'experiment.txt')
@@ -138,9 +137,9 @@ describe('formal Git source gate', () => {
     expect(result.status, result.stderr).toBe(0)
   })
 
-  it('allows an explicitly parked experiment at its recorded tip without merging it', () => {
+  it.each(['codex/feat/parked-experiment', 'codex/fix/parked-prototype'])('allows an explicitly parked %s at its recorded tip without merging it', branch => {
     const repository = createRepository()
-    createExperiment(repository)
+    createExperiment(repository, branch)
     const result = verify(repository)
     expect(result.status, result.stderr).toBe(0)
   })

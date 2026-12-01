@@ -175,6 +175,36 @@
       "tip": "37e0b5c3086167ea43a04633d90c7da06ebb9586",
       "decision": "docs/releases/sherlock-1.8.4.md",
       "reason": "Linux 独立构建保留原提交，本次 macOS 1.8.4 发布仅包含已经验收的客户端改动。"
+    },
+    {
+      "branch": "codex/feat/desktop-sync-184-20261130",
+      "tip": "ecaafc75a7e8027acbf23db34e23f557fb29f6a0",
+      "decision": "docs/releases/sherlock-1.8.5.md",
+      "reason": "三端同步开发的原型历史。正式流水线由 20261201-01 批次单独集成。"
+    },
+    {
+      "branch": "codex/feat/desktop-sync-release-20261130",
+      "tip": "8aeed10a03299354f9ee40029da726ebe2b68486",
+      "decision": "docs/releases/sherlock-1.8.5.md",
+      "reason": "保留三端同步原型，发行以主干集成的构建和验收实现为准。"
+    },
+    {
+      "branch": "codex/feat/uos-research-voice-20261130",
+      "tip": "33b72274b0b844f6938fee252099c705b24b0049",
+      "decision": "docs/releases/sherlock-1.8.5.md",
+      "reason": "保留 UOS 语音实验历史，主干 Linux 适配和运行时由 20261201-02 批次集成。"
+    },
+    {
+      "branch": "codex/fix/linux-next-workers-20261130",
+      "tip": "ed6fe53d801952285721d78f5460397edae70f26",
+      "decision": "docs/releases/sherlock-1.8.5.md",
+      "reason": "保留 Linux Next.js 子进程的独立开发历史，继续以当前主干实际安装包验收。"
+    },
+    {
+      "branch": "codex/fix/windows-preview-startup-20261201",
+      "tip": "88c58ce1ad823141f559d9aa1ea87b55b6ce80fa",
+      "decision": "docs/releases/sherlock-1.8.5.md",
+      "reason": "保留另一套 Windows 预览启动窗口实现，1.8.5 开发预览使用同一已验收主干。"
     }
   ]
 }

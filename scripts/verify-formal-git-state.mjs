@@ -71,7 +71,7 @@ function explicitlyParkedExperimentBranches(repository) {
   }
   const parked = new Set()
   for (const entry of manifest.branches) {
-    if (!entry?.branch?.startsWith('codex/feat/') || !/^[a-f0-9]{40}$/.test(entry.tip ?? '')) {
+    if (!/^codex\/(?:feat|fix)\/.+/.test(entry?.branch ?? '') || !/^[a-f0-9]{40}$/.test(entry.tip ?? '')) {
       throw new Error('实验暂存清单缺少有效分支或提交。')
     }
     const tip = runGit(repository, ['rev-parse', `refs/heads/${entry.branch}`], { allowFailure: true }).stdout.trim()
