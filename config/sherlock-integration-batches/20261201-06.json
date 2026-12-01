@@ -230,6 +230,77 @@
         ],
         "recordedAt": "2026-12-01T06:22:26.486Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "减少长对话结构更新的样式匹配开销",
+        "branch": "codex/feat/chat-style-invalidation-20261201",
+        "baseCommit": "668cb46c18d29f002906cebd59b68f27ee0be876",
+        "tipCommit": "7d8bb2e022e870879eaaf3050007b212e01ff753",
+        "commits": [
+          {
+            "commit": "7d8bb2e022e870879eaaf3050007b212e01ff753",
+            "parents": [
+              "668cb46c18d29f002906cebd59b68f27ee0be876"
+            ],
+            "subject": "性能：缩小长对话更新时侧栏与应用样式的匹配开销"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/memory/style.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-board-dialogs.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/scheduled/style.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/spreadsheet/view.css"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/figma-reading-layout.test.ts",
+              "test/research-conversation-follow.test.ts",
+              "test/memory-view.test.ts",
+              "test/scheduled-task-view.test.ts",
+              "test/spreadsheet-inline-references.test.js",
+              "test/sidebar-recent-sessions-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "提交后 6 个直接相关文件、54 项通过。覆盖阅读锚点、会话切换、记忆和定时任务界面、表格引用及侧栏。",
+            "verifiedCommit": "7d8bb2e022e870879eaaf3050007b212e01ff753",
+            "completedAt": "2026-12-01T06:26:34.440Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "独立 Chromium 核验 8 个场景、454 个元素快照，每个比较25项样式和边界框；5项真实鼠标选择行为一致。产品 Electron 43.4.0 的隔离会话装载真实 preload/37张样式表并交替切换同一5条规则，420条历史的 Markdown 结构追加帧 P90 约33.4→16.8ms，纯文本中位约16.7ms。"
+        },
+        "acceptanceCriteria": [
+          "表格首次打开、切换和共享容器保留原有布局、优先级及滚动行为。",
+          "侧栏编辑器和正文可以选择文字，导航元素保留原来的拖选行为。",
+          "记忆和定时任务继续对全部后代使用既有的盒模型。",
+          "长历史结构更新的渲染耗时降低；不增减消息节点，不卸载历史。"
+        ],
+        "risks": [
+          "性能对照使用原生 DOM 层级与合成历史、模拟 IPC，实际帧率取决于内容和设备。",
+          "历史 figma-reading-column.test.js 在基线和候选均因旧字符串解析无法收集；读真实挂载样式后4项通过，明暗两条高度期望26px，现行值25.5px。此改动没有改变字号或行高。"
+        ],
+        "generatedAt": "2026-12-01T06:26:34.440Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -261,6 +332,20 @@
         "run",
         "test/knowledge-history-backfill.test.ts",
         "test/knowledge-library.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/figma-reading-layout.test.ts",
+        "test/research-conversation-follow.test.ts",
+        "test/memory-view.test.ts",
+        "test/scheduled-task-view.test.ts",
+        "test/spreadsheet-inline-references.test.js",
+        "test/sidebar-recent-sessions-browser.test.js"
       ],
       "timeoutMs": 120000
     }
