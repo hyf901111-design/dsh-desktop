@@ -149,6 +149,25 @@ export function registerPrivilegedMainWindowHandlers(
     (_event, paths: unknown) => options.researchFilesAvailable(paths)
   )
 
+  ipcMain.removeAllListeners('research:canvas-storage:missing-sessions')
+  registerTrustedMainWindowListener(
+    ipcMain,
+    'research:canvas-storage:missing-sessions',
+    getMainWindow,
+    (_event, ids: unknown) => {
+      if (!Array.isArray(ids) || ids.length > 256 ||
+          !ids.every(id => typeof id === 'string' && /^[-a-zA-Z0-9_:]{1,256}$/.test(id))) return []
+      // The existing authority returns "0" for a shared session's engagement
+      // marker, including after access is revoked, so none use the local shortcut.
+      return ids.filter(id =>
+        options.researchCanvasStorageGet('sherlock.research.session-engaged.v1:' + id) === null &&
+        options.researchCanvasStorageGet('sherlock.research.canvas.files.v1:' + id) === null &&
+        options.researchCanvasStorageGet('sherlock.research.canvas.artifacts.v1:' + id) === null)
+    },
+    [],
+    options.onStorageReadRejected
+  )
+
   ipcMain.removeAllListeners('research:canvas-storage:get')
   registerTrustedMainWindowListener(
     ipcMain,

@@ -930,6 +930,8 @@ contextBridge.exposeInMainWorld(
         const result = ipcRenderer.sendSync('research:canvas-storage:get', key, 'has-nodes')
         return typeof result === 'boolean' ? result : null
       },
+      missingSessions: (ids: string[]): string[] =>
+        ipcRenderer.sendSync('research:canvas-storage:missing-sessions', ids) as string[],
       getItem: (key: string): string | null => {
         const value = ipcRenderer.sendSync('research:canvas-storage:get', key) as unknown
         return typeof value === 'string' ? value : null
