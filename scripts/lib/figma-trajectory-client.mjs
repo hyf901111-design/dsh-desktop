@@ -23,6 +23,29 @@ function replaceAllExact(source, anchor, replacement, expected, label) {
   return source.replaceAll(anchor, replacement)
 }
 
+// The trajectory can also page backwards. Preserve its button, table row and
+// live region while replacing the transient visible strings with a small shape.
+function patchTrajectoryHistoryLoading(source) {
+  if (source.includes('"data-history-loading": "trajectory"')) return source
+  source = replaceInSection(source, 'function EarlierHistoryBoundary(', '/** Overview renderer', section => {
+    section = replaceExact(section, 'label: loading ? "Loading earlier history…" : "Click to load earlier history",',
+      'disabled: loading, label: "Click to load earlier history",', 'earlier tooltip')
+    return replaceExact(section, 'children: "…"', 'children: loading ? (0, react_jsx_runtime.jsx)("span", {"data-history-loading": "earlier", "aria-hidden": true}) : "…"', 'overview boundary')
+  }, 'overview history')
+  return replaceInSection(source, 'function TrajectoryTable(', '\n\t\t//#endregion', section => {
+    section = replaceExact(section, 'className: TrajectoryTable_module_css_default.historyLoading,',
+      'className: TrajectoryTable_module_css_default.historyLoading, "aria-label": turnLabels?.[0] === "轮" ? "正在载入轨迹…" : "Loading trajectory…",', 'history status')
+    section = replaceExact(section, `children: [(0, react_jsx_runtime.jsx)("span", {
+								className: TrajectoryTable_module_css_default.historyLoadingSpinner,
+								"aria-hidden": "true"
+							}), "Loading trajectory…"]`,
+      'children: (0, react_jsx_runtime.jsx)("span", {"data-history-loading": "trajectory", "aria-hidden": true})', 'history bar')
+    section = replaceExact(section, 'className: TrajectoryTable_module_css_default.historyLoadingSpinner,',
+      '"data-history-loading": "earlier",', 'earlier status')
+    return replaceExact(section, 'children: olderBusy ? "Loading earlier history…" : "Load earlier history"', 'children: olderBusy ? null : "Load earlier history"', 'earlier button')
+  }, 'history placeholders')
+}
+
 /**
  * Add stable selectors and Figma copy to the real trajectory components.
  * Timeline projection, duration persistence, search, folding, virtualization,
@@ -32,6 +55,7 @@ export function patchFigmaTrajectory(source) {
   if (!source.includes('"data-odyssey-trajectory-details": true')) source = replaceExact(source,
     'className: TrajectoryTable_module_css_default.details,',
     'className: TrajectoryTable_module_css_default.details, "data-odyssey-trajectory-details": true,', 'details border hook')
+  source = patchTrajectoryHistoryLoading(source)
   // Also upgrade already-patched installations without reapplying the structural transform.
   source = source.replace('children: "No timing data"', 'children: laneLabels?.[0] === "输入" ? "暂无执行时长数据" : "No timing data"')
   if (source.includes(FIGMA_TRAJECTORY_MARKER)) return patchTrajectoryTurnLabels(source.replace('"toolbar.searchPlaceholder": "搜索"', '"toolbar.searchPlaceholder": "搜索轨迹"'))

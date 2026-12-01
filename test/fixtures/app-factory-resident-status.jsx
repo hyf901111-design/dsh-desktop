@@ -158,3 +158,14 @@ window.statusProbe={errors,readHistory(){
   },
   openPending(){document.body.dataset.workspaceSurface='app-factory';dispatch('app-factory-chat-scope',{projectId:null});root.render(<Workspace/>)},
   retry(){dispatch('resident-new-chat')},reload(){hold('history');void manager.get(catalog.getSnapshot().current).resync()}}
+
+
+// Exercise the native trajectory timeline control inside the same Chromium page.
+let trajectoryRoot, trajectoryUI
+window.statusProbe.trajectoryBoundary = loading => {
+  trajectoryRoot ??= createRoot(document.body.appendChild(document.createElement('section')))
+  trajectoryUI ??= window.descriptors[2].factory(modules)
+  const {Boundary} = trajectoryUI
+  trajectoryRoot.render(React.createElement(Boundary, {loading, onHover:noop,
+    onLoad:()=>window.statusProbe.trajectoryBoundary(true)}))
+}
