@@ -12,7 +12,7 @@ export function eworkWorkspaceDraftRevision(core){
  return core.draftRev-(core.eworkActivationRevision??0)
 }
 
-export function eworkBindWorkspaceDraft(shell,view,legacyDraft,savedDrafts,write,createCore){
+export function eworkActivateWorkspaceDraft(shell,view,legacyDraft,savedDrafts,createCore){
  const mode=['research','notes','spreadsheet','presentation'].includes(view)?view:'chat'
  if(!shell.eworkDraftSlots){
   shell.eworkDraftSlots=new Map()
@@ -46,6 +46,10 @@ export function eworkBindWorkspaceDraft(shell,view,legacyDraft,savedDrafts,write
  }
  shell.lastDraft=shell.core.state.draft
  shell.publish()
+}
+
+export function eworkBindWorkspaceDraft(shell,view,legacyDraft,savedDrafts,write,createCore){
+ eworkActivateWorkspaceDraft(shell,view,legacyDraft,savedDrafts,createCore)
  shell.eworkWriteWorkspaceDraft=write
  const unbind=shell.bindMirror(()=>{
   if(shell.eworkDraftMode!=='notes')write(eworkWorkspaceDraftText(shell.core.state),shell.eworkDraftMode)

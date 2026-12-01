@@ -3,7 +3,7 @@ import {addPresentationReplyDestination} from './presentation-reply-action.mjs'
 import {presentationCodec,installPresentationReferences,presentationMessageParts} from './presentation-references.mjs'
 import {spreadsheetRangeCodec,collectSpreadsheetReferences,installSpreadsheetReferences,spreadsheetMessageParts} from './spreadsheet-inline-references.mjs'
 import {SPREADSHEET_QUICK_PROMPTS} from '../../packages/dsh-research-task-runtime/spreadsheet-quick-prompts.js'
-import {eworkWorkspaceDraftText,eworkWorkspaceDraftRevision,eworkBindWorkspaceDraft,eworkRestoreWorkspaceDraft,eworkWorkspaceDraftImages} from './workspace-draft-state.mjs'
+import {eworkWorkspaceDraftText,eworkWorkspaceDraftRevision,eworkActivateWorkspaceDraft,eworkBindWorkspaceDraft,eworkRestoreWorkspaceDraft,eworkWorkspaceDraftImages} from './workspace-draft-state.mjs'
 
 const modeWelcome={
  'app-factory':{
@@ -168,7 +168,7 @@ ctx.effect(()=>{
 ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').registerSource((${spreadsheetRangeCodec.toString()})()),'Spreadsheet range codec'));
 ctx.effect(()=>(${installSpreadsheetReferences.toString()})({win:window,doc:document,sessions,getInput:id=>inputHub.shell(id)}),'Spreadsheet range insertion');`,'registration')
  const draftHub='var InputHub = class {'
- change(draftHub,[eworkWorkspaceDraftText,eworkWorkspaceDraftRevision,eworkBindWorkspaceDraft,eworkRestoreWorkspaceDraft,eworkWorkspaceDraftImages].map(fn=>fn.toString()).join('\n')+'\n'+draftHub,'mode draft state')
+ change(draftHub,[eworkWorkspaceDraftText,eworkWorkspaceDraftRevision,eworkActivateWorkspaceDraft,eworkBindWorkspaceDraft,eworkRestoreWorkspaceDraft,eworkWorkspaceDraftImages].map(fn=>fn.toString()).join('\n')+'\n'+draftHub,'mode draft state')
  const draftWrite='setDraft: (d, text) => {\n\t\t\t\t\t\td.draft = text;\n\t\t\t\t\t},'
  change(draftWrite,`setDraft: (d,text,mode='chat')=>{
   d.workspaceDrafts={...d.workspaceDrafts,[mode]:text};

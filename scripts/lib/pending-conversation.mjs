@@ -1,5 +1,5 @@
 /** Keep project selection and drafts local until an action actually needs a session. */
-export function createPendingConversation({makeShell,sessions,workspaces,getInput,onCreated,onDraftChanged,initializeWorkspaceSession,prepareContext,prepareSession,releaseImages,setView,currentSurface,standaloneDirectory,initialWorkspace,detached}){
+export function createPendingConversation({makeShell,sessions,workspaces,getInput,prepareInput,getDraftRevision=input=>input.snapshot.draftRev,onCreated,onDraftChanged,initializeWorkspaceSession,prepareContext,prepareSession,releaseImages,setView,currentSurface,standaloneDirectory,initialWorkspace,detached}){
  const listeners=new Set();let disposed=false,explicit=initialWorkspace!==undefined,projectRevision=0,state={workspaceId:initialWorkspace,busy:false,activating:false,rightSession:undefined};
  const publish=patch=>{
   if('workspaceId' in patch&&patch.workspaceId!==state.workspaceId)projectRevision++;
@@ -7,6 +7,7 @@ export function createPendingConversation({makeShell,sessions,workspaces,getInpu
  };
  const offerCommand=command=>publish({command});
  const target=()=>workspaces.list.getSnapshot().items.find(item=>item.workspaceId===state.workspaceId);
+ const sameImages=(before=[],after=[])=>before.length===after.length&&before.every((id,index)=>id===after[index]);
  const chooseDefault=()=>{
   if(disposed||detached||explicit&&(state.workspaceId===null||target()))return;
   const snapshot=workspaces.list.getSnapshot();
@@ -27,14 +28,15 @@ export function createPendingConversation({makeShell,sessions,workspaces,getInpu
   if(detached ? !detached.isActive()||before!==detached.sessionId : before!==undefined){if(external)throw Error('当前会话已变化，请重试。');shell.notify('error','当前会话已变化，输入已保留。');return}
   const surface=currentSurface?.(),revision=projectRevision;
   const ownsProject=()=>!disposed&&(!detached||detached.isActive())&&projectRevision===revision&&(standalone||target()?.path===project?.path)&&currentSurface?.()===surface;
+  const sourceDraftUnchanged=()=>control||shell.snapshot.draftRev===draft.draftRev&&sameImages(draft.imageIds,shell.snapshot.imageIds);
   publish(control?{activating:true}:{busy:true});
   if(!control)shell.setResearchContextPreparing(true);
   let handedOff,createdId;
   try{
    const context=control?undefined:await prepareContext?.(draft,Boolean(external));
-   if(!ownsProject()||sessions.list.getSnapshot().current!==before||(!control&&shell.snapshot.draftRev!==draft.draftRev))throw Error('输入或项目已变化，请重试。');
+   if(!ownsProject()||sessions.list.getSnapshot().current!==before||!sourceDraftUnchanged())throw Error('输入或项目已变化，请重试。');
    const options=standalone?{cwd:await standaloneDirectory()}:{workspaceId:project.workspaceId};
-   if(!ownsProject()||sessions.list.getSnapshot().current!==before||(!control&&shell.snapshot.draftRev!==draft.draftRev))throw Error('输入或项目已变化，请重试。');
+   if(!ownsProject()||sessions.list.getSnapshot().current!==before||!sourceDraftUnchanged())throw Error('输入或项目已变化，请重试。');
    const id=createdId=await sessions.create(options);
    const canOpen=()=>ownsProject()&&[before,id].includes(sessions.list.getSnapshot().current);
    if(!canOpen())throw Error('当前会话已变化，输入已保留。');
@@ -43,14 +45,18 @@ export function createPendingConversation({makeShell,sessions,workspaces,getInpu
     await initializeWorkspaceSession?.(id,view);
     if(!canOpen())throw Error('当前会话已变化，输入已保留。');
    }
+   if(!sourceDraftUnchanged())throw Error('输入已变化，草稿已保留，请重新发送。');
    // A control can take time to connect. Carry edits made while the user was typing.
    const transfer=control?shell.snapshot:draft;
    const command=control?.selection&&{sessionId:id,surface,mode:detached?.mode,isCurrent:detached?.isCommandCurrent,
     draft:transfer.draft,selection:{...control.selection},typed:control.typed===true};
    const real=getInput(id,detached?.mode);
-   if(!real||real.disposed||real.snapshot.draft||real.snapshot.imageIds?.length)throw Error('新会话输入尚未就绪，原输入已保留。');
+   if(!real||real.disposed)throw Error('新会话输入尚未就绪，原输入已保留。');
+   prepareInput?.(real,view);
+   if(real.snapshot.draft||real.snapshot.imageIds?.length)throw Error('新会话输入尚未就绪，原输入已保留。');
    if(transfer.imageIds?.length&&!real.addImages([...transfer.imageIds]))throw Error('图片未能加入新会话，原输入已保留。');
    real.restoreDraftState(transfer);
+   const transferredCore=real.core,transferredRevision=getDraftRevision(real),transferredImages=[...(real.snapshot.imageIds??[])];
    handedOff=real;if(!control)real.setResearchContextPreparing?.(true);
    publish({rightSession:id});
    const handoff=detached?onCreated(id,context,detached):onCreated(id,context);
@@ -58,7 +64,6 @@ export function createPendingConversation({makeShell,sessions,workspaces,getInpu
    detached?.adoptBrowserSession?.(id);
    if(detached?.open)detached.open(id);else sessions.open(id);
    shell.commitSend([...(transfer.imageIds??[])],transfer.draft);
-   const transferredRevision=real.snapshot.draftRev;
    await handoff;
    await prepareSession?.(id);
    if(disposed||sessions.list.getSnapshot().current!==id||currentSurface?.()!==surface)throw Error('当前会话已变化，草稿已保留。');
@@ -66,7 +71,7 @@ export function createPendingConversation({makeShell,sessions,workspaces,getInpu
     if(command)(detached?.offerCommand??offerCommand)(command);
     return;
    }
-   if(real.snapshot.draftRev!==transferredRevision){
+   if(real.disposed||real.core!==transferredCore||getDraftRevision(real)!==transferredRevision||!sameImages(transferredImages,real.snapshot.imageIds)){
     if(!external&&onDraftChanged){onDraftChanged(id);return;}
     throw Error('草稿已变化，首条消息保留在新会话中，请重新发送。');
    }

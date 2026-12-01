@@ -322,6 +322,13 @@ ctx.effect(()=>{
    const input=inputHub.shell(id);
    return mode==='notes'&&input?eworkNotesInput(id,input,conversationController).shell:input;
   },
+  // Seed the destination draft before its editor mounts. A mount can
+  // invalidate selection revisions without changing what the user typed.
+  prepareInput:(input,view)=>{
+   if(['research','spreadsheet','presentation'].includes(view))
+    eworkActivateWorkspaceDraft(input,view,'',undefined,()=>new InputMachine({now:()=>Date.now()}));
+  },
+  getDraftRevision:input=>eworkWorkspaceDraftRevision(input.core),
   standaloneDirectory:()=>window.dshDesktop.standaloneConversationDirectory(),
   currentSurface:()=>document.body.dataset.workspaceSurface,
   setView:(id,view)=>chatStore.create(id).actions.setView(view),

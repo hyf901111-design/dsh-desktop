@@ -107,7 +107,7 @@ export function patchResidentConversationClient(input) {
   isPrivate:id=>/^session-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)&&!sherlockShared(id)&&!sherlockBoardsAdapter?.isBoardOnly(id),
   makeDraft(entry,local,detached){
    const draft=makePending({...conversationOptions,sessions:local,initialWorkspace:entry.workspaceId,detached,
-    initializeWorkspaceSession:undefined,onCreated:()=>{},setView:()=>{},prepareSession:undefined,
+    initializeWorkspaceSession:undefined,onCreated:()=>{},setView:()=>{},prepareInput:undefined,prepareSession:undefined,
     getInput:id=>inputHub.shell(id)});
    draft.preferences=preferences;return draft
   }
