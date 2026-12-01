@@ -22181,6 +22181,117 @@
         ],
         "generatedAt": "2026-12-01T13:18:39.696Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "修复从应用返回对话首页时闪现旧消息",
+        "branch": "codex/feat/app-return-home-20261201",
+        "baseCommit": "b9fd8a0503db5df1d3ac7502e4aff197b87797e6",
+        "tipCommit": "ce01a78a07255967faf746e0753b12fafcb5fac4",
+        "commits": [
+          {
+            "commit": "ce01a78a07255967faf746e0753b12fafcb5fac4",
+            "parents": [
+              "b9fd8a0503db5df1d3ac7502e4aff197b87797e6"
+            ],
+            "subject": "修复从应用返回对话首页时闪现旧消息"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/sidebar-new-note.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/workspace-conversation-exit.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/view.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/workspace-surface-host.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/sidebar-new-session-actions.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/workspace-conversation-exit-browser.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "ce01a78a07255967faf746e0753b12fafcb5fac4",
+            "completedAt": "2026-12-01T13:22:34.431Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/workspace-conversation-exit-browser.test.js",
+              "test/workspace-origin-back-browser.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/image-factory-canvas-workspace.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "逐帧 Chromium、工作区宿主、区域返回和画板持久化 32 项通过。",
+            "verifiedCommit": "ce01a78a07255967faf746e0753b12fafcb5fac4",
+            "completedAt": "2026-12-01T13:22:34.431Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/sidebar-new-session-actions.test.ts",
+              "-t",
+              "opens Home directly|renders distinct New Chat|starts an unnamed Chat|promotes an unnamed draft|requests Chat view|prepares a requested session"
+            ],
+            "outcome": "passed",
+            "summary": "实际已安装侧栏的普通新建、首页、项目与复用选择 6 项通过。",
+            "verifiedCommit": "ce01a78a07255967faf746e0753b12fafcb5fac4",
+            "completedAt": "2026-12-01T13:22:34.431Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "隔离 Chromium 运行真实工作区宿主与实际安装到侧栏的导航函数，SDK 选择和保存使用受控延迟逐帧复现。连续 4 帧等待、错误和较新导航中均未命中旧消息，覆盖 10 项新场景。"
+        },
+        "acceptanceCriteria": [
+          "展开侧栏新建对话、折叠主页、顶部对话入口与从主页打开应用后的返回路径，均在目标首页已渲染后才显示原生会话面板。",
+          "等待草稿保存、项目权限检查、创建或复用会话时保持原工作区，保存失败、继续编辑与较新的历史打开使旧导航失效。",
+          "正常打开既有会话和原生错误展示持续可用，图像及 Office 编辑器使用原有保存渠道。"
+        ],
+        "risks": [
+          "旧签名包已在隔离 Electron 复现，最终签名包的真实 7 层画板由集成方依同一路径复核。侧栏完整文件涉及其他历史测试，基线及候选均为同名 17 项失败、46 项通过。"
+        ],
+        "generatedAt": "2026-12-01T13:22:34.431Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -22917,6 +23028,34 @@
         "test/figma-trajectory-client.test.ts",
         "test/research-resident-conversation.test.ts",
         "test/resident-conversations.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=2",
+        "test/workspace-conversation-exit-browser.test.js",
+        "test/workspace-origin-back-browser.test.ts",
+        "test/workspace-surface-host.test.ts",
+        "test/image-factory-canvas-workspace.test.ts"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/sidebar-new-session-actions.test.ts",
+        "-t",
+        "opens Home directly|renders distinct New Chat|starts an unnamed Chat|promotes an unnamed draft|requests Chat view|prepares a requested session"
       ],
       "timeoutMs": 300000
     }
