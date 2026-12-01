@@ -200,15 +200,28 @@ body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .wSkVaW_composerHe
 body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) {
   --odyssey-composer-fill:var(--odyssey-home-input);
   --odyssey-composer-backdrop:blur(12px);
+  --odyssey-composer-shadow:inset 0 0 0 1px rgb(33 42 56 / .11), inset 0 1px 9px rgb(255 255 255 / .72);
+}
+body[data-ds-dark-theme] .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) {
+  --odyssey-composer-shadow:inset 0 0 0 1px rgb(225 235 255 / .12), inset 0 1px 9px rgb(188 208 255 / .14);
 }
 /* Keep native button states, using a translucent wash over the home glass. */
 body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) :is(.uV2eYG_add,.dsh-paperclip) {
   --dsw-specific-selector:rgb(0 0 0 / .04);
   --dsw-alias-interactive-bg-hover-solid:rgb(0 0 0 / .075);
+  width:30px;
+  height:30px;
+  border-radius:50%;
+  box-shadow:inset 0 0 0 1px rgb(33 42 56 / .10), inset 0 1px 5px rgb(255 255 255 / .62);
 }
 body[data-ds-dark-theme] .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) :is(.uV2eYG_add,.dsh-paperclip) {
   --dsw-specific-selector:rgb(255 255 255 / .09);
   --dsw-alias-interactive-bg-hover-solid:rgb(255 255 255 / .14);
+  box-shadow:inset 0 0 0 1px rgb(225 235 255 / .16), inset 0 1px 5px rgb(188 208 255 / .13);
+}
+body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) :is(.uV2eYG_add,.dsh-paperclip) > svg {
+  width:14px;
+  height:14px;
 }
 .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_scroll { min-height:78px; }
 .wSkVaW_root[data-odyssey-page="home"] :is(.uV2eYG_input,.uV2eYG_mirror,.uV2eYG_backdrop) {

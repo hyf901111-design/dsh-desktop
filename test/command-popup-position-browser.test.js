@@ -3,14 +3,14 @@ import{createRequire}from'node:module'
 import{pathToFileURL}from'node:url'
 import{build}from'esbuild'
 import{afterAll,beforeAll,expect,it}from'vitest'
-import{patchSlashFlyoutPrimary,patchSlashFlyoutOptions}from'../scripts/lib/slash-command-flyout.mjs'
+import{patchSlashFlyoutPrimary,patchSlashFlyoutOptions,patchSlashLauncher}from'../scripts/lib/slash-command-flyout.mjs'
 import{patchSkillCommandPopup,patchSkillCommandLabels}from'../scripts/lib/skill-command-menu.mjs'
 import{patchKnowledgeConversation}from'../scripts/lib/knowledge-client.mjs'
 import{knowledgeDirectoryIcons}from'../src/shared/knowledge-directory-icons.mjs'
 const require=createRequire(import.meta.url),{PNG}=require('pngjs'),artifacts='/tmp/command-popup-position-20261027'
 let browser,script,css,sources
 beforeAll(async()=>{
- await mkdir(artifacts,{recursive:true});sources={runtime:await readFile('node_modules/@deepseek-ai/dsh-client-runtime/lib/client.js','utf8'),conversation:patchKnowledgeConversation(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')).replace('exports.SessionInputShell = SessionInputShell;','exports.SessionInputShell = SessionInputShell;exports.__InputBar=InputBar;'),triggers:patchSlashFlyoutPrimary(patchSkillCommandLabels(await readFile('node_modules/@deepseek-ai/dsh-client-ui-input-trigger/lib/client.js','utf8'))).replace('exports.apply = apply;','exports.__Menu=MenuView;exports.apply = apply;'),commands:patchSlashFlyoutOptions(patchSkillCommandPopup(await readFile('node_modules/@deepseek-ai/dsh-client-ui-commands/lib/client.js','utf8'))).replace('exports.apply = apply;','exports.__Popup=PopupSelectView;exports.apply = apply;')}
+ await mkdir(artifacts,{recursive:true});sources={runtime:await readFile('node_modules/@deepseek-ai/dsh-client-runtime/lib/client.js','utf8'),conversation:patchSlashLauncher(patchKnowledgeConversation(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'))).replace('exports.SessionInputShell = SessionInputShell;','exports.SessionInputShell = SessionInputShell;exports.__InputBar=InputBar;'),triggers:patchSlashFlyoutPrimary(patchSkillCommandLabels(await readFile('node_modules/@deepseek-ai/dsh-client-ui-input-trigger/lib/client.js','utf8'))).replace('exports.apply = apply;','exports.__Menu=MenuView;exports.apply = apply;'),commands:patchSlashFlyoutOptions(patchSkillCommandPopup(await readFile('node_modules/@deepseek-ai/dsh-client-ui-commands/lib/client.js','utf8'))).replace('exports.apply = apply;','exports.__Popup=PopupSelectView;exports.apply = apply;')}
  const output=await build({entryPoints:['test/fixtures/command-popup-position-browser.tsx'],bundle:true,write:false,outfile:'fixture.js',loader:{'.woff':'dataurl','.woff2':'dataurl','.ttf':'dataurl'},format:'iife',platform:'browser',logLevel:'silent',define:{'process.env.NODE_ENV':'"production"'}});script=output.outputFiles.find(file=>file.path.endsWith('.js')).text
  const shell=await readFile('src/preload/shell-style.ts','utf8'),imports=[...shell.matchAll(/import (\w+) from '([^']+\.css)\?raw'/g)];css=(output.outputFiles.find(file=>file.path.endsWith('.css'))?.text||'')+'\n'+(await Promise.all(imports.map(match=>readFile(match[2].startsWith('./')?'src/preload/'+match[2].slice(2):require.resolve(match[2]),'utf8')))).join('\n')
  const{chromium}=await import(pathToFileURL('/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href);browser=await chromium.launch({headless:true,executablePath:'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
@@ -24,6 +24,9 @@ it('opens a submenu from the first-level slash menu on hover and keeps single-st
   const launcher=page.locator('[data-odyssey-command-launcher]').first()
   const slash=page.locator('[data-ework-command-menu-selection]')
   const knowledge=page.locator('[data-ework-command=knowledge]')
+  expect(await launcher.textContent()).toBe('')
+  expect(await launcher.locator('svg path').getAttribute('stroke-width')).toBe('2')
+  expect(await launcher.evaluate(el=>[el.offsetWidth,el.offsetHeight,getComputedStyle(el).borderRadius])).toEqual([28,28,'999px'])
   await launcher.click()
   await slash.getByRole('option',{name:/Plan options/}).hover()
   await page.waitForTimeout(250)

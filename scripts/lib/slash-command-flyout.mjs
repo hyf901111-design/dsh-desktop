@@ -8,6 +8,34 @@ function replace(source, from, to) {
   return source.replace(from, to)
 }
 
+export function patchSlashLauncher(source) {
+  const icon = `children: (0, react_jsx_runtime.jsx)("svg", {
+					"aria-hidden": true,
+					focusable: "false",
+					width: 16,
+					height: 16,
+					viewBox: "0 0 16 16",
+					fill: "none",
+					children: (0, react_jsx_runtime.jsx)("path", {
+						d: "M5 13L11 3",
+						stroke: "currentColor",
+						strokeWidth: 2,
+						strokeLinecap: "round"
+					})
+				})`
+  if (source.includes(icon)) return source
+  source = replace(source, `className: InputBar_module_css_default.add,
+				style: {
+					width: 32,
+					height: 32,
+					borderRadius: 9
+				},`, 'className: InputBar_module_css_default.add,')
+  return replace(source, `children: (0, react_jsx_runtime.jsx)("span", {
+					"aria-hidden": true,
+					children: "/"
+				})`, icon)
+}
+
 export function patchSlashFlyoutPrimary(source) {
   if (source.includes(tag)) return source.includes(primarySharedHit) ? source : replace(source, primaryFlyoutHit, primarySharedHit)
   source = replace(source, 'const hoverTimer = (0, react.useRef)();', `${tag}
