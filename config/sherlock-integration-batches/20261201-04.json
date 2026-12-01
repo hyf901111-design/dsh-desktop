@@ -222,6 +222,54 @@
         ],
         "risks": [],
         "generatedAt": "2026-12-01T02:29:56.741Z"
+      },
+      "merged": {
+        "mergeCommit": "1fbacf82908ca88f41e9fbce4fe6437ac8b6c5cc",
+        "verificationCommit": "1fbacf82908ca88f41e9fbce4fe6437ac8b6c5cc",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/post-update-intro.test.ts",
+              "test/post-update-intro-browser.test.ts",
+              "test/onboarding-patch.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/post-update-intro.test.ts test/post-update-intro-browser.test.ts test/onboarding-patch.test.ts",
+            "verifiedCommit": "1fbacf82908ca88f41e9fbce4fe6437ac8b6c5cc",
+            "completedAt": "2026-12-01T02:30:18.109Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "1fbacf82908ca88f41e9fbce4fe6437ac8b6c5cc",
+            "completedAt": "2026-12-01T02:30:18.109Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/research-board-sidebar-overflow.test.ts",
+              "test/sidebar-session-recency.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/research-board-sidebar-overflow.test.ts test/sidebar-session-recency.test.ts",
+            "verifiedCommit": "1fbacf82908ca88f41e9fbce4fe6437ac8b6c5cc",
+            "completedAt": "2026-12-01T02:30:18.109Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-01T02:30:18.109Z"
       }
     }
   ],
