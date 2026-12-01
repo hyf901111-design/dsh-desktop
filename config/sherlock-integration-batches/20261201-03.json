@@ -111,6 +111,41 @@
           "旧版协作 UI 测试的三处失败在主干基线复现，涉及加载失败文案、邀请气泡汇总和批量标记失败文案。"
         ],
         "generatedAt": "2026-12-01T00:57:04.926Z"
+      },
+      "merged": {
+        "mergeCommit": "6e11e0d9a6f0060e62bbe341a87c22def6676ad1",
+        "verificationCommit": "6e11e0d9a6f0060e62bbe341a87c22def6676ad1",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/research-board-notifications-center.test.ts",
+              "test/update-notification-store.test.ts",
+              "test/figma-home-materials.test.js",
+              "test/command-popup-position-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/research-board-notifications-center.test.ts test/update-notification-store.test.ts test/figma-home-materials.test.js test/command-popup-position-browser.test.js",
+            "verifiedCommit": "6e11e0d9a6f0060e62bbe341a87c22def6676ad1",
+            "completedAt": "2026-12-01T00:57:28.455Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "6e11e0d9a6f0060e62bbe341a87c22def6676ad1",
+            "completedAt": "2026-12-01T00:57:28.455Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-01T00:57:28.455Z"
       }
     }
   ],
