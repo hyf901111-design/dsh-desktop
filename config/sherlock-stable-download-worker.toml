@@ -4,12 +4,13 @@ compatibility_date = "2026-09-04"
 workers_dev = false
 preview_urls = false
 
+# Cloudflare matches the query string too. The Worker validates the exact pathname.
 [[routes]]
-pattern = "updates.evanarts.com/download/sherlock-mac-arm64.dmg"
+pattern = "updates.evanarts.com/download/sherlock-mac-arm64.dmg*"
 zone_id = "6f467b786713bdf33ed46e8a89d780d9"
 
 [[routes]]
-pattern = "updates.evanarts.com/download/EWork-Odyssey-mac-arm64.dmg"
+pattern = "updates.evanarts.com/download/EWork-Odyssey-mac-arm64.dmg*"
 zone_id = "6f467b786713bdf33ed46e8a89d780d9"
 
 [[routes]]
@@ -17,23 +18,23 @@ pattern = "updates.evanarts.com/releases/*"
 zone_id = "6f467b786713bdf33ed46e8a89d780d9"
 
 [[routes]]
-pattern = "updates.evanarts.com/latest/latest-mac.yml"
+pattern = "updates.evanarts.com/latest/latest-mac.yml*"
 zone_id = "6f467b786713bdf33ed46e8a89d780d9"
 
 [[routes]]
-pattern = "updates.evanarts.com/notarized/latest/latest-mac.yml"
+pattern = "updates.evanarts.com/notarized/latest/latest-mac.yml*"
 zone_id = "6f467b786713bdf33ed46e8a89d780d9"
 
 [[routes]]
-pattern = "updates.evanarts.com/latest/latest.yml"
+pattern = "updates.evanarts.com/latest/latest.yml*"
 zone_id = "6f467b786713bdf33ed46e8a89d780d9"
 
 [[routes]]
-pattern = "updates.evanarts.com/latest/latest-linux.yml"
+pattern = "updates.evanarts.com/latest/latest-linux.yml*"
 zone_id = "6f467b786713bdf33ed46e8a89d780d9"
 
 [[routes]]
-pattern = "updates.evanarts.com/latest/latest-linux-arm64.yml"
+pattern = "updates.evanarts.com/latest/latest-linux-arm64.yml*"
 zone_id = "6f467b786713bdf33ed46e8a89d780d9"
 
 [[r2_buckets]]
