@@ -10,9 +10,13 @@ import { installHostedRecoveryModel } from '../scripts/lib/figma-model-menu.mjs'
 
 it('upgrades the installed retry details and localizes only known hosted gateway failures', async () => {
   const installed = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
-  const previous = installed.replace('/* odyssey-conversation-failure-copy:v12 */', '/* odyssey-conversation-failure-copy:v11 */')
+  const previousSeat = 'function TurnErrorNodeView({ node, t }) {\n\t\t\treturn (0, react_jsx_runtime.jsx)(TurnErrorItem, {\n\t\t\t\tnode: node.data,\n\t\t\t\tt\n\t\t\t});'
+  const previous = installed.replace(/function TurnErrorNodeView\(\{ node, t, useSession \}\) \{[\s\S]*?node: node\.data, delivery,[\s\S]*?\}\);/u, previousSeat)
+  const v12 = previous.replace(/odyssey-conversation-failure-copy:v(?:11|12|13)/u, 'odyssey-conversation-failure-copy:v12')
+  const v11 = v12.replace('odyssey-conversation-failure-copy:v12','odyssey-conversation-failure-copy:v11')
     .replace('}), hostedRetryFailureMessage(node.failure)] })]', '}), node.failure.message] })]')
-  const source = patchConversationFailureCopy(previous)
+  const source = patchConversationFailureCopy(v12)
+  expect(patchConversationFailureCopy(v11)).toBe(source)
   expect(patchConversationFailureCopy(source)).toBe(source)
   expect(source.split('function hostedRetryFailureMessage(')).toHaveLength(2)
   const retry = source.slice(source.indexOf('function retrySeconds('), source.indexOf('function TurnErrorItem('))
@@ -154,6 +158,64 @@ it('shows turn interruptions in normal reply prose without leaking runtime excep
   }
 })
 
+it('presents confirmed image results in the native error seat and retains recovery for unfinished edits', async () => {
+  const installed = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
+  const patched = patchConversationFailureCopy(installed)
+  expect(patchConversationFailureCopy(patched)).toBe(patched)
+  const views = patched.slice(patched.indexOf('function hostedRetryFailureMessage('), patched.indexOf('/** Persistent, turn-positioned notice'))
+  const seat = patched.slice(patched.indexOf('const TurnErrorNodeView ='), patched.indexOf('/** Max-tokens turn-end notice keyed Chat renderer.'))
+  const status = vi.fn(chat => chat.evidence)
+  // Bind the native session slot and the same recovery dock used by the composer.
+  const { Seat, Dock } = new Function('react', 'react_jsx_runtime', 'imageTaskDeliveryStatus', 'eworkOpenComposerModel',
+    views + '\n' + seat + '\nreturn {Seat:TurnErrorNodeView, Dock:InterruptedTurnAction};')(react, jsx, status, () => {})
+  const dom = new JSDOM('<div id="app"></div>')
+  vi.stubGlobal('window', dom.window)
+  vi.stubGlobal('document', dom.window.document)
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const host = document.getElementById('app'), root = createRoot(host)
+  const id = '6f726aa1-cf30-4689-98f7-4e218b95bde4'
+  const node = {key:'failure',kind:'turn-error',data:{turn:1,code:'HOSTED_AI_UPSTREAM_BEFORE_OUTPUT',
+    message:'502: '+JSON.stringify({code:'HOSTED_AI_UPSTREAM',message:'provider detail',requestId:id})}}
+  const actions = {setDraft:vi.fn(),submit:vi.fn()}
+  const render = (locale, evidence) => {
+    document.documentElement.dataset.odysseyLocale = locale
+    const chat = {order:[node.key], nodes:new Map([[node.key,node]]), evidence}
+    const useSession = select => select({sessionId:'test',chat})
+    return react.act(() => root.render(jsx.jsxs(react.Fragment, {children:[
+      jsx.jsx(Seat,{node,useSession}), jsx.jsx(Dock,{useSession,useInput:select=>select({phase:'plain',draft:'',draftRev:1}),
+        useProjection:()=>undefined,inputActions:actions})]})))
+  }
+  try {
+    await render('zh', {complete:true,layerCount:2,imageCount:1})
+    expect(host.querySelector('.odyssey-image-task-delivery > [role=status]')?.textContent).toBe('已生成 1 张底图，已返回 2 项图层修改。')
+    const details = host.querySelector('details')
+    expect(details.open).toBe(false)
+    expect(details.querySelector('summary').textContent).toBe('模型响应详情')
+    expect(details.textContent).toContain('模型服务未能及时开始响应。 请求编号 '+id)
+    expect(host.textContent).not.toMatch(/任务中断|provider detail|换模型继续|继续任务/)
+    expect(host.querySelector('button')).toBeNull()
+    expect(status.mock.calls.every(([,key])=> key===node.key)).toBe(true)
+    await render('en', {complete:true,layerCount:1,imageCount:0})
+    expect(host.querySelector('[role=status]').textContent).toBe('Edits returned for 1 layer.')
+    expect(host.querySelector('details summary').textContent).toBe('Model response details')
+    expect(host.querySelector('details').textContent).toContain('Request ID '+id)
+    await render('zh', {complete:false,layerCount:1,imageCount:0})
+    expect(host.querySelector('[role=status]').textContent).toMatch(/已返回 1 项图层修改.*仍有操作待确认/)
+    const resume = [...host.querySelectorAll('button')].find(button=>button.textContent==='继续剩余操作')
+    expect(resume).toBeTruthy()
+    await react.act(() => resume.click())
+    expect(actions.submit).toHaveBeenCalledTimes(1)
+    await render('zh', null)
+    expect(host.querySelector('.odyssey-image-task-delivery')).toBeNull()
+    expect(host.querySelector('.odyssey-conversation-interruption > summary').textContent).toBe('任务中断')
+    expect(host.querySelector('button')).toBeTruthy()
+  } finally {
+    await react.act(() => root.unmount())
+    vi.unstubAllGlobals()
+    dom.window.close()
+  }
+})
+
 it('aligns the quota notice with both edges of the input card', async () => {
   const { pathToFileURL } = await import('node:url')
   const playwright = await import(pathToFileURL(process.env.SHERLOCK_TEST_PLAYWRIGHT ||
@@ -202,11 +264,11 @@ it('continues only the latest interrupted conversation through its composer and 
   const installed = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
   const patched = patchConversationFailureCopy(patchHostedQuotaNotice(installed))
   expect(patched).toContain('}, ConversationTaskDock));')
-  const start = patched.indexOf('function interruptedTurnKey(')
+  const start = patched.indexOf('function interruptedTurnRecovery(')
   const end = patched.indexOf('function ConversationTaskDock(', start)
   const modelPicker = vi.fn()
-  const Action = new Function('react', 'react_jsx_runtime', 'sherlockShared', 'sherlockBoardsAdapter', 'eworkOpenComposerModel',
-    patched.slice(start, end) + '\nreturn InterruptedTurnAction;')(react, jsx, id => id === 'shared', { getView: () => ({ permissions: { edit: false } }) }, modelPicker)
+  const Action = new Function('react', 'react_jsx_runtime', 'sherlockShared', 'sherlockBoardsAdapter', 'eworkOpenComposerModel', 'imageTaskDeliveryStatus',
+    patched.slice(start, end) + '\nreturn InterruptedTurnAction;')(react, jsx, id => id === 'shared', { getView: () => ({ permissions: { edit: false } }) }, modelPicker, () => null)
   const dom = new JSDOM('<div id="app"></div>')
   vi.stubGlobal('window', dom.window)
   vi.stubGlobal('document', dom.window.document)
