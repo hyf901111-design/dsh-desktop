@@ -1,10 +1,87 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { KnowledgeStore } from '../src/main/knowledge/store'
 import { scanKnowledgeHistory } from '../src/main/knowledge/history-backfill'
+
+it.each([{ parentSession: 'parent' }, { origin: 'subagent' }])('remembers an excluded child revision per owner and rechecks a changed log (%o)', async child => {
+  const root = await mkdtemp(join(tmpdir(), 'ework-history-child-'))
+  try {
+    const sessionRoot = join(root, 'sessions')
+    const directory = join(sessionRoot, 'project', 'example')
+    await mkdir(directory, { recursive: true })
+    const file = join(directory, 'session.jsonl.zstd')
+    const header = { type: 'session', id: 'example', cwd: root }
+    await writeFile(file, zstdCompressSync(JSON.stringify({ ...header, ...child }) + '\n'))
+    let owner = 'first'
+    const open = () => new KnowledgeStore(join(root, 'library'), () => ({ owner, generation: 0 }), () => {})
+    const run = (store = open()) => scanKnowledgeHistory({ sessionRoot, store, allowSession: () => true, check: () => {} })
+    expect(await run()).toMatchObject({ scanned: 0, collected: 0, failed: 0 })
+    const reopened = open()
+    expect((await reopened.historicalScanRevisions()).example).toEqual(expect.any(String))
+    const saveRevisions = vi.spyOn(reopened, 'saveHistoricalScanRevisions')
+    expect(await run(reopened)).toMatchObject({ scanned: 0, failed: 0 })
+    expect(saveRevisions).not.toHaveBeenCalled()
+    owner = 'second'
+    expect(await open().historicalScanRevisions()).toEqual({})
+    owner = 'first'
+    await writeFile(file, zstdCompressSync(JSON.stringify(header) + '\n'))
+    expect(await run()).toMatchObject({ scanned: 1, collected: 0, failed: 0 })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+it('keeps invalid and mismatched child headers eligible for retry', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ework-history-retry-'))
+  try {
+    const sessionRoot = join(root, 'sessions')
+    const header = { type: 'session', origin: 'subagent', cwd: root }
+    const files = {
+      broken: '{',
+      mismatched: JSON.stringify({ ...header, id: 'other-session' }),
+      incomplete: JSON.stringify({ ...header, id: 'incomplete', cwd: 'relative' }),
+      malformed: JSON.stringify({ ...header, id: 'malformed', parentSession: {} })
+    }
+    for (const [id, content] of Object.entries(files)) {
+      const directory = join(sessionRoot, 'project', id)
+      await mkdir(directory, { recursive: true })
+      await writeFile(join(directory, 'session.jsonl'), content + '\n')
+    }
+    const store = new KnowledgeStore(join(root, 'library'), () => ({ owner: 'local', generation: 0 }), () => {})
+    const run = () => scanKnowledgeHistory({ sessionRoot, store, allowSession: () => true, check: () => {} })
+    expect(await run()).toMatchObject({ scanned: 0, failed: 1 })
+    expect(await store.historicalScanRevisions()).toEqual({})
+    expect(await run()).toMatchObject({ scanned: 0, failed: 1 })
+  } finally {
+    await rm(root, { force: true, recursive: true })
+  }
+})
+
+it('rechecks an archived top-level log with the same id, size and mtime as a child', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'ework-history-archive-'))
+  try {
+    const sessionRoot = join(root, 'sessions')
+    const store = new KnowledgeStore(join(root, 'library'), () => ({ owner: 'local', generation: 0 }), () => {})
+    const run = () => scanKnowledgeHistory({ sessionRoot, store, allowSession: () => true, check: () => {} })
+    const header = { type: 'session', id: 'example', cwd: root }
+    const child = JSON.stringify({ ...header, parentSession: 'parent' })
+    const modified = new Date('2026-01-01T00:00:00Z')
+    for (const [tree, line] of [['sessions', child], ['archived_sessions', JSON.stringify(header).padEnd(child.length)]] as const) {
+      const directory = join(root, tree, 'project', 'example')
+      await mkdir(directory, { recursive: true })
+      const file = join(directory, 'session.jsonl')
+      await writeFile(file, line + '\n')
+      await utimes(file, modified, modified)
+      if (tree === 'sessions') expect((await run()).scanned).toBe(0)
+    }
+    expect(await run()).toMatchObject({ scanned: 1, failed: 0 })
+  } finally {
+    await rm(root, { force: true, recursive: true })
+  }
+})
 
 it.each(['sessions', 'archived_sessions'])('recovers historical deliveries from %s without collecting inputs, failed turns or external files', async logFolder => {
   const root = await mkdtemp(join(tmpdir(), 'ework-knowledge-history-'))

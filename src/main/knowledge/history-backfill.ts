@@ -161,11 +161,22 @@ export async function scanKnowledgeHistory({ sessionRoot, store, allowSession, c
         const info = await stat(path)
         const revision = JSON.stringify([scanVersion, artifact.name, info.size, info.mtimeMs])
         if (revisions[session.name] === revision || previous[session.name] === revision) continue
+        // An archived top-level log can share a child's id, size and timestamp.
+        const childRevision = JSON.stringify([revision, relative(sessionRoot, path), info.ino, info.ctimeMs])
+        if (revisions[session.name] === childRevision || previous[session.name] === childRevision) continue
         if (info.size > limit) { result.failed++; continue }
         const lines = logLines(await readFile(path), artifact.name.endsWith('.zstd'))
         const header = JSON.parse(lines.next().value ?? 'null') as SessionHeader | null
-        if (header?.type !== 'session' || header.id !== session.name || header.parentSession ||
-            header.origin === 'subagent' || !header.cwd || !isAbsolute(header.cwd)) continue
+        if (header?.type !== 'session' || header.id !== session.name) continue
+        if (header.parentSession || header.origin === 'subagent') {
+          if (typeof header.cwd === 'string' && isAbsolute(header.cwd) &&
+              (header.parentSession === undefined || typeof header.parentSession === 'string') &&
+              (header.origin === undefined || typeof header.origin === 'string')) {
+            revisions[session.name] = childRevision
+          }
+          continue
+        }
+        if (!header.cwd || !isAbsolute(header.cwd)) continue
         const cwd = header.cwd
         const { paths, sessionTitle } = deliveries(lines, cwd)
         const root = await realpath(cwd).catch(() => undefined)
