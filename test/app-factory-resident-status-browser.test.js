@@ -85,7 +85,27 @@ it('centers new app, session switch and native history statuses in the available
     await page.evaluate(()=>window.statusProbe.reload())
     const loadingHistory = pane.getByText('载入历史…')
     await centered(loadingHistory)
-    expect(await loadingHistory.evaluate(el => getComputedStyle(el, '::before').height)).toBe('20px')
+    for (const width of [250, 336, 480]) {
+      await pane.evaluate((el, w) => { el.style.width = w + 'px' }, width)
+      const layout = await loadingHistory.evaluate(el => {
+        const column = el.closest('[data-chat-flow]').getBoundingClientRect()
+        const status = el.getBoundingClientRect()
+        const bubble = getComputedStyle(el, '::before')
+        const lines = getComputedStyle(el, '::after')
+        return { left: status.left - column.left, right: column.right - status.right,
+          radius: bubble.borderTopLeftRadius, height: parseFloat(bubble.height),
+          bubbleFraction: parseFloat(bubble.width) / column.width,
+          linesFraction: parseFloat(lines.width) / column.width,
+          gap: parseFloat(bubble.marginBottom), bottomGap: parseFloat(lines.marginTop) }
+      })
+      expect(Math.abs(layout.left) + Math.abs(layout.right)).toBeLessThan(2)
+      expect(layout).toMatchObject({ radius: '14px', height: 54, gap: 14, bottomGap: 14 })
+      expect(layout.bubbleFraction).toBeCloseTo(0.68, 2)
+      expect(layout.linesFraction).toBeCloseTo(0.88, 2)
+      await centered(loadingHistory)
+      await evidence('history-width-' + width)
+    }
+    await pane.evaluate(el => el.style.removeProperty('width'))
     expect(await input.inputValue()).toBe('当前会话的草稿')
     await evidence('factory-native-history-narrow')
     await finish('history','暂时无法连接')
@@ -115,6 +135,30 @@ it('centers new app, session switch and native history statuses in the available
     expect(await page.evaluate(()=>document.body.dataset.appFactoryChatSession)).toBe('history')
   })
 },25000)
+
+it('uses the native reading column for loading and loaded ordinary conversations', () => withFactoryPane(async ({page, finish}) => {
+  await page.evaluate(() => window.statusProbe.readHistory())
+  const home = page.locator('main'), loading = home.getByText('载入历史…', {exact:true})
+  await loading.waitFor()
+  for (const width of [380, 640, 900]) {
+    await home.evaluate((el, w) => { el.style.width = w + 'px' }, width)
+    const layout = await loading.evaluate(el => {
+      const status = el.getBoundingClientRect(), column = el.parentElement.getBoundingClientRect()
+      return {inset: status.x - column.x, width: status.width, column: column.width,
+        bubble: parseFloat(getComputedStyle(el,'::before').width), answer: parseFloat(getComputedStyle(el,'::after').width)}
+    })
+    expect(Math.abs(layout.inset) + Math.abs(layout.width - layout.column)).toBeLessThan(2)
+    expect(layout.bubble).toBeCloseTo(Math.min(layout.column * 0.68, 352), 0)
+    expect(layout.answer).toBeCloseTo(Math.min(layout.column * 0.88, 608), 0)
+  }
+  await finish('history')
+  const bubble = home.locator('.gdEzaW_bubble')
+  await bubble.waitFor()
+  expect(await bubble.textContent()).toContain('原有项目对话')
+  expect(await loading.count()).toBe(0)
+  expect(await bubble.evaluate(el => Math.abs(el.getBoundingClientRect().right -
+    el.closest('[data-chat-flow]').getBoundingClientRect().right))).toBeLessThan(2)
+}), 15000)
 
 it('fits the new app welcome and its three actions without scrolling, then scrolls the first real conversation',()=>withFactoryPane(async({page,pane,input,finish,evidence})=>{
   await page.getByRole('button',{name:'创建新应用'}).click()

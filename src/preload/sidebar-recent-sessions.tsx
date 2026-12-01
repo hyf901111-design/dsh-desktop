@@ -228,7 +228,7 @@ export function SidebarRecentSessions({ page, english }: { page: ResearchBoardsP
   }
   return <RecentViewport rows={rows} label={english ? 'Recent conversations' : '最近使用的会话'}
     empty={page.sessionListLoading() ? <div data-recent-loading="" role="status" aria-busy="true" aria-label={english ? 'Loading conversations' : '正在加载会话'}>
-      <i /><i /><i />
+      <i /><i /><i /><i />
     </div> : <p>{english ? 'No conversations yet' : '暂无会话'}</p>} render={row => {
       const menu = row.area === 'workspaces' && row.sessionId ? sessionMenu?.(row.title, english) : undefined
       return <div key={row.key} data-sidebar-recent-row="">

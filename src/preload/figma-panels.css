@@ -449,31 +449,37 @@ body:has(
 body:is([data-workspace-surface=browser],[data-workspace-surface=image-factory]) [data-browser-canvas-action],
 body[data-workspace-surface=knowledge] .t8lSSG_panel [data-browser-canvas-action]{display:none!important}
 
-/* Native history and resident chat both own their loading/error transitions.
-   Reserve two message shapes around the existing localized loading label. */
-[data-chat-flow] > .Md3f7G_hint:only-child,
-[data-resident-conversation-status].Md3f7G_hint {
-  --history-placeholder: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.12));
+/* The native reading column already supplies the horizontal inset. Both shapes
+   reserve a single message line with its padding, keeping the status centered. */
+:is([data-chat-flow] > .Md3f7G_hint:only-child, [data-resident-conversation-status].Md3f7G_hint) {
+  --history-placeholder-ink: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.12));
+  --history-placeholder-bubble-radius: 18px;
   box-sizing: border-box;
-  inline-size: min(100%, 32rem);
+  inline-size: 100%;
+  max-inline-size: var(--dsh-chat-content-width, 780px);
   margin-inline: auto;
+  text-align: center;
 }
-[data-chat-flow] > .Md3f7G_hint:only-child::before,
-[data-chat-flow] > .Md3f7G_hint:only-child::after,
-[data-resident-conversation-status].Md3f7G_hint::before,
-[data-resident-conversation-status].Md3f7G_hint::after {
+.sRp_messages :is([data-chat-flow] > .Md3f7G_hint:only-child, [data-resident-conversation-status].Md3f7G_hint) {
+  --history-placeholder-bubble-radius: 14px;
+}
+:is([data-chat-flow] > .Md3f7G_hint:only-child, [data-resident-conversation-status].Md3f7G_hint)::before,
+:is([data-chat-flow] > .Md3f7G_hint:only-child, [data-resident-conversation-status].Md3f7G_hint)::after {
   content: '';
   display: block;
-  block-size: 20px;
-  background: var(--history-placeholder);
-  border-radius: 8px;
+  block-size: 54px;
   pointer-events: none;
 }
 :is([data-chat-flow] > .Md3f7G_hint:only-child, [data-resident-conversation-status].Md3f7G_hint)::before {
-  inline-size: 42%;
-  margin: 0 4% 12px auto;
+  inline-size: min(68%, 22rem);
+  margin: 0 0 14px auto;
+  border-radius: var(--history-placeholder-bubble-radius);
+  background: var(--history-placeholder-ink);
 }
 :is([data-chat-flow] > .Md3f7G_hint:only-child, [data-resident-conversation-status].Md3f7G_hint)::after {
-  inline-size: 70%;
-  margin: 12px auto 0 4%;
+  inline-size: min(88%, 38rem);
+  margin: 14px auto 0 0;
+  background:
+    linear-gradient(var(--history-placeholder-ink) 0 0) left 7px / 100% 11px no-repeat,
+    linear-gradient(var(--history-placeholder-ink) 0 0) left 33px / 64% 11px no-repeat;
 }
