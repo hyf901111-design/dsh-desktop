@@ -1,6 +1,7 @@
 import path from 'node:path'
 import { cp } from 'node:fs/promises'
 import builderUtil from 'builder-util'
+import { pruneMacArm64Prebuilds } from './lib/prune-macos-arm64-prebuilds.mjs'
 import { installBundledTaskPython } from './lib/bundled-task-python.mjs'
 import { syncProfileRuntimePatches, verifyProfileRuntimePatches } from './lib/profile-runtime-patches.mjs'
 
@@ -13,6 +14,12 @@ export default async function afterPack(context) {
     : path.join(appOutDir, 'resources/app')
   await syncProfileRuntimePatches(packager.projectDir, runtimeRoot)
   await verifyProfileRuntimePatches(packager.projectDir, path.join(runtimeRoot, 'node_modules'))
+  // Restrict this to our single-architecture output. Universal packaging also
+  // runs this hook on an arm64 intermediate in a separate *-arm64-temp folder.
+  if (electronPlatformName === 'darwin' && context.arch === builderUtil.Arch.arm64 &&
+      path.basename(appOutDir) === 'mac-arm64') {
+    await pruneMacArm64Prebuilds(path.dirname(runtimeRoot))
+  }
   if (electronPlatformName === 'darwin' || electronPlatformName === 'linux') {
     // The factory installer runs with read access to this CLI directory. Preserve
     // npm's own bundled dependencies even when the packager hoists a shared copy.
