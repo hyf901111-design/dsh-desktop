@@ -245,8 +245,10 @@ function FilePreview({ id, bridge, document, panel }: PanelProps & { id: string;
   </>
 }
 
+const emptyPanelSnapshot: KnowledgeSnapshot = { documents: [], folders: [] }
+
 function FilePicker({ document, bridge, referenceFile }: Omit<PanelProps, 'id'>) {
-  const [snapshot, setSnapshot] = useState<KnowledgeSnapshot>({ documents: [], folders: [] })
+  const [loaded, setLoaded] = useState({ received: false, snapshot: emptyPanelSnapshot })
   const [category, setCategory] = useState<KnowledgeCategory>('all')
   const [folder, setFolder] = useState<string>()
   const [sharedCategory, setSharedCategory] = useState<string>()
@@ -267,6 +269,7 @@ function FilePicker({ document, bridge, referenceFile }: Omit<PanelProps, 'id'>)
   const filterTrigger = useRef<HTMLButtonElement>(null)
   const reloadReceived = useRef<() => void>(() => {})
   const browsingReceived = category === 'received'
+  const snapshot = loaded.received === browsingReceived ? loaded.snapshot : emptyPanelSnapshot
   useEffect(() => {
     if (!referenceFile) return
     setCategory('all')
@@ -286,7 +289,7 @@ function FilePicker({ document, bridge, referenceFile }: Omit<PanelProps, 'id'>)
         .then(([local, documents]) => ({ ...local, documents })) : local
       void source.then(rows => {
         if (current !== revision) return
-        setSnapshot(rows)
+        setLoaded({ received: browsingReceived, snapshot: rows })
         setState({ ready: true, error: '' })
         if (browsingReceived && catalog === undefined) {
           location.current?.dispatchEvent(new CustomEvent('sherlock:knowledge-shared-catalog', {
@@ -302,7 +305,7 @@ function FilePicker({ document, bridge, referenceFile }: Omit<PanelProps, 'id'>)
       load(true)
     }
     const reset = () => {
-      setSnapshot({ documents: [], folders: [] })
+      setLoaded({ received: false, snapshot: emptyPanelSnapshot })
       setState({ ready: false, error: '' })
       setCategory('all')
       setFolder(undefined)
@@ -429,8 +432,11 @@ function FilePicker({ document, bridge, referenceFile }: Omit<PanelProps, 'id'>)
     {referenceError && <p className="knowledge-panel-state" role="alert">{referenceError}</p>}
     <div className="knowledge-panel-rows"
       key={JSON.stringify([category, folder, sharedCategory, allShared])}
-      data-ready={state.ready && !state.error}>
-      {!state.ready && <p className="knowledge-panel-state knowledge-panel-empty" role="status">正在加载文件…</p>}
+      aria-busy={!state.ready} data-ready={state.ready && !state.error}>
+      {!state.ready && <div role="status" aria-label="正在加载文件…">
+        {[0, 1, 2, 3].map(index =>
+          <div key={index} className="knowledge-panel-placeholder" aria-hidden="true"><span /></div>)}
+      </div>}
       {state.error && !hasRows && <div className="knowledge-panel-state knowledge-panel-empty knowledge-load-error">
         <span role="alert">{state.error}</span>
         {browsingReceived && <button type="button" onClick={() => reloadReceived.current()}>重试</button>}
