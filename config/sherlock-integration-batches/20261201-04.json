@@ -157,6 +157,72 @@
         ],
         "recordedAt": "2026-12-01T02:23:47.500Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "修复启动时协作看板会话误高亮",
+        "branch": "codex/feat/collaboration-sidebar-selection-20261201",
+        "baseCommit": "21cd5d32e879a562380fad981fcb3bc6ffdb6f2e",
+        "tipCommit": "b39fe627a1188b3e8c1a9add545e05304950a2e9",
+        "commits": [
+          {
+            "commit": "b39fe627a1188b3e8c1a9add545e05304950a2e9",
+            "parents": [
+              "21cd5d32e879a562380fad981fcb3bc6ffdb6f2e"
+            ],
+            "subject": "修复：启动时协作看板会话误高亮"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/research-boards-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-board-sidebar-overflow.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/research-board-sidebar-overflow.test.ts",
+              "test/sidebar-session-recency.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "17 项聚焦检查通过，包含启动缺少会话 ID 的回归验证。",
+            "verifiedCommit": "b39fe627a1188b3e8c1a9add545e05304950a2e9",
+            "completedAt": "2026-12-01T02:29:56.741Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "b39fe627a1188b3e8c1a9add545e05304950a2e9",
+            "completedAt": "2026-12-01T02:29:56.741Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "使用实际 React 侧栏复现两条未绑定看板同时高亮，修复后核对启动、恢复工作区会话与恢复协作会话的行样式和 aria-current。"
+        },
+        "acceptanceCriteria": [
+          "启动阶段尚无当前会话时，侧栏协作看板保持未选中。",
+          "恢复协作看板会话后仅高亮匹配的那一项。"
+        ],
+        "risks": [],
+        "generatedAt": "2026-12-01T02:29:56.741Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -176,6 +242,16 @@
         "npm",
         "run",
         "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/research-board-sidebar-overflow.test.ts",
+        "test/sidebar-session-recency.test.ts"
       ],
       "timeoutMs": 120000
     }
