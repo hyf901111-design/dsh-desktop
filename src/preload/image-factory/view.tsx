@@ -8,7 +8,7 @@ import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import { mountWorkspaceTopbarStyles } from '../workspace-topbar'
 import { canNavigateGlobalWorkspace, findWorkspaceSession, navigateGlobalWorkspace, navigateWorkspaceView, sessionWorkspaceViews, observeWorkspaceViews, takeWorkspaceViewsExpansion, workspaceModeNavigationAttribute } from '../workspace-view-shortcuts'
 import { canvasImageTypes, maximumCanvasLayers, validCanvasScope, brandArtworkIds, type BrandArtworkId, type BrandColorPart, type BrandOverlay, type CanvasImageType, type CanvasScope, type CanvasStorage } from '../../shared/image-factory-canvas'
-import { CanvasWorkspace, createImageLayer } from './canvas-workspace'
+import { CanvasWorkspace, createImageLayer, layerColorEditKey } from './canvas-workspace'
 import { CanvasActionsMenu, type CanvasToolAction } from './actions-menu'
 import { brandArtwork, brandArtworkSource, brandColorParts, hitBrandColorPart, withBrandColor } from './brand-artwork'
 import { brandDragType, findBrandAsset, placeBrandAsset, resizeBrandOverlay, type BrandAsset } from './brand-assets'
@@ -384,7 +384,8 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
   const selectedBrand = resizableOverlay?.kind === 'brand' ? resizableOverlay : undefined
   const brandParts = selectedBrand ? brandColorParts(selectedBrand) : []
   const activePart = brandParts.find(part => selectedBrand?.id === pickedBrandPart?.id && part.key === pickedBrandPart?.key) ?? brandParts[0]
-  const brandEditKey = selectedBrand && activePart && 'brand-color:' + selectedBrand.id + ':' + activePart.key
+  const brandEditKey = selectedBrand && activePart && layerColorEditKey(selectedBrand.id, activePart.key)
+  const shapeEditKey = resizableOverlay?.kind === 'shape' ? layerColorEditKey(resizableOverlay.id, 'fill') : undefined
   const showSelectionBounds = selection.length > 1 && layerMenuAllowed
   const [selectionBounds, setSelectionBounds] = useState<Array<Region & { id: string }>>([])
   useLayoutEffect(() => {
@@ -672,10 +673,10 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       ...old, layers: old.layers.map(layer => layer.id === id && layer.kind === 'text' ? { ...layer, ...patch } : layer),
     }, persist, editing === id ? id : undefined)
   }
-  function patchOverlay(id: string, patch: Partial<Pick<BrandOverlay, 'x' | 'y' | 'width' | 'height'>> & { color?: string }, persist = true) {
+  function patchOverlay(id: string, patch: Partial<Pick<BrandOverlay, 'x' | 'y' | 'width' | 'height'>> & { color?: string }, persist = true, editKey?: string) {
     setScene(old => old && {
       ...old, layers: old.layers.map(layer => layer.id === id && (layer.kind === 'shape' || layer.kind === 'brand') ? { ...layer, ...patch } : layer),
-    }, persist)
+    }, persist, editKey)
   }
   function overlayName(layer: BrandOverlay) {
     return layer.kind === 'brand' ? t(...brandArtwork[layer.asset].label) : t('版式色块', 'Layout block')
@@ -2087,7 +2088,8 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
         </div>}
         {resizableOverlay?.kind === 'shape' && <div className="if-text-format" role="group" aria-label={t('色块样式', 'Block style')}>
           <label><span>{t('填充色', 'Fill')}</span><input type="color" aria-label={t('色块填充色', 'Block fill color')}
-            value={resizableOverlay.color} onChange={event => patchOverlay(resizableOverlay.id, { color: event.target.value })}/></label>
+            value={resizableOverlay.color} onClick={() => workspace.finishEdit(scope, shapeEditKey)} onBlur={() => workspace.finishEdit(scope, shapeEditKey)}
+            onChange={event => patchOverlay(resizableOverlay.id, { color: event.target.value }, true, shapeEditKey)}/></label>
         </div>}
         {selectedText && !tool && !area && !busy && <TextControls key={selectedText.id} layer={selectedText} change={patch => patchLayer(selectedText.id, patch)} t={t}/>}
         {drawer && <aside className="if-drawer" id="image-factory-drawer" aria-label={t('画板侧栏', 'Canvas sidebar')}>

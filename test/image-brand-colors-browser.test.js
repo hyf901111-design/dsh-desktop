@@ -24,8 +24,12 @@ function coloredPoint(png, color, bounds = { x:0, y:0, width:png.width, height:p
 // actual input so React, the undo stack, and the native persistence path all run.
 async function chooseColor(input, color) {
   await input.focus()
-  await input.evaluate((node,value)=>{
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,value)
+  await input.evaluate(async (node,value)=>{
+    for (const next of ['#264086','#427cb3','#aa75bb',value]) {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(node,next)
+      node.dispatchEvent(new Event('input',{bubbles:true}))
+      await new Promise(requestAnimationFrame)
+    }
     node.dispatchEvent(new Event('change',{bubbles:true}))
     node.blur()
   },color)
@@ -81,8 +85,15 @@ it('edits the clicked logo or background independently and keeps those colors ac
     const diskLayer = async item => (await storage.read(scope)).canvas.layers.find(layer=>layer.id===item.id)
     const control = name=>page.getByLabel(name,{exact:true})
     await layer(block).waitFor().catch(async error=>{throw Error([error.message,...errors].join('\n'))})
+    const undo=page.getByRole('button',{name:'上一步',exact:true})
+    const redo=page.getByRole('button',{name:'下一步',exact:true})
     await layer(block).click()
     await chooseColor(control('色块填充色'),'#ad355c')
+    await expect.poll(async()=>(await diskLayer(block)).color).toBe('#ad355c')
+
+    await undo.click()
+    await expect.poll(async()=>(await diskLayer(block)).color).toBe(block.color)
+    await redo.click()
     await expect.poll(async()=>(await diskLayer(block)).color).toBe('#ad355c')
 
     const unmodified=await screenshot(container)
@@ -92,6 +103,16 @@ it('edits the clicked logo or background independently and keeps those colors ac
     await layer(container).click({position:mark})
     const palette=page.getByRole('group',{name:'品牌配色'})
     expect(await palette.getByRole('button',{name:'标识',exact:true}).getAttribute('aria-pressed')).toBe('true')
+    // Dragging back to the opening color should preserve both history branches.
+    await chooseColor(control('标识颜色'),'#ffffff')
+    await undo.click()
+    await expect.poll(async()=>(await diskLayer(block)).color).toBe(block.color)
+    await layer(block).click()
+    await chooseColor(control('色块填充色'),block.color)
+    expect(await redo.isEnabled()).toBe(true)
+    await redo.click()
+    await expect.poll(async()=>(await diskLayer(block)).color).toBe('#ad355c')
+    await layer(container).click({position:mark})
     await chooseColor(control('标识颜色'),'#d6248e')
     await expect.poll(async()=>(await diskLayer(container)).colors).toEqual({mark:'#d6248e'})
     await layer(container).click({position:background})
@@ -99,8 +120,6 @@ it('edits the clicked logo or background independently and keeps those colors ac
     await chooseColor(control('背景颜色'),'#33ad72')
     const colors={mark:'#d6248e',background:'#33ad72'}
     await expect.poll(async()=>(await diskLayer(container)).colors).toEqual(colors)
-    const undo=page.getByRole('button',{name:'上一步',exact:true})
-    const redo=page.getByRole('button',{name:'下一步',exact:true})
     await undo.click()
     await expect.poll(async()=>(await diskLayer(container)).colors).toEqual({mark:'#d6248e'})
     await redo.click()
