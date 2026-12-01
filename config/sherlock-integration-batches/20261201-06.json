@@ -519,6 +519,66 @@
         ],
         "recordedAt": "2026-12-01T06:48:22.952Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "消除长对话滚动、打开与回到底部时的重复锚点扫描",
+        "branch": "codex/feat/chat-scroll-anchor-index-20261201",
+        "baseCommit": "668cb46c18d29f002906cebd59b68f27ee0be876",
+        "tipCommit": "b66862269becad4842e050d941b8ac47783145de",
+        "commits": [
+          {
+            "commit": "b66862269becad4842e050d941b8ac47783145de",
+            "parents": [
+              "668cb46c18d29f002906cebd59b68f27ee0be876"
+            ],
+            "subject": "优化：长对话滚动时按需索引问题锚点"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/figma-reading-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/query-rail-patch.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/query-rail-patch.test.ts",
+              "test/figma-reading-layout.test.ts",
+              "test/research-conversation-follow.test.ts",
+              "test/conversation-history-page.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "4 个直接相关文件、31 项通过。覆盖扫描次数、提前停止、重复及缺失键、DOM 顺序变更、阅读定位与分页状态。",
+            "verifiedCommit": "b66862269becad4842e050d941b8ac47783145de",
+            "completedAt": "2026-12-01T06:48:05.031Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "在隔离 Electron 43.4.0 中，用实际签名包原函数、完整 preload 和 37 张样式表，80/240/700 行 × 3 种阅读位置做成对对照，所有定位一致。700 行接近底部单次定位中位 28.3→0.5 ms，帧间隔中位 33.3→16.6 ms；顶部 0.3→0.1 ms。"
+        },
+        "acceptanceCriteria": [
+          "每次滚动测量最多执行一次锚点查询，对话顶部仅处理抵达阈值所需的行。",
+          "重复键仍选择 DOM 首行，缺失键保留原回退，DOM 变化时下次重新测量。",
+          "沿用原查询顺序、阈值、回到最新及分页/阅读位置持久化。"
+        ],
+        "risks": [
+          "Electron 性能样本使用合成历史与隔离 IPC，耗时与当前会话长度有关。",
+          "既有 figma-task-progress.test.ts:56 在基线和候选均因旧元素层级失败；历史分页浏览器夹具在二者均得到1个用户轮次、期望至少3个。候选其余两个分页浏览器夹具超时。"
+        ],
+        "generatedAt": "2026-12-01T06:48:05.031Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -577,6 +637,18 @@
         "run",
         "test/research-boards-service.test.ts",
         "test/research-boards-store.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "test/query-rail-patch.test.ts",
+        "test/figma-reading-layout.test.ts",
+        "test/research-conversation-follow.test.ts",
+        "test/conversation-history-page.test.js"
       ],
       "timeoutMs": 120000
     }
