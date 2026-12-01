@@ -594,7 +594,23 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
     sync()
     doc.dispatchEvent(new win.Event(workspaceViewsChanged))
   }, { signal: lifetime.signal })
-  const observer = new win.MutationObserver(sync)
+  // Message tokens, grid cells and card children do not affect shortcut state.
+  // Geometry changes are delivered by ResizeObserver. Still track replacement
+  // of the native header, its active tab, and the sidebar/footer themselves.
+  const inputs = '[data-navigation-rail], button.st-more, .hHd-Xa_newSessionGroup, .hHd-Xa_footArea, [data-sidebar-home], [data-sidebar-chat-entry], .st-more-zone, [data-srb-session-header], [data-srb-tabs], [data-conversation-view-id], .wSkVaW_root[data-odyssey-page]'
+  const hasInput = (node: Node) => node instanceof win.Element && (node.matches(inputs) || !!node.querySelector(inputs))
+  const observer = new win.MutationObserver(records => {
+    if (menuAnchor && !menuAnchor.isConnected || tooltipAnchor && !tooltipAnchor.isConnected) { sync(); return }
+    for (const record of records) {
+      const target = record.target
+      if (!(target instanceof win.Element)) continue
+      if (record.type === 'attributes') {
+        if (target === doc.body || target === doc.documentElement || target === measuredSidebar ||
+            target.matches(inputs) || target.contains(measuredSidebar) || target.contains(menuAnchor ?? null) ||
+            target.contains(tooltipAnchor ?? null) || target.querySelector('.wSkVaW_root[data-odyssey-page]')) { sync(); return }
+      } else if (Array.from(record.addedNodes).some(hasInput) || Array.from(record.removedNodes).some(hasInput)) { sync(); return }
+    }
+  })
   observer.observe(doc.documentElement, {
     subtree: true, childList: true, attributes: true,
     attributeFilter: ['data-dsh-sidebar-wide', 'data-workspace-surface', 'data-app-factory-app-id', 'data-odyssey-locale', 'data-odyssey-page',

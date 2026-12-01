@@ -246,7 +246,9 @@ it('publishes into the home tray, both slot pickers and account-scoped storage',
     const homeButton = factoryButton()
     expect(homeButton.getAttribute('aria-label')).toBe(published.name)
     expect(homeButton.closest('.home-app-page')?.parentElement?.nextElementSibling?.getAttribute('data-home-app-page')).toBe('next')
-    doc.querySelector<HTMLButtonElement>('[data-home-app-page=next]')!.click()
+    const nextPage = doc.querySelector<HTMLButtonElement>('[data-home-app-page=next]')!
+    while (homeButton.closest('[inert]') && !nextPage.disabled) nextPage.click()
+    expect(homeButton.closest('[inert]')).toBeNull()
     expect(homeButton.style.getPropertyValue('--home-app-icon')).toContain('data:image/svg+xml,')
     homeButton.click()
     await Promise.resolve()
@@ -460,4 +462,23 @@ it('opens each project welcome from the top bar and keeps switching without crea
     top(); shortcuts.dispose(); welcome.dispose(); host.dispose()
     await win.happyDOM.abort()
   }
+})
+
+it('leaves shortcut geometry alone while conversation content streams', async () => {
+  const win = new Window()
+  const doc = win.document as unknown as Document
+  doc.body.innerHTML = '<aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div class="hHd-Xa_newSessionGroup"></div></aside><main id="chat-flow"></main>'
+  const manager = mountNavigationShortcuts(doc, { read: () => defaultNavigationShortcuts, save: () => true, open: () => {} })
+  const rail = doc.querySelector('[data-navigation-rail]')!
+  const reads = vi.spyOn(doc.defaultView!, 'getComputedStyle')
+  try {
+    await win.happyDOM.waitUntilComplete()
+    reads.mockClear()
+    const turn = doc.createElement('div'); turn.textContent = '正在恢复会话'
+    doc.getElementById('chat-flow')!.append(turn)
+    turn.setAttribute('aria-hidden', 'false')
+    await win.happyDOM.waitUntilComplete()
+    expect(reads.mock.calls.filter(([element]) => element === rail)).toHaveLength(0)
+    expect(rail.isConnected).toBe(true)
+  } finally { manager.dispose(); reads.mockRestore(); await win.happyDOM.abort() }
 })

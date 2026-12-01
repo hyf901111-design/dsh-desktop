@@ -2,7 +2,7 @@
 export function mountFigmaScrollbars(doc: Document, alwaysShow = false): () => void {
   const win = doc.defaultView!
   if (!win?.ResizeObserver) return () => {}
-  type Bar = { port: HTMLElement; track: HTMLDivElement; thumb: HTMLDivElement; until: number; dragging: boolean; show: () => void; update: () => void; remove: () => void }
+  type Bar = { port: HTMLElement; track: HTMLDivElement; thumb: HTMLDivElement; until: number; dragging: boolean; show: () => void; measure: () => () => void; remove: () => void }
   const bars = new Map<HTMLElement, Bar>()
   const scope = '[data-dsh-sidebar-root], .t8lSSG_panelBody, .en-root, .ig-root'
   // The conversation has 16 px content padding; its thumb belongs to the
@@ -28,17 +28,19 @@ export function mountFigmaScrollbars(doc: Document, alwaysShow = false): () => v
     if (disposed) return
     for (const bar of bars.values()) {
       if (!bar.port.isConnected || !bar.port.closest(scope)) { bar.remove(); bars.delete(bar.port) }
-      else bar.update()
     }
+    // A thumb write can invalidate layout for the next port. Read all edges first.
+    const updates = Array.from(bars.values(), bar => bar.measure())
+    for (const apply of updates) apply()
   }
   const schedule = () => { if (!scheduled) scheduled = win.requestAnimationFrame(refresh) }
   const resize = new win.ResizeObserver(schedule)
+  const isScrollport = (port: HTMLElement) => {
+    // Tables keep their native horizontal bar, including computed overflow-y:auto.
+    return !bars.has(port) && !port.closest('.odyssey-table-block,.odyssey-table-dialog,.odyssey-scroll-track') &&
+      !/^(TEXTAREA|INPUT)$/.test(port.tagName) && /auto|scroll/.test(win.getComputedStyle(port).overflowY)
+  }
   const install = (port: HTMLElement) => {
-    // Tables need their native horizontal thumb; overflow-x:auto computes overflow-y:auto too.
-    if (port.closest('.odyssey-table-block,.odyssey-table-dialog')) return
-    if (bars.has(port) || port.closest('.odyssey-scroll-track') || /^(TEXTAREA|INPUT)$/.test(port.tagName)) return
-    const style = win.getComputedStyle(port)
-    if (!/auto|scroll/.test(style.overflowY)) return
     const track = doc.createElement('div'), thumb = doc.createElement('div'), surface = port.closest<HTMLElement>('.ig-root')
     track.className = 'odyssey-scroll-track'; track.setAttribute('aria-hidden', 'true')
     // Plugin menus and dialogs must stay above their scrollbar inside the surface stack.
@@ -46,18 +48,24 @@ export function mountFigmaScrollbars(doc: Document, alwaysShow = false): () => v
     thumb.className = 'odyssey-scroll-thumb'; track.append(thumb); (surface || doc.body).append(track)
     port.dataset.odysseyScrollport = ''
     let startY = 0, startScroll = 0, ratio = 1, timer = 0
-    const bar: Bar = { port, track, thumb, until: 0, dragging: false, show, update, remove }
-    function update() {
+    const bar: Bar = { port, track, thumb, until: 0, dragging: false, show, measure, remove }
+    function update() { measure()() }
+    function measure() {
       const r = port.getBoundingClientRect(), max = port.scrollHeight - port.clientHeight
       const visible = max > 1 && r.height > 0 && r.width > 0 && !port.closest('[aria-hidden=true],[inert]') && win.getComputedStyle(port).visibility !== 'hidden'
-      if (track.hidden !== !visible) track.hidden = !visible
-      if (!visible) return
+      if (!visible) return () => { if (!track.hidden) track.hidden = true }
       const height = Math.max(32, r.height * port.clientHeight / port.scrollHeight)
       ratio = max / Math.max(1, r.height - height)
       const origin=surface?.getBoundingClientRect()
-      track.style.left = `${rightEdge(port) - 12 - (origin?.left || 0)}px`; track.style.top = `${r.top - (origin?.top || 0)}px`; track.style.height = `${r.height}px`
-      thumb.style.height = `${height}px`; thumb.style.top = `${Math.max(0,Math.min(max,port.scrollTop)) / ratio}px`
-      track.dataset.visible = String(alwaysShow || bar.dragging || track.matches(':hover') || (keyboardMode && port.contains(doc.activeElement)) || Date.now() < bar.until)
+      const left = rightEdge(port) - 12 - (origin?.left || 0), top = r.top - (origin?.top || 0)
+      const position = Math.max(0, Math.min(max, port.scrollTop)) / ratio
+      const shown = String(alwaysShow || bar.dragging || track.matches(':hover') || (keyboardMode && port.contains(doc.activeElement)) || Date.now() < bar.until)
+      return () => {
+        if (track.hidden) track.hidden = false
+        track.style.left = left + 'px'; track.style.top = top + 'px'; track.style.height = r.height + 'px'
+        thumb.style.height = height + 'px'; thumb.style.top = position + 'px'
+        if (track.dataset.visible !== shown) track.dataset.visible = shown
+      }
     }
     function show() { bar.until = Date.now() + 700; update(); win.clearTimeout(timer); timer = win.setTimeout(schedule, 700) }
     function down(e: PointerEvent) {
@@ -74,13 +82,18 @@ export function mountFigmaScrollbars(doc: Document, alwaysShow = false): () => v
     track.addEventListener('pointerenter', show); track.addEventListener('pointerleave', show)
     // Focus can stay within a reader/list longer than the scroll feedback timeout.
     port.addEventListener('focusin', show); port.addEventListener('focusout', show)
-    port.addEventListener('scroll', show, { passive: true }); resize.observe(port); bars.set(port, bar); update()
+    port.addEventListener('scroll', show, { passive: true }); resize.observe(port); bars.set(port, bar)
+    return bar
   }
   const scan = (roots: Iterable<HTMLElement> = doc.querySelectorAll<HTMLElement>(scope)) => {
+    const candidates = new Set<HTMLElement>()
     for (const root of roots) {
-      install(root)
-      for (const port of root.querySelectorAll<HTMLElement>('div,section,ul,nav,main,article')) install(port)
+      candidates.add(root)
+      for (const port of root.querySelectorAll<HTMLElement>('div,section,ul,nav,main,article')) candidates.add(port)
     }
+    const added = [...candidates].filter(isScrollport).map(install)
+    const updates = added.map(bar => bar.measure())
+    for (const apply of updates) apply()
     // This state follows the existing empty/conversation projection without changing its draft.
     for (const panel of doc.querySelectorAll<HTMLElement>('.sRp_conversation')) {
       const composer = panel.querySelector<HTMLElement>('.sRp_composer')
@@ -94,7 +107,11 @@ export function mountFigmaScrollbars(doc: Document, alwaysShow = false): () => v
     for (const record of records) {
       // Overlay visibility is our output, never a reason to rescan every panel.
       if ((record.target as Element).closest?.('.odyssey-scroll-track')) continue
-      if (record.type === 'attributes') for (const root of doc.querySelectorAll<HTMLElement>(scope)) pendingRoots.add(root)
+      if (record.type === 'attributes' && record.target instanceof win.HTMLElement) {
+        const target = record.target
+        if (target.closest(scope)) pendingRoots.add(target)
+        else for (const root of target.querySelectorAll<HTMLElement>(scope)) pendingRoots.add(root)
+      }
       for (const node of record.addedNodes) {
         if (node.nodeType !== 1) continue
         const element = node as HTMLElement
@@ -106,7 +123,11 @@ export function mountFigmaScrollbars(doc: Document, alwaysShow = false): () => v
     if (pendingRoots.size || records.some(record => [...record.removedNodes].some(node => node.nodeType === 1 && !(node as Element).matches('.odyssey-scroll-track')))) schedule()
     if (pendingRoots.size && !scanTimer) scanTimer = win.setTimeout(() => {
       scanTimer = 0
-      const roots = [...pendingRoots].filter(root => root.isConnected && ![...pendingRoots].some(parent => parent !== root && parent.contains(root)))
+      const roots = [...pendingRoots].filter(root => {
+        if (!root.isConnected) return false
+        for (let parent = root.parentElement; parent; parent = parent.parentElement) if (pendingRoots.has(parent)) return false
+        return true
+      })
       pendingRoots.clear(); scan(roots)
     }, 100)
   })
