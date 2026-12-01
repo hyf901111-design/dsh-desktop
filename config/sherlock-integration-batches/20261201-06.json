@@ -6613,6 +6613,112 @@
         ],
         "generatedAt": "2026-12-01T10:21:20.332705+00:00"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "从当前图像工作区稳定打开已有对话与研究看板",
+        "branch": "codex/feat/sidebar-history-surface-navigation-20261201",
+        "baseCommit": "6a522a48a0acbc9da81add6526f49d43dcd6a6e6",
+        "tipCommit": "f5a38183360c9ed5c0695dd9e3e77dc74be3c3ad",
+        "commits": [
+          {
+            "commit": "f5a38183360c9ed5c0695dd9e3e77dc74be3c3ad",
+            "parents": [
+              "6a522a48a0acbc9da81add6526f49d43dcd6a6e6"
+            ],
+            "subject": "修复图像工作区抢回已从最近会话打开的对话和看板"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/research-boards-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/workspace-surface-host.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/sidebar-recent-sessions-browser.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/sidebar-recent-sessions-browser.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "连续两次生成 conversation 插件，SHA-256 完全相同，并在成品中确认导航仲裁入口。",
+            "verifiedCommit": "f5a38183360c9ed5c0695dd9e3e77dc74be3c3ad",
+            "completedAt": "2026-12-01T10:26:33Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "f5a38183360c9ed5c0695dd9e3e77dc74be3c3ad",
+            "completedAt": "2026-12-01T10:26:33Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/sidebar-recent-sessions-browser.test.js",
+              "test/research-board-opening-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "9 项通过，1 项按需启用的旧版本测量默认跳过。原生会话管理器与图像工作区的交互及看板骨架在 Chromium 实测。",
+            "verifiedCommit": "f5a38183360c9ed5c0695dd9e3e77dc74be3c3ad",
+            "completedAt": "2026-12-01T10:26:33Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/workspace-surface-host.test.ts",
+              "test/image-history-navigation.test.js",
+              "test/sidebar-session-search.test.ts",
+              "test/research-board-opening.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "35 项工作区、图像历史、搜索及看板恢复检查通过。",
+            "verifiedCommit": "f5a38183360c9ed5c0695dd9e3e77dc74be3c3ad",
+            "completedAt": "2026-12-01T10:26:33Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "原生 SessionRuntime.open 和 SessionManager.select，同步调用真实 ImageFactoryContext 及图像页签协调器。旧版点击普通会话回到 image 并缺少打开完成通知。相同 Chromium 操作在此版从图像单击普通会话、个人看板、新/已有绑定共享看板，全部到达正确目标，完成事件各发一次。另覆盖点击另一张图像、受限访问、存盘等待及图像内部合法回选。"
+        },
+        "acceptanceCriteria": [
+          "从活跃图像工作区单击最近项目后，普通会话和个人、共享看板停留在所选目标。",
+          "真实缺少权限的目标保留原工作区，存盘与确认动作完成后才交出图像选择。",
+          "图像内部自动协调、图片历史恢复及普通会话原有完成通知按原路径继续工作。"
+        ],
+        "risks": [
+          "浏览器回归挂载原生选择器、图像协调器和工作区宿主，被选项目和存储为隔离合成样本。未操作真实客户端的数据。"
+        ],
+        "generatedAt": "2026-12-01T10:26:33Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -7160,6 +7266,30 @@
         "keeps an ordinary component request"
       ],
       "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=2",
+        "test/sidebar-recent-sessions-browser.test.js",
+        "test/research-board-opening-browser.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=2",
+        "test/workspace-surface-host.test.ts",
+        "test/image-history-navigation.test.js",
+        "test/sidebar-session-search.test.ts",
+        "test/research-board-opening.test.ts"
+      ],
+      "timeoutMs": 300000
     }
   ],
   "mainSynchronizations": []
