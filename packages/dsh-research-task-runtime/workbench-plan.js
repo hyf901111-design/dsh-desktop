@@ -43,7 +43,7 @@ import {verifiedAggregateRecordCount,verifiedChartRecordCount,verifiedKpiRecordC
 import {resolvePastedWorkbenchPlan,pastedWorkbenchInput} from './workbench-pasted-tables.js';
 import {requestsSignedNetFlows} from './dataset-net-flow-display.js';
 import {datasetViewValue,matchesDatasetViewScope} from './dataset-view-runtime.js';
-import {comparisonNamesForScope,componentCohortRequest,componentDeliveryModel,componentDeliveryScopeIssue,datedRecordIdentities,isActionScope,isCalendarDateScope,isDatedRecordScope,isDecimalPrecisionScope,verifiesFundManagerGroups,verifiedOutlineCoverage} from './component-delivery-scope.js';
+import {comparisonNamesForScope,componentCohortRequest,componentDeliveryModel,componentDeliveryScopeIssue,datedRecordIdentities,isActionScope,isCalendarDateScope,isCalendarYearScope,isDatedRecordScope,isDecimalPrecisionScope,isPeriodCalculationInput,verifiesFundManagerGroups,verifiedOutlineCoverage,yearlyRecordIdentities} from './component-delivery-scope.js';
 import {wordOutlineCoverage} from './workbench-word-grid.js';
 import {prepareAuthoredLocalForm} from './workbench-authored-form.js';
 import {verifiedFundComparisonOverview} from './workbench-fund-comparison.js';
@@ -68,13 +68,14 @@ export function workbenchQuantityDeclarations(text='') {
         const entity=match[3].split(/以及|并且|用于|组成|构成|分别|生成|创建|展示|包含|保留|(?:中|里)(?:筛选|剔除|排除|只|仅)|[和及并的都每按做]/u)[0].replace(/^(?:完整|真实|模拟|虚构|不同|独立|原始|具体|实际|待办)+/u,'');
         if(isDecimalPrecisionScope(match[2],entity)||isActionScope(match[2],match[3])||!entity&&/\d\s*(?:亿|万)?(?:元)?\s*[/／]\s*$/u.test(prefix))return [];
         if(!Number.isInteger(expected)||expected<2||expected>2000||/^(?:卡片?|组件|面板|视图|页签|页面?|列|字段|筛选项|指标)/u.test(entity))return [];
-        const sourceOnly=/(?:中|里)\s*(?:筛选|剔除|排除|只|仅)|汇总|统计|分组|聚合/u.test(match[3]+suffix.slice(0,10))||
+        const periodCalculationInput=isPeriodCalculationInput(match[2],entity,prefix,match[3]+suffix);
+        const sourceOnly=periodCalculationInput||/(?:中|里)\s*(?:筛选|剔除|排除|只|仅)|汇总|统计|分组|聚合/u.test(match[3]+suffix.slice(0,10))||
             /(?:根据|基于|针对|对于|对|覆盖(?:产品|样本|记录|对象)?)(?:全部|所有|已有|这批|同批)*\s*$/u.test(prefix)||
             /^(?:后|之后)/u.test(match[3]+suffix)&&/(?:剔除|排除|扣除)[\p{L}\s]{0,8}$/u.test(prefix);
         const displayCount=!sourceOnly&&/(?:显示|展示|列出|呈现|输出|交付)(?:全部|所有|完整|全量|这|的|\s)*$/u.test(prefix);
         const reportedCount=/(?:新上市|清盘|异动|装载|核验通过|渠道小结|总数|总量|合计)\s*$/u.test(prefix)||/^出备注/u.test(match[3])||
             /(?:构成|组成)(?:[（(]|$)/u.test(match[3]);
-        return [{expected,entity,unit:match[2],sourceOnly,displayCount,...(reportedCount?{reportedCount:true}:{})}];
+        return [{expected,entity,unit:match[2],sourceOnly,displayCount,...(reportedCount?{reportedCount:true}:{}),...(periodCalculationInput?{periodCalculationInput:true}:{})}];
     });
 }
 function panelScopeData(panel,visible=true,datesOnly=false) {
@@ -103,9 +104,9 @@ function scopeIdentities(data) {
         if(items.length&&items.every(Boolean))return items;
     }
 }
-export function countWorkbenchRecords(panel,{visible=true,dated=false,datesOnly=false}={}) {
-    const data=panelScopeData(panel,visible,datesOnly);
-    const identities=datesOnly ? datedRecordIdentities(data,undefined,true) : (dated ? datedRecordIdentities(data) : undefined) ?? scopeIdentities(data);
+export function countWorkbenchRecords(panel,{visible=true,dated=false,datesOnly=false,yearly=false}={}) {
+    const data=panelScopeData(panel,visible,datesOnly||yearly);
+    const identities=yearly ? yearlyRecordIdentities(data) : datesOnly ? datedRecordIdentities(data,undefined,true) : (dated ? datedRecordIdentities(data) : undefined) ?? scopeIdentities(data);
     return identities?new Set(identities.filter(value=>value!==undefined&&value!==null&&String(value).trim())).size:null;
 }
 function countedOutlineGroup(outline,scope,prompt){
@@ -142,11 +143,11 @@ function prototypeReportCount(panel,scope,datasets){
 // Runtime callers can pass one completed panel with the retained original
 // request; this reports a deficit without changing or discarding its artifact.
 export function workbenchScopeDeficits(plan) {
-    const original=workbenchQuantityDeclarations(plan.originalRequest),deficits=[];
+    const original=workbenchQuantityDeclarations(plan.originalRequest).filter(scope=>!scope.periodCalculationInput),deficits=[];
     for(const entry of plan.panels){
         if(!entry.artifact)continue;
         const panel={...entry,artifact:componentDeliveryModel(entry.artifact)};
-        const local=workbenchQuantityDeclarations(panel.prompt),data=panelScopeData(panel),all=panelScopeData(panel,false);
+        const local=workbenchQuantityDeclarations(panel.prompt).filter(scope=>!scope.periodCalculationInput),data=panelScopeData(panel),all=panelScopeData(panel,false);
         const labels=(all?.columns??[]).map(column=>typeof column==='string'?column:column.label??column.key??'');
         const target=panel.title+'\n'+panel.prompt+'\n'+labels.join('\n');
         const verifiedFunds=verifiesFundManagerGroups(data,panel.prompt,plan.sharedEvidence)||verifiedFundComparisonOverview(data,plan.sharedEvidence);
@@ -184,7 +185,8 @@ export function workbenchScopeDeficits(plan) {
                 ? new Set(data.series.filter(series=>typeof series?.name==='string'&&series.name.trim()&&Array.isArray(series.values)&&series.values.some(Number.isFinite)).map(series=>series.name.trim())).size : undefined;
             const actual=comparisonNamesForScope(data,scope.unit,scope.entity)?.length??kpiItems??metricCount??(aggregateSourceScope(scope)?aggregateCount:
                 outlineCount??wordCoverage?.(scope)??prototypeReportCount(panel,scope,plan.sharedDatasets)??workbenchReadingScopeCount(data,scope.entity)??
-                countWorkbenchRecords(panel,{visible:scope.visible,dated:isDatedRecordScope(scope.unit,scope.entity),datesOnly:isCalendarDateScope(scope.unit,scope.entity)}));
+                countWorkbenchRecords(panel,{visible:scope.visible,dated:isDatedRecordScope(scope.unit,scope.entity),
+                    datesOnly:isCalendarDateScope(scope.unit,scope.entity),yearly:isCalendarYearScope(scope.unit,scope.entity)}));
             if(actual!==null&&actual>=scope.expected)continue;
             if(deficits.some(issue=>issue.panel===panel.title&&issue.expected>=scope.expected&&issue.actual===actual))continue;
             deficits.push({panel:panel.title,expected:scope.expected,actual,missing:actual===null?null:scope.expected-actual,unit:scope.unit,entity:scope.entity,reason:actual===null?'unverifiable':'missing-records'});
