@@ -179,6 +179,56 @@
           "目录枚举和文件元数据检查仍在后台进行，整客户端首屏时间未经此功能测试测量。"
         ],
         "generatedAt": "2026-12-01T06:22:09.722Z"
+      },
+      "merged": {
+        "mergeCommit": "76d5b4ea0cf5e1e59c7d4fe766ba9cee8f1005bf",
+        "verificationCommit": "76d5b4ea0cf5e1e59c7d4fe766ba9cee8f1005bf",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/macos-native-prebuild-pruning.test.js",
+              "test/packaged-runtime-patches.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/macos-native-prebuild-pruning.test.js test/packaged-runtime-patches.test.js",
+            "verifiedCommit": "76d5b4ea0cf5e1e59c7d4fe766ba9cee8f1005bf",
+            "completedAt": "2026-12-01T06:22:26.486Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "76d5b4ea0cf5e1e59c7d4fe766ba9cee8f1005bf",
+            "completedAt": "2026-12-01T06:22:26.486Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "exec",
+              "--offline",
+              "--",
+              "vitest",
+              "run",
+              "test/knowledge-history-backfill.test.ts",
+              "test/knowledge-library.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm exec --offline -- vitest run test/knowledge-history-backfill.test.ts test/knowledge-library.test.ts",
+            "verifiedCommit": "76d5b4ea0cf5e1e59c7d4fe766ba9cee8f1005bf",
+            "completedAt": "2026-12-01T06:22:26.486Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-01T06:22:26.486Z"
       }
     }
   ],
