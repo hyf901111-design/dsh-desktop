@@ -209,6 +209,37 @@ function make(hooks?: ResearchBoardHooks) {
     }
   }
 }
+it('refreshes the board list without rewriting equal or older results and persists changes after a retry', async () => {
+  const t = make()
+  await t.service.start()
+  const [saved] = t.store.account('u').boards
+  const newer = { ...saved!, seq: 5 }
+  t.store.setBoards('u', [newer])
+  const transaction = vi.spyOn(t.store, 'transaction')
+  const request = vi.spyOn(t.client, 'request')
+  const event = vi.fn()
+  t.service.subscribe(event)
+  const refresh = (boards: BoardSnapshot['board'][]) => {
+    request.mockResolvedValueOnce({ boards: structuredClone(boards) })
+    return t.service.invoke('boards.listRefresh')
+  }
+  for (const row of [newer, { ...newer, seq: 4, title: 'stale' }]) {
+    expect(await refresh([row])).toMatchObject({ ok: true, value: { boards: [{ title: newer.title, seq: 5 }] } })
+  }
+  expect(transaction).not.toHaveBeenCalled()
+  expect(event).toHaveBeenCalledTimes(2)
+  const viewer = { ...newer, role: 'viewer' as const }
+  transaction.mockImplementationOnce(() => { throw Error('write failed') })
+  expect((await refresh([viewer])).ok).toBe(false)
+  expect(event).toHaveBeenCalledTimes(2)
+  expect(new ResearchBoardsStore(t.dir).account('u').boards).toEqual([newer])
+  expect(await refresh([viewer])).toMatchObject({ ok: true, value: { boards: [{ role: 'viewer' }] } })
+  expect(new ResearchBoardsStore(t.dir).account('u').boards).toEqual([viewer])
+  expect(await refresh([])).toMatchObject({ ok: true, value: { boards: [] } })
+  expect(new ResearchBoardsStore(t.dir).account('u').boards).toEqual([])
+  expect(event).toHaveBeenCalledTimes(4)
+})
+
 async function ready(t: ReturnType<typeof make>) {
   await t.service.start()
   let result: any = await t.service.invoke('board.open', { boardId: 'board' })

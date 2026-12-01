@@ -9,6 +9,7 @@ import {
   rmSync
 } from 'node:fs'
 import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { isFreshDesktopProfile } from './launch-root'
 import {
   ResearchBoardsError,
@@ -239,6 +240,14 @@ export class ResearchBoardsStore {
     this.updateAccount(accountId, (a) => {
       a.boards = clone(boards)
     })
+  }
+  refreshBoardList(accountId: string, boards: Board[]) {
+    const cached = this.state.accounts[key(accountId)]?.boards
+    const latest = boards.map(board => {
+      const recent = cached?.find(b => b.boardId === board.boardId)
+      return recent && recent.seq > board.seq ? recent : board
+    })
+    if (!isDeepStrictEqual(cached, latest)) this.setBoards(accountId, latest)
   }
   setPinned(accountId: string, boardId: string, pinned: boolean) {
     key(boardId)
