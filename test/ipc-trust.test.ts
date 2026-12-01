@@ -118,6 +118,7 @@ describe('main-window IPC trust', () => {
 
     for (const [channel, rejectedValue] of [
       ['research:canvas-storage:get', null],
+      ['research:canvas-storage:missing-sessions', []],
       ['research:canvas-storage:set', false]
     ] as const) {
       const event = {
@@ -128,7 +129,7 @@ describe('main-window IPC trust', () => {
       const handler = syncHandlers.get(channel)
       expect(handler, channel).toBeTypeOf('function')
       handler?.(event)
-      expect(event.returnValue, channel).toBe(rejectedValue)
+      expect(event.returnValue, channel).toEqual(rejectedValue)
     }
 
     expect(dependencies.showHarnessLog).not.toHaveBeenCalled()
@@ -137,5 +138,18 @@ describe('main-window IPC trust', () => {
     expect(dependencies.researchFilesAvailable).not.toHaveBeenCalled()
     expect(dependencies.researchCanvasStorageGet).not.toHaveBeenCalled()
     expect(dependencies.researchCanvasStorageSet).not.toHaveBeenCalled()
+    const getMissing = syncHandlers.get('research:canvas-storage:missing-sessions')!
+    const ownFrame = { sender: webContents, senderFrame: webContents.mainFrame, returnValue: undefined as unknown }
+    for (const invalid of [null, ['bad/id'], Array(257).fill('id')]) {
+      getMissing(ownFrame, invalid)
+      expect(ownFrame.returnValue).toEqual([])
+    }
+    expect(dependencies.researchCanvasStorageGet).not.toHaveBeenCalled()
+    const read = vi.fn((key: string) => key.endsWith(':shared') ? '0' :
+      key.includes('canvas.files') && key.endsWith(':used') ? '[]' : null)
+    registerPrivilegedMainWindowHandlers({ ...dependencies, ipcMain, getMainWindow: () => window, researchCanvasStorageGet: read })
+    syncHandlers.get('research:canvas-storage:missing-sessions')!(ownFrame, ['missing', 'shared', 'used'])
+    expect(ownFrame.returnValue).toEqual(['missing'])
+    expect(read.mock.calls.some(([key]) => key.includes('canvas.') && key.endsWith(':shared'))).toBe(false)
   })
 })

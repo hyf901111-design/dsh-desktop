@@ -926,6 +926,8 @@ contextBridge.exposeInMainWorld(
     researchFilesAvailable: (paths: string[]): Promise<boolean[]> =>
       ipcRenderer.invoke('research:files-available', paths),
     researchCanvasStorage: Object.freeze({
+      missingSessions: (ids: string[]): string[] =>
+        ipcRenderer.sendSync('research:canvas-storage:missing-sessions', ids) as string[],
       getItem: (key: string): string | null => {
         const value = ipcRenderer.sendSync('research:canvas-storage:get', key) as unknown
         return typeof value === 'string' ? value : null

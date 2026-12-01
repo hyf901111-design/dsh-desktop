@@ -15,6 +15,7 @@ import {patchSidebarSessionExperience} from './sidebar-session-recency.mjs'
 import { readSidebarViewMode, writeSidebarViewMode } from '../../src/shared/sidebar-session-storage.mjs'
 import {patchSkillConversationPresentation,patchSkillWorkspacePresentation,patchSkillToolPresentation} from './skill-presentation.mjs'
 import { build } from 'esbuild'
+import { patchWorkspaceResearchPresence } from './workspace-research-presence.mjs'
 import { readFile, writeFile, realpath } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { resolve, join } from 'node:path'
@@ -927,6 +928,7 @@ function recentWorkspaceSessions(snapshot, workspace, english) {
   })
 }
 export function patchResearchBoardWorkspace(source) {
+  source = patchWorkspaceResearchPresence(source)
   source = patchDirectoryWorkspace(source)
   const draftActions = '!row.blank && (0, react_jsx_runtime.jsx)("span", {\n\t\t\t\t\t\t\tclassName: Rows_module_css_default.rowActions,'
   if (source.includes(draftActions)) source = replace(source, draftActions, draftActions.replace('!row.blank && ', ''))
