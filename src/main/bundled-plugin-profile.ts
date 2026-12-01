@@ -13,8 +13,9 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs'
-import { cp, rm } from 'node:fs/promises'
+import { rm } from 'node:fs/promises'
 import path from 'node:path'
+import { copyWindowsProfile } from './windows-profile-copy'
 
 const RECEIPT_FILENAME = 'bundled-plugin-profile.json'
 const CONTENT_FINGERPRINT_FILENAME = 'sherlock-profile-content.sha256'
@@ -213,17 +214,7 @@ export async function installBundledPluginProfile(
     if (windowsPreparation) {
       const { signal } = windowsPreparation
       await windowsPreparation.showStartupWindow()
-      signal.throwIfAborted()
-      await cp(options.bundledProfilePath, stagedProfilePath, {
-        recursive: true,
-        force: true,
-        preserveTimestamps: true,
-        mode: constants.COPYFILE_FICLONE,
-        filter: () => {
-          signal.throwIfAborted()
-          return true
-        }
-      })
+      await copyWindowsProfile(options.bundledProfilePath, stagedProfilePath, signal)
       // Cancellation may arrive while the final file is being copied. The
       // live profile and its receipt are committed together on the main thread.
       signal.throwIfAborted()

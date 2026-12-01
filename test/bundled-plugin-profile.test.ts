@@ -59,6 +59,7 @@ async function makeBundledProfile(root: string): Promise<string> {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   for (const directory of temporaryDirectories.splice(0)) {
     if (existsSync(directory)) {
       // Test cleanup is intentionally limited to directories created under os.tmpdir().
@@ -573,6 +574,8 @@ describe('bundled Sherlock plugin profile', () => {
   })
 
   it('cancels a Windows staged copy and leaves the last installed profile and receipt ready for retry', async () => {
+    // Exercise the cancellable Node fallback independently of the host OS.
+    vi.stubEnv('SystemRoot', undefined)
     const root = await temporaryDirectory('sherlock-windows-profile-cancel')
     const options = { bundledProfilePath: await makeBundledProfile(root), userDataPath: path.join(root, 'data'), appVersion: '1.8.4' }
     await installBundledPluginProfile(options)
