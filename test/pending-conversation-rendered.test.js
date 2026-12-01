@@ -1,5 +1,6 @@
 import {beforeAll,afterAll,expect,it} from 'vitest'
 import {build} from 'esbuild'
+import {expectWorkspaceGlow} from './helpers/workspace-agent-glow-pixels.js'
 import {readFile,readdir} from 'node:fs/promises'
 import {dirname,join,resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
@@ -43,6 +44,35 @@ beforeAll(async()=>{
  const pw=await import(pathToFileURL('/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href);browser=await pw.chromium.launch({headless:true,executablePath:'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
 },20000)
 afterAll(async()=>browser?.close())
+it('clips the mounted image editor activity glow to its visible rounded canvas', async () => {
+ const page=await browser.newPage({viewport:{width:1000,height:660},reducedMotion:'reduce'})
+ try {
+  await page.route('http://127.0.0.1/glow-corners',route=>route.fulfill({contentType:'text/html',body:
+   '<style>'+css+'body{margin:0;background:#171717}#app{position:fixed;left:30px;top:22px;width:65vw;height:590px}</style><body data-ds-dark-theme><main id="app" class="pI_x6G_centerCol"></main><aside id="right"><div id="right-body"></div></aside>'}))
+  await page.goto('http://127.0.0.1/glow-corners')
+  await page.evaluate(value=>{window.pendingInput={...value,recentWorkspaceId:'A',verifyRightProject:true,realImageTabs:true}},input)
+  await page.addScriptTag({content:script})
+  await page.evaluate(()=>window.pendingFixture.openSurface('image-factory'))
+  const editor=page.locator('body > .image-factory[data-workspace-surface=image-factory] > .if-work')
+  await editor.waitFor()
+  expect(await editor.evaluate(el=>getComputedStyle(el).borderRadius)).toBe('16px')
+  for (const source of ['tool','demo']) {
+   if(source==='demo')await page.setViewportSize({width:780,height:660})
+   await expectWorkspaceGlow(page,editor,on=>editor.evaluate((el,{on,source})=>{
+    const demo=source==='demo', target=demo?el.parentElement:document.querySelector('#app .wSkVaW_root')
+    const attr=demo?'data-ework-demo-agent':'data-ework-workspace-agent'
+    if(on)target.setAttribute(attr,demo?'active':'image-factory')
+    else target.removeAttribute(attr)
+    if(on) {
+     const more=el.querySelector('.if-more'),box=more.getBoundingClientRect()
+     if(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)?.closest('button')!==more)
+      throw Error('The image editor menu was covered by the activity glow')
+    }
+   },{source,on}))
+  }
+ } finally { await page.close() }
+},15000)
+
 it.each(['notes','spreadsheet','research','image-factory'])('hides the right project picker after editing %s', async mode => {
  const page = await browser.newPage({viewport:{width:1180,height:800}})
  page.setDefaultTimeout(4500)

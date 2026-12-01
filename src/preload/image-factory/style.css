@@ -3,7 +3,7 @@
   --if-line:#d7d8dc; --if-ink:#252628; --if-muted:#5c616b; --if-dot:#444a5d33;
   --if-picked:#e0ebfc; --if-accent:#28588d; --if-mark:#507abd; --if-primary:#292b30; --if-inverse:#fff;
   position:fixed; z-index:45; top:10px; right:10px; bottom:10px;
-  display:grid; grid-template-columns:minmax(0,1fr); min-height:0;
+  display:grid; grid-template-columns:minmax(0,1fr); min-height:0; border-radius:16px;
   color:var(--if-ink); font:14px/1.5 "Noto Sans SC",system-ui,sans-serif; -webkit-app-region:no-drag;
 }
 .image-factory[data-dark=true] {
@@ -18,7 +18,7 @@
 .image-factory button:disabled {opacity:.42;cursor:default}
 .image-factory button:not(:disabled):hover {background:var(--if-hover)}
 .image-factory :focus-visible {outline:2px solid var(--if-mark);outline-offset:2px}
-.if-work {min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;border-radius:16px;container-type:inline-size}
+.if-work {min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;border-radius:inherit;container-type:inline-size}
 .if-work {background:var(--if-main);position:relative;isolation:isolate}
 .if-toolbar {flex:none;display:flex;align-items:center;gap:8px;min-width:0}
 .if-top {height:var(--odyssey-workspace-header-height,44px);-webkit-app-region:drag;user-select:none;

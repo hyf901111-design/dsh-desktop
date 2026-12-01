@@ -3,6 +3,7 @@ import {readFile,mkdir} from 'node:fs/promises'
 import {resolve,dirname} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {build} from 'esbuild'
+import {expectWorkspaceGlow} from './helpers/workspace-agent-glow-pixels.js'
 let browser,code
 const evidence=process.env.BROWSER_APP_EVIDENCE||'/tmp/browser-app-figma-20261109'
 beforeAll(async()=>{
@@ -67,6 +68,67 @@ it('paints the agent glow inside the visible workspace and leaves browser bounds
   expect(demo).toEqual({active:'opacity(1)',settling:'opacity(0)',cleared:'none'})
   expect(errors).toEqual([])
  }finally{await page.close()}
+})
+
+const glowSurfaces = [
+ ['browser','eb-root','browser/style.css'],
+ ['knowledge','knowledge-workspace','knowledge/workspace.css'],
+ ['notes','en-root','notes/style.css'],
+ ['app-factory','od-app-factory','app-factory/workspace.css'],
+]
+const embeddedModes = ['research','presentation','spreadsheet','notes','browser','knowledge','image-factory','app-factory']
+it.each([
+ ...glowSurfaces.map(([mode,className,sheet])=>[mode+' surface',mode,className,sheet]),
+ ...embeddedModes.map(mode=>[mode+' embedded',mode]),
+ ['home with right panel closed','research',undefined,undefined,'closed'],
+ ['home with right panel open','research',undefined,undefined,'open']
+])('keeps workspace activity inside the %s panel corners', async (_name,mode,className,sheet,homePanel) => {
+ const { page } = await fixture(680,420,true)
+ try {
+  if (sheet) await page.addStyleTag({path:resolve('src/preload',sheet)})
+  await page.evaluate(({mode,className,homePanel})=>{
+   document.body.innerHTML='<div id="root"><div data-dsh-frame><main class="pI_x6G_centerCol" data-pane="conversation"><div data-session-provider style="display:contents"><div class="wSkVaW_root" data-odyssey-page="conversation"></div></div></main></div></div>'
+   const center=document.querySelector('main')
+   Object.assign(center.style,{position:'fixed',left:'30px',top:'20px',width:'410px',height:'250px',margin:'0'})
+   const workspace=center.querySelector('.wSkVaW_root')
+   Object.assign(workspace.style,{width:'100%',height:'100%'})
+   workspace.dataset.eworkTurnView=mode
+   if(homePanel) {
+    workspace.dataset.odysseyPage='home'
+    center.parentElement.appendChild(document.createElement('aside')).dataset.odysseyPanelRight=homePanel
+   }
+   let panel=workspace
+   if (className) {
+    center.style.visibility='hidden'
+    document.body.dataset.workspaceSurface=mode
+    panel=document.createElement('section'); panel.className=className
+    panel.dataset.workspaceSurface=mode; panel.dataset.dark='true'
+    Object.assign(panel.style,{left:'30px',top:'20px',width:'410px',height:'250px'})
+    document.body.append(panel)
+   } else delete document.body.dataset.workspaceSurface
+   panel.dataset.glowPanel=''
+   const hit=panel.appendChild(document.createElement('button'))
+   hit.style.cssText='position:absolute;right:0;top:45%;height:10%;width:10px;padding:0;background:transparent'
+   window.toggleWorkspaceGlow=(source,on)=>{
+    const attrs=source==='demo'?[panel,'data-ework-demo-agent','active']:
+      source==='generating'?[panel,'data-generating','']:
+      source==='editor'?[hit,'data-ework-note-agent','active']:[workspace,'data-ework-workspace-agent',mode]
+    if(on)attrs[0].setAttribute(attrs[1],attrs[2])
+    else attrs[0].removeAttribute(attrs[1])
+    if (on) {
+     const rect=hit.getBoundingClientRect()
+     if(document.elementFromPoint(rect.right-3,rect.top+rect.height/2)!==hit)throw Error('Workspace glow intercepted the edge control')
+    }
+   }
+  },{mode,className,homePanel})
+  if(homePanel)expect(await page.locator('.pI_x6G_centerCol').evaluate(el=>getComputedStyle(el).borderRadius))
+   .toBe(homePanel==='open'?'16px':'12px')
+  const sources=['tool','demo']
+  if (mode==='notes') sources.push('editor')
+  if (mode==='app-factory' && className) sources.push('generating')
+  for(const source of sources) await expectWorkspaceGlow(page, page.locator(className?'[data-glow-panel]':'.pI_x6G_centerCol'),
+    on=>page.evaluate(([source,on])=>window.toggleWorkspaceGlow(source,on),[source,on]))
+ } finally { await page.close() }
 })
 
 it('fades the workspace glow from transparent and back without interrupting its breathing animation', async () => {
