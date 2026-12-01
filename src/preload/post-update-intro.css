@@ -34,6 +34,9 @@ body[data-ds-dark-theme] .ework-post-update-intro {
 .ework-post-update-intro::backdrop { background: rgb(9 14 24 / var(--intro-shade)); }
 
 .ework-post-update-intro__media {
+  --intro-demo-duration: 5.2s;
+  /* The 740 × 479 camera crop pans to (626, 300) in the 1380 × 900 homepage. */
+  --intro-scene-end: translate3d(-45.362%, -33.333%, 0);
   position: relative;
   margin: 0 12px;
   overflow: hidden;
@@ -42,12 +45,84 @@ body[data-ds-dark-theme] .ework-post-update-intro {
   background: var(--intro-surface);
 }
 
-.ework-post-update-intro__media picture,
-.ework-post-update-intro__media picture img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.ework-post-update-intro__scene {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 186.486%;
+  max-width: none;
+  height: auto;
+  animation: ework-intro-pan var(--intro-demo-duration) cubic-bezier(.45, 0, .23, 1) infinite;
+}
+
+.ework-post-update-intro__cue {
+  position: absolute;
+  top: 61.59%;
+  left: 75.27%;
+  pointer-events: none;
+}
+
+.ework-post-update-intro__hover {
+  position: absolute;
+  inset: -18px auto auto -18px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: rgb(113 160 255 / .2);
+}
+
+.ework-post-update-intro__cursor {
+  position: absolute;
+  inset: -2px auto auto -2px;
+  filter: drop-shadow(0 1px 2px rgb(7 13 23 / .55));
+  animation: ework-intro-cursor var(--intro-demo-duration) ease-out infinite;
+}
+
+.ework-post-update-intro__tooltip {
+  position: absolute;
+  inset: 26px auto auto 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  transform: translateX(-50%);
+  background: #171c25;
+  color: #fff;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.ework-post-update-intro__hover,
+.ework-post-update-intro__tooltip {
+  animation: ework-intro-hover var(--intro-demo-duration) linear infinite;
+}
+
+@keyframes ework-intro-pan {
+  0%, 14%, 100% { transform: translate3d(0, 0, 0); }
+  49%, 87% { transform: var(--intro-scene-end); }
+}
+
+@keyframes ework-intro-cursor {
+  0%, 49%, 100% { opacity: 0; transform: translate(24px, 24px); }
+  56% { opacity: 1; }
+  65%, 85% { opacity: 1; transform: translate(0, 0); }
+  89% { opacity: 0; transform: translate(0, 0); }
+}
+
+@keyframes ework-intro-hover {
+  0%, 64%, 89%, 100% { opacity: 0; }
+  69%, 85% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ework-post-update-intro__scene {
+    animation: none;
+    transform: var(--intro-scene-end);
+  }
+
+  .ework-post-update-intro__hover,
+  .ework-post-update-intro__cursor,
+  .ework-post-update-intro__tooltip {
+    animation: none;
+  }
 }
 
 .ework-post-update-intro button {

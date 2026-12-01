@@ -18,7 +18,7 @@ it('waits for the client shell and active startup dialog, then shows the update 
   const { chromium } = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {
-    const page = await browser.newPage({ viewport: { width: 1380, height: 900 } })
+    const page = await browser.newPage({ viewport: { width: 1380, height: 900 }, deviceScaleFactor: 2 })
     await page.setContent('<html lang="zh-CN"><body><dialog id="waiting" open>等待</dialog></body></html>')
     await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
     await page.evaluate(() => {
@@ -31,21 +31,41 @@ it('waits for the client shell and active startup dialog, then shows the update 
     await page.locator('#waiting').evaluate((dialog: HTMLDialogElement) => dialog.close())
     await intro.waitFor()
     expect(await intro.getByText('新功能上线').isVisible()).toBe(true)
-    await page.waitForFunction(() => (document.querySelector('.ework-post-update-intro img') as HTMLImageElement)?.naturalWidth === 584)
-    const startingImage = await intro.locator('picture img').evaluate((node: HTMLImageElement) => node.currentSrc)
+    const scene = intro.locator('.ework-post-update-intro__scene')
+    const cue = intro.locator('.ework-post-update-intro__tooltip')
+    await expect.poll(() => scene.evaluate((node: HTMLImageElement) => node.naturalWidth)).toBe(2760)
+    const startingImage = await scene.evaluate((node: HTMLImageElement) => node.currentSrc)
     expect(startingImage).toMatch(/^data:image\/webp/)
     expect((await intro.boundingBox())?.width).toBe(608)
     const button = intro.getByRole('button', { name: '开始使用' })
     expect((await button.boundingBox())?.width).toBe(560)
+    const seek = (milliseconds: number) => intro.evaluate((dialog: HTMLDialogElement, time: number) => {
+      for (const animation of dialog.getAnimations({ subtree: true })) {
+        animation.pause()
+        animation.currentTime = time
+      }
+    }, milliseconds)
+    const cueOpacity = () => cue.evaluate((node: HTMLElement) => getComputedStyle(node).opacity)
+    const cameraPosition = () => scene.evaluate((node: HTMLImageElement) => getComputedStyle(node).transform)
+    await seek(0)
+    expect(await cueOpacity()).toBe('0')
+    const cameraStart = await cameraPosition()
+    await seek(3900)
+    expect(await cameraPosition()).not.toBe(cameraStart)
+    expect(await cueOpacity()).toBe('1')
     const evidence = process.env.SHERLOCK_TEST_EVIDENCE_DIR
     if (evidence) {
       await mkdir(evidence, { recursive: true })
       await page.screenshot({ path: join(evidence, 'update-intro-light.png') })
     }
     await page.evaluate(() => document.body.setAttribute('data-ds-dark-theme', ''))
-    await page.waitForFunction((previous: string) => (document.querySelector('.ework-post-update-intro img') as HTMLImageElement).currentSrc !== previous, startingImage)
+    await expect.poll(() => scene.evaluate(async (node: HTMLImageElement, previous: string) => {
+      await node.decode()
+      return { dark: node.currentSrc !== previous, width: node.naturalWidth }
+    }, startingImage)).toEqual({ dark: true, width: 2760 })
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    await expect.poll(async () => (await intro.locator('picture img').evaluate((node: HTMLImageElement) => node.currentSrc)).length).toBeLessThan(160_000)
+    expect(await intro.evaluate((node: HTMLDialogElement) => node.getAnimations({ subtree: true }).length)).toBe(0)
+    expect(await cueOpacity()).toBe('1')
     if (evidence) await page.screenshot({ path: join(evidence, 'update-intro-dark.png') })
     await button.click()
     await intro.waitFor({ state: 'detached' })
