@@ -136,7 +136,7 @@ html.dark .srb-notifications,
 .srb-notification-list .srb-notification:not(:last-child)::after {
   position: absolute; right: 20px; bottom: 0; left: 36px; height: 1px; background: var(--center-line); content: "";
 }
-.srb-notifications .srb-notification:is([data-open-board], [data-update-notification]) { cursor: pointer; }
+.srb-notifications .srb-notification:is([data-unread=true], [data-open-board], [data-update-notification]) { cursor: pointer; }
 .srb-notifications .srb-notification::before {
   position: absolute; z-index: -1; inset: 6px 12px; border-radius: 8px; pointer-events: none; content: "";
 }

@@ -68,11 +68,11 @@ for (const dark of [false, true]) {
     const page = await browser.newPage({ viewport: { width: 720, height: 700 } })
     try {
       await page.route('**/*', route => route.abort())
-      const buttons = prefix => `<button id="${prefix}-command" class="uV2eYG_add" style="width:32px;height:32px;border-radius:9px" aria-label="命令">/</button><button id="${prefix}-attachment" class="dsh-paperclip" aria-label="上传文件">附件</button>`
+      const buttons = prefix => `<button id="${prefix}-command" class="uV2eYG_add" aria-label="命令"><svg width="16" height="16"></svg></button><button id="${prefix}-attachment" class="dsh-paperclip" aria-label="上传文件"><svg width="16" height="16"></svg></button>`
       await setContent(page, `<style>${nativeControlsCss}</style><body ${dark ? 'data-ds-dark-theme' : ''}>
         <main class="pI_x6G_centerCol" style="position:absolute;left:40px;top:20px;width:500px;height:220px;margin:0">
-          <div class="wSkVaW_root" data-odyssey-page="home"><div class="uV2eYG_card" style="display:flex;gap:16px">${buttons('home')}</div></div>
-          <section data-odyssey-subagent-panel><div class="wSkVaW_root" data-odyssey-page="home"><div class="uV2eYG_card">${buttons('child')}</div></div></section>
+          <div class="wSkVaW_root" data-odyssey-page="home"><div class="uV2eYG_card" style="position:relative;top:54px;display:flex;gap:16px">${buttons('home')}</div></div>
+          <section data-odyssey-subagent-panel style="position:absolute;inset:140px 0 auto;height:80px"><div class="wSkVaW_root" data-odyssey-page="home"><div class="uV2eYG_card">${buttons('child')}</div></div></section>
         </main>
         <aside class="sRp_composer" style="position:absolute;left:40px;top:400px"><div class="uV2eYG_card">${buttons('side')}</div></aside>
       </body>`)
@@ -81,20 +81,27 @@ for (const dark of [false, true]) {
       const hover = dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.075)'
       for (const type of ['command', 'attachment']) {
         const button = page.locator('#home-' + type)
-        await expect.poll(() => fill(button)).toBe(rest)
-        await button.hover()
-        await expect.poll(() => fill(button)).toBe(hover)
+        await expect.poll(() => fill(button), { timeout: 1500 }).toBe(rest)
+        await button.hover({ timeout: 1500 })
+        await expect.poll(() => fill(button), { timeout: 1500 }).toBe(hover)
         const rect = await button.boundingBox()
-        expect(rect.width).toBe(type === 'command' ? 32 : 28)
-        expect(rect.height).toBe(type === 'command' ? 32 : 28)
+        expect(rect.width).toBe(30)
+        expect(rect.height).toBe(30)
+        expect(await button.evaluate(node => getComputedStyle(node).borderRadius)).toBe('50%')
+        expect(await button.evaluate(node => getComputedStyle(node).boxShadow)).toContain('inset')
+        expect(await button.locator('svg').evaluate(node => node.getBoundingClientRect().width)).toBe(14)
         expect(await button.evaluate(node => { const r = node.getBoundingClientRect(); return node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })).toBe(true)
         await page.mouse.move(700, 650)
-        await expect.poll(() => fill(button)).toBe(rest)
+        await expect.poll(() => fill(button), { timeout: 1500 }).toBe(rest)
         expect(await fill(page.locator('#side-' + type))).toMatch(/^rgb\(/)
         expect(await fill(page.locator('#child-' + type))).toMatch(/^rgb\(/)
       }
+      const shadow = locator => locator.evaluate(node => getComputedStyle(node).boxShadow)
+      expect(await shadow(page.locator('#home-command').locator('..'))).toContain('inset')
+      expect(await shadow(page.locator('#side-command').locator('..'))).toBe('none')
+      expect(await shadow(page.locator('#child-command').locator('..'))).toBe('none')
     } finally { await page.close() }
-  })
+  }, 12000)
 
   it(`${dark ? 'dark' : 'light'} homepage panel entry stays readable over bright and dark backgrounds`, async () => {
     const page = await browser.newPage({ viewport: { width: 720, height: 400 } })
@@ -207,7 +214,7 @@ for (const dark of [false, true]) {
       expect(results.compactHomeBlurs).toEqual(['none', 'none'])
       expect(results.childHomeParent).toMatchObject({ headerBlur: 'blur(32px)', radius: '16px' })
       results.reading.forEach((reading, index) => expect(reading).toEqual({ color: dark ? 'rgb(41, 41, 41)' : 'rgb(249, 249, 249)', blur: 'none', headerBlur: index < 2 ? 'blur(32px)' : 'none', radius: '16px' }))
-      expect(results.sideColor).toBe(dark ? 'rgb(41, 41, 41)' : 'rgb(249, 249, 249)')
+      expect(results.sideColor).toBe(dark ? 'rgb(54, 54, 54)' : 'rgb(255, 255, 255)')
       expect(results.childColor).toBe(dark ? 'rgb(41, 41, 41)' : 'rgb(249, 249, 249)')
       expect(results.childCardBlur).toBe('none')
     } finally { await page.close() }

@@ -51,7 +51,7 @@ it.each(['image-factory', 'browser', 'knowledge'] as const)('reveals a notificat
   expect(f.host.current()).toBeUndefined()
   expect(f.w.document.querySelector('.srb-notifications')).toBeNull()
 })
-it('filters by read state independently of invitation status and marks read only on explicit action', async () => {
+it('filters by read state independently of invitation status without marking on panel open', async () => {
   const f = fixture([note('read-pending', 1, 'pending'), note('unread-accepted', null, 'accepted')])
   await tick(); f.bell().click(); await tick()
   expect(f.invoke).not.toHaveBeenCalledWith('notifications.read', expect.anything())
@@ -65,6 +65,60 @@ it('filters by read state independently of invitation status and marks read only
   expect(f.bell().getAttribute('data-unread')).toBe('false')
   f.button('全部').click()
   expect(f.w.document.querySelectorAll('.srb-notifications [data-notification-id]')).toHaveLength(2)
+})
+it('marks each clicked message read even while another read is in progress', async () => {
+  const first = note('first', null, 'pending')
+  const second = { ...note('second', null, 'accepted'), type: 'feedback', invitation: undefined }
+  const untouched = note('untouched', null, 'accepted')
+  const f = fixture([first, second, untouched])
+  const read = f.invoke.getMockImplementation()!
+  let finishFirst!: () => void
+  f.invoke.mockImplementationOnce((action, input) => new Promise(resolve => {
+    finishFirst = () => { void read(action, input).then(resolve) }
+  }))
+  await tick(); f.bell().click(); f.button('未读 3').click()
+  const clickMessage = (id: string) =>
+    f.w.document.querySelector<import('happy-dom').HTMLElement>(`.srb-notifications [data-notification-id="${id}"] .srb-notification-subtitle`)!.click()
+  clickMessage('first')
+  clickMessage('second')
+  expect(f.invoke).toHaveBeenCalledWith('notifications.read', { notificationIds: ['first'] })
+  finishFirst()
+  await tick()
+  expect(first.invitation?.status).toBe('pending')
+  expect([...f.w.document.querySelectorAll('.srb-notifications [data-notification-id]')].map(row => row.getAttribute('data-notification-id'))).toEqual(['untouched'])
+  expect(f.button('未读 1').getAttribute('aria-selected')).toBe('true')
+})
+
+it('marks an accepted invitation read when opening its board', async () => {
+  const f = fixture([note('opened', null, 'accepted'), note('untouched', null, 'accepted')])
+  const opened = vi.fn((event: import('happy-dom').Event) => {
+    const { requestId } = (event as import('happy-dom').CustomEvent).detail
+    f.w.dispatchEvent(new f.w.CustomEvent('sherlock:boards:reply', { detail: { requestId, ok: true } }))
+  })
+  f.w.addEventListener('sherlock:boards:request', opened)
+  await tick(); f.bell().click()
+  f.w.document.querySelector<HTMLButtonElement>('[data-notification-id="opened"] button')!.click()
+  await tick()
+  expect(opened).toHaveBeenCalledOnce()
+  expect(f.w.document.querySelector('.srb-notifications')).toBeNull()
+  expect(f.bell().getAttribute('aria-description')).toBe('1 条未读消息')
+})
+
+it.each(['row', 'details'])('marks an update read when opening it via %s', async target => {
+  const f = fixture([note('untouched', null, 'accepted')]); await tick()
+  f.w.document.documentElement.dataset.eworkUpdateStatus = JSON.stringify({ phase: 'up-to-date', currentVersion: '1.8.4', availableVersion: '1.8.4', manual: false })
+  f.w.document.dispatchEvent(new f.w.Event('ework-update-status'))
+  f.bell().click()
+  const details = vi.fn()
+  f.w.document.addEventListener('ework-open-about', details)
+  const selected = target === 'row'
+    ? f.w.document.querySelector<import('happy-dom').HTMLElement>('[data-update-notification] .srb-notification-title')!
+    : f.button('详情')
+  selected.click()
+  await tick()
+  expect(details).toHaveBeenCalledOnce()
+  expect(f.w.localStorage.getItem('ework.update.read')).toBe('1.8.4')
+  expect(f.bell().getAttribute('aria-description')).toBe('1 条未读消息')
 })
 it('includes a new update in unread until explicitly read and preserves its details action', async () => {
   const f = fixture(); await tick()
@@ -278,7 +332,7 @@ it('disables opening an invite that expires while it is being accepted', async (
   expect(f.button('打开看板').disabled).toBe(true)
   expect(f.w.document.querySelector('.srb-notification-meta')?.textContent).toContain('已过期')
   expect(f.w.document.querySelector('.srb-notification-error')).toBeNull()
-  expect(f.button('标记已读')).not.toBeNull()
+  expect(f.button('未读 0')).not.toBeNull()
 })
 
 it('keeps a failed feedback draft, retries the same submission, and displays receipt after success', async () => {

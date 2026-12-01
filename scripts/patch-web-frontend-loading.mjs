@@ -80,7 +80,7 @@ import { patchSubagentPanelRuntime, patchSubagentPanelRenderer, patchSubagentPan
 import { patchFigmaCanvasContextMenu } from './lib/figma-canvas-context-menu.mjs'
 import { patchFigmaReadingConversation, patchFigmaReadingTables, patchFigmaReadingWeb } from './lib/figma-reading-client.mjs'
 import { patchFigmaModelMenu, patchHostModelCatalog, patchModelCatalogSchema } from './lib/figma-model-menu.mjs'
-import { patchSlashFlyoutOptions, patchSlashFlyoutPrimary } from './lib/slash-command-flyout.mjs'
+import { patchSlashFlyoutOptions, patchSlashFlyoutPrimary, patchSlashLauncher } from './lib/slash-command-flyout.mjs'
 import { patchSkillCommandPopup, patchSkillCommandLabels } from './lib/skill-command-menu.mjs'
 import {patchPlainSlashInput,stripPlainSlashInput} from './lib/plain-slash-input.mjs'
 import {patchComposerVoice,stripComposerVoice} from './lib/composer-voice.mjs'
@@ -418,6 +418,7 @@ writeFileSync(conversationPath,patchSidebarNewNoteConversation(readFileSync(conv
 writeFileSync(sidebarNewNotePath,patchSidebarNewNoteShell(readFileSync(sidebarNewNotePath,'utf8')))
 // Plain-command caret outcomes wrap the final native class and projected InputBar.
 writeFileSync(conversationPath,patchPlainSlashInput(readFileSync(conversationPath,'utf8')))
+writeFileSync(conversationPath,patchSlashLauncher(readFileSync(conversationPath,'utf8')))
 
 // Read-only first-send projection and one native turn clock are the outermost layers.
 writeFileSync(conversationPath,patchConversationHistoryClient(patchConversationSubmission(patchConversationResponseProgress(readFileSync(conversationPath,'utf8')))))

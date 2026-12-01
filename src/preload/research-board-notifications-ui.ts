@@ -53,7 +53,7 @@ export function mountResearchBoardNotifications(
   let renderedFilter: 'all' | 'unread' | undefined
   let loadFailed = false
   let reconnecting = false
-  let marking: { ids: string[]; version?: string; all: boolean } | undefined
+  const marking = new Set<{ ids: string[]; version?: string; all: boolean }>()
   let feedback: { text: string; retry?: () => Promise<void> } | undefined
   let imageDialog: ReturnType<typeof boardDialog> | undefined
   let problemForm: HTMLFormElement | undefined
@@ -281,7 +281,7 @@ export function mountResearchBoardNotifications(
     } else title.title = n.boardTitle
     subtitle.title = subtitle.textContent ?? ''
     const meta = appendLines(row, title, subtitle, n.createdAt)
-    if (!n.readAt) appendMarkRead(meta, () => markRead([n.notificationId]), marking?.ids.includes(n.notificationId))
+    if (!n.readAt) appendMarkRead(meta, () => markRead([n.notificationId]), isMarkingMessage(n.notificationId))
     else meta.textContent = ({ accepted: '已加入', declined: '已拒绝', cancelled: '已撤销', expired: '已过期' } as Record<string, string>)[status ?? ''] ?? ''
 
     if (operation?.error) {
@@ -313,6 +313,11 @@ export function mountResearchBoardNotifications(
     row.className = 'srb-notification'
     row.dataset.notificationId = n.notificationId
     row.dataset.unread = String(!n.readAt)
+    if (!compact && !n.readAt) {
+      row.addEventListener('click', () => {
+        if (!n.readAt) void markRead([n.notificationId])
+      })
+    }
     const title = doc.createElement('p')
     title.textContent = n.boardTitle
     title.className = 'srb-notification-title'
@@ -349,7 +354,7 @@ export function mountResearchBoardNotifications(
         })
         meta.parentElement?.append(links)
       }
-      if (!n.readAt) appendMarkRead(meta, () => markRead([n.notificationId]), marking?.ids.includes(n.notificationId))
+      if (!n.readAt) appendMarkRead(meta, () => markRead([n.notificationId]), isMarkingMessage(n.notificationId))
       return row
     }
     const ownResult = actor?.userId === state?.account.user?.userId
@@ -426,12 +431,13 @@ export function mountResearchBoardNotifications(
   }
   function updateRecord() {
     const row = doc.createElement('article')
+    const version = latestUpdate?.availableVersion ?? ''
     row.className = 'srb-notification'
-    row.dataset.updateNotification = latestUpdate?.availableVersion ?? ''
+    row.dataset.updateNotification = version
     row.dataset.unread = String(updateUnread())
     const title = doc.createElement('p')
     title.className = 'srb-notification-title'
-    title.textContent = `版本更新 · ${latestUpdate?.availableVersion ?? ''}`
+    title.textContent = `版本更新 · ${version}`
     const message = doc.createElement('p')
     message.className = 'srb-notification-subtitle'
     message.textContent = latestUpdate && liveUpdatePhase === latestUpdate.phase ? updateMessage(latestUpdate, 'zh') : ''
@@ -447,16 +453,20 @@ export function mountResearchBoardNotifications(
     }
     actions.append(boardButton(doc, '详情', details))
     row.addEventListener('click', event => {
+      if (updateUnread()) void markRead([], version)
       if (!(event.target as Element).closest('button')) details()
     })
     if (liveUpdatePhase === latestUpdate?.phase && (latestUpdate?.phase === 'available' || latestUpdate?.phase === 'downloaded' || latestUpdate?.phase === 'error')) actions.append(boardButton(doc, latestUpdate.phase === 'downloaded' ? '重启更新' : latestUpdate.phase === 'available' ? '更新' : updateErrorCopy(latestUpdate, 'zh').retryLabel, () => { doc.dispatchEvent(new win.CustomEvent('ework-update-action', { detail: latestUpdate?.phase === 'downloaded' ? 'install' : latestUpdate?.phase === 'error' ? 'retry' : 'download' })) }))
-    if (updateUnread()) appendMarkRead(actions, () => markRead([], latestUpdate?.availableVersion), !!marking?.version)
+    if (updateUnread()) appendMarkRead(actions, () => markRead([], version), [...marking].some(operation => operation.version === version))
     return row
+  }
+  function isMarkingMessage(id: string) {
+    return [...marking].some(operation => operation.ids.includes(id))
   }
   function appendMarkRead(parent: HTMLElement, onRead: () => Promise<void>, pending = false) {
     const button = boardButton(doc, pending ? '标记中…' : '标为已读', onRead, '标记已读')
     button.classList.add('srb-notification-mark-read')
-    button.disabled = !!marking
+    button.disabled = pending
     parent.append(button)
   }
   function updateUnread() {
@@ -477,20 +487,22 @@ export function mountResearchBoardNotifications(
     await markRead(ids, updateUnread() ? latestUpdate?.availableVersion : undefined, true)
   }
   async function markRead(ids: string[], version?: string, all = false) {
-    if (marking || (!ids.length && !version)) return
+    ids = ids.filter(id => !isMarkingMessage(id))
+    if (version === updateReadVersion || version !== latestUpdate?.availableVersion) version = undefined
+    if (!ids.length && !version) return
     const openedPanel = panel, owner = account, generation = state?.account.generation
     const operation = { ids, version, all }
-    marking = operation
+    marking.add(operation)
     feedback = undefined
     renderPanel()
-    const current = () => marking === operation && owner === account && generation === state?.account.generation
+    const current = () => !disposed && marking.has(operation) && owner === account && generation === state?.account.generation
     try {
       for (let start = 0; start < ids.length; start += 100) {
         if (!current()) return
         await call('notifications.read', { notificationIds: ids.slice(start, start + 100) })
       }
       if (!current()) return
-      if (version) {
+      if (version && version === latestUpdate?.availableVersion) {
         updateReadVersion = version
         try { win.localStorage.setItem('ework.update.read', version) } catch {}
       }
@@ -498,11 +510,11 @@ export function mountResearchBoardNotifications(
       reconcile()
       if (all && panel === openedPanel && current()) showSuccess('已全部标为已读')
     } catch {
-      if (panel === openedPanel && current()) {
+      if (openedPanel && panel === openedPanel && current()) {
         feedback = { text: '标记已读失败，请重试。', retry: all ? markAllRead : () => markRead(ids, version) }
       }
     } finally {
-      if (marking === operation) { marking = undefined; renderPanel() }
+      if (marking.delete(operation) && !disposed) renderPanel()
     }
   }
   async function retryConnection() {
@@ -592,7 +604,7 @@ export function mountResearchBoardNotifications(
     const signature = JSON.stringify([filter, state?.account.status, state?.account.user?.userId,
       state?.account.user ? state.notifications.notifications : [], updateReadVersion,
       latestUpdate?.availableVersion, latestUpdate?.phase, latestUpdate?.errorStage, liveUpdatePhase,
-      marking, feedback, loadFailed, reconnecting, [...invitationStates]])
+      [...marking], feedback, loadFailed, reconnecting, [...invitationStates]])
     if (signature === panelSignature) {
       const message = panel.querySelector('[data-update-notification] .srb-notification-subtitle')
       if (message) message.textContent = latestUpdate && liveUpdatePhase === latestUpdate.phase ? updateMessage(latestUpdate, 'zh') : ''
@@ -612,9 +624,9 @@ export function mountResearchBoardNotifications(
     header.append(heading)
     const notifications = state?.account.user ? state.notifications.notifications : []
     const unread = notifications.filter(n => !n.readAt).length + Number(updateUnread())
-    const read = boardButton(doc, marking?.all ? '标记中…' : '全部已读', markAllRead, '全部已读')
+    const read = boardButton(doc, [...marking].some(operation => operation.all) ? '标记中…' : '全部已读', markAllRead, '全部已读')
     read.className = 'srb-notifications-text-action'
-    read.disabled = unread === 0 || !!marking
+    read.disabled = unread === 0 || marking.size > 0
     const report = boardButton(doc, '问题反馈', openProblemForm)
     report.className = 'srb-notifications-text-action'
     report.dataset.problemFeedbackEntry = ''
@@ -869,7 +881,7 @@ export function mountResearchBoardNotifications(
       aggregate = []
       burst = 0
       account = id
-      marking = undefined
+      marking.clear()
       invitationStates.clear()
       shown = new Map()
       try {

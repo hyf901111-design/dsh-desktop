@@ -4,7 +4,7 @@ body[data-ds-dark-theme] { --odyssey-composer-solid:#292929; --odyssey-reading-b
 body .uV2eYG_card, body[data-ds-dark-theme] .uV2eYG_card {
   background:var(--odyssey-composer-fill,var(--odyssey-composer-solid))!important;
   backdrop-filter:var(--odyssey-composer-backdrop,none)!important; -webkit-backdrop-filter:var(--odyssey-composer-backdrop,none)!important;
-  box-shadow:none!important; border:0; border-radius:10.5px;
+  box-shadow:var(--odyssey-composer-shadow,none)!important; border:0; border-radius:10.5px;
 }
 body .sRp_composer .uV2eYG_card { --odyssey-composer-fill:#fff; }
 body[data-ds-dark-theme] .sRp_composer .uV2eYG_card { --odyssey-composer-fill:#363636; }
