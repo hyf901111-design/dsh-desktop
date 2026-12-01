@@ -16,7 +16,7 @@ beforeAll(async () => {
   const workspace = patchResearchBoardWorkspace(await vendor('dsh-client-ui-workspace'))
   expect(patchResearchBoardSidebar(sidebar)).toBe(sidebar)
   expect(patchResearchBoardWorkspace(workspace)).toBe(workspace)
-  native = [(await vendor('dsh-client-runtime')).replace('exports.apply = apply;', 'exports.SessionManager = SessionManager; exports.apply = apply;'),
+  native = [(await vendor('dsh-client-runtime')).replace('exports.apply = apply;', 'exports.SessionManager = SessionManager; exports.SessionRuntime = SessionRuntime; exports.apply = apply;'),
     workspace.replace('exports.apply = apply;', 'exports.Browser = WorkspaceBrowser; exports.zh = zh; exports.apply = apply;'),
     sidebar.replace('exports.apply = apply;', 'exports.Root = SidebarRoot; exports.zh = zh; exports.apply = apply;')]
   style = (await Promise.all(['figma-final-shell.css', 'figma-refinements.css', 'figma-b-icons.css'].map(f => readFile('src/preload/' + f, 'utf8')))).join('\n')
@@ -102,6 +102,65 @@ it('persists a flat recent list across folders, restores app history, and leaves
     expect(errors).toEqual([])
   } catch (error) { if (errors.length) throw new Error(errors.join(" | "), { cause: error }); throw error } finally { await page.close() }
 }, 15000)
+
+it('lets explicit recent chats and boards leave the active image tab while resident image tab selection stays native', async () => {
+  const page = await browser.newPage(), errors = []
+  page.setDefaultTimeout(3000)
+  page.on('pageerror',error=>errors.push(error.message))
+  await page.route('https://recent.test/**',route=>{
+    if(new URL(route.request().url()).pathname==='/sherlock/image-factory/history-mode')
+      return route.fulfill({json:{mode:'image'}})
+    return route.fulfill({contentType:'text/html',body:'<!doctype html><div id="root"></div>'})
+  })
+  await page.addInitScript(sources=>{window.native=sources},native)
+  try {
+    await page.goto('https://recent.test/?resident-image&shared-board=first')
+    await page.addScriptTag({content:bundle})
+    await page.getByRole('button',{name:'最近使用的会话',exact:true}).click()
+    const click = key => page.locator('[data-recent-key="'+key+'"]').click()
+    const state = () => page.evaluate(()=>window.fixture.navigation())
+    const image = async () => {
+      await click('session:image')
+      await expect.poll(state).toMatchObject({current:'image',surface:'image-factory'})
+    }
+    await image()
+    // A stale row whose owner has just lost access must leave the active canvas in place.
+    await page.evaluate(()=>window.fixture.deny('product'))
+    const previousCompletion = (await state()).completed
+    await click('session:product')
+    await expect.poll(state).toMatchObject({current:'image',surface:'image-factory',denied:['访问已撤销'],completed:previousCompletion})
+    // A pending native spreadsheet flush must complete before releasing the canvas.
+    await page.evaluate(()=>{
+      document.body.dataset.eworkSpreadsheetSession='saved-source'
+      window.dshDesktop = {spreadsheetFlush:()=>new Promise(resolve=>{window.finishSheetFlush=resolve})}
+    })
+    await click('session:review')
+    await page.waitForFunction(()=>typeof window.finishSheetFlush==='function')
+    expect(await state()).toMatchObject({current:'image',surface:'image-factory',completed:previousCompletion})
+    await page.evaluate(()=>{delete document.body.dataset.eworkSpreadsheetSession;window.finishSheetFlush()})
+    await expect.poll(state).toMatchObject({current:'review',surface:null})
+    await image()
+    // Implicit catalog changes on the resident canvas must still preserve its tab.
+    await page.evaluate(()=>window.fixture.open('review'))
+    expect(await state()).toMatchObject({current:'image',surface:'image-factory'})
+    for(const [key,id,done] of [['session:review','review','review'],['favorite:f','pin',null],['board:remote','new-binding',null]]) {
+      await image()
+      const before = await state()
+      await click(key)
+      await expect.poll(state).toMatchObject({current:id,surface:null})
+      const after = await state()
+      expect(after.opens.slice(before.opens.length)).toEqual([id])
+      expect(after.completed.slice(before.completed.length)).toEqual([done])
+    }
+    // Known image tabs and a previously opened shared board can both be revisited.
+    await image()
+    await click('session:image-two')
+    await expect.poll(state).toMatchObject({current:'image-two',surface:'image-factory'})
+    await click('board:remote')
+    await expect.poll(state).toMatchObject({current:'new-binding',surface:null})
+    expect(errors).toEqual([])
+  } finally {await page.close()}
+},15000)
 
 it.each(['first', 'rebind'])('keeps remote board order on %s binding and promotes its next human prompt', async mode => {
   const page = await browser.newPage()

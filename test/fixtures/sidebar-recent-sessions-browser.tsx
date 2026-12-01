@@ -5,6 +5,8 @@ import { createRoot } from 'react-dom/client'
 import * as primitives from '@deepseek-ai/dsh-client-ui-primitives'
 import { createResearchBoardsPage, SidebarSessionSearch } from '../../src/preload/research-boards-ui'
 import { SidebarRecentSessions } from '../../src/preload/sidebar-recent-sessions'
+import { WorkspaceSurfaceHost } from '../../src/preload/workspace-surface-host'
+import { installImageFactoryContext } from '../../scripts/lib/image-factory-native.mjs'
 import { installImageHistoryNavigation } from '../../scripts/lib/image-history-navigation.mjs'
 
 const win = window as any
@@ -24,10 +26,14 @@ const items = [
   { workspaceId: 'one', title: '工作区一', path: '/one', sessionIds: ['product', 'newest', 'hidden'] },
   { workspaceId: 'two', title: '工作区二', path: '/two', sessionIds: ['review', 'pin', 'image', 'sub', 'blank', 'draft'] }
 ]
+const residentImage = new URLSearchParams(location.search).has('resident-image')
+const opens: string[] = [], completed: (string | null)[] = [], denied: string[] = []
+const officeHidden = new Map<string,string>()
 const summary = (id: string, title: string, updatedAt: number, flags = {}) => ({ id, title, displayTitle: title, updatedAt, ...flags })
 const entries = [summary('newest', '简报', 50), summary('product', '同名', 40, { pendingInteraction: 'approval' }),
   summary('review', '同名', 30), summary('pin', '个人看板', 20), summary('image', '图像画布', 10),
   summary('removed', '已删除', 400, { removed: true }), summary('hidden', '已归档', 100), summary('sub', '子代理', 200, { origin: 'subagent' }), summary('blank', '', 300, { blank: true }), summary('draft', '', 299, { blank: true })]
+if (residentImage) {entries.push(summary('image-two','第二张画布',9));items[1].sessionIds.push('image-two')}
 for (let i = 0, count = Number(new URLSearchParams(location.search).get('extra')); i < count; i++) {
   const id = 'history-' + i
   entries.push(summary(id, '历史会话 ' + i, 1000 + i))
@@ -46,7 +52,7 @@ const remoteMode = new URLSearchParams(location.search).get('shared-board')
 let boundId: string | undefined = remoteMode === 'rebind' ? 'missing-on-this-device' : undefined
 let boardEventSeq = 1, notifyBoard: ((event: any) => void) | undefined
 const localBoardId = 'new-binding'
-const sessions = { list, binding: (id: string) => id === localBoardId ? { session: { rename: async () => {} } } : {},
+const sessions = { list, ...(residentImage && {officeSessionHidden:(id:string)=>officeHidden.has(id)}), binding: (id: string) => id === localBoardId ? { session: { rename: async () => {} } } : {},
   async create() {
     const local = summary(localBoardId, remoteBoard.title, 900)
     nativeManager.mergeSummary({ sessionId: localBoardId, updatedAt: 900, running: false, blank: true })
@@ -55,6 +61,13 @@ const sessions = { list, binding: (id: string) => id === localBoardId ? { sessio
     return localBoardId
   },
   open(id: string) {
+    if (residentImage) {
+      opens.push(id)
+      modules['@deepseek-ai/dsh-client-runtime'].SessionRuntime.prototype.open.call({manager:nativeManager,officeHidden,officeAccessNotice:(reason:string)=>denied.push(reason)},id)
+      const current = list.getSnapshot().current
+      document.querySelector('main')!.textContent = research === current ? '研究画板 ' + current : current
+      return
+    }
     list.set({ ...list.getSnapshot(), current: id })
     document.querySelector('main')!.textContent = research === id ? '研究画板 ' + id : id
   }
@@ -86,12 +99,30 @@ const bridge = {
   }
 }
 const page = createResearchBoardsPage({ document, sessions, workspaces, researchWorkspaces: { for: () => canvas }, inputHub: { shells: new Map() }, bridge } as any)
-installImageHistoryNavigation({ doc: document, win: { CustomEvent, fetch: async () => ({ ok: true, json: async () => ({ mode: 'image' }) }) },
-  sessions, storage: { read: async () => ({ tabs: [{ scope: 'image' }], epoch: 1 }), hasCanvas: async (id: string) => id === 'image' },
-  isBoardOnly: page.isBoardOnly, viewFor: () => 'chat' })
-document.addEventListener('sherlock:image-factory-restore-history', e => {
-  document.querySelector('main')!.textContent = '图像应用 ' + (e as CustomEvent).detail.sessionId
-})
+if (residentImage) {
+  const host = new WorkspaceSurfaceHost(document), canvas = document.createElement('section')
+  canvas.setAttribute('aria-label','图片编辑区')
+  host.register('image-factory',canvas)
+  const imageIds = ['image','image-two']
+  const tabs = imageIds.map(scope=>({scope,title:scope}))
+  const taskStorage = {read:async()=>({tabs,epoch:1}), write:async()=>{},hasCanvas:async(id:string)=>imageIds.includes(id)}
+  installImageFactoryContext({sessions,doc:document,win:window,getInput:()=>undefined,getPending:()=>undefined,
+    taskStorage,isBoardOnly:page.isBoardOnly,getTaskView:()=>'chat'} as any)
+  document.addEventListener('sherlock:image-factory-restore-history',e=>{
+    const sessionId = (e as CustomEvent).detail.sessionId
+    host.open('image-factory')
+    document.dispatchEvent(new CustomEvent('sherlock:image-factory-request-session',{detail:{reopen:sessionId,entry:true}}))
+  })
+  document.addEventListener('sherlock:image-factory-task-state',e=>{canvas.textContent=(e as CustomEvent).detail.active??''})
+  document.addEventListener('sherlock:search-session-opened',e=>completed.push((e as CustomEvent).detail.sessionId??null))
+} else {
+  installImageHistoryNavigation({ doc: document, win: { CustomEvent, fetch: async () => ({ ok: true, json: async () => ({ mode: 'image' }) }) },
+    sessions, storage: { read: async () => ({ tabs: [{ scope: 'image' }], epoch: 1 }), hasCanvas: async (id: string) => id === 'image' },
+    isBoardOnly: page.isBoardOnly, viewFor: () => 'chat' })
+  document.addEventListener('sherlock:image-factory-restore-history', e => {
+    document.querySelector('main')!.textContent = '图像应用 ' + (e as CustomEvent).detail.sessionId
+  })
+}
 const root = createRoot(document.querySelector('#root')!)
 const use = <T,>(source: { getSnapshot(): T; subscribe(fn: () => void): () => void }) =>
   (select: (value: T) => unknown) => select(React.useSyncExternalStore(source.subscribe, source.getSnapshot))
@@ -130,16 +161,16 @@ function Shell() {
 }
 root.render(<Shell />)
 // Drive the same mux frame and listing notification that publish a submitted prompt in the app.
-const nativeManager = new modules['@deepseek-ai/dsh-client-runtime'].SessionManager({}, {})
+const nativeManager = new modules['@deepseek-ai/dsh-client-runtime'].SessionManager({subagents:{list:async()=>({result:{ok:true,value:{entries:[],parentAvailable:true}}})}}, {})
 nativeManager.summaries = entries.map(({ id, updatedAt }) => ({ sessionId: id, updatedAt, running: false, blank: false }))
 nativeManager.subscribe(() => {
   const snapshot = list.getSnapshot(), byId = { ...snapshot.byId }
   for (const item of nativeManager.getListSnapshot().items) if (byId[item.sessionId]) {
     byId[item.sessionId] = { ...byId[item.sessionId], updatedAt: item.updatedAt, projectionValues: item.projectionValues }
   }
-  list.set({ ...snapshot, byId })
+  list.set({ ...snapshot, byId, ...(residentImage && {current:nativeManager.getListSnapshot().current}) })
 })
-win.fixture = { open: sessions.open,
+win.fixture = { open: sessions.open, deny:(id:string)=>officeHidden.set(id,'访问已撤销'), navigation:()=>({current:list.getSnapshot().current,opens,completed,denied,surface:document.body.dataset.workspaceSurface??null}),
   finishList() { list.set({ ...list.getSnapshot(), phase: 'ready' }) },
   frame(payload: unknown) { nativeManager.handleMuxEnvelope({ rpcId: 'test', payload }) }, remove(id: string) { const current = list.getSnapshot()
   const byId = { ...current.byId }; delete byId[id]
