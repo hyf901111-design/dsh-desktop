@@ -27,3 +27,20 @@
 - [macOS Apple Silicon 安装包](https://updates.evanarts.com/releases/v1.8.5/sherlock-mac-arm64.dmg)。已安装的客户端也可使用内置更新。
 - [Windows x64 开发预览版](https://updates.evanarts.com/releases/v1.8.5/sherlock-dev-windows-x64-setup.exe)。这是未签名的手动安装包，应用名称为 EWork Odyssey Dev。
 - Linux x64 提供 [AppImage](https://updates.evanarts.com/releases/v1.8.5/sherlock-linux-x64.AppImage) 和 [Debian 安装包](https://updates.evanarts.com/releases/v1.8.5/sherlock-linux-x64.deb)。
+
+## 发布验证
+
+2026-12-02 开放本版下载。三端的构建提交均为 `6b2e714170acc390be35401411d79a21a4d5e894`。发布相关的 126 项聚焦测试和 TypeScript 类型检查通过。
+
+- **macOS Apple Silicon**　Developer ID 安装包与旧签名兼容更新包均已验签，按本次要求跳过 Apple 公证。实测 macOS 默认 Gatekeeper 会阻止直接打开带下载隔离标记的安装镜像或应用。安装镜像由 849.9 MiB 减至 734.5 MiB，较 1.8.4 缩小 13.6%。已验证旧配置迁移、首次启动引导，以及在「设置 → 关于」重看后按 Esc 返回关于页。
+- **Linux x64**　已在 Debian 12 验证 AppImage 全新启动，并在统信 UOS 20 验证使用 .deb 从 1.8.4 升级。覆盖中文输入、剪贴板、终端和离线语音，以及右侧对话的模型切换。
+- **Windows x64 开发预览版**　已在 Windows 11 ARM64 虚拟机使用标准用户安装未签名的 x64 预览版，并从开始菜单启动。该环境首次约 31 秒显示准备窗口、129 秒显示工作区。再次启动约 15 秒进入工作区。
+- macOS 两个更新源和 Linux x64 更新源均已公开提供 1.8.5。使用 1.8.4 的原始 ZIP 和公开差分索引重建 1.8.5，两个通道的 SHA-512 均与本地签名包一致。
+
+| macOS 更新通道 | 传输字节 | 复用字节 | Range 请求 |
+| --- | ---: | ---: | ---: |
+| 标准 | 207,917,227 | 703,674,636 | 1,274 |
+| 旧签名兼容 | 367,122,558 | 630,351,305 | 1,411 |
+
+- Homebrew Cask 已同步，DMG 的 SHA-256 为 `1b99882bffa05de295db86b5fb9d7f04ff28d03d1d88c6a06892da300b024a14`。[软件源提交](https://github.com/awake-ai-lab/homebrew-tap/commit/b5cc66a48d328c17be9f02a2e2a7668bb5aba98a)
+- 已清理 1.8.3 的三个旧安装包，并验证该版本的两个历史差分索引仍可访问。
