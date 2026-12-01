@@ -680,6 +680,63 @@
         ],
         "recordedAt": "2026-12-01T06:49:15.927Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "阻止草稿输入重复渲染活动对话正文",
+        "branch": "codex/feat/chat-draft-rendering-20261201",
+        "baseCommit": "668cb46c18d29f002906cebd59b68f27ee0be876",
+        "tipCommit": "77af660860ae3b8e0e82634cdec9fa115e198759",
+        "commits": [
+          {
+            "commit": "77af660860ae3b8e0e82634cdec9fa115e198759",
+            "parents": [
+              "668cb46c18d29f002906cebd59b68f27ee0be876"
+            ],
+            "subject": "优化：输入草稿时复用当前会话正文视图"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/spreadsheet-client.mjs"
+          },
+          {
+            "status": "A",
+            "path": "test/conversation-draft-rendering.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/conversation-draft-rendering.test.js",
+              "test/workspace-draft-state.test.js",
+              "test/composer-inline-tags-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "18 项通过，覆盖正文独立更新、草稿绑定、引用、键盘与输入法组合。",
+            "verifiedCommit": "77af660860ae3b8e0e82634cdec9fa115e198759",
+            "completedAt": "2026-12-01T06:49:37.612691+00:00",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实 ConversationSession React 组件对照中四次草稿修改引起的正文额外渲染从八次降至零。验证流式数据订阅、检查工具、研究视图和会话绑定；浏览器覆盖原生内联引用和 IME。"
+        },
+        "acceptanceCriteria": [
+          "草稿修改不重复渲染历史视图，当前消息独立订阅正常。",
+          "会话和工作模式切换、草稿恢复、工具检查与 IME 继续工作。"
+        ],
+        "risks": [
+          "客户端整体输入与切换响应仍受后台任务和当前内容影响。"
+        ],
+        "generatedAt": "2026-12-01T06:49:37.612691+00:00"
+      }
     }
   ],
   "integrationChecks": [
@@ -752,6 +809,17 @@
         "test/conversation-history-page.test.js"
       ],
       "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/conversation-draft-rendering.test.js",
+        "test/workspace-draft-state.test.js",
+        "test/composer-inline-tags-browser.test.js"
+      ],
+      "timeoutMs": 180000
     }
   ],
   "mainSynchronizations": []
