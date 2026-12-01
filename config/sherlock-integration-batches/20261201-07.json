@@ -128,6 +128,47 @@
           "发布包版本须按正式流程由发布工作区递增到 1.8.5 才会开启介绍。安装器、发布平台与网上可用性由正式发布验证。"
         ],
         "generatedAt": "2026-12-01T14:49:45.263Z"
+      },
+      "merged": {
+        "mergeCommit": "494628a00b1b22df73a33082c840b00e816139f0",
+        "verificationCommit": "494628a00b1b22df73a33082c840b00e816139f0",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "494628a00b1b22df73a33082c840b00e816139f0",
+            "completedAt": "2026-12-01T15:31:05.932Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=3",
+              "test/post-update-intro.test.ts",
+              "test/post-update-intro-browser.test.ts",
+              "test/update-release-notes.test.ts",
+              "test/settings-about.test.ts",
+              "test/update-about-flow.test.js",
+              "test/figma-update-layout.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell npm test -- --maxWorkers=3 test/post-update-intro.test.ts test/post-update-intro-browser.test.ts test/update-release-notes.test.ts test/settings-about.test.ts test/update-about-flow.test.js test/figma-update-layout.test.ts",
+            "verifiedCommit": "494628a00b1b22df73a33082c840b00e816139f0",
+            "completedAt": "2026-12-01T15:31:05.932Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "recordedAt": "2026-12-01T15:31:05.932Z"
       }
     }
   ],
