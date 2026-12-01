@@ -1,0 +1,636 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261201-02",
+  "branch": "codex/integration/20261201-02",
+  "baseMainCommit": "e1ccc9203044ad9f2ea5edf16d6c4cb3f8ac711f",
+  "expectedMainCommit": "e1ccc9203044ad9f2ea5edf16d6c4cb3f8ac711f",
+  "createdAt": "2026-12-01T00:11:38.927Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "Linux 客户端、UOS 兼容与双架构打包入口",
+        "branch": "codex/feat/linux-client-main-20261201",
+        "baseCommit": "e1ccc9203044ad9f2ea5edf16d6c4cb3f8ac711f",
+        "tipCommit": "a0e95b570aeb60b0a34cb2f85978bf6d10bcf7fa",
+        "commits": [
+          {
+            "commit": "89d2b498dcd060c7d19bc525e42ff15197caf18f",
+            "parents": [
+              "e1ccc9203044ad9f2ea5edf16d6c4cb3f8ac711f"
+            ],
+            "subject": "功能：将 Linux 桌面客户端与双架构打包入口接入主干"
+          },
+          {
+            "commit": "eaa396261406f1ca0bd200e510f6af9aaade2a1a",
+            "parents": [
+              "89d2b498dcd060c7d19bc525e42ff15197caf18f"
+            ],
+            "subject": "功能：补齐 Linux 全屏、UOS 原生资源与 Debian 更新入口"
+          },
+          {
+            "commit": "a0e95b570aeb60b0a34cb2f85978bf6d10bcf7fa",
+            "parents": [
+              "eaa396261406f1ca0bd200e510f6af9aaade2a1a"
+            ],
+            "subject": "文档：将 Linux 使用与打包说明对齐三端正式发版流程"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": ".github/workflows/release.yml"
+          },
+          {
+            "status": "M",
+            "path": ".gitignore"
+          },
+          {
+            "status": "M",
+            "path": "README.md"
+          },
+          {
+            "status": "M",
+            "path": "README.zh.md"
+          },
+          {
+            "status": "M",
+            "path": "build/harness-node-entry.mjs"
+          },
+          {
+            "status": "A",
+            "path": "build/linux/app-update-deb.yml"
+          },
+          {
+            "status": "A",
+            "path": "build/linux/deb-after-install.tpl"
+          },
+          {
+            "status": "A",
+            "path": "build/linux/hide-x11-titlebar.py"
+          },
+          {
+            "status": "A",
+            "path": "build/linux/icons/128x128.png"
+          },
+          {
+            "status": "A",
+            "path": "build/linux/icons/16x16.png"
+          },
+          {
+            "status": "A",
+            "path": "build/linux/icons/24x24.png"
+          },
+          {
+            "status": "C066",
+            "path": "build/linux/icons/256x256.png",
+            "previousPath": "build/icon.ico"
+          },
+          {
+            "status": "A",
+            "path": "build/linux/icons/32x32.png"
+          },
+          {
+            "status": "A",
+            "path": "build/linux/icons/48x48.png"
+          },
+          {
+            "status": "A",
+            "path": "build/linux/icons/512x512.png"
+          },
+          {
+            "status": "A",
+            "path": "build/linux/icons/64x64.png"
+          },
+          {
+            "status": "A",
+            "path": "build/linux/package-type-deb"
+          },
+          {
+            "status": "A",
+            "path": "build/linux/power-inhibit.py"
+          },
+          {
+            "status": "C068",
+            "path": "build/task-runtime/linux-arm64.json",
+            "previousPath": "build/task-runtime/darwin-arm64.json"
+          },
+          {
+            "status": "C068",
+            "path": "build/task-runtime/linux-x64.json",
+            "previousPath": "build/task-runtime/darwin-arm64.json"
+          },
+          {
+            "status": "A",
+            "path": "docs/sherlock-linux.md"
+          },
+          {
+            "status": "A",
+            "path": "electron-builder.linux.cjs"
+          },
+          {
+            "status": "M",
+            "path": "package.json"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-computer-backends/index.js"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-computer-backends/linux.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-integration-runtime/computer-use-tools.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-integration-runtime/computer-use.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-integration-runtime/index.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/model-task-replies.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/notes-ai.js"
+          },
+          {
+            "status": "M",
+            "path": "patches/@deepseek-ai+dsh-client-ui-layout+0.1.0-rc.7.patch"
+          },
+          {
+            "status": "M",
+            "path": "patches/@deepseek-ai+dsh-system-prompt+0.1.0-rc.7.patch"
+          },
+          {
+            "status": "M",
+            "path": "scripts/build-research-voice.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/generate-app-icons.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/bundled-task-python.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/canvas-creation-tools.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/composer-voice.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/figma-canvas-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/figma-derived-menu-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/first-response-effort.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/profile-runtime-patches.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/research-grid-ui.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/youtube-client.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/linux/bubblewrap/build.sh"
+          },
+          {
+            "status": "A",
+            "path": "scripts/linux/research-voice/CMakeLists.txt"
+          },
+          {
+            "status": "A",
+            "path": "scripts/linux/research-voice/build.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/linux/research-voice/research-voice.cpp"
+          },
+          {
+            "status": "C097",
+            "path": "scripts/linux/research-voice/whisper-model-LICENSE.txt",
+            "previousPath": "prototypes/bklit-theme-preview/src/vendor/bklit/LICENSE"
+          },
+          {
+            "status": "A",
+            "path": "scripts/package-linux.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/prepare-computer-candidates.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/restore-packaged-runtime-patches.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/verify-packaged-linux.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-build.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/app-factory-linux-sandbox.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-next-proxy.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-next-runtime.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-next-settings.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-identity.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/browser/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/computer/candidates.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/desktop-window-controls.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/integrations/bundled-computer-use.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/integrations/service.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/linux-upgrade-restart.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/power/controller.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/power/linux-lid-guard.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/state/research-voice-linux.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/research-voice.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/state/research-youtube-electron.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/research-youtube-native.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/update/update-manager.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/update/update-policy.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/update/update-state.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/board-selection.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/board.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/browser/view.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/desktop-window-controls.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-final-shell.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-guide-note-menu.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/task-tabs.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/view.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/editor.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/native-slash-menu.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/power-settings.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-voice.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-youtube.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/ui-copy.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/update-view.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/contracts.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/keyboard-shortcuts.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/research-voice.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/window-controls.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-build.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-identity.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/branding-patch.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/bundled-plugin-profile.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/composer-voice.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/computer-backend-adapter.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/computer-candidates-host.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/computer-use-plugin-integration.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/debian-update-manager.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/desktop-keyboard-shortcuts.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/desktop-window-controls.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/harness-bundled-package-resolution.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/home-guide-note-menu.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/image-factory-layer-gesture.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/linux-lid-guard.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/linux-research-voice-build.test.mjs"
+          },
+          {
+            "status": "A",
+            "path": "test/linux-upgrade-restart.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/local-update-quit.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/notes-slash-viewport-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/packaged-runtime-patches.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/power-settings-ui.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/power-settings.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/profile-runtime-patches.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/research-voice-linux.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-voice.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-youtube-native.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/sherlock-agent-wire-identity.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/task-opening-sdk-recovery.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/update.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/windows-titlebar.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/workbench-native-menu.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/desktop-keyboard-shortcuts.test.ts",
+              "test/desktop-window-controls.test.ts",
+              "test/linux-upgrade-restart.test.ts",
+              "test/linux-lid-guard.test.ts",
+              "test/research-voice-linux.test.ts",
+              "test/linux-research-voice-build.test.mjs",
+              "test/research-youtube-native.test.ts",
+              "test/computer-backend-adapter.test.js",
+              "test/app-factory-build.test.ts",
+              "test/debian-update-manager.test.ts",
+              "test/update.test.ts",
+              "test/home-guide-note-menu.test.ts",
+              "test/windows-titlebar.test.ts",
+              "test/release.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "78 项平台适配和打包聚焦测试通过，Linux 专属用例已另在 Linux 验证。",
+            "verifiedCommit": "a0e95b570aeb60b0a34cb2f85978bf6d10bcf7fa",
+            "completedAt": "2026-12-01T00:11:36.564Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "a0e95b570aeb60b0a34cb2f85978bf6d10bcf7fa",
+            "completedAt": "2026-12-01T00:11:36.564Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "用隔离 Linux x64 环境运行实际打包入口，生成 AppImage 和 Debian 包并核对更新清单哈希。Debian 实际安装、图标及启动器通过。UOS glibc 2.28 / KWin X11 从该 Debian 包启动，三色按钮、收起侧栏、系统全屏及中文输入复制粘贴通过。"
+        },
+        "acceptanceCriteria": [
+          "同一主干版本走 Linux x64 和 ARM64 的原生构建入口。",
+          "x64 Debian 与 AppImage 的安装内容及更新清单与实际产物匹配。",
+          "UOS X11 桌面具备有效窗口操作、Harness 身份、离线语音与沙箱构建。"
+        ],
+        "risks": [
+          "ARM64 在原生 Linux 容器验证了目标检查，完整安装包和桌面验收在 ARM64 首发前执行。",
+          "Rosetta 对 AppImage Type 2 的直接入口有限制，另行验证原始包的 SquashFS 以及解包启动。",
+          "UOS 实验容器的 Chromium 启动参数只用于自动化测试。"
+        ],
+        "generatedAt": "2026-12-01T00:11:36.564Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/desktop-keyboard-shortcuts.test.ts",
+        "test/desktop-window-controls.test.ts",
+        "test/linux-upgrade-restart.test.ts",
+        "test/linux-lid-guard.test.ts",
+        "test/research-voice-linux.test.ts",
+        "test/linux-research-voice-build.test.mjs",
+        "test/research-youtube-native.test.ts",
+        "test/computer-backend-adapter.test.js",
+        "test/app-factory-build.test.ts",
+        "test/debian-update-manager.test.ts",
+        "test/update.test.ts",
+        "test/home-guide-note-menu.test.ts",
+        "test/windows-titlebar.test.ts",
+        "test/release.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}
