@@ -1,5 +1,5 @@
 /** Keep project selection and drafts local until an action actually needs a session. */
-export function createPendingConversation({makeShell,sessions,workspaces,getInput,onCreated,initializeWorkspaceSession,prepareContext,prepareSession,releaseImages,setView,currentSurface,standaloneDirectory,initialWorkspace,detached}){
+export function createPendingConversation({makeShell,sessions,workspaces,getInput,onCreated,onDraftChanged,initializeWorkspaceSession,prepareContext,prepareSession,releaseImages,setView,currentSurface,standaloneDirectory,initialWorkspace,detached}){
  const listeners=new Set();let disposed=false,explicit=initialWorkspace!==undefined,projectRevision=0,state={workspaceId:initialWorkspace,busy:false,activating:false,rightSession:undefined};
  const publish=patch=>{
   if('workspaceId' in patch&&patch.workspaceId!==state.workspaceId)projectRevision++;
@@ -66,7 +66,10 @@ export function createPendingConversation({makeShell,sessions,workspaces,getInpu
     if(command)(detached?.offerCommand??offerCommand)(command);
     return;
    }
-   if(real.snapshot.draftRev!==transferredRevision)throw Error('草稿已变化，首条消息保留在新会话中，请重新发送。');
+   if(real.snapshot.draftRev!==transferredRevision){
+    if(!external&&onDraftChanged){onDraftChanged(id);return;}
+    throw Error('草稿已变化，首条消息保留在新会话中，请重新发送。');
+   }
    // The real shell owns file/reference serialization and command adjudication.
    real.setResearchContextPreparing?.(false);
    if(external)await external(id);else real.submit(mode);
@@ -114,6 +117,41 @@ export function createPendingConversation({makeShell,sessions,workspaces,getInpu
   getManualWorkspace:()=>explicit?state.workspaceId:undefined,
   selectWorkspace(id){if(state.busy)throw Error('正在发送，请稍候。');if(id!==null&&!workspaces.list.getSnapshot().items.some(item=>item.workspaceId===id))throw Error('项目已不可用。');explicit=true;if(state.workspaceId!==id)publish({workspaceId:id})},
   dispose(){disposed=true;off?.();offSession?.();releaseImages?.(shell.snapshot.imageIds??[]);shell.dispose();listeners.clear()}}
+}
+
+export function createPendingDraftNotices(){
+ const notices=new Map(),listeners=new Set();
+ const publish=()=>{for(const listener of listeners)listener();};
+ const dismiss=(sessionId,notice)=>{
+  if(!notice||notices.get(sessionId)!==notice)return;
+  clearTimeout(notice.timer);
+  notices.delete(sessionId);
+  publish();
+ };
+ return {
+  subscribe(listener){listeners.add(listener);return()=>listeners.delete(listener);},
+  get:sessionId=>notices.get(sessionId),
+  show(sessionId){
+   clearTimeout(notices.get(sessionId)?.timer);
+   const notice={timer:setTimeout(()=>dismiss(sessionId,notice),7000)};
+   notices.set(sessionId,notice);
+   publish();
+  },
+  dismiss
+ };
+}
+
+export function EWorkPendingDraftNotice({sessionId,sidebar=false}){
+ const notices=eworkPendingDraftNotices;
+ const notice=react.useSyncExternalStore(notices.subscribe,()=>notices.get(sessionId));
+ if(!notice)return null;
+ const english=document.documentElement.dataset.odysseyLocale==='en';
+ return react.createElement('div',{'data-pending-draft-notice':sidebar?'sidebar':'chat'},
+  react.createElement('span',{role:'status'},english
+   ? 'The draft changed. Your first message is saved in this chat. Please send it again.'
+   : '草稿已变化，首条消息保留在新会话中，请重新发送。'),
+  react.createElement('button',{type:'button','aria-label':english?'Dismiss notice':'关闭提示',onClick:()=>notices.dismiss(sessionId,notice)},
+   react.createElement('span',{'aria-hidden':true},'×')));
 }
 /** Header for a project whose first draft has not needed a host session yet. */
 export function EWorkPendingHomeHeader({pending,busy}){

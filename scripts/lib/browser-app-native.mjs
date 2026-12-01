@@ -2,7 +2,7 @@ import {createChatWorkspaceSwitch} from './chat-workspace-switch.mjs'
 import {installImageFactoryContext,imageFactoryNativeSource} from './image-factory-native.mjs'
 import {createRightProjectDrafts,installSidebarWorkspaceHandoff} from './right-project-drafts.mjs'
 import {createPendingComposerPreferences} from './pending-composer-preferences.mjs'
-import {createPendingConversation,EWorkPendingInputBar,EWorkPendingHomeHeader,browserPromptReference,browserTurnContext} from './pending-conversation.mjs'
+import {createPendingConversation,createPendingDraftNotices,EWorkPendingDraftNotice,EWorkPendingInputBar,EWorkPendingHomeHeader,browserPromptReference,browserTurnContext} from './pending-conversation.mjs'
 import {initializeWorkspaceSession} from './sidebar-new-note.mjs'
 /** Keep the native session and view underneath a sequence of workspace apps. */
 export function installWorkspaceAppSessions({sessions,isBoardOnly,workspaceSession,viewFor,showError,doc=document}) {
@@ -228,7 +228,12 @@ export function patchBrowserAppNative(input){
  const canvasAction=source.includes(splitCanvasAction)?splitCanvasAction:'"aria-label": workbenchText(notes?"添加到笔记":"添加到画布"),';
  replace(canvasAction,'"data-browser-canvas-action": "",\n'+canvasAction);
  const root='function HomeGuideNativeOriginalConversationRoot('
- replace(root,`const ABSENT_PENDING_RESEARCH_SNAPSHOT=Object.freeze({...ABSENT_RESEARCH_WORKSPACE.getSnapshot(),pendingMessageJump:null});\nconst eworkBrowserTurnContext=${browserTurnContext.toString()};\nlet eworkPendingConversation=null,eworkRightProjects=null,eworkSidebarWorkspace=null;const eworkPreparedBrowserContexts=new Map();\n${browserPromptReference.toString()}\n${EWorkPendingHomeHeader.toString()}\n${imageFactoryNativeSource}\n`+root)
+ const noticeSource=`const eworkPendingDraftNotices=(${createPendingDraftNotices.toString()})();\n${EWorkPendingDraftNotice.toString()}\n`;
+ replace(root,`const ABSENT_PENDING_RESEARCH_SNAPSHOT=Object.freeze({...ABSENT_RESEARCH_WORKSPACE.getSnapshot(),pendingMessageJump:null});\nconst eworkBrowserTurnContext=${browserTurnContext.toString()};\nlet eworkPendingConversation=null,eworkRightProjects=null,eworkSidebarWorkspace=null;const eworkPreparedBrowserContexts=new Map();\n${browserPromptReference.toString()}\n${noticeSource}${EWorkPendingHomeHeader.toString()}\n${imageFactoryNativeSource}\n`+root)
+ const chatTop='className: ChatView_module_css_default.root,\n\t\t\t\tchildren: [';
+ replace(chatTop,chatTop+'react.createElement(EWorkPendingDraftNotice,{sessionId}), ');
+ const sidebarTop='onDragStartCapture: onSelectionDragStart,\n\t\t\t\tchildren: [';
+ replace(sidebarTop,sidebarTop+'active && react.createElement(EWorkPendingDraftNotice,{sessionId,sidebar:true}), ');
  const controller='const conversationController = new ConversationController(ctx, { input: inputHub, blocks: composerBlocks });'
  replace(controller,controller+`\n${EWorkPendingInputBar.toString()}\n
 const chatWorkspaceView=id=>id===undefined?undefined:slots.resolveStore(chatStore,id).getSnapshot().view;
@@ -321,6 +326,7 @@ ctx.effect(()=>{
   currentSurface:()=>document.body.dataset.workspaceSurface,
   setView:(id,view)=>chatStore.create(id).actions.setView(view),
   initializeWorkspaceSession:(id,view)=>(${initializeWorkspaceSession.toString()})(sessions,id,view,document.documentElement.dataset.odysseyLocale==='en'?'en':'zh'),
+  onDraftChanged:eworkPendingDraftNotices.show,
   onCreated:(id,context,detached)=>{
    if(!detached||detached.sessionId===undefined)window.dispatchEvent(new CustomEvent('sherlock:pending-conversation-created',{detail:{sessionId:id}}));
    chatStore.create(id).actions.setView('chat');

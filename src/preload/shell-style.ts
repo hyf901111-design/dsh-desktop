@@ -27,6 +27,38 @@ const desktopShellStyles = `
   }
   .ydkMvW_title { min-width: 0; flex: 1; }
   .ydkMvW_close { order: -1; }
+  [data-pending-draft-notice] {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 12px 4px;
+    padding: 4px 4px 4px 10px;
+    border-radius: 8px;
+    color: var(--dsw-alias-text-primary, inherit);
+    background: var(--dsw-alias-bg-elevated, var(--dsw-alias-bg-l2, #8882));
+    font-size: 13px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  [data-research-conversation-host] [data-pending-draft-notice=chat] { display: none; }
+  [data-pending-draft-notice] > span { flex: 1; min-width: 0; }
+  [data-pending-draft-notice] > button {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font-size: 20px;
+    line-height: 1;
+  }
+  [data-pending-draft-notice] > button:hover { background: var(--dsw-alias-state-hover, #8882); }
   /* Native Modal icon buttons must not inherit workbench form padding. */
   body ._dialog_15u5s_22 ._close_15u5s_61 { padding: 0; }
   body ._dialog_15u5s_22 ._close_15u5s_61 > svg { display: block; width: 14px; height: 14px; flex: none; }
