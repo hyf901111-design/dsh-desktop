@@ -22069,6 +22069,118 @@
         ],
         "recordedAt": "2026-12-01T12:18:30.177Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "会话历史与轨迹读取只显示原位柔光骨架",
+        "branch": "codex/feat/history-loading-shimmer-20261201",
+        "baseCommit": "b9fd8a0503db5df1d3ac7502e4aff197b87797e6",
+        "tipCommit": "b1d186d040700cf950129432ddffa6a182f9c6ee",
+        "commits": [
+          {
+            "commit": "b1d186d040700cf950129432ddffa6a182f9c6ee",
+            "parents": [
+              "b9fd8a0503db5df1d3ac7502e4aff197b87797e6"
+            ],
+            "subject": "用带柔光的骨架呈现聊天与轨迹历史的等待状态"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-history-page.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/figma-trajectory-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/resident-conversation-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-panels.css"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-resident-status-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/conversation-history-page-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-trajectory-client.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/app-factory-resident-status.jsx"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "连续应用全套原生前端补丁，两次对话与轨迹模块的 SHA-256 完全一致。",
+            "verifiedCommit": "b1d186d040700cf950129432ddffa6a182f9c6ee",
+            "completedAt": "2026-12-01T13:18:39.696Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "b1d186d040700cf950129432ddffa6a182f9c6ee",
+            "completedAt": "2026-12-01T13:18:39.696Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=3",
+              "test/app-factory-resident-status-browser.test.js",
+              "test/conversation-history-page.test.js",
+              "test/conversation-history-page-browser.test.js",
+              "test/figma-trajectory-client.test.ts",
+              "test/research-resident-conversation.test.ts",
+              "test/resident-conversations.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "66 项通过。常驻菜单回放依赖项目标准预制侧栏文件 build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js，功能树使用来自同一基线的副本。",
+            "verifiedCommit": "b1d186d040700cf950129432ddffa6a182f9c6ee",
+            "completedAt": "2026-12-01T13:18:39.696Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 实际挂载生产 ChatView、常驻会话、轨迹概览按钮和原生 Tooltip。主区 380/640/900px、侧栏 250/336/480px 几何均通过。按键后等待、焦点与恢复通过。540×154px 的深浅两组动画对照图中，形状外变化均为零；单色通道最大变化为 12/255 和 16/255。"
+        },
+        "acceptanceCriteria": [
+          "主对话与常驻对话读取已有会话时，仅显示原消息气泡与答复行占位，保留可访问状态名和原占位高度。",
+          "聊天向上翻页、轨迹表格及概览在等待时仅显示短骨架，空闲操作可用键盘触发，分页保持同一阅读锚点，错误可重试。",
+          "柔光只出现在骨架形状内，深浅样式和减少动态效果偏好生效。"
+        ],
+        "risks": [
+          "验证使用隔离 Chromium 与合成会话、真实前端模块和样式。读屏通过可访问名称及 live region 验证。"
+        ],
+        "generatedAt": "2026-12-01T13:18:39.696Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -22787,6 +22899,24 @@
         "--",
         "--maxWorkers=1",
         "test/image-factory-canvas-workspace.test.ts"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=3",
+        "test/app-factory-resident-status-browser.test.js",
+        "test/conversation-history-page.test.js",
+        "test/conversation-history-page-browser.test.js",
+        "test/figma-trajectory-client.test.ts",
+        "test/research-resident-conversation.test.ts",
+        "test/resident-conversations.test.js"
       ],
       "timeoutMs": 300000
     }
