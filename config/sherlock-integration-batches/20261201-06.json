@@ -6094,6 +6094,122 @@
         "risks": [],
         "generatedAt": "2026-12-01T10:08:41.480051+00:00"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "已有研究看板首帧骨架及组件分帧恢复",
+        "branch": "codex/feat/research-board-first-paint-20261201",
+        "baseCommit": "22b7b1dc07c371939520e64f25b3eb24fee99d86",
+        "tipCommit": "c7c2a752abaf986911d43b424d570478faa73dd3",
+        "commits": [
+          {
+            "commit": "c7c2a752abaf986911d43b424d570478faa73dd3",
+            "parents": [
+              "22b7b1dc07c371939520e64f25b3eb24fee99d86"
+            ],
+            "subject": "优化已有研究看板首帧并按可见顺序恢复组件"
+          }
+        ],
+        "files": [
+          {
+            "status": "A",
+            "path": "scripts/lib/research-board-card-loading.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/patch-web-frontend-loading.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/ipc-trust.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-board-dialogs.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/research-board-opening.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-boards-ui.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/research-board-opening-browser.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/research-board-opening.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-canvas-storage.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "完整重新应用两遍，成品 conversation bundle 的 SHA-256 完全相同。",
+            "verifiedCommit": "c7c2a752abaf986911d43b424d570478faa73dd3",
+            "completedAt": "2026-12-01T10:09:36.485345+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "c7c2a752abaf986911d43b424d570478faa73dd3",
+            "completedAt": "2026-12-01T10:09:36.485345+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/research-board-opening-browser.test.js",
+              "test/research-board-opening.test.ts",
+              "test/research-canvas-storage.test.ts",
+              "test/ipc-trust.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "四个聚焦文件通过 26 项；额外打开基线计时开关时通过 27 项。",
+            "verifiedCommit": "c7c2a752abaf986911d43b424d570478faa73dd3",
+            "completedAt": "2026-12-01T10:09:36.485345+00:00",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 对实包插件的真实 ResearchCanvas 和九张 28 行原生表格卡进行 A→B→A 验证。屏内骨架 1.2–3.2ms 首次命中，下一次动画帧 8.4–10.1ms。相同条件原版本的可见反馈 105–308ms。恢复完成后九卡均在正确会话；快速切走、空白看板、新卡和真实写入权限验证通过。"
+        },
+        "acceptanceCriteria": [
+          "留有文件或卡片的看板先出现目标骨架，近视口卡片优先分帧挂载。",
+          "空白、新建或正在生成的内容保留原生入口；快速切换不会画出上一块看板的卡片。",
+          "只向界面传递本地内容有无，不另建数据权限入口。"
+        ],
+        "risks": [
+          "本机 Chromium 受控九卡场景，不代表所有数据量、显示器或远程网络条件。首次内容全部恢复约 0.98 秒；一轮 B 切换完整完成时间与基线相近。",
+          "通知中心三项历史断言及旧渲染补丁的两项单独重放断言同样在干净基线失败。完整生产补丁两次重放字节一致。"
+        ],
+        "generatedAt": "2026-12-01T10:09:36.485345+00:00"
+      }
     }
   ],
   "integrationChecks": [
@@ -6536,6 +6652,19 @@
         "test/navigation-shortcuts.test.ts",
         "test/figma-scrollbars.test.ts",
         "test/figma-panel-tab-overflow.test.ts"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=2",
+        "test/research-board-opening-browser.test.js",
+        "test/research-board-opening.test.ts",
+        "test/research-canvas-storage.test.ts",
+        "test/ipc-trust.test.ts"
       ],
       "timeoutMs": 300000
     }
