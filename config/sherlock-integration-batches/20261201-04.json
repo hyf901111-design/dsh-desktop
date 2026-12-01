@@ -122,6 +122,40 @@
           "尚需在正式 1.8.5 安装包上验证实际升级链路。"
         ],
         "generatedAt": "2026-12-01T02:23:02.480Z"
+      },
+      "merged": {
+        "mergeCommit": "8e0a750d0802d24885fa0aa9b2769414eefc4f23",
+        "verificationCommit": "8e0a750d0802d24885fa0aa9b2769414eefc4f23",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/post-update-intro.test.ts",
+              "test/post-update-intro-browser.test.ts",
+              "test/onboarding-patch.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/post-update-intro.test.ts test/post-update-intro-browser.test.ts test/onboarding-patch.test.ts",
+            "verifiedCommit": "8e0a750d0802d24885fa0aa9b2769414eefc4f23",
+            "completedAt": "2026-12-01T02:23:47.500Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "8e0a750d0802d24885fa0aa9b2769414eefc4f23",
+            "completedAt": "2026-12-01T02:23:47.500Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-01T02:23:47.500Z"
       }
     }
   ],
