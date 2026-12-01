@@ -105,6 +105,46 @@
           "使用真实 DeepSeek V4.1 Flash 的签名客户端复测仍将随后执行。"
         ],
         "generatedAt": "2026-12-01T04:40:20.145Z"
+      },
+      "merged": {
+        "mergeCommit": "3b8a78e62e3e9cff9d9769ddf632937cfe85d3e7",
+        "verificationCommit": "3b8a78e62e3e9cff9d9769ddf632937cfe85d3e7",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/workbench-resume-request.test.js",
+              "test/workbench-observed-sources.test.js",
+              "test/workbench-execution-policy.test.js",
+              "test/workbench-library.test.js",
+              "test/conversation-components-policy.test.js",
+              "test/client-mode-profile.test.js",
+              "test/component-source-projection.test.js",
+              "test/workbench-delivery-recovery.test.js",
+              "test/canvas-use.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/workbench-resume-request.test.js test/workbench-observed-sources.test.js test/workbench-execution-policy.test.js test/workbench-library.test.js test/conversation-components-policy.test.js test/client-mode-profile.test.js test/component-source-projection.test.js test/workbench-delivery-recovery.test.js test/canvas-use.test.js",
+            "verifiedCommit": "3b8a78e62e3e9cff9d9769ddf632937cfe85d3e7",
+            "completedAt": "2026-12-01T04:40:24.733Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "3b8a78e62e3e9cff9d9769ddf632937cfe85d3e7",
+            "completedAt": "2026-12-01T04:40:24.733Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-01T04:40:24.733Z"
       }
     }
   ],
