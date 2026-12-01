@@ -77,6 +77,39 @@
           "压缩后体积和签名须以最终重建包为准。同版本已安装 profile 遵循原收据策略，发布升级后才按原规则复制更小的 profile。"
         ],
         "generatedAt": "2026-12-01T06:19:54.282Z"
+      },
+      "merged": {
+        "mergeCommit": "5839265535d88f8ef175fda486dbcb05c7eeae8f",
+        "verificationCommit": "5839265535d88f8ef175fda486dbcb05c7eeae8f",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/macos-native-prebuild-pruning.test.js",
+              "test/packaged-runtime-patches.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/macos-native-prebuild-pruning.test.js test/packaged-runtime-patches.test.js",
+            "verifiedCommit": "5839265535d88f8ef175fda486dbcb05c7eeae8f",
+            "completedAt": "2026-12-01T06:20:40.551Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "5839265535d88f8ef175fda486dbcb05c7eeae8f",
+            "completedAt": "2026-12-01T06:20:40.551Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-12-01T06:20:40.551Z"
       }
     }
   ],
