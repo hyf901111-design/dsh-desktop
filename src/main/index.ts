@@ -159,6 +159,8 @@ import {
 } from '../shared/desktop-menu'
 import { developerModeArgument } from '../shared/developer-mode'
 import { appVersionArgument } from '../shared/app-info'
+import { POST_UPDATE_INTRO_CLAIM_CHANNEL } from '../shared/post-update-intro'
+import { claimPostUpdateIntro, preparePostUpdateIntro } from './post-update-intro'
 import { buildPluginRecoveryViewModel } from './plugin-recovery-view'
 import { configureDesktopName, resolveDesktopIdentity, type DesktopChannel } from './app-identity'
 import { migrateLegacyUserData } from './app-data-migration'
@@ -443,6 +445,12 @@ function configureAppIdentity(): () => void {
         }
       } catch (error) {
         console.warn('[desktop] failed to synchronize bundled EWork Odyssey skills', error)
+      }
+
+      try {
+        preparePostUpdateIntro(identity.userData, app.getVersion())
+      } catch (error) {
+        console.warn('[desktop] could not prepare the update introduction', error)
       }
 
       const bundledProfilePath = join(process.resourcesPath, 'sherlock-plugin-profile')
@@ -1389,6 +1397,8 @@ async function bootstrap(): Promise<void> {
     appData: app.getPath('appData')
   }, tmpdir())
   registerUpdateHandlers(() => mainWindow)
+  registerTrustedMainWindowHandler(ipcMain, POST_UPDATE_INTRO_CLAIM_CHANNEL, () => mainWindow,
+    () => app.isPackaged && claimPostUpdateIntro(app.getPath('userData'), app.getVersion()))
   setUpdateRestartPreparation(() => prepareUpdateRestart(mainWindow, ipcMain, async () => {
     if (!researchBoardsService) throw Error('研究服务尚未就绪，应用尚未退出。')
     await researchBoardsService.prepareForUpdateRestart()

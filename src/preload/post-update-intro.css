@@ -1,0 +1,120 @@
+.ework-post-update-intro {
+  --intro-surface: #fff;
+  --intro-ink: #141820;
+  --intro-muted: #535e6d;
+  --intro-announcement: #48566b;
+  --intro-button: #171c25;
+  --intro-button-ink: #fff;
+  --intro-shade: .37;
+  box-sizing: border-box;
+  width: min(608px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 12px 0 0;
+  overflow: auto;
+  border: 0;
+  border-radius: 30px;
+  color: var(--intro-ink);
+  background: var(--intro-surface);
+  box-shadow: 0 20px 48px rgb(6 10 23 / .4), inset 0 0 0 1px rgb(72 81 100 / .2);
+  font-family: var(--odyssey-font-ui, "Noto Sans SC", sans-serif);
+  -webkit-app-region: no-drag;
+}
+
+body[data-ds-dark-theme] .ework-post-update-intro {
+  --intro-surface: #22252c;
+  --intro-ink: #fafbff;
+  --intro-muted: #b6bfcd;
+  --intro-announcement: #b2c6e5;
+  --intro-button: #eef3ff;
+  --intro-button-ink: #151c2a;
+  --intro-shade: .51;
+}
+
+.ework-post-update-intro::backdrop { background: rgb(9 14 24 / var(--intro-shade)); }
+
+.ework-post-update-intro__media {
+  position: relative;
+  margin: 0 12px;
+  overflow: hidden;
+  border-radius: 24px;
+  aspect-ratio: 584 / 378;
+  background: var(--intro-surface);
+}
+
+.ework-post-update-intro__media picture,
+.ework-post-update-intro__media picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ework-post-update-intro button {
+  appearance: none;
+  box-sizing: border-box;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+}
+
+.ework-post-update-intro button:focus-visible {
+  outline: 2px solid #5488fc;
+  outline-offset: 2px;
+}
+
+.ework-post-update-intro .ework-post-update-intro__close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid rgb(255 255 255 / .25);
+  border-radius: 50%;
+  background: rgb(12 20 41 / .62);
+}
+
+.ework-post-update-intro__close img { width: 24px; height: 24px; }
+
+.ework-post-update-intro__body {
+  display: grid;
+  padding: 16px 24px;
+}
+
+.ework-post-update-intro__announcement {
+  color: var(--intro-announcement);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.ework-post-update-intro h1 {
+  margin: 4px 0 0;
+  color: var(--intro-ink);
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 42px;
+}
+
+.ework-post-update-intro h1:focus { outline: none; }
+
+.ework-post-update-intro p {
+  margin: 6px 0 0;
+  color: var(--intro-muted);
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.ework-post-update-intro .ework-post-update-intro__start {
+  width: 100%;
+  height: 44px;
+  margin-top: 16px;
+  border-radius: 999px;
+  background: var(--intro-button);
+  color: var(--intro-button-ink);
+  font-size: 14px;
+  font-weight: 500;
+}

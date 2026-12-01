@@ -53,6 +53,8 @@ import type { FactoryPreviewMarkSubmission, FactoryPreviewMarkStorageRequest } f
 import type { PptxAnnotationBridge } from '../shared/pptx-annotations'
 import { developerModeEnabledFromArguments } from '../shared/developer-mode'
 import { appVersionFromArguments } from '../shared/app-info'
+import { POST_UPDATE_INTRO_CLAIM_CHANNEL, POST_UPDATE_INTRO_VERSION } from '../shared/post-update-intro'
+import { mountPostUpdateIntro } from './post-update-intro'
 import { createSherlockAboutBridge } from './about-info'
 import {
   DEVELOPER_CONVERSATION_VIEW_IDS,
@@ -759,6 +761,11 @@ function initializeUi(): void {
   const disposeSessionWorkspaceViews = mountSessionWorkspaceViewShortcuts(document,
     () => workspaceSurfaceHost.revealConversation(), (app, signal, sessionId) => openNavigationApp(app, signal, 'top', sessionId))
   const disposeHomeAppShortcuts = mountHomeAppShortcuts(document, openNavigationApp)
+  if (appVersionFromArguments(process.argv) === POST_UPDATE_INTRO_VERSION) {
+    const disposePostUpdateIntro = mountPostUpdateIntro(document,
+      () => ipcRenderer.invoke(POST_UPDATE_INTRO_CLAIM_CHANNEL))
+    window.addEventListener('unload', disposePostUpdateIntro, { once: true })
+  }
   const disposeWorkspaceContent = mountWorkspaceContentIndicators(document,
     (sessionId, views) => ipcRenderer.invoke('workspace-views:content', sessionId, views))
   setFactoryCatalogStorage({
