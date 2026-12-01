@@ -2,7 +2,7 @@ import { access, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parse, stringify } from 'yaml'
 import { isDesktopBuildReceipt, releaseFileDigest } from './desktop-release-cohort.mjs'
-import { DESKTOP_ACTIVATION_KEY, DESKTOP_UPDATE_FEEDS } from './desktop-release-channels.mjs'
+import { DESKTOP_ACTIVATION_KEY, DESKTOP_UPDATE_FEEDS, WINDOWS_PREVIEW_INSTALLER } from './desktop-release-channels.mjs'
 
 const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable'
 const REVALIDATE_CACHE = 'no-cache, max-age=0, must-revalidate'
@@ -16,7 +16,7 @@ const LINUX_METADATA_ARCHES = new Map([
 /**
  * @typedef {'immutable' | 'stable' | 'metadata' | 'activation'} UploadPhase
  * @typedef {{ phase: UploadPhase, source: string, key: string, contentType: string, cacheControl: string }} UploadEntry
- * @typedef {{ version: string, tag?: string, assetDirectory: string, outputDirectory: string, activateDesktopCohort?: boolean }} ReleasePlanOptions
+ * @typedef {{ version: string, tag?: string, assetDirectory: string, outputDirectory: string, activateDesktopCohort?: boolean, windowsPreview?: boolean }} ReleasePlanOptions
  */
 
 /**
@@ -78,7 +78,9 @@ export async function buildCloudflareReleasePlan(options) {
 
   if (options.activateDesktopCohort) {
     const source = path.join(outputDirectory, path.basename(DESKTOP_ACTIVATION_KEY))
-    await writeFile(source, JSON.stringify({ schemaVersion: 1, version, feeds: preparedFeeds }), 'utf8')
+    const release = { schemaVersion: 1, version, feeds: preparedFeeds,
+      ...(options.windowsPreview ? { windowsPreview: WINDOWS_PREVIEW_INSTALLER } : {}) }
+    await writeFile(source, JSON.stringify(release), 'utf8')
     return [...plan, { phase: 'activation', source, key: DESKTOP_ACTIVATION_KEY,
       contentType: 'application/json', cacheControl: STABLE_DOWNLOAD_CACHE }]
   }

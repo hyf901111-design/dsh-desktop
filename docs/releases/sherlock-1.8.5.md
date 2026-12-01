@@ -21,3 +21,9 @@
 - **Tables in chat** · Ask to insert a table in the current conversation to view and use a native table directly in a message. In the knowledge base, you can also ask the assistant to read or save a Markdown file by name.
 - **Research boards** · Create a research workbench from a board’s side chat and its components appear on that board. You can adjust existing cards while the workbench is being generated. Reopening a large board loads visible content first.
 - **Everyday controls** · Opening a notification in the message center marks it as read. Slash menus follow the active composer. Under Settings → About you can replay the introduction to creating an app.
+
+## 下载与更新
+
+- [macOS Apple Silicon 安装包](https://updates.evanarts.com/releases/v1.8.5/sherlock-mac-arm64.dmg)。已安装的客户端也可使用内置更新。
+- [Windows x64 开发预览版](https://updates.evanarts.com/releases/v1.8.5/sherlock-dev-windows-x64-setup.exe)。这是未签名的手动安装包，应用名称为 EWork Odyssey Dev。
+- Linux x64 提供 [AppImage](https://updates.evanarts.com/releases/v1.8.5/sherlock-linux-x64.AppImage) 和 [Debian 安装包](https://updates.evanarts.com/releases/v1.8.5/sherlock-linux-x64.deb)。
