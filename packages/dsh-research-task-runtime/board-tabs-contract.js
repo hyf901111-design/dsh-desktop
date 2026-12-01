@@ -87,15 +87,18 @@ export function boardTabsApplyWorkbench(snapshot,plan) {
  if([...members].some(id=>!live.has(id)))throw Error('工作台组件尚未就绪')
  // Replaying an already mounted plan never resurrects deleted tabs or undoes
  // a user's later rename/move. The caller only runs this when adding cards.
- let tabs=previous?previous.containerSpec.tabs.map(t=>({...t,nodeIds:t.nodeIds.filter(id=>!members.has(id))})):[]
+ const assigned=new Set(previous?.containerSpec.tabs.flatMap(t=>t.nodeIds))
+ const tabs=previous?previous.containerSpec.tabs.map(t=>({...t,nodeIds:[...t.nodeIds]})):[]
  if(!previous){
   const prior=[...snapshot.files,...snapshot.artifacts].filter(n=>!members.has(n.id)).map(n=>n.id)
   if(prior.length){let name='原有内容';while(names.has(name.normalize('NFKC').toLocaleLowerCase()))name+=' ·';tabs.push({id:plan.id+'-existing',name,nodeIds:prior})}
  }
  for(const tab of desired){
-  const same=tabs.find(t=>t.name.normalize('NFKC').toLocaleLowerCase()===tab.name.normalize('NFKC').toLocaleLowerCase())
-  if(same)same.nodeIds.push(...tab.nodeIds)
-  else tabs.push(tab)
+  const nodeIds=tab.nodeIds.filter(id=>!assigned.has(id))
+  if(previous&&!nodeIds.length)continue
+  const same=tabs.find(t=>t.id===tab.id||t.name.normalize('NFKC').toLocaleLowerCase()===tab.name.normalize('NFKC').toLocaleLowerCase())
+  if(same)same.nodeIds.push(...nodeIds)
+  else tabs.push({...tab,nodeIds})
  }
  const spec=boardTabsSpec({version:1,type:'board-tabs',title:'页签',...previous?.containerSpec,revision:previous?previous.containerSpec.revision+1:0,tabs})
  if(!spec)throw Error('工作台页签结构无效')

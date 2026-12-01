@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs'
 import * as contract from '../../packages/dsh-research-task-runtime/board-tabs-contract.js'
 import {createBoardTabsGridState} from './board-tabs-grid.mjs'
-import {createBoardTabsWorkspace} from './board-tabs-workspace.mjs'
+import {createBoardTabsWorkspace,restoreWorkbenchHistory,workbenchPlanWithoutRemovedPanels} from './board-tabs-workspace.mjs'
 import * as ui from './board-tabs-ui.mjs'
 const start='/* EWORK_BOARD_TABS_BEGIN */',end='/* EWORK_BOARD_TABS_END */',record='/* EWORK_BOARD_TABS_RESTORE '
 export function stripBoardTabsClient(source){
@@ -21,10 +21,10 @@ export function patchBoardTabsClient(source){
  const legacyGridBinding='const workbenchGrid=createWorkbenchGridState(storage,sessionId);'
  const changes=[],change=(before,after,from=0)=>{const at=source.indexOf(before,from);if(at<0)throw Error('页签补丁缺少锚点: '+before.slice(0,110));changes.push([before,after]);source=source.slice(0,at)+after+source.slice(at+before.length)}
  const css=readFileSync(new URL('./board-tabs.css',import.meta.url),'utf8')+['board-tabs','tabs-more','tabs-grip'].map(name=>'.ew-board-tabs-icon[data-tabs-icon="'+name+'"]{mask-image:url("data:image/svg+xml;base64,'+readFileSync(new URL('../../build/figma-component-library/'+name+'.svg',import.meta.url)).toString('base64')+'")}').join('\n')
- const definitions=start+'\n'+[...Object.values(contract),createBoardTabsGridState,createBoardTabsWorkspace,...Object.values(ui)].map(fn=>fn.toString()).join('\n')+'\nif(typeof document!=="undefined"){let style=document.getElementById("ework-board-tabs-style");if(!style){style=document.createElement("style");style.id="ework-board-tabs-style";document.head.append(style)}style.textContent='+JSON.stringify(css)+'}\n'+end+'\n'
+ const definitions=start+'\n'+[...Object.values(contract),createBoardTabsGridState,createBoardTabsWorkspace,restoreWorkbenchHistory,workbenchPlanWithoutRemovedPanels,...Object.values(ui)].map(fn=>fn.toString()).join('\n')+'\nif(typeof document!=="undefined"){let style=document.getElementById("ework-board-tabs-style");if(!style){style=document.createElement("style");style.id="ework-board-tabs-style";document.head.append(style)}style.textContent='+JSON.stringify(css)+'}\n'+end+'\n'
  source=source.replace('function createResearchWorkspaceSession(storage, sessionId) {',definitions+'function createResearchWorkspaceSession(storage, sessionId) {')
  change(source.includes(gridBinding)?gridBinding:legacyGridBinding,gridBinding.replace('createWorkbenchGridState','createBoardTabsGridState'))
- change('const htmlFitStates = new Map();',`const boardTabsWorkspace=createBoardTabsWorkspace({read:()=>snapshot,grid:workbenchGrid,canWrite:()=>${write},publish:patch=>update(patch,false),notify:()=>listeners.forEach(listener=>listener()),createId:createResearchCanvasArtifactId,canonical:canonicalResearchCanvasArtifactNode,bound:boundedResearchCanvasArtifactNodes,remove:removeResearchCanvasNodes,
+ change('const htmlFitStates = new Map();',`const boardTabsWorkspace=createBoardTabsWorkspace({storage,sessionId,shared:sherlockShared(sessionId),read:()=>snapshot,grid:workbenchGrid,canWrite:()=>${write},publish:patch=>update(patch,false),notify:()=>listeners.forEach(listener=>listener()),createId:createResearchCanvasArtifactId,canonical:canonicalResearchCanvasArtifactNode,bound:boundedResearchCanvasArtifactNodes,remove:removeResearchCanvasNodes,
  transact:(patch,prepare)=>{
   if(!${write})return false;finalizeHistoryTransaction();const before=historyState(),old=snapshot,redo=[...redoHistory];let staged=false;
   try{const prepared=prepare?.()??{},candidate={...snapshot,...patch,...prepared};candidate.artifacts=synchronizeFinancialLinks(candidate.artifacts);const next=workbenchGrid.reconcile(boardTabsReconcile(candidate,workbenchGrid.active()));persistClipboardBatch(next);staged=true;if(!workbenchGrid.save())throw Error('保存失败');publish(next,false,true);recordHistory(before);releaseRemovedArtifacts(old.artifacts,snapshot.artifacts);const live=new Set(snapshot.files.map(n=>n.id));const removed=old.files.filter(n=>!live.has(n.id)&&typeof n.authorizationId==='string').map(n=>n.id);if(removed.length)updateOrphanRevocations(removed);return true}
@@ -37,6 +37,13 @@ const htmlFitStates = new Map();`)
  change('workbenchCells:workbenchGrid.get(),','workbenchCells:workbenchGrid.get(),boardTabsGrid:workbenchGrid.history(),boardTabsViewport:boardTabsNode(value)?value.viewport:null,')
  change('if(entry.workbenchCells)workbenchGrid.set(entry.workbenchCells);','if(entry.boardTabsGrid)workbenchGrid.restore(entry.boardTabsGrid);else if(entry.workbenchCells)workbenchGrid.set(entry.workbenchCells);')
  change('publish({ ...snapshot, files: entry.files, artifacts: artifacts2, selection: entry.selection }, true, true);','publish({ ...snapshot, files: entry.files, artifacts: artifacts2, selection: entry.selection,viewport:entry.boardTabsViewport??snapshot.viewport }, true, true);')
+ change('undoHistory.push(before);','undoHistory.push({...before,comparedArtifacts:after.artifacts});')
+ change('redoHistory.push(historyState());','redoHistory.push({...historyState(),comparedArtifacts:entry.artifacts});')
+ change('undoHistory.push(historyState());','undoHistory.push({...historyState(),comparedArtifacts:entry.artifacts});')
+ change('const artifacts2 = historyArtifacts(entry.artifacts);','const artifacts2 = historyArtifacts(restoreWorkbenchHistory(snapshot.artifacts,entry.artifacts,entry.comparedArtifacts));')
+ const historyStart=source.indexOf('const historyArtifacts =')
+ change('if (!RESEARCH_ACTIVE_GENERATION_STATUSES.has(node.generationStatus)) return node;','if (node.workbenchId || !RESEARCH_ACTIVE_GENERATION_STATUSES.has(node.generationStatus)) return node;',historyStart)
+ change('\n\t\t\t\tundo,\n\t\t\t\tredo,','\n                undo(){const changed=undo();if(changed)boardTabsWorkspace.restoreRemovedWorkbenchPanels(this);return changed;},\n                redo(){const changed=redo();if(changed)boardTabsWorkspace.restoreRemovedWorkbenchPanels(this);return changed;},')
  change('subscribeCanvasAction:listener=>{','...boardTabsWorkspace,\ngetWorkbenchLayoutOffset:()=>workbenchGrid.offset(),\ngetWorkbenchLayoutOffsetX:()=>workbenchGrid.offsetX(),\ngetWorkbenchContentWidth:width=>workbenchGrid.contentWidth(width),\nsubscribeCanvasAction:listener=>{')
  change('const nodes=createResearchGrid().project([...snapshot.files,...snapshot.artifacts],cells,Math.max(240,Math.min(snapshot.canvasSize.width||800,snapshot.canvasSize.availableWidth||Infinity)));this.applyPointerGeometry('+(preview?'nodes,previewToken':'nodes')+');','const visible=boardTabsVisible(snapshot,workbenchGrid.active()),nodes=createResearchGrid().project([...visible.files,...visible.artifacts],cells,workbenchGrid.contentWidth(Math.min(snapshot.canvasSize.width||800,snapshot.canvasSize.availableWidth||Infinity))).map(n=>({...n,x:n.x+workbenchGrid.offsetX(),y:n.y+workbenchGrid.offset()}));this.applyPointerGeometry('+(preview?'nodes,previewToken':'nodes')+');')
  change('const flushViewport=()=>{','const flushViewport=()=>{\nworkbenchGrid.flushViewport();')
@@ -70,6 +77,7 @@ const htmlFitStates = new Map();`)
  const arrangePageIds='boardTabsNode(snapshot)?new Set(boardTabsVisible(snapshot,workbenchGrid.active()).artifacts.map(node=>node.id)):undefined'
  change('pendingWorkbenchArrange:()=>'+write+'?workbenchAutoArrange.ready(snapshot):[],','pendingWorkbenchArrange:()=>'+write+'?workbenchAutoArrange.ready(snapshot,'+arrangePageIds+'):[],')
  change('consumeWorkbenchArrange:ids=>workbenchAutoArrange.consume(ids),','consumeWorkbenchArrange:ids=>workbenchAutoArrange.consume(ids,'+arrangePageIds+'),')
+ change('consumeWorkbenchArrange:ids=>workbenchAutoArrange.consume(ids,'+arrangePageIds+'),','consumeWorkbenchArrange:ids=>workbenchAutoArrange.consume(ids,'+arrangePageIds+'),\n    protectWorkbenchLayout:()=>workbenchAutoArrange.protectLayout(),')
  change("const node=widget==='calendar'?workspace.createCalendarTool():workspace.createFinancialWidget(widget);", "const node=widget==='board-tabs'?workspace.createBoardTabs():widget==='calendar'?workspace.createCalendarTool():workspace.createFinancialWidget(widget);")
  change('const builtins=componentLibraryBuiltins()', "const builtins=[...componentLibraryBuiltins(),{widget:'board-tabs',category:'tools'}]")
  change("children:widget==='calendar'?'日历':financialWidgetDefaults(widget).title","children:widget==='board-tabs'?'页签':widget==='calendar'?'日历':financialWidgetDefaults(widget).title")
@@ -117,7 +125,40 @@ const htmlFitStates = new Map();`)
  change("const target = workspace.beginGeneration('create', selectedNodeIds, draft?{x:draft.x,y:draft.y,width:draft.width,height:draft.height,sizeMode:'manual'}:placement, prompt, frozen, draft?.id??null);","const target = workspace.withBoardTabTarget(boardTabTarget,()=>workspace.beginGeneration('create', selectedNodeIds, draft?{x:draft.x,y:draft.y,width:draft.width,height:draft.height,sizeMode:'manual'}:placement, prompt, frozen, draft?.id??null));")
  change('const startSelectionGeneration = async (kind, requestedDetail = "standard") => {','const startSelectionGeneration = async (kind, requestedDetail = "standard") => {\nconst boardTabTarget=workspace.captureBoardTabTarget();')
  change('const target = workspace.beginGeneration(kind, selectedNodeIds, placement, detail);',"let target;try{target=workspace.withBoardTabTarget(boardTabTarget,()=>workspace.beginGeneration(kind, selectedNodeIds, placement, detail))}catch(error){setClipboardFeedback({state:'error',kind:'generation',message:error?.message||'目标页签已不可用，请重新选择后生成。'});return;}")
- change('applyWorkbench(plan) {',"applyWorkbench(plan) {\nif(!plan||!Array.isArray(plan.panels))return false;const tabIntent=odysseyCreationIntents.get(sessionId),boardTabTarget=workbenchGrid.capturePlanTarget(plan,['planning','stopping'].includes(tabIntent?.state)?tabIntent.startedAt:undefined);if(!boardTabsWorkspace.canApplyBoardTabTarget(boardTabTarget)){boardTabsWorkspace.retainBoardTabPlan(plan);return false;}")
+ change('applyWorkbench(plan) {',`applyWorkbench(plan) {
+ if(!plan||!Array.isArray(plan.panels)||!plan.panels.length||plan.panels.length>30)return false;
+ const originalPlan=plan;
+ plan=workbenchPlanWithoutRemovedPanels(plan,boardTabsWorkspace);
+ if(!plan.panels.length)return true;
+ const tabIntent=odysseyCreationIntents.get(sessionId),boardTabTarget=workbenchGrid.capturePlanTarget(plan,['planning','stopping'].includes(tabIntent?.state)?tabIntent.startedAt:undefined);
+ const hasNewPanels=plan.panels.some(panel=>!snapshot.artifacts.some(node=>node.id===panel.nodeId));
+ if(hasNewPanels&&!boardTabsWorkspace.canApplyBoardTabTarget(boardTabTarget)){boardTabsWorkspace.retainBoardTabPlan(originalPlan);return false;}`)
+ const hydrationStart='if (plan.panels.every(p => existing.has(p.nodeId))) {'
+ change(hydrationStart,'/* Hydrate existing workbench panels before placing any new ones. */ {')
+ change('if (changed) commitUpdate({ artifacts }, true);','if (changed) update({ artifacts }, true);',source.indexOf('applyWorkbench(plan) {'))
+ const createMissing='const bottom = Math.max(0, ...[...snapshot.files, ...snapshot.artifacts].map(n => n.y + normalizeResearchCanvasNodeGeometry(n).height / 2)) + 48;'
+ const hydrationEnd=source.indexOf(createMissing,source.indexOf('applyWorkbench(plan) {'))
+ const onlyIfMounted='return true;\n                    }'
+ const beforeCreate=source.lastIndexOf(onlyIfMounted,hydrationEnd)
+ if(beforeCreate<0)throw Error('工作台补挂流程缺少回执锚点')
+ change(onlyIfMounted,'if (!hasNewPanels) return true;\n                    }',beforeCreate)
+ change('workbenchAutoArrange.register(plan,existing);','workbenchAutoArrange.register(plan,existing,tabIntent?.startedAt ?? plan.createdAt);')
+ const deletion='if (removed.size === 0) return;'
+ change(deletion,deletion+'\n                        workbenchAutoArrange.protectLayout();',source.indexOf('removeNodes(nodeIds) {'))
+ const removeGeneration="if (!removed.has(node.id) || !RESEARCH_ACTIVE_GENERATION_STATUSES.has(node.generationStatus) || typeof node.generationTaskId !== 'string' || generationCancelSink === void 0) continue;"
+ change(removeGeneration,`if (!removed.has(node.id)) continue;
+                            if (boardTabsWorkspace.recordRemovedWorkbenchPanel(node)) continue;
+                            ${removeGeneration}`)
+ const releaseGeneration='if (RESEARCH_ACTIVE_GENERATION_STATUSES.has(node.generationStatus) && typeof node.generationTaskId === "string" && generationCancelSink !== void 0) Promise.resolve(generationCancelSink('
+ change(releaseGeneration,'if (!boardTabsWorkspace.recordRemovedWorkbenchPanel(node) && '+releaseGeneration.slice(4))
+ const generationTitle='title: spec.title,\n\t\t\t\t\t\t\t\texcerpt:'
+ change(generationTitle,'title: current.manualGeneratedTitle ? current.title : spec.title,\n\t\t\t\t\t\t\t\texcerpt:',source.indexOf('applyGenerationInspection(nodeId, inspection) {'))
+ const webLinkTitle='...(webLink ? { url, titleMode, ...(sourceText === null ? {} : { sourceText }) } : {}),'
+ change(webLinkTitle,webLinkTitle+'\n                ...(generated && value.manualGeneratedTitle===true ? {manualGeneratedTitle:true} : {}),\n                ...(value.workbenchId && value.workbenchPositionEdited===true ? {workbenchPositionEdited:true} : {}),')
+ const rename='...(artifacts2[artifactIndex].kind === "web-link" ? { titleMode: "custom" } : {})'
+ change(rename,rename+',\n                        ...(artifacts2[artifactIndex].generationStatus ? {manualGeneratedTitle:true} : {})')
+ const move='const move = (node) => selected.has(node.id) ? { ...node, x: node.x + x, y: node.y + y } : node;'
+ change(move,'const move = (node) => selected.has(node.id) ? { ...node, x: node.x + x, y: node.y + y, ...(node.workbenchId&&(x||y)?{workbenchPositionEdited:true}:{}) } : node;')
  change('persistClipboardBatch({ ...snapshot, artifacts, selection });', 'const tabbed=boardTabsReconcile(boardTabsApplyWorkbench({ ...snapshot, artifacts, selection },plan),workbenchGrid.active(),workbenchGrid.active(),n=>workbenchGrid.targetForNode(n));persistClipboardBatch(tabbed);')
  change('commitUpdate({ artifacts, selection, ...(preparedViewport ? {viewport:preparedViewport} : {}) }, false);','commitUpdate({ artifacts:tabbed.artifacts, selection, ...(preparedViewport&&!boardTabsNode(snapshot)?{viewport:preparedViewport}:{}) }, false);')
  change('async copySelectedNodes() {',"async copySelectedNodes() {\nif(snapshot.selection.selectedNodeIds.some(id=>id===boardTabsNode(snapshot)?.id))throw Error('请复制页签中的业务组件。');")

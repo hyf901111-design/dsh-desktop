@@ -521,6 +521,7 @@ export function installWorkbenchPointer(root,workspace,toolRef,selectTool,readOn
     if(commit&&op.kind!=='draw'&&op.resolved.every(c=>{const before=op.canonicalBefore.find(n=>n.id===c.id);return ['x','y','w','h'].every(k=>c[k]===before[k])}))commit=false
     const committed=op.resolved
     if(commit&&!allowed(committed,op.canonicalBefore))commit=false
+    if(commit)workspace.protectWorkbenchLayout?.()
     if(commit&&op.kind==='draw'){
       workspace.applyWorkbenchCells(op.canonicalBefore,false)
       const n=grid.project([{id:'__draft__'}],[op.target],width())[0]

@@ -51,7 +51,7 @@ export function settleWorkbenchLayout(before, next) {
   const ids = new Set(next.artifacts.filter(n => n.workbenchId).map(n => n.workbenchId));
   for (const id of ids) {
     const nodes = next.artifacts.filter(n => n.workbenchId === id);
-    if (nodes.length < 2 || nodes.some(n => n.sizeMode === 'manual')) continue;
+    if (nodes.length < 2 || nodes.some(n => n.sizeMode === 'manual' || n.workbenchPositionEdited)) continue;
     const prior = before.artifacts.filter(n => n.workbenchId === id);
     const changed = before.canvasSize !== next.canvasSize || nodes.some(n => {
       const old = prior.find(p=>p.id===n.id);
@@ -95,14 +95,14 @@ export function patchResearchWorkbenchGrowth(source) {
     const shiftY=Math.max(current.y+current.height/2,...peers.map(n=>n.y+n.height/2))-bottom;
     const shifted=after.map(n=>{
       if(n.id===nodeId)return n.sizeMode==='manual'?n:{...n,containerSizePreset:researchBentoSize(n,n)};
-      if(!sameGroup(n)||n.sizeMode==='manual')return n;
+      if(!sameGroup(n)||n.sizeMode==='manual'||n.workbenchPositionEdited)return n;
       const prior=before.find(p=>p.id===n.id);if(!prior)return n;
       const shiftX=dx>2&&Math.abs(prior.y-prior.height/2-top)<2&&prior.x-prior.width/2>=right-2?dx:0;
       const moveY=prior.y-prior.height/2>=bottom-2?shiftY:0;
       return shiftX||moveY?{...n,x:n.x+shiftX,y:n.y+moveY}:n;
     });
     const grown=shifted.find(n=>n.id===nodeId),others=shifted.filter(n=>n.id!==nodeId&&sameGroup(n));
-    if(grown.sizeMode!=='manual'&&others.some(n=>n.sizeMode==='manual'&&Math.abs(n.x-grown.x)<(n.width+grown.width)/2&&Math.abs(n.y-grown.y)<(n.height+grown.height)/2)){
+    if(grown.sizeMode!=='manual'&&!grown.workbenchPositionEdited&&others.some(n=>(n.sizeMode==='manual'||n.workbenchPositionEdited)&&Math.abs(n.x-grown.x)<(n.width+grown.width)/2&&Math.abs(n.y-grown.y)<(n.height+grown.height)/2)){
       const y=Math.max(...others.map(n=>n.y+n.height/2))+16+grown.height/2;
       return shifted.map(n=>n.id===nodeId?{...n,y}:n);
     }
