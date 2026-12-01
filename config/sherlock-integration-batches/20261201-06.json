@@ -6524,6 +6524,95 @@
         ],
         "generatedAt": "2026-12-01T10:17:43Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "普通对话支持显式插入原生组件",
+        "branch": "codex/feat/chat-component-insert-20261201",
+        "baseCommit": "22b7b1dc07c371939520e64f25b3eb24fee99d86",
+        "tipCommit": "9368d29be4ee4fde1c606130ce10971fefe1af31",
+        "commits": [
+          {
+            "commit": "9368d29be4ee4fde1c606130ce10971fefe1af31",
+            "parents": [
+              "22b7b1dc07c371939520e64f25b3eb24fee99d86"
+            ],
+            "subject": "识别在当前对话中插入原生表格组件的请求"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/component-delivery-intent.js"
+          },
+          {
+            "status": "M",
+            "path": "test/conversation-component-submit-routing-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/conversation-components-policy.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在功能工作树正常更新前端安装补丁。",
+            "verifiedCommit": "9368d29be4ee4fde1c606130ce10971fefe1af31",
+            "completedAt": "2026-12-01T10:21:20.332705+00:00",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/conversation-components-policy.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "197 项请求归属与原生组件能力聚焦检查通过。",
+            "verifiedCommit": "9368d29be4ee4fde1c606130ce10971fefe1af31",
+            "completedAt": "2026-12-01T10:21:20.332705+00:00",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "env",
+              "SHERLOCK_ROUTING_RESIDENT=1",
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/conversation-component-submit-routing-browser.test.js",
+              "-t",
+              "keeps an ordinary component request"
+            ],
+            "outcome": "passed",
+            "summary": "两项已安装前端 Chromium 组件请求回归通过。",
+            "verifiedCommit": "9368d29be4ee4fde1c606130ce10971fefe1af31",
+            "completedAt": "2026-12-01T10:21:20.332705+00:00",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "已安装候选前端在 Chromium 中通过原生输入框文字提交和会话视图检查，当前聊天继续接收指令，无研究规划提示或画板切换。"
+        },
+        "acceptanceCriteria": [
+          "明确要求在当前对话中插入一个原生表格组件时，保留对话视图，使用当前授权的原生组件能力。",
+          "否定、询问做法、引用文字和在已有表格中插入行不创建新的对话组件。"
+        ],
+        "risks": [
+          "使用真实桌面检查的既有 SHERLOCK_ROUTING_RESIDENT=1 模式，使浏览器夹具直接加载安装脚本写出的成品。"
+        ],
+        "generatedAt": "2026-12-01T10:21:20.332705+00:00"
+      }
     }
   ],
   "integrationChecks": [
@@ -7040,6 +7129,37 @@
         "creates a task from the empty gallery|restores the new selection|keeps the scene and its undo history"
       ],
       "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/patch-web-frontend-loading.mjs"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/conversation-components-policy.test.js"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "env",
+        "SHERLOCK_ROUTING_RESIDENT=1",
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/conversation-component-submit-routing-browser.test.js",
+        "-t",
+        "keeps an ordinary component request"
+      ],
+      "timeoutMs": 180000
     }
   ],
   "mainSynchronizations": []
