@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
@@ -9,7 +9,7 @@ const { patchResearchBoardCardLoading } = createRequire(import.meta.url)(
 )
 
 let browser, setup, source
-const cardCount = 9
+const cardCount = 15
 beforeAll(async () => {
   const { chromium } = await import(
     /* @vite-ignore */ pathToFileURL(
@@ -33,7 +33,7 @@ beforeAll(async () => {
     import {installBoardUiStyles} from './src/preload/research-board-dialogs';
     window.__ModuleLoader__={load:value=>{window.boardPlugin=value}};
     window.dshDesktop={};
-    window.startBoardFixture=(count)=>{
+    window.startBoardFixture=(count,style)=>{
       installBoardUiStyles(document);
       const noop=new Proxy(function(){},{get:()=>noop,apply:()=>noop,construct:()=>({})});
       const primitives=new Proxy({Tooltip:({children})=>children,MarkdownText:({text})=>React.createElement('p',null,text)},{get:(o,k)=>o[k]??(()=>null)});
@@ -43,19 +43,31 @@ beforeAll(async () => {
         const w=seed.for(name),panels=Array.from({length:count},(_,i)=>({nodeId:name+'-'+i,title:'Synthetic '+name+' '+i,prompt:'Synthetic table',pending:true,width:330,height:240,x:(i%3)*350+165,y:Math.floor(i/3)*260+120}));
         if(!w.applyWorkbench({id:name,panels}))throw Error('fixture plan failed');
         w.setArtifacts(w.getSnapshot().artifacts.map((node,i)=>({...node,generationStatus:'completed',containerSpec:{version:1,type:'table',title:panels[i].title,columns:['Metric','Value','Change'],rows:Array.from({length:28},(_,row)=>['Revenue '+row,100+row,3+row])}})));
+        if(style)w.setWorkbenchStyle(style,{scope:"board"});
+        w.setWorkbenchResponsiveArrange(false);
+        w.consumeWorkbenchArrange([name]);
+        w.setCanvasSize({width:1141,height:676,availableWidth:1141,visibleHeight:676});
+        w.setWorkbenchWidth(1141);
+        w.applyWorkbenchCells(panels.map((p,i)=>({id:p.nodeId,x:(i%3)*13,y:Math.floor(i/3)*12,w:i%3===2?14:13,h:12})),true);
         w.persist();
       }
       const registry=new api.ResearchWorkspaceRegistry(localStorage),el=document.querySelector('#root'),root=createRoot(el),preview=boardOpeningPreview(document);
       let intent=0,selected;
-      const actions={setResearchRightTab(){}};
+      const actions={setResearchRightTab(){},setView(){}};
+      const views={subscribe:()=>()=>{},version:()=>1,list:()=>[{id:'chat',label:'对话'},{id:'research',label:'看板'}]};
+      const header=id=>React.createElement(api.GeometryHeader,{
+        sessionId:id, useSession:select=>select({blank:false,composerPhase:'ready'}),
+        useSessions:select=>select({byId:{[id]:{id,displayTitle:'季度经营研究',title:'季度经营研究',origin:'root'}}}),
+        useStore:select=>select({view:'research'}),actions,renderSlot:()=>null,views,open(){},t:key=>key});
+
       window.openBoard=async(id,cover)=>{
         const token=++intent;
         preview.cancel();
         const occupied=cover&&savedBoardHasNodes(id,registry.sessions.get(id)?.getSnapshot(),false,window);
-        const opening=occupied?preview.begin(id,selected):undefined;
-        if(opening){await opening.painted;if(token!==intent){opening.stop();return}}
+        const opening=occupied?preview.begin(id,selected,registry.openingStyle?.(id)):undefined;
+        if(opening){await opening.painted;await window.layoutGate;if(token!==intent){opening.stop();return}}
         selected=id;preview.selectionChanged(id);
-        root.render(React.createElement(api.ResearchCanvas,{sessionId:id,t:s=>s,researchWorkspaces:registry,actions}));
+        root.render(React.createElement(React.Fragment,null,header(id),React.createElement(api.ResearchCanvas,{sessionId:id,t:s=>s,researchWorkspaces:registry,actions})));
         opening?.opened();
       };
       window.addLiveNode=id=>registry.for(id).applyWorkbench({id:'new',panels:[{nodeId:'live',title:'New item',prompt:'New prompt',pending:true,width:220,height:140,x:90,y:90}]});
@@ -73,24 +85,33 @@ beforeAll(async () => {
   setup = output.outputFiles[0].text
 }, 30000)
 afterAll(() => browser?.close())
-async function fixture(baseline = false) {
-  const context = await browser.newContext(),
+async function fixture(baseline = false, width = 1100, style) {
+  const context = await browser.newContext({ viewport: { width: width + 80, height: 800 } }),
     page = await context.newPage(),
     errors = []
   page.on('pageerror', (error) => errors.push(error.message))
   await page.route('https://board.test/**', (r) =>
     r.fulfill({
       contentType: 'text/html',
-      body: '<html><body style="margin:0"><main class="pI_x6G_centerCol" style="width:1100px;height:720px"><div id="root" style="height:100%;position:relative"></div></main></body></html>'
+      body:
+        '<html><body style="margin:0"><main class="pI_x6G_centerCol" style="position:relative;margin:14px 0 0 32px;width:' +
+        width +
+        'px;height:720px"><div id="root" class="wSkVaW_root" data-odyssey-page="research" style="height:100%;position:relative"></div></main></body></html>'
     })
   )
   await page.goto('https://board.test/')
   await page.addScriptTag({ content: setup })
-  const candidate = patchResearchBoardCardLoading(source)
+  const candidate = patchResearchBoardCardLoading(source).replace(
+    'exports.ResearchCanvas = ResearchCanvas;',
+    'exports.GeometryHeader=ConversationSessionHeader;exports.ResearchCanvas = ResearchCanvas;'
+  )
   await page.addScriptTag({
     content: baseline ? patchResearchBoardCardLoading(candidate, true) : candidate
   })
-  await page.evaluate((n) => window.startBoardFixture(n), cardCount)
+  await page.evaluate(({ count, style }) => window.startBoardFixture(count, style), {
+    count: cardCount,
+    style
+  })
   return { page, errors, close: () => context.close() }
 }
 async function frames(page, id, cover = true) {
@@ -123,9 +144,7 @@ it('paints the target before mounting saved native tables and completes cold and
       const seen = await frames(f.page, id)
       expect(seen.some((s) => s.cover === id)).toBe(true)
       expect(seen.some((s) => s.session === id && s.skeletons.length > 0)).toBe(true)
-      expect(seen.some((s) => s.session === id && s.cards.length > 0 && s.skeletons.length > 0)).toBe(
-        true
-      )
+      expect(seen.some((s) => s.session === id && s.cards.length > 0 && s.skeletons.length > 0)).toBe(true)
       expect(new Set(seen.at(-1).cards).size).toBe(cardCount)
       expect(
         seen
@@ -201,3 +220,127 @@ it.runIf(process.env.SHERLOCK_BOARD_OPEN_METRICS)(
   },
   20000
 )
+it('compares fifteen native cards and their placeholders at three canvas widths', async () => {
+  for (const [width, style] of [
+    [1152],
+    [832],
+    [416],
+    [832, 'dark'],
+    [832, 'enterprise'],
+    [832, 'openterminal']
+  ]) {
+    const f = await fixture(false, width, style)
+    try {
+      await f.page.evaluate(() => {
+        window.layoutGate = new Promise((resolve) => {
+          window.resumeOpening = resolve
+        })
+        void window.openBoard('A', true)
+      })
+      const evidence = process.env.SHERLOCK_BOARD_LAYOUT_EVIDENCE
+      const capture = async (stage) => {
+        const sample = await f.page.evaluate(() => {
+          const rect = (el) => {
+            if (!el) return null
+            const r = el.getBoundingClientRect(),
+              style = getComputedStyle(el)
+            return {
+              x: r.x,
+              y: r.y,
+              w: r.width,
+              h: r.height,
+              radius: style.borderTopLeftRadius,
+              bg: style.backgroundColor
+            }
+          }
+          const cards = (selector) =>
+            Array.from(document.querySelectorAll(selector), (el) => ({
+              id: el.dataset.researchCardPlaceholder ?? el.dataset.researchNodeId,
+              box: rect(el),
+              title: rect(
+                el.querySelector('.ew-grid-title, [data-opening-card-title]') ?? el.firstElementChild
+              ),
+              header: rect(el.querySelector('.ew-grid-header'))
+            }))
+          return {
+            cover: rect(document.querySelector('[data-research-opening-session]')),
+            hintHeader: rect(document.querySelector('.srb-opening-heading')),
+            hintCanvas: rect(document.querySelector('.srb-opening-canvas')),
+            heading: rect(document.querySelector('[data-srb-session-header]')),
+            root: rect(document.querySelector('[data-research-canvas]')),
+            content: rect(document.querySelector('[data-research-content-layer]')),
+            placeholders: cards('[data-research-card-placeholder]'),
+            cards: cards('[data-research-node-id]')
+          }
+        })
+        if (evidence) {
+          await writeFile(
+            resolve(evidence, [width, style, stage].filter(Boolean).join('-') + '.json'),
+            JSON.stringify(sample, null, 2)
+          )
+          await f.page.screenshot({
+            path: resolve(evidence, [width, style, stage].filter(Boolean).join('-') + '.png')
+          })
+        }
+        return sample
+      }
+      const opening = await capture('opening')
+      // Stop only the rendering frames after the true opening overlay has painted.
+      // React can commit the whole placeholder grid; advance the native queue
+      // explicitly so screenshots never race its three-card batches.
+      await f.page.evaluate(async () => {
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        const frames = new Map()
+        let id = 0
+        window.requestAnimationFrame = (callback) => {
+          frames.set(++id, callback)
+          return id
+        }
+        window.cancelAnimationFrame = (id) => frames.delete(id)
+        window.advance = () => {
+          const next = [...frames.values()]
+          frames.clear()
+          for (const callback of next) callback(performance.now())
+        }
+        window.resumeOpening()
+      })
+      await f.page.locator('[data-research-card-placeholder]').first().waitFor({ state: 'attached' })
+      const during = await capture('cards')
+      for (let i = 0; i < 30 && (await f.page.locator('[data-research-card-placeholder]').count()); i++) {
+        await f.page.evaluate(() => window.advance())
+      }
+      await f.page.waitForFunction(
+        () => document.querySelectorAll('[data-research-node-id]').length === 15,
+        {},
+        { polling: 20 }
+      )
+      const done = await capture('ready')
+      expect(during.placeholders.length).toBe(15)
+      expect(done.cards.length).toBe(15)
+      expect(during.content.x + 12).toBeCloseTo(during.placeholders[0].box.x, 1)
+      expect(during.content.y + 12).toBeCloseTo(during.placeholders[0].box.y, 1)
+      expect(opening.hintHeader.h).toBe(done.heading.h)
+      expect(opening.hintCanvas.y).toBe(done.root.y)
+      expect(opening.hintCanvas.w).toBe(done.root.w)
+      expect(opening.hintCanvas.bg).toBe(done.root.bg)
+      for (const placeholder of during.placeholders) {
+        const card = done.cards.find((value) => value.id === placeholder.id)
+        for (const key of ['x', 'y', 'w', 'h']) {
+          expect(Math.abs(placeholder.box[key] - card.box[key])).toBeLessThan(0.1)
+          expect(Math.abs(placeholder.header[key] - card.header[key])).toBeLessThan(0.1)
+        }
+        expect(placeholder.box.radius).toBe(card.box.radius)
+        expect(placeholder.box.bg).toBe(card.box.bg)
+        expect(Math.abs(placeholder.title.x - card.title.x)).toBeLessThan(0.1)
+        expect(
+          Math.abs(placeholder.title.y + placeholder.title.h / 2 - (card.title.y + card.title.h / 2))
+        ).toBeLessThan(0.1)
+        expect(placeholder.box.x).toBeGreaterThanOrEqual(done.content.x)
+        expect(placeholder.box.x + placeholder.box.w).toBeLessThanOrEqual(done.content.x + done.content.w)
+      }
+      expect(f.errors).toEqual([])
+    } finally {
+      await f.close()
+    }
+  }
+}, 60000)

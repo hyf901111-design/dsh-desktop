@@ -85,7 +85,7 @@ export type PageDependencies = {
     [key: string]: any
   }
   workspaces: { list: Store<any>; [key: string]: any }
-  researchWorkspaces: { for(id: string): Workspace; sessions?: ReadonlyMap<string, Workspace>; loadedEntries?(): Iterable<[string, Workspace]> }
+  researchWorkspaces: { for(id: string): Workspace; openingStyle?(id: string): string | null; sessions?: ReadonlyMap<string, Workspace>; loadedEntries?(): Iterable<[string, Workspace]> }
   inputHub: { shells: Map<string, any> }
   getInput?(sessionId:string):any
   composerModel?(sessionId?: string): ComposerModelSnapshot | undefined
@@ -1357,7 +1357,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     const shared = isShared(id)
     const sharedView = shared ? view(id) : null
     const snapshot = shared ? sharedView?.permissions.read ? sharedView.canvas : undefined : deps.researchWorkspaces.sessions?.get(id)?.getSnapshot()
-    if (savedBoardHasNodes(id,snapshot,shared,win)) return openingPreview.begin(id,current())
+    if (savedBoardHasNodes(id,snapshot,shared,win)) return openingPreview.begin(id,current(),deps.researchWorkspaces.openingStyle?.(id))
   }
   async function openBoard(boardId: string) {
     const turn = ++navigation, generation = state.account.generation, selected = selectionIntent()
