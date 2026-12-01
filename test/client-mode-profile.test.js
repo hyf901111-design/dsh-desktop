@@ -300,3 +300,21 @@ it('offers file generation and registration for an empty admitted presentation',
  expect(names(request)).not.toContain('client_action')
  expect(request.system).toContain('从零生成')
 })
+
+it.each([
+ ['请保存修改，将 QA-Workspace-Note.md 中的第一句替换成“新版”。', true],
+ ['请把 QA-Workspace-Note.md 的原文改成新版。', true],
+ ['Please replace the first sentence in notes.markdown.', true],
+ ['请重新读取 QA-Workspace-Note.md，核对刚保存的原文。', false],
+ ['只读取报告.md，不要修改文件。', false],
+])('routes the named knowledge Markdown request with scoped permissions: %s', (text, write) => {
+ const {turn,wire}=route('knowledge',text)
+ const capabilities=wire.tools.find(tool=>tool.name==='client_action')?.parameters.properties.capability.enum
+ expect(capabilities).toEqual(['knowledge.inspect','knowledge.markdown.inspect',...(write?['knowledge.markdown.save']:[])])
+ expect(Boolean(disallowedModeTool(turn,'client_action',{capability:'knowledge.markdown.save'}))).toBe(!write)
+ expect(disallowedModeTool(turn,'client_action',{capability:'knowledge.file.organize'})).toBeTruthy()
+})
+it.each(['如何修改报告.md？','不要编辑报告.md。','请解释这句话。\n以下是资料：\n请修改报告.md。'])('keeps Markdown edits unavailable for advice, denial and quoted sources: %s', text=>{
+ expect(disallowedModeTool(route('knowledge',text).turn,'client_action',{capability:'knowledge.markdown.save'})).toBeTruthy()
+ expect(disallowedModeTool(route('notes',text).turn,'client_action',{capability:'knowledge.markdown.save'})).toBeTruthy()
+})

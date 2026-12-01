@@ -126,6 +126,7 @@ const nativeEdit = /(?:改(?:成|为|写|下|一下|大|小)|设(?:为|成|置)|
 const nativeRead = /(?:读|看看|查看|什么|哪些|总结|摘要|概述|重点|讲了|在讲|分析|概括|讲.{0,8}内容|对比|比较|有几|列出|\b(?:inspect|read|summari[sz]e|check|list|what|show|compare)\b)/iu
 const sharedSearch = /(?:同事|共享|他人分享|\bshared (?:documents?|files?)\b)/iu
 const knowledgeLookup = /检索|查找|搜索|搜(?:一下|下|一搜)|查询|找一下|找出|找找|有没有|\b(?:search|find|look up)\b/iu
+const markdownFilename = /[\p{L}\p{N}_-]\.(?:md|markdown)(?!\w|\.\w)/iu
 const localLibrary = /本机|本地|我的(?:知识库|文件)|知识库|\b(?:local (?:files?|library)|knowledge base|my library)\b/iu
 const negativeLookup = /(?:别|不要|不用|无需|禁止)\s*(?:在.{0,12})?(?:查找|搜索|检索|查询)|\b(?:do not|don't|never) (?:search|find|look up)\b/iu
 const activeFile = /(?:附件|📎|https?:\/\/|\.xlsx?\b|\.pptx?\b|\.pdf\b|\.csv\b|\.html?\b|\battachment\b)/iu
@@ -185,9 +186,18 @@ function describeTurn(mode, text, factory) {
   const appRead = localSearch || nativeSubject.test(text) && nativeRead.test(text)
   const worksheetRequest = mode === 'spreadsheet' && /(?:[\p{Script=Han}]{1,10}(?:统计表|分析表|明细表|工资表|清单表|台账)|工资表|数据分析任务|\bpayroll\b)/iu.test(text)
   const appEdit = !readOnly && coherentWrites && (presentationAppend || worksheetRequest || nativeSubject.test(text) || ['presentation','spreadsheet','notes','knowledge'].includes(mode) && /(?:字[号体]|第.{1,6}[页行列]|颜色|单元格|标题|备注|行高|列宽|公式)/u.test(text))
-  const direct = image || shared || appRead || appEdit || Boolean(create)
+  // A filename can identify a local document without the generic words “current” or “knowledge base”.
+  // Keep this fallback confined to Markdown; a read with a reference to a past save grants no write.
+  let namedMarkdown
+  if (mode === 'knowledge' && !appRead && !appEdit && !shared && markdownFilename.test(actionable)) {
+    const namedClauses = clauses.filter(part => markdownFilename.test(part))
+    if (!readOnly && !explicitlyReadOnly.test(actionable) && namedClauses.some(part =>
+      nativeEdit.test(part) && !denied.test(part) && !advice.test(part))) namedMarkdown = 'edit'
+    else if (nativeRead.test(actionable)) namedMarkdown = 'read'
+  }
+  const direct = image || shared || appRead || appEdit || namedMarkdown || Boolean(create)
   const simple = !direct && !externalEvidence.test(text) && (simpleConversation.test(text) || readOnly)
-  return {mode, text, factory, image, shared, localSearch, localOnly, noTools, offline, ...(offline && {webReferences:permittedWebReferences(text)}), offlineLocal:localSearch && offline, offlineShared, create, readOnly, appRead, appEdit, simple, hasFile:activeFile.test(text)}
+  return {mode, text, factory, image, shared, localSearch, localOnly, noTools, offline, ...(offline && {webReferences:permittedWebReferences(text)}), offlineLocal:localSearch && offline, offlineShared, create, readOnly, appRead, appEdit, namedMarkdown, simple, hasFile:activeFile.test(text)}
 }
 
 const offlineBrowserOps = ['observe','edit','undo','close']
@@ -202,6 +212,8 @@ function turnCapabilities(turn) {
     if (turn.offlineShared) return false
     if (turn.localOnly) return id === 'knowledge.local.search'
     if (id === 'knowledge.local.search') return turn.localSearch
+    if (turn.namedMarkdown) return id === 'knowledge.inspect' || id === 'knowledge.markdown.inspect' ||
+      id === 'knowledge.markdown.save' && turn.namedMarkdown === 'edit'
     if (id.startsWith('ui.')) return windowAction.test(turn.text)
     if (id.startsWith('knowledge.shared.')) return turn.shared
     if (!id.startsWith(turn.mode + '.')) return false
