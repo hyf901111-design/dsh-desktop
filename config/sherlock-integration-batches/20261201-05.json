@@ -142,6 +142,46 @@
           "客户端重启后只能重用仍有完整结构化回执的数据，缺失来源需补查。"
         ],
         "generatedAt": "2026-12-01T03:23:58.643Z"
+      },
+      "merged": {
+        "mergeCommit": "7830cee4893810c76e918fd628cda7bbf6d165ea",
+        "verificationCommit": "7830cee4893810c76e918fd628cda7bbf6d165ea",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/workbench-resume-request.test.js",
+              "test/workbench-observed-sources.test.js",
+              "test/workbench-execution-policy.test.js",
+              "test/workbench-library.test.js",
+              "test/conversation-components-policy.test.js",
+              "test/client-mode-profile.test.js",
+              "test/component-source-projection.test.js",
+              "test/workbench-delivery-recovery.test.js",
+              "test/canvas-use.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/workbench-resume-request.test.js test/workbench-observed-sources.test.js test/workbench-execution-policy.test.js test/workbench-library.test.js test/conversation-components-policy.test.js test/client-mode-profile.test.js test/component-source-projection.test.js test/workbench-delivery-recovery.test.js test/canvas-use.test.js",
+            "verifiedCommit": "7830cee4893810c76e918fd628cda7bbf6d165ea",
+            "completedAt": "2026-12-01T03:24:30.794Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "7830cee4893810c76e918fd628cda7bbf6d165ea",
+            "completedAt": "2026-12-01T03:24:30.794Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-01T03:24:30.794Z"
       }
     }
   ],
