@@ -169,6 +169,46 @@
           "实际 DeepSeek V4.1 Flash 固收测试发生在本轮体验改动前；新交互使用可控回归。"
         ],
         "generatedAt": "2026-12-01T04:20:49.543Z"
+      },
+      "merged": {
+        "mergeCommit": "3a7d82039261a326f464ca4473bab9147011c4a2",
+        "verificationCommit": "3a7d82039261a326f464ca4473bab9147011c4a2",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/workbench-resume-request.test.js",
+              "test/workbench-observed-sources.test.js",
+              "test/workbench-execution-policy.test.js",
+              "test/workbench-library.test.js",
+              "test/conversation-components-policy.test.js",
+              "test/client-mode-profile.test.js",
+              "test/component-source-projection.test.js",
+              "test/workbench-delivery-recovery.test.js",
+              "test/canvas-use.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/workbench-resume-request.test.js test/workbench-observed-sources.test.js test/workbench-execution-policy.test.js test/workbench-library.test.js test/conversation-components-policy.test.js test/client-mode-profile.test.js test/component-source-projection.test.js test/workbench-delivery-recovery.test.js test/canvas-use.test.js",
+            "verifiedCommit": "3a7d82039261a326f464ca4473bab9147011c4a2",
+            "completedAt": "2026-12-01T04:21:03.330Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "3a7d82039261a326f464ca4473bab9147011c4a2",
+            "completedAt": "2026-12-01T04:21:03.330Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-01T04:21:03.330Z"
       }
     }
   ],
