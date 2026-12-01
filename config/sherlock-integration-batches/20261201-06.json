@@ -2863,6 +2863,125 @@
         ],
         "recordedAt": "2026-12-01T08:38:45.067Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "修复图像任务进度误报和托管模型重试提示",
+        "branch": "codex/feat/image-task-retry-progress-20261201",
+        "baseCommit": "3173e3908f0f5d56b814fe9dfc12656ccf042ef4",
+        "tipCommit": "daf6658937cb3ca12d76a2727c127740df9fd074",
+        "commits": [
+          {
+            "commit": "8d31d60c529b67f62c6d73facf014784298665b8",
+            "parents": [
+              "3173e3908f0f5d56b814fe9dfc12656ccf042ef4"
+            ],
+            "subject": "修复画板修改后进度漏读底图回执并说明模型重试原因"
+          },
+          {
+            "commit": "daf6658937cb3ca12d76a2727c127740df9fd074",
+            "parents": [
+              "8d31d60c529b67f62c6d73facf014784298665b8"
+            ],
+            "subject": "按生产补丁顺序验证浏览器与图像会话的回归用例"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/model-task-replies.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-failure-copy.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/browser-app-native.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/hosted-quota-notice.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/model-task-opening-context.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/task-opening-sdk-recovery.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已从当前工作树应用前端插件补丁。",
+            "verifiedCommit": "daf6658937cb3ca12d76a2727c127740df9fd074",
+            "completedAt": "2026-12-01T08:40:10.475167+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "daf6658937cb3ca12d76a2727c127740df9fd074",
+            "completedAt": "2026-12-01T08:40:25.591129+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/model-task-opening-context.test.js",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-ark-runtime.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "64 项聚焦用例通过。",
+            "verifiedCommit": "daf6658937cb3ca12d76a2727c127740df9fd074",
+            "completedAt": "2026-12-01T08:40:28.654584+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/hosted-quota-notice.test.js",
+              "test/browser-app-native.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "22 项聚焦用例通过。",
+            "verifiedCommit": "daf6658937cb3ca12d76a2727c127740df9fd074",
+            "completedAt": "2026-12-01T08:40:42.366091+00:00",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "原会话只读重放确认后续请求同时看到文字和图片回执。真实 SDK 受控场景中，成功路径从 3 次模型调用降为 2 次；部分失败时仍可继续操作。重试详情验证中英原因及请求编号。"
+        },
+        "acceptanceCriteria": [
+          "普通多图层修改的后续模型请求同时包含已完成的图像与文案回执，保留可用工具。",
+          "已知托管上游错误在重试详情中显示可读原因和请求编号。"
+        ],
+        "risks": [
+          "聚焦用例使用受控模型回执及上游故障，实际在线服务可用性及生成耗时取决于所选服务。"
+        ],
+        "generatedAt": "2026-12-01T08:42:28.914959+00:00"
+      }
     }
   ],
   "integrationChecks": [
@@ -3123,6 +3242,29 @@
         "test/image-factory-canvas-workspace.test.ts",
         "test/image-factory-layer-gesture.test.ts",
         "test/image-live-layer-highlights.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=2",
+        "test/model-task-opening-context.test.js",
+        "test/task-opening-sdk-recovery.test.js",
+        "test/hosted-ark-runtime.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=2",
+        "test/hosted-quota-notice.test.js",
+        "test/browser-app-native.test.js"
       ],
       "timeoutMs": 300000
     }
