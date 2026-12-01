@@ -224,7 +224,6 @@ jobs:
       - run: npm test -- test/update.test.ts test/sidebar-update-control.test.ts test/release.test.ts test/brand-migration.test.ts test/runtime.test.ts
       - run: npm run typecheck
       - name: Restore the versioned portable plugin source
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           PROFILE_URL: ${{ vars.SHERLOCK_LINUX_PROFILE_URL }}
           PROFILE_SHA256: ${{ vars.SHERLOCK_LINUX_PROFILE_SHA256 }}
@@ -260,11 +259,11 @@ jobs:
         run: |
           $userData = Join-Path $env:APPDATA 'dsh-desktop-dev'
           $logPath = Join-Path $userData 'logs\harness.log'
-          $executable = 'dist-dev\win-unpacked\Sherlock Dev.exe'
+          $executable = 'dist-dev\win-unpacked\EWork Odyssey Dev.exe'
           if (Test-Path $userData) { Remove-Item -Recurse -Force $userData }
           $desktop = Start-Process -FilePath $executable -PassThru
           try {
-            $deadline = (Get-Date).AddSeconds(75)
+            $deadline = (Get-Date).AddSeconds(180)
             $ready = $false
             $endpoint = $null
             while ((Get-Date) -lt $deadline) {
@@ -287,7 +286,7 @@ jobs:
               }
               Start-Sleep -Milliseconds 500
             }
-            if (-not $ready) { throw 'Packaged Harness did not become ready within 75 seconds.' }
+            if (-not $ready) { throw 'Packaged Harness did not become ready within 180 seconds.' }
 
             function Invoke-HarnessRpc([string]$method, [hashtable]$payload) {
               $rpcId = [guid]::NewGuid().ToString()

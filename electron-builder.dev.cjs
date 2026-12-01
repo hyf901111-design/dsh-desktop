@@ -13,6 +13,12 @@ module.exports = {
     productName: 'EWork Odyssey Dev',
     dshDesktopChannel: 'development'
   },
+  win: {
+    ...packageJson.build.win,
+    extraResources: [
+      { from: 'build/sherlock-plugin-profile', to: 'sherlock-plugin-profile' }
+    ]
+  },
   nsis: {
     ...packageJson.build.nsis,
     artifactName: 'sherlock-dev-windows-${arch}-setup.${ext}'
