@@ -60,7 +60,10 @@ async function openPage(session, editable, locale = 'zh', control = {}) {
       const { bytes, name } = await readDroppedPresentation(source.document, args.label, source.path)
       return { encoded: bytes.toString('base64'), name }
     }
-    if (action === 'load') return { record: decks.read(key), recent: [], generation: '1', owner: 'reader', editable }
+    if (action === 'load') {
+      if (control.load) await control.load(args.sessionId)
+      return { record: decks.read({...key, sessionId: args.sessionId}), recent: [], generation: '1', owner: 'reader', editable }
+    }
     if (action === 'save') {
       if (!editable) throw Error('只读')
       if (control.failSave) throw Error('文稿保存失败')
@@ -75,15 +78,54 @@ async function openPage(session, editable, locale = 'zh', control = {}) {
     <div class="pI_x6G_centerCol"><main data-odyssey-page="presentation"><div data-ework-presentation-view="${session}"></div></main></div>
     <aside id="odyssey-right-workspace-panel"><div data-knowledge-panel-host data-knowledge-panel-session="${session}"></div></aside>` }))
   await page.route(editor + '/**', async route => {
-    const response = await handleEditorAsset(process.cwd(), new Request('odyssey-presentation://editor' + new URL(route.request().url()).pathname))
+    const response = await handleEditorAsset(process.env.SHERLOCK_TEST_PRESENTATION_ROOT || process.cwd(), new Request('odyssey-presentation://editor' + new URL(route.request().url()).pathname))
     return route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: Buffer.from(await response.arrayBuffer()) })
   })
   await page.goto(app)
   await page.evaluate(locale => { document.documentElement.dataset.odysseyLocale = locale }, locale)
   await page.addScriptTag({ content: bundle })
-  await page.locator(decks.read(key).deck ? '[data-presentation-displayed-document]' : '[data-presentation-empty-ready=true]').waitFor()
+  if (!control.load) await page.locator(decks.read(key).deck ? '[data-presentation-displayed-document]' : '[data-presentation-empty-ready=true]').waitFor()
   return { page, key, frame: page.frameLocator('[data-ework-presentation-view] > iframe') }
 }
+
+it('holds the slide skeleton through the iframe handshake and ignores an old open after switching decks', async () => {
+  const slow = 'opening-slow', next = 'opening-next'
+  for (const id of [slow,next]) decks.save({owner:'reader',sessionId:id},0,blankDeck(id),true)
+  let releaseLoad, started = false
+  const gate = new Promise(resolve => {releaseLoad = resolve})
+  const {page} = await openPage(slow,true,'zh',{load:async id=>{if (id===slow) {started=true;await gate}}})
+  try {
+    await expect.poll(()=>started).toBe(true)
+    const host = page.locator('[data-ework-presentation-view]')
+    const opening = host.locator('iframe')
+    expect(await host.getAttribute('aria-busy')).toBe('true')
+    expect(await opening.evaluate(node=>getComputedStyle(node).opacity)).toBe('0')
+    expect(await host.evaluate(node=>parseFloat(getComputedStyle(node,'::after').width))).toBeGreaterThan(150)
+    await page.frames().find(frame=>frame.url().startsWith(editor)).evaluate(()=>
+      parent.postMessage({channel:'odyssey-presentation',type:'painted',documentId:null},'*'))
+    await page.evaluate(()=>new Promise(requestAnimationFrame))
+    expect(await host.getAttribute('aria-busy')).toBe('true')
+    await host.evaluate((node,id)=>{node.dataset.eworkPresentationView=id},next)
+    const expectedId = decks.read({owner:'reader',sessionId:next}).deck.id
+    await expect.poll(()=>host.getAttribute('data-presentation-displayed-document')).toBe(expectedId)
+    await expect.poll(()=>host.getAttribute('aria-busy')).toBeNull()
+    releaseLoad()
+    await page.evaluate(()=>new Promise(requestAnimationFrame))
+    expect(await host.getAttribute('data-presentation-displayed-document')).toBe(expectedId)
+    expect(await opening.evaluate(node=>getComputedStyle(node).opacity)).toBe('1')
+  } finally {releaseLoad();await page.close()}
+})
+
+it('reveals the real iframe read error after all restore attempts finish', async () => {
+  const {page,frame} = await openPage('opening-error',true,'zh',{load:()=>{throw Error('读取演示失败样本')}})
+  try {
+    await frame.getByRole('status').filter({hasText:'读取演示失败样本'}).waitFor({timeout:10000})
+    const host=page.locator('[data-ework-presentation-view]')
+    await expect.poll(()=>host.getAttribute('aria-busy')).toBeNull()
+    expect(await host.getAttribute('data-presentation-empty-ready')).toBe('false')
+    expect(await host.locator('iframe').evaluate(node=>getComputedStyle(node).opacity)).toBe('1')
+  } finally {await page.close()}
+},15000)
 
 it('distinguishes automatic sizes from simultaneous authored changes and preserves the exact outgoing deck',()=>{
   const deck={slides:[{id:'slide',elements:[{id:'text',height:60,content:'初稿'}]}]}

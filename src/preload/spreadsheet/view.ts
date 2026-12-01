@@ -432,7 +432,9 @@ class SpreadsheetView{
    const recent=this.recent.slice(0,6)
    const disabled=!this.editable||this.busy
    this.empty.innerHTML=!this.ready?
-    '<div class="ew-workspace-empty-hero"><p role="status">'+text(this.notice||'正在打开表格…')+'</p>'+(this.error?button('reload','重试'):'')+'</div>':
+    (this.error
+     ? '<div class="ew-workspace-empty-hero"><p role="alert">'+text(this.notice)+'</p>'+button('reload','重试')+'</div>'
+     : '<div class="ew-workspace-empty-hero ew-sheet-opening" role="status" aria-busy="true"><span class="ew-sheet-opening-grid" aria-hidden="true"></span><p>'+text(this.notice||'正在打开表格…')+'</p></div>'):
     workspaceWelcomeDots+'<div class="ew-workspace-empty-hero"><div class="ew-sheet-empty-icon ew-workspace-empty-icon">'+icon('grid',32)+'</div>'+
     '<h1>把分析，放进表格。</h1><p>从知识库拖入 Excel 或 CSV，或新建工作簿开始分析。</p>'+
     '<div class="ew-sheet-empty-actions ew-workspace-empty-actions">'+
@@ -614,6 +616,8 @@ class SpreadsheetView{
   try{if(previous)viewport=this.current()?.getScrollState()}catch{}
   this.modeToken++;const token=this.modeToken
   this.engine?.dispose();this.engine=undefined;this.grid.replaceChildren()
+  if(record.workbook&&!same)this.grid.setAttribute('aria-busy','true')
+  else this.grid.removeAttribute('aria-busy')
   this.record=record;this.dirty=false;this.contentDirty=false;this.calculationDirty=false;this.formulaDirty=false
   if(!this.sharedReadOnly&&workbookHasContent(record.workbook))markWorkspaceProjectEdited(this.doc,this.sessionId)
   this.selection=undefined;this.summary='';this.active='A1';this.formula='';this.zoom=100;this.count=1
@@ -643,7 +647,8 @@ class SpreadsheetView{
    }
    this.paint();this.readSelection();this.renderChart();this.renderComponent()
    if(added&&same&&this.chartCards.has(added.chartId))this.selectChart(added.chartId)
-  }catch(error){this.say('表格引擎无法启动：'+errorMessage(error),true)}
+  }catch(error){if(!this.disposed&&token===this.modeToken)this.say('表格引擎无法启动：'+errorMessage(error),true)}
+  finally{if(!this.disposed&&token===this.modeToken)this.grid.removeAttribute('aria-busy')}
  }
  private readSelection(navigation?:'expand'|'move'){
   if(!this.engine||this.disposed)return

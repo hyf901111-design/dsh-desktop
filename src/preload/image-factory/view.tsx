@@ -1860,7 +1860,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       </div>
     </nav>}
     <div id="image-factory-task-workspace" className="if-stage" data-drawer-open={!!drawer && !!current} data-brand-dragging={brandDragging} ref={stage}>
-      {showOpening ? <div className="if-canvas-message" role="status">{t('正在打开画布…', 'Opening canvas…')}</div>
+      {showOpening ? <div className="if-canvas-message if-canvas-opening" role="status" aria-busy="true"><span className="if-opening-artboard" aria-hidden="true" />{t('正在打开画布…', 'Opening canvas…')}</div>
         : !creating && status === 'error' ? <div className="if-canvas-message" role="alert">
           <span>{t('画布暂时无法读取。', 'The canvas could not be opened.')}</span>
           <Button onClick={() => workspace.select(scope)}>{t('重新打开', 'Try again')}</Button>

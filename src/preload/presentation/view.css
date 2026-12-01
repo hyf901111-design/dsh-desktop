@@ -175,3 +175,15 @@ body[data-ds-dark-theme] .presentation-archive-dialog { color-scheme: dark; }
 .presentation-archive-dialog button[type=submit]:enabled:hover { filter: brightness(.92); }
 .presentation-archive-dialog :is(input, select, button):focus-visible { outline: 2px solid var(--odyssey-active); outline-offset: 2px; }
 .presentation-archive-dialog button:disabled { opacity: .6; cursor: default; }
+
+[data-ework-presentation-view][data-presentation-frame-pending]::before,
+[data-ework-presentation-view][data-presentation-frame-pending]::after {
+  content:'';position:absolute;box-sizing:border-box;pointer-events:none;
+  border:1px solid var(--dsw-alias-border-l3,#8884);border-radius:4px;background:var(--dsw-alias-interactive-bg-hover,#8881);
+}
+[data-ework-presentation-view][data-presentation-frame-pending]::before {
+  width:min(13%,130px);aspect-ratio:16/9;top:14%;left:2%;
+}
+[data-ework-presentation-view][data-presentation-frame-pending]::after {
+  width:min(68%,85vh);aspect-ratio:16/9;top:50%;left:58%;transform:translate(-50%,-50%);
+}

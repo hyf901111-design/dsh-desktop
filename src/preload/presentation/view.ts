@@ -16,6 +16,7 @@ type Editor = {
   host: HTMLElement
   sessionId: string
   ready: boolean
+  openFailed?: boolean
   generation?: string
   owner?: string
   documentId: string | null
@@ -194,12 +195,15 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
             launchError = String((error as Error)?.message ?? error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '')
           } finally { e.opening = undefined }
         }
+        e.openFailed = false
         e.ready = true
         hydrate(e, record, state.recent)
         if (launchError) post(e, 'error', { message: launchError })
         return
       } catch (err) {
+        if (current !== e) return
         if (i === 44) {
+          e.openFailed = true
           post(e, 'theme', {dark: dark()})
           post(e, 'error', { message: String(err) })
           return
@@ -240,6 +244,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       current.disposeDrop?.()
       delete current.host.dataset.presentationDisplayedDocument
       delete current.host.dataset.presentationFramePending
+      current.host.removeAttribute('aria-busy')
       delete current.host.dataset.presentationEmptyReady
       current.frame.remove()
     }
@@ -260,6 +265,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
     if (!host?.dataset.eworkPresentationView) return
     const frame = doc.createElement('iframe')
     host.dataset.presentationFramePending = 'true'
+    host.setAttribute('aria-busy', 'true')
     frame.title = frameTitle()
     frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-downloads')
     frame.allow = 'fullscreen; autoplay'
@@ -335,8 +341,9 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       void load(e)
       return
     }
-    if (d.type === 'painted' && (d.documentId || null) === e.documentId) {
+    if (d.type === 'painted' && (e.ready || e.openFailed) && (d.documentId || null) === e.documentId) {
       delete e.host.dataset.presentationFramePending
+      e.host.removeAttribute('aria-busy')
       e.host.dataset.presentationEmptyReady = String(e.ready && !e.documentId)
       return
     }
