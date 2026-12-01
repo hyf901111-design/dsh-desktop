@@ -3563,11 +3563,20 @@ function researchTaskHandler(path, runtime) {
     try {
       const body = await readJsonBody(req)
       await runtime.authorizeParent?.(body.parentSessionId)
-      const result = path === START_PATH
-        ? await runtime.start(body)
-        : path === INSPECT_PATH
-          ? await runtime.inspect(body)
-          : await runtime.cancel(body)
+      let result
+      if (path === START_PATH) result = await runtime.start(body)
+      else {
+        const readOrCancel = request => path === INSPECT_PATH ? runtime.inspect(request) : runtime.cancel(request)
+        try { result = await readOrCancel(body) }
+        catch (error) {
+          if (error.code !== 'TASK_NOT_FOUND') throw error
+          const task = runtime.workbenchTaskForCanvas?.(body)
+          if (!task) throw error
+          await runtime.authorizeParent?.(task.parentSessionId)
+          result = await readOrCancel(task)
+          if (path === INSPECT_PATH) result = {...result, workbenchParentSessionId:task.parentSessionId}
+        }
+      }
       sendJson(res, path === START_PATH ? 202 : 200, result)
     } catch (error) {
       const [status, payload] = errorResponse(error)
