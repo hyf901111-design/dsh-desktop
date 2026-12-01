@@ -117,3 +117,12 @@ it('inherits offline and attachment restrictions from the interrupted research r
   const tools=[{name:'research_workbench_create'},{name:'public_data_query'},{name:'web_search'}]
   expect(routeModeTools({tools},turn).tools).toEqual([tools[0]])
 })
+
+it('keeps the Electron main workbench planner independent of the agent SDK',async()=>{
+  const {build}=await import('esbuild')
+  const {metafile}=await build({
+    entryPoints:['packages/dsh-research-task-runtime/workbench-plan.js'],
+    bundle:true,platform:'node',format:'esm',write:false,metafile:true,logLevel:'silent'
+  })
+  expect(Object.keys(metafile.inputs).some(path=>path.includes('/dsh-llm/'))).toBe(false)
+})

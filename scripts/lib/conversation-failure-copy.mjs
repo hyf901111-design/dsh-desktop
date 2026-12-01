@@ -1,4 +1,4 @@
-import {interruptedTaskContinueText as recoveryCopy} from '../../packages/dsh-research-task-runtime/interrupted-task-recovery.js'
+import {interruptedTaskContinueText as recoveryCopy} from '../../packages/dsh-research-task-runtime/interrupted-task-continue-text.js'
 
 const interruptedTaskContinueText = recoveryCopy
 
