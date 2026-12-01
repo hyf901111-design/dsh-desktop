@@ -2285,14 +2285,7 @@ export class ResearchBoardsService {
         this.check(ctx)
         if (!Array.isArray(list.boards))
           throw new ResearchBoardsError('INVALID_RESPONSE')
-        const cached = this.store.account(ctx.userId).boards
-        this.store.setBoards(
-          ctx.userId,
-          list.boards.map((board) => {
-            const recent = cached.find((b) => b.boardId === board.boardId)
-            return recent && recent.seq > board.seq ? recent : board
-          })
-        )
+        this.store.refreshBoardList(ctx.userId, list.boards)
         this.emitState()
         return this.getSnapshot()
       }
