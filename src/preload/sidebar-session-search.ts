@@ -37,8 +37,11 @@ export function showSidebarSessionSearch(doc: Document, source: { results(query:
   ui.body.append(input, count, list)
   let active = 0, rows: HTMLButtonElement[] = [], results: SidebarSearchResult[] = [], opening = false
   const select = (index: number, focus = false) => {
+    const last = rows[active]
+    if (last) last.dataset.active = 'false'
     active = index
-    rows.forEach((row, i) => { row.dataset.active = String(i === active) })
+    const selected = rows[active]
+    if (selected) selected.dataset.active = 'true'
     if (focus) rows[active]?.focus()
     rows[active]?.scrollIntoView?.({ block: 'nearest' })
   }
@@ -52,20 +55,12 @@ export function showSidebarSessionSearch(doc: Document, source: { results(query:
       ui.close()
     }
   }
-  let rendered = ''
-  const render = (resetSelection = false) => {
-    const focused = rows.indexOf(doc.activeElement as HTMLButtonElement)
-    const previous = resetSelection ? undefined : results[active]?.key
-    const next = source.results(input.value)
-    const grouped = [...next.filter(result => result.area === 'boards'), ...next.filter(result => result.area === 'workspaces')]
-    const signature = JSON.stringify(grouped)
-    if (signature === rendered) {
-      if (resetSelection) select(0)
-      return
-    }
-    rendered = signature; results = grouped; list.replaceChildren()
-    let group: HTMLElement | undefined, area: SidebarSearchResult['area'] | undefined
-    rows = results.map(result => {
+  let group: HTMLElement | undefined, area: SidebarSearchResult['area'] | undefined
+  const more = doc.createElement('button')
+  more.type = 'button'; more.textContent = '显示更多会话'
+  function appendPage(until = rows.length + 40) {
+    more.remove()
+    for (const result of results.slice(rows.length, until)) {
       if (result.area !== area) {
         area = result.area
         group = doc.createElement('section')
@@ -76,19 +71,48 @@ export function showSidebarSessionSearch(doc: Document, source: { results(query:
       }
       const row = doc.createElement('button'), title = doc.createElement('span')
       row.type = 'button'; title.dataset.uiPreserve = ''; title.textContent = result.title; title.title = result.title
-      row.append(title); row.addEventListener('click', () => void open(result)); group!.append(row); return row
+      row.append(title); row.addEventListener('click', () => void open(result)); group!.append(row); rows.push(row)
+    }
+    if (rows.length < results.length) list.append(more)
+  }
+  more.addEventListener('click', () => {
+    const first = rows.length
+    appendPage()
+    select(first, true)
+  })
+  list.addEventListener('scroll', () => {
+    if (rows.length < results.length && list.scrollTop + list.clientHeight >= list.scrollHeight - 80) appendPage()
+  }, { passive: true })
+  const render = (resetSelection = false) => {
+    const focused = rows.indexOf(doc.activeElement as HTMLButtonElement)
+    const previous = resetSelection ? undefined : results[active]?.key
+    const next = source.results(input.value)
+    const grouped = [...next.filter(result => result.area === 'boards'), ...next.filter(result => result.area === 'workspaces')]
+    const index = Math.max(0, grouped.findIndex(result => result.key === previous))
+    const size = Math.min(grouped.length, resetSelection ? 40 : Math.max(rows.length, 40, index + 1))
+    // A catalog update outside the rendered page need not disturb keyboard focus.
+    const same = rows.length === size && results.length === grouped.length && grouped.slice(0, size).every((r, i) => {
+      const old = results[i]
+      return old && r.key === old.key && r.area === old.area && r.title === old.title && r.sessionId === old.sessionId && r.boardId === old.boardId
     })
+    results = grouped
+    if (same && (size || list.childElementCount)) { if (resetSelection) select(0); return }
+    group = area = undefined; rows = []; list.replaceChildren()
+    appendPage(size)
     count.textContent = results.length ? `${results.length} 个会话` : '没有匹配的会话'
     if (!results.length) {
       const empty = doc.createElement('p'); empty.className = 'srb-session-search-empty'; empty.textContent = '没有匹配的会话'; list.append(empty)
     }
-    select(Math.max(0, results.findIndex(r => r.key === previous)), focused >= 0)
+    select(index, focused >= 0)
   }
   input.addEventListener('input', () => render(true))
   ui.body.addEventListener('keydown', event => {
     if (event.isComposing) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault(); select(Math.max(0, Math.min(rows.length - 1, event.target === input ? active : active + (event.key === 'ArrowDown' ? 1 : -1))), true)
+      event.preventDefault()
+      const index = event.target === input ? active : active + (event.key === 'ArrowDown' ? 1 : -1)
+      if (index >= rows.length && rows.length < results.length) appendPage()
+      select(Math.max(0, Math.min(rows.length - 1, index)), true)
     } else if (event.key === 'Enter' && event.target === input && results[active]) { event.preventDefault(); void open(results[active]!) }
   })
   const refresh = () => render()

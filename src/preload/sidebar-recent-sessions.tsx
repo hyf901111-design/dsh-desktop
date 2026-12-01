@@ -131,6 +131,67 @@ function RecentSessionActions({ row, menu }: { row: RecentSession; menu: Session
   </span>
 }
 
+// A recent row is 32 CSS pixels high with a 2-pixel grid gap (figma-b-icons.css).
+const rowHeight = 32, rowGap = 2, stride = rowHeight + rowGap, overscan = 6
+function RecentViewport({ rows, label, empty, render }: {
+  rows: RecentSession[]; label: string; empty: React.ReactNode; render: (row: RecentSession) => React.ReactElement
+}) {
+  const nav = React.useRef<HTMLElement>(null)
+  const [range, setRange] = React.useState({ start: 0, end: 32 })
+  const [focusKey, setFocusKey] = React.useState<string>()
+  const windowed = rows.length > 64
+  React.useLayoutEffect(() => {
+    const list = nav.current, scroll = list?.closest<HTMLElement>('[data-srb-navigation-scroll]')
+    if (!windowed || !list || !scroll) return
+    let frame = 0
+    function measure() {
+      frame = 0
+      const offset = scroll!.getBoundingClientRect().top - list!.getBoundingClientRect().top
+      const start = Math.max(0, Math.floor(offset / stride) - overscan)
+      const end = Math.max(start + 1, Math.ceil((offset + scroll!.clientHeight) / stride) + overscan)
+      setRange(prev => prev.start === start && prev.end === end ? prev : { start, end })
+    }
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(measure) }
+    const observer = new ResizeObserver(schedule)
+    observer.observe(scroll)
+    scroll.addEventListener('scroll', schedule, { passive: true })
+    measure()
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); scroll.removeEventListener('scroll', schedule) }
+  }, [windowed])
+  let content: React.ReactNode = null
+  if (windowed) {
+    const start = Math.min(range.start, Math.max(rows.length - 1, 0)), end = Math.min(range.end, rows.length)
+    const pinned = focusKey ? rows.findIndex(row => row.key === focusKey) : -1
+    const segments: [number, number][] = [[start, end]]
+    // Keep the open menu and its keyboard neighbors mounted while the pointer scrolls.
+    if (pinned >= 0) segments.push([Math.max(0, pinned - 1), Math.min(pinned + 2, rows.length)])
+    segments.sort((a, b) => a[0] - b[0])
+    let next = 0
+    const children: React.ReactNode[] = []
+    function spacer(until: number) {
+      if (until > next) children.push(<div key={'gap-' + next} aria-hidden="true" style={{ height: (until - next) * stride - rowGap }} />)
+    }
+    for (const [from, to] of segments) {
+      spacer(from)
+      for (let i = Math.max(from, next); i < to; i++) children.push(render(rows[i]!))
+      next = Math.max(next, to)
+    }
+    spacer(rows.length)
+    content = children
+  } else content = rows.map(render)
+  return <nav ref={nav} data-sidebar-recent-list="" aria-label={label}
+    onFocusCapture={event => {
+      const key = event.target.closest('[data-sidebar-recent-row]')?.querySelector<HTMLElement>('[data-recent-key]')?.dataset.recentKey
+      if (windowed && key) setFocusKey(key)
+    }}
+    onPointerDownCapture={event => {
+      if (windowed && event.target instanceof Element && event.target.closest('[data-recent-more]'))
+        setFocusKey(event.target.closest('[data-sidebar-recent-row]')?.querySelector<HTMLElement>('[data-recent-key]')?.dataset.recentKey)
+    }}>
+    {content}{!rows.length && empty}
+  </nav>
+}
+
 export function SidebarRecentSessions({ page, english }: { page: ResearchBoardsPage; english: boolean }) {
   const [, refresh] = React.useReducer(n => n + 1, 0)
   React.useLayoutEffect(() => {
@@ -165,8 +226,10 @@ export function SidebarRecentSessions({ page, english }: { page: ResearchBoardsP
       }))
     } catch (error) { page.showError(error) }
   }
-  return <nav data-sidebar-recent-list="" aria-label={english ? 'Recent conversations' : '最近使用的会话'}>
-    {rows.map(row => {
+  return <RecentViewport rows={rows} label={english ? 'Recent conversations' : '最近使用的会话'}
+    empty={page.sessionListLoading() ? <div data-recent-loading="" role="status" aria-busy="true" aria-label={english ? 'Loading conversations' : '正在加载会话'}>
+      <i /><i /><i />
+    </div> : <p>{english ? 'No conversations yet' : '暂无会话'}</p>} render={row => {
       const menu = row.area === 'workspaces' && row.sessionId ? sessionMenu?.(row.title, english) : undefined
       return <div key={row.key} data-sidebar-recent-row="">
         <button type="button" data-recent-key={row.key} aria-current={row.sessionId && row.sessionId === current ? 'true' : undefined}
@@ -178,7 +241,5 @@ export function SidebarRecentSessions({ page, english }: { page: ResearchBoardsP
         </button>
         {menu && <RecentSessionActions row={row} menu={menu} />}
       </div>
-    })}
-    {!rows.length && <p>{english ? 'No conversations yet' : '暂无会话'}</p>}
-  </nav>
+    }} />
 }

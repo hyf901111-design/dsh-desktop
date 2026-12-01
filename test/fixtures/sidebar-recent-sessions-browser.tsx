@@ -28,7 +28,14 @@ const summary = (id: string, title: string, updatedAt: number, flags = {}) => ({
 const entries = [summary('newest', '简报', 50), summary('product', '同名', 40, { pendingInteraction: 'approval' }),
   summary('review', '同名', 30), summary('pin', '个人看板', 20), summary('image', '图像画布', 10),
   summary('removed', '已删除', 400, { removed: true }), summary('hidden', '已归档', 100), summary('sub', '子代理', 200, { origin: 'subagent' }), summary('blank', '', 300, { blank: true }), summary('draft', '', 299, { blank: true })]
-const list = store({ current: 'newest', phase: 'ready', ids: entries.map(item => item.id), byId: Object.fromEntries(entries.map(item => [item.id, item])) })
+for (let i = 0, count = Number(new URLSearchParams(location.search).get('extra')); i < count; i++) {
+  const id = 'history-' + i
+  entries.push(summary(id, '历史会话 ' + i, 1000 + i))
+  items[0].sessionIds.push(id)
+}
+const loading = new URLSearchParams(location.search).has('loading')
+const summaries = loading ? [] : entries
+const list = store({ current: 'newest', phase: loading ? 'pending' : 'ready', ids: summaries.map(item => item.id), byId: Object.fromEntries(summaries.map(item => [item.id, item])) })
 const workspaces = {
   list: store({ phase: 'ready', items, archivedSessionIds: ['hidden'], deletedSessionIds: [] as string[] }),
   api: { host: { describe: async () => ({ result: { ok: true, value: { cwd: '/fixture' } } }) } }
@@ -55,7 +62,7 @@ const sessions = { list, binding: (id: string) => id === localBoardId ? { sessio
 let research: string | undefined
 window.addEventListener('sherlock:conversation-initial-research', e => { research = (e as CustomEvent).detail.sessionId })
 const boardSnapshot = () => ({ version: 1, eventSeq: boardEventSeq, account: { status: 'ready', generation: 1, user: { userId: 'user' } },
-  favorites: [{ favoriteId: 'f', sessionId: 'pin', title: '个人看板', dedicated: true, createdAt: 70, updatedAt: 80 }],
+  favorites: loading ? [] : [{ favoriteId: 'f', sessionId: 'pin', title: '个人看板', dedicated: true, createdAt: 70, updatedAt: 80 }],
   boards: remoteMode ? [{ ...remoteBoard, localSessionId: boundId }] : [], current: null, recoveries: [],
   notifications: { notifications: [], cursor: 0, unreadCount: 0, pendingCount: 0 } })
 const boardView = () => ({board: remoteBoard, boardId: remoteBoard.boardId, localSessionId: boundId, connection: 'online',
@@ -133,6 +140,7 @@ nativeManager.subscribe(() => {
   list.set({ ...snapshot, byId })
 })
 win.fixture = { open: sessions.open,
+  finishList() { list.set({ ...list.getSnapshot(), phase: 'ready' }) },
   frame(payload: unknown) { nativeManager.handleMuxEnvelope({ rpcId: 'test', payload }) }, remove(id: string) { const current = list.getSnapshot()
   const byId = { ...current.byId }; delete byId[id]
   list.set({ ...current, ids: current.ids.filter(key => key !== id), byId }) } }

@@ -88,3 +88,6 @@ body [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-srb-navigation-sc
 [data-sidebar-recent-list] small { margin-inline-start: auto; max-width: 44%; color: var(--dsw-alias-label-tertiary); font-size: 12px }
 [data-sidebar-recent-list] [role=img] { display: inline-flex; flex: none }
 [data-sidebar-recent-list] p { padding-inline: 10px; color: var(--dsw-alias-label-tertiary); font-size: 13px }
+[data-recent-loading] { display: grid; gap: 20px; padding: 12px 10px; }
+[data-recent-loading] i { width: 72%; height: 12px; border-radius: 6px; background: var(--dsw-alias-interactive-bg-hover); }
+[data-recent-loading] i:nth-child(2) { width: 54%; }
