@@ -397,9 +397,11 @@ body[data-workspace-surface="image-factory"]:has([data-dsh-panel-host][data-odys
   .if-prompt-cycle[data-repeat=true] {display:none}
 }
 
-.if-canvas-opening {flex-direction:column;max-width:100%;box-sizing:border-box}
-.if-opening-artboard {
-  width:min(240px,42vw);aspect-ratio:4/3;border:1px solid var(--if-line);border-radius:4px;
-  background:linear-gradient(var(--if-field),var(--if-field)) 12% 21%/45% 8% no-repeat,
-    linear-gradient(var(--if-field),var(--if-field)) 12% 39%/67% 5% no-repeat,var(--if-panel);
-}
+.if-canvas-opening {position:absolute;inset:0;pointer-events:none}
+.if-opening-toolbar i,.if-canvas-opening .if-canvas-status i {height:9px;width:min(380px,77%);border-radius:3px;
+  background:repeating-linear-gradient(90deg,var(--if-line) 0 20px,transparent 20px 34px)}
+.if-canvas-opening .if-canvas-status i {width:72px}
+.if-opening-scroll {overflow:hidden}
+.if-opening-artboard {width:100%;height:100%;min-width:0;min-height:0;container-type:size;display:grid;place-items:center}
+.if-opening-artboard:empty {outline:1px dashed var(--if-line);outline-offset:-1px}
+.if-opening-artboard i {display:block;max-height:100%;background:var(--if-panel);box-shadow:0 0 0 1px var(--if-line)}

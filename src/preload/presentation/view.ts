@@ -12,6 +12,7 @@ import type { OfficeWelcomeLaunch } from '../workspace-welcome'
 
 const origin = 'odyssey-presentation://editor'
 type Editor = {
+  placeholder: HTMLElement
   frame: HTMLIFrameElement
   host: HTMLElement
   sessionId: string
@@ -146,6 +147,9 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
     e.revision = record.revision
     delete e.host.dataset.presentationDisplayedDocument
     e.documentId = record.deck?.id ?? null
+    if (record.deck?.viewportRatio > 0 && e.placeholder.isConnected) {
+      e.placeholder.style.setProperty('--deck-opening-ratio', String(1 / record.deck.viewportRatio))
+    }
     e.failure = undefined
     e.host.dataset.presentationEmptyReady = String(e.ready && !e.documentId && !e.host.hasAttribute('data-presentation-frame-pending'))
     paintHeader()
@@ -246,6 +250,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       delete current.host.dataset.presentationFramePending
       current.host.removeAttribute('aria-busy')
       delete current.host.dataset.presentationEmptyReady
+      current.placeholder.remove()
       current.frame.remove()
     }
     current = undefined
@@ -264,6 +269,12 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
     reset()
     if (!host?.dataset.eworkPresentationView) return
     const frame = doc.createElement('iframe')
+    const placeholder = doc.createElement('div')
+    placeholder.className = 'presentation-opening'
+    placeholder.setAttribute('aria-hidden', 'true')
+    placeholder.innerHTML = '<div class="presentation-opening-ribbon"><i></i></div><div class="presentation-opening-info"><i></i></div>' +
+      '<div class="presentation-opening-pages"><i></i></div><div class="presentation-opening-stage"><i></i></div>' +
+      '<div class="presentation-opening-notes"><i></i></div><div class="presentation-opening-footer"><i></i></div>'
     host.dataset.presentationFramePending = 'true'
     host.setAttribute('aria-busy', 'true')
     frame.title = frameTitle()
@@ -272,6 +283,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
     frame.src = origin + '/index.html?host=' + encodeURIComponent(win.location.origin)
     current = {
       frame,
+      placeholder,
       host,
       sessionId: host.dataset.eworkPresentationView,
       ready: false,
@@ -284,7 +296,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
     }
     doc.body.dataset.eworkPresentationSession = current.sessionId
     paintHeader()
-    host.append(frame)
+    host.append(placeholder, frame)
     const e = current
     e.disposeDrop = mountPresentationKnowledgeDrop(host, {
       empty: () => current === e && e.ready && !e.documentId,
@@ -342,6 +354,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       return
     }
     if (d.type === 'painted' && (e.ready || e.openFailed) && (d.documentId || null) === e.documentId) {
+      e.placeholder.remove()
       delete e.host.dataset.presentationFramePending
       e.host.removeAttribute('aria-busy')
       e.host.dataset.presentationEmptyReady = String(e.ready && !e.documentId)

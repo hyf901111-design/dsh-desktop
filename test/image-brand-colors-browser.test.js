@@ -1,3 +1,4 @@
+import {editorOpeningLayout, expectEditorLayout} from './helpers/editor-opening-layout'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -44,14 +45,16 @@ it('edits the clicked logo or background independently and keeps those colors ac
   const sibling = { ...container, id:randomUUID(), x:.51 }
   const block = { kind:'shape', id:randomUUID(), x:.08,y:.5,width:.24,height:.18,color:'#bba021' }
   const graphic = { kind:'brand', id:randomUUID(), x:.54,y:.48,width:.27,height:.28,asset:'graphic-top' }
-  const scene = { version:1,id:randomUUID(),width:800,height:600,title:'品牌图形测试',layers:[container,sibling,block,graphic] }
+  const imageLayer={kind:'image',id:randomUUID(),assetId:randomUUID(),mediaType:'image/png'}
+  const image=PNG.sync.write(new PNG({width:800,height:600,fill:true}))
+  const scene = { version:1,id:randomUUID(),width:800,height:600,title:'品牌图形测试',layers:[imageLayer,container,sibling,block,graphic] }
   const server = await createServer({configFile:false,root:process.cwd(),cacheDir:join(dir,'vite'),logLevel:'error',
     server:{host:'127.0.0.1',port:0,hmr:false},esbuild:{jsx:'automatic'},optimizeDeps:{include:['react','react-dom/client','react/jsx-runtime']}})
   const playwright = process.env.PLAYWRIGHT_MODULE_PATH ?
     await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href) : await import('playwright')
   let browser, exported
   try {
-    await storage.write({epoch:1,scope,canvas:scene})
+    await storage.write({epoch:1,scope,canvas:scene,image})
     await server.listen()
     browser=await playwright.chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH})
     const page=await browser.newPage({viewport:{width:1420,height:920},reducedMotion:'reduce'})
@@ -81,18 +84,34 @@ it('edits the clicked logo or background independently and keeps those colors ac
             tabs:[{scope:'brand-probe',title:'品牌图形测试'}],busy:false}})))
         app.openInSession('brand-probe')
       </script>`}))
+    await page.addInitScript(()=>{
+      const decode=HTMLImageElement.prototype.decode
+      HTMLImageElement.prototype.decode=async function(){
+        if(this.src.startsWith('blob:') && !sessionStorage.getItem('held-first-canvas-raster')){
+          sessionStorage.setItem('held-first-canvas-raster','true')
+          HTMLImageElement.prototype.decode=decode
+          await new Promise(resolve=>{window.finishFirstDecode=resolve})
+        }
+        return decode.call(this)
+      }
+    })
     await page.goto(url)
     const opening = page.locator('.if-canvas-opening[aria-busy=true] .if-opening-artboard')
     await opening.waitFor()
-    expect((await opening.boundingBox()).height).toBeGreaterThan(50)
+    const loading=await editorOpeningLayout(page,'image','opening',{tools:page.locator('.if-opening-toolbar'),stage:page.locator('.if-stage'),viewport:page.locator('.if-opening-scroll'),status:page.locator('.if-canvas-status')})
     expect(await page.locator('.if-gallery:visible').count()).toBe(0)
     resumeRead()
+    await opening.locator('i').waitFor()
+    const decoding=await editorOpeningLayout(page,'image-decode','opening',{raster:opening.locator('i')})
+    await page.evaluate(()=>window.finishFirstDecode())
     const layer = item => page.locator('[data-brand-layer-id="'+item.id+'"]')
     const screenshot = async item => PNG.sync.read(await layer(item).screenshot())
     const diskLayer = async item => (await storage.read(scope)).canvas.layers.find(layer=>layer.id===item.id)
     const control = name=>page.getByLabel(name,{exact:true})
     await layer(block).waitFor().catch(async error=>{throw Error([error.message,...errors].join('\n'))})
     expect(await opening.count()).toBe(0)
+    expectEditorLayout(loading,await editorOpeningLayout(page,'image','ready',{tools:page.locator('.if-toolbar'),stage:page.locator('.if-stage'),viewport:page.locator('.if-stage-scroll'),status:page.locator('.if-canvas-status')}))
+    expectEditorLayout(decoding,await editorOpeningLayout(page,'image-decode','ready',{raster:page.locator('.if-raster')}))
     const undo=page.getByRole('button',{name:'上一步',exact:true})
     const redo=page.getByRole('button',{name:'下一步',exact:true})
     await layer(block).click()

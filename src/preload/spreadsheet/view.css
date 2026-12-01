@@ -44,7 +44,7 @@ html:not([data-odyssey-theme=light]) body[data-ds-dark-theme] .ew-sheet-welcome{
 .ew-sheet .ew-sheet-button.primary{background:var(--ss-primary);color:var(--ss-primary-text)}
 .ew-sheet .ew-sheet-button.primary:hover:not(:disabled){background:var(--ss-primary);filter:brightness(.90)}
 .ew-sheet .ew-sheet-button.primary svg{color:currentColor}
-.ew-sheet-ribbon{height:42px;background:var(--ss-ribbon);display:flex;align-items:center;gap:4px;padding:0 8px;white-space:nowrap}
+.ew-sheet-ribbon,.ew-sheet-opening-ribbon{height:42px;background:var(--ss-ribbon);display:flex;align-items:center;gap:4px;padding:0 8px;white-space:nowrap}
 .ew-sheet-ribbon-tools,.ew-sheet-ribbon-end{display:flex;align-items:center;gap:2px}
 .ew-sheet-ribbon-tools{flex:1;min-width:0;overflow:hidden}
 .ew-sheet-ribbon-end{flex:none}
@@ -62,7 +62,7 @@ html:not([data-odyssey-theme=light]) body[data-ds-dark-theme] .ew-sheet-welcome{
 .ew-sheet .ew-sheet-ribbon .dropdown[data-value=font-size]{min-width:38px}
 .ew-sheet .ew-sheet-ribbon .dropdown[data-value=number]{min-width:54px}
 .ew-sheet-toolbar-divider{display:block;width:1px;height:13px;background:var(--ss-border);flex:none;margin:0 3px}
-.ew-sheet-formula{height:34px;display:flex;align-items:center;padding:0 12px;gap:8px;background:var(--ss-formula)}
+.ew-sheet-formula,.ew-sheet-opening-formula{height:34px;display:flex;align-items:center;padding:0 12px;gap:8px;background:var(--ss-formula)}
 .ew-sheet-name{width:95px;display:flex;align-items:center;border-right:1px solid var(--ss-border);height:16px;padding-right:8px;flex:none}
 .ew-sheet-formula input:not(.ew-sheet-grid *){height:26px;border:none;background:none;outline-offset:-1px;min-width:0;font:12px ui-monospace,SFMono-Regular,Menlo,monospace;padding:0}
 .ew-sheet-name input{width:51px}
@@ -71,7 +71,7 @@ html:not([data-odyssey-theme=light]) body[data-ds-dark-theme] .ew-sheet-welcome{
 .ew-sheet-fx{color:var(--ss-muted);font-size:15px;font-style:italic;margin-left:4px}
 .ew-sheet-formula input[data-field=formula]{flex:1;padding:0 6px}
 .ew-sheet-foot{background:var(--ss-ribbon)}
-.ew-sheet-tabs{height:38px;display:flex;align-items:center;gap:6px;padding:0 12px}
+.ew-sheet-tabs,.ew-sheet-opening-tabs{height:38px;display:flex;align-items:center;gap:6px;padding:0 12px}
 .ew-sheet-tab-controls{border-right:1px solid var(--ss-border);height:17px;display:flex;align-items:center;padding-right:9px}
 .ew-sheet-tab-controls .ew-sheet-button{padding:0;min-width:24px}
 .ew-sheet-tab-list{display:flex;align-items:center;gap:6px;min-width:0;max-width:calc(100% - 100px);overflow:auto;scrollbar-width:none}
@@ -83,7 +83,7 @@ html:not([data-odyssey-theme=light]) body[data-ds-dark-theme] .ew-sheet-welcome{
 .ew-sheet-tab[data-current=false]::after{content:'';flex:0 0 19px}
 .ew-sheet-tab .ew-sheet-button svg{width:11px}
 .ew-sheet-sheet-count{margin-left:auto;color:var(--ss-muted);white-space:nowrap;font-size:11px}
-.ew-sheet-status{height:28px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;gap:12px;background:var(--ss-formula);color:var(--ss-muted);font-size:11px}
+.ew-sheet-status,.ew-sheet-opening-status{height:28px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;gap:12px;background:var(--ss-formula);color:var(--ss-muted);font-size:11px}
 .ew-sheet-status>div{display:flex;align-items:center;white-space:nowrap}
 .ew-sheet-status-text{min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .ew-sheet-status-text[data-error=true],.ew-sheet-empty-notice[data-error=true]{color:var(--ss-danger)}
@@ -540,10 +540,19 @@ body[data-ework-spreadsheet-mode] :is(.univer-popup>section>div.univer-overscrol
 .ew-sheet-component-card[data-sheet-component-generation] .odyssey-generation-surface{position:relative;height:100%!important;min-width:0;width:100%;flex:1;background:var(--generation-bg,var(--grid-card))!important}
 .ew-sheet-inspector-tabs button[role=tab]{text-align:center}
 
+.ew-sheet-opening {height:100%;display:flex;flex-direction:column;overflow:hidden;pointer-events:none}
+.ew-sheet-opening :is(.ew-sheet-opening-ribbon,.ew-sheet-opening-formula,.ew-sheet-opening-tabs,.ew-sheet-opening-status) {flex:none;box-sizing:border-box}
+.ew-sheet-opening i {display:block;height:9px;border-radius:3px;background:var(--ss-border)}
+.ew-sheet-opening .ew-sheet-opening-ribbon i {width:min(360px,76%);background:repeating-linear-gradient(90deg,var(--ss-border) 0 18px,transparent 18px 30px)}
+.ew-sheet-opening .ew-sheet-opening-formula i {width:78px}
+.ew-sheet-opening .ew-sheet-opening-tabs i {width:60px}
 .ew-sheet-opening-grid,.ew-sheet-grid[aria-busy=true]::before {
-  display:block;box-sizing:border-box;pointer-events:none;border:1px solid var(--ss-border);border-radius:4px;
-  background:linear-gradient(to bottom,var(--ss-border) 1px,transparent 1px) 0 0/100% 23px,
-    linear-gradient(to right,var(--ss-border) 1px,transparent 1px) 0 0/54px 100%,var(--ss-bg);
+  pointer-events:none;
+  background:
+    linear-gradient(var(--ss-formula),var(--ss-formula)) top / 100% 23px no-repeat,
+    linear-gradient(var(--ss-formula),var(--ss-formula)) left / 39px 100% no-repeat,
+    linear-gradient(to bottom,var(--ss-border) 1px,transparent 1px) 40px 23px / 100% 30px,
+    linear-gradient(to right,var(--ss-border) 1px,transparent 1px) 39px 24px / 100px 100%,var(--ss-bg);
 }
-.ew-sheet-opening-grid {width:min(268px,65%);height:117px;margin:0 auto 14px}
-.ew-sheet-grid[aria-busy=true]::before {content:'';position:absolute;inset:0;z-index:1;border:0;border-radius:0}
+.ew-sheet-opening-grid {flex:1;min-height:0}
+.ew-sheet-grid[aria-busy=true]::before {content:'';position:absolute;inset:0;z-index:1}

@@ -1,3 +1,4 @@
+import {editorOpeningLayout, expectEditorLayout} from './helpers/editor-opening-layout'
 import {afterAll, beforeAll, expect, it, vi} from 'vitest'
 import {build} from 'esbuild'
 import {mkdtemp, readFile, rm} from 'node:fs/promises'
@@ -254,8 +255,9 @@ it('shows the workbook skeleton, exposes a failed load for retry, and restores t
     await page.goto('http://localhost/')
     await page.addScriptTag({content:script})
     const opening=page.locator('.ew-sheet-opening[aria-busy=true] .ew-sheet-opening-grid')
+    const areas=(root,grid,prefix='.ew-sheet-')=>({tools:root.locator(prefix+'ribbon'),formula:root.locator(prefix+'formula'),grid,tabs:root.locator(prefix+'tabs'),status:root.locator(prefix+'status')})
     await opening.waitFor()
-    expect((await opening.boundingBox()).width).toBeGreaterThan(50)
+    const loading=await editorOpeningLayout(page,'spreadsheet','opening',areas(page.locator('.ew-sheet-opening'),opening,'.ew-sheet-opening-'))
     expect(await page.getByRole('button',{name:'新建空白工作簿'}).count()).toBe(0)
     release()
     await page.getByRole('alert').filter({hasText:'工作簿恢复失败样本'}).waitFor()
@@ -263,6 +265,7 @@ it('shows the workbook skeleton, exposes a failed load for retry, and restores t
     await page.getByRole('button',{name:'重试'}).click()
     await page.locator('.ew-sheet-grid canvas:visible').first().waitFor()
     expect(await page.locator('.ew-sheet-grid').getAttribute('aria-busy')).toBeNull()
+    expectEditorLayout(loading,await editorOpeningLayout(page,'spreadsheet','ready',areas(page.locator('.ew-sheet'),page.locator('.ew-sheet-grid'))))
     expect(reads).toBe(2)
   } finally {release();await page.close()}
 })

@@ -12,6 +12,7 @@ type Entry = {
   reading?: Promise<void>; writing?: Promise<void>; assetId?: string; revision: number; retained: number; dirty?: boolean
   past: ImageScene[]; future: ImageScene[]; beforeEdit?: ImageScene; coalescing?: string; rasters: Set<Raster>
   editedInSession?: true
+  openingSize?: {width:number;height:number}
   pendingContentEdit?: boolean
 }
 
@@ -45,7 +46,7 @@ export class CanvasWorkspace {
   private lastRebind?: { previous: CanvasScope; next: string }
   private scope: CanvasScope = null
   private disposed = false
-  private current = { scope: null as CanvasScope, status: 'idle' as RestoreStatus, save: 'idle' as SaveStatus, scene: undefined as ImageScene | undefined, canUndo: false, canRedo: false }
+  private current = { scope: null as CanvasScope, status: 'idle' as RestoreStatus, save: 'idle' as SaveStatus, openingSize: undefined as Entry['openingSize'], scene: undefined as ImageScene | undefined, canUndo: false, canRedo: false }
 
   constructor(private readonly doc: Document, private readonly storage: CanvasStorage) {}
 
@@ -296,8 +297,8 @@ export class CanvasWorkspace {
 
   private publish(scope: CanvasScope) {
     if (scope !== this.scope || this.disposed) return
-    const { scene, status = 'idle', save = 'idle', past, future, beforeEdit } = this.entries.get(scope) ?? {}
-    this.current = { scope, scene, status, save, canUndo: !!(past?.length || beforeEdit), canRedo: !!future?.length && !beforeEdit }
+    const { scene, openingSize, status = 'idle', save = 'idle', past, future, beforeEdit } = this.entries.get(scope) ?? {}
+    this.current = { scope, scene, openingSize, status, save, canUndo: !!(past?.length || beforeEdit), canRedo: !!future?.length && !beforeEdit }
     for (const listener of this.listeners) listener()
   }
 
@@ -322,7 +323,9 @@ export class CanvasWorkspace {
     try {
       const data = await this.storage.read(scope)
       const storedImage = data.canvas?.layers.find((layer): layer is StoredImageLayer => layer.kind === 'image')
-      if (storedImage && data.image) {
+      if (storedImage && data.image && data.canvas) {
+        entry.openingSize = {width:data.canvas.width,height:data.canvas.height}
+        this.publish(scope)
         const bytes = Uint8Array.from(data.image.data)
         const raster = await loadRaster(this.doc, new Blob([bytes], { type: storedImage.mediaType }))
         restored = { ...storedImage, raster, data: bytes }
@@ -347,6 +350,7 @@ export class CanvasWorkspace {
       throw error
     } finally {
       if (restored) URL.revokeObjectURL(restored.raster.url)
+      delete entry.openingSize
       entry.reading = undefined
       this.publish(scope)
       this.evict(scope)

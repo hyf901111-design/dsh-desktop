@@ -431,10 +431,11 @@ class SpreadsheetView{
   if(!book){
    const recent=this.recent.slice(0,6)
    const disabled=!this.editable||this.busy
+   this.empty.classList.toggle('ew-workspace-empty',this.ready||this.error)
    this.empty.innerHTML=!this.ready?
     (this.error
      ? '<div class="ew-workspace-empty-hero"><p role="alert">'+text(this.notice)+'</p>'+button('reload','重试')+'</div>'
-     : '<div class="ew-workspace-empty-hero ew-sheet-opening" role="status" aria-busy="true"><span class="ew-sheet-opening-grid" aria-hidden="true"></span><p>'+text(this.notice||'正在打开表格…')+'</p></div>'):
+     : '<div class="ew-sheet-opening" role="status" aria-busy="true"><div class="ew-sheet-opening-ribbon" aria-hidden="true"><i></i></div><div class="ew-sheet-opening-formula" aria-hidden="true"><i></i></div><div class="ew-sheet-opening-grid" aria-hidden="true"></div><div class="ew-sheet-opening-tabs" aria-hidden="true"><i></i></div><div class="ew-sheet-opening-status">'+text(this.notice||'正在打开表格…')+'</div></div>'):
     workspaceWelcomeDots+'<div class="ew-workspace-empty-hero"><div class="ew-sheet-empty-icon ew-workspace-empty-icon">'+icon('grid',32)+'</div>'+
     '<h1>把分析，放进表格。</h1><p>从知识库拖入 Excel 或 CSV，或新建工作簿开始分析。</p>'+
     '<div class="ew-sheet-empty-actions ew-workspace-empty-actions">'+
