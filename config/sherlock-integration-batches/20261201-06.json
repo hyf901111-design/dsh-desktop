@@ -877,6 +877,75 @@
         ],
         "recordedAt": "2026-12-01T06:50:08.389Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "将侧栏滚轮监听限定在侧栏滚动容器",
+        "branch": "codex/feat/sidebar-wheel-scope-20261201",
+        "baseCommit": "668cb46c18d29f002906cebd59b68f27ee0be876",
+        "tipCommit": "c1504b7e682a8d213d71c3e26d9bf5e1d25dba2d",
+        "commits": [
+          {
+            "commit": "c1504b7e682a8d213d71c3e26d9bf5e1d25dba2d",
+            "parents": [
+              "668cb46c18d29f002906cebd59b68f27ee0be876"
+            ],
+            "subject": "优化：将侧栏滚轮监听限定在侧栏滚动容器"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/sidebar-scroll-fade.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/sidebar-scroll-fade.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/sidebar-scroll-fade.test.ts",
+              "test/figma-scrollbars.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "侧栏遮罩、根挂载和替换、撤销监听、滚动条等 17 项聚焦回归通过。",
+            "verifiedCommit": "c1504b7e682a8d213d71c3e26d9bf5e1d25dba2d",
+            "completedAt": "2026-12-01T06:54:34.252Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "c1504b7e682a8d213d71c3e26d9bf5e1d25dba2d",
+            "completedAt": "2026-12-01T06:54:34.252Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实签名 1.8.4 的完整 preload 和完整 conversation 工厂在隔离 Electron 加载，调用插件实际挂载入口。双入口及插件单入口分别对照前后，四组通过。关闭弹窗时聊天 WheelEventHandler 原因消失。聊天/侧栏各实滚 103px，真实协作成员弹层 40 行滚 91px 后关闭、原生对话框滚 88px、侧栏根替换和卸载均正常。实际打包命令的 26 个恢复函数和会话补丁重建亦已验证。结果 /private/tmp/ework-184-sidebar-wheel-o3CduMF0/result.json。"
+        },
+        "acceptanceCriteria": [
+          "侧栏动态插入、替换、属性切换、首次挂载及文档卸载均正确注册或移除监听。",
+          "仅侧栏滚轮需要主线程同步更新透明标题遮罩，普通聊天和弹窗继续使用原有滚动行为。",
+          "无真实账号、历史、签名包、共享运行客户端的写入。"
+        ],
+        "risks": [
+          "Chromium 合成器原因来自真实签名资源配合本地合成会话、名单和 IPC 服务。未在用户私人聊天中测量帧时或端到端延时。"
+        ],
+        "generatedAt": "2026-12-01T06:54:34.252Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -958,6 +1027,16 @@
         "test/conversation-draft-rendering.test.js",
         "test/workspace-draft-state.test.js",
         "test/composer-inline-tags-browser.test.js"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/sidebar-scroll-fade.test.ts",
+        "test/figma-scrollbars.test.ts"
       ],
       "timeoutMs": 180000
     }
