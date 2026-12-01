@@ -219,9 +219,9 @@ export class WorkspaceSurfaceHost {
     private onSessionOpened = () => { if (this.current()?.surface !== 'notes') this.closeAll(); };
     private onHistorySelected = () => { if (this.current()?.surface === 'app-welcome') this.closeAll(); };
     private onSidebarDocumentWillOpen = (event: Event) => {
-        const view = (event as CustomEvent<{ view: 'chat' | 'research' | 'notes' | 'spreadsheet' | 'presentation' }>).detail?.view;
+        const {view,history} = (event as CustomEvent<{ view?: 'chat' | 'research' | 'notes' | 'spreadsheet' | 'presentation'; history?:boolean }>).detail ?? {};
         const surface = this.current()?.surface;
-        if (surface && (view === 'chat' || view === 'research' || view === 'presentation' || view === 'spreadsheet' || (view === 'notes' && surface !== 'notes')))
+        if (surface && ((history && surface === 'image-factory') || view === 'chat' || view === 'research' || view === 'presentation' || view === 'spreadsheet' || (view === 'notes' && surface !== 'notes')))
             this.closeAll();
     };
     private onNavigate = (event: Event) => {

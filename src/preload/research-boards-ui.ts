@@ -1341,6 +1341,14 @@ export function createResearchBoardsPage(deps: PageDependencies) {
   }
 
   const selectionIntent = () => typeof deps.sessions.selectionIntent === 'function' ? deps.sessions.selectionIntent() : current()
+  function prepareHistorySelection(id: string) {
+    if (doc.body.dataset.workspaceSurface !== 'image-factory') return
+    const target = deps.sessions.list.getSnapshot().byId[id]
+    if (!target || target.removed || deps.sessions.officeSessionHidden?.(id)) return
+    // The image tab reconciler runs synchronously inside sessions.open().
+    // Give up its selection only for an explicit, available history destination.
+    doc.dispatchEvent(new win.CustomEvent('sherlock:sidebar-document-will-open', {detail:{history:true,sessionId:id}}))
+  }
   const openingPreview = boardOpeningPreview(doc)
   cleanups.push(openingPreview.cancel, deps.sessions.list.subscribe(() => openingPreview.selectionChanged(current())))
   function previewSavedBoard(id: string) {
@@ -1366,6 +1374,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
         if (!stillOpening()) return knownSession
       }
       if (!missingSession(knownSession)) {
+        prepareHistorySelection(knownSession)
         const preview = previewSavedBoard(knownSession)
         if (preview) {
           await preview.painted
@@ -1408,6 +1417,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     try {
       const id = await pending
       if (disposed || turn !== navigation || generation !== state.account.generation || ![selected, id].includes(selectionIntent())) return id
+      prepareHistorySelection(id)
       prime(id)
       deps.sessions.open(id)
       selectBoardSession(id)
@@ -1963,6 +1973,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
         if (disposed || turn !== navigation || selected !== selectionIntent()) throw new DOMException('会话选择已变化。', 'AbortError')
       }
       selectBoardSession('')
+      prepareHistorySelection(id)
       deps.sessions.open(id)
     },
     isShared,
@@ -2044,6 +2055,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
         if (disposed || turn !== navigation || generation !== state.account.generation || selected !== selectionIntent()) return
       }
       if (missingSession(id)) throw Error('该看板的会话已不可用。')
+      prepareHistorySelection(id)
       const preview = previewSavedBoard(id)
       if (preview) {
         await preview.painted
