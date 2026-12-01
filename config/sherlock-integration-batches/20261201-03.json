@@ -56,6 +56,41 @@
         ],
         "risks": [],
         "generatedAt": "2026-12-01T01:19:06.365Z"
+      },
+      "merged": {
+        "mergeCommit": "652d8a755ae268f500358194874c9f3479648b35",
+        "verificationCommit": "652d8a755ae268f500358194874c9f3479648b35",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/research-board-notifications-center.test.ts",
+              "test/update-notification-store.test.ts",
+              "test/figma-home-materials.test.js",
+              "test/command-popup-position-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/research-board-notifications-center.test.ts test/update-notification-store.test.ts test/figma-home-materials.test.js test/command-popup-position-browser.test.js",
+            "verifiedCommit": "652d8a755ae268f500358194874c9f3479648b35",
+            "completedAt": "2026-12-01T01:19:13.691Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "652d8a755ae268f500358194874c9f3479648b35",
+            "completedAt": "2026-12-01T01:19:13.691Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-01T01:19:13.691Z"
       }
     }
   ],
