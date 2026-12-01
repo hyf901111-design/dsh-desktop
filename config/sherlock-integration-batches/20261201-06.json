@@ -4450,6 +4450,186 @@
         ],
         "recordedAt": "2026-12-01T09:20:08.134Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "支持品牌图形和标识容器的分区改色",
+        "branch": "codex/feat/image-brand-colors-20261201",
+        "baseCommit": "105b88300e8a1c4292ce6b84cbdb1cbd193ca5cf",
+        "tipCommit": "b5012cd48ba6d98ecff00c0c613694ded680d5c2",
+        "commits": [
+          {
+            "commit": "c441af35cfa1d788c3c85d1ce2a8ab54738d5576",
+            "parents": [
+              "105b88300e8a1c4292ce6b84cbdb1cbd193ca5cf"
+            ],
+            "subject": "支持在图像画布中分别点选标识与背景改色，并保留可编辑配色"
+          },
+          {
+            "commit": "b5012cd48ba6d98ecff00c0c613694ded680d5c2",
+            "parents": [
+              "c441af35cfa1d788c3c85d1ce2a8ab54738d5576"
+            ],
+            "subject": "把连续拖动选色合为一次撤销，回到原色时保留重做记录"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/image-generation-tool.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/image-factory-canvases.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/brand-artwork.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/canvas-workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/gallery.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/layers.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/style.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/view.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/image-factory-canvas.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/image-brand-colors-browser.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/image-factory-brand-colors.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/image-factory-canvases.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/image-generation-tool.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/knowledge-library.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已从当前工作树应用前端插件补丁。",
+            "verifiedCommit": "b5012cd48ba6d98ecff00c0c613694ded680d5c2",
+            "completedAt": "2026-12-01T09:26:49.420140+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "b5012cd48ba6d98ecff00c0c613694ded680d5c2",
+            "completedAt": "2026-12-01T09:27:03.050121+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/image-factory-brand-colors.test.ts",
+              "test/image-factory-canvases.test.ts",
+              "test/image-factory-gallery.test.ts",
+              "test/image-brand-colors-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "20 项聚焦用例通过。",
+            "verifiedCommit": "b5012cd48ba6d98ecff00c0c613694ded680d5c2",
+            "completedAt": "2026-12-01T09:27:08.596032+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/image-generation-tool.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "35 项聚焦用例通过。",
+            "verifiedCommit": "b5012cd48ba6d98ecff00c0c613694ded680d5c2",
+            "completedAt": "2026-12-01T09:27:10.864860+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/knowledge-library.test.ts",
+              "-t",
+              "lists only explicitly saved image projects"
+            ],
+            "outcome": "passed",
+            "summary": "1 项聚焦用例通过。",
+            "verifiedCommit": "b5012cd48ba6d98ecff00c0c613694ded680d5c2",
+            "completedAt": "2026-12-01T09:27:11.884885+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/image-factory-canvas-workspace.test.ts",
+              "test/image-factory-layer-gesture.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "32 项聚焦用例通过。",
+            "verifiedCommit": "b5012cd48ba6d98ecff00c0c613694ded680d5c2",
+            "completedAt": "2026-12-01T09:27:21.725363+00:00",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "既有模板和新加入画板的品牌资产可独立改色。；组合容器可点击标识和背景，编辑后支持撤销、保存与导出。"
+        },
+        "acceptanceCriteria": [
+          "既有模板和新加入画板的品牌资产可独立改色。",
+          "组合容器可点击标识和背景，编辑后支持撤销、保存与导出。"
+        ],
+        "risks": [],
+        "generatedAt": "2026-12-01T09:27:21.800441+00:00"
+      }
     }
   ],
   "integrationChecks": [
@@ -4778,6 +4958,52 @@
         "--",
         "--maxWorkers=1",
         "test/workspace-agent-activity.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/image-factory-brand-colors.test.ts",
+        "test/image-factory-canvases.test.ts",
+        "test/image-factory-gallery.test.ts",
+        "test/image-brand-colors-browser.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/image-generation-tool.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/knowledge-library.test.ts",
+        "-t",
+        "lists only explicitly saved image projects"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/image-factory-canvas-workspace.test.ts",
+        "test/image-factory-layer-gesture.test.ts"
       ],
       "timeoutMs": 300000
     }
