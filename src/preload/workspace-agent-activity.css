@@ -17,7 +17,7 @@ body[data-workspace-surface=app-factory]:has(.pI_x6G_centerCol .wSkVaW_root[data
   position: absolute;
   inset: 0;
   z-index: 32;
-  border-radius: inherit;
+  border-radius: var(--odyssey-workspace-radius, inherit);
   pointer-events: none;
   box-shadow:
     inset 0 0 24px -10px rgb(102 174 255 / .22),

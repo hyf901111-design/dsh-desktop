@@ -32,7 +32,7 @@ body[data-workspace-surface="shared-session"] [data-dsh-panel-host] {
 }
 #root [data-dsh-frame]>[data-pane="conversation"] {
   margin:10px calc(var(--odyssey-panel-edge) + var(--odyssey-right-occupancy)) 10px 0;
-  border-radius:16px;
+  border-radius:var(--odyssey-workspace-radius,16px);
 }
 /* The native narrow sidebar paints beyond its 80 px rail. Reserve that
    extension in the shared pane so its header, notes and portaled toolbar all
