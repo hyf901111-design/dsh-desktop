@@ -5789,6 +5789,101 @@
         ],
         "recordedAt": "2026-12-01T10:00:02.652Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "研究侧栏对话安全访问当前研究画板",
+        "branch": "codex/feat/resident-research-canvas-target-20261201",
+        "baseCommit": "22b7b1dc07c371939520e64f25b3eb24fee99d86",
+        "tipCommit": "837bd85873d545f334de93d4a13833d5202c9605",
+        "commits": [
+          {
+            "commit": "837bd85873d545f334de93d4a13833d5202c9605",
+            "parents": [
+              "22b7b1dc07c371939520e64f25b3eb24fee99d86"
+            ],
+            "subject": "修复研究侧栏对话的画板读写绑定并隔离切换后的请求"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/resident-conversation-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/resident-conversations.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/canvas-action-bridge.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/client-capability-service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/canvas-actions.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-canvas-action-bridge.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/resident-conversations.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/research-canvas-action-bridge.test.ts",
+              "test/resident-conversations.test.js",
+              "test/client-capability-service.test.ts",
+              "test/research-canvas-actions-client.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "4 个文件共 61 项通过。",
+            "verifiedCommit": "837bd85873d545f334de93d4a13833d5202c9605",
+            "completedAt": "2026-12-01T10:01:43.711159+00:00",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "主进程 TypeScript 检查通过。",
+            "verifiedCommit": "837bd85873d545f334de93d4a13833d5202c9605",
+            "completedAt": "2026-12-01T10:01:43.711159+00:00",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "隔离 Chromium 中旧签名版的研究卡片经真实原生工作区、IPC 与研究工具复现失败。功能树修复后对两份持久化画板读取、更新、再打开、一次撤销和离开目标失效均通过。"
+        },
+        "acceptanceCriteria": [
+          "在研究侧栏不同会话读取与修改当前画板，读回原卡片，并可撤销",
+          "切换看板或账号会撤销旧请求，调度、共享与其他对话均不能借用当前私人研究画板的绑定"
+        ],
+        "risks": [
+          "本交接用于已存在图卡，新的工作台计划投递由独立修改验证。"
+        ],
+        "generatedAt": "2026-12-01T10:01:43.711159+00:00"
+      }
     }
   ],
   "integrationChecks": [
@@ -6187,6 +6282,19 @@
         "sizes pending knowledge panel|centers empty messages|shows a readable shared directory error|shows one combined shared file list"
       ],
       "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/research-canvas-action-bridge.test.ts",
+        "test/resident-conversations.test.js",
+        "test/client-capability-service.test.ts",
+        "test/research-canvas-actions-client.test.js"
+      ],
+      "timeoutMs": 180000
     }
   ],
   "mainSynchronizations": []
