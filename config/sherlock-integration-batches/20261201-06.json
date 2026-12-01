@@ -17793,6 +17793,89 @@
         ],
         "recordedAt": "2026-12-01T11:07:26.069Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "按会话阅读列和侧栏实际行距布置骨架",
+        "branch": "codex/feat/conversation-loading-layout-20261201",
+        "baseCommit": "369e3f48bcb7522d6d581f3f65971194fe0f6960",
+        "tipCommit": "587c2ff57172b129793f442cc938d638b1066fbf",
+        "commits": [
+          {
+            "commit": "587c2ff57172b129793f442cc938d638b1066fbf",
+            "parents": [
+              "369e3f48bcb7522d6d581f3f65971194fe0f6960"
+            ],
+            "subject": "按实际会话行距和正文宽度校准加载骨架"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/figma-b-icons.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-panels.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/sidebar-recent-sessions.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-resident-status-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/app-factory-resident-status.jsx"
+          },
+          {
+            "status": "M",
+            "path": "test/sidebar-recent-sessions-browser.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "587c2ff57172b129793f442cc938d638b1066fbf",
+            "completedAt": "2026-12-01T12:09:07.763174+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/sidebar-recent-sessions-browser.test.js",
+              "test/app-factory-resident-status-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "15 项聚焦用例通过。",
+            "verifiedCommit": "587c2ff57172b129793f442cc938d638b1066fbf",
+            "completedAt": "2026-12-01T12:09:19.492500+00:00",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "已核对三档侧栏、三档常驻对话和三档主阅读列。原生渲染器在历史恢复后正确定位真实消息，窄屏错误和空状态独立。"
+        },
+        "acceptanceCriteria": [
+          "最近列表骨架的文字起点和行距与真实会话行一致。",
+          "主会话与右侧面板使用各自真实阅读宽度，并在历史恢复后显示可用消息。"
+        ],
+        "risks": [],
+        "generatedAt": "2026-12-01T12:10:10.029721+00:00"
+      }
     }
   ],
   "integrationChecks": [
@@ -18446,6 +18529,17 @@
         "test/research-boards-service.test.ts",
         "-t",
         "clears rendered identity immediately|survives restart and recovers only own"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/sidebar-recent-sessions-browser.test.js",
+        "test/app-factory-resident-status-browser.test.js"
       ],
       "timeoutMs": 300000
     }
