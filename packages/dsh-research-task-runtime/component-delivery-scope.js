@@ -27,6 +27,23 @@ export function isCalendarYearScope(unit,entity='') {
  return unit==='个'&&/^(?:不同的?|独立的?)?(?:年度|年份|财年)(?:$|现金流|票息|收益|数据|记录|明细)/u.test(entity)
 }
 
+// A quantity attached to a code range applies to the cohort, not a single code
+// that happens to be mentioned by another panel.
+const codeRange=String.raw`([a-z][\w.-]*?\d+)[ \t]*[-–—~～至到][ \t]*([a-z][\w.-]*?\d+)(?![\w.-])`
+const leadingRange=new RegExp('^'+codeRange,'iu')
+const mentionedRanges=new RegExp(String.raw`(?<![\w.-])`+codeRange,'giu')
+const rangeIdentity=match=>`${match[1]}–${match[2]}`.toUpperCase()
+
+export function quantityIdentifierRange(text) {
+ const range=leadingRange.exec(text.trimStart())
+ if(range)return rangeIdentity(range)
+}
+
+export function mentionsQuantityIdentifierRange(text,range) {
+ for(const match of text.matchAll(mentionedRanges))if(rangeIdentity(match)===range)return true
+ return false
+}
+
 // Inputs to a period calculation are not rows in its annual, monthly or
 // quarterly output. A requested per-instrument breakdown still counts.
 export function isPeriodCalculationInput(unit,entity,prefix,tail) {
@@ -99,6 +116,8 @@ export function componentCohortRequest(panel='',original='') {
  if(!count||!/(?:同批|同一批|同组|对照|比较|对比|排名|逐(?:只|家|项)|分布|明细)/u.test(panel)||/^(?:本面板：[^\n]+\n)?[^。\n]*(?:来源与口径|方法说明|口径说明|整体.{0,12}摘要)/u.test(panel))return panel
  const tail=original.slice(count.index+count[0].length).trimStart()
  if(isPeriodCalculationInput(count[2],tail,original.slice(Math.max(0,count.index-18),count.index),tail))return panel
+ const range=quantityIdentifierRange(tail)
+ if(range&&!mentionsQuantityIdentifierRange(panel,range))return panel
  return panel+'\n【同批对象约束】至少'+count[1]+count[2]+'实际对象；原始对象选择、类别、区间及字段要求：'+original
 }
 

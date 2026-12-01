@@ -53,6 +53,22 @@ it('checks five cash flow years without treating the eight calculation inputs as
  expect(componentCohortRequest('附年度明细表。','根据至少 8 只债券逐年计算票息。')).toBe('附年度明细表。')
 })
 
+it('does not inherit a holdings code range when a cash flow panel only mentions one maturing bond',()=>{
+ const originalRequest='生成一个固收工作台。\n2 模拟债券持仓，明细表列出至少8只 SIM001–SIM008 的品种、票息与金额。\n6 模拟现金流梯度，展示5个年度，另单列 2027 年 SIM001 到期本金。'
+ const cashPrompt='展示5个年度的现金流，按8只虚构持仓逐年计算票息，另单列 2027 年 SIM001 到期本金，附年度明细表。'
+ const cash={title:'模拟现金流梯度',type:'chart',prompt:cashPrompt,artifact:{version:1,type:'chart',variant:'stackedBar',title:'模拟现金流梯度',
+  labels:['2027','2028','2029','2030','2031'],series:[{name:'国债',values:[5,4,3,2,0]}]}}
+ const holdingPrompt='展示 SIM001-SIM008 的品种和金额。'
+ const holding={title:'模拟债券持仓',type:'table',prompt:holdingPrompt,artifact:{version:1,type:'table',title:'模拟债券持仓',
+  columns:['代码','金额'],rows:Array.from({length:7},(_,i)=>['SIM00'+(i+1),12])}}
+ const plan={dataMode:'simulated',originalRequest,panels:[cash,holding]}
+ expect(workbenchScopeDeficits(plan)).toEqual([expect.objectContaining({panel:holding.title,expected:8,actual:7})])
+ holding.artifact.rows.push(['SIM008',12])
+ expect(workbenchScopeDeficits(plan)).toEqual([])
+ expect(componentCohortRequest(cashPrompt,originalRequest)).toBe(cashPrompt)
+ expect(componentCohortRequest('明细展示 SIM001～SIM008。',originalRequest)).toContain('【同批对象约束】')
+})
+
 it('retains a common source dataset with native cards and counts only rendered records',()=>{
  const raw=input('source','32项任务',32)
  raw.panels=[{title:'任务清单',type:'table',prompt:'列出完整32项任务。',
