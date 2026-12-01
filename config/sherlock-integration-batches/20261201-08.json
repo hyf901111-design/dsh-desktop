@@ -77,6 +77,44 @@
           "三个正式包重建后重新核对原生客户端操作。"
         ],
         "generatedAt": "2026-12-01T16:06:01.956057+00:00"
+      },
+      "merged": {
+        "mergeCommit": "fc3382966277ac252ad8669af31e37b37d9b11ea",
+        "verificationCommit": "fc3382966277ac252ad8669af31e37b37d9b11ea",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "fc3382966277ac252ad8669af31e37b37d9b11ea",
+            "completedAt": "2026-12-01T16:06:37.641Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/post-update-intro-browser.test.ts",
+              "test/post-update-intro.test.ts",
+              "test/update-about-flow.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell npm test -- --maxWorkers=2 test/post-update-intro-browser.test.ts test/post-update-intro.test.ts test/update-about-flow.test.js",
+            "verifiedCommit": "fc3382966277ac252ad8669af31e37b37d9b11ea",
+            "completedAt": "2026-12-01T16:06:37.641Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "recordedAt": "2026-12-01T16:06:37.641Z"
       }
     }
   ],
