@@ -9,43 +9,94 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "研究看板续作的客户端启动修复",
+        "featureName": "研究看板抗干扰与对话顶部提示",
         "branch": "codex/feat/research-workbench-recovery-20261201",
-        "baseCommit": "d1c6ad1270052793a985c61ce9a1837527b90fa5",
-        "tipCommit": "060e0d16391ca9948e98458528b91b5734da1111",
+        "baseCommit": "060e0d16391ca9948e98458528b91b5734da1111",
+        "tipCommit": "5a953db42972dd6eb493d6ece60f83540adca84e",
         "commits": [
           {
-            "commit": "060e0d16391ca9948e98458528b91b5734da1111",
+            "commit": "38ad2bf660d003f5bbf929db6d0374edb3c9dea1",
             "parents": [
-              "d1c6ad1270052793a985c61ce9a1837527b90fa5"
+              "060e0d16391ca9948e98458528b91b5734da1111"
             ],
-            "subject": "修复研究看板续作依赖导致的桌面端启动失败"
+            "subject": "将首条草稿提示移至对话顶部并支持关闭"
+          },
+          {
+            "commit": "5a953db42972dd6eb493d6ece60f83540adca84e",
+            "parents": [
+              "38ad2bf660d003f5bbf929db6d0374edb3c9dea1"
+            ],
+            "subject": "保留研究看板生成期间的手动修改和撤销能力"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/client-mode-profile.js"
+            "path": "packages/dsh-research-task-runtime/board-tabs-contract.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/board-tabs-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/board-tabs-workspace.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/browser-app-native.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/pending-conversation.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/research-creation-progress.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/research-grid-ui.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/research-workbench-growth.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/workbench-auto-arrange.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/research-canvas-storage.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/shell-style.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/board-tabs-contract.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/pending-conversation.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/research-canvas-storage.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-creation-progress.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/workbench-auto-arrange.test.js"
           },
           {
             "status": "A",
-            "path": "packages/dsh-research-task-runtime/interrupted-task-continue-text.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/interrupted-task-recovery.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-resume-request.js"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/conversation-failure-copy.mjs"
-          },
-          {
-            "status": "M",
-            "path": "test/workbench-resume-request.test.js"
+            "path": "test/workbench-concurrent-edits.test.js"
           }
         ],
         "checks": [
@@ -54,21 +105,31 @@
               "npm",
               "test",
               "--",
-              "test/workbench-resume-request.test.js",
-              "test/workbench-observed-sources.test.js",
-              "test/workbench-execution-policy.test.js",
-              "test/workbench-library.test.js",
-              "test/conversation-components-policy.test.js",
-              "test/client-mode-profile.test.js",
-              "test/component-source-projection.test.js",
-              "test/workbench-delivery-recovery.test.js",
-              "test/canvas-use.test.js",
-              "test/task-opening-sdk-recovery.test.js"
+              "test/board-tabs-contract.test.js",
+              "test/pending-conversation.test.js",
+              "test/research-canvas-storage.test.ts"
             ],
             "outcome": "passed",
-            "summary": "413 项聚焦测试通过，含 Electron 主进程依赖闭包验证。",
-            "verifiedCommit": "060e0d16391ca9948e98458528b91b5734da1111",
-            "completedAt": "2026-12-01T03:48:08.202Z",
+            "summary": "47 focused assertions passed, including session-scoped notice lifecycle, tab ownership and durable removal",
+            "verifiedCommit": "5a953db42972dd6eb493d6ece60f83540adca84e",
+            "completedAt": "2026-12-01T04:20:49.543Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/workbench-concurrent-edits.test.js",
+              "test/research-creation-progress.test.js",
+              "test/workbench-auto-arrange.test.js",
+              "-t",
+              "lets the rest|applies new results|acknowledges a mounted plan|用户手动调整"
+            ],
+            "outcome": "passed",
+            "summary": "4 focused assertions passed using the patched canvas and receipt handling",
+            "verifiedCommit": "5a953db42972dd6eb493d6ece60f83540adca84e",
+            "completedAt": "2026-12-01T04:20:49.543Z",
             "timeoutMs": 120000
           },
           {
@@ -78,64 +139,36 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "类型检查通过。",
-            "verifiedCommit": "060e0d16391ca9948e98458528b91b5734da1111",
-            "completedAt": "2026-12-01T03:48:08.202Z",
+            "summary": "Main process and shared TypeScript validated",
+            "verifiedCommit": "5a953db42972dd6eb493d6ece60f83540adca84e",
+            "completedAt": "2026-12-01T04:20:49.543Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "Production renderer patch pipeline passed",
+            "verifiedCommit": "5a953db42972dd6eb493d6ece60f83540adca84e",
+            "completedAt": "2026-12-01T04:20:49.543Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
-          "outcome": "not-applicable",
-          "summary": "修复启动依赖闭包，随后用本地签名客户端验证启动与固收工作台。"
+          "outcome": "passed",
+          "summary": "Production canvas fixture exercised removing a running panel, moving and renaming a sibling, applying results, and restoring by undo. Notice close button and expiry passed focused component checks."
         },
         "acceptanceCriteria": [
-          "使用本地签名包打开真实客户端主窗口。",
-          "固收工作台在取数完成后中断，从客户端继续任务并在画布挂载四张样本卡。"
+          "首条草稿变更提示置于对话页顶部，可关闭，7 秒后自动消失",
+          "生成中删除组件后其他卡继续生成，重放时尊重删除，撤销可恢复结果",
+          "用户移动、改名和移动页签归属后保留手动编辑"
         ],
         "risks": [
-          "初次打包因主进程加载智能体 SDK 的相对元数据路径失败。该依赖已拆开，必须用重新构建后的同一版本实机验证。"
+          "实际 DeepSeek V4.1 Flash 固收测试发生在本轮体验改动前；新交互使用可控回归。"
         ],
-        "generatedAt": "2026-12-01T03:48:08.202Z"
-      },
-      "merged": {
-        "mergeCommit": "757eafaa0f0adaf6bf18379a5750ee894e940287",
-        "verificationCommit": "757eafaa0f0adaf6bf18379a5750ee894e940287",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/workbench-resume-request.test.js",
-              "test/workbench-observed-sources.test.js",
-              "test/workbench-execution-policy.test.js",
-              "test/workbench-library.test.js",
-              "test/conversation-components-policy.test.js",
-              "test/client-mode-profile.test.js",
-              "test/component-source-projection.test.js",
-              "test/workbench-delivery-recovery.test.js",
-              "test/canvas-use.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/workbench-resume-request.test.js test/workbench-observed-sources.test.js test/workbench-execution-policy.test.js test/workbench-library.test.js test/conversation-components-policy.test.js test/client-mode-profile.test.js test/component-source-projection.test.js test/workbench-delivery-recovery.test.js test/canvas-use.test.js",
-            "verifiedCommit": "757eafaa0f0adaf6bf18379a5750ee894e940287",
-            "completedAt": "2026-12-01T03:48:24.424Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "757eafaa0f0adaf6bf18379a5750ee894e940287",
-            "completedAt": "2026-12-01T03:48:24.424Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-01T03:48:24.424Z"
+        "generatedAt": "2026-12-01T04:20:49.543Z"
       }
     }
   ],
