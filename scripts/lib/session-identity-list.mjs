@@ -64,6 +64,66 @@ ${open}`)
  return source
 }
 
+// Preserve the inventory's project/entry order for both successful rows and errors.
+function patchSessionHeaderScan(source) {
+ const marker = '/* ework:session-header-projects:v1 */'
+ if (source.includes(marker)) return source
+ const inventory = source.indexOf('const artifacts = [];')
+ const start = source.indexOf('for (const project of await this.listProjectDirs(signal)) {', inventory)
+ const end = source.indexOf('return artifacts;', start)
+ if (inventory < 0 || start < 0 || end < 0) throw Error('Session header inventory anchor drifted')
+ const scan = source.slice(start, end)
+ const vanilla = 'for (const dir of await this.listSessionDirs(project, signal)) {'
+ const installed = 'const inspect = async dir => {'
+ const row = 'if (ids.has(meta.id))'
+ const entry = scan.includes(vanilla) ? vanilla : installed
+ const header = scan.indexOf(entry)
+ const fold = scan.indexOf(row)
+ const checked = entry === vanilla ? fold : scan.indexOf('return {meta,path};', header)
+ const closed = scan.indexOf('\n\t\t\t\t});', fold)
+ if (header < 0 || checked <= header || fold < checked || closed <= fold ||
+     !scan.slice(header, checked).includes('await this.assertStoredIdentity(path, meta, void 0, signal);') ||
+     !scan.slice(fold, closed).includes('artifacts.push({')) throw Error('Session header validation anchor drifted')
+ const inspect = scan.slice(header + entry.length, checked).trim().replaceAll('continue;', 'return;')
+ const collect = scan.slice(fold, closed + '\n\t\t\t\t});'.length).trim()
+ return source.slice(0, start) + `${marker}
+  const inspect = async dir => {
+    ${inspect}
+    return {meta, path};
+  };
+  const width = 16;
+  const pending = [];
+  const flush = async () => {
+    const batch = await Promise.allSettled(pending.splice(0).map(inspect));
+    for (const result of batch) {
+      if (result.status === "rejected") throw result.reason;
+      if (!result.value) continue;
+      const {meta, path} = result.value;
+      ${collect}
+    }
+  };
+  const projects = await this.listProjectDirs(signal);
+  for (let offset = 0; offset < projects.length; offset += width) {
+    signal?.throwIfAborted();
+    const group = projects.slice(offset, offset + width);
+    const listings = await Promise.allSettled(group.map(project => this.listSessionDirs(project, signal)));
+    for (const listing of listings) {
+      if (listing.status === "rejected") {
+        // Earlier files and duplicate IDs take precedence over a later directory error.
+        await flush();
+        throw listing.reason;
+      }
+      for (const dir of listing.value) {
+        pending.push(dir);
+        if (pending.length === width) await flush();
+      }
+    }
+  }
+  if (pending.length) await flush();
+  signal?.throwIfAborted();
+  ` + source.slice(end)
+}
+
 export function patchStoredSessionIdentity(source){
  const listAnchor='\tasync listArtifacts(signal) {'
  if(!source.includes('/* ework:known-session-list-path */')){
@@ -75,26 +135,8 @@ export function patchStoredSessionIdentity(source){
   return this.readPrefix(this.locate(meta).path, meta.id, signal);
  }
 ${listAnchor}`)
-  const begin='\t\t\tfor (const dir of await this.listSessionDirs(project, signal)) {'
-  const fold='\t\t\t\tif (ids.has(meta.id))'
-  const start=source.indexOf(begin),end=source.indexOf(fold,start)
-  if(start<0||end<0)throw Error('Session header scan anchor drifted')
-  const inspect=source.slice(start+begin.length,end).replaceAll('continue;', 'return;')
-  const collect=source.slice(end,source.indexOf('\n\t\t\t}\n\t\t}',end))
-  if(!collect.includes('artifacts.push'))throw Error('Session header fold anchor drifted')
-  source=source.replace(begin+source.slice(start+begin.length,end)+collect,`\t\t\tconst dirs = await this.listSessionDirs(project, signal);
-   const inspect = async dir => {${inspect}
-    return {meta,path};
-   };
-   for(let offset=0;offset<dirs.length;offset+=16){
-    const batch = await Promise.allSettled(dirs.slice(offset,offset+16).map(inspect));
-    for(const result of batch){
-     if(result.status==='rejected')throw result.reason;
-     if(!result.value)continue;
-     const {meta,path}=result.value;
-${collect}
-    }`)
  }
+ source=patchSessionHeaderScan(source)
  const marker='/* ework:stored-session-identity:v1 */',anchor='\tasync list(signal) {'
  if(source.includes(marker))return source
  if(source.split(anchor).length!==2)throw Error('Stored session identity anchor drifted')
