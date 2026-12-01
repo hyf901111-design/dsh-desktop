@@ -1,6 +1,6 @@
 import { SOURCE_SELECTION_GUIDANCE } from './data-source-policy.js';
 import { readFileSync, lstatSync, realpathSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // This loader is shared by the desktop's artifact validation import graph.
@@ -10,11 +10,16 @@ export const POLICY_SOURCE_GUIDANCE = '政策、法规或部委通知优先用�
 export function freeDataDirectory(root = process.env.DSH_BUNDLED_SKILL_DIR || DEV_ROOT) {
   const directory = join(root, 'ework-free-data-sources');
   if (lstatSync(directory).isSymbolicLink() || !lstatSync(directory).isDirectory()) throw Error('内置基础数据源技能不可用');
+  const canonicalDirectory = realpathSync(directory);
   const metadata = JSON.parse(readFileSync(join(directory, '_meta.json'), 'utf8'));
   if (metadata.slug !== 'ework-free-data-sources' || metadata.source !== 'eSkill' || !/^v\d+\.\d+\.\d+$/.test(metadata.version)) throw Error('内置基础数据源技能不可用');
   for (const file of ['references/generation.md','references/sources.json','scripts/query.mjs']) {
     const path = join(directory, file);
-    if (lstatSync(path).isSymbolicLink() || !realpathSync(path).startsWith(realpathSync(directory) + '/')) throw Error('内置基础数据源技能不可用');
+    if (lstatSync(path).isSymbolicLink()) throw Error('内置基础数据源技能不可用');
+    const fromDirectory = relative(canonicalDirectory, realpathSync(path));
+    if (!fromDirectory || fromDirectory === '..' || fromDirectory.startsWith('..' + sep) || isAbsolute(fromDirectory)) {
+      throw Error('内置基础数据源技能不可用');
+    }
   }
   return directory;
 }

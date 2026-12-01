@@ -18,7 +18,7 @@ import { build } from 'esbuild'
 import { patchWorkspaceResearchPresence } from './workspace-research-presence.mjs'
 import { readFile, writeFile, realpath } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { resolve, join } from 'node:path'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import { compactHostDashboardHtml, MAX_RESEARCH_HTML_BYTES, RESEARCH_HTML_LIMIT_ERROR, researchComponentTypographyCss } from '../../packages/dsh-research-task-runtime/html-artifact.js'
 import { candleRuntime, candleControls, refineCandlestickHtml, CANDLE_CONTROLS_CSS } from '../../packages/dsh-research-task-runtime/market-candlestick.js'
 import { refineStoredSpecialChartHtml, SPECIAL_CHART_LAYOUT_RUNTIME, SPECIAL_CHART_LAYOUT_VIEW, SPECIAL_CHART_LAYOUT_CSS } from '../../packages/dsh-research-task-runtime/special-chart-layout.js'
@@ -577,6 +577,7 @@ export function patchResearchBoardSidebarTypes(source) {
   )
 }
 export async function installResearchBoardClientPatches(cwd = process.cwd()) {
+  const checkout = await realpath(cwd)
   const targets = [
     [
       'dsh-client-ui-conversation',
@@ -595,7 +596,8 @@ export async function installResearchBoardClientPatches(cwd = process.cwd()) {
   for (const [name, file, patch] of targets) {
     const path = join(cwd, 'node_modules/@deepseek-ai', name, file)
     const real = await realpath(path)
-    if (!real.startsWith(resolve(cwd) + '/'))
+    const local = relative(checkout, real)
+    if (!local || local === '..' || local.startsWith('..' + sep) || isAbsolute(local))
       throw Error(
         'Refusing to patch shared/canonical dependency outside current checkout: ' +
           real
