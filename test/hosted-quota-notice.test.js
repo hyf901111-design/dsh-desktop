@@ -8,6 +8,58 @@ import { patchHostedQuotaNotice } from '../scripts/lib/hosted-quota-notice.mjs'
 import { patchConversationFailureCopy, patchBlockedGoalResume } from '../scripts/lib/conversation-failure-copy.mjs'
 import { installHostedRecoveryModel } from '../scripts/lib/figma-model-menu.mjs'
 
+it('upgrades the installed retry details and localizes only known hosted gateway failures', async () => {
+  const installed = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
+  const previous = installed.replace('/* odyssey-conversation-failure-copy:v12 */', '/* odyssey-conversation-failure-copy:v11 */')
+    .replace('}), hostedRetryFailureMessage(node.failure)] })]', '}), node.failure.message] })]')
+  const source = patchConversationFailureCopy(previous)
+  expect(patchConversationFailureCopy(source)).toBe(source)
+  expect(source.split('function hostedRetryFailureMessage(')).toHaveLength(2)
+  const retry = source.slice(source.indexOf('function retrySeconds('), source.indexOf('function TurnErrorItem('))
+  const dom = new JSDOM('<html><body><div id="app"></div></body></html>')
+  vi.stubGlobal('window', dom.window)
+  vi.stubGlobal('document', dom.window.document)
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const Retry = new Function('react','react_jsx_runtime','MessageItem_module_css_default', retry + '\nreturn ModelRetryItem;')(react,jsx,{})
+  const app = document.getElementById('app'), root = createRoot(app)
+  const id = '6f726aa1-cf30-4689-98f7-4e218b95bde4'
+  const body = (code, requestId) => JSON.stringify({error:{code,message:'diagnostic text',requestId}})
+  const render = async (locale, failure) => {
+    document.documentElement.dataset.odysseyLocale = locale
+    const node = {seq:12, mode:'normal', retryState:'started', retry:2, maxRetries:5, delayMs:500, failure}
+    await react.act(() => root.render(jsx.jsx(Retry,{node,active:false,t:(key,vars)=>key==='message.retry.status' ? vars.retry+'/'+vars.maximum : key})))
+    const details = app.querySelector('details')
+    expect(details.querySelector('summary').textContent).toBe('2/5')
+    expect(details.textContent).toContain('500ms')
+    return details.querySelector('div > div:last-child').textContent.replace('message.retry.failure','')
+  }
+  try {
+    const sdkFailure = {code:'HOSTED_AI_UPSTREAM_BEFORE_OUTPUT',
+      message:'502: '+JSON.stringify({code:'HOSTED_AI_UPSTREAM',message:'方舟暂时未能完成请求。',requestId:id})}
+    expect(await render('zh',sdkFailure)).toBe('模型服务未能及时开始响应。 请求编号 '+id)
+    expect(await render('en',sdkFailure)).toBe('The model service did not start responding in time. Request ID '+id)
+    const historical = {code:'SERVER',message:'502 '+body('HOSTED_AI_UPSTREAM',id)}
+    expect(await render('zh',historical)).toBe('模型服务暂时未能完成请求。 请求编号 '+id)
+    expect(await render('en',historical)).toBe('The model service could not complete this request. Request ID '+id)
+    expect(await render('zh',{...historical,code:'HOSTED_AI_UPSTREAM_BEFORE_OUTPUT'})).toContain('未能及时开始响应')
+    expect(await render('zh',{code:'RATE_LIMIT',message:'429 '+body('HOSTED_AI_UPSTREAM')})).toBe('模型服务当前繁忙。')
+    expect(await render('en',{code:'TIMEOUT',message:'HTTP 504 '+body('HOSTED_AI_UPSTREAM_TIMEOUT','https://example.test/?token=private')}))
+      .toBe('The model service did not start responding in time.')
+    expect(await render('en',{code:'TRANSPORT',message:body('HOSTED_AI_STREAM_INTERRUPTED')})).toBe('The connection stopped before the response was complete.')
+    for (const message of ['Connection reset','502 '+body('OTHER_PROVIDER_FAILURE',id),
+      '502: {"code":"THIRD_PARTY","message":"HOSTED_AI_UPSTREAM"}',
+      '502: {"code":"HOSTED_AI_UPSTREAM","extra":"not a gateway diagnostic"}',
+      '502: {"code":"HOSTED_AI_UPSTREAM","message":{"nested":"not a string"}}',
+      '502 {"error":{"code":"OTHER","message":"HOSTED_AI_UPSTREAM"}}','502 {"error":"HOSTED_AI_UPSTREAM"}','502 {"error":{"code":"HOSTED_AI_UPSTREAM"}']) {
+      expect(await render('zh',{code:'SERVER',message})).toBe(message)
+    }
+  } finally {
+    await react.act(() => root.unmount())
+    dom.window.close()
+    vi.unstubAllGlobals()
+  }
+})
+
 it('shows the latest quota failure and reset above the composer and clears it on dismissal or a new turn', async () => {
   const installed = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
   const patched = patchHostedQuotaNotice(installed)
