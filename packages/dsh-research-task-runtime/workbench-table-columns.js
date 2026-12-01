@@ -18,7 +18,18 @@ export function installWorkbenchTableColumns(root, options = {}) {
     if (values.length && values.every(value => /^[+\-−]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d*)?|\.\d+)(?:[eE][+\-]?\d+)?(?:%|％|bps|[KMBT]|万|亿|兆|元|美元|港元|点|股|手|倍|户|次|个)?$/i.test(value.replace(/\s/g, '').replace(/^(?:[$¥￥€£]|USD|HKD|CNY)/i, '')))) return 'right'
     return 'left'
   }
-  const configure = table => {
+  const widthBatch = () => ({ handles: [], notifications: 0 })
+  const setAttr = (element, name, value) => {
+    if (element.getAttribute(name) !== value) element.setAttribute(name, value)
+  }
+  const finishWidths = pending => {
+    // Handle insertion, wrapping and colgroups affect native (auto) widths. Read
+    // final geometry together after those writes, then publish accessible values.
+    const widths = pending.handles.map(({header, width}) => String(Math.round(width || header.getBoundingClientRect().width || 80)))
+    pending.handles.forEach(({handle}, i) => setAttr(handle, 'aria-valuenow', widths[i]))
+    for (let i = 0; i < pending.notifications; i++) win.dispatchEvent(new win.Event('sherlock-presentation-change'))
+  }
+  const configure = (table, pending) => {
     const headers = [...(table.tHead?.querySelector('tr')?.cells || table.querySelector('tr')?.cells || [])]
     if (!headers.length || headers.length > 40 || headers.some(el => el.tagName !== 'TH' || el.colSpan !== 1) || table.querySelector('[colspan]:not([colspan="1"]),[rowspan]:not([rowspan="1"])')) return
     let control = tables.get(table)
@@ -38,24 +49,31 @@ export function installWorkbenchTableColumns(root, options = {}) {
       let labelHash = 2166136261
       for (const char of JSON.stringify(labels)) labelHash = Math.imul(labelHash ^ char.charCodeAt(0), 16777619)
       const key = 'table-columns-' + index + '-' + (labelHash >>> 0).toString(36)
-      const apply = () => {
-        table.setAttribute('data-workbench-table-columns', '')
+      const apply = pending => {
+        const changes = pending || widthBatch()
+        setAttr(table, 'data-workbench-table-columns', '')
         // Detail rows span the record; their text must not resize column zero.
         const rows = [...table.rows].filter(row=>row.cells.length===headers.length&&[...row.cells].every(cell=>cell.colSpan===1&&cell.rowSpan===1))
-        const alignments = headers.map((header, i) => {
-          const cells = rows.filter(row => row.parentElement !== table.tHead).map(row => row.cells[i]).filter(Boolean)
+        const bodyRows = rows.filter(row => row.parentElement !== table.tHead)
+        const columns = headers.map((header, i) => {
+          const cells = bodyRows.map(row => row.cells[i])
           const align = alignment(header, labels[i], cells.slice(0, 100))
           const padding = cells[0] && win.getComputedStyle(cells[0])
-          header.style.setProperty('--workbench-column-padding-left', padding?.paddingLeft || '8px')
-          header.style.setProperty('--workbench-column-padding-right', padding?.paddingRight || '8px')
-          header.style.setProperty('--workbench-column-justify', align === 'right' ? 'flex-end' : align === 'center' ? 'center' : 'flex-start')
-          return align
+          // CSSStyleDeclaration is live. Capture both computed strings before
+          // applying header styles that would require another layout.
+          return { align, left:padding?.paddingLeft || '8px', right:padding?.paddingRight || '8px' }
         })
-        const available=table.parentElement?.clientWidth||root.clientWidth||0
-        const lengths=headers.map((_,i)=>Math.max(0,...rows.filter(row=>row.parentElement!==table.tHead).map(row=>(row.cells[i]?.textContent||'').trim().length)))
+        headers.forEach((header, i) => {
+          const {align, left, right} = columns[i]
+          header.style.setProperty('--workbench-column-padding-left', left)
+          header.style.setProperty('--workbench-column-padding-right', right)
+          header.style.setProperty('--workbench-column-justify', align === 'right' ? 'flex-end' : align === 'center' ? 'center' : 'flex-start')
+        })
+        const lengths=headers.map((_,i)=>Math.max(0,...bodyRows.map(row=>(row.cells[i].textContent||'').trim().length)))
         const prose=lengths.map(length=>length>80)
         automatic=null
-        if(available>=headers.length*80&&prose.some(Boolean)){
+        const available = prose.some(Boolean) ? table.parentElement?.clientWidth || root.clientWidth || 0 : 0
+        if(available>=headers.length*80){
           const base=headers.map((_,i)=>prose[i]?280:Math.max(80,Math.min(240,Math.max(labels[i].length,lengths[i])*8+24)))
           const minimum=base.map((width,i)=>prose[i]?160:80),total=base.reduce((a,b)=>a+b,0),floor=minimum.reduce((a,b)=>a+b,0)
           const budget=Math.max(floor,available)
@@ -64,7 +82,7 @@ export function installWorkbenchTableColumns(root, options = {}) {
           // into neighbouring columns. Short names can still be wider than a
           // narrow allocated column, especially in CJK tables with many fields.
           const fits=(value,width)=>Array.from(value).reduce((sum,char)=>sum+(/[\u0000-\u007f]/.test(char)?7:14),0)+24<=width
-          const wrap=headers.map((_,i)=>prose[i]||!fits(labels[i],widths[i])||rows.some(row=>row.parentElement!==table.tHead&&!fits((row.cells[i]?.textContent||'').trim(),widths[i])))
+          const wrap=headers.map((_,i)=>prose[i]||!fits(labels[i],widths[i])||bodyRows.some(row=>!fits((row.cells[i].textContent||'').trim(),widths[i])))
           automatic={widths,manual:wrap}
         }
         const layout=state||automatic
@@ -83,26 +101,27 @@ export function installWorkbenchTableColumns(root, options = {}) {
           for (const name of ['width', 'min-width', 'table-layout']) table.style.removeProperty(name)
         }
         for (const row of rows) [...row.cells].forEach((cell, i) => {
-          cell.setAttribute('data-column-wrap', state?.manual[i] || automatic?.manual[i] ? 'true' : 'false')
-          cell.setAttribute('data-column-align', alignments[i])
+          setAttr(cell, 'data-column-wrap', state?.manual[i] || automatic?.manual[i] ? 'true' : 'false')
+          setAttr(cell, 'data-column-align', columns[i].align)
         })
-        table.setAttribute('data-workbench-view-key', key)
-        table.setAttribute('data-workbench-chart-view', JSON.stringify(state || null))
+        setAttr(table, 'data-workbench-view-key', key)
+        setAttr(table, 'data-workbench-chart-view', JSON.stringify(state || null))
         headers.forEach((header, i) => {
-          header.setAttribute('data-column-label', labels[i])
+          setAttr(header, 'data-column-label', labels[i])
           let handle = header.querySelector('[data-workbench-column-resize]')
           if (!handle) {
             handle = doc.createElement('span'); handle.setAttribute('data-workbench-column-resize', String(i))
             handle.setAttribute('role', 'separator'); handle.setAttribute('aria-orientation', 'vertical'); handle.tabIndex = 0
             header.append(handle)
           }
-          handle.setAttribute('data-workbench-column-resize', String(i))
-          handle.setAttribute('aria-label', '调整“' + labels[i] + '”列宽'); handle.title = '拖动调整列宽 · 双击恢复默认'
-          handle.setAttribute('aria-valuemin', '48'); handle.setAttribute('aria-valuemax', '1600')
-          handle.setAttribute('aria-valuenow', String(Math.round(layout?.widths[i] || header.getBoundingClientRect().width || 80)))
+          setAttr(handle, 'data-workbench-column-resize', String(i))
+          setAttr(handle, 'aria-label', '调整“' + labels[i] + '”列宽'); setAttr(handle, 'title', '拖动调整列宽 · 双击恢复默认')
+          setAttr(handle, 'aria-valuemin', '48'); setAttr(handle, 'aria-valuemax', '1600')
+          changes.handles.push({header, handle, width:layout?.widths[i]})
         })
         const encoded = JSON.stringify(state)
-        if (published !== encoded) { published = encoded; win.dispatchEvent(new win.Event('sherlock-presentation-change')) }
+        if (published !== encoded) { published = encoded; changes.notifications++ }
+        if (!pending) finishWidths(changes)
       }
       const save = () => { options.save?.(owner, index, labels, state); table.dispatchEvent(new win.Event('input', { bubbles: true })) }
       const widths = () => state?.widths.slice() || automatic?.widths.slice() || headers.map(el => Math.max(48, Math.min(1600, Math.round(el.getBoundingClientRect().width) || 80)))
@@ -129,14 +148,25 @@ export function installWorkbenchTableColumns(root, options = {}) {
       control = { labels, headers, groups:originalGroups, snapshot:()=>state, apply, dispose() { table.removeEventListener('pointerdown', down, true); table.removeEventListener('click', click, true); table.removeEventListener('dblclick', reset, true); table.removeEventListener('keydown', keyboard, true); table.removeEventListener('sherlock-chart-restore', restore); doc.removeEventListener('pointermove', move); doc.removeEventListener('pointerup', finish); doc.removeEventListener('pointercancel', finish) } }
       tables.set(table, control)
     }
-    control.apply()
+    control.apply(pending)
   }
-  const scan = () => { queued = false; if (disposed) return; for (const [table, control] of tables) if (!root.contains(table)) { control.dispose(); tables.delete(table) } for (const table of root.querySelectorAll('table')) configure(table) }
+  const scan = () => {
+    queued = false
+    if (disposed) return
+    for (const [table, control] of tables) if (!root.contains(table)) { control.dispose(); tables.delete(table) }
+    const pending = widthBatch()
+    for (const table of root.querySelectorAll('table')) configure(table, pending)
+    finishWidths(pending)
+  }
   const observer = new win.MutationObserver(records => {
     const changed = records.some(record => record.type === 'childList' || record.type === 'characterData' && record.target.parentElement?.closest('th') || record.type === 'attributes' && record.target.tagName === 'BUTTON' && record.target.closest('th'))
     if (changed && !queued && !disposed) { queued = true; win.queueMicrotask(scan) }
   })
-  const resizeObserver=typeof win.ResizeObserver==='function'?new win.ResizeObserver(()=>{for(const control of tables.values())control.apply()}):null
+  const resizeObserver = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(() => {
+    const pending = widthBatch()
+    for (const control of tables.values()) control.apply(pending)
+    finishWidths(pending)
+  }) : null
   resizeObserver?.observe(root)
   observer.observe(root, { childList: true, characterData: true, attributes:true, attributeFilter:['aria-label'], subtree: true }); scan()
   return () => { disposed = true; observer.disconnect(); resizeObserver?.disconnect(); for (const control of tables.values()) control.dispose(); tables.clear() }

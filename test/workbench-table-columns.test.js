@@ -183,3 +183,32 @@ it('wraps compact CJK columns as well as prose when a multi-column table would o
   expect([...f.table.rows[1].cells].map(c=>c.textContent)).toEqual(original);
  }finally{stop();await f.win.happyDOM.close()}
 })
+
+it('reads final native widths across all cards before publishing separator values', async () => {
+  const win = new Window(), doc = win.document
+  const columns = 8, cards = 15, total = cards * columns
+  doc.body.innerHTML = Array.from({length:cards},(_,card) =>
+    '<article data-research-node-id="c'+card+'"><div><table><thead><tr>'+
+    Array.from({length:columns},(_,col)=>'<th>字段'+col+'</th>').join('')+
+    '</tr></thead><tbody><tr>'+'<td>值</td>'.repeat(columns)+'</tr></tbody></table></div></article>').join('')
+  let measurements = 0, partialRead = false, parentReads = 0
+  for (const table of doc.querySelectorAll('table')) {
+    Object.defineProperty(table.parentElement,'clientWidth',{get(){parentReads++;return 800}})
+    Array.from(table.rows[0].cells).forEach((header,i)=>{
+      header.getBoundingClientRect=()=>{
+        measurements++
+        if (doc.querySelectorAll('[role=separator]').length!==total || doc.querySelector('[role=separator][aria-valuenow]')) partialRead=true
+        return {width:71.5+i}
+      }
+    })
+  }
+  const stop=installWorkbenchTableColumns(doc.body)
+  try {
+    expect(measurements).toBe(total)
+    expect(partialRead).toBe(false)
+    expect(parentReads).toBe(0)
+    for (const table of doc.querySelectorAll('table')) {
+      expect([...table.querySelectorAll('[role=separator]')].map(handle=>Number(handle.getAttribute('aria-valuenow')))).toEqual([72,73,74,75,76,77,78,79])
+    }
+  } finally {stop();await win.happyDOM.close()}
+})
