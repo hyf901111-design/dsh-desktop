@@ -60,7 +60,7 @@ export class BrowserAppView {
   this.host.open('browser')
   this.root.hidden=false
   if(takeWorkspaceViewsExpansion(this.document,sessionId,'browser'))this.setWorkspaceExpanded(true)
-  this.render();this.schedule()
+  this.render();this.layout();this.schedule()
   let snapshot: BrowserSnapshot
   try{snapshot=await this.bridge.request('snapshot')}
   catch(error){if(this.disposed||epoch!==this.epoch)return;if(!this.state)this.host.close('browser');throw error}
@@ -69,11 +69,22 @@ export class BrowserAppView {
   if(url)await this.run('new',{url});else if(this.tab()?.url)await this.run('select',{id:this.state!.activeId})
   this.schedule()
  }
- close(sessionId?:string){if(sessionId&&sessionId!==this.sessionId)return;this.closePageContextMenu();this.cancelQuestion();this.cancelFocusRestore();this.clearTabDrag();this.setWorkspaceExpanded(false);this.managingBookmarks=false;this.epoch++;this.sessionId='';this.panel='';this.panelPresented=false;this.image='';this.lastLayout='';this.host.close('browser');this.root.hidden=true;void this.bridge.request('layout',{active:false,visible:false}).catch(()=>{})}
+ close(sessionId?:string){if(sessionId&&sessionId!==this.sessionId)return;this.closePageContextMenu();this.cancelQuestion();this.cancelFocusRestore();this.clearTabDrag();this.setWorkspaceExpanded(false);this.managingBookmarks=false;this.epoch++;this.sessionId='';this.panel='';this.panelPresented=false;this.image='';this.host.close('browser');this.root.hidden=true;this.layout()}
  private onOpen=(event:Event)=>{const d=(event as CustomEvent).detail;void this.open(typeof d?.sessionId==='string'?d.sessionId:'',d?.url,d?.fromSidebar===true).catch(error=>this.toast(error.message,true))}
- private onContext=(event:Event)=>{const id=(event as CustomEvent).detail?.sessionId;const next=typeof id==='string'?id:'';if(next!==this.sessionId){const q=this.question;if(q?.pendingHandoff){if(next===q.pendingHandoff)q.pendingHandoff=undefined;else this.cancelQuestion()}this.sessionId=next;this.render()}this.schedule()}
+ private onContext=(event:Event)=>{
+  const id=(event as CustomEvent).detail?.sessionId,next=typeof id==='string'?id:''
+  if(next!==this.sessionId){
+   const q=this.question
+   if(q?.pendingHandoff){if(next===q.pendingHandoff)q.pendingHandoff=undefined;else this.cancelQuestion()}
+   this.sessionId=next
+   this.render()
+   // Native tool ownership must change even when Chromium suspends paints in a covered window.
+   if(!this.root.hidden)this.layout()
+  }
+  this.schedule()
+ }
  private onClose=(event:Event)=>this.close((event as CustomEvent).detail?.sessionId)
- private surface=()=>{if(this.host.current()?.surface!=='browser'){this.epoch++;this.closePageContextMenu();this.cancelQuestion();this.cancelFocusRestore();this.clearTabDrag();this.setWorkspaceExpanded(false);this.managingBookmarks=false;this.root.hidden=true;this.panel='';this.panelPresented=false;this.suggestions=false;this.image='';}this.schedule()}
+ private surface=()=>{if(this.host.current()?.surface!=='browser'){this.epoch++;this.closePageContextMenu();this.cancelQuestion();this.cancelFocusRestore();this.clearTabDrag();this.setWorkspaceExpanded(false);this.managingBookmarks=false;this.root.hidden=true;this.panel='';this.panelPresented=false;this.suggestions=false;this.image='';this.layout()}this.schedule()}
  private tabIcon(tab:BrowserTab){if(tab.page)return icon(tab.page==='history'?'history':'download');if(tab.loading)return `<span class="eb-tab-loading" aria-hidden="true">${icon('ring')}</span>`;const source=tab.favicon;return tab.url&&typeof source==='string'&&source.length<=32768&&/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(source)?`<span class="eb-tab-site-icon" aria-hidden="true"><img class="eb-tab-favicon" src="${source}" alt="" draggable="false" referrerpolicy="no-referrer">${icon('globe')}</span>`:icon(tab.private?'moon':'globe')}
  private faviconError=(event:Event)=>{const image=event.target as HTMLImageElement;if(image.matches?.('img.eb-tab-favicon')){image.hidden=true;image.parentElement!.dataset.faviconFailed='true'}}
  private tab(){return this.state?.tabs.find(t=>t.id===this.state?.activeId)}
@@ -144,6 +155,7 @@ export class BrowserAppView {
  private nativeMenuDismiss=()=>{this.closePageContextMenu();if(!this.root.hidden&&(this.panel||this.suggestions||this.findOpen))this.dismiss()}
  private schedule=()=>{if(this.disposed||this.frame)return;this.frame=this.document.defaultView!.requestAnimationFrame(()=>{this.frame=0;this.layout()})}
  private layout(){
+  if(this.root.hidden||this.host.current()?.surface!=='browser')return this.publishLayout({active:false,visible:false})
   this.positionPageContextMenu()
   const center=this.document.querySelector<HTMLElement>('.pI_x6G_centerCol'),box=center?.getBoundingClientRect()
   if(box){const win=this.document.defaultView!,bottom=box.bottom>win.innerHeight?win.innerHeight-10:box.bottom;
@@ -166,9 +178,12 @@ export class BrowserAppView {
   // Keep the webpage behind the shell while Explore's owned pointer uses the
   // real sidebar controls. A WebContentsView would place the menu in an inset.
   const guideEntry=this.document.body.hasAttribute('data-home-guide-entry-run')
-  const value={cornerColor,active:this.host.current()?.surface==='browser'&&!this.root.hidden&&!this.managingBookmarks&&!this.settings&&!this.document.querySelector('.VOzbGW_overlay'),sessionId:this.sessionId||undefined,visible:!guideEntry&&this.host.current()?.surface==='browser'&&!this.root.hidden&&!this.managingBookmarks&&!this.settings&&!!tab?.url&&!tab.error&&!this.document.querySelector(browserPageBlockers(this.state?.nativeMenus)),...(bounds?{bounds:{x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height}}:{})}
+  const value={cornerColor,active:!this.managingBookmarks&&!this.settings&&!this.document.querySelector('.VOzbGW_overlay'),sessionId:this.sessionId||undefined,visible:!guideEntry&&!this.managingBookmarks&&!this.settings&&!!tab?.url&&!tab.error&&!this.document.querySelector(browserPageBlockers(this.state?.nativeMenus)),...(bounds?{bounds:{x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height}}:{})}
   this.root.dataset.nativePage=String(value.visible)
   if(value.visible&&this.findOpen&&this.state?.nativeFind&&box){const width=Math.min(468,box.width-32);Object.assign(value,{find:{focusToken:this.findFocus,tabId:this.state.activeId,text:this.findText,dark:this.root.dataset.dark==='true',icons:{up:browserIcons.up,chevron:browserIcons.chevron,close:browserIcons.close},bounds:{x:box.right-16-width,y:(bounds?.y??box.top+92)+2,width,height:58}}})}
+  return this.publishLayout(value)
+ }
+ private publishLayout(value:Record<string,unknown>){
   const signature=JSON.stringify(value);if(signature!==this.lastLayout){this.lastLayout=signature;this.layoutAck=this.bridge.request('layout',value).then(()=>true,()=>{if(signature===this.lastLayout)this.lastLayout='';return false})}
   return this.layoutAck
  }
