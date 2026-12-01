@@ -1,3 +1,5 @@
+export const LINUX_RESEARCH_VOICE_SHORTCUT = 'Alt+Shift+V'
+
 export type ResearchVoiceResult = { ok: boolean; error?: string }
 export type ResearchVoiceActiveRequest = { sessionId: string; active: boolean }
 export type ResearchVoiceRequest = { sessionId: string; requestId: string }
@@ -24,6 +26,7 @@ export type ResearchVoiceEvent =
   | (ResearchVoiceCaptureEvent & ResearchVoiceRequest)
 
 export type ResearchVoiceApi = {
+  shortcut?: string
   setActive(value: ResearchVoiceActiveRequest): Promise<ResearchVoiceResult>
   start(value: ResearchVoiceRequest): Promise<ResearchVoiceResult>
   startComposer(value: ResearchVoiceRequest): Promise<ResearchVoiceResult>

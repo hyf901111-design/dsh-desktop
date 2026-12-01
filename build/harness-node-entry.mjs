@@ -90,6 +90,10 @@ const bundledResearchTaskEntry = process.env.DSH_DESKTOP_RESEARCH_TASK_ENTRY
 const bundledFundResearchEntry = process.env.DSH_DESKTOP_FUND_RESEARCH_ENTRY
 const bundledIntegrationEntry = process.env.DSH_DESKTOP_INTEGRATION_ENTRY
 const bundledMemoryEntry = process.env.DSH_DESKTOP_MEMORY_ENTRY
+const installedCliSuffix = path.sep + path.join('node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
+const cliPath = dshEntryPath && path.resolve(dshEntryPath)
+const installedCliUrl = cliPath?.endsWith(installedCliSuffix) ? pathToFileURL(cliPath).href : undefined
+const harnessCorePackages = new Set(['@deepseek-ai/dsh-agent-loop', '@deepseek-ai/dsh-system-prompt'])
 const bundledPackageEntries = new Map([
   ...(bundledMemoryEntry ? [['dsh-memory-runtime', bundledMemoryEntry]] : []),
   ...(bundledIntegrationEntry ? [['dsh-integration-runtime', bundledIntegrationEntry]] : []),
@@ -106,11 +110,16 @@ const bundledPackageEntries = new Map([
     ? [['dsh-fund-research-runtime', bundledFundResearchEntry]]
     : [])
 ])
-if (bundledPackageEntries.size > 0) {
+if (installedCliUrl || bundledPackageEntries.size > 0) {
   registerHooks({
     resolve(specifier, context, nextResolve) {
       const bundledEntry = bundledPackageEntries.get(specifier)
       if (bundledEntry) return { url: bundledEntry, shortCircuit: true }
+      // Profile plugins can ship their own SDK copies. The desktop loop and
+      // prompt services must come from the CLI installation that ships our patches.
+      if (installedCliUrl && harnessCorePackages.has(specifier)) {
+        return nextResolve(specifier, { ...context, parentURL: installedCliUrl })
+      }
       return nextResolve(specifier, context)
     }
   })

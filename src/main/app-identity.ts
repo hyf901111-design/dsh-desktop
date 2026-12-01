@@ -5,7 +5,7 @@ export interface DesktopIdentity {
   userData: string
 }
 
-export type DesktopChannel = 'development' | 'legacy' | 'legacy-bridge' | 'notarized'
+export type DesktopChannel = 'development' | 'legacy' | 'legacy-bridge' | 'notarized' | 'linux'
 
 export function resolveDesktopIdentity(
   appDataPath: string,
@@ -16,7 +16,7 @@ export function resolveDesktopIdentity(
   const defaultDirectory =
     channel === 'development'
       ? 'dsh-desktop-dev'
-      : channel === 'notarized' || channel === 'legacy-bridge'
+      : channel === 'notarized' || channel === 'legacy-bridge' || channel === 'linux'
         ? 'sherlock-desktop'
         : 'dsh-desktop'
   const explicitPath = explicitUserDataPath.trim()

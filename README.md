@@ -124,6 +124,10 @@ brew upgrade --cask ework-odyssey
 
 The client also offers in-app updates. [Read the 1.8.4 release notes](docs/releases/sherlock-1.8.4.md). If you installed it manually, follow the [Homebrew migration guide](docs/sherlock-homebrew.md).
 
+## Linux x86_64
+
+Linux uses the shared EWork Odyssey source and builds AppImage and Debian packages. See the [Linux desktop guide](docs/sherlock-linux.md) for installation, builds, updates, and platform support.
+
 ## Local development
 
 Run `npm ci` after cloning. Follow the [local test build guide](docs/sherlock-local-test-runbook.md) to build and launch the macOS client. The source is available under the [MIT License](LICENSE). The client integrates [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Third-party components retain their own licenses.

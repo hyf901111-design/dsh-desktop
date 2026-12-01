@@ -34,6 +34,15 @@ it('consumes Escape and rejects late callbacks after explicit stop',async()=>{
  expect(f.event('Escape').defaultPrevented).toBe(true);expect(f.states.at(-1).active).toBe(false);expect(f.bridge.cancel).toHaveBeenCalledWith(id)
  f.emit({type:'final',text:'迟到覆盖'},id);expect(f.snapshot().draft).toBe('已识别')
 })
+it('finishes Linux dictation on click and keeps a short final transcript with no prior partial',async()=>{
+ const f=fixture();f.bridge.shortcut='Alt+Shift+V';f.bridge.stop=vi.fn(async()=>({ok:true}));await f.voice.start()
+ await f.voice.finish();await f.voice.finish()
+ expect(f.bridge.stop).toHaveBeenCalledExactlyOnceWith(f.request())
+ expect(f.bridge.cancel).not.toHaveBeenCalled()
+ expect(f.states.at(-1)).toMatchObject({active:true,state:'transcribing'})
+ f.emit({type:'final',text:'短句'});expect(f.snapshot().draft).toBe('短句')
+ expect(f.states.at(-1).active).toBe(false);expect(f.keyboard.submit).not.toHaveBeenCalled()
+})
 it('guards every ordinary and accelerated Enter without stopping, while allowing Shift and IME commits',async()=>{
  const f=fixture();await f.voice.start();f.emit({type:'partial',text:'不要误发'})
  for(const extra of [{},{},{metaKey:true},{ctrlKey:true}])expect(f.event('Enter',extra).defaultPrevented).toBe(true)

@@ -70,6 +70,10 @@ export function updateMessage(status: UpdateStatus, locale: UpdateLocale): strin
     case 'checking':
       return zh ? '正在检查更新…' : 'Checking for updates…'
     case 'available':
+      if (status.manualPackage === 'deb') {
+        return zh ? `发现新版本${version}。下载 .deb 后，通过系统软件包管理器安装。` :
+          `Update${version} is available. Download the .deb and install it with your system package manager.`
+      }
       return zh ? `发现新版本${version}，可下载更新` : `Update${version} is available to download.`
     case 'downloading': {
       const percent = Math.round(status.percent ?? 0)

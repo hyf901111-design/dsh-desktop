@@ -4,7 +4,7 @@ import { constants } from 'node:fs'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { computerHostEndpoint, registerComputerUseTool } from './computer-use-tools.js'
 
-const ids = ['builtin:computer-use-peekaboo']
+const ids = ['builtin:computer-use-peekaboo', 'builtin:computer-use-linux']
 export const COMPUTER_USE_TOOL = 'computer_use'
 const tool = COMPUTER_USE_TOOL
 
@@ -44,7 +44,9 @@ export function createComputerUseController(ctx, { binaryPath, runtime, report, 
           } catch (error) { await unload(); ctx.logger.warn('Computer Use plugin could not load: %s', error.message) }
         }
         if (closed) return
-        for (const id of ids) await report({ id, version: '0.1.0', runtimeEpoch: snapshot.runtimeEpoch, ownerAccountId: snapshot.ownerAccountId, registered: id === selected(snapshot) && !!fiber && !!ctx.tools.get(tool) })
+        for (const { id } of snapshot.plugins.filter(plugin => ids.includes(plugin.id))) {
+          await report({ id, version: '0.1.0', runtimeEpoch: snapshot.runtimeEpoch, ownerAccountId: snapshot.ownerAccountId, registered: id === selected(snapshot) && !!fiber && !!ctx.tools.get(tool) })
+        }
       })
       queue = work.catch(() => {})
       return work

@@ -1,4 +1,4 @@
-import { app, autoUpdater as nativeUpdater, BrowserWindow, ipcMain, powerMonitor } from 'electron'
+import { app, autoUpdater as nativeUpdater, BrowserWindow, ipcMain, powerMonitor, shell } from 'electron'
 import { disposeNativeMacPreparation, prepareNativeMacInstall, resetNativeMacPreparation } from './native-install'
 import { cancelUpdateRestartReceipt, consumeUpdateRestartReceipt, writeUpdateRestartReceipt } from './restart-receipt'
 import { armMacRenameRecovery, repairRenamedMacDock } from './mac-update-recovery'
@@ -10,6 +10,7 @@ import type { LocalCheckUpdater } from './local-check-updater'
 import { installMacUpdateTransfer, cancelMacUpdateTransfer, type MacTransferProgress } from './mac-download'
 import type { UpdateStatus } from '../../shared/contracts'
 import {
+  getDebianDownloadUrl,
   shouldCheckAfterResume,
   supportsAutoUpdates,
   UPDATE_CHECK_INTERVAL_MS,
@@ -39,7 +40,7 @@ let checkPromise: Promise<unknown> | undefined
 let lastCheckedAt = 0
 let downloadedVersion: string | undefined
 let preparedVersion: string | undefined
-type UpdateTarget = { version: string; releaseNotes?: string }
+type UpdateTarget = { version: string; releaseNotes?: string; debianDownloadUrl?: string }
 let latestTarget: UpdateTarget | undefined
 let preparationPromise: Promise<UpdateStatus> | undefined
 let preparationController: AbortController | undefined
@@ -125,7 +126,7 @@ export function startUpdateManager(): void {
   if (!supportsUpdates()) {
     transition({
       type: 'unsupported',
-      message: 'Updates are available in installed macOS and Windows builds.'
+      message: 'Updates are available in installed macOS, Windows, AppImage, and Debian builds.'
     })
     return
   }
@@ -148,7 +149,7 @@ export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
     transition(
       {
         type: 'unsupported',
-        message: 'Update checks are only available in installed macOS and Windows builds.'
+        message: 'Update checks require an installed desktop package.'
       },
       manual
     )
@@ -176,13 +177,13 @@ export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
     checkPromise = undefined
   })
   await checkPromise
-  if (updateAccess === 'production' && !installing && status.phase === 'available') void downloadAvailableUpdate()
+  if (updateAccess === 'production' && !installing && status.phase === 'available' && !supportsDebianDownloads()) void downloadAvailableUpdate()
   return getUpdateStatus()
 }
 
 export async function installDownloadedUpdate(): Promise<void> {
   assertUpdateAccess(true)
-  if (status.phase !== 'downloaded' || !preparedVersion || preparedVersion !== status.availableVersion || installing || installRequested) return
+  if (supportsDebianDownloads() || status.phase !== 'downloaded' || !preparedVersion || preparedVersion !== status.availableVersion || installing || installRequested) return
   const target = preparedVersion
   const epoch = updateErrorEpoch
   const assertCurrent = () => {
@@ -246,6 +247,12 @@ export async function downloadAvailableUpdate(): Promise<UpdateStatus> {
   }
   if (preparationPromise) return preparationPromise
   if (status.phase !== 'available') return getUpdateStatus()
+  if (supportsDebianDownloads()) {
+    if (latestTarget?.version === status.availableVersion && latestTarget?.debianDownloadUrl) {
+      await shell.openExternal(latestTarget.debianDownloadUrl)
+    }
+    return getUpdateStatus()
+  }
   preparationPromise = prepareAvailableUpdate()
   try { return await preparationPromise } finally { preparationPromise = undefined }
 }
@@ -357,8 +364,21 @@ function configureUpdater(localCheckOnly = false): void {
     if (!preparing && !installing && status.phase !== 'downloaded') transition({ type: 'check', manual: status.manual })
   })
   autoUpdater.on('update-available', (info) => {
-    latestTarget = updateTarget(info)
-    if (!preparing && !installing) transition({ type: preparedVersion === info.version ? 'downloaded' : 'available', ...latestTarget })
+    const target = updateTarget(info)
+    if (supportsDebianDownloads()) {
+      const debianDownloadUrl = getDebianDownloadUrl(info.version, info.files, process.arch)
+      if (!debianDownloadUrl) {
+        latestTarget = undefined
+        transition({ type: 'not-available' })
+        scheduleReset()
+        return
+      }
+      latestTarget = { ...target, debianDownloadUrl }
+      transition({ type: 'available', ...target, manualPackage: 'deb' })
+      return
+    }
+    latestTarget = target
+    if (!preparing && !installing) transition({ type: preparedVersion === info.version ? 'downloaded' : 'available', ...target })
   })
   autoUpdater.on('download-progress', (progress) => {
     if (stopped) return
@@ -419,8 +439,17 @@ function checkAfterResume(): void {
   if (shouldCheckAfterResume(lastCheckedAt)) void checkForUpdates()
 }
 
+function supportsDebianDownloads(): boolean {
+  return updateAccess === 'production' && app.isPackaged && process.platform === 'linux' &&
+    (process.arch === 'x64' || process.arch === 'arm64') && autoUpdater instanceof electronUpdater.DebUpdater
+}
+
 function supportsUpdates(): boolean {
-  return supportsAutoUpdates(app.isPackaged, process.platform)
+  return supportsDebianDownloads() || supportsAutoUpdates(app.isPackaged, process.platform, {
+    file: process.env.APPIMAGE,
+    directory: process.env.APPDIR,
+    executable: process.execPath
+  })
 }
 
 function errorMessage(error: unknown): string {

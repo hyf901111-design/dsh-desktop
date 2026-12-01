@@ -241,9 +241,10 @@ export class IntegrationService {
         const preference = owner ? state.bundledSkillPreferences?.[owner]?.[entityId] : undefined;
         return { ...bundled.skill, enabled: preference?.enabled ?? true, revision: bundled.skill.revision + (preference?.revision ?? 0) };
     }
-    private computerUse(state = this.store.snapshot(), pluginId = COMPUTER_USE_PLUGIN_ID) {
+    private computerUse(state = this.store.snapshot(), pluginId: string = COMPUTER_USE_PLUGIN_ID) {
         const owner = this.options.getOwnerId();
-        return owner && this.computerUseBundle ? computerUsePlugin(this.computerUseBundle, owner, state, pluginId) : undefined;
+        return owner && this.computerUseBundle && COMPUTER_USE_PLUGINS.some(candidate => candidate.id === pluginId)
+            ? computerUsePlugin(this.computerUseBundle, owner, state, pluginId) : undefined;
     }
     assertComputerUseAccess(input: unknown) {
         const request = input as { pluginId?: string; op?: string; runtimeEpoch?: string; ownerAccountId?: string } | undefined;
@@ -255,7 +256,7 @@ export class IntegrationService {
     }
     reportPluginStatus(input: unknown) {
         const value = input as { id?: string; version?: string; runtimeEpoch?: string; ownerAccountId?: string; registered?: boolean };
-        if (!value || !isComputerUsePlugin(value.id ?? '') || !this.computerUseBundle || value.version !== this.computerUseBundle.version || typeof value.registered !== 'boolean') throw new IntegrationError('INVALID_CONFIG', '插件状态无效');
+        if (!value || !COMPUTER_USE_PLUGINS.some(candidate => candidate.id === value.id) || !this.computerUseBundle || value.version !== this.computerUseBundle.version || typeof value.registered !== 'boolean') throw new IntegrationError('INVALID_CONFIG', '插件状态无效');
         if (value.runtimeEpoch !== this.runtimeEpoch || !this.options.getOwnerId() || value.ownerAccountId !== this.options.getOwnerId()) throw new IntegrationError('ACCESS_DENIED', '插件运行时已变化');
         this.computerUseStatus[value.id!] = { registered: value.registered, seenAt: Date.now() };
         return { ok: true };
@@ -333,9 +334,6 @@ export class IntegrationService {
                         const preferences = (state.bundledPluginPreferences ??= {});
                         const account = (preferences[owner] ??= {});
                         account[target] = { enabled: command.enabled, revision: (account[target]?.revision ?? 0) + 1 };
-                        if (command.enabled) for (const candidate of COMPUTER_USE_PLUGINS) {
-                            if (candidate.id !== target) account[candidate.id] = { enabled: false, revision: (account[candidate.id]?.revision ?? 0) + 1 };
-                        }
                     } else { entity.enabled = command.enabled; entity.revision++; }
                 });
                 if (command.kind === 'plugin' && isComputerUsePlugin(target)) this.options.onComputerUseRevoked?.();
@@ -787,7 +785,7 @@ export class IntegrationService {
                 rows.push({ id: computer.id, kind: 'plugin', tab: 'plugins', name: computer.name, description: computer.description,
                     enabled: computer.enabled, status: !computer.enabled ? '已停用' : connected && status?.registered ? '已启用' : '等待运行时连接',
                     source: 'EWork 内置', revision: computer.revision, removable: false, toggleable: true,
-                    detail: `版本 ${computer.version} · 支持电脑应用操作 · 需要辅助功能与屏幕录制权限`, toolCount: connected && status?.registered ? 1 : 0 });
+                    detail: `版本 ${computer.version} · 支持电脑应用操作 · ${candidate.requirements}`, toolCount: connected && status?.registered ? 1 : 0 });
             }
             for (const p of Object.values(state.plugins))
                 if ((!p.ownerAccountId || p.ownerAccountId === owner) && p.catalogKind !== 'skill')

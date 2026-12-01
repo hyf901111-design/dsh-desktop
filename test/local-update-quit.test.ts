@@ -12,10 +12,20 @@ function setup(stopUpdateManager: () => Promise<void>, withRuntime = true) {
   let handler!: (event: {preventDefault(): void}) => void
   const app = {on: (_event: string, callback: typeof handler) => { handler = callback }, quit: vi.fn()}
   const warn = vi.fn(), noop = () => {}
-  new Function('app','finishQuitCleanup','stopUpdateManager','runtime','localSearchRuntime','researchContextBridge',
-    'disposeResearchBoardsHandlers','researchBoardsService','accountService','researchVoiceController','stopHarnessThemePreferenceSync','disposeResearchContextHandlers','console',
-    'let quitting = false;\n' + registration
-  )(app,finishQuitCleanup,stopUpdateManager,withRuntime?{stop:async()=>{}}:undefined,undefined,undefined,noop,undefined,undefined,{dispose:noop},noop,noop,{warn})
+  const bindings = {
+    app, finishQuitCleanup, stopUpdateManager,
+    runtime: withRuntime ? { stop: async () => {} } : undefined,
+    localSearchRuntime: undefined, researchContextBridge: undefined,
+    disposeResearchBoardsHandlers: noop, researchBoardsService: undefined,
+    stopIntegrationIdentity: noop, accountService: undefined, scheduledRunner: undefined,
+    researchVoiceController: { dispose: noop },
+    stopHarnessThemePreferenceSync: noop, disposeResearchContextHandlers: noop,
+    flushImageFactoryCanvases: undefined, flushResearchNativeWeb: undefined,
+    componentDataService: undefined, noteComponentDataService: undefined,
+    integrationService: undefined, integrationEndpoint: undefined, memoryEndpoint: undefined,
+    memoryService: undefined, desktopComputer: undefined, console: { warn }
+  }
+  new Function(...Object.keys(bindings), 'let quitting = false;\n' + registration)(...Object.values(bindings))
   return {app,handler,warn}
 }
 afterEach(()=>vi.useRealTimers())

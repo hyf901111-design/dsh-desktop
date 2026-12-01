@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto'
 import {constants} from 'node:fs'
 import {open,realpath,stat} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
 import {dirname,join} from 'node:path'
 
 export type FactoryNextSettings = {env:Record<string,string>; socket?:string; scripts?:string[]; frames?:string[]; upstreams?:string[]}
@@ -40,7 +41,7 @@ export async function readFactoryNextSettings(root:string,host:string,commit:str
     const result:FactoryNextSettings={env,scripts:approvedOrigins(settings.scripts),frames:approvedOrigins(settings.frames),upstreams:approvedOrigins(settings.upstreams)}
     if(settings.localService===true){
       const key=createHash('sha256').update(JSON.stringify([root,host,commit])).digest('hex').slice(0,32)
-      const parent='/private/tmp/ework-service-'+key
+      const parent=join(process.platform==='linux'?tmpdir():'/private/tmp','ework-service-'+key)
       const socket=join(parent,'service.sock')
       const dir=await stat(parent)
       if(dir.uid!==process.getuid?.() || (dir.mode&0o077)!==0 || await realpath(socket)!==socket ||

@@ -8,7 +8,7 @@ describe('EWork Odyssey sidebar branding', () => {
   it('matches the native window surface to the initial Harness theme', async () => {
     const main = await readFile(path.join(projectRoot, 'src', 'main', 'index.ts'), 'utf8')
 
-    expect(main).toContain("frame: process.platform !== 'darwin'")
+    expect(main).toContain('frame: !isMacOS && !isLinux')
     expect(main).toContain("document.body.hasAttribute('data-ds-dark-theme')")
     expect(main).toContain("window.setBackgroundColor(isDark ? '#141416' : '#ffffff')")
     expect(main).toContain('window.setWindowButtonVisibility(true)')
@@ -76,13 +76,13 @@ describe('EWork Odyssey sidebar branding', () => {
     expect(hero).toContain('children: t("hero.preview")')
   })
 
-  it('uses an 80px macOS rail that clears the traffic lights', async () => {
+  it('uses an 80px desktop rail on macOS and Linux to clear the traffic lights', async () => {
     const patch = await readFile(
       path.join(projectRoot, 'patches', '@deepseek-ai+dsh-client-ui-layout+0.1.0-rc.7.patch'),
       'utf8'
     )
 
-    expect(patch).toContain('navigator.userAgent.includes("Macintosh") ? 80 : 56')
+    expect(patch).toContain('navigator.userAgent.includes("Macintosh") || /Linux.*Electron\\//.test(navigator.userAgent) ? 80 : 56')
     expect(patch).toContain('sidebar === 0 ? COLLAPSED_SIDEBAR_WIDTH')
   })
 

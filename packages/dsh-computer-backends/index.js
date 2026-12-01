@@ -1,6 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { join } from 'node:path'
+import { createLinuxBackend } from './linux.js'
 
 const allowed = {
   peekaboo: new Set(['permissions', 'app', 'window', 'dock', 'paste', 'see', 'image', 'click', 'type', 'press', 'scroll', 'drag', 'set_value', 'select_text', 'action', 'menu', 'dialog'])
@@ -12,6 +13,7 @@ export const guidance = {
 
 /** Pinned drivers only. No model-provided executable, environment or shell command. */
 export async function createBackend(id, { nativeDirectory, signal } = {}) {
+  if (id === 'cua-linux') return createLinuxBackend({ nativeDirectory, signal })
   if (id !== 'peekaboo') throw Error('未知电脑控制方案')
   const transport = new StdioClientTransport({
     command: join(nativeDirectory, 'peekaboo'),

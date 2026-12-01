@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,6 +10,7 @@ const source = path.join(buildDirectory, 'app-icon.png')
 const iconsetDirectory = path.join(buildDirectory, 'app-icon.iconset')
 const icnsDestination = path.join(buildDirectory, 'icon.icns')
 const icoDestination = path.join(buildDirectory, 'icon.ico')
+const linuxIconDirectory = path.join(buildDirectory, 'linux', 'icons')
 
 await rm(iconsetDirectory, { recursive: true, force: true })
 await mkdir(iconsetDirectory, { recursive: true })
@@ -38,6 +39,7 @@ execFileSync('iconutil', ['-c', 'icns', iconsetDirectory, '-o', icnsDestination]
 const icoSizes = [16, 24, 32, 48, 64, 128, 256]
 const icoDirectory = await mkdtemp(path.join(os.tmpdir(), 'dsh-desktop-icons-'))
 const icoImages = []
+await mkdir(linuxIconDirectory, { recursive: true })
 for (const size of icoSizes) {
   const destination = path.join(icoDirectory, `icon-${size}.png`)
   execFileSync('sips', [
@@ -48,8 +50,11 @@ for (const size of icoSizes) {
     '--out',
     destination
   ])
-  icoImages.push(await readFile(destination))
+  const image = await readFile(destination)
+  icoImages.push(image)
+  await writeFile(path.join(linuxIconDirectory, `${size}x${size}.png`), image)
 }
+await copyFile(path.join(iconsetDirectory, 'icon_512x512.png'), path.join(linuxIconDirectory, '512x512.png'))
 const header = Buffer.alloc(6 + icoImages.length * 16)
 header.writeUInt16LE(0, 0)
 header.writeUInt16LE(1, 2)

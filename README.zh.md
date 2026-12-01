@@ -124,6 +124,10 @@ brew upgrade --cask ework-odyssey
 
 客户端也支持应用内更新。[查看 1.8.4 更新日志](docs/releases/sherlock-1.8.4.md)。从手动安装版迁移到 Homebrew，请参阅[安装说明](docs/sherlock-homebrew.md)。
 
+## Linux x86_64
+
+Linux 使用同一套 EWork Odyssey 源码，提供 AppImage 和 Debian 安装包构建目标。安装、构建、更新和平台适配状态见 [Linux 客户端手册](docs/sherlock-linux.md)。
+
 ## 本地开发
 
 首次检出后运行 `npm ci` 安装依赖。构建并启动 macOS 客户端见[本地测试手册](docs/sherlock-local-test-runbook.md)。源码使用 [MIT 许可证](LICENSE)。客户端集成了 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)，第三方组件遵循各自的许可证。

@@ -40,7 +40,8 @@ function setup(platform: NodeJS.Platform = 'darwin') {
     cancel: (requestId: string) => { calls.push(['cancel', requestId]) },
     dispose: () => { calls.push(['dispose']) }
   }
-  const controller = new ResearchVoiceController({ getMainWindow: () => mainWindow, platform, loadNative: () => { if (loadFailure) throw loadFailure; return native } })
+  const load = () => { if (loadFailure) throw loadFailure; return native }
+  const controller = new ResearchVoiceController({ getMainWindow: () => mainWindow, platform, loadNative: load, loadLinux: load })
   controller.attachWindow(window)
   const handlers = new Map<string, (...args: any[]) => any>()
   const disposeHandlers = registerResearchVoiceHandlers({
@@ -409,6 +410,33 @@ describe('research voice permission and ownership boundaries', () => {
     expect(f.invoke('set-active', active)).toMatchObject({ ok: false, error: expect.any(String) })
     expect(f.invoke('start', request)).toMatchObject({ ok: false, error: expect.any(String) })
     expect(f.calls).toHaveLength(0)
+  })
+
+  it('uses Linux for both owners and routes the focused research shortcut only once per physical press', () => {
+    const f = setup('linux')
+    const preventDefault = vi.fn()
+    const key = { type: 'keyDown', code: 'KeyV', alt: true, shift: true }
+    const input = (extra: Record<string, unknown> = {}) => f.window.webContents.emit('before-input-event', { preventDefault }, { ...key, ...extra })
+    input()
+    expect(preventDefault).not.toHaveBeenCalled()
+    expect(f.invoke('set-active', active)).toEqual({ ok: true })
+    input({ control: true }); input({ isComposing: true })
+    input(); input({ isAutoRepeat: true }); input({ type: 'keyUp' })
+    expect(f.window.delivered).toEqual([{ type: 'toggle', sessionId: active.sessionId }])
+    expect(preventDefault).toHaveBeenCalledTimes(3)
+    expect(f.invoke('start', request)).toEqual({ ok: true })
+    input()
+    expect(f.window.delivered.at(-1)).toEqual({ type: 'toggle', sessionId: active.sessionId })
+    f.window.blur()
+    expect(f.calls.filter(([name]) => name === 'cancel')).toHaveLength(1)
+    input()
+    expect(f.window.delivered.filter(event => event.type === 'toggle')).toHaveLength(2)
+    f.window.focus()
+    expect(f.invoke('start-composer', composer)).toEqual({ ok: true })
+    input()
+    expect(f.window.delivered.filter(event => event.type === 'toggle')).toHaveLength(2)
+    f.emit({ type: 'final', text: '离线转写' })
+    expect(f.window.delivered.at(-1)).toEqual({ ...composer, type: 'final', text: '离线转写' })
   })
 
   it('unsubscribes renderer event listeners and never exposes the Electron event argument', () => {

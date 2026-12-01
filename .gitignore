@@ -5,6 +5,7 @@ dist-dev/
 dist-legacy/
 dist-notarized/
 dist-release/
+/dist-linux/
 /dist-internal/
 /output/
 /dist-local-*/

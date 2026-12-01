@@ -198,7 +198,7 @@ export function createIntegrationRuntime(ctx, { env = process.env, fetch: fetchR
       return disposal
     }
   }
-  if (env.EWORK_COMPUTER_USE_BINARY) computerUse = createComputerUseController(ctx, {
+  if (env.EWORK_COMPUTER_USE_BINARY || env.EWORK_COMPUTER_USE_EXECUTABLES) computerUse = createComputerUseController(ctx, {
     binaryPath: env.EWORK_COMPUTER_USE_BINARY, runtime, env, fetch: fetchRequest,
     report: value => bridge.request('/plugins/status', value),
     allowed: allowsComputerUse

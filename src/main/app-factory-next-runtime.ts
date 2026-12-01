@@ -1,16 +1,20 @@
 import type {CookieJar} from 'tough-cookie'
-import {openFactoryHttpsProxy} from './app-factory-next-proxy'
+import {openFactoryHttpsProxy,forwardFactoryLinuxProxy} from './app-factory-next-proxy'
 import type {FactoryNextSettings} from './app-factory-next-settings'
 import {spawn, type ChildProcess} from 'node:child_process'
 import {mkdtemp, realpath, rm} from 'node:fs/promises'
 import {request as httpRequest} from 'node:http'
+import {tmpdir} from 'node:os'
 import {join, dirname} from 'node:path'
 import {Readable, Transform} from 'node:stream'
 import {factoryProcessSandbox} from './app-factory-build'
+import {factoryLinuxSandbox,factoryLinuxSandboxArguments} from './app-factory-linux-sandbox'
 
 // Serialized into a restricted Node process. Only the main process owns the
 // enclosing directory. No HTTP port or Electron API is exposed to the site.
 async function serveNext() {
+  // Forked server workers must not replay this bootstrap or bind its socket.
+  process.execArgv = []
   const fs = process.getBuiltinModule('fs') as typeof import('node:fs')
   const http = process.getBuiltinModule('http') as typeof import('node:http')
   const dir = process.cwd()
@@ -32,23 +36,30 @@ const bodyLimit = 16 * 1024 * 1024
 const responseLimit = 80 * 1024 * 1024
 
 async function launch(site:string,node:string,signal:AbortSignal,settings:FactoryNextSettings):Promise<Instance> {
-  const scratch=await mkdtemp('/private/tmp/ework-next-')
+  const linux=process.platform==='linux'
+  if(!linux && process.platform!=='darwin')throw Error('此系统尚未提供受隔离的 Next.js 本地预览。')
+  const scratch=await realpath(await mkdtemp(join(linux?tmpdir():'/private/tmp','ework-next-')))
   const socket=join(scratch,'preview.sock')
   let child:ChildProcess|undefined
   let proxy:Awaited<ReturnType<typeof openFactoryHttpsProxy>>|undefined
   const stop=()=>{if(child?.pid)try{process.kill(-child.pid,'SIGKILL')}catch{}}
   try {
     signal.throwIfAborted()
-    if(settings.upstreams?.length)proxy=await openFactoryHttpsProxy(settings.upstreams)
+    if(settings.upstreams?.length)proxy=await openFactoryHttpsProxy(settings.upstreams,linux?join(scratch,'upstream.sock'):undefined)
     signal.throwIfAborted()
     const endpoint=proxy?'http://127.0.0.1:'+proxy.port:undefined
-    const profile=factoryProcessSandbox(site,node,site,false,scratch,[
-      ...(proxy?['(allow network-outbound (remote tcp "localhost:'+proxy.port+'"))']:[]),
-      ...(settings.socket?['(allow network-outbound (literal '+JSON.stringify(settings.socket)+'))']:[]),
-      '(deny file-write* (require-all (subpath '+JSON.stringify(scratch)+') (require-not (literal '+JSON.stringify(socket)+'))))',
-      '(allow network-bind network-inbound (literal '+JSON.stringify(socket)+'))'
-    ])
-    child=spawn('/usr/bin/sandbox-exec',['-p',profile,node,'-e','('+serveNext.toString()+')().catch(e=>{console.error(e);process.exit(1)})',socket],{
+    const prefix=linux
+      ? factoryLinuxSandboxArguments(site,node,scratch,[site,...(settings.socket?[settings.socket]:[])])
+      : ['-p',factoryProcessSandbox(site,node,site,false,scratch,[
+        ...(proxy?['(allow network-outbound (remote tcp "localhost:'+proxy.port+'"))']:[]),
+        ...(settings.socket?['(allow network-outbound (literal '+JSON.stringify(settings.socket)+'))']:[]),
+        '(deny file-write* (require-all (subpath '+JSON.stringify(scratch)+') (require-not (literal '+JSON.stringify(socket)+'))))',
+        '(allow network-bind network-inbound (literal '+JSON.stringify(socket)+'))'
+      ]),node]
+    const start=proxy?.socketPath
+      ? `(${forwardFactoryLinuxProxy.toString()})(${JSON.stringify(proxy.socketPath)}, ${proxy.port}).then(${serveNext.toString()})`
+      : `(${serveNext.toString()})()`
+    child=spawn(linux?factoryLinuxSandbox:'/usr/bin/sandbox-exec',[...prefix,'-e',start+'.catch(e=>{console.error(e);process.exit(1)})',socket],{
       cwd:site,detached:true,stdio:['pipe','ignore','pipe','pipe'],
       env:{...settings.env,...(endpoint && {HTTPS_PROXY:endpoint,HTTP_PROXY:endpoint,NODE_USE_ENV_PROXY:'1'}),HOME:scratch,TMPDIR:scratch,PATH:dirname(node),NODE_ENV:'production',NEXT_TELEMETRY_DISABLED:'1'}
     })

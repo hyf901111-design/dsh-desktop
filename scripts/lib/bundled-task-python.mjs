@@ -25,13 +25,18 @@ async function cachedArtifact({url, sha256}, cache, scratch) {
   return file
 }
 
-// Assemble only locked redistributable packages before macOS signs the bundle.
+// Assemble only locked redistributable packages before creating the installer.
 // Neither the build host's Python environment nor the end user's pip is used.
-export async function installBundledTaskPython(projectDir, resourcesDir, arch) {
-  if (!['arm64', 'x64'].includes(arch)) throw new Error('Unsupported macOS Python architecture: ' + arch)
-  const lockfile = path.join(projectDir, 'build/task-runtime', 'darwin-' + arch + '.json')
+export async function installBundledTaskPython(projectDir, resourcesDir, arch, platform = 'darwin') {
+  const targetPlatform = `${platform}-${arch}`
+  if (!['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'].includes(targetPlatform)) {
+    throw new Error('Unsupported bundled Python target: ' + targetPlatform)
+  }
+  const lockfile = path.join(projectDir, 'build/task-runtime', targetPlatform + '.json')
   const lock = JSON.parse(await readFile(lockfile, 'utf8'))
-  const cache = path.join(os.homedir(), 'Library/Caches/EWork-task-runtime')
+  const cacheRoot = platform === 'darwin' ? path.join(os.homedir(), 'Library/Caches')
+    : process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache')
+  const cache = path.join(cacheRoot, 'EWork-task-runtime')
   await mkdir(cache, {recursive: true})
   const downloads = await mkdtemp(path.join(cache, 'prepare-'))
   const stage = await mkdtemp(path.join(resourcesDir, '.prepare-task-python-'))

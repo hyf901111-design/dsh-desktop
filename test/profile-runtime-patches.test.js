@@ -33,6 +33,10 @@ it('ships patched runtime into the independent plugin profile and verifies parit
   await mkdir(path.join(nestedGoal,'lib'),{recursive:true})
   await writeFile(path.join(nestedGoal,'package.json'),JSON.stringify({version:'0.1.0-rc.7'}))
   await writeFile(path.join(nestedGoal,'lib/index.js'),'unpatched nested goal policy')
+  const prompt=path.join(root,'node_modules/.pnpm/@deepseek-ai+dsh-system-prompt@0.1.0-rc.7_peer/node_modules/@deepseek-ai/dsh-system-prompt')
+  await mkdir(path.join(prompt,'lib'),{recursive:true})
+  await writeFile(path.join(prompt,'package.json'),JSON.stringify({version:'0.1.0-rc.7'}))
+  await writeFile(path.join(prompt,'lib/index.js'),'unpatched nested prompt')
   const piName='@earendil-works/pi-ai',piEntry='dist/api/openai-responses.js'
   const piVersion=JSON.parse(await readFile(`node_modules/${piName}/package.json`,'utf8')).version
   const piTargets=[path.join(root,'node_modules',piName),path.join(root,'node_modules/.pnpm',`@earendil-works+pi-ai@${piVersion}`,'node_modules',piName)]
@@ -51,6 +55,7 @@ it('ships patched runtime into the independent plugin profile and verifies parit
   }
   await expect(verifyProfileRuntimePatches(process.cwd(),path.join(root,'node_modules'))).rejects.toThrow()
   const digest=await syncProfileRuntimePatches(process.cwd(),root)
+  expect(await readFile(path.join(prompt,'lib/index.js'),'utf8')).toContain('You are EWork Odyssey Agent.')
   const expectedProvider=patchResponsesSummaryContext(patchOpenAIResponsesToolOptionals(await readFile(`node_modules/${piName}/${piEntry}`,'utf8')))
   for(const target of piTargets)expect(await readFile(path.join(target,piEntry),'utf8')).toBe(expectedProvider)
   for(const target of piTargets)expect(await readFile(path.join(target,'dist/api/openai-completions.js'),'utf8')).toContain('sherlock:hosted-chat-completion-tail:v1')
@@ -81,6 +86,9 @@ it('ships patched runtime into the independent plugin profile and verifies parit
   expect(await syncProfileRuntimePatches(process.cwd(),root)).toBe(digest)
   expect(await readFile(path.join(nestedPlan,'lib/index.js'),'utf8')).toBe(plan)
   await verifyProfileRuntimePatches(process.cwd(),path.join(root,'node_modules'))
+  await writeFile(path.join(prompt,'lib/index.js'),'product identity was dropped')
+  await expect(verifyProfileRuntimePatches(process.cwd(),path.join(root,'node_modules'))).rejects.toThrow(/parity.*dsh-system-prompt/)
+  await syncProfileRuntimePatches(process.cwd(),root)
   await writeFile(path.join(nestedPlan,'lib/index.js'),'plan replay was dropped')
   await expect(verifyProfileRuntimePatches(process.cwd(),path.join(root,'node_modules'))).rejects.toThrow(/parity/)
   await syncProfileRuntimePatches(process.cwd(),root)

@@ -1,3 +1,4 @@
+import { primaryShortcutModifier } from '../../shared/keyboard-shortcuts'
 import styles from './board.css?raw'
 import { mountBoardMenu } from './board-menu'
 import { mountBoardToolbar } from './board-toolbar'
@@ -882,7 +883,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       const target = event.target as HTMLElement
       const hit = target.closest<HTMLElement>('[data-item]')?.dataset.item
       const source = items.find(item => item.id === hit)
-      const mode = boardSelectionMode(event)
+      const mode = boardSelectionMode(event, win.navigator.platform)
       // The interior remains usable canvas even when its frame is selected.
       // Its caption and edge move the frame, and its handle resizes it.
       const inset = 5 / viewport.zoom
@@ -899,7 +900,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       } else if (target.closest('[data-resize]')) {
         selected = new Set([source.id])
         gesture = { kind: 'resize', start, source }
-      } else if (event.shiftKey || event.metaKey) {
+      } else if (event.shiftKey || primaryShortcutModifier(event, win.navigator.platform)) {
         const next = selectBoardItems(selected, [source.id], 'toggle')
         if (next.has(source.id)) raiseSelection(next, source.id)
         else selected = next

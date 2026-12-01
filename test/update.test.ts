@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parse, stringify } from 'yaml'
 import {
+  getDebianDownloadUrl,
   shouldCheckAfterResume,
   supportsAutoUpdates,
   UPDATE_CHECK_INTERVAL_MS
@@ -25,11 +26,28 @@ afterEach(async () => {
 })
 
 describe('desktop update policy', () => {
-  it('only enables updates for installed macOS and Windows builds', () => {
+  it('enables Linux updates only when launched from a packaged AppImage', () => {
     expect(supportsAutoUpdates(true, 'darwin')).toBe(true)
     expect(supportsAutoUpdates(true, 'win32')).toBe(true)
     expect(supportsAutoUpdates(true, 'linux')).toBe(false)
+    const image = { file: '/home/test/EWork.AppImage', directory: '/tmp/.mount_EWork', executable: '/tmp/.mount_EWork/ework-odyssey' }
+    expect(supportsAutoUpdates(true, 'linux', image)).toBe(true)
+    expect(supportsAutoUpdates(true, 'linux', { ...image, file: 'EWork.AppImage' })).toBe(false)
+    expect(supportsAutoUpdates(true, 'linux', { ...image, executable: '/opt/EWork Odyssey/ework-odyssey' })).toBe(false)
+    expect(supportsAutoUpdates(false, 'linux', image)).toBe(false)
     expect(supportsAutoUpdates(false, 'darwin')).toBe(false)
+  })
+
+  it('offers only the immutable Debian download for the installed architecture', () => {
+    const version = '1.8.5'
+    const name = 'sherlock-linux-x64.deb'
+    const relative = '../releases/v1.8.5/' + name
+    const file = { url: relative, size: 120, sha512: Buffer.alloc(64, 1).toString('base64') }
+    expect(getDebianDownloadUrl(version, [file], 'x64')).toBe('https://updates.evanarts.com/releases/v1.8.5/' + name)
+    expect(getDebianDownloadUrl(version, [file], 'arm64')).toBeUndefined()
+    expect(getDebianDownloadUrl(version, [{ ...file, url: 'https://other.example/' + name }], 'x64')).toBeUndefined()
+    expect(getDebianDownloadUrl('1.8.5-beta', [file], 'x64')).toBeUndefined()
+    expect(getDebianDownloadUrl(version, [{ ...file, sha512: 'no-checksum' }], 'x64')).toBeUndefined()
   })
 
   it('checks after resume only when the interval has elapsed', () => {

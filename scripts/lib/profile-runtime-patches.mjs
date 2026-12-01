@@ -26,6 +26,7 @@ const entries = [
   ['@earendil-works/pi-ai', '/* ework:responses-public-summary:v1 */', true, 'dist/api/openai-responses-shared.js', patchResponsesPublicSummary],
   ['@deepseek-ai/dsh-agent-loop', '/* sherlock:model-reconnect:rc7:v1 */', true, 'lib/index.js', source =>
     patchModelReconnect(patchWorkbenchOutputLimit(patchFirstResponseEffort(patchHumanSteeringYield(patchMemoryRequestContext(source)))))],
+  ['@deepseek-ai/dsh-system-prompt', 'Introduce yourself as EWork Odyssey', true],
   ['@deepseek-ai/dsh-subagent', '/* CANVAS_TASK_OWNED_SETTLEMENT */', true],
   ['@deepseek-ai/dsh-tool-todo', '/* sherlock:task-progress-sync:v1 */', true],
   ['@deepseek-ai/dsh-plan-mode', '/* sherlock:plan-pending-replay:rc7:v1 */', true],
@@ -74,7 +75,7 @@ async function sources(projectRoot, modulesRoot) {
     const targetRoot = path.join(modulesRoot, name)
     // The adapter and host driver can be absent from a preset. A nested copy
     // can shadow the patched host fallback even without a top-level link.
-    const nestedTargets = ['@earendil-works/pi-ai','@deepseek-ai/dsh-goal-round-driver','@deepseek-ai/dsh-llm-pi-ai','@deepseek-ai/dsh-llm-deepseek'].includes(name) ? await skillCopies(modulesRoot, name) : null
+    const nestedTargets = ['@earendil-works/pi-ai','@deepseek-ai/dsh-system-prompt','@deepseek-ai/dsh-goal-round-driver','@deepseek-ai/dsh-llm-pi-ai','@deepseek-ai/dsh-llm-deepseek'].includes(name) ? await skillCopies(modulesRoot, name) : null
     if (optional && nestedTargets?.length === 0) return null
     let targetManifest
     try { targetManifest = await readFile(path.join(nestedTargets?.[0] ?? targetRoot, 'package.json'), 'utf8') }

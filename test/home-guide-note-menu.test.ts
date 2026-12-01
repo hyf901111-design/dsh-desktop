@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import {afterEach,expect,it,vi} from 'vitest'
-import {createHomeGuideNoteMenu} from '../src/preload/home-guide-note-menu'
+import {createHomeGuideNoteMenu,createInlineNoteMenu} from '../src/preload/home-guide-note-menu'
 import type {NoteMenuState} from '../src/shared/notes-menu'
 const close:(()=>void)[]=[]
 afterEach(()=>{for(const fn of close.splice(0))fn();document.body.replaceChildren();vi.restoreAllMocks()})
@@ -83,4 +83,20 @@ it('isolates only the owned replay list scrolling from editor document capture a
 it('does not consume scrolling from a closed menu list',()=>{
  const f=fixture();f.menu.sync(f.input);const list=f.menu.element()!.querySelector<HTMLElement>('.root-menu>[role=listbox]')!,captured=vi.fn();document.addEventListener('scroll',captured,true)
  f.menu.close();document.body.append(list);list.dispatchEvent(new Event('scroll'));expect(captured).toHaveBeenCalledTimes(1);expect(f.events).toHaveLength(0);document.removeEventListener('scroll',captured,true)
+})
+
+it('renders live Notes in the document without a guide owner and preserves its selection event',()=>{
+ const fixtureMenu=fixture(),controller=new AbortController()
+ delete document.documentElement.dataset.homeGuidePointerRun
+ const menu=createInlineNoteMenu(document,{sessionId:'menu-session',signal:controller.signal,current:()=>true})
+ close.push(()=>controller.abort())
+ const {input,events}=fixtureMenu
+ menu.sync({...input,dark:true,items:input.items[0]!.children!})
+ const overlay=menu.element()!,item=overlay.querySelector('a')!
+ expect(overlay.hasAttribute('data-note-slash-menu')).toBe(true)
+ expect(overlay.getAttribute('aria-hidden')).toBe('true');expect(item.tabIndex).toBe(-1)
+ expect(overlay.classList.contains('guide-native-material')).toBe(false)
+ item.click()
+ expect(events.at(-1)).toMatchObject({sessionId:input.sessionId,menuId:input.menuId,revision:input.revision,action:'select',itemId:'quote'})
+ expect(overlay.isConnected).toBe(false)
 })
