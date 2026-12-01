@@ -6298,6 +6298,97 @@
         ],
         "generatedAt": "2026-12-01T10:14:47.876Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "把侧栏对话中的研究工作台交付到所属中央画板",
+        "branch": "codex/feat/resident-workbench-delivery-20261201",
+        "baseCommit": "837bd85873d545f334de93d4a13833d5202c9605",
+        "tipCommit": "7470655256886e5df9bb4ddc8e8f77d9d12744ae",
+        "commits": [
+          {
+            "commit": "7470655256886e5df9bb4ddc8e8f77d9d12744ae",
+            "parents": [
+              "837bd85873d545f334de93d4a13833d5202c9605"
+            ],
+            "subject": "将右侧对话生成的研究工作台投递到所属中央画板"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/board-runtime.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/index.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/figma-generation-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/research-context-bridge.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/workbench-resident-delivery.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/workbench-resident-delivery.test.js",
+              "test/workbench-delivery-recovery.test.js",
+              "test/workbench-sdk-receipt.test.js",
+              "test/research-context-bridge.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "四个文件共 26 项聚焦检查通过，涵盖交付、重开、跨画板拒绝、子任务及过程身份核对。",
+            "verifiedCommit": "7470655256886e5df9bb4ddc8e8f77d9d12744ae",
+            "completedAt": "2026-12-01T10:15:21.184571+00:00",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "主进程 TypeScript 检查通过。",
+            "verifiedCommit": "7470655256886e5df9bb4ddc8e8f77d9d12744ae",
+            "completedAt": "2026-12-01T10:15:21.184571+00:00",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "已打包会话组件在独立 Chromium 中使用完整 ResearchCanvas 和临时原生存储。通过实际工作台工具提交合成指标，看到待生成和完成的 HTML 卡片，切到另一个画板不会出现；重新加载后回到原画板仍可见。"
+        },
+        "acceptanceCriteria": [
+          "在中央研究画板中实际显示右侧创建的待生成、完成卡片，重新打开后可读回",
+          "切走不会改写另一画板，保持原作者的执行上下文与共享权限，保留旧计划及原始任务访问。"
+        ],
+        "risks": [
+          "外网取数和模型推理未启用。已有 research-workbench.test.js 单独对完整已打补丁依赖再次应用 Figma transform 的 21 项失败，在本提交与直接父提交均复现；其余 20 项均通过。"
+        ],
+        "generatedAt": "2026-12-01T10:15:21.184571+00:00"
+      }
     }
   ],
   "integrationChecks": [
@@ -6769,6 +6860,19 @@
         "test/sidebar-session-switcher-browser.test.ts"
       ],
       "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/workbench-resident-delivery.test.js",
+        "test/workbench-delivery-recovery.test.js",
+        "test/workbench-sdk-receipt.test.js",
+        "test/research-context-bridge.test.ts"
+      ],
+      "timeoutMs": 180000
     }
   ],
   "mainSynchronizations": []
