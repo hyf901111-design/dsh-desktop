@@ -1068,6 +1068,38 @@ it('hides only the session switcher on the unbound sidebar browser start page',a
  }finally{await page.close()}
 })
 
+it('hands a blank browser conversation to its new owner before the next paint and revokes it on exit',async()=>{
+ const {page,errors}=await fixture(980,760)
+ try{
+  const result=await page.evaluate(async()=>{
+   // A covered Electron window can suspend animation frames while a tool call is pending.
+   window.requestAnimationFrame=()=>1
+   const view=window.browserView
+   view.close()
+   window.browserCalls.length=0
+   const layouts=()=>window.browserCalls.filter(([method])=>method==='layout').map(([,value])=>value)
+   const select=sessionId=>document.dispatchEvent(new CustomEvent('sherlock:browser-context',{detail:{sessionId}}))
+   await view.open('')
+   const opened=layouts().at(-1)
+   select('owner-B')
+   const bound=layouts().at(-1),count=layouts().length
+   select('owner-B')
+   const repeated=layouts().length-count
+   select('owner-C')
+   const switched=layouts().at(-1)
+   view.close()
+   return {opened,bound,repeated,switched,closed:layouts().at(-1)}
+  })
+  expect(result.opened).toMatchObject({active:true})
+  expect(result.opened.sessionId).toBeUndefined()
+  expect(result.bound).toMatchObject({active:true,sessionId:'owner-B'})
+  expect(result.repeated).toBe(0)
+  expect(result.switched).toMatchObject({active:true,sessionId:'owner-C'})
+  expect(result.closed).toMatchObject({active:false,visible:false})
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+})
+
 it('uses the owner-matched native workspace tabs and preserves browser documents without creating a session',async()=>{
  const {page,errors}=await fixture(1440,900,true);try{
   await page.evaluate(()=>{const state=window.snapshot();state.tabs[0].url='https://example.com/preserved';state.tabs[0].title='Preserved';window.setBrowserState(state);window.workspaceNativeActions=[];const wrap=document.createElement('div');wrap.className='wSkVaW_root';wrap.innerHTML='<header data-srb-session-header data-ework-notes-session="session-A"><div data-srb-tabs>'+['chat','research','notes','spreadsheet'].map(id=>'<button data-conversation-view-id="'+id+'">'+id+'</button>').join('')+'</div></header>';for(const button of wrap.querySelectorAll('button'))button.addEventListener('click',()=>window.workspaceNativeActions.push(button.dataset.conversationViewId));document.querySelector('.pI_x6G_centerCol').append(wrap)})
