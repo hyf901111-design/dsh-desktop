@@ -87,6 +87,46 @@
           "Optional Notes chart navigation test reproduces the same dense point routing failure on the base and changed revisions."
         ],
         "generatedAt": "2026-12-01T05:58:17Z"
+      },
+      "merged": {
+        "mergeCommit": "6ce5cd9d9db78a1c36286a9a6a204dc995947ac1",
+        "verificationCommit": "6ce5cd9d9db78a1c36286a9a6a204dc995947ac1",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/workbench-resume-request.test.js",
+              "test/workbench-observed-sources.test.js",
+              "test/workbench-execution-policy.test.js",
+              "test/workbench-library.test.js",
+              "test/conversation-components-policy.test.js",
+              "test/client-mode-profile.test.js",
+              "test/component-source-projection.test.js",
+              "test/workbench-delivery-recovery.test.js",
+              "test/canvas-use.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/workbench-resume-request.test.js test/workbench-observed-sources.test.js test/workbench-execution-policy.test.js test/workbench-library.test.js test/conversation-components-policy.test.js test/client-mode-profile.test.js test/component-source-projection.test.js test/workbench-delivery-recovery.test.js test/canvas-use.test.js",
+            "verifiedCommit": "6ce5cd9d9db78a1c36286a9a6a204dc995947ac1",
+            "completedAt": "2026-12-01T05:58:22.960Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "6ce5cd9d9db78a1c36286a9a6a204dc995947ac1",
+            "completedAt": "2026-12-01T05:58:22.960Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-01T05:58:22.960Z"
       }
     }
   ],
