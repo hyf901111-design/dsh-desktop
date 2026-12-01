@@ -33,7 +33,14 @@ export const brandArtworkIds = ['logo-blue', 'logo-white', 'container-left', 'co
   'container-left-white', 'container-right-white', 'graphic-top', 'graphic-bottom', 'graphic-top-bright', 'graphic-bottom-bright'] as const
 export type BrandArtworkId = typeof brandArtworkIds[number]
 type OverlayBounds = { id: string; groupId?: string; rotation?: number; x: number; y: number; width: number; height: number }
-export type BrandArtworkLayer = OverlayBounds & { kind: 'brand'; asset: BrandArtworkId }
+export type BrandColorPart = 'mark' | 'background'
+export type BrandArtworkColors = Partial<Record<BrandColorPart, string>>
+const markParts = ['mark'] as const
+const containerParts = ['mark', 'background'] as const
+export const brandColorPartKeys = (asset: BrandArtworkId): readonly BrandColorPart[] =>
+  asset.startsWith('container-') ? containerParts : markParts
+export const validBrandColor = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/iu.test(value)
+export type BrandArtworkLayer = OverlayBounds & { kind: 'brand'; asset: BrandArtworkId; colors?: BrandArtworkColors }
 export type ShapeLayer = OverlayBounds & { kind: 'shape'; color: string }
 export type BrandOverlay = BrandArtworkLayer | ShapeLayer
 

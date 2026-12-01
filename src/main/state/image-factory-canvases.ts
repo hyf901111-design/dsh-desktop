@@ -2,9 +2,9 @@ import { createHash } from 'node:crypto'
 import { lstat, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import {
-  brandArtworkIds, canvasFonts, canvasImageTypes, canvasUuid, maximumCanvasImageBytes, maximumCanvasLayers, validCanvasScope, validCanvasSize,
+  brandArtworkIds, brandColorPartKeys, validBrandColor, canvasFonts, canvasImageTypes, canvasUuid, maximumCanvasImageBytes, maximumCanvasLayers, validCanvasScope, validCanvasSize,
   type CanvasScope, type CanvasImageType, type CanvasRead, type CanvasWrite, type StoredCanvas, type StoredImageLayer,
-  type ImageFactoryTaskTab,
+  type ImageFactoryTaskTab, type BrandColorPart,
 } from '../../shared/image-factory-canvas'
 import { atomicWrite } from '../integrations/store'
 
@@ -67,7 +67,13 @@ function readMetadata(value: unknown): StoredCanvas {
       const { id, x, y, width, height } = layer
       if (Number.isFinite(x) && Number.isFinite(y) && positive(width) && positive(height)) {
         const bounds = { id, x, y, width, height, ...group, ...rotation }
-        if (layer.kind === 'brand' && brandArtworkIds.includes(layer.asset)) return { ...bounds, kind: layer.kind, asset: layer.asset }
+        if (layer.kind === 'brand' && brandArtworkIds.includes(layer.asset)) {
+          const { asset, colors } = layer
+          if (colors !== undefined && (!colors || typeof colors !== 'object' || Array.isArray(colors) ||
+              Object.entries(colors).some(([key, color]) => !brandColorPartKeys(asset).includes(key as BrandColorPart) || !validBrandColor(color))))
+            throw Error('品牌图层颜色无效。')
+          return { ...bounds, kind: layer.kind, asset, ...(colors && Object.keys(colors).length && { colors: { ...colors } }) }
+        }
         if (layer.kind === 'shape' && typeof layer.color === 'string' && /^#[a-fA-F0-9]{6}$/u.test(layer.color)) return { ...bounds, kind: layer.kind, color: layer.color }
       }
       throw Error('画布图层无效。')

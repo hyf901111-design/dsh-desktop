@@ -497,6 +497,46 @@ it('lets the selected model read sources before editing a region and use the SDK
  }
 })
 
+it('projects independent brand mark and container colors from single-layer and whole-poster tool calls', async () => {
+ const f=fixture(), tool=f.tools.get('image_edit_layer'), user=f.agent.session.events[1].data
+ user.source.clientMode='image'
+ const id='11898f5e-5fab-4913-b241-267ac863be0c'
+ const context={id,title:'品牌海报',operation:'layer',size:'1024x1024',width:512,height:512,internalReference:false}
+ const layer=(kind,description)=>({kind,label:'图层',description})
+ const controls=target=>{
+  const text=imageFactoryPrompt('请修改所选图层的颜色。',{...context,...target})
+  f.agent.session.events.push({type:'user/message',data:{...user,id:'brand-'+f.agent.session.events.length,content:[{type:'text',text}]}})
+ }
+ const run=async args=>{
+  const result=await tool.execute(args,{agent:f.agent,callId:'brand-edit'})
+  const content=tool.output.render(args,result)
+  return readImageLayerReceipts([{kind:'tool-call',data:{root:{kind:'tool-result',name:tool.name,isError:false,content}}}],id)
+ }
+ for(const asset of ['logo-blue','logo-white','graphic-top','graphic-bottom','graphic-top-bright','graphic-bottom-bright']){
+  controls({targetLayer:layer('brand',asset)})
+  expect(await run({markColor:'#A3c245'})).toEqual(new Map([[1,{markColor:'#A3c245'}]]))
+  await expect(run({backgroundColor:'#dbeeff'})).rejects.toThrow()
+ }
+ for(const asset of ['container-left','container-right','container-left-white','container-right-white']){
+  controls({targetLayers:[{key:1,...layer('brand',JSON.stringify({asset,colors:{mark:'#112233'}}))}]})
+  expect(await run({target:1,backgroundColor:'#ffffff'})).toEqual(new Map([[1,{backgroundColor:'#ffffff'}]]))
+ }
+ controls({wholeCanvas:true,targetLayers:[
+  {key:1,...layer('brand',JSON.stringify({content:'container-left',x:0,width:.4}))},
+  {key:2,...layer('brand','logo-blue')},{key:3,...layer('text','标题')},{key:4,...layer('shape','#ffffff')},
+ ]})
+ const colors={markColor:'#b50a24',backgroundColor:'#dbeeff'}
+ expect(await run({edits:[{target:1,...colors},{target:2,asset:'container-right',...colors}]})).toEqual(
+  new Map([[1,colors],[2,{asset:'container-right',...colors}]]))
+ for(const args of [{target:1,asset:'logo-white',backgroundColor:'#ffffff'},{target:1,backgroundColor:'white'},
+  {target:1,markColor:'#abc'},{target:1,color:'#000000'},{target:3,markColor:'#000000'},{target:4,backgroundColor:'#000000'}]){
+  await expect(run(args)).rejects.toThrow()
+ }
+ controls({targetLayer:layer('brand','未知图层容器')})
+ await expect(run({backgroundColor:'#112233'})).rejects.toThrow()
+ expect(f.request).not.toHaveBeenCalled()
+})
+
 it('updates verified fund facts, colors and brand artwork separately from the matching image layer', async () => {
  const f = fixture({uploaded:true})
  const user = f.agent.session.events[1].data

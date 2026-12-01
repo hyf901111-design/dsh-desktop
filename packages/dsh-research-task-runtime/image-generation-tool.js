@@ -235,6 +235,13 @@ export function registerImageGenerationTool(ctx,options={}){
  }))
  const assets=['logo-blue','logo-white','container-left','container-right','container-left-white','container-right-white',
   'graphic-top','graphic-bottom','graphic-top-bright','graphic-bottom-bright']
+ function layerAsset(description){
+  if(assets.includes(description))return description
+  try{
+   const details=JSON.parse(description)
+   return details?.asset??details?.content
+  }catch{return undefined}
+ }
  const placementRules = {
   x:value=>Number.isFinite(value)&&Math.abs(value)<=2, y:value=>Number.isFinite(value)&&Math.abs(value)<=2,
   width:value=>Number.isFinite(value)&&value>=.005&&value<=2, height:value=>Number.isFinite(value)&&value>=.005&&value<=2,
@@ -248,6 +255,8 @@ export function registerImageGenerationTool(ctx,options={}){
   weight:{type:'number',enum:[400,500,600,700]},
   align:{type:'string',enum:['left','center','right']},
   asset:{type:'string',enum:assets,description:'已内置的品牌标识或品牌图形。'},
+  markColor:{type:'string',description:'品牌图层的标识或图形颜色（#RRGGBB）。'},
+  backgroundColor:{type:'string',description:'仅品牌组合标识（container-*）的容器底色（#RRGGBB）。'},
   x:{type:'number',description:'图层左边距，占画布宽度的比例。'},
   y:{type:'number',description:'图层上边距，占画布高度的比例。'},
   width:{type:'number',description:'图层宽度，占画布宽度的比例。'},
@@ -266,7 +275,13 @@ export function registerImageGenerationTool(ctx,options={}){
    text:value=>typeof value==='string'&&value.length<=500,
    color, fontSize:value=>Number.isFinite(value)&&value>=8&&value<=600,
    weight:value=>[400,500,600,700].includes(value),align:value=>['left','center','right'].includes(value),
-  }:layer.kind==='shape'?{color}:{asset:value=>assets.includes(value)}
+  }:layer.kind==='shape'?{color}:{
+   asset:value=>assets.includes(value),markColor:color,
+   backgroundColor:value=>{
+    const asset=patch.asset??layerAsset(layer.description)
+    return color(value)&&assets.includes(asset)&&asset.startsWith('container-')
+   },
+  }
   if(factory.wholeCanvas)Object.assign(rules,placementRules)
   if(!Object.keys(patch).length||Object.entries(patch).some(([key,value])=>
     !Object.hasOwn(rules,key)||layer.kind==='text'&&key==='height'||!rules[key](value)))

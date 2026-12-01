@@ -7,10 +7,10 @@ import { createRoot } from 'react-dom/client'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import { mountWorkspaceTopbarStyles } from '../workspace-topbar'
 import { canNavigateGlobalWorkspace, findWorkspaceSession, navigateGlobalWorkspace, navigateWorkspaceView, sessionWorkspaceViews, observeWorkspaceViews, takeWorkspaceViewsExpansion, workspaceModeNavigationAttribute } from '../workspace-view-shortcuts'
-import { canvasImageTypes, maximumCanvasLayers, validCanvasScope, brandArtworkIds, type BrandArtworkId, type BrandOverlay, type CanvasImageType, type CanvasScope, type CanvasStorage } from '../../shared/image-factory-canvas'
-import { CanvasWorkspace, createImageLayer } from './canvas-workspace'
+import { canvasImageTypes, maximumCanvasLayers, validCanvasScope, brandArtworkIds, type BrandArtworkId, type BrandColorPart, type BrandOverlay, type CanvasImageType, type CanvasScope, type CanvasStorage } from '../../shared/image-factory-canvas'
+import { CanvasWorkspace, createImageLayer, layerColorEditKey } from './canvas-workspace'
 import { CanvasActionsMenu, type CanvasToolAction } from './actions-menu'
-import { brandArtwork } from './brand-artwork'
+import { brandArtwork, brandArtworkSource, brandColorParts, hitBrandColorPart, withBrandColor } from './brand-artwork'
 import { brandDragType, findBrandAsset, placeBrandAsset, resizeBrandOverlay, type BrandAsset } from './brand-assets'
 import { BrandAssetLibrary } from './brand-library'
 import { imageFactoryFontFaces } from './fonts'
@@ -118,7 +118,11 @@ function patchTargetLayer(layer: EditableLayer, patch: Record<string, unknown>):
   const frame = { ...position, height: bounded(patch.height, .005, 2, layer.height) }
   if (layer.kind === 'shape') return { ...layer, ...frame, color: color ?? layer.color }
   const asset = brandArtworkIds.includes(patch.asset as BrandArtworkId) ? patch.asset as BrandArtworkId : layer.asset
-  return { ...layer, ...frame, asset }
+  let updated = { ...layer, ...frame, asset }
+  if (asset !== layer.asset) delete updated.colors
+  if (typeof patch.markColor === 'string') updated = withBrandColor(updated, 'mark', patch.markColor)
+  if (typeof patch.backgroundColor === 'string') updated = withBrandColor(updated, 'background', patch.backgroundColor)
+  return updated
 }
 
 function errorLabel(error: unknown, fallback: string) {
@@ -254,6 +258,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
   const layersOpen = drawer === 'layers'
   const brandOpen = drawer === 'brand'
   const [brandDragging, setBrandDragging] = useState(false)
+  const [pickedBrandPart, setPickedBrandPart] = useState<{ id: string; key: BrandColorPart }>()
   const [placedLayerIds, setPlacedLayerIds] = useState<string[]>([])
   const creatingTemplate = useRef(false)
   const toolbar = useRef<HTMLElement>(null)
@@ -376,6 +381,11 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
   const resizableText = !tool && !area && !busy && !editing ? selectedText : undefined
   const resizableOverlay = !tool && !area && !busy && !editing ? current?.layers.find(
     (layer): layer is BrandOverlay => (layer.kind === 'brand' || layer.kind === 'shape') && layer.id === selectedId) : undefined
+  const selectedBrand = resizableOverlay?.kind === 'brand' ? resizableOverlay : undefined
+  const brandParts = selectedBrand ? brandColorParts(selectedBrand) : []
+  const activePart = brandParts.find(part => selectedBrand?.id === pickedBrandPart?.id && part.key === pickedBrandPart?.key) ?? brandParts[0]
+  const brandEditKey = selectedBrand && activePart && layerColorEditKey(selectedBrand.id, activePart.key)
+  const shapeEditKey = resizableOverlay?.kind === 'shape' ? layerColorEditKey(resizableOverlay.id, 'fill') : undefined
   const showSelectionBounds = selection.length > 1 && layerMenuAllowed
   const [selectionBounds, setSelectionBounds] = useState<Array<Region & { id: string }>>([])
   useLayoutEffect(() => {
@@ -663,10 +673,10 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       ...old, layers: old.layers.map(layer => layer.id === id && layer.kind === 'text' ? { ...layer, ...patch } : layer),
     }, persist, editing === id ? id : undefined)
   }
-  function patchOverlay(id: string, patch: Partial<Pick<BrandOverlay, 'x' | 'y' | 'width' | 'height'>> & { color?: string }, persist = true) {
+  function patchOverlay(id: string, patch: Partial<Pick<BrandOverlay, 'x' | 'y' | 'width' | 'height'>> & { color?: string }, persist = true, editKey?: string) {
     setScene(old => old && {
       ...old, layers: old.layers.map(layer => layer.id === id && (layer.kind === 'shape' || layer.kind === 'brand') ? { ...layer, ...patch } : layer),
-    }, persist)
+    }, persist, editKey)
   }
   function overlayName(layer: BrandOverlay) {
     return layer.kind === 'brand' ? t(...brandArtwork[layer.asset].label) : t('版式色块', 'Layout block')
@@ -988,7 +998,19 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
     else if (!(event.buttons & 1)) return
     const dx = event.clientX - drag.start.x, dy = event.clientY - drag.start.y
     if (!drag.moved && Math.hypot(dx, dy) < 3) {
-      if (released && drag.kind === 'layer' && !drag.handle) referenceLayer(drag.layer)
+      if (released && drag.kind === 'layer' && !drag.handle) {
+        const layer = drag.layer
+        const frame = imageFrame.current
+        if (layer.kind === 'brand' && frame) {
+          const bounds = frame.getBoundingClientRect()
+          const key = hitBrandColorPart(doc, layer, current, {
+            x: (event.clientX - bounds.left) * current.width / bounds.width,
+            y: (event.clientY - bounds.top) * current.height / bounds.height,
+          })
+          if (key) setPickedBrandPart({ id: layer.id, key })
+        }
+        referenceLayer(layer)
+      }
       return
     }
     drag.moved = true
@@ -1255,13 +1277,16 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
             layer.kind === 'brand' ? layer.asset : ''
           const name = layers?.[index]?.label ?? canvasLayerName(layer)
           const label = typeof name === 'string' && name.replace(/[\p{Cc}]/gu, ' ').trim().slice(0, 64).trimEnd()
-          const details = wholeCanvas ? JSON.stringify({
+          let details = description
+          if (wholeCanvas) details = JSON.stringify({
             content: layer.kind === 'text' ? layer.text : description,
             ...(layer.kind === 'image' ? layer.frame : { x: layer.x, y: layer.y, width: layer.width }),
             ...(layer.kind !== 'text' && layer.kind !== 'image' && { height: layer.height }),
             ...(layer.kind === 'text' && {fontSize:layer.fontSize,color:layer.color,weight:layer.weight,align:layer.align}),
+            ...(layer.kind === 'brand' && layer.colors && {colors:layer.colors}),
             ...(layer.rotation && {rotation:layer.rotation}),
-          }) : description
+          })
+          else if (layer.kind === 'brand' && layer.colors) details = JSON.stringify({asset: layer.asset, colors: layer.colors})
           return { key, kind: layer.kind, label: label || t('图层', 'Layer'), description: details.slice(0, 1800) }
         })
         reply({ operation: targets ? 'layer' : cutout ? 'cutout' : edit ? 'region' : reference || uploaded ? 'edit' : 'generate', size: output,
@@ -1915,7 +1940,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
                   }}
                   style={{ left: layer.x * 100 + '%', top: layer.y * 100 + '%', width: layer.width * 100 + '%',
                     height: layer.height * 100 + '%', transform: layer.rotation ? 'rotate(' + layer.rotation + 'deg)' : undefined, backgroundColor: layer.kind === 'shape' ? layer.color : undefined }}>
-                  {layer.kind === 'brand' && <img draggable={false} alt="" src={brandArtwork[layer.asset].src}/>}
+                  {layer.kind === 'brand' && <img draggable={false} alt="" src={brandArtworkSource(layer)}/>}
                   <LiveLayerHighlight listeners={liveLayerListeners} layerId={layer.id}/>
                 </div>
                 const style = { ...textLayerStyle(layer, current), transform: 'scale(' + displayScale + ')' +
@@ -2046,9 +2071,25 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
             </div>
           </form>
         </div>}
+        {selectedBrand && activePart && <div className="if-text-format if-brand-format" role="group" aria-label={t('品牌配色', 'Brand colors')}>
+          {brandParts.length > 1 && <div className="if-brand-parts">
+            {brandParts.map(part => <button type="button" key={part.key} aria-pressed={part.key === activePart.key}
+              onClick={() => setPickedBrandPart({ id: selectedBrand.id, key: part.key })}>{t(...part.label)}</button>)}
+          </div>}
+          <label><span>{brandParts.length > 1 ? t('颜色', 'Color') : t(...activePart.label)}</span>
+            <input type="color" aria-label={t(activePart.label[0] + '颜色', activePart.label[1] + ' color')} value={activePart.color}
+              onClick={() => workspace.finishEdit(scope, brandEditKey)} onBlur={() => workspace.finishEdit(scope, brandEditKey)}
+              onChange={event => {
+                const value = event.currentTarget.value
+                setScene(old => old && { ...old, layers: old.layers.map(layer => layer.id === selectedBrand.id && layer.kind === 'brand' ?
+                  withBrandColor(layer, activePart.key, value) : layer) }, true, brandEditKey)
+              }}/>
+          </label>
+        </div>}
         {resizableOverlay?.kind === 'shape' && <div className="if-text-format" role="group" aria-label={t('色块样式', 'Block style')}>
           <label><span>{t('填充色', 'Fill')}</span><input type="color" aria-label={t('色块填充色', 'Block fill color')}
-            value={resizableOverlay.color} onChange={event => patchOverlay(resizableOverlay.id, { color: event.target.value })}/></label>
+            value={resizableOverlay.color} onClick={() => workspace.finishEdit(scope, shapeEditKey)} onBlur={() => workspace.finishEdit(scope, shapeEditKey)}
+            onChange={event => patchOverlay(resizableOverlay.id, { color: event.target.value }, true, shapeEditKey)}/></label>
         </div>}
         {selectedText && !tool && !area && !busy && <TextControls key={selectedText.id} layer={selectedText} change={patch => patchLayer(selectedText.id, patch)} t={t}/>}
         {drawer && <aside className="if-drawer" id="image-factory-drawer" aria-label={t('画板侧栏', 'Canvas sidebar')}>

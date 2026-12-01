@@ -146,6 +146,30 @@ it('round-trips editable brand overlays alongside the original raster and reject
   } finally { await rm(root, { force: true, recursive: true }) }
 })
 
+it('preserves independent mark and container colors across reopen, and keeps the saved image on invalid color updates', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'odyssey-brand-colors-'))
+  try {
+    const identity = () => ({owner:'colors',generation:1})
+    const storage = new ImageFactoryCanvases(root, identity), original = canvas()
+    const layer = {kind:'brand' as const, asset:'container-left' as const, id:randomUUID(), x:.1, y:.1, width:.5, height:.2}
+    const saved: StoredCanvas = {...original,layers:[original.layers[0]!,layer]}
+    await storage.write({scope:'poster',epoch:1,canvas:saved,image:png})
+    expect((await storage.read('poster')).canvas).toEqual(saved)
+    const changed: StoredCanvas = {...saved,layers:[saved.layers[0]!,{...layer,colors:{mark:'#FF0011',background:'#003355'}}]}
+    await storage.write({scope:'poster',epoch:1,canvas:changed})
+    const reopened = new ImageFactoryCanvases(root, identity)
+    expect((await reopened.read('poster')).canvas).toEqual(changed)
+    for (const invalid of [{colors:{mark:'red'}}, {colors:{background:'url(https://invalid.test)'}},
+      {colors:{unknown:'#ffffff'}}, {colors:null}, {asset:'graphic-top',colors:{background:'#ffffff'}}]) {
+      const malformed = {...changed,layers:[{...layer,...invalid}]} as unknown as StoredCanvas
+      await expect(reopened.write({scope:'poster',epoch:1,canvas:malformed})).rejects.toThrow('颜色')
+    }
+    const restored = await reopened.read('poster')
+    expect(restored.canvas).toEqual(changed)
+    expect(restored.image?.data).toEqual(png)
+  } finally { await rm(root,{force:true,recursive:true}) }
+})
+
 it('persists and reopens every campaign with all editable layers and the original image', async () => {
   const root = await mkdtemp(join(tmpdir(), 'odyssey-marketing-canvases-'))
   try {

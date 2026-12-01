@@ -1,4 +1,5 @@
-import type { BrandArtworkId } from '../../shared/image-factory-canvas'
+import { brandColorPartKeys, validBrandColor, type BrandArtworkId, type BrandArtworkLayer, type BrandArtworkColors, type BrandColorPart } from '../../shared/image-factory-canvas'
+import type { Point, Size } from './raster'
 import { graphicBottom, graphicTop, logoLeft, logoRight } from './efund-outlines'
 
 export const brandColors = {
@@ -6,15 +7,23 @@ export const brandColors = {
 }
 
 export type BrandLabel = readonly [string, string]
-type Artwork = { size: { width: number; height: number }; label: BrandLabel; src: string; darkPreview?: true }
+type Box = [number, number, number, number]
+type Artwork = {
+  size: Size; label: BrandLabel; src: string; darkPreview?: true
+  box: Box; paths: string[]; mark: string; background?: string
+  source(mark: string, background?: string): string
+}
 
-function artwork(box: [number, number, number, number], paths: string[], fill: string, label: BrandLabel,
-  background?: string, darkPreview?: true): Artwork {
+function artwork(box: Box, paths: string[], mark: string, label: BrandLabel, background?: string, darkPreview?: true): Artwork {
   const [x, y, width, height] = box
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + box.join(' ') + '" width="' + width + '" height="' + height + '">' +
-    (background ? '<rect x="' + x + '" y="' + y + '" width="' + width + '" height="' + height + '" fill="' + background + '"/>' : '') +
-    '<g fill="' + fill + '">' + paths.map(path => '<path d="' + path + '"/>').join('') + '</g></svg>'
-  return { label, size: { width, height }, src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg), darkPreview }
+  const outlines = paths.map(path => '<path d="' + path + '"/>').join('')
+  function source(fill: string, base?: string) {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + box.join(' ') + '" width="' + width + '" height="' + height + '">' +
+      (base ? '<rect x="' + x + '" y="' + y + '" width="' + width + '" height="' + height + '" fill="' + base + '"/>' : '') +
+      '<g fill="' + fill + '">' + outlines + '</g></svg>'
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+  }
+  return { label, size: { width, height }, src: source(mark, background), darkPreview, box, paths, mark, background, source }
 }
 
 const { blue, white } = brandColors
@@ -34,4 +43,75 @@ export const brandArtwork: Record<BrandArtworkId, Artwork> = {
   'graphic-bottom': artwork([1072.33, 495.37, 144.01, 93.21], graphicBottom, blue, ['右下品牌图形', 'Bottom-right brand graphic']),
   'graphic-top-bright': artwork([693.28, 181.28, 144, 109.46], graphicTop, brandColors.bright, ['右上品牌图形 · 亮蓝', 'Top-right graphic · Bright blue'], undefined, true),
   'graphic-bottom-bright': artwork([1072.33, 495.37, 144.01, 93.21], graphicBottom, brandColors.bright, ['右下品牌图形 · 亮蓝', 'Bottom-right graphic · Bright blue'], undefined, true),
+}
+
+type ArtworkAppearance = Pick<BrandArtworkLayer, 'asset' | 'colors'>
+const variants = new WeakMap<BrandArtworkColors, { asset: BrandArtworkId; src: string }>()
+
+export function brandColorParts(layer: ArtworkAppearance) {
+  const art = brandArtwork[layer.asset]
+  return brandColorPartKeys(layer.asset).map(key => {
+    const label: BrandLabel = key === 'background' ? ['背景', 'Background'] :
+      layer.asset.startsWith('graphic-') ? ['图形', 'Graphic'] : ['标识', 'Logo']
+    const defaultColor = key === 'mark' ? art.mark : art.background!
+    return { key, label, defaultColor, color: layer.colors?.[key] ?? defaultColor }
+  })
+}
+
+export function withBrandColor(layer: BrandArtworkLayer, key: BrandColorPart, color: string): BrandArtworkLayer {
+  if (!validBrandColor(color) || !brandColorPartKeys(layer.asset).includes(key)) return layer
+  const value = color.toLowerCase()
+  const defaultColor = key === 'mark' ? brandArtwork[layer.asset].mark : brandArtwork[layer.asset].background!
+  if (value === (layer.colors?.[key] ?? defaultColor).toLowerCase()) return layer
+  const { colors: previous, ...base } = layer
+  const colors = { ...previous }
+  if (value === defaultColor) delete colors[key]
+  else colors[key] = value
+  return Object.keys(colors).length ? { ...base, colors } : base
+}
+
+export function brandArtworkSource(layer: ArtworkAppearance): string {
+  const art = brandArtwork[layer.asset]
+  if (!layer.colors) return art.src
+  const cached = variants.get(layer.colors)
+  if (cached?.asset === layer.asset) return cached.src
+  const mark = validBrandColor(layer.colors.mark) ? layer.colors.mark : art.mark
+  const background = art.background && (validBrandColor(layer.colors.background) ? layer.colors.background : art.background)
+  const src = mark === art.mark && background === art.background ? art.src : art.source(mark, background)
+  variants.set(layer.colors, { asset: layer.asset, src })
+  return src
+}
+
+type HitTest = { context: CanvasRenderingContext2D; paths: Map<string[], Path2D[]> }
+const hitTests = new WeakMap<Document, HitTest>()
+
+// Use vector winding, including the counters in the logo. A click on an
+// unpainted point only selects a background when the asset really has one.
+export function hitBrandColorPart(doc: Document, layer: BrandArtworkLayer, canvas: Size, point: Point): BrandColorPart | undefined {
+  const art = brandArtwork[layer.asset]
+  const width = layer.width * canvas.width, height = layer.height * canvas.height
+  const scale = Math.min(width / art.size.width, height / art.size.height)
+  if (!(scale > 0)) return
+  const dx = point.x - layer.x * canvas.width - width / 2
+  const dy = point.y - layer.y * canvas.height - height / 2
+  const angle = (layer.rotation ?? 0) * Math.PI / 180
+  const x = (dx * Math.cos(angle) + dy * Math.sin(angle)) / scale + art.size.width / 2
+  const y = (dy * Math.cos(angle) - dx * Math.sin(angle)) / scale + art.size.height / 2
+  if (x < 0 || x > art.size.width || y < 0 || y > art.size.height) return
+  const Path = doc.defaultView?.Path2D
+  if (!Path) return
+  let tester = hitTests.get(doc)
+  if (!tester) {
+    const context = doc.createElement('canvas').getContext('2d')
+    if (!context) return
+    tester = { context, paths: new Map() }
+    hitTests.set(doc, tester)
+  }
+  let paths = tester.paths.get(art.paths)
+  if (!paths) {
+    paths = art.paths.map(d => new Path(d))
+    tester.paths.set(art.paths, paths)
+  }
+  if (paths.some(path => tester.context.isPointInPath(path, x + art.box[0], y + art.box[1]))) return 'mark'
+  return art.background ? 'background' : undefined
 }

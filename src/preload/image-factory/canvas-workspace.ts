@@ -1,6 +1,7 @@
 import type { CanvasImageType, CanvasScope, CanvasStorage, StoredCanvas, StoredImageLayer } from '../../shared/image-factory-canvas'
 import { loadRaster, type Raster } from './raster'
-import { originalCanvasSize, type ImageLayer, type ImageScene } from './layers'
+import { originalCanvasSize, type CanvasLayer, type ImageLayer, type ImageScene } from './layers'
+import { brandColorParts } from './brand-artwork'
 import { recordSidebarSessionUse } from '../../../scripts/lib/sidebar-session-recency.mjs'
 import { markWorkspaceProjectEdited } from '../workspace-project-lock'
 
@@ -17,9 +18,22 @@ type Entry = {
 const historyLimit = 50
 const cachedHistories = 6
 const rasterHistoryLimit = 3
-const sameScene = (a: ImageScene, b: ImageScene) => a === b ||
+const colorKeyPrefix = 'layer-color:'
+export const layerColorEditKey = (id: string, part: string) => colorKeyPrefix + id + ':' + part
+
+// Only the color picker's target may have a new object with the same appearance.
+function sameColorLayer(a: CanvasLayer, b: CanvasLayer) {
+  if (a.kind !== 'shape' && a.kind !== 'brand' || b.kind !== 'shape' && b.kind !== 'brand') return false
+  if (a.id !== b.id || a.groupId !== b.groupId || a.rotation !== b.rotation ||
+      a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height) return false
+  if (a.kind === 'shape' && b.kind === 'shape') return a.color.toLowerCase() === b.color.toLowerCase()
+  return a.kind === 'brand' && b.kind === 'brand' && a.asset === b.asset && brandColorParts(a).every(
+    part => part.color.toLowerCase() === (b.colors?.[part.key] ?? part.defaultColor).toLowerCase())
+}
+const sameScene = (a: ImageScene, b: ImageScene, colorLayer?: string) => a === b ||
   a.id === b.id && a.title === b.title && a.width === b.width && a.height === b.height && a.aiWatermark === b.aiWatermark &&
-  a.layers.length === b.layers.length && a.layers.every((layer, index) => layer === b.layers[index])
+  a.layers.length === b.layers.length && a.layers.every((layer, index) => layer === b.layers[index] ||
+    layer.id === colorLayer && sameColorLayer(layer, b.layers[index]!))
 
 const imageLayer = (scene?: ImageScene) => scene?.layers.find((layer): layer is ImageLayer => layer.kind === 'image')
 
@@ -127,6 +141,7 @@ export class CanvasWorkspace {
       if (persist && entry.dirty) this.commit(scope)
       return false
     }
+    if (entry.coalescing?.startsWith(colorKeyPrefix) && editKey !== entry.coalescing) this.finishEdit(scope)
     if (!editKey || editKey !== entry.coalescing) entry.beforeEdit ??= previous
     // Older canvases may already have been resized. Their source image still
     // carries the original dimensions, even if this edit replaces or deletes it.
@@ -137,7 +152,9 @@ export class CanvasWorkspace {
     entry.pendingContentEdit = true
     markWorkspaceProjectEdited(this.doc, scope)
     if (persist) {
-      this.recordEdit(entry, editKey)
+      // Persist every preview, but leave history intact until the picker closes.
+      if (editKey?.startsWith(colorKeyPrefix)) entry.coalescing = editKey
+      else this.recordEdit(entry, editKey)
       this.save(scope, entry)
     } else {
       entry.dirty = true
@@ -168,10 +185,16 @@ export class CanvasWorkspace {
   finishEdit(scope: CanvasScope, editKey?: string) {
     const entry = this.entries.get(scope)
     if (!entry?.coalescing || editKey !== undefined && entry.coalescing !== editKey) return
-    entry.coalescing = undefined
-    const previous = entry.past.at(-1)
-    if (previous && entry.scene && sameScene(previous, entry.scene)) entry.past.pop()
-    this.collectRasters(entry)
+    if (entry.coalescing.startsWith(colorKeyPrefix)) {
+      const layerId = entry.coalescing.slice(colorKeyPrefix.length).split(':')[0]
+      if (entry.beforeEdit && entry.scene && sameScene(entry.beforeEdit, entry.scene, layerId)) entry.beforeEdit = undefined
+      this.recordEdit(entry)
+    } else {
+      entry.coalescing = undefined
+      const previous = entry.past.at(-1)
+      if (previous && entry.scene && sameScene(previous, entry.scene)) entry.past.pop()
+      this.collectRasters(entry)
+    }
     this.publish(scope)
   }
 
