@@ -1,0 +1,150 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261201-04",
+  "branch": "codex/integration/20261201-04",
+  "baseMainCommit": "21cd5d32e879a562380fad981fcb3bc6ffdb6f2e",
+  "expectedMainCommit": "21cd5d32e879a562380fad981fcb3bc6ffdb6f2e",
+  "createdAt": "2026-12-01T02:23:17.358Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "1.8.5 升级后首次启动的新功能引导",
+        "branch": "codex/feat/update-intro-185-20261201",
+        "baseCommit": "21cd5d32e879a562380fad981fcb3bc6ffdb6f2e",
+        "tipCommit": "3eb0194f52e29795b189de133d9e369d3bfaad94",
+        "commits": [
+          {
+            "commit": "3eb0194f52e29795b189de133d9e369d3bfaad94",
+            "parents": [
+              "21cd5d32e879a562380fad981fcb3bc6ffdb6f2e"
+            ],
+            "subject": "功能：仅在升级到 1.8.5 后首次展示创建应用引导"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/main/bundled-plugin-profile.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/post-update-intro.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/assets.d.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/post-update-intro-assets/dark-still.webp"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/post-update-intro-assets/dark.webp"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/post-update-intro-assets/light-still.webp"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/post-update-intro-assets/light.webp"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/post-update-intro.css"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/post-update-intro.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/post-update-intro.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/post-update-intro-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/post-update-intro.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/post-update-intro.test.ts",
+              "test/post-update-intro-browser.test.ts",
+              "test/onboarding-patch.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "23 项聚焦检查通过，覆盖升级判定、弹出时机、关闭、主题和减少动态效果。",
+            "verifiedCommit": "3eb0194f52e29795b189de133d9e369d3bfaad94",
+            "completedAt": "2026-12-01T02:23:02.480Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "3eb0194f52e29795b189de133d9e369d3bfaad94",
+            "completedAt": "2026-12-01T02:23:02.480Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "在 Chromium 中实际渲染并核对深浅色、608 px 卡片、560 px 通栏按钮、关闭行为和媒体加载。"
+        },
+        "acceptanceCriteria": [
+          "已有较早版本安装记录的用户升级到 1.8.5 后，在主界面首次可用时弹出一次。",
+          "1.8.5 全新安装、再次启动及后续版本不展示。",
+          "按已确认 Figma 方案渲染卡片、通栏按钮和创建新应用入口循环动画。"
+        ],
+        "risks": [
+          "尚需在正式 1.8.5 安装包上验证实际升级链路。"
+        ],
+        "generatedAt": "2026-12-01T02:23:02.480Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/post-update-intro.test.ts",
+        "test/post-update-intro-browser.test.ts",
+        "test/onboarding-patch.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}
