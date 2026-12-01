@@ -89,16 +89,18 @@ function observedResult(result,retained,tool,args){
 // Replay only paired, successful tool observations belonging to this authored
 // request. Assistant prose, injected user messages and unrelated history never
 // supply records. Capture synchronously before queueing the workbench.
-export function captureWorkbenchObservedSources({session,messageId,schemas=[],onRejected,tushareDirectory}={}){
+export function captureWorkbenchObservedSources({session,messageId,resumedFromMessageId,priorResumeIds=[],schemas=[],onRejected,tushareDirectory}={}){
  if(typeof messageId!=='string'||!messageId)return undefined
  const events=workbenchPlanningSession(session)?.events??[]
- const start=events.findLastIndex(event=>authoredMessages(event).at(-1)?.id===messageId)
+ const sourceMessageId=resumedFromMessageId??messageId
+ const continued=new Set([...priorResumeIds,messageId])
+ const start=events.findLastIndex(event=>authoredMessages(event).at(-1)?.id===sourceMessageId)
  if(start<0)return undefined
  const allowed=(Array.isArray(schemas)?schemas:[]).map(schema=>schema.name).filter(sourceTool)
  if(!allowed.length)return undefined
  const discovery=componentDiscoveryToolNames(schemas),calls=new Map(),records=[]
  const scope=preSpillSources.get(session)
- const preSpill=scope?.messageId===messageId?scope.results:undefined
+ const preSpill=scope?.messageId===sourceMessageId?scope.results:undefined
  const reject=reason=>{
   if(typeof onRejected==='function')return onRejected(rejectionWarnings[reason])
   if(reason==='quota')quota()
@@ -106,7 +108,9 @@ export function captureWorkbenchObservedSources({session,messageId,schemas=[],on
  }
  let retainedBytes=2
  for(const event of events.slice(start+1)){
-  if(authoredMessages(event).length)break
+  const authors=authoredMessages(event)
+  if(authors.some(author=>!continued.has(author.id)))break
+  if(authors.length||event.type==='turn/start'||event.type==='turn/end')calls.clear()
   if(event.type==='tool/call'&&allowed.includes(event.data?.name)&&typeof event.data.callId==='string'&&event.data.callId){
    calls.set(event.data.callId,event)
    continue
@@ -119,7 +123,7 @@ export function captureWorkbenchObservedSources({session,messageId,schemas=[],on
   calls.delete(id)
   const durableResult=message.content?.find(block=>block.type==='tool-result'&&block.toolCallId===id)
   const {name:tool,arguments:rawArgs}=call.data
-  if(!durableResult||durableResult.isError||durableResult.error||discovery.has(tool)&&tool!==tushareDirectory?.catalog)continue
+  if(event.data?.error||!durableResult||durableResult.isError||durableResult.error||discovery.has(tool)&&tool!==tushareDirectory?.catalog)continue
   let args
   try{args=typeof rawArgs==='string'?JSON.parse(rawArgs):rawArgs}catch{continue}
   if(!object(args)||includesRequestCredentials(args)||tool==='public_data_query'&&args.operation!=='query'||tool==='financial_query'&&['resolve','search','catalog'].includes(args.intent))continue

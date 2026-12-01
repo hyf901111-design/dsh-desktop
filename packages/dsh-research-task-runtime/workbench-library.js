@@ -174,20 +174,24 @@ export function resolveWorkbenchLibraryPanel(panel, originalRequest='', currentD
  return {...rest,type:['news','announcements'].includes(widget)?'news':candle?'chart':'table',prompt:(candle?'chart.candlestick；':'')+prompt+'\n原生组件未覆盖以下展示配置，请依据原需求和真实数据选择呈现方式，保留字段、来源、标的与交互，不套原生字段或替换证券：'+JSON.stringify(options)}
 }
 
-export function validateWorkbenchLinks(value,panels,{ignoreUnsupported=false}={}){
+export const workbenchLinksRequested = text => /联动|跨卡|卡间|同步到.{0,12}(?:卡|面板)|linked panels|cross-card/iu.test(text??'')
+
+export function validateWorkbenchLinks(value,panels,{ignoreUnsupported=false,omitOptionalLinks=false}={}){
  if(value===undefined)return undefined
  if(!Array.isArray(value)||value.length>panels.length)throw Error('节点联动配置无效。')
  const targets=new Set()
- const links=value.flatMap(link=>{
+ const links=value.flatMap((link,index)=>{
   if(!link||typeof link!=='object'||Object.keys(link).some(key=>!['sourcePanel','targetPanel'].includes(key)))throw Error('节点联动使用sourcePanel和targetPanel面板序号。')
   const {sourcePanel:s,targetPanel:t}=link
   const valid=Number.isInteger(s)&&Number.isInteger(t)&&s>=0&&t>=0&&s!==t&&s<panels.length&&t<panels.length;
   if(valid&&ignoreUnsupported&&panels[s].type!=='financial-widget'&&panels[t].type!=='financial-widget')return [];
-  if(!valid||targets.has(t)||!financialCanLink(panels[s].artifact,panels[t].artifact))throw Error('节点联动需连接兼容的原生组件：自选→行情/新闻/公告/财务摘要/业绩趋势/盈利与现金流/分红记录/研报/财报，行情→新闻/公告；每个目标一个来源。不支持联动的数据卡应保留独立展示。')
+  const compatible=valid&&financialCanLink(panels[s].artifact,panels[t].artifact)
+  if(valid&&!compatible&&omitOptionalLinks)return []
+  if(!compatible||targets.has(t))throw Error('/links/'+index+' 节点联动需连接兼容的原生组件：自选→行情/新闻/公告/财务摘要/业绩趋势/盈利与现金流/分红记录/研报/财报，行情→新闻/公告；每个目标一个来源。不支持联动的数据卡应保留独立展示。')
   if(panels[t].artifact.linkedWatchlistId||panels[t].artifact.linkedSourceId)throw Error('节点联动请使用面板序号，不同时提供外部节点ID。')
   targets.add(t);return [{sourcePanel:s,targetPanel:t}]
  })
- return links.length||!ignoreUnsupported?links:undefined
+ return links.length||(!ignoreUnsupported&&!omitOptionalLinks)?links:undefined
 }
 
 // Resolve only after all real IDs exist. Works even when dependents precede sources.

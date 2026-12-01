@@ -1,4 +1,5 @@
 import {interruptedBoardRequest} from './workbench-resume-request.js'
+import {manualCanvasDraftSelected} from './manual-canvas-draft.js'
 import {allowsWorkspaceAttachment,workspaceAttachmentTool,permittedWebReferences, permitsWebCall, publicWebTools, restrictsWebLookup, scopedWebTool} from './client-web-scope.js'
 import {activeFactoryGoal,appTurnMessage,latestAppTurn} from './app-factory-goal.js'
 import {directWorkspaceAttachmentScope} from './workspace-attachment-scope.js'
@@ -37,13 +38,15 @@ export function componentCreationRequest(session) {
   session = workbenchPlanningSession(session)
   const human = planningHumanRequest(session)
   const sentFromBoard = human?.researchComposer || isAdmittedResearchMessage(session,human?.messageId)
+  if (sentFromBoard && manualCanvasDraftSelected(session,human?.messageId)) return null
   const researchComposer = sentFromBoard || latestClientModeForAuthority(session) === 'research'
   const delivery = (intent, text) => ({...human, text, target:sentFromBoard ? 'workbench' : intent.kind, ...(researchComposer && {researchComposer:true})})
   const scope = researchComposer ? 'research' : 'creation'
   const intent = classifyResearchCreationRequest(human?.text, scope)
   if(intent)return delivery(intent, human.text)
   const interrupted = interruptedBoardRequest(session, human)
-  if (interrupted) return {...human, target:'workbench', text:interrupted.text, resumedFromMessageId:interrupted.message.id}
+  if (interrupted) return {...human, target:'workbench', text:interrupted.text, resumedFromMessageId:interrupted.message.id,
+    ...(interrupted.priorResumeIds && {priorResumeIds:interrupted.priorResumeIds})}
   // A short steering correction retains this active turn's deliverable. It
   // cannot revive completed rounds, override cancellation or authorize writes.
   const events=session?.events??[],start=events.findLastIndex(event=>event.type==='turn/start')

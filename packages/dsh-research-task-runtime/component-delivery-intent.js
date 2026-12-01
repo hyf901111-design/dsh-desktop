@@ -117,7 +117,7 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
   const asksForManualDraft = clause => {
     if (creationDenied(clause) || rejectsContainer.test(clause) || /(?:吗|方法|步骤|教程|用法|需要多久)$/u.test(clause)) return false
     const action = clause.replace(/^(?:(?:请|帮我|给我|麻烦|我想|我要|我需要|在(?:研究)?看板上|先|再)\s*)+/u, '')
-    return /^(?:创建|新建|新增|添加|打开|拖出|放入|使用|用|通过|借助|采用)(?:(?:一[张个]|[张个]|新的?|空白的?|手动的?|的)\s*)*(?:智能容器|手动容器|手工容器|容器草稿|空白组件草稿)/u.test(action) ||
+    return /^(?:创建|新建|新增|添加|打开|拖出|放入|使用|用|通过|借助|采用)(?:当前画布(?:的)?|画布(?:的)?)?(?:(?:一[张个]|[张个]|新的?|空白的?|手动的?|的)\s*)*(?:智能容器|手动容器|手工容器|容器草稿|空白组件草稿)/u.test(action) ||
       /^(?:please )?(?:create|add|insert|open|use) (?:an? |the )?(?:new |blank )*(?:(?:smart|manual) container|component draft)\b/iu.test(action)
   }
   if (scope === 'manual-container') return authoredClauses.map(manualClause).some(asksForManualDraft)
