@@ -3372,6 +3372,118 @@
         ],
         "recordedAt": "2026-12-01T08:42:36.596Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "根据已交付图像成果展示模型超时后的会话状态",
+        "branch": "codex/feat/image-task-delivery-status-20261201",
+        "baseCommit": "daf6658937cb3ca12d76a2727c127740df9fd074",
+        "tipCommit": "fc81327988c8f9d1917b03a1c1ac4037c12581d8",
+        "commits": [
+          {
+            "commit": "fc81327988c8f9d1917b03a1c1ac4037c12581d8",
+            "parents": [
+              "daf6658937cb3ca12d76a2727c127740df9fd074"
+            ],
+            "subject": "根据当前画板的实际交付结果显示状态并保留部分失败的恢复入口"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-failure-copy.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/image-task-delivery-status.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-reading.css"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/conversation-response-progress-browser.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/hosted-quota-notice.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/image-task-delivery-status.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已从当前工作树应用前端插件补丁。",
+            "verifiedCommit": "fc81327988c8f9d1917b03a1c1ac4037c12581d8",
+            "completedAt": "2026-12-01T08:51:51.282437+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "fc81327988c8f9d1917b03a1c1ac4037c12581d8",
+            "completedAt": "2026-12-01T08:52:05.527590+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/hosted-quota-notice.test.js",
+              "test/home-workbench-progress.test.js",
+              "test/conversation-live-activity-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "27 项聚焦用例通过。",
+            "verifiedCommit": "fc81327988c8f9d1917b03a1c1ac4037c12581d8",
+            "completedAt": "2026-12-01T08:52:36.171687+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/image-task-delivery-status.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "6 项聚焦用例通过。",
+            "verifiedCommit": "fc81327988c8f9d1917b03a1c1ac4037c12581d8",
+            "completedAt": "2026-12-01T08:52:36.746549+00:00",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "复放原始中秋海报会话并校验实际投影与右侧展示；底图真正失败时仍可恢复。"
+        },
+        "acceptanceCriteria": [
+          "已完成的原生图像交付可在后来模型超时后显示准确的交付状态。",
+          "部分成功、真正失败及其他应用仍能看到相应失败或恢复入口。",
+          "既有会话可通过投影直接获得修复。"
+        ],
+        "risks": [
+          "确认图层与底图的工具回执，无模型服务可用性承诺。"
+        ],
+        "generatedAt": "2026-12-01T08:52:36.817219+00:00"
+      }
     }
   ],
   "integrationChecks": [
@@ -3655,6 +3767,28 @@
         "--maxWorkers=2",
         "test/hosted-quota-notice.test.js",
         "test/browser-app-native.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/hosted-quota-notice.test.js",
+        "test/home-workbench-progress.test.js",
+        "test/conversation-live-activity-browser.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=2",
+        "test/image-task-delivery-status.test.js"
       ],
       "timeoutMs": 300000
     }
