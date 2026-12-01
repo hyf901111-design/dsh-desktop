@@ -18,7 +18,7 @@ import {
   validateExistingImmutableResponse
 } from './cloudflare-r2-multipart-client.mjs'
 
-import { WINDOWS_STABLE_FEED } from './desktop-release-channels.mjs'
+import { DESKTOP_UPDATE_FEEDS, WINDOWS_STABLE_FEED } from './desktop-release-channels.mjs'
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -155,19 +155,44 @@ export async function publishCloudflareRelease(options) {
 const RELEASE_ORIGIN = 'https://updates.evanarts.com/'
 const PUBLIC_REQUEST = { cache: 'no-store', redirect: 'error', headers: { 'user-agent': 'EWork Release Check' } }
 
-async function verifyDesktopActivation(entry) {
-  const { version, feeds, windowsPreview } = JSON.parse(await readFile(entry.source, 'utf8'))
-  if (windowsPreview) {
-    const response = await fetch(new URL(WINDOWS_STABLE_FEED, RELEASE_ORIGIN), PUBLIC_REQUEST)
-    if (response.status !== 404 || response.headers.get('x-sherlock-desktop-version') !== version) {
-      throw new Error('The Windows development preview must not be offered to the signed auto-updater.')
+// GenericProvider appends noCache even when the response itself forbids caching.
+// Cloudflare matches the query as part of the route, so probe both public entry points.
+async function readPublicFeed(key, fetchImpl, { requireWorker, activatedVersion } = {}) {
+  const canonical = new URL(key, RELEASE_ORIGIN)
+  const client = new URL(canonical)
+  client.searchParams.set('noCache', Date.now().toString(32))
+  const requests = [
+    [canonical, PUBLIC_REQUEST],
+    [client, { ...PUBLIC_REQUEST, headers: { 'user-agent': 'electron-builder', 'cache-control': 'no-cache' } }]
+  ]
+  const [bare, queried] = await Promise.all(requests.map(async ([url, options]) => {
+    const response = await fetchImpl(url, options)
+    const body = Buffer.from(await response.arrayBuffer())
+    if (requireWorker && response.headers.get('x-sherlock-release-route') !== 'r2') {
+      throw new Error(`The public release Worker is not ready for ${url.pathname}${url.search}.`)
     }
+    if (activatedVersion && (response.headers.get('x-sherlock-desktop-version') !== activatedVersion ||
+        !(response.headers.get('cache-control') ?? '').includes('no-store'))) {
+      throw new Error(`Unexpected activation version or cache policy for ${url.pathname}${url.search}.`)
+    }
+    return { status: response.status, body }
+  }))
+  if (bare.status !== queried.status || (bare.status === 200 && !bare.body.equals(queried.body))) {
+    throw new Error(`Canonical and electron-updater noCache responses differ for ${key}.`)
   }
-  await Promise.all(Object.entries(feeds).map(async ([key, yaml]) => {
-    const response = await fetch(new URL(key, RELEASE_ORIGIN), PUBLIC_REQUEST)
-    if (!response.ok || response.headers.get('x-sherlock-desktop-version') !== version ||
-        !(response.headers.get('cache-control') ?? '').includes('no-store') || await response.text() !== yaml) {
-      throw new Error(`Activation verification failed for ${key}. Restore the backed-up desktop activation record.`)
+  return bare
+}
+
+export async function verifyDesktopActivation(entry, fetchImpl = fetch) {
+  const { version, feeds } = JSON.parse(await readFile(entry.source, 'utf8'))
+  await Promise.all(Object.values(DESKTOP_UPDATE_FEEDS).map(async key => {
+    const { status, body } = await readPublicFeed(key, fetchImpl, { requireWorker: true, activatedVersion: version })
+    if (Object.hasOwn(feeds, key)) {
+      if (status !== 200 || !body.equals(Buffer.from(feeds[key]))) {
+        throw new Error(`Published feed does not match the desktop activation record for ${key}.`)
+      }
+    } else if (status !== 404) {
+      throw new Error(`Inactive desktop update feed ${key} returned HTTP ${status}.`)
     }
   }))
 }
@@ -186,26 +211,24 @@ export async function preflightProductionPublication(plan, { version, resume }, 
   const feeds = activation
     ? Object.keys(JSON.parse(await readFile(activation.source, 'utf8')).feeds)
     : plan.filter(entry => entry.phase === 'metadata').map(entry => entry.key)
+  const feedOptions = { requireWorker: Boolean(activation) }
   if (activation && !feeds.includes(WINDOWS_STABLE_FEED)) {
-    const response = await fetchImpl(new URL(WINDOWS_STABLE_FEED, RELEASE_ORIGIN), PUBLIC_REQUEST)
-    if (response.status !== 404 || response.headers.get('x-sherlock-release-route') !== 'r2') {
+    const { status } = await readPublicFeed(WINDOWS_STABLE_FEED, fetchImpl, feedOptions)
+    if (status !== 404) {
       throw new Error('An existing or unreadable Windows stable feed cannot be replaced by a development preview.')
     }
   }
-  const armFeed = 'latest/latest-linux-arm64.yml'
+  const armFeed = DESKTOP_UPDATE_FEEDS['latest-linux-arm64.yml']
   if (!feeds.includes(armFeed)) {
-    const response = await fetchImpl(new URL(armFeed, RELEASE_ORIGIN), PUBLIC_REQUEST)
-    if (response.status !== 404) throw new Error('A previous Linux ARM64 feed or an unreadable feed requires an ARM64 release cohort.')
+    const { status } = await readPublicFeed(armFeed, fetchImpl, feedOptions)
+    if (status !== 404) throw new Error('A previous Linux ARM64 feed or an unreadable feed requires an ARM64 release cohort.')
   }
 
   await Promise.all(feeds.map(async key => {
-    const response = await fetchImpl(new URL(key, RELEASE_ORIGIN), PUBLIC_REQUEST)
-    if (activation && response.headers.get('x-sherlock-release-route') !== 'r2') {
-      throw new Error(`The public release Worker is not ready for ${key}.`)
-    }
-    if (response.status === 404 && !key.endsWith('latest-mac.yml')) return
-    if (!response.ok) throw new Error(`Could not read the current update feed ${key}: HTTP ${response.status}.`)
-    const previous = parse(await response.text())?.version
+    const { status, body } = await readPublicFeed(key, fetchImpl, feedOptions)
+    if (status === 404 && !key.endsWith('latest-mac.yml')) return
+    if (status !== 200) throw new Error(`Could not read the current update feed ${key}: HTTP ${status}.`)
+    const previous = parse(body.toString('utf8'))?.version
     if (typeof previous !== 'string' || !/^\d+\.\d+\.\d+$/.test(previous)) throw new Error(`Invalid current version in ${key}.`)
     if (compareVersions(version, previous) <= 0) throw new Error(`The release must be newer than ${previous} in ${key}.`)
   }))
