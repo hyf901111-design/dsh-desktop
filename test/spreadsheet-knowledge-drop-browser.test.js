@@ -239,6 +239,34 @@ it('checks the source metadata, active session, lock, and revision before commit
   expect(store.load(key).workbook.name).toBe('当前编辑')
 })
 
+it('shows the workbook skeleton, exposes a failed load for retry, and restores the saved grid', async () => {
+  const {request}=fixture('opening-workbook')
+  await request('create',{...key,generation:'view',revision:0,name:'恢复原有数据'})
+  const page = await browser.newPage()
+  let release, reads=0
+  const gate = new Promise(resolve => {release=resolve})
+  try {
+    await page.exposeFunction('requestSheet',async(action,input)=>{
+      if(action==='load' && ++reads===1){await gate;throw Error('工作簿恢复失败样本')}
+      return request(action,input)
+    })
+    await page.route('http://localhost/**',route=>route.fulfill({contentType:'text/html',body:'<main style="position:relative;height:600px" data-odyssey-page="spreadsheet"><div data-ework-spreadsheet-view="sheet"></div></main>'}))
+    await page.goto('http://localhost/')
+    await page.addScriptTag({content:script})
+    const opening=page.locator('.ew-sheet-opening[aria-busy=true] .ew-sheet-opening-grid')
+    await opening.waitFor()
+    expect((await opening.boundingBox()).width).toBeGreaterThan(50)
+    expect(await page.getByRole('button',{name:'新建空白工作簿'}).count()).toBe(0)
+    release()
+    await page.getByRole('alert').filter({hasText:'工作簿恢复失败样本'}).waitFor()
+    expect(await opening.count()).toBe(0)
+    await page.getByRole('button',{name:'重试'}).click()
+    await page.locator('.ew-sheet-grid canvas:visible').first().waitFor()
+    expect(await page.locator('.ew-sheet-grid').getAttribute('aria-busy')).toBeNull()
+    expect(reads).toBe(2)
+  } finally {release();await page.close()}
+})
+
 it('opens a new workbook without painting the editor’s empty welcome while creation is pending', async () => {
   const {request,store} = fixture('new-workbook')
   const page = await browser.newPage()

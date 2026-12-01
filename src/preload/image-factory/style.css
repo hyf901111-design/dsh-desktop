@@ -396,3 +396,10 @@ body[data-workspace-surface="image-factory"]:has([data-dsh-panel-host][data-odys
   .if-prompt-track {animation:none;will-change:auto}
   .if-prompt-cycle[data-repeat=true] {display:none}
 }
+
+.if-canvas-opening {flex-direction:column;max-width:100%;box-sizing:border-box}
+.if-opening-artboard {
+  width:min(240px,42vw);aspect-ratio:4/3;border:1px solid var(--if-line);border-radius:4px;
+  background:linear-gradient(var(--if-field),var(--if-field)) 12% 21%/45% 8% no-repeat,
+    linear-gradient(var(--if-field),var(--if-field)) 12% 39%/67% 5% no-repeat,var(--if-panel);
+}

@@ -267,3 +267,9 @@ body .en-root .bn-mantine .bn-menu-dropdown.bn-drag-handle-menu::before{content:
 /* The demo reveals an empty-line hint only after its visible caret click. */
 [data-notes-guide-caret-hidden=true] .bn-block-content[data-content-type=paragraph]:is([data-is-empty-and-focused],[data-is-only-empty-block])::after{visibility:hidden!important}
 
+.en-note-opening {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;height:100%;min-height:150px;color:var(--en-muted);font-size:13px}
+.en-opening-page {
+  width:min(190px,48%);aspect-ratio:4/3;border:1px solid var(--en-border);border-radius:5px;
+  background:linear-gradient(var(--en-border),var(--en-border)) 16% 23%/41% 7% no-repeat,
+    repeating-linear-gradient(to bottom,var(--en-border) 0 3px,transparent 3px 12px) center 62%/74% 39% no-repeat,var(--en-bg);
+}

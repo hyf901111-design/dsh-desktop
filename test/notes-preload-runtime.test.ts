@@ -19,7 +19,7 @@ import * as Y from 'yjs';
 window.notesCalls=[];
 const bridge={request:async(method,input)=>{
  window.notesCalls.push({method,input});
- if(method==='load')return{owner:'fixture-owner',saved:window.noteSaved};
+ if(method==='load'){if(window.holdNoteRead)await window.holdNoteRead();return{owner:'fixture-owner',saved:window.noteSaved};}
  if(method==='save'){window.noteSaved={...input.content,revision:input.revision+1};return{status:'saved',saved:window.noteSaved};}
  if(method==='library-list')return[];
  return{};
@@ -92,9 +92,22 @@ it.each(cases)('mounts, edits, saves and reopens $name notes through the product
       '<!doctype html><html data-odyssey-locale="zh"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content"><title>Notes production preload fixture</title><body><header data-ework-notes-session="bundled-note"></header><div data-ework-note-view="bundled-note"></div></body></html>'}))
     await page.goto('http://127.0.0.1/notes-runtime')
     await page.evaluate((value: any) => { (window as any).noteSaved = {...value, yjs: '', revision: 0} }, initial)
+    if (initial.name === 'existing') await page.evaluate(() => {
+      const w = window as any
+      w.holdNoteRead = () => new Promise((_ok, fail) => { w.rejectNoteRead = () => { delete w.holdNoteRead; fail(Error('笔记读取失败样本')) } })
+    })
     // Execute the CJS output from the same Vite configuration, browser conditions,
     // custom-elements guard and sandbox wrapper used by the shipped preload.
     await page.addScriptTag({content: `var exports={};\n${script}`})
+    const opening = page.locator('.en-note-opening[aria-busy=true] .en-opening-page')
+    if (initial.name === 'existing') {
+      await opening.waitFor()
+      expect((await opening.boundingBox()).width).toBeGreaterThan(50)
+      await page.evaluate(() => (window as any).rejectNoteRead())
+      await page.getByText('笔记读取失败样本').waitFor()
+      expect(await opening.count()).toBe(0)
+      await page.getByRole('button', {name: '重新读取'}).click()
+    }
     await expect.poll(async () => errors.length || await page.locator('.en-title').count()).toBeGreaterThan(0)
     if (evidence) writeFileSync(resolve(evidence, `${initial.name}-errors.json`), JSON.stringify({owners, errors}, null, 2))
     expect(errors, JSON.stringify({owners, tableOwners, errors})).toEqual([])
@@ -103,6 +116,7 @@ it.each(cases)('mounts, edits, saves and reopens $name notes through the product
     expect(tableOwners, 'one table-selection registry must own native table commands').toHaveLength(1)
     await page.locator('.bn-editor').waitFor()
     expect(await page.locator('.en-title').inputValue()).toBe(initial.title)
+    expect(await opening.count()).toBe(0)
     // Existing collaborative notes carry a saved Yjs document. Create that
     // snapshot through the actual editor instead of inventing an invalid blob.
     if (initial.name === 'existing') {

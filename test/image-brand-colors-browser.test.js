@@ -58,7 +58,9 @@ it('edits the clicked logo or background independently and keeps those colors ac
     page.setDefaultTimeout(5000)
     const errors=[]
     page.on('pageerror',error=>errors.push(error.message))
-    await page.exposeFunction('readCanvas',id=>storage.read(id))
+    let resumeRead
+    const pendingRead = new Promise(resolve => {resumeRead = resolve})
+    await page.exposeFunction('readCanvas',async id=>{await pendingRead;return storage.read(id)})
     await page.exposeFunction('writeCanvas',value=>storage.write(value))
     await page.exposeFunction('saveImage',bytes=>{exported=PNG.sync.read(Buffer.from(bytes));return {cancelled:false}})
     const url=new URL('brand-colors',server.resolvedUrls.local[0]).href
@@ -80,11 +82,17 @@ it('edits the clicked logo or background independently and keeps those colors ac
         app.openInSession('brand-probe')
       </script>`}))
     await page.goto(url)
+    const opening = page.locator('.if-canvas-opening[aria-busy=true] .if-opening-artboard')
+    await opening.waitFor()
+    expect((await opening.boundingBox()).height).toBeGreaterThan(50)
+    expect(await page.locator('.if-gallery:visible').count()).toBe(0)
+    resumeRead()
     const layer = item => page.locator('[data-brand-layer-id="'+item.id+'"]')
     const screenshot = async item => PNG.sync.read(await layer(item).screenshot())
     const diskLayer = async item => (await storage.read(scope)).canvas.layers.find(layer=>layer.id===item.id)
     const control = name=>page.getByLabel(name,{exact:true})
     await layer(block).waitFor().catch(async error=>{throw Error([error.message,...errors].join('\n'))})
+    expect(await opening.count()).toBe(0)
     const undo=page.getByRole('button',{name:'上一步',exact:true})
     const redo=page.getByRole('button',{name:'下一步',exact:true})
     await layer(block).click()
