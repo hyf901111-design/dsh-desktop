@@ -5884,6 +5884,129 @@
         ],
         "generatedAt": "2026-12-01T10:01:43.711159+00:00"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "按可视范围加载会话和历史等待状态",
+        "branch": "codex/feat/session-navigation-window-20261201",
+        "baseCommit": "22b7b1dc07c371939520e64f25b3eb24fee99d86",
+        "tipCommit": "81078274e3d802407c0b186d25a7f2582eef8cc7",
+        "commits": [
+          {
+            "commit": "c81fa001e4855d1f63a45087487e634b0070d28e",
+            "parents": [
+              "22b7b1dc07c371939520e64f25b3eb24fee99d86"
+            ],
+            "subject": "按可视范围加载最近会话并分批显示搜索结果"
+          },
+          {
+            "commit": "81078274e3d802407c0b186d25a7f2582eef8cc7",
+            "parents": [
+              "c81fa001e4855d1f63a45087487e634b0070d28e"
+            ],
+            "subject": "为历史会话和右侧项目对话补齐加载骨架"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/figma-b-icons.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-panels.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-boards-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/sidebar-recent-sessions.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/sidebar-session-search.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-resident-status-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/sidebar-recent-sessions-browser.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/sidebar-recent-sessions-browser.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已从当前工作树应用前端插件补丁。",
+            "verifiedCommit": "81078274e3d802407c0b186d25a7f2582eef8cc7",
+            "completedAt": "2026-12-01T10:02:40.185627+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "81078274e3d802407c0b186d25a7f2582eef8cc7",
+            "completedAt": "2026-12-01T10:02:59.900924+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/sidebar-session-search.test.ts",
+              "test/sidebar-recent-sessions-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "14 项聚焦用例通过。",
+            "verifiedCommit": "81078274e3d802407c0b186d25a7f2582eef8cc7",
+            "completedAt": "2026-12-01T10:03:16.073403+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/app-factory-resident-status-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "7 项聚焦用例通过。",
+            "verifiedCommit": "81078274e3d802407c0b186d25a7f2582eef8cc7",
+            "completedAt": "2026-12-01T10:03:32.280471+00:00",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 在 5005 个条目中只挂载 27 行，支持滚动、焦点和跨页搜索。历史加载恢复和错误回退经真实渲染验证。"
+        },
+        "acceptanceCriteria": [
+          "大列表滚动只渲染可视窗口，保留全目录搜索。",
+          "历史加载骨架在完成或失败时正确退出。"
+        ],
+        "risks": [],
+        "generatedAt": "2026-12-01T10:03:32.323285+00:00"
+      }
     }
   ],
   "integrationChecks": [
@@ -6295,6 +6418,27 @@
         "test/research-canvas-actions-client.test.js"
       ],
       "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/sidebar-session-search.test.ts",
+        "test/sidebar-recent-sessions-browser.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/app-factory-resident-status-browser.test.js"
+      ],
+      "timeoutMs": 300000
     }
   ],
   "mainSynchronizations": []
