@@ -22292,6 +22292,189 @@
         ],
         "generatedAt": "2026-12-01T13:22:34.431Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "按历史会话归属直接打开对应应用工作区",
+        "branch": "codex/feat/session-opening-mode-20261201",
+        "baseCommit": "b9fd8a0503db5df1d3ac7502e4aff197b87797e6",
+        "tipCommit": "de40eb846af75cf4e48579cff7406303d1b8a8c0",
+        "commits": [
+          {
+            "commit": "de40eb846af75cf4e48579cff7406303d1b8a8c0",
+            "parents": [
+              "b9fd8a0503db5df1d3ac7502e4aff197b87797e6"
+            ],
+            "subject": "按历史会话的应用模式直接呈现目标工作区骨架"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/image-history-mode.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/browser-app-native.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/image-history-navigation.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/resident-conversations.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/sidebar-session-recency.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/explore-search.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/history-opening-preview.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/view.tsx"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/office-opening-markup.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/presentation/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-board-dialogs.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-board-opening.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-boards-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/spreadsheet/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/explore-menu-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/explore-search.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/history-opening-preview-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/image-history-navigation.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/resident-conversations.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "重新生成并验证原生宿主及会话模块。",
+            "verifiedCommit": "de40eb846af75cf4e48579cff7406303d1b8a8c0",
+            "completedAt": "2026-12-01T13:37:07Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "通过 TypeScript 类型检查。",
+            "verifiedCommit": "de40eb846af75cf4e48579cff7406303d1b8a8c0",
+            "completedAt": "2026-12-01T13:37:07Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "SHERLOCK_BOARD_OPEN_METRICS=1",
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/history-opening-preview-browser.test.js",
+              "test/image-history-navigation.test.js",
+              "test/resident-conversations.test.js",
+              "test/image-factory-native.test.js",
+              "test/browser-app-native.test.js",
+              "test/explore-search.test.ts",
+              "test/research-board-opening-browser.test.js",
+              "test/research-board-opening.test.ts",
+              "test/sidebar-recent-sessions-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "167 项通过，包括六种目标首帧、旧请求/权限和失败分支、图像和工坊历史恢复、15 张真实原生看板组件几何。",
+            "verifiedCommit": "de40eb846af75cf4e48579cff7406303d1b8a8c0",
+            "completedAt": "2026-12-01T13:37:07Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/explore-menu-browser.test.ts",
+              "-t",
+              "searches actual"
+            ],
+            "outcome": "passed",
+            "summary": "Explore 中按回车打开笔记并回传目标会话的 Chromium 检查通过。",
+            "verifiedCommit": "de40eb846af75cf4e48579cff7406303d1b8a8c0",
+            "completedAt": "2026-12-01T13:37:07Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "隔离 Chromium 横竖两种尺寸验证六种应用首帧，实际读取四角像素与内容命中；六模式、切换竞态及失败/取消共17项。旧签名包完整图像会话搜索基线中，首页和普通对话来源各有5帧先出现聊天。"
+        },
+        "acceptanceCriteria": [
+          "最近列表、目录、会话搜索与探索入口按目标工作区绘制等待状态，普通对话保持历史显示。",
+          "更快的下一次导航能取代未完成的恢复；已删除、撤权、混用会话保留原生权限与回退。",
+          "各应用预览复用编辑器布局，且裁切在所属工作区。"
+        ],
+        "risks": [
+          "首次打开缺乏可靠本地归属线索的历史会话，判断期间只显示工作区公共标题占位。"
+        ],
+        "generatedAt": "2026-12-01T13:37:07Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -23056,6 +23239,43 @@
         "test/sidebar-new-session-actions.test.ts",
         "-t",
         "opens Home directly|renders distinct New Chat|starts an unnamed Chat|promotes an unnamed draft|requests Chat view|prepares a requested session"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+        "SHERLOCK_BOARD_OPEN_METRICS=1",
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=2",
+        "test/history-opening-preview-browser.test.js",
+        "test/image-history-navigation.test.js",
+        "test/resident-conversations.test.js",
+        "test/image-factory-native.test.js",
+        "test/browser-app-native.test.js",
+        "test/explore-search.test.ts",
+        "test/research-board-opening-browser.test.js",
+        "test/research-board-opening.test.ts",
+        "test/sidebar-recent-sessions-browser.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/explore-menu-browser.test.ts",
+        "-t",
+        "searches actual"
       ],
       "timeoutMs": 300000
     }
