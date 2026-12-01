@@ -60,8 +60,10 @@ export function createBoardCardQueue(snapshot, win) {
 }
 
 export function patchResearchBoardCardLoading(source, restore = false) {
-  const marker = '/* odyssey:research-board-card-loading:v1 */'
-  if (source.includes(marker) !== restore) return source
+  const marker = '/* odyssey:research-board-card-loading:v2 */'
+  const previous = source.includes('/* odyssey:research-board-card-loading:v1 */')
+  if (previous && !restore) source = patchResearchBoardCardLoading(source, true)
+  if (!previous && source.includes(marker) !== restore) return source
   const insert = (anchor, body, name, before = false) => {
     const start = '/* odyssey:research-board-loading:' + name + ':start */'
     const end = '/* odyssey:research-board-loading:' + name + ':end */'
@@ -80,6 +82,11 @@ export function patchResearchBoardCardLoading(source, restore = false) {
     if (!source.includes(before)) throw Error('Missing research card loading anchor: ' + before)
     source = source.replace(before, () => after)
   }
+  if (!restore || source.includes('/* odyssey:research-board-loading:style:start */')) insert(
+    'class ResearchWorkspaceRegistry {',
+    '\n  openingStyle(id) { return this.sessions.get(id)?.getWorkbenchStyle?.() ?? createWorkbenchStyleState(this.storage, id).get(); }\n',
+    'style'
+  )
   const snapshot =
     'const snapshot = (0, react.useSyncExternalStore)(workspace.subscribe, workspace.getBoardTabsRenderSnapshot, workspace.getBoardTabsRenderSnapshot);'
   insert(
@@ -110,9 +117,9 @@ export function patchResearchBoardCardLoading(source, restore = false) {
       return react.createElement('div', {'data-research-card-placeholder':node.id, 'aria-hidden':true,
         onPointerDown:event=>{event.stopPropagation();boardCardQueue.reveal(node.id)},
         style:{position:'absolute',left:node.x,top:node.y,width:size.width,height:size.height,zIndex:researchCanvasStackOrder(node.stackOrder),
-          transform:'translate(-50%, -50%)',boxSizing:'border-box',border:'1px solid var(--dsw-alias-border-l3, #80808033)',
-          borderRadius:12,background:'var(--dsw-alias-bg-base, Canvas)',padding:14}},
-        react.createElement('div',{style:{width:'38%',maxWidth:140,height:9,borderRadius:5,background:'var(--dsw-alias-interactive-bg-hover, #8882)'}}));
+          transform:'translate(-50%, -50%)'}},
+        react.createElement('div',{className:'ew-grid-header'},react.createElement('i',{'data-opening-card-title':''})),
+        react.createElement('div',{'data-opening-card-body':node.containerSpec?.type==='table'?'table':'content'}));
     }
     `,
     'card',

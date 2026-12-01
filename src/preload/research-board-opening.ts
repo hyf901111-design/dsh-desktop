@@ -30,7 +30,7 @@ export function boardOpeningPreview(doc: Document) {
   return {
     cancel: () => clear?.(),
     selectionChanged: (id: string | undefined) => selection?.(id),
-    begin(id: string, previous?: string) {
+    begin(id: string, previous?: string, boardStyle?: string | null) {
       clear?.()
       const center = doc.querySelector<HTMLElement>('.pI_x6G_centerCol')
       if (!center || doc.hidden || typeof win.requestAnimationFrame !== 'function') return
@@ -44,19 +44,34 @@ export function boardOpeningPreview(doc: Document) {
         'aria-label',
         doc.documentElement.dataset.odysseyLocale === 'en' ? 'Opening board' : '正在打开看板'
       )
-      Object.assign(cover.style, {
+      const place = (bounds: DOMRectReadOnly) => Object.assign(cover.style, {
         left: bounds.left + 'px',
         top: bounds.top + 'px',
         width: bounds.width + 'px',
         height: bounds.height + 'px'
       })
-      for (let i = 0; i < 3; i++) cover.append(doc.createElement('i'))
+      place(bounds)
+      // Until the native grid is hydrated its active tab, manual spans and
+      // available width are unknown. Paint the fixed shell first. The first
+      // card positions then come directly from the target board's own grid.
+      const heading = doc.createElement('div')
+      heading.className = 'srb-opening-heading'
+      heading.setAttribute('aria-hidden', 'true')
+      const canvas = doc.createElement('div')
+      canvas.className = 'srb-opening-canvas'
+      canvas.dataset.workbenchStyle = boardStyle || (doc.body.hasAttribute('data-ds-dark-theme') ? 'dark' : 'light')
+      canvas.setAttribute('aria-hidden', 'true')
+      cover.append(heading, canvas)
       doc.body.append(cover)
+      const followCenter = typeof win.ResizeObserver === 'function'
+        ? new win.ResizeObserver(() => place(center.getBoundingClientRect())) : undefined
+      followCenter?.observe(center)
       let frame = 0,
         timer = 0,
         observer: MutationObserver | undefined,
         resume: (() => void) | undefined
       const stop = () => {
+        followCenter?.disconnect()
         cover.remove()
         win.cancelAnimationFrame(frame)
         win.clearTimeout(timer)

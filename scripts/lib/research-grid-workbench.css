@@ -14,6 +14,13 @@ body[data-ds-dark-theme] [data-ework-grid]{--grid-card:#151518;--grid-text:#e7e8
 body [data-ework-grid] [data-research-dot-grid],body [data-ework-grid] [data-research-selection-actions],body [data-ework-grid] [data-research-snap-guides],body [data-ework-grid] [data-research-empty-viewport]{display:none!important}
 body [data-ework-grid] [data-research-content-layer]{position:relative!important;inset:0!important;transform:none!important;min-height:100%;pointer-events:none;transform-origin:0 0}
 body [data-ework-grid] [data-research-node-id]{pointer-events:auto;box-sizing:border-box;border:0!important;outline:0!important;box-shadow:none!important;border-radius:4px!important;background:var(--grid-card)!important;color:var(--grid-text);transition:left 180ms cubic-bezier(.2,.8,.2,1),top 180ms cubic-bezier(.2,.8,.2,1),width 180ms cubic-bezier(.2,.8,.2,1),height 180ms cubic-bezier(.2,.8,.2,1)!important;overflow:hidden!important}
+/* Placeholders share the card's projected box and native header. Keep them
+   outside the interactive node selectors until the real controls are mounted. */
+body [data-ework-grid] [data-research-card-placeholder]{pointer-events:auto;box-sizing:border-box;overflow:hidden;border-radius:4px;background:var(--grid-card);color:var(--grid-text)}
+body [data-ework-grid] [data-research-card-placeholder] .ew-grid-header{pointer-events:none}
+[data-research-card-placeholder] [data-opening-card-title]{width:clamp(40px,32%,132px);height:8px;border-radius:3px;background:color-mix(in srgb,currentColor 12%,transparent)}
+[data-opening-card-body]{height:42px;margin:8px 10px;opacity:.75;background:linear-gradient(var(--grid-row),var(--grid-row)) left top/71% 7px no-repeat,linear-gradient(var(--grid-row),var(--grid-row)) left 19px/53% 7px no-repeat}
+[data-opening-card-body=table]{height:min(126px,calc(100% - 52px));margin:4px 10px;background:repeating-linear-gradient(to bottom,var(--grid-row) 0 19px,transparent 19px 38px)}
 body [data-ework-grid] [data-research-node-id][data-grid-active]{transition:none!important;z-index:50!important;box-shadow:0 4px 20px #0006!important}
 body [data-ework-grid][data-grid-operation=move] [data-grid-active]{left:var(--grid-float-left)!important;top:var(--grid-float-top)!important;cursor:grabbing}
 body [data-ework-grid][data-grid-operation=move] .ew-grid-resize-layer{display:none}
