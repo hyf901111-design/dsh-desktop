@@ -1,4 +1,4 @@
-import {afterEach,expect,it} from 'vitest'
+import {afterEach,expect,it,vi} from 'vitest'
 import {mkdtemp,readFile,writeFile,symlink,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -12,6 +12,8 @@ import ToolRuntime,{defineTool} from '@deepseek-ai/dsh-tools'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import {apply as installRetry} from '@deepseek-ai/dsh-llm-retry'
 import {registerModelTaskReplies} from '../packages/dsh-research-task-runtime/model-task-replies.js'
+import {imageFactoryPrompt} from '../packages/dsh-research-task-runtime/image-factory-context.js'
+import {registerImageGenerationTool} from '../packages/dsh-research-task-runtime/image-generation-tool.js'
 import {registerFirstResponseEffort} from '../packages/dsh-research-task-runtime/first-response-effort.js'
 import {registerConversationComponentsPolicy} from '../packages/dsh-research-task-runtime/conversation-components-policy.js'
 import {interruptedTaskContinueText,registerInterruptedTaskRecovery} from '../packages/dsh-research-task-runtime/interrupted-task-recovery.js'
@@ -33,7 +35,7 @@ function textStream(deltas) {
 const callStream=()=>[{type:'block-start',index:0,blockType:'tool-call'},{type:'block-end',index:0,block:tool},{type:'finish',reason:{kind:'tool-calls'}}]
 const cleanup=[]
 afterEach(async()=>{for(const dispose of cleanup.splice(0).reverse())await dispose()})
-async function fullTurn(prompt,produce, toolName = 'inspect_workbook', {mode = 'spreadsheet', configure, followup, patchLoop = source => source} = {}) {
+async function fullTurn(prompt,produce, toolName = 'inspect_workbook', {mode = 'spreadsheet', configure, followup, inputModalities, patchLoop = source => source} = {}) {
  const folder=await mkdtemp(join(tmpdir(),'sherlock-opening-sdk-'))
  cleanup.push(()=>rm(folder,{force:true,recursive:true}))
  await symlink(join(process.cwd(),'node_modules'),join(folder,'node_modules'),'dir')
@@ -49,18 +51,18 @@ async function fullTurn(prompt,produce, toolName = 'inspect_workbook', {mode = '
  new ToolRuntime(ctx);new AgentLoop(ctx,{agents:[],maxParallelToolCalls:1})
  cleanup.push(()=>ctx.fiber.dispose())
  ctx.on('agent/error',({error})=>errors.push(error.message))
- ctx.tools.register(defineTool({name:toolName,description:'读取工作表',parameters:{},
+ if(toolName)ctx.tools.register(defineTool({name:toolName,description:'读取工作表',parameters:{},
   output:{schema:{type:'string'},render:(_args,data)=>[{type:'text',text:data}]},
   execute:async()=>{actions.push(toolName);return '工作表包含真实观测日。'}}))
  registerFirstResponseEffort(ctx);registerModelTaskReplies(ctx)
  configure?.(ctx,folder)
  class Adapter extends LlmAdapter {
-  async resolveModel(provider,id){return {provider,id,name:id,defaultMaxTokens:1000}}
+  async resolveModel(provider,id){return {provider,id,name:id,defaultMaxTokens:1000,inputModalities}}
   async *stream(req){requests.push(req);yield*produce(requests.length,req)}
  }
  ctx.llm.registerAdapter(['fixture'],new Adapter())
  const {agent}=await ctx.agents.create({sessionId:'native-task-opening',agentOptions:{provider:'fixture',model:'selected',maxTokens:1000}})
- agent.followup(createUserMessage({source:{kind:'user',clientMode:mode},content:[{type:'text',text:prompt}]}))
+ agent.followup(createUserMessage({source:{kind:'user',clientMode:mode},content:Array.isArray(prompt)?prompt:[{type:'text',text:prompt}]}))
  await agent.whenIdle()
  if(followup){
   agent.followup(createUserMessage({source:{kind:'user',clientMode:mode},content:[{type:'text',text:followup}]}))
@@ -273,6 +275,63 @@ it('publishes a concrete finding from an admitted read before continuing a repai
  expect(requests.at(-1).messages.some(m=>m.source?.callId==='inspect-sheet')).toBe(true)
  expect(requests.at(-1).tools.map(t=>t.name)).toContain('inspect_workbook')
 })
+it.each([false,true])('sends both native poster tool receipts directly to the next execution step (background failed: %s)',async failed=>{
+ const id='2d7baf9c-6cf8-44aa-bd7f-644ea3c08bdb'
+ const prompt=imageFactoryPrompt('把海报改成中秋祝福主题，替换底图并更新标题。',{
+  id,operation:'layer',size:'1024x1536',width:800,height:1000,title:'节日海报',internalReference:true,wholeCanvas:true,
+  targetLayers:[{key:1,kind:'image',label:'底图',description:'山水'},{key:2,kind:'text',label:'标题',description:'旧标题'}],
+ })
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aP1sAAAAASUVORK5CYII=','base64')
+ const source={attachmentId:'poster-source',mediaType:'image/png',width:1,height:1,bytes:png.length}
+ const generated={...source,attachmentId:'poster-generated'}
+ const now=Date.now.bind(Date)
+ let elapsed=0
+ const clock=vi.spyOn(Date,'now').mockImplementation(()=>now()+elapsed)
+ cleanup.push(()=>clock.mockRestore())
+ const generate=vi.fn(async()=>{
+  // The native milestone gate consults wall time after the tools finish.
+  elapsed=190_000
+  if(failed)throw Error('离线底图服务暂不可用')
+  return {data:png,mediaType:'image/png'}
+ })
+ const calls=(items)=>[...items.flatMap(([id,name,args],index)=>[
+  {type:'block-start',index,blockType:'tool-call'},
+  {type:'block-end',index,block:{type:'tool-call',id,name,arguments:JSON.stringify(args)}},
+ ]),{type:'finish',reason:{kind:'tool-calls'}}]
+ const closing=failed?'底图服务暂不可用，已保留原图并更新标题。':'底图和标题均已更新。'
+ const content=[{type:'text',text:prompt},{type:'image',attachment:source}]
+ const {events,requests,errors}=await fullTurn(content,(n,req)=>{
+  if(!req.tools?.length)return textStream(['已收到阶段回执。'])
+  if(n===1)return calls([['background','image_generate',{prompt:'中秋明月山水底图',layer_target:1}],
+   ['headline','image_edit_layer',{target:2,text:'月满中秋'}]])
+  if(failed&&!req.messages.some(m=>m.source.callId==='headline-color'))return calls([
+   ['headline-color','image_edit_layer',{target:2,color:'#efcf75'}],
+  ])
+  return textStream([closing])
+ },null,{mode:'image',inputModalities:['text','image'],configure(ctx){
+  ctx.provide('attachments',{imageLimits:{maxImageBytes:20*1024*1024},
+   readImage:async ref=>({ref,data:png}),saveImage:async()=>generated})
+  cleanup.push(registerImageGenerationTool(ctx,{hosted:{available:()=>true,models:[{id:'test-poster'}],generate}}))
+ }})
+ expect(errors).toEqual([])
+ expect(endOf(events)).toEqual({kind:'completed'})
+ expect(generate).toHaveBeenCalledTimes(1)
+ expect(requests.map(req=>req.tools?.map(tool=>tool.name).sort())).toEqual(
+  Array.from({length:failed?3:2},()=>['image_edit_layer','image_generate']))
+ const executions=events.filter(event=>event.type==='tool/call').map(event=>[event.data.step,event.data.name])
+ expect(executions).toEqual([[1,'image_generate'],[1,'image_edit_layer'],...(failed?[[2,'image_edit_layer']]:[])])
+ const [imageResult,textResult]=requests[1].messages.filter(m=>m.source.kind==='tool').map(m=>m.content[0])
+ expect(imageResult).toMatchObject({toolCallId:'background',isError:failed})
+ if(failed)expect(imageResult.content[0].text).toContain('图片生成连接失败')
+ else {
+  expect(JSON.parse(imageResult.content[0].text)).toMatchObject({kind:'odyssey-image-generation',ok:true,factory:{id,layerTarget:1}})
+  expect(imageResult.content[1]).toMatchObject({type:'image',attachment:{attachmentId:generated.attachmentId}})
+ }
+ expect(textResult).toMatchObject({toolCallId:'headline',isError:false})
+ expect(JSON.parse(textResult.content[0].text)).toMatchObject({kind:'odyssey-image-layer-edit',id,target:2,patch:{text:'月满中秋'}})
+ expect(publicChunks(events)).toContain(closing)
+})
+
 it('drops a partial optional finding at its deadline and respects user cancellation',async()=>{
  const signal=new AbortController()
  const idle={async *stream(req){

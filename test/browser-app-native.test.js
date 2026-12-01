@@ -1,14 +1,21 @@
 import {expect,it,vi} from 'vitest'
 import {Window} from 'happy-dom'
 import {createRequire} from 'node:module'
-const {stripTurnModeConversation}=createRequire(import.meta.url)('../scripts/lib/turn-client-mode.mjs')
+const require = createRequire(import.meta.url)
+const {stripTurnModeConversation} = require('../scripts/lib/turn-client-mode.mjs')
+const {stripResidentConversationClient} = require('../scripts/lib/resident-conversation-client.mjs')
+const {stripConversationMaintenanceStatus} = require('../scripts/lib/conversation-maintenance-status.mjs')
 import {stripComposerWorkspaceBar} from '../scripts/lib/patch-figma-final-shell.mjs'
 import {stripKnowledgeSharedResearch} from '../scripts/lib/knowledge-shared-research.mjs'
 import {stripSpreadsheetClient} from '../scripts/lib/spreadsheet-client.mjs'
 import {stripResearchBoardHeaderClient} from '../scripts/lib/research-board-header-client.mjs'
 import {stripConversationPermissionDefault} from '../scripts/lib/conversation-permission-default.mjs'
 import {imageFactoryPrompt,readImageFactoryContext,stripImageFactoryContext} from '../packages/dsh-research-task-runtime/image-factory-context.js'
-const stripNewer = source => stripResearchBoardHeaderClient(stripConversationPermissionDefault(stripSpreadsheetClient(stripKnowledgeSharedResearch(stripComposerWorkspaceBar(stripTurnModeConversation(source))))))
+const stripNewer = source => [
+ stripConversationMaintenanceStatus, stripResidentConversationClient, stripTurnModeConversation,
+ stripComposerWorkspaceBar, stripKnowledgeSharedResearch, stripSpreadsheetClient,
+ stripConversationPermissionDefault, stripResearchBoardHeaderClient,
+].reduce((bundle, strip) => strip(bundle), source)
 import {installBrowserNative,installWorkspaceAppSessions,browserSourceCodec,patchBrowserAppNative,stripBrowserAppNative,browserUserTextSegments} from '../scripts/lib/browser-app-native.mjs'
 import {installImageFactoryContext} from '../scripts/lib/image-factory-native.mjs'
 import {installKnowledgeSourceNavigation} from '../scripts/lib/knowledge-client.mjs'
@@ -149,7 +156,7 @@ it('patches the canvas action before its translated ternary is split into per-la
  expect(()=>new Function(patched)).not.toThrow()
 })
 import {readFileSync} from 'node:fs'
-const {patchBrowserAppNative: installNativeModule}=createRequire(import.meta.url)('../scripts/lib/browser-app-native.mjs')
+const {patchBrowserAppNative: installNativeModule}=require('../scripts/lib/browser-app-native.mjs')
 it('registers the browser view with the actual production module and restores every patch byte',()=>{
  const raw=readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'),before=stripBrowserAppNative(stripNewer(raw)),patched=patchBrowserAppNative(before)
  expect(stripBrowserAppNative(patched)).toBe(before);expect(patchBrowserAppNative(patched)).toBe(patched);expect(()=>new Function(patched)).not.toThrow()

@@ -366,6 +366,11 @@ export function registerModelTaskReplies(ctx) {
     if (step === 1 && turn.factory?.wholeCanvas) {
       return {...request, system:request.system+'\n先简短确认会按图层调整海报，然后在这一步执行所需的官网资料查询或图层工具。图片附件已随本轮绑定。'}
     }
+    // A progress-only call sees just the latest tool receipt. A canvas edit can
+    // return a new background and several text edits in the same execution step.
+    if (step > 1 && turn.factory?.operation === 'layer') {
+      return {...request, system:request.system+'\n画布预览反映发送时的状态。请结合本轮全部图层修改和生图回执核对进度。所需操作已完成即可总结，尚有未完成项时继续处理。'}
+    }
     if (step === 1 && turn.mode === 'image' && turn.image && request.tools?.some(tool => tool.name === 'image_generate')) {
       return {...request, system:request.system+'\n结合本轮画面的用途与约束，可以先简短说明构图取舍。按当前服务与图层状态在这一步执行，使用用户指定的参考图，交付结果以图片附件回执为准。'}
     }

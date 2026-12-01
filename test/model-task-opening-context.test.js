@@ -1,6 +1,7 @@
 import {expect,it} from 'vitest'
 import {allowTaskFindings,allowTaskOpening,registerModelTaskReplies,wantsTaskOpening} from '../packages/dsh-research-task-runtime/model-task-replies.js'
 import {clientModeTurn} from '../packages/dsh-research-task-runtime/client-mode-profile.js'
+import {imageFactoryPrompt} from '../packages/dsh-research-task-runtime/image-factory-context.js'
 
 // Raw public Treasury observations used by the real offline-workbench request.
 const treasuryLines=[
@@ -212,6 +213,34 @@ it('preserves real service or reference status on an admitted image turn, and le
  const discussion=requests('这轮只讨论构图，不生成或修改图片。',{mode:'image'})
  const first=await discussion.run(1,{...discussion.current,tools:[{name:'image_generate'}]})
  expect(first.system).not.toContain('在这一步执行')
+})
+
+it.each([false,true])('keeps the background and copy receipts together after a slow canvas edit (background failed: %s)',async failed=>{
+ const id='11111111-1111-4111-8111-111111111111'
+ const prompt=imageFactoryPrompt('把海报改成中秋祝福主题。',{
+   id,operation:'layer',size:'1024x1536',width:900,height:1200,title:'测试海报',
+   wholeCanvas:true,internalReference:true,canvasPreview:true,
+   targetLayers:[{key:1,kind:'image',label:'底图',description:'风景'},{key:2,kind:'text',label:'标题',description:'原标题'}],
+ })
+ const h=requests(prompt,{mode:'image'})
+ allowTaskFindings(h.session)
+ const tools=[{name:'image_generate'},{name:'image_edit_layer'}]
+ const started=Date.now()-190000
+ h.session.events.push({type:'assistant/message',time:started,data:{turn:2,message:{content:[{type:'text',text:'我会修改底图和标题。'}]}}})
+ const receipts=tools.map(({name},index)=>{
+   const callId='call-'+index
+   const content=index===0
+     ? failed ? [{type:'text',text:'底图生成失败'}] : [{type:'text',text:JSON.stringify({kind:'odyssey-image-generation',ok:true,factory:{id,layerTarget:1}})},{type:'image',attachment:{attachmentId:'generated-png'}}]
+     : [{type:'text',text:JSON.stringify({kind:'odyssey-image-layer-edit',id,target:2,patch:{text:'月满中秋'}})}]
+   const message={id:'result-'+index,role:'tool',source:{kind:'tool',callId},content:[{type:'tool-result',toolCallId:callId,isError:failed&&index===0,content}]}
+   h.session.events.push({type:'tool/call',data:{turn:2,callId,name}},{type:'tool/result',data:{turn:2,message}})
+   return message
+ })
+ const request={...h.current,tools,messages:[...h.current.messages,...receipts]}
+ const next=await h.run(2,request)
+ expect(next.messages).toBe(request.messages)
+ expect(next.tools).toBe(tools)
+ expect(next[Symbol.for('ework.model-task-finding')]).toBeUndefined()
 })
 
 it('distinguishes a complete supplied column, a retained missing value and a preview of a longer table',async()=>{

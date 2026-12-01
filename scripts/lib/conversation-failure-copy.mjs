@@ -2,6 +2,52 @@ import {interruptedTaskContinueText as recoveryCopy} from '../../packages/dsh-re
 
 const interruptedTaskContinueText = recoveryCopy
 
+function hostedRetryFailureMessage(failure) {
+  const message = failure?.message
+  if (typeof message !== 'string' || !message.includes('HOSTED_AI_')) return message
+  // Pi prefixes a flattened gateway error with "502: ". Older turns kept the HTTP response envelope.
+  const match = /^(?:(?:HTTP )?([45]\d\d)(?:\s*:\s*|\s+))?(\{[\s\S]*\})$/u.exec(message.trim())
+  if (!match) return message
+  let error
+  try {
+    const payload = JSON.parse(match[2])
+    if (Object.hasOwn(payload, 'error')) error = payload.error
+    else if (match[1] && typeof payload.message === 'string') error = payload
+  } catch { return message }
+  if (!error || typeof error.code !== 'string' || error.message !== undefined && typeof error.message !== 'string') return message
+  const status = Number(match[1] ?? failure.status)
+  const en = (document.documentElement.dataset.odysseyLocale || document.documentElement.lang).startsWith('en')
+  let reason
+  switch (error.code) {
+    case 'HOSTED_AI_UPSTREAM':
+      if (status === 429 || failure.code === 'HOSTED_AI_BUSY')
+        reason = en ? 'The model service is busy.' : '模型服务当前繁忙。'
+      else if (failure.code === 'HOSTED_AI_UPSTREAM_BEFORE_OUTPUT')
+        reason = en ? 'The model service did not start responding in time.' : '模型服务未能及时开始响应。'
+      else reason = en ? 'The model service could not complete this request.' : '模型服务暂时未能完成请求。'
+      break
+    case 'HOSTED_AI_UPSTREAM_TIMEOUT':
+      reason = en ? 'The model service did not start responding in time.' : '模型服务未能及时开始响应。'
+      break
+    case 'HOSTED_AI_BUSY':
+    case 'HOSTED_AI_STREAM_BUSY':
+      reason = en ? 'The model service is busy.' : '模型服务当前繁忙。'
+      break
+    case 'HOSTED_AI_UNAVAILABLE':
+    case 'HOSTED_AI_STREAM_ROUTE_UNAVAILABLE':
+      reason = en ? 'The model service is temporarily unavailable.' : '模型服务暂时无法连接。'
+      break
+    case 'HOSTED_AI_STREAM_INTERRUPTED':
+      reason = en ? 'The connection stopped before the response was complete.' : '模型响应尚未完成，连接已中断。'
+      break
+    default: return message
+  }
+  // The desktop chat adapter and the hosted gateway generate UUID request IDs.
+  const id = error.requestId
+  return typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(id)
+    ? reason + (en ? ' Request ID ' : ' 请求编号 ') + id : reason
+}
+
 function TurnErrorItem({ node }) {
   const en = document.documentElement.dataset.odysseyLocale === 'en'
   const copy = (zh, english) => en ? english : zh
@@ -163,18 +209,21 @@ function ConversationTaskDock(props) {
 }
 
 export function patchConversationFailureCopy(source) {
-  const marker = '/* odyssey-conversation-failure-copy:v11 */'
+  const marker = '/* odyssey-conversation-failure-copy:v12 */'
   if (source.includes(marker)) return source
-  const installed = ['/* odyssey-conversation-failure-copy:v10 */', '/* odyssey-conversation-failure-copy:v9 */', '/* odyssey-conversation-failure-copy:v8 */', '/* odyssey-conversation-failure-copy:v7 */', '/* odyssey-conversation-failure-copy:v6 */', '/* odyssey-conversation-failure-copy:v5 */', '/* odyssey-conversation-failure-copy:v4 */', '/* odyssey-conversation-failure-copy:v3 */', '/* odyssey-conversation-failure-copy:v2 */']
+  const installed = ['/* odyssey-conversation-failure-copy:v11 */', '/* odyssey-conversation-failure-copy:v10 */', '/* odyssey-conversation-failure-copy:v9 */', '/* odyssey-conversation-failure-copy:v8 */', '/* odyssey-conversation-failure-copy:v7 */', '/* odyssey-conversation-failure-copy:v6 */', '/* odyssey-conversation-failure-copy:v5 */', '/* odyssey-conversation-failure-copy:v4 */', '/* odyssey-conversation-failure-copy:v3 */', '/* odyssey-conversation-failure-copy:v2 */']
     .find(version => source.includes(version))
   const previous = source.indexOf(installed ?? '/* odyssey-conversation-failure-copy:v1 */')
   const start = previous >= 0 ? previous : source.indexOf('function TurnErrorItem({ node, t }) {')
   const end = source.indexOf('/** Persistent, turn-positioned notice for a turn ended at the output-token cap. */', start)
   if (start < 0 || end < start) throw Error('Conversation failure view boundary drifted')
-  const views = [TurnErrorItem, interruptedTurnKey,
+  const views = [hostedRetryFailureMessage, TurnErrorItem, interruptedTurnKey,
     `const interruptedTaskContinueText = ${JSON.stringify(interruptedTaskContinueText)};`,
     InterruptedTurnAction, ConversationTaskDock]
   source = source.slice(0, start) + [marker, ...views].join('\n') + '\n\t\t' + source.slice(end)
+  const retryFailure = '}), node.failure.message] })]'
+  if (source.split(retryFailure).length !== 2) throw Error('Conversation retry detail anchor drifted')
+  source = source.replace(retryFailure, '}), hostedRetryFailureMessage(node.failure)] })]')
   if (installed) return source
   const dock = '}, TodoDock));'
   const failure = 'return chatNode(context, "turn-error", node.seq, node);'
