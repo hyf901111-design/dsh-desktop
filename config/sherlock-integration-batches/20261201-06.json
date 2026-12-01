@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261201-06",
+  "branch": "codex/integration/20261201-06",
+  "baseMainCommit": "668cb46c18d29f002906cebd59b68f27ee0be876",
+  "expectedMainCommit": "668cb46c18d29f002906cebd59b68f27ee0be876",
+  "createdAt": "2026-12-01T06:20:28.802Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "精简 macOS arm64 客户端的异构原生依赖",
+        "branch": "codex/feat/macos-native-package-size-20261201",
+        "baseCommit": "668cb46c18d29f002906cebd59b68f27ee0be876",
+        "tipCommit": "29e5862e03882d4487843a99d78fcb9c489ed399",
+        "commits": [
+          {
+            "commit": "29e5862e03882d4487843a99d78fcb9c489ed399",
+            "parents": [
+              "668cb46c18d29f002906cebd59b68f27ee0be876"
+            ],
+            "subject": "优化：精简苹果芯片客户端中其他架构的原生依赖"
+          }
+        ],
+        "files": [
+          {
+            "status": "A",
+            "path": "scripts/lib/prune-macos-arm64-prebuilds.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/restore-packaged-runtime-patches.mjs"
+          },
+          {
+            "status": "A",
+            "path": "test/macos-native-prebuild-pruning.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/macos-native-prebuild-pruning.test.js",
+              "test/packaged-runtime-patches.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "签名前钩子、跨架构保留、链接与未知文件、重复执行、运行时补丁恢复共 10 项通过。",
+            "verifiedCommit": "29e5862e03882d4487843a99d78fcb9c489ed399",
+            "completedAt": "2026-12-01T06:19:54.282Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "29e5862e03882d4487843a99d78fcb9c489ed399",
+            "completedAt": "2026-12-01T06:19:54.282Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "仅构建钩子变更。用实际实现处理签名 1.8.4 两份临时依赖树，再用随包 Node 24.9、记忆模型及正式插件终端初始化复测；中文查询 384 维输出完全相同，双向 PTY 成功退出。证据位于 /private/tmp/ework-184-trim-implementation-dvtqrg58/result.json 与 plugin-activation-result.json。"
+        },
+        "acceptanceCriteria": [
+          "仅在单架构 macOS arm64 标准输出处理两份依赖的已核验非目标预构建文件。",
+          "同一真实 1.8.4 包副本保留 722 个审计文件的字节和权限，移除 52 个异构文件，减少 352,937,152 字节。",
+          "Intel、Universal（含临时切片）、Linux、Windows、未知版本与文件、目录链接及离线 profile 指纹透传。"
+        ],
+        "risks": [
+          "压缩后体积和签名须以最终重建包为准。同版本已安装 profile 遵循原收据策略，发布升级后才按原规则复制更小的 profile。"
+        ],
+        "generatedAt": "2026-12-01T06:19:54.282Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/macos-native-prebuild-pruning.test.js",
+        "test/packaged-runtime-patches.test.js"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    }
+  ],
+  "mainSynchronizations": []
+}
