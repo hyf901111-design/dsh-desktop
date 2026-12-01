@@ -111,6 +111,75 @@
         ],
         "recordedAt": "2026-12-01T06:20:40.551Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "知识库历史扫描复用已确认的子会话修订",
+        "branch": "codex/feat/history-child-revisions-20261201",
+        "baseCommit": "668cb46c18d29f002906cebd59b68f27ee0be876",
+        "tipCommit": "a22ea710e353f3b540562179c792a0af304b7c1f",
+        "commits": [
+          {
+            "commit": "f938231e23c04151cd6aa684209fb24b298c2962",
+            "parents": [
+              "668cb46c18d29f002906cebd59b68f27ee0be876"
+            ],
+            "subject": "性能：缓存已排除的子会话日志修订以减少知识库重复读取"
+          },
+          {
+            "commit": "a22ea710e353f3b540562179c792a0af304b7c1f",
+            "parents": [
+              "f938231e23c04151cd6aa684209fb24b298c2962"
+            ],
+            "subject": "修复：分别保留同名主会话与归档子会话的扫描记录"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/main/knowledge/history-backfill.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/knowledge-history-backfill.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "exec",
+              "--offline",
+              "--",
+              "vitest",
+              "run",
+              "test/knowledge-history-backfill.test.ts",
+              "test/knowledge-library.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "两个知识库聚焦测试文件 23 项通过。连续重扫时分别检查同名主会话、归档子会话的真实日志读取次数、原有交付收据和收录数；文件改写会重检，坏日志可重试。",
+            "verifiedCommit": "a22ea710e353f3b540562179c792a0af304b7c1f",
+            "completedAt": "2026-12-01T06:22:09.722Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "后台历史文件扫描无 UI 入口变动，直接调用实际扫描入口验证结果。"
+        },
+        "acceptanceCriteria": [
+          "同一账号再次扫描已确认且未变的子会话时无需读取日志内容。",
+          "文件变化仍会重检；损坏、身份不符及无效目录的标头可重试。",
+          "按账号保留修订，活动与归档的同名日志能独立判断，原有知识库收录规则保持一致。",
+          "同一会话 id 同时出现于活动和归档目录时，主会话的历史收据与子会话的文件修订分别保留。"
+        ],
+        "risks": [
+          "新修订首次扫描后生效，首次仍需打开日志。",
+          "目录枚举和文件元数据检查仍在后台进行，整客户端首屏时间未经此功能测试测量。"
+        ],
+        "generatedAt": "2026-12-01T06:22:09.722Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -131,6 +200,19 @@
         "typecheck"
       ],
       "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "exec",
+        "--offline",
+        "--",
+        "vitest",
+        "run",
+        "test/knowledge-history-backfill.test.ts",
+        "test/knowledge-library.test.ts"
+      ],
+      "timeoutMs": 120000
     }
   ],
   "mainSynchronizations": []
