@@ -1076,6 +1076,76 @@
         ],
         "recordedAt": "2026-12-01T06:55:00.945Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "完整核验跨项目会话日志头以加快冷开",
+        "branch": "codex/feat/parallel-session-header-projects-20261201",
+        "baseCommit": "668cb46c18d29f002906cebd59b68f27ee0be876",
+        "tipCommit": "f79fda1769fb071f63b5a9cebd61d72d4caa541e",
+        "commits": [
+          {
+            "commit": "f79fda1769fb071f63b5a9cebd61d72d4caa541e",
+            "parents": [
+              "668cb46c18d29f002906cebd59b68f27ee0be876"
+            ],
+            "subject": "性能：分批并行核验跨项目会话日志头以缩短冷切换"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/profile-runtime-patches.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/session-identity-list.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/profile-runtime-patches.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/session-header-projects.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "exec",
+              "--offline",
+              "--",
+              "vitest",
+              "run",
+              "test/session-header-projects.test.js",
+              "test/session-identity-list.test.ts",
+              "test/profile-runtime-patches.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "10 项：有序列举、双层限流、先前文件与后来目录错误优先级、取消后停止、会话身份、打包恢复。",
+            "verifiedCommit": "f79fda1769fb071f63b5a9cebd61d72d4caa541e",
+            "completedAt": "2026-12-01T07:03:10.174384Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "后端不修改界面。真实 Host API/Synthetic Zstd，跨项目冷切换两页按字节等价、活动及归档身份等多组错误保持原样。"
+        },
+        "acceptanceCriteria": [
+          "列表对每个候选文件继续核验压缩格式、项目路径与 ID，保持顺序、取消和重复错误。",
+          "512个项目和1024合成日志的同一次真实 session.history 查询中位数从314.3毫秒缩至238.4毫秒。",
+          "从原始依赖、已安装旧版以及 afterPack 恢复得到逐字节相同的目标模块。"
+        ],
+        "risks": [
+          "归档、复制和并发取消的生命周期沿用已有的读写锁；每次查询仍检查全部日志头。",
+          "超长目标日志仍需完整校验，后端耗时没有涵盖渲染或网络。单大项目短时试验有约2毫秒波动。"
+        ],
+        "generatedAt": "2026-12-01T07:03:10.174384Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -1169,6 +1239,20 @@
         "test/figma-scrollbars.test.ts"
       ],
       "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "exec",
+        "--offline",
+        "--",
+        "vitest",
+        "run",
+        "test/session-header-projects.test.js",
+        "test/session-identity-list.test.ts",
+        "test/profile-runtime-patches.test.js"
+      ],
+      "timeoutMs": 120000
     }
   ],
   "mainSynchronizations": []
