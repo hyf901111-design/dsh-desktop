@@ -26,6 +26,7 @@ export function installSidebarScrollFade(doc: Document): void {
   const win = doc.defaultView!
   let frame = 0
   const observed = new Set<Element>()
+  const wheelRoots = new Set<HTMLElement>()
   const roots = '[data-srb-navigation-scroll]'
   const lists = '.srb-board-list,[data-srb-workspace-list],.qDHVXG_list'
   const update = () => {
@@ -54,25 +55,53 @@ export function installSidebarScrollFade(doc: Document): void {
   }
   const schedule = () => { if (!frame) frame = win.requestAnimationFrame(update) }
   const resize = typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(schedule) : undefined
-  const observer = new win.MutationObserver(records => {
-    if (records.some(r => (r.target as Element).closest?.(roots) || [...r.addedNodes].some(n => n instanceof win.Element && (n.matches(roots) || n.querySelector(roots))))) schedule()
-  })
-  observer.observe(doc.documentElement, { childList: true, subtree: true })
   const scroll = (event: Event) => { if ((event.target as Element).matches?.(roots)) update() }
   // Native asynchronous wheel scrolling can paint a new offset before a JS mask.
   // Apply trackpad/mouse deltas and the mask atomically; OS momentum deltas remain intact.
   const wheel = (event: WheelEvent) => {
     const root = (event.target as Element).closest?.<HTMLElement>(roots)
-    if (event.defaultPrevented || !root || event.ctrlKey || event.metaKey || event.shiftKey || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY) || root.scrollHeight <= root.clientHeight) return
+    if (event.defaultPrevented || !root || root !== event.currentTarget || event.ctrlKey || event.metaKey || event.shiftKey || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY) || root.scrollHeight <= root.clientHeight) return
     event.preventDefault()
     if (frame) { win.cancelAnimationFrame(frame); frame = 0 }
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? root.clientHeight : 1
     root.scrollTop = Math.max(0, Math.min(root.scrollHeight - root.clientHeight, root.scrollTop + event.deltaY * unit))
     update()
   }
-  doc.addEventListener('wheel', wheel, { capture: true, passive: false })
+  // A cancelable wheel listener marks its entire region for main-thread scrolling.
+  // Only the sidebar needs a synchronous mask update alongside its wheel delta.
+  function syncWheelRoots() {
+    const current = new Set(doc.querySelectorAll<HTMLElement>(roots))
+    for (const root of wheelRoots) {
+      if (current.has(root)) continue
+      root.removeEventListener('wheel', wheel, true)
+      wheelRoots.delete(root)
+    }
+    for (const root of current) {
+      if (wheelRoots.has(root)) continue
+      root.addEventListener('wheel', wheel, { capture: true, passive: false })
+      wheelRoots.add(root)
+    }
+  }
+  const containsRoot = (node: Node) =>
+    node instanceof win.Element && (node.matches(roots) || (node.childElementCount > 0 && !!node.querySelector(roots)))
+  const observer = new win.MutationObserver(records => {
+    const rootsChanged = [...wheelRoots].some(root => !doc.contains(root)) ||
+      records.some(record => record.type === 'attributes' || [...record.addedNodes].some(containsRoot))
+    if (rootsChanged) syncWheelRoots()
+    if (rootsChanged || records.some(record => (record.target as Element).closest?.(roots))) schedule()
+  })
+  observer.observe(doc.documentElement, { childList: true, subtree: true, attributeFilter: ['data-srb-navigation-scroll'] })
+  syncWheelRoots()
   doc.addEventListener('scroll', scroll, true)
   win.addEventListener('resize', schedule)
-  win.addEventListener('unload', () => { observer.disconnect(); resize?.disconnect(); doc.removeEventListener('wheel', wheel, true); doc.removeEventListener('scroll', scroll, true); win.removeEventListener('resize', schedule); if (frame) win.cancelAnimationFrame(frame) }, { once: true })
+  win.addEventListener('unload', () => {
+    observer.disconnect()
+    resize?.disconnect()
+    for (const root of wheelRoots) root.removeEventListener('wheel', wheel, true)
+    wheelRoots.clear()
+    doc.removeEventListener('scroll', scroll, true)
+    win.removeEventListener('resize', schedule)
+    if (frame) win.cancelAnimationFrame(frame)
+  }, { once: true })
   schedule()
 }
