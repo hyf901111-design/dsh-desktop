@@ -1,4 +1,4 @@
-import { DESKTOP_ACTIVATION_KEY, DESKTOP_UPDATE_FEEDS } from './desktop-release-channels.mjs'
+import { DESKTOP_ACTIVATION_KEY, DESKTOP_UPDATE_FEEDS, WINDOWS_PREVIEW_INSTALLER, WINDOWS_STABLE_FEED } from './desktop-release-channels.mjs'
 
 // Serve public release objects directly from R2 so HEAD cannot poison a later Range response.
 const STABLE = 'download/sherlock-mac-arm64.dmg'
@@ -40,9 +40,12 @@ export async function serveReleaseDownload(request, bucket) {
     const active = await bucket.get(DESKTOP_ACTIVATION_KEY)
     if (active) {
       const release = await active.json()
-      if (release?.schemaVersion !== 1 || typeof release.version !== 'string' ||
+      const manualWindows = release?.windowsPreview === WINDOWS_PREVIEW_INSTALLER
+      const required = manualWindows ? requiredFeeds.filter(feed => feed !== WINDOWS_STABLE_FEED) : requiredFeeds
+      if ((manualWindows && Object.hasOwn(release.feeds ?? {}, WINDOWS_STABLE_FEED)) ||
+          release?.schemaVersion !== 1 || typeof release.version !== 'string' ||
           !/^\d+\.\d+\.\d+$/.test(release.version) ||
-          !requiredFeeds.every(feed => typeof release.feeds?.[feed] === 'string' && release.feeds[feed])) {
+          !required.every(feed => typeof release.feeds?.[feed] === 'string' && release.feeds[feed])) {
         return new Response(null, { status: 503, headers: { 'cache-control': NO_CACHE } })
       }
       if (updateFeed) {

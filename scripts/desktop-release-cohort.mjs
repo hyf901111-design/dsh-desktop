@@ -3,9 +3,11 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { copyFile, lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { parse } from 'yaml'
+import { parse, stringify } from 'yaml'
+import { WINDOWS_PREVIEW_INSTALLER } from './desktop-release-channels.mjs'
 
 const projectRoot = fileURLToPath(new URL('../', import.meta.url))
 const buildReceiptPrefix = 'desktop-build-'
@@ -28,6 +30,10 @@ const targets = {
     platform: 'win32', arch: 'x64', directory: 'dist', command: 'package:win',
     payloads: [windowsInstaller, windowsInstaller + '.blockmap'],
     feeds: { 'latest.yml': [windowsInstaller] }
+  },
+  'windows-x64-preview': {
+    platform: 'win32', arch: 'x64', directory: 'dist-dev', command: 'package:dev:win',
+    payloads: [WINDOWS_PREVIEW_INSTALLER], feeds: {}
   },
   'linux-x64': linuxTarget('x64'),
   'linux-arm64': linuxTarget('arm64')
@@ -103,11 +109,11 @@ async function checkFeeds(directory, version, target, digests) {
   }
 }
 
-export async function verifyDesktopReleaseCohort({ assetDirectory, version, sourceCommit, acceptanceFile }) {
+export async function verifyDesktopReleaseCohort({ assetDirectory, version, sourceCommit, acceptanceFile, windowsPreview = false }) {
   if (typeof sourceCommit !== 'string' || !/^[a-f0-9]{40}$/.test(sourceCommit)) throw new Error('--source-commit must be a full Git SHA.')
   const dir = path.resolve(assetDirectory)
   const entries = await readdir(dir, { withFileTypes: true })
-  const required = ['macos-arm64', 'windows-x64', 'linux-x64']
+  const required = ['macos-arm64', windowsPreview ? 'windows-x64-preview' : 'windows-x64', 'linux-x64']
   if (entries.some(entry => /(?:linux-arm64\.|latest-linux-arm64\.yml)/.test(entry.name) || entry.name === receiptFilename('linux-arm64'))) {
     required.push('linux-arm64')
   }
@@ -138,6 +144,9 @@ export async function verifyDesktopReleaseCohort({ assetDirectory, version, sour
     if (name === 'windows-x64' && (
       typeof receipt.publisher !== 'string' || !receipt.publisher.trim() || !/^[a-f0-9]{40}$/i.test(receipt.signerThumbprint)
     )) throw new Error('The Windows build receipt must have a trusted Authenticode publisher and certificate thumbprint.')
+    if (name === 'windows-x64-preview' && (receipt.channel !== 'development' || receipt.signatureStatus !== 'NotSigned')) {
+      throw new Error('The manual Windows preview requires a separate development installer and verified unsigned binaries.')
+    }
     const artifactNames = filenames(target)
     if (!receipt.artifacts || Object.keys(receipt.artifacts).length !== artifactNames.length) {
       throw new Error(`Incomplete artifact inventory in ${receiptName}.`)
@@ -192,6 +201,18 @@ async function verifyWindowsInstaller(directory) {
   return { publisher, signerThumbprint: signature.signerThumbprint }
 }
 
+function verifyWindowsPreview(directory) {
+  const { productName, win } = createRequire(import.meta.url)('../electron-builder.dev.cjs')
+  const executable = path.join('win-unpacked', (win.executableName ?? productName) + '.exe')
+  for (const artifact of [WINDOWS_PREVIEW_INSTALLER, executable]) {
+    const status = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      '(Get-AuthenticodeSignature -LiteralPath $env:SHERLOCK_RELEASE_ARTIFACT).Status.ToString()'
+    ], { encoding: 'utf8', env: { ...process.env, SHERLOCK_RELEASE_ARTIFACT: path.resolve(directory, artifact) } }).trim()
+    if (status !== 'NotSigned') throw new Error(`Unexpected Windows preview signature for ${artifact}: ${status}`)
+  }
+  return { channel: 'development', signatureStatus: 'NotSigned' }
+}
+
 async function buildDesktopRelease(targetName, directory) {
   const target = Object.hasOwn(targets, targetName) ? targets[targetName] : undefined
   if (!target || target.platform !== process.platform || target.arch !== process.arch) {
@@ -200,7 +221,7 @@ async function buildDesktopRelease(targetName, directory) {
   const commit = git('rev-parse', 'HEAD')
   const { version } = JSON.parse(await readFile(path.join(projectRoot, 'package.json'), 'utf8'))
   await requireDesktopReleaseSource(version, commit)
-  if (target.platform === 'win32' && !process.env.SHERLOCK_WINDOWS_UPDATE_PUBLISHER?.trim()) {
+  if (targetName === 'windows-x64' && !process.env.SHERLOCK_WINDOWS_UPDATE_PUBLISHER?.trim()) {
     throw new Error('Set SHERLOCK_WINDOWS_UPDATE_PUBLISHER to the official Authenticode publisher.')
   }
   if (targetName === 'linux-x64' && (!process.env.EWORK_LINUX_VOICE_UOS_SYSROOT ||
@@ -215,7 +236,9 @@ async function buildDesktopRelease(targetName, directory) {
   else execFileSync('npm', ['run', target.command], command)
   await requireDesktopReleaseSource(version, commit)
   const sourceDirectory = path.resolve(projectRoot, target.directory)
-  const signature = target.platform === 'win32' ? await verifyWindowsInstaller(sourceDirectory) : {}
+  let signature = {}
+  if (targetName === 'windows-x64') signature = await verifyWindowsInstaller(sourceDirectory)
+  if (targetName === 'windows-x64-preview') signature = verifyWindowsPreview(sourceDirectory)
   const artifacts = {}
   for (const filename of filenames(target)) {
     const source = path.join(sourceDirectory, filename.endsWith('.deb') ? 'deb' : '', filename)
@@ -223,6 +246,22 @@ async function buildDesktopRelease(targetName, directory) {
     const output = path.join(directory, filename)
     await copyFile(source, output)
     artifacts[filename] = await releaseFileDigest(output)
+  }
+  if (Object.keys(target.feeds).length) {
+    const notesDocument = await readFile(path.join(projectRoot, 'docs/releases', `sherlock-${version}.md`), 'utf8')
+    const sections = notesDocument.split(/^## /m).slice(1)
+    const copy = ['中文', 'English'].map(heading => {
+      const section = sections.find(item => item.startsWith(heading + '\n'))
+      if (!section?.slice(heading.length).trim()) throw new Error('Missing release notes section: ' + heading)
+      return '## ' + section.trim()
+    }).join('\n\n')
+    for (const filename of Object.keys(target.feeds)) {
+      const output = path.join(directory, filename)
+      const feed = parse(await readFile(output, 'utf8'))
+      feed.releaseNotes = copy
+      await writeFile(output, stringify(feed))
+      artifacts[filename] = await releaseFileDigest(output)
+    }
   }
   await checkFeeds(directory, version, target, artifacts)
   await writeFile(path.join(directory, receiptFilename(targetName)), JSON.stringify({

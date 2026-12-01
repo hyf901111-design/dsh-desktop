@@ -18,17 +18,24 @@ import {
   validateExistingImmutableResponse
 } from './cloudflare-r2-multipart-client.mjs'
 
+import { WINDOWS_STABLE_FEED } from './desktop-release-channels.mjs'
+
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 export function parsePublisherArguments(argv) {
   const values = new Map()
   let dryRun = false
   let resume = false
+  let windowsPreview = false
 
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index]
     if (argument === '--dry-run') {
       dryRun = true
+      continue
+    }
+    if (argument === '--windows-preview') {
+      windowsPreview = true
       continue
     }
     if (argument === '--resume') {
@@ -59,6 +66,7 @@ export function parsePublisherArguments(argv) {
     assetDirectory: path.resolve(values.get('assets')),
     outputDirectory: path.resolve(values.get('prepared')),
     dryRun,
+    ...(windowsPreview ? { windowsPreview: true } : {}),
     resume
   }
 }
@@ -148,7 +156,13 @@ const RELEASE_ORIGIN = 'https://updates.evanarts.com/'
 const PUBLIC_REQUEST = { cache: 'no-store', redirect: 'error', headers: { 'user-agent': 'EWork Release Check' } }
 
 async function verifyDesktopActivation(entry) {
-  const { version, feeds } = JSON.parse(await readFile(entry.source, 'utf8'))
+  const { version, feeds, windowsPreview } = JSON.parse(await readFile(entry.source, 'utf8'))
+  if (windowsPreview) {
+    const response = await fetch(new URL(WINDOWS_STABLE_FEED, RELEASE_ORIGIN), PUBLIC_REQUEST)
+    if (response.status !== 404 || response.headers.get('x-sherlock-desktop-version') !== version) {
+      throw new Error('The Windows development preview must not be offered to the signed auto-updater.')
+    }
+  }
   await Promise.all(Object.entries(feeds).map(async ([key, yaml]) => {
     const response = await fetch(new URL(key, RELEASE_ORIGIN), PUBLIC_REQUEST)
     if (!response.ok || response.headers.get('x-sherlock-desktop-version') !== version ||
@@ -172,6 +186,12 @@ export async function preflightProductionPublication(plan, { version, resume }, 
   const feeds = activation
     ? Object.keys(JSON.parse(await readFile(activation.source, 'utf8')).feeds)
     : plan.filter(entry => entry.phase === 'metadata').map(entry => entry.key)
+  if (activation && !feeds.includes(WINDOWS_STABLE_FEED)) {
+    const response = await fetchImpl(new URL(WINDOWS_STABLE_FEED, RELEASE_ORIGIN), PUBLIC_REQUEST)
+    if (response.status !== 404 || response.headers.get('x-sherlock-release-route') !== 'r2') {
+      throw new Error('An existing or unreadable Windows stable feed cannot be replaced by a development preview.')
+    }
+  }
   const armFeed = 'latest/latest-linux-arm64.yml'
   if (!feeds.includes(armFeed)) {
     const response = await fetchImpl(new URL(armFeed, RELEASE_ORIGIN), PUBLIC_REQUEST)

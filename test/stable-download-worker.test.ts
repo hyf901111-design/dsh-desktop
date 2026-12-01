@@ -9,6 +9,20 @@ describe('Sherlock stable download Worker', () => {
     vi.unstubAllGlobals()
   })
 
+  it('serves the macOS and Linux feeds while keeping an unsigned preview out of Windows Update', async () => {
+    const release = {
+      schemaVersion: 1, version: '1.8.5', windowsPreview: 'sherlock-dev-windows-x64-setup.exe',
+      feeds: Object.fromEntries(['latest/latest-mac.yml','notarized/latest/latest-mac.yml','latest/latest-linux.yml']
+        .map(key => [key, 'version: 1.8.5']))
+    }
+    const bucket = { get: async () => ({json: async () => release}) }
+    const open = (key: string) => worker.fetch(new Request('https://updates.evanarts.com/' + key), { SHERLOCK_RELEASES: bucket })
+    expect((await open('latest/latest.yml')).status).toBe(404)
+    expect(await (await open('latest/latest-linux.yml')).text()).toBe('version: 1.8.5')
+    release.feeds['latest/latest.yml'] = 'unsigned'
+    expect((await open('latest/latest.yml')).status).toBe(503)
+  })
+
   it('preserves the origin response while forcing the mutable DMG alias to bypass browser caches', async () => {
     const originResponse = new Response('x', {
       status: 206,

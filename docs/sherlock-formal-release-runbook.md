@@ -188,6 +188,10 @@ node scripts/desktop-release-cohort.mjs --target linux-x64 --output /absolute/pa
 node scripts/desktop-release-cohort.mjs --target linux-arm64 --output /absolute/path/linux-arm64
 ```
 
+### Windows 开发预览与同步开放
+
+如发行人明确选择未签名 Windows 开发预览，Windows 构建机使用 `--target windows-x64-preview`。安装并验证独立的 EWork Odyssey Dev，记录安装器和主程序的实际签名状态。将预览收据纳入同一版本和提交的验收，发布命令额外指定 `--windows-preview`。此模式仅适用于 Windows 正式更新源尚未启用时，用户从更新日志中的固定版本链接手动下载安装。macOS 与 Linux 正式更新仍在同一生效记录下开放。发行人明确要求跳过 Apple 公证时，可在 macOS 构建命令前设置 `SHERLOCK_SKIP_MACOS_NOTARIZATION=1`，两种签名、安装包验证和收据照常执行。
+
 ### 实际安装包验收
 
 用最终归档在各自系统上安装并打开客户端。记录安装包、系统、应用版本、实际操作和结果。逐项核对本版改动，至少包括：

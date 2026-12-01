@@ -19,7 +19,7 @@ function assertReleaseTarget(key, version, env) {
   }
   const escapedVersion = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const immutable = new RegExp(
-    `^releases/v${escapedVersion}/(?:sherlock-mac-arm64(?:-legacy)?\\.(?:zip|dmg)|sherlock-linux-(?:x64|arm64)\\.(?:AppImage|deb)|sherlock-windows-x64-setup\\.exe)$`
+    `^releases/v${escapedVersion}/(?:sherlock-mac-arm64(?:-legacy)?\\.(?:zip|dmg)|sherlock-linux-(?:x64|arm64)\\.(?:AppImage|deb)|sherlock-(?:dev-)?windows-x64-setup\\.exe)$`
   )
   if (!immutable.test(key) && key !== 'download/sherlock-mac-arm64.dmg') {
     throw new HttpError(400, 'Key is not an allowed Sherlock release payload.')

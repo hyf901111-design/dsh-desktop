@@ -120,40 +120,53 @@ case "$mode" in
       echo 'The Developer ID Application identity is not prepared.' >&2
       exit 1
     }
-    APPLE_API_KEY="${APPLE_API_KEY:-/Users/heyafeng/Downloads/AuthKey_KSJ7725349.p8}"
-    APPLE_API_KEY_ID="${APPLE_API_KEY_ID:-KSJ7725349}"
-    APPLE_API_ISSUER="${APPLE_API_ISSUER:-840d0b5c-4924-4f62-8a86-6201e832a4d6}"
-    export APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER
-    test -f "$APPLE_API_KEY" || {
-      echo "The App Store Connect API key is missing: $APPLE_API_KEY" >&2
-      exit 1
-    }
+    skip_notarization="${SHERLOCK_SKIP_MACOS_NOTARIZATION:-0}"
+    bridge_options=(--identity "$legacy_identity")
+    if [ "$skip_notarization" = 1 ]; then
+      npm run prepare:bundled-plugin-profile
+      npm run build
+      CSC_NAME="$developer_identity" ./node_modules/.bin/electron-builder --mac --arm64 --publish never \
+        --config electron-builder.notarized.cjs --config.mac.notarize=false
+      npm run verify:package:mac -- --app "$formal_app"
+      bridge_options+=(--allow-unnotarized-app)
+    else
+      APPLE_API_KEY="${APPLE_API_KEY:-/Users/heyafeng/Downloads/AuthKey_KSJ7725349.p8}"
+      APPLE_API_KEY_ID="${APPLE_API_KEY_ID:-KSJ7725349}"
+      APPLE_API_ISSUER="${APPLE_API_ISSUER:-840d0b5c-4924-4f62-8a86-6201e832a4d6}"
+      export APPLE_API_KEY APPLE_API_KEY_ID APPLE_API_ISSUER
+      test -f "$APPLE_API_KEY" || {
+        echo "The App Store Connect API key is missing: $APPLE_API_KEY" >&2
+        exit 1
+      }
 
-    CSC_NAME="$developer_identity" npm run package:mac:notarized:arm64
+      CSC_NAME="$developer_identity" npm run package:mac:notarized:arm64
+      xcrun stapler validate "$formal_app"
+    fi
 
     notarized_dmg="$project_root/dist-notarized/sherlock-mac-arm64.dmg"
     release_version="$(node -p "require('./package.json').version")"
-    xcrun stapler validate "$formal_app"
     node "$project_root/scripts/build-legacy-migration-bridge.mjs" \
       --version "$release_version" \
       --app "$formal_app" \
       --output "$project_root/dist-legacy" \
-      --identity "$legacy_identity"
-    xcrun notarytool submit "$notarized_dmg" \
-      --key "$APPLE_API_KEY" \
-      --key-id "$APPLE_API_KEY_ID" \
-      --issuer "$APPLE_API_ISSUER" \
-      --wait
-    xcrun stapler staple "$notarized_dmg"
-    xcrun stapler validate "$formal_app"
-    xcrun stapler validate "$notarized_dmg"
+      "${bridge_options[@]}"
+    if [ "$skip_notarization" != 1 ]; then
+      xcrun notarytool submit "$notarized_dmg" \
+        --key "$APPLE_API_KEY" \
+        --key-id "$APPLE_API_KEY_ID" \
+        --issuer "$APPLE_API_ISSUER" \
+        --wait
+      xcrun stapler staple "$notarized_dmg"
+      xcrun stapler validate "$formal_app"
+      xcrun stapler validate "$notarized_dmg"
+      spctl --assess --type execute --verbose=2 "$formal_app"
+      spctl --assess --type open --context context:primary-signature --verbose=2 "$notarized_dmg"
+    fi
     node "$project_root/scripts/refresh-mac-update-metadata.mjs" \
       --metadata "$project_root/dist-notarized/latest-mac.yml" \
       --dmg "$notarized_dmg"
     codesign --verify --deep --strict --verbose=2 "$formal_app"
     codesign --verify --verbose=2 "$notarized_dmg"
-    spctl --assess --type execute --verbose=2 "$formal_app"
-    spctl --assess --type open --context context:primary-signature --verbose=2 "$notarized_dmg"
     hdiutil verify "$notarized_dmg"
     node "$project_root/scripts/prepare-macos-dual-release.mjs" \
       --version "$release_version" \

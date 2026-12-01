@@ -145,3 +145,31 @@ it('checks versions, Worker reachability and immutable keys before activating a 
   await expect(preflightProductionPublication(plan, options, fetchWith({ routed: false }))).rejects.toThrow('Worker is not ready')
   await expect(preflightProductionPublication(plan, options, fetchWith({ armFeed: 200 }))).rejects.toThrow('requires an ARM64')
 })
+
+it('ships a manually installed Windows development build without advertising it to the signed updater', async () => {
+  const root = await fixture()
+  const installer = 'sherlock-dev-windows-x64-setup.exe'
+  const target = 'windows-x64-preview'
+  for (const filename of [...targets['windows-x64'], 'desktop-build-windows-x64.json']) {
+    await rm(path.join(root, filename))
+  }
+  await writeFile(path.join(root, installer), 'preview')
+  const receipt = {
+    schemaVersion: 1, version, commit, target, channel: 'development', signatureStatus: 'NotSigned',
+    artifacts: { [installer]: { size: 7, sha512: digest('preview') } }
+  }
+  await writeFile(path.join(root, 'desktop-build-' + target + '.json'), JSON.stringify(receipt))
+  await expect(preview(root)).rejects.toThrow('desktop-build-windows-x64.json')
+  const { stdout } = await preview(root, '--windows-preview')
+  const plan = JSON.parse(stdout)
+  const release = JSON.parse(await readFile(plan.at(-1).source, 'utf8'))
+  expect(release.windowsPreview).toBe(installer)
+  expect(release.feeds).not.toHaveProperty('latest/latest.yml')
+  expect(plan.some(entry => entry.key === 'releases/v1.8.5/' + installer)).toBe(true)
+  const { preflightProductionPublication } = await import('../scripts/publish-cloudflare-release.mjs')
+  await expect(preflightProductionPublication(plan, { version }, async () =>
+    new Response('version: 1.8.4', { headers: { 'x-sherlock-release-route': 'r2' } })))
+    .rejects.toThrow('Windows stable feed')
+  await writeFile(path.join(root, 'latest.yml'), 'version: 1.8.5')
+  await expect(preview(root, '--windows-preview')).rejects.toThrow('Unexpected release asset')
+})
