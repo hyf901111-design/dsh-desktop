@@ -2,6 +2,8 @@ import {afterEach, expect, it, vi} from 'vitest'
 import {markAgentLoopRequest} from '@deepseek-ai/dsh-llm'
 import {registerImageGenerationTool,registerImageRegionDispatch,conversationImageReferences} from '../packages/dsh-research-task-runtime/image-generation-tool.js'
 import {imageFactoryPrompt} from '../packages/dsh-research-task-runtime/image-factory-context.js'
+import {apply as applySpillPolicy} from '@deepseek-ai/dsh-spill-policy'
+import {readImageLayerReceipts} from '../scripts/lib/image-factory-layer-references.mjs'
 import sharp from 'sharp'
 
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aP1sAAAAASUVORK5CYII=','base64')
@@ -87,6 +89,85 @@ it('requires the promised canvas reference before dispatching an edit', async ()
  })
  await expect(f.call()).rejects.toThrow('当前画布未能作为图片参考')
  expect(f.request).not.toHaveBeenCalled()
+})
+it('keeps the rendered canvas for model context and sends only the source raster and user references to the image provider', async () => {
+ const f = fixture({uploaded:true})
+ const user = f.agent.session.events[1].data
+ user.source.clientMode = 'image'
+ const moodImages = ['palette','material','motif'].map(attachmentId=>({...f.ref,attachmentId}))
+ const preview = {...f.ref,attachmentId:'rendered-canvas',mediaType:'image/jpeg'}
+ const workspace = {
+  id:'11898f5e-5fab-4913-b241-267ac863be0c',operation:'layer',size:'1024x1536',
+  width:600,height:900,title:'展览',wholeCanvas:true,canvasPreview:true,internalReference:true,
+  targetLayers:[
+   {key:1,kind:'image',label:'底图',description:'{}'},
+   {key:2,kind:'text',label:'展览标题',description:'植物标本展'},
+  ],
+ }
+ user.content[0].text=imageFactoryPrompt('换成星空主题，同步更新标题和画面',workspace)
+ user.content.splice(1,0,...[...moodImages,preview].map(attachment=>({type:'image',attachment})))
+ expect([...conversationImageReferences(f.agent.session).keys()]).toEqual([...moodImages,f.ref].map(ref=>ref.attachmentId))
+ const edit = await f.tools.get('image_edit_layer').execute({edits:[{target:2,text:'星空摄影展'}]},{agent:f.agent})
+ expect(edit.edits[0]).toMatchObject({id:workspace.id,target:2,patch:{text:'星空摄影展'}})
+ expect(f.prompts[0].text({agent:f.agent})).toContain('倒数第二张图是整幅画布的合成预览')
+ await f.call({layer_target:1,prompt:'星空摄影夜景',reference_image_ids:[preview.attachmentId]})
+ expect(f.reads).toEqual([f.ref,...moodImages])
+ expect(f.request.mock.calls[0][1].body.getAll('image[]')).toHaveLength(4)
+ f.agent.session.events.push({type:'user/message',data:{id:'next',source:{kind:'user'},content:[{type:'text',text:'重绘前一张参考图'}]}})
+ await expect(f.call({reference_image_ids:[preview.attachmentId]})).rejects.toThrow('当前会话已有')
+})
+it('edits the sole native text layer from the current canvas without generating an image', async () => {
+ const f=fixture({uploaded:true}),user=f.agent.session.events[1].data
+ user.source.clientMode='image'
+ user.content[0].text=imageFactoryPrompt('标题换成春季展览', {
+  id:'11898f5e-5fab-4913-b241-267ac863be0c',operation:'layer',size:'1024x1536',
+  width:600,height:900,title:'展览',wholeCanvas:true,canvasPreview:true,internalReference:false,
+  targetLayers:[{key:1,kind:'text',label:'展览标题',description:'冬季展览'}],
+ })
+ const edit=await f.tools.get('image_edit_layer').execute({edits:[{target:1,text:'春季展览'}]},{agent:f.agent})
+ expect(edit.edits[0]).toMatchObject({target:1,patch:{text:'春季展览'}})
+ expect(f.prompts[0].text({agent:f.agent})).toContain('最后一张图是整幅画布的合成预览')
+ await expect(f.call()).rejects.toThrow('没有引用图片图层')
+ expect(f.request).not.toHaveBeenCalled()
+})
+it('restores all validated large batch edits from their own successful native or Code Mode call after the real spill policy',async()=>{
+ const f=fixture(),user=f.agent.session.events[1].data
+ const id='11898f5e-5fab-4913-b241-267ac863be0c',callId='long-copy',targetLayers=Array.from({length:100},(_,i)=>({
+  key:i+1,kind:'text',label:'标题',description:'原文',
+ }))
+ user.source.clientMode='image'
+ user.content[0].text=imageFactoryPrompt('将画布文字改为新主题',{
+  id,title:'满层模板',operation:'layer',wholeCanvas:true,internalReference:false,
+  size:'1536x1024',width:4096,height:1953,targetLayers,
+ })
+ const tool=f.tools.get('image_edit_layer'), edits=targetLayers.map(({key})=>({target:key,text:'展'.repeat(498)+key,color:'#5599aa'}))
+ edits.at(-1).text='百'.repeat(500)
+ const args={edits},exec={agent:f.agent,callId,name:tool.name}
+ f.agent.session.header.id=f.agent.id
+ const result=await tool.execute(args,exec),content=tool.output.render(args,result)
+ const original=result.edits.map(edit=>({type:'text',text:JSON.stringify(edit)}))
+ expect(Buffer.byteLength(original.map(block=>block.text).join(''))).toBeGreaterThan(50000)
+ const hooks=new Map(),saveText=vi.fn(async()=>({locator:'fixture',retrievalHint:'test'}))
+ applySpillPolicy({on:(name,hook)=>hooks.set(name,hook),get:()=>({saveText}),logger:console},{maxInlineBytes:50000})
+ const direct=async blocks=>(await hooks.get('tools/post-execute')(exec,{content:blocks},async()=>({kind:'accept'}))).content??blocks
+ const nested=blocks=>hooks.get('tools/code-dispatch-log')({exec,name:tool.name,subCallId:callId},async()=>blocks)
+ const read=(root,job=id)=>readImageLayerReceipts([{kind:'tool-call',data:{root}}],job)
+ const call={name:tool.name,argsRaw:JSON.stringify(args)}
+ for(const mode of ['native','code']){
+  const project=mode==='native'?direct:nested
+  const stored=await project(content)
+  const root={kind:'tool-result',isError:false,callId,call,content:stored}
+  const transport=mode==='native'?root:{kind:'tool-result',call:{name:'run_code'},content:[],subCalls:[root]}
+  expect(read(transport)).toEqual(new Map(edits.map(({target,...patch})=>[target,patch])))
+  expect(read(transport,'other-job').size).toBe(0)
+  expect(read({...root,callId:'other-call'}).size).toBe(0)
+  expect(read({...root,isError:true}).size).toBe(0)
+  expect(read({...root,call:{name:tool.name}}).size).toBe(0)
+  for(const wrong of [edits.slice(1),[edits[1],edits[0],...edits.slice(2)],edits.map(({target,text})=>({target,text}))])
+   expect(read({...root,call:{...call,argsRaw:JSON.stringify({edits:wrong})}}).size).toBe(0)
+  expect(read({...root,content:await project(original)}).size).toBe(0)
+ }
+ expect(saveText).toHaveBeenCalledTimes(2)
 })
 it('uses the hosted image model mask to deliver an aligned transparent PNG with the original foreground colors',async()=>{
  const width=12,height=6

@@ -182,6 +182,18 @@ describe('image factory', () => {
     expect(readImageFactoryContext(imageFactoryPrompt(text, { ...context, editBounds: { ...context.editBounds, right: .1 } }))).toBeUndefined()
   })
 
+  it('reads all 100 editable layers when quoted text expands in the serialized context', () => {
+    const text = String.fromCharCode(92,92,1,1).repeat(125)
+    const description = JSON.stringify({content:text,x:.2,y:.1,width:.5,fontSize:32,color:'#ffffff',align:'left'}).slice(0,1800)
+    const targetLayers = Array.from({length:100}, (_,index)=>({key:index+1,kind:'text',label:'标题',description}))
+    const context={id:'11898f5e-5fab-4913-b241-267ac863be0c',operation:'layer',size:'1536x1024',width:4096,height:1953,
+      title:'满层画板',wholeCanvas:true,internalReference:false,targetLayers}
+    const prompt = imageFactoryPrompt('更换主题',context)
+    expect(prompt.length).toBeGreaterThan(240000)
+    expect(readImageFactoryContext(prompt)?.targetLayers).toEqual(targetLayers)
+    expect(readImageFactoryContext(imageFactoryPrompt('改文字',{...context,targetLayers:[...targetLayers,targetLayers[0]]}))).toBeUndefined()
+  })
+
   it('fits the full rendered text box at the bottom of the image', () => {
     const height = 1350
     expect(textTopInsideCanvas(.94, 252, height)).toBeCloseTo((height - 252) / height)

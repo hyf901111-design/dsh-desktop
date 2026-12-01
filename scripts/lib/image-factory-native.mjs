@@ -20,7 +20,7 @@ export function installImageFactoryContext({
   const isActive = () => doc.body.dataset.workspaceSurface === 'image-factory'
   const currentId = () => sessions.list.getSnapshot().current
   const factoryChatId = () => doc.body.dataset.appFactoryChatSession ?? currentId()
-  const imageChatId = () => (isActive() && doc.body.dataset.eworkResidentChatSession) || currentId()
+  const imageChatId = () => (isActive() && doc.body.dataset.eworkResidentChatMode === 'image-factory' && doc.body.dataset.eworkResidentChatSession) || currentId()
   const canvasScope = () => {
     const id = currentId()
     return id && id !== draftOwner && !isBoardOnly(id) ? id : null
@@ -67,7 +67,7 @@ export function installImageFactoryContext({
     for (const listener of listeners) listener()
   }
   const stateChange = event => {
-    canvasState = { current: event.detail?.current === true, busy: event.detail?.busy === true }
+    canvasState = { current: event.detail?.current === true, busy: event.detail?.busy === true, scope: event.detail?.scope, sceneId: event.detail?.sceneId }
     publishState()
     syncLayerPreview()
   }
@@ -151,19 +151,20 @@ export function installImageFactoryContext({
     if (inserted) pendingLayer = undefined
   }
   const cancelPreview = event => { if (event.key === 'Escape') clearLayerPreview() }
-  function request(id, sessionId, scope, prompt, uploaded, operation, layers) {
+  function request(id, sessionId, scope, prompt, uploaded, operation, layers, editSceneId) {
     return new Promise((resolve, reject) => {
       const cleanup = () => { win.clearTimeout(timer); doc.removeEventListener('sherlock:image-factory-prepared', reply) }
       const reply = event => {
         const data = event.detail
         if (data?.id !== id) return
         cleanup()
-        if (data.error) reject(Error(data.error))
+        if (editSceneId && data.sessionId !== sessionId) reject(Error('当前会话或画布已切换，草稿已保留。'))
+        else if (data.error) reject(Error(data.error))
         else resolve(data)
       }
       const timer = win.setTimeout(() => { cleanup(); finish(id); reject(Error('图像画布尚未就绪，请重试。')) }, 12000)
       doc.addEventListener('sherlock:image-factory-prepared', reply)
-      signal('prepare', { id, sessionId, scope, prompt, uploaded, region: operation === 'region', cutout: operation === 'cutout', layers })
+      signal('prepare', { id, sessionId, scope, prompt, uploaded, region: operation === 'region', cutout: operation === 'cutout', layers, ...(editSceneId && {editSceneId}) })
     })
   }
   async function prepare(sessionId, content, action) {
@@ -200,16 +201,23 @@ export function installImageFactoryContext({
     content = parts
     const text = content.filter(part => part.type === 'text').map(part => part.text).join('\n')
     if (!text.trim()) return { content }
-    if (!action && !imageFactoryNeedsCanvas(text, targeted)) return { content }
-    const id = action?.id ?? win.crypto.randomUUID()
     const scope = canvasScope()
+    let editSceneId
+    if (!action && !imageFactoryNeedsCanvas(text, targeted)) {
+      if (!canvasState.current || !canvasState.sceneId || !imageFactoryNeedsCanvas(text, false, true)) return { content }
+      if (canvasState.scope !== scope) throw Error('当前会话或画布已切换，草稿已保留。')
+      editSceneId = canvasState.sceneId
+    }
+    const id = action?.id ?? win.crypto.randomUUID()
     if (layers.some(layer => layer.scope !== scope)) throw Error('图层属于另一个画板，请重新选择图层。')
     try {
       const imageCount = content.filter(part => part.type === 'image').length
-      const response = await request(id, sessionId, scope, text, imageCount > 0, action?.operation, targeted ? layers : undefined)
+      const response = await request(id, sessionId, scope, text, imageCount > 0, action?.operation, targeted ? layers : undefined, editSceneId)
       if (!isActive() || imageChatId() !== sessionId || canvasScope() !== scope) throw Error('当前会话或画布已切换，草稿已保留。')
-      if (action && response.operation !== action.operation) throw Error('当前画布已变化，请重试。')
-      const { operation, size, width, height, title, reference, editBounds, targetLayers, wholeCanvas } = response
+      if ((action && response.operation !== action.operation) || (editSceneId &&
+          (canvasState.scope !== scope || canvasState.sceneId !== editSceneId || !canvasState.current || !['edit','layer'].includes(response.operation))))
+        throw Error('当前画布已变化，请重试。')
+      const { operation, size, width, height, title, reference, canvasPreview, editBounds, targetLayers, wholeCanvas } = response
       if (wholeCanvas && (targeted || operation !== 'layer' || !targetLayers?.length))
         throw Error('当前海报图层尚未就绪，请重试。')
       if (targeted && (operation !== 'layer' || targetLayers?.length !== layers.length ||
@@ -219,7 +227,8 @@ export function installImageFactoryContext({
       const index = next.findLastIndex(part => part.type === 'text')
       const receiptTitle = title.replace(/[\p{Cc}]/gu, ' ').trim().slice(0, 100) || '画布'
       next[index] = { type: 'text', text: encodePrompt(next[index].text, { id, operation, size, width, height,
-        title: receiptTitle, internalReference: !!reference, editBounds, targetLayers, ...(wholeCanvas && { wholeCanvas: true }) }) }
+        title: receiptTitle, internalReference: !!reference, editBounds, targetLayers, ...(canvasPreview && {canvasPreview: true}), ...(wholeCanvas && { wholeCanvas: true }) }) }
+      if (canvasPreview) next.push({ type: 'image', data: canvasPreview.data, mediaType: canvasPreview.mediaType, name: '画布预览' })
       if (reference) next.push({ type: 'image', data: reference.data, mediaType: reference.mediaType, name: targetLayers?.find(layer => layer.kind === 'image')?.label ?? '当前画布' })
       jobs.set(id, { id, sessionId, targetLayers, draft: scope === null, timer: win.setTimeout(() => finish(id), 615000) })
       return { content: next, id }
@@ -545,14 +554,16 @@ export function installImageFactoryContext({
   }
 }
 
-function imageFactoryDisplayContent(content, context = imageFactoryContentContext(content)) {
+export function imageFactoryDisplayContent(content, context = imageFactoryContentContext(content)) {
   if (!Array.isArray(content)) return content
   if (!context) {
     if (!content.some(part=>part.type==='text' && part.text.includes('<odyssey-app-turn id="'))) return content
     return content.map(part=>part.type==='text'?{...part,text:part.text.replace(/\n<odyssey-app-turn id="[a-f0-9-]{36}"\/>$/u,'')}:part)
   }
-  const internal = context.internalReference ? content.findLastIndex(part => part.type === 'image') : -1
-  return content.filter((_, index) => index !== internal).map(part =>
+  const internalCount = Number(context.internalReference) + Number(context.canvasPreview === true)
+  const imageIndices = content.map((part, index) => part.type === 'image' ? index : -1).filter(index => index >= 0)
+  const firstInternal = internalCount > 0 ? imageIndices.at(-internalCount) : undefined
+  return content.filter((part, index) => part.type !== 'image' || firstInternal === undefined || index < firstInternal).map(part =>
     part.type === 'text' ? { ...part, text: stripImageFactoryContext(part.text) + (readImageFactoryContext(part.text)?.targetLayer ? '\n\n〔图层 ' + JSON.stringify(context.targetLayer.label) + '〕' : '') } : part)
 }
 
@@ -560,7 +571,7 @@ function imageFactoryContentContext(content) {
   return Array.isArray(content) ? content.map(part => part.type === 'text' ? readImageFactoryContext(part.text) : undefined).find(Boolean) : undefined
 }
 
-function imageFactoryQueueRow(row) {
+export function imageFactoryQueueRow(row) {
   const context = imageFactoryContentContext(row.content)
   if (!context) {
     const visible = imageFactoryDisplayContent(row.content)

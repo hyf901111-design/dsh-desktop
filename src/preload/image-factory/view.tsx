@@ -25,7 +25,7 @@ import { useImageViewport } from './viewport'
 import { aiWatermarkColor, aiWatermarkFamily, aiWatermarkLayout, aiWatermarkText, drawAiWatermark } from './watermark'
 import { applyRegion, between, canvasFor, canvasPoint, canvasRatioPresets, drawContainedRaster, drawFit, encode, loadRaster, preservesRegionTransparency, providerDimensions, providerSize, ratios,
   regionEditBounds, regionEditFrame, requestedImageSize, type Point, type Raster, type Region, type Size } from './raster'
-import { drawImageLayer, drawLayers, imageFonts, imageLayerBounds, moveLayer, normalRotation, placedImageRegions, resizeImageLayer, rotateVector, rotationBetween, originalCanvasSize, resizeTextLayer, textLayerStyle, textResizeHandles, textTopInsideCanvas,
+import { drawImageLayer, drawLayers, imageFonts, imageLayerBounds, moveLayer, normalRotation, placedImageRegions, renderCanvasPreview, resizeImageLayer, rotateVector, rotationBetween, originalCanvasSize, resizeTextLayer, textLayerStyle, textResizeHandles, textTopInsideCanvas,
   type CanvasLayer, type ImageScene, type TextLayer, type TextResizeHandle } from './layers'
 import styles from './style.css?raw'
 
@@ -152,6 +152,21 @@ function blobData(doc: Document, blob: Blob): Promise<string> {
     reader.readAsDataURL(blob)
   })
 }
+
+async function chatCanvasPreview(doc: Document, scene: ImageScene) {
+  // Preparations also carry the original asset and layer list. A slow optional
+  // font fetch must leave enough time for the native request to send those.
+  const abort = new AbortController()
+  const timer = setTimeout(() => abort.abort(), 2000)
+  try {
+    return await Promise.race([
+      new Promise<undefined>(resolve => abort.signal.addEventListener('abort', () => resolve(undefined), { once: true })),
+      renderCanvasPreview(doc, scene, abort.signal).then(async blob => ({ data: await blobData(doc, blob), mediaType: blob.type })),
+    ])
+  } catch { return undefined }
+  finally { clearTimeout(timer) }
+}
+
 async function referenceData(doc: Document, raster: Raster, region?: { frame: Region; size: Size }) {
   const bounds = region?.frame ?? { x: 0, y: 0, width: raster.width, height: raster.height }
   const scale = Math.min(1, 1536 / Math.max(raster.width, raster.height))
@@ -270,6 +285,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
   const creating = tasks.creating !== undefined
   const canvasSelected = tasks.active !== undefined && !tasks.busy
   const current = galleryOpen || !canvasSelected ? undefined : scene
+  const shownScene = useRef<ImageScene>()
   const preview = posterPreview?.scene === current ? posterPreview : undefined
   const showOpening = !creating && (tasks.busy || tasks.active !== undefined &&
     (status === 'loading' || status === 'idle') && !(scope !== null && tasks.fresh === scope))
@@ -1115,12 +1131,13 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       job.release(); if (mounted.current) refreshBusy()
     }
     const prepare = async (event: Event) => {
-      const { id, sessionId, scope: requestedScope, prompt, uploaded, region, cutout, layers } = (event as CustomEvent).detail ?? {}
+      const { id, sessionId, scope: requestedScope, prompt, uploaded, region, cutout, layers, editSceneId } = (event as CustomEvent).detail ?? {}
       if (doc.body.dataset.workspaceSurface !== 'image-factory' || typeof id !== 'string' ||
           typeof sessionId !== 'string' || !validCanvasScope(sessionId) || typeof prompt !== 'string') return
       const reply = (data: object) => emit('prepared', { id, sessionId, ...data })
-      const resident = doc.body.dataset.eworkResidentChatMode === 'image-factory' && doc.body.dataset.eworkResidentChatSession === sessionId
-      if ((requestedScope !== null && requestedScope !== sessionId && !resident) || requestedScope !== workspace.getSnapshot().scope)
+      const ownsScope = () => requestedScope === workspace.getSnapshot().scope && (requestedScope === null || requestedScope === sessionId ||
+        doc.body.dataset.eworkResidentChatMode === 'image-factory' && doc.body.dataset.eworkResidentChatSession === sessionId)
+      if (!ownsScope())
         return reply({ error: t('当前工作区已变化。', 'The active workspace changed.') })
       const pendingCutout = cutouts.current.get(requestedScope)
       if (isBusy(requestedScope) || pendingCutout && (!cutout || pendingCutout !== id))
@@ -1137,11 +1154,15 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       }
       try {
         const ready = await workspace.ready(requestedScope)
-        if (!mounted.current || doc.body.dataset.workspaceSurface !== 'image-factory' || workspace.getSnapshot().scope !== requestedScope)
+        if (!mounted.current || doc.body.dataset.workspaceSurface !== 'image-factory' || !ownsScope())
           throw Error(t('当前工作区已变化。', 'The active workspace changed.'))
-        const newImage = !layers && !region && !cutout && (galleryScope === requestedScope || startsNewImage(prompt))
+        const editingShownScene = editSceneId !== undefined
+        if (editingShownScene && (!ready?.layers.length || ready !== shownScene.current || ready.id !== editSceneId))
+          throw Error(t('当前画板已变化，请重试。', 'The current canvas changed. Try again.'))
+        const newImage = !editingShownScene && !layers && !region && !cutout && (galleryScope === requestedScope || startsNewImage(prompt))
         const base = newImage ? undefined : ready
-        const wholeCanvas = !layers && !region && !cutout && !!base && base.layers.length > 1
+        const wholeCanvas = !layers && !region && !cutout && !!base &&
+          (base.layers.length > 1 || editingShownScene && base.layers.length === 1 && base.layers[0]?.kind !== 'image')
         const targets: CanvasJob['targets'] = wholeCanvas ? base.layers.map((layer, index) => ({ key: index + 1, layer })) : layers?.map((reference: { sceneId: string; layerId: string; key: number; label: string }) => {
           const layer = base?.id === reference.sceneId ? base.layers.find(item => item.id === reference.layerId) : undefined
           if (!layer) throw Error(t('引用的图层已变化，请重新选择。', 'A referenced layer changed. Select it again.'))
@@ -1195,13 +1216,16 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
         } else reference = image
           ? await referenceData(doc, projected ?? image.raster, edit && { frame: edit.frame, size: outputSize })
           : undefined
-        if (!active.current.has(id) || !mounted.current || doc.body.dataset.workspaceSurface !== 'image-factory' ||
-            workspace.getSnapshot().scope !== requestedScope) throw Error(t('当前工作区已变化。', 'The active workspace changed.'))
+        const canvasPreview = wholeCanvas ? await chatCanvasPreview(doc, base) : undefined
+        if (active.current.get(id) !== job || !mounted.current || doc.body.dataset.workspaceSurface !== 'image-factory' ||
+            !ownsScope() || editingShownScene && (workspace.getSnapshot().scene !== base || shownScene.current !== base))
+          throw Error(t('当前工作区已变化。', 'The active workspace changed.'))
         const targetLayers = targets?.map(({ key, layer }, index) => {
           const description = layer.kind === 'text' ? JSON.stringify({ text: layer.text, color: layer.color,
             fontSize: layer.fontSize, weight: layer.weight, align: layer.align }) : layer.kind === 'shape' ? layer.color :
             layer.kind === 'brand' ? layer.asset : ''
-          const label = layers?.[index]?.label ?? canvasLayerName(layer).replace(/[\p{Cc}]/gu, ' ').trim().slice(0, 64)
+          const name = layers?.[index]?.label ?? canvasLayerName(layer)
+          const label = typeof name === 'string' && name.replace(/[\p{Cc}]/gu, ' ').trim().slice(0, 64).trimEnd()
           const details = wholeCanvas ? JSON.stringify({
             content: layer.kind === 'text' ? layer.text : description,
             ...(layer.kind === 'image' ? layer.frame : { x: layer.x, y: layer.y, width: layer.width }),
@@ -1209,10 +1233,10 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
             ...(layer.kind === 'text' && {fontSize:layer.fontSize,color:layer.color,weight:layer.weight,align:layer.align}),
             ...(layer.rotation && {rotation:layer.rotation}),
           }) : description
-          return { key, kind: layer.kind, label: label || canvasLayerName(layer), description: details.slice(0, 1800) }
+          return { key, kind: layer.kind, label: label || t('图层', 'Layer'), description: details.slice(0, 1800) }
         })
         reply({ operation: targets ? 'layer' : cutout ? 'cutout' : edit ? 'region' : reference || uploaded ? 'edit' : 'generate', size: output,
-          width: target.width, height: target.height, title, reference, targetLayers, wholeCanvas, editBounds: edit && regionEditBounds(edit.area, edit.frame) })
+          width: target.width, height: target.height, title, reference, canvasPreview, targetLayers, wholeCanvas, editBounds: edit && regionEditBounds(edit.area, edit.frame) })
       } catch (error) {
         if (job) release(job); else releaseSource()
         reply({ error: errorLabel(error, t('无法读取画布。', 'Could not read the canvas.')) })
@@ -1406,7 +1430,8 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
     const action = (event: Event) => {
       if (doc.body.dataset.workspaceSurface === 'image-factory' && (event as CustomEvent).detail?.kind === 'import' && !busy) file.current?.click()
     }
-    const publish = () => emit('state', { current: !!current, busy })
+    shownScene.current = current
+    const publish = () => emit('state', { current: !!current, busy, scope, sceneId: current?.layers.length ? current.id : undefined })
     const events = { prepare, settled, deliver, 'deliver-layers': deliverLayers, action, 'comment-result': commentResult, 'cutout-result': cutoutResult, 'request-state': publish }
     for (const [event, callback] of Object.entries(events)) doc.addEventListener('sherlock:image-factory-' + event, callback)
     publish()

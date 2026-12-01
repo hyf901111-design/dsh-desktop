@@ -1,7 +1,8 @@
 /** Versioned workspace context on an ordinary native user turn. */
 export function readImageFactoryContext(text) {
   if (typeof text !== 'string') return
-  const match = /\n<odyssey-image-workspace-v1>\n([^\n]{1,240000})\n<\/odyssey-image-workspace-v1>$/u.exec(text)
+  // The 100 bounded labels and JSON descriptions may be escaped again on the wire.
+  const match = /\n<odyssey-image-workspace-v1>\n([^\n]{1,400000})\n<\/odyssey-image-workspace-v1>$/u.exec(text)
   if (!match) return
   try {
     const value = JSON.parse(match[1])
@@ -34,7 +35,8 @@ export function readImageFactoryContext(text) {
       if (images > 1 || value.internalReference !== (images === 1)) return
     }
     if (value.operation === 'layer' && !targetLayer && !targetLayers) return
-    if (value.wholeCanvas !== undefined && (value.wholeCanvas !== true || !targetLayers || targetLayers.length < 2)) return
+    if (value.wholeCanvas !== undefined && (value.wholeCanvas !== true || !targetLayers)) return
+    if (value.canvasPreview !== undefined && (value.canvasPreview !== true || !value.wholeCanvas)) return
     let editBounds
     if (value.editBounds !== undefined) {
       if (value.operation !== 'region' || !value.internalReference || !value.editBounds) return
@@ -44,7 +46,7 @@ export function readImageFactoryContext(text) {
       editBounds = { left, top, right, bottom }
     }
     return { id: value.id, operation: value.operation, size: value.size, width: value.width, height: value.height,
-      title: value.title, internalReference: value.internalReference, ...(editBounds && { editBounds }), ...(targetLayer && { targetLayer }), ...(targetLayers && { targetLayers }), ...(value.wholeCanvas && { wholeCanvas: true }), text: text.slice(0, match.index) }
+      title: value.title, internalReference: value.internalReference, ...(editBounds && { editBounds }), ...(targetLayer && { targetLayer }), ...(targetLayers && { targetLayers }), ...(value.wholeCanvas && { wholeCanvas: true }), ...(value.canvasPreview && { canvasPreview: true }), text: text.slice(0, match.index) }
   } catch { return }
 }
 

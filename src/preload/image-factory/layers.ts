@@ -1,6 +1,7 @@
-import { containedRasterBounds, type Point, type Raster, type Size } from './raster'
+import { canvasFor, containedRasterBounds, encode, type Point, type Raster, type Size } from './raster'
 import { imageFactoryExportFonts } from './fonts'
 import { brandArtwork } from './brand-artwork'
+import { drawAiWatermark } from './watermark'
 
 import { canvasFonts as imageFonts, type BrandOverlay, type StoredImageLayer, type TextLayer } from '../../shared/image-factory-canvas'
 
@@ -112,11 +113,12 @@ export function drawImageLayer(context: CanvasRenderingContext2D, layer: ImageLa
 
 export { moveLayerUnits as moveLayer } from './layer-groups'
 
-async function drawTextLayers(context: CanvasRenderingContext2D, size: Size, layers: TextLayer[]) {
+async function drawTextLayers(context: CanvasRenderingContext2D, size: Size, layers: TextLayer[], rasterSize = size) {
   const doc = context.canvas.ownerDocument
   const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  svg.setAttribute('width', String(size.width))
-  svg.setAttribute('height', String(size.height))
+  svg.setAttribute('width', String(rasterSize.width))
+  svg.setAttribute('height', String(rasterSize.height))
+  if (rasterSize !== size) svg.setAttribute('viewBox', `0 0 ${size.width} ${size.height}`)
   const content = doc.createElementNS(svg.namespaceURI, 'foreignObject')
   content.setAttribute('width', '100%')
   content.setAttribute('height', '100%')
@@ -143,7 +145,43 @@ async function drawTextLayers(context: CanvasRenderingContext2D, size: Size, lay
   const raster = doc.createElement('img')
   raster.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(validUnicode)
   await raster.decode()
-  context.drawImage(raster, 0, 0)
+  context.drawImage(raster, 0, 0, size.width, size.height)
+}
+
+// Draw unwrapped poster copy with the page's loaded faces. Re-embedding the entire
+// Chinese typeface in a separate SVG for each group can stall a chat submission.
+async function drawPreviewText(context: CanvasRenderingContext2D, size: Size, layers: TextLayer[], signal?: AbortSignal) {
+  const doc = context.canvas.ownerDocument
+  signal?.throwIfAborted()
+  const ready = await Promise.all(layers.map(async layer => {
+    const font = textLayerStyle(layer, size).font
+    await doc.fonts.load(font, layer.text)
+    return {layer, font}
+  }))
+  for (const {layer, font} of ready) {
+    signal?.throwIfAborted()
+    const lines = layer.text.split('\n')
+    const width = layer.width * size.width
+    context.save()
+    context.font = font
+    if (/[\t\r]/u.test(layer.text) || lines.some(line => context.measureText(line).width + 1 >= width)) {
+      context.restore()
+      // Preserve the editor's HTML wrapping and tab stops for free-form text.
+      await drawTextLayers(context, size, [layer], context.canvas)
+      continue
+    }
+    const left = layer.x * size.width, top = layer.y * size.height
+    const height = layer.fontSize * 1.2
+    rotateContext(context, left + width / 2, top + height * lines.length / 2, layer.rotation)
+    context.fillStyle = layer.color
+    context.textAlign = layer.align
+    context.textBaseline = 'alphabetic'
+    const x = left + (layer.align === 'center' ? width / 2 : layer.align === 'right' ? width : 0)
+    const metrics = context.measureText('M')
+    const baseline = top + (height + metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2
+    lines.forEach((line, row) => context.fillText(line, x, baseline + row * height))
+    context.restore()
+  }
 }
 
 // Track painted regions in image-local coordinates so the original text and
@@ -157,13 +195,13 @@ export function placedImageRegions(layer: ImageLayer, canvas: Size) {
   }))
 }
 
-export async function drawLayers(context: CanvasRenderingContext2D, scene: ImageScene) {
+export async function drawLayers(context: CanvasRenderingContext2D, scene: ImageScene, paintText = drawTextLayers) {
   const text: TextLayer[] = []
   for (const layer of scene.layers) {
     if (layer.kind === 'text') {
       if (layer.text.trim()) text.push(layer)
     } else {
-      if (text.length) await drawTextLayers(context, scene, text)
+      if (text.length) await paintText(context, scene, text)
       text.length = 0
       if (layer.kind === 'image') drawImageLayer(context, layer, scene)
       else {
@@ -190,7 +228,7 @@ export async function drawLayers(context: CanvasRenderingContext2D, scene: Image
       }
     }
   }
-  if (text.length) await drawTextLayers(context, scene, text)
+  if (text.length) await paintText(context, scene, text)
   const image = scene.layers.find(layer => layer.kind === 'image')
   if (image?.paintedRegions?.length) {
     context.save()
@@ -205,4 +243,21 @@ export async function drawLayers(context: CanvasRenderingContext2D, scene: Image
     drawImageLayer(context, image, scene)
     context.restore()
   }
+}
+
+/** The chat sees the layered composition. Its image tool receives the original raster separately. */
+export async function renderCanvasPreview(doc: Document, scene: ImageScene, signal?: AbortSignal) {
+  const scale = Math.min(1, 960 / Math.max(scene.width, scene.height))
+  const size = { width: Math.max(1, Math.round(scene.width * scale)), height: Math.max(1, Math.round(scene.height * scale)) }
+  const { canvas, context } = canvasFor(doc, size)
+  context.scale(size.width / scene.width, size.height / scene.height)
+  context.fillStyle = '#fff'
+  context.fillRect(0, 0, scene.width, scene.height)
+  await drawLayers(context, scene, (ctx, size, layers) => drawPreviewText(ctx, size, layers, signal))
+  signal?.throwIfAborted()
+  if (scene.aiWatermark) drawAiWatermark(context, scene)
+  let blob = await encode(canvas, 'image/jpeg', .84)
+  if (blob.size > 768 * 1024) blob = await encode(canvas, 'image/jpeg', .65)
+  if (blob.size > 768 * 1024) throw Error('画板预览过大。')
+  return blob
 }

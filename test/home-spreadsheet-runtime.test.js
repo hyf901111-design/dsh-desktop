@@ -183,7 +183,7 @@ it('refuses a different chart selection and never sends a cancelled presentation
   expect(f.outside).toHaveLength(0)
 })
 
-it.each(['zh', 'en'])('waits for a real whole-canvas request and edit acknowledgement before the %s poster reply', async locale => {
+it.each([['zh', false], ['en', false], ['zh', true], ['en', true]])('waits for the %s poster edit acknowledgement with composition preview %s', async (locale, preview) => {
   const example = imagePosterGuideCopy[locale]
   const template = marketingExamples.find(example => example.id === imagePosterTemplate)
   const size = { width:1008, height:1792 }
@@ -208,9 +208,10 @@ it.each(['zh', 'en'])('waits for a real whole-canvas request and edit acknowledg
   await f.runtime.arm({ ...input, prompt:example.prompt })
   const text = imageFactoryPrompt(example.prompt, { id:'12345678-1234-1234-1234-123456789012',
     operation:'layer', title:example.template, size:'1024x1536', ...size,
-    internalReference:true, wholeCanvas:true, targetLayers:layers })
+    internalReference:true, wholeCanvas:true, targetLayers:layers, ...(preview && {canvasPreview:true}) })
   f.agent.followup(createUserMessage({ source:{kind:'user'}, content:[
-    {type:'text',text}, {type:'image',attachment:{attachmentId:'test-image',mediaType:'image/png'}}
+    {type:'text',text}, ...(preview ? [{type:'image',attachment:{attachmentId:'composition',mediaType:'image/jpeg'}}] : []),
+    {type:'image',attachment:{attachmentId:'test-image',mediaType:'image/png'}}
   ] }))
   await f.runtime.accepted(input)
   await f.runtime.advance({ ...input, stage:'poster-edit' })
