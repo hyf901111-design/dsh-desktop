@@ -6719,6 +6719,80 @@
         ],
         "generatedAt": "2026-12-01T10:26:33Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "批量测量工作台表格列宽",
+        "branch": "codex/feat/research-table-layout-20261201",
+        "baseCommit": "22b7b1dc07c371939520e64f25b3eb24fee99d86",
+        "tipCommit": "6f973b09397f6e4198bc87b10f408f94c89ae56b",
+        "commits": [
+          {
+            "commit": "6f973b09397f6e4198bc87b10f408f94c89ae56b",
+            "parents": [
+              "22b7b1dc07c371939520e64f25b3eb24fee99d86"
+            ],
+            "subject": "批量测量研究看板表格列宽以减少首帧强制布局"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-table-columns.js"
+          },
+          {
+            "status": "M",
+            "path": "test/workbench-table-columns.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/workbench-table-columns.test.js",
+              "test/workbench-sourced-wide-table-browser.test.js",
+              "test/openterminal-table-header-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "18项通过，覆盖多卡批量几何读取、表格宽度、拖动、排序与还原。",
+            "verifiedCommit": "6f973b09397f6e4198bc87b10f408f94c89ae56b",
+            "completedAt": "2026-12-01T10:31:26.809457+00:00",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/derived-mind-map-browser.test.js",
+              "-t",
+              "keeps multi-column CJK table text"
+            ],
+            "outcome": "passed",
+            "summary": "Chromium 中的多列中文长表无溢出、正文完整。",
+            "verifiedCommit": "6f973b09397f6e4198bc87b10f408f94c89ae56b",
+            "completedAt": "2026-12-01T10:31:26.809457+00:00",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实签名版原生 ResearchCanvas 四轮交替使用基线/候选安装器显示15张合成表格卡（120列、480行）。第二帧中位2021→1265ms；Layout 317→29、样式重算432→76。所有表头实际宽度、ARIA与显示行数一致。另有独立页面五轮测得Layout 135→4。"
+        },
+        "acceptanceCriteria": [
+          "首次安装和容器 resize 成批读取最终表头几何，保留各列的实际宽度、可访问读数与拖动。",
+          "保留正文折行、长文本自适应、数据排序、保存的列宽与恢复。"
+        ],
+        "risks": [
+          "测量使用本地隔离的合成表格。用户原有看板的实际收益由最终签名版另验。"
+        ],
+        "generatedAt": "2026-12-01T10:31:26.809457+00:00"
+      }
     }
   ],
   "integrationChecks": [
@@ -7290,6 +7364,30 @@
         "test/research-board-opening.test.ts"
       ],
       "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/workbench-table-columns.test.js",
+        "test/workbench-sourced-wide-table-browser.test.js",
+        "test/openterminal-table-header-browser.test.js"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/derived-mind-map-browser.test.js",
+        "-t",
+        "keeps multi-column CJK table text"
+      ],
+      "timeoutMs": 180000
     }
   ],
   "mainSynchronizations": []
