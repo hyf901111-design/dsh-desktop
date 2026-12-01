@@ -121,6 +121,11 @@ function currentReceipt(receiptPath: string): InstallReceipt | undefined {
   }
 }
 
+export function bundledPluginProfileVersion(userDataPath: string): string | undefined {
+  const appVersion = currentReceipt(path.join(userDataPath, 'harness', RECEIPT_FILENAME))?.appVersion
+  return typeof appVersion === 'string' ? appVersion : undefined
+}
+
 function retiredPluginPath(customPluginsPath: string, packageName: string): string {
   if (!/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/iu.test(packageName)) {
     throw new Error(`Invalid retired EWork Odyssey plugin name: ${packageName}`)
