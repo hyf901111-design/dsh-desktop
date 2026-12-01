@@ -154,7 +154,12 @@ export function registerPrivilegedMainWindowHandlers(
     ipcMain,
     'research:canvas-storage:get',
     getMainWindow,
-    (_event, key: unknown) => options.researchCanvasStorageGet(key),
+    (_event, key: unknown, projection?: unknown) => {
+      if (projection === undefined) return options.researchCanvasStorageGet(key)
+      if (projection !== 'has-nodes' || typeof key !== 'string' || !/^sherlock\.research\.canvas\.(files|artifacts)\.v1:/.test(key)) return null
+      const raw = options.researchCanvasStorageGet(key)
+      return raw === null ? null : /^\s*\[\s*\{/.test(raw)
+    },
     null,
     options.onStorageReadRejected
   )

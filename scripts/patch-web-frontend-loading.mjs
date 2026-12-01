@@ -50,6 +50,7 @@ import {patchAudioClient} from './lib/audio-client.mjs'
 import {patchYoutubeClient} from './lib/youtube-client.mjs'
 import {patchIframeClient} from './lib/iframe-client.mjs'
 import { patchComponentDataRefresh } from './lib/component-data-refresh.mjs'
+import { patchResearchBoardCardLoading } from './lib/research-board-card-loading.mjs'
 import { patchResearchGridWorkbench, restoreResearchGridWorkbench } from './lib/research-grid-workbench.mjs'
 import { patchResearchCreationProgress } from './lib/research-creation-progress.mjs'
 import { patchComponentScheduledTasks } from './lib/component-scheduled-tasks.mjs'
@@ -227,7 +228,7 @@ patchStyles(asset('.css'))
 
 // Restore just this patch before earlier passes update their exact anchors.
 const gridConversationPath=join(process.cwd(),'node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js')
-writeFileSync(gridConversationPath,stripKnowledgeSharedResearch(stripComposerWorkspaceBar(stripTurnModeConversation(stripResidentConversationClient(stripConversationMaintenanceStatus(readFileSync(gridConversationPath,'utf8')))))))
+writeFileSync(gridConversationPath,stripKnowledgeSharedResearch(stripComposerWorkspaceBar(stripTurnModeConversation(stripResidentConversationClient(stripConversationMaintenanceStatus(patchResearchBoardCardLoading(readFileSync(gridConversationPath,'utf8'), true)))))))
 // Unwind our outer action/restore records before lifecycle and grid refreshes.
 writeFileSync(gridConversationPath,stripKnowledgeConversation(stripBrowserAppNative(stripResearchBoardHeaderClient(stripConversationPermissionDefault(stripSpreadsheetClient(readFileSync(gridConversationPath,'utf8')))))))
 const unTabbedConversationSource=stripBoardTabsClient(stripComposerVoice(stripConversationLiveActivity(stripMessageEditClient(readFileSync(gridConversationPath,'utf8')))))
@@ -446,7 +447,7 @@ writeFileSync(conversationPath,patchKnowledgeSharedResearch(patchSpreadsheetClie
 writeFileSync(conversationPath,patchComposerWorkspaceBar(readFileSync(conversationPath,'utf8')))
 
 writeFileSync(conversationPath,patchResidentConversationClient(patchTurnModeConversation(readFileSync(conversationPath,'utf8'))))
-writeFileSync(conversationPath,patchConversationMaintenanceStatus(readFileSync(conversationPath,'utf8')))
+writeFileSync(conversationPath,patchResearchBoardCardLoading(patchConversationMaintenanceStatus(readFileSync(conversationPath,'utf8'))))
 for (const [file, part] of [
   ['dsh-client-runtime/lib/client.js', 'runtime'],
   ['dsh-client-runtime/lib/types/client/sessions/session.d.ts', 'runtime-types'],
