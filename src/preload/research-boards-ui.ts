@@ -2588,7 +2588,7 @@ export function ResearchBoardSidebar({ page, wide = true }: { page: ResearchBoar
   const search = false, query = ''
   const [creating, setCreating] = React.useState(false)
   const [preferences, setPreferences] = React.useState(readBoardViewPreferences)
-  const selectedSession = React.useSyncExternalStore(subscribeBoardSelection, selectedBoardSession)
+  React.useSyncExternalStore(subscribeBoardSelection, selectedBoardSession)
   React.useSyncExternalStore(subscribeSidebarUsage,sidebarUsageSnapshot)
   const currentSession=page.current(),revealedBoardSession=React.useRef<string|null>(null)
   React.useEffect(()=>{
@@ -2621,7 +2621,7 @@ export function ResearchBoardSidebar({ page, wide = true }: { page: ResearchBoar
   },[page])
   const save = (next: any) => { setPreferences((previous:any)=>{const value=typeof next==='function'?next(previous):next;localStorage.setItem('sherlock.boards.view.v3',JSON.stringify(value));return value}) }
   const { entries, nextOrder } = orderedBoardEntries(state, page.editedAt, preferences)
-  const activeGroup=entries.find(e=>('boardId' in e.value?e.value.localSessionId:e.value.sessionId)===currentSession)?.group
+  const activeGroup=currentSession && entries.find(e=>('boardId' in e.value?e.value.localSessionId:e.value.sessionId)===currentSession)?.group
   React.useEffect(()=>{
     const key=(currentSession??'')+':'+(activeGroup??'workspace')
     if(revealedBoardSession.current===key)return
@@ -2651,9 +2651,9 @@ export function ResearchBoardSidebar({ page, wide = true }: { page: ResearchBoar
           try { await page.createPrivateBoard(); setCollapsed(false); localStorage.setItem('sherlock.boards.collapsed', 'false'); save({ ...preferences, collapsedGroups: preferences.collapsedGroups.filter((g: string) => g !== 'private') }) }
           finally { setCreating(false) }
         }) }, h(IconPlusOutline16)))),
-    (!collapsed || search) && h(ResearchBoardList, { page, skin, visible, entries, preferences, query, selectedSession, save }))
+    (!collapsed || search) && h(ResearchBoardList, { page, skin, visible, entries, preferences, query, currentSession, save }))
 }
-function ResearchBoardList({ page, skin, visible, entries, preferences, query, selectedSession, save }: any) {
+function ResearchBoardList({ page, skin, visible, entries, preferences, query, currentSession, save }: any) {
   const [drag, setDrag] = React.useState<any>(null)
   const [expandedGroups, setExpandedGroups] = React.useState<string[]>([])
   const currentDrag = React.useRef<any>(null), committed = React.useRef(false)
@@ -2680,7 +2680,7 @@ function ResearchBoardList({ page, skin, visible, entries, preferences, query, s
   const renderRow = (entry: any) => {
     const active = drag !== null && (!grouped || drag.group === entry.group)
     const over = (e: React.DragEvent) => ({ key: entry.key, half: skin.rowHalf(e) })
-    return h(ResearchBoardRow, { key: entry.key, skin, page, entry: entry.value, time: entry.time, selectedSession, nested: grouped,
+    return h(ResearchBoardRow, { key: entry.key, skin, page, entry: entry.value, time: entry.time, currentSession, nested: grouped,
       marker: active && drag.over?.key === entry.key ? drag.over.half : null,
       draggable: preferences.sort === 'manual' && !query,
       onDragStart: (e: React.DragEvent) => {
@@ -2703,7 +2703,7 @@ function ResearchBoardList({ page, skin, visible, entries, preferences, query, s
     const limit = Math.max(1, skin.collapsedSessionLimit ?? 5), expanded = !!query || expandedGroups.includes(group)
     let shown = expanded ? rows : rows.slice(0, limit)
     // Keep the open board discoverable without rewriting the user's manual order.
-    const current = rows.find(row => (row.value.localSessionId ?? row.value.sessionId) === page.current())
+    const current = currentSession && rows.find(row => (row.value.localSessionId ?? row.value.sessionId) === currentSession)
     if (!expanded && current && !shown.includes(current)) shown = [...shown.slice(0, limit - 1), current]
     return [
       ...shown.map(renderRow),
@@ -2735,15 +2735,15 @@ function ResearchBoardGroup({ skin, group, expanded, onToggle, children }: any) 
       h('span', { className: R.projectText }, h('span', { className: R.title }, title))),
     expanded && children)
 }
-function ResearchBoardRow({ page, entry, time, selectedSession, skin, marker, nested, ...drag }: any) {
+function ResearchBoardRow({ page, entry, time, currentSession, skin, marker, nested, ...drag }: any) {
   const [open, setOpen] = React.useState(false)
   const [deleteOpen, setDeleteOpen] = React.useState(false)
   const [deleting, setDeleting] = React.useState(false)
   const [deleteError, setDeleteError] = React.useState('')
   const R = skin.rows
-  const selected = page.current() === ('boardId' in entry ? entry.localSessionId : entry.sessionId)
   const shared = 'boardId' in entry
   const sessionId = shared ? entry.localSessionId : entry.sessionId
+  const selected = !!sessionId && sessionId === currentSession
   const running = useBoardRunning(page, sessionId)
   const collaboration = shared && entry.sharingState === 'shared'
   const collaborationView: BoardView | null = collaboration ? page.getView(sessionId) : null
