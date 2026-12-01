@@ -63,7 +63,7 @@ it.each(['button','enter'])('keeps the exact first-message component request in 
  const f=await fixture()
  try{const result=await send(f,exactPrompt,gesture);expect(result.sent).toEqual([{text:exactPrompt,view:'chat',mode:'conversation',available:true}]);expect(result.view).toBe('chat');expect(result.intent).toBeNull();expect(result.announcements).toEqual([]);expect(await f.page.locator('[data-conversation-view-id="chat"]').getAttribute('aria-selected')).toBe('true');expect(f.errors).toEqual([])}finally{await f.close()}
 },15000)
-it.each(['给我生成一张蜡烛图组件，使用明确标为模拟的数据。','在当前对话中插入一个原生表格组件'])('keeps an ordinary component request in conversation without a hidden canvas plan: %s',async text=>{
+it.each(['给我生成一张蜡烛图组件，使用明确标为模拟的数据。','在当前对话中插入一个原生表格组件','请直接在当前对话中插入一个原生表格组件，标题为原生组件验收，两列是名称和数量，数据是本地插入回读、73。ODYSYN-LOCAL73'])('keeps an ordinary component request in conversation without a hidden canvas plan: %s',async text=>{
  const f=await fixture()
  try{const result=await send(f,text);expect(result.sent[0]).toMatchObject({view:'chat',mode:'conversation',available:true});expect(result.intent).toBeNull();expect(result.announcements).toEqual([]);expect(f.errors).toEqual([])}finally{await f.close()}
 },15000)
