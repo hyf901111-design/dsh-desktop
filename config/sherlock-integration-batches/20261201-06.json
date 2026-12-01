@@ -6007,6 +6007,93 @@
         "risks": [],
         "generatedAt": "2026-12-01T10:03:32.323285+00:00"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "减少对话和页签切换中的布局重复测量",
+        "branch": "codex/feat/navigation-layout-cost-20261201",
+        "baseCommit": "22b7b1dc07c371939520e64f25b3eb24fee99d86",
+        "tipCommit": "b6f64a0d687e50b36470ed59a9ae3dfed973c395",
+        "commits": [
+          {
+            "commit": "696ad08225af17a1f22f4be81e8f8e674faa0b02",
+            "parents": [
+              "22b7b1dc07c371939520e64f25b3eb24fee99d86"
+            ],
+            "subject": "缩小导航和滚动条的布局测量范围"
+          },
+          {
+            "commit": "b6f64a0d687e50b36470ed59a9ae3dfed973c395",
+            "parents": [
+              "696ad08225af17a1f22f4be81e8f8e674faa0b02"
+            ],
+            "subject": "按页签数量更新菜单并批量计算按钮裁剪"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/patch-sherlock-better-sidebar.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-scrollbars.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/navigation-shortcuts.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-panel-tab-overflow.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/navigation-shortcuts.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "b6f64a0d687e50b36470ed59a9ae3dfed973c395",
+            "completedAt": "2026-12-01T10:08:32.206801+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/navigation-shortcuts.test.ts",
+              "test/figma-scrollbars.test.ts",
+              "test/figma-panel-tab-overflow.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "22 项聚焦用例通过。",
+            "verifiedCommit": "b6f64a0d687e50b36470ed59a9ae3dfed973c395",
+            "completedAt": "2026-12-01T10:08:41.435302+00:00",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 使用相同 262 行侧栏和 100 条文件；36 次内容追加及显隐时，不相关的导航与滚动条样式读取从 2342 次降至 0，两个滚动条保持可用。"
+        },
+        "acceptanceCriteria": [
+          "更新会话正文不重复测量无关的侧栏控件。",
+          "页签切换、裁剪与菜单焦点保留原有功能。"
+        ],
+        "risks": [],
+        "generatedAt": "2026-12-01T10:08:41.480051+00:00"
+      }
     }
   ],
   "integrationChecks": [
@@ -6437,6 +6524,18 @@
         "--",
         "--maxWorkers=1",
         "test/app-factory-resident-status-browser.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/navigation-shortcuts.test.ts",
+        "test/figma-scrollbars.test.ts",
+        "test/figma-panel-tab-overflow.test.ts"
       ],
       "timeoutMs": 300000
     }
