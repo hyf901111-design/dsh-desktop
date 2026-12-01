@@ -96,6 +96,46 @@
           "初次打包因主进程加载智能体 SDK 的相对元数据路径失败。该依赖已拆开，必须用重新构建后的同一版本实机验证。"
         ],
         "generatedAt": "2026-12-01T03:48:08.202Z"
+      },
+      "merged": {
+        "mergeCommit": "757eafaa0f0adaf6bf18379a5750ee894e940287",
+        "verificationCommit": "757eafaa0f0adaf6bf18379a5750ee894e940287",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/workbench-resume-request.test.js",
+              "test/workbench-observed-sources.test.js",
+              "test/workbench-execution-policy.test.js",
+              "test/workbench-library.test.js",
+              "test/conversation-components-policy.test.js",
+              "test/client-mode-profile.test.js",
+              "test/component-source-projection.test.js",
+              "test/workbench-delivery-recovery.test.js",
+              "test/canvas-use.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/workbench-resume-request.test.js test/workbench-observed-sources.test.js test/workbench-execution-policy.test.js test/workbench-library.test.js test/conversation-components-policy.test.js test/client-mode-profile.test.js test/component-source-projection.test.js test/workbench-delivery-recovery.test.js test/canvas-use.test.js",
+            "verifiedCommit": "757eafaa0f0adaf6bf18379a5750ee894e940287",
+            "completedAt": "2026-12-01T03:48:24.424Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "757eafaa0f0adaf6bf18379a5750ee894e940287",
+            "completedAt": "2026-12-01T03:48:24.424Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-01T03:48:24.424Z"
       }
     }
   ],
