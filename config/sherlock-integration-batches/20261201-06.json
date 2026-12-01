@@ -14916,6 +14916,91 @@
         ],
         "generatedAt": "2026-12-01T10:57:35.042722+00:00"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "浏览器右侧新对话立即切换原生网页工具所属会话",
+        "branch": "codex/feat/browser-blank-session-owner-20261201",
+        "baseCommit": "b16ca9088bf96f2090d1143560583a5e02ae42d8",
+        "tipCommit": "896520d3b2cb57fbab0d5b0e8a9e85518da8bcaf",
+        "commits": [
+          {
+            "commit": "896520d3b2cb57fbab0d5b0e8a9e85518da8bcaf",
+            "parents": [
+              "b16ca9088bf96f2090d1143560583a5e02ae42d8"
+            ],
+            "subject": "修复空白对话进入浏览器后的网页工具归属"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/browser/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/browser-app-rendered.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/browser-app-rendered.test.js",
+              "-t",
+              "hands a blank browser|hides only the session switcher|uses the owner-matched native workspace tabs"
+            ],
+            "outcome": "passed",
+            "summary": "真实 Chromium 暂停动画帧时同步进入、异主切换、退出及侧栏页签。",
+            "verifiedCommit": "896520d3b2cb57fbab0d5b0e8a9e85518da8bcaf",
+            "completedAt": "2026-12-01T11:03:05.028Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/browser-page-actions-service.test.ts",
+              "test/browser-use-route.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "主进程继续按会话、页签和文档版本检查网页工具授权。",
+            "verifiedCommit": "896520d3b2cb57fbab0d5b0e8a9e85518da8bcaf",
+            "completedAt": "2026-12-01T11:03:05.946Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "项目类型检查通过。",
+            "verifiedCommit": "896520d3b2cb57fbab0d5b0e8a9e85518da8bcaf",
+            "completedAt": "2026-12-01T11:03:19.459Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "b16 签名客户端真实右侧新会话发送当前 B 页成功附带网页来源，工具因旧 owner 拒绝；窗口被覆盖后两秒无动画帧。真实 Chromium 在候选生产 BrowserAppView 暂停动画帧后同步移交或清除 owner，相关侧栏和页签交互通过。"
+        },
+        "acceptanceCriteria": [
+          "当前浏览器页签与新建右侧会话在同一轮可执行网页交互，即使 Chromium 暂停绘制。",
+          "切换会话和离开浏览器撤销旧授权，重复同一会话通知不重复布局 IPC。"
+        ],
+        "risks": [
+          "最终整包签名后的浏览器新对话和跨会话写入按真实入口复测。"
+        ],
+        "generatedAt": "2026-12-01T11:03:33.747Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -15522,6 +15607,29 @@
         "test/conversation-component-insert-sdk.test.js"
       ],
       "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/browser-app-rendered.test.js",
+        "-t",
+        "hands a blank browser|hides only the session switcher|uses the owner-matched native workspace tabs"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/browser-page-actions-service.test.ts",
+        "test/browser-use-route.test.ts"
+      ],
+      "timeoutMs": 300000
     }
   ],
   "mainSynchronizations": []
