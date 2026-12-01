@@ -13,7 +13,9 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import path from 'node:path'
+import { copyWindowsProfile } from './windows-profile-copy'
 
 const RECEIPT_FILENAME = 'bundled-plugin-profile.json'
 const CONTENT_FINGERPRINT_FILENAME = 'sherlock-profile-content.sha256'
@@ -23,6 +25,11 @@ export interface BundledPluginProfileInstallOptions {
   bundledProfilePath: string
   appVersion: string
   now?: Date
+}
+
+export interface WindowsProfilePreparation {
+  signal: AbortSignal
+  showStartupWindow(): Promise<void>
 }
 
 export interface BundledPluginProfileInstallResult {
@@ -161,9 +168,10 @@ function removeRetiredCustomPlugins(harnessPath: string, retiredPlugins: string[
  * An older profile is renamed into a timestamped backup before the packaged
  * profile is made live so a failed copy can always be rolled back.
  */
-export function installBundledPluginProfile(
-  options: BundledPluginProfileInstallOptions
-): BundledPluginProfileInstallResult {
+export async function installBundledPluginProfile(
+  options: BundledPluginProfileInstallOptions,
+  windowsPreparation?: WindowsProfilePreparation
+): Promise<BundledPluginProfileInstallResult> {
   const bundledManifestPath = path.join(options.bundledProfilePath, 'package.json')
   if (!existsSync(bundledManifestPath)) return { installed: false, plugins: [] }
 
@@ -203,7 +211,16 @@ export function installBundledPluginProfile(
   let newProfileInstalled = false
 
   try {
-    copyProfile(options.bundledProfilePath, stagedProfilePath)
+    if (windowsPreparation) {
+      const { signal } = windowsPreparation
+      await windowsPreparation.showStartupWindow()
+      await copyWindowsProfile(options.bundledProfilePath, stagedProfilePath, signal)
+      // Cancellation may arrive while the final file is being copied. The
+      // live profile and its receipt are committed together on the main thread.
+      signal.throwIfAborted()
+    } else {
+      copyProfile(options.bundledProfilePath, stagedProfilePath)
+    }
     const packagedModulesPath = path.join(stagedProfilePath, 'modules')
     const installedModulesPath = path.join(stagedProfilePath, 'node_modules')
     if (!existsSync(packagedModulesPath) || existsSync(installedModulesPath)) {
@@ -232,18 +249,24 @@ export function installBundledPluginProfile(
       plugins,
       ...(backupDirectory ? { backupDirectory } : {})
     }
-    writeFileSync(receiptPath, `${JSON.stringify(nextReceipt, null, 2)}\n`, {
+    const receiptDestination = windowsPreparation ? path.join(stageRoot, RECEIPT_FILENAME) : receiptPath
+    writeFileSync(receiptDestination, `${JSON.stringify(nextReceipt, null, 2)}\n`, {
       encoding: 'utf8',
       mode: 0o600
     })
+    if (windowsPreparation) renameSync(receiptDestination, receiptPath)
     return { installed: true, plugins, ...(backupDirectory ? { backupDirectory } : {}) }
   } catch (error) {
-    if (newProfileInstalled) rmSync(targetProfilePath, { recursive: true, force: true })
+    if (newProfileInstalled) {
+      if (windowsPreparation) renameSync(targetProfilePath, stagedProfilePath)
+      else rmSync(targetProfilePath, { recursive: true, force: true })
+    }
     if (oldProfileMoved && backupDirectory && existsSync(backupDirectory)) {
       renameSync(backupDirectory, targetProfilePath)
     }
     throw error
   } finally {
-    rmSync(stageRoot, { recursive: true, force: true })
+    if (windowsPreparation) await rm(stageRoot, { recursive: true, force: true, maxRetries: 3 })
+    else rmSync(stageRoot, { recursive: true, force: true })
   }
 }

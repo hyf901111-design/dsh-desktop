@@ -13,7 +13,7 @@ function setup(stopUpdateManager: () => Promise<void>, withRuntime = true) {
   const app = {on: (_event: string, callback: typeof handler) => { handler = callback }, quit: vi.fn()}
   const warn = vi.fn(), noop = () => {}
   const bindings = {
-    app, finishQuitCleanup, stopUpdateManager,
+    app, finishQuitCleanup, stopUpdateManager, windowsProfileInstall: undefined, windowsProfileAbort: undefined,
     runtime: withRuntime ? { stop: async () => {} } : undefined,
     localSearchRuntime: undefined, researchContextBridge: undefined,
     disposeResearchBoardsHandlers: noop, researchBoardsService: undefined,
