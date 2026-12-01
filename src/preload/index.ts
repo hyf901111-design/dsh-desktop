@@ -667,6 +667,16 @@ function initializeUi(): void {
     openKnowledgeImage: (id, current) => openImageFactoryCopy(id, current),
     save: value => ipcRenderer.invoke('conversation:image-action', value),
   })
+  document.addEventListener('sherlock:conversation-exit-save',event=>{
+    const requestId=(event as CustomEvent).detail?.requestId
+    if(typeof requestId!=='string')return
+    event.preventDefault()
+    const complete=(ok:boolean,error?:string)=>document.dispatchEvent(new CustomEvent('sherlock:conversation-exit-saved',{detail:{requestId,ok,error}}))
+    void (async()=>{
+      if(workspaceSurfaceHost.current()?.surface==='image-factory')await imageFactory.flushCurrent()
+      await flushBeforeCreate()
+    })().then(()=>complete(true),error=>complete(false,String(error?.message??error)))
+  })
   const openImageFactory = () => { void flushBeforeCreate().then(imageFactory.open).catch(() => {}) }
   window.addEventListener(imageFactoryOpenEvent, openImageFactory)
   mountWorkspaceTopbarStyles(document)
@@ -732,6 +742,10 @@ function initializeUi(): void {
       return
     }
     if (app === 'new-workspace' || app === 'new-chat') {
+      if (app === 'new-chat' && region === 'top' && surface && !sessionId) {
+        const rail = document.querySelector('[data-dsh-sidebar-root]')
+        if (rail && !rail.dispatchEvent(new CustomEvent('sherlock:sidebar-show-home',{bubbles:true,cancelable:true}))) return
+      }
       if (app === 'new-chat' && region === 'top' && surface === 'image-factory' && !sessionId) {
         imageFactory.restoreNewChat()
         workspaceSurfaceHost.revealConversation()

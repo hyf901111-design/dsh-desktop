@@ -18,6 +18,8 @@ export function workspaceColorScheme(doc: Document): 'light' | 'dark' {
 export class WorkspaceSurfaceHost {
     private surfaces = new Map<WorkspaceSurface, HTMLElement>();
     private history: SurfaceLocation[] = [];
+    private departure?: { source: SurfaceLocation[]; target: string | null; element?: HTMLElement; wasInert: boolean };
+    private openedFromHome = false;
     private visits = new WeakSet<SurfaceLocation>();
     private background?: HTMLElement;
     private backgroundWasInert = false;
@@ -33,6 +35,7 @@ export class WorkspaceSurfaceHost {
             // boundary as its center pane. The active surface owns its own overlays.
             style.textContent = `
                 [data-workspace-surface-hidden=true] { visibility: hidden !important; }
+                [data-workspace-conversation-covered] { opacity:0 !important; pointer-events:none !important; }
                 body[data-workspace-surface] :is([data-workspace-background-portal], [data-ework-toolbar-owner]) { display: none !important; }
             `;
             document.head.append(style);
@@ -40,14 +43,15 @@ export class WorkspaceSurfaceHost {
         document.addEventListener('sherlock:search-session-opened', this.onSessionOpened);
         document.addEventListener('sherlock:history-session-selected', this.onHistorySelected);
         document.addEventListener('sherlock:sidebar-document-will-open', this.onSidebarDocumentWillOpen);
-        document.addEventListener('sherlock:sidebar-home-opened', this.closeAll);
+        document.addEventListener('sherlock:sidebar-home-opened', this.onHomeOpened);
+        document.addEventListener('sherlock:conversation-exit-failed', this.restoreDeparture);
         document.addEventListener('click', this.onNavigate, true);
         document.defaultView?.addEventListener('resize', this.schedulePosition);
         document.defaultView?.addEventListener('sherlock:workspace-panel-state', this.onPanelState);
         const Observer = document.defaultView?.MutationObserver;
         if (Observer) {
             this.observer = new Observer(this.onDomChanged);
-            this.observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-dsh-sidebar-wide', 'data-odyssey-theme', 'data-theme', 'data-ds-dark-theme', 'class', 'data-odyssey-panel-right'] });
+            this.observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-dsh-sidebar-wide', 'data-odyssey-theme', 'data-theme', 'data-ds-dark-theme', 'class', 'data-odyssey-panel-right','data-odyssey-page','data-ework-turn-session'] });
         }
         const Resize = document.defaultView?.ResizeObserver;
         const sidebar = document.querySelector('[data-dsh-sidebar-root]');
@@ -70,7 +74,9 @@ export class WorkspaceSurfaceHost {
     }
     open(surface: WorkspaceSurface, route?: string, navigation: 'switch' | 'visit' = 'switch') {
         if (this.settingsOpen() && !['notes','browser','knowledge','shared-session'].includes(surface)) { this.closeAll(); return; }
+        this.clearDeparture();
         const current = this.history.at(-1);
+        if (!current) this.openedFromHome = this.conversationReady(null);
         if (current?.surface !== surface || current.route !== route) {
             const next = { surface, route };
             if (current && switchableApps.has(current.surface) && switchableApps.has(surface)) {
@@ -87,7 +93,14 @@ export class WorkspaceSurfaceHost {
         }
         this.sync();
     }
-    back() { const previous = this.history.pop(); this.sync(!!previous); }
+    back() {
+        if (this.history.length===1 && this.openedFromHome) {
+            const rail=this.document.querySelector('[data-dsh-sidebar-root]');
+            if (rail && !rail.dispatchEvent(new this.document.defaultView!.CustomEvent('sherlock:sidebar-show-home',{bubbles:true,cancelable:true}))) return;
+        }
+        this.clearDeparture();
+        const previous = this.history.pop(); this.sync(!!previous);
+    }
     close(surface: WorkspaceSurface) { this.history = this.history.filter(location => location.surface !== surface); this.sync(); }
     revealConversation() { this.closeAll(); }
     current() { return this.history.at(-1); }
@@ -101,10 +114,10 @@ export class WorkspaceSurfaceHost {
         if (EventType)
             this.document.dispatchEvent(new EventType(name, { detail, bubbles: true }));
     }
-    private sync(back = false) {
+    private sync(back = false, notify = true) {
         const current = this.current();
         for (const [name, element] of this.surfaces) {
-            element.hidden = name !== current?.surface;
+            element.hidden = name !== current?.surface && element !== this.departure?.element;
             element.style.display = element.hidden ? 'none' : '';
         }
         if (current) {
@@ -121,22 +134,26 @@ export class WorkspaceSurfaceHost {
             this.document.body.dataset.workspaceSurface = current.surface;
         }
         else {
-            if (this.background) {
+            if (this.background && !this.departure) {
                 this.background.inert = this.backgroundWasInert;
                 delete this.background.dataset.workspaceSurfaceHidden;
             }
-            this.background = undefined;
+            if (!this.departure) this.background = undefined;
             delete this.document.body.dataset.workspaceSurface;
             delete this.document.body.dataset.workspaceRightExpanded;
         }
         this.position();
-        this.dispatch('sherlock:workspace-surface-change', {
+        if (notify) this.dispatch('sherlock:workspace-surface-change', {
             ...current, active: !!current, appInHistory: this.history.some(({ surface }) => switchableApps.has(surface)),
             ...(back && { back })
         });
     }
     private settingsOpen() { return !!this.document.querySelector('.VOzbGW_overlay'); }
     private onDomChanged = () => {
+        if(this.departure && this.conversationReady(this.departure.target)) {
+            this.clearDeparture();
+            this.sync(false,false);
+        }
         if (!this.current()) return;
         // Native settings can also mount through keyboard or programmatic navigation.
         // End the surface session instead of concealing it behind another layer.
@@ -213,11 +230,55 @@ export class WorkspaceSurfaceHost {
             }
         }
     };
-    private closeAll = () => { this.history = []; this.sync(); };
+    private conversationReady(target: string | null) {
+        const pane = this.document.querySelector('.pI_x6G_centerCol');
+        if (!pane) return false;
+        return [...pane.querySelectorAll<HTMLElement>('.wSkVaW_root[data-odyssey-page]')].some(root =>
+            !root.closest('[data-odyssey-subagent-panel],[hidden]') &&
+            (root.dataset.eworkTurnSession ?? null) === target &&
+            (root.dataset.odysseyPage === 'home' || target !== null &&
+                root.dataset.odysseyPage === 'conversation' && !!root.querySelector('[class*="_openError"]')));
+    }
+    private clearDeparture() {
+        const departure = this.departure;
+        if (!departure) return;
+        if (departure.element) departure.element.inert = departure.wasInert;
+        this.background?.removeAttribute('data-workspace-conversation-covered');
+        this.departure = undefined;
+    }
+    private onHomeOpened = (event: Event) => {
+        const target = (event as CustomEvent).detail?.conversationTarget;
+        const current = this.current(), element = current && this.surfaces.get(current.surface);
+        this.clearDeparture();
+        if (target === null || typeof target === 'string') {
+            if (!this.background) {
+                this.background = this.document.querySelector<HTMLElement>('.pI_x6G_centerCol') ?? undefined;
+                this.backgroundWasInert = this.background?.inert ?? false;
+            }
+            if (this.background) {
+                // Close the logical app before notifying its session listeners, but
+                // expose the native pane only after React has committed that Home.
+                this.departure = {source: this.history, target, element, wasInert: element?.inert ?? false};
+                if (element) element.inert = true;
+                this.background.inert = true;
+                this.background.setAttribute('data-workspace-conversation-covered', '');
+            }
+        }
+        this.history = [];
+        this.sync();
+        if (this.departure && this.conversationReady(target)) this.onDomChanged();
+    };
+    private restoreDeparture = () => {
+        if (!this.departure) return;
+        this.history = this.departure.source;
+        this.clearDeparture();
+        this.sync();
+    };
+    private closeAll = () => { this.clearDeparture();this.history = []; this.sync(); };
     // The native notes view owns its lifecycle. Opening the same session does
     // not unmount it and must not hide its content behind a selected tab.
     private onSessionOpened = () => { if (this.current()?.surface !== 'notes') this.closeAll(); };
-    private onHistorySelected = () => { if (this.current()?.surface === 'app-welcome') this.closeAll(); };
+    private onHistorySelected = () => { if (this.departure || this.current()?.surface === 'app-welcome') this.closeAll(); };
     private onSidebarDocumentWillOpen = (event: Event) => {
         const {view,history} = (event as CustomEvent<{ view?: 'chat' | 'research' | 'notes' | 'spreadsheet' | 'presentation'; history?:boolean }>).detail ?? {};
         const surface = this.current()?.surface;
@@ -225,10 +286,11 @@ export class WorkspaceSurfaceHost {
             this.closeAll();
     };
     private onNavigate = (event: Event) => {
-        if (!this.current())
-            return;
         const target = event.target as Element;
-        if (target?.closest?.('[data-sidebar-home]') || this.current()?.surface === 'image-factory' && target?.closest?.('[data-sidebar-research-entry]')) return;
+        if(target?.closest?.('[data-sidebar-home],[data-sidebar-chat-entry]')) return;
+        if(this.departure && target?.closest?.('[data-dsh-sidebar-root] button,[data-dsh-sidebar-root] [role=row],.VOzbGW_trigger')) this.closeAll();
+        if (!this.current())return;
+        if (this.current()?.surface === 'image-factory' && target?.closest?.('[data-sidebar-research-entry]')) return;
         if (this.current()?.surface === 'notes' && target?.closest?.('[data-srb-tabs] [data-conversation-view-id]:not([data-conversation-view-id="notes"])')) { this.closeAll(); return; }
         // Account/settings entries ultimately click this existing native trigger.
         // Release inert and cancel the active surface before React mounts settings.
@@ -245,7 +307,8 @@ export class WorkspaceSurfaceHost {
         this.document.removeEventListener('sherlock:search-session-opened', this.onSessionOpened);
         this.document.removeEventListener('sherlock:history-session-selected', this.onHistorySelected);
         this.document.removeEventListener('sherlock:sidebar-document-will-open', this.onSidebarDocumentWillOpen);
-        this.document.removeEventListener('sherlock:sidebar-home-opened', this.closeAll);
+        this.document.removeEventListener('sherlock:sidebar-home-opened', this.onHomeOpened);
+        this.document.removeEventListener('sherlock:conversation-exit-failed', this.restoreDeparture);
         this.document.removeEventListener('click', this.onNavigate, true);
         this.document.defaultView?.removeEventListener('resize', this.schedulePosition);
         this.document.defaultView?.removeEventListener('sherlock:workspace-panel-state', this.onPanelState);

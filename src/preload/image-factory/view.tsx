@@ -2250,6 +2250,10 @@ export function mountImageFactory(doc: Document, host: WorkspaceSurfaceHost, bri
     openInSession: (id: string) => open(id),
     restoreNewChat: () => doc.dispatchEvent(new Event('sherlock:image-factory-restore-new-chat')),
     currentSession: () => session ?? undefined,
+    async flushCurrent() {
+      const {scope,scene}=workspace.getSnapshot()
+      if(scene)await workspace.flush(scope,scene)
+    },
     openPosterGuide(sessionId: string, template: string, playback: PosterPlayback) {
       const guide = {sessionId, template, ...playback}
       posterGuide = guide
