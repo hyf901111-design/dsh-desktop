@@ -82,6 +82,41 @@
           "通知浮层材质及禁用发送按钮的四项旧外观检查在本轮前的集成基线也失败。"
         ],
         "generatedAt": "2026-12-01T01:38:44.905Z"
+      },
+      "merged": {
+        "mergeCommit": "aa87a1f5e5ad0eaa90a81c0c525cec3898ffa75e",
+        "verificationCommit": "aa87a1f5e5ad0eaa90a81c0c525cec3898ffa75e",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/research-board-notifications-center.test.ts",
+              "test/update-notification-store.test.ts",
+              "test/figma-home-materials.test.js",
+              "test/command-popup-position-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/research-board-notifications-center.test.ts test/update-notification-store.test.ts test/figma-home-materials.test.js test/command-popup-position-browser.test.js",
+            "verifiedCommit": "aa87a1f5e5ad0eaa90a81c0c525cec3898ffa75e",
+            "completedAt": "2026-12-01T01:38:49.068Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "aa87a1f5e5ad0eaa90a81c0c525cec3898ffa75e",
+            "completedAt": "2026-12-01T01:38:49.068Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-01T01:38:49.068Z"
       }
     }
   ],
