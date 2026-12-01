@@ -164,7 +164,7 @@ import { claimPostUpdateIntro, preparePostUpdateIntro } from './post-update-intr
 import { buildPluginRecoveryViewModel } from './plugin-recovery-view'
 import { configureDesktopName, resolveDesktopIdentity, type DesktopChannel } from './app-identity'
 import { migrateLegacyUserData } from './app-data-migration'
-import { installBundledPluginProfile } from './bundled-plugin-profile'
+import { installBundledPluginProfile, type WindowsProfilePreparation } from './bundled-plugin-profile'
 import { synchronizeBundledESkillOverrides } from './bundled-skill-sync'
 import {
   configureBrowserSearchSecurity,
@@ -249,6 +249,9 @@ let accountService: AccountService | undefined
 let researchBoardsService: ResearchBoardsService | undefined
 let disposeResearchBoardsHandlers: (() => void) | undefined
 let mainWindow: BrowserWindow | undefined
+let windowsStartupWindow: BrowserWindow | undefined
+let windowsProfileAbort: AbortController | undefined
+let windowsProfileInstall: Promise<void> | undefined
 let factoryBundles: ReturnType<typeof registerFactoryBundles> | undefined
 let componentDataService: Awaited<ReturnType<typeof createComponentDataService>> | undefined
 let noteComponentDataService: Awaited<ReturnType<typeof createComponentDataService>> | undefined
@@ -388,7 +391,7 @@ function applyWindowChromeTheme(window: BrowserWindow, isDark: boolean): void {
   }
 }
 
-function configureAppIdentity(): () => void {
+function configureAppIdentity(): (windowsPreparation?: WindowsProfilePreparation) => Promise<void> {
   // Keep the historical lowercase directory stable across product-name and
   // branding changes. Harness stores workspaces, sessions, credentials, and
   // custom presets below userData, so deriving this path from app.getName()
@@ -405,7 +408,7 @@ function configureAppIdentity(): () => void {
   app.setPath('userData', identity.userData)
   // Resolve the shared lock directory first. Only its owning instance may
   // migrate data or replace plugins and skills used by a running renderer.
-  return () => {
+  return async windowsPreparation => {
     if (
       !explicitUserDataPath &&
       (desktopChannel === 'legacy-bridge' || desktopChannel === 'notarized')
@@ -455,16 +458,16 @@ function configureAppIdentity(): () => void {
 
       const bundledProfilePath = join(process.resourcesPath, 'sherlock-plugin-profile')
       try {
-        const result = installBundledPluginProfile({
+        const result = await installBundledPluginProfile({
           userDataPath: identity.userData,
           bundledProfilePath,
           appVersion: app.getVersion()
-        })
+        }, windowsPreparation)
         if (result.installed) {
           console.info('[desktop] installed bundled EWork Odyssey plugin profile', result.plugins)
         }
       } catch (error) {
-        console.error('[desktop] failed to install bundled EWork Odyssey plugin profile', error)
+        if (!windowsPreparation?.signal.aborted) console.error('[desktop] failed to install bundled EWork Odyssey plugin profile', error)
         throw error
       }
     }
@@ -814,9 +817,40 @@ async function openHarness(url: string): Promise<void> {
   }
   if (runtime.snapshot().url !== url || window.isDestroyed()) return
   await syncNativeTheme(window)
+  if (quitting || window.isDestroyed()) return
   if (window.isMinimized()) window.restore()
   window.show()
   window.focus()
+  dismissWindowsStartupWindow()
+}
+
+async function showWindowsStartupWindow(): Promise<void> {
+  const window = new BrowserWindow({
+    width: 800,
+    height: 520,
+    title: 'EWork Odyssey',
+    icon: desktopIconPath(),
+    autoHideMenuBar: true,
+    show: false,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#141416' : '#f8f8f6',
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false }
+  })
+  windowsStartupWindow = window
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  window.webContents.on('will-navigate', event => event.preventDefault())
+  window.once('closed', () => {
+    if (windowsStartupWindow !== window) return
+    windowsStartupWindow = undefined
+    app.quit()
+  })
+  await window.loadFile(desktopResourcePath('splash.html'))
+  if (!window.isDestroyed() && !windowsProfileAbort?.signal.aborted) window.show()
+}
+
+function dismissWindowsStartupWindow(): void {
+  const window = windowsStartupWindow
+  windowsStartupWindow = undefined
+  if (window && !window.isDestroyed()) window.destroy()
 }
 
 async function showSplash(): Promise<void> {
@@ -830,11 +864,12 @@ async function showSplash(): Promise<void> {
 }
 
 function launchHarness(): Promise<void> {
+  if (quitting) return Promise.resolve()
   if (harnessLaunchOperation) return harnessLaunchOperation
 
   harnessLaunchOperation = (async () => {
-    await showSplash()
-    await runtime.start(launchDirectory)
+    if (!windowsStartupWindow) await showSplash()
+    if (!quitting) await runtime.start(launchDirectory)
   })().finally(() => {
     harnessLaunchOperation = undefined
   })
@@ -1147,6 +1182,7 @@ async function waitForPluginRecoveryAction(options: {
   if (window.isMinimized()) window.restore()
   window.show()
   window.focus()
+  dismissWindowsStartupWindow()
   return actionPromise
 }
 
@@ -2204,15 +2240,36 @@ if (upgradeSwitch) {
   app.quit()
 } else {
   app.on('second-instance', () => {
+    if (windowsStartupWindow && !windowsStartupWindow.isDestroyed()) {
+      if (windowsStartupWindow.isMinimized()) windowsStartupWindow.restore()
+      windowsStartupWindow.show()
+      windowsStartupWindow.focus()
+      return
+    }
     const snapshot = runtime?.snapshot()
     if (snapshot?.phase === 'ready' && snapshot.url) {
       void openHarness(snapshot.url).catch(showUnexpectedError)
     }
   })
-  app.whenReady().then(() => {
-    initializeAppData()
-    return bootstrap()
+  app.whenReady().then(async () => {
+    if (app.isPackaged && process.platform === 'win32') {
+      windowsProfileAbort = new AbortController()
+      windowsProfileInstall = initializeAppData({
+        signal: windowsProfileAbort.signal,
+        showStartupWindow: showWindowsStartupWindow
+      })
+      try {
+        await windowsProfileInstall
+      } finally {
+        windowsProfileInstall = undefined
+      }
+      if (windowsProfileAbort.signal.aborted) return
+    } else {
+      await initializeAppData()
+    }
+    if (!quitting) await bootstrap()
   }).catch(async (error: unknown) => {
+    if (quitting || windowsProfileAbort?.signal.aborted) return
     showUnexpectedError(error)
     await localSearchRuntime?.stop()
     disposeResearchContextHandlers?.()
@@ -2234,6 +2291,16 @@ if (upgradeSwitch) {
     if (process.platform !== 'darwin') app.quit()
   })
   app.on('before-quit', (event) => {
+    // Hold the single-instance lock until the cancelled copy has unwound and
+    // its own staging directory has been removed, even on a repeated Quit.
+    if (windowsProfileInstall && windowsProfileAbort) {
+      event.preventDefault()
+      if (!windowsProfileAbort.signal.aborted) {
+        windowsProfileAbort.abort()
+        void windowsProfileInstall.then(() => app.quit(), () => app.quit())
+      }
+      return
+    }
     disposeResearchBoardsHandlers?.()
     researchBoardsService?.stop()
     stopIntegrationIdentity()
