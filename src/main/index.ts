@@ -1434,6 +1434,7 @@ async function bootstrap(): Promise<void> {
   const researchCanvasStorage = new ResearchCanvasStorage(app.getPath('userData'))
   const canvasActions = new CanvasActionBridge({
     send: value => { if(!mainWindow || mainWindow.isDestroyed())throw Error('画板窗口不可用'); mainWindow.webContents.send('research:canvas-actions:request',value) },
+    residentLease:(chat,board)=>researchBoardsService?.isSharedSession(board)||researchBoardsService?.isSharedSession(chat)?undefined:clientCapabilities.researchCanvasLease(chat,board),
     canRead: sessionId => { try { if(researchBoardsService?.isSharedSession(sessionId))researchBoardsService.readSharedCanvas(sessionId);return true }catch{return false} }
   })
   const disposeCanvasActions = registerCanvasActionHandlers({ipcMain,getMainWindow:()=>mainWindow,bridge:canvasActions})
@@ -1646,7 +1647,12 @@ async function bootstrap(): Promise<void> {
         notification.show()
       } catch (error) { console.warn('[session-notification] unable to show notification', error) }
     },
-    canvasAction: (value:any,signal) => value?.method==='data' ? componentDataService ? componentDataService.request(value.sessionId,value.args) : Promise.reject(Error('数据刷新服务不可用')) : canvasActions.execute(value,signal),
+    canvasAction: (value:any,signal) => {
+      if(value?.method!=='data')return canvasActions.execute(value,signal)
+      if(!componentDataService)return Promise.reject(Error('数据刷新服务不可用'))
+      const target=canvasActions.residentTarget(value.sessionId,signal)
+      return componentDataService.request(target?.sessionId??value.sessionId,value.args,target&&{signal:target.signal})
+    },
     imageTitleEvidence: id => factoryCanvases.titleEvidence(id),
     isSharedSession:id=>researchBoardsService?.isSharedSession(id)===true,
     additionalSources:id=>researchBoardIntegration?.personalContext(id)??[],
@@ -1686,6 +1692,7 @@ async function bootstrap(): Promise<void> {
   const knowledgePreviewCache = await mkdtemp(join(tmpdir(), 'ework-knowledge-preview-'))
   knowledgeFilePreview = new KnowledgeFilePreview(knowledgePreviewCache, knowledgeIdentity, knowledge, knowledgeShared)
   accountService.subscribeSessionChanged(() => {
+    canvasActions.resetResident()
     knowledgeFilePreview?.reset()
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('knowledge:account-changed')
   })

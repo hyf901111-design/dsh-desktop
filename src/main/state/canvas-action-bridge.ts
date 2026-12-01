@@ -1,25 +1,54 @@
 import { randomUUID } from 'node:crypto'
 import { registerTrustedMainWindowHandler, type TrustedWindow, type TrustedWindowEvent } from '../ipc-trust'
-type Binding = { selectedIds: string[]; expires: number }
-type Pending = {sessionId:string; resolve(value:unknown):void; reject(error:Error):void; timer:ReturnType<typeof setTimeout>;cleanup():void}
+type ResidentTarget = {documentSessionId:string;lease:AbortSignal;signal:AbortSignal}
+type Binding = { selectedIds: string[]; expires: number; resident?:ResidentTarget }
+type Pending = {sessionId:string; conversationId?:string; resolve(value:unknown):void; reject(error:Error):void; timer:ReturnType<typeof setTimeout>;cleanup():void}
 const validId=(value:unknown):value is string=>typeof value==='string'&&value.length>0&&value.length<=256
 export class CanvasActionBridge {
   private bindings=new Map<string,Binding>()
   private pending=new Map<string,Pending>()
+  private account=new AbortController()
   private stopped=false
-  constructor(private options:{send(value:unknown):void;canRead(sessionId:string):boolean}){}
+  constructor(private options:{send(value:unknown):void;canRead(sessionId:string):boolean;residentLease?(conversationId:string,documentSessionId:string):AbortSignal|undefined}){}
   bind(value:any): {ok:true} {
     if(this.stopped||!validId(value?.sessionId)||!Array.isArray(value.selectedIds)||value.selectedIds.length>1000||!value.selectedIds.every(validId)||!this.options.canRead(value.sessionId))throw Error('画板绑定不可用。')
+    const binding={selectedIds:[...value.selectedIds],expires:Date.now()+30*60*1000}
+    const chat=value.conversationId
+    let resident:ResidentTarget|undefined
+    if(chat!==undefined&&chat!==value.sessionId){
+      const lease=validId(chat)&&this.options.canRead(chat)?this.options.residentLease?.(chat,value.sessionId):undefined
+      const previous=this.bindings.get(chat)
+      if(!lease||lease.aborted||previous?.resident&&previous.expires>=Date.now()&&previous.resident.documentSessionId!==value.sessionId)throw Error('当前研究对话或画板已变化。')
+      resident={documentSessionId:value.sessionId,lease,signal:AbortSignal.any([lease,this.account.signal])}
+    }
     for(const [key,b]of this.bindings)if(b.expires<Date.now())this.bindings.delete(key)
-    if(this.bindings.size>=100)this.bindings.delete(this.bindings.keys().next().value!)
-    this.bindings.set(value.sessionId,{selectedIds:[...value.selectedIds],expires:Date.now()+30*60*1000})
+    this.remember(value.sessionId,binding)
+    if(resident)this.remember(chat,{...binding,resident})
     return {ok:true}
   }
-  isAvailable(sessionId:string):boolean {const binding=this.bindings.get(sessionId);return !this.stopped&&!!binding&&binding.expires>=Date.now()&&this.options.canRead(sessionId)}
+  private remember(id:string,binding:Binding){
+    if(!this.bindings.has(id)&&this.bindings.size>=100)this.bindings.delete(this.bindings.keys().next().value!)
+    this.bindings.set(id,binding)
+  }
+  resetResident(){this.account.abort();this.account=new AbortController()}
+  isAvailable(sessionId:string):boolean {
+    const binding=this.bindings.get(sessionId),resident=binding?.resident
+    return !this.stopped&&!!binding&&binding.expires>=Date.now()&&this.options.canRead(sessionId)&&(!resident||
+      !resident.signal.aborted&&this.options.canRead(resident.documentSessionId)&&this.options.residentLease?.(sessionId,resident.documentSessionId)===resident.lease)
+  }
+  residentTarget(sessionId:string,signal?:AbortSignal){
+    const resident=this.bindings.get(sessionId)?.resident
+    if(!resident)return
+    if(!this.isAvailable(sessionId))throw Error('当前研究对话或画板已变化。')
+    return {sessionId:resident.documentSessionId,signal:signal?AbortSignal.any([signal,resident.signal]):resident.signal}
+  }
   async execute(value:any,signal?:AbortSignal):Promise<unknown> {
     if(value?.guardId!==undefined&&(!validId(value.guardId)||value.source!=='component-data-refresh'||!['inspect','apply'].includes(value.method)))throw Error('画板操作内部校验标识无效。')
     const binding=this.bindings.get(value?.sessionId)
-    if(this.stopped||!binding||binding.expires<Date.now()||!this.options.canRead(value.sessionId)||!['inspect','apply','undo','use'].includes(value.method)||this.pending.size>=20)throw Error('当前执行未绑定可访问的画板，请从画板右侧重新发送指令。')
+    if(!binding||!this.isAvailable(value.sessionId)||binding.resident&&value.scheduled||!['inspect','apply','undo','use'].includes(value.method)||this.pending.size>=20)throw Error('当前执行未绑定可访问的画板，请从画板右侧重新发送指令。')
+    const resident=binding.resident
+    const sessionId=resident?.documentSessionId??value.sessionId
+    if(resident)signal=signal?AbortSignal.any([signal,resident.signal]):resident.signal
     signal?.throwIfAborted()
     const requestId=randomUUID()
     return new Promise((resolve,reject)=>{
@@ -27,15 +56,16 @@ export class CanvasActionBridge {
       const abort=()=>{clearTimeout(timer);this.pending.delete(requestId);try{this.options.send({requestId,cancel:true})}catch{}reject(Error('画布操作已取消。'));signal?.removeEventListener('abort',abort)}
       const cleanup=()=>signal?.removeEventListener('abort',abort)
       signal?.addEventListener('abort',abort,{once:true})
-      this.pending.set(requestId,{sessionId:value.sessionId,resolve,reject,timer,cleanup})
-      try{this.options.send({requestId,sessionId:value.sessionId,method:value.method,args:value.args,scheduled:value.scheduled===true,...(value.source==='component-data-refresh'?{source:'component-data-refresh'}:{}),...(value.guardId!==undefined?{guardId:value.guardId}:{}),selectedIds:binding.selectedIds,expiresAt:Date.now()+35000})}catch{clearTimeout(timer);cleanup();this.pending.delete(requestId);reject(Error('画板窗口不可用。'))}
+      this.pending.set(requestId,{sessionId,...(resident&&{conversationId:value.sessionId}),resolve,reject,timer,cleanup})
+      try{this.options.send({requestId,sessionId,method:value.method,args:value.args,scheduled:value.scheduled===true,...(value.source==='component-data-refresh'?{source:'component-data-refresh'}:{}),...(value.guardId!==undefined?{guardId:value.guardId}:{}),selectedIds:binding.selectedIds,expiresAt:Date.now()+35000})}catch{clearTimeout(timer);cleanup();this.pending.delete(requestId);reject(Error('画板窗口不可用。'))}
     })
   }
   respond(value:any):void {
     const pending=this.pending.get(value?.requestId)
     if(!pending||pending.sessionId!==value.sessionId)return
     clearTimeout(pending.timer);this.pending.delete(value.requestId);pending.cleanup()
-    if(typeof value.error==='string')pending.reject(Error(value.error.slice(0,600)))
+    if(pending.conversationId&&!this.isAvailable(pending.conversationId))pending.reject(Error('当前研究对话或画板已变化。'))
+    else if(typeof value.error==='string')pending.reject(Error(value.error.slice(0,600)))
     else pending.resolve(value.result)
   }
   dispose():void {this.stopped=true;this.bindings.clear();for(const p of this.pending.values()){clearTimeout(p.timer);p.cleanup();p.reject(Error('画布服务已停止。'))}this.pending.clear()}

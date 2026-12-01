@@ -62,6 +62,11 @@ it('carries the visible right conversation and its draft into the welcome and bo
   h.present('research')
   await h.route.start()
   const rightChat = h.route.active('research')
+  expect(h.route.researchCanvasBinding(rightChat)).toEqual({sessionId:docOwner,conversationId:rightChat})
+  h.list.byId[rightChat].removed=true
+  expect(()=>h.route.researchCanvasBinding(rightChat)).toThrow()
+  delete h.list.byId[rightChat].removed
+  expect(h.route.researchCanvasBinding(docOwner)).toEqual({sessionId:docOwner})
   h.shells.get(rightChat).setDraft('原右侧草稿')
   for (const mode of ['chat', 'spreadsheet']) {
    h.emit('workspace-project-chat-handoff', { ...project, mode })
