@@ -5143,6 +5143,109 @@
         ],
         "recordedAt": "2026-12-01T09:28:37.968Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "知识库具名 Markdown 读写与右侧目录加载反馈",
+        "branch": "codex/feat/knowledge-named-markdown-20261201",
+        "baseCommit": "22b7b1dc07c371939520e64f25b3eb24fee99d86",
+        "tipCommit": "25d1027db7ef3b5a4eee8709900967eb766cd129",
+        "commits": [
+          {
+            "commit": "00e09999790a36924ec40d3353e9daa2205ceb2a",
+            "parents": [
+              "22b7b1dc07c371939520e64f25b3eb24fee99d86"
+            ],
+            "subject": "修复知识库按 Markdown 文件名读取和保存时的意图识别"
+          },
+          {
+            "commit": "25d1027db7ef3b5a4eee8709900967eb766cd129",
+            "parents": [
+              "00e09999790a36924ec40d3353e9daa2205ceb2a"
+            ],
+            "subject": "优化知识库侧栏加载骨架并隔离不同目录的结果"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/client-mode-profile.js"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/knowledge/panel.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/knowledge/panel.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/client-mode-profile.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/knowledge-workspace-rendered.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/client-mode-profile.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "72 项模式工具授权与回读回归通过。",
+            "verifiedCommit": "25d1027db7ef3b5a4eee8709900967eb766cd129",
+            "completedAt": "2026-12-01T09:58:38.568Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/knowledge-workspace-rendered.test.js",
+              "-t",
+              "sizes pending knowledge panel|centers empty messages|shows a readable shared directory error|shows one combined shared file list"
+            ],
+            "outcome": "passed",
+            "summary": "4 项 Chromium 列表尺寸、错误重试、快速切换和空目录聚焦检查通过。",
+            "verifiedCommit": "25d1027db7ef3b5a4eee8709900967eb766cd129",
+            "completedAt": "2026-12-01T09:58:44.600Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过。",
+            "verifiedCommit": "25d1027db7ef3b5a4eee8709900967eb766cd129",
+            "completedAt": "2026-12-01T09:59:00.429Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实基线签名包、合成账户、真实右侧输入、浏览器 WebContents 与临时 Markdown 验证。真实 Chromium 验证候选右侧列表，文件名授权修复同时覆盖生产 wire 与执行 guard。"
+        },
+        "acceptanceCriteria": [
+          "知识库内明确按文件名读取、修改可定位的 Markdown，讨论、引用与只读请求不获得编辑能力。",
+          "右侧知识库初次打开、等待共享、恢复重试时显示尺寸稳定的骨架，结束后显示文件、空状态或错误；切换后拒绝过时应答。"
+        ],
+        "risks": [
+          "右侧知识库目录和 Markdown 的候选改动尚待集成提交后再次生成签名预览。"
+        ],
+        "generatedAt": "2026-12-01T09:59:30.855547+00:00"
+      }
     }
   ],
   "integrationChecks": [
@@ -5517,6 +5620,28 @@
         "--maxWorkers=1",
         "test/image-factory-canvas-workspace.test.ts",
         "test/image-factory-layer-gesture.test.ts"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/client-mode-profile.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/knowledge-workspace-rendered.test.js",
+        "-t",
+        "sizes pending knowledge panel|centers empty messages|shows a readable shared directory error|shows one combined shared file list"
       ],
       "timeoutMs": 300000
     }
