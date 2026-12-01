@@ -107,6 +107,24 @@ export function patchComposerSubmissionScroll(source) {
 export function patchFigmaReadingConversation(source) {
   source=patchComposerSubmissionScroll(source);
   source=exact(source,
+    `let active = queries[0].key;
+			for (const query of queries) {
+				const row = anchorElement(list, query.key);
+				if (row === null) continue;`,
+    `const anchors = list.querySelectorAll("[data-chat-anchor-key]");
+			const firstByKey = new Map();
+			let nextAnchor = 0;
+			let active = queries[0].key;
+			for (const query of queries) {
+				// Build only the portion this viewport needs. Duplicate keys use their first DOM row.
+				while (!firstByKey.has(query.key) && nextAnchor < anchors.length) {
+					const anchor = anchors[nextAnchor++];
+					const key = anchor.dataset.chatAnchorKey;
+					if (!firstByKey.has(key)) firstByKey.set(key, anchor);
+				}
+				const row = firstByKey.get(query.key);
+				if (row === undefined) continue;`);
+  source=exact(source,
     'if (destination === null || composerPortalHost.parentElement === destination) return;',
     'if (destination === null || !destination.isConnected) { composerPortalHost.remove(); publishComposerHeight(0); return; }\n\t\t\t\tif (composerPortalHost.parentElement === destination) return;');
   const marker='/* odyssey:reading-layout:20260912 */';
