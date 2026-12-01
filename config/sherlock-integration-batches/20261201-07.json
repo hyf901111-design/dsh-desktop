@@ -540,6 +540,75 @@
         ],
         "recordedAt": "2026-12-01T15:31:58.029Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "修复 Linux x64 安装的侧栏插件终端缺少 PTY",
+        "branch": "codex/feat/release-185-linux-plugin-pty-20261201",
+        "baseCommit": "245b8576ecfd976ad83a02aa95b8ce1392c539ec",
+        "tipCommit": "401ac7fd0f6c635ad368a49b7df79919aa3d3805",
+        "commits": [
+          {
+            "commit": "401ac7fd0f6c635ad368a49b7df79919aa3d3805",
+            "parents": [
+              "245b8576ecfd976ad83a02aa95b8ce1392c539ec"
+            ],
+            "subject": "修复 Linux x64 离线侧栏终端缺少原生绑定"
+          }
+        ],
+        "files": [
+          {
+            "status": "A",
+            "path": "scripts/linux/plugin-pty/CMakeLists.txt"
+          },
+          {
+            "status": "A",
+            "path": "scripts/linux/plugin-pty/build.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/linux/research-voice/build.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/prepare-bundled-plugin-profile.mjs"
+          },
+          {
+            "status": "A",
+            "path": "test/linux-plugin-pty.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/linux-plugin-pty.test.js",
+              "test/bundled-plugin-profile.test.ts",
+              "test/research-voice-linux.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "17 项通过，覆盖非目标平台、未知源码、目标指纹/坏绑定、插件安装与 UOS 兼容语音。",
+            "verifiedCommit": "401ac7fd0f6c635ad368a49b7df79919aa3d3805",
+            "completedAt": "2026-12-01T15:28:20.633705Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "已在独立 Colima amd64 进程及实际 UOS 20 SP1 glibc 2.28 系统副本验证。旧 1.8.4 用户资料中侧栏 PTY 失败。使用已校验便携源走完整 prepare:bundled-plugin-profile，从插件自己的 1.1.0 源码和 N-API 编译，UOS 已从最终 staging 的插件包成功启动 /bin/sh、写入固定文本、读回并退出。 证据 /private/tmp/ework-release-1.8.5.t1baxOL8/platform-linux-185/evidence/pty-full-staging-uos.json"
+        },
+        "acceptanceCriteria": [
+          "Linux x64 离线侧栏终端可在同版本插件内启动；不依赖系统联网或安装脚本。",
+          "Linux 插件原生文件参与内容指纹，macOS、Windows 与 Linux ARM64 保持原有打包分支。"
+        ],
+        "risks": [
+          "实际 ELF 在 Apple Silicon 宿主的隔离 amd64 翻译环境执行；版本化最终 Linux 安装包仍需构建后按两种入口实测。"
+        ],
+        "generatedAt": "2026-12-01T15:28:20.633705Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -598,6 +667,17 @@
         "test/windows-preview-paths.test.js"
       ],
       "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/linux-plugin-pty.test.js",
+        "test/bundled-plugin-profile.test.ts",
+        "test/research-voice-linux.test.ts"
+      ],
+      "timeoutMs": 300000
     }
   ],
   "mainSynchronizations": []
