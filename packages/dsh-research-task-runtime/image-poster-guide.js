@@ -10,8 +10,9 @@ const guide = {
   armFields: ['prompt'],
   arm(turn, {prompt}) { turn.prompt = prompt },
   userText(content) {
-    // Native whole-canvas editing adds one reference image along with the hidden canvas context.
-    if (content.length !== 2 || content[0]?.type !== 'text' || content[1]?.type !== 'image') return
+    if (content[0]?.type !== 'text' || content[1]?.type !== 'image') return
+    const preview = readImageFactoryContext(content[0].text)?.canvasPreview
+    if (content.length !== (preview ? 3 : 2) || (preview && content[2]?.type !== 'image')) return
     return content[0].text
   },
   matches(turn, text, locale) {

@@ -62,6 +62,17 @@ export function bindImageLayerReferences(content) {
 
 export function readImageLayerReceipts(nodes, id) {
   const edits = new Map()
+  function applyBatch(call, receipt) {
+    if (call.kind !== 'tool-result' || call.isError !== false || typeof receipt.callId !== 'string' ||
+        receipt.callId !== call.callId || !Array.isArray(receipt.targets) || !receipt.targets.length ||
+        receipt.targets.length > 100 || new Set(receipt.targets).size !== receipt.targets.length) return
+    const args = JSON.parse(call.call?.argsRaw)
+    if (!Array.isArray(args?.edits) || args.edits.length !== receipt.targets.length ||
+        JSON.stringify(args.edits).length !== receipt.argumentLength ||
+        !args.edits.every((edit, index) => edit && Number.isInteger(edit.target) && edit.target >= 1 && edit.target <= 100 &&
+          edit.target === receipt.targets[index] && Object.keys(edit).length > 1)) return
+    for (const { target, ...patch } of args.edits) edits.set(target, { ...edits.get(target), ...patch })
+  }
   function visit(call) {
     if ((call?.name ?? call?.call?.name) === 'image_edit_layer' && !call.isError) {
       for (const block of call.content ?? []) {
@@ -70,6 +81,7 @@ export function readImageLayerReceipts(nodes, id) {
           const value = JSON.parse(block.text)
           if (value.kind === 'odyssey-image-layer-edit' && value.id === id && value.patch && typeof value.patch === 'object')
             edits.set(value.target ?? 1, { ...edits.get(value.target ?? 1), ...value.patch })
+          if (value.kind === 'odyssey-image-layer-batch' && value.id === id) applyBatch(call, value)
         } catch {}
       }
     }

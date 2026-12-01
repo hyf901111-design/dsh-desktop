@@ -4,6 +4,57 @@ import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 import { efundImageFactoryFont } from '../scripts/lib/image-factory-web-font.mjs'
 
+it('encodes a bounded layered chat thumbnail with separate image, shape, text and brand pixels', async () => {
+  const playwright = process.env.PLAYWRIGHT_MODULE_PATH
+    ? await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href) : await import('playwright')
+  const browser = await playwright.chromium.launch({headless:true, executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH})
+  try {
+    const bundle = await build({stdin:{resolveDir:process.cwd(),contents:
+      "export {renderCanvasPreview} from './src/preload/image-factory/layers'"}, bundle:true, write:false,
+      format:'iife', globalName:'preview', platform:'browser'})
+    const page = await browser.newPage()
+    await page.addScriptTag({content:bundle.outputFiles[0].text})
+    const result = await page.evaluate(async () => {
+      const raster = document.createElement('canvas')
+      raster.width = raster.height = 10
+      const paint = raster.getContext('2d')
+      paint.fillStyle = '#00aa00'
+      paint.fillRect(0, 0, 10, 10)
+      const scene = {width:2000, height:1000, layers:[
+        {kind:'image', raster:{width:10,height:10,image:raster}, frame:{x:0,y:0,width:1,height:1}},
+        {kind:'shape', x:0, y:0, width:.5, height:1, color:'#ee0000'},
+        {kind:'text', x:.1, y:.1, width:.4, text:'LAYER', color:'#fff', family:'system-ui', weight:700, fontSize:130, align:'left'},
+        {kind:'brand', asset:'logo-blue', x:.55,y:.1,width:.4,height:.5},
+      ]}
+      const blob = await window.preview.renderCanvasPreview(document, scene)
+      const bitmap = await createImageBitmap(blob)
+      const output = document.createElement('canvas')
+      output.width = bitmap.width; output.height = bitmap.height
+      const ctx = output.getContext('2d', {willReadFrequently:true})
+      ctx.drawImage(bitmap, 0, 0)
+      bitmap.close()
+      const pixel = (x, y) => Array.from(ctx.getImageData(x, y, 1, 1).data)
+      const count = (x, width, predicate) => {
+        const pixels = ctx.getImageData(x, 0, width, output.height).data
+        let matches = 0
+        for (let i = 0; i < pixels.length; i += 4) if (predicate(pixels[i],pixels[i+1],pixels[i+2])) matches++
+        return matches
+      }
+      return {width:output.width,height:output.height,bytes:blob.size,mime:blob.type,
+        left:pixel(10,400),right:pixel(950,400),text:count(0,480,(r,g,b)=>Math.min(r,g,b)>200),
+        brand:count(480,480,(r,g,b)=>r<40 && g>40 && b>g+30)}
+    })
+    expect(result).toMatchObject({width:960,height:480,mime:'image/jpeg'})
+    expect(result.bytes).toBeLessThanOrEqual(768 * 1024)
+    expect(result.left[0]).toBeGreaterThan(200)
+    expect(result.right[1]).toBeGreaterThan(140)
+    expect(result.text).toBeGreaterThan(200)
+    expect(result.brand).toBeGreaterThan(200)
+  } finally {
+    await browser.close()
+  }
+})
+
 it('loads the poster typefaces in the editor and embeds their glyphs in exported pixels', async () => {
   const playwright = process.env.PLAYWRIGHT_MODULE_PATH
     ? await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href) : await import('playwright')

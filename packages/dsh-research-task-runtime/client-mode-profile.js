@@ -9,6 +9,7 @@ import {workbenchPlanningSession} from './workbench-prototype-evidence.js'
 import {createClientCapabilityRegistry} from './client-capabilities.js'
 import {classifyResearchCreationRequest} from './component-delivery-intent.js'
 import {readImageFactoryContext} from './image-factory-context.js'
+import {imageFactoryNeedsCanvas} from './image-canvas-intent.js'
 
 const modes = {
   conversation: '对话。用户要在回复里放组件时，用 conversation.components.create 保存完整 artifact。',
@@ -149,7 +150,8 @@ function describeTurn(mode, text, factory) {
   // A later discussion-only instruction scopes an earlier hypothetical brief.
   // A subsequent affirmative request can still authorize an actual image.
   const discussionAt = mode === 'image' ? clauses.findLastIndex(part => /(?:只|仅)(?:需|要)?(?:讨论|聊聊|分析|给.{0,8}建议)|\b(?:only discuss|just discuss|discussion only)\b/iu.test(part)) : -1
-  const image = factory?.wholeCanvas || factory?.operation === 'region' || factory?.operation === 'cutout' || visualBrief || clauses.some((part,index) => {
+  const boundImageEdit = factory?.operation === 'edit' && factory.internalReference && imageFactoryNeedsCanvas(text, false, true)
+  const image = boundImageEdit || factory?.wholeCanvas || factory?.operation === 'region' || factory?.operation === 'cutout' || visualBrief || clauses.some((part,index) => {
     if (index < discussionAt) return false
     if (mode==='research' && dataDrawing.test(part) && !visualObject.test(part)) return false
     if (/(?:之前|刚才|以前|已经|刚刚|曾经).{0,12}(?:生成|制作|设计|画|修改|调整)|(?:翻译|复述|改写)(?:这|下|一)/u.test(part) || denied.test(part) || advice.test(part) || /(?:生图|出图|生成图片|画画|编辑图片)(?:的)?(?:功能|能力|工具|时间|费用|价格|限制|模型|需要|要多久|流程|失败|原理)|(?:能|会|可以)(?:生图|生成图片|画画|编辑图片)[吗么]$|(?:怎样|怎么样|好不好|是否合适)$|\b(?:can you|do you) (?:generate|edit|create) (?:images|pictures)\b/iu.test(part) || /(?:是否|能不能|可以).{0,28}吗$|(?:可行|怎样|怎么样|好吗|合适吗|能生成吗)$|^can (?:this|the) /iu.test(part)) return false
@@ -326,7 +328,8 @@ export function routeModeTools(request, turn) {
     }
     if (turn.offline && isExternalLookup(tool.name)) return []
     if (turn.factory?.wholeCanvas) {
-      const source = !turn.offline && ['browser_use','financial_query','public_data_query'].includes(tool.name)
+      const source = !turn.offline && (['financial_query','public_data_query'].includes(tool.name) ||
+        tool.name === 'browser_use' && (wantsBrowser || requestsWebLookup(turn.text)))
       return source || imageTools.has(tool.name) && imageToolAllowed(turn,tool.name) ? [tool] : []
     }
     if (turn.factory?.operation === 'region') return tool.name === 'image_generate' ? [tool] : []

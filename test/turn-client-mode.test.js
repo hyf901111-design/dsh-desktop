@@ -186,6 +186,16 @@ describe('workspace mode at admission', () => {
     expect(await admitted).toEqual({text:'A附件B',placement:'steer',mode:'presentation'})
   })
 
+  it('rejects a submitted image turn if its workspace or resident composer changed before admission',async()=>{
+    const flags={active:false,owner:'other-chat'}
+    const body=between(ui,'async function prepare(sessionId, content, action, clientMode) {','\n  const promoteDraft')
+    const prepare=runInNewContext('('+body+')',{isActive:()=>flags.active,imageChatId:()=>flags.owner})
+    const content=[{type:'text',text:'换成金科黑客松大赛的主题'}]
+    await expect(prepare('submitted-chat',content,undefined,'image')).rejects.toThrow('会话或画布已切换')
+    flags.active=true
+    await expect(prepare('submitted-chat',content,undefined,'image')).rejects.toThrow('会话或画布已切换')
+  })
+
   it('reapplies and removes the exact production renderer and transport patches', () => {
     expect(patchTurnModeConversation(ui)===ui).toBe(true)
     // The resident composer is applied last and owns a few of the same send hooks.

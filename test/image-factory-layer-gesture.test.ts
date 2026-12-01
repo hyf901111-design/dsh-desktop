@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { act } from 'react'
 import { expect, it, vi } from 'vitest'
 import { mountImageFactory } from '../src/preload/image-factory/view'
+import * as rendering from '../src/preload/image-factory/layers'
 import { WorkspaceSurfaceHost } from '../src/preload/workspace-surface-host'
 import { mountSessionWorkspaceViewShortcuts, workspaceModeNavigationAttribute } from '../src/preload/workspace-view-shortcuts'
 import type { CanvasWrite, StoredCanvas, TextLayer } from '../src/shared/image-factory-canvas'
@@ -16,6 +17,73 @@ async function openCanvas(factory: ReturnType<typeof mountImageFactory>) {
     }))
   })
 }
+
+it('binds an untagged edit to the displayed single editable layer and rejects a replaced canvas during preview', async () => {
+  const canvas: StoredCanvas = { version: 1, id: randomUUID(), title: '单图层', width: 800, height: 1000, layers: [
+    { kind: 'shape', id: randomUUID(), color: '#112233', x: .1, y: .2, width: .8, height: .7 }
+  ] }
+  const png = new Blob([new Uint8Array([1])], {type: 'image/jpeg'})
+  const preview = vi.spyOn(rendering, 'renderCanvasPreview').mockResolvedValue(png)
+  const host = new WorkspaceSurfaceHost(document)
+  const other = 'second-task'
+  const factory = mountImageFactory(document, host, {
+    storage: { read: async scope => ({ epoch: 1, canvas: scope === other ? {...canvas, id: randomUUID()} : canvas }), write: async () => {}, adopt: async () => false },
+    saveProject: async () => {}, save: async () => ({})
+  })
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const event = (name: string, detail?: object) => document.dispatchEvent(new CustomEvent('sherlock:image-factory-' + name, { detail }))
+  const receive = (name: string) => new Promise<Record<string, unknown>>(resolve => document.addEventListener(
+    'sherlock:image-factory-' + name, event => resolve((event as CustomEvent).detail), {once:true}))
+  const prepare = (id: string, editSceneId: string) => {
+    const settled = receive('prepared')
+    event('prepare', {id, editSceneId, scope: null, sessionId: 'first-task', prompt: '整体换个主题'})
+    return settled
+  }
+  try {
+    await openCanvas(factory)
+    const state = receive('state')
+    event('request-state')
+    expect(await state).toMatchObject({scope:null, sceneId:canvas.id, current:true, busy:false})
+    await act(async () => {
+      expect(await prepare(randomUUID(), randomUUID())).toHaveProperty('error')
+      expect(preview).not.toHaveBeenCalled()
+      const id = randomUUID()
+      expect(await prepare(id, canvas.id)).toMatchObject({id, operation:'layer', wholeCanvas:true, reference:undefined,
+        canvasPreview:{mediaType:'image/jpeg',data:'AQ=='}, targetLayers:[{key:1,kind:'shape'}]})
+      event('settled', {id})
+      preview.mockRejectedValueOnce(Error('字体暂时无法读取'))
+      const retry = randomUUID()
+      expect(await prepare(retry, canvas.id)).toMatchObject({id:retry, operation:'layer', wholeCanvas:true, canvasPreview:undefined,
+        targetLayers:[{key:1,kind:'shape'}]})
+      event('settled', {id:retry})
+      const slow = randomUUID()
+      preview.mockImplementationOnce(() => new Promise(() => {}))
+      expect(await prepare(slow, canvas.id)).toMatchObject({id:slow, operation:'layer', canvasPreview:undefined,
+        targetLayers:[{key:1,kind:'shape'}]})
+      expect(preview.mock.calls.at(-1)?.[2]?.aborted).toBe(true)
+      event('settled', {id:slow})
+    })
+    let finish!: (value: Blob) => void
+    preview.mockImplementationOnce(() => new Promise(resolve => {finish = resolve}))
+    let pending!: Promise<Record<string, unknown>>
+    await act(async () => { pending = prepare(randomUUID(), canvas.id) })
+    expect(finish).toBeTypeOf('function')
+    await act(async () => {
+      event('session', {sessionId:other})
+      event('task-state', {tabs:[{scope:other}], active:other, busy:false})
+    })
+    await act(async () => { finish(png); expect(await pending).toHaveProperty('error') })
+    const next = receive('state')
+    event('request-state')
+    expect(await next).toMatchObject({scope:other,current:true,busy:false})
+    expect((await next).sceneId).not.toBe(canvas.id)
+  } finally {
+    await act(async () => factory.dispose())
+    host.dispose()
+    preview.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})
 
 it('shows one original session title in Images through the first message and history reopening', async () => {
   const center = document.createElement('main')

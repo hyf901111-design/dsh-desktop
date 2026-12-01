@@ -55,6 +55,10 @@ const shellMode = 'this.submittedClientMode'
 const rpc = 'session.prompt(content,mode)'
 const coordinator = "const submit=async(shell,mode='queue')=>{"
 const edited = 'editMessage: request=>sendMessageRevision({'
+const prepareWithMode='async function prepare(sessionId, content, action, clientMode) {'
+const prepareForOwner=prepareWithMode+`
+    if (clientMode === 'image' && (!isActive() || imageChatId() !== sessionId)) throw Error('当前会话或画布已切换，草稿已保留。')`
+
 const edits = [
   ['const composerBlocks = new ComposerBlockRegistry();', `const composerBlocks = new ComposerBlockRegistry();\n${install}`],
   ['"data-odyssey-page":', '"data-ework-turn-session": subagentPanel ? void 0 : sessionId,\n                "data-ework-turn-mode": composerApp === "image-factory" ? "image" : ["browser", "knowledge", "notes"].includes(composerApp) ? composerApp : activeView === "chat" ? "conversation" : activeView,\n                "data-ework-turn-view": activeView,\n                "data-odyssey-page":'],
@@ -78,7 +82,7 @@ const edits = [
   ['async sendSession(session, text, imageIds, mode) {', `async sendSession(session, text, imageIds, mode, clientMode = ${read('session.sessionId')}) {`],
   [`eworkImageFactory.prompt(session,content,mode) : ${rpc}`, 'eworkImageFactory.prompt(session,content,mode,undefined,clientMode) : session.prompt(content,mode,clientMode)'],
   ['async function prompt(session, content, mode, action) {', `async function prompt(session, content, mode, action, clientMode = ${read('session.sessionId')}) {`],
-  ['async function prepare(sessionId, content, action) {', 'async function prepare(sessionId, content, action, clientMode) {'],
+  ['async function prepare(sessionId, content, action) {', prepareForOwner],
   ['try { next = await prepare(session.sessionId, content, action) }', 'try { next = await prepare(session.sessionId, content, action, clientMode) }'],
   ["const targeted = layers.length > 0\n    if (isActive()", "const targeted = layers.length > 0\n    if (clientMode && clientMode !== 'image' && !action && !targeted) return { content }\n    if (isActive()"],
   ['session.prompt(next.content, mode)', 'session.prompt(next.content, mode, clientMode)'],
@@ -100,6 +104,7 @@ function replaceRequired(source, from, to) {
 }
 
 function normalizeInstall(source) {
+  if (!source.includes(prepareForOwner)) source = replaceRequired(source, prepareWithMode, prepareForOwner)
   const footer = "}, 'Workspace mode for each conversation turn');\n"
   const start = source.indexOf(marker)
   const end = source.indexOf(footer, start)

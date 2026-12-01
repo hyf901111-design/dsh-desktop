@@ -104,6 +104,22 @@ it('keeps the public source pair alongside the selected image operation without 
  const offline=imageFactoryPrompt('请勿联网，把选区改成深绿色。',{...factory,operation:'region',editBounds:{left:.1,top:.1,right:.9,bottom:.9}})
  expect(names(route('image',offline).wire)).toEqual(['image_generate'])
 })
+it('routes an implicit edit of the current raster or layered canvas to its native tools',()=>{
+ const raster=route('image',imageFactoryPrompt('把主题换一下',factory))
+ expect(raster.turn.image).toBe(true)
+ expect(names(raster.wire)).toContain('image_generate')
+ expect(names(raster.wire)).not.toContain('browser_use')
+ const layers={...factory,operation:'layer',wholeCanvas:true,canvasPreview:true,
+  targetLayers:[{key:1,kind:'image',label:'底图',description:''},{key:2,kind:'text',label:'标题',description:'冬季展览'}]}
+ const turn=route('image',imageFactoryPrompt('帮我修改成创业板的主题',layers)).turn
+ const request={tools:[...schemas,{name:'computer_use'},{name:'screenshot'}]}
+ const allowed=names(routeModeTools(request,turn))
+ expect(allowed).toEqual(expect.arrayContaining(['image_edit_layer','image_generate']))
+ for(const other of ['browser_use','computer_use','screenshot','Bash'])expect(allowed).not.toContain(other)
+ const lookup=route('image',imageFactoryPrompt('查看官网，再替换底图',layers))
+ expect(names(lookup.wire)).toContain('browser_use')
+ expect(names(lookup.wire)).toEqual(expect.arrayContaining(web))
+})
 
 it.each([
  ['你好',false], ['你能生成图片吗？',false], ['这张图的构图怎么样？给我三个修改建议。',false],
