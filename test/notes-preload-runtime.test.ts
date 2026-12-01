@@ -1,3 +1,4 @@
+import {editorOpeningLayout, expectEditorLayout} from './helpers/editor-opening-layout'
 import {afterAll, beforeAll, expect, it} from 'vitest'
 import {dirname, resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
@@ -100,9 +101,10 @@ it.each(cases)('mounts, edits, saves and reopens $name notes through the product
     // custom-elements guard and sandbox wrapper used by the shipped preload.
     await page.addScriptTag({content: `var exports={};\n${script}`})
     const opening = page.locator('.en-note-opening[aria-busy=true] .en-opening-page')
+    let loading:Awaited<ReturnType<typeof editorOpeningLayout>>|undefined
     if (initial.name === 'existing') {
       await opening.waitFor()
-      expect((await opening.boundingBox()).width).toBeGreaterThan(50)
+      loading=await editorOpeningLayout(page,'notes','opening',{title:opening.locator('.en-opening-title')})
       await page.evaluate(() => (window as any).rejectNoteRead())
       await page.getByText('笔记读取失败样本').waitFor()
       expect(await opening.count()).toBe(0)
@@ -117,6 +119,7 @@ it.each(cases)('mounts, edits, saves and reopens $name notes through the product
     await page.locator('.bn-editor').waitFor()
     expect(await page.locator('.en-title').inputValue()).toBe(initial.title)
     expect(await opening.count()).toBe(0)
+    if(loading)expectEditorLayout(loading,await editorOpeningLayout(page,'notes','ready',{title:page.locator('.en-title')}))
     // Existing collaborative notes carry a saved Yjs document. Create that
     // snapshot through the actual editor instead of inventing an invalid blob.
     if (initial.name === 'existing') {

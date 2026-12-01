@@ -1,3 +1,4 @@
+import {editorOpeningLayout, expectEditorLayout} from './helpers/editor-opening-layout'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { build } from 'esbuild'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -98,9 +99,15 @@ it('holds the slide skeleton through the iframe handshake and ignores an old ope
     await expect.poll(()=>started).toBe(true)
     const host = page.locator('[data-ework-presentation-view]')
     const opening = host.locator('iframe')
+    await page.addStyleTag({content:'.pI_x6G_centerCol{width:100%} body{margin:0} #odyssey-right-workspace-panel{display:none}'})
     expect(await host.getAttribute('aria-busy')).toBe('true')
     expect(await opening.evaluate(node=>getComputedStyle(node).opacity)).toBe('0')
-    expect(await host.evaluate(node=>parseFloat(getComputedStyle(node,'::after').width))).toBeGreaterThan(150)
+    const loading=await editorOpeningLayout(page,'presentation','opening',{
+      ribbon:host.locator('.presentation-opening-ribbon'), info:host.locator('.presentation-opening-info'),
+      pages:host.locator('.presentation-opening-pages'), stage:host.locator('.presentation-opening-stage'),
+      notes:host.locator('.presentation-opening-notes'), footer:host.locator('.presentation-opening-footer'),
+      thumb:host.locator('.presentation-opening-pages i'), slide:host.locator('.presentation-opening-stage i')
+    })
     await page.frames().find(frame=>frame.url().startsWith(editor)).evaluate(()=>
       parent.postMessage({channel:'odyssey-presentation',type:'painted',documentId:null},'*'))
     await page.evaluate(()=>new Promise(requestAnimationFrame))
@@ -113,6 +120,13 @@ it('holds the slide skeleton through the iframe handshake and ignores an old ope
     await page.evaluate(()=>new Promise(requestAnimationFrame))
     expect(await host.getAttribute('data-presentation-displayed-document')).toBe(expectedId)
     expect(await opening.evaluate(node=>getComputedStyle(node).opacity)).toBe('1')
+    const viewer=page.frameLocator('[data-ework-presentation-view] iframe')
+    const ready=await editorOpeningLayout(page,'presentation','ready',{
+      ribbon:viewer.locator('.ribbon'), info:viewer.locator('.doc-line'), pages:viewer.locator('.pages'),
+      stage:viewer.locator('.canvas-slot'), notes:viewer.locator('.notes'), footer:viewer.locator('.deck-app > footer'),
+      thumb:viewer.locator('.pages .thumb').first(), slide:viewer.locator('.slide-area .viewport')
+    })
+    expectEditorLayout(loading,ready)
   } finally {releaseLoad();await page.close()}
 })
 

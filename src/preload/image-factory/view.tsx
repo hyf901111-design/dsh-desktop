@@ -226,7 +226,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
   doc: Document; bridge: Bridge; workspace: CanvasWorkspace; close(): void; revealConversation(): void; t: T; guideTemplateTarget(template: string): string | undefined
   guidePlayback(sessionId: string, runId: unknown): PosterPlayback | undefined
 }) {
-  const { scope, scene, status, save: saveStatus, canUndo, canRedo } = useSyncExternalStore(workspace.subscribe, workspace.getSnapshot)
+  const { scope, scene, openingSize, status, save: saveStatus, canUndo, canRedo } = useSyncExternalStore(workspace.subscribe, workspace.getSnapshot)
   const previousCanvas = useRef({ scope, sceneId: scene?.id })
   const [galleryScope, setGalleryScope] = useState<CanvasScope>()
   const galleryOpen = galleryScope === scope
@@ -1833,6 +1833,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
     <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={event => {
       void importFile(event.currentTarget.files?.[0]); event.currentTarget.value = ''
     }}/>
+    {showOpening && !current && <div className="if-toolbar if-opening-toolbar" aria-hidden="true"><i /></div>}
     {current && <nav ref={toolbar} className="if-toolbar" aria-label={t('画布编辑工具', 'Canvas tools')}>
       {toolbarGroups.map((group, index) => {
         const overflow = index >= visibleToolbarGroups
@@ -1859,8 +1860,15 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
         <CanvasActionsMenu doc={doc} t={t} toolActions={overflowActions}/>
       </div>
     </nav>}
-    <div id="image-factory-task-workspace" className="if-stage" data-drawer-open={!!drawer && !!current} data-brand-dragging={brandDragging} ref={stage}>
-      {showOpening ? <div className="if-canvas-message if-canvas-opening" role="status" aria-busy="true"><span className="if-opening-artboard" aria-hidden="true" />{t('正在打开画布…', 'Opening canvas…')}</div>
+    <div id="image-factory-task-workspace" className="if-stage" data-drawer-open={!!drawer && (!!current || showOpening)} data-brand-dragging={brandDragging} ref={stage}>
+      {showOpening ? <div className="if-canvas-opening" role="status" aria-busy="true">
+        <div className="if-stage-scroll if-opening-scroll" aria-hidden="true"><div className="if-opening-artboard">
+          {openingSize && <i style={{aspectRatio:openingSize.width / openingSize.height,
+            width:'min(100cqw, '+(100 * openingSize.width / openingSize.height)+'cqh, '+openingSize.width+'px)'}} />}
+        </div></div>
+        {drawer && <div className="if-drawer if-opening-drawer" aria-hidden="true" />}
+        <div className="if-canvas-status"><span>{t('正在打开画布…', 'Opening canvas…')}</span><i aria-hidden="true" /></div>
+      </div>
         : !creating && status === 'error' ? <div className="if-canvas-message" role="alert">
           <span>{t('画布暂时无法读取。', 'The canvas could not be opened.')}</span>
           <Button onClick={() => workspace.select(scope)}>{t('重新打开', 'Try again')}</Button>
