@@ -17,23 +17,27 @@ import { translateUiCopy } from '../src/preload/ui-localization'
 
 const cleanup: Array<() => Promise<void>> = []
 afterEach(async () => { for (const fn of cleanup.splice(0)) await fn(); vi.unstubAllGlobals() })
-async function fixture(privateCount = 8, sharedCount = 7,options:{current?:string;collapsed?:boolean;groups?:string[];legacyManagerMarker?:string}={}) {
+async function fixture(privateCount = 8, sharedCount = 7,options:{current?:string;collapsed?:boolean;groups?:string[];legacyManagerMarker?:string;startup?:boolean;unboundSharedCount?:number}={}) {
   const w = new Window({ url: 'https://ework.local/' })
   vi.stubGlobal('window', w); vi.stubGlobal('document', w.document)
   vi.stubGlobal('localStorage', w.localStorage); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.stubGlobal('Event', w.Event)
   vi.stubGlobal('CustomEvent', w.CustomEvent)
   Object.assign(w, { __sherlockWorkspaceSidebarSkin: {
-    header: { sessionOverflowButton: 'native-session-overflow' }, rows: {},
+    header: { sessionOverflowButton: 'native-session-overflow' }, rows: { selected: 'native-selected' },
     collapsedSessionLimit: 5, useNativeDragAcceptance: () => {}, WorkspaceFolderIcon: () => null
   } })
   if (options.legacyManagerMarker) w.localStorage.setItem('ework.research.manager-workbench.v1', options.legacyManagerMarker)
   if(options.collapsed)w.localStorage.setItem('sherlock.boards.collapsed','true')
   if(options.groups)w.localStorage.setItem('sherlock.boards.view.v3',JSON.stringify({collapsedGroups:options.groups}))
-  let current = options.current??'', version = 0
+  let current = options.startup ? undefined : options.current ?? '', version = 0
   const listeners = new Set<() => void>()
   const state = {
     favorites: Array.from({ length: privateCount }, (_, i) => ({ favoriteId: 'f' + i, sessionId: 'p' + i, title: '个人' + i, createdAt: 100 - i, pinned: true })),
-    boards: Array.from({ length: sharedCount }, (_, i) => ({ boardId: 'b' + i, localSessionId: 's' + i, title: '协作' + i, sharingState: 'shared', createdAt: 100 - i, pinned: true }))
+    boards: Array.from({ length: sharedCount }, (_, i) => ({
+      boardId: 'b' + i,
+      ...(i >= (options.unboundSharedCount ?? 0) && { localSessionId: 's' + i }),
+      title: '协作' + i, sharingState: 'shared', createdAt: 100 - i, pinned: true
+    }))
   }
   const page: any = {
     subscribe: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn) },
@@ -54,6 +58,22 @@ async function fixture(privateCount = 8, sharedCount = 7,options:{current?:strin
   const open = async (id: string) => { await act(async () => { current = id; selectBoardSession(id) }) }
   return { w, host, root, page, state, click, group, titles, emit, open }
 }
+
+it('启动恢复当前会话前不选中未绑定的协作看板，恢复后只选中当前看板', async () => {
+  const f = await fixture(1, 3, { startup: true, unboundSharedCount: 2 })
+  const shared = f.group('shared')
+  expect(f.titles('shared')).toEqual(['协作0', '协作1', '协作2'])
+  expect(shared.querySelectorAll('[aria-current=true], .native-selected')).toHaveLength(0)
+
+  await f.open('workspace-session')
+  expect(shared.querySelectorAll('[aria-current=true], .native-selected')).toHaveLength(0)
+
+  await f.open('s2')
+  const selected = shared.querySelectorAll('[aria-current=true], .native-selected')
+  expect(selected).toHaveLength(1)
+  expect(selected[0]!.querySelector('.srb-board-title')?.textContent).toBe('协作2')
+})
+
 it('协作看板只在邀请仍待处理时显示虚线状态，移除最后一名成员后不显示', async () => {
   const f = await fixture(1, 3)
   Object.assign(f.state.boards[0]!, { memberCount: 2 })
