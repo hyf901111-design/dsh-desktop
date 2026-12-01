@@ -23,6 +23,20 @@ export function isCalendarDateScope(unit,entity='') {
  return unit==='个'&&/^(?:不同的?|独立的?)?(?:日期|净值日|交易日|观测日)(?!历)/u.test(entity)
 }
 
+export function isCalendarYearScope(unit,entity='') {
+ return unit==='个'&&/^(?:不同的?|独立的?)?(?:年度|年份|财年)(?:$|现金流|票息|收益|数据|记录|明细)/u.test(entity)
+}
+
+// Inputs to a period calculation are not rows in its annual, monthly or
+// quarterly output. A requested per-instrument breakdown still counts.
+export function isPeriodCalculationInput(unit,entity,prefix,tail) {
+ if(unit!=='只'||!/^(?:完整|真实|模拟|虚构|实际)*(?:持仓|债券|证券|标的|基金|资产|产品)/u.test(entity))return false
+ if(!/(?:按(?:照)?|基于|根据|依据|使用)\s*(?:(?:这|该|全部|所有|现有)\s*)?$/u.test(prefix))return false
+ const clause=tail.split(/[。；;\n]/u,1)[0]
+ return /(?:逐[年月季日]|按(?:年度|年份|月份|季度|交易日|[年月季日]))(?:分别)?\s*(?:计算|汇总|统计|归集|合计|聚合)/u.test(clause)&&
+  !/(?:每只|逐只|逐券|单只|个券)[^，,]{0,14}(?:列出|展示|呈现|显示|明细|曲线)|(?:列出|展示|呈现|显示)[^，,]{0,14}(?:每只|逐只|逐券|单只|个券)/u.test(clause)
+}
+
 export function isDatedRecordScope(unit,entity='') {
  return unit==='条'&&/^(?:完整|真实|原始|实际)*(?:(?:净值|行情|价格|时序|时间序列|观测)(?:记录|数据|明细|点)|数据点|记录)/u.test(entity)||
   isCalendarDateScope(unit,entity)
@@ -50,6 +64,20 @@ export function datedRecordIdentities(data, rows=data?.rows, datesOnly=false) {
  return rows.flatMap(row=>Array.isArray(row)&&datedLabel(row[date])?[datesOnly?dateKey(row[date]):JSON.stringify([row[entity]??null,dateKey(row[date])])]:[])
 }
 
+export function yearlyRecordIdentities(data,rows=data?.rows) {
+ const year=value=>/^(?:FY\s*)?([12]\d{3})\s*(?:年度?)?$/iu.exec(String(value).trim())?.[1]
+ if(data?.type==='chart'&&Array.isArray(data.labels)&&Array.isArray(data.series)){
+  return data.labels.flatMap((label,index)=>{
+   const period=year(label)
+   return period&&data.series.some(series=>Number.isFinite(series.values?.[index]))?[period]:[]
+  })
+ }
+ if(!Array.isArray(rows)||!Array.isArray(data?.columns))return
+ const column=data.columns.findIndex(value=>/^(?:年度|年份|财年|year)(?:[（(].*[）)])?$/iu.test(columnLabel(value).trim()))
+ if(column<0)return
+ return rows.flatMap(row=>Array.isArray(row)&&year(row[column])?[year(row[column])]:[])
+}
+
 export function componentDeliveryModel(candidate){
  const native=readTemplateModel(candidate)?.data
  if(native)return native
@@ -69,6 +97,8 @@ export function componentCohortRequest(panel='',original='') {
  if(typeof panel!=='string'||typeof original!=='string')return panel
  const count=/(?:不少于|至少|最少|不低于)\s*(?:比较|对比|选取)?\s*(\d+|[一二两三四五六七八九十]+)\s*(只|家|款|个(?:机构|企业|项目|产品|对象|实体))/u.exec(original)
  if(!count||!/(?:同批|同一批|同组|对照|比较|对比|排名|逐(?:只|家|项)|分布|明细)/u.test(panel)||/^(?:本面板：[^\n]+\n)?[^。\n]*(?:来源与口径|方法说明|口径说明|整体.{0,12}摘要)/u.test(panel))return panel
+ const tail=original.slice(count.index+count[0].length).trimStart()
+ if(isPeriodCalculationInput(count[2],tail,original.slice(Math.max(0,count.index-18),count.index),tail))return panel
  return panel+'\n【同批对象约束】至少'+count[1]+count[2]+'实际对象；原始对象选择、类别、区间及字段要求：'+original
 }
 
@@ -147,7 +177,8 @@ export function componentDeliveryScopeIssue(candidate,request='') {
  if(data?.type==='mind-map'&&/完整|全部|原表|原文件|附件|真实/u.test(request)&&/待填入[^\n]{0,30}(?:原表|数据)|无法列出具体[^\n]{0,60}节点|取得[^\n]{0,25}(?:数据|原表)[^\n]{0,15}后[^\n]{0,15}填充/u.test(data.content??''))return '层级图仍是占位骨架，尚未呈现来源中的实际实体和关系。保留并使用已读取的原始记录生成真实节点，不能把待填字段画成导图后标记完成。'
  const quantitativeRequest=request.split('原始对象选择、类别、区间及字段要求：')[0]
  const minimums=[...quantitativeRequest.matchAll(/(?:不少于|至少|最少|不低于)\s*(?:比较|对比|选取)?\s*(\d+|[一二两三四五六七八九十]+)\s*(只|家|个|项|条|篇|款|组|位)\s*([\p{L}\p{N}_-]{0,16})/gu)]
-  .filter(m=>!isDecimalPrecisionScope(m[2],m[3])&&!isActionScope(m[2],m[3]))
+  .filter(m=>!isDecimalPrecisionScope(m[2],m[3])&&!isActionScope(m[2],m[3])&&
+   !isPeriodCalculationInput(m[2],m[3],quantitativeRequest.slice(Math.max(0,m.index-18),m.index),m[3]+quantitativeRequest.slice(m.index+m[0].length)))
   .map(m=>({minimum:number(m[1]),unit:m[2],entity:m[3],dated:isDatedRecordScope(m[2],m[3])}))
   .filter(({minimum})=>Number.isSafeInteger(minimum)&&minimum>1&&minimum<=2000)
  if(!minimums.length)return
@@ -176,7 +207,8 @@ export function componentDeliveryScopeIssue(candidate,request='') {
   const groupedIssue=workbenchGroupedQuantityIssue(groupedData,quantitativeRequest,{expected:minimum,unit,entity:entity.split(/[的按]/u)[0]})
   if(groupedIssue)return groupedIssue
   if(groupedIssue===null)continue
-  const observed=comparisonNamesForScope(data,unit,entity) ?? (isCalendarDateScope(unit,entity)?datedRecordIdentities(data,dateRows,true):dated?datedIdentities??identities:identities)
+  const observed=comparisonNamesForScope(data,unit,entity) ?? (isCalendarYearScope(unit,entity)?yearlyRecordIdentities(data,dateRows):
+   isCalendarDateScope(unit,entity)?datedRecordIdentities(data,dateRows,true):dated?datedIdentities??identities:identities)
   if(!Array.isArray(observed))return `交付范围无法核验：本面板要求至少${minimum}个实际条目或对象。切换呈现方式不能取消范围要求；保留真实记录集合，原生模型直接提供 rows/items/series，自定义 HTML 用唯一的 script[type="application/json"][data-component-delivery-records] 保留同一 table/chart/timeline 数据模型并据此绘制，不能用摘要指标个数或自称完成代替对象数。`
   const actual=new Set(observed.filter(v=>v!==undefined&&v!==null&&String(v).trim())).size
   if(actual<minimum)return `交付范围未满足：当前面板要求至少${minimum}个实际条目或对象，实际交付${actual}。保留已取得数据并继续补齐目标集合；仅有代码、候选名称或全部缺失的量化指标不算实际交付，缺失说明不代表比较任务已完成，不能用单条样本替代完整范围。`

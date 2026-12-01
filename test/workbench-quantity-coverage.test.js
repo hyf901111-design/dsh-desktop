@@ -3,7 +3,7 @@ import {ResearchTaskRuntime} from '../packages/dsh-research-task-runtime/index.j
 import {readTemplateModel} from '../packages/dsh-research-task-runtime/component-template-registry.js'
 import {validateWorkbench,workbenchQuantityDeclarations,countWorkbenchRecords,workbenchScopeDeficits,workbenchPanelPrompt} from '../packages/dsh-research-task-runtime/workbench-plan.js'
 import {assertWorkbenchViewSources} from '../packages/dsh-research-task-runtime/dataset-view-contract.js'
-import {componentDeliveryScopeIssue} from '../packages/dsh-research-task-runtime/component-delivery-scope.js'
+import {componentCohortRequest,componentDeliveryScopeIssue} from '../packages/dsh-research-task-runtime/component-delivery-scope.js'
 
 const records=count=>Array.from({length:count},(_,i)=>({id:'T'+String(i+1).padStart(2,'0'),task:'任务'+(i+1),status:i<2?'待办':'完成',note:'完整说明 '+i}))
 const input=(dataMode='simulated',request='32项模拟任务',count=1)=>({requestId:'quantity-coverage',title:'任务看板',dataMode,originalRequest:'创建工作台，包含'+request+'，保留全部任务。',sharedDatasets:[{id:'tasks',label:'任务原记录',asOf:dataMode==='simulated'?'模拟时点':'原记录时点',note:dataMode==='simulated'?'用户允许的模拟任务':'用户提供的原任务记录',fields:[{key:'id',label:'编号'},{key:'task',label:'任务名称'},{key:'status',label:'状态'},{key:'note',label:'完整说明'}],records:records(count)}],panels:[{title:'任务清单',type:'view',prompt:'显示完整任务清单，保留原编号、状态和说明。',view:{dataset:'tasks',sections:[{kind:'records',fields:['id','task','status','note']}]}}]})
@@ -34,6 +34,23 @@ it('treats decimal precision as formatting and still counts actual people',()=>{
  expect(workbenchQuantityDeclarations('比较3位基金经理，净值保留4位小数。')).toMatchObject([{expected:3,unit:'位',entity:'基金经理'}])
  const chart={version:1,type:'chart',variant:'line',title:'基金净值',labels:['20260901','20260902'],series:[{name:'基金A',values:[1,1.1]}]}
  expect(componentDeliveryScopeIssue(chart,'净值保留至少4位小数。')).toBeUndefined()
+})
+
+it('checks five cash flow years without treating the eight calculation inputs as displayed rows',()=>{
+ const title='模拟现金流梯度'
+ const prompt='绘制未来 5 个年度（2027–2031）的票息现金流梯度：按 8 只虚构持仓的票面利率与持仓金额逐年计算票息收入，合计须与持仓 5 年票息总额一致；用堆叠柱状图按品种呈现逐年票息构成，附年度明细表。'
+ const artifact={version:1,type:'chart',variant:'stackedBar',title,
+  labels:['2027','2028','2029','2030','2031'],series:[{name:'国债',values:[5,4,3,2,0]}]}
+ const deficits=(output=artifact,requirement=prompt)=>workbenchScopeDeficits({dataMode:'simulated',panels:[{title,type:'chart',prompt:requirement,artifact:output}]})
+
+ expect(deficits()).toEqual([])
+ expect(deficits({...artifact,labels:artifact.labels.slice(0,4)})).toContainEqual(expect.objectContaining({expected:5,actual:4,entity:'年度'}))
+ expect(deficits({...artifact,labels:['2027','2028','2029','2030','2030年']})).toContainEqual(expect.objectContaining({expected:5,actual:4,entity:'年度'}))
+ expect(deficits({...artifact,labels:['国债','城投债','可转债','金融债','产业债']})).toContainEqual(expect.objectContaining({expected:5,actual:0,entity:'年度'}))
+ expect(deficits(artifact,prompt+'另外列出全部 8 只持仓的明细。')).toContainEqual(expect.objectContaining({expected:8,entity:'持仓'}))
+ expect(componentDeliveryScopeIssue(artifact,'按至少 8 只债券的票面利率逐年计算，再展示至少 5 个年度。')).toBeUndefined()
+ expect(componentDeliveryScopeIssue(artifact,'列出至少 8 只持仓。')).toMatch(/实际交付5/u)
+ expect(componentCohortRequest('附年度明细表。','根据至少 8 只债券逐年计算票息。')).toBe('附年度明细表。')
 })
 
 it('retains a common source dataset with native cards and counts only rendered records',()=>{
