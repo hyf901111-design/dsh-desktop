@@ -47,6 +47,10 @@ function showPostUpdateIntro(doc: Document): () => void {
   const close = dialog.querySelector<HTMLButtonElement>('.ework-post-update-intro__close')!
   const start = dialog.querySelector<HTMLButtonElement>('.ework-post-update-intro__start')!
   const dismiss = () => dialog.close()
+  dialog.addEventListener('keydown', event => {
+    // Keep the native cancel/close action within this modal when replayed from Settings.
+    if (event.key === 'Escape') event.stopPropagation()
+  })
   close.setAttribute('aria-label', copy.close)
   const glyph = doc.createElement('img')
   glyph.src = closeIcon
