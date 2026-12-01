@@ -1,6 +1,6 @@
 import {canvasHumanRequest} from './canvas-task-routing.js'
 import {classifyResearchCreationRequest} from './component-delivery-intent.js'
-import {isInterruptedTaskContinueText} from './interrupted-task-recovery.js'
+import {isInterruptedTaskContinueText} from './interrupted-task-continue-text.js'
 
 const interruptedReasons = new Set(['interrupted','error','blocked','max-tokens'])
 const denied = /DENIED|ABORTED|APPROVAL|CANCEL|PERMISSION|^AI_QUOTA_|^(?:QUOTA|AUTH|FORBIDDEN|INVALID_CREDENTIAL|MISSING_CREDENTIAL)$/u

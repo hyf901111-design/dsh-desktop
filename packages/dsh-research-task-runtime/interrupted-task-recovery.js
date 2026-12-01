@@ -3,12 +3,9 @@ import {
   homeGuideDeliveryPaths, verifiedCodeFileDelivery, verifiedFileDelivery, verifiedResearchDeliveryPaths
 } from './delivery-file-model.js'
 
-export const interruptedTaskContinueText = Object.freeze({
-  zh: '请从上次中断的地方继续。先核对已有结果和已执行的操作，再完成剩余工作。',
-  en: 'Continue from the interruption. Check the existing results and actions already taken, then finish the remaining work.'
-})
-const continueMessages = new Set([...Object.values(interruptedTaskContinueText), interruptedTaskContinueText.zh.slice(1)])
-export const isInterruptedTaskContinueText = text => continueMessages.has(text)
+import {isInterruptedTaskContinueText} from './interrupted-task-continue-text.js'
+export {interruptedTaskContinueText} from './interrupted-task-continue-text.js'
+
 const todoContinue = '继续完成上一次用户要求中尚未完成的工作。保留原目标和约束，不重复已完成的工作，不扩大任务范围；先核实当前工具与后台任务状态，再继续。未完成清单：\n'
 const blockedFailure = /^(?:AI_QUOTA_|QUOTA$|AUTH$|FORBIDDEN$|(?:INVALID|MISSING)_CREDENTIAL$)/
 const human = event => event.type === 'user/message' && event.data.source?.kind === 'user'

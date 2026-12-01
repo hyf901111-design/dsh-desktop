@@ -4,7 +4,7 @@ import {isLostViewResult,isVisibleCapabilityTool} from './client-visible-binding
 import {workspaceAuthoredText} from './client-mode-reference.js'
 import {canvasHumanText} from './canvas-task-routing.js'
 import {interruptedBoardRequest} from './workbench-resume-request.js'
-import {isInterruptedTaskContinueText} from './interrupted-task-recovery.js'
+import {isInterruptedTaskContinueText} from './interrupted-task-continue-text.js'
 import {workbenchPlanningSession} from './workbench-prototype-evidence.js'
 import {createClientCapabilityRegistry} from './client-capabilities.js'
 import {classifyResearchCreationRequest} from './component-delivery-intent.js'
