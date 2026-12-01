@@ -82,6 +82,19 @@ describe('desktop Research canvas storage', () => {
     expect(new ResearchCanvasStorage(userData).getItem(key)).toBe(value)
   })
 
+  it('retains removed workbench panels across ports and merges an older writer', () => {
+    const userData = temporaryUserData()
+    const key = 'ework.research.workbench.removed.v1:research-session'
+    const storage = new ResearchCanvasStorage(userData)
+    const now = Date.now()
+    const first = ['one', 'plan', now - 10]
+    const second = ['two', 'plan', now]
+    expect(storage.setItem(key, JSON.stringify([first]))).toBe(true)
+    expect(storage.setItem(key, JSON.stringify([second, ['expired', 'plan', 1]]))).toBe(true)
+    expect(storage.setItem(key, JSON.stringify([['one', 'plan', 'invalid']]))).toBe(false)
+    expect(JSON.parse(new ResearchCanvasStorage(userData).getItem(key)!)).toEqual([first, second])
+  })
+
   it('persists the durable Research-session engagement marker', () => {
     const userData = temporaryUserData()
     const key = 'sherlock.research.session-engaged.v1:session-research'

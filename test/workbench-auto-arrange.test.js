@@ -26,6 +26,18 @@ it('持久 pending 支持后台完成后返回，已消费和未登记历史在�
  state.register(p,new Set(p.panels.map(panel=>panel.nodeId)));expect(state.ready(completed(p))).toEqual([])
  expect(createWorkbenchAutoArrangeState(store,'other').ready(completed(p))).toEqual([])
 })
+
+it('用户手动调整后不再自动整理正在生成的批次，后续新批次仍可整理',()=>{
+ const state=createWorkbenchAutoArrangeState(storage(),'edited'),existing=new Set(),first=plan('active')
+ state.register(first,existing)
+ expect(state.protectLayout()).toBe(true)
+ expect(state.ready(completed(first))).toEqual([])
+ const late=plan('late')
+ expect(state.register(late,existing,first.createdAt)).toBe(false)
+ const fresh={...plan('fresh'),createdAt:Date.now()+1000}
+ expect(state.register(fresh,existing)).toBe(true)
+ expect(state.ready(completed(fresh))).toEqual(['fresh'])
+})
 it('标记保存失败仍在本进程去重，并且不伪造跨重启保存成功',()=>{
  const backing=storage(),p=plan();let reject=false
  const store={getItem:backing.getItem,setItem:(key,value)=>{if(reject)throw Error('quota');return backing.setItem(key,value)}}

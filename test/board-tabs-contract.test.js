@@ -39,3 +39,14 @@ it('竖向页签宽度持久化，窄画布回退横排并为内容保留宽度'
  const merged=tabs.boardTabsApplyWorkbench(snapshot,{id:'plan',panels:[{nodeId:'new-panel'}],tabs:[{name:'新增页',panelIndexes:[0]}]})
  expect(tabs.boardTabsNode(merged).containerSpec).toMatchObject({orientation:'vertical',verticalWidth:220})
 })
+
+it('补挂工作台时保留用户改过的页签名和既有卡片归属',()=>{
+ const plan={id:'plan',panels:[{nodeId:'moved'},{nodeId:'new'}],tabs:[{name:'原始名称',panelIndexes:[0,1]}]}
+ const spec={version:1,type:'board-tabs',title:'页签',revision:1,tabs:[
+  {id:'plan-tab-0',name:'用户改名',nodeIds:[]},{id:'other-tab',name:'其他页',nodeIds:['moved']}
+ ]}
+ const snapshot={files:[],artifacts:[{id:'nav',containerSpec:spec},{id:'moved'},{id:'new'}]}
+ expect(tabs.boardTabsNode(tabs.boardTabsApplyWorkbench(snapshot,plan)).containerSpec.tabs).toEqual([
+  {id:'plan-tab-0',name:'用户改名',nodeIds:['new']},{id:'other-tab',name:'其他页',nodeIds:['moved']}
+ ])
+})

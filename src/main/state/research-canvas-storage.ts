@@ -18,6 +18,7 @@ const MANAGER_WORKBENCH_MARKER = /^[a-zA-Z0-9:_-]{1,256}$/
 const SIDEBAR_VIEW_KEY = 'ework.sidebar.session-view.v1'
 const WORKBENCH_TRIAL_KEY = 'ework.research.openterminal-trial.v1'
 const RESPONSIVE_ARRANGE_PREFIX = 'ework.research.responsive-arrange.v1:'
+const WORKBENCH_REMOVED_PANELS_PREFIX = 'ework.research.workbench.removed.v1:'
 const RESEARCH_CANVAS_STORAGE_PREFIXES = [
   HOME_GUIDE_SESSION_PREFIX,
   'sherlock.knowledge.copy-title.v1:',
@@ -31,6 +32,7 @@ const RESEARCH_CANVAS_STORAGE_PREFIXES = [
   RESPONSIVE_ARRANGE_PREFIX,
   'sherlock.workbench.auto-arrange.v1:',
   'ework.research.tabs.view.v1:',
+  WORKBENCH_REMOVED_PANELS_PREFIX,
   'ework.research.presentation.v1:',
   'ework.research.preview.v1:',
   'ework.research.table-columns.v1:',
@@ -78,6 +80,18 @@ function validWorkbenchArrange(value: string): boolean {
         item && !Array.isArray(item) && Object.keys(item).sort().join(',') === 'id,ids' && id(item.id) &&
         Array.isArray(item.ids) && item.ids.length > 0 && item.ids.length <= 30 && item.ids.every(id)))
   } catch { return false }
+}
+
+function parseRemovedWorkbenchPanels(value: string | null): Array<[string, string, number]> | null {
+  if (value === null) return []
+  try {
+    if (value.length > 400 * 1024) return null
+    const entries = JSON.parse(value)
+    const validId = (id: unknown): boolean => typeof id === 'string' && /^[a-zA-Z0-9:_-]{1,160}$/.test(id)
+    return Array.isArray(entries) && entries.length <= 1000 && entries.every(entry =>
+      Array.isArray(entry) && entry.length === 3 && validId(entry[0]) && validId(entry[1]) &&
+      Number.isSafeInteger(entry[2]) && entry[2] > 0) ? entries : null
+  } catch { return null }
 }
 
 function validTableColumnPreference(value: string): boolean {
@@ -154,6 +168,16 @@ export class ResearchCanvasStorage {
     if (key.startsWith('ework.research.table-columns.v1:') && !validTableColumnPreference(value)) return false
     if (key.startsWith('ework.research.presentation.v1:') && !validWorkbenchPresentation(value)) return false
     if (key.startsWith('sherlock.workbench.auto-arrange.v1:') && !validWorkbenchArrange(value)) return false
+    if (key.startsWith(WORKBENCH_REMOVED_PANELS_PREFIX)) {
+      const updates = parseRemovedWorkbenchPanels(value)
+      if (!updates) return false
+      const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000
+      const removals = new Map<string, [string, string, number]>()
+      for (const entry of [...parseRemovedWorkbenchPanels(this.getItem(key)) ?? [], ...updates]) {
+        if (entry[2] > cutoff && entry[2] >= (removals.get(entry[0])?.[2] ?? 0)) removals.set(entry[0], entry)
+      }
+      return this.persist(key, JSON.stringify([...removals.values()].sort((a, b) => a[2] - b[2]).slice(-1000)))
+    }
     return this.persist(key, value)
   }
 

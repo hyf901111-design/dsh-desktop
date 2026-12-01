@@ -2,6 +2,7 @@
 // collaborator and a reopened historical document must not become new owners.
 export function createWorkbenchAutoArrangeState(storage,sessionId) {
   const key='sherlock.workbench.auto-arrange.v1:'+sessionId,pending=new Map(),consumed=new Set()
+  let lastManualEdit=0
   try{
     const saved=JSON.parse(storage?.getItem(key)||'{}')
     if(Array.isArray(saved.done))for(const id of saved.done)if(typeof id==='string')consumed.add(id)
@@ -10,9 +11,14 @@ export function createWorkbenchAutoArrangeState(storage,sessionId) {
   }catch{/* A malformed local marker cannot grant historical arrange ownership. */}
   const save=()=>{try{storage?.setItem(key,JSON.stringify({pending:[...pending].map(([id,ids])=>({id,ids})),done:[...consumed]}));return true}catch{return false}}
   return {
-    register(plan,existing){
+    register(plan,existing,startedAt=plan?.createdAt){
       if(!plan?.id||!plan.panels?.length||pending.has(plan.id)||consumed.has(plan.id)||plan.panels.every(panel=>existing.has(panel.nodeId)))return false
+      if(Number.isFinite(startedAt)&&startedAt<=lastManualEdit){consumed.add(plan.id);save();return false}
       pending.set(plan.id,plan.panels.map(panel=>panel.nodeId));save();return true
+    },
+    protectLayout(){
+      lastManualEdit=Date.now()
+      return this.consume([...pending.keys()])
     },
     ready(snapshot,visibleIds){
       const nodes=new Map(snapshot.artifacts.map(node=>[node.id,node]))

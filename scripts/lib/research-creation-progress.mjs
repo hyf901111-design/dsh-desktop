@@ -415,6 +415,9 @@ export function patchResearchCreationProgress(source) {
   const oldPaintCheck = 'const check = () => {\n                                if (!active) return finish(false);'
   if (source.includes(oldPaintCheck)) source = replaceOnce(source, oldPaintCheck,
     oldPaintCheck.replace('if (!active)', 'if (settled) return;\n                                if (!active)'))
+  const waitForAllCards = 'if ([...ids].every(id => shown.has(id)))';
+  if (source.includes(waitForAllCards)) source = replaceOnce(source, waitForAllCards,
+    "if ([...ids].every(id => shown.has(id) || researchWorkspace.isWorkbenchPanelRemoved?.(plan.id,id)))");
   source = source.replace('workbenchRevealAt: Date.now() + plan.panels.indexOf(p) * 500',
     'workbenchRevealAt: Date.now() + plan.panels.indexOf(p) * 120')
   if (!source.includes('generationStartedAt: odysseyCreationIntents.get(sessionId)?.startedAt')) {

@@ -1,4 +1,5 @@
 import {researchCreationClient as currentClient} from './fixtures/research-creation-client.mjs'
+import {readFileSync} from 'node:fs'
 import { expect, it } from 'vitest'
 import { classifyResearchCreationRequest, workbenchDealMotion, planningCardPosition, patchResearchCreationProgress, creationHasNativeArtifact } from '../scripts/lib/research-creation-progress.mjs'
 import { AFFIRMATIVE_WORKBENCH_REQUESTS, NON_CREATION_WORKBENCH_REQUESTS } from './fixtures/workbench-creation-requests.js'
@@ -15,9 +16,7 @@ it('clears a terminal planning notice when its native component arrives late', (
   expect(creationHasNativeArtifact({...intent,state:'stopped'}, [card])).toBe(false)
 })
 
-function paintAckFixture(painted = false) {
-  const installed = currentClient()
-  const source = patchResearchCreationProgress(installed)
+function paintAckFixture(painted = false, removed = () => false, source = patchResearchCreationProgress(currentClient())) {
   const start = source.indexOf('const odysseyPlannedCardsPainted = plan => new Promise(resolve => {')
   const helper = source.slice(start, source.indexOf('const acknowledged = [], mounted = [];', start))
   const frames = new Map(), timers = new Map()
@@ -31,13 +30,22 @@ function paintAckFixture(painted = false) {
     const [id, callback] = queue.entries().next().value
     queue.delete(id); callback()
   }
-  const api = new Function('document', 'requestAnimationFrame', 'setTimeout', 'clearTimeout', `
+  const api = new Function('document', 'requestAnimationFrame', 'setTimeout', 'clearTimeout', 'researchWorkspace', `
     let active = true;
     ${helper}
     return { paint: odysseyPlannedCardsPainted, deactivate: () => { active = false; } };
-  `)(document, schedule(frames), schedule(timers), id => timers.delete(id))
+  `)(document, schedule(frames), schedule(timers), id => timers.delete(id), {isWorkbenchPanelRemoved:removed})
   return { ...api, source, scans: () => scans, frames, timers, frame: () => runNext(frames), timeout: () => runNext(timers) }
 }
+
+it('acknowledges a mounted plan even if the user removed one card before paint',async()=>{
+ const installed=readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
+ const f=paintAckFixture(true,(planId,nodeId)=>planId==='plan'&&nodeId==='removed',installed)
+ const result=f.paint({id:'plan',panels:[{nodeId:'card'},{nodeId:'removed'}]})
+ f.frame()
+ f.frame()
+ await expect(result).resolves.toBe(true)
+})
 
 it('stops the installed paint-ack RAF loop after its bounded wait expires', async () => {
   const f = paintAckFixture(), result = f.paint({ panels: [{ nodeId: 'card' }] })
