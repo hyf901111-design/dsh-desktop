@@ -3904,6 +3904,101 @@
         ],
         "recordedAt": "2026-12-01T08:52:44.802Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "使工作区蓝光贴合各应用面板实际圆角",
+        "branch": "codex/feat/glow-rounded-corners-20261201",
+        "baseCommit": "668cb46c18d29f002906cebd59b68f27ee0be876",
+        "tipCommit": "0f3892c318d787e01e9f5e1cb42b3a336ef14150",
+        "commits": [
+          {
+            "commit": "0f3892c318d787e01e9f5e1cb42b3a336ef14150",
+            "parents": [
+              "668cb46c18d29f002906cebd59b68f27ee0be876"
+            ],
+            "subject": "让各应用的活动蓝光贴合工作区四角，保留边缘动效与交互"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/figma-final-shell.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-home.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-panels.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/style.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/workspace-agent-activity.css"
+          },
+          {
+            "status": "M",
+            "path": "test/browser-app-rendered.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/helpers/workspace-agent-glow-pixels.js"
+          },
+          {
+            "status": "M",
+            "path": "test/pending-conversation-rendered.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/browser-app-rendered.test.js",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "keeps workspace activity inside|clips the mounted image editor activity glow|paints the agent glow|fades the workspace glow"
+            ],
+            "outcome": "passed",
+            "summary": "17 项聚焦用例通过。",
+            "verifiedCommit": "0f3892c318d787e01e9f5e1cb42b3a336ef14150",
+            "completedAt": "2026-12-01T09:19:57.950840+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/workspace-agent-activity.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "4 项聚焦用例通过。",
+            "verifiedCommit": "0f3892c318d787e01e9f5e1cb42b3a336ef14150",
+            "completedAt": "2026-12-01T09:19:58.583521+00:00",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "活动蓝光亮起时四角外侧像素不变，边缘可见。；各应用面板和首页开合状态的圆角与控件交互通过聚焦验证。"
+        },
+        "acceptanceCriteria": [
+          "活动蓝光亮起时四角外侧像素不变，边缘可见。",
+          "各应用面板和首页开合状态的圆角与控件交互通过聚焦验证。"
+        ],
+        "risks": [],
+        "generatedAt": "2026-12-01T09:19:58.654668+00:00"
+      }
     }
   ],
   "integrationChecks": [
@@ -4209,6 +4304,29 @@
         "--",
         "--maxWorkers=2",
         "test/image-task-delivery-status.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/browser-app-rendered.test.js",
+        "test/pending-conversation-rendered.test.js",
+        "-t",
+        "keeps workspace activity inside|clips the mounted image editor activity glow|paints the agent glow|fades the workspace glow"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/workspace-agent-activity.test.js"
       ],
       "timeoutMs": 300000
     }
