@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { Window } from 'happy-dom'
 import { sidebarHeadingMask, installSidebarScrollFade } from '../src/preload/sidebar-scroll-fade'
 it('does not mask rows clear of the headings', () => {
@@ -49,4 +49,48 @@ it('updates the mask in the same event as a fast wheel delta', () => {
   handled.preventDefault(); list.dispatchEvent(handled as unknown as Event)
   expect(root.scrollTop).toBe(400)
   w.dispatchEvent(new w.Event('unload')); w.happyDOM.abort()
+})
+
+it('confines cancelable wheel handling to live sidebars across a root replacement and unload', async () => {
+  const w = new Window()
+  const doc = w.document
+  doc.body.innerHTML = '<aside><section data-srb-navigation-scroll><span></span></section></aside><main></main><dialog open></dialog>'
+  const wheel = (node: Element) => {
+    const event = new w.WheelEvent('wheel', { deltaY: 22, bubbles: true, cancelable: true })
+    node.dispatchEvent(event as unknown as Event)
+    return event.defaultPrevented
+  }
+  const setup = (root: Element) => {
+    Object.defineProperties(root, { scrollHeight: { value: 500 }, clientHeight: { value: 100 } })
+    return root
+  }
+  const windowDocument = doc as unknown as Document
+  const globalRegistration = vi.spyOn(windowDocument, 'addEventListener')
+  const oldRoot = setup(windowDocument.querySelector('section')!)
+  installSidebarScrollFade(windowDocument)
+  installSidebarScrollFade(windowDocument)
+  expect(globalRegistration.mock.calls.some(([type]) => type === 'wheel')).toBe(false)
+  expect(wheel(oldRoot.firstElementChild!)).toBe(true)
+  expect(oldRoot.scrollTop).toBe(22)
+  expect(wheel(windowDocument.querySelector('main')!)).toBe(false)
+  expect(wheel(windowDocument.querySelector('dialog')!)).toBe(false)
+  const group = windowDocument.createElement('aside')
+  group.innerHTML = '<section data-srb-navigation-scroll><span></span></section>'
+  const newRoot = setup(group.firstElementChild!)
+  oldRoot.parentElement!.replaceWith(group)
+  await w.happyDOM.waitUntilComplete()
+  expect(wheel(oldRoot)).toBe(false)
+  expect(wheel(newRoot)).toBe(true)
+  expect(newRoot.scrollTop).toBe(22)
+  newRoot.removeAttribute('data-srb-navigation-scroll')
+  await w.happyDOM.waitUntilComplete()
+  expect(wheel(newRoot)).toBe(false)
+  newRoot.setAttribute('data-srb-navigation-scroll', '')
+  await w.happyDOM.waitUntilComplete()
+  expect(wheel(newRoot)).toBe(true)
+  expect(newRoot.scrollTop).toBe(44)
+  w.dispatchEvent(new w.Event('unload'))
+  expect(wheel(newRoot)).toBe(false)
+  globalRegistration.mockRestore()
+  await w.happyDOM.abort()
 })
