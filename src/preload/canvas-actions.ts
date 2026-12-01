@@ -1,7 +1,7 @@
 type Ipc={invoke(channel:string,value:unknown):Promise<unknown>;on(channel:string,listener:(event:unknown,value:any)=>void):unknown;removeListener(channel:string,listener:(event:unknown,value:any)=>void):unknown}
 export function createCanvasActionsBridge(ipc:Ipc){
  return Object.freeze({
-  bind:(value:{sessionId:string;selectedIds:string[]})=>ipc.invoke('research:canvas-actions:bind',value),
+  bind:(value:{sessionId:string;conversationId?:string;selectedIds:string[]})=>ipc.invoke('research:canvas-actions:bind',value),
   subscribe:(handler:(value:any)=>Promise<unknown>)=>{
    const cancelled=new Set<string>(),active=new Set<string>()
    const listener=(_event:unknown,value:any)=>{

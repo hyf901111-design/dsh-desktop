@@ -177,7 +177,7 @@ export function patchResidentConversationClient(input) {
   change('admissionShell.snapshot.draftRev===admissionSnapshot.draftRev);','admissionShell.snapshot.draftRev===admissionSnapshot.draftRev));')
   const canvasOwner="(eworkResidentChats?.ownerFor(session.sessionId,'research')??session.sessionId)"
   change('const workspace = this.researchWorkspaces.for(session.sessionId);\n\t\t\t\tconst researchActive', 'const workspace = this.researchWorkspaces.for('+canvasOwner+');\n\t\t\t\tconst researchActive')
-  change("await window.dshDesktop?.researchCanvasActions?.bind({sessionId:session.sessionId,selectedIds:", "await window.dshDesktop?.researchCanvasActions?.bind({sessionId:"+canvasOwner+",selectedIds:")
+  change("await window.dshDesktop?.researchCanvasActions?.bind({sessionId:session.sessionId,selectedIds:", "await window.dshDesktop?.researchCanvasActions?.bind({...(eworkResidentChats?.researchCanvasBinding(session.sessionId)??{sessionId:session.sessionId}),selectedIds:")
   change('=== controller && this.researchActiveSessions.has(session.sessionId) &&','=== controller && (this.researchActiveSessions.has(session.sessionId)||eworkResidentChats?.active("research")===session.sessionId) &&')
   const browserCheck="this.rootCtx.get('sessions')?.list.getSnapshot().current"
   const browserStart="!session.getSnapshot?.()?.subagent && "+browserCheck+"===session.sessionId"

@@ -408,6 +408,16 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     sessionFor(id){return id ? sessions.binding(id)?.session : undefined},
     active(mode){return mode === view?.mode ? selected?.id : undefined},
     modeFor(id){return id && selected?.id === id ? view?.mode : undefined},
+    researchCanvasBinding(id){
+      const owner=selected?.id===id&&view?.mode==='research'?view.owner:id
+      if(!owner||owner===id)return {sessionId:id}
+      const list=sessions.list.getSnapshot()
+      if(list.current!==owner||![owner,id].every(key=>{
+        const row=list.byId[key]
+        return row&&!row.removed&&!row.parentId&&row.origin!=='subagent'&&!sessions.subagentAddress?.(key)&&isPrivate(key)
+      }))throw Error('当前研究对话或画板已变化，请重新打开。')
+      return {sessionId:owner,conversationId:id}
+    },
     ownerFor(id,mode){return id && selected?.id === id && view?.mode === mode ? view.owner : id},
     input(mode){return mode === view?.mode && selected ? selected.id ? inputFor(selected.id) : selected.pending?.shell : undefined},
     dispose(){disposed = true;for(const off of cleanup)off?.();reset();listeners.clear()}

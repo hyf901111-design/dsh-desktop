@@ -38,6 +38,10 @@ export class ClientCapabilityService{
   const binding=this.current(sessionId)
   return binding?.mode===mode?binding.documentSessionId:undefined
  }
+ researchCanvasLease(sessionId:string,documentSessionId:string){
+  const binding=this.current(sessionId)
+  return binding?.mode==='research'&&binding.documentSessionId===documentSessionId?binding.controller.signal:undefined
+ }
  currentVisibleContext(subject: 'conversation'|'document' = 'conversation'):ConversationComponentVisibleContext|undefined{
   const binding=this.binding&&this.current(this.binding.sessionId)
   return binding?{ownerAccountId:binding.owner,sessionId:subject==='document'?binding.documentSessionId:binding.sessionId,mode:binding.mode,generation:binding.generation}:undefined
