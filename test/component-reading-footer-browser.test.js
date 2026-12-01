@@ -18,6 +18,18 @@ it('keeps long table source notes scrollable without covering table rows',async(
   expect(await frame.locator('.component-reading-footer').isVisible()).toBe(false);expect(await frame.locator('.component-reading-footer').textContent()).toContain(meta.note);
   expect(await frame.locator('tbody tr').count()).toBe(2);expect(await frame.locator('body').evaluate(el=>el.scrollWidth<=innerWidth+1)).toBe(true);
   expect(await frame.locator('.market-table-wrap').isVisible()).toBe(true);
+  await frame.locator('tbody tr').first().click();
+  const rowDetails=frame.locator('[data-component-narrative]:has(.terminal-table-readout)');
+  const summary=rowDetails.locator('summary');
+  expect(await summary.textContent()).toBe('所选行详情');
+  expect(await summary.evaluate(el=>{
+   const row=getComputedStyle(el),icon=getComputedStyle(el,'::before');
+   return [row.alignItems,icon.position,icon.height];
+  })).toEqual(['center','static','12px']);
+  await summary.click();
+  expect(await rowDetails.locator('.terminal-table-readout').isVisible()).toBe(true);
+  await summary.press('Enter');
+  expect(await rowDetails.locator('.terminal-table-readout').isVisible()).toBe(false);
  }finally{await page.close();}
 },20000);
 afterAll(async()=>{await browser?.close();});
@@ -30,12 +42,12 @@ it('shows the plot and selected value before opening complete exchange-rate data
  const page=await browser.newPage({viewport:{width:566,height:330},colorScheme:'dark'});
  try{
   await page.setContent(buildResearchHtmlPreview(spec.html,spec.title,'dark',{workbench:true,notoFont:'runtime'}));
-  const frame=page.frameLocator('iframe'),dataTab=frame.getByRole('tab',{name:'完整数据'});
-  await dataTab.waitFor();
+  const frame=page.frameLocator('iframe'),tableToggle=frame.locator('.component-reading-toggle');
+  await frame.getByRole('button',{name:'展开数据表',exact:true}).waitFor({timeout:3000});
   await page.evaluate(()=>document.querySelector('iframe').contentWindow.postMessage({type:'sherlock-interaction-state',state:{events:{}},readOnly:false},'*'));
   expect(await frame.locator('table').isVisible()).toBe(false);
   expect(await frame.locator('figcaption').isVisible()).toBe(false);
-  const chart=await frame.locator('svg').boundingBox(),tab=await dataTab.boundingBox();
+  const chart=await frame.locator('svg').boundingBox(),tab=await tableToggle.boundingBox();
   expect(chart.height).toBeGreaterThanOrEqual(160);
   const readout=await frame.locator('.chart-readout').boundingBox();
   expect(readout.y-chart.y-chart.height).toBeGreaterThanOrEqual(12);
@@ -46,10 +58,20 @@ it('shows the plot and selected value before opening complete exchange-rate data
   expect(await frame.locator('.chart-readout strong').allTextContents()).toContain('7.1048');
   await frame.locator('svg').press('End');
   expect(await frame.locator('.chart-readout').textContent()).toContain(labels.at(-1));
-  await dataTab.click();
+  await tableToggle.click();
+  expect(await tableToggle.textContent()).toBe('收起数据表');
+  expect(await tableToggle.getAttribute('aria-expanded')).toBe('true');
   expect(await frame.locator('table').isVisible()).toBe(true);
   expect(await frame.locator('thead th:visible').allTextContents()).toEqual(['date','usdcny（CNY per USD）']);
   expect(await frame.locator('tbody tr').count()).toBe(labels.length);
+  await tableToggle.click();
+  expect(await tableToggle.textContent()).toBe('展开数据表');
+  expect(await tableToggle.getAttribute('aria-expanded')).toBe('false');
+  expect(await frame.locator('table').isVisible()).toBe(false);
+  await page.evaluate(()=>document.querySelector('iframe').contentWindow.postMessage({type:'sherlock-workbench-locale',locale:'en'},'*'));
+  await frame.getByRole('button',{name:'Expand data table',exact:true}).click();
+  await frame.getByRole('button',{name:'Collapse data table',exact:true}).waitFor();
+  expect(await frame.locator('table').isVisible()).toBe(true);
  }finally{await page.close();}
 },15000);
 it('hides redundant cells in a saved chart without shifting surviving sort controls',async()=>{
@@ -66,7 +88,7 @@ it('hides redundant cells in a saved chart without shifting surviving sort contr
  const page=await browser.newPage({viewport:{width:566,height:420}});
  try{
   await page.setContent(buildResearchHtmlPreview(legacy,spec.title,'light',{workbench:true,notoFont:'runtime'}));
-  const frame=page.frameLocator('iframe'),tab=frame.getByRole('tab',{name:'完整数据'});
+  const frame=page.frameLocator('iframe'),tab=frame.getByRole('button',{name:'展开数据表'});
   await tab.waitFor();
   await page.evaluate(()=>document.querySelector('iframe').contentWindow.postMessage({type:'sherlock-interaction-state',state:{events:{}},readOnly:false},'*'));
   await tab.click();
@@ -91,7 +113,7 @@ it('replays explicit chart detail choices without opening the legacy relative cl
    });
   });
   const frame=page.frameLocator('iframe');
-  await frame.getByRole('tab',{name:'完整数据'}).waitFor();
+  await frame.getByRole('button',{name:'展开数据表'}).waitFor();
   return frame;
  };
  const restore=(page,events)=>page.evaluate(events=>document.querySelector('iframe').contentWindow.postMessage(
@@ -100,8 +122,8 @@ it('replays explicit chart detail choices without opening the legacy relative cl
  try{
   const frame=await openPreview(page);
   await restore(page,[]);
-  await frame.getByRole('button',{name:'展开组件详情'}).click();
-  await frame.getByRole('button',{name:'收起组件详情'}).click();
+  await frame.getByRole('button',{name:'展开数据表'}).click();
+  await frame.getByRole('button',{name:'收起数据表'}).click();
   await expect.poll(()=>page.evaluate(()=>window.chartDetailEvents.length)).toBe(2);
   const [open,close]=await page.evaluate(()=>window.chartDetailEvents);
   expect([open.checked,close.checked]).toEqual([true,false]);
@@ -114,6 +136,14 @@ it('replays explicit chart detail choices without opening the legacy relative cl
   await expect.poll(()=>saved.locator('table').isVisible()).toBe(true);
   await restore(reopened,[legacyClose,{...open,clock:2},{...close,clock:3}]);
   await expect.poll(()=>saved.locator('table').isVisible()).toBe(false);
+  const legacyOpenRoute=await saved.locator('#component-reading-tab-0').evaluate(el=>{
+   const route=[];
+   for(let node=el;node!==document.body;node=node.parentElement)route.unshift([...node.parentElement.children].indexOf(node));
+   return route;
+  });
+  await restore(reopened,[legacyClose,{...open,clock:2},{...close,clock:3},
+   {id:'old-data-tab',clock:4,targetRoute:legacyOpenRoute,tag:'BUTTON',type:'click',x:.5,y:.5}]);
+  await expect.poll(()=>saved.getByRole('button',{name:'收起数据表'}).isVisible()).toBe(true);
  }finally{await page.close();await reopened.close();}
 },15000);
 it('keeps real date labels readable when resizing a chart with expanded details',async()=>{
@@ -122,9 +152,9 @@ it('keeps real date labels readable when resizing a chart with expanded details'
   const page=await browser.newPage({viewport:{width:566,height:650}});page.setDefaultTimeout(3000);
   try{
    const spec=JSON.parse(acceptArtifactOutput(JSON.stringify({version:1,type:'chart',variant:'line',title:'三指数对比',unit:'基期=100',...(axisDecimals===undefined?{}:{axisDecimals}),labels,series:[{name:'指数甲',values:labels.map((_,i)=>100-i/3)},{name:'指数乙',values:labels.map((_,i)=>100+i/4)}],note:'各序列以首日为100。'})));
-   await page.setContent(buildResearchHtmlPreview(spec.html,spec.title,'dark',{workbench:true,notoFont:'runtime'}));const frame=page.frameLocator('iframe');await frame.getByRole('tab',{name:'完整数据'}).waitFor();
+   await page.setContent(buildResearchHtmlPreview(spec.html,spec.title,'dark',{workbench:true,notoFont:'runtime'}));const frame=page.frameLocator('iframe');await frame.getByRole('button',{name:'展开数据表'}).waitFor();
    await page.evaluate(()=>document.querySelector('iframe').contentWindow.postMessage({type:'sherlock-interaction-state',state:{events:{}},readOnly:false},'*'));
-   await frame.getByRole('tab',{name:'完整数据'}).click();
+   await frame.getByRole('button',{name:'展开数据表'}).click();
    for(const width of [320,566,880]){
     await page.setViewportSize({width,height:650});await page.waitForTimeout(120);
     const ticks=await frame.locator('svg text').evaluateAll(nodes=>nodes.filter(el=>el.querySelector('title')&&getComputedStyle(el).visibility!=='hidden').map(el=>{const r=el.getBBox();return{label:el.querySelector('title').textContent,left:r.x,right:r.x+r.width}}));
@@ -143,12 +173,12 @@ it('ignores relative legacy disclosure clicks while preserving explicit new open
  const page=await browser.newPage({viewport:{width:566,height:360}});
  try{
   await page.setContent(buildResearchHtmlPreview(spec.html,spec.title,'dark',{workbench:true,notoFont:'runtime'}));const frame=page.frameLocator('iframe');
-  await frame.getByRole('tab',{name:'完整数据'}).waitFor();
+  await frame.getByRole('button',{name:'展开数据表'}).waitFor();
   const routes=await frame.locator('body>details>summary,.component-reading-footer>details>summary').evaluateAll(nodes=>nodes.map(el=>{const route=[];for(let e=el;e!==document.body;e=e.parentElement)route.unshift([...e.parentElement.children].indexOf(e));return route;}));
   const events=Object.fromEntries(routes.map((targetRoute,i)=>['saved-'+i,{id:'saved-'+i,clock:i+1,targetRoute,tag:'SUMMARY',type:'click'}]));
   await page.evaluate(events=>document.querySelector('iframe').contentWindow.postMessage({type:'sherlock-interaction-state',state:{events},readOnly:false},'*'),events);
   await page.waitForTimeout(200);
-  expect(await frame.getByRole('tab',{name:'完整数据'}).getAttribute('aria-selected')).toBe('true');
+  expect(await frame.getByRole('button',{name:'展开数据表'}).getAttribute('aria-expanded')).toBe('false');
   expect(await frame.locator('table').isVisible()).toBe(false);
   expect(await frame.locator('.component-reading-footer dd').isVisible()).toBe(false);
   events.open={id:'open',clock:3,targetRoute:routes[0],tag:'SUMMARY',type:'click',checked:true};
@@ -174,7 +204,7 @@ it('keeps chart detail entries visible together at the real compact card height'
   await frame.locator('.component-reading-footer').waitFor({state:'attached'});
   await page.evaluate(()=>document.querySelector('iframe').contentWindow.postMessage({type:'sherlock-interaction-state',state:{events:{}},readOnly:false},'*'));
   expect(await frame.locator('table').isVisible()).toBe(false);
-  await frame.getByRole('tab',{name:'完整数据'}).click();
+  await frame.getByRole('button',{name:'展开数据表'}).click();
   expect(await frame.locator('table').isVisible()).toBe(true);
   await expect.poll(()=>page.evaluate(()=>window.detailSizes.at(-1)?.height||0)).toBeGreaterThan(303);
   // Simulate host fitting while font/layout measurements settle.
@@ -184,18 +214,18 @@ it('keeps chart detail entries visible together at the real compact card height'
   await expect.poll(()=>frame.locator('body').evaluate(el=>el.scrollHeight<=innerHeight+1)).toBe(true);
   await page.waitForTimeout(550);
   expect(await page.evaluate(()=>window.detailSizes.at(-1).height)).toBe(fittedHeight);
-  const entries=await frame.getByRole('tab').evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {top:r.top,bottom:r.bottom}}));
+  const entries=await frame.getByRole('button',{name:'收起数据表'}).evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {top:r.top,bottom:r.bottom}}));
   expect(entries).toHaveLength(1);
   for(const entry of entries)expect(entry.bottom).toBeLessThanOrEqual(fittedHeight);
   expect((await frame.locator('svg').boundingBox()).height).toBeGreaterThanOrEqual(160);
-  const dataTab=frame.getByRole('tab',{name:'完整数据'});
+  const dataToggle=frame.getByRole('button',{name:'收起数据表'});
   expect(await frame.locator('tbody tr').count()).toBe(5);
   expect(await frame.locator('.data-scroll').evaluate(el=>el.scrollHeight<=el.clientHeight+1)).toBe(true);
   expect(await frame.getByRole('tab',{name:'口径与来源'}).count()).toBe(0);
   expect(await frame.locator('.component-reading-footer dd').first().isVisible()).toBe(false);
-  expect(await dataTab.getAttribute('aria-selected')).toBe('true');
-  await frame.getByRole('button',{name:'收起组件详情'}).click();expect(await frame.locator('table').isVisible()).toBe(false);
-  expect(await frame.getByRole('button',{name:'展开组件详情'}).getAttribute('aria-expanded')).toBe('false');
+  expect(await dataToggle.getAttribute('aria-expanded')).toBe('true');
+  await frame.getByRole('button',{name:'收起数据表'}).click();expect(await frame.locator('table').isVisible()).toBe(false);
+  expect(await frame.getByRole('button',{name:'展开数据表'}).getAttribute('aria-expanded')).toBe('false');
   await expect.poll(()=>frame.locator('body').evaluate(el=>el.scrollHeight<=innerHeight+1)).toBe(true);
  }finally{await page.close();}
 },15000);
@@ -228,7 +258,7 @@ it('folds chart methodology while leaving legend filtering and full data usable'
   await page.setContent(buildResearchHtmlPreview(spec.html,spec.title,'dark',{workbench:true,notoFont:'runtime'}));const frame=page.frameLocator('iframe');await frame.locator('.component-reading-footer').waitFor({state:'attached'});
   await page.evaluate(()=>document.querySelector('iframe').contentWindow.postMessage({type:'sherlock-interaction-state',state:{events:{}},readOnly:false},'*'));
   expect(await frame.locator('figcaption').isVisible()).toBe(false);
-  await frame.getByRole('tab',{name:'完整数据'}).click();await frame.locator('table').waitFor({state:'visible',timeout:2000});
+  await frame.getByRole('button',{name:'展开数据表'}).click();await frame.locator('table').waitFor({state:'visible',timeout:2000});
   await frame.locator('[data-chart-series="0"]').click();expect(await frame.locator('[data-chart-series="0"]').getAttribute('aria-pressed')).toBe('false');
   expect(await frame.getByRole('tab',{name:'口径与来源'}).count()).toBe(0);expect(await frame.locator('.component-reading-footer').textContent()).toContain(meta.note);
   expect(await frame.locator('.component-reading-footer>details').isVisible()).toBe(false);
@@ -244,9 +274,9 @@ it('keeps supplemental chart data collapsed until opened and supports sorting an
    await page.evaluate(()=>document.querySelector('iframe').contentWindow.postMessage({type:'sherlock-interaction-state',state:{events:{}},readOnly:false},'*'));
    expect(await frame.locator('table').isVisible()).toBe(false);
    expect((await frame.locator('.component-reading-tabs').boundingBox()).height).toBeLessThanOrEqual(40);
-   const tabStyle=await frame.getByRole('tab',{name:'完整数据'}).evaluate(el=>{const s=getComputedStyle(el);return {background:s.backgroundColor,padding:parseFloat(s.paddingLeft),radius:parseFloat(s.borderRadius)};});
-   expect(tabStyle.background).not.toBe('rgba(0, 0, 0, 0)');expect(tabStyle.padding).toBeGreaterThanOrEqual(8);expect(tabStyle.radius).toBeGreaterThanOrEqual(4);
-   await frame.getByRole('tab',{name:'完整数据'}).click();await frame.locator('table').waitFor({state:'visible'});
+   const toggleStyle=await frame.getByRole('button',{name:'展开数据表'}).evaluate(el=>{const s=getComputedStyle(el);return {border:s.borderLeftWidth,padding:parseFloat(s.paddingLeft),radius:parseFloat(s.borderRadius)};});
+   expect(toggleStyle.border).toBe('1px');expect(toggleStyle.padding).toBeGreaterThanOrEqual(8);expect(toggleStyle.radius).toBeGreaterThanOrEqual(4);
+   await frame.getByRole('button',{name:'展开数据表'}).click();await frame.locator('table').waitFor({state:'visible'});
    expect(await frame.locator('tbody tr').allTextContents()).toEqual(['甲20001120甲基金','乙10002—乙基金']);
    const header=frame.locator('thead th').nth(1);await header.locator('button').click();
    expect(await header.getAttribute('aria-sort')).toBe('ascending');expect(await frame.locator('tbody tr').first().textContent()).toContain('乙10');
@@ -260,34 +290,39 @@ it('keeps supplemental chart data collapsed until opened and supports sorting an
    const box=await handle.boundingBox();await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2+45,box.y+box.height/2,{steps:5});await page.mouse.up();
    expect(Number(await handle.getAttribute('aria-valuenow'))).toBeGreaterThan(start+30);
    expect(await frame.locator('body').evaluate(el=>el.scrollWidth<=innerWidth+1)).toBe(true);
-   await frame.getByRole('button',{name:'收起组件详情'}).click();expect(await frame.locator('table').isVisible()).toBe(false);
+   await frame.getByRole('button',{name:'收起数据表'}).click();expect(await frame.locator('table').isVisible()).toBe(false);
   }finally{await page.close();}
  }
 },30000);
-it('centers single and wrapped readouts and keeps the detail switch separate from its collapse action',async()=>{
+it('centers readouts and keeps the data table toggle aligned at narrow and wide card sizes',async()=>{
  for(const width of [320,600])for(const theme of ['light','dark']){
   const labels=['沪深300','沪深300、中证500和创业板指数的近三个月区间涨跌幅及对照结果'];
-  const spec=JSON.parse(acceptArtifactOutput(JSON.stringify({version:1,type:'chart',variant:'horizontal',title:'收益对比',unit:'%',note:'以共同区间的实际收盘数据计算。',labels,series:[{name:'区间涨跌幅',values:[-13.64,-17.33]}]})));
+  const spec=JSON.parse(acceptArtifactOutput(JSON.stringify({version:1,type:'chart',variant:'horizontal',title:'收益对比',unit:'%',labels,series:[{name:'区间涨跌幅',values:[-13.64,-17.33]}]})));
   const page=await browser.newPage({viewport:{width,height:640},colorScheme:theme});
   try{
    await page.setContent(buildResearchHtmlPreview(spec.html,spec.title,theme,{workbench:true,notoFont:'runtime'}));const frame=page.frameLocator('iframe');
-   await frame.getByRole('tab',{name:'完整数据'}).waitFor();
+   await frame.getByRole('button',{name:'展开数据表'}).waitFor();
    await page.evaluate(()=>document.querySelector('iframe').contentWindow.postMessage({type:'sherlock-interaction-state',state:{events:{}},readOnly:false},'*'));
-   const group=await frame.getByRole('tablist').boundingBox(),toggle=await frame.getByRole('button',{name:'展开组件详情'}).boundingBox();
-   expect(toggle.x).toBeGreaterThanOrEqual(group.x+group.width+12);expect(Math.abs(toggle.y+toggle.height/2-group.y-group.height/2)).toBeLessThan(1);
+   const toggle=frame.locator('.component-reading-toggle');
+   const alignment=await toggle.evaluate(el=>{
+    const button=getComputedStyle(el),icon=getComputedStyle(el,'::before');
+    return [button.display,button.alignItems,icon.position,icon.height];
+   });
+   expect(alignment).toEqual(['flex','center','static','12px']);
+   expect(await frame.getByRole('tablist').count()).toBe(0);
    for(const key of ['Home','End']){
     await frame.locator('svg').focus();await page.keyboard.press(key);
     const balance=await frame.locator('.chart-readout').evaluate(el=>{const r=el.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(el);const t=range.getBoundingClientRect();return {above:t.top-r.top,below:r.bottom-t.bottom,height:r.height,scroll:el.scrollWidth,client:el.clientWidth};});
     expect(Math.abs(balance.above-balance.below)).toBeLessThanOrEqual(2);expect(balance.height).toBeGreaterThanOrEqual(32);expect(balance.scroll).toBeLessThanOrEqual(balance.client+1);
    }
-   const beforeSwitch=await frame.getByRole('tablist').boundingBox();
+   const beforeSwitch=await toggle.boundingBox();
    expect(await frame.getByRole('tab',{name:'口径与来源'}).count()).toBe(0);expect(await frame.locator('table').isVisible()).toBe(false);
-   await frame.getByRole('tab',{name:'完整数据'}).click();
+   await frame.getByRole('button',{name:'展开数据表'}).click();
    expect(await frame.locator('table').isVisible()).toBe(true);
-   await frame.getByRole('button',{name:'收起组件详情'}).click();
-   const after=await frame.getByRole('tablist').boundingBox();expect(Math.abs(after.y-beforeSwitch.y)).toBeLessThan(1);
+   await frame.getByRole('button',{name:'收起数据表'}).click();
+   const after=await toggle.boundingBox();expect(Math.abs(after.y-beforeSwitch.y)).toBeLessThan(1);
    expect(await frame.locator('table').isVisible()).toBe(false);
-   await frame.getByRole('button',{name:'展开组件详情'}).focus();await page.keyboard.press('Enter');expect(await frame.locator('table').isVisible()).toBe(true);
+   await frame.getByRole('button',{name:'展开数据表'}).focus();await page.keyboard.press('Enter');expect(await frame.locator('table').isVisible()).toBe(true);
   }finally{await page.close();}
  }
 },20000);
@@ -337,7 +372,7 @@ it('leaves an unreported channel value blank in grouped bars and distinguishes z
   expect(await svg.locator('g[data-series="0"] [data-point="1"]').getAttribute('height')).toBe('0')
   await page.keyboard.press('ArrowRight')
   expect(await frame.locator('.chart-readout').textContent()).toContain('实际 0 亿元')
-  await frame.getByRole('tab',{name:'完整数据'}).click()
+  await frame.getByRole('button',{name:'展开数据表'}).click()
   expect(await frame.locator('tbody tr').first().locator('td').allTextContents()).toEqual(['直销','—','2.2'])
   expect(await frame.locator('tbody tr').nth(1).locator('td').allTextContents()).toEqual(['银行','0','1.3'])
  }finally{await page.close()}
