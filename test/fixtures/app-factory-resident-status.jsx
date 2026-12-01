@@ -130,7 +130,13 @@ document.getElementById('switch').onclick=()=>{
   hold('switch')
   dispatch('app-factory-open-chat',{projectId:'project',sessionId:'history'})
 }
-window.statusProbe={errors,async home(){
+window.statusProbe={errors,readHistory(){
+    ordinaryHome=true
+    hold('history')
+    void manager.get('history').open()
+    sessions.open('history')
+    root.render(<Workspace/>)
+  },async home(){
     ordinaryHome=true;await manager.get('owner').open()
     manager.get('owner').handleBlank(true)
     catalog.set({...catalog.getSnapshot(),byId:{...catalog.getSnapshot().byId,owner:{id:'owner',blank:true}}})

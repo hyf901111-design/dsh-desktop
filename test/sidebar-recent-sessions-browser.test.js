@@ -409,7 +409,19 @@ it('windows long lists, pages search and opens a distant session without changin
     await page.addScriptTag({ content: bundle }); await page.addStyleTag({ content: style })
     const skeleton = page.getByRole('status', { name: '正在加载会话' })
     await skeleton.waitFor()
-    expect(await skeleton.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThan(60)
+    for (const width of [200, 252, 320]) {
+      await skeleton.evaluate((el, w) => { el.closest('nav').style.width = w + 'px' }, width)
+      const geometry = await skeleton.evaluate(el => {
+        const list = el.closest('nav').getBoundingClientRect()
+        return [...el.children].map(bar => {
+          const { left, top, right, height } = bar.getBoundingClientRect()
+          return { inset: left - list.left, center: top + height / 2 - list.top, right: list.right - right }
+        })
+      })
+      expect(geometry.map(bar => bar.inset)).toEqual([10, 10, 10, 10])
+      expect(geometry.map(bar => bar.center)).toEqual([20, 54, 88, 122])
+      expect(geometry.every(bar => bar.right > 10)).toBe(true)
+    }
     expect(await page.getByText('暂无会话', { exact: true }).count()).toBe(0)
     await page.evaluate(() => window.fixture.finishList())
     await page.getByText('暂无会话', { exact: true }).waitFor()

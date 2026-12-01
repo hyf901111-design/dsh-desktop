@@ -58,10 +58,15 @@ body [data-sidebar-session-view][aria-pressed=true]::before { mask-image: url(/o
 body [data-sidebar-session-view][aria-pressed=true] { background: var(--dsw-alias-interactive-bg-hover) }
 body [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-srb-navigation-scroll]:has([data-sidebar-recent-list])
   :is([data-srb-board-region], [data-srb-section-header], [data-srb-workspace-list]) { display: none !important }
-[data-sidebar-recent-list] { display: grid; gap: 2px; padding-block: 4px }
+[data-sidebar-recent-list] {
+  --recent-row-height: 32px;
+  --recent-row-gap: 2px;
+  --recent-row-inset: 10px;
+  display: grid; gap: var(--recent-row-gap); padding-block: 4px;
+}
 [data-sidebar-recent-row] { position: relative; min-width: 0; border-radius: 8px }
 [data-sidebar-recent-list] [data-recent-key] {
-  display: flex; align-items: center; gap: 6px; height: 32px; min-width: 0; padding: 0 10px;
+  display: flex; align-items: center; gap: 6px; height: var(--recent-row-height); min-width: 0; padding: 0 var(--recent-row-inset);
   width: 100%; box-sizing: border-box;
   color: var(--dsw-alias-label-primary); cursor: pointer; border: 0; border-radius: 8px;
   background: transparent; text-align: left; font: 14px/20px var(--odyssey-font-ui, system-ui);
@@ -88,6 +93,19 @@ body [data-dsh-sidebar-root][data-dsh-sidebar-wide=true] [data-srb-navigation-sc
 [data-sidebar-recent-list] small { margin-inline-start: auto; max-width: 44%; color: var(--dsw-alias-label-tertiary); font-size: 12px }
 [data-sidebar-recent-list] [role=img] { display: inline-flex; flex: none }
 [data-sidebar-recent-list] p { padding-inline: 10px; color: var(--dsw-alias-label-tertiary); font-size: 13px }
-[data-recent-loading] { display: grid; gap: 20px; padding: 12px 10px; }
-[data-recent-loading] i { width: 72%; height: 12px; border-radius: 6px; background: var(--dsw-alias-interactive-bg-hover); }
-[data-recent-loading] i:nth-child(2) { width: 54%; }
+[data-recent-loading] {
+  display: grid;
+  grid-auto-rows: var(--recent-row-height);
+  gap: var(--recent-row-gap);
+  align-items: center;
+  padding-inline: var(--recent-row-inset);
+}
+[data-recent-loading] i {
+  inline-size: min(76%, 11rem);
+  block-size: 12px;
+  border-radius: 6px;
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+[data-recent-loading] i:nth-child(2) { inline-size: min(54%, 8rem); }
+[data-recent-loading] i:nth-child(3) { inline-size: min(85%, 13rem); }
+[data-recent-loading] i:nth-child(4) { inline-size: min(63%, 9.5rem); }
