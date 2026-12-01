@@ -77,6 +77,8 @@ for (const dark of [false, true]) {
         <aside class="sRp_composer" style="position:absolute;left:40px;top:400px"><div class="uV2eYG_card">${buttons('side')}</div></aside>
       </body>`)
       const fill = locator => locator.evaluate(node => getComputedStyle(node).backgroundColor)
+      const shadow = locator => locator.evaluate(node => getComputedStyle(node).boxShadow)
+      const insetBlur = value => Number(value.match(/^rgba?\([^)]+\) -?\d+px -?\d+px (\d+)px 0px inset$/)?.[1])
       const rest = dark ? 'rgba(255, 255, 255, 0.09)' : 'rgba(0, 0, 0, 0.04)'
       const hover = dark ? 'rgba(255, 255, 255, 0.14)' : 'rgba(0, 0, 0, 0.075)'
       for (const type of ['command', 'attachment']) {
@@ -88,7 +90,7 @@ for (const dark of [false, true]) {
         expect(rect.width).toBe(30)
         expect(rect.height).toBe(30)
         expect(await button.evaluate(node => getComputedStyle(node).borderRadius)).toBe('50%')
-        expect(await button.evaluate(node => getComputedStyle(node).boxShadow)).toContain('inset')
+        expect(insetBlur(await shadow(button))).toBeGreaterThanOrEqual(10)
         expect(await button.locator('svg').evaluate(node => node.getBoundingClientRect().width)).toBe(14)
         expect(await button.evaluate(node => { const r = node.getBoundingClientRect(); return node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) })).toBe(true)
         await page.mouse.move(700, 650)
@@ -96,8 +98,7 @@ for (const dark of [false, true]) {
         expect(await fill(page.locator('#side-' + type))).toMatch(/^rgb\(/)
         expect(await fill(page.locator('#child-' + type))).toMatch(/^rgb\(/)
       }
-      const shadow = locator => locator.evaluate(node => getComputedStyle(node).boxShadow)
-      expect(await shadow(page.locator('#home-command').locator('..'))).toContain('inset')
+      expect(insetBlur(await shadow(page.locator('#home-command').locator('..')))).toBeGreaterThanOrEqual(20)
       expect(await shadow(page.locator('#side-command').locator('..'))).toBe('none')
       expect(await shadow(page.locator('#child-command').locator('..'))).toBe('none')
     } finally { await page.close() }
