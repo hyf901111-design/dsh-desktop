@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261201-03",
+  "branch": "codex/integration/20261201-03",
+  "baseMainCommit": "7c01811f310feaadc910e31ee48e8997683fc589",
+  "expectedMainCommit": "7c01811f310feaadc910e31ee48e8997683fc589",
+  "createdAt": "2026-12-01T00:57:12.352Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "消息点击自动已读与对话首页输入框内发光",
+        "branch": "codex/feat/notification-home-composer-20261201",
+        "baseCommit": "7c01811f310feaadc910e31ee48e8997683fc589",
+        "tipCommit": "1de37a2f8b48c9bfbd54f7baebd3571f4678e4c4",
+        "commits": [
+          {
+            "commit": "2d27cb6a83d4bfa19d2c7bf261cec01575e3e2fb",
+            "parents": [
+              "7c01811f310feaadc910e31ee48e8997683fc589"
+            ],
+            "subject": "修复：点击消息中心的通知自动标记已读"
+          },
+          {
+            "commit": "1de37a2f8b48c9bfbd54f7baebd3571f4678e4c4",
+            "parents": [
+              "2d27cb6a83d4bfa19d2c7bf261cec01575e3e2fb"
+            ],
+            "subject": "优化：为对话首页输入框和圆形工具按钮增加内发光"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/slash-command-flyout.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/patch-web-frontend-loading.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-home.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-reading.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notification-center.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-board-notifications-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/command-popup-position-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-home-materials.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/research-board-notifications-center.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/research-board-notifications-center.test.ts",
+              "test/update-notification-store.test.ts",
+              "test/figma-home-materials.test.js",
+              "test/command-popup-position-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "消息中心、版本通知、深浅主题输入框和原生斜杠菜单共 58 项聚焦测试通过。",
+            "verifiedCommit": "1de37a2f8b48c9bfbd54f7baebd3571f4678e4c4",
+            "completedAt": "2026-12-01T00:57:04.926Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "1de37a2f8b48c9bfbd54f7baebd3571f4678e4c4",
+            "completedAt": "2026-12-01T00:57:04.926Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 渲染检查确认深浅主题下两枚圆形按钮的内发光、悬停和图标留白，原生输入组件的斜杠菜单交互通过。"
+        },
+        "acceptanceCriteria": [
+          "点击消息只标记该条已读，保留详情和协作看板的入口。",
+          "对话首页输入框在深浅主题下都有常驻轻微内发光。",
+          "斜杠命令与上传附件共用带内发光的圆形背景，图标为 14 像素。"
+        ],
+        "risks": [
+          "验证使用 Chromium 和原生组件测试夹具，尚待打包客户端验收。",
+          "旧版协作 UI 测试的三处失败在主干基线复现，涉及加载失败文案、邀请气泡汇总和批量标记失败文案。"
+        ],
+        "generatedAt": "2026-12-01T00:57:04.926Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/research-board-notifications-center.test.ts",
+        "test/update-notification-store.test.ts",
+        "test/figma-home-materials.test.js",
+        "test/command-popup-position-browser.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}
