@@ -138,7 +138,8 @@ export function fileExecutionStorage(path) {
 }
 export async function assertPrivateResearchSession(
   sessionId,
-  env = process.env
+  env = process.env,
+  { workbenchTarget = false } = {}
 ) {
   if (!env.SHERLOCK_RESEARCH_CONTEXT_URL) return
   const response = await fetch(
@@ -147,6 +148,7 @@ export async function assertPrivateResearchSession(
       method: 'POST',
       redirect: 'error',
       headers: {
+        ...(workbenchTarget && { 'x-sherlock-workbench-target': '1' }),
         authorization: `Bearer ${env.SHERLOCK_RESEARCH_CONTEXT_TOKEN}`,
         'content-type': 'application/json'
       },
@@ -157,6 +159,11 @@ export async function assertPrivateResearchSession(
   if (!response.ok) throw Error('BOARD_AUTHORITY_UNAVAILABLE')
   const value = await response.json()
   if (value.shared) throw Error('SHARED_EXECUTION_REQUIRES_LEASE')
+  if (workbenchTarget && value.canvasSessionId !== undefined) {
+    if (typeof value.canvasSessionId !== 'string' || !value.canvasSessionId.trim() || value.canvasSessionId.length > 256)
+      throw Error('BOARD_AUTHORITY_UNAVAILABLE')
+    return value.canvasSessionId
+  }
 }
 export function registerBoardRuntime(
   ctx,

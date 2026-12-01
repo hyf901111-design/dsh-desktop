@@ -1621,6 +1621,7 @@ async function bootstrap(): Promise<void> {
       if(!factoryGoalScope)throw Error('应用项目服务尚未就绪。')
       return prepareFactoryGoalView(sessionId,signal,()=>mainWindow,()=>factoryGoalScope?.(sessionId))
     },
+    workbenchDocumentFor: id => canvasActions.residentTarget(id)?.sessionId,
     visibleDocumentFor: id => clientCapabilities.visibleDocumentFor(id, 'research'),
     researchPdf: (html, signal) => researchPdfRenderer.render(html, signal),
     scheduledTask: value => scheduledTaskRequest(value),

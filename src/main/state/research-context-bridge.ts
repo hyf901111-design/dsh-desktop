@@ -25,6 +25,7 @@ type Options = {
   researchPdf?(html: string, signal?: AbortSignal): Promise<unknown>
   scheduledTask?(value: unknown): Promise<unknown>
   imageTitleEvidence?(sessionId: string): Promise<{owned:boolean;tabTitle?:string;canvasTitle?:string}>
+  workbenchDocumentFor?(sessionId: string): string | undefined
   visibleDocumentFor?(sessionId: string): string | undefined
   canReadSession?(sessionId: string): boolean
   isSharedSession?(sessionId:string):boolean
@@ -220,7 +221,16 @@ export class ResearchContextBridge {
           if (!this.options.imageTitleEvidence || this.options.isSharedSession?.(id)) return send(403,{error:'图像会话不可用。'})
           return send(200,await this.options.imageTitleEvidence(id))
         }
-        if(req.url==='/board-authority'){const input=exact(raw,['sessionId']);return send(200,{shared:this.options.isSharedSession?.(String(input.sessionId))===true})}
+        if(req.url==='/board-authority'){
+          const sessionId=String(exact(raw,['sessionId']).sessionId)
+          const shared=this.options.isSharedSession?.(sessionId)===true
+          if(shared || req.headers['x-sherlock-workbench-target']!=='1')return send(200,{shared})
+          const canvasSessionId=this.options.workbenchDocumentFor?.(sessionId)
+          if(this.options.canReadSession?.(sessionId)===false || canvasSessionId &&
+              (this.options.canReadSession?.(canvasSessionId)===false || this.options.isSharedSession?.(canvasSessionId)))
+            return send(403,{error:'研究工作台目标不可用。'})
+          return send(200,{shared,...(canvasSessionId && {canvasSessionId})})
+        }
         const input = exact(raw, ['sessionId', 'captureId'])
         this.purge()
         const capture = this.captures.get(input.captureId as string)

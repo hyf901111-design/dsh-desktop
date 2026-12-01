@@ -75,11 +75,23 @@ function ResearchGenerationProcess({ node, sessionId, onProcess, onCancel, onExp
     try {
       if (onProcess) { await onProcess(node); return }
       if (!node.generationChildSessionId) throw Error('任务尚未启动，暂无子 Agent 过程。')
-      await new Promise((resolve, reject) => {
-        const detail = { parentSessionId: sessionId, childSessionId: node.generationChildSessionId, resolve, reject, handled: false }
+      const openedAt = epoch.current
+      const open = parentSessionId => new Promise((resolve, reject) => {
+        const detail = { parentSessionId, childSessionId: node.generationChildSessionId, resolve, reject, handled: false }
         window.dispatchEvent(new window.CustomEvent('sherlock:component-process', { detail }))
         if (!detail.handled) reject(Error('右侧任务页暂不可用，请稍后重试。'))
       })
+      try { await open(sessionId) }
+      catch (error) {
+        if (!node.workbenchId || !node.generationTaskId) throw error
+        const response = await fetch('/sherlock/research-tasks/inspect', { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ parentSessionId: sessionId, taskId: node.generationTaskId, canvasNodeId: node.id }) })
+        if (!response.ok) throw error
+        const task = await response.json()
+        if (task.taskId !== node.generationTaskId || task.canvasNodeId !== node.id || task.childSessionId !== node.generationChildSessionId ||
+            !task.workbenchParentSessionId || task.workbenchParentSessionId === sessionId || epoch.current !== openedAt) throw error
+        await open(task.workbenchParentSessionId)
+      }
     } catch (error) { setRequestError(error.message || '过程打开失败，请重试。') }
   }
   const glyph = moving ? 'running' : state === 'waiting' ? 'waiting' : state === 'error' ? 'error' : 'stopped'

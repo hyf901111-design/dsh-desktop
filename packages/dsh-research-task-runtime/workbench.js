@@ -232,10 +232,27 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                         panel.error = interruptedStartup;
                 }
         }
+    // The conversation keeps its model, attachments and child grants. Only this
+    // plan's published panel tasks can also be observed or stopped from its canvas.
+    const canvasOwner = plan => plan.canvasSessionId ?? plan.parentSessionId;
+    const workbenchTaskForCanvas = request => {
+        const {parentSessionId, taskId, canvasNodeId, createdAfter = 0} = request;
+        const nodeId = taskId === undefined ? canvasNodeId : runtime.tasks?.get(taskId)?.canvasNodeId;
+        if (typeof nodeId !== 'string' || canvasNodeId !== undefined && canvasNodeId !== nodeId) return;
+        const planId = nodeId.slice(0, nodeId.lastIndexOf('-'));
+        const plan = plans.find(p => p.id === planId && p.canvasSessionId === parentSessionId && p.parentSessionId !== parentSessionId);
+        const panel = plan?.panels.find(p => p.nodeId === nodeId);
+        if (!panel?.taskId || taskId !== undefined && panel.taskId !== taskId) return;
+        const task = runtime.tasks?.get(panel.taskId);
+        if (task?.parentSessionId !== plan.parentSessionId || task.canvasNodeId !== nodeId ||
+            taskId === undefined && task.createdAt < createdAfter) return;
+        return {...request, parentSessionId:plan.parentSessionId, taskId:panel.taskId};
+    };
+    runtime.workbenchTaskForCanvas = workbenchTaskForCanvas;
     // Planned cards exist before acquisition finishes and child tasks start.
     // Expose that lifecycle to the canvas instead of treating it as an orphan.
     const inspectPendingGeneration = (parentSessionId, canvasNodeId) => {
-        const plan = plans.find(p => p.parentSessionId === parentSessionId && !p.ready && p.panels.some(panel => panel.nodeId === canvasNodeId && !panel.error));
+        const plan = plans.find(p => (p.parentSessionId === parentSessionId || canvasOwner(p) === parentSessionId) && !p.ready && p.panels.some(panel => panel.nodeId === canvasNodeId && !panel.error));
         return plan ? { canvasNodeId, state: 'queued', pending: true, planId: plan.id, createdAt: plan.createdAt, lastSeq: 0, events: [] } : undefined;
     };
     runtime.inspectPendingGeneration = inspectPendingGeneration;
@@ -409,7 +426,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
             if (!str(parentSessionId, 256) || !ctx.agents.get(parentSessionId))
                 throw Error('研究会话不可用');
             exec.signal?.throwIfAborted();
-            await assertPrivateResearchSession(parentSessionId);
+            const canvasSessionId = await assertPrivateResearchSession(parentSessionId, process.env, {workbenchTarget:true});
             const recovered = originalHumanRequest?.resumedFromMessageId && plans.find(plan=>
                 plan.parentSessionId===parentSessionId && plan.sourceMessageId===authoredMessageId);
             if (recovered) return workbenchPlanReceipt(recovered);
@@ -586,7 +603,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
             }
             const id = randomUUID();
             const orderedPanels = taskManagementWorkbenchPanels({...input,panels:eventTrackingWorkbenchPanels(input)});
-            const plan = { ...input, input:recoveredDraftHash?input:submitted, id, parentSessionId, ...(authoredMessageId ? {sourceMessageId:authoredMessageId} : {}), createdAt: Date.now(), ready: false,...(scopeDeficits.length?{scopeDeficits}:{}),...(recoveredDraftHash ? {recoveredDraftHash} : {}),...(sourceCaptureWarnings.size ? {sourceCaptureWarning:[...sourceCaptureWarnings].join('\n')} : {}),
+            const plan = { ...input, input:recoveredDraftHash?input:submitted, id, parentSessionId, ...(canvasSessionId && canvasSessionId !== parentSessionId ? {canvasSessionId} : {}), ...(authoredMessageId ? {sourceMessageId:authoredMessageId} : {}), createdAt: Date.now(), ready: false,...(scopeDeficits.length?{scopeDeficits}:{}),...(recoveredDraftHash ? {recoveredDraftHash} : {}),...(sourceCaptureWarnings.size ? {sourceCaptureWarning:[...sourceCaptureWarnings].join('\n')} : {}),
                 panels: bindWorkbenchLibraryLinks(layoutWorkbench(orderedPanels,undefined,input.tabs).map((p, i) => ({ ...p, nodeId: `${id}-${i}` })),input.links) };
             if (plans.length >= 200)
                 plans = plans.filter(p => !p.applied || p.createdAt > Date.now() - 30 * 86400000);
@@ -796,28 +813,38 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                     return send(400, { error: '会话无效' });
                 if (!Array.isArray(acknowledged) || acknowledged.length > 100 || !Array.isArray(mounted) || mounted.length > 100)
                     return send(400, { error: '请求无效' });
-                for (const p of plans) if (p.parentSessionId === parentSessionId && !p.ready && mounted.includes(p.id)) {
-                    mountedPlans.add(p.id);
-                    mountWaiters.get(p.id)?.();
-                }
-                if (acknowledged.length) {
-                    const pending = chain.then(async () => { for (const p of plans)
-                        if (p.parentSessionId === parentSessionId && p.ready && acknowledged.includes(p.id))
-                            p.applied = true; await persist(); });
-                    chain = pending.catch(() => { });
-                    await pending;
-                }
                 let deliveryStatus;
                 if (delivery && !acknowledged.length && !mounted.length) {
                     if (!str(delivery.request, 32000) || !Number.isSafeInteger(delivery.startedAt)) return send(400, {error:'画布任务无效'});
                     try { deliveryStatus = await reconcileDelivery(parentSessionId, delivery); }
                     catch (error) { return send(200, {plans:[], deliveryStatus:'error', detail:error.message}); }
                 }
-                send(200, { ...(deliveryStatus ? {deliveryStatus} : {}), plans: plans.filter(p => p.parentSessionId === parentSessionId && !p.applied).map(p => ({ id: p.id, title: p.title, createdAt: p.createdAt, ready: p.ready, ...(workbenchRequestedStyle(p.originalRequest)?{requestedStyle:workbenchRequestedStyle(p.originalRequest)}:{}), ...(p.tabs?{tabs:p.tabs}:{}), panels: p.panels.map(panel => panelForCanvas(p,panel,runtime)) })) });
+                const candidates = plans.filter(p => canvasOwner(p) === parentSessionId && !p.applied);
+                const unavailable = new Set();
+                for (const source of new Set(candidates.filter(p => p.canvasSessionId).map(p => p.parentSessionId))) {
+                    try { await assertPrivateResearchSession(source); }
+                    catch (error) {
+                        if (error.message !== 'SHARED_EXECUTION_REQUIRES_LEASE') throw error;
+                        unavailable.add(source);
+                    }
+                }
+                const localPlans = candidates.filter(p => !unavailable.has(p.parentSessionId));
+                for (const p of localPlans) if (!p.ready && mounted.includes(p.id)) {
+                    mountedPlans.add(p.id);
+                    mountWaiters.get(p.id)?.();
+                }
+                if (acknowledged.length) {
+                    const pending = chain.then(async () => { for (const p of localPlans)
+                        if (p.ready && acknowledged.includes(p.id))
+                            p.applied = true; await persist(); });
+                    chain = pending.catch(() => { });
+                    await pending;
+                }
+                send(200, { ...(deliveryStatus ? {deliveryStatus} : {}), plans: localPlans.filter(p => !p.applied).map(p => ({ id: p.id, title: p.title, createdAt: p.createdAt, ready: p.ready, ...(workbenchRequestedStyle(p.originalRequest)?{requestedStyle:workbenchRequestedStyle(p.originalRequest)}:{}), ...(p.tabs?{tabs:p.tabs}:{}), panels: p.panels.map(panel => panelForCanvas(p,panel,runtime)) })) });
             }
             catch {
                 send(400, { error: '工作台读取失败' });
             }
         } });
-    return async () => { disposeEvents?.(); pendingDeliveries.clear(); disposeSourceTool(); disposeTool(); disposeRoute(); if (runtime.inspectPendingGeneration === inspectPendingGeneration) delete runtime.inspectPendingGeneration; await chain; };
+    return async () => { disposeEvents?.(); pendingDeliveries.clear(); disposeSourceTool(); disposeTool(); disposeRoute(); if (runtime.inspectPendingGeneration === inspectPendingGeneration) delete runtime.inspectPendingGeneration; if (runtime.workbenchTaskForCanvas === workbenchTaskForCanvas) delete runtime.workbenchTaskForCanvas; await chain; };
 }
