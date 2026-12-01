@@ -94,6 +94,54 @@
           "尚需在正式 1.8.5 安装包上验证实际升级链路。"
         ],
         "generatedAt": "2026-12-01T03:04:50.032Z"
+      },
+      "merged": {
+        "mergeCommit": "5cd520342e0d6994cfe2792af7cd49b1dfefb7f2",
+        "verificationCommit": "5cd520342e0d6994cfe2792af7cd49b1dfefb7f2",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/post-update-intro.test.ts",
+              "test/post-update-intro-browser.test.ts",
+              "test/onboarding-patch.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/post-update-intro.test.ts test/post-update-intro-browser.test.ts test/onboarding-patch.test.ts",
+            "verifiedCommit": "5cd520342e0d6994cfe2792af7cd49b1dfefb7f2",
+            "completedAt": "2026-12-01T03:05:03.611Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "5cd520342e0d6994cfe2792af7cd49b1dfefb7f2",
+            "completedAt": "2026-12-01T03:05:03.611Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/research-board-sidebar-overflow.test.ts",
+              "test/sidebar-session-recency.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/research-board-sidebar-overflow.test.ts test/sidebar-session-recency.test.ts",
+            "verifiedCommit": "5cd520342e0d6994cfe2792af7cd49b1dfefb7f2",
+            "completedAt": "2026-12-01T03:05:03.611Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-01T03:05:03.611Z"
       }
     },
     {
