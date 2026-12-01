@@ -43,7 +43,7 @@ import {verifiedAggregateRecordCount,verifiedChartRecordCount,verifiedKpiRecordC
 import {resolvePastedWorkbenchPlan,pastedWorkbenchInput} from './workbench-pasted-tables.js';
 import {requestsSignedNetFlows} from './dataset-net-flow-display.js';
 import {datasetViewValue,matchesDatasetViewScope} from './dataset-view-runtime.js';
-import {comparisonNamesForScope,componentCohortRequest,componentDeliveryModel,componentDeliveryScopeIssue,datedRecordIdentities,isActionScope,isCalendarDateScope,isCalendarYearScope,isDatedRecordScope,isDecimalPrecisionScope,isPeriodCalculationInput,verifiesFundManagerGroups,verifiedOutlineCoverage,yearlyRecordIdentities} from './component-delivery-scope.js';
+import {comparisonNamesForScope,componentCohortRequest,componentDeliveryModel,componentDeliveryScopeIssue,datedRecordIdentities,isActionScope,isCalendarDateScope,isCalendarYearScope,isDatedRecordScope,isDecimalPrecisionScope,isPeriodCalculationInput,mentionsQuantityIdentifierRange,quantityIdentifierRange,verifiesFundManagerGroups,verifiedOutlineCoverage,yearlyRecordIdentities} from './component-delivery-scope.js';
 import {wordOutlineCoverage} from './workbench-word-grid.js';
 import {prepareAuthoredLocalForm} from './workbench-authored-form.js';
 import {verifiedFundComparisonOverview} from './workbench-fund-comparison.js';
@@ -65,7 +65,8 @@ export function workbenchQuantityDeclarations(text='') {
         if(/(?:每页|前|最多|至多|不超过|不多于|上限(?:为)?|约|大约|例如|比如|无需|不需要|不要|不必|不要求|第)\s*$/u.test(prefix)||/\d\s*[-–—~至]\s*$/u.test(prefix)||/^\s*(?:以内|以下|\/\s*页|每页)/u.test(suffix))return [];
         if(match[2]==='个'&&/^(?:都|均|全部|分别)(?:只)?(?:直接)?(?:用|使用|调用|挂载)(?:现成|已有|原生|内置|组件库(?:里|中)?的)*\s*(?:组件|卡片?|面板)/u.test(match[3]+suffix))return [];
         const expected=scopeNumber(match[1]);
-        const entity=match[3].split(/以及|并且|用于|组成|构成|分别|生成|创建|展示|包含|保留|(?:中|里)(?:筛选|剔除|排除|只|仅)|[和及并的都每按做]/u)[0].replace(/^(?:完整|真实|模拟|虚构|不同|独立|原始|具体|实际|待办)+/u,'');
+        const identifierRange=match[2]==='只'?quantityIdentifierRange(match[3]+suffix):undefined;
+        const entity=identifierRange??match[3].split(/以及|并且|用于|组成|构成|分别|生成|创建|展示|包含|保留|(?:中|里)(?:筛选|剔除|排除|只|仅)|[和及并的都每按做]/u)[0].replace(/^(?:完整|真实|模拟|虚构|不同|独立|原始|具体|实际|待办)+/u,'');
         if(isDecimalPrecisionScope(match[2],entity)||isActionScope(match[2],match[3])||!entity&&/\d\s*(?:亿|万)?(?:元)?\s*[/／]\s*$/u.test(prefix))return [];
         if(!Number.isInteger(expected)||expected<2||expected>2000||/^(?:卡片?|组件|面板|视图|页签|页面?|列|字段|筛选项|指标)/u.test(entity))return [];
         const periodCalculationInput=isPeriodCalculationInput(match[2],entity,prefix,match[3]+suffix);
@@ -75,7 +76,7 @@ export function workbenchQuantityDeclarations(text='') {
         const displayCount=!sourceOnly&&/(?:显示|展示|列出|呈现|输出|交付)(?:全部|所有|完整|全量|这|的|\s)*$/u.test(prefix);
         const reportedCount=/(?:新上市|清盘|异动|装载|核验通过|渠道小结|总数|总量|合计)\s*$/u.test(prefix)||/^出备注/u.test(match[3])||
             /(?:构成|组成)(?:[（(]|$)/u.test(match[3]);
-        return [{expected,entity,unit:match[2],sourceOnly,displayCount,...(reportedCount?{reportedCount:true}:{}),...(periodCalculationInput?{periodCalculationInput:true}:{})}];
+        return [{expected,entity,unit:match[2],sourceOnly,displayCount,...(reportedCount?{reportedCount:true}:{}),...(periodCalculationInput?{periodCalculationInput:true}:{}),...(identifierRange?{identifierRange}:{})}];
     });
 }
 function panelScopeData(panel,visible=true,datesOnly=false) {
@@ -164,7 +165,12 @@ export function workbenchScopeDeficits(plan) {
         const aggregateSourceScope=scope=>aggregateCount!==null&&!scope.displayCount&&
             (recordScope(scope)||productSourceScope(scope)||kpiCount!==null&&scope.unit==='只'&&/产品|基金|标的|证券|港股|港交所|ETF/iu.test(scope.entity))&&
             !/逐条|逐项|逐只|每条|每只|任务明细|原始明细|记录列表/u.test(panel.prompt);
-        const inherited=aggregate?[]:original.filter(scope=>!(coveredFunds&&scope.unit==='只'&&/基金/u.test(scope.entity))&&(!scope.entity||/^(?:记录|条目|对象|数据)$/u.test(scope.entity)||target.includes(scope.entity)||labels.some(label=>label.length>=2&&!/编号|名称|日期|时间|来源/u.test(label)&&scope.entity.includes(label))));
+        const inherited=aggregate?[]:original.filter(scope=>{
+            if(scope.identifierRange)return mentionsQuantityIdentifierRange(target,scope.identifierRange);
+            if(coveredFunds&&scope.unit==='只'&&/基金/u.test(scope.entity))return false;
+            return !scope.entity||/^(?:记录|条目|对象|数据)$/u.test(scope.entity)||target.includes(scope.entity)||
+                labels.some(label=>label.length>=2&&!/编号|名称|日期|时间|来源/u.test(label)&&scope.entity.includes(label));
+        });
         const groupedData=local.length?groupedQuantityData(panel.artifact):undefined;
         const localScopes=local.map(scope=>({...scope,groupedIssue:workbenchGroupedQuantityIssue(groupedData,panel.prompt,scope),visible:!scope.sourceOnly}));
         const candidates=[...localScopes.filter(scope=>scope.groupedIssue!==undefined||!aggregate||!scope.sourceOnly&&!scope.reportedCount||productSourceScope(scope)||aggregateSourceScope(scope)),...inherited.map(scope=>({...scope,visible:scope.displayCount}))];
