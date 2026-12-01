@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261202-03",
+  "branch": "codex/integration/20261202-03",
+  "baseMainCommit": "b6750ff1268f182a0e343ecc3b312a2b06925b54",
+  "expectedMainCommit": "b6750ff1268f182a0e343ecc3b312a2b06925b54",
+  "createdAt": "2026-12-01T22:01:54.812Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "校验桌面更新器带查询参数的正式发布请求",
+        "branch": "codex/feat/publisher-client-feed-check-20261202",
+        "baseCommit": "51397edff8f3d09587d40baa6de075b196b18903",
+        "tipCommit": "27153208230100da6e8d09525b86fbf3ebcb29a4",
+        "commits": [
+          {
+            "commit": "27153208230100da6e8d09525b86fbf3ebcb29a4",
+            "parents": [
+              "51397edff8f3d09587d40baa6de075b196b18903"
+            ],
+            "subject": "修复发布前后校验遗漏客户端带查询参数的更新源"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/publish-cloudflare-release.mjs"
+          },
+          {
+            "status": "A",
+            "path": "test/publisher-client-feed.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/publisher-client-feed.test.js",
+              "test/desktop-release-cohort.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "两组聚焦用例 17 项全部通过，覆盖发布前后两个请求入口、双 Mac/Windows/Linux、禁用通道、原始 YAML 差异、路由和缓存头。",
+            "verifiedCommit": "27153208230100da6e8d09525b86fbf3ebcb29a4",
+            "completedAt": "2026-12-01T22:01:39.266Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "变更限定在命令行发布脚本和测试。已用 electron-builder UA 和本版 GenericProvider 的 noCache 查询实测公开入口，复现旧响应。"
+        },
+        "acceptanceCriteria": [
+          "发布前对照裸地址和带 noCache 的真实客户端请求，拒绝错误状态、路由或字节差异。",
+          "生效验证比对全部已启用通道的原始 YAML 和版本头，核对未启用通道的 404 与路由。"
+        ],
+        "risks": [
+          "发布脚本依赖实际可达的公网更新服务。传输失败会中止确认；脚本不会因此重写生效记录。"
+        ],
+        "generatedAt": "2026-12-01T22:01:39.266Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/publisher-client-feed.test.js",
+        "test/desktop-release-cohort.test.js"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}
