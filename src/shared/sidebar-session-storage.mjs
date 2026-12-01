@@ -1,4 +1,4 @@
-export const sidebarVisitsKey = 'ework.sidebar.visits.v1'
+export const sidebarEditsKey = 'ework.sidebar.content-edits.v1'
 
 // These two helpers are also embedded in the native sidebar plugin.
 export function readSidebarViewMode(win, key) {
@@ -18,7 +18,7 @@ export function writeSidebarViewMode(win, key, mode) {
   try { win.localStorage.setItem(key, mode) } catch {}
 }
 
-export function parseSidebarVisits(raw) {
+export function parseSidebarTimes(raw) {
   if (typeof raw !== 'string') return null
   try {
     const rows = JSON.parse(raw)

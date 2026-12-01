@@ -18,7 +18,7 @@ vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
   IconPersonalizationOutline16: () => null, IconPlusOutline16: () => null, IconEditOutline16: () => null
 }))
 const require = createRequire(import.meta.url)
-async function load(shared = true) {
+async function load(shared = true, useInstalledWorkspace = false) {
   const window = new Window({ url: 'http://localhost/' })
   const bridge = {
     isSharedSession: () => shared,
@@ -56,7 +56,9 @@ async function load(shared = true) {
     'node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js',
     'utf8'
   )
-  const source = patchFigmaUpdateWorkspace(await patchResearchBoardConversation(raw))
+  const source = useInstalledWorkspace
+    ? require('../scripts/lib/sidebar-session-recency.mjs').patchCanvasSessionActivity(raw)
+    : patchFigmaUpdateWorkspace(await patchResearchBoardConversation(raw))
   runInNewContext(
     source.replace(
       '\t\texports.apply = apply;',
@@ -203,8 +205,8 @@ describe('real research board module adapter', () => {
   })
 })
 
-async function pageFixture(favorites = []) {
-  const fixture = await load()
+async function pageFixture(favorites = [], useInstalledWorkspace = false) {
+  const fixture = await load(true, useInstalledWorkspace)
   const { createResearchBoardsPage } = await import(
     '../src/preload/research-boards-ui.ts'
   )
@@ -642,7 +644,12 @@ it('renders at most3 avatars plus overflow and removes manage action after acces
 })
 
 it('preserves exact references and mutation identity across unavailable and accepted task retry', async () => {
-  const f = await pageFixture()
+  const f = await pageFixture([], true)
+  vi.stubGlobal('localStorage', f.window.localStorage)
+  vi.stubGlobal('document', f.window.document)
+  vi.stubGlobal('Event', f.window.Event)
+  const events = vi.fn()
+  f.window.document.addEventListener('sherlock-sidebar-recency', events)
   const shell = {
     snapshot: { draft: '\ufffc 总结', draftRev: 4 },
     restoreDraftState: vi.fn(function (snapshot) { this.snapshot = { ...snapshot } }),
@@ -688,6 +695,12 @@ it('preserves exact references and mutation identity across unavailable and acce
     expect(shell.snapshot.draft).toBe('\ufffc 总结')
     expect(shell.commitSend).toHaveBeenCalledTimes(1)
     expect(shell.restoreDraftState).toHaveBeenCalledTimes(1)
+    const workspace = f.registry.for('shared')
+    workspace.applyRemoteCanvas({files: [], artifacts: [{...f.view.canvas.artifacts[0], excerpt:'远程协作者修改'}]}, {revision:'other'})
+    workspace.setCollaborationAccess(true)
+    workspace.updateSelection(['a'], 'replace')
+    workspace.persist()
+    expect(events).not.toHaveBeenCalled()
     fail = false
     await f.page.submitShared(
       'shared',
@@ -697,7 +710,10 @@ it('preserves exact references and mutation identity across unavailable and acce
       'queue'
     )
     expect(shell.commitSend).toHaveBeenCalledTimes(2)
+    expect(events).toHaveBeenCalledOnce()
+    expect(JSON.parse(f.window.localStorage.getItem('sherlock.sidebar.content-activity.v1')).shared).toBeGreaterThan(0)
     await f.page.retryRequest('shared').retry()
+    expect(events).toHaveBeenCalledOnce()
     const calls = f.bridge.invoke.mock.calls
       .filter(([a]) => a === 'request.submit')
       .map(([, p]) => p)
@@ -710,6 +726,7 @@ it('preserves exact references and mutation identity across unavailable and acce
       )
     ).toBe(true)
   } finally {
+    vi.unstubAllGlobals()
     f.dispose()
   }
 })

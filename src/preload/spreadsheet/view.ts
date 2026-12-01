@@ -14,6 +14,7 @@ import {serializeWorkbenchContent,workbenchImageExportRequest} from '../../../pa
 import type {ResearchCanvasExportRequest,ResearchCanvasExportResult} from '../../main/state/research-canvas-export'
 import {CASH_FLOW_GUIDE_ADJUSTMENTS,CASH_FLOW_GUIDE_ANALYSIS,CASH_FLOW_GUIDE_BOOK_PREFIX,CASH_FLOW_GUIDE_COMPONENT_ID,CASH_FLOW_GUIDE_TREND} from '../../shared/spreadsheet/cash-flow-guide'
 import type {HomeGuidePointerAction} from '../home-guide-pointer'
+import { recordSidebarSessionUse } from '../../../scripts/lib/sidebar-session-recency.mjs'
 import { markWorkspaceProjectEdited } from '../workspace-project-lock'
 import { setWorkspaceSidebars, type WorkspaceSidebars } from '../workspace-sidebars'
 import {mountOfficeKnowledgeDrop} from '../knowledge/office-drop'
@@ -46,6 +47,11 @@ const numeric=(s:string)=>/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(s
 
 type OpenSheet = { owner: string; workbookId: string; sheetId: string }
 
+const spreadsheetContentWrites = new Set([
+ 'import','import-knowledge','undo','redo',
+ 'add-chart','update-chart','chart-layout','chart-rename','remove-chart',
+ 'component-add','component-generate','component-placement','component-theme','component-configure','component-remove','component-rename',
+])
 class SpreadsheetView{
  private record:WorkbookRecord={revision:0,workbook:null}
  private owner?:string
@@ -61,6 +67,7 @@ class SpreadsheetView{
  private writing=false
  private writingUser=false
  private dirty=false
+ private contentDirty=false
  private calculationDirty=false
  private selection?:Selection
  private pointerSelection?:{pointerId:number;signature:string;engine:SheetEngine}
@@ -119,12 +126,12 @@ class SpreadsheetView{
   this.root=this.doc.createElement('div');this.root.className='ew-sheet';host.append(this.root)
   for(const [key,value] of enterpriseChartColors)this.root.style.setProperty('--sheet-efund-'+key,value)
   this.root.innerHTML='<div class="ew-sheet-chrome"></div><div class="ew-sheet-empty ew-workspace-empty"></div><div class="ew-sheet-grid"></div><div class="ew-sheet-foot"></div><div class="ew-sheet-object-viewport" hidden><div class="ew-sheet-chart-objects"></div><div class="ew-sheet-component-layer"></div></div><div class="ew-sheet-components" id="'+crypto.randomUUID()+'" hidden><div class="ew-sheet-component-tabbar" hidden><div class="ew-sheet-component-tabs" role="tablist" aria-label="侧栏组件"></div>'+button('menu','',{glyph:'more',label:'更多组件页签',value:'component-tabs'})+'</div><div class="ew-sheet-component-panels"></div></div><div class="ew-sheet-component-divider" role="separator" aria-orientation="vertical" aria-label="调整组件边栏宽度" tabindex="0" hidden></div><div class="ew-sheet-menu" hidden></div><div class="ew-sheet-dialog" hidden></div><div class="ew-sheet-chart-preview" hidden></div>'
-  if(!sharedReadOnly)this.releaseKnowledgeDrop=mountOfficeKnowledgeDrop(this.root,sessionId,file=>{
+  if(!sharedReadOnly)this.releaseKnowledgeDrop=mountOfficeKnowledgeDrop(this.root,sessionId,(file,guide)=>{
    if(!this.ready||this.disposed||!this.host.isConnected||this.host.dataset.eworkSpreadsheetView!==this.sessionId||
       this.doc.body.dataset.eworkSpreadsheetSession!==this.sessionId)return
    if(!this.editable){this.say('当前工作簿为只读。',true);return}
    if(this.busy||this.switchingMode){this.say('正在处理…');return}
-   void this.run('import-knowledge',file,'工作簿已导入').catch(error=>this.say(errorMessage(error),true))
+   void this.run('import-knowledge',file,'工作簿已导入',undefined,!guide).catch(error=>this.say(errorMessage(error),true))
   },()=>!this.record.workbook)
   this.componentDivider.setAttribute('aria-controls',this.components.id)
   this.modal.id=crypto.randomUUID()
@@ -233,7 +240,13 @@ class SpreadsheetView{
  }
  private selected(){return this.current()?.getActiveRange()??this.current()?.getRange('A1')}
  private nativeCell(){return this.current()?.getRange(this.active)}
- private request(method:string,fields:Record<string,unknown>={}){return this.bridge.request(method,{sessionId:this.sessionId,owner:this.owner,generation:this.generation,...fields})}
+ private async request(method:string,fields:Record<string,unknown>={},contentWrite=spreadsheetContentWrites.has(method)){
+  const result=await this.bridge.request(method,{sessionId:this.sessionId,owner:this.owner,generation:this.generation,...fields})
+  if(contentWrite&&typeof fields.revision==='number'&&result?.revision>fields.revision){
+   recordSidebarSessionUse(this.sessionId)
+  }
+  return result
+ }
  get cashFlowGuideReady(){return this.ready&&!this.disposed&&this.host.isConnected&&this.editable}
  cashFlowGuideDropTarget(){return this.cashFlowGuideReady&&!this.record.workbook?this.root:undefined}
  get cashFlowGuideImported(){return !!this.engine&&this.record.workbook?.id.startsWith(CASH_FLOW_GUIDE_BOOK_PREFIX)===true}
@@ -601,7 +614,7 @@ class SpreadsheetView{
   try{if(previous)viewport=this.current()?.getScrollState()}catch{}
   this.modeToken++;const token=this.modeToken
   this.engine?.dispose();this.engine=undefined;this.grid.replaceChildren()
-  this.record=record;this.dirty=false;this.calculationDirty=false;this.formulaDirty=false
+  this.record=record;this.dirty=false;this.contentDirty=false;this.calculationDirty=false;this.formulaDirty=false
   if(!this.sharedReadOnly&&workbookHasContent(record.workbook))markWorkspaceProjectEdited(this.doc,this.sessionId)
   this.selection=undefined;this.summary='';this.active='A1';this.formula='';this.zoom=100;this.count=1
   this.paint()
@@ -611,7 +624,7 @@ class SpreadsheetView{
   try{
    const {createSheetEngine}=await import('./engine')
    if(this.disposed||token!==this.modeToken)return
-   this.engine=createSheetEngine(this.grid,record.workbook,this.canEdit,derived=>this.changed(derived),navigation=>this.readSelection(navigation),this.sharedReadOnly?undefined:this.contextAction,this.positionSheetObjects,this.sharedReadOnly)
+   this.engine=createSheetEngine(this.grid,record.workbook,this.canEdit,(derived,content)=>this.changed(derived,content),navigation=>this.readSelection(navigation),this.sharedReadOnly?undefined:this.contextAction,this.positionSheetObjects,this.sharedReadOnly)
    if(this.preview)this.engine.setEditable(false)
    const book=this.engine.model
    if(!position&&previous&&book.getSheetBySheetId(previous.sheetId)){
@@ -692,11 +705,12 @@ class SpreadsheetView{
   this.finishSelection(gesture)
  }
  private selectionCancel=()=>{this.pointerSelection=undefined}
- private changed(derived=false){
+ private changed(derived=false,content=true){
   if(this.disposed||!this.engine||!this.editable)return
   if(derived)this.calculationDirty=true
   else {
    this.dirty=true
+   this.contentDirty ||= content
    markWorkspaceProjectEdited(this.doc,this.sessionId)
   }
   this.refreshFields()
@@ -719,15 +733,15 @@ class SpreadsheetView{
     this.calculationDirty=true
    }
    this.win.clearTimeout(this.timer)
-   const dirty=this.dirty,calculated=this.calculationDirty
+   const dirty=this.dirty,calculated=this.calculationDirty,contentWrite=this.contentDirty
    if(!dirty&&!calculated)return
-   this.dirty=false;this.calculationDirty=false;this.writing=true;this.writingUser=dirty;this.refreshFields()
+   this.dirty=false;this.contentDirty=false;this.calculationDirty=false;this.writing=true;this.writingUser=dirty;this.refreshFields()
    const token=this.modeToken
    try{
     const workbook=this.engine.snapshot()
-    const row=await this.request(dirty?'save':'refresh-calculations',{revision:this.record.revision,workbook}) as WorkbookRecord
+    const row=await this.request(dirty?'save':'refresh-calculations',{revision:this.record.revision,workbook},contentWrite) as WorkbookRecord
     if(this.modeToken===token&&!this.disposed){this.record=row;this.error=false;if(this.notice==='保存失败，请重试')this.notice=''}
-   }catch(error){if(dirty){if(this.modeToken===token&&!this.disposed){this.dirty=true;this.say(errorMessage(error),true)}throw error}}
+   }catch(error){if(dirty){if(this.modeToken===token&&!this.disposed){this.dirty=true;this.contentDirty ||= contentWrite;this.say(errorMessage(error),true)}throw error}}
    finally{this.writing=false;this.writingUser=false;this.refreshFields()}
   }
   const job=this.task.catch(()=>{}).then(enqueue)
@@ -749,7 +763,7 @@ class SpreadsheetView{
  private async refreshRecent(){
   try{const recent=await this.request('recent') as Recent[];if(!this.disposed)this.recent=recent}catch{}
  }
- private async run(action:string,fields:Record<string,unknown>={},message?:string,stillOpen?:()=>boolean){
+ private async run(action:string,fields:Record<string,unknown>={},message?:string,stillOpen?:()=>boolean,contentWrite=spreadsheetContentWrites.has(action)){
   if(this.busy||(!this.editable&&action!=='export')||this.sharedReadOnly)return
   this.busy=true;this.say('')
   // A shared-file download can outlast the debounce on a new cell edit.
@@ -759,7 +773,7 @@ class SpreadsheetView{
   try{
    await this.flush(true,action==='component-generate'||action==='component-cash-flow-guide')
    if(this.disposed||stillOpen&&!stillOpen())return
-   const row=await this.request(action,{revision:this.record.revision,...fields})
+   const row=await this.request(action,{revision:this.record.revision,...fields},contentWrite)
    if(this.disposed||!row)return
    if(action==='export'){this.say('已导出 '+row.name);return}
    await this.refreshRecent()

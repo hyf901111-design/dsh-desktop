@@ -18,7 +18,7 @@ function readFile(transfer: DataTransfer | null): KnowledgeFile {
 export function mountPresentationKnowledgeDrop(host: HTMLElement, options: {
   empty(): boolean
   writable(): boolean
-  importFile(file: KnowledgeFile, signal: AbortSignal): Promise<void>
+  importFile(file: KnowledgeFile, signal: AbortSignal, guide: boolean): Promise<void>
   status(message: string): void
 }) {
   const doc = host.ownerDocument
@@ -96,7 +96,7 @@ export function mountPresentationKnowledgeDrop(host: HTMLElement, options: {
         throw Error('知识库文件或演示页签已切换，请重新拖入。')
       if (!options.writable()) throw Error('当前演示文稿只读。')
       zone.textContent = '正在导入 ' + file.label
-      await options.importFile(file, controller.signal)
+      await options.importFile(file, controller.signal, source.row.hasAttribute('data-home-guide-file-source'))
     })().finally(() => {
       if (importing === controller) { importing = undefined; end() }
     })

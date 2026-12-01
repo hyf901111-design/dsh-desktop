@@ -1,128 +1,83 @@
 import * as React from 'react'
 import { IconEllipsisOutline16, Menu, StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
-import { sidebarVisitsKey, parseSidebarVisits } from '../shared/sidebar-session-storage.mjs'
+import { sidebarEditsKey, parseSidebarTimes } from '../shared/sidebar-session-storage.mjs'
 import { projectSkillText } from '../shared/skill-display.mjs'
 import type { ResearchBoardsState } from '../shared/research-boards'
-import { sidebarUsageTimes, subscribeSidebarUsage } from '../../scripts/lib/sidebar-session-recency.mjs'
+import { sidebarContentTimes, subscribeSidebarUsage } from '../../scripts/lib/sidebar-session-recency.mjs'
 import type { ResearchBoardsPage } from './research-boards-ui'
 import type { SidebarSearchResult } from './sidebar-session-search'
 
 type Status = { state: React.ComponentProps<typeof StateDot>['state']; label: string }
 type SessionMenu = { label: string; items: React.ComponentProps<typeof Menu>['items'] }
 export type RecentSession = SidebarSearchResult & { status?: Status; location?: string; renameTitle?: string }
-const visitPrefix = 'ework.sidebar.visit.v1:'
-
-// Visits belong to the recent view. The directory has its own manual ordering and edit clock.
-// Desktop storage survives the local server changing port. Per-session browser keys
-// remain useful for migration, same-origin notifications and browser-only previews.
-export function trackSidebarVisits(doc: Document, current: () => string | undefined, refresh: () => void) {
+// Historical visit and directory clocks include navigation and blank creation.
+// Only content edits can be restored into the recent view.
+export function trackSidebarEdits(doc: Document, refresh: () => void) {
   const win = doc.defaultView!
-  const cache = new Map<string, number>()
   const desktop = (win as any).dshDesktop?.researchCanvasStorage
-  let loaded = false, last = 0, previous = current()
-  function writeUpdates(rows: [string, number][]) {
-    if (!rows.length) return
-    try { desktop?.setItem(sidebarVisitsKey, JSON.stringify(rows)) } catch {}
-  }
-  function collectEdits(updates: [string, number][]) {
-    for (const [id, at] of Object.entries(sidebarUsageTimes())) {
-      if (Number.isSafeInteger(at) && at > (cache.get(id) ?? 0)) {
-        cache.set(id, at)
-        last = Math.max(last, at)
+  const times = new Map<string, number>()
+  let loaded = false
+  function edited() {
+    if (!loaded) {
+      loaded = true
+      try {
+        for (const [id, at] of parseSidebarTimes(desktop?.getItem(sidebarEditsKey)) ?? []) times.set(id, at)
+      } catch {}
+    }
+    const updates: [string, number][] = []
+    for (const [id, at] of Object.entries(sidebarContentTimes())) {
+      if (Number.isSafeInteger(at) && at > (times.get(id) ?? 0)) {
+        times.set(id, at)
         updates.push([id, at])
       }
     }
-  }
-  function load() {
-    if (loaded) return
-    loaded = true
-    try {
-      for (const [id, at] of parseSidebarVisits(desktop?.getItem(sidebarVisitsKey)) ?? []) cache.set(id, at)
-    } catch {}
-    const migration: [string, number][] = []
-    try {
-      const local = win.localStorage
-      for (let i = 0; i < local.length; i++) {
-        const key = local.key(i)
-        if (!key?.startsWith(visitPrefix)) continue
-        const id = key.slice(visitPrefix.length), at = Number(local.getItem(key))
-        if (id && id.length <= 1024 && Number.isSafeInteger(at) && at > (cache.get(id) ?? 0)) {
-          cache.set(id, at)
-          migration.push([id, at])
-        }
-      }
-    } catch {}
-    collectEdits(migration)
-    writeUpdates(migration)
-    for (const at of cache.values()) last = Math.max(last, at)
-  }
-  function time(id: string) {
-    load()
-    return cache.get(id) ?? 0
-  }
-  function record(id: string) {
-    load()
-    last = Math.max(Date.now(), last + 1)
-    cache.set(id, last)
-    writeUpdates([[id, last]])
-    try { win.localStorage.setItem(visitPrefix + id, String(last)) } catch {}
-  }
-  function edited() {
-    load()
-    const updates: [string, number][] = []
-    collectEdits(updates)
-    writeUpdates(updates)
-  }
-  function selected() {
-    const id = current()
-    if (id && id !== previous) record(id)
-    previous = id
-  }
-  function reopened(event: Event) {
-    const id = current(), requested = (event as CustomEvent).detail?.sessionId
-    if (id && (!requested || requested === id)) { record(id); refresh() }
+    if (updates.length) {
+      try { desktop?.setItem(sidebarEditsKey, JSON.stringify(updates)) } catch {}
+    }
   }
   function storage(event: StorageEvent) {
-    if (event.key === null) { cache.clear(); loaded = false }
-    else if (event.key.startsWith(visitPrefix)) {
-      const id = event.key.slice(visitPrefix.length), at = Number(event.newValue)
-      if (!Number.isSafeInteger(at) || at <= 0) return
-      cache.set(id, Math.max(cache.get(id) ?? 0, at))
-      last = Math.max(last, at)
-    } else return
+    if (event.key !== null && event.key !== 'sherlock.sidebar.content-activity.v1') return
+    times.clear()
+    loaded = false
+    edited()
     refresh()
   }
-  const picks = ['sherlock:history-session-selected', 'sherlock:search-session-opened']
-  for (const name of picks) doc.addEventListener(name, reopened)
   doc.addEventListener('sherlock-sidebar-recency', edited)
   win.addEventListener('storage', storage)
-  return { time, selected, dispose() {
-    for (const name of picks) doc.removeEventListener(name, reopened)
-    doc.removeEventListener('sherlock-sidebar-recency', edited)
-    win.removeEventListener('storage', storage)
-  } }
+  return {
+    time(id: string) {
+      if (!loaded) edited()
+      return times.get(id) ?? 0
+    },
+    dispose() {
+      doc.removeEventListener('sherlock-sidebar-recency', edited)
+      win.removeEventListener('storage', storage)
+    }
+  }
 }
 
 export function recentSidebarRows(state: ResearchBoardsState, workspaceRows: RecentSession[], excluded: (id: string) => boolean,
-  sessionEditedAt: (id: string) => number | undefined, visited: (id: string) => number, english: boolean): RecentSession[] {
-  const rows = new Map<string, RecentSession>(), activity = sidebarUsageTimes()
+  sessionTime: (id: string, promptOnly: boolean) => number, english: boolean): RecentSession[] {
+  const rows = new Map<string, RecentSession>()
   function add(row: RecentSession) {
     const id = row.sessionId
     if (id && excluded(id)) return
-    const key = id || row.key, existing = rows.get(key)
-    const time = Math.max(row.time || 0, existing?.time ?? 0,
-      id ? sessionEditedAt(id) ?? 0 : 0, id ? activity[id] ?? 0 : 0, id ? visited(id) : 0)
+    const key = id || row.key
+    // The first local binding can be much newer than the remote board. In that
+    // case the workspace duplicate also carries the local session creation time.
+    const fallback = row.boardId ? row.time : rows.get(key)?.time ?? 0
+    const time = Math.max(fallback, id ? sessionTime(id, !!row.boardId) : 0) || row.time
     rows.set(key, { ...row, title: projectSkillText(row.title), time })
   }
   for (const row of workspaceRows) add(row)
   for (const f of state.favorites) {
     if (f.pinned !== false) add({ key: 'favorite:' + f.favoriteId, area: 'boards', sessionId: f.sessionId,
-      title: f.title, location: english ? 'Personal boards' : '个人看板', time: f.updatedAt ?? f.createdAt })
+      title: f.title, location: english ? 'Personal boards' : '个人看板', time: f.createdAt })
   }
   for (const b of state.boards) {
     if (b.pinned) add({ key: 'board:' + b.boardId, area: 'boards', boardId: b.boardId,
       sessionId: b.localSessionId, title: b.title,
-      location: b.sharingState === 'shared' ? (english ? 'Shared boards' : '协作看板') : (english ? 'Personal boards' : '个人看板'), time: b.updatedAt ?? b.createdAt })
+      location: b.sharingState === 'shared' ? (english ? 'Shared boards' : '协作看板') : (english ? 'Personal boards' : '个人看板'), time: b.createdAt })
   }
   return [...rows.values()].sort((a, b) => b.time - a.time || a.key.localeCompare(b.key))
 }

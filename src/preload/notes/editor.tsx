@@ -248,7 +248,9 @@ export function NotesApp(props: Props) {
           const draft=seeded?{...loaded.draft,yjs:encode(doc)}:loaded.draft
           // Keep the migrated recovery record equivalent to the restored save, so it is cleared normally.
           if(seeded)await props.bridge.draft({sessionId:props.sessionId,clientId:draft.clientId,revision:draft.baseRevision,content:{title:draft.title,blocks:draft.blocks,yjs:draft.yjs}})
-          setLoaded(await restoreNoteDraft(props.bridge,props.sessionId,{...loaded,draft}))
+          const restored=await restoreNoteDraft(props.bridge,props.sessionId,{...loaded,draft})
+          if(!props.guide&&!props.sharedReadOnly&&noteEditFingerprint(loaded.saved.title,loaded.saved.blocks)!==noteEditFingerprint(restored.saved.title,restored.saved.blocks)) recordSidebarSessionUse(props.sessionId)
+          setLoaded(restored)
         }finally{doc.destroy()}
       }
       else { await props.bridge.request('discard', { sessionId: props.sessionId, clientId: loaded.draft.clientId }); setLoaded({ saved: loaded.saved }) }
@@ -409,22 +411,27 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
   }
   const engage = () => {
     if(props.guide)return
-    recordSidebarSessionUse(props.sessionId)
     document.dispatchEvent(new CustomEvent('sherlock:notes-edited',{detail:{sessionId:props.sessionId}}))
     const state=engagement.current;state.started=true;state.target=noteSessionTitle(titleRef.current,editor.document);clearTimeout(state.timer)
     if(state.sent===undefined)void persistEngagement();else state.timer=setTimeout(()=>void persistEngagement(),300)
   }
   const snapshot = (): NoteContent => ({ title: titleRef.current, blocks: editor.document, yjs: encode(doc) })
+  const contentActivity = useRef({ edits: 0, savedEdits: 0, savedFingerprint: '' })
   const save = () => {
     clearTimeout(saveTimer.current)
     saveQueue.current = saveQueue.current.then(async () => {
       if(props.guide&&disposed.current)return
       const content = snapshot(), fingerprint = JSON.stringify(content)
       if (fingerprint === lastWritten.current) return
+      const edits=contentActivity.current.edits, authoredContent=editFingerprint.current
       try {
         const result = await props.bridge.request('save', { sessionId: props.sessionId, revision: revision.current, content, clientId: client.current })
         if (result.status === 'conflict') { setStatus('保存冲突'); setError('已有较新保存版本，你的修改已保留为本地草稿。请重新打开笔记并对比。'); return }
         revision.current = result.saved.revision; lastWritten.current = fingerprint
+        const activity=contentActivity.current
+        if(edits>activity.savedEdits && authoredContent!==activity.savedFingerprint) recordSidebarSessionUse(props.sessionId)
+        activity.savedEdits=edits
+        activity.savedFingerprint=authoredContent
         if (!disposed.current) { setStatus(JSON.stringify(snapshot()) === fingerprint ? '已保存' : '保存中…'); setError('') }
       } catch (e) { if (!disposed.current) { setStatus('保存失败 · 本地草稿'); setError((e as Error).message) } }
     })
@@ -470,7 +477,10 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
     if(fingerprint!==editFingerprint.current){
       editFingerprint.current=fingerprint
       if(!systemMutation.current){
-        if(!props.guide&&!props.sharedReadOnly)markWorkspaceProjectEdited(document,props.sessionId)
+        if(!props.guide&&!props.sharedReadOnly){
+          contentActivity.current.edits++
+          markWorkspaceProjectEdited(document,props.sessionId)
+        }
         const timestamp=Date.now();doc.getMap('note-metadata').set('editedAt',timestamp);setEditedAt(timestamp)
       }
     }
@@ -481,6 +491,7 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
   }
   useEffect(() => {
     editFingerprint.current=noteEditFingerprint(titleRef.current,editor.document)
+    contentActivity.current.savedFingerprint=editFingerprint.current
     if(!props.guide&&!props.sharedReadOnly&&(editedAt||noteHasSavedContent(props.initial)))
       markWorkspaceProjectEdited(document,props.sessionId)
     lastWritten.current = JSON.stringify(snapshot()); setOutline(noteOutline(editor.document))

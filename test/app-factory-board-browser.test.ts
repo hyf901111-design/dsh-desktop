@@ -46,7 +46,7 @@ it('fits a single toolbar to the center pane and keeps overflow, its submenus an
     await page.addScriptTag({content:entry.outputFiles[0]!.text})
     await page.evaluate(()=>{
       const scope=window as any, model=scope.factoryBoard.emptyFactoryBoard()
-      scope.factoryBoard.mountFactoryBoard(document.querySelector('main'),model,(value:FactoryBoardData)=>{scope.data=value})
+      scope.factoryBoard.mountFactoryBoard(document.querySelector('main'),model,(value:FactoryBoardData, edited:boolean)=>{scope.data=value;scope.edited=edited})
     })
     const bar=page.getByRole('toolbar'), stage=page.getByRole('region',{name:'原型画板'})
     const more=bar.getByRole('button',{name:'更多工具'})
@@ -71,7 +71,7 @@ it('fits a single toolbar to the center pane and keeps overflow, its submenus an
     expect(await popup.getByRole('menuitem',{name:'撤销'}).isDisabled()).toBe(true)
     expect(await popup.getByRole('menuitem',{name:'重置为 100%'}).innerText()).toContain('100%')
     await popup.getByRole('menuitem',{name:'放大',exact:true}).click()
-    expect(await page.evaluate(()=>(window as any).data.viewport.zoom)).toBe(1.25)
+    expect(await page.evaluate(()=>[(window as any).data.viewport.zoom,(window as any).edited])).toEqual([1.25,false])
     await more.click()
     await panes(64,370)
     await expect.poll(async()=>(await hidden()).length).toBeLessThan(hiddenAt590.length)
@@ -117,6 +117,9 @@ it('fits a single toolbar to the center pane and keeps overflow, its submenus an
     expect(await popup.isVisible()).toBe(false)
     expect(await focused()).toBeTruthy()
     expect(await hidden()).toEqual([])
+    await clickBoardTool(page,'rect')
+    await stage.click({position:{x:220,y:180}})
+    expect(await page.evaluate(()=>(window as any).edited)).toBe(true)
     expect(await bar.evaluate((node:HTMLElement)=>[node.scrollWidth,node.clientWidth])).toEqual([1136,1136])
   } finally { await browser.close() }
 },20000)

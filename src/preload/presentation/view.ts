@@ -6,6 +6,7 @@ import { openPresentationArchiveDialog } from './archive-dialog'
 import { setWorkspaceSidebars, type WorkspaceSidebars } from '../workspace-sidebars'
 import styles from './view.css?raw'
 import icon from '../../../build/brand/odyssey-app-presentation.svg?raw'
+import { recordSidebarSessionUse } from '../../../scripts/lib/sidebar-session-recency.mjs'
 import { markWorkspaceProjectEdited } from '../workspace-project-lock'
 import type { OfficeWelcomeLaunch } from '../workspace-welcome'
 
@@ -180,6 +181,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
               const slideId = deck.slides[0]?.id
               const revision = await request(e, 'save', { revision: record.revision, deck, create: true, slideId })
               record = { revision, deck }
+              if (revision > state.record.revision) recordSidebarSessionUse(e.sessionId)
               e.slideId = slideId
             } else if (!record.deck) {
               record = await request(e, 'create', { revision: record.revision })
@@ -282,7 +284,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       empty: () => current === e && e.ready && !e.documentId,
       writable: () => e.editable && !e.locked && !switching,
       status: message => post(e, 'status', { message }),
-      async importFile(file, signal) {
+      async importFile(file, signal, guide) {
         const revision = e.revision
         const check = () => {
           signal.throwIfAborted()
@@ -301,6 +303,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
           check()
           const slideId = deck.slides[0]?.id
           const saved = await request(e, 'save', { revision, deck, create: true, slideId })
+          if (!guide && saved > revision) recordSidebarSessionUse(e.sessionId)
           if (current !== e || !host.isConnected) throw Error('演示页签已切换。')
           e.slideId = slideId
           hydrate(e, { revision: saved, deck })
@@ -390,6 +393,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
             importId: d.importId,
             slideId: d.slideId
           })
+          if (d.contentEdit === true && e.revision > d.revision) recordSidebarSessionUse(e.sessionId)
           e.documentId = d.deck.id
           e.host.dataset.presentationEmptyReady = 'false'
           paintHeader()
@@ -405,7 +409,10 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
             format: d.format
           })
           post(e, 'status', { message: saved ? '已导出' : '已取消导出' })
-        } else if (d.type === 'undo') await request(e, 'undo', { revision: e.revision })
+        } else if (d.type === 'undo') {
+          await request(e, 'undo', { revision: e.revision })
+          recordSidebarSessionUse(e.sessionId)
+        }
         else if (d.type === 'reload') await load(e)
       })
       .catch((error) => {

@@ -523,6 +523,7 @@ it('promotes an unnamed draft to the first project row only on an explicit New C
     w.dispatchEvent(new w.CustomEvent('sherlock:conversation-initial-chat', { detail: { sessionId: 'draft' } }))
     expect(setView).toHaveBeenCalledWith('chat')
     expect(order()).toEqual(['draft', 'sheet', 'last'])
+    expect(w.localStorage.getItem('sherlock.sidebar.content-activity.v1')).toBeNull()
   } finally {
     dispose()
     w.happyDOM.close()

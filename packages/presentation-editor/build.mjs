@@ -182,6 +182,11 @@ edit('src/hooks/usePasteEvent.ts', [['if (!editorAreaFocus.value', "if (document
 // may measure a different font height on first paint. Visiting a slide must not
 // save that measurement as an edit. Resume auto-fit after its text or style changes.
 edit('src/views/components/element/TextElement/index.vue', [
+  ...[['height','realHeight'],['width','realWidth']].map(([axis, size]) => {
+    const write = `slidesStore.updateElement({\n        id: props.elementInfo.id,\n        props: { ${axis}: ${size} },`
+    return [write, `recordMeasuredTextSize(slidesStore.currentSlide?.id, props.elementInfo.id, '${axis}', props.elementInfo.${axis}, ${size})\n      ${write}`]
+  }),
+  ['const realHeightCache = ref(-1)', "import { recordMeasuredTextSize } from '@/measured-text-sizes'\nconst realHeightCache = ref(-1)"],
   ['watch(() => props.elementInfo.inset,', "watch(() => props.elementInfo.inset?.join(','),"],
   ['ref="elementRef"', 'ref="elementRef" @beforeinput.capture="allowAutoFit" @paste.capture="allowAutoFit" @cut.capture="allowAutoFit"'],
   [

@@ -22,10 +22,10 @@ import { StateDot, Modal, Button, IconTrashOutline16, Menu, IconPlusOutline16, I
 import { admitSharedDraft } from './shared-send-draft'
 import { projectSkillText } from '../shared/skill-display.mjs'
 import { promoteSidebarOrder } from './sidebar-manual-order'
-import {sidebarUsageSnapshot,sidebarUsageTimes,subscribeSidebarUsage} from '../../scripts/lib/sidebar-session-recency.mjs'
+import {recordSidebarSessionUse,sidebarUsageSnapshot,sidebarUsageTimes,subscribeSidebarUsage} from '../../scripts/lib/sidebar-session-recency.mjs'
 import { sidebarSearchResults, showSidebarSessionSearch, type SidebarSearchResult } from './sidebar-session-search'
 import { mountSidebarSessionSwitcher, type SwitcherActivitySlot, type SwitcherGroup } from './sidebar-session-switcher'
-import { SidebarRecentSessions, recentSidebarRows, trackSidebarVisits } from './sidebar-recent-sessions'
+import { SidebarRecentSessions, recentSidebarRows, trackSidebarEdits } from './sidebar-recent-sessions'
 import { installExploreSearch } from './explore-search'
 import type {
   BoardView,
@@ -214,6 +214,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
         busy: boolean
         text?: string
         reply?: RequestReply
+        activityRecorded?: boolean
         retry?: () => Promise<void>
       }
     >(),
@@ -265,8 +266,8 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     }
   }
   const current = () => deps.sessions.list.getSnapshot().current
-  const visits = trackSidebarVisits(doc, current, notify)
-  cleanups.push(visits.dispose)
+  const sidebarEdits = trackSidebarEdits(doc, notify)
+  cleanups.push(sidebarEdits.dispose)
   const view = (id?: string): BoardView | null =>
     id
       ? (editors.get(id)?.view ??
@@ -774,7 +775,6 @@ export function createResearchBoardsPage(deps: PageDependencies) {
   }
   cleanups.push(
     deps.sessions.list.subscribe(() => {
-      visits.selected()
       watchFavoriteDeletion()
       syncFavoriteTitles()
       notify()
@@ -1779,6 +1779,10 @@ export function createResearchBoardsPage(deps: PageDependencies) {
         typeof reply.requestMessageId === 'string' &&
         reply.requestMessageId
       ) {
+        if (!request.activityRecorded) {
+          recordSidebarSessionUse(sessionId)
+          request.activityRecorded = true
+        }
         if (admitted.untouched()) saveDraft(sessionId, '')
         if (mode === 'steer' && reply.taskId) await call('queue.promote', { boardId: v.boardId, taskId: reply.taskId }).catch(showError)
         if (reply.state === 'taskCreateFailed')
@@ -1920,7 +1924,13 @@ export function createResearchBoardsPage(deps: PageDependencies) {
       const excluded = new Set<string>(workspace.archivedSessionIds)
       return recentSidebarRows(visibleBoardState(), workspaceRows,
         id => excluded.has(id) || !!sessions.byId[id]?.removed || !!deps.sessions.officeSessionHidden?.(id),
-        id => sessions.byId[id]?.updatedAt, visits.time, english)
+        // The host catalog clocks creation and human prompts. Running state, selection
+        // and session projections do not advance this timestamp.
+        (id, promptOnly) => {
+          const session = sessions.byId[id]
+          const time = promptOnly ? session?.projectionValues?.sessionListMetadata?.lastPromptAt : session?.updatedAt ?? session?.createdAt
+          return Math.max(typeof time === 'number' ? time : 0, sidebarEdits.time(id))
+        }, english)
     },
     searchSessions(query: string) { return sidebarSearchResults(visibleBoardState(), deps.sessions.list.getSnapshot().byId, deps.workspaces.list.getSnapshot().archivedSessionIds ?? [], query) },
     subscribeSearch(listener: () => void) {

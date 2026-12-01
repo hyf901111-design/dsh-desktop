@@ -292,6 +292,7 @@
   </main>
 </template>
 <script setup>
+import { resetMeasuredTextSizes, authoredDeckChange } from './measured-text-sizes'
 import { computed, defineComponent, h, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useSlidesStore, useMainStore, useSnapshotStore } from '@/store'
 import CommandMenu from './CommandMenu.vue'
@@ -517,14 +518,17 @@ const snapshot = () => ({
   theme: store.theme,
   slides: store.slides
 })
-function save(create = false, importId) {
+function save(create = false, importId, contentEdit = true) {
   if (loading || !docId.value || !editable.value || freeze || importing) return
   const json = JSON.stringify(snapshot())
-  if (!create && json === baseline) return
+  if (!create && json === baseline) { resetMeasuredTextSizes(); return }
+  const deck = JSON.parse(json)
+  const authored = contentEdit && (create || authoredDeckChange(deck, baseline))
+  resetMeasuredTextSizes()
   baseline = json
   canUndoAI.value = false
   notice.value = '保存中…'
-  send('save', { deck: JSON.parse(json), revision: revision++, create, importId, slideId: slide.value?.id })
+  send('save', { deck, revision: revision++, create, importId, contentEdit: authored, slideId: slide.value?.id })
 }
 watch(
   () => [store.title, store.viewportSize, store.viewportRatio, store.theme, store.slides],
@@ -538,6 +542,7 @@ async function hydrate(d) {
   setEditorLocale(d.locale)
   narrator.stop()
   const seq = ++hydration
+  resetMeasuredTextSizes()
   loading = true
   freeze = false
   marking.value = false
@@ -582,7 +587,7 @@ async function hydrate(d) {
   requestAnimationFrame(() => {
     if (seq === hydration) send('painted', { documentId: docId.value })
   })
-  if (migrated && editable.value) save()
+  if (migrated && editable.value) save(false, undefined, false)
   if (deck) {
     void snapshots.initSnapshotDatabase()
     send('position', { documentId: docId.value, slideId: slide.value.id })
@@ -687,7 +692,7 @@ function create() {
   store.setTitle('未命名演示文稿')
   main.setActiveElementIdList([])
   freeze = false
-  save(true)
+  save(true, undefined, false)
   void snapshots.initSnapshotDatabase()
 }
 const open = (id) => {
@@ -1145,7 +1150,7 @@ watch(importer.exporting, async (busy) => {
   freeze = false
   main.setActiveElementIdList([])
   importing = null
-  save(true, job.importId)
+  save(true, job.importId, !job.parseOnly && !job.importId)
   if (!job.parseOnly) void snapshots.initSnapshotDatabase()
 })
 function importFile(e) {

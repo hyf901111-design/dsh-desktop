@@ -68,11 +68,29 @@ export function patchWorkbenchSelectedCreate(source,change) {
       next={...draft,generationStatus:'draft',generationLastSeq:0,excerpt:'生成已停止，可修改需求后重新生成。'};
     }
     `+inspectionAnchor)
+  const history='let pendingHistoryTransaction = null;'
+  change(history,`${history}
+    let pendingSmartCreatePrompts;
+    const stageSmartCreatePrompt=(node,prompt)=>{
+      if(node.containerPrompt===prompt)return true;
+      const prior=pendingSmartCreatePrompts?.get(node.id);
+      const original=prior&&prior.prompt===node.containerPrompt?prior.original:node.containerPrompt;
+      if(!update({artifacts:snapshot.artifacts.map(current=>current.id===node.id?{...current,containerPrompt:prompt}:current)},false))return false;
+      pendingSmartCreatePrompts??=new Map();
+      if(original===prompt)pendingSmartCreatePrompts.delete(node.id);
+      else pendingSmartCreatePrompts.set(node.id,{original,prompt});
+      return true;
+    };
+    const takeSavedSmartCreatePrompts=()=>{
+      const pending=pendingSmartCreatePrompts;
+      pendingSmartCreatePrompts=undefined;
+      return Boolean(pending?.size && snapshot.artifacts.some(node=>pending.has(node.id)&&pending.get(node.id).prompt===node.containerPrompt));
+    };`)
   const begin='beginGeneration(kind, sourceNodeIds, placement, requestedDetail = "standard", frozenSnapshot = snapshot) {'
   change(begin,`updateSmartCreateDraftPrompt(nodeId,prompt,persist=false) {
     if(!collaborationCanWrite()||typeof prompt!=='string'||prompt.length>RESEARCH_CONTAINER_MAX_PROMPT)return false;
     const node=snapshot.artifacts.find(n=>n.id===nodeId&&workbenchSmartCreateTarget(n));if(!node)return false;
-    if(node.containerPrompt!==prompt)update({artifacts:snapshot.artifacts.map(n=>n.id===nodeId?{...n,containerPrompt:prompt}:n)},false);
+    if(!stageSmartCreatePrompt(node,prompt))return false;
     if(persist)this.persist();return true;
   },
   connectSmartCreateSource(nodeId,sourceId) {
@@ -87,7 +105,7 @@ export function patchWorkbenchSelectedCreate(source,change) {
     const next=canonicalResearchCanvasArtifactNode({...base,...(ids.length?{creationMode:'selection',sourceNodeIds:ids,generationSources:ids.map(id=>{const n=all.find(n=>n.id===id);return {id,type:snapshot.files.includes(n)?'file':'artifact',title:n.displayName||n.title||n.name}})}:{})});
     if(!next)return false;
     if(JSON.stringify(next)===JSON.stringify(node))return true;
-    finalizeHistoryTransaction();const before=historyState();update({artifacts:snapshot.artifacts.map(n=>n.id===nodeId?next:n),selection:{selectedNodeIds:[nodeId],orderedFileIds:[]}},true);recordHistory(before);return true;
+    finalizeHistoryTransaction();const before=historyState();const saved=update({artifacts:snapshot.artifacts.map(n=>n.id===nodeId?next:n),selection:{selectedNodeIds:[nodeId],orderedFileIds:[]}},true);recordHistory(before,true,saved);return true;
   },
   beginSelectedCreateDraft(sourceNodeIds) {
     if(!collaborationCanWrite())return null;
@@ -106,14 +124,14 @@ export function patchWorkbenchSelectedCreate(source,change) {
     if(!artifacts.some(n=>n.id===id))return null;
     finalizeHistoryTransaction();const before=historyState();
     if(cells)workbenchGrid.set(cells);
-    update({artifacts,selection:{selectedNodeIds:[id],orderedFileIds:[]}},true);recordHistory(before);
+    const saved=update({artifacts,selection:{selectedNodeIds:[id],orderedFileIds:[]}},true);recordHistory(before,true,saved);
     return snapshot.artifacts.find(n=>n.id===id);
   },
   updateSelectedCreateDraft(nodeId,prompt) {
     if(!collaborationCanWrite()||typeof prompt!=='string'||prompt.length>RESEARCH_CONTAINER_MAX_PROMPT)return false;
     const node=snapshot.artifacts.find(n=>n.id===nodeId&&n.creationMode==='selection'&&n.generationStatus==='draft');
     if(!node)return false;
-    update({artifacts:snapshot.artifacts.map(n=>n.id===nodeId?{...n,containerPrompt:prompt}:n)},false);return true;
+    return stageSmartCreatePrompt(node,prompt);
   },
   editSelectedCreateDraft(nodeId) {
     if(!collaborationCanWrite())return null;

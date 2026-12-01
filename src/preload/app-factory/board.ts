@@ -196,7 +196,7 @@ type Gesture =
   | { kind: 'draw'; start: Point; tool: Drawing; id: string; trail: Point[]; frameName: string }
 
 export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
-  onChange: (data: FactoryBoardData) => void, options: {
+  onChange: (data: FactoryBoardData, contentEdited: boolean) => void, options: {
     filePath?: (file: File) => string
     readDocument?: (blob: Blob, name: string, limit: number) => Promise<{ text: string; truncated: boolean }>
   } = {}) {
@@ -258,7 +258,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   const buttons = new Map<string, HTMLButtonElement>()
   const persistentTools: Tool[] = ['select', 'pan', 'frame', 'rect', 'text', 'arrow', 'pen']
   const id = () => crypto.randomUUID()
-  const emit = () => onChange({ items: items.slice(), viewport: { ...viewport } })
+  const emit = (contentEdited = false) => onChange({ items: items.slice(), viewport: { ...viewport } }, contentEdited)
 
   function notify(message: string) {
     if (disposed) return
@@ -494,14 +494,14 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     stage.toggleAttribute('data-multiselect', selected.size > 1)
     updateControls()
   }
-  function commit(next: FactoryBoardItem[], nextSelection = selected, previousSelection = selected) {
+  function commit(next: FactoryBoardItem[], nextSelection = selected, previousSelection = selected, contentEdited = true) {
     before.push({ items, selected: previousSelection })
     if (before.length > 60) before.shift()
     after.length = 0
     items = resolveBoardConnections(framesBelowContent(next))
     selected = nextSelection
     renderItems()
-    emit()
+    emit(contentEdited)
   }
   function changeItem(value: FactoryBoardItem, nextSelection = selected, previousSelection = selected) {
     commit(items.some(item => item.id === value.id)
@@ -509,7 +509,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   }
   function raiseSelection(next: Set<string>, last?: string, previous = selected) {
     const order = raiseBoardItems(items, next, last)
-    if (order !== items) commit(order, next, previous)
+    if (order !== items) commit(order, next, previous, false)
     else { selected = next; renderSelection() }
   }
   function setTool(value: Tool) {
@@ -773,7 +773,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       items = restored.items
       selected = restored.selected
       renderItems()
-      emit()
+      emit(true)
     } else if (action === 'select-all') {
       selected = new Set(items.map(item => item.id))
       renderSelection()
@@ -1044,13 +1044,13 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
         const moving = new Set(done.sources.map(item => item.id))
         order = moveBoardItems(order,moving,delta.x,delta.y)
       }
-      if (order !== items) commit(order, selected, selectionAtStart)
+      if (order !== items) commit(order, selected, selectionAtStart, !!delta && (delta.x !== 0 || delta.y !== 0))
       return
     }
     if (done.kind === 'resize') {
       const order = raiseBoardItems(items, selected, done.source.id)
       if (result) commit(order.map(item => item.id === result!.id ? result! : item), selected, selectionAtStart)
-      else if (order !== items) commit(order, selected, selectionAtStart)
+      else if (order !== items) commit(order, selected, selectionAtStart, false)
       return
     }
     if (!result) return

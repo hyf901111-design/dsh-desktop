@@ -1,6 +1,7 @@
 import type { CanvasImageType, CanvasScope, CanvasStorage, StoredCanvas, StoredImageLayer } from '../../shared/image-factory-canvas'
 import { loadRaster, type Raster } from './raster'
 import { originalCanvasSize, type ImageLayer, type ImageScene } from './layers'
+import { recordSidebarSessionUse } from '../../../scripts/lib/sidebar-session-recency.mjs'
 import { markWorkspaceProjectEdited } from '../workspace-project-lock'
 
 type RestoreStatus = 'idle' | 'loading' | 'ready' | 'error'
@@ -10,6 +11,7 @@ type Entry = {
   reading?: Promise<void>; writing?: Promise<void>; assetId?: string; revision: number; retained: number; dirty?: boolean
   past: ImageScene[]; future: ImageScene[]; beforeEdit?: ImageScene; coalescing?: string; rasters: Set<Raster>
   editedInSession?: true
+  pendingContentEdit?: boolean
 }
 
 const historyLimit = 50
@@ -94,6 +96,7 @@ export class CanvasWorkspace {
       const { canvas, image } = await this.storage.read(previous)
       if (!canvas || canvas.id !== scene.id) throw Error('画布未能保存，请重试。')
       await this.storage.write({ scope: next, epoch, canvas, image: image?.data })
+      recordSidebarSessionUse(next)
     }
     if (this.disposed || this.scope !== previous || entry.scene !== scene || entry.dirty)
       throw Error('当前画布已变化，请重试。')
@@ -131,6 +134,7 @@ export class CanvasWorkspace {
       (previous.originalSize || previous.width !== next.width || previous.height !== next.height || imageLayer(previous) !== imageLayer(next))
     entry.scene = keepOriginal ? { ...next, originalSize: originalCanvasSize(previous) } : next
     entry.editedInSession = true
+    entry.pendingContentEdit = true
     markWorkspaceProjectEdited(this.doc, scope)
     if (persist) {
       this.recordEdit(entry, editKey)
@@ -173,6 +177,7 @@ export class CanvasWorkspace {
     if (!next) return false
     entry[to].push(entry.scene)
     entry.scene = next
+    entry.pendingContentEdit = true
     this.collectRasters(entry)
     this.save(scope, entry)
     return true
@@ -235,6 +240,7 @@ export class CanvasWorkspace {
       this.entries.set(sessionId, draft)
       this.entries.delete(null)
       markWorkspaceProjectEdited(this.doc, sessionId)
+      recordSidebarSessionUse(sessionId)
       this.publish(this.scope)
       this.evict(sessionId)
     }
@@ -334,6 +340,10 @@ export class CanvasWorkspace {
       if (entry.revision !== revision) return
       entry.writing = undefined
       entry.save = status
+      if (status === 'saved' && entry.pendingContentEdit && entry.scene === scene) {
+        entry.pendingContentEdit = false
+        if (scope) recordSidebarSessionUse(scope)
+      }
       this.publish(scope)
       this.evict(scope)
     }
