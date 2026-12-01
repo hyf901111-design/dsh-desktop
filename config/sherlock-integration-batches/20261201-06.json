@@ -17876,6 +17876,80 @@
         "risks": [],
         "generatedAt": "2026-12-01T12:10:10.029721+00:00"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "知识库右侧普通文件与共享目录的加载行对齐",
+        "branch": "codex/feat/knowledge-loading-geometry-20261201",
+        "baseCommit": "369e3f48bcb7522d6d581f3f65971194fe0f6960",
+        "tipCommit": "5e3bec374fdca4ab085892b995d653e3d177ba4f",
+        "commits": [
+          {
+            "commit": "5e3bec374fdca4ab085892b995d653e3d177ba4f",
+            "parents": [
+              "369e3f48bcb7522d6d581f3f65971194fe0f6960"
+            ],
+            "subject": "对齐知识库侧栏文件与目录加载占位的真实行布局"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/knowledge/panel.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/knowledge/panel.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/knowledge-workspace-rendered.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/knowledge-workspace-rendered.test.js",
+              "-t",
+              "aligns knowledge panel placeholders|sizes pending knowledge panel|centers empty messages|shows a readable shared directory error|shows one combined shared file list"
+            ],
+            "outcome": "passed",
+            "summary": "7 项 Chromium 覆盖窄中宽、共享目录、自有文件、快速切换、空列表和错误。",
+            "verifiedCommit": "5e3bec374fdca4ab085892b995d653e3d177ba4f",
+            "completedAt": "2026-12-01T12:12:46.069Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过。",
+            "verifiedCommit": "5e3bec374fdca4ab085892b995d653e3d177ba4f",
+            "completedAt": "2026-12-01T12:12:59.306Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实 Chromium 挂载生产知识库面板，三档宽度分别截取文件双行、目录单行的加载和就绪状态，共 24 张前后对照。文件行及目录行复用实际几何，目录由 52px 校准到 36px，测试容器文件行从 52px 校准到其真实 60px。"
+        },
+        "acceptanceCriteria": [
+          "在 260、360、540px 面板内，加载前后行高、图标尺寸及位置、文字和右端列对齐，列表无横向溢出。",
+          "共享根目录使用单行及计数位置，本地和共享文件列表保留双行文件名、来源及文件大小位置。"
+        ],
+        "risks": [
+          "标题的实际字符长度和加载前未知的行数仍由内容决定，骨架使用受列宽约束的长度。"
+        ],
+        "generatedAt": "2026-12-01T12:12:59.306Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -18540,6 +18614,18 @@
         "--maxWorkers=1",
         "test/sidebar-recent-sessions-browser.test.js",
         "test/app-factory-resident-status-browser.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/knowledge-workspace-rendered.test.js",
+        "-t",
+        "aligns knowledge panel placeholders|sizes pending knowledge panel|centers empty messages|shows a readable shared directory error|shows one combined shared file list"
       ],
       "timeoutMs": 300000
     }
