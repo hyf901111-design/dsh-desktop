@@ -7,8 +7,12 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
   const conversationScope=/(?:在|于)(?:(?:当前|本次|这段)(?:的)?)?(?:对话|会话|聊天)(?:中|里|内)?/u
   const documentObject=/\b(?:PPTX?|PowerPoint|DOCX?|Word|XLSX?|Excel|PDF)\b|演示文稿|幻灯片|报告文件|文档文件|电子表格文件/iu
   function normalizeComponentClause(text){
-    return text.replace(/📎\s*文件：`(?:\\`|[^`])+`/gu,'').trim().replace(/^(?:(?:另外|另行|同时|然后|但是|但|并且|并)\s*)+/u,'')
-      .replace(/^(?:(?:请|麻烦|帮我|现在|先|本轮|这次)\s*)*(?:在|于)(?:(?:当前|本次|这段)(?:的)?)?(?:对话|会话|聊天)(?:中|里|内)?\s*/u,'')
+    const clause=text.replace(/📎\s*文件：`(?:\\`|[^`])+`/gu,'').trim().replace(/^(?:(?:另外|另行|同时|然后|但是|但|并且|并)\s*)+/u,'')
+    const action=clause.replace(/^(?:(?:请|麻烦|帮我|现在|先|本轮|这次)\s*)*(?:在|于)(?:(?:当前|本次|这段)(?:的)?)?(?:对话|会话|聊天)(?:中|里|内)?\s*/u,'')
+    // Only the chat itself may be the insertion destination. Existing table rows,
+    // document edits and quoted instructions keep their original intent.
+    const chatAction=action===clause?action:action.replace(/^(?:插入|放入|放)(?=\s*(?:[一两二三四五六七八九十\d]+\s*[张个份]\s*)?(?:(?:新的?|原生|可交互|可编辑)\s*)*(?:表格|图表|卡片|组件|柱状图|折线图)(?:组件|卡片)?\s*(?:$|[，,。；;！？!?：:]|用来|用于|展示|并|然后|以便|标题))/u,'添加')
+    return chatAction
       // A source qualifier may precede bare 建. Normalize only direct requests
       // naming the board as the result, keeping leading negation and the raw input.
       .replace(/^((?:(?:请|麻烦|帮我|给我|为我|替我|先|再|不要|不用|无需|别|暂不|禁止)\s*)*)(?:仅|只)?(?:使用|利用|根据|基于|依据|参照|按照|按|用)[^，,。；;！？!?：:\t\r\n“”「」]{0,48}?(?:资料|材料|数据|原型|记录|台账|清单|报告|附件|文件|底稿|明细|表格|表)[ ]*(?:来)?建(?=(?:一[张个套])?[\p{L}\p{N} -]{0,24}?(?:工作台|看板|仪表盘)(?:[，,。；;！？!?：:]|$))/u,'$1创建')
