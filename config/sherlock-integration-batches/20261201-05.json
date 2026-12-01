@@ -11,15 +11,15 @@
         "schemaVersion": 1,
         "featureName": "固收现金流梯度交付范围校验修复",
         "branch": "codex/feat/research-workbench-recovery-20261201",
-        "baseCommit": "1ebd39f5ff64636be7be34b0860e9256cc8f2cb9",
-        "tipCommit": "21d80ee5d91b8d354b478f309dc03af122944c8a",
+        "baseCommit": "21d80ee5d91b8d354b478f309dc03af122944c8a",
+        "tipCommit": "97cc903f898e664b4d7160a71cd21229904773c8",
         "commits": [
           {
-            "commit": "21d80ee5d91b8d354b478f309dc03af122944c8a",
+            "commit": "97cc903f898e664b4d7160a71cd21229904773c8",
             "parents": [
-              "1ebd39f5ff64636be7be34b0860e9256cc8f2cb9"
+              "21d80ee5d91b8d354b478f309dc03af122944c8a"
             ],
-            "subject": "修复工作台把汇总计算输入误计为展示条数"
+            "subject": "修复债券代码区间跨卡误用覆盖要求"
           }
         ],
         "files": [
@@ -49,9 +49,9 @@
               "test/workbench-deferred.test.js"
             ],
             "outcome": "passed",
-            "summary": "96 directly relevant tests passed",
-            "verifiedCommit": "21d80ee5d91b8d354b478f309dc03af122944c8a",
-            "completedAt": "2026-12-01T05:16:52.053Z",
+            "summary": "97 directly relevant tests passed",
+            "verifiedCommit": "97cc903f898e664b4d7160a71cd21229904773c8",
+            "completedAt": "2026-12-01T05:35:44Z",
             "timeoutMs": 120000
           },
           {
@@ -62,62 +62,23 @@
             ],
             "outcome": "passed",
             "summary": "Main process and shared TypeScript passed",
-            "verifiedCommit": "21d80ee5d91b8d354b478f309dc03af122944c8a",
-            "completedAt": "2026-12-01T05:16:52.053Z",
+            "verifiedCommit": "97cc903f898e664b4d7160a71cd21229904773c8",
+            "completedAt": "2026-12-01T05:35:44Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "not-applicable",
-          "summary": "Changes are in the workbench runtime validator. The saved six-card test artifact was replayed and its original five-year ladder passed. A signed-package live six-card run follows integration."
+          "summary": "Both saved six-card runs replayed with zero deficits after fixing code-range ownership. A signed-client live rerun follows integration."
         },
         "acceptanceCriteria": [
           "现金流卡按实际年度校验输出，不把参与计算的债券行数当成汇总表行数",
           "缺失或重复年度与明确要求逐只展示的范围仍会被发现",
-          "真实模型使用签名新版完成同一六卡模拟工作台"
+          "真实模型使用签名新版完成同一六卡模拟工作台",
+          "单张卡引用编号区间中的一只债券时，不会继承整组展示数量"
         ],
         "risks": [],
-        "generatedAt": "2026-12-01T05:16:52.053Z"
-      },
-      "merged": {
-        "mergeCommit": "643e7128251fb9fc91c1973bf6224ee88739d75a",
-        "verificationCommit": "643e7128251fb9fc91c1973bf6224ee88739d75a",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/workbench-resume-request.test.js",
-              "test/workbench-observed-sources.test.js",
-              "test/workbench-execution-policy.test.js",
-              "test/workbench-library.test.js",
-              "test/conversation-components-policy.test.js",
-              "test/client-mode-profile.test.js",
-              "test/component-source-projection.test.js",
-              "test/workbench-delivery-recovery.test.js",
-              "test/canvas-use.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/workbench-resume-request.test.js test/workbench-observed-sources.test.js test/workbench-execution-policy.test.js test/workbench-library.test.js test/conversation-components-policy.test.js test/client-mode-profile.test.js test/component-source-projection.test.js test/workbench-delivery-recovery.test.js test/canvas-use.test.js",
-            "verifiedCommit": "643e7128251fb9fc91c1973bf6224ee88739d75a",
-            "completedAt": "2026-12-01T05:16:57.564Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "643e7128251fb9fc91c1973bf6224ee88739d75a",
-            "completedAt": "2026-12-01T05:16:57.564Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-01T05:16:57.564Z"
+        "generatedAt": "2026-12-01T05:35:44Z"
       }
     }
   ],
