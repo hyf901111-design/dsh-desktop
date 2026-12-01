@@ -15001,6 +15001,146 @@
         ],
         "generatedAt": "2026-12-01T11:03:33.747Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "批量读取已有研究会话侧栏摘要",
+        "branch": "codex/feat/sidebar-research-projection-20261201",
+        "baseCommit": "b16ca9088bf96f2090d1143560583a5e02ae42d8",
+        "tipCommit": "fe5b117667487bf02c002ace1d26871605fe64d5",
+        "commits": [
+          {
+            "commit": "fe5b117667487bf02c002ace1d26871605fe64d5",
+            "parents": [
+              "b16ca9088bf96f2090d1143560583a5e02ae42d8"
+            ],
+            "subject": "批量读取研究会话侧栏摘要并消除逐项同步等待"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/workspace-research-presence.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/patch-web-frontend-loading.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/ipc-trust.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/research-boards-service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/research-canvas-storage.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/research-session-projection.d.mts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/research-session-projection.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/ipc-trust.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-boards-service.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/workspace-research-presence.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "连续生成两次，工作区插件和会话运行时两份成品 SHA-256 各自一致。",
+            "verifiedCommit": "fe5b117667487bf02c002ace1d26871605fe64d5",
+            "completedAt": "2026-12-01T11:06:13.812Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "fe5b117667487bf02c002ace1d26871605fe64d5",
+            "completedAt": "2026-12-01T11:06:13.812Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/workspace-research-presence.test.js",
+              "test/ipc-trust.test.ts",
+              "test/research-canvas-storage.test.ts",
+              "test/sidebar-recent-sessions-browser.test.js",
+              "test/sidebar-session-switcher-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "五个直接相关文件的 40 项检查通过，涵盖持久化和旧存储的逐字段权威性、各列表语义一致、标题可见性和编辑、最近项和切换器导航，以及来自非主窗口的请求。",
+            "verifiedCommit": "fe5b117667487bf02c002ace1d26871605fe64d5",
+            "completedAt": "2026-12-01T11:06:13.812Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/research-boards-service.test.ts",
+              "-t",
+              "clears rendered identity immediately|survives restart and recovers only own"
+            ],
+            "outcome": "passed",
+            "summary": "两个权限回归通过。退出、账户变化和撤销共享权限后不再显示先前标题，恢复当前账户的权限后返回正确标题。",
+            "verifiedCommit": "fe5b117667487bf02c002ace1d26871605fe64d5",
+            "completedAt": "2026-12-01T11:06:13.812Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "独立 Electron 43.4.0、Chromium 150.0.7871.224，使用成品工作区插件、真实 sendSync 和磁盘存储。600 条合成历史中有 430 行可见，最近项、目录、切换器各交错采集 7 轮，原始与候选的结果逐行一致。耗时中位数分别从 243.4、235.3、230.9 毫秒降至 1.8、1.8、2.5 毫秒，单次由 3778 个逐项同步和 3 批降至 3 批。"
+        },
+        "acceptanceCriteria": [
+          "最近项、目录和切换器的顺序、会话资格与预览标题等价，含主进程或历史本地存储混用。",
+          "即时反映保存和删除，切换账户与撤销共享权限后不会复用旧标题。",
+          "包含已保存内容、空数组和有无参与标记的大量历史不再导致列表逐项同步跨进程。"
+        ],
+        "risks": [
+          "计时来自独立 Electron 与合成历史。连续巡检使用同一进程，首次候选近期列表 4.4 毫秒，真实账户与签名包的完整前台导航由集成环节验收。"
+        ],
+        "generatedAt": "2026-12-01T11:06:13.812Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -15628,6 +15768,32 @@
         "--maxWorkers=1",
         "test/browser-page-actions-service.test.ts",
         "test/browser-use-route.test.ts"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=2",
+        "test/workspace-research-presence.test.js",
+        "test/ipc-trust.test.ts",
+        "test/research-canvas-storage.test.ts",
+        "test/sidebar-recent-sessions-browser.test.js",
+        "test/sidebar-session-switcher-browser.test.ts"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/research-boards-service.test.ts",
+        "-t",
+        "clears rendered identity immediately|survives restart and recovers only own"
       ],
       "timeoutMs": 300000
     }
