@@ -1222,8 +1222,43 @@ function patchScheduledGlobalPanel(source) {
   return patchIntegrationWorkspacePanel(source.slice(0, start) + part + source.slice(end))
 }
 
+// The overflow menu contains all available tabs. Its visibility depends solely
+// on their count. Only the independent close controls need clipping geometry.
+function patchTabLayoutReads(source) {
+  const marker = '/* sherlock:tab-count-layout */'
+  if (source.includes(marker)) return source
+  const start = source.indexOf('function TabBar(props)')
+  const end = source.indexOf('\n\t\t//#endregion', start)
+  let bar = source.slice(start, end)
+  const measure = bar.indexOf('const tabsWidth = Array.from(el.querySelectorAll("[data-odyssey-panel-tab]"))')
+  const effect = bar.lastIndexOf('(0, react.useEffect)(() => {', measure)
+  const finish = '}, [tabs, componentSchedulePresent]);'
+  const until = bar.indexOf(finish, measure)
+  if (measure < 0 || effect < 0 || until < 0 || !bar.slice(measure, until).includes('setHasOverflow(overflowTabs.length > 1)'))
+    throw Error('Sidebar tab count effect drifted')
+  bar = bar.slice(0, effect) + marker + `(0, react.useLayoutEffect)(() => {
+    listRef.current?.style.setProperty("--odyssey-tab-count", String(scrollingTabs.length));
+    setHasOverflow(overflowTabs.length > 1);
+  }, [scrollingTabs.length, overflowTabs.length]);` + bar.slice(until + finish.length)
+  const from = bar.indexOf('const updateClipping = () => {')
+  const to = bar.indexOf('const reveal = () => {', from)
+  if (from < 0 || to < 0 || !bar.slice(from, to).includes('data-odyssey-tab-clipped')) throw Error('Sidebar tab clipping drifted')
+  bar = bar.slice(0, from) + `const updateClipping = () => {
+      const left = el.scrollLeft - 1, right = el.scrollLeft + el.clientWidth + 1;
+      const changes = [];
+      for (const tab of tabNodes.current.values()) {
+        if (!el.contains(tab)) continue;
+        const x = tab.offsetLeft, clipped = String(x < left || x + tab.offsetWidth > right);
+        if (tab.getAttribute("data-odyssey-tab-clipped") !== clipped) changes.push([tab, clipped]);
+      }
+      for (const [tab, clipped] of changes) tab.setAttribute("data-odyssey-tab-clipped", clipped);
+    };
+    ` + bar.slice(to)
+  return source.slice(0, start) + bar + source.slice(end)
+}
+
 export function patchBetterSidebarClient(source) {
-  const patched = patchResidentConversationMenu(patchBetterSidebarLayout(source))
+  const patched = patchTabLayoutReads(patchResidentConversationMenu(patchBetterSidebarLayout(source)))
   const guard = 'if (!event.dataTransfer.types.includes(TAB_DRAG_TYPE)) return;'
   const start = patched.indexOf('function TabBar(props)')
   const end = patched.indexOf('function NodeView(props)', start)
