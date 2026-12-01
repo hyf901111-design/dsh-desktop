@@ -56,6 +56,21 @@ describe('direct conversation component routing',()=>{
   expect(h.guards.map(fn=>fn({agent:h.agent,name:'research_workbench_create',arguments:{},callId:'wrong'})).filter(Boolean).join()).toContain('client_capabilities')
   h.dispose()
  })
+ it.each(['在当前对话中插入一个原生表格组件','请在聊天里放入一张可交互图表','在本次会话里插入 1 个原生表格组件，使用以下数据'])('routes an explicitly inserted chat component through the verified native capability: %s',async text=>{
+  const s=session(text),h=harness(s)
+  try {
+   expect(policy.componentCreationRequest(s)).toMatchObject({target:'component',text})
+   expect(workbenchCreationRequest(s)).toBeNull()
+   expect(h.prompt()).toContain('client_capabilities')
+   catalog(s,'conversation')
+   expect(h.prompt()).toContain('conversation.components.create')
+   expect((await h.wire()).tools.map(tool=>tool.name)).not.toContain('research_workbench_create')
+   expect(h.guards.map(guard=>guard({agent:h.agent,name:'client_action',arguments:{capability:'conversation.components.create'},callId:'insert'})).filter(Boolean)).toEqual([])
+  }finally{h.dispose()}
+ })
+ it.each(['不要在当前对话中插入一个原生表格组件','如何在当前对话中插入一个原生表格组件？','把“在当前对话中插入一个原生表格组件”翻译成英文','在当前表格中插入一行','请在当前对话中插入一个表格组件中的一行','请在当前对话中插入一个原生表格到指定的 Word 文档'])('does not create a chat component for an explanation, quote, or another destination: %s',text=>{
+  expect(policy.componentCreationRequest(session(text))).toBeNull()
+ })
  it('conversation retains full artifact budget and directly submits on the main agent',async()=>{
   const s=session('创建两个表格和图表组件'),h=harness(s);catalog(s,'conversation')
   expect(policy.latestClientModeForAuthority(s)).toBe('conversation');expect(workbenchCreationRequest(s)).toBeNull()

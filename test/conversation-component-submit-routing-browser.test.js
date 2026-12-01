@@ -63,9 +63,9 @@ it.each(['button','enter'])('keeps the exact first-message component request in 
  const f=await fixture()
  try{const result=await send(f,exactPrompt,gesture);expect(result.sent).toEqual([{text:exactPrompt,view:'chat',mode:'conversation',available:true}]);expect(result.view).toBe('chat');expect(result.intent).toBeNull();expect(result.announcements).toEqual([]);expect(await f.page.locator('[data-conversation-view-id="chat"]').getAttribute('aria-selected')).toBe('true');expect(f.errors).toEqual([])}finally{await f.close()}
 },15000)
-it('keeps an ordinary bare component in conversation without a hidden canvas plan',async()=>{
+it.each(['给我生成一张蜡烛图组件，使用明确标为模拟的数据。','在当前对话中插入一个原生表格组件'])('keeps an ordinary component request in conversation without a hidden canvas plan: %s',async text=>{
  const f=await fixture()
- try{const result=await send(f,'给我生成一张蜡烛图组件，使用明确标为模拟的数据。');expect(result.sent[0]).toMatchObject({view:'chat',mode:'conversation',available:true});expect(result.intent).toBeNull();expect(result.announcements).toEqual([]);expect(f.errors).toEqual([])}finally{await f.close()}
+ try{const result=await send(f,text);expect(result.sent[0]).toMatchObject({view:'chat',mode:'conversation',available:true});expect(result.intent).toBeNull();expect(result.announcements).toEqual([]);expect(f.errors).toEqual([])}finally{await f.close()}
 },15000)
 it.each([{mode:'research',text:'请创建一张模拟预算组件。',kind:'component'},{mode:'chat',text:'请创建一个模拟预算工作台，包含两张组件。',kind:'workbench'}])('retains research planning for an authorized canvas target: %j',async value=>{
  const f=await fixture(value.mode)
