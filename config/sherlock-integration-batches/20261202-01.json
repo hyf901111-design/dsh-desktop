@@ -1,0 +1,185 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261202-01",
+  "branch": "codex/integration/20261202-01",
+  "baseMainCommit": "b6ef10393f3a4ef1c3ea2ac712b6092be6070f09",
+  "expectedMainCommit": "b6ef10393f3a4ef1c3ea2ac712b6092be6070f09",
+  "createdAt": "2026-12-01T17:20:00.182Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "改善 Windows 首次准备内置插件的窗口与复制耗时",
+        "branch": "codex/feat/win-first-profile-window-20261202",
+        "baseCommit": "b6ef10393f3a4ef1c3ea2ac712b6092be6070f09",
+        "tipCommit": "d850720ea7cb5086a2121fd6e651dfd31aebe351",
+        "commits": [
+          {
+            "commit": "a0fbdf5982c5a64399a36980609cef915b4205a3",
+            "parents": [
+              "b6ef10393f3a4ef1c3ea2ac712b6092be6070f09"
+            ],
+            "subject": "修复 Windows 首次准备内置插件期间没有可见窗口"
+          },
+          {
+            "commit": "d850720ea7cb5086a2121fd6e651dfd31aebe351",
+            "parents": [
+              "a0fbdf5982c5a64399a36980609cef915b4205a3"
+            ],
+            "subject": "使用 Windows 系统复制工具加速首次准备内置插件"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/main/bundled-plugin-profile.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/windows-profile-copy.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/bundled-plugin-profile.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/local-update-quit.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/single-instance-profile.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/windows-profile-copy.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过。",
+            "verifiedCommit": "d850720ea7cb5086a2121fd6e651dfd31aebe351",
+            "completedAt": "2026-12-01T17:19:43.109Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/windows-profile-copy.test.ts",
+              "test/single-instance-profile.test.ts",
+              "test/local-update-quit.test.ts",
+              "test/update-install-lifecycle.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "28 项通过，覆盖系统复制参数和返回码、缺失时回退、明确权限拒绝、取消须等进程退出、单实例聚焦、退出和更新清理。",
+            "verifiedCommit": "d850720ea7cb5086a2121fd6e651dfd31aebe351",
+            "completedAt": "2026-12-01T17:19:43.109Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/bundled-plugin-profile.test.ts",
+              "-t",
+              "installs the packaged profile|upgrades an older profile|is idempotent|removes a retired|Windows|does nothing in unpackaged|reinstalls when"
+            ],
+            "outcome": "passed",
+            "summary": "10 项通过，覆盖 Windows 分支异步安装与复用，取消、出错和收据失败时的回滚以及原有同步文件安装。",
+            "verifiedCommit": "d850720ea7cb5086a2121fd6e651dfd31aebe351",
+            "completedAt": "2026-12-01T17:19:43.109Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/release.test.ts",
+              "-t",
+              "shows a packaged startup surface|formal and release packages"
+            ],
+            "outcome": "passed",
+            "summary": "2 项通过，核验离线插件与本地启动资源的打包入口。",
+            "verifiedCommit": "d850720ea7cb5086a2121fd6e651dfd31aebe351",
+            "completedAt": "2026-12-01T17:19:43.109Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Windows 11 ARM64 上 x64 Electron 真实标准用户安装，原版 b6ef 第一次复制收据 630.422 秒，首窗 634.974 秒；本分支窗口改动 a0fb 在 7.743 秒显示启动反馈，重复单实例激活保留首进程。对同一 Windows 物理源目录的实际系统复制用时 25.001 秒，57,228 个文件、6,199 子目录、1,230,101,861 字节、没有 reparse point；相对路径和大小逐个相同、8 个文件的 SHA 抽样一致。独立同物理目录、同标准用户的本提交真实 Windows GUI 验证：6.154 秒显示首窗，重复实例退出码为 0，37.269 秒产生真实安装收据；完整主界面交接与热启动仍在独立实测。 该 tip 亦在隔离 UOS X11 中运行真实 Electron 43.4 的启动窗和系统工具缺失回退路径：收据前已绘制、二次激活恢复并聚焦、再次启动跳过准备。"
+        },
+        "acceptanceCriteria": [
+          "只有打包 Windows 遇到插件首装或更新才展示轻量启动窗；已安装档案的热启动走现有路径。",
+          "单实例锁仅允许一个安装，重复启动聚焦同一窗口；取消、复制或收据写入失败时保留旧档案，清理本次临时目录。",
+          "全流程退出不会在之后启动 Harness；非 Windows 保留原同步文件复制。",
+          "Windows 在全新的私有 staging 目录调用系统 Robocopy，工具缺失则回退到可取消的 Node 文件复制；停止、异常文件状态和失败后不发布新资料。"
+        ],
+        "risks": [
+          "实际首次耗时受磁盘、文件系统和安全软件影响。标准 Windows 包的插件目录无 junction 或 symlink；遇到无法以当前用户权限保留的链接时，复制失败将保留原档案和收据。",
+          "目标 Windows 机器无系统复制程序时，使用已验证的 Node 后备路径。Windows 整包从首窗到可交互的最终时间在独立验收记录。"
+        ],
+        "generatedAt": "2026-12-01T17:19:43.109Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/windows-profile-copy.test.ts",
+        "test/single-instance-profile.test.ts",
+        "test/local-update-quit.test.ts",
+        "test/update-install-lifecycle.test.ts"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/bundled-plugin-profile.test.ts",
+        "-t",
+        "installs the packaged profile|upgrades an older profile|is idempotent|removes a retired|Windows|does nothing in unpackaged|reinstalls when"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/release.test.ts",
+        "-t",
+        "shows a packaged startup surface|formal and release packages"
+      ],
+      "timeoutMs": 300000
+    }
+  ],
+  "mainSynchronizations": []
+}
