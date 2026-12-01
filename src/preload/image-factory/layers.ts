@@ -1,6 +1,6 @@
 import { canvasFor, containedRasterBounds, encode, type Point, type Raster, type Size } from './raster'
 import { imageFactoryExportFonts } from './fonts'
-import { brandArtwork } from './brand-artwork'
+import { brandArtwork, brandArtworkSource } from './brand-artwork'
 import { drawAiWatermark } from './watermark'
 
 import { canvasFonts as imageFonts, type BrandOverlay, type StoredImageLayer, type TextLayer } from '../../shared/image-factory-canvas'
@@ -216,7 +216,7 @@ export async function drawLayers(context: CanvasRenderingContext2D, scene: Image
         } else {
           const art = brandArtwork[layer.asset]
           const image = context.canvas.ownerDocument.createElement('img')
-          image.src = art.src
+          image.src = brandArtworkSource(layer)
           await image.decode()
           const scale = Math.min(width / art.size.width, height / art.size.height)
           const w = art.size.width * scale, h = art.size.height * scale

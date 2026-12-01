@@ -4,7 +4,7 @@ import { galleryPhotoPlacement, galleryTemplateLayers } from './gallery-layout'
 import { promptExamples, type PromptExample } from './prompt-gallery'
 import { marketingPrompts } from './marketing-prompts'
 import { textLayerStyle } from './layers'
-import { brandArtwork } from './brand-artwork'
+import { brandArtworkSource } from './brand-artwork'
 import { iconSource } from './icons'
 import type { Size } from './raster'
 
@@ -53,7 +53,7 @@ const TemplatePreview = memo(function TemplatePreview({ example, size, photo, t 
     </>}
     {layers.map(layer => {
       const x = layer.x * size.width, y = layer.y * size.height, width = layer.width * size.width
-      if (layer.kind === 'brand') return <image key={layer.id} href={brandArtwork[layer.asset].src}
+      if (layer.kind === 'brand') return <image key={layer.id} href={brandArtworkSource(layer)}
         x={x} y={y} width={width} height={layer.height * size.height}/>
       if (layer.kind === 'shape') return <rect key={layer.id} x={x} y={y} width={width} height={layer.height * size.height} fill={layer.color}/>
       return <foreignObject key={layer.id} x={x} y={y} width={width} height={Math.max(0, size.height - y)}>

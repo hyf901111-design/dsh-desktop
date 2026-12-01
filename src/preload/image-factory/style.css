@@ -338,6 +338,9 @@ body[data-workspace-surface="image-factory"]:has([data-dsh-panel-host][data-odys
 .if-brand-section:last-child .if-brand-preview svg {max-height:70px;background:white;width:auto;max-width:100%}
 .if-brand-layer {position:absolute;touch-action:none;pointer-events:auto;cursor:move}
 .if-brand-layer img {object-fit:contain}
+.if-brand-parts {display:flex;align-items:center;padding:2px;gap:2px;border-radius:7px;background:var(--if-field)}
+.image-factory .if-brand-parts button {height:26px;padding:0 8px;color:var(--if-muted);border-radius:5px}
+.image-factory .if-brand-parts button[aria-pressed=true] {background:var(--if-picked);color:var(--if-accent)}
 .if-raster:is([data-selecting=true],[data-placing-text=true]) .if-brand-layer {pointer-events:none}
 .if-stage[data-drawer-open=true] .if-text-format {left:calc(var(--if-drawer-width) + 12px);right:12px;
   transform:none;margin-inline:auto;max-width:calc(100% - var(--if-drawer-width) - 24px)}

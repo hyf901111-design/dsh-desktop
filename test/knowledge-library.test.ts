@@ -150,6 +150,8 @@ it('lists only explicitly saved image projects and keeps layers through resave, 
   const canvas = { version: 1 as const, id: randomUUID(), title: '活动海报', width: 1, height: 1, layers: [
     { id: randomUUID(), assetId: randomUUID(), kind: 'image' as const, mediaType: 'image/png' as const },
     { id: randomUUID(), kind: 'shape' as const, x: 0, y: 0, width: .2, height: .2, color: '#112233', groupId },
+    { id: randomUUID(), kind: 'brand' as const, asset: 'container-right-white' as const, x: .4, y: 0, width: .5, height: .2,
+      colors: { mark: '#ad4351', background: '#f7ead4' }, groupId },
     { id: randomUUID(), kind: 'text' as const, x: .2, y: .3, width: .6, text: '独立文字', color: '#ffffff',
       fontSize: 12, weight: 600, family: 'system-ui' as const, align: 'left' as const, groupId },
   ] }
