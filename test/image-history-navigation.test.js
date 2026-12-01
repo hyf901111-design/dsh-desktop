@@ -114,7 +114,7 @@ function preflightFixture({target=id, mode='image', native='chat', shared=false,
   const restored=vi.fn(),settled=vi.fn(),preview=vi.fn()
   doc.addEventListener('sherlock:image-factory-restore-history',e=>restored(e.detail))
   doc.addEventListener('sherlock:history-opening-settled',e=>settled(e.detail))
-  const resolve=(sessionId=target)=>{let value;emit('resolve-history-opening-mode',{sessionId,resolve:x=>{value=x},preview});return value}
+  const resolve=(sessionId=target,beforeRestore)=>{let value;emit('resolve-history-opening-mode',{sessionId,resolve:x=>{value=x},preview,beforeRestore});return value}
   const open=()=>{list.current=target;emit('history-session-selected',{sessionId:target})}
   return {win,doc,list,sessions,storage,viewFor,historyTab,lookup,emit,restored,settled,preview,resolve,open,close:async()=>{off();await win.happyDOM.abort()}}
 }
@@ -138,7 +138,7 @@ it.each(['image','other','legacy-image'])('classifies the actual mixed session o
     f.open()
     expect(await result).toBe(mode==='other'?'chat':'image')
     await vi.waitFor(()=>expect(mode==='other'?f.settled:f.restored).toHaveBeenCalledOnce())
-    expect(f.preview).not.toHaveBeenCalled()
+    expect(f.preview).toHaveBeenCalledExactlyOnceWith('image')
     expect(f.historyTab).toHaveBeenCalledExactlyOnceWith(id)
     expect(f.storage.hasCanvas).toHaveBeenCalledExactlyOnceWith(id,3)
     expect(f.win.fetch).toHaveBeenCalledOnce()
@@ -202,6 +202,8 @@ it('rechecks private authority after a persisted history read and withholds meta
 
 it.each(['same','prompt','updated','native','identity','running','revoked','non-image'])('previews only a verified unchanged image history and still checks the current owner on reopening (%s)',async change=>{
   const f=preflightFixture({blank:false})
+  // No local artwork metadata: only the verified previous visit can provide a synchronous hint.
+  f.storage.hasCanvas.mockResolvedValue(false)
   f.doc.addEventListener('sherlock:image-factory-restore-history',()=>{f.doc.body.dataset.workspaceSurface='image-factory'})
   try {
     const cold=f.resolve();f.open();expect(await cold).toBe('image')
@@ -228,4 +230,98 @@ it('uses the locked research board mode when the native store still carries the 
  const f=preflightFixture({native:'chat',shared:true})
  try {expect(f.resolve()).toBe('research');expect(f.win.fetch).not.toHaveBeenCalled();expect(f.lookup).not.toHaveBeenCalled()}
  finally {await f.close()}
+})
+
+function deferred(){
+  let resolve
+  const promise=new Promise(done=>{resolve=done})
+  return {promise,resolve}
+}
+
+it.each(['loaded tab','cold closed tab','old canvas'])('previews only the empty image layout from %s before reading the private history',async evidence=>{
+  const f=preflightFixture({blank:false})
+  const gate=deferred(),tabs=deferred(),canvas=deferred()
+  f.win.fetch.mockImplementation(()=>gate.promise)
+  if(evidence==='loaded tab')f.historyTab.mockReturnValue({epoch:3,tab:{scope:id,title:'画板'}})
+  else if(evidence==='cold closed tab'){f.historyTab.mockReturnValue({});f.storage.read.mockImplementation(()=>tabs.promise)}
+  f.storage.hasCanvas.mockImplementation(()=>canvas.promise)
+  try{
+    const result=f.resolve();f.open()
+    if(evidence==='loaded tab')expect(f.preview).toHaveBeenCalledExactlyOnceWith('image')
+    else expect(f.preview).not.toHaveBeenCalled()
+    if(evidence==='cold closed tab'){
+      tabs.resolve({epoch:3,tabs:[],closed:[{scope:id,title:'已关闭的图像页签'}]})
+      await vi.waitFor(()=>expect(f.preview).toHaveBeenCalledExactlyOnceWith('image'))
+    }
+    expect(f.win.fetch).not.toHaveBeenCalled()
+    canvas.resolve(true)
+    await vi.waitFor(()=>expect(f.win.fetch).toHaveBeenCalledOnce())
+    expect(f.preview).toHaveBeenCalledExactlyOnceWith('image')
+    expect(f.restored).not.toHaveBeenCalled()
+    gate.resolve(Response.json({mode:'other'}))
+    expect(await result).toBe('chat')
+    expect(f.restored).not.toHaveBeenCalled()
+  }finally{await f.close()}
+})
+
+it.each(['ordinary','temporary','reused native view','revoked while reading tabs','different selection'])('withholds the artwork hint for %s',async condition=>{
+  const target=condition==='ordinary'?'session-00000000-0000-4000-8000-000000000123':id
+  const f=preflightFixture({target,count:2}),tabs=deferred()
+  f.historyTab.mockReturnValue({});f.storage.read.mockImplementation(()=>tabs.promise)
+  try{
+    const result=f.resolve(target);f.open()
+    if(condition==='revoked while reading tabs')f.sessions.officeSessionHidden.mockReturnValue(true)
+    if(condition==='different selection')f.list.current='other-0'
+    if(condition==='reused native view')f.viewFor.mockReturnValue('notes')
+    tabs.resolve({epoch:3,tabs:[{scope:target,title:'图像',temporary:condition==='temporary'}]})
+    await result
+    expect(f.preview).not.toHaveBeenCalled()
+    if(condition!=='ordinary')expect(f.restored).not.toHaveBeenCalled()
+  }finally{await f.close()}
+})
+
+it.each(['host verdict','explicit Chat navigation'])('suppresses a speculative image layout after %s only while that revision is unchanged',async cause=>{
+  const f=preflightFixture({mode:'other'});f.historyTab.mockReturnValue({epoch:3,tab:{scope:id}})
+  try{
+    if(cause==='host verdict'){const first=f.resolve();f.open();expect(await first).toBe('chat');f.preview.mockClear()}
+    else f.emit('sidebar-document-will-open',{sessionId:id,view:'chat'})
+    f.list.current='before'
+    const known=f.resolve();expect(f.preview).not.toHaveBeenCalled();f.open()
+    expect(await known).toBe('chat');expect(f.preview).not.toHaveBeenCalled()
+    f.list.byId[id].projectionValues.sessionListMetadata.lastPromptAt++
+    const updated=f.resolve();expect(f.preview).toHaveBeenCalledExactlyOnceWith('image')
+    expect(await updated).toBe('chat');expect(f.restored).not.toHaveBeenCalled()
+  }finally{await f.close()}
+})
+
+it.each(['image','app-factory'])('waits for the target %s preview to paint before returning authority to its restoring listener',async mode=>{
+  const target=mode==='image'?id:'session-00000000-0000-4000-8000-000000000123'
+  const f=preflightFixture({target}),paint=deferred(),beforeRestore=vi.fn(()=>paint.promise)
+  if(mode==='app-factory')f.lookup.mockResolvedValue({projectId:'fixture',view:'board'})
+  try{
+    let completed=false
+    const result=f.resolve(target,beforeRestore).then(value=>{completed=true;return value})
+    f.open()
+    await vi.waitFor(()=>expect(beforeRestore).toHaveBeenCalledExactlyOnceWith(mode))
+    expect(completed).toBe(false);expect(f.restored).not.toHaveBeenCalled()
+    paint.resolve()
+    expect(await result).toBe(mode)
+    if(mode==='image')await vi.waitFor(()=>expect(f.restored).toHaveBeenCalledOnce())
+  }finally{await f.close()}
+})
+
+it.each(['account','permission','selection','native view','explicit Chat navigation'])('does not return stale restoration authority when %s changes during the paint handshake',async change=>{
+  const f=preflightFixture({count:2}),paint=deferred(),beforeRestore=vi.fn(()=>paint.promise)
+  try{
+    const result=f.resolve(id,beforeRestore);f.open()
+    await vi.waitFor(()=>expect(beforeRestore).toHaveBeenCalledOnce())
+    if(change==='account')f.emit('knowledge-account-changed')
+    if(change==='permission')f.sessions.officeSessionHidden.mockReturnValue(true)
+    if(change==='selection')f.list.current='other-0'
+    if(change==='native view')f.viewFor.mockReturnValue('presentation')
+    if(change==='explicit Chat navigation')f.emit('sidebar-document-will-open',{sessionId:id,view:'chat'})
+    paint.resolve()
+    expect(await result).toBe(change==='native view'?'presentation':'chat')
+    expect(f.restored).not.toHaveBeenCalled()
+  }finally{await f.close()}
 })
