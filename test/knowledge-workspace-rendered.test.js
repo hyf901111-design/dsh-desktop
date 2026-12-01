@@ -2610,6 +2610,50 @@ it.each(['light', 'dark'])('aligns folder counts and more actions while keeping 
   } finally { await page.close() }
 })
 
+it.each([260, 360, 540])('aligns knowledge panel placeholders with file and shared directory rows at %ipx', async width => {
+  const page = await browser.newPage({ viewport: { width: 960, height: 700 }, reducedMotion: 'reduce' })
+  try {
+    await page.setContent(`<aside data-knowledge-panel-host style="width:${width}px;height:500px"></aside>`)
+    await page.evaluate(() => {
+      window.panelLocalPending = new Promise(resolve => { window.finishLocalPanel = resolve })
+      window.panelSharedPending = new Promise(resolve => { window.finishSharedPanel = resolve })
+    })
+    await page.addScriptTag({ content: bundle })
+    const panel = page.getByRole('region', { name: '知识库资料' })
+    const list = panel.locator('.knowledge-panel-rows')
+    const measure = async (row, directory, loading) => row.evaluate((el, { directory, loading }) => {
+      const list = el.closest('.knowledge-panel-rows'), box = el.getBoundingClientRect()
+      const part = selector => el.querySelector(selector).getBoundingClientRect()
+      const icon = part(directory ? '.knowledge-icon' : '.knowledge-file-icon')
+      const name = part(loading ? '.knowledge-placeholder-name' : directory ? ':scope > span' : '.knowledge-panel-name span')
+      const end = part(directory ? ':scope > .knowledge-icon:last-child' : '.knowledge-panel-action')
+      return {
+        width: box.width, height: box.height, iconX: icon.left - box.left, iconY: icon.top - box.top, iconWidth: icon.width, iconHeight: icon.height,
+        nameX: name.left - box.left, nameY: name.top - box.top,
+        metadataY: directory ? null : part('.knowledge-panel-name small').top - box.top,
+        endInset: box.right - end.right, overflow: list.scrollWidth - list.clientWidth
+      }
+    }, { directory, loading })
+    for (const directory of [false, true]) {
+      if (directory) {
+        await panel.locator('.knowledge-panel-location-label').click()
+        await panel.getByRole('button', { name: '他人共享', exact: true }).click()
+      }
+      const placeholders = list.getByRole('status', { name: '正在加载文件…' })
+      const placeholder = await measure(placeholders.locator('.knowledge-panel-placeholder').first(), directory, true)
+      expect(placeholder.overflow).toBe(0)
+      await page.evaluate(directory => {
+        if (directory) window.finishSharedPanel([{ id: 'received', name: '资料.pdf', received: { owner: '同事', category: '研究' } }])
+        else window.finishLocalPanel(structuredClone(window.data))
+      }, directory)
+      const ready = list.locator(directory ? '.knowledge-panel-directory' : '.knowledge-panel-row').first()
+      await ready.waitFor()
+      expect(await measure(ready, directory, false)).toEqual(placeholder)
+      expect(await placeholders.count()).toBe(0)
+    }
+  } finally { await page.close() }
+})
+
 it('sizes pending knowledge panel rows and discards outdated shared results after switching directories', async () => {
   const page = await browser.newPage({ viewport: { width: 960, height: 700 }, reducedMotion: 'reduce' })
   try {

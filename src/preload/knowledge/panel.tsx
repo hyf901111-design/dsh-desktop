@@ -435,7 +435,14 @@ function FilePicker({ document, bridge, referenceFile }: Omit<PanelProps, 'id'>)
       aria-busy={!state.ready} data-ready={state.ready && !state.error}>
       {!state.ready && <div role="status" aria-label="正在加载文件…">
         {[0, 1, 2, 3].map(index =>
-          <div key={index} className="knowledge-panel-placeholder" aria-hidden="true"><span /></div>)}
+          sharedDirectory ? <div key={index} className="knowledge-panel-directory knowledge-panel-placeholder" aria-hidden="true">
+            <span className="knowledge-icon knowledge-placeholder-icon" /><span className="knowledge-placeholder-name" />
+            <small className="knowledge-placeholder-count" /><KnowledgeIcon name="next" />
+          </div> : <div key={index} className="knowledge-panel-row knowledge-panel-placeholder" aria-hidden="true">
+            <span className="knowledge-file-icon knowledge-placeholder-icon" data-tile="true" />
+            <span className="knowledge-panel-name"><span className="knowledge-placeholder-name" /><small className="knowledge-placeholder-metadata" /></span>
+            <span className="knowledge-panel-action"><small className="knowledge-placeholder-tail" /></span>
+          </div>)}
       </div>}
       {state.error && !hasRows && <div className="knowledge-panel-state knowledge-panel-empty knowledge-load-error">
         <span role="alert">{state.error}</span>
