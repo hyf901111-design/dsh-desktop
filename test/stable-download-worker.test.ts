@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { DESKTOP_UPDATE_FEEDS } from '../scripts/desktop-release-channels.mjs'
 import worker, { STABLE_DOWNLOAD_CACHE_CONTROL } from '../scripts/sherlock-stable-download-worker.mjs'
 
 describe('Sherlock stable download Worker', () => {
@@ -53,20 +54,22 @@ describe('Sherlock stable download Worker', () => {
     await expect(response.text()).resolves.toBe('x')
   })
 
-  it('deploys exact branded and legacy download routes alongside immutable releases', async () => {
+  it('routes cache-busted updater requests and download aliases through the release Worker', async () => {
     const config = await readFile('config/sherlock-stable-download-worker.toml', 'utf8')
+    const patterns = Array.from(config.matchAll(/^pattern = "([^"]+)"$/gm), match => match[1])
+    const mutablePaths = [
+      ...Object.values(DESKTOP_UPDATE_FEEDS),
+      'download/sherlock-mac-arm64.dmg',
+      'download/EWork-Odyssey-mac-arm64.dmg'
+    ]
 
     expect(config).toContain('name = "sherlock-stable-download"')
-    expect(config).toContain(
-      'pattern = "updates.evanarts.com/download/sherlock-mac-arm64.dmg"'
-    )
-    expect(config).toContain(
-      'pattern = "updates.evanarts.com/download/EWork-Odyssey-mac-arm64.dmg"'
-    )
     expect(config).toContain('zone_id = "6f467b786713bdf33ed46e8a89d780d9"')
     expect(config).toContain('workers_dev = false')
-    expect(config).toContain('pattern = "updates.evanarts.com/latest/latest.yml"')
-    expect(config).toContain('pattern = "updates.evanarts.com/latest/latest-linux.yml"')
+    expect(patterns).toContain('updates.evanarts.com/releases/*')
+    for (const path of mutablePaths) {
+      expect(patterns).toContain(`updates.evanarts.com/${path}*`)
+    }
   })
 
   it('serves the legacy feeds until one activation switches the three platforms together', async () => {
@@ -104,6 +107,9 @@ describe('Sherlock stable download Worker', () => {
       await expect(response.text()).resolves.toBe('version: 1.8.5\n')
     }
     await expect((await get(stableDmg)).text()).resolves.toBe('new dmg')
+    await expect((await get(mac + '?noCache=abc123')).text()).resolves.toBe('version: 1.8.5\n')
+    await expect((await get(stableDmg + '?noCache=abc123')).text()).resolves.toBe('new dmg')
+    expect((await get(mac + '.bak?noCache=abc123')).status).toBe(404)
     active = null
     await expect((await get(mac)).text()).resolves.toBe('version: 1.8.4\n')
     expect((await get('latest/latest.yml')).status).toBe(404)
