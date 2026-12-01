@@ -9,31 +9,39 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "固收现金流梯度交付范围校验修复",
+        "featureName": "工作台组件展开控件对齐与数据表开关",
         "branch": "codex/feat/research-workbench-recovery-20261201",
-        "baseCommit": "21d80ee5d91b8d354b478f309dc03af122944c8a",
-        "tipCommit": "97cc903f898e664b4d7160a71cd21229904773c8",
+        "baseCommit": "97cc903f898e664b4d7160a71cd21229904773c8",
+        "tipCommit": "954a36f21cae0b44e519313ddfca4ac0bf5c9431",
         "commits": [
           {
-            "commit": "97cc903f898e664b4d7160a71cd21229904773c8",
+            "commit": "954a36f21cae0b44e519313ddfca4ac0bf5c9431",
             "parents": [
-              "21d80ee5d91b8d354b478f309dc03af122944c8a"
+              "97cc903f898e664b4d7160a71cd21229904773c8"
             ],
-            "subject": "修复债券代码区间跨卡误用覆盖要求"
+            "subject": "修正工作台展开箭头并统一数据表开关"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/component-delivery-scope.js"
+            "path": "packages/dsh-research-task-runtime/component-reading-footer.js"
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-plan.js"
+            "path": "packages/dsh-research-task-runtime/workbench-locale.js"
           },
           {
             "status": "M",
-            "path": "test/workbench-quantity-coverage.test.js"
+            "path": "packages/dsh-research-task-runtime/workbench-presentation.js"
+          },
+          {
+            "status": "M",
+            "path": "test/component-reading-footer-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/component-reading-footer.test.js"
           }
         ],
         "checks": [
@@ -42,16 +50,15 @@
               "npm",
               "test",
               "--",
-              "test/workbench-quantity-coverage.test.js",
-              "test/workbench-grouped-quantity.test.js",
-              "test/workbench-panel-delivery.test.js",
-              "test/workbench-dataset-view.test.js",
-              "test/workbench-deferred.test.js"
+              "test/component-reading-footer-browser.test.js",
+              "test/component-reading-footer.test.js",
+              "test/workbench-component-presentation.test.js",
+              "test/workbench-style.test.js"
             ],
             "outcome": "passed",
-            "summary": "97 directly relevant tests passed",
-            "verifiedCommit": "97cc903f898e664b4d7160a71cd21229904773c8",
-            "completedAt": "2026-12-01T05:35:44Z",
+            "summary": "41 focused tests passed, including Chromium interaction checks",
+            "verifiedCommit": "954a36f21cae0b44e519313ddfca4ac0bf5c9431",
+            "completedAt": "2026-12-01T05:58:17Z",
             "timeoutMs": 120000
           },
           {
@@ -61,64 +68,25 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "Main process and shared TypeScript passed",
-            "verifiedCommit": "97cc903f898e664b4d7160a71cd21229904773c8",
-            "completedAt": "2026-12-01T05:35:44Z",
+            "summary": "TypeScript check passed",
+            "verifiedCommit": "954a36f21cae0b44e519313ddfca4ac0bf5c9431",
+            "completedAt": "2026-12-01T05:58:17Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
-          "outcome": "not-applicable",
-          "summary": "Both saved six-card runs replayed with zero deficits after fixing code-range ownership. A signed-client live rerun follows integration."
+          "outcome": "passed",
+          "summary": "Chromium verified aligned row disclosure and repeated mouse and keyboard expand/collapse, including saved journal replay and locale changes."
         },
         "acceptanceCriteria": [
-          "现金流卡按实际年度校验输出，不把参与计算的债券行数当成汇总表行数",
-          "缺失或重复年度与明确要求逐只展示的范围仍会被发现",
-          "真实模型使用签名新版完成同一六卡模拟工作台",
-          "单张卡引用编号区间中的一只债券时，不会继承整组展示数量"
+          "箭头与所选行详情文字垂直居中",
+          "用同一个按钮展开与收起数据表",
+          "已保存的组件和交互记录继续可用"
         ],
-        "risks": [],
-        "generatedAt": "2026-12-01T05:35:44Z"
-      },
-      "merged": {
-        "mergeCommit": "79093dd9c2dc82ee870d9ec8959fe8a678462afc",
-        "verificationCommit": "79093dd9c2dc82ee870d9ec8959fe8a678462afc",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/workbench-resume-request.test.js",
-              "test/workbench-observed-sources.test.js",
-              "test/workbench-execution-policy.test.js",
-              "test/workbench-library.test.js",
-              "test/conversation-components-policy.test.js",
-              "test/client-mode-profile.test.js",
-              "test/component-source-projection.test.js",
-              "test/workbench-delivery-recovery.test.js",
-              "test/canvas-use.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/workbench-resume-request.test.js test/workbench-observed-sources.test.js test/workbench-execution-policy.test.js test/workbench-library.test.js test/conversation-components-policy.test.js test/client-mode-profile.test.js test/component-source-projection.test.js test/workbench-delivery-recovery.test.js test/canvas-use.test.js",
-            "verifiedCommit": "79093dd9c2dc82ee870d9ec8959fe8a678462afc",
-            "completedAt": "2026-12-01T05:35:51.039Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "79093dd9c2dc82ee870d9ec8959fe8a678462afc",
-            "completedAt": "2026-12-01T05:35:51.039Z",
-            "timeoutMs": 120000
-          }
+        "risks": [
+          "Optional Notes chart navigation test reproduces the same dense point routing failure on the base and changed revisions."
         ],
-        "recordedAt": "2026-12-01T05:35:51.039Z"
+        "generatedAt": "2026-12-01T05:58:17Z"
       }
     }
   ],
