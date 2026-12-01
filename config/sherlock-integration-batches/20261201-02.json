@@ -597,6 +597,51 @@
           "UOS 实验容器的 Chromium 启动参数只用于自动化测试。"
         ],
         "generatedAt": "2026-12-01T00:11:36.564Z"
+      },
+      "merged": {
+        "mergeCommit": "47382ef731ed5a6c260f975960083ad1c136c4d6",
+        "verificationCommit": "47382ef731ed5a6c260f975960083ad1c136c4d6",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/desktop-keyboard-shortcuts.test.ts",
+              "test/desktop-window-controls.test.ts",
+              "test/linux-upgrade-restart.test.ts",
+              "test/linux-lid-guard.test.ts",
+              "test/research-voice-linux.test.ts",
+              "test/linux-research-voice-build.test.mjs",
+              "test/research-youtube-native.test.ts",
+              "test/computer-backend-adapter.test.js",
+              "test/app-factory-build.test.ts",
+              "test/debian-update-manager.test.ts",
+              "test/update.test.ts",
+              "test/home-guide-note-menu.test.ts",
+              "test/windows-titlebar.test.ts",
+              "test/release.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/desktop-keyboard-shortcuts.test.ts test/desktop-window-controls.test.ts test/linux-upgrade-restart.test.ts test/linux-lid-guard.test.ts test/research-voice-linux.test.ts test/linux-research-voice-build.test.mjs test/research-youtube-native.test.ts test/computer-backend-adapter.test.js test/app-factory-build.test.ts test/debian-update-manager.test.ts test/update.test.ts test/home-guide-note-menu.test.ts test/windows-titlebar.test.ts test/release.test.ts",
+            "verifiedCommit": "47382ef731ed5a6c260f975960083ad1c136c4d6",
+            "completedAt": "2026-12-01T00:12:04.564Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "47382ef731ed5a6c260f975960083ad1c136c4d6",
+            "completedAt": "2026-12-01T00:12:04.564Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-01T00:12:04.564Z"
       }
     }
   ],
