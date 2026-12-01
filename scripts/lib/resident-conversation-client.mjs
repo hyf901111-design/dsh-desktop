@@ -151,9 +151,11 @@ export function patchResidentConversationClient(input) {
  },[subagentPanel,residentEligible,rightProjectMode,sessionId,browserTabId,residentWorkspace,conversationVacant,pendingConversation,projectPickerDraft]);`)
   change('const composerPortal = (0, react_dom.createPortal)(composerSurface, composerPortalHost);','const composerPortal = scopedResident||awaitingResident ? null : (0, react_dom.createPortal)(composerSurface, composerPortalHost);')
   after('const researchConversationPortal = sidebarMode && researchSidebarSnapshot.conversationHost !== null ? (0, react_dom.createPortal)(',`awaitingResident ? react.createElement('div',{role:'status','data-resident-conversation-status':'',
+     'data-history-loading': resident.loading && !resident.placeholder ? 'messages' : undefined,
+     'aria-label': resident.loading && !resident.placeholder ? t('chat.loadingHistory') : undefined,
      className:resident.loading?ChatView_module_css_default.hint:ChatView_module_css_default.openError},resident.placeholder
      ? (resident.loading?'正在创建新应用会话…':'新应用会话创建失败，请在加号菜单重试。')
-     : (resident.loading?'正在读取项目对话…':'项目对话读取失败，请在加号菜单重试。'))
+     : (resident.loading?null:'项目对话读取失败，请在加号菜单重试。'))
    : scopedResident ? renderSlot('conversation.resident',{mode:rightProjectMode,owner:sessionId,composerHost:composerPortalHost,seatResizeRef,renderSlot,renderSlotChain,researchFileReferences,researchArtifactReferences},{sessionId:scopedResident})
    : resident?.pending&&rightProjectMode==='app-factory' ? react.createElement(EWorkFactoryWelcome,{pending:true})
    : `)

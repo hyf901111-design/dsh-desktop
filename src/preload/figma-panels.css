@@ -452,13 +452,19 @@ body[data-workspace-surface=knowledge] .t8lSSG_panel [data-browser-canvas-action
 /* The native reading column already supplies the horizontal inset. Both shapes
    reserve a single message line with its padding, keeping the status centered. */
 :is([data-chat-flow] > .Md3f7G_hint:only-child, [data-resident-conversation-status].Md3f7G_hint) {
-  --history-placeholder-ink: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.12));
   --history-placeholder-bubble-radius: 18px;
   box-sizing: border-box;
   inline-size: 100%;
   max-inline-size: var(--dsh-chat-content-width, 780px);
   margin-inline: auto;
   text-align: center;
+}
+/* Keep the space previously occupied by the hint's single line. Grid also
+   preserves the two adjacent 14px margins when there is no text node. */
+:is([data-chat-flow] > .Md3f7G_hint:only-child, [data-resident-conversation-status].Md3f7G_hint)[data-history-loading="messages"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 1lh;
 }
 .sRp_messages :is([data-chat-flow] > .Md3f7G_hint:only-child, [data-resident-conversation-status].Md3f7G_hint) {
   --history-placeholder-bubble-radius: 14px;
@@ -474,12 +480,51 @@ body[data-workspace-surface=knowledge] .t8lSSG_panel [data-browser-canvas-action
   inline-size: min(68%, 22rem);
   margin: 0 0 14px auto;
   border-radius: var(--history-placeholder-bubble-radius);
-  background: var(--history-placeholder-ink);
 }
 :is([data-chat-flow] > .Md3f7G_hint:only-child, [data-resident-conversation-status].Md3f7G_hint)::after {
   inline-size: min(88%, 38rem);
   margin: 14px auto 0 0;
-  background:
-    linear-gradient(var(--history-placeholder-ink) 0 0) left 7px / 100% 11px no-repeat,
-    linear-gradient(var(--history-placeholder-ink) 0 0) left 33px / 64% 11px no-repeat;
+  mask:
+    linear-gradient(#000 0 0) left 7px / 100% 11px no-repeat,
+    linear-gradient(#000 0 0) left 33px / 64% 11px no-repeat;
+}
+[data-history-loading="trajectory"],
+[data-history-loading="earlier"],
+[data-chat-flow] > [data-history-loading="messages"]:not(:only-child) {
+  display: inline-block;
+  inline-size: 5rem;
+  max-inline-size: 100%;
+  block-size: 8px;
+  border-radius: 4px;
+  vertical-align: middle;
+  pointer-events: none;
+}
+:is([data-chat-flow] > .Md3f7G_hint:only-child, [data-resident-conversation-status].Md3f7G_hint)::before,
+:is([data-chat-flow] > .Md3f7G_hint:only-child, [data-resident-conversation-status].Md3f7G_hint)::after,
+[data-history-loading="trajectory"],
+[data-history-loading="earlier"],
+[data-chat-flow] > [data-history-loading="messages"]:not(:only-child) {
+  background-color: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.12));
+  background-image: var(--history-placeholder-sheen, none);
+  background-size: 65% 100%;
+  background-repeat: no-repeat;
+  animation: var(--history-placeholder-motion, none);
+}
+[data-earlier-history] > [data-history-loading="earlier"] {
+  inline-size: 10px;
+  block-size: 4px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-history-loading] {
+    --history-placeholder-glint: rgb(255 255 255 / 46%);
+    --history-placeholder-sheen: linear-gradient(105deg, transparent 10%, var(--history-placeholder-glint) 50%, transparent 90%);
+    --history-placeholder-motion: ework-history-sheen 2.4s ease-in-out infinite;
+  }
+  body[data-ds-dark-theme] [data-history-loading] {
+    --history-placeholder-glint: rgb(255 255 255 / 8%);
+  }
+}
+@keyframes ework-history-sheen {
+  0%, 12% { background-position: -190% center; }
+  82%, 100% { background-position: 290% center; }
 }

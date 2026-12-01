@@ -79,5 +79,29 @@ function strip(source,swaps,kind){
 function patch(source,swaps,kind){source=strip(source,swaps,kind);for(const[before,after]of swaps){if(!before||count(source,before)!==1)throw Error(kind+' native anchor drifted');source=source.replace(before,after)}return source}
 export const stripConversationHistoryRuntime=source=>strip(source,[runtimeSwap],'Conversation history runtime')
 export const patchConversationHistoryRuntime=source=>patch(source,[runtimeSwap],'Conversation history runtime')
-export const stripConversationHistoryClient=source=>strip(source,clientSwaps,'Conversation history client')
-export const patchConversationHistoryClient=source=>patch(source,clientSwaps,'Conversation history client')
+// The paging patch also exists on clients installed before history placeholders.
+const oldButton = clientSwaps.at(-1)[1]
+const loadingPresentation = [
+ ['children: t("chat.loadingHistory")',
+  'role: "status", "aria-label": t("chat.loadingHistory"), "data-history-loading": "messages"'],
+ [oldButton, oldButton
+   .replace('children:', '"aria-label": loadingOlder ? t("chat.loadingHistory") : undefined, "aria-busy": loadingOlder || undefined, children:')
+   .replace('loadingOlder ? t("loading")', 'loadingOlder ? (0, react_jsx_runtime.jsx)("span", {"data-history-loading":"earlier","aria-hidden":true})')]
+]
+function historyPresentation(source, restore) {
+ for (const [original, installed] of loadingPresentation) {
+  const [before, after] = restore ? [installed, original] : [original, installed]
+  if (count(source,before)!==1) throw Error('Conversation history presentation anchor changed')
+  source=source.replace(before,()=>after)
+ }
+ return source
+}
+function restoreHistoryPresentation(source) {
+ return source.includes(loadingPresentation[0][1]) ? historyPresentation(source,true) : source
+}
+export function stripConversationHistoryClient(source) {
+ return strip(restoreHistoryPresentation(source),clientSwaps,'Conversation history client')
+}
+export function patchConversationHistoryClient(source) {
+ return historyPresentation(patch(restoreHistoryPresentation(source),clientSwaps,'Conversation history client'),false)
+}

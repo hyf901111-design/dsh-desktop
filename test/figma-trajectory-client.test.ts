@@ -24,13 +24,13 @@ const packageSource = readFileSync(
 const patched = patchFigmaTrajectory(packageSource)
 expect(patched).toContain('"data-odyssey-trajectory-details": true')
 
-async function mountToolbar(props: Record<string, unknown>) {
+async function mountTrajectory(props: Record<string, unknown>, component = 'TrajectoryToolbar') {
   const browserWindow = new Window({ url: 'https://sherlock.local/' })
   let descriptor: { factory(require: (id: string) => unknown): Record<string, unknown> } | undefined
   Object.assign(browserWindow, { __ModuleLoader__: { load(value: typeof descriptor) { descriptor = value } } })
   const executable = patched.replace(
     '\t\texports.apply = apply;',
-    '\t\texports.__testTrajectoryToolbar = TrajectoryToolbar;\n\t\texports.apply = apply;'
+    '\t\texports.__testComponent = ' + component + ';\n\t\texports.apply = apply;'
   )
   runInNewContext(executable, {
     window: browserWindow,
@@ -65,18 +65,18 @@ async function mountToolbar(props: Record<string, unknown>) {
     if (id === 'react-dom/client') return { createRoot }
     return new Proxy({}, { get: () => NullPrimitive })
   })
-  const Toolbar = client.__testTrajectoryToolbar as (value: Record<string, unknown>) => unknown
+  const Component = client.__testComponent as (value: Record<string, unknown>) => unknown
   const host = browserWindow.document.createElement('div')
   browserWindow.document.body.appendChild(host)
   const previous = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement }
   Object.assign(globalThis, { window: browserWindow, document: browserWindow.document, HTMLElement: browserWindow.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })
   const root = createRoot(host as unknown as Element)
-  await act(async () => { root.render(createElement(Toolbar, props)) })
+  await act(async () => { root.render(createElement(Component, props)) })
   return {
     browserWindow,
     host,
     rerender: async (next: Record<string, unknown>) => {
-      await act(async () => { root.render(createElement(Toolbar, next)) })
+      await act(async () => { root.render(createElement(Component, next)) })
     },
     restore: async () => {
       await act(async () => { root.unmount() })
@@ -104,6 +104,28 @@ const copy: Record<string, string> = {
 }
 
 describe('Figma trajectory client patch', () => {
+  it('exposes initial and earlier trajectory reads through status semantics and restores the load action', async () => {
+    const props = {turns: [], turnLabels:['轮','轮次之间'], collapsedTurns: new Set(), collapsedAssistants: new Set(), onLoadOlder: async () => undefined}
+    const table = await mountTrajectory({...props, historyLoading: true}, 'TrajectoryTable')
+    try {
+      const status = table.host.querySelector('[role="status"]')!
+      expect(status.getAttribute('aria-label')).toBe('正在载入轨迹…')
+      expect(status.textContent).toBe('')
+      expect(status.querySelector('[data-history-loading="trajectory"]')?.getAttribute('aria-hidden')).toBe('true')
+      await table.rerender({...props, turnLabels:['Turn','Between turns'], historyLoading: true})
+      expect(status.getAttribute('aria-label')).toBe('Loading trajectory…')
+      await table.rerender({...props, hasOlderRecords: true, olderHistoryLoading: true})
+      const waiting = table.host.querySelector('button[aria-label="Loading earlier history…"]')!
+      expect(waiting.hasAttribute('disabled')).toBe(true)
+      expect(waiting.querySelector('[data-history-loading="earlier"]')).toBeTruthy()
+      expect(waiting.querySelector('[role="status"]')?.textContent).toBe('Loading earlier history…')
+      await table.rerender({...props, hasOlderRecords: true})
+      const action = table.host.querySelector('button[aria-label="Load earlier history"]')!
+      expect(action.hasAttribute('disabled')).toBe(false)
+      expect(action.textContent).toBe('Load earlier history')
+    } finally { await table.restore() }
+  })
+
   it('localizes visible and accessible turn labels while keeping the English fallback', () => {
     const start = patched.indexOf('\t\tfunction sectionLabel(')
     const end = patched.indexOf('\n\t\t}', start)
@@ -153,7 +175,8 @@ describe('Figma trajectory client patch', () => {
   it('keeps the real persisted store, history, virtual table, selection and inspector paths', () => {
     for (const behavior of [
       'createTrajectoryDurationStore()',
-      'session.loadOlder()',
+      'return loadOlder();',
+      'onLoadOlder: loadEarlierHistory',
       'rowVirtualizer.scrollToIndex',
       'rowVirtualizer.scrollToEnd',
       'onRangeChange: handleTimelineRangeChange',
@@ -180,7 +203,7 @@ describe('Figma trajectory client patch', () => {
       onSearchQueryChange: () => {},
       t: (key: string) => copy[key] ?? key
     }
-    const mounted = await mountToolbar(baseProps)
+    const mounted = await mountTrajectory(baseProps)
     try {
       const lateStyle = mounted.browserWindow.document.createElement('style')
       lateStyle.textContent = readFileSync(new URL('../src/preload/figma-trajectory.css', import.meta.url), 'utf8')

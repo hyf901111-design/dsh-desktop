@@ -15,7 +15,8 @@ beforeAll(async()=>{
     ChatView,UserMessageNodeView,AssistantNodeView,registerConversationNodes,installModeWelcomeShortcuts,zh,watchReceipt:deps=>NativeConversationSubmissions.watch(deps),setRoute:value=>eworkResidentChats=value};exports.apply = apply;`)
   const app=await build({entryPoints:['test/fixtures/app-factory-resident-status.jsx'],bundle:true,write:false,format:'iife',platform:'browser',
     outfile:'resident.js',define:{'process.env.NODE_ENV':'"production"'},loader:{'.woff2':'dataurl','.woff':'dataurl','.ttf':'dataurl','.svg':'dataurl'}})
-  scripts=[bundle('dsh-client-runtime'),source].map(code=>code.split('\n//# sourceMappingURL=')[0]).concat(app.outputFiles.find(file=>file.path.endsWith('.js')).text)
+  const trajectory=bundle('dsh-client-ui-trajectory').replace('exports.apply = apply;', 'exports.Boundary = EarlierHistoryBoundary; exports.apply = apply;')
+  scripts=[bundle('dsh-client-runtime'),source,trajectory].map(code=>code.split('\n//# sourceMappingURL=')[0]).concat(app.outputFiles.find(file=>file.path.endsWith('.js')).text)
   styles=[require.resolve('@deepseek-ai/dsh-client-ui-theme/styles/design-platform.css'),
     ...['figma-final-shell','figma-home','figma-panels','figma-refinements','figma-reading','spreadsheet/view'].map(file=>'src/preload/'+file+'.css')].map(file=>readFileSync(file,'utf8')).join('\n')
   const pw=await import(process.env.PLAYWRIGHT_MODULE_PATH?pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href:'playwright')
@@ -27,7 +28,7 @@ async function centered(hint){
   await hint.waitFor()
   const layout=await hint.evaluate(el=>{
     const range=document.createRange();range.selectNodeContents(el)
-    const label=range.getBoundingClientRect(), host=el.closest('[data-research-conversation-host]'), area=host.getBoundingClientRect()
+    const label=el.hasAttribute('data-history-loading')?el.getBoundingClientRect():range.getBoundingClientRect(), host=el.closest('[data-research-conversation-host]'), area=host.getBoundingClientRect()
     const panel=host.closest('aside'),composer=panel.querySelector('[data-research-composer-host]').getBoundingClientRect()
     return {x:Math.abs(label.left+label.width/2-area.left-area.width/2),y:Math.abs(label.top+label.height/2-area.top-area.height/2),
       inside:label.left>=area.left&&label.right<=area.right&&label.top>=panel.querySelector('header').getBoundingClientRect().bottom&&label.bottom<=composer.top,
@@ -83,8 +84,9 @@ it('centers new app, session switch and native history statuses in the available
 
     // Exercise the native session renderer while its separate composer is visible.
     await page.evaluate(()=>window.statusProbe.reload())
-    const loadingHistory = pane.getByText('载入历史…')
+    const loadingHistory = pane.getByRole('status',{name:'载入历史…'})
     await centered(loadingHistory)
+    expect(await loadingHistory.innerText()).toBe('')
     for (const width of [250, 336, 480]) {
       await pane.evaluate((el, w) => { el.style.width = w + 'px' }, width)
       const layout = await loadingHistory.evaluate(el => {
@@ -118,7 +120,8 @@ it('centers new app, session switch and native history statuses in the available
     await page.setViewportSize({width:1140,height:760})
 
     await page.getByRole('button',{name:'切换项目对话'}).click()
-    await centered(pane.getByText('正在读取项目对话…',{exact:true}))
+    await centered(pane.getByRole('status',{name:'载入历史…'}))
+    expect(await status.innerText()).toBe('')
     await evidence('factory-session-switching')
     await finish('switch','连接中断')
     await input.waitFor()
@@ -138,7 +141,7 @@ it('centers new app, session switch and native history statuses in the available
 
 it('uses the native reading column for loading and loaded ordinary conversations', () => withFactoryPane(async ({page, finish}) => {
   await page.evaluate(() => window.statusProbe.readHistory())
-  const home = page.locator('main'), loading = home.getByText('载入历史…', {exact:true})
+  const home = page.locator('main'), loading = home.getByRole('status', {name:'载入历史…'})
   await loading.waitFor()
   for (const width of [380, 640, 900]) {
     await home.evaluate((el, w) => { el.style.width = w + 'px' }, width)
@@ -159,6 +162,63 @@ it('uses the native reading column for loading and loaded ordinary conversations
   expect(await bubble.evaluate(el => Math.abs(el.getBoundingClientRect().right -
     el.closest('[data-chat-flow]').getBoundingClientRect().right))).toBeLessThan(2)
 }), 15000)
+
+it('keeps the timeline load action focusable and suppresses its visible tooltip while history is pending', () =>
+  withFactoryPane(async ({page}) => {
+    await page.evaluate(() => window.statusProbe.trajectoryBoundary(false))
+    const action=page.getByRole('button',{name:'Load earlier history',exact:true})
+    await action.focus()
+    await page.getByText('Click to load earlier history',{exact:true}).waitFor()
+    await action.press('Enter')
+    const busy=page.getByRole('button',{name:'Loading earlier history',exact:true})
+    await busy.waitFor()
+    expect(await busy.innerText()).toBe('')
+    expect(await busy.evaluate(el => document.activeElement===el)).toBe(true)
+    await busy.hover()
+    await page.getByText('Click to load earlier history',{exact:true}).waitFor({state:'hidden'})
+    expect(await page.getByText('Loading earlier history…',{exact:true}).count()).toBe(0)
+    const shape=await busy.locator('[data-history-loading="earlier"]').boundingBox()
+    expect(shape.width).toBe(10)
+    expect(shape.height).toBe(4)
+    await page.evaluate(() => window.statusProbe.trajectoryBoundary(false))
+    await action.waitFor()
+  }))
+
+it('confines the history glint to its original bubble and reply lines and honors reduced motion in both themes', () =>
+  withFactoryPane(async ({page}) => {
+    await page.evaluate(() => window.statusProbe.readHistory())
+    const status=page.locator('main').getByRole('status',{name:'载入历史…'})
+    await status.waitFor()
+    const heights=await status.evaluate(el=>{
+      const actual=el.getBoundingClientRect().height
+      const previous=el.cloneNode(false)
+      previous.removeAttribute('data-history-loading')
+      previous.textContent=el.getAttribute('aria-label')
+      el.replaceWith(previous)
+      const original=previous.getBoundingClientRect().height
+      previous.replaceWith(el)
+      return {actual,original}
+    })
+    expect(Math.abs(heights.actual-heights.original)).toBeLessThan(1)
+    for (const theme of ['light','dark']) {
+      await page.evaluate(dark => document.body.toggleAttribute('data-ds-dark-theme',dark),theme==='dark')
+      await page.emulateMedia({reducedMotion:'no-preference'})
+      const styles=await status.evaluate(el => [getComputedStyle(el,'::before'),getComputedStyle(el,'::after')].map(s => ({
+        motion:s.animationName, sheen:s.backgroundImage, radius:s.borderTopLeftRadius, clip:s.maskImage
+      })))
+      expect(styles.map(s=>s.motion)).toEqual(['ework-history-sheen','ework-history-sheen'])
+      expect(styles[0].radius).toBe('18px')
+      expect(styles[1].clip.match(/linear-gradient/g)).toHaveLength(2)
+      expect(styles[0].sheen).toContain('linear-gradient')
+      for (const time of [0,1200]) {
+        await status.evaluate((el,ms)=>{for(const a of el.getAnimations({subtree:true})){a.pause();a.currentTime=ms}},time)
+        if (process.env.SHERLOCK_TEST_EVIDENCE_DIR) await status.screenshot({path:process.env.SHERLOCK_TEST_EVIDENCE_DIR+'/history-'+theme+'-'+time+'.png'})
+      }
+      await page.emulateMedia({reducedMotion:'reduce'})
+      const staticStyles=await status.evaluate(el => [getComputedStyle(el,'::before'),getComputedStyle(el,'::after')].map(s => [s.animationName,s.backgroundImage]))
+      expect(staticStyles).toEqual([['none','none'],['none','none']])
+    }
+  }))
 
 it('fits the new app welcome and its three actions without scrolling, then scrolls the first real conversation',()=>withFactoryPane(async({page,pane,input,finish,evidence})=>{
   await page.getByRole('button',{name:'创建新应用'}).click()
