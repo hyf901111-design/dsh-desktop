@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { createServer } from 'vite'
 import { expect, it } from 'vitest'
 
-it('edits the layers of the visible gallery template from an ordinary untagged chat turn', async () => {
+it('updates editable layers on the visible template as tool results arrive while the chat turn is still running', async () => {
   const cache = await mkdtemp(resolve(tmpdir(), 'image-template-native-'))
   const server = await createServer({
     configFile: false, root: process.cwd(), cacheDir: cache, logLevel: 'error',
@@ -51,15 +51,75 @@ it('edits the layers of the visible gallery template from an ordinary untagged c
     expect(context.targetLayers.map(layer => layer.kind)).toEqual(initial.map(layer => layer.kind))
     expect(context.targetLayers.some(layer => layer.description.includes('主动有章法'))).toBe(true)
 
-    await page.evaluate(() => window.testImage.complete())
+    const titleIndex = initial.findIndex(layer => layer.kind === 'text' && layer.text === '主动有章法')
+    expect(titleIndex).toBeGreaterThan(-1)
+    const titleId = initial[titleIndex].id
+    const title = page.locator(`[data-canvas-text-id="${titleId}"]`)
+    const before = await title.elementHandle()
+    await page.evaluate(() => {
+      window.liveFlashes = []
+      document.querySelector('.if-raster-artwork').addEventListener('animationstart', event => {
+        const node = event.target.closest('[data-live-layer-highlight]')
+        if (node) window.liveFlashes.push(node.dataset.liveLayerHighlight)
+      })
+    })
+    const flashes = () => page.evaluate(() => window.liveFlashes)
+    await page.evaluate(key => {
+      window.testImage.beginTurn()
+      window.testImage.applyLayers([{ key, patch: { text: '黑客松主题 初稿' } }])
+    }, titleIndex + 1)
+    await expect.poll(() => title.textContent(), { timeout: 4500 }).toBe('黑客松主题 初稿')
+    await expect.poll(async () => (await stored())[titleIndex].text).toBe('黑客松主题 初稿')
+    await expect.poll(flashes).toContain(titleId)
+    expect(new Set(await flashes())).toEqual(new Set([titleId]))
+    expect((await stored()).filter(layer => layer.kind !== 'text')).toEqual(initial.filter(layer => layer.kind !== 'text'))
+
+    await page.evaluate(() => window.testImage.generateBackground())
+    await expect.poll(() => page.evaluate(() => window.testImage.status().attachmentReads)).toBe(1)
+    await page.evaluate(() => {
+      const layers = window.testImage.submitted().context.targetLayers
+      window.testImage.applyLayers(layers.filter(layer => layer.kind !== 'image').map(({ kind, key }) => ({
+        key, patch: kind === 'text' ? { text: '黑客松主题 ' + key } : kind === 'shape' ? { color: '#116650' } : { asset: 'logo-blue' },
+      })))
+    })
     await expect.poll(async () => (await stored()).filter(layer => layer.kind === 'text')
       .every(layer => layer.text.startsWith('黑客松主题 ')), { timeout: 10000 }).toBe(true)
+    expect((await stored()).find(layer => layer.kind === 'image')).toEqual(initial.find(layer => layer.kind === 'image'))
+    await page.evaluate(() => window.testImage.releaseImage())
+    await expect.poll(async () => (await stored()).find(layer => layer.kind === 'image').assetId, { timeout: 6000 }).toBe(context.id)
+    expect(await page.evaluate(() => window.testImage.status().running)).toBe(true)
     const edited = await stored()
     expect(edited.map(layer => layer.id)).toEqual(initial.map(layer => layer.id))
     expect(new Set(edited.map(layer => layer.kind))).toEqual(new Set(['image', 'text', 'shape', 'brand']))
     expect(edited.filter(layer => layer.kind === 'shape').every(layer => layer.color === '#116650')).toBe(true)
     expect(edited.filter(layer => layer.kind === 'brand').every(layer => layer.asset === 'logo-blue')).toBe(true)
     expect(edited.find(layer => layer.kind === 'image').assetId).toBe(context.id)
+    const pixel = await page.locator('.if-image-layer').evaluate(async img => {
+      await img.decode()
+      const sample = document.createElement('canvas').getContext('2d')
+      sample.drawImage(img, 0, 0, 1, 1)
+      return [...sample.getImageData(0, 0, 1, 1).data]
+    })
+    expect(pixel).toEqual([17, 119, 85, 255])
+    await expect.poll(async () => (await flashes()).filter(id => id === titleId).length).toBeGreaterThanOrEqual(2)
+    for (const kind of ['shape', 'brand', 'image']) {
+      const ids = new Set(initial.filter(layer => layer.kind === kind).map(layer => layer.id))
+      await expect.poll(async () => (await flashes()).some(id => ids.has(id))).toBe(true)
+    }
+    const writesBeforeFinish = await page.evaluate(() => window.testImage.status().writes)
+    await page.evaluate(() => {
+      document.addEventListener('sherlock:image-factory-settled', () => { window.imageJobSettled = true }, { once: true })
+      window.testImage.finishTurn()
+    })
+    await expect.poll(() => page.evaluate(() => window.imageJobSettled), { timeout: 5000 }).toBe(true)
+    expect(await stored()).toEqual(edited)
+    expect(await page.evaluate(() => window.testImage.status())).toEqual({ running: false, writes: writesBeforeFinish, attachmentReads: 1 })
+    expect(await title.evaluate((node, original) => node === original, before)).toBe(true)
+    await page.evaluate(() => document.activeElement?.blur())
+    await page.keyboard.press('Meta+z')
+    await expect.poll(stored).toEqual(initial)
+    await page.keyboard.press('Meta+Shift+z')
+    await expect.poll(stored).toEqual(edited)
     expect(errors).toEqual([])
   } finally {
     await browser?.close()

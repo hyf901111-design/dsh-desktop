@@ -981,7 +981,7 @@ it('uses the native inline draft for unconfirmed layer references and confirms i
   } finally { f.binding.dispose(); await f.win.happyDOM.abort() }
 })
 
-it('preserves interleaved layer positions and delivers separate receipts together after the turn', async () => {
+it('preserves interleaved layer positions and streams each new receipt before the turn finishes', async () => {
   const f = fixture()
   const { imageLayerReferenceCodec } = await import('../scripts/lib/image-factory-layer-references.mjs')
   const sceneId = f.win.crypto.randomUUID(), layerId = f.win.crypto.randomUUID()
@@ -1016,18 +1016,224 @@ it('preserves interleaved layer positions and delivers separate receipts togethe
     ] } } })
     publish('subtitle', tool(2, { color: '#005098' }))
     publish('title', tool(1, { text: '新品发布' }))
-    expect(deliver).not.toHaveBeenCalled()
+    const edits=()=>deliver.mock.calls.map(([event])=>event.detail.edits)
+    expect(edits()).toEqual([[{key:2,patch:{color:'#005098'}}],[{key:1,patch:{text:'新品发布'}}]])
+    expect(deliver.mock.calls.every(([event])=>event.detail.live===true&&event.detail.sessionId===f.session.sessionId)).toBe(true)
+    const settled=vi.fn()
+    f.doc.addEventListener('sherlock:image-factory-settled',settled)
     f.state.running = false
-    publish('position', tool(1, { align: 'center' }))
-    await vi.waitFor(() => expect(deliver).toHaveBeenCalledOnce(), { timeout: 2000 })
-    expect(deliver.mock.calls[0][0].detail).toMatchObject({
-      sessionId: 'native-session',
-      edits: [{ key: 2, patch: { color: '#005098' } }, { key: 1, patch: { text: '新品发布', align: 'center' } }],
-    })
+    publish('position', tool(1, {text:'新品发布',align:'center'}))
+    expect(edits()[2]).toEqual([{key:1,patch:{align:'center'}}])
+    await vi.waitFor(()=>expect(settled).toHaveBeenCalledOnce(),{timeout:2000})
+    expect(deliver).toHaveBeenCalledTimes(3)
     const stale = await encode({ ...first, scope: 'other-board' })
     await expect(f.binding.prompt(f.session, [{ type: 'text', text: stale + '改为别的' }], 'queue')).rejects.toThrow('另一个画板')
     expect(f.session.prompt).toHaveBeenCalledOnce()
   } finally { f.binding.dispose(); await f.win.happyDOM.abort() }
+})
+
+async function liveImageFixture(history = 0){
+  const f=fixture()
+  for (let i = 0; i < history; i++) {
+    const key = 'history-' + i
+    f.state.chat.order.push(key)
+    f.state.chat.nodes.set(key, { kind: 'assistant', data: { text: '原有对话' } })
+  }
+  f.doc.body.dataset.workspaceSurface='image-factory'
+  const layers=[{key:1,kind:'text',label:'标题',description:'旧标题'},{key:2,kind:'image',label:'底图',description:''}]
+  f.doc.addEventListener('sherlock:image-factory-prepare',({detail})=>f.events('prepared',{
+    id:detail.id,sessionId:f.session.sessionId,operation:'layer',size:'1024x1536',width:960,height:1440,title:'模板',wholeCanvas:true,
+    targetLayers:layers,reference:{data:'AA==',mediaType:'image/png'},
+  }))
+  await f.binding.prompt(f.session,[{type:'text',text:'修改这张海报'}],'queue')
+  const [[content]]=f.session.prompt.mock.calls,id=readImageFactoryContext(content[0].text).id
+  const updates=[],settled=[],reads=new Map()
+  const notify=()=>{for(const listener of f.listeners)listener()}
+  const put=(key,node)=>{if(!f.state.chat.nodes.has(key))f.state.chat.order.push(key);f.state.chat.nodes.set(key,node);notify()}
+  const tool=(key,root)=>put(key,{kind:'tool-call',data:{root}})
+  f.session.readAttachment.mockImplementation(attachmentId=>new Promise(resolve=>reads.set(attachmentId,()=>resolve({
+    ok:true,value:{data:new Uint8Array([1,2]),attachment:{mediaType:'image/png'}},
+  }))))
+  f.doc.addEventListener('sherlock:image-factory-deliver-layers',event=>updates.push(event.detail))
+  f.doc.addEventListener('sherlock:image-factory-settled',event=>settled.push(event.detail))
+  const image=(attachmentId,job=id)=>({kind:'tool-result',callId:attachmentId,isError:false,call:{name:'image_generate'},content:[
+    {type:'text',text:JSON.stringify({kind:'odyssey-image-generation',ok:true,image:{attachmentId},factory:{id:job,layerTarget:2}})},
+    {type:'image',attachment:{attachmentId,mediaType:'image/png',width:960,height:1440}},
+  ]})
+  const label=(callId,patch,job=id)=>({kind:'tool-result',callId,isError:false,call:{name:'image_edit_layer'},
+    content:[{type:'text',text:JSON.stringify({kind:'odyssey-image-layer-edit',id:job,target:1,patch})}]})
+  return {...f,id,content,updates,settled,reads,put,tool,notify,image,label}
+}
+
+it('delivers text while the background image loads and skips repeated observations, failed calls and obsolete attachments',async()=>{
+  vi.useFakeTimers()
+  const f=await liveImageFixture(),create=vi.spyOn(URL,'createObjectURL'),revoke=vi.spyOn(URL,'revokeObjectURL')
+  try{
+    f.state.running=true
+    f.put('user',{kind:'user',data:{content:f.content}})
+    f.tool('old-image',f.image('old-image'))
+    const first=f.label('title',{text:'新标题'})
+    const text=first.content[0].text,read=vi.fn(()=>text)
+    Object.defineProperty(first.content[0],'text',{get:read})
+    f.tool('nested',{callId:'nested',name:'run_code',subCalls:[first]})
+    expect(f.updates.map(d=>d.edits)).toEqual([[{key:1,patch:{text:'新标题'}}]])
+    const parses=read.mock.calls.length
+    for(let step=0;step<50;step++)f.notify()
+    expect(read).toHaveBeenCalledTimes(parses)
+    f.tool('nested',{callId:'nested',name:'run_code',subCalls:[first,f.label('repeat',{text:'新标题'}),f.label('color',{color:'#0033aa'})]})
+    f.tool('foreign',f.label('foreign',{text:'别的画板'},'foreign-id'))
+    f.tool('error',{...f.label('error',{text:'失败的回执'}),isError:true})
+    f.tool('pending',{...f.label('pending',{text:'未确认'}),kind:'tool-call'})
+    f.tool('new-image',f.image('new-image'))
+    f.tool('image-replay',f.image('new-image'))
+    f.tool('foreign-image',f.image('foreign-image','foreign-id'))
+    expect([...f.reads.keys()]).toEqual(['old-image','new-image'])
+    expect(f.updates.at(-1).edits).toEqual([{key:1,patch:{color:'#0033aa'}}])
+    expect(f.updates).toHaveLength(2)
+    f.state.running=false;f.notify()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(f.settled).toHaveLength(0)
+    f.reads.get('new-image')()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(f.updates.at(-1)).toMatchObject({live:true,imageKey:2,attachmentId:'new-image',revoke:true,edits:[]})
+    expect(create).toHaveBeenCalledOnce()
+    expect(revoke).toHaveBeenCalledExactlyOnceWith(f.updates.at(-1).url)
+    expect(f.settled).toHaveLength(1)
+    f.reads.get('old-image')()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(create).toHaveBeenCalledOnce()
+    expect(f.updates).toHaveLength(3)
+    expect(f.listeners.size).toBe(0)
+  }finally{f.binding.dispose();create.mockRestore();revoke.mockRestore();vi.useRealTimers();await f.win.happyDOM.abort()}
+})
+
+it.each(['error', 'aborted'])('keeps successful edits visible through HTTP 502 retries, reconnect replay and an %s turn', async status => {
+  vi.useFakeTimers()
+  const f = await liveImageFixture(500)
+  try {
+    const user = { kind: 'user', data: { content: f.content } }
+    const title = f.label('tool-1', { text: '金科黑客松大赛' })
+    const get = vi.spyOn(f.state.chat.nodes, 'get')
+    f.state.running = true
+    f.state.openState = 'open'
+    f.put('user', user)
+    f.tool('tool-1', title)
+    f.put('retry', { kind: 'model-retry', data: { current: { retryState: 'scheduled', failure: 'HTTP 502' } } })
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(f.updates.map(update => update.edits)).toEqual([[{ key: 1, patch: { text: '金科黑客松大赛' } }]])
+    expect(f.settled).toEqual([])
+    expect(get.mock.calls.some(([key]) => key.startsWith('history-'))).toBe(false)
+
+    // Reconnect can briefly remove the entire ledger. The native projection can
+    // synthesize an interrupted call before authoritative history is installed.
+    f.state.openState = 'loading'
+    f.state.running = false
+    f.state.chat = { order: [], nodes: new Map() }
+    f.notify()
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(f.settled).toEqual([])
+    f.state.running = true
+    f.put('user', user)
+    f.tool('tool-1', structuredClone(title))
+    const color = f.label('tool-2', { color: '#ffcc00' })
+    f.tool('tool-2', { ...color, isError: true, content: [], error: { code: 'interrupted' } })
+    f.state.openState = 'open'
+    f.tool('tool-2', color)
+    f.tool('tool-2', structuredClone(color))
+    const puts = f.updates.map(update => update.edits)
+    expect(puts).toEqual([[{ key: 1, patch: { text: '金科黑客松大赛' } }], [{ key: 1, patch: { color: '#ffcc00' } }]])
+
+    f.state.running = false
+    f.state.lastAgentError = status === 'error' ? { message: 'HTTP 502 Bad Gateway' } : null
+    f.put('turn-end', { kind: 'turn-end', data: { status } })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(f.updates).toHaveLength(2)
+    expect(f.settled).toHaveLength(1)
+    expect(f.listeners.size).toBe(0)
+  } finally { f.binding.dispose(); vi.useRealTimers(); await f.win.happyDOM.abort() }
+})
+
+it('fills missing fields from recovered older receipts without reverting newer confirmed copy or images', async () => {
+  const f = await liveImageFixture()
+  try {
+    f.state.running = true
+    f.put('user', { kind: 'user', data: { content: f.content } })
+    f.tool('new-copy', { ...f.label('new-copy', { text: '新主题' }), seq: 24 })
+    f.tool('new-image', { ...f.image('new-image'), seq: 25 })
+    f.tool('current-copy', { ...f.label('current-copy', { text: '新主题' }), seq: 30 })
+    f.tool('late-copy', { ...f.label('late-copy', { text: '旧主题', align: 'center' }), seq: 27 })
+    f.tool('late-image', { ...f.image('late-image'), seq: 23 })
+    expect(f.updates.map(update => update.edits)).toEqual([
+      [{ key: 1, patch: { text: '新主题' } }],
+      [{ key: 1, patch: { align: 'center' } }],
+    ])
+    expect([...f.reads.keys()]).toEqual(['new-image'])
+  } finally { f.binding.dispose(); await f.win.happyDOM.abort() }
+})
+
+it('settles a withdrawn queued layer edit without accepting an unrelated active turn', async () => {
+  vi.useFakeTimers()
+  const f = await liveImageFixture()
+  try {
+    f.state.running = true
+    f.state.queue = [{ content: f.content }]
+    f.put('other-user', { kind: 'user', data: { content: [{ type: 'text', text: '无关会话' }] } })
+    f.tool('other-tool', f.label('foreign', { text: '不能应用' }, 'different-job'))
+    f.state.queue = []
+    f.notify()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(f.updates).toEqual([])
+    expect(f.settled).toHaveLength(1)
+    expect(f.listeners.size).toBe(0)
+  } finally { f.binding.dispose(); vi.useRealTimers(); await f.win.happyDOM.abort() }
+})
+
+it('hands fresh images to the canvas and keeps a replayed older failure from replacing the latest success', async () => {
+  vi.useFakeTimers()
+  const f = await liveImageFixture(), revoke = vi.spyOn(URL, 'revokeObjectURL')
+  try {
+    f.doc.addEventListener('sherlock:image-factory-deliver-layers', event => {
+      if (event.detail.url) event.preventDefault()
+    })
+    f.state.running = true
+    f.put('user', { kind: 'user', data: { content: f.content } })
+    const failedImage = { ...f.image('failed-image'), isError: true, content: [], error: { code: 'interrupted' } }
+    f.tool('failed-image', failedImage)
+    for (const key of ['first-image', 'second-image']) {
+      f.tool(key, f.image(key))
+      f.reads.get(key)()
+      await vi.advanceTimersByTimeAsync(1)
+    }
+    f.tool('failed-image', structuredClone(failedImage))
+    f.tool('second-image', f.image('second-image'))
+    f.state.running = false
+    f.notify()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(f.updates.map(update => update.attachmentId)).toEqual(['first-image', 'second-image'])
+    expect(f.updates.some(update => update.imageError)).toBe(false)
+    expect(f.session.readAttachment).toHaveBeenCalledTimes(2)
+    expect(revoke).not.toHaveBeenCalled()
+    expect(f.settled).toHaveLength(1)
+  } finally {
+    revoke.mockRestore()
+    for (const update of f.updates) if (update.url) URL.revokeObjectURL(update.url)
+    f.binding.dispose(); vi.useRealTimers(); await f.win.happyDOM.abort()
+  }
+})
+
+it('drops an in-flight attachment after cancellation without allocating an object URL',async()=>{
+  const f=await liveImageFixture(),create=vi.spyOn(URL,'createObjectURL')
+  try{
+    f.state.running=true
+    f.put('user',{kind:'user',data:{content:f.content}})
+    f.tool('late-image',f.image('late-image'))
+    f.events('reset')
+    f.reads.get('late-image')()
+    await Promise.resolve();await Promise.resolve()
+    expect(create).not.toHaveBeenCalled()
+    expect(f.updates).toEqual([])
+    expect(f.listeners.size).toBe(0)
+  }finally{f.binding.dispose();create.mockRestore();await f.win.happyDOM.abort()}
 })
 
 it('delivers successful edits with a failure flag for a referenced image in the same turn', async () => {
@@ -1060,10 +1266,9 @@ it('delivers successful edits with a failure flag for a referenced image in the 
       ['next', { kind: 'user', data: { content: [{ type: 'text', text: '另一条消息' }] } }],
     ])
     for (const notify of f.listeners) notify()
-    await vi.waitFor(() => expect(deliver).toHaveBeenCalledOnce(), { timeout: 2000 })
-    expect(deliver.mock.calls[0][0].detail).toMatchObject({
-      imageError: true, url: undefined, edits: [{ key: 1, patch: { text: '海面晨光' } }],
-    })
+    expect(deliver.mock.calls[0][0].detail).toMatchObject({live:true,edits:[{key:1,patch:{text:'海面晨光'}}]})
+    await vi.waitFor(()=>expect(deliver).toHaveBeenCalledTimes(2),{timeout:2000})
+    expect(deliver.mock.calls[1][0].detail).toMatchObject({live:true,imageError:true,edits:[]})
   } finally { f.binding.dispose(); await f.win.happyDOM.abort() }
 })
 

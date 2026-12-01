@@ -4,6 +4,7 @@ import { act } from 'react'
 import { expect, it, vi } from 'vitest'
 import { mountImageFactory } from '../src/preload/image-factory/view'
 import * as rendering from '../src/preload/image-factory/layers'
+import * as raster from '../src/preload/image-factory/raster'
 import { WorkspaceSurfaceHost } from '../src/preload/workspace-surface-host'
 import { mountSessionWorkspaceViewShortcuts, workspaceModeNavigationAttribute } from '../src/preload/workspace-view-shortcuts'
 import type { CanvasWrite, StoredCanvas, TextLayer } from '../src/shared/image-factory-canvas'
@@ -17,6 +18,168 @@ async function openCanvas(factory: ReturnType<typeof mountImageFactory>) {
     }))
   })
 }
+
+async function withLiveCanvas(check: (f: {
+  id:string; owner:string; canvas:StoredCanvas; writes:CanvasWrite[]
+  send(edits: {key:number;patch:object}[], sessionId?: string):Promise<void>
+  select(scope:string):Promise<void>; settle(error?:string):Promise<void>
+}) => Promise<void>, withImage: boolean | 'only' = false) {
+  const owner = 'live-owner', id = randomUUID()
+  const canvas: StoredCanvas = {version:1,id:randomUUID(),title:'海报',width:800,height:1000,layers:[
+    {kind:'text',id:randomUUID(),text:'旧标题',fontSize:40,width:.8,x:.1,y:.1,align:'left',color:'#000000',family:'system-ui',weight:400},
+    {kind:'shape',id:randomUUID(),color:'#112233',x:0,y:.2,width:1,height:.3},
+    {kind:'brand',id:randomUUID(),asset:'logo-blue',x:0,y:.8,width:.3,height:.1},
+  ]}
+  if (withImage === 'only') canvas.layers = []
+  if (withImage) canvas.layers.push({kind:'image',id:randomUUID(),assetId:randomUUID(),mediaType:'image/png'})
+  const other = {...canvas,id:randomUUID(),title:'其他会话'}
+  const records = new Map([ [owner,canvas], ['other',other] ])
+  const writes:CanvasWrite[] = []
+  const preview = vi.spyOn(rendering, 'renderCanvasPreview').mockResolvedValue(new Blob(['preview'], {type:'image/jpeg'}))
+  const rasterMocks = withImage ? [
+    vi.spyOn(raster,'loadRaster').mockImplementation(async doc => ({image:doc.createElement('img'),url:'blob:'+randomUUID(),width:800,height:1000})),
+    vi.spyOn(raster,'canvasFor').mockImplementation(doc => ({
+      canvas:doc.createElement('canvas'),context:{drawImage(){}} as unknown as CanvasRenderingContext2D
+    })),
+    vi.spyOn(raster,'encode').mockResolvedValue(new Blob(['raster'],{type:'image/png'}))
+  ] : []
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const host = new WorkspaceSurfaceHost(document)
+  const factory = mountImageFactory(document,host,{
+    storage:{read:async scope => ({epoch:1,canvas:scope ? records.get(scope) : undefined, image:withImage ? {data:Uint8Array.of(1),mediaType:'image/png'} : undefined}), write:async value => {
+      writes.push(value); if (value.scope) records.set(value.scope,value.canvas)
+    },adopt:async()=>false},save:async()=>({}),saveProject:async()=>{},
+  })
+  const emit = (name:string,detail:object) => document.dispatchEvent(new CustomEvent('sherlock:image-factory-'+name,{detail}))
+  const select = async(scope:string) => { await act(async()=>{
+    emit('session',{sessionId:scope});emit('task-state',{tabs:[{scope}],active:scope,busy:false})
+  }) }
+  try {
+    await act(async()=>factory.openInSession(owner))
+    await select(owner)
+    const prepared = new Promise(resolve=>document.addEventListener('sherlock:image-factory-prepared',e=>resolve((e as CustomEvent).detail),{once:true}))
+    await act(async()=>{ emit('prepare',{id,scope:owner,sessionId:owner,editSceneId:canvas.id,prompt:'更换主题'}); await prepared })
+    expect(await prepared).toMatchObject({id,operation:withImage === 'only' ? 'edit' : 'layer'})
+    await check({id,owner,canvas,writes,select,
+      send:async(edits,sessionId=owner)=>{await act(async()=>{emit('deliver-layers',{id,sessionId,edits,live:true})})},
+      settle:async(error)=>{await act(async()=>{emit('settled',{id,error})})}})
+  } finally {
+    await act(async()=>factory.dispose())
+    host.dispose(); preview.mockRestore(); rasterMocks.forEach(mock=>mock.mockRestore()); vi.unstubAllGlobals()
+  }
+}
+
+it('shows each live receipt before settlement, ignores repeats, and undoes the whole uninterrupted turn once', async()=>{
+  await withLiveCanvas(async({send,settle,writes,canvas})=>{
+    const text = () => document.querySelector('[data-canvas-text-id]')!.textContent
+    const chatBusy = () => {
+      let busy: boolean | undefined
+      document.addEventListener('sherlock:image-factory-state',event => {busy = (event as CustomEvent).detail.busy},{once:true})
+      document.dispatchEvent(new Event('sherlock:image-factory-request-state'))
+      return busy
+    }
+    await send([{key:1,patch:{text:'新标题'}}])
+    expect(text()).toBe('新标题')
+    expect(chatBusy()).toBe(true)
+    const count = writes.length
+    await send([{key:1,patch:{text:'新标题'}}])
+    expect(writes).toHaveLength(count)
+    await send([{key:2,patch:{color:'#ff1100'}},{key:3,patch:{asset:'logo-white'}}])
+    expect(writes.at(-1)?.canvas.layers).toMatchObject([{text:'新标题'},{color:'#ff1100'},{asset:'logo-white'}])
+    await settle()
+    expect(chatBusy()).toBe(false)
+    const undo = document.querySelector<HTMLButtonElement>('[aria-label="上一步"]')!
+    await act(async()=>undo.click())
+    expect(text()).toBe('旧标题')
+    expect(writes.at(-1)?.canvas.layers).toEqual(canvas.layers)
+    expect(undo.disabled).toBe(true)
+  })
+})
+
+it('preserves manual edits and undo while the remaining background receipts stay bound to their originating canvas', async()=>{
+  await withLiveCanvas(async({send,settle,select,owner,writes,canvas})=>{
+    await send([{key:1,patch:{text:'第一版'}},{key:2,patch:{color:'#aa0000'}}])
+    const label = document.querySelector<HTMLElement>('[data-canvas-text-id]')!
+    await act(async()=>{label.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))})
+    const editor = document.querySelector<HTMLTextAreaElement>('textarea[data-canvas-text-id]')!
+    expect(editor.value).toBe('第一版')
+    await act(async()=>{
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value')!.set!.call(editor,'手工标题')
+      editor.dispatchEvent(new Event('input',{bubbles:true}))
+      editor.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Enter',metaKey:true}))
+    })
+    await send([{key:1,patch:{text:'迟到的文字'}}])
+    expect(document.querySelector('[data-canvas-text-id]')?.textContent).toBe('手工标题')
+    const undo = document.querySelector<HTMLButtonElement>('[aria-label="上一步"]')!
+    await act(async()=>undo.click())
+    expect(document.querySelector('[data-canvas-text-id]')?.textContent).toBe('第一版')
+    await select('other')
+    await send([{key:1,patch:{text:'不可覆盖撤销'}},{key:3,patch:{asset:'logo-white'}}])
+    await send([{key:2,patch:{color:'#ffffff'}}],'other')
+    await settle('任务已取消')
+    expect(document.querySelector('[data-canvas-text-id]')?.textContent).toBe('旧标题')
+    expect(writes.every(w=>w.scope===owner)).toBe(true)
+    expect(writes.at(-1)?.canvas.layers).toMatchObject([{text:'第一版'},{color:'#aa0000'},{asset:'logo-white'}])
+    expect(writes.at(-1)?.canvas.id).toBe(canvas.id)
+    const count = writes.length
+    await send([{key:1,patch:{text:'任务已结束'}}])
+    expect(writes).toHaveLength(count)
+  })
+})
+
+it('highlights the existing raster layer when an ordinary bitmap edit replaces its pixels', async()=>{
+  await withLiveCanvas(async({id,owner,canvas,writes,settle})=>{
+    const read = vi.spyOn(globalThis,'fetch').mockResolvedValue({ok:true,blob:async()=>new Blob(['image'])} as Response)
+    try {
+      await act(async()=>{
+        document.dispatchEvent(new CustomEvent('sherlock:image-factory-deliver',{detail:{id,sessionId:owner,url:'blob:bitmap',revoke:true}}))
+      })
+      expect(writes.at(-1)?.canvas.layers[0]).toMatchObject({kind:'image',id:canvas.layers[0]!.id,assetId:id})
+      expect(document.querySelector('[data-live-layer-highlight]')?.getAttribute('data-live-layer-highlight')).toBe(canvas.layers[0]!.id)
+      await settle()
+    } finally { read.mockRestore() }
+  }, 'only')
+})
+
+it('finishes accepted image decoding after settlement and drops superseded, duplicate and late images', async()=>{
+  await withLiveCanvas(async({id,owner,canvas,send,settle,writes})=>{
+    const pending = new Map<string, (ok:boolean) => void>()
+    const fetchImage = vi.spyOn(globalThis,'fetch').mockImplementation(url => new Promise(resolve => {
+      pending.set(String(url),ok => resolve({ok,blob:async()=>new Blob(['image'])} as Response))
+    }))
+    const revoke = vi.spyOn(URL,'revokeObjectURL')
+    const sendImage = async (asset:string,url:string) => {
+      const event = new CustomEvent('sherlock:image-factory-deliver-layers',{cancelable:true,
+        detail:{id,sessionId:owner,live:true,edits:[],imageKey:4,attachmentId:asset,url}})
+      await act(async()=>{document.dispatchEvent(event)})
+      expect(event.defaultPrevented).toBe(true)
+    }
+    try {
+      await sendImage('attachment-a','blob:first')
+      await sendImage('attachment-b','blob:latest')
+      await sendImage('attachment-a','blob:duplicate')
+      expect(fetchImage).toHaveBeenCalledTimes(2)
+      expect(revoke).toHaveBeenCalledWith('blob:duplicate')
+      await send([{key:1,patch:{text:'等待图片时已可见'}}])
+      expect(document.querySelector('[data-canvas-text-id]')?.textContent).toBe('等待图片时已可见')
+      await settle()
+      await sendImage('attachment-c','blob:late')
+      expect(revoke).toHaveBeenCalledWith('blob:late')
+      expect(fetchImage).toHaveBeenCalledTimes(2)
+      await act(async()=>{pending.get('blob:latest')!(true)})
+      const changed = writes.at(-1)?.canvas.layers.find(layer=>layer.kind==='image')
+      expect(changed?.id).toBe(canvas.layers[3]?.id)
+      expect(changed?.assetId).not.toBe((canvas.layers[3] as {assetId:string}).assetId)
+      const count = writes.length
+      await act(async()=>{pending.get('blob:first')!(false)})
+      expect(writes).toHaveLength(count)
+      expect(revoke).toHaveBeenCalledWith('blob:first')
+      expect(revoke).toHaveBeenCalledWith('blob:latest')
+    } finally {
+      fetchImage.mockRestore(); revoke.mockRestore()
+    }
+  }, true)
+})
 
 it('binds an untagged edit to the displayed single editable layer and rejects a replaced canvas during preview', async () => {
   const canvas: StoredCanvas = { version: 1, id: randomUUID(), title: '单图层', width: 800, height: 1000, layers: [

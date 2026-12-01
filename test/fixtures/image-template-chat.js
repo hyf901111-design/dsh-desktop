@@ -12,7 +12,10 @@ let taskTabs = { epoch: 1, tabs: [{ scope: sessionId, temporary: true }] }
 const listListeners = new Set()
 const chatListeners = new Set()
 const chat = { order: [], nodes: new Map() }
-let sent, replacement
+let sent, replacement, releaseImage
+let running = false
+let attachmentReads = 0
+let writes = 0
 
 function subscribe(listeners, callback) {
   listeners.add(callback)
@@ -20,10 +23,12 @@ function subscribe(listeners, callback) {
 }
 const session = {
   get sessionId() { return catalog.current },
-  getSnapshot: () => ({ chat, running: false }),
+  getSnapshot: () => ({ chat, running }),
   subscribe: callback => subscribe(chatListeners, callback),
   async prompt(parts) { sent = parts; return { ok: true } },
   async readAttachment() {
+    attachmentReads++
+    await new Promise(resolve => { releaseImage = resolve })
     return { ok: true, value: { data: replacement, attachment: { mediaType: 'image/png' } } }
   },
 }
@@ -37,6 +42,7 @@ const sessions = {
 const editor = mountImageFactory(document, new WorkspaceSurfaceHost(document), { storage: {
   async read(id) { return records.get(id) ?? { epoch: 1 } },
   async write({ scope, canvas, image }) {
+    writes++
     records.set(scope, { epoch: 1, canvas, image: image ? { data: image } : records.get(scope)?.image })
   },
   async adopt() { return false },
@@ -50,11 +56,30 @@ const binding = installImageFactoryContext({
   },
 })
 editor.openInSession(sessionId)
+function addResult(root) {
+  chat.nodes.set(root.callId, { kind: 'tool-call', data: { root } })
+  chat.order.push(root.callId)
+  chatListeners.forEach(callback => callback())
+}
 const fixture = window.testImage = {
   stored: () => records.get(catalog.current)?.canvas.layers.map(({ kind, id, text, color, asset, assetId }) =>
     ({ kind, id, text, color, asset, assetId })),
   submitted: () => sent && { context: readImageFactoryContext(sent[0].text), imageCount: sent.filter(p => p.type === 'image').length },
-  async complete() {
+  status: () => ({ running, writes, attachmentReads }),
+  beginTurn() {
+    running = true
+    chat.nodes.set('user', { kind: 'user', data: { content: sent } })
+    chat.order.push('user')
+    chatListeners.forEach(callback => callback())
+  },
+  applyLayers(edits) {
+    const { context } = fixture.submitted()
+    const content = edits.map(({ key, patch }) => ({ type: 'text', text: JSON.stringify({
+      kind: 'odyssey-image-layer-edit', id: context.id, target: key, patch,
+    }) }))
+    addResult({ kind: 'tool-result', callId: crypto.randomUUID(), isError: false, call: { name: 'image_edit_layer' }, content })
+  },
+  async generateBackground() {
     const { context } = fixture.submitted()
     const imageLayer = context.targetLayers.find(layer => layer.kind === 'image')
     const png = document.createElement('canvas')
@@ -67,21 +92,12 @@ const fixture = window.testImage = {
     replacement = new Uint8Array(await blob.arrayBuffer())
     const art = { attachmentId: 'fixture-art', mediaType: 'image/png', bytes: blob.size, width: png.width, height: png.height }
     const receipt = { kind: 'odyssey-image-generation', ok: true, image: art, factory: { id: context.id, layerTarget: imageLayer.key } }
-    const patches = context.targetLayers.filter(layer => layer.kind !== 'image').map(({ kind, key }) => {
-      const patch = kind === 'text' ? { text: '黑客松主题 ' + key } : kind === 'shape' ? { color: '#116650' } : { asset: 'logo-blue' }
-      return { type: 'text', text: JSON.stringify({ kind: 'odyssey-image-layer-edit', id: context.id, target: key, patch }) }
-    })
-    const roots = [
-      { kind: 'tool-result', callId: 'layers', call: { name: 'image_edit_layer' }, content: patches },
-      { kind: 'tool-result', callId: 'art', call: { name: 'image_generate' },
-        content: [{ type: 'text', text: JSON.stringify(receipt) }, { type: 'image', attachment: art }] },
-    ]
-    chat.nodes.set('user', { kind: 'user', data: { content: sent } })
-    chat.order.push('user')
-    for (const root of roots) {
-      chat.nodes.set(root.callId, { kind: 'tool-call', data: { root } })
-      chat.order.push(root.callId)
-    }
+    addResult({ kind: 'tool-result', callId: 'art', isError: false, call: { name: 'image_generate' },
+      content: [{ type: 'text', text: JSON.stringify(receipt) }, { type: 'image', attachment: art }] })
+  },
+  releaseImage() { releaseImage() },
+  finishTurn() {
+    running = false
     chatListeners.forEach(callback => callback())
   },
 }
