@@ -300,6 +300,74 @@
           "历史 figma-reading-column.test.js 在基线和候选均因旧字符串解析无法收集；读真实挂载样式后4项通过，明暗两条高度期望26px，现行值25.5px。此改动没有改变字号或行高。"
         ],
         "generatedAt": "2026-12-01T06:26:34.440Z"
+      },
+      "merged": {
+        "mergeCommit": "dd090701c5b56a1d4f4675beebfb8ee69d5f17b6",
+        "verificationCommit": "dd090701c5b56a1d4f4675beebfb8ee69d5f17b6",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/macos-native-prebuild-pruning.test.js",
+              "test/packaged-runtime-patches.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/macos-native-prebuild-pruning.test.js test/packaged-runtime-patches.test.js",
+            "verifiedCommit": "dd090701c5b56a1d4f4675beebfb8ee69d5f17b6",
+            "completedAt": "2026-12-01T06:26:49.438Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "dd090701c5b56a1d4f4675beebfb8ee69d5f17b6",
+            "completedAt": "2026-12-01T06:26:49.438Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "exec",
+              "--offline",
+              "--",
+              "vitest",
+              "run",
+              "test/knowledge-history-backfill.test.ts",
+              "test/knowledge-library.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm exec --offline -- vitest run test/knowledge-history-backfill.test.ts test/knowledge-library.test.ts",
+            "verifiedCommit": "dd090701c5b56a1d4f4675beebfb8ee69d5f17b6",
+            "completedAt": "2026-12-01T06:26:49.438Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/figma-reading-layout.test.ts",
+              "test/research-conversation-follow.test.ts",
+              "test/memory-view.test.ts",
+              "test/scheduled-task-view.test.ts",
+              "test/spreadsheet-inline-references.test.js",
+              "test/sidebar-recent-sessions-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/figma-reading-layout.test.ts test/research-conversation-follow.test.ts test/memory-view.test.ts test/scheduled-task-view.test.ts test/spreadsheet-inline-references.test.js test/sidebar-recent-sessions-browser.test.js",
+            "verifiedCommit": "dd090701c5b56a1d4f4675beebfb8ee69d5f17b6",
+            "completedAt": "2026-12-01T06:26:49.438Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-01T06:26:49.438Z"
       }
     }
   ],
