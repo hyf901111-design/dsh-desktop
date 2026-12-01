@@ -21,30 +21,43 @@ export function installImageHistoryNavigation({ doc, win, sessions, storage, his
       ['research','notes','spreadsheet','presentation'].includes(view) ? view : 'chat'
   }
   const dedicated = id => /^image-task-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(id)
-  async function imageMode(id, current, initial) {
-    if (!storage?.read || !win.fetch) return false
+  async function imageMode(id, current, initial, foundArtwork) {
+    if (!storage?.read || !win.fetch) return
     let {tab, epoch} = initial ?? {}
     if (epoch === undefined) {
       const saved = await storage.read()
       epoch = saved.epoch
       tab = [...saved.tabs, ...(saved.closed ?? [])].find(item => item.scope === id)
     }
-    if (!current() || tab?.temporary) return false
+    if (!current() || tab?.temporary) return
+    if (tab?.scope === id && epoch !== undefined) foundArtwork?.()
     const canvas = await storage.hasCanvas(id, epoch)
-    if (!current() || !tab && !canvas && !dedicated(id)) return false
+    if (!current() || !tab && !canvas && !dedicated(id)) return
+    if (canvas) foundArtwork?.()
     const response = await win.fetch('/sherlock/image-factory/history-mode', {
       method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({sessionId:id})
     })
-    if (!response.ok || !current()) return false
+    if (!response.ok || !current()) return
     const {mode} = await response.json()
-    return current() && (mode === 'image' || canvas && (mode === 'legacy-image' || mode === 'legacy' && dedicated(id)) ||
-      mode === 'unused' && (canvas || dedicated(id) && tab?.title && !tab.temporary))
+    if (!current()) return
+    if (mode === 'other') return 'other'
+    if (mode === 'image' || canvas && (mode === 'legacy-image' || mode === 'legacy' && dedicated(id)) ||
+        mode === 'unused' && (canvas || dedicated(id) && tab?.title && !tab.temporary)) return 'image'
+  }
+  const remember = (id, mode, version) => {
+    if (!version) return
+    hints.delete(id)
+    if (hints.size >= 64) hints.delete(hints.keys().next().value)
+    hints.set(id,{mode,version})
   }
   const preflight = event => {
-    const {sessionId:id, resolve, preview} = event.detail ?? {}
+    const {sessionId:id, resolve, preview, beforeRestore} = event.detail ?? {}
     if (typeof resolve !== 'function') return
-    const owner = identity, attempt = ++pick
-    const current = () => owner === identity && attempt === pick && available(id) && !isBoardOnly(id)
+    const owner = identity, attempt = ++pick, previous = sessions.list.getSnapshot().current
+    const current = () => {
+      const selected = sessions.list.getSnapshot().current
+      return owner === identity && attempt === pick && (selected === id || selected === previous) && available(id) && !isBoardOnly(id)
+    }
     let result = chat
     if (available(id)) {
       const mode = nativeMode(id)
@@ -53,23 +66,44 @@ export function installImageHistoryNavigation({ doc, win, sessions, storage, his
         result = {mode:mode === 'chat' ? 'research' : mode}
       } else {
         const tab = historyTab?.(id), version = stamp(id,tab?.epoch)
-        const hint = hints.get(id)
-        hints.delete(id)
-        if (hint && hint.version === version && !tab?.tab?.temporary) preview?.(hint.mode)
-        else if (dedicated(id) && sessions.list.getSnapshot().byId?.[id]?.blank && !tab?.tab?.temporary) preview?.('image')
-        const confirm = mode => {
-          if (!version || !current() || sessions.list.getSnapshot().current !== id || stamp(id,tab?.epoch) !== version) return
-          if (hints.size >= 64) hints.delete(hints.keys().next().value)
-          hints.set(id,{mode,version})
+        const priorHint = hints.get(id)
+        const hint = priorHint?.version === version ? priorHint : undefined
+        if (!hint) hints.delete(id)
+        let pictured = false
+        const showArtwork = () => {
+          const row = sessions.list.getSnapshot().byId?.[id]
+          if (pictured || hint?.mode === 'chat' || !row || row.running || row.pendingInteraction ||
+              !dedicated(id) || !current() || nativeMode(id) !== 'chat') return
+          pictured = true
+          preview?.('image')
         }
-        // Project bindings and canvases use separate account-scoped stores.
-        // Only probe this selected session. Neither lookup selects or hydrates a conversation.
+        if (hint && hint.mode !== 'chat' && !tab?.tab?.temporary) {
+          preview?.(hint.mode)
+          pictured = hint.mode === 'image'
+        } else if (sessions.list.getSnapshot().byId?.[id]?.blank && !tab?.tab?.temporary) showArtwork()
+        const confirm = mode => {
+          if (current() && sessions.list.getSnapshot().current === id && stamp(id,tab?.epoch) === version)
+            remember(id,mode,version)
+        }
         const factory = /^session-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(id) && win.dshDesktop?.appFactoryConversationLocation
           ? Promise.resolve().then(() => current() && win.dshDesktop.appFactoryConversationLocation(id)).catch(() => undefined) : undefined
-        result = Promise.all([factory, imageMode(id,current,tab).catch(() => false)]).then(([location, image]) => {
+        result = Promise.all([factory, imageMode(id,current,tab,showArtwork).catch(() => undefined)]).then(async ([location, image]) => {
           if (!current()) return chat
-          if (location) return {mode:'app-factory', location, confirmed:() => confirm('app-factory')}
-          return image ? {mode:'image', confirmed:() => confirm('image')} : chat
+          const native = nativeMode(id)
+          if (native !== 'chat') return {mode:native}
+          const target = location ? 'app-factory' : image === 'image' ? 'image' : undefined
+          if (!target) {
+            // Only a successful host verdict can suppress an image hint on the next visit.
+            if (image === 'other' && stamp(id,tab?.epoch) === version) remember(id,'chat',version)
+            return chat
+          }
+          if (beforeRestore) {
+            try { await beforeRestore(target) } catch { return chat }
+            if (!current()) return chat
+            const latest = nativeMode(id)
+            if (latest !== 'chat') return {mode:latest}
+          }
+          return {mode:target, ...(location && {location}), confirmed:() => confirm(target)}
         })
       }
     }
@@ -99,7 +133,7 @@ export function installImageHistoryNavigation({ doc, win, sessions, storage, his
       try {
         let result = chat
         if (prepared) result = await prepared.result
-        else if (nativeMode(id) === 'chat' && !isBoardOnly(id) && await imageMode(id,selected,historyTab?.(id))) result = {mode:'image'}
+        else if (nativeMode(id) === 'chat' && !isBoardOnly(id) && await imageMode(id,selected,historyTab?.(id)) === 'image') result = {mode:'image'}
         if (!selected()) return
         if (result.mode === 'image' && !isBoardOnly(id) && nativeMode(id) === 'chat') {
           doc.dispatchEvent(new win.CustomEvent('sherlock:image-factory-restore-history', {detail:{sessionId:id}}))
@@ -117,7 +151,13 @@ export function installImageHistoryNavigation({ doc, win, sessions, storage, his
     for (const [id,hint] of hints) if (hint.mode === 'app-factory') hints.delete(id)
   }
   const changedDocument = event => {
-    if (event.detail?.view && !event.detail.history) hints.delete(event.detail.sessionId ?? sessions.list.getSnapshot().current)
+    if (!event.detail?.view || event.detail.history) return
+    const selected = sessions.list.getSnapshot().current
+    const id = event.detail.sessionId ?? selected
+    if (id === selected || id === opening?.id) pick++
+    hints.delete(id)
+    if (event.detail.view === 'chat' && available(id))
+      remember(id,'chat',stamp(id,historyTab?.(id)?.epoch))
   }
   win.addEventListener?.('odyssey:factory-catalog-changed',clearFactoryHints)
   doc.addEventListener('sherlock:sidebar-document-will-open',changedDocument)

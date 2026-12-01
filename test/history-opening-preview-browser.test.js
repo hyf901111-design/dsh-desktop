@@ -39,8 +39,8 @@ beforeAll(async()=>{
       const base=String(++seq).padStart(12,'0'),uuid='00000000-0000-4000-8000-'+base
       return (mode==='image'?'image-task-':'session-')+uuid
     }
-    function prepare(mode,slow=false){
-      const id=idFor(mode)
+    function prepare(mode,slow=false,legacy=false){
+      const id=idFor(legacy?'chat':mode)
       byId[id]={id,blank:mode==='image'}
       records.set(id,mode)
       if(slow){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});deferred.set(id,{promise,resolve,reject})}
@@ -164,4 +164,33 @@ it.each(['open failure','resolver failure','Home','account change'])('returns to
     expect(status.after.id).toBeUndefined()
     expect(status.hit).toBe(true)
   }finally{await page.close()}
+})
+
+it('paints a newly confirmed cold canvas before synchronous restoration can replace its placeholder',async()=>{
+  const page=await fixture({width:900,height:650})
+  try {
+    const observed=await page.evaluate(async()=>{
+      const t=window.testHistory,id=t.prepare('image',true,true)
+      let complete=false
+      const frames=[]
+      const record=()=>{
+        if(complete)return
+        frames.push(t.state().mode)
+        requestAnimationFrame(record)
+      }
+      document.addEventListener('sherlock:image-factory-restore-history',()=>{
+        complete=true
+        t.native('image',id)
+      },{once:true})
+      t.pick(id)
+      document.dispatchEvent(new CustomEvent('sherlock:history-session-selected',{detail:{sessionId:id}}))
+      requestAnimationFrame(record)
+      await t.frame()
+      t.deferred.get(id).resolve()
+      for(let i=0;!complete&&i<20;i++)await t.frame()
+      return {frames,complete}
+    })
+    expect(observed.complete).toBe(true)
+    expect(observed.frames).toContain('image')
+  } finally { await page.close() }
 })

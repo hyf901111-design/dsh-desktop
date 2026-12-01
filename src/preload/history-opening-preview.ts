@@ -67,6 +67,28 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
     cover.setAttribute('aria-busy', 'true')
     cover.innerHTML = '<div class="srb-opening-heading" aria-hidden="true"></div><div class="history-opening-body" aria-hidden="true"></div>'
     const body = cover.lastElementChild as HTMLElement
+    // Store one paint opportunity per external workspace. A cached editor can start
+    // restoring immediately when its placeholder has already reached the screen.
+    let paint: Promise<void> | undefined, finishPaint: (() => void) | undefined
+    function trackPaint() {
+      finishPaint?.()
+      paint = undefined
+      if (doc.hidden || typeof win.requestAnimationFrame !== 'function') return
+      paint = new Promise<void>(done => {
+        let frame = win.requestAnimationFrame(() => { frame = win.requestAnimationFrame(settle) })
+        // A minimized or occluded Electron window may stop producing animation frames.
+        const timer = win.setTimeout(settle, 100)
+        function settle() {
+          win.cancelAnimationFrame(frame)
+          win.clearTimeout(timer)
+          doc.removeEventListener('visibilitychange', settle)
+          finishPaint = undefined
+          done()
+        }
+        finishPaint = settle
+        doc.addEventListener('visibilitychange', settle)
+      })
+    }
     const selectMode = (next: Mode) => {
       if (stop !== finish || !Object.hasOwn(labels, next)) return
       mode = next
@@ -74,6 +96,7 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
         cover.dataset.sessionOpeningMode = next
         cover.setAttribute('aria-label', labels[next][doc.documentElement.dataset.odysseyLocale === 'en' ? 1 : 0])
         body.innerHTML = markup(next)
+        if (next === 'image' || next === 'app-factory') trackPaint()
       }
       check()
     }
@@ -85,6 +108,7 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
     const observer = new win.MutationObserver(check)
     const resize = win.ResizeObserver && new win.ResizeObserver(place)
     function finish() {
+      finishPaint?.()
       observer.disconnect()
       resize?.disconnect()
       win.removeEventListener('resize', place)
@@ -137,7 +161,13 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
     if (!known) {
       let claimed = false
       doc.dispatchEvent(new win.CustomEvent('sherlock:resolve-history-opening-mode', {detail:{
-        sessionId:id, preview:selectMode, resolve(value: Mode | Promise<Mode>) {
+        sessionId:id, preview:selectMode,
+        beforeRestore(next: App) {
+          if (stop !== finish) return
+          selectMode(next)
+          return paint
+        },
+        resolve(value: Mode | Promise<Mode>) {
           claimed = true
           if (typeof value === 'string') selectMode(value)
           else void value.then(selectMode, () => selectMode('chat'))
