@@ -1,3 +1,5 @@
+import {patchStoredSessionIdentity} from './session-identity-list.mjs'
+import {patchSessionLogArchive} from './session-log-archive.mjs'
 import {patchCanvasTaskNotices} from './canvas-task-notices.mjs'
 import {patchTaskProgressRuntime} from './task-progress-runtime.mjs'
 import {patchPlanPendingReplay} from './plan-mode-pending-replay.mjs'
@@ -36,6 +38,7 @@ const entries = [
   ['@deepseek-ai/dsh-message-feedback', '/* ework:note-feedback-target:v1 */', true],
   ['@deepseek-ai/dsh-llm-deepseek', '/* sherlock:deepseek-output-budget:v1 */', true, 'lib/index.js', patchDeepSeekOutputBudget],
   ['@deepseek-ai/dsh-llm-pi-ai', '/* sherlock:pi-output-budget:v1 */', true, 'lib/index.js', source => patchAdapterPublicSummary(patchPiOutputBudget(patchGlmReasoningCapabilities(source)))],
+  ['@deepseek-ai/dsh-session-persistence-jsonl', '/* ework:session-header-projects:v1 */', true, 'lib/index.js', source => patchSessionLogArchive(patchStoredSessionIdentity(source))],
   ['@deepseek-ai/dsh-llm', 'function toolImagesAsText(message)'],
   ['@deepseek-ai/dsh-tool-fs', 'The LLM boundary handles text-only model projection.', true],
   ['@deepseek-ai/dsh-skill', 'registerCandidatePolicy(policy)']
