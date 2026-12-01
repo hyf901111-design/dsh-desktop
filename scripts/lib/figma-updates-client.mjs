@@ -38,6 +38,14 @@ function patchAboutReleaseNotes(source) {
             const updateNotes = update.availableVersion && ["available", "downloading", "preparing", "downloaded"].includes(update.phase)
               ? window.sherlockAbout?.getUpdateReleaseNotes?.(update.releaseNotes) ?? []
               : [];`)
+  const heading = 'jsx("h2", { className: "sherlock-about-title", children: t("about.changelog") })'
+  source = exact(source, heading, `window.sherlockAbout?.showIntroduction ? jsxs("div", {
+              className: "sherlock-about-changelog-heading", children: [${heading}, jsx("button", {
+                type: "button", "data-about-show-introduction": true,
+                onClick: () => window.sherlockAbout.showIntroduction(),
+                children: chinese ? "重看创建应用介绍" : "Replay the app creation guide"
+              })]
+            }) : ${heading}`)
   const history = 'jsxs("section", { className: "sherlock-about-changelog", children:'
   return exact(source, history, `updateNotes.length ? jsxs("details", {
               key: update.availableVersion, open: true, className: "sherlock-about-release", "data-about-update-notes": true,
