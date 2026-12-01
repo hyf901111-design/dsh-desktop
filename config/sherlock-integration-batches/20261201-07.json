@@ -373,6 +373,94 @@
         ],
         "recordedAt": "2026-12-01T15:31:29.815Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "Windows 开发预览内置工作区插件",
+        "branch": "codex/feat/release-185-windows-preview-20261201",
+        "baseCommit": "bf3abbd49d2f45d3ea3f7822bee9609dffa3dbbc",
+        "tipCommit": "8f6372c45503c0075702ddadbff2142243d0965f",
+        "commits": [
+          {
+            "commit": "dc0e73db90572fd6d8102556d3be77850092b09b",
+            "parents": [
+              "bf3abbd49d2f45d3ea3f7822bee9609dffa3dbbc"
+            ],
+            "subject": "修复 Windows 开发预览安装包缺少内置工作区插件"
+          },
+          {
+            "commit": "8f6372c45503c0075702ddadbff2142243d0965f",
+            "parents": [
+              "dc0e73db90572fd6d8102556d3be77850092b09b"
+            ],
+            "subject": "修复 Windows 插件补丁和内置数据源的路径边界判断"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": ".github/workflows/release.yml"
+          },
+          {
+            "status": "M",
+            "path": "electron-builder.dev.cjs"
+          },
+          {
+            "status": "M",
+            "path": "package.json"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/free-data-skill.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/patch-research-board-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/release.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/windows-preview-paths.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=3",
+              "test/release.test.ts",
+              "test/app-identity.test.ts",
+              "test/post-update-intro.test.ts",
+              "test/windows-preview-paths.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "33 项预览包、身份、首次启动和路径边界通过。",
+            "verifiedCommit": "8f6372c45503c0075702ddadbff2142243d0965f",
+            "completedAt": "2026-12-01T15:00:57.827Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "本卡仅变更构建与安装预检。最终 NSIS 的系统安装和介绍待正式源码构建后执行。"
+        },
+        "acceptanceCriteria": [
+          "Windows 预览脚本提前准备并打包正式工作区插件",
+          "预览仍使用 development 身份和独立配置，渠道为手工下载",
+          "Windows 原生路径允许同一目录中的补丁和技能文件，拒绝指向兄弟目录的 junction"
+        ],
+        "risks": [
+          "最终 Windows 安装与实测在正式提交构建后执行。",
+          "free-data-sources.test.js 的两项政策取数提示词断言在原 bf3abbd49 与候选均失败，其他 24 项均通过。"
+        ],
+        "generatedAt": "2026-12-01T15:00:57.827Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -418,6 +506,19 @@
         "test/update-release-notes.test.ts"
       ],
       "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=3",
+        "test/release.test.ts",
+        "test/app-identity.test.ts",
+        "test/post-update-intro.test.ts",
+        "test/windows-preview-paths.test.js"
+      ],
+      "timeoutMs": 180000
     }
   ],
   "mainSynchronizations": []
