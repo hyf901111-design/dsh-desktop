@@ -472,6 +472,7 @@ it('persists before sending, survives restart and recovers only own changes on r
       'sherlock.research.canvas.artifacts.v1:shared-session'
     )
   ).toBe('[]')
+  expect(t.service.sidebarProjection('shared-session')).toEqual([false,false,false])
   const persisted = JSON.stringify(
     new ResearchBoardsStore(t.dir).account('u')
   )
@@ -483,9 +484,12 @@ it('persists before sending, survives restart and recovers only own changes on r
 it('clears rendered identity immediately on same-account session change', async () => {
   const t = make()
   await ready(t)
+  expect(t.service.sidebarProjection('shared-session')).toEqual([false, false, '研究'])
+  t.storage.setItem('sherlock.research.canvas.artifacts.v1:shared-session', '[{"id":"old","title":"private legacy data"}]')
   t.account.generation++
   t.account.authenticated = false
   for (const fn of t.accountListeners) fn()
+  expect(t.service.sidebarProjection('shared-session')).toEqual([false, false, false])
   expect(t.service.getSnapshot().account.user).toBe(null)
   expect(t.service.getSnapshot().current).toBe(null)
   expect(

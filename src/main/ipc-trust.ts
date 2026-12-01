@@ -1,3 +1,5 @@
+import type { ResearchSidebarProjection } from '../shared/research-session-projection.mjs'
+
 type RoutedFrame = {
   processId: number
   routingId: number
@@ -106,6 +108,7 @@ type PrivilegedMainWindowHandlerOptions = {
   openDirectory(): Promise<string | null>
   showItemInFolder(path: unknown): { ok: boolean }
   researchFilesAvailable(paths: unknown): Promise<boolean[]>
+  researchSidebarProjection?(id: string): ResearchSidebarProjection
   researchCanvasStorageGet(key: unknown): string | null
   researchCanvasStorageSet(key: unknown, value: unknown): boolean
   onStorageReadRejected?(error: unknown): void
@@ -148,6 +151,15 @@ export function registerPrivilegedMainWindowHandlers(
     getMainWindow,
     (_event, paths: unknown) => options.researchFilesAvailable(paths)
   )
+
+  ipcMain.removeAllListeners('research:canvas-storage:sidebar-projections')
+  registerTrustedMainWindowListener(ipcMain, 'research:canvas-storage:sidebar-projections', getMainWindow,
+    (_event, ids: unknown) => {
+      const project = options.researchSidebarProjection
+      if (!project || !Array.isArray(ids) || ids.length > 256 ||
+          !ids.every(id => typeof id === 'string' && /^[-a-zA-Z0-9_:]{1,256}$/.test(id))) return null
+      return ids.map(id => project(id))
+    }, null, options.onStorageReadRejected)
 
   ipcMain.removeAllListeners('research:canvas-storage:missing-sessions')
   registerTrustedMainWindowListener(

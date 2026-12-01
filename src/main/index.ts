@@ -956,6 +956,8 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage): 
         stat(path).then((value) => value.isFile()).catch(() => false)
       ))
     },
+    researchSidebarProjection: (id: string) => researchBoardsService
+      ? researchBoardsService.sidebarProjection(id) : researchCanvasStorage.sidebarProjection(id),
     researchCanvasStorageGet: (key: unknown) => researchBoardsService
       ? researchBoardsService.readCanvasStorage(key)
       : researchCanvasStorage.getItem(key),
