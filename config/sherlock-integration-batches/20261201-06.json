@@ -17950,6 +17950,110 @@
         ],
         "generatedAt": "2026-12-01T12:12:59.306Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "按真实布局绘制研究看板与卡片骨架",
+        "branch": "codex/feat/research-opening-spacing-20261201",
+        "baseCommit": "369e3f48bcb7522d6d581f3f65971194fe0f6960",
+        "tipCommit": "c66d998feffb45979a12ae40e560d81fac66660c",
+        "commits": [
+          {
+            "commit": "c66d998feffb45979a12ae40e560d81fac66660c",
+            "parents": [
+              "369e3f48bcb7522d6d581f3f65971194fe0f6960"
+            ],
+            "subject": "让研究看板骨架沿用实际页头、卡片布局与主题"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/research-board-card-loading.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/research-grid-workbench.css"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/workbench-style.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-board-dialogs.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-board-opening.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-boards-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-board-opening-browser.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "两次完整前端补丁逐字节相同。",
+            "verifiedCommit": "c66d998feffb45979a12ae40e560d81fac66660c",
+            "completedAt": "2026-12-01T12:15:31.904Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过。",
+            "verifiedCommit": "c66d998feffb45979a12ae40e560d81fac66660c",
+            "completedAt": "2026-12-01T12:15:31.904Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "env",
+              "SHERLOCK_BOARD_OPEN_METRICS=1",
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/research-board-opening-browser.test.js",
+              "test/research-board-opening.test.ts",
+              "test/research-board-navigation-final.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "19 项通过，含冷开、热开、快速连续切换、空板、三档宽度和四种主题的实际看板布局。",
+            "verifiedCommit": "c66d998feffb45979a12ae40e560d81fac66660c",
+            "completedAt": "2026-12-01T12:15:31.904Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "在 Chromium 148 的成品原生 ConversationSessionHeader、ResearchCanvas、研究工作台网格和本地存储内设置 15 张表卡。1152、832、416px 三档下，真实页头高44px，网格外边距12px，卡片标题栏34px。额外验证深色、企业及终端样式，共 90 组卡片与内容的尺寸、标题位置、圆角、底色逐项匹配。"
+        },
+        "acceptanceCriteria": [
+          "持久化的 15 张卡在宽、中、窄三档的占位与最终卡片四边、标题栏边界误差小于 0.1px。",
+          "中心区域加载时使用与已进入看板一致的顶栏高度、画布位置、主题底色，卡片出现时使用实际布局。",
+          "快速切换只显示目标看板内容，空板保持空白，新增卡片立即可交互。"
+        ],
+        "risks": [
+          "首次预绘时只绘制固定页头与画布网格。实际目标卡片由原生工作台根据当前视口及存储排版后原位挂载。测量使用合成业务数据。"
+        ],
+        "generatedAt": "2026-12-01T12:15:31.904Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -18626,6 +18730,20 @@
         "test/knowledge-workspace-rendered.test.js",
         "-t",
         "aligns knowledge panel placeholders|sizes pending knowledge panel|centers empty messages|shows a readable shared directory error|shows one combined shared file list"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "env",
+        "SHERLOCK_BOARD_OPEN_METRICS=1",
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=2",
+        "test/research-board-opening-browser.test.js",
+        "test/research-board-opening.test.ts",
+        "test/research-board-navigation-final.test.ts"
       ],
       "timeoutMs": 300000
     }
