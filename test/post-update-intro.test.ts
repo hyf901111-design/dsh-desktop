@@ -34,10 +34,10 @@ describe('1.8.5 update introduction', () => {
     expect(claimPostUpdateIntro(profile, '1.8.5')).toBe(true)
   })
 
-  it('does not show on a new install or its later starts', () => {
+  it('shows once on a new install, even when the receipt is written before the interface opens', () => {
     preparePostUpdateIntro(profile, '1.8.5')
-    expect(claimPostUpdateIntro(profile, '1.8.5')).toBe(false)
     installReceipt('1.8.5')
+    expect(claimPostUpdateIntro(profile, '1.8.5')).toBe(true)
     preparePostUpdateIntro(profile, '1.8.5')
     expect(claimPostUpdateIntro(profile, '1.8.5')).toBe(false)
   })

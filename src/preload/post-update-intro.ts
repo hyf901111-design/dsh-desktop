@@ -1,3 +1,4 @@
+import { POST_UPDATE_INTRO_REPLAY_EVENT } from '../shared/post-update-intro'
 import styles from './post-update-intro.css?inline'
 import closeIcon from './explore-assets/close.svg?inline'
 import light from './post-update-intro-assets/light.webp?inline'
@@ -81,7 +82,8 @@ export function mountPostUpdateIntro(doc: Document, claim: () => Promise<boolean
   if (!win) return () => {}
   let disposed = false
   let checking = false
-  let claimed: boolean | undefined
+  let claimRequest: Promise<boolean> | undefined
+  const claimOnce = () => claimRequest ??= claim()
   let frame: number | undefined
   let disposeDialog: (() => void) | undefined
   const shellReady = () => doc.querySelector('[data-dsh-sidebar-root]') &&
@@ -92,8 +94,8 @@ export function mountPostUpdateIntro(doc: Document, claim: () => Promise<boolean
     if (disposed || checking || disposeDialog || !shellReady()) return
     checking = true
     try {
-      claimed ??= await claim()
-      if (disposed) return
+      const claimed = await claimOnce()
+      if (disposed || disposeDialog) return
       if (!claimed) observer.disconnect()
       else if (shellReady()) {
         observer.disconnect()
@@ -114,6 +116,14 @@ export function mountPostUpdateIntro(doc: Document, claim: () => Promise<boolean
       void check()
     })
   }
+  function replay(): void {
+    if (disposed || doc.querySelector('.ework-post-update-intro[open]')) return
+    observer.disconnect()
+    // Settings may already be open before the automatic welcome gets its turn.
+    void claimOnce().catch(error => console.warn('[desktop] could not record the introduction', error))
+    disposeDialog = showPostUpdateIntro(doc)
+  }
+  doc.addEventListener(POST_UPDATE_INTRO_REPLAY_EVENT, replay)
   const observer = new win.MutationObserver(schedule)
   observer.observe(doc.body, {
     subtree: true, childList: true, attributes: true,
@@ -122,6 +132,7 @@ export function mountPostUpdateIntro(doc: Document, claim: () => Promise<boolean
   schedule()
   return () => {
     disposed = true
+    doc.removeEventListener(POST_UPDATE_INTRO_REPLAY_EVENT, replay)
     observer.disconnect()
     if (frame !== undefined) win.cancelAnimationFrame(frame)
     disposeDialog?.()

@@ -9,14 +9,14 @@ function markerPaths(userData: string) {
   return { pending: path + '.pending', shown: path + '.shown' }
 }
 
-/** Capture the old packaged-profile receipt before startup replaces it with the new version. */
+/** Keep the first run pending until the new or upgraded profile reaches the main interface. */
 export function preparePostUpdateIntro(userData: string, version: string): void {
   if (version !== POST_UPDATE_INTRO_VERSION) return
   const { pending, shown } = markerPaths(userData)
   if (existsSync(shown) || existsSync(pending)) return
 
   const previous = bundledPluginProfileVersion(userData)
-  if (!previous || !/^\d+\.\d+\.\d+$/u.test(previous) || compareVersions(previous, version) >= 0) return
+  if (previous !== undefined && (!/^\d+\.\d+\.\d+$/u.test(previous) || compareVersions(previous, version) >= 0)) return
   writeFileSync(pending, '', { flag: 'wx', mode: 0o600, flush: true })
 }
 

@@ -53,7 +53,7 @@ import type { FactoryPreviewMarkSubmission, FactoryPreviewMarkStorageRequest } f
 import type { PptxAnnotationBridge } from '../shared/pptx-annotations'
 import { developerModeEnabledFromArguments } from '../shared/developer-mode'
 import { appVersionFromArguments } from '../shared/app-info'
-import { POST_UPDATE_INTRO_CLAIM_CHANNEL, POST_UPDATE_INTRO_VERSION } from '../shared/post-update-intro'
+import { POST_UPDATE_INTRO_CLAIM_CHANNEL, POST_UPDATE_INTRO_REPLAY_EVENT, POST_UPDATE_INTRO_VERSION } from '../shared/post-update-intro'
 import { mountPostUpdateIntro } from './post-update-intro'
 import { createSherlockAboutBridge } from './about-info'
 import {
@@ -999,6 +999,9 @@ contextBridge.exposeInMainWorld(
     () => sidebarUpdateControl.checkFromAbout(() => ipcRenderer.invoke('updates:check') as Promise<UpdateStatus>),
     () => document.documentElement.dataset.odysseyLocale === 'en' ? 'en' : document.documentElement.dataset.odysseyLocale === 'zh' ? 'zh' : locale,
     {
+      ...(appVersionFromArguments(process.argv) === POST_UPDATE_INTRO_VERSION && {
+        showIntroduction: () => { document.dispatchEvent(new Event(POST_UPDATE_INTRO_REPLAY_EVENT)) }
+      }),
       downloadUpdate: () => ipcRenderer.invoke('updates:download') as Promise<UpdateStatus>,
       installUpdate: () => ipcRenderer.invoke('updates:install') as Promise<void>,
       onUpdateStatusChanged: (listener) => {

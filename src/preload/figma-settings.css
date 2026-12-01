@@ -113,6 +113,9 @@ body[data-ds-dark-theme] .VOzbGW_overlay .zGbnIq_addButton{--settings-provider-c
 .VOzbGW_overlay .sherlock-about-release-items{padding-left:0;list-style:none}
 .VOzbGW_overlay .sherlock-about-release-items li{position:relative;padding-left:16px}
 .VOzbGW_overlay .sherlock-about-release-items li:before{content:'•';position:absolute;left:0}
+.sherlock-about-changelog-heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px 16px}
+.sherlock-about-changelog-heading button{appearance:none;border:0;border-radius:6px;background:var(--about-button);color:var(--about-text);font:inherit;font-size:13px;cursor:pointer;padding:5px 10px}
+.sherlock-about-changelog-heading button:hover{text-decoration:underline}
 .VOzbGW_overlay .sherlock-about-check:disabled{opacity:.6}
 .VOzbGW_overlay .sherlock-about:is([data-about-update-phase=preparing],[data-about-update-phase=downloaded],[data-about-update-phase=installing]) .sherlock-about-check:disabled{opacity:.65}
 .VOzbGW_overlay .sherlock-about-action-icon[data-loading=false]{animation:sherlock-about-spin 900ms linear infinite}
