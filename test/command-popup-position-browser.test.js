@@ -81,6 +81,26 @@ it('opens a submenu from the first-level slash menu on hover and keeps single-st
  } finally { await page.close() }
 },15000)
 
+it.each([['conversation',1380],['right',800],['home',680]])('anchors the first-level menu to the SVG slash launcher in %s at width %i', async (mode,width) => {
+ const {page,errors}=await fixture({mode,width,dark:true})
+ try {
+  const launcher=page.locator('button[data-odyssey-command-launcher]')
+  const menu=page.locator('[data-ework-command-menu-selection]')
+  await launcher.click()
+  await menu.getByRole('option').first().waitFor()
+  const gap=async()=> (await launcher.boundingBox()).y - (await menu.evaluate(el=>el.getBoundingClientRect().bottom))
+  expect(await gap()).toBeCloseTo(4,0)
+  expect(Math.abs((await menu.boundingBox()).x - (await launcher.boundingBox()).x)).toBeLessThan(32)
+  if(mode==='home'){
+   const before=(await launcher.boundingBox()).y
+   await page.evaluate(()=>window.probe.extra(true))
+   await expect.poll(async()=> (await launcher.boundingBox()).y).toBeGreaterThan(before+30)
+   await expect.poll(gap).toBeCloseTo(4,0)
+  }
+  expect(errors).toEqual([])
+ } finally { await page.close() }
+},15000)
+
 it.each([1380,800])('opens both submenu levels inward from a right-pane composer at width %i', async width => {
  const {page,errors}=await fixture({mode:'right',width,dark:true})
  try {
