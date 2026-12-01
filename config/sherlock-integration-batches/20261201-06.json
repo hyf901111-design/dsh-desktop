@@ -523,27 +523,23 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "消除长对话滚动、打开与回到底部时的重复锚点扫描",
+        "featureName": "修正聊天历史分页浏览器夹具的会话挂载",
         "branch": "codex/feat/chat-scroll-anchor-index-20261201",
-        "baseCommit": "668cb46c18d29f002906cebd59b68f27ee0be876",
-        "tipCommit": "b66862269becad4842e050d941b8ac47783145de",
+        "baseCommit": "b66862269becad4842e050d941b8ac47783145de",
+        "tipCommit": "4d6bee975a1c192cdd7ce5702550b64107c63ebc",
         "commits": [
           {
-            "commit": "b66862269becad4842e050d941b8ac47783145de",
+            "commit": "4d6bee975a1c192cdd7ce5702550b64107c63ebc",
             "parents": [
-              "668cb46c18d29f002906cebd59b68f27ee0be876"
+              "b66862269becad4842e050d941b8ac47783145de"
             ],
-            "subject": "优化：长对话滚动时按需索引问题锚点"
+            "subject": "测试：在历史分页夹具绑定用户消息所需的会话状态"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "scripts/lib/figma-reading-client.mjs"
-          },
-          {
-            "status": "M",
-            "path": "test/query-rail-patch.test.ts"
+            "path": "test/fixtures/conversation-history-page-browser.tsx"
           }
         ],
         "checks": [
@@ -559,14 +555,27 @@
             ],
             "outcome": "passed",
             "summary": "4 个直接相关文件、31 项通过。覆盖扫描次数、提前停止、重复及缺失键、DOM 顺序变更、阅读定位与分页状态。",
-            "verifiedCommit": "b66862269becad4842e050d941b8ac47783145de",
-            "completedAt": "2026-12-01T06:48:05.031Z",
+            "verifiedCommit": "4d6bee975a1c192cdd7ce5702550b64107c63ebc",
+            "completedAt": "2026-12-01T06:52:06.925Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/conversation-history-page-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "基于当前用户消息 props 修正隔离夹具：真实加载多页、锚点偏移1.5px，延迟分页不污染新会话，以及失败后重试全部通过。",
+            "verifiedCommit": "4d6bee975a1c192cdd7ce5702550b64107c63ebc",
+            "completedAt": "2026-12-01T06:52:06.925Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "在隔离 Electron 43.4.0 中，用实际签名包原函数、完整 preload 和 37 张样式表，80/240/700 行 × 3 种阅读位置做成对对照，所有定位一致。700 行接近底部单次定位中位 28.3→0.5 ms，帧间隔中位 33.3→16.6 ms；顶部 0.3→0.1 ms。"
+          "summary": "在隔离 Electron 43.4.0 中，用实际签名包原函数、完整 preload 和 37 张样式表，80/240/700 行 × 3 种阅读位置做成对对照，所有定位一致。700 行接近底部单次定位中位 28.3→0.5 ms，帧间隔中位 33.3→16.6 ms；顶部 0.3→0.1 ms。 实际 ChatView/SessionRuntime 完成 3 个阅读位置、点击问题与 A/B 往返两次；3 项分页浏览器检查使用当前用户消息接口通过。"
         },
         "acceptanceCriteria": [
           "每次滚动测量最多执行一次锚点查询，对话顶部仅处理抵达阈值所需的行。",
@@ -574,111 +583,10 @@
           "沿用原查询顺序、阈值、回到最新及分页/阅读位置持久化。"
         ],
         "risks": [
-          "Electron 性能样本使用合成历史与隔离 IPC，耗时与当前会话长度有关。",
-          "既有 figma-task-progress.test.ts:56 在基线和候选均因旧元素层级失败；历史分页浏览器夹具在二者均得到1个用户轮次、期望至少3个。候选其余两个分页浏览器夹具超时。"
+          "新提交只调整测试夹具；任务卡片的旧结构断言与本批次无关，在其独立临时副本按按钮定位后两版本各4/4通过。",
+          "性能样本使用合成历史与隔离 IPC，耗时与当前会话长度有关。"
         ],
-        "generatedAt": "2026-12-01T06:48:05.031Z"
-      },
-      "merged": {
-        "mergeCommit": "f40adb37e83b6576bca54fa4ac03340716ad800b",
-        "verificationCommit": "f40adb37e83b6576bca54fa4ac03340716ad800b",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/macos-native-prebuild-pruning.test.js",
-              "test/packaged-runtime-patches.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/macos-native-prebuild-pruning.test.js test/packaged-runtime-patches.test.js",
-            "verifiedCommit": "f40adb37e83b6576bca54fa4ac03340716ad800b",
-            "completedAt": "2026-12-01T06:49:15.927Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "f40adb37e83b6576bca54fa4ac03340716ad800b",
-            "completedAt": "2026-12-01T06:49:15.927Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "exec",
-              "--offline",
-              "--",
-              "vitest",
-              "run",
-              "test/knowledge-history-backfill.test.ts",
-              "test/knowledge-library.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm exec --offline -- vitest run test/knowledge-history-backfill.test.ts test/knowledge-library.test.ts",
-            "verifiedCommit": "f40adb37e83b6576bca54fa4ac03340716ad800b",
-            "completedAt": "2026-12-01T06:49:15.927Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/figma-reading-layout.test.ts",
-              "test/research-conversation-follow.test.ts",
-              "test/memory-view.test.ts",
-              "test/scheduled-task-view.test.ts",
-              "test/spreadsheet-inline-references.test.js",
-              "test/sidebar-recent-sessions-browser.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/figma-reading-layout.test.ts test/research-conversation-follow.test.ts test/memory-view.test.ts test/scheduled-task-view.test.ts test/spreadsheet-inline-references.test.js test/sidebar-recent-sessions-browser.test.js",
-            "verifiedCommit": "f40adb37e83b6576bca54fa4ac03340716ad800b",
-            "completedAt": "2026-12-01T06:49:15.927Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "exec",
-              "--offline",
-              "--",
-              "vitest",
-              "run",
-              "test/research-boards-service.test.ts",
-              "test/research-boards-store.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm exec --offline -- vitest run test/research-boards-service.test.ts test/research-boards-store.test.ts",
-            "verifiedCommit": "f40adb37e83b6576bca54fa4ac03340716ad800b",
-            "completedAt": "2026-12-01T06:49:15.927Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "node_modules/vitest/vitest.mjs",
-              "run",
-              "test/query-rail-patch.test.ts",
-              "test/figma-reading-layout.test.ts",
-              "test/research-conversation-follow.test.ts",
-              "test/conversation-history-page.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/query-rail-patch.test.ts test/figma-reading-layout.test.ts test/research-conversation-follow.test.ts test/conversation-history-page.test.js",
-            "verifiedCommit": "f40adb37e83b6576bca54fa4ac03340716ad800b",
-            "completedAt": "2026-12-01T06:49:15.927Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-01T06:49:15.927Z"
+        "generatedAt": "2026-12-01T06:52:06.925Z"
       }
     },
     {
