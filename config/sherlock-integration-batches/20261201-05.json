@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261201-05",
+  "branch": "codex/integration/20261201-05",
+  "baseMainCommit": "76b5c71a156b17d0652b4321cdb6e65d71dae4e4",
+  "expectedMainCommit": "76b5c71a156b17d0652b4321cdb6e65d71dae4e4",
+  "createdAt": "2026-12-01T03:24:14.707Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "研究看板续作建卡与来源复用",
+        "branch": "codex/feat/research-workbench-recovery-20261201",
+        "baseCommit": "76b5c71a156b17d0652b4321cdb6e65d71dae4e4",
+        "tipCommit": "d1c6ad1270052793a985c61ce9a1837527b90fa5",
+        "commits": [
+          {
+            "commit": "d1c6ad1270052793a985c61ce9a1837527b90fa5",
+            "parents": [
+              "76b5c71a156b17d0652b4321cdb6e65d71dae4e4"
+            ],
+            "subject": "修复研究看板续作建卡与来源复用"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/canvas-use-tools.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/client-mode-profile.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/component-delivery-intent.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/conversation-components-policy.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/interrupted-task-recovery.js"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/manual-canvas-draft.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-execution-policy.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-library.d.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-library.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-observed-sources.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-plan.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-resume-request.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-source-progress.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-source-views.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench.js"
+          },
+          {
+            "status": "M",
+            "path": "test/workbench-observed-sources.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/workbench-resume-request.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/workbench-resume-request.test.js",
+              "test/workbench-observed-sources.test.js",
+              "test/workbench-execution-policy.test.js",
+              "test/workbench-library.test.js",
+              "test/conversation-components-policy.test.js",
+              "test/client-mode-profile.test.js",
+              "test/component-source-projection.test.js",
+              "test/workbench-delivery-recovery.test.js",
+              "test/canvas-use.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "361 项研究看板策略与交付测试及 22 项画布操作测试通过。",
+            "verifiedCommit": "d1c6ad1270052793a985c61ce9a1837527b90fa5",
+            "completedAt": "2026-12-01T03:23:58.643Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "d1c6ad1270052793a985c61ce9a1837527b90fa5",
+            "completedAt": "2026-12-01T03:23:58.643Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "画布 API 已验证可读到准备好的面板。浏览器进度测试在基线就因已安装的会话代码与测试夹具不匹配中止，客户端实机留待验收。"
+        },
+        "acceptanceCriteria": [
+          "同一研究会话中断后，继续任务保留建卡工具和原始限制。",
+          "目录列出的完整来源可用于后续挂卡，重复恢复沿用原计划。",
+          "手动容器只在用户明确要求或匹配本轮控件选择时创建。",
+          "可选的无效联动不阻止独立卡片交付。"
+        ],
+        "risks": [
+          "Windows 原会话与 PowerShell 中文乱码尚未实机复现。",
+          "客户端重启后只能重用仍有完整结构化回执的数据，缺失来源需补查。"
+        ],
+        "generatedAt": "2026-12-01T03:23:58.643Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/workbench-resume-request.test.js",
+        "test/workbench-observed-sources.test.js",
+        "test/workbench-execution-policy.test.js",
+        "test/workbench-library.test.js",
+        "test/conversation-components-policy.test.js",
+        "test/client-mode-profile.test.js",
+        "test/component-source-projection.test.js",
+        "test/workbench-delivery-recovery.test.js",
+        "test/canvas-use.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}
