@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.13)
+project(sherlock_plugin_pty LANGUAGES CXX)
+find_package(Threads REQUIRED)
+add_library(pty MODULE "${PTY_PACKAGE}/src/unix/pty.cc")
+set_target_properties(pty PROPERTIES PREFIX "" SUFFIX ".node" CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+target_include_directories(pty PRIVATE "${NODE_HEADERS}" "${ADDON_HEADERS}")
+target_compile_definitions(pty PRIVATE NAPI_VERSION=8 NAPI_CPP_EXCEPTIONS _FORTIFY_SOURCE=2)
+target_link_libraries(pty PRIVATE util Threads::Threads)

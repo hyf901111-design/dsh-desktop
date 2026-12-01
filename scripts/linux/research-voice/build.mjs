@@ -53,12 +53,12 @@ async function prepare(directory, asset) {
   }
 }
 
-async function uosBuildOptions(path) {
-  if (process.arch !== 'x64') throw new Error('The Linux voice UOS sysroot requires a Linux x64 build host.')
+export async function uosBuildOptions(path, component = 'Linux voice') {
+  if (process.arch !== 'x64') throw new Error(`The ${component} UOS sysroot requires a Linux x64 build host.`)
   const sysroot = await realpath(path)
   const features = await readFile(join(sysroot, 'usr/include/features.h'), 'utf8').catch(() => '')
   if (!/^#define\s+__GLIBC__\s+2$/m.test(features) || !/^#define\s+__GLIBC_MINOR__\s+28$/m.test(features)) {
-    throw new Error('The Linux voice UOS sysroot requires glibc 2.28 headers.')
+    throw new Error(`The ${component} UOS sysroot requires glibc 2.28 headers.`)
   }
   const systemLib = 'usr/lib/x86_64-linux-gnu'
   const gccLib = 'usr/lib/gcc/x86_64-linux-gnu/8'
@@ -76,7 +76,7 @@ async function uosBuildOptions(path) {
     const target = await realpath(join(sysroot, file)).catch(() => null)
     const relativeTarget = target && relative(sysroot, target)
     if (!relativeTarget || isAbsolute(relativeTarget) || relativeTarget.split(sep)[0] === '..') {
-      throw new Error(`The Linux voice UOS sysroot needs ${file} inside ${sysroot}.`)
+      throw new Error(`The ${component} UOS sysroot needs ${file} inside ${sysroot}.`)
     }
   }
   const quoted = (file) => `"${join(sysroot, file).replace(/[\\"]/g, '\\$&')}"`
@@ -93,14 +93,14 @@ async function uosBuildOptions(path) {
   }
 }
 
-async function verifyUosAbi(executable) {
+export async function verifyUosAbi(executable, component = 'Linux voice') {
   const { stdout } = await execute('readelf', ['--wide', '--version-info', executable], { env: { ...process.env, LC_ALL: 'C' } })
   const imports = [...stdout.matchAll(/\bName:\s+(GLIBCXX|GLIBC|CXXABI)_(\S+)/g)]
-  if (!imports.some(([, kind]) => kind === 'GLIBC')) throw new Error('Linux voice has no glibc imports to verify against the UOS 20 ABI.')
+  if (!imports.some(([, kind]) => kind === 'GLIBC')) throw new Error(`${component} has no glibc imports to verify against the UOS 20 ABI.`)
   const unsupported = imports
     .filter(([, kind, version]) => !/^\d+(\.\d+)+$/.test(version) || version.localeCompare(uosAbi[kind], 'en', { numeric: true }) > 0)
     .map(([, kind, version]) => `${kind}_${version}`)
-  if (unsupported.length) throw new Error(`Linux voice exceeds the UOS 20 ABI baseline: ${[...new Set(unsupported)].join(', ')}`)
+  if (unsupported.length) throw new Error(`${component} exceeds the UOS 20 ABI baseline: ${[...new Set(unsupported)].join(', ')}`)
 }
 
 export async function buildLinuxResearchVoice(projectRoot, { uosSysroot } = {}) {
