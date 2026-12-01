@@ -60,11 +60,22 @@ export function patchCanvasSessionActivity(source) {
   const start=source.indexOf('function createResearchWorkspaceSession('),end=source.indexOf('class ResearchWorkspaceRegistry',start)
   if(start<0||end<0)throw Error('无法定位画板编辑模块。')
   const prefix=source.slice(0,start),suffix=source.slice(end);source=source.slice(start,end)
-  const marker='/* ework:canvas-session-activity:v2 */'
+  const marker='/* ework:canvas-session-activity:v3 */'
   if(source.includes(marker))return prefix+source+suffix
   const replace=(before,after)=>{
     if(source.split(before).length!==2)throw Error('Canvas edit commit anchor drifted: '+before.slice(0,90))
     source=source.replace(before,after)
+  }
+  const oldRecorder='const recordCanvasActivity=before=>{if(before && canvasContentChanged(before,snapshot))recordSidebarSessionUse(sessionId)};'
+  const recorder=`const recordCanvasActivity=before=>{
+  const editedPrompt=typeof takeSavedSmartCreatePrompts==="function"&&takeSavedSmartCreatePrompts();
+  if(editedPrompt||before&&canvasContentChanged(before,snapshot))recordSidebarSessionUse(sessionId);
+};`
+  const oldMarker='/* ework:canvas-session-activity:v2 */'
+  if(source.includes(oldMarker)){
+    replace(oldMarker,marker)
+    replace(oldRecorder,recorder)
+    return prefix+source+suffix
   }
   const persist='const persistSnapshot = () => {'
   const previous=source.indexOf('/* ework:canvas-session-activity:v1 */')
@@ -78,7 +89,7 @@ export function patchCanvasSessionActivity(source) {
   }
   const helpers=[sidebarUsageSnapshot,sidebarUsageTimes,recordSidebarSessionUse,canvasContentChanged].map(fn=>fn.toString()).join('\n')
   replace(persist,`${marker}\n${helpers}
-const recordCanvasActivity=before=>{if(before && canvasContentChanged(before,snapshot))recordSidebarSessionUse(sessionId)};
+${recorder}
 ${persist}`)
   const recordHistory='const recordHistory = (before, clearRedo = true) => {'
   replace(recordHistory,'const recordHistory = (before, clearRedo = true, authored = true) => {\n                if(authored)recordCanvasActivity(before);')
