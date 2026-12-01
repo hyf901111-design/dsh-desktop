@@ -736,6 +736,122 @@
           "客户端整体输入与切换响应仍受后台任务和当前内容影响。"
         ],
         "generatedAt": "2026-12-01T06:49:37.612691+00:00"
+      },
+      "merged": {
+        "mergeCommit": "200dc65524300365cb9f6e1c59bbf474295420f2",
+        "verificationCommit": "200dc65524300365cb9f6e1c59bbf474295420f2",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/macos-native-prebuild-pruning.test.js",
+              "test/packaged-runtime-patches.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/macos-native-prebuild-pruning.test.js test/packaged-runtime-patches.test.js",
+            "verifiedCommit": "200dc65524300365cb9f6e1c59bbf474295420f2",
+            "completedAt": "2026-12-01T06:50:08.389Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "200dc65524300365cb9f6e1c59bbf474295420f2",
+            "completedAt": "2026-12-01T06:50:08.389Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "exec",
+              "--offline",
+              "--",
+              "vitest",
+              "run",
+              "test/knowledge-history-backfill.test.ts",
+              "test/knowledge-library.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm exec --offline -- vitest run test/knowledge-history-backfill.test.ts test/knowledge-library.test.ts",
+            "verifiedCommit": "200dc65524300365cb9f6e1c59bbf474295420f2",
+            "completedAt": "2026-12-01T06:50:08.389Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/figma-reading-layout.test.ts",
+              "test/research-conversation-follow.test.ts",
+              "test/memory-view.test.ts",
+              "test/scheduled-task-view.test.ts",
+              "test/spreadsheet-inline-references.test.js",
+              "test/sidebar-recent-sessions-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/figma-reading-layout.test.ts test/research-conversation-follow.test.ts test/memory-view.test.ts test/scheduled-task-view.test.ts test/spreadsheet-inline-references.test.js test/sidebar-recent-sessions-browser.test.js",
+            "verifiedCommit": "200dc65524300365cb9f6e1c59bbf474295420f2",
+            "completedAt": "2026-12-01T06:50:08.389Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "exec",
+              "--offline",
+              "--",
+              "vitest",
+              "run",
+              "test/research-boards-service.test.ts",
+              "test/research-boards-store.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm exec --offline -- vitest run test/research-boards-service.test.ts test/research-boards-store.test.ts",
+            "verifiedCommit": "200dc65524300365cb9f6e1c59bbf474295420f2",
+            "completedAt": "2026-12-01T06:50:08.389Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/query-rail-patch.test.ts",
+              "test/figma-reading-layout.test.ts",
+              "test/research-conversation-follow.test.ts",
+              "test/conversation-history-page.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/query-rail-patch.test.ts test/figma-reading-layout.test.ts test/research-conversation-follow.test.ts test/conversation-history-page.test.js",
+            "verifiedCommit": "200dc65524300365cb9f6e1c59bbf474295420f2",
+            "completedAt": "2026-12-01T06:50:08.389Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/conversation-draft-rendering.test.js",
+              "test/workspace-draft-state.test.js",
+              "test/composer-inline-tags-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/conversation-draft-rendering.test.js test/workspace-draft-state.test.js test/composer-inline-tags-browser.test.js",
+            "verifiedCommit": "200dc65524300365cb9f6e1c59bbf474295420f2",
+            "completedAt": "2026-12-01T06:50:08.389Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-12-01T06:50:08.389Z"
       }
     }
   ],
