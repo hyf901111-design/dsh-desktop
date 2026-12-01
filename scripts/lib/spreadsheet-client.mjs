@@ -175,7 +175,25 @@ ctx.effect(()=>(${installSpreadsheetReferences.toString()})({win:window,doc:docu
   if(mode==='chat')d.draft=text;
  },`,'persist workspace draft text')
  const savedDraft='const storedDraft = useStore((s) => s.draft);'
- change(savedDraft,savedDraft+'\nconst workspaceDrafts=useStore(s=>s.workspaceDrafts);','saved workspace drafts')
+ // The workspace mirror below owns live edits. This view only reads the
+ // persisted drafts when it binds; subscribing to every input change is redundant.
+ change('const inputState = useInput((s) => s);\n\t\t\t'+savedDraft,
+   savedDraft+'\nconst workspaceDrafts=useStore(s=>s.workspaceDrafts);','saved workspace drafts')
+ // Each draft write can also notify useStore or re-render the parent. Keep
+ // the live slot mounted so its own subscriptions still deliver new messages.
+ const sessionComponent='function ConversationSession({'
+ change(sessionComponent,`const ActiveConversationView = react.memo(function ActiveConversationView({ renderSlot, viewId, inspect, selectionGeneration, onInspectDone }) {
+   return renderSlot("conversation.view", { inspect, selectionGeneration, onInspectDone }, { only: viewId });
+ });
+ `+sessionComponent,'isolate the active view from draft updates')
+ const activeViewSlot=`renderSlot("conversation.view", {
+\t\t\t\t\tinspect,
+\t\t\t\t\tselectionGeneration,
+\t\t\t\t\tonInspectDone: () => {
+\t\t\t\t\t\tactions.setInspect(null);
+\t\t\t\t\t}
+\t\t\t\t}, { only: active.id })`
+ change(activeViewSlot,'react.createElement(ActiveConversationView, { renderSlot, viewId: active.id, inspect, selectionGeneration, onInspectDone })','retain the current view across draft updates')
  const draftEffect=`(0, react.useEffect)(() => {
 				if (inputState.draft === "" && storedDraft !== "") inputActions.setDraft(storedDraft);
 				const unmirror = bindDraftMirror(actions.setDraft);
