@@ -61,6 +61,28 @@
           "发布脚本依赖实际可达的公网更新服务。传输失败会中止确认；脚本不会因此重写生效记录。"
         ],
         "generatedAt": "2026-12-01T22:01:39.266Z"
+      },
+      "merged": {
+        "mergeCommit": "e54e1bf34ae8d394c52ac799c90676271466159c",
+        "verificationCommit": "e54e1bf34ae8d394c52ac799c90676271466159c",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/publisher-client-feed.test.js",
+              "test/desktop-release-cohort.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=1 test/publisher-client-feed.test.js test/desktop-release-cohort.test.js",
+            "verifiedCommit": "e54e1bf34ae8d394c52ac799c90676271466159c",
+            "completedAt": "2026-12-01T22:01:58.101Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-01T22:01:58.101Z"
       }
     }
   ],
