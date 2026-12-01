@@ -337,12 +337,17 @@ writeFileSync(conversationPath, patchTaskProgressClient(readFileSync(conversatio
   const before = 'if (!research.engaged) continue;'
   const legacy = 'if (!research.engaged || window.localStorage.getItem("sherlock.research.intent-title.v1:" + id) === "true") continue;'
   const copied = 'if (!research.engaged || window.localStorage.getItem("sherlock.research.intent-title.v1:" + id) === "true" || window.dshDesktop?.researchCanvasStorage?.getItem("sherlock.knowledge.copy-title.v1:" + id)) continue;'
-  const after = 'if (!research.engaged || window.dshDesktop?.researchBoards || window.dshDesktop?.researchCanvasStorage?.getItem("sherlock.knowledge.copy-title.v1:" + id)) continue;'
-  if (!source.includes(after)) {
-    const anchor = [copied, legacy, before].find(value => source.includes(value))
-    if (!source.includes(anchor)) throw Error('Research intent title anchor missing')
-    source = source.replace(anchor, after)
-    writeFileSync(path, source)
+  const previous = 'if (!research.engaged || window.dshDesktop?.researchBoards || window.dshDesktop?.researchCanvasStorage?.getItem("sherlock.knowledge.copy-title.v1:" + id)) continue;'
+  const check = 'const research = researchSessionState(id);'
+  const early = 'if (window.dshDesktop?.researchBoards) return; /* desktop titles are host-owned */'
+  if (!source.includes(early)) {
+    const after = 'if (!research.engaged || window.dshDesktop?.researchCanvasStorage?.getItem("sherlock.knowledge.copy-title.v1:" + id)) continue;'
+    const anchor = [previous, copied, legacy, before].find(value => source.includes(value))
+    const read = source.indexOf(check)
+    const start = source.lastIndexOf('const reconcile = () => {', read)
+    if (!anchor || read < 0 || start < 0 || read - start > 1200) throw Error('Research intent title anchor missing')
+    source = source.slice(0, start) + source.slice(start).replace('const reconcile = () => {', 'const reconcile = () => {\n' + early)
+    writeFileSync(path, source.replace(anchor, after))
   }
 }
 

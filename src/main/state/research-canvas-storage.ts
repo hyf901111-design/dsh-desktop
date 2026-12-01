@@ -9,6 +9,7 @@ import {
 } from 'node:fs'
 import path from 'node:path'
 
+import { firstResearchSidebarTitle, type ResearchSidebarProjection } from '../../shared/research-session-projection.mjs'
 import { sidebarEditsKey, parseSidebarTimes } from '../../shared/sidebar-session-storage.mjs'
 import { managerWorkbenchInstallKey } from '../../shared/research-boards'
 
@@ -133,7 +134,28 @@ export function researchCanvasStoragePath(userDataPath: string, key: string): st
 export class ResearchCanvasStorage {
   private readonly values = new Map<string, string | null>()
 
+  private readonly sidebarTitles = new Map<string, string | false>()
+
   constructor(private readonly userDataPath: string) {}
+
+  sidebarProjection(id: string): ResearchSidebarProjection {
+    const raw = this.getItem('sherlock.research.session-engaged.v1:' + id)
+    const files = this.sidebarTitle('sherlock.research.canvas.files.v1:' + id)
+    return [raw === null ? null : raw === '1', files,
+      typeof files === 'string' ? false : this.sidebarTitle('sherlock.research.canvas.artifacts.v1:' + id)]
+  }
+
+  private sidebarTitle(key: string) {
+    const cached = this.sidebarTitles.get(key)
+    if (cached !== undefined) return cached
+    const raw = this.getItem(key)
+    if (raw === null) return null
+    let title: string | false = false
+    try { title = firstResearchSidebarTitle(JSON.parse(raw)) } catch { /* A malformed value has no nodes. */ }
+    if (this.sidebarTitles.size >= 4096) this.sidebarTitles.delete(this.sidebarTitles.keys().next().value!)
+    this.sidebarTitles.set(key, title)
+    return title
+  }
 
   peekItem(key: unknown): string | null {
     if (!validResearchCanvasStorageKey(key)) return null
@@ -202,6 +224,7 @@ export class ResearchCanvasStorage {
       writeFileSync(temporaryPath, serialized, { encoding: 'utf8', mode: 0o600 })
       renameSync(temporaryPath, filePath)
       this.values.set(key, value)
+      this.sidebarTitles.delete(key)
       return true
     } catch {
       try {
@@ -215,6 +238,7 @@ export class ResearchCanvasStorage {
     if (!validResearchCanvasStorageKey(key)) return
     rmSync(researchCanvasStoragePath(this.userDataPath, key), { force: true })
     this.values.delete(key)
+    this.sidebarTitles.delete(key)
   }
 
   private read(key: string): string | null {

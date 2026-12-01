@@ -37,6 +37,7 @@ import {
   type Binding,
   type AuxiliaryRequest
 } from './state/research-boards-store'
+import { firstResearchSidebarTitle, type ResearchSidebarProjection } from '../shared/research-session-projection.mjs'
 import type { ResearchCanvasStorage } from './state/research-canvas-storage'
 import { omitUnchangedTabRecovery, preserveSharedBoardTabMembership } from './state/research-board-tab-membership'
 import { boardTabsSpec } from '../../packages/dsh-research-task-runtime/board-tabs-contract.js'
@@ -3139,21 +3140,26 @@ export class ResearchBoardsService {
         }
       : undefined
   }
+  private readableStorageBoard(binding: Binding) {
+    const board = binding.accountId === this.accountView.user?.userId ? this.boards.get(binding.boardId) : undefined
+    return board && this.permissions(board).read ? board : undefined
+  }
+  sidebarProjection(sessionId: string): ResearchSidebarProjection {
+    const binding = this.store.sharedSession(sessionId)
+    if (!binding) return this.options.storage.sidebarProjection(sessionId)
+    const board = this.readableStorageBoard(binding)
+    if (!board) return [false, false, false]
+    const files = firstResearchSidebarTitle(board.materialized?.files)
+    return [false, files, typeof files === 'string' ? false : firstResearchSidebarTitle(board.materialized?.artifacts)]
+  }
   readCanvasStorage(key: unknown): string | null {
     const parsed = this.storageBinding(key)
     if (!parsed?.binding) return this.options.storage.getItem(key)
     const { binding, kind } = parsed
-    const r =
-      binding.accountId === this.accountView.user?.userId
-        ? this.boards.get(binding.boardId)
-        : undefined
-    if (
-      r &&
-      this.permissions(r).read &&
-      (kind === 'files' || kind === 'artifacts')
-    )
+    const r = this.readableStorageBoard(binding)
+    if (r && (kind === 'files' || kind === 'artifacts'))
       return JSON.stringify((r.materialized ?? emptyCanvas())[kind])
-    if (r && this.permissions(r).read && kind === 'preview-revocations') return this.options.storage.getItem(key) ?? '[]'
+    if (r && kind === 'preview-revocations') return this.options.storage.getItem(key) ?? '[]'
     return kind === 'selection' ? '{}' : kind === 'engaged' ? '0' : '[]'
   }
   writeCanvasStorage(key: unknown, value: unknown): boolean {
