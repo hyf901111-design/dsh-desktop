@@ -11,6 +11,9 @@ body details:not(.ew-dividend-event)>summary{list-style:none!important;cursor:po
 body details:not(.ew-dividend-event)>summary::-webkit-details-marker{display:none}
 body details:not(.ew-dividend-event)>summary::before{content:'';display:block;position:absolute;inset-inline-start:0;top:calc(.5lh - 6px);width:12px;height:12px;margin:0;flex:0 0 12px;background:currentColor;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='black' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;transform:rotate(-90deg);transform-origin:center}
 body details[open]:not(.ew-dividend-event)>summary::before{transform:rotate(0deg)}
+/* Narrative summaries already center their text in a padded flex row. */
+body details[data-component-narrative]>summary{padding-inline-start:4px!important}
+body details[data-component-narrative]>summary::before{position:static}
 /* Price-volume labels are centered in a padded flex row. Saved cards use the same markup. */
 body .price-volume>details>summary::before{top:50%;translate:0 -50%}
 `

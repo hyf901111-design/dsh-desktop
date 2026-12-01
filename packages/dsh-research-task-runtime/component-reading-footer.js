@@ -30,7 +30,7 @@ export function refineComponentReadingFooter(html){
    html=compact.includes('</head>')?compact.replace('</head>',style+'</head>'):style+compact;
   }
  }
- if(html.includes('data-component-reading-footer="v12"'))return html;
+ if(html.includes('data-component-reading-footer="v13"'))return html;
  const encoded=html.match(/<script id="sherlock-template-data" type="application\/json">([^<]*)<\/script>/)?.[1];
  if(!encoded||encoded.length>512000)return html;
  let model;try{model=JSON.parse(encoded);}catch{return html;}
@@ -43,7 +43,7 @@ export function refineComponentReadingFooter(html){
  if(!kpi&&!chart&&!market)return html;
  // Replace only our previous display layer. The original model and every
  // existing control remain in their original DOM positions for saved replay.
- html=html.replace(/<footer class="component-reading-footer"[^]*?<\/footer>/u,'').replace(/<style data-component-reading-footer="v(?:[1-9]|1[01])">[^]*?<\/style>/u,'').replace(/<script>\(function installReadingTabs\(\)[^]*?<\/script>/u,'');
+ html=html.replace(/<footer class="component-reading-footer"[^]*?<\/footer>/u,'').replace(/<style data-component-reading-footer="v(?:[1-9]|1[0-2])">[^]*?<\/style>/u,'').replace(/<script>\(function installReadingTabs\(\)[^]*?<\/script>/u,'');
  // Only real disclosure markup in verified host templates receives the new
  // default. Source JSON and executable strings must remain byte-for-byte intact.
  html=html.replace(/<(script|style|textarea)\b[^>]*>[^]*?<\/\1\s*>|<details\b[^>]*>/giu,tag=>{
@@ -67,7 +67,7 @@ export function refineComponentReadingFooter(html){
  // Hide only metadata reproduced below. Never collapse chart legends,
  // selected-record readouts, per-metric missing states, or full data controls.
  const hidden=[...(kpi?['.indicator-asof','.indicator-footer']:[]),...(chart?['figure>figcaption']:[]),...(market?['body>footer.market-footer']:[])];
- const style=`<style data-component-reading-footer="v12">${hidden.map(selector=>selector+'{display:none!important}').join('')}
+ const style=`<style data-component-reading-footer="v13">${hidden.map(selector=>selector+'{display:none!important}').join('')}
  body>.component-reading-footer:not(:has(.component-reading-tabs)){display:none!important}
  body>.component-reading-footer>details{display:none!important}
  body>.component-reading-footer{box-sizing:border-box;display:block;clear:both;flex:none;margin:8px 0 0!important;padding:6px 0 2px!important;border:0;border-top:1px solid var(--sherlock-border,#8883);color:var(--sherlock-muted,#888);font:11px/18px var(--sherlock-font-sans,system-ui);text-align:left}
@@ -93,66 +93,55 @@ export function refineComponentReadingFooter(html){
  body[data-component-reading-tabs]>details,body[data-component-reading-tabs]>.component-reading-footer,body[data-component-reading-tabs]>.component-reading-footer>details{display:contents!important}
  body[data-component-reading-tabs]>.component-reading-footer>details{display:none!important}
  body[data-component-reading-tabs]>details>summary,body[data-component-reading-tabs]>.component-reading-footer>details>summary{display:none!important}
- .component-reading-tabs{grid-row:2;grid-column:1;display:flex;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:0;z-index:3;margin-top:12px;height:34px;background:var(--sherlock-surface);color:var(--sherlock-muted);font:11px/18px var(--sherlock-font-sans,system-ui)}
- .component-reading-tabs[hidden]{display:none}
- .component-reading-tabs [role=tablist]{display:flex;align-items:center;gap:2px;padding:2px;height:30px;border-radius:7px;background:var(--sherlock-surface-muted)}
- /* Own these controls in the host layer as well as standalone previews, so
-    general action-button geometry cannot distort the detail navigation. */
+ .component-reading-tabs{grid-row:2;grid-column:1;display:flex;align-items:center;position:sticky;top:0;z-index:3;margin-top:12px;height:34px;background:var(--sherlock-surface);color:var(--sherlock-muted);font:11px/18px var(--sherlock-font-sans,system-ui)}
+ .component-reading-tabs[hidden],.component-reading-tabs [hidden]{display:none!important}
  @layer ework-workbench{
- body .component-reading-tabs button{appearance:none;border:0!important;border-radius:5px!important;margin:0!important;padding:0 10px!important;min-height:0!important;height:26px!important;background:transparent!important;color:inherit!important;font:inherit!important;white-space:nowrap;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
- body .component-reading-tabs [role=tab][aria-selected=true]{color:var(--sherlock-text)!important;background:var(--sherlock-surface)!important;box-shadow:0 1px 3px #00000014!important}
- body .component-reading-tabs button:hover{color:var(--sherlock-text)!important}
- body .component-reading-tabs button:focus-visible{outline:1px solid var(--sherlock-muted)!important;outline-offset:1px!important}
- body .component-reading-tabs .component-reading-toggle{order:2;height:28px!important;width:28px!important;flex:none;padding:0!important;border-radius:6px!important}
+ body .component-reading-tabs .component-reading-toggle{appearance:none;box-sizing:border-box;display:flex;align-items:center;gap:6px;height:28px!important;min-height:0!important;margin:0!important;padding:0 8px!important;border:1px solid var(--sherlock-border)!important;border-radius:6px!important;background:transparent!important;color:var(--sherlock-text)!important;font:inherit!important;white-space:nowrap;cursor:pointer}
  body .component-reading-tabs .component-reading-toggle:hover{background:var(--sherlock-surface-muted)!important}
+ body .component-reading-tabs .component-reading-toggle:focus-visible{outline:1px solid var(--sherlock-control-primary)!important;outline-offset:1px!important}
  /* Replace the legacy market triangle rather than drawing a border around
     its glyph. A fixed icon box keeps the label and hit target stationary. */
  body summary:not(.indicator-summary)::before,body .component-reading-toggle::before{content:""!important;display:block!important;box-sizing:border-box;width:12px!important;height:12px!important;flex:0 0 12px!important;margin:0!important;padding:0!important;border:0!important;background:currentColor!important;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='black' stroke-width='1.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/12px 12px no-repeat!important;transform:rotate(-90deg)!important;transform-origin:center!important}
  body details[open]>summary:not(.indicator-summary)::before,body .component-reading-toggle[aria-expanded=true]::before{transform:rotate(0deg)!important}
  }
- body[data-component-reading-tabs] [role=tabpanel]{grid-row:3;grid-column:1;min-width:0;max-width:100%;margin-top:8px}
+ body[data-component-reading-tabs]>details>.data-scroll{grid-row:3;grid-column:1;min-width:0;max-width:100%;margin-top:8px}
  body[data-component-reading-tabs]:has(>[data-component-body])>[data-component-body]{grid-column:1;grid-row:1}
  body[data-component-reading-tabs]:has(>[data-component-body])>figure{grid-row:2}
  body[data-component-reading-tabs]:has(>[data-component-body]) .component-reading-tabs{grid-row:3}
- body[data-component-reading-tabs]:has(>[data-component-body]) [role=tabpanel]{grid-row:4}
- body[data-component-reading-tabs] [role=tabpanel][hidden]{display:none!important}
- body[data-component-reading-tabs] dl[role=tabpanel]{max-height:240px;overflow:auto;padding:6px 0;font:11px/18px var(--sherlock-font-sans,system-ui)}
+ body[data-component-reading-tabs]:has(>[data-component-body])>details>.data-scroll{grid-row:4}
+ body[data-component-reading-tabs]>details>.data-scroll[hidden]{display:none!important}
  @media(max-width:360px){.component-reading-footer dl>div{grid-template-columns:1fr;gap:1px}}
  </style>`;
  // A KPI with no global notes still loses its redundant internal refresh
  // button. The host owns the actual binding and its working refresh entry.
- if(!rows.length)return html.replace('</body>',style+'</body>');
+ if(!rows.length&&!cartesian)return html.replace('</body>',style+'</body>');
  function installReadingTabs(){
   const footer=document.querySelector('.component-reading-footer'),data=document.querySelector('body[data-chart-template]:has(svg.template-chart)>details');
-  const source=footer?.querySelector('details'),bar=footer?.querySelector('.component-reading-tabs');
-  if(!data||!source||!bar)return;
-  const disclosures=[data],panels=[data.querySelector('.data-scroll')],tabs=[...bar.querySelectorAll('[role=tab]')],toggle=bar.querySelector('.component-reading-toggle');
-  if(panels.some(panel=>!panel)||tabs.length!==1)return;
-  let active=0,expanded=data.open;
-  panels.forEach((panel,i)=>{panel.id='component-reading-panel-'+i;panel.setAttribute('role','tabpanel');panel.setAttribute('aria-labelledby',tabs[i].id);tabs[i].setAttribute('aria-controls',panel.id);});
+  const bar=footer?.querySelector('.component-reading-tabs'),panel=data?.querySelector('.data-scroll');
+  const toggle=bar?.querySelector('.component-reading-toggle'),legacyTab=bar?.querySelector('[role=tab]');
+  if(!panel||!toggle)return;
+  panel.id='component-reading-panel-0';
+  toggle.setAttribute('aria-controls',panel.id);
   const render=()=>{
+   const expanded=data.open;
    document.body.dataset.componentReadingTabs=expanded?'expanded':'collapsed';
-   disclosures.forEach((detail,i)=>{detail.open=expanded&&i===active;panels[i].hidden=!detail.open;tabs[i].setAttribute('aria-selected',String(i===active));tabs[i].tabIndex=i===active?0:-1;});
-   toggle.setAttribute('aria-expanded',String(expanded));toggle.setAttribute('aria-label',expanded?'收起组件详情':'展开组件详情');toggle.setAttribute('aria-controls',panels[active].id);
-   toggle.title=expanded?'收起详情':'展开详情';
+   panel.hidden=!expanded;
+   toggle.setAttribute('aria-expanded',String(expanded));
+   toggle.textContent=expanded?'收起数据表':'展开数据表';
    window.dispatchEvent(new Event('sherlock-presentation-change'));
   };
-  tabs.forEach((tab,i)=>{
-   tab.addEventListener('click',()=>{active=i;expanded=true;render();});
-   tab.addEventListener('keydown',event=>{
-    if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
-    event.preventDefault();active=0;expanded=true;render();tabs[active].focus({preventScroll:true});
-   });
+  const setOpen=open=>{data.open=open;render();};
+  toggle.addEventListener('click',()=>setOpen(!data.open));
+  data.addEventListener('toggle',()=>{
+   if((toggle.getAttribute('aria-expanded')==='true')!==data.open)render();
   });
-  toggle.addEventListener('click',()=>{expanded=!expanded;render();});
-  disclosures.forEach((detail,i)=>{
-   // Legacy journals may still activate the original summary. Keep that route
-   // working and project it into the new shared panel instead of moving nodes.
-   detail.querySelector('summary').addEventListener('click',event=>{event.preventDefault();expanded=active===i?!expanded:true;active=i;render();});
-   detail.addEventListener('toggle',()=>{if(detail.open!==(expanded&&active===i)){if(detail.open)active=i;expanded=detail.open;render();}});
+  // Keep the old open-only target at its original route for saved interactions.
+  legacyTab?.addEventListener('click',()=>setOpen(true));
+  legacyTab?.addEventListener('keydown',event=>{
+   if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key))setOpen(true);
   });
   bar.hidden=false;render();
  }
- const tabs=cartesian?'<div class="component-reading-tabs" hidden><button class="component-reading-toggle" type="button" aria-label="展开组件详情" aria-expanded="false"></button><div role="tablist" aria-label="组件详情"><button id="component-reading-tab-0" type="button" role="tab" aria-selected="true">完整数据</button></div></div>':'';
+ const tabs=cartesian?'<div class="component-reading-tabs" hidden><button class="component-reading-toggle" type="button" aria-expanded="false">展开数据表</button><div role="tablist" hidden><button id="component-reading-tab-0" type="button" role="tab" tabindex="-1">完整数据</button></div></div>':'';
  return html.replace('</body>',`<footer class="component-reading-footer" aria-label="组件数据说明"><details open data-workbench-default-open="component-details-v1"><summary>口径与来源</summary><dl>${rows.join('')}</dl></details>${tabs}</footer>${style}${tabs?'<script>('+installReadingTabs.toString()+')();</script>':''}</body>`);
 }

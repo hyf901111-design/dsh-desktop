@@ -3,6 +3,7 @@ import nativeFinancialCopy from './financial-widget-ui-copy.json' with {type:'js
 export const WORKBENCH_ENGLISH={
  ...nativeFinancialCopy,
  '分析说明':'Analysis notes','所选行详情':'Selected row details',
+ '展开数据表':'Expand data table','收起数据表':'Collapse data table',
  '演示中输入的原始需求':'Original prompt entered in the demo','依据演示规格编写':'Based on the demo specification',
  '本组件仅允许已校验的腾讯报价请求；其他来源或参数不能替代。':'This component only allows the validated Tencent quote request; other sources or parameters cannot replace it.',
  '本组件必须实际取得已校验的腾讯报价响应；接口目录或其他来源不能作为取数结果。':'This component requires an actual response to the validated Tencent quote request; a catalog or another source does not count as retrieved data.',
