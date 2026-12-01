@@ -70,11 +70,30 @@ it('waits for the client shell and active startup dialog, then shows the update 
     await button.click()
     await intro.waitFor({ state: 'detached' })
     await page.evaluate(() => document.body.append(document.createElement('div')))
-    await page.evaluate(()=>{for(let i=0;i<2;i++)document.dispatchEvent(new Event('sherlock:replay-post-update-intro'))})
+    await page.evaluate(() => {
+      const settings = document.createElement('section')
+      settings.id = 'settings'
+      const replay = document.createElement('button')
+      replay.textContent = '重看介绍'
+      settings.append(replay)
+      document.body.append(settings)
+      // The native Settings panel dismisses itself on a bubbling document Escape.
+      document.addEventListener('keydown', function closeSettings(event) {
+        if (event.key !== 'Escape') return
+        settings.remove()
+        document.removeEventListener('keydown', closeSettings)
+      })
+      replay.focus()
+      for (let i = 0; i < 2; i++) document.dispatchEvent(new Event('sherlock:replay-post-update-intro'))
+    })
     await intro.waitFor()
     expect(await intro.count()).toBe(1)
     await page.keyboard.press('Escape')
     await intro.waitFor({state:'detached'})
+    expect(await page.locator('#settings').count()).toBe(1)
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('重看介绍')
+    await page.keyboard.press('Escape')
+    expect(await page.locator('#settings').count()).toBe(0)
     expect(await page.evaluate(() => (window as unknown as { claimCount: number }).claimCount)).toBe(1)
   } finally {
     await browser.close()
