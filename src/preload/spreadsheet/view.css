@@ -6,7 +6,7 @@
 [data-odyssey-page=spreadsheet] .wSkVaW_header{border-bottom:0!important;box-shadow:none!important}
 body [data-odyssey-page=spreadsheet] .wSkVaW_header[data-srb-session-header]:not([aria-hidden=true]){backdrop-filter:none}
 [data-ework-spreadsheet-view]{display:flex;position:relative;flex:1;min-width:0;min-height:0;width:100%;height:100%;overflow:hidden;-webkit-app-region:no-drag}
-[data-odyssey-page=spreadsheet] [data-conversation-scroll]>:has([data-ework-spreadsheet-view]){display:flex;flex:1;min-height:0;min-width:0;width:100%;max-width:none;margin:0;padding:0;overflow:hidden}
+:is([data-odyssey-page=spreadsheet] [data-conversation-scroll] > *):has([data-ework-spreadsheet-view]){display:flex;flex:1;min-height:0;min-width:0;width:100%;max-width:none;margin:0;padding:0;overflow:hidden}
 :is([data-odyssey-page=spreadsheet],.ew-sheet,.ew-sheet-welcome){--ss-bg:#fff}
 body[data-ds-dark-theme] :is([data-odyssey-page=spreadsheet],.ew-sheet),
 html[data-odyssey-theme=dark] .ew-sheet-welcome,

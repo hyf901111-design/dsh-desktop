@@ -311,8 +311,10 @@ export function installBoardUiStyles(doc: Document) {
 .srb-notifications,.srb-bubble{position:fixed;z-index:3200;box-sizing:border-box;width:min(340px,calc(100vw - 24px));max-height:min(520px,calc(100vh - 36px));overflow:auto;padding:14px;border-radius:14px;border:1px solid var(--dsw-alias-border-l2,#ddd);background:var(--dsw-alias-bg-layer-2,#fff);box-shadow:0 12px 40px #0003}.srb-notifications header,.srb-bubble header{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:600}.srb-notification{padding:12px 0;border-bottom:1px solid var(--dsw-alias-border-l2,#ddd)}.srb-notification p{margin:4px 0}.srb-notification small{color:var(--dsw-alias-label-secondary,#777)}.srb-notification-actions{display:flex;justify-content:flex-end;gap:6px}.srb-notifications nav{display:flex;gap:4px;margin:10px 0}.srb-notifications nav [aria-selected=true]{background:var(--dsw-alias-interactive-bg-hover,#8882)}
 
 /* Non-editable application chrome keeps drag gestures for navigation. */
-:is([data-dsh-sidebar-root],[data-srb-session-header],[role=tablist]),:is([data-dsh-sidebar-root],[data-srb-session-header],[role=tablist]) *{-webkit-user-select:none;user-select:none}
-:is([data-dsh-sidebar-root],[data-srb-session-header]) :is(input,textarea,[contenteditable=true],[contenteditable=true] *){-webkit-user-select:text;user-select:text}
+:is([data-dsh-sidebar-root],[data-srb-session-header],[role=tablist]),
+[data-dsh-sidebar-root] *, [data-srb-session-header] *, [role=tablist] *{-webkit-user-select:none;user-select:none}
+[data-dsh-sidebar-root] :is(input,textarea,[contenteditable=true],[contenteditable=true] *),
+[data-srb-session-header] :is(input,textarea,[contenteditable=true],[contenteditable=true] *){-webkit-user-select:text;user-select:text}
 [data-srb-session-header]:has(.srb-actions):not([aria-hidden=true]){display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:30px 36px;align-content:start;column-gap:20px}
 [data-srb-session-header]:has(.srb-actions) [data-srb-title-row]{display:contents}
 [data-srb-session-header]:has(.srb-actions) [data-srb-title-cluster]{grid-column:1;grid-row:1;min-width:0;min-height:30px}
