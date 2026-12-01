@@ -133,6 +133,30 @@ it('routes an edited first draft to its new conversation notice without submitti
  expect(f.real.snapshot.draft).toBe('用户修改后的内容')
 })
 
+it('keeps source edits made while the host creates the first session',async()=>{
+ const f=fixture()
+ f.sessions.create.mockImplementation(async()=>{
+  f.shell.snapshot={...f.shell.snapshot,draft:'创建期间改了内容',draftRev:4}
+  return 'new'
+ })
+ await f.send()
+ expect(f.sessions.open).not.toHaveBeenCalled()
+ expect(f.real.submit).not.toHaveBeenCalled()
+ expect(f.shell.commitSend).not.toHaveBeenCalled()
+ expect(f.shell.snapshot.draft).toBe('创建期间改了内容')
+})
+
+it('retains an attachment edit in the new session even when the text revision is unchanged',async()=>{
+ const onDraftChanged=vi.fn()
+ const f=fixture({onDraftChanged,prepareSession:async()=>{
+  f.real.snapshot={...f.real.snapshot,imageIds:['added-after-submit']}
+ }})
+ await f.send()
+ expect(f.real.submit).not.toHaveBeenCalled()
+ expect(onDraftChanged).toHaveBeenCalledWith('new')
+ expect(f.real.snapshot.imageIds).toEqual(['added-after-submit'])
+})
+
 it('dismisses or expires a draft notice without affecting other conversations',()=>{
  vi.useFakeTimers()
  try{
