@@ -9,27 +9,35 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "柔化首页输入框和工具按钮的内发光",
+        "featureName": "修复斜杠命令菜单定位",
         "branch": "codex/feat/notification-home-composer-20261201",
-        "baseCommit": "1de37a2f8b48c9bfbd54f7baebd3571f4678e4c4",
-        "tipCommit": "6705ddf45b9d68ab081e34752c8a2231a9858dcd",
+        "baseCommit": "6705ddf45b9d68ab081e34752c8a2231a9858dcd",
+        "tipCommit": "93fce09dad2cf5e3a2f19f613756b8c3f84d33b9",
         "commits": [
           {
-            "commit": "6705ddf45b9d68ab081e34752c8a2231a9858dcd",
+            "commit": "93fce09dad2cf5e3a2f19f613756b8c3f84d33b9",
             "parents": [
-              "1de37a2f8b48c9bfbd54f7baebd3571f4678e4c4"
+              "6705ddf45b9d68ab081e34752c8a2231a9858dcd"
             ],
-            "subject": "优化：柔化对话首页输入框和工具按钮的内发光"
+            "subject": "修复：让斜杠命令菜单跟随当前输入框的入口"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/preload/figma-home.css"
+            "path": "scripts/lib/expanded-command-menu.mjs"
           },
           {
             "status": "M",
-            "path": "test/figma-home-materials.test.js"
+            "path": "test/command-popup-position-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/command-popup-position-browser.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/slash-menu-expanded.test.js"
           }
         ],
         "checks": [
@@ -38,59 +46,42 @@
               "npm",
               "test",
               "--",
-              "test/figma-home-materials.test.js"
+              "test/command-popup-position-browser.test.js"
             ],
             "outcome": "passed",
-            "summary": "12 项浏览器渲染检查通过，覆盖深浅主题内发光、按钮尺寸和悬停。",
-            "verifiedCommit": "6705ddf45b9d68ab081e34752c8a2231a9858dcd",
-            "completedAt": "2026-12-01T01:19:06.365Z",
+            "summary": "17 项原生组件浏览器测试通过，覆盖对话首页、普通会话、研究看板右侧栏、输入框增高和子菜单。",
+            "verifiedCommit": "93fce09dad2cf5e3a2f19f613756b8c3f84d33b9",
+            "completedAt": "2026-12-01T01:38:44.905Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/slash-menu-expanded.test.js",
+              "-t",
+              "fixed-width|single slash-command highlight"
+            ],
+            "outcome": "passed",
+            "summary": "10 项命令和技能菜单滚动、宽度及键盘选择检查通过。",
+            "verifiedCommit": "93fce09dad2cf5e3a2f19f613756b8c3f84d33b9",
+            "completedAt": "2026-12-01T01:38:44.905Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "实际样式计算确认深浅主题均只有一层模糊内阴影，输入框 28 像素、工具按钮 12 像素，覆盖按钮悬停与其他输入框边界。"
+          "summary": "三种输入区在真实原生 Slot 渲染中都按 SVG 斜杠图标定位，菜单贴近入口并随输入区增高移动。"
         },
         "acceptanceCriteria": [
-          "对话首页输入框边缘和两枚圆形工具按钮的高光扩散范围更大，过渡柔和。"
+          "普通对话和研究看板右侧对话中的一级斜杠菜单在对应按钮上方出现。",
+          "窄窗口内菜单保持可滚动，二级菜单可正常展开和选择。"
         ],
-        "risks": [],
-        "generatedAt": "2026-12-01T01:19:06.365Z"
-      },
-      "merged": {
-        "mergeCommit": "652d8a755ae268f500358194874c9f3479648b35",
-        "verificationCommit": "652d8a755ae268f500358194874c9f3479648b35",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/research-board-notifications-center.test.ts",
-              "test/update-notification-store.test.ts",
-              "test/figma-home-materials.test.js",
-              "test/command-popup-position-browser.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/research-board-notifications-center.test.ts test/update-notification-store.test.ts test/figma-home-materials.test.js test/command-popup-position-browser.test.js",
-            "verifiedCommit": "652d8a755ae268f500358194874c9f3479648b35",
-            "completedAt": "2026-12-01T01:19:13.691Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "652d8a755ae268f500358194874c9f3479648b35",
-            "completedAt": "2026-12-01T01:19:13.691Z",
-            "timeoutMs": 120000
-          }
+        "risks": [
+          "通知浮层材质及禁用发送按钮的四项旧外观检查在本轮前的集成基线也失败。"
         ],
-        "recordedAt": "2026-12-01T01:19:13.691Z"
+        "generatedAt": "2026-12-01T01:38:44.905Z"
       }
     }
   ],
