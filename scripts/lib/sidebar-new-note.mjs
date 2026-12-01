@@ -1,3 +1,5 @@
+import {createWorkspaceConversationExit} from './workspace-conversation-exit.mjs'
+
 export async function initializeWorkspaceSession(_sessions,id,view,locale) {
   const routes = {
     notes: '/sherlock/notes/session',
@@ -244,6 +246,7 @@ export function patchSidebarNewNoteShell(input){
                 const pending = window[Symbol.for("sherlock:pending-conversation")];
                 return pending?.getCurrentWorkspace ? pending.getCurrentWorkspace() : pending?.getManualWorkspace();
             };
+            const exitToConversation = (${createWorkspaceConversationExit.toString()})(ctx,currentProject);
             const startWithoutProject = async view => {
                 const pending = window[Symbol.for("sherlock:pending-conversation")];
                 const before = ctx.sessions.list.getSnapshot().current;
@@ -263,14 +266,16 @@ export function patchSidebarNewNoteShell(input){
             };
             `+inject+`
                 openHome: () => {
-                    sidebarNavigation++;
+                    const revision = ++sidebarNavigation;
+                    if (exitToConversation(false,undefined,()=>revision===sidebarNavigation)) return;
                     // Hide workspace apps before notifying their session-selection listeners.
                     document.dispatchEvent(new CustomEvent('sherlock:sidebar-home-opened'));
                     ctx.sessions.clear();
                 },`],
     ['startSession: (workspaceId) => {', `startSession: (workspaceId) => {
-                    sidebarNavigation++;
+                    const revision = ++sidebarNavigation;
                     const selected = workspaceId === undefined ? currentProject() : workspaceId;
+                    if (exitToConversation(true,selected,()=>revision===sidebarNavigation)) return;
                     document.dispatchEvent(new CustomEvent('sherlock:sidebar-home-opened'));
                     if (selected === null) { void startWithoutProject('chat'); return; }
                     workspaceId = selected;`],
@@ -288,14 +293,17 @@ export function patchSidebarNewNoteShell(input){
     react.useEffect(()=>{
       const rail=column.current;
       const openChat=()=>startSession();
+      const home=event=>{event.preventDefault();openHome()};
+      rail?.addEventListener('sherlock:sidebar-show-home',home);
       const openResearch=()=>startResearchSession();
       rail?.addEventListener('sherlock:sidebar-new-chat',openChat);
       rail?.addEventListener('sherlock:sidebar-new-research',openResearch);
       return()=>{
+        rail?.removeEventListener('sherlock:sidebar-show-home',home);
         rail?.removeEventListener('sherlock:sidebar-new-chat',openChat);
         rail?.removeEventListener('sherlock:sidebar-new-research',openResearch);
       };
-    },[startSession,startResearchSession]);
+    },[openHome,startSession,startResearchSession]);
 `+root],
     [foot,'!wide && '+home+',\n'+foot],
     ['"session.new": "新对话",','"session.new": "新建对话",'],
