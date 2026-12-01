@@ -369,6 +369,71 @@
         ],
         "recordedAt": "2026-12-01T06:26:49.438Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "协作看板定时刷新复用未变化的已持久化列表",
+        "branch": "codex/feat/skip-unchanged-board-list-write-20261201",
+        "baseCommit": "668cb46c18d29f002906cebd59b68f27ee0be876",
+        "tipCommit": "9fff62a098d5b730213c18f512aa1d9c18b0744e",
+        "commits": [
+          {
+            "commit": "9fff62a098d5b730213c18f512aa1d9c18b0744e",
+            "parents": [
+              "668cb46c18d29f002906cebd59b68f27ee0be876"
+            ],
+            "subject": "性能：协作看板列表未变化时跳过整份状态写盘"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/main/research-boards-service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/research-boards-store.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-boards-service.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "exec",
+              "--offline",
+              "--",
+              "vitest",
+              "run",
+              "test/research-boards-service.test.ts",
+              "test/research-boards-store.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "协作看板服务和持久化的 65 项聚焦测试通过，覆盖等价或旧序号列表、同序号权限变化、删除和写入失败后重试及通知。",
+            "verifiedCommit": "9fff62a098d5b730213c18f512aa1d9c18b0744e",
+            "completedAt": "2026-12-01T06:47:56.409Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "主进程刷新持久化优化，通过真实服务入口验证，A/B 各 13 次回调和返回数据逐次完全一致。"
+        },
+        "acceptanceCriteria": [
+          "等同现有缓存的列表刷新不会重写看板状态文件。",
+          "刷新继续接受同序号的字段与权限变更、列表顺序变化、移除项，并保留高序号缓存。",
+          "保存失败后可以重新刷新；刷新事件与返回数据遵守原有约定。"
+        ],
+        "risks": [
+          "需要写入的真实变更仍采用原有同步原子持久化。",
+          "独立量测不包含真实网络往返和整个客户端的渲染时间。"
+        ],
+        "generatedAt": "2026-12-01T06:47:56.409Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -414,6 +479,19 @@
         "test/scheduled-task-view.test.ts",
         "test/spreadsheet-inline-references.test.js",
         "test/sidebar-recent-sessions-browser.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "exec",
+        "--offline",
+        "--",
+        "vitest",
+        "run",
+        "test/research-boards-service.test.ts",
+        "test/research-boards-store.test.ts"
       ],
       "timeoutMs": 120000
     }
