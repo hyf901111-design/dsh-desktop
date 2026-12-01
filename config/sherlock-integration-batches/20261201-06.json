@@ -6210,6 +6210,94 @@
         ],
         "generatedAt": "2026-12-01T10:09:36.485345+00:00"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "批量检查大型会话目录中的研究记录",
+        "branch": "codex/feat/sidebar-research-presence-20261201",
+        "baseCommit": "22b7b1dc07c371939520e64f25b3eb24fee99d86",
+        "tipCommit": "79948276f1d1815a2c671aed7d8558302fc5da6e",
+        "commits": [
+          {
+            "commit": "79948276f1d1815a2c671aed7d8558302fc5da6e",
+            "parents": [
+              "22b7b1dc07c371939520e64f25b3eb24fee99d86"
+            ],
+            "subject": "优化大型会话目录的研究记录检查并保留共享权限校验"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/patch-research-board-client.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/workspace-research-presence.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/ipc-trust.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/ipc-trust.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/workspace-research-presence.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/workspace-research-presence.test.js",
+              "test/ipc-trust.test.ts",
+              "test/research-canvas-storage.test.ts",
+              "test/sidebar-recent-sessions-browser.test.js",
+              "test/sidebar-session-switcher-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "37 项权限、分批、旧记录、近期及目录浏览验证通过。",
+            "verifiedCommit": "79948276f1d1815a2c671aed7d8558302fc5da6e",
+            "completedAt": "2026-12-01T10:14:30.792Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 检查通过。",
+            "verifiedCommit": "79948276f1d1815a2c671aed7d8558302fc5da6e",
+            "completedAt": "2026-12-01T10:14:47.876Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "签名基线与包含候选模块的临时客户端副本使用同一 2400 会话、80 看板档案，目录切至最近的三次中位数 1164ms 降至 210ms，DOM 行数吻合；不替换共享客户端。"
+        },
+        "acceptanceCriteria": [
+          "共享、旧版和已有资料走既有权属与持久化通路，缺失的本机会话不逐条同步读取。",
+          "同一份大型合成档案的目录与最近页签保持行数一致并减少渲染等待。"
+        ],
+        "risks": [
+          "上述数据来自本机构造的历史，绝对延时会随真实会话构成和硬件改变。"
+        ],
+        "generatedAt": "2026-12-01T10:14:47.876Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -6665,6 +6753,20 @@
         "test/research-board-opening.test.ts",
         "test/research-canvas-storage.test.ts",
         "test/ipc-trust.test.ts"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/workspace-research-presence.test.js",
+        "test/ipc-trust.test.ts",
+        "test/research-canvas-storage.test.ts",
+        "test/sidebar-recent-sessions-browser.test.js",
+        "test/sidebar-session-switcher-browser.test.ts"
       ],
       "timeoutMs": 300000
     }
