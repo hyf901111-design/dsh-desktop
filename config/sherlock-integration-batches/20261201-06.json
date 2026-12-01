@@ -14833,6 +14833,89 @@
         ],
         "recordedAt": "2026-12-01T10:32:08.613Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "在普通对话中直接插入原生表格",
+        "branch": "codex/feat/chat-direct-component-insert-20261201",
+        "baseCommit": "9368d29be4ee4fde1c606130ce10971fefe1af31",
+        "tipCommit": "0dc76b612ca8cb625d3f2613fa5d6c34fda11f69",
+        "commits": [
+          {
+            "commit": "0dc76b612ca8cb625d3f2613fa5d6c34fda11f69",
+            "parents": [
+              "9368d29be4ee4fde1c606130ce10971fefe1af31"
+            ],
+            "subject": "保留直接插入对话表格的工具授权并验证实际入库"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/component-delivery-intent.js"
+          },
+          {
+            "status": "A",
+            "path": "test/conversation-component-insert-sdk.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/conversation-component-submit-routing-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/conversation-components-policy.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/conversation-components-policy.test.js",
+              "test/conversation-component-insert-sdk.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "201 项策略检查及 1 项真实 SDK 原生表格持久化回归通过。",
+            "verifiedCommit": "0dc76b612ca8cb625d3f2613fa5d6c34fda11f69",
+            "completedAt": "2026-12-01T10:57:35.042722+00:00",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "env",
+              "SHERLOCK_ROUTING_RESIDENT=1",
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/conversation-component-submit-routing-browser.test.js",
+              "-t",
+              "keeps an ordinary component request"
+            ],
+            "outcome": "passed",
+            "summary": "三项成品 Chromium 原生输入路由回归通过，其中包含实际失败原句。",
+            "verifiedCommit": "0dc76b612ca8cb625d3f2613fa5d6c34fda11f69",
+            "completedAt": "2026-12-01T10:57:35.042722+00:00",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "已安装候选在独立 Chromium 通过原生输入框提交精确语句，未切换画板。真实 SDK 对相同首次对话接入实际本地权限桥与组件持久化：父提交缺少 client_action，候选首步直接保存标题、两列与数值 73。"
+        },
+        "acceptanceCriteria": [
+          "精确原句“请直接在当前对话中插入一个原生表格组件，标题为……”在第一轮提供 client_action，真实执行后表格列名、单元格和数字持久化。",
+          "已安装原生输入框仍保留当前对话和原始文字，否定、引用、询问及现有表格的行列编辑不创建新组件。"
+        ],
+        "risks": [
+          "独立合成资料验证，最终签名 Electron 的实际模型网关复验另行进行。"
+        ],
+        "generatedAt": "2026-12-01T10:57:35.042722+00:00"
+      }
     }
   ],
   "integrationChecks": [
@@ -15426,6 +15509,17 @@
         "test/derived-mind-map-browser.test.js",
         "-t",
         "keeps multi-column CJK table text"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/conversation-components-policy.test.js",
+        "test/conversation-component-insert-sdk.test.js"
       ],
       "timeoutMs": 180000
     }
