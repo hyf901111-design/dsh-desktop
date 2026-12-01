@@ -2342,6 +2342,168 @@
         ],
         "recordedAt": "2026-12-01T07:56:21.717Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "图像画板逐层更新并提示变更",
+        "branch": "codex/feat/image-live-layer-edits-20261201",
+        "baseCommit": "3173e3908f0f5d56b814fe9dfc12656ccf042ef4",
+        "tipCommit": "105b88300e8a1c4292ce6b84cbdb1cbd193ca5cf",
+        "commits": [
+          {
+            "commit": "105b88300e8a1c4292ce6b84cbdb1cbd193ca5cf",
+            "parents": [
+              "3173e3908f0f5d56b814fe9dfc12656ccf042ef4"
+            ],
+            "subject": "让图像画板逐层显示并高亮已完成的修改，保护重连和撤销时的编辑"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/image-generation-tool.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/image-factory-native.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/canvas-workspace.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/image-factory/live-layer-highlights.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/style.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/view.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/image-template-chat.js"
+          },
+          {
+            "status": "M",
+            "path": "test/image-factory-layer-gesture.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/image-factory-native.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/image-live-layer-highlights.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/image-template-chat-browser.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已从当前工作树应用前端插件补丁。",
+            "verifiedCommit": "105b88300e8a1c4292ce6b84cbdb1cbd193ca5cf",
+            "completedAt": "2026-12-01T08:37:53.267607+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "105b88300e8a1c4292ce6b84cbdb1cbd193ca5cf",
+            "completedAt": "2026-12-01T08:38:07.516236+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/image-factory-native.test.js",
+              "test/image-generation-client.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "63 项聚焦用例通过。",
+            "verifiedCommit": "105b88300e8a1c4292ce6b84cbdb1cbd193ca5cf",
+            "completedAt": "2026-12-01T08:38:12.717270+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/image-generation-tool.test.js",
+              "test/home-spreadsheet-runtime.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "45 项聚焦用例通过。",
+            "verifiedCommit": "105b88300e8a1c4292ce6b84cbdb1cbd193ca5cf",
+            "completedAt": "2026-12-01T08:38:23.049028+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/image-factory-canvas-workspace.test.ts",
+              "test/image-factory-layer-gesture.test.ts",
+              "test/image-live-layer-highlights.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "33 项聚焦用例通过。",
+            "verifiedCommit": "105b88300e8a1c4292ce6b84cbdb1cbd193ca5cf",
+            "completedAt": "2026-12-01T08:38:32.911845+00:00",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/image-template-chat-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "1 项聚焦用例通过。",
+            "verifiedCommit": "105b88300e8a1c4292ce6b84cbdb1cbd193ca5cf",
+            "completedAt": "2026-12-01T08:38:35.955798+00:00",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "在真实模板库打开 22 层海报，模拟工具依次回传文字、形状、品牌和底图。Chromium 验证运行时逐层显示修改与高亮、底图像素替换、结束时不重复刷新、同轮撤销和重做。"
+        },
+        "acceptanceCriteria": [
+          "普通图像任务在收到成功工具回执后逐层更新。",
+          "底图读取与文字更新互不阻塞，已修改的图层短暂高亮。",
+          "重连、重复回执、撤销、手工修改及后台会话保持一致。"
+        ],
+        "risks": [
+          "聚焦用例使用受控模型回执及上游故障，实际在线服务可用性及生成耗时取决于所选服务。"
+        ],
+        "generatedAt": "2026-12-01T08:38:36.026682+00:00"
+      }
     }
   ],
   "integrationChecks": [
@@ -2568,6 +2730,40 @@
         "--",
         "--maxWorkers=2",
         "test/image-template-chat-browser.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=2",
+        "test/image-factory-native.test.js",
+        "test/image-generation-client.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=2",
+        "test/image-generation-tool.test.js",
+        "test/home-spreadsheet-runtime.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=2",
+        "test/image-factory-canvas-workspace.test.ts",
+        "test/image-factory-layer-gesture.test.ts",
+        "test/image-live-layer-highlights.test.js"
       ],
       "timeoutMs": 300000
     }
