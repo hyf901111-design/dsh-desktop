@@ -5,6 +5,7 @@ import {Script} from 'node:vm'
 import {createResidentConversations} from '../scripts/lib/resident-conversations.mjs'
 import {patchResidentConversationClient,stripResidentConversationClient,patchResidentConversationMenu} from '../scripts/lib/resident-conversation-client.mjs'
 import {createPendingConversation} from '../scripts/lib/pending-conversation.mjs'
+import {installImageHistoryNavigation} from '../scripts/lib/image-history-navigation.mjs'
 
 const uuid = n => 'session-00000000-0000-4000-8000-' + String(n).padStart(12,'0')
 const docOwner = uuid(1), previous = uuid(2), hidden = uuid(3)
@@ -112,6 +113,36 @@ it('opens a session history selection in its saved app view and keeps the exact 
  expect(h.list.current).toBe(previous)
  expect(h.sessions.create).not.toHaveBeenCalled()
  h.route.dispose()
+})
+it.each(['restored','missing','revoked'])('uses the single preflight project binding during resident history restoration (%s)',async outcome=>{
+ const h=fixture(), location={projectId:'bound-project',view:'preview'}
+ const lookup=vi.fn(async()=>location), restore=vi.fn(async()=>{
+   if(outcome==='restored'){h.doc.body.dataset.workspaceSurface='app-factory'; h.doc.body.dataset.appFactoryProject=location.projectId;return true}
+   return false
+ })
+ Object.assign(h.win.dshDesktop,{appFactoryConversationLocation:lookup,appFactoryRestoreConversation:restore})
+ const image=installImageHistoryNavigation({doc:h.doc,win:h.win,sessions:h.sessions,isBoardOnly:()=>false,viewFor:()=> 'chat'})
+ const fallback=vi.fn()
+ h.doc.addEventListener('sherlock:history-opening-settled',e=>fallback(e.detail))
+ try {
+   let resolved;h.emit('resolve-history-opening-mode',{sessionId:previous,resolve:value=>{resolved=value}})
+   expect(await resolved).toBe('app-factory')
+   h.sessions.open(previous);h.emit('history-session-selected',{sessionId:previous})
+   if(outcome==='revoked')h.emit('knowledge-identity-changed')
+   if(outcome==='missing')h.doc.body.dataset.workspaceSurface='app-factory'
+   await new Promise(resolve=>setTimeout(resolve,5))
+   expect(lookup).toHaveBeenCalledExactlyOnceWith(previous)
+   if(outcome==='revoked')expect(restore).not.toHaveBeenCalled()
+   else expect(restore).toHaveBeenCalledExactlyOnceWith(previous,location)
+   if(outcome==='missing')expect(fallback).toHaveBeenCalledExactlyOnceWith({sessionId:previous,mode:'chat'})
+   else expect(fallback).not.toHaveBeenCalled()
+   let next;const preview=vi.fn()
+   h.emit('resolve-history-opening-mode',{sessionId:previous,preview,resolve:value=>{next=value}})
+   if(outcome==='restored')expect(preview).toHaveBeenCalledExactlyOnceWith('app-factory')
+   else expect(preview).not.toHaveBeenCalled()
+   expect(await next).toBe('app-factory')
+   expect(lookup).toHaveBeenCalledTimes(2)
+ } finally {image();h.route.dispose();await h.win.happyDOM.abort()}
 })
 it('waits for the catalog, coalesces a double launch and reuses the allocated id after a transient naming failure',async()=>{
  const h=fixture();h.list.phase='pending';h.list.current=undefined

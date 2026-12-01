@@ -43,6 +43,9 @@ export function registerImageHistoryMode(ctx, {isTrustedRequest, readJsonBody, c
       const saved = live ? undefined : await ctx.sessionPersistence.readFrom(sessionId,0)
       const header = live?.header ?? saved?.meta
       if (!header || header.origin === 'subagent' || header.parentSession) return send(404,{error:'会话不可用。'})
+      // A cold journal read can overlap a switch to a shared board. Confirm the
+      // target is still private before returning its mode or title permission.
+      if (!live) await checkPrivate(sessionId)
       const events = live?.events ?? saved.events
       if (typeof expectedTitle === 'string') return send(200,{syncTitle:maySyncImageTabTitle(events,expectedTitle)})
       return send(200,{mode:imageHistoryMode(events)})

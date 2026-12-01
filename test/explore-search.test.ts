@@ -11,6 +11,7 @@ function fixture() {
   const document = window.document as unknown as Document
   let owner = 1, changed = () => {}, active = true
   const rows: ExploreResult[] = [{key:'session:one',sessionId:'one',title:'真实笔记',area:'workspaces',time:1,kind:'note',location:'工作区'}]
+  const hidden=new Set<string>()
   const replies: any[] = []
   document.addEventListener('sherlock:explore-search-reply', event => replies.push((event as CustomEvent).detail))
   const open = vi.fn(async (_row: ExploreResult) => {}), cancelOpen = vi.fn()
@@ -18,10 +19,10 @@ function fixture() {
     results: query => rows.filter(row => row.title.includes(query)),
     generation: () => owner,
     subscribe: callback => {changed = callback; return () => {active = false}},
-    open, cancelOpen
+    open, cancelOpen,canOpenWorkspaceSession:id=>!hidden.has(id)
   })
   const request = (detail: Record<string,unknown>) => document.dispatchEvent(new window.CustomEvent('sherlock:explore-search-request', {detail}) as unknown as Event)
-  return {request, rows, replies, open, cancelOpen, dispose, ownerChanged() {owner++; changed()}, active:()=>active}
+  return {request, rows, hidden, replies, open, cancelOpen, dispose, ownerChanged() {owner++; changed()}, active:()=>active}
 }
 
 it('queries current native rows and refuses stale or invented opening keys', async () => {
@@ -84,4 +85,29 @@ it('returns an actionable failure and retires outstanding work on disposal', asy
   expect(f.cancelOpen).toHaveBeenCalledTimes(1)
   expect(f.open).toHaveBeenCalledTimes(1)
   expect(f.replies).toHaveLength(1)
+})
+
+it('replies with the workspace note owner and never uses a caller-supplied or board session id',async()=>{
+  const f=fixture()
+  f.request({requestId:'note',action:'open',key:'session:one',sessionId:'other'})
+  await vi.waitFor(()=>expect(f.replies).toHaveLength(1))
+  expect(f.replies[0]).toMatchObject({ok:true,sessionId:'one'})
+  f.rows.push({key:'board:one',title:'协作',area:'boards',kind:'board',location:'看板',time:3,sessionId:'board-local'})
+  f.request({requestId:'board',action:'open',key:'board:one'})
+  await vi.waitFor(()=>expect(f.replies).toHaveLength(2))
+  expect(f.replies[1]).toEqual({ok:true,requestId:'board'})
+  f.dispose()
+})
+
+it('rejects an inaccessible workspace owner and rechecks it if access changes while opening',async()=>{
+  const f=fixture()
+  f.hidden.add('one')
+  f.request({requestId:'private',action:'open',key:'session:one'})
+  expect(f.open).not.toHaveBeenCalled()
+  f.hidden.clear()
+  f.open.mockImplementationOnce(async()=>{f.hidden.add('one')})
+  f.request({requestId:'changed',action:'open',key:'session:one'})
+  await vi.waitFor(()=>expect(f.replies).toHaveLength(2))
+  expect(f.replies.map(row=>[row.ok,row.sessionId])).toEqual([[false,undefined],[false,undefined]])
+  f.dispose()
 })

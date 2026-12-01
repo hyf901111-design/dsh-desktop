@@ -1,3 +1,4 @@
+import { spreadsheetOpeningParts } from '../office-opening-markup'
 import {address,blankSheet,parseRange,safeFormula,sheetName,label,validatedChart,workbookHasContent,workbookChartKinds,workbookChartPalettes,DEFAULT_WORKBOOK_CHART_PALETTE,SHEET_ROW_HEADER_WIDTH,SHEET_COLUMN_HEADER_HEIGHT,MAX_COLUMNS,MAX_ROWS,MAX_SHEETS,type Workbook,type WorkbookChart,type WorkbookChartLayout,type WorkbookComponent,type WorkbookComponentPlacement} from '../../shared/spreadsheet/workbook'
 import {chartKindLabels,escapeSheetText as text,inferChartFields,spreadsheetChartData,spreadsheetChartSvg} from './chart'
 import type {WorkbookRecord} from '../../main/spreadsheet/store'
@@ -435,7 +436,7 @@ class SpreadsheetView{
    this.empty.innerHTML=!this.ready?
     (this.error
      ? '<div class="ew-workspace-empty-hero"><p role="alert">'+text(this.notice)+'</p>'+button('reload','重试')+'</div>'
-     : '<div class="ew-sheet-opening" role="status" aria-busy="true"><div class="ew-sheet-opening-ribbon" aria-hidden="true"><i></i></div><div class="ew-sheet-opening-formula" aria-hidden="true"><i></i></div><div class="ew-sheet-opening-grid" aria-hidden="true"></div><div class="ew-sheet-opening-tabs" aria-hidden="true"><i></i></div><div class="ew-sheet-opening-status">'+text(this.notice||'正在打开表格…')+'</div></div>'):
+     : '<div class="ew-sheet-opening" role="status" aria-busy="true">'+spreadsheetOpeningParts+'<div class="ew-sheet-opening-status">'+text(this.notice||'正在打开表格…')+'</div></div>'):
     workspaceWelcomeDots+'<div class="ew-workspace-empty-hero"><div class="ew-sheet-empty-icon ew-workspace-empty-icon">'+icon('grid',32)+'</div>'+
     '<h1>把分析，放进表格。</h1><p>从知识库拖入 Excel 或 CSV，或新建工作簿开始分析。</p>'+
     '<div class="ew-sheet-empty-actions ew-workspace-empty-actions">'+

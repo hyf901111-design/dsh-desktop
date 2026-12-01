@@ -1860,7 +1860,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
         <CanvasActionsMenu doc={doc} t={t} toolActions={overflowActions}/>
       </div>
     </nav>}
-    <div id="image-factory-task-workspace" className="if-stage" data-drawer-open={!!drawer && (!!current || showOpening)} data-brand-dragging={brandDragging} ref={stage}>
+    <div id="image-factory-task-workspace" data-image-canvas-session={canvasSelected ? scope ?? undefined : undefined} className="if-stage" data-drawer-open={!!drawer && (!!current || showOpening)} data-brand-dragging={brandDragging} ref={stage}>
       {showOpening ? <div className="if-canvas-opening" role="status" aria-busy="true">
         <div className="if-stage-scroll if-opening-scroll" aria-hidden="true"><div className="if-opening-artboard">
           {openingSize && <i style={{aspectRatio:openingSize.width / openingSize.height,

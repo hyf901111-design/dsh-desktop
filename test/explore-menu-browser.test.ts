@@ -546,7 +546,11 @@ it('starts search with no selected result and preserves deliberate keyboard navi
   await rows.nth(1).hover();await uiExpect(f.page.locator('[role=option][aria-selected=true]')).toHaveCount(0);await f.page.mouse.move(8,8)
   await input.press('ArrowDown');await uiExpect(rows.nth(0)).toBeFocused();await uiExpect(rows.nth(0)).toHaveAttribute('aria-selected','true');await f.page.keyboard.press('ArrowDown');await uiExpect(rows.nth(1)).toBeFocused();await uiExpect(rows.nth(1)).toHaveAttribute('aria-selected','true')
   await input.focus();await uiExpect(f.page.locator('[role=option][aria-selected=true]')).toHaveCount(0);await f.page.getByRole('tab',{name:'笔记',exact:true}).click();await uiExpect(rows).toHaveCount(1);await uiExpect(f.page.locator('[role=option][aria-selected=true]')).toHaveCount(0)
+  await f.page.evaluate(()=>document.addEventListener('sherlock:search-session-opened',event=>{
+    (window as any).openedWorkspaceSession=(event as CustomEvent).detail.sessionId
+  },{once:true}))
   await input.fill('现金流');await uiExpect(rows).toHaveCount(1);await uiExpect(f.page.locator('[role=option][aria-selected=true]')).toHaveCount(0);await input.press('Enter');await expect.poll(()=>f.page.evaluate(()=>(window as any).opened)).toEqual(['session:n']);expect(f.errors).toEqual([])
+  await expect.poll(()=>f.page.evaluate(()=>(window as any).openedWorkspaceSession)).toBe('n')
  }finally{await f.close()}
 },15000)
 

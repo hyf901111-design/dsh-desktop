@@ -127,6 +127,11 @@ const openWorkspaceHistory = sessionId => {
 };
 ${browserInjected}`)
   }
+  // Upgrade already patched vendor bundles too. Announce the verified row before native selection renders.
+  const workspaceCommit = 'const openWorkspaceHistory = sessionId => {\n  const request = ++workspaceHistoryRequest;\n  const open = () => {\n    '
+  const willSelect = 'document.dispatchEvent(new CustomEvent("sherlock:history-session-will-select", {detail: {sessionId}}));'
+  if (source.includes(workspaceCommit + 'ctx.sessions.open(sessionId);'))
+    source = source.replace(workspaceCommit, workspaceCommit + willSelect + '\n    ')
   const marker='/* ework:sidebar-session-experience:v2 */'
   // Upgrade the previous click-based clock without disturbing saved manual order.
   if(source.includes(marker))return source

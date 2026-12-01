@@ -786,20 +786,21 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   const invalidateHistory=()=>{historySelection++}
   async function restoreConversation(sessionId:string,location:FactoryConversationLocation) {
     const owner=getFactoryProfile(), request=historySelection, mark=epoch
-    if(!owner || !isFactoryAppId(location?.projectId) || !['home','run','board','preview'].includes(location.view))return
+    if(!owner || !isFactoryAppId(location?.projectId) || !['home','run','board','preview'].includes(location.view))return false
     const {projectId}=location
     await queue
     const p=location.view==='run'?await loadPublished(owner,projectId,getFactoryAppListing(projectId)):
       residentDraft(projectId)?.draft??await projects.load(owner,projectId)
-    if(!p || mark!==epoch || request!==historySelection || getFactoryProfile()!==owner)return
+    if(!p || mark!==epoch || request!==historySelection || getFactoryProfile()!==owner)return false
     profile=owner
     let next=location.view
     if(next==='home' && p.html)next='preview'
     if(next==='preview' && !p.html)next='board'
     host.open('app-factory',next==='run'?projectId:undefined,'visit')
-    if(!active())return
+    if(!active())return false
     change(next,p,false,false,sessionId)
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
+    return true
   }
   const workspaceGeneration=(p:ProjectDraft,sessionId:string,overWorkspace:boolean)=>(context:AppFactoryContext):FactoryGenerationTurn=>{
     const {width,height}=content.getBoundingClientRect()
