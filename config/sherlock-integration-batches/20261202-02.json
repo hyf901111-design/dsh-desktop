@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261202-02",
+  "branch": "codex/integration/20261202-02",
+  "baseMainCommit": "51397edff8f3d09587d40baa6de075b196b18903",
+  "expectedMainCommit": "51397edff8f3d09587d40baa6de075b196b18903",
+  "createdAt": "2026-12-01T22:00:52.289Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "修复带客户端防缓存参数的更新清单与下载别名路由",
+        "branch": "codex/feat/worker-updater-query-routing-20261202",
+        "baseCommit": "51397edff8f3d09587d40baa6de075b196b18903",
+        "tipCommit": "315dd5ebd8b3f15fd8ab8ad08ae3762e3c10ec25",
+        "commits": [
+          {
+            "commit": "315dd5ebd8b3f15fd8ab8ad08ae3762e3c10ec25",
+            "parents": [
+              "51397edff8f3d09587d40baa6de075b196b18903"
+            ],
+            "subject": "修复：让带缓存参数的客户端更新请求进入正式下载路由"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "config/sherlock-stable-download-worker.toml"
+          },
+          {
+            "status": "M",
+            "path": "docs/sherlock-formal-release-runbook.md"
+          },
+          {
+            "status": "M",
+            "path": "test/stable-download-worker.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/stable-download-worker.test.ts",
+              "test/release-download-range.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "更新 Worker 配置、路由与字节范围聚焦测试通过；原完整客户端请求线上复现另有记录。",
+            "verifiedCommit": "315dd5ebd8b3f15fd8ab8ad08ae3762e3c10ec25",
+            "completedAt": "2026-12-01T22:00:50.669Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "只修改 Cloudflare 路由和发布文档，客户端 UI 与安装包无改动。将使用真实 1.8.4 已安装包验线上结果。"
+        },
+        "acceptanceCriteria": [
+          "两个 macOS 更新源、Linux 更新源和稳定安装包下载地址支持客户端防缓存查询参数。",
+          "未开放的 Windows、Linux ARM 通道仍由 Worker 返回相应状态。"
+        ],
+        "risks": [
+          "在线生效与真实客户端下载仍须部署后检查。"
+        ],
+        "generatedAt": "2026-12-01T22:00:50.669Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=2",
+        "test/stable-download-worker.test.ts",
+        "test/release-download-range.test.js"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}
