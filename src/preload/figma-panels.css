@@ -448,3 +448,32 @@ body:has(
 
 body:is([data-workspace-surface=browser],[data-workspace-surface=image-factory]) [data-browser-canvas-action],
 body[data-workspace-surface=knowledge] .t8lSSG_panel [data-browser-canvas-action]{display:none!important}
+
+/* Native history and resident chat both own their loading/error transitions.
+   Reserve two message shapes around the existing localized loading label. */
+[data-chat-flow] > .Md3f7G_hint:only-child,
+[data-resident-conversation-status].Md3f7G_hint {
+  --history-placeholder: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.12));
+  box-sizing: border-box;
+  inline-size: min(100%, 32rem);
+  margin-inline: auto;
+}
+[data-chat-flow] > .Md3f7G_hint:only-child::before,
+[data-chat-flow] > .Md3f7G_hint:only-child::after,
+[data-resident-conversation-status].Md3f7G_hint::before,
+[data-resident-conversation-status].Md3f7G_hint::after {
+  content: '';
+  display: block;
+  block-size: 20px;
+  background: var(--history-placeholder);
+  border-radius: 8px;
+  pointer-events: none;
+}
+:is([data-chat-flow] > .Md3f7G_hint:only-child, [data-resident-conversation-status].Md3f7G_hint)::before {
+  inline-size: 42%;
+  margin: 0 4% 12px auto;
+}
+:is([data-chat-flow] > .Md3f7G_hint:only-child, [data-resident-conversation-status].Md3f7G_hint)::after {
+  inline-size: 70%;
+  margin: 12px auto 0 4%;
+}
