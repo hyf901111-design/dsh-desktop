@@ -1,3 +1,4 @@
+import { presentationOpeningParts } from '../office-opening-markup'
 import type { IpcRenderer } from 'electron'
 import { mountPresentationKnowledgeDrop } from './knowledge-drop'
 import { parsePresentationFile } from './import-file'
@@ -272,9 +273,7 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
     const placeholder = doc.createElement('div')
     placeholder.className = 'presentation-opening'
     placeholder.setAttribute('aria-hidden', 'true')
-    placeholder.innerHTML = '<div class="presentation-opening-ribbon"><i></i></div><div class="presentation-opening-info"><i></i></div>' +
-      '<div class="presentation-opening-pages"><i></i></div><div class="presentation-opening-stage"><i></i></div>' +
-      '<div class="presentation-opening-notes"><i></i></div><div class="presentation-opening-footer"><i></i></div>'
+    placeholder.innerHTML = presentationOpeningParts
     host.dataset.presentationFramePending = 'true'
     host.setAttribute('aria-busy', 'true')
     frame.title = frameTitle()

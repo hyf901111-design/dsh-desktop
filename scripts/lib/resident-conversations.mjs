@@ -42,7 +42,11 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
         ? [{id, title:row.title?.trim() || row.displayTitle?.trim() || id, updatedAt:row.updatedAt || 0}] : []
     })
   }
-  const listed = id => available().some(row => row.id === id)
+  const listed = id => {
+    const list = sessions.list.getSnapshot(), row = list.byId[id], projects = workspaces.list.getSnapshot()
+    return !!row && list.ids.includes(id) && !row.removed && !row.parentId && row.origin !== 'subagent' && !sessions.subagentAddress?.(id) &&
+      !projects.archivedSessionIds?.includes(id) && !projects.deletedSessionIds?.includes(id) && isPrivate(id)
+  }
   const keyFor = context => JSON.stringify(context.mode === 'app-factory'
     ? [context.mode, factory?.projectId ?? null, factory?.scope ?? 'draft', factory?.projectId ? null : context.workspaceId]
     : [context.mode, context.owner, context.tabId, context.workspaceId])
@@ -366,16 +370,26 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   const reopenHistory = event => {
     const id=event.detail?.sessionId, ticket=++historyRequest
     if(typeof id!=='string' || !win.dshDesktop?.appFactoryConversationLocation)return
+    const prepared=event[Symbol.for('sherlock:history-opening-result')]
     // Native row selection and its close notification settle before we restore the app.
     queueMicrotask(async()=>{
       const revision=surfaceChange
       const current=()=>!disposed && historyRequest===ticket && surfaceChange===revision &&
         sessions.list.getSnapshot().current===id && listed(id)
       if(!current())return
+      let restorePrepared=false, restored=false
       try {
-        const location=await win.dshDesktop.appFactoryConversationLocation(id)
-        if(location && current())await win.dshDesktop.appFactoryRestoreConversation(id,location)
+        const result=prepared && await prepared
+        if(prepared && result.mode!=='app-factory')return
+        restorePrepared=!!prepared
+        const location=prepared ? result.location : await win.dshDesktop.appFactoryConversationLocation(id)
+        if(location && current()){
+          restored=await win.dshDesktop.appFactoryRestoreConversation(id,location)
+          if(restored===true)result?.confirmed?.()
+        }
       } catch { /* An unavailable app leaves the selected native conversation open. */ }
+      if(restorePrepared && current() && (restored===false || doc.body.dataset.workspaceSurface!=='app-factory'))
+        emit('history-opening-settled',{sessionId:id,mode:'chat'})
     })
   }
   listen('resident-new-chat', event => {if(view){event.preventDefault();void start().catch(error)}})
@@ -393,7 +407,8 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     event.preventDefault()
     emit('app-factory-chat-catalog',{requestId:event.detail?.requestId,entries:available()})
   })
-  listen('knowledge-identity-changed',reset)
+  listen('knowledge-identity-changed',()=>{historyRequest++;reset()})
+  listen('knowledge-account-changed',()=>{historyRequest++})
   const catalogChanged = () => {
     if (selected?.loading && factory && view?.mode === 'app-factory' &&
         sessions.list.getSnapshot().phase !== 'pending' && workspaces.list.getSnapshot().phase !== 'pending' && selected.waitCatalog) {

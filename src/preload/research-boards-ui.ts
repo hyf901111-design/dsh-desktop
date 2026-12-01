@@ -1,3 +1,4 @@
+import { historyOpeningPreview } from './history-opening-preview'
 import { boardOpeningPreview, savedBoardHasNodes } from './research-board-opening'
 import { watchResearchSessionTitle } from './research-session-title'
 import { sharedPageContext } from './research-board-page-context'
@@ -267,6 +268,21 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     }
   }
   const current = () => deps.sessions.list.getSnapshot().current
+  const historyPreview = historyOpeningPreview(doc, current)
+  const previewHistory = (id: string) => {
+    const target = deps.sessions.list.getSnapshot().byId[id]
+    if (target && !target.removed && !deps.sessions.officeSessionHidden?.(id)) return historyPreview.begin(id)
+  }
+  const previewWorkspaceRow = (event: Event) => {
+    const id = (event as CustomEvent).detail?.sessionId
+    if (typeof id === 'string') {
+      previewHistory(id)
+      prepareHistorySelection(id)
+    }
+  }
+  doc.addEventListener('sherlock:history-session-will-select', previewWorkspaceRow)
+  cleanups.push(() => doc.removeEventListener('sherlock:history-session-will-select', previewWorkspaceRow),
+    historyPreview.dispose, deps.sessions.list.subscribe(historyPreview.changed))
   const sidebarEdits = trackSidebarEdits(doc, notify)
   cleanups.push(sidebarEdits.dispose)
   const view = (id?: string): BoardView | null =>
@@ -812,7 +828,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     )
       return
     const identityChanged = next.account.generation !== state.account.generation || next.account.user?.userId !== state.account.user?.userId
-    if (identityChanged) { guideIdentityRevision++; guideRequests.clear(); guidePendingTitles.clear(); clearGuideModel() }
+    if (identityChanged) { historyPreview.cancel(); guideIdentityRevision++; guideRequests.clear(); guidePendingTitles.clear(); clearGuideModel() }
     if (next.account.generation !== state.account.generation) {
       clearEditors()
       activeSession = null
@@ -1353,13 +1369,16 @@ export function createResearchBoardsPage(deps: PageDependencies) {
   cleanups.push(openingPreview.cancel, deps.sessions.list.subscribe(() => openingPreview.selectionChanged(current())))
   function previewSavedBoard(id: string) {
     openingPreview.cancel()
-    if (id === current() || doc.hidden || !doc.querySelector('.pI_x6G_centerCol')) return
+    if ((id === current() && !doc.body.dataset.workspaceSurface) || doc.hidden || !doc.querySelector('.pI_x6G_centerCol')) return
     const shared = isShared(id)
     const sharedView = shared ? view(id) : null
     const snapshot = shared ? sharedView?.permissions.read ? sharedView.canvas : undefined : deps.researchWorkspaces.sessions?.get(id)?.getSnapshot()
-    if (savedBoardHasNodes(id,snapshot,shared,win)) return openingPreview.begin(id,current(),deps.researchWorkspaces.openingStyle?.(id))
+    const preview = openingPreview.begin(id, current(), deps.researchWorkspaces.openingStyle?.(id))
+    if (!preview || savedBoardHasNodes(id, snapshot, shared, win)) return preview
+    return { ...preview, painted: undefined }
   }
   async function openBoard(boardId: string) {
+    historyPreview.cancel()
     const turn = ++navigation, generation = state.account.generation, selected = selectionIntent()
     const stillOpening = () => !disposed && turn === navigation && generation === state.account.generation && selected === selectionIntent()
     // The account-scoped directory already identifies pinned local sessions.
@@ -1370,13 +1389,14 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     if (knownSession) {
       const loading = waitForBoardSession(knownSession)
       if (loading) {
-        await loading
+        const stop = historyPreview.begin(knownSession, 'research')
+        try { await loading } finally { stop() }
         if (!stillOpening()) return knownSession
       }
       if (!missingSession(knownSession)) {
         prepareHistorySelection(knownSession)
         const preview = previewSavedBoard(knownSession)
-        if (preview) {
+        if (preview?.painted) {
           await preview.painted
           if (!stillOpening()) { preview.stop(); return knownSession }
         }
@@ -1389,6 +1409,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
         return knownSession
       }
     }
+    const stopDirectoryPreview = historyPreview.begin(boardId, 'research')
     let pending = opening.get(boardId)
     if (!pending) {
       pending = (async () => {
@@ -1417,13 +1438,16 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     try {
       const id = await pending
       if (disposed || turn !== navigation || generation !== state.account.generation || ![selected, id].includes(selectionIntent())) return id
+      stopDirectoryPreview()
       prepareHistorySelection(id)
-      prime(id)
-      deps.sessions.open(id)
+      const preview = previewSavedBoard(id)
+      try { prime(id); deps.sessions.open(id) }
+      finally { preview?.opened() }
       selectBoardSession(id)
       await activate(id, true)
       return id
     } finally {
+      stopDirectoryPreview()
       if (opening.get(boardId) === pending) opening.delete(boardId)
     }
   }
@@ -1967,14 +1991,17 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     },
     async openSearchSession(id: string) {
       const turn = ++navigation, selected = selectionIntent()
-      const save = flushSpreadsheetBeforeSessionChange(doc, id)
-      if (save) {
-        await save
-        if (disposed || turn !== navigation || selected !== selectionIntent()) throw new DOMException('会话选择已变化。', 'AbortError')
-      }
-      selectBoardSession('')
-      prepareHistorySelection(id)
-      deps.sessions.open(id)
+      const stop = previewHistory(id)
+      try {
+        const save = flushSpreadsheetBeforeSessionChange(doc, id)
+        if (save) {
+          await save
+          if (disposed || turn !== navigation || selected !== selectionIntent()) throw new DOMException('会话选择已变化。', 'AbortError')
+        }
+        selectBoardSession('')
+        prepareHistorySelection(id)
+        deps.sessions.open(id)
+      } catch (error) { stop?.(); throw error }
     },
     isShared,
     isBoardOnly: (id: string) => boardOnlySession(state, id),
@@ -2048,16 +2075,18 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     showError,
     isResearch: (id: string) => activeResearch.has(id),
     async openPersonal(id: string) {
+      historyPreview.cancel()
       const turn = ++navigation, generation = state.account.generation, selected = selectionIntent()
       const loading = waitForBoardSession(id)
       if (loading) {
-        await loading
+        const stop = historyPreview.begin(id, 'research')
+        try { await loading } finally { stop() }
         if (disposed || turn !== navigation || generation !== state.account.generation || selected !== selectionIntent()) return
       }
       if (missingSession(id)) throw Error('该看板的会话已不可用。')
       prepareHistorySelection(id)
       const preview = previewSavedBoard(id)
-      if (preview) {
+      if (preview?.painted) {
         await preview.painted
         if (disposed || turn !== navigation || generation !== state.account.generation || selected !== selectionIntent()) { preview.stop(); return }
       }
@@ -2257,6 +2286,12 @@ export function createResearchBoardsPage(deps: PageDependencies) {
   }
   win.addEventListener('sherlock:home-guide-session-request', receiveHomeGuideSession)
   cleanups.push(installExploreSearch(doc,{
+    canOpenWorkspaceSession:id=>{
+      const row=deps.sessions.list.getSnapshot().byId[id]
+      return !!row && !row.removed && !row.parentId && !row.subagent && row.origin!=='subagent' &&
+        !deps.sessions.subagentAddress?.(id) && !deps.sessions.officeSessionHidden?.(id) &&
+        !deps.workspaces.list.getSnapshot().archivedSessionIds?.includes(id)
+    },
     results:query=>api.searchSessions(query).map(result=>{
       let savedView:string|null=null
       if(result.sessionId){

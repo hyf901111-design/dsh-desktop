@@ -38,6 +38,7 @@ export function boardOpeningPreview(doc: Document) {
       if (!bounds.width || !bounds.height) return
       const cover = doc.createElement('div')
       cover.className = 'srb-opening-preview'
+      cover.dataset.sessionOpeningMode = 'research'
       cover.dataset.researchOpeningSession = id
       cover.setAttribute('role', 'status')
       cover.setAttribute(

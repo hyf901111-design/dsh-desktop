@@ -267,7 +267,21 @@ ctx.effect(()=>{
      return selected===undefined?getTaskWorkspace():selected;
    },
    archiveTask:id=>workspaces.archiveSession(id),
-   getTaskView:id=>slots.resolveStore(chatStore,id).getSnapshot().view,
+   getTaskView:id=>{
+     if(sherlockShared(id) || (sherlockBoardsAdapter?.isBoardViewLocked?.(id) ?? sherlockBoardsAdapter?.isBoardOnly?.(id)) || isInitialResearchSession(id))return 'research';
+     const view=slots.resolveStore(chatStore,id).getSnapshot().view;
+     if(sessions.list.getSnapshot().byId[id]?.blank && !explicitResearchViewSessions.has(id) && !hasSessionViewPreference(id,view)){
+       const storage=window.dshDesktop?.researchCanvasStorage;
+       if(!storage?.hasNodes)return isPersistedResearchSession(id)?'research':view;
+       if(researchCanvasStorage()?.getItem(researchSessionEngagementStorageKey(id))==='1')return 'research';
+       for(const kind of ['artifacts','files']){
+         const key='sherlock.research.canvas.'+kind+'.v1:'+id;
+         const present=storage.hasNodes(key);
+         if(present===true || present==null && /^\\s*\\[\\s*\\{/.test(localStorage.getItem(key)??''))return isPersistedResearchSession(id)?'research':view;
+       }
+     }
+     return view;
+   },
    standaloneDirectory:()=>window.dshDesktop.standaloneConversationDirectory(),
    setTaskView:id=>slots.resolveStore(chatStore,id).actions.setView('chat'),taskStorage:window.dshDesktop?.imageFactoryTasks,
    send:(session,content,mode,action)=>factory.prompt(session,content,mode,action,'image')

@@ -98,3 +98,134 @@ it('shares only permission to sync the requested current title of a personal ima
  expect(await read()).toEqual({syncTitle:false})
  expectedTitle='过期的已显示标题';expect(await read()).toEqual({syncTitle:false})
 })
+
+function preflightFixture({target=id, mode='image', native='chat', shared=false, blank=false, count=1}={}) {
+  const win=new Window(),doc=win.document
+  const list={current:'before',byId:Object.fromEntries(Array.from({length:count},(_,i)=>['other-'+i,{}]))}
+  list.byId[target]={blank,updatedAt:34,projectionValues:{sessionListMetadata:{lastPromptAt:34}}}
+  const sessions={list:{getSnapshot:()=>list},officeSessionHidden:vi.fn(()=>false)}
+  const storage={read:vi.fn(async()=>({epoch:3,tabs:[]})),hasCanvas:vi.fn(async()=>true)}
+  const viewFor=vi.fn(()=>native),historyTab=vi.fn(()=>({epoch:3}))
+  const lookup=vi.fn(async()=>undefined)
+  win.dshDesktop={appFactoryConversationLocation:lookup}
+  win.fetch=vi.fn(async()=>({ok:true,json:async()=>({mode})}))
+  const off=installImageHistoryNavigation({doc,win,sessions,storage,historyTab,isBoardOnly:()=>shared,viewFor})
+  const emit=(name,detail)=>doc.dispatchEvent(new win.CustomEvent('sherlock:'+name,{detail}))
+  const restored=vi.fn(),settled=vi.fn(),preview=vi.fn()
+  doc.addEventListener('sherlock:image-factory-restore-history',e=>restored(e.detail))
+  doc.addEventListener('sherlock:history-opening-settled',e=>settled(e.detail))
+  const resolve=(sessionId=target)=>{let value;emit('resolve-history-opening-mode',{sessionId,resolve:x=>{value=x},preview});return value}
+  const open=()=>{list.current=target;emit('history-session-selected',{sessionId:target})}
+  return {win,doc,list,sessions,storage,viewFor,historyTab,lookup,emit,restored,settled,preview,resolve,open,close:async()=>{off();await win.happyDOM.abort()}}
+}
+
+it.each(['research','notes','spreadsheet','presentation','trajectory'])('resolves the selected native %s view synchronously and leaves private stores untouched',async native=>{
+  const f=preflightFixture({native,shared:native==='research',count:1200})
+  try {
+    expect(f.resolve()).toBe(native==='trajectory'?'spreadsheet':native)
+    f.open()
+    await Promise.resolve()
+    expect(f.viewFor).toHaveBeenCalledExactlyOnceWith(id)
+    expect(f.lookup).not.toHaveBeenCalled();expect(f.storage.hasCanvas).not.toHaveBeenCalled()
+    expect(f.win.fetch).not.toHaveBeenCalled()
+  } finally {await f.close()}
+})
+
+it.each(['image','other','legacy-image'])('classifies the actual mixed session once for both preview and restore (%s)',async mode=>{
+  const f=preflightFixture({mode,count:1200})
+  try {
+    const result=f.resolve()
+    f.open()
+    expect(await result).toBe(mode==='other'?'chat':'image')
+    await vi.waitFor(()=>expect(mode==='other'?f.settled:f.restored).toHaveBeenCalledOnce())
+    expect(f.preview).not.toHaveBeenCalled()
+    expect(f.historyTab).toHaveBeenCalledExactlyOnceWith(id)
+    expect(f.storage.hasCanvas).toHaveBeenCalledExactlyOnceWith(id,3)
+    expect(f.win.fetch).toHaveBeenCalledOnce()
+  } finally {await f.close()}
+})
+
+it('only previews a newly created empty dedicated image task before its authority resolves',async()=>{
+  const f=preflightFixture({blank:true})
+  try {const result=f.resolve();expect(f.preview).toHaveBeenCalledExactlyOnceWith('image');expect(await result).toBe('image')}
+  finally {await f.close()}
+})
+
+it('ignores stale image answers after identity, selection and access changes',async()=>{
+  for(const change of ['identity','selection','permission']){
+    const f=preflightFixture()
+    try {
+      let finish; f.win.fetch.mockImplementation(()=>new Promise(resolve=>{finish=resolve}))
+      const result=f.resolve()
+      f.open()
+      await vi.waitFor(()=>expect(finish).toBeTypeOf('function'))
+      if(change==='identity')f.emit('knowledge-identity-changed')
+      if(change==='selection')f.resolve('other-0')
+      if(change==='permission')f.sessions.officeSessionHidden.mockReturnValue(true)
+      finish({ok:true,json:async()=>({mode:'image'})})
+      expect(await result).toBe('chat')
+      expect(f.restored).not.toHaveBeenCalled()
+    } finally {await f.close()}
+  }
+})
+
+it('does not probe a hidden, absent or removed session, subagent or personal state for a shared session',async()=>{
+  const f=preflightFixture({shared:true, native:'research',count:1500})
+  try {
+    f.sessions.officeSessionHidden.mockReturnValue(true)
+    expect(f.resolve()).toBe('chat')
+    f.sessions.officeSessionHidden.mockReturnValue(false)
+    expect(f.resolve('unlisted')).toBe('chat')
+    f.list.byId[id].removed=true;expect(f.resolve()).toBe('chat')
+    f.list.byId[id]={origin:'subagent'};expect(f.resolve()).toBe('chat')
+    f.list.byId[id]={};expect(f.resolve()).toBe('research')
+    expect(f.viewFor).toHaveBeenCalledExactlyOnceWith(id)
+    expect(f.storage.read).not.toHaveBeenCalled();expect(f.win.fetch).not.toHaveBeenCalled();expect(f.lookup).not.toHaveBeenCalled()
+  } finally {await f.close()}
+})
+
+it('rechecks private authority after a persisted history read and withholds metadata when sharing changes',async()=>{
+  let complete, route, allowed=true
+  const checkPrivate=vi.fn(async()=>{if(!allowed)throw Error('shared')})
+  const ctx={webServer:{register:r=>{route=r}},sessions:{get:()=>undefined},sessionPersistence:{readFrom:()=>new Promise(resolve=>{complete=resolve})}}
+  registerImageHistoryMode(ctx,{isTrustedRequest:()=>true,checkPrivate,readJsonBody:async()=>({sessionId:id})})
+  const res={writeHead:vi.fn(),end:vi.fn()}
+  const pending=route.handler({method:'POST'},res)
+  await vi.waitFor(()=>expect(complete).toBeTypeOf('function'))
+  allowed=false
+  complete({meta:{id},events:[human('image')]})
+  await pending
+  expect(checkPrivate).toHaveBeenCalledTimes(2)
+  expect(res.writeHead.mock.lastCall[0]).toBe(404)
+  expect(JSON.parse(res.end.mock.lastCall[0])).not.toHaveProperty('mode')
+})
+
+it.each(['same','prompt','updated','native','identity','running','revoked','non-image'])('previews only a verified unchanged image history and still checks the current owner on reopening (%s)',async change=>{
+  const f=preflightFixture({blank:false})
+  f.doc.addEventListener('sherlock:image-factory-restore-history',()=>{f.doc.body.dataset.workspaceSurface='image-factory'})
+  try {
+    const cold=f.resolve();f.open();expect(await cold).toBe('image')
+    await vi.waitFor(()=>expect(f.restored).toHaveBeenCalledOnce())
+    expect(f.preview).not.toHaveBeenCalled()
+    delete f.doc.body.dataset.workspaceSurface;f.list.current='before'
+    if(change==='prompt')f.list.byId[id].projectionValues.sessionListMetadata.lastPromptAt++
+    if(change==='updated')f.list.byId[id].updatedAt++
+    if(change==='native')f.viewFor.mockReturnValue('notes')
+    if(change==='identity')f.emit('knowledge-identity-changed')
+    if(change==='running')f.list.byId[id].running=true
+    if(change==='revoked')f.sessions.officeSessionHidden.mockReturnValue(true)
+    if(change==='non-image')f.win.fetch.mockResolvedValue(Response.json({mode:'other'}))
+    const warm=f.resolve()
+    if(change==='same' || change==='non-image')expect(f.preview).toHaveBeenCalledExactlyOnceWith('image')
+    else expect(f.preview).not.toHaveBeenCalled()
+    f.open()
+    expect(await warm).toBe(change==='native'?'notes':['non-image','revoked'].includes(change)?'chat':'image')
+    if(change==='non-image'){expect(f.win.fetch).toHaveBeenCalledTimes(2);expect(f.restored).toHaveBeenCalledTimes(1)}
+  } finally {await f.close()}
+})
+
+it('uses the locked research board mode when the native store still carries the default chat view',async()=>{
+ const f=preflightFixture({native:'chat',shared:true})
+ try {expect(f.resolve()).toBe('research');expect(f.win.fetch).not.toHaveBeenCalled();expect(f.lookup).not.toHaveBeenCalled()}
+ finally {await f.close()}
+})
