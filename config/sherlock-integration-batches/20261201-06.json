@@ -18054,6 +18054,145 @@
         ],
         "generatedAt": "2026-12-01T12:15:31.904Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "按真实编辑器尺寸绘制表格、演示、笔记和图像加载工作区",
+        "branch": "codex/feat/editor-loading-layout-20261201",
+        "baseCommit": "369e3f48bcb7522d6d581f3f65971194fe0f6960",
+        "tipCommit": "6b8fbcca0457fbc46a8775056bde96217beb8f20",
+        "commits": [
+          {
+            "commit": "6b8fbcca0457fbc46a8775056bde96217beb8f20",
+            "parents": [
+              "369e3f48bcb7522d6d581f3f65971194fe0f6960"
+            ],
+            "subject": "按真实编辑器版心和工具栏尺寸绘制文档加载骨架"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/canvas-workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/style.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/view.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/editor.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/style.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/presentation/view.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/presentation/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/spreadsheet/view.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/spreadsheet/view.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/helpers/editor-opening-layout.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/image-brand-colors-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/notes-preload-runtime.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/presentation-knowledge-drop-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/spreadsheet-knowledge-drop-browser.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "6b8fbcca0457fbc46a8775056bde96217beb8f20",
+            "completedAt": "2026-12-01T12:17:20Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/spreadsheet-knowledge-drop-browser.test.js",
+              "test/presentation-knowledge-drop-browser.test.js",
+              "test/notes-preload-runtime.test.ts",
+              "test/image-brand-colors-browser.test.js",
+              "-t",
+              "shows the workbook skeleton|opens a new workbook without painting|holds the slide skeleton|reveals the real iframe|production preload bundle|edits the clicked logo"
+            ],
+            "outcome": "passed",
+            "summary": "8 项聚焦 Chromium 回归通过；演示使用打包的真实 iframe、笔记使用生产预加载配置；含四编辑器三档布局与加载、错误、恢复路径。",
+            "verifiedCommit": "6b8fbcca0457fbc46a8775056bde96217beb8f20",
+            "completedAt": "2026-12-01T12:17:20Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/image-factory-canvas-workspace.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "6 项画板会话、异步恢复、撤销及保存验证通过。",
+            "verifiedCommit": "6b8fbcca0457fbc46a8775056bde96217beb8f20",
+            "completedAt": "2026-12-01T12:17:20Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "440、780、1140 像素下使用真实 Chromium 渲染和人为延迟的数据读取。表格五段、笔记标题、图像四个编辑区域误差为零。演示八个区域误差小于 1px。真实图片解码期间的占位与就绪画板小于 0.02px。"
+        },
+        "acceptanceCriteria": [
+          "表格工具栏、公式栏、网格、页签、状态栏，以及笔记标题与版心在窄中宽三个尺寸与打开后的编辑器对齐。",
+          "演示真实 iframe 的菜单、缩略栏、画布、备注和页脚与加载状态对齐，图像使用读取结果的真实长宽匹配解码后的画板。",
+          "成功、读取失败、重试、快速切换、已打开的空文档、编辑保存及撤销继续正常。"
+        ],
+        "risks": [
+          "首次读取结束前无法确定任意图像比例，先按编辑视区占位，读取尺寸后按实际比例占位。演示默认 16:9，获知已有文稿比例后按文稿调整。"
+        ],
+        "generatedAt": "2026-12-01T12:17:29.022588+00:00"
+      }
     }
   ],
   "integrationChecks": [
@@ -18744,6 +18883,34 @@
         "test/research-board-opening-browser.test.js",
         "test/research-board-opening.test.ts",
         "test/research-board-navigation-final.test.ts"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=2",
+        "test/spreadsheet-knowledge-drop-browser.test.js",
+        "test/presentation-knowledge-drop-browser.test.js",
+        "test/notes-preload-runtime.test.ts",
+        "test/image-brand-colors-browser.test.js",
+        "-t",
+        "shows the workbook skeleton|opens a new workbook without painting|holds the slide skeleton|reveals the real iframe|production preload bundle|edits the clicked logo"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/image-factory-canvas-workspace.test.ts"
       ],
       "timeoutMs": 300000
     }
