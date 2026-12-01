@@ -170,6 +170,147 @@
         ],
         "recordedAt": "2026-12-01T15:31:05.932Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "三端同步开放正式更新与手动 Windows 开发预览",
+        "branch": "codex/feat/release-185-delivery-20261201",
+        "baseCommit": "bf3abbd49d2f45d3ea3f7822bee9609dffa3dbbc",
+        "tipCommit": "0aec00ba08fb1e980ffb252c83593b07d60b5c91",
+        "commits": [
+          {
+            "commit": "34eb9d84b2ee402c77b55fdabb3c5933403b5098",
+            "parents": [
+              "bf3abbd49d2f45d3ea3f7822bee9609dffa3dbbc"
+            ],
+            "subject": "发布：支持手动安装的 Windows 开发预览与 Mac、Linux 同步开放"
+          },
+          {
+            "commit": "9bf2a13864e6316f8d5f68ff2304011ae523b9e5",
+            "parents": [
+              "34eb9d84b2ee402c77b55fdabb3c5933403b5098"
+            ],
+            "subject": "发布：按精确提交保留五条独立平台开发分支"
+          },
+          {
+            "commit": "0aec00ba08fb1e980ffb252c83593b07d60b5c91",
+            "parents": [
+              "9bf2a13864e6316f8d5f68ff2304011ae523b9e5"
+            ],
+            "subject": "文档：将三端下载与安装方式列入发布范围"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "config/sherlock-parked-experiments.json"
+          },
+          {
+            "status": "M",
+            "path": "docs/releases/sherlock-1.8.5.md"
+          },
+          {
+            "status": "M",
+            "path": "docs/sherlock-formal-release-runbook.md"
+          },
+          {
+            "status": "M",
+            "path": "script/build_and_run.sh"
+          },
+          {
+            "status": "M",
+            "path": "scripts/cloudflare-r2-multipart-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/cloudflare-r2-multipart-worker.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/cloudflare-release-plan.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/desktop-release-channels.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/desktop-release-cohort.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/publish-cloudflare-release.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/sherlock-release-download.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/verify-formal-git-state.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/desktop-release-cohort.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/formal-git-state.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/stable-download-worker.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过。",
+            "verifiedCommit": "0aec00ba08fb1e980ffb252c83593b07d60b5c91",
+            "completedAt": "2026-12-01T14:58:44.314Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=3",
+              "test/release.test.ts",
+              "test/cloudflare-release.test.ts",
+              "test/desktop-release-cohort.test.js",
+              "test/stable-download-worker.test.ts",
+              "test/release-download-range.test.js",
+              "test/cloudflare-release-retention.test.ts",
+              "test/formal-git-state.test.ts",
+              "test/update-release-notes.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "91 项聚焦检查通过，包括正式通道、开发预览、签名范围、HTTP 更新路由及发布说明。",
+            "verifiedCommit": "0aec00ba08fb1e980ffb252c83593b07d60b5c91",
+            "completedAt": "2026-12-01T14:58:44.314Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实 Worker 接口的请求与响应测试覆盖 Mac 和 Linux 可更新、Windows 预览手动下载且不会出现在正式更新源。最终安装包另在各平台验收。"
+        },
+        "acceptanceCriteria": [
+          "保持三端同版本、同提交验证，一次生效，独立开发预览可手动安装。",
+          "保留未验收的平台原型引用与工作树，按精确 tip 确定正式源码。"
+        ],
+        "risks": [
+          "macOS 未公证、Windows 开发预览未签名。仅在最终安装验收通过后开放。"
+        ],
+        "generatedAt": "2026-12-01T14:58:44.314Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -196,6 +337,23 @@
         "test/settings-about.test.ts",
         "test/update-about-flow.test.js",
         "test/figma-update-layout.test.ts"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=3",
+        "test/release.test.ts",
+        "test/cloudflare-release.test.ts",
+        "test/desktop-release-cohort.test.js",
+        "test/stable-download-worker.test.ts",
+        "test/release-download-range.test.js",
+        "test/cloudflare-release-retention.test.ts",
+        "test/formal-git-state.test.ts",
+        "test/update-release-notes.test.ts"
       ],
       "timeoutMs": 300000
     }
