@@ -78,6 +78,46 @@
         ],
         "risks": [],
         "generatedAt": "2026-12-01T05:16:52.053Z"
+      },
+      "merged": {
+        "mergeCommit": "643e7128251fb9fc91c1973bf6224ee88739d75a",
+        "verificationCommit": "643e7128251fb9fc91c1973bf6224ee88739d75a",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/workbench-resume-request.test.js",
+              "test/workbench-observed-sources.test.js",
+              "test/workbench-execution-policy.test.js",
+              "test/workbench-library.test.js",
+              "test/conversation-components-policy.test.js",
+              "test/client-mode-profile.test.js",
+              "test/component-source-projection.test.js",
+              "test/workbench-delivery-recovery.test.js",
+              "test/canvas-use.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/workbench-resume-request.test.js test/workbench-observed-sources.test.js test/workbench-execution-policy.test.js test/workbench-library.test.js test/conversation-components-policy.test.js test/client-mode-profile.test.js test/component-source-projection.test.js test/workbench-delivery-recovery.test.js test/canvas-use.test.js",
+            "verifiedCommit": "643e7128251fb9fc91c1973bf6224ee88739d75a",
+            "completedAt": "2026-12-01T05:16:57.564Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "643e7128251fb9fc91c1973bf6224ee88739d75a",
+            "completedAt": "2026-12-01T05:16:57.564Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-01T05:16:57.564Z"
       }
     }
   ],
