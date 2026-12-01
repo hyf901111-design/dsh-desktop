@@ -14,6 +14,7 @@ import { brandArtwork } from './brand-artwork'
 import { brandDragType, findBrandAsset, placeBrandAsset, resizeBrandOverlay, type BrandAsset } from './brand-assets'
 import { BrandAssetLibrary } from './brand-library'
 import { imageFactoryFontFaces } from './fonts'
+import { LiveLayerHighlight, useLiveLayerHighlights } from './live-layer-highlights'
 import { galleryArtwork, ImageFactoryGallery } from './gallery'
 import { galleryExamples, type GalleryExample } from './gallery-examples'
 import { galleryPhotoPlacement, galleryTemplateLayers } from './gallery-layout'
@@ -38,8 +39,10 @@ type Bridge = {
   save(value: { action: 'download'; data: Uint8Array; name: string; format: 'png' | 'jpg' }): Promise<{ cancelled?: boolean }>
 }
 type T = (zh: string, en: string) => string
+type LiveLayers = { pending: number; settled: boolean; imageFailed: boolean
+  images: Set<string>; imageRead?: AbortController; ignored: Set<string> }
 type CanvasJob = { id: string; sessionId: string; scope: CanvasScope; scene?: ImageScene; edit?: { area: Region; frame: Region; preserveTransparency: boolean; original?: Raster; composition?: Raster };
-  targets?: { key: number; layer: CanvasLayer }[]; cutout?: boolean; size: Size; title: string; delivering: boolean; release(): void }
+  targets?: { key: number; layer: CanvasLayer }[]; live?: LiveLayers; cutout?: boolean; size: Size; title: string; delivering: boolean; release(): void }
 type PosterPlayback = {runId: string; signal: AbortSignal; wait: (ms: number) => Promise<void>}
 type PosterPreview = {jobId: string; scene: ImageScene; layers: CanvasLayer[]; activeId: string}
 type SelectionDraft = { area: Region; text: string; requestId?: string; phase?: 'sending' | 'processing'; error?: string }
@@ -120,6 +123,19 @@ function patchTargetLayer(layer: EditableLayer, patch: Record<string, unknown>):
 
 function errorLabel(error: unknown, fallback: string) {
   return error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : fallback
+}
+
+async function replacementImage(doc: Document, blobUrl: string, size: Size, assetId: string, layer: Extract<CanvasLayer, {kind:'image'}>, signal?: AbortSignal) {
+  const response = await fetch(blobUrl, {signal})
+  if (!response.ok) throw Error('Image attachment unavailable')
+  const raster = await loadRaster(doc, await response.blob())
+  try {
+    signal?.throwIfAborted()
+    const { canvas, context } = canvasFor(doc, size)
+    drawFit(context, raster, size)
+    const next = await createImageLayer(doc, await encode(canvas), assetId, layer.id, 'image/png')
+    return { ...next, frame: layer.frame, rotation: layer.rotation, paintedRegions: layer.paintedRegions }
+  } finally { URL.revokeObjectURL(raster.url) }
 }
 function titleFromPrompt(prompt: string, t: T) {
   return prompt.match(/[「“"《]([^」”"》\n]{1,36})[」”"》]/)?.[1] ||
@@ -278,13 +294,14 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
   const selectionDrafts = useRef(new Map<string, SelectionDraft>())
   const cutouts = useRef(new Map<CanvasScope, string>())
   const refreshBusy = () => redrawBusy(value => value + 1)
-  const isBusy = (key: CanvasScope) => uiOperations.current.has(key) ||
-    [...active.current.values()].some(job => job.scope === key || job.sessionId === key)
+  const isBusy = (key: CanvasScope, allowLiveEditing = false) => uiOperations.current.has(key) ||
+    [...active.current.values()].some(job => (job.scope === key || job.sessionId === key) && !(allowLiveEditing && job.live))
   const setScene = (change: (old?: ImageScene) => ImageScene | undefined, persist = true, editKey?: string) => workspace.change(scope, change, persist, editKey)
   const mounted = useRef(true)
   const creating = tasks.creating !== undefined
   const canvasSelected = tasks.active !== undefined && !tasks.busy
   const current = galleryOpen || !canvasSelected ? undefined : scene
+  const { listeners: liveLayerListeners, highlightLiveLayers } = useLiveLayerHighlights(doc, scope, current?.id)
   const shownScene = useRef<ImageScene>()
   const preview = posterPreview?.scene === current ? posterPreview : undefined
   const showOpening = !creating && (tasks.busy || tasks.active !== undefined &&
@@ -295,7 +312,8 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
   const area = selectionDraft?.area
   const commentPending = !!selectionDraft?.phase
   const cutoutPending = cutouts.current.has(scope) || [...active.current.values()].some(job => job.cutout && job.sessionId === scope)
-  const busy = creatingTemplate.current || !canvasSelected || status !== 'ready' || isBusy(scope) || commentPending || cutoutPending
+  const busy = creatingTemplate.current || !canvasSelected || status !== 'ready' || isBusy(scope, true) || commentPending || cutoutPending
+  const chatBusy = busy || isBusy(scope)
   useLayoutEffect(() => {
     const bar = toolbar.current
     if (!bar) return
@@ -426,7 +444,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
   }, [doc])
   useEffect(() => () => {
     mounted.current = false
-    for (const job of active.current.values()) job.release()
+    for (const job of active.current.values()) { job.live?.imageRead?.abort(); job.release() }
     active.current.clear()
   }, [])
   useLayoutEffect(() => {
@@ -742,7 +760,17 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
     releaseText()
     clearSelection()
     canvasLayerDrag.current = undefined
-    if (redo ? workspace.redo(scope) : workspace.undo(scope)) setSelectedId()
+    if (redo ? workspace.redo(scope) : workspace.undo(scope)) {
+      const restored = workspace.getSnapshot().scene
+      for (const job of active.current.values()) {
+        if (!job.live || (job.scope ?? job.sessionId) !== scope || current.id !== job.scene?.id) continue
+        for (const {layer} of job.targets ?? []) {
+          if (current.layers.find(item => item.id === layer.id) !== restored?.layers.find(item => item.id === layer.id))
+            job.live.ignored.add(layer.id)
+        }
+      }
+      setSelectedId()
+    }
   }
   function historyShortcut(event: KeyboardEvent) {
     if (!current || busy || event.defaultPrevented || event.isComposing || event.altKey ||
@@ -1127,7 +1155,8 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
   useLayoutEffect(() => {
     const emit = (name: string, data: object) => doc.dispatchEvent(new CustomEvent('sherlock:image-factory-' + name, { detail: data }))
     const release = (job: CanvasJob) => {
-      if (!active.current.delete(job.id)) return
+      if (active.current.get(job.id) !== job) return
+      active.current.delete(job.id)
       job.release(); if (mounted.current) refreshBusy()
     }
     const prepare = async (event: Event) => {
@@ -1250,10 +1279,19 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       const draft = selectionDrafts.current.get(job.scene.id)
       if (draft?.requestId === job.id) setSelectionDraft(job.scene.id, { ...draft, phase: undefined, error })
     }
+    const finishLive = (job: CanvasJob, state: LiveLayers) => {
+      if (!state.settled || state.pending || active.current.get(job.id) !== job) return
+      const target = job.scope ?? job.sessionId
+      workspace.finishEdit(target, job.id)
+      if (state.imageFailed && mounted.current && workspace.getSnapshot().scope === target)
+        setToast(t('图片修改未完成，已保留画板上的图片。', 'The image edit did not complete. The canvas image was kept.'))
+      release(job)
+    }
     const settled = (event: Event) => {
       const { id, error } = (event as CustomEvent).detail ?? {}
       const job = active.current.get(id)
       if (!job || job.delivering) return
+      if (job.live) { job.live.settled = true; finishLive(job, job.live); return }
       failSelection(job, (typeof error === 'string' && error) || t('这次没有收到可应用的图片。', 'No image was received for this edit.'))
       if (job.cutout) finishCutout(job.id)
       release(job)
@@ -1273,11 +1311,84 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       if (typeof id === 'string' && typeof error === 'string' && error) finishCutout(id, error)
     }
     const deliverLayers = async (event: Event) => {
-      const { id, sessionId, edits, url, imageKey, imageError, title, runId } = (event as CustomEvent).detail ?? {}
+      const { id, sessionId, edits, url, imageKey, imageError, title, runId, live, attachmentId } = (event as CustomEvent).detail ?? {}
       const job = active.current.get(id)
       const blobUrl = typeof url === 'string' && url.startsWith('blob:') ? url : undefined
-      if (!job?.targets || job.sessionId !== sessionId || job.delivering) {
+      if (live === true && blobUrl) event.preventDefault()
+      if (!job?.targets || job.sessionId !== sessionId || job.delivering || job.live?.settled || job.live && !live) {
         if (blobUrl) URL.revokeObjectURL(blobUrl)
+        return
+      }
+      if (live === true && runId === undefined) {
+        const first = !job.live
+        const state = job.live ??= {pending:0, settled:false, imageFailed:false, images:new Set<string>(), ignored:new Set<string>()}
+        state.pending++
+        if (first) refreshBusy()
+        const target = job.scope ?? job.sessionId
+        const image = job.targets.find(row => row.key === imageKey)?.layer
+        const asset = blobUrl && image?.kind === 'image' ? attachmentId ?? id : undefined
+        const firstImage = !state.images.size
+        let imageRead: AbortController | undefined
+        if (typeof asset === 'string' && !state.images.has(asset)) {
+          state.images.add(asset)
+          state.imageRead?.abort()
+          state.imageRead = imageRead = new AbortController()
+        }
+        if (imageError === true) state.imageFailed = true
+        let pendingRaster: Raster | undefined
+        const apply = (updates: Map<CanvasLayer, CanvasLayer>) => {
+          if (!updates.size || !mounted.current || active.current.get(id) !== job) return false
+          const changed: string[] = []
+          let previousImageUrl: string | undefined
+          const accepted = workspace.changeLiveLayers(target, id, scene => {
+            if (scene.id !== job.scene?.id) return scene
+            const layers = scene.layers.map(layer => {
+              const next = updates.get(layer)
+              if (!next || state.ignored.has(layer.id)) return layer
+              if (layer.kind === 'image') {
+                if (scene.width !== job.size.width || scene.height !== job.size.height) return layer
+                previousImageUrl = layer.raster.url
+              }
+              changed.push(layer.id)
+              return next
+            })
+            return changed.length ? {...scene,layers} : scene
+          })
+          if (accepted) {
+            for (const row of job.targets!) if (changed.includes(row.layer.id)) row.layer = updates.get(row.layer)!
+            highlightLiveLayers(target, job.scene!.id, changed, previousImageUrl)
+          }
+          return accepted
+        }
+        try {
+          await workspace.ready(target)
+          if (active.current.get(id) !== job || !mounted.current) return
+          const changes = new Map<CanvasLayer, CanvasLayer>()
+          for (const {key, patch} of edits ?? []) {
+            const layer = job.targets.find(row => row.key === key)?.layer
+            if (!layer || layer.kind === 'image' || !patch || state.ignored.has(layer.id)) continue
+            const previous = (changes.get(layer) ?? layer) as EditableLayer
+            const next = patchTargetLayer(previous, patch)
+            if (Object.entries(next).some(([key, value]) => Reflect.get(previous, key) !== value)) changes.set(layer, next)
+          }
+          apply(changes)
+          if (imageRead && !imageRead.signal.aborted && blobUrl && image?.kind === 'image' && !state.ignored.has(image.id)) {
+            const next = await replacementImage(doc, blobUrl, job.size, firstImage ? job.id : crypto.randomUUID(), image, imageRead.signal)
+            pendingRaster = next.raster
+            if (!imageRead.signal.aborted && apply(new Map([[image, next]]))) {
+              pendingRaster = undefined
+              state.imageFailed = false
+            }
+          }
+        } catch (error) {
+          if (imageRead) { if (!imageRead.signal.aborted) state.imageFailed = true }
+          else if (mounted.current && workspace.getSnapshot().scope === target) setToast(errorLabel(error, t('图层未能更新。', 'Could not update the layers.')))
+        } finally {
+          if (pendingRaster) URL.revokeObjectURL(pendingRaster.url)
+          if (blobUrl) URL.revokeObjectURL(blobUrl)
+          state.pending--
+          finishLive(job, state)
+        }
         return
       }
       const playback = typeof runId === 'string' ? guidePlayback(sessionId, runId) : undefined
@@ -1289,7 +1400,6 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       const target = job.scope ?? job.sessionId
       const holdTarget = workspace.retain(target)
       const replacements = new Map<CanvasLayer, CanvasLayer>()
-      let output: Raster | undefined
       let pendingRaster: Raster | undefined
       let failedImage = imageError === true
       try {
@@ -1303,14 +1413,9 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
           }
           if (!blobUrl || key !== imageKey) continue
           try {
-            const response = await fetch(blobUrl)
-            if (!response.ok) throw Error('Image attachment unavailable')
-            output = await loadRaster(doc, await response.blob())
-            const { canvas, context } = canvasFor(doc, job.size)
-            drawFit(context, output, job.size)
-            const next = await createImageLayer(doc, await encode(canvas), job.id, layer.id, 'image/png')
+            const next = await replacementImage(doc, blobUrl, job.size, job.id, layer)
             pendingRaster = next.raster
-            replacements.set(layer, { ...next, frame: layer.frame, rotation: layer.rotation, paintedRegions: layer.paintedRegions })
+            replacements.set(layer, next)
           } catch { failedImage = true }
         }
         if (playback) {
@@ -1349,7 +1454,6 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       } finally {
         if (playback && mounted.current) setPosterPreview(value => value?.jobId === id ? undefined : value)
         if (blobUrl) URL.revokeObjectURL(blobUrl)
-        if (output) URL.revokeObjectURL(output.url)
         if (pendingRaster) URL.revokeObjectURL(pendingRaster.url)
         holdTarget()
         release(job)
@@ -1409,6 +1513,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
           return job.edit && live && previous ? { ...live, layers: live.layers.map(item => item === previous ? layer : item) } : nextScene
         })) throw Error(t('图片没能放到画布。', 'Could not place the image on the canvas.'))
         newRaster = undefined
+        if (previous && job.scene) highlightLiveLayers(target, job.scene.id, [layer.id], previous.raster.url)
         emit('task-title', { scope: target, title: nextScene.title })
         if (job.scene) setSelectionDraft(job.scene.id)
         if (workspace.getSnapshot().scope === target) {
@@ -1431,12 +1536,12 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       if (doc.body.dataset.workspaceSurface === 'image-factory' && (event as CustomEvent).detail?.kind === 'import' && !busy) file.current?.click()
     }
     shownScene.current = current
-    const publish = () => emit('state', { current: !!current, busy, scope, sceneId: current?.layers.length ? current.id : undefined })
+    const publish = () => emit('state', { current: !!current, busy: chatBusy, scope, sceneId: current?.layers.length ? current.id : undefined })
     const events = { prepare, settled, deliver, 'deliver-layers': deliverLayers, action, 'comment-result': commentResult, 'cutout-result': cutoutResult, 'request-state': publish }
     for (const [event, callback] of Object.entries(events)) doc.addEventListener('sherlock:image-factory-' + event, callback)
     publish()
     return () => { for (const [event, callback] of Object.entries(events)) doc.removeEventListener('sherlock:image-factory-' + event, callback) }
-  }, [doc, t, bridge, workspace, scope, galleryScope, current, busy])
+  }, [doc, t, bridge, workspace, scope, galleryScope, current, busy, chatBusy])
   function sendComment() {
     if (!current || busy) return
     const draft = selectionDrafts.current.get(current.id)
@@ -1783,6 +1888,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
                     onClick={event => { if (layerMenuAllowed && selectedId !== layer.id && !event.shiftKey) selectLayer(layer) }}/>
                   {preview?.activeId === layer.id && raster && raster.raster.url !== layer.raster.url &&
                     <img className="if-poster-before" style={imageStyle} draggable={false} src={raster.raster.url} alt="" aria-hidden="true"/>}
+                  <LiveLayerHighlight listeners={liveLayerListeners} layerId={layer.id} imageStyle={imageStyle}/>
                 </Fragment>
                 if (layer.kind !== 'text') return <div key={layer.id} className="if-brand-layer" data-brand-layer-id={layer.id} data-just-placed={placedLayerIds.includes(layer.id)}
                   data-selected={selectedIds.includes(layer.id) || selectedIds.includes(layerUnitId(layer))} tabIndex={tool || area || busy ? -1 : 0} role="button"
@@ -1810,6 +1916,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
                   style={{ left: layer.x * 100 + '%', top: layer.y * 100 + '%', width: layer.width * 100 + '%',
                     height: layer.height * 100 + '%', transform: layer.rotation ? 'rotate(' + layer.rotation + 'deg)' : undefined, backgroundColor: layer.kind === 'shape' ? layer.color : undefined }}>
                   {layer.kind === 'brand' && <img draggable={false} alt="" src={brandArtwork[layer.asset].src}/>}
+                  <LiveLayerHighlight listeners={liveLayerListeners} layerId={layer.id}/>
                 </div>
                 const style = { ...textLayerStyle(layer, current), transform: 'scale(' + displayScale + ')' +
                   (layer.rotation ? ' translate(50%, 50%) rotate(' + layer.rotation + 'deg) translate(-50%, -50%)' : ''),
@@ -1832,7 +1939,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
                     onClick={event => { if (!tool && !area && !busy && event.detail === 0) selectLayer(layer, event.shiftKey) }}
                     onDoubleClick={() => { if (!tool && !area && !busy) { setSelectedId(layer.id); setEditing(layer.id) } }}
                     onKeyDown={event => { if (!busy && (event.key === 'Enter' || event.key === 'F2')) { setSelectedId(layer.id); setEditing(layer.id) } }}
-                    onPointerDown={event => canvasLayerPointer(event, 'start', layer)}>{layer.text}</div>
+                    onPointerDown={event => canvasLayerPointer(event, 'start', layer)}>{layer.text}<LiveLayerHighlight listeners={liveLayerListeners} layerId={layer.id}/></div>
               })}
               {raster?.paintedRegions?.map((points, index) => <img key={'painted-' + index} aria-hidden="true"
                 className="if-painted-layer" draggable={false} src={raster.raster.url} alt=""

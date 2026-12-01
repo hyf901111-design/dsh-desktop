@@ -143,6 +143,16 @@ export class CanvasWorkspace {
     return true
   }
 
+  changeLiveLayers(scope: CanvasScope, jobId: string, apply: (scene: ImageScene) => ImageScene) {
+    const entry = this.entries.get(scope)
+    if (this.disposed || entry?.status !== 'ready' || !entry.scene) return false
+    const next = apply(entry.scene)
+    if (next === entry.scene) return false
+    // Give an ongoing manual gesture its own undo entry before recording the AI edit.
+    if (entry.dirty) this.commit(scope)
+    return this.change(scope, () => next, true, jobId)
+  }
+
   commit(scope: CanvasScope) {
     const entry = this.entries.get(scope)
     if (!this.disposed && entry?.status === 'ready' && entry.scene) {
@@ -151,9 +161,9 @@ export class CanvasWorkspace {
     }
   }
 
-  finishEdit(scope: CanvasScope) {
+  finishEdit(scope: CanvasScope, editKey?: string) {
     const entry = this.entries.get(scope)
-    if (!entry?.coalescing) return
+    if (!entry?.coalescing || editKey !== undefined && entry.coalescing !== editKey) return
     entry.coalescing = undefined
     const previous = entry.past.at(-1)
     if (previous && entry.scene && sameScene(previous, entry.scene)) entry.past.pop()

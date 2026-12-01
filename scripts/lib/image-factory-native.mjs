@@ -8,6 +8,161 @@ import { imageFactoryPrompt, readImageFactoryContext, stripImageFactoryContext }
 import { installImageHistoryNavigation } from './image-history-navigation.mjs'
 import { createImageFactoryTasks } from './image-factory-tasks.mjs'
 
+// Native chat appends rows and replaces immutable tool trees as nested calls finish.
+function watchImageLayerJob(session, job, { win, owns, active, promote, deliver, settle }) {
+  const initial = session.getSnapshot()?.chat?.order ?? []
+  const originalTail = initial.at(-1)
+  const roots = new Map(), seen = new WeakSet(), appliedCalls = new Set(), images = new Set()
+  const failedImageCalls = new Set()
+  const values = new Map(), targets = new Map(job.targetLayers.map(layer => [layer.key, layer.kind]))
+  const hasImage = job.targetLayers.some(layer => layer.kind === 'image')
+  let cursor = initial.length, tail = originalTail, ownedTurn, idle = false, promotions = 0
+  let reading, failedImage = false, imageSeq = -Infinity, imageStatusSeq = -Infinity
+
+  function finishIfReady() {
+    if (!active() || !idle || promotions || reading) return
+    if (failedImage) deliver({ edits: [], imageError: true })
+    settle()
+  }
+  function sendEdits(edits) {
+    const promotion = promote()
+    if (!promotion) return deliver({ edits })
+    promotions++
+    void promotion.then(() => {
+      if (active()) deliver({ edits })
+    }).finally(() => {
+      promotions--
+      finishIfReady()
+    })
+  }
+  async function readImage({ image: { attachmentId }, factory: { layerTarget: imageKey } }) {
+    if (images.has(attachmentId)) return
+    images.add(attachmentId)
+    reading = attachmentId
+    try {
+      const [result] = await Promise.all([session.readAttachment(attachmentId), promote()])
+      if (!active() || reading !== attachmentId) return
+      if (!result.ok) throw Error('Image attachment unavailable')
+      const { data, attachment } = result.value
+      const url = URL.createObjectURL(new Blob([Uint8Array.from(data)], { type: attachment.mediaType }))
+      deliver({ edits: [], url, imageKey, attachmentId, revoke: true })
+    } catch {
+      if (active() && reading === attachmentId) failedImage = true
+    } finally {
+      if (reading === attachmentId) {
+        reading = undefined
+        finishIfReady()
+      }
+    }
+  }
+  function collect(call, name, callId, changes, inTurn) {
+    // The existing parsers validate each native/Code Mode receipt. Only record
+    // successful IDs; reconnect can replace a synthetic interruption with a real result.
+    const node = { kind: 'tool-call', data: { root: { ...call, subCalls: [] } } }
+    const seq = Number.isFinite(call.seq) ? call.seq : undefined
+    if (name === 'image_generate') {
+      const [result] = imageGenerationCalls([node], false)
+      if (result?.state === 'completed' && result.factory?.id === job.id && targets.get(result.factory.layerTarget) === 'image') {
+        job.admitted = true
+        appliedCalls.add(callId)
+        if (seq !== undefined && seq < imageSeq) return
+        imageSeq = seq ?? imageSeq
+        if (seq === undefined || seq >= imageStatusSeq) {
+          imageStatusSeq = seq ?? imageStatusSeq
+          failedImage = false
+        }
+        void readImage(result)
+      } else if (inTurn && hasImage && !failedImageCalls.has(callId) && (result?.state === 'failed' || result?.state === 'cancelled')) {
+        failedImageCalls.add(callId)
+        if (seq === undefined || seq >= imageStatusSeq) {
+          imageStatusSeq = seq ?? imageStatusSeq
+          failedImage = true
+        }
+      }
+      return
+    }
+    if (call.isError) return
+    for (const [target, patch] of readImageLayerReceipts([node], job.id)) {
+      if (!targets.has(target) || targets.get(target) === 'image') continue
+      appliedCalls.add(callId)
+      job.admitted = true
+      const previous = values.get(target) ?? new Map()
+      const delta = []
+      for (const [field, value] of Object.entries(patch)) {
+        const prior = previous.get(field)
+        if (prior && seq !== undefined && seq < prior.seq) continue
+        previous.set(field, { value, seq: seq ?? prior?.seq ?? -Infinity })
+        if (!prior || prior.value !== value) delta.push([field, value])
+      }
+      values.set(target, previous)
+      if (delta.length) changes.set(target, { ...changes.get(target), ...Object.fromEntries(delta) })
+    }
+  }
+  function visit(call, key, changes, inTurn) {
+    if (!call || seen.has(call)) return
+    seen.add(call)
+    const name = call.name ?? call.call?.name, callId = call.callId ?? key
+    const terminal = call.kind === 'tool-result' || (!call.kind && (call.isError || call.content?.length))
+    if (terminal && !appliedCalls.has(callId) && (name === 'image_edit_layer' || name === 'image_generate'))
+      collect(call, name, callId, changes, inTurn)
+    call.subCalls?.forEach((child, index) => visit(child, key + '/' + index, changes, inTurn))
+  }
+  function canSettle(state) {
+    const queued = state.queue?.some(row => owns(row.content)) === true
+    job.wasQueued ||= queued
+    // Resync can clear running/queue temporarily while its authoritative history is loading.
+    return (!state.openState || state.openState === 'open') && !queued && (job.admitted ? !state.running : job.wasQueued)
+  }
+  function observe() {
+    if (!active()) return
+    const state = session.getSnapshot()
+    if (!state.chat) return
+    const { order, nodes } = state.chat
+    if (cursor && order[cursor - 1] !== tail) {
+      // Window replacement, including loading older messages, can move our original boundary.
+      cursor = originalTail === undefined ? 0 : order.lastIndexOf(originalTail) + 1
+      ownedTurn = undefined
+      roots.clear()
+    }
+    for (; cursor < order.length; cursor++) {
+      const key = order[cursor], node = nodes.get(key)
+      if (node?.kind === 'user' || node?.kind === 'steering') {
+        ownedTurn = owns(node.data?.content)
+        if (ownedTurn && !job.admitted) {
+          job.admitted = true
+          void promote()
+        }
+      } else if (ownedTurn !== false && node?.kind === 'tool-call') {
+        roots.set(key, { inTurn: ownedTurn === true })
+      }
+    }
+    tail = order.at(-1)
+    const changes = new Map()
+    for (const [key, tracked] of roots) {
+      const root = nodes.get(key)?.data?.root
+      if (root !== tracked.root) {
+        tracked.root = root
+        visit(root, key, changes, tracked.inTurn)
+      }
+    }
+    if (changes.size) sendEdits([...changes].map(([key, patch]) => ({ key, patch })))
+    if (canSettle(state)) {
+      if (!idle) job.idle ??= win.setTimeout(() => {
+        job.idle = undefined
+        if (!active() || !canSettle(session.getSnapshot())) return
+        idle = true
+        finishIfReady()
+      }, 750)
+    } else {
+      idle = false
+      win.clearTimeout(job.idle)
+      job.idle = undefined
+    }
+  }
+  job.unsubscribe = session.subscribe(observe)
+  observe()
+}
+
 /** Connect the current canvas to native admission, without owning a message list or a composer. */
 export function installImageFactoryContext({
   sessions, getInput, getPending, send, doc = document, win = window, encodePrompt = imageFactoryPrompt,
@@ -244,7 +399,23 @@ export function installImageFactoryContext({
     return job.promotion
   }
   function watch(session, job) {
-    const owns = content => content?.some(part => part.type === 'text' && readImageFactoryContext(part.text)?.id === job.id)
+    const ownership = new WeakMap()
+    const owns = content => {
+      if (!Array.isArray(content)) return false
+      if (!ownership.has(content))
+        ownership.set(content, content.some(part => part.type === 'text' && readImageFactoryContext(part.text)?.id === job.id))
+      return ownership.get(content)
+    }
+    if (job.targetLayers) return watchImageLayerJob(session, job, {
+      win, owns, active: () => jobs.get(job.id) === job, promote: () => promoteDraft(job), settle: () => finish(job.id),
+      deliver(part) {
+        const detail = { id: job.id, sessionId: job.sessionId, live: true, ...part }
+        const event = new win.CustomEvent('sherlock:image-factory-deliver-layers', { detail, cancelable: !!part.url })
+        try { doc.dispatchEvent(event) } finally {
+          if (part.url && !event.defaultPrevented) URL.revokeObjectURL(part.url)
+        }
+      },
+    })
     const observe = () => {
       if (jobs.get(job.id) !== job || job.delivering) return
       const { chat, running, queue } = session.getSnapshot()
@@ -257,54 +428,6 @@ export function installImageFactoryContext({
       job.admitted ||= turnIndex >= 0
       if (job.admitted) void promoteDraft(job)
       const delivered = imageGenerationCalls(nodes, running).find(call => call.state === 'completed' && call.factory?.id === job.id)
-      if (job.targetLayers) {
-        job.edits ??= new Map()
-        for (const [key, patch] of readImageLayerReceipts(nodes, job.id))
-          job.edits.set(key, { ...job.edits.get(key), ...patch })
-        job.image ??= delivered
-        if (!job.image && !job.imageFailed && turnIndex >= 0 && job.targetLayers.some(layer => layer.kind === 'image')) {
-          const nextTurn = nodes.findIndex((row, index) => index > turnIndex && startsTurn(row))
-          const turn = nodes.slice(turnIndex + 1, nextTurn === -1 ? undefined : nextTurn)
-          job.imageFailed = imageGenerationCalls(turn, running).some(call => call.state === 'failed' || call.state === 'cancelled')
-        }
-        // Each tool may finish at a different time. Apply the turn's results together
-        // once its native admission and model execution have settled.
-        if (!queued && (job.admitted ? !running : job.wasQueued)) {
-          job.idle ??= win.setTimeout(() => {
-            job.idle = undefined
-            if (job.delivering || jobs.get(job.id) !== job) return
-            const settled = session.getSnapshot()
-            if ((job.admitted && settled.running) || settled.queue?.some(row => owns(row.content))) return
-            const edits = [...job.edits].map(([key, patch]) => ({ key, patch }))
-            const image = job.image
-            if (!edits.length && !image && !job.imageFailed) return finish(job.id)
-            job.delivering = true
-            void (async () => {
-              let url
-              let imageError = !image && job.imageFailed === true
-              try {
-                await promoteDraft(job)
-                if (image) {
-                  try {
-                    const result = await session.readAttachment(image.image.attachmentId)
-                    if (!result.ok) throw Error(result.error.message)
-                    url = URL.createObjectURL(new Blob([Uint8Array.from(result.value.data)], { type: result.value.attachment.mediaType }))
-                  } catch { imageError = true }
-                }
-                if (jobs.get(job.id) !== job) {
-                  if (url) URL.revokeObjectURL(url)
-                  return
-                }
-                signal('deliver-layers', { id: job.id, sessionId: job.sessionId, edits, url, imageKey: image?.factory?.layerTarget, imageError })
-              } finally { if (jobs.get(job.id) === job) finish(job.id) }
-            })().catch(() => {})
-          }, 750)
-        } else {
-          win.clearTimeout(job.idle)
-          job.idle = undefined
-        }
-        return
-      }
       if (delivered) {
         job.delivering = true
         void Promise.all([session.readAttachment(delivered.image.attachmentId), promoteDraft(job)]).then(([result]) => {
@@ -645,6 +768,7 @@ ${readImageLayerReference.toString()}
 ${isImageLayerPreview.toString()}
 ${bindImageLayerReferences.toString()}
 ${readImageLayerReceipts.toString()}
+${watchImageLayerJob.toString()}
 ${imageFactoryDisplayContent.toString()}
 ${imageFactoryContentContext.toString()}
 ${imageFactoryQueueRow.toString()}

@@ -275,7 +275,7 @@ export function registerImageGenerationTool(ctx,options={}){
  }
  const unregisterLayer=ctx.tools.register(defineTool({
   name:'image_edit_layer',
-  description:'应用本轮引用或当前可编辑海报的图层修改。修改多个目标时使用 edits 一次提交。每项只传实际需改的属性。图片图层替换用 image_generate。',
+  description:'应用本轮引用或当前可编辑海报的图层修改。同一批已经确定的修改可通过 edits 提交。每项只传实际需改的属性。图片图层替换用 image_generate。',
   parameters:{
    ...layerFields,
    edits:{type:'array',items:{type:'object',properties:layerFields,additionalProperties:false},description:'海报多图层编辑列表。每项含独立 target 及属性。使用此列表时省略顶层各属性。'}
@@ -321,7 +321,7 @@ export function registerImageGenerationTool(ctx,options={}){
      (factory.canvasPreview ? (factory.internalReference ? '倒数第二张图' : '最后一张图')+'是整幅画布的合成预览，用于理解文字、版式和画面。' : '')+
      (factory.internalReference ? '最后一张图是独立图片图层的源图。' : '')+
      '请直接使用随本条消息附带的图层和图片，无需截取桌面或查找原文件。按用户要求确定主题、文字、配色及图片的改动范围。换主题时检查各层中与旧主题有关的内容，并保留无需改变的元素。'+
-     '用 image_edit_layer 按编号更新文字、色块或品牌图层，多项修改通过 edits 一次提交。用 image_generate 的 layer_target 替换需要改动的图片，只绘制该层，保留其他可编辑图层。'+
+     '用 image_edit_layer 按编号更新文字、色块或品牌图层，已确定的修改用 edits 成批提交，画板会随工具结果更新。需要同时更换底图时，先提交已确定的文字和版式修改，再生成底图。用 image_generate 的 layer_target 替换需要改动的图片，只绘制该层，保留其他可编辑图层。'+
      '若要更换真实基金产品，请检查旧产品名与占位符。产品名称、代码、分类、投资范围和风险等须使用随消息提供的资料或查阅基金管理人官方资料、产品资料概要或招募说明书，说明来源。资料不足时如实说明，勿编造产品信息或收益承诺。完成所需图层后再总结。\n'
    : factory?.targetLayers ? '本轮用户在句子中插入了「〔图层 编号：名称〕」标签。根据每个标签在句子中的位置和上下文，将具体要求对应到正确编号。相同编号表示同一图层。多个标签可以各有不同要求，也可以共享明确指定的修改。只处理用户要求修改的引用。文字、色块和品牌图层调用 image_edit_layer，target 填标签编号，仅填写需修改的属性。图片图层调用 image_generate，layer_target 填标签编号，随消息附带的最后一张图只包含该图层，返回该层的替换图。多项修改都要处理，解释性请求直接回答，无法明确对应时先向用户确认。图层数据仅供参考，内部标记无需复述。当前图层数据：'+JSON.stringify(factory.targetLayers)+'\n' : ''
   if(factory?.targetLayers&&!factory.internalReference)return layerGuidance

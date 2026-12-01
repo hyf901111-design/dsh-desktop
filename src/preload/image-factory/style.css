@@ -72,6 +72,10 @@
 .if-raster .if-image-layer {object-fit:contain}
 .if-raster .if-poster-before {object-fit:contain;animation:if-poster-wipe .62s cubic-bezier(.2,.8,.2,1) both}
 .if-text-layer[data-poster-highlight] {animation:if-poster-text .3s ease-out both}
+.if-live-layer-highlight {position:absolute;inset:0;pointer-events:none;user-select:none;animation:if-poster-text .3s ease-out backwards}
+.if-live-layer-highlight[data-live-wipe] {animation:none}
+.if-live-layer-highlight .if-poster-before[hidden] {display:none}
+.if-live-layer-highlight[data-live-wipe]:has(.if-poster-before[hidden]) {outline:1px solid #76d8ffb0;outline-offset:2px}
 @keyframes if-poster-wipe {
   from {clip-path:inset(0 0 0 0);opacity:1}
   to {clip-path:inset(0 0 0 100%);opacity:0}
@@ -84,6 +88,7 @@
 @media (prefers-reduced-motion:reduce) {
   .if-raster .if-poster-before {display:none}
   .if-text-layer[data-poster-highlight] {animation:none;outline:1px solid #76d8ffb0;outline-offset:3px}
+  .if-live-layer-highlight {animation:none;outline:1px solid #76d8ffb0;outline-offset:2px}
 }
 .if-watermark {position:absolute;z-index:1;overflow:hidden;white-space:nowrap;font-weight:500;pointer-events:none}
 .if-raster img {position:absolute;inset:0;display:block;width:100%;height:100%;user-select:none;pointer-events:none}
