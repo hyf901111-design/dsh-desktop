@@ -9,63 +9,31 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "研究看板续作建卡与来源复用",
+        "featureName": "研究看板续作的客户端启动修复",
         "branch": "codex/feat/research-workbench-recovery-20261201",
-        "baseCommit": "76b5c71a156b17d0652b4321cdb6e65d71dae4e4",
-        "tipCommit": "d1c6ad1270052793a985c61ce9a1837527b90fa5",
+        "baseCommit": "d1c6ad1270052793a985c61ce9a1837527b90fa5",
+        "tipCommit": "060e0d16391ca9948e98458528b91b5734da1111",
         "commits": [
           {
-            "commit": "d1c6ad1270052793a985c61ce9a1837527b90fa5",
+            "commit": "060e0d16391ca9948e98458528b91b5734da1111",
             "parents": [
-              "76b5c71a156b17d0652b4321cdb6e65d71dae4e4"
+              "d1c6ad1270052793a985c61ce9a1837527b90fa5"
             ],
-            "subject": "修复研究看板续作建卡与来源复用"
+            "subject": "修复研究看板续作依赖导致的桌面端启动失败"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/canvas-use-tools.js"
-          },
-          {
-            "status": "M",
             "path": "packages/dsh-research-task-runtime/client-mode-profile.js"
           },
           {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/component-delivery-intent.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/conversation-components-policy.js"
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/interrupted-task-continue-text.js"
           },
           {
             "status": "M",
             "path": "packages/dsh-research-task-runtime/interrupted-task-recovery.js"
-          },
-          {
-            "status": "A",
-            "path": "packages/dsh-research-task-runtime/manual-canvas-draft.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-execution-policy.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-library.d.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-library.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-observed-sources.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-plan.js"
           },
           {
             "status": "M",
@@ -73,19 +41,7 @@
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-source-progress.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-source-views.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench.js"
-          },
-          {
-            "status": "M",
-            "path": "test/workbench-observed-sources.test.js"
+            "path": "scripts/lib/conversation-failure-copy.mjs"
           },
           {
             "status": "M",
@@ -106,12 +62,13 @@
               "test/client-mode-profile.test.js",
               "test/component-source-projection.test.js",
               "test/workbench-delivery-recovery.test.js",
-              "test/canvas-use.test.js"
+              "test/canvas-use.test.js",
+              "test/task-opening-sdk-recovery.test.js"
             ],
             "outcome": "passed",
-            "summary": "361 项研究看板策略与交付测试及 22 项画布操作测试通过。",
-            "verifiedCommit": "d1c6ad1270052793a985c61ce9a1837527b90fa5",
-            "completedAt": "2026-12-01T03:23:58.643Z",
+            "summary": "413 项聚焦测试通过，含 Electron 主进程依赖闭包验证。",
+            "verifiedCommit": "060e0d16391ca9948e98458528b91b5734da1111",
+            "completedAt": "2026-12-01T03:48:08.202Z",
             "timeoutMs": 120000
           },
           {
@@ -121,67 +78,24 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "TypeScript 类型检查通过。",
-            "verifiedCommit": "d1c6ad1270052793a985c61ce9a1837527b90fa5",
-            "completedAt": "2026-12-01T03:23:58.643Z",
+            "summary": "类型检查通过。",
+            "verifiedCommit": "060e0d16391ca9948e98458528b91b5734da1111",
+            "completedAt": "2026-12-01T03:48:08.202Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "not-applicable",
-          "summary": "画布 API 已验证可读到准备好的面板。浏览器进度测试在基线就因已安装的会话代码与测试夹具不匹配中止，客户端实机留待验收。"
+          "summary": "修复启动依赖闭包，随后用本地签名客户端验证启动与固收工作台。"
         },
         "acceptanceCriteria": [
-          "同一研究会话中断后，继续任务保留建卡工具和原始限制。",
-          "目录列出的完整来源可用于后续挂卡，重复恢复沿用原计划。",
-          "手动容器只在用户明确要求或匹配本轮控件选择时创建。",
-          "可选的无效联动不阻止独立卡片交付。"
+          "使用本地签名包打开真实客户端主窗口。",
+          "固收工作台在取数完成后中断，从客户端继续任务并在画布挂载四张样本卡。"
         ],
         "risks": [
-          "Windows 原会话与 PowerShell 中文乱码尚未实机复现。",
-          "客户端重启后只能重用仍有完整结构化回执的数据，缺失来源需补查。"
+          "初次打包因主进程加载智能体 SDK 的相对元数据路径失败。该依赖已拆开，必须用重新构建后的同一版本实机验证。"
         ],
-        "generatedAt": "2026-12-01T03:23:58.643Z"
-      },
-      "merged": {
-        "mergeCommit": "7830cee4893810c76e918fd628cda7bbf6d165ea",
-        "verificationCommit": "7830cee4893810c76e918fd628cda7bbf6d165ea",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/workbench-resume-request.test.js",
-              "test/workbench-observed-sources.test.js",
-              "test/workbench-execution-policy.test.js",
-              "test/workbench-library.test.js",
-              "test/conversation-components-policy.test.js",
-              "test/client-mode-profile.test.js",
-              "test/component-source-projection.test.js",
-              "test/workbench-delivery-recovery.test.js",
-              "test/canvas-use.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/workbench-resume-request.test.js test/workbench-observed-sources.test.js test/workbench-execution-policy.test.js test/workbench-library.test.js test/conversation-components-policy.test.js test/client-mode-profile.test.js test/component-source-projection.test.js test/workbench-delivery-recovery.test.js test/canvas-use.test.js",
-            "verifiedCommit": "7830cee4893810c76e918fd628cda7bbf6d165ea",
-            "completedAt": "2026-12-01T03:24:30.794Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "7830cee4893810c76e918fd628cda7bbf6d165ea",
-            "completedAt": "2026-12-01T03:24:30.794Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-01T03:24:30.794Z"
+        "generatedAt": "2026-12-01T03:48:08.202Z"
       }
     }
   ],
