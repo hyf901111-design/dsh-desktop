@@ -2503,6 +2503,365 @@
           "聚焦用例使用受控模型回执及上游故障，实际在线服务可用性及生成耗时取决于所选服务。"
         ],
         "generatedAt": "2026-12-01T08:38:36.026682+00:00"
+      },
+      "merged": {
+        "mergeCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+        "verificationCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/macos-native-prebuild-pruning.test.js",
+              "test/packaged-runtime-patches.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/macos-native-prebuild-pruning.test.js test/packaged-runtime-patches.test.js",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "exec",
+              "--offline",
+              "--",
+              "vitest",
+              "run",
+              "test/knowledge-history-backfill.test.ts",
+              "test/knowledge-library.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm exec --offline -- vitest run test/knowledge-history-backfill.test.ts test/knowledge-library.test.ts",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/figma-reading-layout.test.ts",
+              "test/research-conversation-follow.test.ts",
+              "test/memory-view.test.ts",
+              "test/scheduled-task-view.test.ts",
+              "test/spreadsheet-inline-references.test.js",
+              "test/sidebar-recent-sessions-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/figma-reading-layout.test.ts test/research-conversation-follow.test.ts test/memory-view.test.ts test/scheduled-task-view.test.ts test/spreadsheet-inline-references.test.js test/sidebar-recent-sessions-browser.test.js",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "exec",
+              "--offline",
+              "--",
+              "vitest",
+              "run",
+              "test/research-boards-service.test.ts",
+              "test/research-boards-store.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm exec --offline -- vitest run test/research-boards-service.test.ts test/research-boards-store.test.ts",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "node_modules/vitest/vitest.mjs",
+              "run",
+              "test/query-rail-patch.test.ts",
+              "test/figma-reading-layout.test.ts",
+              "test/research-conversation-follow.test.ts",
+              "test/conversation-history-page.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node node_modules/vitest/vitest.mjs run test/query-rail-patch.test.ts test/figma-reading-layout.test.ts test/research-conversation-follow.test.ts test/conversation-history-page.test.js",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/conversation-draft-rendering.test.js",
+              "test/workspace-draft-state.test.js",
+              "test/composer-inline-tags-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/conversation-draft-rendering.test.js test/workspace-draft-state.test.js test/composer-inline-tags-browser.test.js",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/sidebar-scroll-fade.test.ts",
+              "test/figma-scrollbars.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/sidebar-scroll-fade.test.ts test/figma-scrollbars.test.ts",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "exec",
+              "--offline",
+              "--",
+              "vitest",
+              "run",
+              "test/session-header-projects.test.js",
+              "test/session-identity-list.test.ts",
+              "test/profile-runtime-patches.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm exec --offline -- vitest run test/session-header-projects.test.js test/session-identity-list.test.ts test/profile-runtime-patches.test.js",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "build:presentation"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run build:presentation",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/patch-web-frontend-loading.mjs",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/sidebar-session-recency.test.ts",
+              "test/sidebar-canvas-recency-browser.test.js",
+              "test/sidebar-recent-sessions-browser.test.js",
+              "test/research-canvas-storage.test.ts",
+              "test/research-grid-workbench.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=2 test/sidebar-session-recency.test.ts test/sidebar-canvas-recency-browser.test.js test/sidebar-recent-sessions-browser.test.js test/research-canvas-storage.test.ts test/research-grid-workbench.test.js",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/notes-edit-date-browser.test.js",
+              "test/presentation-knowledge-drop-browser.test.js",
+              "test/spreadsheet-knowledge-drop-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=2 test/notes-edit-date-browser.test.js test/presentation-knowledge-drop-browser.test.js test/spreadsheet-knowledge-drop-browser.test.js",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/sidebar-new-session-actions.test.ts",
+              "test/research-board-client-adapter.test.js",
+              "-t",
+              "promotes an unnamed draft|preserves exact references"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=2 test/sidebar-new-session-actions.test.ts test/research-board-client-adapter.test.js -t promotes an unnamed draft|preserves exact references",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/image-factory-canvas-workspace.test.ts",
+              "test/app-factory-board-browser.test.ts",
+              "test/app-factory-workspace-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=2 test/image-factory-canvas-workspace.test.ts test/app-factory-board-browser.test.ts test/app-factory-workspace-browser.test.ts",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/image-factory-native.test.js",
+              "test/turn-client-mode.test.js",
+              "test/image-generation-client.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=2 test/image-factory-native.test.js test/turn-client-mode.test.js test/image-generation-client.test.js",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/client-mode-profile.test.js",
+              "test/image-generation-tool.test.js",
+              "test/home-spreadsheet-runtime.test.js",
+              "test/image-factory.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=2 test/client-mode-profile.test.js test/image-generation-tool.test.js test/home-spreadsheet-runtime.test.js test/image-factory.test.js",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/image-factory-fonts-rendered.test.js",
+              "test/image-factory-layer-gesture.test.ts",
+              "test/image-factory-gallery.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=2 test/image-factory-fonts-rendered.test.js test/image-factory-layer-gesture.test.ts test/image-factory-gallery.test.ts",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/image-template-chat-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=2 test/image-template-chat-browser.test.js",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/image-factory-native.test.js",
+              "test/image-generation-client.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=2 test/image-factory-native.test.js test/image-generation-client.test.js",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/image-generation-tool.test.js",
+              "test/home-spreadsheet-runtime.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=2 test/image-generation-tool.test.js test/home-spreadsheet-runtime.test.js",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/image-factory-canvas-workspace.test.ts",
+              "test/image-factory-layer-gesture.test.ts",
+              "test/image-live-layer-highlights.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=2 test/image-factory-canvas-workspace.test.ts test/image-factory-layer-gesture.test.ts test/image-live-layer-highlights.test.js",
+            "verifiedCommit": "3dabdedc9e9ea20d77e48f02a300e5edea03b0fd",
+            "completedAt": "2026-12-01T08:38:45.067Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "recordedAt": "2026-12-01T08:38:45.067Z"
       }
     }
   ],
