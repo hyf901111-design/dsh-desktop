@@ -1,3 +1,4 @@
+import { boardOpeningPreview, savedBoardHasNodes } from './research-board-opening'
 import { watchResearchSessionTitle } from './research-session-title'
 import { sharedPageContext } from './research-board-page-context'
 import { ResearchBoardHeaderMenu } from './research-board-header-menu'
@@ -84,7 +85,7 @@ export type PageDependencies = {
     [key: string]: any
   }
   workspaces: { list: Store<any>; [key: string]: any }
-  researchWorkspaces: { for(id: string): Workspace; loadedEntries?(): Iterable<[string, Workspace]> }
+  researchWorkspaces: { for(id: string): Workspace; sessions?: ReadonlyMap<string, Workspace>; loadedEntries?(): Iterable<[string, Workspace]> }
   inputHub: { shells: Map<string, any> }
   getInput?(sessionId:string):any
   composerModel?(sessionId?: string): ComposerModelSnapshot | undefined
@@ -1340,6 +1341,16 @@ export function createResearchBoardsPage(deps: PageDependencies) {
   }
 
   const selectionIntent = () => typeof deps.sessions.selectionIntent === 'function' ? deps.sessions.selectionIntent() : current()
+  const openingPreview = boardOpeningPreview(doc)
+  cleanups.push(openingPreview.cancel, deps.sessions.list.subscribe(() => openingPreview.selectionChanged(current())))
+  function previewSavedBoard(id: string) {
+    openingPreview.cancel()
+    if (id === current() || doc.hidden || !doc.querySelector('.pI_x6G_centerCol')) return
+    const shared = isShared(id)
+    const sharedView = shared ? view(id) : null
+    const snapshot = shared ? sharedView?.permissions.read ? sharedView.canvas : undefined : deps.researchWorkspaces.sessions?.get(id)?.getSnapshot()
+    if (savedBoardHasNodes(id,snapshot,shared,win)) return openingPreview.begin(id,current())
+  }
   async function openBoard(boardId: string) {
     const turn = ++navigation, generation = state.account.generation, selected = selectionIntent()
     const stillOpening = () => !disposed && turn === navigation && generation === state.account.generation && selected === selectionIntent()
@@ -1355,8 +1366,13 @@ export function createResearchBoardsPage(deps: PageDependencies) {
         if (!stillOpening()) return knownSession
       }
       if (!missingSession(knownSession)) {
-        prime(knownSession)
-        deps.sessions.open(knownSession)
+        const preview = previewSavedBoard(knownSession)
+        if (preview) {
+          await preview.painted
+          if (!stillOpening()) { preview.stop(); return knownSession }
+        }
+        try { prime(knownSession); deps.sessions.open(knownSession) }
+        finally { preview?.opened() }
         selectBoardSession(knownSession)
         await activate(knownSession, true)
         if (!disposed && generation === state.account.generation && current() === knownSession && !activationErrors.has(knownSession))
@@ -2027,8 +2043,13 @@ export function createResearchBoardsPage(deps: PageDependencies) {
         if (disposed || turn !== navigation || generation !== state.account.generation || selected !== selectionIntent()) return
       }
       if (missingSession(id)) throw Error('该看板的会话已不可用。')
-      prime(id)
-      deps.sessions.open(id)
+      const preview = previewSavedBoard(id)
+      if (preview) {
+        await preview.painted
+        if (disposed || turn !== navigation || generation !== state.account.generation || selected !== selectionIntent()) { preview.stop(); return }
+      }
+      try { prime(id); deps.sessions.open(id) }
+      finally { preview?.opened() }
       await activate(id, true)
     },
     directoryChoice(id: string) {

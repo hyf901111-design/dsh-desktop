@@ -226,6 +226,23 @@ describe('desktop Research canvas storage', () => {
     const getEvent = event()
     restartedHandlers.get('research:canvas-storage:get')?.(getEvent, key)
     expect(getEvent.returnValue).toBe(value)
+
+    const collection = 'sherlock.research.canvas.artifacts.v1:session-restart'
+    const get = restartedHandlers.get('research:canvas-storage:get')!
+    const set = restartedHandlers.get('research:canvas-storage:set')!
+    get(getEvent, collection, 'has-nodes')
+    expect(getEvent.returnValue).toBeNull()
+    set(setEvent, collection, '[{"id":"restored"}]')
+    get(getEvent, collection, 'has-nodes')
+    expect(getEvent.returnValue).toBe(true)
+    set(setEvent, collection, '[]')
+    get(getEvent, collection, 'has-nodes')
+    expect(getEvent.returnValue).toBe(false)
+    get(getEvent, key, 'has-nodes')
+    expect(getEvent.returnValue).toBeNull()
+    const subframe = {...event(),senderFrame:{processId:7,routingId:42}}
+    get(subframe, collection, 'has-nodes')
+    expect(subframe.returnValue).toBeNull()
   })
 
   it('keeps only bounded Research-owned keys and values', () => {
