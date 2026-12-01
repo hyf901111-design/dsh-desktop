@@ -40,7 +40,7 @@ const renderSlot=(name:string,props:any,options?:any)=>{
  if(node.kind==='user')return h('div',null,...(node.data?.content??[]).map((block:any)=>block.text??''))
  if(node.kind==='assistant-step')return h(native.__responseAssistant,{...props,t,useTurnData:()=>undefined,fileMentions:()=>[]})
  if(node.kind==='compaction'&&native.__responseCompaction)return h(native.__responseCompaction,{...props,t})
- if(node.kind==='turn-error'&&native.__responseTurnError)return h(native.__responseTurnError,{...props,t})
+ if(node.kind==='turn-error'&&native.__responseTurnError)return h(native.__responseTurnError,{...props,t,useSession:props.eworkRevealOwner??activeOwner})
  if(node.kind==='turn-tail'&&native.__responseTail&&node.data?.closing?.finalNode)return h(native.__responseTail,{
   ...props,t,renderSlot:()=>null,renderSlotChain:()=>null,useSession:()=>false,forkAt:()=>{}
  })

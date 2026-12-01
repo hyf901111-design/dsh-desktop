@@ -1,6 +1,8 @@
 import {interruptedTaskContinueText as recoveryCopy} from '../../packages/dsh-research-task-runtime/interrupted-task-continue-text.js'
+import { imageTaskDeliveryStatus as projectImageDelivery } from './image-task-delivery-status.mjs'
 
 const interruptedTaskContinueText = recoveryCopy
+const imageTaskDeliveryStatus = projectImageDelivery
 
 function hostedRetryFailureMessage(failure) {
   const message = failure?.message
@@ -48,9 +50,33 @@ function hostedRetryFailureMessage(failure) {
     ? reason + (en ? ' Request ID ' : ' 请求编号 ') + id : reason
 }
 
-function TurnErrorItem({ node }) {
+function TurnErrorItem({ node, delivery }) {
   const en = document.documentElement.dataset.odysseyLocale === 'en'
   const copy = (zh, english) => en ? english : zh
+  if (delivery) {
+    const { imageCount, layerCount, complete } = delivery
+    const results = []
+    if (imageCount) results.push(copy('已生成 ' + imageCount + ' 张底图', imageCount + ' background image' + (imageCount === 1 ? '' : 's') + ' generated'))
+    if (layerCount) results.push(copy('已返回 ' + layerCount + ' 项图层修改', 'Edits returned for ' + layerCount + (layerCount === 1 ? ' layer' : ' layers')))
+    const summary = results.join(copy('，', '. ')) + copy('。', '.') + (complete ? '' : copy('仍有操作待确认。', ' Some operations are still unconfirmed.'))
+    const reason = hostedRetryFailureMessage(node)
+    let detail
+    if (reason && reason !== node.message) detail = reason
+    else if (node.code === 'HOSTED_AI_UPSTREAM_TIMEOUT' || node.code === 'HOSTED_AI_UPSTREAM_BEFORE_OUTPUT' || node.code === 'TIMEOUT')
+      detail = copy('等待最后一次模型回复时超时。', 'The final model response timed out.')
+    else if (node.code === 'MODEL_RECONNECT_EXHAUSTED')
+      detail = copy('已尝试重新建立模型连接 5 次，连接仍未恢复。', 'Five attempts to reconnect to the model failed.')
+    else if (node.code === 'EMPTY_RESPONSE')
+      detail = copy('模型未返回最后一条回复。', 'The model returned no final response.')
+    else detail = copy('最后一次模型回复未能完成。', 'The final model response did not finish.')
+    return react_jsx_runtime.jsxs('div', { className: 'odyssey-image-task-delivery', children: [
+      react_jsx_runtime.jsx('p', { role: 'status', children: summary }),
+      react_jsx_runtime.jsxs('details', { children: [
+        react_jsx_runtime.jsx('summary', { children: copy('模型响应详情', 'Model response details') }),
+        react_jsx_runtime.jsx('p', { children: detail })
+      ] })
+    ] })
+  }
   let message
   switch (node.code) {
     case 'EMPTY_RESPONSE':
@@ -113,7 +139,7 @@ function TurnErrorItem({ node }) {
   ] })
 }
 
-function interruptedTurnKey(snapshot, goalId, modelFailure = false) {
+function interruptedTurnRecovery(snapshot, goalId) {
   if (!snapshot?.sessionId || snapshot.sessionId.startsWith('knowledge-view:') ||
       snapshot.running || snapshot.queue?.length || snapshot.subagent || !snapshot.chat) return null
   if (typeof sherlockShared === 'function' && sherlockShared(snapshot.sessionId) &&
@@ -132,13 +158,12 @@ function interruptedTurnKey(snapshot, goalId, modelFailure = false) {
       })) return null
       // Authentication and quota failures require a change before another turn.
       if (/^(?:AI_QUOTA_|QUOTA$|AUTH$|FORBIDDEN$|(?:INVALID|MISSING)_CREDENTIAL$)/.test(node.data?.code ?? '')) return null
-      if (modelFailure) {
-        const {code,message}=node.data ?? {}
-        const upstream=['HOSTED_AI_UPSTREAM','HOSTED_AI_UPSTREAM_TIMEOUT','HOSTED_AI_UPSTREAM_BEFORE_OUTPUT'].includes(code)||
-          code==='SERVER' && /\bHOSTED_AI_UPSTREAM(?:_TIMEOUT)?\b/.test(message ?? '')
-        return upstream?snapshot.sessionId:null
-      }
-      return snapshot.sessionId + ':' + node.key
+      const delivery = imageTaskDeliveryStatus(snapshot.chat, node.key)
+      if (delivery?.complete) return null
+      const { code, message } = node.data ?? {}
+      const upstream = ['HOSTED_AI_UPSTREAM','HOSTED_AI_UPSTREAM_TIMEOUT','HOSTED_AI_UPSTREAM_BEFORE_OUTPUT'].includes(code) ||
+        code === 'SERVER' && /\bHOSTED_AI_UPSTREAM(?:_TIMEOUT)?\b/.test(message ?? '')
+      return { key: snapshot.sessionId + ':' + node.key, modelSession: upstream ? snapshot.sessionId : null, partial: !!delivery }
     }
     if (node.kind === 'user' || node.kind === 'steering') break
   }
@@ -147,8 +172,9 @@ function interruptedTurnKey(snapshot, goalId, modelFailure = false) {
 
 function InterruptedTurnAction({ useSession, useInput, useProjection, inputActions }) {
   const goalId = useProjection('goal')?.goal?.id
-  const key = useSession(snapshot => interruptedTurnKey(snapshot, goalId))
-  const modelSession = useSession(snapshot => interruptedTurnKey(snapshot, goalId, true))
+  const recovery = useSession(snapshot => interruptedTurnRecovery(snapshot, goalId), (a, b) =>
+    a?.key === b?.key && a?.modelSession === b?.modelSession && a?.partial === b?.partial)
+  const { key, modelSession, partial } = recovery ?? {}
   const input = useInput(state => state)
   const submitted = react.useRef(null)
   const switching = react.useRef(null)
@@ -173,8 +199,9 @@ function InterruptedTurnAction({ useSession, useInput, useProjection, inputActio
       submitted.current = null
     }
   }
+  const continueLabel = partial ? (en ? 'Continue remaining work' : '继续剩余操作') : (en ? 'Continue task' : '继续任务')
   const continuation = react_jsx_runtime.jsx('button', { type: 'button', className: 'odyssey-interrupted-turn-action',
-    disabled: !!busy || changing, onClick: resume, children: en ? 'Continue task' : '继续任务' })
+    disabled: !!busy || changing, onClick: resume, children: continueLabel })
   if (!modelSession || typeof eworkOpenComposerModel !== 'function') return continuation
   const chooseAlternate = window[Symbol.for('sherlock:hosted-recovery-model')]
   const changeAndResume = async () => {
@@ -194,12 +221,15 @@ function InterruptedTurnAction({ useSession, useInput, useProjection, inputActio
     if (switched) resume()
     else eworkOpenComposerModel(modelSession)
   }
-  return react_jsx_runtime.jsxs('div', { className: 'odyssey-interrupted-turn-actions', children: [
-    react_jsx_runtime.jsx('button', { type: 'button', className: 'odyssey-interrupted-turn-action',
+  const switchModel = react_jsx_runtime.jsx('button', { type: 'button', className: 'odyssey-interrupted-turn-action',
       disabled: changing || !!chooseAlternate && !!busy, onClick: changeAndResume,
-      children: chooseAlternate ? (en ? 'Switch model and continue' : '换模型继续') : (en ? 'Switch model' : '切换模型') }),
-    continuation
-  ] })
+      children: chooseAlternate ? (en ? 'Switch model and continue' : '换模型继续') : (en ? 'Switch model' : '切换模型') })
+  return react_jsx_runtime.jsxs('div', { className: 'odyssey-interrupted-turn-actions', children: partial ? [
+    continuation,
+    react_jsx_runtime.jsxs('details', { className: 'odyssey-image-recovery-options', children: [
+      react_jsx_runtime.jsx('summary', { children: en ? 'More options' : '更多选项' }), switchModel
+    ] })
+  ] : [switchModel, continuation] })
 }
 
 function ConversationTaskDock(props) {
@@ -209,21 +239,31 @@ function ConversationTaskDock(props) {
 }
 
 export function patchConversationFailureCopy(source) {
-  const marker = '/* odyssey-conversation-failure-copy:v12 */'
+  const marker = '/* odyssey-conversation-failure-copy:v13 */'
   if (source.includes(marker)) return source
-  const installed = ['/* odyssey-conversation-failure-copy:v11 */', '/* odyssey-conversation-failure-copy:v10 */', '/* odyssey-conversation-failure-copy:v9 */', '/* odyssey-conversation-failure-copy:v8 */', '/* odyssey-conversation-failure-copy:v7 */', '/* odyssey-conversation-failure-copy:v6 */', '/* odyssey-conversation-failure-copy:v5 */', '/* odyssey-conversation-failure-copy:v4 */', '/* odyssey-conversation-failure-copy:v3 */', '/* odyssey-conversation-failure-copy:v2 */']
+  const installed = ['/* odyssey-conversation-failure-copy:v12 */', '/* odyssey-conversation-failure-copy:v11 */', '/* odyssey-conversation-failure-copy:v10 */', '/* odyssey-conversation-failure-copy:v9 */', '/* odyssey-conversation-failure-copy:v8 */', '/* odyssey-conversation-failure-copy:v7 */', '/* odyssey-conversation-failure-copy:v6 */', '/* odyssey-conversation-failure-copy:v5 */', '/* odyssey-conversation-failure-copy:v4 */', '/* odyssey-conversation-failure-copy:v3 */', '/* odyssey-conversation-failure-copy:v2 */']
     .find(version => source.includes(version))
   const previous = source.indexOf(installed ?? '/* odyssey-conversation-failure-copy:v1 */')
   const start = previous >= 0 ? previous : source.indexOf('function TurnErrorItem({ node, t }) {')
   const end = source.indexOf('/** Persistent, turn-positioned notice for a turn ended at the output-token cap. */', start)
   if (start < 0 || end < start) throw Error('Conversation failure view boundary drifted')
-  const views = [hostedRetryFailureMessage, TurnErrorItem, interruptedTurnKey,
+  const views = [imageTaskDeliveryStatus, hostedRetryFailureMessage, TurnErrorItem, interruptedTurnRecovery,
     `const interruptedTaskContinueText = ${JSON.stringify(interruptedTaskContinueText)};`,
     InterruptedTurnAction, ConversationTaskDock]
   source = source.slice(0, start) + [marker, ...views].join('\n') + '\n\t\t' + source.slice(end)
   const retryFailure = '}), node.failure.message] })]'
-  if (source.split(retryFailure).length !== 2) throw Error('Conversation retry detail anchor drifted')
-  source = source.replace(retryFailure, '}), hostedRetryFailureMessage(node.failure)] })]')
+  const localizedRetry = '}), hostedRetryFailureMessage(node.failure)] })]'
+  if (!source.includes(localizedRetry)) {
+    if (source.split(retryFailure).length !== 2) throw Error('Conversation retry detail anchor drifted')
+    source = source.replace(retryFailure, localizedRetry)
+  }
+  const seat = 'function TurnErrorNodeView({ node, t }) {\n\t\t\treturn (0, react_jsx_runtime.jsx)(TurnErrorItem, {\n\t\t\t\tnode: node.data,'
+  if (source.split(seat).length !== 2) throw Error('Conversation turn-error session selector anchor drifted')
+  source = source.replace(seat, `function TurnErrorNodeView({ node, t, useSession }) {
+            const delivery = useSession(snapshot => imageTaskDeliveryStatus(snapshot.chat, node.key), (a, b) =>
+              a?.complete === b?.complete && a?.imageCount === b?.imageCount && a?.layerCount === b?.layerCount);
+            return (0, react_jsx_runtime.jsx)(TurnErrorItem, {
+                node: node.data, delivery,`)
   if (installed) return source
   const dock = '}, TodoDock));'
   const failure = 'return chatNode(context, "turn-error", node.seq, node);'

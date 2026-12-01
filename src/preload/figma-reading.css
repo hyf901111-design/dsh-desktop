@@ -94,6 +94,14 @@ body .odyssey-conversation-interruption > summary {
   width:fit-content; max-width:100%; cursor:pointer; color:var(--dsw-alias-label-danger,light-dark(#a63439,#f17c82));
   font:500 13px/22px var(--odyssey-font-ui);
 }
+body .odyssey-image-task-delivery > p {
+  margin:0; color:var(--odyssey-text); font:400 15px/26px var(--odyssey-font-ui);
+}
+body .odyssey-image-task-delivery details, body .odyssey-image-recovery-options {
+  color:var(--odyssey-muted); font:400 13px/22px var(--odyssey-font-ui);
+}
+body .odyssey-image-task-delivery summary, body .odyssey-image-recovery-options summary { width:fit-content; cursor:pointer; }
+body .odyssey-image-task-delivery details p { margin:4px 0 0 14px; overflow-wrap:anywhere; }
 body .odyssey-conversation-failure { margin:6px 0 0 14px; color:var(--odyssey-text); font:400 15px/26px var(--odyssey-font-ui); }
 body .odyssey-conversation-failure-body { margin:0; }
 body [data-conversation-maintenance="reconnect"] { display:flex; align-items:center; gap:8px; padding:0; font-variant-numeric:tabular-nums; }
