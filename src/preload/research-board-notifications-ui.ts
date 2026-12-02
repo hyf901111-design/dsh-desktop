@@ -324,6 +324,10 @@ export function mountResearchBoardNotifications(
     const actor = n.actor as { username?: string; userId?: string } | undefined
     const subtitle = doc.createElement('p')
     subtitle.className = 'srb-notification-subtitle'
+    if (n.type === 'quotaReset') {
+      subtitle.textContent = typeof n.message === 'string' ? n.message : ''
+      return appendCenterRecord(row, n, title, subtitle)
+    }
     if (n.type === 'feedback') {
       row.dataset.problemFeedback = ''
       title.textContent = `${actor?.username ?? '用户'} 的问题反馈`
