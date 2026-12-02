@@ -3528,6 +3528,102 @@
         ],
         "recordedAt": "2026-12-02T09:32:54.353Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "视频生成卡片显示进度和用时",
+        "branch": "codex/feat/seedance-card-progress-20261202",
+        "baseCommit": "24b2f37dd592fdf5962b400ac711a4e456701762",
+        "tipCommit": "2476145f613022625b463e85ce1ace57e927aae2",
+        "commits": [
+          {
+            "commit": "76d96995a28fc658d3f772490deadfd38c880ebb",
+            "parents": [
+              "24b2f37dd592fdf5962b400ac711a4e456701762"
+            ],
+            "subject": "准确提示 Seedance 不可用原因并隐藏无效工具"
+          },
+          {
+            "commit": "2476145f613022625b463e85ce1ace57e927aae2",
+            "parents": [
+              "76d96995a28fc658d3f772490deadfd38c880ebb"
+            ],
+            "subject": "在视频生成卡片显示实时阶段和用时"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/hosted-ai.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/index.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/seedance-provider.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/video-generation-tool.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-response-history.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-turn-disclosure.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/image-generation-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/image-generation-ui.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/seedance-video.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/seedance-video.test.js",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "test/conversation-response-history.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "50 项聚焦检查，覆盖方舟阶段及重试、会话和调用归属、卡片计时、切回恢复、完成回执与图片回归。",
+            "verifiedCommit": "2476145f613022625b463e85ce1ace57e927aae2",
+            "completedAt": "2026-12-02T10:07:24.565Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "渲染测试验证右下角排队与生成状态、查询暂时失败仍连续计时、切回恢复，以及完成视频保留用时。"
+        },
+        "acceptanceCriteria": [
+          "视频卡片右下角显示真实阶段和累计耗时",
+          "切换会话后仍按同一任务起点计时",
+          "生成完成后保留总用时",
+          "只读取当前会话当前调用的状态"
+        ],
+        "risks": [
+          "阶段由方舟状态查询提供，方舟不返回生成百分比。测试模拟方舟服务。"
+        ],
+        "generatedAt": "2026-12-02T10:07:24.565Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -3722,6 +3818,19 @@
         "test/sidebar-panel-upgrade-migration.test.ts",
         "test/pending-conversation-panel.test.js",
         "test/research-canvas-storage.test.ts",
+        "--reporter=dot"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node_modules/.bin/vitest",
+        "run",
+        "--maxWorkers=3",
+        "test/seedance-video.test.js",
+        "test/image-generation-client.test.js",
+        "test/image-generation-ui.test.js",
+        "test/conversation-response-history.test.js",
         "--reporter=dot"
       ],
       "timeoutMs": 120000
