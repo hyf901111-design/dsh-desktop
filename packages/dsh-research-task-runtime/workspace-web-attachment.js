@@ -69,15 +69,16 @@ function sessionOwner(ctx,session,env){
   if((ctx.get?.('eworkIntegrations')||env.EWORK_INTEGRATION_BRIDGE)&&(!scope?.ownerAccountId||!scope.runtimeEpoch))throw switched()
   return {cwd:session.header.cwd,accountId:scope?.ownerAccountId,epoch:scope?.runtimeEpoch}
 }
-async function writableWorkspace(ctx,session,cwd){
+async function writableWorkspace(ctx,session,cwd,allowSessionDirectory=false){
   const policy=await ctx.get?.('sandboxPolicy')?.resolve({session})
   if(!['workspace-write','danger-full-access'].includes(policy?.mode)||typeof policy.workspaceRoot!=='string'||
     policy.sessionId!==undefined&&policy.sessionId!==session.id)throw Error('当前会话工作区未授予写入权限，未保存附件。')
   const workspace=await ctx.workspaceRegistry?.resolveByPath(cwd)
-  if(!workspace?.id||typeof workspace.path!=='string')throw Error('没有可用于保存附件的当前会话工作区。')
+  const standalone=allowSessionDirectory&&!workspace&&policy.sessionId===session.id
+  if(!standalone&&(!workspace?.id||typeof workspace.path!=='string'))throw Error('没有可用于保存附件的当前会话工作区。')
   const root=await realpath(cwd)
-  if(await realpath(workspace.path)!==root||await realpath(policy.workspaceRoot)!==root)throw switched()
-  return {root,id:workspace.id}
+  if(await realpath(policy.workspaceRoot)!==root||workspace&&await realpath(workspace.path)!==root)throw switched()
+  return {root,id:workspace?.id}
 }
 export async function workspaceAttachmentWritable(ctx,session,env=process.env){
   try{
@@ -87,7 +88,7 @@ export async function workspaceAttachmentWritable(ctx,session,env=process.env){
   }catch{return false}
 }
 
-async function attachmentPublication(ctx,{session,signal,assertCurrent},env){
+async function attachmentPublication(ctx,{session,signal,assertCurrent},env,allowSessionDirectory=false){
   const owner=sessionOwner(ctx,session,env)
   const check=()=>{
     signal?.throwIfAborted()
@@ -96,10 +97,10 @@ async function attachmentPublication(ctx,{session,signal,assertCurrent},env){
     if(now.cwd!==owner.cwd||now.accountId!==owner.accountId||now.epoch!==owner.epoch)throw switched()
   }
   check()
-  const workspace=await writableWorkspace(ctx,session,owner.cwd)
+  const workspace=await writableWorkspace(ctx,session,owner.cwd,allowSessionDirectory)
   const writable=async()=>{
     check()
-    const now=await writableWorkspace(ctx,session,owner.cwd)
+    const now=await writableWorkspace(ctx,session,owner.cwd,allowSessionDirectory)
     if(now.id!==workspace.id||now.root!==workspace.root)throw switched()
     check()
   }
@@ -165,8 +166,8 @@ export async function downloadWorkspaceAttachment(ctx,execution,args,options={})
 }
 
 export async function prepareGeneratedVideoAttachment(ctx,execution){
-  // Bind the verified workspace and account before the paid task starts.
-  const scope=await attachmentPublication(ctx,execution,process.env)
+  // Standalone conversations have an assigned sandbox directory but no project.
+  const scope=await attachmentPublication(ctx,execution,process.env,true)
   return async bytes=>{
     if(!Buffer.isBuffer(bytes)||bytes.length<16||bytes.length>maxVideoBytes||bytes.toString('ascii',4,8)!=='ftyp')
       throw Error('视频格式无效或超出大小限制。')
