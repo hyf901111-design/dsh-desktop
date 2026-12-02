@@ -9,79 +9,27 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "应用原型画板支持右侧对话读写",
+        "featureName": "原型画板画笔绘制时隐藏蓝色选框",
         "branch": "codex/feat/mode-loading-skeletons-20261202",
-        "baseCommit": "3922c414fd3c31a0ceeb50e1d6e36bdc6ecf10d3",
-        "tipCommit": "4a9b3e475ab86a6c96aac65353763ff127885679",
+        "baseCommit": "4a9b3e475ab86a6c96aac65353763ff127885679",
+        "tipCommit": "dd7484f4676521ba7d958199995e128235a12444",
         "commits": [
           {
-            "commit": "4a9b3e475ab86a6c96aac65353763ff127885679",
+            "commit": "dd7484f4676521ba7d958199995e128235a12444",
             "parents": [
-              "3922c414fd3c31a0ceeb50e1d6e36bdc6ecf10d3"
+              "4a9b3e475ab86a6c96aac65353763ff127885679"
             ],
-            "subject": "让右侧对话直接读写应用原型画板"
+            "subject": "原型画板绘制笔迹时隐藏选框"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/app-factory-output-limit.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/app-factory-tool-scope.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/app-factory.js"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/agent.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/app-factory/board-prototype.ts"
-          },
-          {
-            "status": "M",
             "path": "src/preload/app-factory/board.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/app-factory/prototype-intent.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/workspace.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-agent.test.js"
           },
           {
             "status": "M",
             "path": "test/app-factory-board-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-editor-topbar-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-generation-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-multiapp-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-preview-mark-composer-browser.test.js"
-          },
-          {
-            "status": "A",
-            "path": "test/app-factory-prototype-intent.test.ts"
           }
         ],
         "checks": [
@@ -93,68 +41,29 @@
               "node_modules/.bin/vitest",
               "run",
               "--maxWorkers=1",
-              "test/app-factory-agent.test.js",
-              "test/app-factory-goal-scope.test.js",
-              "test/app-factory-goal-loop.test.js",
               "test/app-factory-board-browser.test.ts",
-              "test/app-factory-attachments-browser.test.ts"
+              "test/app-factory-preview-mark-composer-browser.test.js"
             ],
             "outcome": "passed",
-            "summary": "画板原生保存、批量修改、回滚和应用工具权限，87 项通过",
-            "verifiedCommit": "4a9b3e475ab86a6c96aac65353763ff127885679",
-            "completedAt": "2026-12-02T04:56:37.208Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
-              "node_modules/.bin/vitest",
-              "run",
-              "--maxWorkers=1",
-              "test/app-factory-preview-mark-composer-browser.test.js",
-              "test/app-factory-editor-topbar-browser.test.ts",
-              "test/app-factory-prototype-intent.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "右侧输入连续七轮、原型意图路由与顶部切换，24 项通过",
-            "verifiedCommit": "4a9b3e475ab86a6c96aac65353763ff127885679",
-            "completedAt": "2026-12-02T04:56:37.208Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
-              "node_modules/.bin/vitest",
-              "run",
-              "--maxWorkers=1",
-              "test/app-factory-generation-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/app-factory-preview-marks-browser.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "应用生成、标注、发布和会话切换回归，12 项通过",
-            "verifiedCommit": "4a9b3e475ab86a6c96aac65353763ff127885679",
-            "completedAt": "2026-12-02T04:56:37.208Z",
-            "timeoutMs": 180000
+            "summary": "原型画板落笔、移动、松手、重选与预览对话回归 16 项通过",
+            "verifiedCommit": "dd7484f4676521ba7d958199995e128235a12444",
+            "completedAt": "2026-12-02T05:38:34.119Z",
+            "timeoutMs": 140000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "实际渲染画板和原生聊天输入与 SQLite 的七轮浏览器验证，模型工具调用使用固定响应；本次构建随后从真实模型验证。"
+          "summary": "Chromium 真实画板渲染检查，笔迹拖动各阶段无选区，切换选择工具且点选后恢复蓝色轮廓。"
         },
         "acceptanceCriteria": [
-          "右侧在原型画板读、画、改可编辑控件",
-          "从最新原型生成可交互预览",
-          "切换项目后拒绝迟到写入"
+          "画笔落笔、移动、松手都不显示蓝框",
+          "切换选择工具后点击笔迹显示蓝框",
+          "撤销和重做保留笔迹功能"
         ],
         "risks": [
-          "仓库类型检查存在已有的 stable-download-worker.test.ts 模块声明诊断"
+          "全仓类型检查存在发布测试既有 TS7016 模块声明诊断"
         ],
-        "generatedAt": "2026-12-02T04:56:37.208Z"
+        "generatedAt": "2026-12-02T05:38:34.119Z"
       }
     }
   ],
