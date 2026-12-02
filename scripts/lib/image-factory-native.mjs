@@ -720,15 +720,19 @@ function imageFactoryQueueEditContent(row, text, serialize) {
   return canvasQueueEditContent(row, text, serialize)
 }
 
-function EWorkImageFactoryWelcome() {
-  const app = eworkImageFactory
-  const state = react.useSyncExternalStore(app?.subscribe ?? (() => () => {}), app?.getSnapshot ?? (() => imageFactoryEmpty), () => imageFactoryEmpty)
-  const en = react.useSyncExternalStore(subscribeEWorkModeLocale, eworkModeLocale, eworkModeLocale) === 'en'
-  const labels = state.current
+function eworkImageFactoryWelcomeCopy(current,en) {
+  return current
     ? (en ? ['Edit the current image', 'Describe a change, add a reference, or select a region on the canvas.', 'Improve this image', 'Replace the image']
       : ['编辑当前图片', '描述想改的内容，可以附上参考图，也可以框选画布上的局部。', '优化这张图片', '换一张图片'])
     : (en ? ['Create an image or poster', 'Describe the picture you want. You can include the aspect ratio or add a reference image.', 'Make an event poster', 'Import an image']
       : ['开始做图', '描述想做的图片，可以直接写出画面比例，也可以附上参考图。', '制作活动海报', '导入图片'])
+}
+
+function EWorkImageFactoryWelcome() {
+  const app = eworkImageFactory
+  const state = react.useSyncExternalStore(app?.subscribe ?? (() => () => {}), app?.getSnapshot ?? (() => imageFactoryEmpty), () => imageFactoryEmpty)
+  const en = react.useSyncExternalStore(subscribeEWorkModeLocale, eworkModeLocale, eworkModeLocale) === 'en'
+  const labels = eworkImageFactoryWelcomeCopy(state.current,en)
   const prompt = state.current
     ? (en ? 'Improve the light and contrast of the current image. Keep the composition, existing lettering, and canvas dimensions.'
       : '优化当前图片的亮度与对比度，保留构图、原有文字和画布尺寸。')
@@ -739,9 +743,9 @@ function EWorkImageFactoryWelcome() {
   return h('div', { className: 'ew-sheet-welcome', 'data-mode-welcome': 'image-factory' },
     h('div', { className: 'ew-sheet-welcome-content' }, h('h2', null, labels[0]), h('p', null, labels[1]),
       h('div', { className: 'ew-sheet-welcome-actions' },
-        h('button', { type: 'button', disabled: state.busy, onClick: () => app?.fill(prompt) },
+        h('button', { className: 'ew-sheet-welcome-action', type: 'button', disabled: state.busy, onClick: () => app?.fill(prompt) },
           icon(state.current ? 'adjust' : 'spark'), h('span', null, labels[2])),
-        h('button', { type: 'button', disabled: state.busy, onClick: () => app?.action('import') },
+        h('button', { className: 'ew-sheet-welcome-action', type: 'button', disabled: state.busy, onClick: () => app?.action('import') },
           icon(state.current ? 'image' : 'upload'), h('span', null, labels[3])))))
 }
 
@@ -773,5 +777,6 @@ ${imageFactoryDisplayContent.toString()}
 ${imageFactoryContentContext.toString()}
 ${imageFactoryQueueRow.toString()}
 ${imageFactoryQueueEditContent.toString()}
+${eworkImageFactoryWelcomeCopy.toString()}
 ${EWorkImageFactoryWelcome.toString()}
 `

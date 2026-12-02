@@ -81,9 +81,20 @@ export const stripConversationHistoryRuntime=source=>strip(source,[runtimeSwap],
 export const patchConversationHistoryRuntime=source=>patch(source,[runtimeSwap],'Conversation history runtime')
 // The paging patch also exists on clients installed before history placeholders.
 const oldButton = clientSwaps.at(-1)[1]
+const legacyLoadingStatus = 'role: "status", "aria-label": t("chat.loadingHistory"), "data-history-loading": "messages"'
+const historyLoadingShapes = String.raw`function historyLoadingShapes() {
+  const h = react.createElement
+  const turn = (className, widths) => h('span',{className},
+    h('i',{className:'ew-history-placeholder-user'}),
+    h('span',{className:'ew-history-placeholder-reply'},
+      widths.map(width => h('i',{key:width,style:{width:width+'%'}}))))
+  return h('span',{className:'ew-history-placeholder','aria-hidden':true},
+    turn('ew-history-placeholder-turn',[42,100,91,68,82,54]),
+    turn('ew-history-placeholder-turn ew-history-placeholder-followup',[35,88,74,48]))
+}`
 const loadingPresentation = [
  ['children: t("chat.loadingHistory")',
-  'role: "status", "aria-label": t("chat.loadingHistory"), "data-history-loading": "messages"'],
+  legacyLoadingStatus + `, "aria-busy": true, children: (${historyLoadingShapes})()`],
  [oldButton, oldButton
    .replace('children:', '"aria-label": loadingOlder ? t("chat.loadingHistory") : undefined, "aria-busy": loadingOlder || undefined, children:')
    .replace('loadingOlder ? t("loading")', 'loadingOlder ? (0, react_jsx_runtime.jsx)("span", {"data-history-loading":"earlier","aria-hidden":true})')]
@@ -91,13 +102,18 @@ const loadingPresentation = [
 function historyPresentation(source, restore) {
  for (const [original, installed] of loadingPresentation) {
   const [before, after] = restore ? [installed, original] : [original, installed]
-  if (count(source,before)!==1) throw Error('Conversation history presentation anchor changed')
+  if (count(source,before)!==1) throw Error('Conversation history presentation anchor drifted')
   source=source.replace(before,()=>after)
  }
  return source
 }
 function restoreHistoryPresentation(source) {
- return source.includes(loadingPresentation[0][1]) ? historyPresentation(source,true) : source
+ if (source.includes(loadingPresentation[0][1])) return historyPresentation(source,true)
+ if (source.includes(legacyLoadingStatus + ', "aria-busy": true')) throw Error('Conversation history presentation anchor drifted')
+ if (!source.includes(legacyLoadingStatus)) return source
+ const [original, installed] = loadingPresentation[1]
+ if (count(source,legacyLoadingStatus)!==1 || count(source,installed)!==1) throw Error('Conversation history presentation anchor drifted')
+ return source.replace(legacyLoadingStatus,loadingPresentation[0][0]).replace(installed,()=>original)
 }
 export function stripConversationHistoryClient(source) {
  return strip(restoreHistoryPresentation(source),clientSwaps,'Conversation history client')

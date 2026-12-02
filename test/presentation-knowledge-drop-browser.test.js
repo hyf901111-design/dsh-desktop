@@ -106,7 +106,7 @@ it('holds the slide skeleton through the iframe handshake and ignores an old ope
       ribbon:host.locator('.presentation-opening-ribbon'), info:host.locator('.presentation-opening-info'),
       pages:host.locator('.presentation-opening-pages'), stage:host.locator('.presentation-opening-stage'),
       notes:host.locator('.presentation-opening-notes'), footer:host.locator('.presentation-opening-footer'),
-      thumb:host.locator('.presentation-opening-pages i'), slide:host.locator('.presentation-opening-stage i')
+      thumb:host.locator('.presentation-opening-pages i').first(), slide:host.locator('.presentation-opening-stage i')
     })
     await page.frames().find(frame=>frame.url().startsWith(editor)).evaluate(()=>
       parent.postMessage({channel:'odyssey-presentation',type:'painted',documentId:null},'*'))
