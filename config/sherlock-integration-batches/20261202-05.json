@@ -3623,6 +3623,412 @@
           "阶段由方舟状态查询提供，方舟不返回生成百分比。测试模拟方舟服务。"
         ],
         "generatedAt": "2026-12-02T10:07:24.565Z"
+      },
+      "merged": {
+        "mergeCommit": "554f53ce4f42f36edc2f4a8c331df24d8f25d8c2",
+        "verificationCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/hosted-composer-asr.test.js",
+              "test/hosted-composer-asr-worker.test.ts",
+              "test/hosted-composer-voice.test.ts",
+              "test/composer-voice-browser.test.js",
+              "-t",
+              "cloud|auth|PCM|cumulative|over-budget|workerd|microphone"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/hosted-composer-asr.test.js test/hosted-composer-asr-worker.test.ts test/hosted-composer-voice.test.ts test/composer-voice-browser.test.js -t cloud|auth|PCM|cumulative|over-budget|workerd|microphone",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-ai-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/test-hosted-ai-worker.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/patch-web-frontend-loading.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/pending-conversation-panel.test.js",
+              "test/research-resident-conversation.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/pending-conversation-panel.test.js test/research-resident-conversation.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/figma-panel-motion-runtime.test.ts",
+              "test/sherlock-composer-workspace-ui.test.ts",
+              "-t",
+              "avoids intermediate drawer toggles|installs a saved workspace conversation|restores the saved Chat and Files|preserves the app-history pane",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/figma-panel-motion-runtime.test.ts test/sherlock-composer-workspace-ui.test.ts -t avoids intermediate drawer toggles|installs a saved workspace conversation|restores the saved Chat and Files|preserves the app-history pane --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "node_modules/.bin/vitest",
+              "run",
+              "test/history-opening-preview-browser.test.js",
+              "-t",
+              "keeps the newest target covered|shows a saved image canvas|uses the existing application binding|uses the native chat skeleton",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell node_modules/.bin/vitest run test/history-opening-preview-browser.test.js -t keeps the newest target covered|shows a saved image canvas|uses the existing application binding|uses the native chat skeleton --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/resident-conversations.test.js",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "hides a retained right-hand Chat tab|keeps the native loading markers safe|replays the native resident menu|new app|placeholder|switching",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/resident-conversations.test.js test/pending-conversation-rendered.test.js -t hides a retained right-hand Chat tab|keeps the native loading markers safe|replays the native resident menu|new app|placeholder|switching --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/seedance-video.test.js",
+              "test/workspace-web-attachment.test.js",
+              "test/image-generation-client.test.js",
+              "test/client-mode-profile.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/seedance-video.test.js test/workspace-web-attachment.test.js test/image-generation-client.test.js test/client-mode-profile.test.js test/image-generation-ui.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-ai-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/test-hosted-ai-worker.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/figma-model-menu.test.ts",
+              "test/chat-output-budget.test.js",
+              "test/hosted-ark-runtime.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/figma-model-menu.test.ts test/chat-output-budget.test.js test/hosted-ark-runtime.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/seedance-video.test.js",
+              "test/workspace-web-attachment.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/seedance-video.test.js test/workspace-web-attachment.test.js test/image-generation-ui.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/pending-conversation-panel.test.js",
+              "test/research-canvas-storage.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/pending-conversation-panel.test.js test/research-canvas-storage.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/research-board-opening-browser.test.js",
+              "test/research-board-opening.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/research-board-opening-browser.test.js test/research-board-opening.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "test/seedance-video.test.js",
+              "test/image-generation-flow.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/image-generation-client.test.js test/image-generation-ui.test.js test/seedance-video.test.js test/image-generation-flow.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-ark-runtime.test.js",
+              "test/hosted-chat-stream-tail.test.js",
+              "test/profile-runtime-patches.test.js",
+              "test/hosted-quota-notice.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/task-opening-sdk-recovery.test.js test/hosted-ark-runtime.test.js test/hosted-chat-stream-tail.test.js test/profile-runtime-patches.test.js test/hosted-quota-notice.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/conversation-live-activity-browser.test.js",
+              "-t",
+              "five quiet reconnect states",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/conversation-live-activity-browser.test.js -t five quiet reconnect states --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/image-generation-client.test.js test/image-generation-ui.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/sidebar-panel-upgrade-migration.test.ts",
+              "test/pending-conversation-panel.test.js",
+              "test/research-canvas-storage.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/sidebar-panel-upgrade-migration.test.ts test/pending-conversation-panel.test.js test/research-canvas-storage.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/seedance-video.test.js",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "test/conversation-response-history.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/seedance-video.test.js test/image-generation-client.test.js test/image-generation-ui.test.js test/conversation-response-history.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/seedance-video.test.js",
+              "test/image-generation-ui.test.js",
+              "test/image-generation-client.test.js",
+              "test/client-mode-profile.test.js",
+              "test/turn-client-mode.test.js",
+              "test/conversation-components-policy.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/seedance-video.test.js test/image-generation-ui.test.js test/image-generation-client.test.js test/client-mode-profile.test.js test/turn-client-mode.test.js test/conversation-components-policy.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/hosted-chat-idle.test.js",
+              "test/account-service.test.ts",
+              "test/hosted-ark-runtime.test.js",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-quota-notice.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/hosted-chat-idle.test.js test/account-service.test.ts test/hosted-ark-runtime.test.js test/task-opening-sdk-recovery.test.js test/hosted-quota-notice.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-chat-resume.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/test-hosted-chat-resume.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npm run typecheck",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/stable-download-worker.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/stable-download-worker.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/figma-motion-controller.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/figma-motion-controller.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：git diff --check",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 10000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-chat-idle.test.js",
+              "test/hosted-quota-notice.test.js",
+              "test/workbench-resume-request.test.js",
+              "test/workbench-observed-sources.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/task-opening-sdk-recovery.test.js test/hosted-chat-idle.test.js test/hosted-quota-notice.test.js test/workbench-resume-request.test.js test/workbench-observed-sources.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-02T15:05:54.332Z"
       }
     },
     {
@@ -3724,6 +4130,412 @@
           "供应商响应与输送故障由本地模拟服务复现。"
         ],
         "generatedAt": "2026-12-02T11:10:49.949Z"
+      },
+      "merged": {
+        "mergeCommit": "3b3f9a8911d50d89a8856ac599802f9cca591553",
+        "verificationCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/hosted-composer-asr.test.js",
+              "test/hosted-composer-asr-worker.test.ts",
+              "test/hosted-composer-voice.test.ts",
+              "test/composer-voice-browser.test.js",
+              "-t",
+              "cloud|auth|PCM|cumulative|over-budget|workerd|microphone"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/hosted-composer-asr.test.js test/hosted-composer-asr-worker.test.ts test/hosted-composer-voice.test.ts test/composer-voice-browser.test.js -t cloud|auth|PCM|cumulative|over-budget|workerd|microphone",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-ai-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/test-hosted-ai-worker.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/patch-web-frontend-loading.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/pending-conversation-panel.test.js",
+              "test/research-resident-conversation.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/pending-conversation-panel.test.js test/research-resident-conversation.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/figma-panel-motion-runtime.test.ts",
+              "test/sherlock-composer-workspace-ui.test.ts",
+              "-t",
+              "avoids intermediate drawer toggles|installs a saved workspace conversation|restores the saved Chat and Files|preserves the app-history pane",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/figma-panel-motion-runtime.test.ts test/sherlock-composer-workspace-ui.test.ts -t avoids intermediate drawer toggles|installs a saved workspace conversation|restores the saved Chat and Files|preserves the app-history pane --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "node_modules/.bin/vitest",
+              "run",
+              "test/history-opening-preview-browser.test.js",
+              "-t",
+              "keeps the newest target covered|shows a saved image canvas|uses the existing application binding|uses the native chat skeleton",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell node_modules/.bin/vitest run test/history-opening-preview-browser.test.js -t keeps the newest target covered|shows a saved image canvas|uses the existing application binding|uses the native chat skeleton --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/resident-conversations.test.js",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "hides a retained right-hand Chat tab|keeps the native loading markers safe|replays the native resident menu|new app|placeholder|switching",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/resident-conversations.test.js test/pending-conversation-rendered.test.js -t hides a retained right-hand Chat tab|keeps the native loading markers safe|replays the native resident menu|new app|placeholder|switching --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/seedance-video.test.js",
+              "test/workspace-web-attachment.test.js",
+              "test/image-generation-client.test.js",
+              "test/client-mode-profile.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/seedance-video.test.js test/workspace-web-attachment.test.js test/image-generation-client.test.js test/client-mode-profile.test.js test/image-generation-ui.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-ai-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/test-hosted-ai-worker.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/figma-model-menu.test.ts",
+              "test/chat-output-budget.test.js",
+              "test/hosted-ark-runtime.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/figma-model-menu.test.ts test/chat-output-budget.test.js test/hosted-ark-runtime.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/seedance-video.test.js",
+              "test/workspace-web-attachment.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/seedance-video.test.js test/workspace-web-attachment.test.js test/image-generation-ui.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/pending-conversation-panel.test.js",
+              "test/research-canvas-storage.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/pending-conversation-panel.test.js test/research-canvas-storage.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/research-board-opening-browser.test.js",
+              "test/research-board-opening.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/research-board-opening-browser.test.js test/research-board-opening.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "test/seedance-video.test.js",
+              "test/image-generation-flow.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/image-generation-client.test.js test/image-generation-ui.test.js test/seedance-video.test.js test/image-generation-flow.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-ark-runtime.test.js",
+              "test/hosted-chat-stream-tail.test.js",
+              "test/profile-runtime-patches.test.js",
+              "test/hosted-quota-notice.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/task-opening-sdk-recovery.test.js test/hosted-ark-runtime.test.js test/hosted-chat-stream-tail.test.js test/profile-runtime-patches.test.js test/hosted-quota-notice.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/conversation-live-activity-browser.test.js",
+              "-t",
+              "five quiet reconnect states",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/conversation-live-activity-browser.test.js -t five quiet reconnect states --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/image-generation-client.test.js test/image-generation-ui.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/sidebar-panel-upgrade-migration.test.ts",
+              "test/pending-conversation-panel.test.js",
+              "test/research-canvas-storage.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/sidebar-panel-upgrade-migration.test.ts test/pending-conversation-panel.test.js test/research-canvas-storage.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/seedance-video.test.js",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "test/conversation-response-history.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/seedance-video.test.js test/image-generation-client.test.js test/image-generation-ui.test.js test/conversation-response-history.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/seedance-video.test.js",
+              "test/image-generation-ui.test.js",
+              "test/image-generation-client.test.js",
+              "test/client-mode-profile.test.js",
+              "test/turn-client-mode.test.js",
+              "test/conversation-components-policy.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/seedance-video.test.js test/image-generation-ui.test.js test/image-generation-client.test.js test/client-mode-profile.test.js test/turn-client-mode.test.js test/conversation-components-policy.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/hosted-chat-idle.test.js",
+              "test/account-service.test.ts",
+              "test/hosted-ark-runtime.test.js",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-quota-notice.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/hosted-chat-idle.test.js test/account-service.test.ts test/hosted-ark-runtime.test.js test/task-opening-sdk-recovery.test.js test/hosted-quota-notice.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-chat-resume.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/test-hosted-chat-resume.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npm run typecheck",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/stable-download-worker.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/stable-download-worker.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/figma-motion-controller.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/figma-motion-controller.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：git diff --check",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 10000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-chat-idle.test.js",
+              "test/hosted-quota-notice.test.js",
+              "test/workbench-resume-request.test.js",
+              "test/workbench-observed-sources.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/task-opening-sdk-recovery.test.js test/hosted-chat-idle.test.js test/hosted-quota-notice.test.js test/workbench-resume-request.test.js test/workbench-observed-sources.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-02T15:05:54.332Z"
       }
     },
     {
@@ -3816,6 +4628,412 @@
           "供应商响应与输送故障由本地模拟服务复现。"
         ],
         "generatedAt": "2026-12-02T11:10:49.949Z"
+      },
+      "merged": {
+        "mergeCommit": "056cfdfa8faf4ad4fca0da665b4ebd8bcfdc3188",
+        "verificationCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/hosted-composer-asr.test.js",
+              "test/hosted-composer-asr-worker.test.ts",
+              "test/hosted-composer-voice.test.ts",
+              "test/composer-voice-browser.test.js",
+              "-t",
+              "cloud|auth|PCM|cumulative|over-budget|workerd|microphone"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/hosted-composer-asr.test.js test/hosted-composer-asr-worker.test.ts test/hosted-composer-voice.test.ts test/composer-voice-browser.test.js -t cloud|auth|PCM|cumulative|over-budget|workerd|microphone",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-ai-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/test-hosted-ai-worker.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/patch-web-frontend-loading.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/pending-conversation-panel.test.js",
+              "test/research-resident-conversation.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/pending-conversation-panel.test.js test/research-resident-conversation.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/figma-panel-motion-runtime.test.ts",
+              "test/sherlock-composer-workspace-ui.test.ts",
+              "-t",
+              "avoids intermediate drawer toggles|installs a saved workspace conversation|restores the saved Chat and Files|preserves the app-history pane",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/figma-panel-motion-runtime.test.ts test/sherlock-composer-workspace-ui.test.ts -t avoids intermediate drawer toggles|installs a saved workspace conversation|restores the saved Chat and Files|preserves the app-history pane --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "node_modules/.bin/vitest",
+              "run",
+              "test/history-opening-preview-browser.test.js",
+              "-t",
+              "keeps the newest target covered|shows a saved image canvas|uses the existing application binding|uses the native chat skeleton",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell node_modules/.bin/vitest run test/history-opening-preview-browser.test.js -t keeps the newest target covered|shows a saved image canvas|uses the existing application binding|uses the native chat skeleton --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/resident-conversations.test.js",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "hides a retained right-hand Chat tab|keeps the native loading markers safe|replays the native resident menu|new app|placeholder|switching",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/resident-conversations.test.js test/pending-conversation-rendered.test.js -t hides a retained right-hand Chat tab|keeps the native loading markers safe|replays the native resident menu|new app|placeholder|switching --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/seedance-video.test.js",
+              "test/workspace-web-attachment.test.js",
+              "test/image-generation-client.test.js",
+              "test/client-mode-profile.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/seedance-video.test.js test/workspace-web-attachment.test.js test/image-generation-client.test.js test/client-mode-profile.test.js test/image-generation-ui.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-ai-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/test-hosted-ai-worker.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/figma-model-menu.test.ts",
+              "test/chat-output-budget.test.js",
+              "test/hosted-ark-runtime.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/figma-model-menu.test.ts test/chat-output-budget.test.js test/hosted-ark-runtime.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/seedance-video.test.js",
+              "test/workspace-web-attachment.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/seedance-video.test.js test/workspace-web-attachment.test.js test/image-generation-ui.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/pending-conversation-panel.test.js",
+              "test/research-canvas-storage.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/pending-conversation-panel.test.js test/research-canvas-storage.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/research-board-opening-browser.test.js",
+              "test/research-board-opening.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/research-board-opening-browser.test.js test/research-board-opening.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "test/seedance-video.test.js",
+              "test/image-generation-flow.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/image-generation-client.test.js test/image-generation-ui.test.js test/seedance-video.test.js test/image-generation-flow.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-ark-runtime.test.js",
+              "test/hosted-chat-stream-tail.test.js",
+              "test/profile-runtime-patches.test.js",
+              "test/hosted-quota-notice.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/task-opening-sdk-recovery.test.js test/hosted-ark-runtime.test.js test/hosted-chat-stream-tail.test.js test/profile-runtime-patches.test.js test/hosted-quota-notice.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/conversation-live-activity-browser.test.js",
+              "-t",
+              "five quiet reconnect states",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/conversation-live-activity-browser.test.js -t five quiet reconnect states --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/image-generation-client.test.js test/image-generation-ui.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/sidebar-panel-upgrade-migration.test.ts",
+              "test/pending-conversation-panel.test.js",
+              "test/research-canvas-storage.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/sidebar-panel-upgrade-migration.test.ts test/pending-conversation-panel.test.js test/research-canvas-storage.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/seedance-video.test.js",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "test/conversation-response-history.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/seedance-video.test.js test/image-generation-client.test.js test/image-generation-ui.test.js test/conversation-response-history.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/seedance-video.test.js",
+              "test/image-generation-ui.test.js",
+              "test/image-generation-client.test.js",
+              "test/client-mode-profile.test.js",
+              "test/turn-client-mode.test.js",
+              "test/conversation-components-policy.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/seedance-video.test.js test/image-generation-ui.test.js test/image-generation-client.test.js test/client-mode-profile.test.js test/turn-client-mode.test.js test/conversation-components-policy.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/hosted-chat-idle.test.js",
+              "test/account-service.test.ts",
+              "test/hosted-ark-runtime.test.js",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-quota-notice.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/hosted-chat-idle.test.js test/account-service.test.ts test/hosted-ark-runtime.test.js test/task-opening-sdk-recovery.test.js test/hosted-quota-notice.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-chat-resume.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/test-hosted-chat-resume.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npm run typecheck",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/stable-download-worker.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/stable-download-worker.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/figma-motion-controller.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/figma-motion-controller.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：git diff --check",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 10000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-chat-idle.test.js",
+              "test/hosted-quota-notice.test.js",
+              "test/workbench-resume-request.test.js",
+              "test/workbench-observed-sources.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/task-opening-sdk-recovery.test.js test/hosted-chat-idle.test.js test/hosted-quota-notice.test.js test/workbench-resume-request.test.js test/workbench-observed-sources.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-02T15:05:54.332Z"
       }
     },
     {
@@ -3878,6 +5096,412 @@
           "声明跟随现有脚本导出，不进入客户端运行逻辑。"
         ],
         "generatedAt": "2026-12-02T11:13:43.975Z"
+      },
+      "merged": {
+        "mergeCommit": "5090b4d6975e7d6219e35a44b4a76e09996186a5",
+        "verificationCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/hosted-composer-asr.test.js",
+              "test/hosted-composer-asr-worker.test.ts",
+              "test/hosted-composer-voice.test.ts",
+              "test/composer-voice-browser.test.js",
+              "-t",
+              "cloud|auth|PCM|cumulative|over-budget|workerd|microphone"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/hosted-composer-asr.test.js test/hosted-composer-asr-worker.test.ts test/hosted-composer-voice.test.ts test/composer-voice-browser.test.js -t cloud|auth|PCM|cumulative|over-budget|workerd|microphone",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-ai-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/test-hosted-ai-worker.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/patch-web-frontend-loading.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/pending-conversation-panel.test.js",
+              "test/research-resident-conversation.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/pending-conversation-panel.test.js test/research-resident-conversation.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/figma-panel-motion-runtime.test.ts",
+              "test/sherlock-composer-workspace-ui.test.ts",
+              "-t",
+              "avoids intermediate drawer toggles|installs a saved workspace conversation|restores the saved Chat and Files|preserves the app-history pane",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/figma-panel-motion-runtime.test.ts test/sherlock-composer-workspace-ui.test.ts -t avoids intermediate drawer toggles|installs a saved workspace conversation|restores the saved Chat and Files|preserves the app-history pane --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "node_modules/.bin/vitest",
+              "run",
+              "test/history-opening-preview-browser.test.js",
+              "-t",
+              "keeps the newest target covered|shows a saved image canvas|uses the existing application binding|uses the native chat skeleton",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell node_modules/.bin/vitest run test/history-opening-preview-browser.test.js -t keeps the newest target covered|shows a saved image canvas|uses the existing application binding|uses the native chat skeleton --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/resident-conversations.test.js",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "hides a retained right-hand Chat tab|keeps the native loading markers safe|replays the native resident menu|new app|placeholder|switching",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/resident-conversations.test.js test/pending-conversation-rendered.test.js -t hides a retained right-hand Chat tab|keeps the native loading markers safe|replays the native resident menu|new app|placeholder|switching --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/seedance-video.test.js",
+              "test/workspace-web-attachment.test.js",
+              "test/image-generation-client.test.js",
+              "test/client-mode-profile.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/seedance-video.test.js test/workspace-web-attachment.test.js test/image-generation-client.test.js test/client-mode-profile.test.js test/image-generation-ui.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-ai-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/test-hosted-ai-worker.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/figma-model-menu.test.ts",
+              "test/chat-output-budget.test.js",
+              "test/hosted-ark-runtime.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/figma-model-menu.test.ts test/chat-output-budget.test.js test/hosted-ark-runtime.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/seedance-video.test.js",
+              "test/workspace-web-attachment.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/seedance-video.test.js test/workspace-web-attachment.test.js test/image-generation-ui.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/pending-conversation-panel.test.js",
+              "test/research-canvas-storage.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/pending-conversation-panel.test.js test/research-canvas-storage.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/research-board-opening-browser.test.js",
+              "test/research-board-opening.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/research-board-opening-browser.test.js test/research-board-opening.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "test/seedance-video.test.js",
+              "test/image-generation-flow.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/image-generation-client.test.js test/image-generation-ui.test.js test/seedance-video.test.js test/image-generation-flow.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-ark-runtime.test.js",
+              "test/hosted-chat-stream-tail.test.js",
+              "test/profile-runtime-patches.test.js",
+              "test/hosted-quota-notice.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/task-opening-sdk-recovery.test.js test/hosted-ark-runtime.test.js test/hosted-chat-stream-tail.test.js test/profile-runtime-patches.test.js test/hosted-quota-notice.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/conversation-live-activity-browser.test.js",
+              "-t",
+              "five quiet reconnect states",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/conversation-live-activity-browser.test.js -t five quiet reconnect states --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/image-generation-client.test.js test/image-generation-ui.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/sidebar-panel-upgrade-migration.test.ts",
+              "test/pending-conversation-panel.test.js",
+              "test/research-canvas-storage.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/sidebar-panel-upgrade-migration.test.ts test/pending-conversation-panel.test.js test/research-canvas-storage.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/seedance-video.test.js",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "test/conversation-response-history.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/seedance-video.test.js test/image-generation-client.test.js test/image-generation-ui.test.js test/conversation-response-history.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/seedance-video.test.js",
+              "test/image-generation-ui.test.js",
+              "test/image-generation-client.test.js",
+              "test/client-mode-profile.test.js",
+              "test/turn-client-mode.test.js",
+              "test/conversation-components-policy.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/seedance-video.test.js test/image-generation-ui.test.js test/image-generation-client.test.js test/client-mode-profile.test.js test/turn-client-mode.test.js test/conversation-components-policy.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/hosted-chat-idle.test.js",
+              "test/account-service.test.ts",
+              "test/hosted-ark-runtime.test.js",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-quota-notice.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/hosted-chat-idle.test.js test/account-service.test.ts test/hosted-ark-runtime.test.js test/task-opening-sdk-recovery.test.js test/hosted-quota-notice.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-chat-resume.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/test-hosted-chat-resume.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npm run typecheck",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/stable-download-worker.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/stable-download-worker.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/figma-motion-controller.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/figma-motion-controller.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：git diff --check",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 10000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-chat-idle.test.js",
+              "test/hosted-quota-notice.test.js",
+              "test/workbench-resume-request.test.js",
+              "test/workbench-observed-sources.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/task-opening-sdk-recovery.test.js test/hosted-chat-idle.test.js test/hosted-quota-notice.test.js test/workbench-resume-request.test.js test/workbench-observed-sources.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-02T15:05:54.332Z"
       }
     },
     {
@@ -3940,6 +5564,412 @@
           "样式仅作用于首页对话输入框及其工具按钮。"
         ],
         "generatedAt": "2026-12-02T11:27:00.991Z"
+      },
+      "merged": {
+        "mergeCommit": "9b8f875cb9b99b377be75e6d37d69412c0529ac2",
+        "verificationCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/hosted-composer-asr.test.js",
+              "test/hosted-composer-asr-worker.test.ts",
+              "test/hosted-composer-voice.test.ts",
+              "test/composer-voice-browser.test.js",
+              "-t",
+              "cloud|auth|PCM|cumulative|over-budget|workerd|microphone"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/hosted-composer-asr.test.js test/hosted-composer-asr-worker.test.ts test/hosted-composer-voice.test.ts test/composer-voice-browser.test.js -t cloud|auth|PCM|cumulative|over-budget|workerd|microphone",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-ai-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/test-hosted-ai-worker.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/patch-web-frontend-loading.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/pending-conversation-panel.test.js",
+              "test/research-resident-conversation.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/pending-conversation-panel.test.js test/research-resident-conversation.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/figma-panel-motion-runtime.test.ts",
+              "test/sherlock-composer-workspace-ui.test.ts",
+              "-t",
+              "avoids intermediate drawer toggles|installs a saved workspace conversation|restores the saved Chat and Files|preserves the app-history pane",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/figma-panel-motion-runtime.test.ts test/sherlock-composer-workspace-ui.test.ts -t avoids intermediate drawer toggles|installs a saved workspace conversation|restores the saved Chat and Files|preserves the app-history pane --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "node_modules/.bin/vitest",
+              "run",
+              "test/history-opening-preview-browser.test.js",
+              "-t",
+              "keeps the newest target covered|shows a saved image canvas|uses the existing application binding|uses the native chat skeleton",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell node_modules/.bin/vitest run test/history-opening-preview-browser.test.js -t keeps the newest target covered|shows a saved image canvas|uses the existing application binding|uses the native chat skeleton --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/resident-conversations.test.js",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "hides a retained right-hand Chat tab|keeps the native loading markers safe|replays the native resident menu|new app|placeholder|switching",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/resident-conversations.test.js test/pending-conversation-rendered.test.js -t hides a retained right-hand Chat tab|keeps the native loading markers safe|replays the native resident menu|new app|placeholder|switching --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/seedance-video.test.js",
+              "test/workspace-web-attachment.test.js",
+              "test/image-generation-client.test.js",
+              "test/client-mode-profile.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/seedance-video.test.js test/workspace-web-attachment.test.js test/image-generation-client.test.js test/client-mode-profile.test.js test/image-generation-ui.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-ai-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/test-hosted-ai-worker.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/figma-model-menu.test.ts",
+              "test/chat-output-budget.test.js",
+              "test/hosted-ark-runtime.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/figma-model-menu.test.ts test/chat-output-budget.test.js test/hosted-ark-runtime.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/seedance-video.test.js",
+              "test/workspace-web-attachment.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/seedance-video.test.js test/workspace-web-attachment.test.js test/image-generation-ui.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/pending-conversation-panel.test.js",
+              "test/research-canvas-storage.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/pending-conversation-panel.test.js test/research-canvas-storage.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/research-board-opening-browser.test.js",
+              "test/research-board-opening.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/research-board-opening-browser.test.js test/research-board-opening.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "test/seedance-video.test.js",
+              "test/image-generation-flow.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/image-generation-client.test.js test/image-generation-ui.test.js test/seedance-video.test.js test/image-generation-flow.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-ark-runtime.test.js",
+              "test/hosted-chat-stream-tail.test.js",
+              "test/profile-runtime-patches.test.js",
+              "test/hosted-quota-notice.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/task-opening-sdk-recovery.test.js test/hosted-ark-runtime.test.js test/hosted-chat-stream-tail.test.js test/profile-runtime-patches.test.js test/hosted-quota-notice.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/conversation-live-activity-browser.test.js",
+              "-t",
+              "five quiet reconnect states",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/conversation-live-activity-browser.test.js -t five quiet reconnect states --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/image-generation-client.test.js test/image-generation-ui.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/sidebar-panel-upgrade-migration.test.ts",
+              "test/pending-conversation-panel.test.js",
+              "test/research-canvas-storage.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/sidebar-panel-upgrade-migration.test.ts test/pending-conversation-panel.test.js test/research-canvas-storage.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/seedance-video.test.js",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "test/conversation-response-history.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/seedance-video.test.js test/image-generation-client.test.js test/image-generation-ui.test.js test/conversation-response-history.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/seedance-video.test.js",
+              "test/image-generation-ui.test.js",
+              "test/image-generation-client.test.js",
+              "test/client-mode-profile.test.js",
+              "test/turn-client-mode.test.js",
+              "test/conversation-components-policy.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/seedance-video.test.js test/image-generation-ui.test.js test/image-generation-client.test.js test/client-mode-profile.test.js test/turn-client-mode.test.js test/conversation-components-policy.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/hosted-chat-idle.test.js",
+              "test/account-service.test.ts",
+              "test/hosted-ark-runtime.test.js",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-quota-notice.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/hosted-chat-idle.test.js test/account-service.test.ts test/hosted-ark-runtime.test.js test/task-opening-sdk-recovery.test.js test/hosted-quota-notice.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-chat-resume.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/test-hosted-chat-resume.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npm run typecheck",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/stable-download-worker.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/stable-download-worker.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/figma-motion-controller.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/figma-motion-controller.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：git diff --check",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 10000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-chat-idle.test.js",
+              "test/hosted-quota-notice.test.js",
+              "test/workbench-resume-request.test.js",
+              "test/workbench-observed-sources.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/task-opening-sdk-recovery.test.js test/hosted-chat-idle.test.js test/hosted-quota-notice.test.js test/workbench-resume-request.test.js test/workbench-observed-sources.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-02T15:05:54.332Z"
       }
     },
     {
@@ -3999,6 +6029,412 @@
           "续接仅保留最近 8 条有明确成功回执的终端命令及简短说明，不复制原输出。"
         ],
         "generatedAt": "2026-12-02T12:25:06.768Z"
+      },
+      "merged": {
+        "mergeCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+        "verificationCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/hosted-composer-asr.test.js",
+              "test/hosted-composer-asr-worker.test.ts",
+              "test/hosted-composer-voice.test.ts",
+              "test/composer-voice-browser.test.js",
+              "-t",
+              "cloud|auth|PCM|cumulative|over-budget|workerd|microphone"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/hosted-composer-asr.test.js test/hosted-composer-asr-worker.test.ts test/hosted-composer-voice.test.ts test/composer-voice-browser.test.js -t cloud|auth|PCM|cumulative|over-budget|workerd|microphone",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-ai-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/test-hosted-ai-worker.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/patch-web-frontend-loading.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/pending-conversation-panel.test.js",
+              "test/research-resident-conversation.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/pending-conversation-panel.test.js test/research-resident-conversation.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/figma-panel-motion-runtime.test.ts",
+              "test/sherlock-composer-workspace-ui.test.ts",
+              "-t",
+              "avoids intermediate drawer toggles|installs a saved workspace conversation|restores the saved Chat and Files|preserves the app-history pane",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/figma-panel-motion-runtime.test.ts test/sherlock-composer-workspace-ui.test.ts -t avoids intermediate drawer toggles|installs a saved workspace conversation|restores the saved Chat and Files|preserves the app-history pane --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "node_modules/.bin/vitest",
+              "run",
+              "test/history-opening-preview-browser.test.js",
+              "-t",
+              "keeps the newest target covered|shows a saved image canvas|uses the existing application binding|uses the native chat skeleton",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell node_modules/.bin/vitest run test/history-opening-preview-browser.test.js -t keeps the newest target covered|shows a saved image canvas|uses the existing application binding|uses the native chat skeleton --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/resident-conversations.test.js",
+              "test/pending-conversation-rendered.test.js",
+              "-t",
+              "hides a retained right-hand Chat tab|keeps the native loading markers safe|replays the native resident menu|new app|placeholder|switching",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/resident-conversations.test.js test/pending-conversation-rendered.test.js -t hides a retained right-hand Chat tab|keeps the native loading markers safe|replays the native resident menu|new app|placeholder|switching --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/seedance-video.test.js",
+              "test/workspace-web-attachment.test.js",
+              "test/image-generation-client.test.js",
+              "test/client-mode-profile.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/seedance-video.test.js test/workspace-web-attachment.test.js test/image-generation-client.test.js test/client-mode-profile.test.js test/image-generation-ui.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-ai-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/test-hosted-ai-worker.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/figma-model-menu.test.ts",
+              "test/chat-output-budget.test.js",
+              "test/hosted-ark-runtime.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/figma-model-menu.test.ts test/chat-output-budget.test.js test/hosted-ark-runtime.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/seedance-video.test.js",
+              "test/workspace-web-attachment.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/seedance-video.test.js test/workspace-web-attachment.test.js test/image-generation-ui.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/pending-conversation-panel.test.js",
+              "test/research-canvas-storage.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/pending-conversation-panel.test.js test/research-canvas-storage.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/research-board-opening-browser.test.js",
+              "test/research-board-opening.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/research-board-opening-browser.test.js test/research-board-opening.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "test/seedance-video.test.js",
+              "test/image-generation-flow.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/image-generation-client.test.js test/image-generation-ui.test.js test/seedance-video.test.js test/image-generation-flow.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-ark-runtime.test.js",
+              "test/hosted-chat-stream-tail.test.js",
+              "test/profile-runtime-patches.test.js",
+              "test/hosted-quota-notice.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/task-opening-sdk-recovery.test.js test/hosted-ark-runtime.test.js test/hosted-chat-stream-tail.test.js test/profile-runtime-patches.test.js test/hosted-quota-notice.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/conversation-live-activity-browser.test.js",
+              "-t",
+              "five quiet reconnect states",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/conversation-live-activity-browser.test.js -t five quiet reconnect states --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/image-generation-client.test.js test/image-generation-ui.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/sidebar-panel-upgrade-migration.test.ts",
+              "test/pending-conversation-panel.test.js",
+              "test/research-canvas-storage.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/sidebar-panel-upgrade-migration.test.ts test/pending-conversation-panel.test.js test/research-canvas-storage.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/seedance-video.test.js",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "test/conversation-response-history.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/seedance-video.test.js test/image-generation-client.test.js test/image-generation-ui.test.js test/conversation-response-history.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/seedance-video.test.js",
+              "test/image-generation-ui.test.js",
+              "test/image-generation-client.test.js",
+              "test/client-mode-profile.test.js",
+              "test/turn-client-mode.test.js",
+              "test/conversation-components-policy.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/seedance-video.test.js test/image-generation-ui.test.js test/image-generation-client.test.js test/client-mode-profile.test.js test/turn-client-mode.test.js test/conversation-components-policy.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/hosted-chat-idle.test.js",
+              "test/account-service.test.ts",
+              "test/hosted-ark-runtime.test.js",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-quota-notice.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run --maxWorkers=3 test/hosted-chat-idle.test.js test/account-service.test.ts test/hosted-ark-runtime.test.js test/task-opening-sdk-recovery.test.js test/hosted-quota-notice.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-chat-resume.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node scripts/test-hosted-chat-resume.mjs",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：npm run typecheck",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/stable-download-worker.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/stable-download-worker.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/figma-motion-controller.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/figma-motion-controller.test.ts --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：git diff --check",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 10000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-chat-idle.test.js",
+              "test/hosted-quota-notice.test.js",
+              "test/workbench-resume-request.test.js",
+              "test/workbench-observed-sources.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "已在当前集成提交执行：node_modules/.bin/vitest run test/task-opening-sdk-recovery.test.js test/hosted-chat-idle.test.js test/hosted-quota-notice.test.js test/workbench-resume-request.test.js test/workbench-observed-sources.test.js --reporter=dot",
+            "verifiedCommit": "72673012e6b4b8f027ed074aa50911eaadfb20c2",
+            "completedAt": "2026-12-02T15:05:54.332Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-02T15:05:54.332Z"
       }
     }
   ],
