@@ -125,6 +125,79 @@
           "同一右屏测试文件的三项无关旧断言在基线复现。"
         ],
         "generatedAt": "2026-12-02T22:37:22.502Z"
+      },
+      "merged": {
+        "mergeCommit": "d94159716ff4f37ca1b7899c5a52ecd0ddf7bb6f",
+        "verificationCommit": "d94159716ff4f37ca1b7899c5a52ecd0ddf7bb6f",
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/pending-conversation-panel.test.js",
+              "test/research-resident-conversation.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/pending-conversation-panel.test.js test/research-resident-conversation.test.ts",
+            "verifiedCommit": "d94159716ff4f37ca1b7899c5a52ecd0ddf7bb6f",
+            "completedAt": "2026-12-02T22:37:57.443Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/figma-panel-motion-runtime.test.ts",
+              "-t",
+              "research sessions|saved Chat and Files|collapsed drawer|right-pane session handoff"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/figma-panel-motion-runtime.test.ts -t research sessions|saved Chat and Files|collapsed drawer|right-pane session handoff",
+            "verifiedCommit": "d94159716ff4f37ca1b7899c5a52ecd0ddf7bb6f",
+            "completedAt": "2026-12-02T22:37:57.443Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/explore-menu-browser.test.ts",
+              "test/explore-quota-browser.test.ts",
+              "-t",
+              "crossfades|reduced-motion tab|usage panel|Usage|管理用量"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/explore-menu-browser.test.ts test/explore-quota-browser.test.ts -t crossfades|reduced-motion tab|usage panel|Usage|管理用量",
+            "verifiedCommit": "d94159716ff4f37ca1b7899c5a52ecd0ddf7bb6f",
+            "completedAt": "2026-12-02T22:37:57.443Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/explore-quota-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/explore-quota-browser.test.ts",
+            "verifiedCommit": "d94159716ff4f37ca1b7899c5a52ecd0ddf7bb6f",
+            "completedAt": "2026-12-02T22:37:57.443Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "d94159716ff4f37ca1b7899c5a52ecd0ddf7bb6f",
+            "completedAt": "2026-12-02T22:37:57.443Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "recordedAt": "2026-12-02T22:37:57.443Z"
       }
     }
   ],
