@@ -66,7 +66,7 @@ it('reuses the image lightbox for accessible video controls and a session-scoped
  await fire([...menu.querySelectorAll('button')].find(element=>element.textContent==='1.5×'),'click')
  expect(player.playbackRate).toBe(1.5)
  const viewer=lightbox.querySelector('.odyssey-video-viewer')
- viewer.requestFullscreen=vi.fn(async()=>{throw Error('native fullscreen unavailable')})
+ viewer.requestFullscreen=vi.fn(()=>new Promise(()=>{}))
  await fire(button('进入全屏'),'click')
  expect(viewer.requestFullscreen).toHaveBeenCalledOnce()
  expect(viewer.hasAttribute('data-expanded')).toBe(true)

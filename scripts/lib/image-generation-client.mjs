@@ -125,7 +125,7 @@ function GeneratedConversationVideo({video,en,aspect}){
  const [duration,setDuration]=react.useState(0)
  const [time,setTime]=react.useState(0)
  const [rate,setRate]=react.useState(1)
- const view=react.useRef(null),player=react.useRef(null)
+ const view=react.useRef(null),player=react.useRef(null),fullscreenIntent=react.useRef(false)
  const wide=expanded||fullscreen
  const hasAudio=video.generate_audio!==false
  const labelFor=(zh,enText)=>en?enText:zh
@@ -142,18 +142,23 @@ function GeneratedConversationVideo({video,en,aspect}){
  async function toggleFullscreen(){
   const surface=view.current
   if(!surface)return
-  if(document.fullscreenElement===surface){
-   try{await document.exitFullscreen()}catch{}
+  if(wide||document.fullscreenElement===surface){
+   fullscreenIntent.current=false
+   setExpanded(false)
+   if(document.fullscreenElement===surface)try{await document.exitFullscreen()}catch{}
    return
   }
-  if(expanded){setExpanded(false);return}
+  fullscreenIntent.current=true
+  setExpanded(true)
   try {
    if(typeof surface.requestFullscreen==='function'){
     await surface.requestFullscreen()
-    if(document.fullscreenElement===surface){setFullscreen(true);return}
+    if(document.fullscreenElement!==surface)return
+    if(!fullscreenIntent.current){await document.exitFullscreen();return}
+    setFullscreen(true)
+    setExpanded(false)
    }
   }catch{}
-  if(surface.isConnected)setExpanded(true)
  }
  function close(){
   if(menu){closeMenu();return}
@@ -202,7 +207,7 @@ function GeneratedConversationVideo({video,en,aspect}){
      h('span',{className:'odyssey-video-clock','aria-hidden':true},clock(time)+' / '+clock(duration)),
      control(hasAudio?(muted?labelFor('取消静音','Unmute'):labelFor('静音','Mute')):labelFor('此视频无音轨','This video has no audio track'),
       sound,toggleMute,{disabled:!hasAudio}),
-     control(wide?labelFor('退出全屏','Exit full screen'):labelFor('进入全屏','Enter full screen'),h(IconFullscreenOutline16),()=>void toggleFullscreen(),{'aria-pressed':wide}),
+     control(wide?labelFor('退出全屏','Exit full screen'):labelFor('进入全屏','Enter full screen'),h(IconFullscreenOutline16),()=>void toggleFullscreen()),
      h(Menu,{open:menu,align:'end',side:'top',compact:true,className:'odyssey-video-options',
       anchor:control(more,h(IconEllipsisOutline16),()=>setMenu(value=>!value),{'aria-haspopup':'menu','aria-expanded':menu}),
       items:[{type:'label',id:'speed',text:labelFor('播放速度','Playback speed')},...[0.75,1,1.25,1.5,2].map(value=>({id:String(value),label:value+'×'}))],
