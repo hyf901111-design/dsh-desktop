@@ -97,6 +97,29 @@ it('migrates the old default but preserves explicit close and reopen order when 
  expect(tabs(open('legacy'))).toEqual([chat,files,library])
 })
 
+it('restores open and closed session tabs across renderer origins and promotes valid legacy state', () => {
+ const source=patchPendingConversationPanel(readFileSync('build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js','utf8'))
+ const extract=(name,end)=>source.slice(source.indexOf(name),source.indexOf(end,source.indexOf(name)))
+ const MapStorage=()=>{const values=new Map();return {getItem:key=>values.get(key)??null,setItem:(key,value)=>{values.set(key,value);return true}}}
+ const desktop=MapStorage(), previousOrigin=MapStorage(), newOrigin=MapStorage();
+ let flush
+ const window={innerWidth:1500,dshDesktop:{researchCanvasStorage:desktop},setTimeout:fn=>{flush=fn;return 1}}
+ const evaluate=origin=>new Function('window','localStorage','sanitizeState','maxCounterId',
+  'const STORAGE_PREFIX="dsh-sidebar:v1";let nextIdCounter=0;'+extract('function readSessionPanelState','\n\t\t/**')+
+  ';const persist='+extract('schedulePersist(sessionId, state) {','\n\t\t\tnotify()').replace('schedulePersist','function')+
+  ';return {loadState,persist}')(
+  window,origin,state=>typeof state?.panelOpen==='boolean'?state:undefined,()=>0)
+ const first=evaluate(previousOrigin), reopened=evaluate(newOrigin)
+ const open={panelOpen:true,width:385,splits:{active:'sherlock-research-conversation'}}
+ const closed={panelOpen:false,width:340,splits:{active:'sherlock-knowledge-library'}}
+ first.persist.call({persistTimers:new Map()},'image',open)
+ flush()
+ previousOrigin.setItem('dsh-sidebar:v1:application',JSON.stringify(closed))
+ expect(first.loadState('application')).toEqual(closed)
+ expect(reopened.loadState('image')).toEqual(open)
+ expect(reopened.loadState('application')).toEqual(closed)
+})
+
 it('shows the resident chat tab only when the current workspace places its conversation in the right pane', () => {
  const source = patchPendingConversationPanel(readFileSync('build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js', 'utf8'))
  const start = source.indexOf('const { state, tree, newTabOptions, actions, onNewTab, renderTab, getTabIcon, getTabBadge, conversationPlacement')
