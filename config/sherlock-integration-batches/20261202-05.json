@@ -1425,6 +1425,70 @@
         ],
         "generatedAt": "2026-12-02T08:21:51.311Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "研究看板加载过渡",
+        "branch": "codex/feat/research-board-loading-20261202",
+        "baseCommit": "ea127a40d6d93ebd4eadf62f6ce59e8a0e4cee47",
+        "tipCommit": "ae4c690238b594cc6a398ba06b6681e71ebf6a10",
+        "commits": [
+          {
+            "commit": "ae4c690238b594cc6a398ba06b6681e71ebf6a10",
+            "parents": [
+              "ea127a40d6d93ebd4eadf62f6ce59e8a0e4cee47"
+            ],
+            "subject": "按当前页签显示研究看板骨架并稳定卡片加载"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/research-board-card-loading.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/research-grid-workbench.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-boards-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-board-opening-browser.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/research-board-opening-browser.test.js",
+              "test/research-board-opening.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "Chromium 渲染实际研究看板插件，通过不同宽度和主题、快速切换及多页签检查。",
+            "verifiedCommit": "ae4c690238b594cc6a398ba06b6681e71ebf6a10",
+            "completedAt": "2026-12-02T08:21:51.311Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 渲染实际研究看板插件，通过不同宽度和主题、快速切换及多页签检查。"
+        },
+        "acceptanceCriteria": [
+          "研究看板只显示当前内层页签的占位，画板网格不会透过占位。",
+          "卡片沿用实际位置和尺寸逐批显示，暖切换无需额外等待骨架完成绘制。"
+        ],
+        "risks": [
+          "组件自己的远端数据加载仍由各组件负责。"
+        ],
+        "generatedAt": "2026-12-02T08:21:51.311Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -1552,6 +1616,16 @@
         "run",
         "test/pending-conversation-panel.test.js",
         "test/research-canvas-storage.test.ts",
+        "--reporter=dot"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node_modules/.bin/vitest",
+        "run",
+        "test/research-board-opening-browser.test.js",
+        "test/research-board-opening.test.ts",
         "--reporter=dot"
       ],
       "timeoutMs": 120000
