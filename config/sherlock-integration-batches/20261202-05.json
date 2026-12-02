@@ -313,6 +313,42 @@
           "原 main 存在下载路由测试 TypeScript 声明缺失。"
         ],
         "generatedAt": "2026-12-02T06:44:12.849Z"
+      },
+      "merged": {
+        "mergeCommit": "eafdc228deb99db35bfc1cbc8f5831ded0980d37",
+        "verificationCommit": "eafdc228deb99db35bfc1cbc8f5831ded0980d37",
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/hosted-composer-asr.test.js",
+              "test/hosted-composer-asr-worker.test.ts",
+              "test/hosted-composer-voice.test.ts",
+              "test/composer-voice-browser.test.js",
+              "-t",
+              "cloud|auth|PCM|cumulative|over-budget|workerd|microphone"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node_modules/.bin/vitest run --maxWorkers=3 test/hosted-composer-asr.test.js test/hosted-composer-asr-worker.test.ts test/hosted-composer-voice.test.ts test/composer-voice-browser.test.js -t cloud|auth|PCM|cumulative|over-budget|workerd|microphone",
+            "verifiedCommit": "eafdc228deb99db35bfc1cbc8f5831ded0980d37",
+            "completedAt": "2026-12-02T07:04:13.464Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-ai-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-hosted-ai-worker.mjs",
+            "verifiedCommit": "eafdc228deb99db35bfc1cbc8f5831ded0980d37",
+            "completedAt": "2026-12-02T07:04:13.464Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-12-02T07:04:13.464Z"
       }
     }
   ],
