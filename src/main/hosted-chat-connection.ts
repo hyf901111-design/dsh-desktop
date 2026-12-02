@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises'
-import { hostedChatBridgeTimeoutMs } from '../../packages/dsh-research-task-runtime/hosted-ai-timeouts.js'
+import { createHostedChatIdleDeadline, hostedChatBridgeTimeoutMs } from '../../packages/dsh-research-task-runtime/hosted-ai-timeouts.js'
 
 type ChatRequest = {
   send: typeof fetch
@@ -50,7 +50,21 @@ function streamTerminal() {
   }
 }
 
-export async function requestHostedChat({ send, origin, body, authorization, requestId, signal }: ChatRequest): Promise<Response> {
+export async function requestHostedChat(options: ChatRequest): Promise<Response> {
+  const deadline = createHostedChatIdleDeadline(hostedChatBridgeTimeoutMs)
+  const signal = AbortSignal.any([options.signal, deadline.signal])
+  try {
+    return await openHostedChat({ ...options, signal }, deadline)
+  } catch (error) {
+    deadline.dispose()
+    throw error
+  }
+}
+
+async function openHostedChat(
+  { send, origin, body, authorization, requestId, signal }: ChatRequest,
+  deadline: ReturnType<typeof createHostedChatIdleDeadline>
+): Promise<Response> {
   const base = origin + '/v1/hosted-ai/chat/'
   const headers = { authorization, [idHeader]: requestId, [resumeHeader]: '1' }
   const post = () => send(base + 'completions', { method: 'POST', redirect: 'error', signal,
@@ -103,7 +117,7 @@ export async function requestHostedChat({ send, origin, body, authorization, req
     if (!(error instanceof TypeError)) throw error
     waitMs = 500
   }
-  if (response && [502, 503, 504].includes(response.status) && response.headers.get(idHeader) !== requestId && retryAfter(response) <= maximumBackoff) {
+  if (response && [408, 502, 503, 504, 524].includes(response.status) && response.headers.get(idHeader) !== requestId && retryAfter(response) <= maximumBackoff) {
     waitMs = Math.max(500, retryAfter(response))
     discard(response)
     response = undefined
@@ -125,14 +139,20 @@ export async function requestHostedChat({ send, origin, body, authorization, req
     discard(response)
     response = await resume(signal)
   }
-  if (!resumable(response, requestId)) return response
+  if (!resumable(response, requestId)) {
+    deadline.dispose()
+    return response
+  }
 
   const cancelled = new AbortController()
   const lifetime = AbortSignal.any([signal, cancelled.signal])
   let reader = response.body!.getReader()
   const terminal = streamTerminal()
   const stopReader = () => { void reader.cancel(lifetime.reason).catch(() => {}) }
-  const dispose = () => lifetime.removeEventListener('abort', stopReader)
+  const dispose = () => {
+    deadline.dispose()
+    lifetime.removeEventListener('abort', stopReader)
+  }
   lifetime.addEventListener('abort', stopReader, { once: true })
   const stream = new ReadableStream<Uint8Array>({
     async pull(controller) {
@@ -143,6 +163,7 @@ export async function requestHostedChat({ send, origin, body, authorization, req
           lifetime.throwIfAborted()
           if (part && !part.done) {
             if (!part.value.byteLength) continue
+            deadline.touch()
             controller.enqueue(part.value)
             offset += part.value.byteLength
             attemptsWithoutBytes = 0

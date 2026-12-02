@@ -16,6 +16,7 @@ vi.mock('electron', () => ({
 }))
 import { AccountService } from '../src/main/account-service'
 import { requestHostedChat } from '../src/main/hosted-chat-connection'
+import { hostedChatBridgeTimeoutMs } from '../packages/dsh-research-task-runtime/hosted-ai-timeouts.js'
 const directories: string[] = []
 const services: AccountService[] = []
 afterEach(async () => {
@@ -620,6 +621,50 @@ it('returns the original offset-zero model timeout after its response was lost',
     expect(await result.json()).toEqual(body)
     expect(cloud.mock.calls.map(([,init])=>init?.method)).toEqual(['POST','GET','GET'])
   } finally {waits.mockRestore()}
+})
+
+it('resumes an edge HTTP 524 before issuing another model admission', async () => {
+  const waits = vi.mocked(timers.setTimeout).mockResolvedValue(undefined)
+  try {
+    const cloud = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null, { status: 524 }))
+      .mockResolvedValueOnce(new Response('data: [DONE]\n\n', {
+        headers: { ...chatResponseHeaders, 'x-ework-stream-offset': '0' }
+      }))
+    expect(await (await fixtureChat(cloud)).text()).toBe('data: [DONE]\n\n')
+    expect(cloud.mock.calls.map(([, init]) => init?.method)).toEqual(['POST', 'GET'])
+  } finally { waits.mockRestore() }
+})
+
+it('extends the desktop bridge deadline while the admitted stream makes progress', async () => {
+  vi.useFakeTimers()
+  let upstream!: ReadableStreamDefaultController<Uint8Array>
+  const send = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(new ReadableStream({
+    start(controller) { upstream = controller }
+  }), { headers: chatResponseHeaders }))
+  const response = await fixtureChat(send)
+  const reader = response.body!.getReader()
+  const upstreamSignal = send.mock.calls[0]![1]!.signal
+  const chunk = new TextEncoder().encode('data: fixture\n\n')
+  const eachRead = async () => {
+    const pending = reader.read()
+    upstream.enqueue(chunk)
+    await expect(pending).resolves.toMatchObject({ value: chunk, done: false })
+  }
+  try {
+    await vi.advanceTimersByTimeAsync(hostedChatBridgeTimeoutMs - 1)
+    await eachRead()
+    await vi.advanceTimersByTimeAsync(hostedChatBridgeTimeoutMs - 1)
+    expect(upstreamSignal?.aborted).toBe(false)
+    const stopped = reader.read()
+    const rejection = stopped.catch(error => error)
+    await vi.advanceTimersByTimeAsync(2)
+    expect(upstreamSignal?.aborted).toBe(true)
+    expect(await rejection).toMatchObject({ name: 'TimeoutError' })
+    expect(send).toHaveBeenCalledTimes(1)
+  } finally {
+    await reader.cancel().catch(() => {})
+    vi.useRealTimers()
+  }
 })
 
 it('reconnects with the original admission if the POST never arrived and its offset-zero lookup is gone', async () => {

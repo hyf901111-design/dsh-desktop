@@ -6,7 +6,7 @@ import { openVikingKey, vikingMemory } from './openviking.js'
 import { ARK_TEXT_MODELS, ARK_PLAN_BASE } from './ark-catalog.js'
 import { handleSeedance, seedanceEnabled } from './seedance.js'
 import { ChatReplay, replayRetentionMs, replayStatus, streamOffset } from './chat-replay.js'
-import { hostedChatUpstreamTimeoutMs } from '../../packages/dsh-research-task-runtime/hosted-ai-timeouts.js'
+import { createHostedChatIdleDeadline, hostedChatUpstreamTimeoutMs } from '../../packages/dsh-research-task-runtime/hosted-ai-timeouts.js'
 import { hostedImageModel, legacyHostedImageModels } from '../../packages/dsh-research-task-runtime/hosted-image-model.js'
 
 import { speechProfile } from './speech-profile.js'
@@ -200,11 +200,17 @@ const trustedUsage = usage => object(usage) && validCount(usage.prompt_tokens) &
   usage.total_tokens === usage.prompt_tokens + usage.completion_tokens
 
 // Forward model events and report failures without passing upstream error bodies through.
-function chatStream(body, settle, estimate, interruptedLog, requestId) {
-  let buffer = '', billed = false, finished = false, done = false
+function chatStream(body, settle, estimate, interruptedLog, requestId, deadline) {
+  let buffer = '', billed = false, finished = false, done = false, sawOutput = false
   let pending = '', flushTimer, sent = false
   const decoder = new TextDecoder()
   const reader = body.getReader()
+  const abortRead = () => { void reader.cancel(deadline.signal.reason).catch(() => {}) }
+  deadline.signal.addEventListener('abort', abortRead, { once: true })
+  const releaseDeadline = () => {
+    deadline.signal.removeEventListener('abort', abortRead)
+    deadline.dispose()
+  }
   const flush = controller => {
     clearTimeout(flushTimer)
     flushTimer = undefined
@@ -240,6 +246,12 @@ function chatStream(body, settle, estimate, interruptedLog, requestId) {
       if (!object(frame) || frame.error || !Array.isArray(frame.choices)) throw Error('Hosted AI stream failed')
       const hasUsage = trustedUsage(frame.usage)
       const terminal = frame.choices.some(choice => nonempty(choice.finish_reason))
+      const progress = frame.choices.some(({ delta }) => nonempty(delta?.content) ||
+        nonempty(delta?.reasoning_content) || nonempty(delta?.reasoning) || delta?.tool_calls?.length > 0)
+      if (progress || terminal) {
+        sawOutput = true
+        deadline.touch()
+      }
       // Ark sends the final total either in a separate usage event or alongside a finish reason.
       if (!billed && hasUsage && (frame.choices.length === 0 || terminal)) {
         await settle(estimate.billed(frame.usage))
@@ -255,8 +267,11 @@ function chatStream(body, settle, estimate, interruptedLog, requestId) {
   }
   const interrupted = (controller, reason) => {
     done = true
-    interruptedLog({ billed, finished, reason })
-    sendEvent(controller, JSON.stringify({error:{message:'方舟输出中断，未自动重试。',type:'server_error',code:'HOSTED_AI_STREAM_INTERRUPTED',requestId}}))
+    const firstOutputTimeout = deadline.signal.aborted && !sawOutput
+    const code = firstOutputTimeout ? 'HOSTED_AI_UPSTREAM_TIMEOUT' : 'HOSTED_AI_STREAM_INTERRUPTED'
+    const message = firstOutputTimeout ? '方舟模型未在上游时限内开始响应。' : '方舟输出中断，未自动重试。'
+    interruptedLog(code, { billed, finished, reason })
+    sendEvent(controller, JSON.stringify({ error: { message, type: 'server_error', code, requestId } }))
   }
   const finish = (controller, reason) => {
     // A terminal choice and successfully settled usage establish completion
@@ -280,6 +295,7 @@ function chatStream(body, settle, estimate, interruptedLog, requestId) {
         }
       }
       if (done && controller.desiredSize !== null) {
+        releaseDeadline()
         flush(controller)
         controller.close()
         void reader.cancel().catch(() => {})
@@ -287,6 +303,7 @@ function chatStream(body, settle, estimate, interruptedLog, requestId) {
     },
     cancel(reason) {
       done = true
+      releaseDeadline()
       clearTimeout(flushTimer)
       pending = ''
       return reader.cancel(reason)
@@ -386,17 +403,18 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
         return fail('HOSTED_AI_CANCELLED', 499)
       }
       stage = 'upstream'
-      if (!speech && !image) chatUpstreamDeadline = AbortSignal.timeout(hostedChatUpstreamTimeoutMs)
+      if (!speech && !image) chatUpstreamDeadline = createHostedChatIdleDeadline(hostedChatUpstreamTimeoutMs)
       const response = await send(speech ? speechUrl : ARK_PLAN_BASE + (image ? '/images/generations' : '/chat/completions'), {
         method: 'POST', redirect: 'manual',
-        signal: speech ? AbortSignal.any([request.signal, AbortSignal.timeout(90000)]) : image ? AbortSignal.any([request.signal, AbortSignal.timeout(240000)]) : chatUpstreamDeadline,
+        signal: speech ? AbortSignal.any([request.signal, AbortSignal.timeout(90000)]) : image ? AbortSignal.any([request.signal, AbortSignal.timeout(240000)]) : chatUpstreamDeadline.signal,
         headers: speech ? { 'content-type': 'application/json', 'X-Api-Key': env.ARK_AGENT_PLAN_KEY,
           'X-Api-Resource-Id': speechProfile.resource, 'X-Api-Request-Id': crypto.randomUUID(), 'X-Control-Require-Usage-Tokens-Return': '*'
         } : { 'content-type': 'application/json', authorization: 'Bearer ' + env.ARK_AGENT_PLAN_KEY },
         body: input.wireForUnits ? input.wireForUnits(heldUnits) : input.wire
       })
+      chatUpstreamDeadline?.signal.throwIfAborted()
       if (!response.ok) {
-        const upstreamTimedOut = !image && !speech && response.status === 524
+        const upstreamTimedOut = !image && !speech && [408, 504, 524].includes(response.status)
         diagnostic(upstreamTimedOut ? 'HOSTED_AI_UPSTREAM_TIMEOUT' : 'HOSTED_AI_UPSTREAM', { upstreamStatus: response.status })
         const contextExceeded = !image && !speech && [400, 422].includes(response.status) && await isChatContextRejection(response)
         if (!response.body?.locked) await response.body?.cancel()
@@ -426,7 +444,8 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
         const stream = chatStream(response.body, async units => {
           await settle(units)
           stage = 'stream'
-        }, input, detail => diagnostic('HOSTED_AI_STREAM_INTERRUPTED', detail), requestId)
+        }, input, diagnostic, requestId, chatUpstreamDeadline)
+        chatUpstreamDeadline = undefined
         const streamHeaders = { ...requestHeaders, 'content-type': 'text/event-stream' }
         if (!ctx) return new Response(stream, { headers: streamHeaders })
         const [client, accounting] = stream.tee()
@@ -448,7 +467,7 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
     } catch (error) {
       if (error instanceof AiQuotaError) return fail(error.code, error.status, error.message)
       if (request.signal.aborted) return fail('HOSTED_AI_CANCELLED', 499)
-      if (stage === 'upstream' && chatUpstreamDeadline?.aborted) {
+      if (stage === 'upstream' && chatUpstreamDeadline?.signal.aborted) {
         diagnostic('HOSTED_AI_UPSTREAM_TIMEOUT')
         return requestFailure('HOSTED_AI_UPSTREAM_TIMEOUT', 504, '方舟模型未在上游时限内开始响应。')
       }
@@ -461,6 +480,8 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
       }
       diagnostic('HOSTED_AI_UNAVAILABLE')
       return requestFailure('HOSTED_AI_UNAVAILABLE', 503, '云端 AI 暂时不可用。')
+    } finally {
+      chatUpstreamDeadline?.dispose()
     }
   }
 }
