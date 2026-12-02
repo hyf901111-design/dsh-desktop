@@ -12,7 +12,7 @@
         "featureName": "会话模式持久化和编辑器加载布局",
         "branch": "codex/feat/mode-loading-skeletons-20261202",
         "baseCommit": "6bfb98269137eee9039513448af496f2f066a75e",
-        "tipCommit": "8208e169bbb936192ad3c568e09c0c42b6c38ae9",
+        "tipCommit": "9f4d2fe996c8ea51d725b6ea78281d7a7f78d695",
         "commits": [
           {
             "commit": "d6f0be578fc2e3edd05e6f6e00ab372e010cf45c",
@@ -27,6 +27,13 @@
               "d6f0be578fc2e3edd05e6f6e00ab372e010cf45c"
             ],
             "subject": "让表格和演示骨架贴合编辑器尺寸"
+          },
+          {
+            "commit": "9f4d2fe996c8ea51d725b6ea78281d7a7f78d695",
+            "parents": [
+              "8208e169bbb936192ad3c568e09c0c42b6c38ae9"
+            ],
+            "subject": "保留演示首帧和编辑器相同的画布位置"
           }
         ],
         "files": [
@@ -69,10 +76,6 @@
           {
             "status": "M",
             "path": "src/preload/notes/style.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/presentation/view.css"
           },
           {
             "status": "M",
@@ -120,8 +123,8 @@
             ],
             "outcome": "passed",
             "summary": "七种骨架首帧、底部对话输入区和历史模式记忆回归通过",
-            "verifiedCommit": "8208e169bbb936192ad3c568e09c0c42b6c38ae9",
-            "completedAt": "2026-12-02T03:52:51.285Z",
+            "verifiedCommit": "9f4d2fe996c8ea51d725b6ea78281d7a7f78d695",
+            "completedAt": "2026-12-02T03:54:55.900Z",
             "timeoutMs": 120000
           },
           {
@@ -135,12 +138,12 @@
               "test/spreadsheet-knowledge-drop-browser.test.js",
               "test/presentation-knowledge-drop-browser.test.js",
               "-t",
-              "opening|shows the workbook skeleton|saved workbook"
+              "holds the slide skeleton|shows the workbook skeleton|saved workbook"
             ],
             "outcome": "passed",
             "summary": "三种窗口宽度下的表格和演示骨架与实际编辑器区域匹配",
-            "verifiedCommit": "8208e169bbb936192ad3c568e09c0c42b6c38ae9",
-            "completedAt": "2026-12-02T03:52:51.285Z",
+            "verifiedCommit": "9f4d2fe996c8ea51d725b6ea78281d7a7f78d695",
+            "completedAt": "2026-12-02T03:54:55.900Z",
             "timeoutMs": 120000
           }
         ],
@@ -150,13 +153,13 @@
         },
         "acceptanceCriteria": [
           "表格开满内容区时仍保持实际网格边界",
-          "演示放大幻灯片占位且保持实际备注栏高度",
+          "演示骨架保持实际幻灯片和备注栏的边界",
           "对话底部有圆角输入框和工具区"
         ],
         "risks": [
           "全量类型检查仍有原有 desktop-release-channels.mjs 类型声明缺失。"
         ],
-        "generatedAt": "2026-12-02T03:52:51.285Z"
+        "generatedAt": "2026-12-02T03:54:55.900Z"
       }
     }
   ],
