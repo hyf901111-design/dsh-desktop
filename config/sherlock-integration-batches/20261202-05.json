@@ -2845,6 +2845,80 @@
         ],
         "recordedAt": "2026-12-02T09:14:57.579Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "升级时跨端口保留右侧屏展开与页签",
+        "branch": "codex/feat/sidebar-panel-upgrade-migration-20261202",
+        "baseCommit": "51b1edd8e1fe9557e295a155ea4ac6a0e9d0855e",
+        "tipCommit": "313b8ee8ff547b6d0e6469d433f74dd3f8901c3d",
+        "commits": [
+          {
+            "commit": "313b8ee8ff547b6d0e6469d433f74dd3f8901c3d",
+            "parents": [
+              "51b1edd8e1fe9557e295a155ea4ac6a0e9d0855e"
+            ],
+            "subject": "升级时跨端口迁移旧会话的右侧屏状态"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "package-lock.json"
+          },
+          {
+            "status": "M",
+            "path": "package.json"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/research-canvas-storage.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/state/sidebar-panel-upgrade-migration.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/sidebar-panel-upgrade-migration.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/sidebar-panel-upgrade-migration.test.ts",
+              "test/pending-conversation-panel.test.js",
+              "test/research-canvas-storage.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "28 项聚焦验证通过。已用本机旧 Electron 数据库的只读副本实测，导入 2244 条历史状态并保留 13 条已持久化状态，二次运行没有重复写入。",
+            "verifiedCommit": "313b8ee8ff547b6d0e6469d433f74dd3f8901c3d",
+            "completedAt": "2026-12-02T09:24:55.585Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "浏览器存储和真实本机副本验证升级首帧读取，其中包含展开和主动收起、历史端口、页签和新版优先。"
+        },
+        "acceptanceCriteria": [
+          "在首次渲染前导入各会话原有侧屏开关和当前页签",
+          "多端口记录按最近写入选择，已保存的新版偏好优先",
+          "导入只读取本应用旧数据并可中断后重复执行"
+        ],
+        "risks": [
+          "历史库删除的状态无法恢复，同一会话在多个端口的旧记录按端口最后写入时间选择。"
+        ],
+        "generatedAt": "2026-12-02T09:24:55.585Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -3028,6 +3102,17 @@
         "run",
         "test/image-generation-client.test.js",
         "test/image-generation-ui.test.js",
+        "--reporter=dot"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node_modules/.bin/vitest",
+        "run",
+        "test/sidebar-panel-upgrade-migration.test.ts",
+        "test/pending-conversation-panel.test.js",
+        "test/research-canvas-storage.test.ts",
         "--reporter=dot"
       ],
       "timeoutMs": 120000
