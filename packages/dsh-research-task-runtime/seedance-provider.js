@@ -32,14 +32,15 @@ export async function readSeedanceVideo(response, signal) {
   }
 }
 
-export function seedanceProvider({ base, request, current, lifetime, ready, delay = wait }) {
+export function seedanceProvider({ base, request, current, lifetime, ready, unavailableReason, delay = wait }) {
   return {
     available: () => current()?.video === true,
     ready,
+    unavailableReason,
     capture() {
       const access = current()
-      if (!access?.video) throw Error('请登录并使用已开通 Seedance 的 EWork 套餐。')
-      return async (input, { signal, requestId, assertCurrent }) => {
+      if (!access?.video) throw Error(unavailableReason?.() ?? '当前无法使用 Seedance 视频生成。')
+      return async (input, { signal, requestId, assertCurrent, onProgress }) => {
         const active = AbortSignal.any([signal, lifetime])
         const check = () => {
           active.throwIfAborted()
@@ -64,12 +65,20 @@ export function seedanceProvider({ base, request, current, lifetime, ready, dela
         if (admission.status !== 202) throw await failure(admission)
         const { receipt } = await admission.json()
         if (typeof receipt !== 'string' || receipt.length > 820) throw Error('Seedance 未返回有效的视频任务凭证。')
+        check()
+        onProgress?.('submitted')
         const query = JSON.stringify({ receipt })
         for (;;) {
           await delay(4000, undefined, { signal: active })
           check()
           const response = await post('videos/status', query)
-          if ([202, 429].includes(response.status)) {
+          if (response.status === 202) {
+            const status = (await response.json().catch(() => undefined))?.status
+            check()
+            if (status === 'queued' || status === 'running') onProgress?.(status)
+            continue
+          }
+          if (response.status === 429) {
             await response.body?.cancel()
             continue
           }
@@ -78,6 +87,8 @@ export function seedanceProvider({ base, request, current, lifetime, ready, dela
             if ([502, 503, 504].includes(response.status) && error.code !== 'HOSTED_AI_VIDEO_DELIVERY') continue
             throw error
           }
+          check()
+          onProgress?.('downloading')
           const data = await readSeedanceVideo(response, active)
           check()
           return data

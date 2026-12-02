@@ -67,6 +67,10 @@ export const IMAGE_GENERATION_CSS=`
 .odyssey-image-generation-status svg{width:16px;height:16px;flex:none;transform-origin:center}
 .odyssey-image-generation[data-state=running] .odyssey-image-generation-status{z-index:1}
 .odyssey-image-generation[data-state=running] .odyssey-image-generation-status svg{animation:odyssey-image-breathe 3s ease-in-out infinite}
+.odyssey-video-generation-footer{position:absolute;inset:auto 14px 12px;z-index:1;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 8px}
+.odyssey-video-generation-footer .odyssey-image-generation-status{position:static;max-width:100%}
+.odyssey-video-generation-progress{display:inline-flex;align-items:center;gap:6px;margin-inline-start:auto;white-space:nowrap;font-size:12px;font-weight:500;font-variant-numeric:tabular-nums}
+.odyssey-video-generation-elapsed{text-align:end;font-variant-numeric:tabular-nums}
 .odyssey-image-generation[data-state=failed] .odyssey-image-generation-stage,.odyssey-image-generation[data-state=cancelled] .odyssey-image-generation-stage,.odyssey-image-generation[data-state=interrupted] .odyssey-image-generation-stage{background:var(--dsw-alias-bg-l1,#f4f4f6)}
 .odyssey-image-generation-result{border-radius:18px;overflow:hidden;max-width:100%}
 .odyssey-image-generation-result [data-align]{display:block;width:100%}
@@ -190,11 +194,56 @@ function GeneratedConversationVideo({video,en,aspect}){
       icon('M12 3v12m-4-4 4 4 4-4M5 16v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3'))))))
 }
 
-function ImageGenerationCards({calls,loadImage,t}){
+function formatVideoGenerationElapsed(elapsedMs){
+ const seconds=Math.max(0,Math.floor(elapsedMs/1000))
+ return [Math.floor(seconds/60),seconds%60].map(value=>String(value).padStart(2,'0')).join(':')
+}
+
+function VideoGenerationProgress({sessionId,callId,en}){
+ const [progress,setProgress]=react.useState(null)
+ const [now,setNow]=react.useState(Date.now)
+ const phases=en?{preparing:'Preparing',submitted:'Submitted',queued:'Queued',running:'Generating',downloading:'Downloading',saving:'Saving'}:
+  {preparing:'准备中',submitted:'已提交',queued:'排队中',running:'生成中',downloading:'下载中',saving:'保存中'}
+ react.useEffect(()=>{
+  if(!sessionId)return
+  const controller=new AbortController()
+  const query=new URLSearchParams({sessionId,callId})
+  let nextPoll
+  async function refresh(){
+   try{
+    const response=await fetch('/sherlock/video-generation/progress?'+query,{signal:controller.signal,mode:'same-origin'})
+    if(response.ok){
+     const {progress}=await response.json()
+     if(!controller.signal.aborted&&Number.isFinite(progress?.startedAt)&&Object.hasOwn(phases,progress.phase)){
+      setNow(Date.now())
+      setProgress(progress)
+     }
+    }
+   }catch{}
+   if(!controller.signal.aborted)nextPoll=setTimeout(refresh,2000)
+  }
+  void refresh()
+  const tick=setInterval(()=>setNow(Date.now()),1000)
+  return ()=>{controller.abort();clearTimeout(nextPoll);clearInterval(tick)}
+ },[sessionId,callId])
+ const elapsed=progress?formatVideoGenerationElapsed(now-progress.startedAt):'--:--'
+ const h=react.createElement
+ return h('div',{className:'odyssey-video-generation-progress'},
+  h('span',{role:'status',key:'phase'},phases[progress?.phase??'preparing']),
+  h('span',{'aria-hidden':true,key:'separator'},'·'),
+  h('span',{role:'timer',key:'elapsed','aria-label':en?'Elapsed time':'已用时',title:en?'Elapsed time':'已用时'},elapsed))
+}
+
+function ImageGenerationCards({calls,loadImage,t,sessionId}){
  if(!calls.length)return null
  const jsx=react_jsx_runtime.jsx,jsxs=react_jsx_runtime.jsxs,en=document.documentElement.dataset.odysseyLocale==='en'
  function completed(call){
-  if(call.video)return jsx(GeneratedConversationVideo,{video:call.video,en,aspect:ratioFactor(call.ratio)})
+  if(call.video){
+   const {elapsedMs}=call.video
+   return jsxs(react_jsx_runtime.Fragment,{children:[jsx(GeneratedConversationVideo,{video:call.video,en,aspect:ratioFactor(call.ratio)}),
+    Number.isSafeInteger(elapsedMs)&&elapsedMs>=0&&jsx('figcaption',{className:'odyssey-video-generation-elapsed',children:
+     (en?'Generated in ':'用时 ')+formatVideoGenerationElapsed(elapsedMs)})]})
+  }
   const {image}=call
   let caption
   if(Number.isSafeInteger(image.width)&&image.width>0&&Number.isSafeInteger(image.height)&&image.height>0){
@@ -221,13 +270,23 @@ function ImageGenerationCards({calls,loadImage,t}){
   return labelFor(call)
  }
  function ratioFactor(ratio){const [width,height]=ratio.split('/').map(Number);return width/height}
+ function stage(call){
+  const running=call.state==='running'
+  const videoRunning=running&&call.isVideo
+  const status=jsxs('div',{className:'odyssey-image-generation-status',role:videoRunning?undefined:'status',children:[
+   jsx('svg',{viewBox:'0 0 24 24',fill:'currentColor','aria-hidden':true,children:jsx('path',{d:'M12 2C13.4 8.3 15.7 10.6 22 12C15.7 13.4 13.4 15.7 12 22C10.6 15.7 8.3 13.4 2 12C8.3 10.6 10.6 8.3 12 2Z'})}),statusLabel(call)]})
+  return jsxs('div',{className:'odyssey-image-generation-stage','aria-busy':running,children:[
+   running&&jsx('canvas',{'data-odyssey-image-flow':'','aria-hidden':true}),
+   videoRunning?jsxs('div',{className:'odyssey-video-generation-footer',children:[status,
+    jsx(VideoGenerationProgress,{sessionId,callId:call.id,en},sessionId)]}):status]})
+ }
  return jsx('div',{className:'odyssey-image-generations',children:calls.map(call=>jsx('figure',{className:'odyssey-image-generation','data-state':call.state,'data-image-call-id':call.id,style:{'--image-ratio':call.ratio,'--image-ratio-factor':ratioFactor(call.ratio)},'aria-label':labelFor(call),children:
-  call.state==='completed'?completed(call):jsxs('div',{className:'odyssey-image-generation-stage','aria-busy':call.state==='running',children:[call.state==='running'&&jsx('canvas',{'data-odyssey-image-flow':'','aria-hidden':true}),jsxs('div',{className:'odyssey-image-generation-status',role:'status','aria-live':'polite',children:[jsx('svg',{viewBox:'0 0 24 24',fill:'currentColor','aria-hidden':true,children:jsx('path',{d:'M12 2C13.4 8.3 15.7 10.6 22 12C15.7 13.4 13.4 15.7 12 22C10.6 15.7 8.3 13.4 2 12C8.3 10.6 10.6 8.3 12 2Z'})}),statusLabel(call)]})]})
+  call.state==='completed'?completed(call):stage(call)
  },call.id))})
 }
 
-function ImageGenerationOutputs({nodes,running,loadImage,t,mediaRequest}){
- return react_jsx_runtime.jsx(ImageGenerationCards,{calls:imageGenerationCalls(nodes,running,mediaRequest),loadImage,t})
+function ImageGenerationOutputs({nodes,running,loadImage,t,mediaRequest,sessionId}){
+ return react_jsx_runtime.jsx(ImageGenerationCards,{calls:imageGenerationCalls(nodes,running,mediaRequest),loadImage,t,sessionId})
 }
 
 export function patchImageGenerationClient(source){
@@ -247,6 +306,8 @@ export function patchImageGenerationClient(source){
  ${imageGenerationCalls.toString()}
  ${GeneratedConversationImage.toString()}
  ${GeneratedConversationVideo.toString()}
+ ${formatVideoGenerationElapsed.toString()}
+ ${VideoGenerationProgress.toString()}
  ${ImageGenerationCards.toString()}
  ${ImageGenerationOutputs.toString()}
  ${mountImageContextMenu.toString()}
@@ -270,7 +331,7 @@ export function patchImageGenerationClient(source){
  if(previous>=0){const end=source.indexOf('function ToolImageOutputs(',previous);if(end<0)throw Error('Image generation legacy boundary drifted');return source.slice(0,previous)+functions+source.slice(end)}
  replace('function ToolImageOutputs(',functions+'function ToolImageOutputs(')
  const call='(0, react_jsx_runtime.jsx)(ToolImageOutputs, { nodes: activityNodes, openFile: seatProps.openFile, loadImage: seatProps.loadImage, t })'
- replace(call,`(0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, {children:[(0, react_jsx_runtime.jsx)(ImageGenerationOutputs, {nodes:activityNodes, running: entry.running, loadImage:seatProps.loadImage, t}),${call}]})`)
+ replace(call,`(0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, {children:[(0, react_jsx_runtime.jsx)(ImageGenerationOutputs, {nodes:activityNodes, running: entry.running, loadImage:seatProps.loadImage, t, sessionId:seatProps.annotationSessionId??seatProps.sessionId}),${call}]})`)
  // Native generated images own the new card. Keep screenshots/read_image in
  // the existing gallery, including code-mode context projections.
  const start=source.indexOf('function toolImageOutputs('),end=source.indexOf(marker,start)

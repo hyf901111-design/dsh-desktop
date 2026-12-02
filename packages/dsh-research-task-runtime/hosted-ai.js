@@ -189,7 +189,7 @@ export function registerHostedAi(ctx, { request = globalThis.fetch, bridge = pro
   const { base, token } = config
   const unregisterRetryContext = registerHostedRetryContext(ctx)
   let registration, state, fingerprint, pending, disposed = false
-  let catalogUnavailable = false, retainUntil = 0
+  let catalogHasSession, catalogUnavailable = false, retainUntil = 0
   const lifetime = new AbortController()
   const apply = value => {
     if (disposed) return
@@ -197,7 +197,8 @@ export function registerHostedAi(ctx, { request = globalThis.fetch, bridge = pro
       model && /^[a-z0-9.-]{1,80}$/.test(model.id) && typeof model.name === 'string' &&
       Number.isSafeInteger(model.contextWindow) && model.contextWindow >= 8192 && model.contextWindow <= 2048000)
     const generation = value?.generation
-    const active = Number.isSafeInteger(generation) && generation >= 0 && models.length > 0
+    catalogHasSession = Number.isSafeInteger(generation) && generation >= 0
+    const active = catalogHasSession && models.length > 0
     catalogUnavailable = false
     if (value?.status !== 'stale') retainUntil = active ? Date.now() + 60000 : 0
     const next = JSON.stringify(active ? [generation, models, value.image === true, value.video === true] : null)
@@ -297,7 +298,14 @@ export function registerHostedAi(ctx, { request = globalThis.fetch, bridge = pro
       }
     }
   }
-  const video = seedanceProvider({ base, request, current: () => state, lifetime: lifetime.signal, ready: () => pending })
+  const video = seedanceProvider({ base, request, current: () => state, lifetime: lifetime.signal, ready: () => pending,
+    unavailableReason() {
+      if (catalogUnavailable || catalogHasSession === undefined) return '暂时无法确认 Seedance 视频生成服务状态，请稍后重试。'
+      if (!catalogHasSession) return '请先登录 EWork，再使用 Seedance 视频生成。'
+      if (!state) return '当前 EWork 账号未获得 Seedance 视频生成权限。'
+      return '当前 EWork 服务未向该账号开放 Seedance 视频生成。'
+    }
+  })
   return { image, video, refresh, dispose() {
     disposed = true; state = undefined; lifetime.abort(); clearInterval(timer); unregisterAccountChange?.(); unregisterRetryContext?.(); registration?.()
   } }

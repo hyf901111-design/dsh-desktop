@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { isTrustedRequest } from '../packages/dsh-research-task-runtime/index.js'
 import { requestedVideo, videoOptions } from '../packages/dsh-research-task-runtime/seedance-profile.js'
 import { seedanceProvider } from '../packages/dsh-research-task-runtime/seedance-provider.js'
+import { registerHostedAi } from '../packages/dsh-research-task-runtime/hosted-ai.js'
+import { registerVideoGenerationTool } from '../packages/dsh-research-task-runtime/video-generation-tool.js'
 import { clientModeTurn, disallowedModeTool, routeModeTools } from '../packages/dsh-research-task-runtime/client-mode-profile.js'
 import { createHostedAiHandler } from '../services/hosted-ai/worker.js'
 
@@ -51,6 +57,101 @@ describe('Seedance intent and settings', () => {
   })
 })
 
+it('withholds the video tool and gives the service status when an older catalog has no video capability', async () => {
+  const events = [{ type: 'user/message', data: { id: 'video-request', source: { kind: 'user', clientMode: 'conversation' },
+    content: [{ type: 'text', text: '帮我生成一段10秒 16:9 的视频' }] } }]
+  const agent = { id: 'agent', session: { id: 'session', events } }
+  let context, prepare, tool
+  const ctx = {
+    tools: { register(value) { tool = value; return () => {} } },
+    systemPrompt: { context(value) { context = value.text; return () => {} } },
+    on(_name, run) { prepare = run; return () => {} },
+    agents: { get: () => agent }
+  }
+  const reason = '当前 EWork 服务未向该账号开放 Seedance 视频生成。'
+  const ready = vi.fn()
+  const available = vi.fn(() => false)
+  const dispose = registerVideoGenerationTool(ctx, { available, ready, unavailableReason: () => reason })
+  try {
+    const request = { tools: [{ name: 'video_generate' }, { name: 'other' }] }
+    expect(await prepare({ agent }, async () => request)).toEqual({ tools: [{ name: 'other' }] })
+    expect(context({ agent })).toContain(reason)
+    await expect(tool.execute({ prompt: 'cowboy on a dairy cow' }, { agent })).rejects.toThrow(reason)
+    available.mockReturnValue(true)
+    expect(await prepare({ agent }, async () => request)).toBe(request)
+  } finally { dispose() }
+})
+
+it.each([
+  ['guest', { models: [], image: false }, 200, '请先登录 EWork'],
+  ['inactive plan', { models: [], image: false, generation: 1 }, 200, '未获得 Seedance'],
+  ['legacy service', { models: [{ id: 'model', name: 'Model', contextWindow: 8192 }], image: true, generation: 1 }, 200, '未向该账号开放'],
+  ['service outage', { status: 'unavailable' }, 503, '暂时无法确认']
+])('distinguishes the unavailable video capability for %s', async (_case, catalog, status, message) => {
+  const hosted = registerHostedAi({ llm: { registerAdapter: () => () => {} } }, {
+    bridge: JSON.stringify({ url: 'http://127.0.0.1:1234/fund-research', token: 'f'.repeat(64) }),
+    request: async () => Response.json(catalog, { status })
+  })
+  try {
+    await hosted.refresh()
+    expect(hosted.video.available()).toBe(false)
+    expect(hosted.video.unavailableReason()).toContain(message)
+  } finally { hosted.dispose() }
+})
+
+it('serves active progress for the matching local session and call, then saves the total duration', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'video-progress-'))
+  const session = { id: 'session-one', header: { cwd: directory }, events: [{
+    type: 'user/message', data: { id: 'message', source: { kind: 'user', clientMode: 'conversation' },
+      content: [{ type: 'text', text: '生成一段 4 秒的视频' }] }
+  }] }
+  const agent = { id: session.id, session }
+  const entered = Promise.withResolvers()
+  const finish = Promise.withResolvers()
+  const mp4 = Buffer.from('000000186674797069736f6d00000000', 'hex')
+  let tool, route
+  const dispose = registerVideoGenerationTool({
+    tools: { register(value) { tool = value; return () => {} } },
+    webServer: { register(value) { route = value; return () => { route = undefined } } },
+    on: () => () => {}, systemPrompt: { context: () => () => {} },
+    agents: new Map([[agent.id, agent]]), sessions: new Map([[session.id, session]]),
+    get: name => name === 'sandboxPolicy' ? { resolve: () => ({ mode: 'workspace-write', workspaceRoot: directory, sessionId: session.id }) } : undefined
+  }, {
+    available: () => true,
+    capture: () => async (_input, { onProgress }) => {
+      onProgress('queued')
+      entered.resolve(onProgress)
+      return finish.promise
+    }
+  }, { isTrustedRequest })
+  const lookup = (sessionId = session.id, callId = 'call:sub', site = 'same-origin') => {
+    const res = { writeHead(status) { this.status = status; return this }, end(body) { this.body = body ? JSON.parse(body) : null } }
+    route.handler({ method: 'GET', url: route.path + '?' + new URLSearchParams({ sessionId, callId }),
+      socket: { remoteAddress: '127.0.0.1' }, headers: { 'sec-fetch-site': site } }, res)
+    return res
+  }
+  const run = tool.execute({ prompt: 'A ball rolling' }, { agent, callId: 'call:sub' })
+  try {
+    expect(lookup().body.progress.phase).toBe('preparing')
+    const update = await Promise.race([entered.promise, run])
+    const queued = lookup().body.progress
+    expect(queued).toMatchObject({ phase: 'queued', startedAt: expect.any(Number) })
+    expect(lookup('other-session').body.progress).toBeNull()
+    expect(lookup(session.id, 'another-call').body.progress).toBeNull()
+    expect(lookup(session.id, 'call:sub', 'cross-site').status).toBe(403)
+    update('running')
+    expect(lookup().body.progress).toEqual({ ...queued, phase: 'running' })
+    finish.resolve(mp4)
+    expect(await run).toMatchObject({ ok: true, video: { elapsedMs: expect.any(Number) } })
+    expect(lookup().body.progress).toBeNull()
+  } finally {
+    finish.resolve(mp4)
+    await run.catch(() => {})
+    dispose()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
 it('submits one authenticated task, polls an account-bound receipt, meters it, and downloads MP4', async () => {
   const mp4 = Buffer.from('000000186674797069736f6d00000000', 'hex')
   const providerUrl = 'https://ark-acg-cn-beijing.tos-cn-beijing.volces.com/file.mp4?signature=fake'
@@ -83,7 +184,7 @@ it('submits one authenticated task, polls an account-bound receipt, meters it, a
     }
     if (failNextTask) return Response.json({ id: task, status: 'failed' })
     if (++lookups === 1) return new Response(null, { status: 503 })
-    return Response.json(lookups === 2 ? { id: task, status: 'running' } :
+    return Response.json(lookups === 2 ? { id: task, status: 'queued' } : lookups === 3 ? { id: task, status: 'running' } :
       { id: task, status: 'succeeded', usage: { completion_tokens: 50_000 }, content: { video_url: providerUrl } })
   })
   const handler = createHostedAiHandler({ send, ledgerFor: () => ledger })
@@ -117,9 +218,11 @@ it('submits one authenticated task, polls an account-bound receipt, meters it, a
   const provider = seedanceProvider({ base: 'http://127.0.0.1/hosted-ai', request: runtimeFetch, delay: async () => {},
     current: () => ({ key: 'runtime-key.1', video: true }), lifetime: signal })
   const input = { prompt: 'A ball rolls down a quiet street', ...videoOptions({}, '做一段 8 秒竖屏 480p 静音短片'), references: [] }
-  const result = await provider.capture()(input, { signal, requestId: 'a'.repeat(64), assertCurrent: () => {} })
+  const onProgress = vi.fn()
+  const result = await provider.capture()(input, { signal, requestId: 'a'.repeat(64), assertCurrent: () => {}, onProgress })
   expect(result).toEqual(mp4)
-  expect(runtimeFetch).toHaveBeenCalledTimes(4)
+  expect(onProgress.mock.calls.flat()).toEqual(['submitted', 'queued', 'running', 'downloading'])
+  expect(runtimeFetch).toHaveBeenCalledTimes(5)
   expect(ledger.settle).toHaveBeenCalledExactlyOnceWith({ userId: 'first', requestId: 'a'.repeat(64), actualUnits: 1_165_000_000 })
   expect((await fetchWorker(post('videos', input))).status).toBe(409)
   expect(send.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(1)
