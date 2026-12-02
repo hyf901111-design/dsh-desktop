@@ -47,6 +47,10 @@ it('creates a draft from chat, publishes an immutable version before the home pl
         ? {mode:'app-factory',owner:list.current,workspaceId:group.workspaceId} : undefined);
       document.addEventListener('sherlock:workspace-surface-change',sync);
       window.factoryNativeList=()=>structuredClone(list);
+      window.selectFactoryHistory=(id,location)=>{
+        list.current=id;sync()
+        return window.factory.restoreConversation(id,location)
+      };
       window.addExistingConversation=title=>{
         const id='session-'+crypto.randomUUID();
         list.ids.push(id);list.byId[id]={id,title,blank:false};group.sessionIds.push(id);
@@ -207,6 +211,17 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     const conversations=page.getByRole('menu',{name:'项目对话'})
     await conversations.getByRole('menuitem',{name:'关联已有对话'}).click()
     await conversations.getByRole('menuitemradio',{name:/应用运行协作/}).click()
+    await expect.poll(currentConversation).toBe(linked)
+    await page.getByRole('button',{name:'首页',exact:true}).click()
+    expect(await page.evaluate(async ([id,projectId]: [string,string|null])=>{
+      let openings=0
+      const count=()=>{openings++}
+      document.addEventListener('sherlock:app-factory-show-chat',count)
+      try {
+        const restored=await (window as any).selectFactoryHistory(id,{projectId,view:'run'})
+        return {restored,openings}
+      } finally {document.removeEventListener('sherlock:app-factory-show-chat',count)}
+    },[linked,idBeforeTest])).toEqual({restored:true,openings:0})
     await expect.poll(currentConversation).toBe(linked)
     await page.getByRole('button',{name:'首页',exact:true}).click()
     await plus.click()

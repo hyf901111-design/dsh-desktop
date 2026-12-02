@@ -504,11 +504,13 @@ function initializeUi(): void {
   window.addEventListener('unload',()=>spreadsheetView?.dispose(),{once:true})
   const notes = mountNotes(document, notesBridge, workspaceSurfaceHost)
   const flushBeforeCreate=async()=>{
-    await notes.flushCurrent()
-    const id=document.body.dataset.eworkSpreadsheetSession
-    if(id)await spreadsheetView?.flush(id)
+    const spreadsheetId = document.body.dataset.eworkSpreadsheetSession
     const presentationId = document.body.dataset.eworkPresentationSession
-    if (presentationId) await presentationView?.flush(presentationId)
+    await Promise.all([
+      notes.flushCurrent(),
+      spreadsheetId && spreadsheetView?.flush(spreadsheetId),
+      presentationId && presentationView?.flush(presentationId)
+    ])
   }
   flushWorkspaceEditsForUpdate = flushBeforeCreate
   const sidebarNewNote=createSidebarNewNoteAction(document,flushBeforeCreate)
@@ -571,6 +573,7 @@ function initializeUi(): void {
     document.dispatchEvent(new CustomEvent('sherlock:workspace-project-chat-handoff', { detail: { sessionId, mode } }))
   const launchWorkspaceProject = async (app: WorkspaceWelcomeApp, signal: AbortSignal, file?: WelcomeFile, sessionId?: string) => {
     signal.throwIfAborted()
+    const targetView = app === 'note' ? 'notes' : app
     const stageOfficeProject = (id: string) => {
       if (app === 'spreadsheet' || app === 'presentation')
         officeWelcomeLaunch = { app, sessionId: id, project: { file }, expires: Date.now() + 15_000 }
@@ -585,16 +588,15 @@ function initializeUi(): void {
       await flushBeforeCreate()
       checkOwner()
       id = sessionId
-      const view = app === 'note' ? 'notes' : app
       if (app === 'note') {
         const note = await notesBridge.request('load', { sessionId: id })
         checkOwner()
         await notesBridge.request('engage', { sessionId: id, title: note.saved.title, locale: document.documentElement.dataset.odysseyLocale === 'en' ? 'en' : 'zh' })
         checkOwner()
       }
-      handoffWorkspaceChat(id, view)
+      handoffWorkspaceChat(id, targetView)
       stageOfficeProject(id)
-      if (!await openKnowledgeSession(document, id, view, false, true)) {
+      if (!await openKnowledgeSession(document, id, targetView, false, true)) {
         if (officeWelcomeLaunch?.sessionId === id) officeWelcomeLaunch = undefined
         throw Error('无法打开此会话的项目。')
       }
@@ -604,13 +606,14 @@ function initializeUi(): void {
     } else {
       const onOpen = (event: Event) => {
         const { view, sessionId } = (event as CustomEvent).detail ?? {}
-        if (view === app && typeof sessionId === 'string') stageOfficeProject(sessionId)
+        if (view !== targetView || typeof sessionId !== 'string') return
+        stageOfficeProject(sessionId)
+        document.dispatchEvent(new CustomEvent('sherlock:knowledge-session-chat', { detail: { sessionId, preserveTab: true } }))
       }
       document.addEventListener('sherlock:sidebar-document-will-open', onOpen)
       try { id = await openSidebarDocument(app) }
       finally { document.removeEventListener('sherlock:sidebar-document-will-open', onOpen) }
     }
-    document.dispatchEvent(new CustomEvent('sherlock:knowledge-session-chat', { detail: { sessionId: id, preserveTab: true } }))
     return id
   }
   const appWelcome = mountWorkspaceAppWelcome(document, workspaceSurfaceHost, {

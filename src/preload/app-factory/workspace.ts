@@ -807,7 +807,6 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     host.open('app-factory',next==='run'?projectId:undefined,'visit')
     if(!active())return false
     change(next,p,false,false,sessionId)
-    doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
     return true
   }
   const workspaceGeneration=(p:ProjectDraft,sessionId:string,overWorkspace:boolean)=>(context:AppFactoryContext):FactoryGenerationTurn=>{

@@ -115,12 +115,18 @@ function Workbench(props) {`);
  const start=source.indexOf('function Sidebar(props) {'),end=source.indexOf('\n\t\t//#endregion',start);if(start<0||end<0)throw Error('Pending panel Sidebar missing');const before=source.slice(start,end);let part=before;
  part=exact(part,'const current = sessionList.current;',`const current = sessionList.current;
  react.useEffect(()=>{const created=event=>store.adoptPending(event.detail?.sessionId);window.addEventListener('sherlock:pending-conversation-created',created);return()=>window.removeEventListener('sherlock:pending-conversation-created',created)},[store]);`);
+ part=exact(part,'(0, react.useEffect)(() => {\n\t\t\t\tstore.setSession(current);','(0, react.useLayoutEffect)(() => {\n\t\t\t\tstore.setSession(current);');
  part=exact(part,'if (state === void 0 || (!scheduledPanel.active && !workspacePanel.active && sessionId === void 0))','if (state === void 0)');
  const rightWorkbench='(Workbench, {\n\t\t\t\t\t\t\t\t\tstate,\n\t\t\t\t\t\t\t\t\tnewTabOptions:';
  part=exact(part,rightWorkbench,rightWorkbench.replace('newTabOptions:',`conversationPlacement: ctx.betterSidebar?.getTab('sherlock-research-conversation')?.conversationPlacement?.(current),
                   newTabOptions:`));
  part=exact(part,'const collapsed = state === void 0 || !state.panelOpen;',`const collapsed = state === void 0 || !state.panelOpen;
- react.useLayoutEffect(()=>{const publish=()=>window.dispatchEvent(new Event('sherlock:global-right-panel-state'));document.body.dataset.odysseyGlobalRightOpen=String(!collapsed);publish();return()=>{delete document.body.dataset.odysseyGlobalRightOpen;publish()}},[collapsed]);`);
+ const publishRightPanel=()=>window.dispatchEvent(new window.Event('sherlock:global-right-panel-state'));
+ react.useLayoutEffect(()=>{
+  document.body.dataset.odysseyGlobalRightOpen=String(!collapsed);
+  publishRightPanel();
+ },[collapsed]);
+ react.useLayoutEffect(()=>()=>{delete document.body.dataset.odysseyGlobalRightOpen;publishRightPanel()},[]);`);
 
  const fallbackStart=part.indexOf('if (state === void 0) return'),fallbackEnd=part.indexOf('const onNewTab',fallbackStart),fallback=part.slice(fallbackStart,fallbackEnd);
  if(fallbackStart<0||fallbackEnd<0)throw Error('Pending panel fallback missing');
@@ -137,9 +143,21 @@ function Workbench(props) {`);
    if(store.getSnapshot().sessionId===id)setCompactPanelOpen(true);
    else knowledgeCompactHandoff.current=id;
   };
+  const handoff=({detail})=>{
+   const {from,to}=detail??{};
+   const {sessionId,state}=store.getSnapshot();
+   if(!state||from!==sessionId||typeof to!=='string'||to===sessionId)return;
+   const target=ctx.sessions.list.getSnapshot().byId[to];
+   if(!target||target.removed)return;
+   store.reduceFor(to,next=>next.panelOpen===state.panelOpen?next:{...next,panelOpen:state.panelOpen});
+  };
   document.addEventListener('sherlock:knowledge-session-chat',showChat);
-  return()=>document.removeEventListener('sherlock:knowledge-session-chat',showChat);
- },[store]);
+  document.addEventListener('sherlock:workspace-session-panel-handoff',handoff);
+  return()=>{
+   document.removeEventListener('sherlock:knowledge-session-chat',showChat);
+   document.removeEventListener('sherlock:workspace-session-panel-handoff',handoff);
+  };
+ },[store,ctx]);
  react.useLayoutEffect(()=>{
   const collapseHomePanel=event=>{
    const collapse=value=>value.panelOpen?{...value,panelOpen:false}:value;
@@ -166,9 +184,9 @@ function Workbench(props) {`);
  react.useLayoutEffect(()=>{
   const root=document.documentElement;
   const demo=root.dataset.homeGuideTransitionSession===sessionId&&root.hasAttribute('data-home-guide-transition');
-  setCompactPanelOpen(sessionId!==undefined&&(demo
-   ? root.hasAttribute('data-home-guide-transition-sidebar')
-   : pendingCompactHandoff.current||knowledgeCompactHandoff.current===sessionId));
+  if(sessionId===undefined) setCompactPanelOpen(false);
+  else if(demo) setCompactPanelOpen(root.hasAttribute('data-home-guide-transition-sidebar'));
+  else if(pendingCompactHandoff.current||knowledgeCompactHandoff.current===sessionId) setCompactPanelOpen(true);
   knowledgeCompactHandoff.current=undefined;
   if(sessionId!==undefined)pendingCompactHandoff.current=false;
  },[sessionId]);`);

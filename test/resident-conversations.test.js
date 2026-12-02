@@ -96,6 +96,42 @@ it('selects and titles the new project’s real session in the current left work
  expect(h.shells.get(id).submit).toHaveBeenCalledOnce();expect(h.sessions.create).toHaveBeenCalledTimes(1)
  h.route.dispose()
 })
+it('starts new app preparation together and hands off the pane before selecting the attached session',async()=>{
+ const h=fixture(),create=h.sessions.create.getMockImplementation()
+ const history=Promise.withResolvers(),title=Promise.withResolvers(),membership=Promise.withResolvers(),preferences=Promise.withResolvers()
+ const handoffs=[]
+ let allocated
+ h.sessions.create.mockImplementationOnce(async options=>{
+   allocated=await create(options)
+   h.workspace.items[0].sessionIds.pop()
+   h.records.get(allocated).session.open.mockReturnValue(history.promise)
+   return allocated
+ })
+ h.win.fetch.mockReturnValueOnce(title.promise)
+ h.prepare.mockReturnValueOnce(preferences.promise)
+ h.workspaces.refresh.mockImplementationOnce(async()=>{
+   await membership.promise
+   h.workspace.items[0].sessionIds.push(allocated)
+ })
+ h.doc.addEventListener('sherlock:workspace-session-panel-handoff',event=>handoffs.push({
+   ...event.detail,selected:h.list.current
+ }))
+ try {
+   h.project('factory',{existing:false,createSession:true});h.present('app-factory')
+   await vi.waitFor(()=>{
+     expect(h.win.fetch).toHaveBeenCalledOnce()
+     expect(h.prepare).toHaveBeenCalledWith(allocated)
+     expect(h.workspaces.refresh).toHaveBeenCalledOnce()
+     expect(h.records.get(allocated).session.open).toHaveBeenCalledOnce()
+   })
+   expect(h.list.current).toBe(docOwner)
+   expect(h.bind).not.toHaveBeenCalled()
+   history.resolve();title.resolve(Response.json({ok:true}));preferences.resolve();membership.resolve()
+   await vi.waitFor(()=>expect(h.route.active('app-factory')).toBe(allocated))
+   expect(handoffs).toEqual([{from:docOwner,to:allocated,selected:docOwner}])
+   expect(h.workspace.items[0].sessionIds).toContain(allocated)
+ } finally {h.route.dispose();await h.win.happyDOM.abort()}
+})
 it('opens a session history selection in its saved app view and keeps the exact selected conversation',async()=>{
  const h=fixture(), location={projectId:'factory',view:'run'}
  h.store.set('factory',[docOwner,previous])

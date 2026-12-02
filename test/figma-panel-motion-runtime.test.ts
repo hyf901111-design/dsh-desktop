@@ -101,10 +101,13 @@ async function mountStatefulSidebar(desktop = false, noSession = false) {
       tabs: [{ id: 'motion-probe', type: 'probe', title: 'Motion probe' }]
     }
   }))
-  const sessionSnapshot = { current: noSession ? undefined : 'motion-session', ids: ['motion-session'], byId: { 'motion-session': { cwd: '/tmp' } } }
+  let sessionSnapshot = { current: noSession ? undefined : 'motion-session', ids: ['motion-session','next-session'],
+    byId: { 'motion-session': { cwd: '/tmp' }, 'next-session': { cwd: '/tmp' } } }
+  const sessionListeners = new Set<() => void>()
   const ctx = {
     locale: { subscribe: () => () => {}, getSnapshot: () => ({ active: 'zh' }) },
-    sessions: { list: { subscribe: () => () => {}, getSnapshot: () => sessionSnapshot } },
+    sessions: { list: { subscribe: (listener: () => void) => { sessionListeners.add(listener);return () => sessionListeners.delete(listener) },
+      getSnapshot: () => sessionSnapshot } },
     betterSidebar: {
       getTabs: () => [{ id: 'probe', title: 'Motion probe', component: StatefulProbe }],
       getTab: (id: string) => id === 'probe' ? { id: 'probe', title: 'Motion probe', component: StatefulProbe } : undefined,
@@ -144,6 +147,10 @@ async function mountStatefulSidebar(desktop = false, noSession = false) {
     browserWindow,
     host,
     store,
+    selectSession: (id: string) => {
+      sessionSnapshot = {...sessionSnapshot,current:id}
+      for (const listener of sessionListeners) listener()
+    },
     mounts: () => mounts,
     restore: async () => {
       await act(async () => { root.unmount() })
@@ -158,6 +165,40 @@ async function mountStatefulSidebar(desktop = false, noSession = false) {
 }
 
 describe('Figma panel production lifecycle', () => {
+  it.each([1380,801])('avoids intermediate drawer toggles during right-pane session handoff at %d px', async width => {
+    const mounted = await mountStatefulSidebar(true)
+    const {browserWindow,host,store,selectSession}=mounted
+    const doc=browserWindow.document
+    const visible=()=>host.querySelector('[data-dsh-panel-host]')?.getAttribute('data-odyssey-panel-right')
+    const toggle=()=> (host.querySelector('[data-odyssey-panel-entry="right"]') as unknown as HTMLButtonElement).click()
+    try {
+      // The new native session has never opened its right pane.
+      store.reduceFor('next-session',(state: any)=>({...state,panelOpen:false}))
+      if(width<840) {
+        await act(async()=>{
+          Object.defineProperty(browserWindow,'innerWidth',{configurable:true,value:width})
+          browserWindow.dispatchEvent(new browserWindow.Event('resize'))
+        })
+        await act(async()=>toggle())
+      }
+      expect(visible()).toBe('open')
+      const changes:(string | undefined)[]=[]
+      browserWindow.addEventListener('sherlock:global-right-panel-state',()=>changes.push(doc.body.dataset.odysseyGlobalRightOpen))
+      await act(async()=>{
+        doc.dispatchEvent(new browserWindow.CustomEvent('sherlock:workspace-session-panel-handoff',{
+          detail:{from:'motion-session',to:'next-session'}
+        }))
+        selectSession('next-session')
+      })
+      expect(store.getSnapshot().sessionId).toBe('next-session')
+      expect(visible()).toBe('open')
+      expect(changes).toEqual([])
+      await act(async()=>toggle())
+      expect(changes).toEqual(['false'])
+      expect(visible()).toBe('closed')
+    } finally {await mounted.restore()}
+  })
+
   it('reuses one native pane control in both states and preserves focus and drafts through real clicks', async () => {
     const mounted=await mountStatefulSidebar(true)
     const {browserWindow,host: nativeHost,store}=mounted, doc=browserWindow.document as unknown as Document

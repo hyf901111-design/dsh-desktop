@@ -2224,14 +2224,14 @@ export function mountImageFactory(doc: Document, host: WorkspaceSurfaceHost, bri
     if (now !== english) { english = now; render() }
   })
   language.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-odyssey-locale'] })
-  const open = (reopen?: string, fresh = false) => {
+  const open = (reopen?: string, { fresh = false, history = false } = {}) => {
     if (fresh) doc.body.dataset.imageFactoryNewSession = 'true'
     try { host.open('image-factory') }
     finally { if (fresh) delete doc.body.dataset.imageFactoryNewSession }
     if (activeHere()) {
       doc.dispatchEvent(new CustomEvent('sherlock:image-factory-request-session', { detail: { reopen, entry: true, fresh } }))
       if (!fresh && session !== undefined) workspace.select(session)
-      doc.dispatchEvent(new CustomEvent('sherlock:image-factory-show-chat'))
+      if (!history) doc.dispatchEvent(new CustomEvent('sherlock:image-factory-show-chat'))
     }
   }
   const restoreHistory = (event: Event) => {
@@ -2239,7 +2239,7 @@ export function mountImageFactory(doc: Document, host: WorkspaceSurfaceHost, bri
     if (typeof id !== 'string' || !validCanvasScope(id)) return
     doc.documentElement.removeAttribute(workspaceModeNavigationAttribute)
     delete doc.body.dataset.sessionWorkspaceSwitch
-    open(id)
+    open(id, { history: true })
     doc.dispatchEvent(new Event('sherlock:image-factory-show-canvas'))
   }
   const openGuideLanding = (event: Event) => {
@@ -2252,7 +2252,7 @@ export function mountImageFactory(doc: Document, host: WorkspaceSurfaceHost, bri
   doc.addEventListener('sherlock:image-factory-guide-landing', openGuideLanding)
   render()
   return {
-    open: () => open(undefined, true),
+    open: () => open(undefined, { fresh: true }),
     openInSession: (id: string) => open(id),
     restoreNewChat: () => doc.dispatchEvent(new Event('sherlock:image-factory-restore-new-chat')),
     currentSession: () => session ?? undefined,
