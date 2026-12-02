@@ -2,7 +2,7 @@ import { mountImageContextMenu } from './image-context-menu.mjs'
 import { commonRatios, ratios, requestedImageSize, validImageOutputSize } from '../../packages/dsh-research-task-runtime/image-output-size.js'
 import { readImageFactoryContext } from '../../packages/dsh-research-task-runtime/image-factory-context.js'
 import { authoredInstruction } from '../../packages/dsh-research-task-runtime/client-web-scope.js'
-import { requestedVideoRatio, videoRatios } from '../../packages/dsh-research-task-runtime/seedance-profile.js'
+import { requestedVideoRatio, seedanceFailureMessages, videoRatios } from '../../packages/dsh-research-task-runtime/seedance-profile.js'
 
 function generationTurnText(order,nodeStore,turn){
  if(turn==null)return ''
@@ -263,9 +263,13 @@ function ImageGenerationCards({calls,loadImage,t,sessionId}){
   '月度总池可用量不足':'Monthly shared quota is too low for this request.'
  }
  function statusLabel(call){
-  if(call.state==='failed'&&call.error){
+  if(call.error){
    const message=call.error.replace(/^Error:\s*/,'').replace(/ 请求编号 [a-z\d_-]+$/i,'').trim()
-   if(Object.hasOwn(quotaFailures,message))return en?quotaFailures[message]:message
+   if(call.isVideo){
+    const copy=Object.values(seedanceFailureMessages).find(entry=>message===entry.zh||message.startsWith(entry.zh+'（方舟错误码：'))
+    if(copy)return en?copy.en:copy.zh
+   }
+   if(call.state==='failed'&&Object.hasOwn(quotaFailures,message))return en?quotaFailures[message]:message
   }
   return labelFor(call)
  }
@@ -306,6 +310,7 @@ export function patchImageGenerationClient(source){
  ${imageGenerationCalls.toString()}
  ${GeneratedConversationImage.toString()}
  ${GeneratedConversationVideo.toString()}
+ const seedanceFailureMessages=${JSON.stringify(seedanceFailureMessages)};
  ${formatVideoGenerationElapsed.toString()}
  ${VideoGenerationProgress.toString()}
  ${ImageGenerationCards.toString()}

@@ -326,6 +326,10 @@ export function routeModeTools(request, turn) {
   if (turn.noTools) return {...request, tools:[]}
   if (!Array.isArray(request.tools)) return request
   if (turn.welcomeHelp) return {...request, tools:[] }
+  if (turn.video) {
+    const tools = turn.offline || turn.localOnly ? [] : request.tools.filter(tool => tool.name === 'video_generate')
+    return { ...request, tools }
+  }
   const entries = turnCapabilities(turn)
   const wantsBrowser = turn.mode === 'browser' || /(?:浏览器|打开.{0,20}(?:网页|网址|网站|https?:)|\bbrowser\b)/iu.test(turn.text)
   const research = turn.mode === 'research' || turn.create?.kind === 'workbench'
@@ -342,7 +346,7 @@ export function routeModeTools(request, turn) {
       return web ? [web] : []
     }
     if (turn.offline && isExternalLookup(tool.name)) return []
-    if (tool.name === 'video_generate') return turn.video && !turn.offline && !turn.localOnly ? [tool] : []
+    if (tool.name === 'video_generate') return []
     if (turn.factory?.wholeCanvas) {
       const source = !turn.offline && (['financial_query','public_data_query'].includes(tool.name) ||
         tool.name === 'browser_use' && (wantsBrowser || requestsWebLookup(turn.text)))
@@ -376,6 +380,7 @@ export function routeModeTools(request, turn) {
 export function disallowedModeTool(turn, name, args) {
   if (turn.noTools) return '用户要求直接作答，本轮不使用工具。'
   if (turn.welcomeHelp) return '直接根据本轮欢迎页信息回答功能用途。'
+  if (turn.video && name !== 'video_generate') return '本轮使用 EWork 内置视频生成，请按实际回执汇报结果。'
   if(name===workspaceAttachmentTool && (turn.localOnly||turn.offline||!allowsWorkspaceAttachment(turn.text,turn.appFactory)))return '本轮没有授予在会话工作区保存公开文件的权限。'
   if (turn.offline && isExternalLookup(name) && !permitsWebCall(turn,name,args)) return '本轮按用户限定的本地资料作答。'
   if (turn.offlineShared) return '他人共享文件需要联网，本轮只允许离线。'

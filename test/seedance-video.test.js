@@ -17,6 +17,7 @@ describe('Seedance intent and settings', () => {
     '请制作一条产品介绍视频',
     '做一个视频介绍我的应用',
     'Create a video showing how the app works',
+    '生成一个 10 秒的多视角滑雪视频，无字幕',
     'Create a 5-second video of a cat in the rain'
   ])('admits generation from %s', prompt => expect(requestedVideo(prompt)).toBe(true))
 
@@ -24,6 +25,8 @@ describe('Seedance intent and settings', () => {
     '写一个生成视频的提示词',
     '怎么用 Seedance 生成视频？',
     '制作视频剪辑应用',
+    '从指定的 YouTube 视频制作一段双语字幕精华短片',
+    '制作20分钟双语字幕精华视频',
     '请生成一张视频封面',
     '帮我接入 Seedance 视频生成模型',
     '先不生成视频，只讨论方案',
@@ -54,6 +57,18 @@ describe('Seedance intent and settings', () => {
     const advice = turn('请写一个生成视频的提示词')
     expect(routeModeTools({ tools }, advice).tools).toEqual([])
     expect(disallowedModeTool(advice, 'video_generate')).toBeTruthy()
+  })
+
+  it('keeps direct video generation in EWork and blocks fallback tools at execution', () => {
+    const turn = clientModeTurn({ events: [{ type: 'user/message', data: {
+      id: 'snowboarding', source: { kind: 'user', clientMode: 'conversation' },
+      content: [{ type: 'text', text: '帮我生成一个10秒的视频，主题是大雪山，一个牛仔在滑雪，视频比例16:9' }]
+    } }] })
+    const alternatives = ['skill', 'bash', 'run_code', 'browser_use', 'spawn_agent']
+    const tools = ['video_generate', ...alternatives].map(name => ({ name }))
+    expect(routeModeTools({ tools }, turn).tools).toEqual([{ name: 'video_generate' }])
+    for (const name of alternatives) expect(disallowedModeTool(turn, name)).toContain('EWork')
+    expect(disallowedModeTool(turn, 'video_generate')).toBeUndefined()
   })
 })
 
@@ -99,7 +114,19 @@ it.each([
   } finally { hosted.dispose() }
 })
 
-it('serves active progress for the matching local session and call, then saves the total duration', async () => {
+it('carries a verified upstream reason through to the native tool error without resubmitting', async () => {
+  const signal = new AbortController().signal
+  const request = vi.fn().mockResolvedValueOnce(Response.json({ receipt: 'test-receipt' }, { status: 202 }))
+    .mockResolvedValueOnce(Response.json({ error: { code: 'HOSTED_AI_VIDEO_FAILED', message: 'raw upstream diagnostic',
+      videoFailure: { reason: 'invalidParameters', providerStatus: 'failed', providerCode: 'InvalidParameter.TaskTypeConstraint' } } }, { status: 422 }))
+  const provider = seedanceProvider({ base: 'http://127.0.0.1', request, delay: async () => {},
+    current: () => ({ key: 'fixture', video: true }), lifetime: signal })
+  await expect(provider.capture()({ prompt: 'A ball rolling', references: [] }, { signal, assertCurrent: () => {} }))
+    .rejects.toMatchObject({ code: 'HOSTED_AI_VIDEO_FAILED', message: '视频参数与方舟模型要求不匹配。（方舟错误码：InvalidParameter.TaskTypeConstraint）' })
+  expect(request.mock.calls.map(([url]) => url)).toEqual(['http://127.0.0.1/videos', 'http://127.0.0.1/videos/status'])
+})
+
+it.each([true, false])('serves scoped progress, then ends the native attempt successfully=%s', async succeeds => {
   const directory = await mkdtemp(join(tmpdir(), 'video-progress-'))
   const session = { id: 'session-one', header: { cwd: directory }, events: [{
     type: 'user/message', data: { id: 'message', source: { kind: 'user', clientMode: 'conversation' },
@@ -109,11 +136,12 @@ it('serves active progress for the matching local session and call, then saves t
   const entered = Promise.withResolvers()
   const finish = Promise.withResolvers()
   const mp4 = Buffer.from('000000186674797069736f6d00000000', 'hex')
-  let tool, route
+  let tool, route, prepare, prompt
   const dispose = registerVideoGenerationTool({
     tools: { register(value) { tool = value; return () => {} } },
     webServer: { register(value) { route = value; return () => { route = undefined } } },
-    on: () => () => {}, systemPrompt: { context: () => () => {} },
+    on(_name, run) { prepare = run; return () => {} },
+    systemPrompt: { context(value) { prompt = value.text; return () => {} } },
     agents: new Map([[agent.id, agent]]), sessions: new Map([[session.id, session]]),
     get: name => name === 'sandboxPolicy' ? { resolve: () => ({ mode: 'workspace-write', workspaceRoot: directory, sessionId: session.id }) } : undefined
   }, {
@@ -141,9 +169,20 @@ it('serves active progress for the matching local session and call, then saves t
     expect(lookup(session.id, 'call:sub', 'cross-site').status).toBe(403)
     update('running')
     expect(lookup().body.progress).toEqual({ ...queued, phase: 'running' })
-    finish.resolve(mp4)
-    expect(await run).toMatchObject({ ok: true, video: { elapsedMs: expect.any(Number) } })
+    if (succeeds) {
+      finish.resolve(mp4)
+      expect(await run).toMatchObject({ ok: true, video: { elapsedMs: expect.any(Number) } })
+    } else {
+      finish.reject(Error('方舟未能完成视频生成。'))
+      await expect(run).rejects.toThrow('方舟未能完成视频生成。')
+    }
     expect(lookup().body.progress).toBeNull()
+    const request = { tools: [{ name: 'video_generate' }] }
+    expect((await prepare({ agent }, async () => request)).tools).toEqual([])
+    expect(prompt({ agent })).toContain('已有工具结果')
+    session.events.push({ type: 'turn/end' }, { type: 'turn/start', data: { turn: 2 } },
+      { type: 'user/message', data: { ...session.events[0].data, id: 'retry' } })
+    expect((await prepare({ agent }, async () => request)).tools).toEqual(request.tools)
   } finally {
     finish.resolve(mp4)
     await run.catch(() => {})
@@ -168,7 +207,7 @@ it('submits one authenticated task, polls an account-bound receipt, meters it, a
     settle: vi.fn(async () => {})
   }
   let lookups = 0
-  let failNextTask = false
+  let terminal
   const send = vi.fn(async (url, options) => {
     if (url === providerUrl) {
       expect(options.headers).toBeUndefined()
@@ -182,7 +221,7 @@ it('submits one authenticated task, polls an account-bound receipt, meters it, a
       })
       return Response.json({ id: task })
     }
-    if (failNextTask) return Response.json({ id: task, status: 'failed' })
+    if (terminal) return Response.json({ id: task, ...terminal })
     if (++lookups === 1) return new Response(null, { status: 503 })
     return Response.json(lookups === 2 ? { id: task, status: 'queued' } : lookups === 3 ? { id: task, status: 'running' } :
       { id: task, status: 'succeeded', usage: { completion_tokens: 50_000 }, content: { video_url: providerUrl } })
@@ -227,10 +266,22 @@ it('submits one authenticated task, polls an account-bound receipt, meters it, a
   expect((await fetchWorker(post('videos', input))).status).toBe(409)
   expect(send.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(1)
 
-  failNextTask = true
+  terminal = { status: 'failed', error: { code: 'InvalidParameter.TaskTypeConstraint', message: 'upstream-private-body' } }
   const failedId = 'b'.repeat(64)
   const failedTask = await fetchWorker(post('videos', input, '1'.repeat(64), failedId))
   const { receipt } = await failedTask.json()
-  expect((await fetchWorker(post('videos/status', { receipt }))).status).toBe(422)
+  const failed = await fetchWorker(post('videos/status', { receipt }))
+  expect(failed.status).toBe(422)
+  const failure = await failed.json()
+  expect(failure.error).toMatchObject({ code: 'HOSTED_AI_VIDEO_FAILED',
+    videoFailure: { reason: 'invalidParameters', providerStatus: 'failed', providerCode: 'InvalidParameter.TaskTypeConstraint' } })
+  expect(JSON.stringify(failure)).not.toContain('upstream-private-body')
   expect(ledger.settle).toHaveBeenLastCalledWith({ userId: 'first', requestId: failedId, actualUnits: 0 })
+
+  terminal = { status: 'expired' }
+  const expired = await fetchWorker(post('videos/status', { receipt }))
+  expect((await expired.json()).error.videoFailure).toEqual({ reason: 'expired', providerStatus: 'expired' })
+
+  terminal = { status: 'unrecognized-phase' }
+  expect((await fetchWorker(post('videos/status', { receipt }))).status).toBe(502)
 })

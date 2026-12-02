@@ -127,6 +127,12 @@ it('omits redundant captions and renders the live field plus solid breathing sta
  await react.act(()=>root.render(jsx.jsx(ImageGenerationOutputs,{nodes:[{kind:'tool-call',data:{root:{...done,isError:true}}}],running:false,t:v=>v})))
  expect(host.querySelector('canvas')).toBeNull()
 })
+it('displays safe video failure reasons on the card in the selected language',async()=>{
+ document.documentElement.dataset.odysseyLocale='en'
+ await render({kind:'tool-result',callId:'video-failed',call:{name:'video_generate'},isError:true,
+  content:[{type:'text',text:'Error: 视频参数与方舟模型要求不匹配。（方舟错误码：InvalidParameter.TaskTypeConstraint）'}]})
+ expect(host.querySelector('[role=status]').textContent).toBe('The video settings are incompatible with the Ark model.')
+})
 it.each([
  ['zh','本 5 小时可用额度不足','本 5 小时可用额度不足'],
  ['en','本周可用额度不足','Weekly quota is too low for this request.'],

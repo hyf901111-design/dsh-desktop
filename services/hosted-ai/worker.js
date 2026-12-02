@@ -307,8 +307,8 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
     if (suppliedId && !/^[-a-zA-Z0-9_]{1,128}$/.test(suppliedId)) return fail('INVALID_REQUEST', 400)
     const requestId = suppliedId || crypto.randomUUID()
     const requestHeaders = { ...headers, 'x-ework-request-id': requestId }
-    const requestFailure = (code, status, message) =>
-      Response.json({ error: { code, message, requestId } }, { status, headers: requestHeaders })
+    const requestFailure = (code, status, message, details) =>
+      Response.json({ error: { code, message, requestId, ...details } }, { status, headers: requestHeaders })
     let stage = 'authenticate'
     let chatUpstreamDeadline
     const started = Date.now()
@@ -358,7 +358,7 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
         if (!active || !seedanceEnabled(env) || !(await ledger.eligible(user.id))) return fail('HOSTED_AI_NOT_ENABLED', 403, '当前账号未开通视频生成。')
         if (!env.ARK_LIMITER || !(await env.ARK_LIMITER.limit({ key: action + ':' + user.id })).success) return fail('HOSTED_AI_BUSY', 429)
         return await handleSeedance({ action, request, requestId, userId: user.id, secret: env.ARK_AGENT_PLAN_KEY,
-          ledger, send, readJson, replyHeaders: requestHeaders, fail: requestFailure })
+          ledger, send, readJson, replyHeaders: requestHeaders, fail: requestFailure, diagnostic })
       }
       if (action === 'memory') {
         stage = 'memory'

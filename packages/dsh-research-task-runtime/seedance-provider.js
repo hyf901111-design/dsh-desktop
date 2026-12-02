@@ -1,5 +1,5 @@
 import { setTimeout as wait } from 'node:timers/promises'
-import { maxVideoBytes } from './seedance-profile.js'
+import { maxVideoBytes, safeSeedanceErrorCode, seedanceFailureMessages } from './seedance-profile.js'
 
 export async function readSeedanceVideo(response, signal) {
   const length = response.headers.get('content-length')
@@ -54,7 +54,15 @@ export function seedanceProvider({ base, request, current, lifetime, ready, unav
         })
         const failure = async response => {
           const error = await response.json().catch(() => null)
-          return Object.assign(Error(error?.error?.message || 'Seedance 暂时不可用。'), { code: error?.error?.code })
+          const detail = error?.error
+          const reason = detail?.videoFailure?.reason
+          const providerCode = safeSeedanceErrorCode(detail?.videoFailure?.providerCode)
+          let message = detail?.message || 'Seedance 暂时不可用。'
+          if (Object.hasOwn(seedanceFailureMessages, reason)) {
+            message = seedanceFailureMessages[reason].zh
+            if (providerCode) message += '（方舟错误码：' + providerCode + '）'
+          }
+          return Object.assign(Error(message), { code: detail?.code })
         }
         check()
         const references = input.references.map(image => 'data:' + image.mediaType + ';base64,' + Buffer.from(image.data).toString('base64'))
