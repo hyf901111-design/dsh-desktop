@@ -8,10 +8,26 @@ export function patchPendingConversationPanel(input){
  let store=source.slice(storeStart,storeEnd),original=store;
  store=exact(store,'var SidebarStore = class {',`function seedRightTab(state){
  const pane=allLeaves(state.splits)[0];
- return {...state,rightTabDefault:true,activePane:pane.id,splits:mapLeaf(state.splits,pane.id,leaf=>{
+ return {...state,rightTabDefault:true,rightFilesSelectedByUser:false,activePane:pane.id,splits:mapLeaf(state.splits,pane.id,leaf=>{
   const chat=leaf.tabs.find(tab=>tab.id==='sherlock-research-conversation');
   leaf.active=chat?.id??leaf.tabs[0]?.id??null;
  })};
+}
+function isRightFilesTab(tab) {
+ return tab?.type === 'editor' && !tab.path;
+}
+function restoreResearchRightTab(state) {
+ const chatId = 'sherlock-research-conversation';
+ const chatPane = leafWithTab(state.splits, chatId);
+ if (!chatPane) return state;
+ const pane = allLeaves(state.splits).find(leaf => leaf.id === state.activePane) ?? chatPane;
+ const active = pane.tabs.find(tab => tab.id === pane.active);
+ if (isRightFilesTab(active) && !state.rightFilesSelectedByUser) return activateTab(state, chatPane.id, chatId);
+ if (active?.id === chatId && state.rightFilesSelectedByUser) {
+  const files = pane.tabs.find(isRightFilesTab);
+  if (files) return activateTab(state, pane.id, files.id);
+ }
+ return state;
 }
 function makePendingPanelState(){
  const state=withKnowledgeLibrary(makeDefaultState(340,false,'editor-home'));
@@ -35,14 +51,13 @@ function withKnowledgeLibrary(state){
   return {...marked,[tree]:mapLeaf(state[tree],pane.id,leaf=>{
    const index=leaf.tabs.indexOf(library);
    leaf.tabs.splice(index,1);
-   const files=leaf.tabs.findIndex(tab=>tab.type==='editor'&&!tab.path);
+   const files=leaf.tabs.findIndex(isRightFilesTab);
    leaf.tabs.splice(tree==='splits'&&files>=0?Math.min(index,files):index,0,{...library,meta});
   })};
  }
- const filesTab=tab=>tab.type==='editor'&&!tab.path;
- const pane=panes.find(leaf=>leaf.tabs.some(filesTab))??panes[0];
+ const pane=panes.find(leaf=>leaf.tabs.some(isRightFilesTab))??panes[0];
  return {...marked,splits:mapLeaf(state.splits,pane.id,leaf=>{
-  const files=leaf.tabs.findIndex(filesTab);
+  const files=leaf.tabs.findIndex(isRightFilesTab);
   leaf.tabs.splice(files<0?leaf.tabs.length:files,0,{id,type:id,title:'知识库',meta:{sherlockPanel:'right'}});
   if(!leaf.active)leaf.active=id;
  })};
@@ -91,13 +106,34 @@ var SidebarStore = class {
       localStorage.setItem(key,raw);`);
  const fresh = 'makeDefaultState(viewport === void 0 ? 400 : defaultWidthFor(viewport, prefs.defaultWidthPercent), prefs.openByDefault && (viewport === void 0 || !isNarrowWidth(viewport)), prefs.tabsEnabled["editor"] === false ? "none" : "editor-home")';
  replace('return '+fresh+';', 'return seedRightTab(withKnowledgeLibrary('+fresh+'));');
- replace('panelOpen: record.panelOpen,','panelOpen: record.panelOpen,\n                knowledgeLibrarySeeded: record.knowledgeLibrarySeeded === true,\n                rightTabDefault: record.rightTabDefault === true,');
+ replace('panelOpen: record.panelOpen,','panelOpen: record.panelOpen,\n                knowledgeLibrarySeeded: record.knowledgeLibrarySeeded === true,\n                rightTabDefault: record.rightTabDefault === true,\n                rightFilesSelectedByUser: record.rightFilesSelectedByUser === true,');
  const activation = '...state,\n\t\t\t\tactivePane: paneId,\n\t\t\t\t[key]: mapLeaf';
  if(source.split(activation).length<2)throw Error('Right tab activation anchor missing');
  const startActivation=source.indexOf('function activateTab(state, paneId, tabId)');
  const endActivation=source.indexOf('function patchTab(',startActivation);
  const activate=source.slice(startActivation,endActivation);
- replace(activate,exact(activate,activation,'...state,\n                rightTabDefault: false,\n\t\t\t\tactivePane: paneId,\n\t\t\t\t[key]: mapLeaf'));
+ const explicitActivation=exact(activate,'function activateTab(state, paneId, tabId)', 'function activateTab(state, paneId, tabId, userSelected = false)');
+ replace(activate,exact(explicitActivation,activation,`...state,
+                rightTabDefault: false,
+                ...(userSelected && key === 'splits' ? {
+                 rightFilesSelectedByUser: isRightFilesTab(leafWithTab(state.splits, tabId)?.tabs.find(tab => tab.id === tabId))
+                } : {}),
+\t\t\t\tactivePane: paneId,
+\t\t\t\t[key]: mapLeaf`));
+ replace('const activateTab$1 = (tabId, scope) => {','const activateTab$1 = (tabId, scope, userSelected = false) => {');
+ replace('return activateTab(state, paneId, tabId);','return activateTab(state, paneId, tabId, userSelected);');
+ const tabClick='onClick: () => {\n\t\t\t\t\t\t\tonActivate(tab.id);\n\t\t\t\t\t\t},';
+ replace(tabClick,`onClick: (event) => {
+\t\t\t\t\t\t\tonActivate(tab.id, event.isTrusted);
+\t\t\t\t\t\t},
+      onKeyDown: (event) => {
+       if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+       event.preventDefault();
+       onActivate(tab.id, event.isTrusted);
+      },`);
+ replace('onClick: () => {\n\t\t\t\t\t\t\t\tif (tab.id === componentTabId)', 'onClick: (event) => {\n\t\t\t\t\t\t\t\tif (tab.id === componentTabId)');
+ replace('else onActivate(tab.id);','else onActivate(tab.id, event.isTrusted);');
+ replace('onActivate: (tabId) => {\n\t\t\t\t\t\t\tactions.activateTab(leaf.id, tabId);','onActivate: (tabId, userSelected) => {\n\t\t\t\t\t\t\tactions.activateTab(leaf.id, tabId, userSelected);');
  const apply=source.indexOf('function applyDedupe(state, tab, descriptor)');
  const endApply=source.indexOf('function findPaneIdOf',apply);
  const dedupe=source.slice(apply,endApply);
@@ -157,10 +193,30 @@ function Workbench(props) {`);
  part=exact(part,'const current = sessionList.current;',`const current = sessionList.current;
  react.useEffect(()=>{const created=event=>store.adoptPending(event.detail?.sessionId);window.addEventListener('sherlock:pending-conversation-created',created);return()=>window.removeEventListener('sherlock:pending-conversation-created',created)},[store]);`);
  part=exact(part,'(0, react.useEffect)(() => {\n\t\t\t\tstore.setSession(current);','(0, react.useLayoutEffect)(() => {\n\t\t\t\tstore.setSession(current);');
+ part=exact(part,'const sessionId = snapshot.sessionId;',`const sessionId = snapshot.sessionId;
+ const rightConversationPlacement = ctx.betterSidebar?.getTab('sherlock-research-conversation')?.conversationPlacement?.(sessionId);
+ const researchConversation = react.useSyncExternalStore(rightConversationPlacement?.subscribe ?? subscribeAbsentConversationPlacement,
+  () => {
+   const binding = rightConversationPlacement?.getSnapshot().binding;
+   return binding?.active === true && binding.presentation?.view === 'research';
+  }, () => false);
+ const enteringResearch = react.useSyncExternalStore(subscribePendingPanelSurface, () => {
+  const opening = sessionId && document.querySelector('.history-opening-preview')?.dataset;
+  if (opening && opening.sessionOpeningId === sessionId) return opening.sessionOpeningMode === 'research';
+  return researchConversation && !document.body.dataset.workspaceSurface;
+ }, () => false);
+ const restoreResearchTab = sessionId !== undefined && sessionId === current && enteringResearch
+  && !!nativeSnapshot.state && !!leafWithTab(nativeSnapshot.state.splits, 'sherlock-research-conversation');
+ react.useLayoutEffect(() => {
+  if (restoreResearchTab) store.reduce(restoreResearchRightTab);
+ }, [store, sessionId, restoreResearchTab]);`);
+ part=exact(part,'activateTab: (paneId, tabId) => {','activateTab: (paneId, tabId, userSelected) => {');
+ const tabActivation='activateTab: (paneId, tabId, userSelected) => {\n\t\t\t\t\tctx.betterSidebar?.activateTab(tabId, sessionId === void 0 ? void 0 : {\n\t\t\t\t\t\tsessionId,\n\t\t\t\t\t\tcwd\n\t\t\t\t\t});';
+ part=exact(part,tabActivation,tabActivation.replace('});','}, userSelected);'));
  part=exact(part,'if (state === void 0 || (!scheduledPanel.active && !workspacePanel.active && sessionId === void 0))','if (state === void 0)');
  const rightWorkbench='(Workbench, {\n\t\t\t\t\t\t\t\t\tstate,\n\t\t\t\t\t\t\t\t\tnewTabOptions:';
  part=exact(part,rightWorkbench,rightWorkbench.replace('newTabOptions:',`sessionId,
-                  conversationPlacement: ctx.betterSidebar?.getTab('sherlock-research-conversation')?.conversationPlacement?.(sessionId),
+                  conversationPlacement: rightConversationPlacement,
                   newTabOptions:`));
  part=exact(part,'const collapsed = state === void 0 || !state.panelOpen;',`const collapsed = state === void 0 || !state.panelOpen;
  const publishRightPanel=()=>window.dispatchEvent(new window.Event('sherlock:global-right-panel-state'));

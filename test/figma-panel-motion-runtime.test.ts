@@ -114,7 +114,7 @@ async function mountStatefulSidebar(desktop = false, noSession = false) {
       getTabs: () => [{ id: 'probe', title: 'Motion probe', component: StatefulProbe }],
       getTab: (id: string) => id === 'probe' ? { id: 'probe', title: 'Motion probe', component: StatefulProbe } : service.getTab(id),
       isTabEnabled: (id: string) => id === 'probe',
-      activateTab: () => undefined,
+      activateTab: service.activateTab,
       closeTab: () => undefined,
       openTab: () => undefined
     },
@@ -236,6 +236,77 @@ describe('Figma panel production lifecycle', () => {
       await openHistory('next-session', 'app-factory')
       expect(selection()?.textContent).toContain('文件')
       expect(panelChanges).toEqual([])
+    } finally { await mounted.restore() }
+  })
+
+  it('defaults old research sessions to Chat and remembers a trusted Files choice per session', async () => {
+    const mounted = await mountStatefulSidebar(true)
+    const { browserWindow, host, store, service, selectSession } = mounted
+    const doc = browserWindow.document
+    const chatId = 'sherlock-research-conversation'
+    const filesId = 'native-files'
+    const first = 'motion-session'
+    const second = 'next-session'
+    const opening = doc.createElement('div')
+    opening.className = 'history-opening-preview'
+    opening.dataset.sessionOpeningMode = 'research'
+    const openBoard = (sessionId: string) => act(async () => {
+      opening.dataset.sessionOpeningId = sessionId
+      doc.dispatchEvent(new browserWindow.Event('sherlock:history-opening-preview-change'))
+      selectSession(sessionId)
+    })
+    const tab = (id: string) => host.querySelector(`#odyssey-right-workspace-panel [data-odyssey-panel-tab-id="${id}"]`)!
+    const selected = () => host.querySelector('#odyssey-right-workspace-panel [aria-selected="true"]')?.getAttribute('data-odyssey-panel-tab-id')
+    const selectByUser = (id: string) => act(async () => {
+      const event = new browserWindow.MouseEvent('click', { bubbles: true })
+      Object.defineProperty(event, 'isTrusted', { value: true })
+      tab(id).dispatchEvent(event)
+    })
+    try {
+      const researchPlacement = {
+        subscribe: () => () => {},
+        getSnapshot: () => ({ binding: { active: true, presentation: { view: 'research' } } })
+      }
+      service.registerTab({
+        id: chatId, title: '对话', component: () => null,
+        conversationPlacement: () => researchPlacement
+      })
+      for (const id of [first, second]) {
+        store.reduceFor(id, (state: any) => ({
+          ...state, panelOpen: true, rightTabDefault: false, activePane: state.splits.id,
+          splits: { ...state.splits, active: filesId, tabs: [
+            { id: chatId, type: chatId, title: '对话', meta: { sherlockPinned: true } },
+            { id: filesId, type: 'editor', title: '文件' }
+          ] }
+        }))
+      }
+      doc.body.append(opening)
+      await openBoard(second)
+      expect(selected()).toBe(chatId)
+      await act(async () => service.activateTab(filesId, { sessionId: second }))
+      expect(selected()).toBe(filesId)
+      expect(store.getSnapshot().state.rightFilesSelectedByUser).toBe(false)
+      await openBoard(first)
+      expect(selected()).toBe(chatId)
+      await selectByUser(filesId)
+      expect(selected()).toBe(filesId)
+      expect(store.getSnapshot().state.rightFilesSelectedByUser).toBe(true)
+      await act(async () => service.activateTab(chatId, { sessionId: first }))
+      expect(selected()).toBe(chatId)
+      await openBoard(second)
+      expect(selected()).toBe(chatId)
+      await openBoard(first)
+      expect(selected()).toBe(filesId)
+      await selectByUser(chatId)
+      expect(store.getSnapshot().state.rightFilesSelectedByUser).toBe(false)
+      await act(async () => service.activateTab(filesId, { sessionId: first }))
+      await act(async () => {
+        opening.remove()
+        doc.dispatchEvent(new browserWindow.Event('sherlock:history-opening-preview-change'))
+        selectSession(second)
+      })
+      await act(async () => selectSession(first))
+      expect(selected()).toBe(chatId)
     } finally { await mounted.restore() }
   })
 

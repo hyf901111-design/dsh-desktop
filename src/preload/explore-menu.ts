@@ -105,6 +105,7 @@ export function mountExploreMenu(doc:Document,options:Options){
   const wallpapers=doc.createElement('div');wallpapers.className='odyssey-explore-wallpapers';wallpapers.id='odyssey-explore-wallpapers';wallpapers.role='tabpanel';wallpapers.setAttribute('aria-labelledby',wallpaperTab.id)
   const usage=doc.createElement('div');usage.className='odyssey-explore-quota';usage.id='odyssey-explore-usage'
   usage.role='tabpanel';usage.setAttribute('aria-labelledby',usageTab.id)
+  const panels={quick,apps,wallpapers,usage}
   const gallery=createHomeThemeGallery(doc,options.themeController,{fitHeight:true,livePreview:true,paged:true});wallpapers.append(gallery.element)
   const searchPanel=doc.createElement('section');searchPanel.className='odyssey-explore-results';searchPanel.setAttribute('aria-label','搜索结果');searchPanel.hidden=true
   const categories=doc.createElement('div');categories.className='odyssey-explore-categories';categories.role='tablist'
@@ -130,21 +131,24 @@ export function mountExploreMenu(doc:Document,options:Options){
     if (quotaRefreshTimer !== undefined) requestUsage()
   }
   function showError(error:unknown){if(disposed)return;const message=error instanceof Error?error.message:text('暂时无法完成，请稍后重试。','Please try again.');if(opened){feedback.hidden=false;feedback.textContent=message}else{const toast=doc.createElement('p');toast.className='odyssey-explore-toast';toast.role='alert';toast.textContent=message;doc.body.append(toast);win.setTimeout(()=>toast.remove(),6000)}}
+  function syncTabPanels(){
+    for(const [key,panel] of Object.entries(panels)){
+      const available=key!=='usage'||!!accountOwner&&!searching
+      panel.hidden=!available||(tab!==key&&outgoingTab!==panel)
+      panel.inert=tab!==key||searching||!available
+      panel.setAttribute('aria-hidden',String(panel.inert))
+    }
+  }
   function labels(){
     name.textContent=text('探索','Explore');dialog.setAttribute('aria-label',name.textContent);quickTab.textContent=copy().heading;appsTab.textContent=text('应用程序','Applications');wallpaperTab.textContent=copy().wallpapers;usageTab.textContent=text('管理用量','Usage');usageTab.hidden=!accountOwner
     input.hidden=!searching;collapseSearch.hidden=!searching
     searchPanel.setAttribute('aria-label',text('搜索结果','Search results'));list.setAttribute('aria-label',text('会话搜索结果','Conversation search results'))
     for(const [node,label]of [[searchButton,text('搜索会话','Search conversations')],[settings,text('设置','Settings')],[closeButton,text('关闭探索','Close Explore')],[collapseSearch,text('收起搜索','Close search')]]as const){node.title=label;node.setAttribute('aria-label',label)}
     for(const [node,key]of tabItems){node.setAttribute('aria-selected',String(tab===key));node.tabIndex=tab===key?0:-1}
-    for(const [key,panel] of [['quick',quick],['apps',apps],['wallpapers',wallpapers]] as const){
-      panel.hidden=tab!==key&&outgoingTab!==panel
-      panel.inert=tab!==key||searching
-      panel.setAttribute('aria-hidden',String(panel.inert))
-    }
+    syncTabPanels()
     applications.setVisible(opened&&tab==='apps'&&!searching)
     gallery.setVisible(opened&&tab==='wallpapers'&&!searching)
-    usage.hidden=tab!=='usage'||searching||!accountOwner
-    if(!usage.hidden)renderExploreQuota(usage,quota,quotaLoading?'loading':'unavailable',doc.documentElement.dataset.odysseyLocale==='en')
+    if(tab==='usage'&&!usage.hidden)renderExploreQuota(usage,quota,quotaLoading?'loading':'unavailable',doc.documentElement.dataset.odysseyLocale==='en')
     syncQuotaRefresh()
     const appearanceLabel=dark()?copy().light:copy().dark;appearance.title=appearanceLabel;appearance.setAttribute('aria-label',appearanceLabel);appearance.querySelector('img')!.src=homeAppearanceIcon(dark())
     deck.refresh()
@@ -156,15 +160,27 @@ export function mountExploreMenu(doc:Document,options:Options){
   function settleTabMotion(){tabMotion++;for(const animation of tabAnimations)animation.cancel();tabAnimations=[];outgoingTab=undefined}
   function selectTab(next:typeof tab){
     if(busy||next===tab||next==='usage'&&!accountOwner)return
-    settleTabMotion();const panels={quick,apps,wallpapers,usage},previous=panels[tab],animate=tab!=='usage'&&next!=='usage',direction=tabItems.findIndex(([,key])=>key===next)>tabItems.findIndex(([,key])=>key===tab)?1:-1
+    const previous=panels[tab],incoming=panels[next],animate=!reduced.matches&&opened&&!searching
+    const direction=tabItems.findIndex(([,key])=>key===next)>tabItems.findIndex(([,key])=>key===tab)?1:-1
+    const currentFrame=(panel:HTMLElement)=>{
+      const {opacity,transform}=win.getComputedStyle(panel)
+      return {opacity,transform}
+    }
+    const from=animate&&tabAnimations.length?currentFrame(previous):{opacity:1,transform:'translateX(0)'}
+    const to=animate&&outgoingTab===incoming?currentFrame(incoming):{opacity:0,transform:`translateX(${10*direction}px)`}
+    settleTabMotion()
     tab=next;feedback.hidden=true;body.dataset.exploreTab=tab
-    if(animate&&!reduced.matches&&opened&&!searching)outgoingTab=previous
+    if(animate)outgoingTab=previous
     if(next==='usage')requestUsage()
     labels();layout()
     if(!outgoingTab)return
-    const incoming=panels[tab],epoch=tabMotion
-    tabAnimations=[previous.animate([{opacity:1,transform:'translateX(0)'},{opacity:0,transform:`translateX(${-10*direction}px)`}],{duration:240,easing:'cubic-bezier(.22,.61,.36,1)',fill:'both'}),incoming.animate([{opacity:0,transform:`translateX(${10*direction}px)`},{opacity:1,transform:'translateX(0)'}],{duration:260,easing:'cubic-bezier(.22,.61,.36,1)',fill:'both'})]
-    void Promise.allSettled(tabAnimations.map(animation=>animation.finished)).then(()=>{if(epoch!==tabMotion)return;settleTabMotion();labels()})
+    const epoch=tabMotion
+    const timing={easing:'cubic-bezier(.22,.61,.36,1)',fill:'both'} as const
+    tabAnimations=[
+      previous.animate([from,{opacity:0,transform:`translateX(${-10*direction}px)`}],{...timing,duration:240}),
+      incoming.animate([to,{opacity:1,transform:'translateX(0)'}],{...timing,duration:260})
+    ]
+    void Promise.allSettled(tabAnimations.map(animation=>animation.finished)).then(()=>{if(epoch!==tabMotion)return;settleTabMotion();syncTabPanels()})
   }
   function layout(){deck.layout();applications.refresh();if(opened&&tab==='wallpapers')gallery.layout(Math.max(1,wallpapers.clientWidth-8),Math.max(1,wallpapers.clientHeight-8));}
   function cancelOpenResult(){if(openRequest)doc.dispatchEvent(new win.CustomEvent('sherlock:explore-search-request',{detail:{requestId:openRequest,action:'cancel'}}));openRequest='';list.removeAttribute('aria-busy')}

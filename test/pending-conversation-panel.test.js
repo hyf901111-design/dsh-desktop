@@ -73,7 +73,7 @@ it('migrates the old default but preserves explicit close and reopen order when 
   splits:{id:'main',kind:'leaf',tabs,active},bottomSplits:{id:'bottom',kind:'leaf',tabs:[],active:null}})
  const stored=new Map([
   ['legacy',make([chat,files,{...library,meta:{sherlockPinned:true,sherlockClosable:false,sherlockPanel:'right'}}],library.id)],
-  ['manual',make([chat,files,library])]
+  ['manual',{ ...make([chat,files,library]), rightFilesSelectedByUser: true }]
  ])
  const Store=new Function('makeDefaultState','SIDEBAR_PREFS_DEFAULTS','localStorage','loadState','maxCounterId','allLeaves','mapLeaf',
   'let nextIdCounter=0;'+extract('function seedRightTab','\n\t\t//#endregion')+';return SidebarStore')(
@@ -88,7 +88,10 @@ it('migrates the old default but preserves explicit close and reopen order when 
  const migrated=open('legacy')
  expect(tabs(migrated)).toEqual([chat,{...library,meta:{sherlockPanel:'right'}},files])
  expect(migrated.getSnapshot().state.splits.active).toBe(library.id)
- expect(tabs(open('manual'))).toEqual([chat,files,library])
+ expect(migrated.getSnapshot().state.rightFilesSelectedByUser).toBe(false)
+ const manual=open('manual')
+ expect(tabs(manual)).toEqual([chat,files,library])
+ expect(manual.getSnapshot().state.rightFilesSelectedByUser).toBe(true)
  const setTabs=(store,next)=>store.reduce(state=>({...state,splits:{...state.splits,tabs:next,active:next.at(-1).id}}))
  setTabs(migrated,[chat,files])
  const restored=open('legacy')
@@ -236,7 +239,7 @@ it('selects the first tab on a fresh session and keeps a subsequent selection wh
  const { seedRightTab, withKnowledgeLibrary, activateTab, applyDedupe } = new Function(
   'allLeaves','mapLeaf','leafWithTab','openTabInActivePane','patchTab','treeOf',
   extract('function seedRightTab','var SidebarStore = class')+
-  extract('function activateTab(state, paneId, tabId)','/** Update the display')+
+  extract('function activateTab(state, paneId, tabId,','/** Update the display')+
   extract('function applyDedupe','/** Find which pane')+
   ';return {seedRightTab,withKnowledgeLibrary,activateTab,applyDedupe};'
  )(allLeaves,mapLeaf,leafWithTab,insert,update,()=> 'splits')
@@ -246,8 +249,9 @@ it('selects the first tab on a fresh session and keeps a subsequent selection wh
  expect(first.splits.active).toBe('sherlock-knowledge-library')
  const withChat=applyDedupe(first,chat,{})
  expect(withChat.splits.active).toBe(chat.id)
- const selected=activateTab(withChat,'main',files.id)
+ const selected=activateTab(withChat,'main',files.id,true)
  expect(selected.rightTabDefault).toBe(false)
+ expect(selected.rightFilesSelectedByUser).toBe(true)
  expect(applyDedupe(selected,chat,{}).splits.active).toBe(files.id)
  // A previously saved choice also survives bringing the Chat tab back from a different mode.
  const restored=applyDedupe({...selected,splits:{...selected.splits,tabs:first.splits.tabs}},chat,{})

@@ -310,6 +310,37 @@ it('closes the global search and cancels its old native navigation when account 
  }finally{await f.close()}
 },15000)
 
+it('crossfades every Explore tab pair, including Usage, in both directions',async()=>{
+ const f=await fixture({reduced:false});try{
+  await open(f.page)
+  const transitions=await f.page.evaluate(async()=>{
+   const sequence=['quick','apps','wallpapers','usage','apps','quick','wallpapers','apps','usage','wallpapers','quick','usage','quick']
+   const panel=(key:string)=>document.getElementById('odyssey-explore-'+key)!
+   const results=[]
+   for(let index=1;index<sequence.length;index++){
+    const previous=panel(sequence[index-1]!),next=panel(sequence[index]!)
+    const tab=document.getElementById(next.id+'-tab') as HTMLButtonElement
+    tab.click()
+    const outgoing=previous.getAnimations(),incoming=next.getAnimations()
+    results.push({
+     from:sequence[index-1],to:sequence[index],outgoing:outgoing.length,incoming:incoming.length,
+     visible:!previous.hidden&&!next.hidden,inert:previous.inert&&!next.inert,
+     selected:tab.getAttribute('aria-selected')==='true'
+    })
+    for(const animation of [...outgoing,...incoming])animation.finish()
+    await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()))
+    if(!previous.hidden)throw Error('Outgoing panel did not settle: '+previous.id)
+   }
+   return results
+  })
+  expect(transitions).toHaveLength(12)
+  for(const transition of transitions){
+   expect(transition).toMatchObject({outgoing:1,incoming:1,visible:true,inert:true,selected:true})
+  }
+  expect(f.errors).toEqual([])
+ }finally{await f.close()}
+},15000)
+
 it('crossfades the real tab panels and settles only the latest rapid reverse selection',async()=>{
  const f=await fixture({reduced:false});try{
   await open(f.page)
@@ -321,7 +352,7 @@ it('crossfades the real tab panels and settles only the latest rapid reverse sel
    }
    return {quick:read('odyssey-explore-quick'),wallpapers:read('odyssey-explore-wallpapers'),usage:read('odyssey-explore-usage')}
   })
-  expect(midway).toEqual({quick:{hidden:false,inert:true,animations:1},wallpapers:{hidden:false,inert:false,animations:1},usage:{hidden:true,inert:false,animations:0}})
+  expect(midway).toEqual({quick:{hidden:false,inert:true,animations:1},wallpapers:{hidden:false,inert:false,animations:1},usage:{hidden:true,inert:true,animations:0}})
   await writeFile(evidence+'/tab-mid-transition.json',JSON.stringify(midway,null,2))
   await f.page.getByRole('tab',{name:'快速开始',exact:true}).evaluate((quick:HTMLButtonElement)=>{
    const wallpapers=document.getElementById('odyssey-explore-wallpapers-tab') as HTMLButtonElement
