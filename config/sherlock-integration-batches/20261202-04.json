@@ -9,17 +9,17 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "历史会话模式匹配与整组柔光",
+        "featureName": "记住历史会话模式并完善骨架布局",
         "branch": "codex/feat/mode-loading-skeletons-20261202",
-        "baseCommit": "864aeddc222e8a036d0d9ca6eb0dd6d726f8b19f",
-        "tipCommit": "6bfb98269137eee9039513448af496f2f066a75e",
+        "baseCommit": "6bfb98269137eee9039513448af496f2f066a75e",
+        "tipCommit": "d6f0be578fc2e3edd05e6f6e00ab372e010cf45c",
         "commits": [
           {
-            "commit": "6bfb98269137eee9039513448af496f2f066a75e",
+            "commit": "d6f0be578fc2e3edd05e6f6e00ab372e010cf45c",
             "parents": [
-              "864aeddc222e8a036d0d9ca6eb0dd6d726f8b19f"
+              "6bfb98269137eee9039513448af496f2f066a75e"
             ],
-            "subject": "统一历史会话骨架判定与整组柔光"
+            "subject": "记住会话离开时的模式并完善骨架布局"
           }
         ],
         "files": [
@@ -29,11 +29,23 @@
           },
           {
             "status": "M",
-            "path": "scripts/lib/resident-conversations.mjs"
+            "path": "src/main/app-factory-projects.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/figma-panels.css"
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/image-factory-canvases.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/research-canvas-storage.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.css"
           },
           {
             "status": "M",
@@ -41,11 +53,35 @@
           },
           {
             "status": "M",
+            "path": "src/preload/image-factory/style.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/style.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/presentation/view.css"
+          },
+          {
+            "status": "M",
             "path": "src/preload/research-board-dialogs.ts"
           },
           {
             "status": "M",
-            "path": "test/app-factory-resident-status-browser.test.js"
+            "path": "src/preload/spreadsheet/view.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/workspace-opening-markup.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/workspace-surface-host.ts"
           },
           {
             "status": "M",
@@ -53,15 +89,15 @@
           },
           {
             "status": "M",
+            "path": "test/image-factory-canvases.test.ts"
+          },
+          {
+            "status": "M",
             "path": "test/image-history-navigation.test.js"
           },
           {
             "status": "M",
-            "path": "test/research-board-opening-browser.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/resident-conversations.test.js"
+            "path": "test/research-canvas-storage.test.ts"
           }
         ],
         "checks": [
@@ -75,86 +111,30 @@
               "--maxWorkers=1",
               "test/history-opening-preview-browser.test.js",
               "test/image-history-navigation.test.js",
-              "test/resident-conversations.test.js",
-              "test/research-board-opening-browser.test.js",
-              "test/spreadsheet-knowledge-drop-browser.test.js",
-              "test/app-factory-resident-status-browser.test.js"
+              "test/research-canvas-storage.test.ts",
+              "test/image-factory-canvases.test.ts",
+              "test/workspace-surface-host.test.ts"
             ],
             "outcome": "passed",
-            "summary": "七种模式浏览器骨架、历史图像与应用恢复、看板、工作簿就绪和共享光影聚焦检查通过",
-            "verifiedCommit": "6bfb98269137eee9039513448af496f2f066a75e",
-            "completedAt": "2026-12-02T03:28:28.370Z",
-            "timeoutMs": 210000
+            "summary": "116 项聚焦回归覆盖首帧、图像回到对话、账户隔离和模式持久化",
+            "verifiedCommit": "d6f0be578fc2e3edd05e6f6e00ab372e010cf45c",
+            "completedAt": "2026-12-02T03:51:15.967Z",
+            "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器验证七种模式、窄宽窗口与快速切换，并使用三处像素验证同一柔光经过不同区域。"
+          "summary": "浏览器核验七种模式在宽窄窗口的骨架渲染，并检查底部输入区、圆角和共享光影。"
         },
         "acceptanceCriteria": [
-          "确认历史会话模式后展示对应骨架",
-          "外部工作区恢复失败后应用对话骨架",
-          "圆角块面共享柔和斜向光影"
+          "回到会话时首帧使用离开前实际显示的模式",
+          "在异步历史查询未返回时依然直接绘制本地模式",
+          "应用骨架更充实且对话底部包含独立输入区"
         ],
         "risks": [
-          "全量 TypeScript 检查存在既有 desktop-release-channels.mjs 声明缺失。"
+          "全量类型检查仍有原有 desktop-release-channels.mjs 类型声明缺失。"
         ],
-        "generatedAt": "2026-12-02T03:28:28.370Z"
-      },
-      "merged": {
-        "mergeCommit": "c42f534b78c5668bf6e1556eddb4cdc2ef9c2c07",
-        "verificationCommit": "c42f534b78c5668bf6e1556eddb4cdc2ef9c2c07",
-        "checks": [
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
-              "node_modules/.bin/vitest",
-              "run",
-              "test/app-factory-resident-status-browser.test.js",
-              "test/conversation-history-install.test.js",
-              "test/conversation-history-page-browser.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell node_modules/.bin/vitest run test/app-factory-resident-status-browser.test.js test/conversation-history-install.test.js test/conversation-history-page-browser.test.js",
-            "verifiedCommit": "c42f534b78c5668bf6e1556eddb4cdc2ef9c2c07",
-            "completedAt": "2026-12-02T03:28:32.171Z",
-            "timeoutMs": 90000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
-              "node_modules/.bin/vitest",
-              "run",
-              "test/presentation-knowledge-drop-browser.test.js",
-              "test/history-opening-preview-browser.test.js",
-              "test/notes-preload-runtime.test.ts",
-              "test/spreadsheet-knowledge-drop-browser.test.js",
-              "test/image-brand-colors-browser.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell node_modules/.bin/vitest run test/presentation-knowledge-drop-browser.test.js test/history-opening-preview-browser.test.js test/notes-preload-runtime.test.ts test/spreadsheet-knowledge-drop-browser.test.js test/image-brand-colors-browser.test.js",
-            "verifiedCommit": "c42f534b78c5668bf6e1556eddb4cdc2ef9c2c07",
-            "completedAt": "2026-12-02T03:28:32.171Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "--check",
-              "node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node --check node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js",
-            "verifiedCommit": "c42f534b78c5668bf6e1556eddb4cdc2ef9c2c07",
-            "completedAt": "2026-12-02T03:28:32.171Z",
-            "timeoutMs": 10000
-          }
-        ],
-        "recordedAt": "2026-12-02T03:28:32.171Z"
+        "generatedAt": "2026-12-02T03:51:15.967Z"
       }
     }
   ],
