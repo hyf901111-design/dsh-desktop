@@ -3,9 +3,10 @@ import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import type { FactoryConversationLocation, FactoryConversationScope } from '../../shared/app-factory-projects'
 import { workspaceBackButton } from '../workspace-topbar'
 import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots } from '../workspace-welcome'
-import { bindAppFactoryAgent, requestFactoryIcon, type AppFactoryContext } from './agent'
+import { bindAppFactoryAgent, requestFactoryIcon, type AppFactoryContext, type AppFactoryPrototypeTurn } from './agent'
 import { recordSidebarSessionUse } from '../../../scripts/lib/sidebar-session-recency.mjs'
 import { emptyFactoryBoard, describeFactoryBoard, mountFactoryBoard } from './board'
+import { requestsFactoryAppFromPrototype } from './prototype-intent'
 import { readFactoryDocument } from './attachments'
 import { factoryPlusIcon, factoryManagementIcon, factoryCatalogChanged, getFactoryProfile, getFactoryApp, getFactoryAppListing, readFactoryReleaseListing, saveFactoryAppListing, removeFactoryAppListing, publishFactoryRelease, unpublishFactoryApp, normalizeFactoryIcon } from './catalog'
 import { isFactoryAppId } from '../../shared/navigation-shortcuts'
@@ -331,18 +332,21 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     mountFactoryEditorTabs(tabs,content,next,!!p.html,(mode,pane)=>{
       const switched=view!==mode
       view=mode
-      if(switched)rememberConversationView()
+      if(switched){rememberConversationView();agent.releaseInactive()}
       rememberPage()
       markButton.hidden=mode!=='preview'
       previewMarks?.show(mode==='preview')
       if(mode==='preview')clearBoard?.finishDrawing()
       if(mode==='board' && !clearBoard) {
-        clearBoard=mountFactoryBoard(pane,p.board,(board, contentEdited)=>{
+        clearBoard=mountFactoryBoard(pane,p.board,(board, contentEdited, rolledBack)=>{
           // The host changes surfaces before disposing the old board. Its final
           // visible stroke still belongs to this draft and account.
           if(project!==p || getFactoryProfile()!==p.owner)return
           p.board=board
-          void persist(p, undefined, contentEdited ? editSession(p) : undefined).catch(e=>{if(current(p))report(e)})
+          if(rolledBack)return
+          const saving=persist(p, undefined, contentEdited ? editSession(p) : undefined)
+          void saving.catch(e=>{if(current(p))report(e)})
+          return saving
         },{filePath,readDocument:readFactoryDocument})
       } else if(mode==='preview' && !preview && !opening) {
         opening=true
@@ -830,6 +834,26 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       if(!--resident.turns && residentDrafts.get(p.id)===resident)residentDrafts.delete(p.id)
     }}
   }
+  function prototypeTurn(p:ProjectDraft,sessionId:string,board:NonNullable<typeof clearBoard>): AppFactoryPrototypeTurn {
+    board.prepareGeneration()
+    let revision=board.prototypeRevision()
+    return {
+      current:()=>current(p) && view==='board' && clearBoard===board &&
+        doc.body.dataset.appFactoryChatSession===sessionId,
+      read(offset=0){
+        const observed=board.prototypeRevision()
+        if(offset>0 && observed!==revision)throw Error('原型画板已变化，请从第一页重新读取。')
+        const snapshot=board.readPrototype(offset)
+        revision=observed
+        return snapshot
+      },
+      async edit(changes){
+        const {revision:committed,...receipt}=await board.editPrototype(changes,revision)
+        revision=committed
+        return receipt
+      }
+    }
+  }
   const agent=bindAppFactoryAgent(doc,{
     getContext:(draftOnly,backgroundProject)=>{
       const p=backgroundProject?residentDraft(backgroundProject)?.draft:active()?project:undefined
@@ -954,11 +978,15 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       }
       const p=project
       if(!p)throw Error('请先打开应用项目。')
+      const prototype=view==='board' && clearBoard && !marks && !requestsFactoryAppFromPrototype(prompt)
+        ? prototypeTurn(p,sessionId,clearBoard) : undefined
+      if (!prototype && view==='board') clearBoard?.prepareGeneration()
       const ready=Promise.resolve(saved).then(async()=>{
         await bindConversation(p.id,sessionId)
         if(current(p) && view==='home')await projects.rememberConversationView(p.owner,p.id,sessionId,'home').catch(()=>{})
       })
-      return agent.prepare(sessionId,prompt,{ready,previewMarks:marks,generation:workspaceGeneration(p,sessionId,overWorkspace)})
+      return agent.prepare(sessionId,prompt,prototype?{ready,prototype}:
+        {ready,previewMarks:marks,generation:workspaceGeneration(p,sessionId,overWorkspace)})
     },
     cancel:agent.cancel,
     dispose(){

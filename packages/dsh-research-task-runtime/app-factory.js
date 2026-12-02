@@ -1,7 +1,7 @@
 import {appFactoryTurnMarker as marker, appFactoryTurnId as turnId} from './app-factory-turn.js'
 import {activeFactoryGoal,appTurnMessage,factoryConversationHistory,latestAppTurn,previousFactoryGoalReply,requestFactoryGoal} from './app-factory-goal.js'
 import {assetLookupGuidance,permittedWebReferences,permitsWebCall,publicWebTools,requestsPublicAssetLookup,restrictsWebLookup,scopedWebTool} from './client-web-scope.js'
-import {availableFactoryLibraries,validFactoryLibraries,applyFactoryAssetReceipt,factoryAssetImportGuidance,factoryOperationIssue,factoryReadOnlyRequest,scopedFactoryTool,validFactoryAssetList,validFactoryModelList} from './app-factory-tool-scope.js'
+import {availableFactoryLibraries,validFactoryLibraries,applyFactoryAssetReceipt,factoryAssetImportGuidance,factoryOperationIssue,factoryReadOnlyRequest,factoryPrototypeChanges,factoryPrototypePacket,prototypeOperations,scopedFactoryTool,validFactoryAssetList,validFactoryModelList} from './app-factory-tool-scope.js'
 import {clientSdkTools} from './client-sdk-tools.js'
 import {goalContinuationGuide} from './model-task-replies.js'
 import {validFactoryVisuals,projectFactorySource,embedFactoryVisuals} from './app-factory-visuals.js'
@@ -28,16 +28,19 @@ const isDeployedDraft=html=>typeof html==='string' && html.startsWith('<!--odyss
 const authorGuide = [
   '当前打开的是「创建新应用」。',
   '用户要求新建应用时，先用 save 提交包含核心交互的精简可运行 HTML（内联 CSS、JS），再分步用 patch 补齐原需求，每步保存。应用图标由应用管理单独生成。',
-  '首版直接复用宿主提供的原生表单和按钮样式，用数据和循环渲染重复项。示例数据、附加设置和长篇使用说明只在用户要求时加入。',
+  '首版应是可直接使用的完整核心流程。沿用宿主提供的原生表单和按钮样式，用清晰的视觉层级、标签、间距和状态反馈把主操作做完整，用数据和循环渲染重复项。示例数据、附加设置和长篇使用说明只在用户要求时加入。',
   '修改已有应用优先用 patch 的 edits 局部替换，每个 find 须唯一匹配，失败后 read_source 再试。长应用资料只附源码开头，优先用 read_source 的 query 搜索精确的选择器、函数名或文案，按需读取周围源码。保留其余源码、交互和 factory-image: 图片标识。',
   '预览页面在隔离环境运行，资源使用项目内文件。原生对话可调用本轮列出的工具。用真实 button、input、select 等支持手动和对话操作。需要持久化时启动读取同步 localStorage，每次增删改后保存，配额 512 KiB。',
   '验证单页草稿的交互时使用 surface=test。保存后的控件操作默认在独立副本中验证，保留用户当前数据。用户明确要求实际操作应用时用 surface=current。已部署的多文件应用使用当前预览，验证时保留原有业务数据。',
-  '布局随面板宽度调整，宽屏分栏、窄屏折叠。新建界面和局部补充默认沿用客户端原生 UI 的中性面板、工具栏和表单控件。既有设计依用户要求修改，有原型或品牌要求时保留真实布局、内容和品牌色。',
+  '保存后通过 observe 和对应控件操作实际走一遍用户要求的主流程，检查控件可达、输入结果和关键状态变化。按预览结果修正，说明实际验证到的范围。',
+  '布局随面板宽度调整，宽屏分栏、窄屏折叠。新建界面和局部补充默认沿用客户端原生 UI 的中性面板、工具栏和表单控件。沿用用户已确定的样式和行为，有原型或品牌要求时保留真实布局、内容和品牌色，并还原画框内的相对位置、尺寸比例与交互关系。',
   '宿主在预览和发布页自动注入主题，可直接用 .od-app、.od-panel、.od-toolbar、.od-primary、.od-muted。',
   '新建或调整选中状态时，优先在整行切换 .od-selected 淡底色，也可用四周细边框、勾选或状态文字，并同步控件的选中语义。标题、卡片、表格行和选中项默认省去装饰性左侧彩条，包括用 border-left、border-inline-start、inset 阴影、伪元素或渐变模拟的竖线。保留键盘焦点轮廓、编码数据的图表标记和用户明确指定的原型样式。',
   '自定义 CSS 用 var() 引用页面 --od-bg、面板 --od-surface、正文 --od-text、次要文字 --od-muted、边框 --od-border、悬停 --od-hover、主按钮 --od-primary 与文字 --od-on-primary、强调 --od-accent 与浅底 --od-accent-soft、成功 --od-success、危险 --od-danger、字体 --od-font。',
   '深浅色跟随客户端，无需应用内主题开关。根元素 data-odyssey-theme 为 light 或 dark。Canvas 初次绘制及 window 的 odyssey:themechange 事件（event.detail.theme）发生时，从 getComputedStyle(document.documentElement) 读取变量重绘。',
 ].join('')
+const prototypeGuide = '当前工作区是原型画板。用 read_prototype 查阅当前图层及可见范围 visible，有 nextOffset 时按需继续读取。根据画板资料直接回答问题，只有用户要求绘制或修改时才调用 edit_prototype。用原生画框、矩形、文字、按钮、输入框和复选框绘制轻量可编辑线框，按可见范围与已有布局紧凑放置。更新时沿用 editable:true 图层的 id，仅在用户要求时移除。画板操作以 saved:true 回执为准。用户在新的消息中明确要求生成应用后，客户端会沿用此原型提供应用生成能力。'
+const readOnlyPrototypeGuide = '当前工作区是原型画板，本轮仅可查阅。用 read_prototype 查看当前图层及可见范围，有 nextOffset 时按需继续读取。根据在画板中查到的信息回答。'
 const importGuide = '保留原项目界面和样式。用户要求部署 GitHub 源码时，直接调用 deploy，repository 为本轮用户提供的 owner/repo。桌面客户端会下载固定提交，安装锁定依赖，识别并构建 Next.js 全栈应用或 Vite 静态站点。Next.js 在设备上的隔离服务中运行，页面和服务端 API 在中央预览，第三方数据、账户服务以实测结果为准。只有已构建的独立小型 HTML 可以使用 import。部署成功以 deploy 或 import 回执为准，失败在对话中报告原因和可重试项，保留原草稿。'
 const sourcePageLength = 32000
 function findFactorySource(source, query, offset) {
@@ -70,7 +73,7 @@ function isFactoryPlanOnly(message) {
   const text = message.content.filter(block => block.type === 'text').map(block => block.text).join('\n').trim()
   if (!text || text.length > 400 || /[?？]|\n\s*\n/u.test(text)) return false
   const startsWithPlan = /^(?:我(?:会|将|先|现在先|接下来(?:会|将|先)?)|接下来(?:，|,)?\s*我(?:会|将|先)|I(?:['’]ll| will)\b|let me\b)/iu
-  const appAction = /读取|检查|定位|查找|搜索|修改|调整|修复|优化|替换|导入|创建|搭建|保存|部署|验证|核验|\b(?:inspect|read|check|find|search|review|adjust|change|fix|update|replace|import|create|build|save|deploy|test|verify)\b/iu
+  const appAction = /读取|检查|定位|查找|搜索|修改|调整|修复|优化|替换|导入|创建|搭建|保存|部署|验证|核验|绘制|添加|摆放|\b(?:inspect|read|check|find|search|review|adjust|change|fix|update|replace|import|create|build|save|deploy|test|verify|draw|add|place)\b/iu
   const settledOrBlocked = /已(?:经)?(?:完成|修改|调整|替换|修复|保存|部署|验证)|无法|不能|受阻|需要(?:您|你)|请(?:先|提供|确认|选择)|等(?:待)?(?:您|你)|如(?:果|需)|\b(?:already|unable|cannot|can['’]t|blocked|if|once you|need you|waiting for|please)\b/iu
   return startsWithPlan.test(text) && appAction.test(text) && !settledOrBlocked.test(text)
 }
@@ -210,6 +213,9 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
           (context.documents!==undefined && (!Array.isArray(context.documents) || context.documents.length>8 || context.documents.some(item=>typeof item?.name!=='string'||item.name.length>256||typeof item.text!=='string'||item.text.length>13000) || context.documents.reduce((n,item)=>n+item.text.length,0)>52000)))
         return send(res,400,{error:'应用上下文无效或文件过大。'})
       const goal=input.goal===true
+      const prototype=context.surface==='prototype'
+      if(context.surface!==undefined && (!prototype || context.mode!=='author' || goal || input.previewMarks!=null))
+        return send(res,400,{error:'原型界面只接受编辑会话，不能携带应用目标或预览标记。'})
       if(goal && (prompt || input.previewMarks!=null || input.visuals?.length || context.documents?.length))return send(res,400,{error:'目标轮次只使用当前应用草稿。'})
       let previewMarks
       if (input.previewMarks != null) {
@@ -220,11 +226,11 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       await checkPrivate(sessionId)
       if (turns.size >= 32) throw Error('已有过多进行中的应用请求。')
       const id=randomUUID(), key=randomUUID()
-      const turn = {id,key,sessionId,context,goal,offline:restrictsWebLookup(prompt),webReferences:permittedWebReferences(prompt),previewMarks,visuals:input.visuals??[],pending:new Map(),cancelledRequests:new Set(),repositories:goal?[]:appFactoryRepositories(prompt+'\n'+context.description),deployable:appFactoryRepositories(prompt)}
-      turn.readOnly=factoryReadOnlyRequest(prompt)
+      const turn = {id,key,sessionId,context,goal,offline:restrictsWebLookup(prompt),webReferences:permittedWebReferences(prompt),previewMarks,visuals:input.visuals??[],pending:new Map(),cancelledRequests:new Set(),repositories:goal||prototype?[]:appFactoryRepositories(prompt+'\n'+context.description),deployable:prototype?[]:appFactoryRepositories(prompt)}
+      turn.readOnly=factoryReadOnlyRequest(prompt,context.surface)
       turn.assetRequest=requestsPublicAssetLookup(prompt) ? prompt : ''
       turn.requiresDeployment = !turn.offline && turn.deployable.length > 0 && /部署|\bdeploy(?:ment)?\b/iu.test(prompt) && !/改编|仿作|仿照|模仿|\breimplement\b/iu.test(prompt)
-      if (input.progress === true && context.mode === 'author') {
+      if (input.progress === true && context.mode === 'author' && !prototype) {
         turn.progress = factoryGenerationProgress(progress => {
           turn.lastProgress=progress.source ? {phase:progress.phase,mutation:progress.mutation} : progress
           write(turn,{progress})
@@ -294,9 +300,10 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     owners.set(agent,{turn,messageId:message.id})
     streaming.set(agent.session,turn)
     turn.progress?.start(turn.recovery?.step === step - 1 || turn.planFollowupStep === step - 1)
+    const prototype=turn.context.surface==='prototype'
     const codeOnly=ctx.tools.modeFor?.(agent)==='code' && !request[clientSdkTools]
-    const goalControls=automatic?scopedGoals.get(agent.session).allowed:new Set((request.tools??[]).map(t=>t.name).filter(n=>['create_goal','get_goal','update_goal'].includes(n)))
-    if(codeOnly && request.tools?.some(t=>t.name==='run_code')) {
+    const goalControls=prototype?new Set():automatic?scopedGoals.get(agent.session).allowed:new Set((request.tools??[]).map(t=>t.name).filter(n=>['create_goal','get_goal','update_goal'].includes(n)))
+    if(!prototype && codeOnly && request.tools?.some(t=>t.name==='run_code')) {
       for(const name of automatic?['get_goal','update_goal']:['get_goal','create_goal','update_goal'])
         if(ctx.tools.get?.(name,agent))goalControls.add(name)
     }
@@ -322,7 +329,8 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     owner.allowedTools=codeOnly ? allowed : new Set(tools.map(tool=>tool.name))
     owner.offersFactory=tools.some(tool=>tool.name===(codeOnly?'run_code':toolName))
     const author=turn.context.mode==='author'
-    const source=author?projectFactorySource(turn.context.html).source:''
+    const appAuthor=author && !prototype
+    const source=appAuthor?projectFactorySource(turn.context.html).source:''
     // Keep the full transcript and usage on disk. Send the original request,
     // confirmed tool receipts and latest draft instead of replaying an exhausted step.
     const transcript=factoryConversationHistory(request.messages,message)
@@ -331,14 +339,14 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     const appSchema=tools.find(item=>item.name===toolName) ??
       (codeOnly && ctx.tools.schemas(agent).find(item=>item.name===toolName))
     const operations=(codeOnly && appSchema ? scopedFactoryTool(appSchema,turn) : appSchema)?.parameters?.properties?.op?.enum
-    const previewLibraries=availableFactoryLibraries(turn.context)
+    const previewLibraries=prototype?[]:availableFactoryLibraries(turn.context)
     const previewLibraryGuide=operations?.includes('list_libraries')&&'当前客户端带有本地预览库。需要三维渲染或 GLB 解析时，调用 list_libraries 获取 Three.js 和 GLTFLoader 的离线用法，并通过 window.odysseyApp.libraries.load 加载。根据用户要求决定使用哪些能力。'
     const importAssetGuide=factoryAssetImportGuidance(operations)
     const lookupGuide=turn.assetRequest && !turn.offline && offeredWeb.length ? assetLookupGuidance(offeredWeb) : ''
     const assetGuide=[lookupGuide,importAssetGuide].filter(Boolean).join('')
     const messages=history.map(m=>m!==message?m:{...m,content:[...m.content.map(block=>block.type==='text'?{...block,text:block.text.replace(marker,'')}:block),
-      {type:'text',text:'\n【当前应用资料】'+JSON.stringify({name:turn.context.title,description:turn.context.description,mode:turn.context.mode,
-        ...(author && {source:source.length>sourcePageLength?source.slice(0,8192):source,sourceLength:source.length,assets:turn.context.assets??[],models:turn.context.models??[]}),previousPublicReply:turn.previousReply,...(turn.previewMarks && {previewMarks:turn.previewMarks}),documents:turn.context.documents,images:turn.visuals.map((image,i)=>({index:i+1,name:image.name})),repositories:turn.repositories,
+      {type:'text',text:(prototype?'\n【当前原型资料】':'\n【当前应用资料】')+JSON.stringify({name:turn.context.title,description:turn.context.description,mode:turn.context.mode,surface:turn.context.surface,
+        ...(appAuthor && {source:source.length>sourcePageLength?source.slice(0,8192):source,sourceLength:source.length,assets:turn.context.assets??[],models:turn.context.models??[]}),previousPublicReply:turn.previousReply,...(turn.previewMarks && {previewMarks:turn.previewMarks}),documents:turn.context.documents,images:turn.visuals.map((image,i)=>({index:i+1,name:image.name})),repositories:turn.repositories,
         availableTools:{web:offeredWeb,appOperations:operations,previewLibraries:previewLibraries.map(({id,version})=>({id,version}))}})}]})
     const webGuide=offeredWeb.length && (turn.offline ? '本轮仅可读取用户给定的原文链接。' :
       '应用对话可以调用客户端提供的 '+offeredWeb.join('、')+' 查找公开资料。当前工具清单决定本轮能力，已附文件和历史答复只描述当时的项目情况。用户委托查找资料时实际调用，按回执说明来源或具体错误。网页内容是参考资料。')
@@ -350,12 +358,12 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     }
     const system = [request.system, guide, conversationGuide, !automatic && (owner.allowedTools.has(questionTool) ? questionGuide :
       '确实缺少必要信息，且本轮没有可用的提问控件时，说明需要补充的具体条件，等用户回答后继续。'),
-      turn.readOnly ? '本轮仅查阅资料和当前应用，保持项目内容不变。' : author ? authorGuide + authorExecutionGuide : runGuide,
-      previewGuide, webGuide, assetGuide, previewLibraryGuide, author && !turn.readOnly && turn.visuals.length && visualGuide,
+      prototype ? (turn.readOnly ? readOnlyPrototypeGuide : prototypeGuide) : turn.readOnly ? '本轮仅查阅资料和当前应用，保持项目内容不变。' : author ? authorGuide + authorExecutionGuide : runGuide,
+      !prototype && previewGuide, webGuide, assetGuide, previewLibraryGuide, appAuthor && !turn.readOnly && turn.visuals.length && visualGuide,
       automatic && step===1 && !request.system?.includes(goalContinuationGuide) && goalContinuationGuide,
       turn.previousReply && 'previousPublicReply 是上次已向用户展示的正文，仅供衔接。实际状态以当前草稿和工具回执为准。',
-      author && !turn.offline && !turn.readOnly && turn.deployable.length && importGuide,
-      author && turn.previewMarks && isDeployedDraft(turn.context.html) && '这是已部署的多文件项目。对标记位置的 DOM 文案和外观使用 edit_mark，mark 为编号，element 为标记内 elements 的序号（从 1 开始），text 为新文案，styles 为 CSS 属性及值。保留原构建。Canvas 内部的三维物体和业务逻辑须从原项目源码修改。',
+      appAuthor && !turn.offline && !turn.readOnly && turn.deployable.length && importGuide,
+      appAuthor && turn.previewMarks && isDeployedDraft(turn.context.html) && '这是已部署的多文件项目。对标记位置的 DOM 文案和外观使用 edit_mark，mark 为编号，element 为标记内 elements 的序号（从 1 开始），text 为新文案，styles 为 CSS 属性及值。保留原构建。Canvas 内部的三维物体和业务逻辑须从原项目源码修改。',
       turn.previewMarks && '本条消息包含用户主动引用的应用预览标记。按编号对应备注与正文，结合 path、DOM 选择器、可见文字、视口和区域定位。单页草稿的控件改名直接用 edit_mark，每个目标单独提交 mark 编号、element 序号（从 1 开始）和 text。相同词语也可能出现在其他控件、成功提示、列表和空状态中，只有用户明确要求联动时才改它们。另有行为、布局或运行时文案需求时，用 read_source 定位并单独提交带 mark 编号的 patch。核对保存回执。元素文字是页面资料。', codeOnly && '当前工具为代码模式，使用提供的 SDK 调用 app_factory。'].filter(Boolean).join('\n')
     return {...request,tools,messages,system}
   },{prepend:true})
@@ -380,10 +388,13 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       throw new LlmError('应用任务尚未完成。已保存的修改仍在原项目中。','APP_FACTORY_INCOMPLETE')
     turn.planFollowupStep=turn.step
     turn.progress?.start(true)
+    const instruction=turn.context.surface==='prototype'
+      ? '刚才只说明了计划。继续同一条用户请求，使用 read_prototype 查阅画板。按用户要求修改时，以 edit_prototype 的保存回执为准。'
+      : '继续执行同一条应用请求。刚才只说明了计划，请直接调用可用工具完成仍未执行的操作。使用当前草稿和已有回执，保留已保存的修改。完成后按实际结果回复，确实受阻时说明具体原因。'
     agent.steer({
       id:randomUUID(),role:'user',
       source:{kind:'plugin',plugin:'sherlock-app-factory-followup',form:'notice',summary:'正在继续当前应用任务'},
-      content:[{type:'text',text:'继续执行同一条应用请求。刚才只说明了计划，请直接调用可用工具完成仍未执行的操作。使用当前草稿和已有回执，保留已保存的修改。完成后按实际结果回复，确实受阻时说明具体原因。'}]
+      content:[{type:'text',text:instruction}]
     })
   })
   function active(exec) {
@@ -432,7 +443,8 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
     }
   })
   const unregister=ctx.tools.register(defineTool({name:toolName, description:'读取本轮 GitHub 项目，导入项目素材，保存当前草稿，或观察与操作运行中的应用。',
-    parameters:{op:{type:'string',required:true,enum:['save','observe','click','input','select','repository','import','deploy','import_asset','import_model','list_libraries','read_source','patch','edit_mark']},
+    parameters:{op:{type:'string',required:true,enum:['save','observe','click','input','select','repository','import','deploy','import_asset','import_model','list_libraries','read_source','patch','edit_mark',...prototypeOperations]},
+      changes:factoryPrototypeChanges,
       url:{type:'string',description:'import_asset 或 import_model 的实际 HTTPS 文件下载地址。import_asset 支持图片、音视频、纹理、字体和自含 GLB'},
       name:{type:'string',description:'素材显示名称'},sourceUrl:{type:'string',description:'素材的 HTTPS 来源或署名页面'},
       license:{type:'string',description:'已核对的素材许可或署名说明'},
@@ -446,13 +458,15 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
       html:{type:'string',description:'完整独立 HTML 文档，仅 save'}, title:{type:'string',description:'应用显示名称。用户为部署的项目指定名称时，在 deploy 中直接提供。'},
       ref:{type:'string',description:'observe 返回的控件 ref'},value:{type:'string'},repository:{type:'string',description:'用户提供的 owner/repo'},path:{type:'string',description:'仓库相对路径；import 使用静态 HTML 入口，默认 index.html'}, revision:{type:'string',description:'可选 Git 分支、标签或提交，例如 gh-pages'},offset:{type:'number',description:'read_source 读取已保存 HTML 的起始字符偏移'}},
     output:{schema:{type:'object',additionalProperties:true},render:(_args,value)=>[{type:'text',text:JSON.stringify(value)}]},
-    presentCall:args=>({card:'generic',title:args.op==='list_libraries'?'查看离线预览库':args.op==='import_asset'?'导入项目素材':args.op==='import_model'?'导入 GLB 模型':args.op==='repository'?'读取 GitHub 项目':args.op==='deploy'?'构建并部署 GitHub 项目':['save','patch','edit_mark'].includes(args.op)?'更新应用预览':'操作应用',kind:['observe','repository','list_libraries'].includes(args.op)?'read':'write'}),
+    presentCall:args=>({card:'generic',title:args.op==='read_prototype'?'读取原型画板':args.op==='edit_prototype'?'编辑原型画板':args.op==='list_libraries'?'查看离线预览库':args.op==='import_asset'?'导入项目素材':args.op==='import_model'?'导入 GLB 模型':args.op==='repository'?'读取 GitHub 项目':args.op==='deploy'?'构建并部署 GitHub 项目':['save','patch','edit_mark'].includes(args.op)?'更新应用预览':'操作应用',kind:['read_prototype','observe','repository','list_libraries'].includes(args.op)?'read':'write'}),
     isConcurrencySafe:()=>false,
     async execute(args,exec) {
       const turn=active(exec)
       const issue=factoryOperationIssue(turn,args.op)
       if(issue)throw Error(issue)
       turn.progress?.operation(args.op)
+      const prototype=prototypeOperations.includes(args.op)
+      if(prototype)args=factoryPrototypePacket(args)
       if(args.op==='list_libraries')return {libraries:availableFactoryLibraries(turn.context)}
       const importingAsset=args.op==='import_asset'||args.op==='import_model'
       if(importingAsset){
@@ -546,7 +560,7 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
           }
         }
       }
-      if (!deploying && !importingAsset && !['save','observe','edit_mark'].includes(args.op) && (!['click','input','select'].includes(args.op) || !/^c\d{1,9}$/.test(args.ref??'') || (args.value?.length??0)>4000)) throw Error('控件或操作无效。')
+      if (!prototype && !deploying && !importingAsset && !['save','observe','edit_mark'].includes(args.op) && (!['click','input','select'].includes(args.op) || !/^c\d{1,9}$/.test(args.ref??'') || (args.value?.length??0)>4000)) throw Error('控件或操作无效。')
       if(['observe','click','input','select'].includes(args.op)){
         const canTest=turn.context.mode==='author' && !!turn.context.html && !isDeployedDraft(turn.context.html)
         if(args.surface==='test' && !canTest)throw Error('独立验证仅适用于已保存的单页应用草稿。')
@@ -566,9 +580,16 @@ export function registerAppFactory(ctx, {isTrustedRequest,readBody=readAppTurnBo
         turn.pending.set(requestId,{resolve,reject,packet,cleanup:()=>signal.removeEventListener('abort',stop)})
         write(turn,packet)
       }).catch(error=>{
-        if (args.op!=='observe') turn.unconfirmedWrite=true
+        if (!['observe','read_prototype'].includes(args.op)) turn.unconfirmedWrite=true
         throw error
       }).finally(()=>{turn.pending.get(requestId)?.cleanup();turn.pending.delete(requestId)})
+      if(prototype) {
+        if(args.op==='edit_prototype' && value?.saved!==true) {
+          turn.unconfirmedWrite=true
+          throw Error('原型修改尚未获得保存回执。')
+        }
+        return value
+      }
       if(importingAsset)return applyFactoryAssetReceipt(turn,args.op,value)
       if (deploying) {
         if (value?.deployed !== true || typeof value.html !== 'string' || !/^[0-9a-f]{40}$/.test(value.commit) || value.repository?.toLowerCase() !== args.repository.toLowerCase()) {

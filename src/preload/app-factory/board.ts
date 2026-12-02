@@ -7,6 +7,7 @@ import { connectorRoute, copyBoardItems, makeConnector, moveBoardItems, resolveB
   type BoardConnector, type ConnectorEnd } from './board-connections'
 import type { FactoryAssetStorage } from '../../shared/app-factory-assets'
 import { boardMarqueeBounds, boardSelectionMode, framesBelowContent, itemsInBoardMarquee, raiseBoardItems, selectBoardItems, type SelectionMode } from './board-selection'
+import { applyPrototypeChanges, prototypeComponents as components, prototypeShapeSizes, readPrototypePage } from './board-prototype'
 import { marqueeScreenStyle } from '../../shared/canvas-marquee.mjs'
 
 type Point = { x: number; y: number }
@@ -15,9 +16,6 @@ type Viewport = Point & { zoom: number }
 type Component = 'button' | 'input' | 'checkbox'
 type Drawing = 'frame' | 'rect' | 'text' | 'arrow' | 'pen' | Component
 type Tool = 'select' | 'pan' | 'straight' | 'elbow' | Drawing
-const components = { button: {label:'按钮',text:'按钮',width:112,height:38},
-  input: {label:'输入框',text:'请输入内容',width:204,height:38},
-  checkbox: {label:'复选框',text:'选项',width:128,height:32} } as const
 function isComponent(tool: string): tool is Component { return Object.hasOwn(components,tool) }
 
 export type FactoryBoardAsset = {
@@ -196,7 +194,7 @@ type Gesture =
   | { kind: 'draw'; start: Point; tool: Drawing; id: string; trail: Point[]; frameName: string }
 
 export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
-  onChange: (data: FactoryBoardData, contentEdited: boolean) => void, options: {
+  onChange: (data: FactoryBoardData, contentEdited: boolean, rolledBack?: boolean) => void | Promise<unknown>, options: {
     filePath?: (file: File) => string
     readDocument?: (blob: Blob, name: string, limit: number) => Promise<{ text: string; truncated: boolean }>
   } = {}) {
@@ -250,6 +248,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   let editor: HTMLTextAreaElement | undefined, endEdit: ((cancel?: boolean) => void) | undefined
   let preview: HTMLDialogElement | undefined
   let disposed = false, notifyTimer = 0, viewTimer = 0, marqueeFrame = 0
+  let shapeRevision = 0, savingPrototype = false, pendingViewportSave = false
   type EditState = { items: FactoryBoardItem[]; selected: Set<string> }
   const before: EditState[] = [], after: EditState[] = []
   const nodes = new Map<string, { element: HTMLElement; model: FactoryBoardItem }>()
@@ -258,7 +257,13 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   const buttons = new Map<string, HTMLButtonElement>()
   const persistentTools: Tool[] = ['select', 'pan', 'frame', 'rect', 'text', 'arrow', 'pen']
   const id = () => crypto.randomUUID()
-  const emit = (contentEdited = false) => onChange({ items: items.slice(), viewport: { ...viewport } }, contentEdited)
+  const emit = (contentEdited = false, rolledBack?: boolean) =>
+    onChange({ items: items.slice(), viewport: { ...viewport } }, contentEdited, rolledBack)
+  function emitViewport() {
+    // Let the prototype save settle before writing a snapshot with the new viewport.
+    if (savingPrototype) pendingViewportSave = true
+    else emit()
+  }
 
   function notify(message: string) {
     if (disposed) return
@@ -500,8 +505,9 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     after.length = 0
     items = resolveBoardConnections(framesBelowContent(next))
     selected = nextSelection
+    shapeRevision++
     renderItems()
-    emit(contentEdited)
+    return emit(contentEdited)
   }
   function changeItem(value: FactoryBoardItem, nextSelection = selected, previousSelection = selected) {
     commit(items.some(item => item.id === value.id)
@@ -772,6 +778,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       const restored = stack.pop()!
       items = restored.items
       selected = restored.selected
+      shapeRevision++
       renderItems()
       emit(true)
     } else if (action === 'select-all') {
@@ -785,7 +792,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     } else if (['plus', 'minus', 'reset', 'fit'].includes(action)) {
       if (action === 'fit') fit()
       else zoomTo(action === 'reset' ? 1 : viewport.zoom * (action === 'plus' ? 1.25 : .8), center())
-      emit()
+      emitViewport()
     }
     stage.focus({ preventScroll: true })
   }
@@ -1036,7 +1043,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       renderItems()
       return
     }
-    if (done.kind === 'pan') { emit(); return }
+    if (done.kind === 'pan') { emitViewport(); return }
     if (done.kind === 'move') {
       const delta = done.delta
       let order = raiseBoardItems(items, selected, done.front)
@@ -1075,8 +1082,8 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
         if (done.tool === 'arrow') {
           result = shapeAt('arrow', done.start, { x: done.start.x + 90, y: done.start.y - 40 }, [], done.id, '')
         } else {
-          const size = done.tool === 'frame' ? [320, 220] : done.tool === 'text' ? [180, 36] : [140, 84]
-          result = { ...result, width: size[0]!, height: size[1]! }
+          const { width, height } = prototypeShapeSizes[done.tool]
+          result = { ...result, width, height }
         }
       }
       if (result.kind === 'text') {
@@ -1137,7 +1144,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     }
     applyViewport()
     win.clearTimeout(viewTimer)
-    viewTimer = win.setTimeout(() => { viewTimer = 0; emit() }, 120)
+    viewTimer = win.setTimeout(() => { viewTimer = 0; emitViewport() }, 120)
   }, { passive: false })
   root.addEventListener('keydown', event => {
     if (editor || preview || event.isComposing || event.altKey) return
@@ -1203,7 +1210,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     interruptInteraction()
     endEdit?.()
     disposed = true
-    if (viewTimer) { win.clearTimeout(viewTimer); emit() }
+    if (viewTimer) { win.clearTimeout(viewTimer); emitViewport() }
     win.clearTimeout(notifyTimer)
     win.removeEventListener('keydown', onSpaceDown, true)
     win.removeEventListener('keyup', onKeyUp)
@@ -1223,5 +1230,52 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     preview?.close()
     menu.close()
   }
-  return Object.assign(dispose, { finishDrawing, prepareGeneration })
+  function prototypeRevision() { return shapeRevision }
+  function readPrototype(offset = 0) {
+    const { width, height } = stage.getBoundingClientRect()
+    const { x, y, zoom } = viewport
+    return readPrototypePage(items, offset, { x: -x / zoom, y: -y / zoom, width: width / zoom, height: height / zoom })
+  }
+  async function editPrototype(changes: unknown, expected: number) {
+    const checkRevision = () => {
+      if (disposed || expected !== shapeRevision) throw Error('原型画板已变更，请重新读取后再编辑。')
+    }
+    checkRevision()
+    if (savingPrototype) throw Error('原型画板正在保存上一批修改。')
+    if ((gesture && gesture.kind !== 'pan') || pendingConnection) throw Error('请先完成当前的画板操作。')
+    const { next, created, updated, removed } = applyPrototypeChanges(items, changes, id)
+    endEdit?.()
+    checkRevision()
+
+    const previous = { items, selected, before: before.slice(), after: after.slice(), viewport }
+    const surviving = new Set(next.map(item => item.id))
+    const nextSelection = new Set([...selected].filter(itemId => surviving.has(itemId)))
+    const revision = shapeRevision + 1
+    savingPrototype = true
+    let saved = false
+    try {
+      const persistence = commit(next, nextSelection)
+      if (!persistence) throw Error('无法确认原型画板已保存。')
+      await persistence
+      saved = true
+      return { saved: true as const, created, updated, removed, revision }
+    } catch (error) {
+      if (shapeRevision === revision) {
+        items = previous.items
+        selected = selected === nextSelection ? previous.selected : new Set([...selected].filter(itemId => !created.includes(itemId)))
+        before.splice(0, before.length, ...previous.before)
+        after.splice(0, after.length, ...previous.after)
+        shapeRevision++
+        if (!disposed) renderItems()
+        await emit(false, true)
+      }
+      throw error
+    } finally {
+      savingPrototype = false
+      const saveViewport = pendingViewportSave && (!saved || viewport !== previous.viewport)
+      pendingViewportSave = false
+      if (saveViewport && !disposed) emitViewport()
+    }
+  }
+  return Object.assign(dispose, { finishDrawing, prepareGeneration, prototypeRevision, readPrototype, editPrototype })
 }

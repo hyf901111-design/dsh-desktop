@@ -86,7 +86,7 @@ it('publishes, pins, updates and runs three distinct apps across origins, profil
         if(req.url==='/sherlock/app-factory/turn'){
           if(data.op==='open'){
             res.setHeader('x-app-turn',crypto.randomUUID())
-            res.end([{ready:true,key:'fixture'}, {requestId:crypto.randomUUID(),args:{op:'save',...payload}}].map(x=>JSON.stringify(x)).join('\n')+'\n')
+            res.end([{ready:true,key:'fixture'}, {requestId:crypto.randomUUID(),args:{op:'save',...payload}}, {end:true}].map(x=>JSON.stringify(x)).join('\n')+'\n')
           } else res.end('{"ok":true}')
           return
         }
