@@ -53,7 +53,7 @@ export function seedanceProvider({ base, request, current, lifetime, ready, dela
         })
         const failure = async response => {
           const error = await response.json().catch(() => null)
-          return Error(error?.error?.message || 'Seedance 暂时不可用。')
+          return Object.assign(Error(error?.error?.message || 'Seedance 暂时不可用。'), { code: error?.error?.code })
         }
         check()
         const references = input.references.map(image => 'data:' + image.mediaType + ';base64,' + Buffer.from(image.data).toString('base64'))
@@ -73,7 +73,11 @@ export function seedanceProvider({ base, request, current, lifetime, ready, dela
             await response.body?.cancel()
             continue
           }
-          if (!response.ok) throw await failure(response)
+          if (!response.ok) {
+            const error = await failure(response)
+            if ([502, 503, 504].includes(response.status) && error.code !== 'HOSTED_AI_VIDEO_DELIVERY') continue
+            throw error
+          }
           const data = await readSeedanceVideo(response, active)
           check()
           return data

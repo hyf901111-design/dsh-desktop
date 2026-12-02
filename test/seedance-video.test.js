@@ -67,6 +67,7 @@ it('submits one authenticated task, polls an account-bound receipt, meters it, a
     settle: vi.fn(async () => {})
   }
   let lookups = 0
+  let failNextTask = false
   const send = vi.fn(async (url, options) => {
     if (url === providerUrl) {
       expect(options.headers).toBeUndefined()
@@ -80,7 +81,9 @@ it('submits one authenticated task, polls an account-bound receipt, meters it, a
       })
       return Response.json({ id: task })
     }
-    return Response.json(++lookups === 1 ? { id: task, status: 'running' } :
+    if (failNextTask) return Response.json({ id: task, status: 'failed' })
+    if (++lookups === 1) return new Response(null, { status: 503 })
+    return Response.json(lookups === 2 ? { id: task, status: 'running' } :
       { id: task, status: 'succeeded', usage: { completion_tokens: 50_000 }, content: { video_url: providerUrl } })
   })
   const handler = createHostedAiHandler({ send, ledgerFor: () => ledger })
@@ -92,9 +95,9 @@ it('submits one authenticated task, polls an account-bound receipt, meters it, a
     ...env, ARK_ENABLE_SEEDANCE: String(enabled),
     ACCOUNTS_DB: { prepare: () => ({ bind: () => ({ first: async () => ({ id: account(request) }) }) }) }
   })
-  const post = (path, body, key = '1'.repeat(64)) => new Request('https://local.invalid/v1/hosted-ai/' + path, {
+  const post = (path, body, key = '1'.repeat(64), id = 'a'.repeat(64)) => new Request('https://local.invalid/v1/hosted-ai/' + path, {
     method: 'POST', body: JSON.stringify(body), headers: {
-      'content-type': 'application/json', ...(key && { authorization: 'Bearer ' + key }), 'x-ework-request-id': 'a'.repeat(64)
+      'content-type': 'application/json', ...(key && { authorization: 'Bearer ' + key }), 'x-ework-request-id': id
     }
   })
   expect((await fetchWorker(post('videos', {}, ''))).status).toBe(401)
@@ -116,8 +119,15 @@ it('submits one authenticated task, polls an account-bound receipt, meters it, a
   const input = { prompt: 'A ball rolls down a quiet street', ...videoOptions({}, '做一段 8 秒竖屏 480p 静音短片'), references: [] }
   const result = await provider.capture()(input, { signal, requestId: 'a'.repeat(64), assertCurrent: () => {} })
   expect(result).toEqual(mp4)
-  expect(runtimeFetch).toHaveBeenCalledTimes(3)
+  expect(runtimeFetch).toHaveBeenCalledTimes(4)
   expect(ledger.settle).toHaveBeenCalledExactlyOnceWith({ userId: 'first', requestId: 'a'.repeat(64), actualUnits: 1_165_000_000 })
   expect((await fetchWorker(post('videos', input))).status).toBe(409)
   expect(send.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(1)
+
+  failNextTask = true
+  const failedId = 'b'.repeat(64)
+  const failedTask = await fetchWorker(post('videos', input, '1'.repeat(64), failedId))
+  const { receipt } = await failedTask.json()
+  expect((await fetchWorker(post('videos/status', { receipt }))).status).toBe(422)
+  expect(ledger.settle).toHaveBeenLastCalledWith({ userId: 'first', requestId: failedId, actualUnits: 0 })
 })

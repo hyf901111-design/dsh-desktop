@@ -97,6 +97,8 @@ export async function handleSeedance({ action, request, requestId, userId, secre
   if (Number.isSafeInteger(tokens) && tokens >= 0) {
     const actualUnits = toUnits(tokens)
     if (actualUnits <= task.units) await ledger.settle({ userId, requestId: task.requestId, actualUnits })
+  } else if (['failed', 'cancelled', 'expired'].includes(status.status)) {
+    await ledger.settle({ userId, requestId: task.requestId, actualUnits: 0 })
   }
   if (status.status !== 'succeeded') return fail('HOSTED_AI_VIDEO_FAILED', 422, '方舟未能完成视频生成。')
   let url
