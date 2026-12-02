@@ -193,10 +193,11 @@ it('preserves exact active task facts when native compaction lands a lossy summa
 
 it.each([true,false])('retries interrupted model requests in the native turn without repeating a completed tool: %s',async succeeds=>{
  const {patchModelReconnect}=require('../scripts/lib/model-reconnect.mjs')
+ const interruptions=['HOSTED_AI_UPSTREAM_BEFORE_OUTPUT','TIMEOUT','HOSTED_AI_UPSTREAM_TIMEOUT','STREAM_CLOSED','HOSTED_AI_STREAM_INTERRUPTED','TRANSPORT']
  const {events,requests,actions}=await fullTurn('调用 inspect_workbook 一次，然后报告结果。',n=>{
   if(n===1)return callStream()
   if(n===7&&succeeds)return textStream([closing])
-  return [{type:'finish',reason:{kind:'error',failure:{code:n%2?'HOSTED_AI_STREAM_INTERRUPTED':'TRANSPORT',message:'Connection lost'}}}]
+  return [{type:'finish',reason:{kind:'error',failure:{code:interruptions[(n-2)%interruptions.length],message:'Connection lost'}}}]
  },'inspect_workbook',{mode:'conversation',configure:ctx=>installRetry(ctx),patchLoop:source=>
   patchModelReconnect(source).replace('initialDelayMs: 500, maxDelayMs: 5000','initialDelayMs: 1, maxDelayMs: 1')})
  expect(actions).toEqual(['inspect_workbook'])
@@ -206,6 +207,16 @@ it.each([true,false])('retries interrupted model requests in the native turn wit
  expect(new Set(retries.map(({turn,step,retryId})=>JSON.stringify([turn,step,retryId]))).size).toBe(1)
  expect(events.filter(event=>event.type==='llm/retry-started')).toHaveLength(5)
  expect(endOf(events)).toMatchObject(succeeds?{kind:'completed'}:{kind:'error',error:{code:'MODEL_RECONNECT_EXHAUSTED'}})
+})
+
+it.each(['AI_QUOTA_FIVE_HOUR','AUTH','HOSTED_AI_DUPLICATE'])('does not reconnect an ineligible %s failure',async code=>{
+ const {patchModelReconnect}=require('../scripts/lib/model-reconnect.mjs')
+ const {events,requests}=await fullTurn('回答连通性测试。',()=>[
+  {type:'finish',reason:{kind:'error',failure:{code,message:'Provider rejected the call'}}}
+ ],null,{mode:'conversation',configure:ctx=>installRetry(ctx),patchLoop:patchModelReconnect})
+ expect(requests).toHaveLength(1)
+ expect(events.some(event=>event.type==='llm/retry')).toBe(false)
+ expect(endOf(events)).toMatchObject({kind:'error',error:{code}})
 })
 
 function updateRuntimeContextAfterReply(ctx) {
