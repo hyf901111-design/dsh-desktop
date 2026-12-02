@@ -436,7 +436,7 @@ class SpreadsheetView{
    this.empty.innerHTML=!this.ready?
     (this.error
      ? '<div class="ew-workspace-empty-hero"><p role="alert">'+text(this.notice)+'</p>'+button('reload','重试')+'</div>'
-     : '<div class="ew-sheet-opening" role="status" aria-busy="true">'+spreadsheetOpeningParts+'<div class="ew-sheet-opening-status">'+text(this.notice||'正在打开表格…')+'</div></div>'):
+     : '<div class="ew-sheet-opening" role="status" aria-busy="true" aria-label="'+text(this.notice||'正在打开表格…')+'">'+spreadsheetOpeningParts+'</div>'):
     workspaceWelcomeDots+'<div class="ew-workspace-empty-hero"><div class="ew-sheet-empty-icon ew-workspace-empty-icon">'+icon('grid',32)+'</div>'+
     '<h1>把分析，放进表格。</h1><p>从知识库拖入 Excel 或 CSV，或新建工作簿开始分析。</p>'+
     '<div class="ew-sheet-empty-actions ew-workspace-empty-actions">'+

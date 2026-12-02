@@ -14,17 +14,17 @@ const labels: Record<Mode, [string, string]> = {
 function markup(mode: Mode) {
   switch (mode) {
     case 'image':
-      return '<div class="if-toolbar if-opening-toolbar"><i></i></div><div class="if-stage"><div class="if-canvas-opening"><div class="if-stage-scroll if-opening-scroll"><div class="if-opening-artboard"></div></div><div class="if-canvas-status"><i></i></div></div></div>'
+      return '<div class="if-toolbar if-opening-toolbar"><i></i></div><div class="if-stage"><div class="if-canvas-opening"><div class="if-stage-scroll if-opening-scroll"><div class="if-opening-artboard"></div></div><div class="if-canvas-status"><i></i><i></i></div></div></div>'
     case 'notes':
       return '<div class="en-body en-note-opening"><i class="en-opening-outline"></i><div class="en-main"><div class="en-document-scroll"><div class="en-document en-opening-page"><div class="en-opening-title"><i></i></div><div class="en-opening-lines"></div></div></div></div></div>'
     case 'spreadsheet':
-      return '<div class="ew-sheet"><div class="ew-sheet-opening">' + spreadsheetOpeningParts + '<div class="ew-sheet-opening-status"><i></i></div></div></div>'
+      return '<div class="ew-sheet"><div class="ew-sheet-opening">' + spreadsheetOpeningParts + '</div></div>'
     case 'presentation':
       return '<div class="presentation-opening">' + presentationOpeningParts + '</div>'
     case 'research':
-      return '<div class="srb-opening-canvas"></div>'
+      return '<div class="srb-opening-canvas history-research-preview"><div><i></i><i></i><i></i></div></div>'
     case 'app-factory':
-      return '<div class="history-app-preview"><div><i></i><i></i><i></i></div><section></section></div>'
+      return '<div class="history-app-preview"><div><i></i><i></i><i></i></div><section><div><i></i><i></i><i></i></div></section></div>'
     default: return ''
   }
 }

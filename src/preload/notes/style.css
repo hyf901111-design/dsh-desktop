@@ -269,8 +269,12 @@ body .en-root .bn-mantine .bn-menu-dropdown.bn-drag-handle-menu::before{content:
 
 .en-note-opening {pointer-events:none;color:var(--en-muted)}
 .en-opening-outline {position:absolute;inset:14px auto auto 20px;width:42px;height:8px;border-radius:3px;background:var(--en-border)}
-.en-opening-title {font-weight:500;font-size:18px;line-height:44px;margin-bottom:26px}
-.en-opening-lines {width:100%;height:110px;background:
-  linear-gradient(var(--en-border),var(--en-border)) left 12px / 91% 8px no-repeat,
-  linear-gradient(var(--en-border),var(--en-border)) left 50px / 76% 8px no-repeat,
-  linear-gradient(var(--en-border),var(--en-border)) left 88px / 54% 8px no-repeat}
+.en-opening-title {height:44px;display:flex;align-items:center;margin-bottom:26px}
+.en-opening-title i {width:clamp(80px,34%,218px);height:16px;background:var(--en-border);border-radius:4px}
+.en-opening-lines {width:100%;height:170px;background:
+  linear-gradient(var(--en-border),var(--en-border)) left 10px / 94% 8px no-repeat,
+  linear-gradient(var(--en-border),var(--en-border)) left 34px / 82% 8px no-repeat,
+  linear-gradient(var(--en-border),var(--en-border)) left 58px / 63% 8px no-repeat,
+  linear-gradient(var(--en-border),var(--en-border)) left 103px / 90% 8px no-repeat,
+  linear-gradient(var(--en-border),var(--en-border)) left 127px / 86% 8px no-repeat,
+  linear-gradient(var(--en-border),var(--en-border)) left 151px / 54% 8px no-repeat}

@@ -36,11 +36,46 @@ function ResidentFactoryWorkspace({sessionId,useSessions,useWorkspaces,slot,t,di
     slot('conversation.hero.workspace',{open:open&&!busy,anchorRef:anchor,selectedId:workspace?.workspaceId,
       allowStandalone:true,onPick:pick,onClose:()=>setOpen(false)}))
 }
+function ResidentWorkspaceSkeleton() {
+  const h = react.createElement
+  return h('div',{className:ConversationRoot_module_css_default.heroWorkspaceRow,
+    'data-odyssey-composer-workspace':'','data-mode-loading-workspace':'','aria-hidden':true},h('i'),h('i'))
+}
+
+function ResidentWelcomeSkeleton({mode,sessionId,label,residentStatus}) {
+  const h = react.createElement
+  const factoryMode = react.useSyncExternalStore(subscribeFactoryWelcomeMode,eworkFactoryWelcomeMode,eworkFactoryWelcomeMode)
+  const hasPresentation = usePresentationDocument(sessionId)
+  const language = react.useSyncExternalStore(subscribeEWorkModeLocale,eworkModeLocale,eworkModeLocale)
+  const welcomeMode = mode === 'app-factory' ? factoryMode : mode
+  const image = welcomeMode === 'image-factory'
+  const standalone = welcomeMode === 'chat'
+  const actions = standalone ? 0 : image ? 2 : welcomeMode === 'presentation' && !hasPresentation ? 1 : 3
+  const copy = image
+    ? (() => {
+        const [title,description] = eworkImageFactoryWelcomeCopy(eworkImageFactory?.getSnapshot()?.current,language === 'en')
+        return {heading:[title],body:[description]}
+      })()
+    : eworkModeWelcome[welcomeMode]?.[language]
+  const lines = (tag, content, widths, className) => h(tag,{className}, content.map((line,index) =>
+    h('span',{key:line,style:{'--welcome-placeholder-width':widths[index]}},h('span',null,line))))
+  return h('div',{className:'ew-sheet-welcome','data-mode-welcome-skeleton':welcomeMode,
+    'data-fit-panel-welcome':['app-factory','browser','knowledge'].includes(welcomeMode)?'':undefined,
+    'data-resident-conversation-status':residentStatus?'':undefined,role:'status','aria-label':label,'aria-busy':true},
+    h('div',{className:'ew-sheet-welcome-content','aria-hidden':true},
+      lines('h2',copy?.heading??[''],['58%','75%'],'ew-welcome-placeholder-title'),
+      copy && lines('p',copy.body,['94%','71%'],'ew-welcome-placeholder-copy'),
+      h('div',{className:'ew-sheet-welcome-actions'},['49%','63%','55%'].slice(0,actions).map(width =>
+        h('div',{key:width,className:'ew-sheet-welcome-action ew-welcome-placeholder-action'},
+          h('i',null),h('span',{style:{'--welcome-placeholder-width':width}}))))))
+}
+
 function ResidentConversation({sessionId,mode,owner,composerHost,seatResizeRef,renderSlot,renderSlotChain,useSession,useSessions,useWorkspaces,useInput,t,researchWorkspaces,researchFileReferences,researchArtifactReferences}) {
   const session = useSession(s => s), input = useInput(s => s), zone = {session,input}
   const slot = (key, props) => renderSlot(key,props,{sessionId})
   const chain = (key, props, options) => renderSlotChain(key,props,{...options,sessionId})
   const submitting = react.useSyncExternalStore(NativeConversationSubmissions.subscribe,()=>!!NativeConversationSubmissions.read(sessionId))
+  const showWelcomeSkeleton = session.openState === 'loading' && session.chat.order.length === 0
   const vacant = !submitting && !input.researchContextPreparing && input.phase !== 'adjudicating' && input.phase !== 'submitting' &&
     session.openState !== 'loading' && session.openState !== 'error' &&
     !session.running && !session.queue.length && !session.chat.order.some(key => {
@@ -57,15 +92,18 @@ function ResidentConversation({sessionId,mode,owner,composerHost,seatResizeRef,r
     rightItems:slot('conversation.input.right',zone),footer:slot('conversation.composer.dock',zone)
   })
   const composer = react.createElement(ComposerSurface,{zone,hero:false,research:mode === 'research',researchEmpty:vacant,
-    heroWorkspaceRow:mode === 'app-factory' && vacant && !session.pending?.length &&
-      react.createElement(ResidentFactoryWorkspace,{key:sessionId,sessionId,useSessions,useWorkspaces,slot,t,
-        disabled:input.phase === 'adjudicating' || input.phase === 'submitting' || input.researchContextPreparing}),
+    heroWorkspaceRow:mode === 'app-factory' && !session.pending?.length &&
+      (showWelcomeSkeleton ? react.createElement(ResidentWorkspaceSkeleton) :
+        vacant && react.createElement(ResidentFactoryWorkspace,{key:sessionId,sessionId,useSessions,useWorkspaces,slot,t,
+          disabled:input.phase === 'adjudicating' || input.phase === 'submitting' || input.researchContextPreparing})),
     inputBar:bar,pending:session.pending||[],session,renderSlot:slot,renderSlotChain:chain,seatResizeRef,t})
   const welcome = mode === 'app-factory' ? react.createElement(EWorkFactoryWelcome,{sessionId}) :
     mode === 'image-factory' ? react.createElement(EWorkImageFactoryWelcome) :
     eworkModeWelcome[mode] ? react.createElement(EWorkModeWelcome,{sessionId,mode}) :
     react.createElement('div',{className:'sRp_emptyState','data-research-empty-state':''},document.documentElement.dataset.odysseyLocale === 'en' ? 'Start a conversation' : '开始一段新对话')
-  return react.createElement(react.Fragment,null,vacant && welcome,slot('conversation.session',{residentMessagesOnly:true}),
+  return react.createElement(react.Fragment,null,
+    showWelcomeSkeleton && react.createElement(ResidentWelcomeSkeleton,{mode,sessionId,label:t('chat.loadingHistory')}),
+    vacant && welcome,slot('conversation.session',{residentMessagesOnly:true}),
     react_dom.createPortal(composer,composerHost))
 }
 
@@ -93,7 +131,7 @@ export function patchResidentConversationClient(input) {
   const before=(marker,code)=>change(marker,code+'\n'+marker)
   const after=(marker,code)=>change(marker,marker+'\n'+code)
   before('function HomeGuideNativeOriginalConversationRoot(',[
-    'let eworkResidentChats;',ResidentMessages.toString(),ResidentFactoryWorkspace.toString(),ResidentConversation.toString(),
+    'let eworkResidentChats;',ResidentMessages.toString(),ResidentFactoryWorkspace.toString(),ResidentWorkspaceSkeleton.toString(),ResidentWelcomeSkeleton.toString(),ResidentConversation.toString(),
     workspaceAgentToolMatches.toString(),workspaceAgentActivity.toString(),workspaceAgentWorkbenchActive.toString(),
     createWorkspaceAgentGlow.toString(),useWorkspaceAgentGlow.toString(),
     'const classifyWorkspaceAgentRequest='+classifyResearchCreationRequest.toString()+';'
@@ -120,6 +158,8 @@ export function patchResidentConversationClient(input) {
  const resident=residentEligible?eworkResidentChats?.read(rightProjectMode,sessionId):undefined;
  const scopedResident=resident?.id;
  const awaitingResident=resident?.loading||!!resident?.failure;
+ const loadingWelcomeMode=projectWelcomeMode||rightProjectMode;
+ const loadingRightWelcome=residentEligible&&!scopedResident&&session.openState==='loading'&&!session.chat.order.length;
  const workspaceAgentMode=residentEligible&&!boundProjectWelcome&&(!composerApp||browserAppActive||composerApp==='notes')?rightProjectMode:undefined;
  const workspaceAgentSession=scopedResident&&scopedResident!==sessionId?eworkResidentChats?.sessionFor(scopedResident):undefined;
  const subscribeWorkspaceAgent=react.useCallback(notify=>workspaceAgentSession?.subscribe(notify)||(()=>{}),[workspaceAgentSession]);
@@ -149,14 +189,21 @@ export function patchResidentConversationClient(input) {
   eworkResidentChats?.present(residentEligible?{mode:rightProjectMode,owner:sessionId,tabId:browserTabId,
    workspaceId:residentWorkspace,vacant:conversationVacant||pendingConversation,pending:!!projectPickerDraft}:undefined);
  },[subagentPanel,residentEligible,rightProjectMode,sessionId,browserTabId,residentWorkspace,conversationVacant,pendingConversation,projectPickerDraft]);`)
-  change('const composerPortal = (0, react_dom.createPortal)(composerSurface, composerPortalHost);','const composerPortal = scopedResident||awaitingResident ? null : (0, react_dom.createPortal)(composerSurface, composerPortalHost);')
-  after('const researchConversationPortal = sidebarMode && researchSidebarSnapshot.conversationHost !== null ? (0, react_dom.createPortal)(',`awaitingResident ? react.createElement('div',{role:'status','data-resident-conversation-status':'',
-     'data-history-loading': resident.loading && !resident.placeholder ? 'messages' : undefined,
-     'aria-label': resident.loading && !resident.placeholder ? t('chat.loadingHistory') : undefined,
-     className:resident.loading?ChatView_module_css_default.hint:ChatView_module_css_default.openError},resident.placeholder
-     ? (resident.loading?'正在创建新应用会话…':'新应用会话创建失败，请在加号菜单重试。')
-     : (resident.loading?null:'项目对话读取失败，请在加号菜单重试。'))
+  change('const composerPortal = (0, react_dom.createPortal)(composerSurface, composerPortalHost);',`const composerPortal = scopedResident ? null : (0, react_dom.createPortal)(awaitingResident
+    ? resident.loading ? react.createElement('div',{'data-odyssey-composer-project':'','aria-hidden':true},
+        resident.placeholder && react.createElement(ResidentWorkspaceSkeleton),
+        react.createElement('div',{className:'uV2eYG_card','data-mode-loading-composer':''},
+          react.createElement('i'),react.createElement('span',null,react.createElement('i'),react.createElement('i'),react.createElement('i')))) : null
+    : composerSurface,composerPortalHost);`)
+  after('const researchConversationPortal = sidebarMode && researchSidebarSnapshot.conversationHost !== null ? (0, react_dom.createPortal)(',`awaitingResident ? resident.loading
+     ? react.createElement(ResidentWelcomeSkeleton,{mode:loadingWelcomeMode,sessionId,residentStatus:true,
+         label:resident.placeholder&&document.documentElement.dataset.odysseyLocale==='en'
+           ? 'Creating a conversation for the new app…'
+           : resident.placeholder ? '正在创建新应用会话…' : t('chat.loadingHistory')})
+     : react.createElement('div',{role:'status','data-resident-conversation-status':'',className:ChatView_module_css_default.openError},
+         resident.placeholder?'新应用会话创建失败，请在加号菜单重试。':'项目对话读取失败，请在加号菜单重试。')
    : scopedResident ? renderSlot('conversation.resident',{mode:rightProjectMode,owner:sessionId,composerHost:composerPortalHost,seatResizeRef,renderSlot,renderSlotChain,researchFileReferences,researchArtifactReferences},{sessionId:scopedResident})
+   : loadingRightWelcome ? react.createElement(ResidentWelcomeSkeleton,{mode:loadingWelcomeMode,sessionId,label:t('chat.loadingHistory')})
    : resident?.pending&&rightProjectMode==='app-factory' ? react.createElement(EWorkFactoryWelcome,{pending:true})
    : `)
   change("children:{...odysseyConversationOptions.children,'conversation.subagent.panel':", "children:{...odysseyConversationOptions.children,'conversation.resident':{kind:'single',scope:'session'},'conversation.subagent.panel':")

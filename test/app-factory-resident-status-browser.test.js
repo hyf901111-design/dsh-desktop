@@ -28,7 +28,8 @@ async function centered(hint){
   await hint.waitFor()
   const layout=await hint.evaluate(el=>{
     const range=document.createRange();range.selectNodeContents(el)
-    const label=el.hasAttribute('data-history-loading')?el.getBoundingClientRect():range.getBoundingClientRect(), host=el.closest('[data-research-conversation-host]'), area=host.getBoundingClientRect()
+    const label=el.querySelector('.ew-sheet-welcome-content')?.getBoundingClientRect()??range.getBoundingClientRect()
+    const host=el.closest('[data-research-conversation-host]'), area=host.getBoundingClientRect()
     const panel=host.closest('aside'),composer=panel.querySelector('[data-research-composer-host]').getBoundingClientRect()
     return {x:Math.abs(label.left+label.width/2-area.left-area.width/2),y:Math.abs(label.top+label.height/2-area.top-area.height/2),
       inside:label.left>=area.left&&label.right<=area.right&&label.top>=panel.querySelector('header').getBoundingClientRect().bottom&&label.bottom<=composer.top,
@@ -71,7 +72,9 @@ async function withFactoryPane(run){
 it('centers new app, session switch and native history statuses in the available right pane, then restores the composer and messages',async()=>{
   await withFactoryPane(async({page,pane,status,input,finish,evidence})=>{
     await page.getByRole('button',{name:'创建新应用'}).click()
-    await centered(pane.getByText('正在创建新应用会话…',{exact:true}))
+    await centered(pane.getByRole('status',{name:'正在创建新应用会话…',exact:true}))
+    expect(await status.innerText()).toBe('')
+    await pane.locator('[data-mode-loading-composer]').waitFor()
     await evidence('factory-session-creating')
     await page.setViewportSize({width:480,height:520})
     await centered(status)
@@ -90,20 +93,12 @@ it('centers new app, session switch and native history statuses in the available
     for (const width of [250, 336, 480]) {
       await pane.evaluate((el, w) => { el.style.width = w + 'px' }, width)
       const layout = await loadingHistory.evaluate(el => {
-        const column = el.closest('[data-chat-flow]').getBoundingClientRect()
-        const status = el.getBoundingClientRect()
-        const bubble = getComputedStyle(el, '::before')
-        const lines = getComputedStyle(el, '::after')
-        return { left: status.left - column.left, right: column.right - status.right,
-          radius: bubble.borderTopLeftRadius, height: parseFloat(bubble.height),
-          bubbleFraction: parseFloat(bubble.width) / column.width,
-          linesFraction: parseFloat(lines.width) / column.width,
-          gap: parseFloat(bubble.marginBottom), bottomGap: parseFloat(lines.marginTop) }
+        const content=el.querySelector('.ew-sheet-welcome-content').getBoundingClientRect()
+        const host=el.closest('[data-research-conversation-host]').getBoundingClientRect()
+        return {inset:content.left-host.left,right:host.right-content.right,actions:el.querySelectorAll('.ew-welcome-placeholder-action').length}
       })
-      expect(Math.abs(layout.left) + Math.abs(layout.right)).toBeLessThan(2)
-      expect(layout).toMatchObject({ radius: '14px', height: 54, gap: 14, bottomGap: 14 })
-      expect(layout.bubbleFraction).toBeCloseTo(0.68, 2)
-      expect(layout.linesFraction).toBeCloseTo(0.88, 2)
+      expect(Math.abs(layout.inset-layout.right)).toBeLessThan(2)
+      expect(layout.actions).toBe(3)
       await centered(loadingHistory)
       await evidence('history-width-' + width)
     }
@@ -115,8 +110,14 @@ it('centers new app, session switch and native history statuses in the available
     await centered(failedHistory)
     expect(await failedHistory.evaluate(el => getComputedStyle(el, '::before').content)).toBe('none')
     await page.evaluate(()=>window.statusProbe.reload())
+    const geometry = locator => locator.locator('.ew-sheet-welcome-content').boundingBox()
+    await loadingHistory.waitFor()
+    const before=await geometry(loadingHistory)
     await finish('history')
-    await pane.locator('[data-mode-welcome="app-factory"]').waitFor()
+    const welcome=pane.locator('[data-mode-welcome="app-factory"]')
+    await welcome.waitFor()
+    const after=await geometry(welcome)
+    for (const key of ['x','y','width','height']) expect(Math.abs(after[key]-before[key]),JSON.stringify({key,before,after})).toBeLessThanOrEqual(2)
     await page.setViewportSize({width:1140,height:760})
 
     await page.getByRole('button',{name:'切换项目对话'}).click()
@@ -148,11 +149,16 @@ it('uses the native reading column for loading and loaded ordinary conversations
     const layout = await loading.evaluate(el => {
       const status = el.getBoundingClientRect(), column = el.parentElement.getBoundingClientRect()
       return {inset: status.x - column.x, width: status.width, column: column.width,
-        bubble: parseFloat(getComputedStyle(el,'::before').width), answer: parseFloat(getComputedStyle(el,'::after').width)}
+        bubble:el.querySelector('.ew-history-placeholder-user').getBoundingClientRect().width,
+        answer:el.querySelector('.ew-history-placeholder-reply').getBoundingClientRect().width,
+        turns:el.querySelectorAll('.ew-history-placeholder-turn').length,
+        lines:el.querySelectorAll('.ew-history-placeholder-reply > i').length}
     })
     expect(Math.abs(layout.inset) + Math.abs(layout.width - layout.column)).toBeLessThan(2)
     expect(layout.bubble).toBeCloseTo(Math.min(layout.column * 0.68, 352), 0)
     expect(layout.answer).toBeCloseTo(Math.min(layout.column * 0.88, 608), 0)
+    expect(layout).toMatchObject({turns:2,lines:10})
+    expect(await loading.innerText()).toBe('')
   }
   await finish('history')
   const bubble = home.locator('.gdEzaW_bubble')
@@ -184,45 +190,40 @@ it('keeps the timeline load action focusable and suppresses its visible tooltip 
     await action.waitFor()
   }))
 
-it('confines the history glint to its original bubble and reply lines and honors reduced motion in both themes', () =>
+it('confines the history glint to the bubbles and reply lines and honors reduced motion in both themes', () =>
   withFactoryPane(async ({page}) => {
     await page.evaluate(() => window.statusProbe.readHistory())
     const status=page.locator('main').getByRole('status',{name:'载入历史…'})
     await status.waitFor()
-    const heights=await status.evaluate(el=>{
-      const actual=el.getBoundingClientRect().height
-      const previous=el.cloneNode(false)
-      previous.removeAttribute('data-history-loading')
-      previous.textContent=el.getAttribute('aria-label')
-      el.replaceWith(previous)
-      const original=previous.getBoundingClientRect().height
-      previous.replaceWith(el)
-      return {actual,original}
-    })
-    expect(Math.abs(heights.actual-heights.original)).toBeLessThan(1)
+    expect((await status.boundingBox()).height).toBeGreaterThan(300)
+    const bubble=status.locator('.ew-history-placeholder-user').first()
+    const reply=status.locator('.ew-history-placeholder-reply > i').first()
     for (const theme of ['light','dark']) {
       await page.evaluate(dark => document.body.toggleAttribute('data-ds-dark-theme',dark),theme==='dark')
       await page.emulateMedia({reducedMotion:'no-preference'})
-      const styles=await status.evaluate(el => [getComputedStyle(el,'::before'),getComputedStyle(el,'::after')].map(s => ({
-        motion:s.animationName, sheen:s.backgroundImage, radius:s.borderTopLeftRadius, clip:s.maskImage
+      const styles=await Promise.all([bubble,reply].map(shape=>shape.evaluate(el=>{
+        const s=getComputedStyle(el)
+        return {motion:s.animationName,sheen:s.backgroundImage,radius:s.borderTopLeftRadius}
       })))
       expect(styles.map(s=>s.motion)).toEqual(['ework-history-sheen','ework-history-sheen'])
-      expect(styles[0].radius).toBe('18px')
-      expect(styles[1].clip.match(/linear-gradient/g)).toHaveLength(2)
+      expect(styles.map(s=>s.radius)).toEqual(['18px','4px'])
       expect(styles[0].sheen).toContain('linear-gradient')
       for (const time of [0,1200]) {
         await status.evaluate((el,ms)=>{for(const a of el.getAnimations({subtree:true})){a.pause();a.currentTime=ms}},time)
         if (process.env.SHERLOCK_TEST_EVIDENCE_DIR) await status.screenshot({path:process.env.SHERLOCK_TEST_EVIDENCE_DIR+'/history-'+theme+'-'+time+'.png'})
       }
       await page.emulateMedia({reducedMotion:'reduce'})
-      const staticStyles=await status.evaluate(el => [getComputedStyle(el,'::before'),getComputedStyle(el,'::after')].map(s => [s.animationName,s.backgroundImage]))
+      const staticStyles=await Promise.all([bubble,reply].map(shape=>shape.evaluate(el=>{
+        const s=getComputedStyle(el)
+        return [s.animationName,s.backgroundImage]
+      })))
       expect(staticStyles).toEqual([['none','none'],['none','none']])
     }
   }))
 
 it('fits the new app welcome and its three actions without scrolling, then scrolls the first real conversation',()=>withFactoryPane(async({page,pane,input,finish,evidence})=>{
   await page.getByRole('button',{name:'创建新应用'}).click()
-  await pane.getByText('正在创建新应用会话…').waitFor()
+  await pane.getByRole('status',{name:'正在创建新应用会话…'}).waitFor()
   await finish('create')
   const host=pane.locator('[data-research-conversation-host]'),welcome=host.locator('[data-mode-welcome="app-factory"]')
   for(const [width,height,locale] of [[1140,760,'zh'],[800,640,'en'],[480,520,'zh'],[390,460,'en']]){
@@ -368,7 +369,7 @@ it('fits an unbound factory draft at the desktop minimum and keeps every prompt 
 
 it('acknowledges a real app-panel input before its wire response and never covers it with the welcome page',()=>withFactoryPane(async({page,pane,input,finish,evidence})=>{
  await page.getByRole('button',{name:'创建新应用'}).click()
- await pane.getByText('正在创建新应用会话…').waitFor()
+ await pane.getByRole('status',{name:'正在创建新应用会话…'}).waitFor()
  await finish('create')
  await pane.locator('[data-mode-welcome="app-factory"]').waitFor()
  await page.evaluate(()=>window.statusProbe.holdSend())

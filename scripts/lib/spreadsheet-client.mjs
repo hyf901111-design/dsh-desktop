@@ -270,7 +270,7 @@ function EWorkModeWelcome({sessionId,mode,pending=false}){
   h('div',{className:'ew-sheet-welcome-content'},
   h('h2',null,heading[0],br(),heading[1]),
   h('p',null,body[0],br(),body[1]),
-  h('div',{className:'ew-sheet-welcome-actions'},(mode==='presentation'&&!hasPresentation?labels.slice(0,1):labels).map((title,i)=>h('button',{key:i,type:'button','data-prompt':i,onClick:()=>choose(i)},
+  h('div',{className:'ew-sheet-welcome-actions'},(mode==='presentation'&&!hasPresentation?labels.slice(0,1):labels).map((title,i)=>h('button',{key:i,className:'ew-sheet-welcome-action',type:'button','data-prompt':i,onClick:()=>choose(i)},
    h('svg',{width:16,height:16,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.5,strokeLinejoin:'round','aria-hidden':true},
     h('path',{d:'M12 3l2.3 6.7L21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3L12 3z'})),
    h('span',null,title))))));

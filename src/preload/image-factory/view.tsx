@@ -1861,13 +1861,13 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
       </div>
     </nav>}
     <div id="image-factory-task-workspace" data-image-canvas-session={canvasSelected ? scope ?? undefined : undefined} className="if-stage" data-drawer-open={!!drawer && (!!current || showOpening)} data-brand-dragging={brandDragging} ref={stage}>
-      {showOpening ? <div className="if-canvas-opening" role="status" aria-busy="true">
+      {showOpening ? <div className="if-canvas-opening" role="status" aria-busy="true" aria-label={t("正在打开画布…", "Opening canvas…")}>
         <div className="if-stage-scroll if-opening-scroll" aria-hidden="true"><div className="if-opening-artboard">
           {openingSize && <i style={{aspectRatio:openingSize.width / openingSize.height,
             width:'min(100cqw, '+(100 * openingSize.width / openingSize.height)+'cqh, '+openingSize.width+'px)'}} />}
         </div></div>
         {drawer && <div className="if-drawer if-opening-drawer" aria-hidden="true" />}
-        <div className="if-canvas-status"><span>{t('正在打开画布…', 'Opening canvas…')}</span><i aria-hidden="true" /></div>
+        <div className="if-canvas-status" aria-hidden="true"><i /><i /></div>
       </div>
         : !creating && status === 'error' ? <div className="if-canvas-message" role="alert">
           <span>{t('画布暂时无法读取。', 'The canvas could not be opened.')}</span>
