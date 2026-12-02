@@ -1,4 +1,4 @@
-import { presentationOpeningParts } from '../office-opening-markup'
+import { presentationOpeningParts } from '../workspace-opening-markup'
 import type { IpcRenderer } from 'electron'
 import { mountPresentationKnowledgeDrop } from './knowledge-drop'
 import { parsePresentationFile } from './import-file'

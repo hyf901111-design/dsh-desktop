@@ -493,7 +493,6 @@ body .sRp_composer .uV2eYG_card[data-mode-loading-composer] {
 [data-mode-loading-composer] span {display:flex;align-items:center;gap:8px}
 [data-mode-loading-workspace] i {
   display:block;width:72px;height:18px;border-radius:6px;
-  background:var(--dsw-alias-interactive-bg-hover,rgba(128,128,128,.12));
 }
 [data-mode-loading-workspace] i + i {width:48px}
 [data-mode-loading-composer] i {display:block;width:22px;height:22px;border-radius:50%}
@@ -505,32 +504,37 @@ body .sRp_composer .uV2eYG_card[data-mode-loading-composer] {
   display:inline-block;inline-size:5rem;max-inline-size:100%;block-size:8px;border-radius:4px;
   vertical-align:middle;pointer-events:none;
 }
-.ew-history-placeholder i,
-[data-mode-loading-composer] i,
-[data-history-loading="trajectory"],
-[data-history-loading="earlier"],
-[data-chat-flow] > [data-history-loading="messages"]:not(:only-child) {
-  background-color:var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.12));
-  background-image:var(--history-placeholder-sheen, none);
-  background-size:65% 100%;
-  background-repeat:no-repeat;
-  animation:var(--history-placeholder-motion, none);
-}
 [data-earlier-history] > [data-history-loading="earlier"] {
   inline-size: 10px;
   block-size: 4px;
 }
+/* Shared paint for solid, rounded loading shapes. Layout stays with each surface. */
+:root {--ew-skeleton-fill:rgb(30 40 52 / 10%);--ew-skeleton-glint:rgb(255 255 255 / 58%)}
+:is(html[data-odyssey-theme=dark],html[data-theme=dark],body[data-ds-dark-theme],[data-dark=true],[data-workbench-style=dark],[data-workbench-style=openterminal]) {
+  --ew-skeleton-fill:rgb(255 255 255 / 10%);
+  --ew-skeleton-glint:rgb(255 255 255 / 14%);
+}
+.ew-skeleton-block,
+.ew-history-placeholder i,
+[data-mode-loading-composer] i,
+[data-mode-loading-workspace] i,
+[data-history-loading="trajectory"],
+[data-history-loading="earlier"],
+[data-chat-flow] > [data-history-loading="messages"]:not(:only-child),
+:is(.ew-welcome-placeholder-title,.ew-welcome-placeholder-copy) > span::before {
+  background-color:var(--ew-skeleton-fill);
+  background-image:var(--ew-skeleton-static, linear-gradient(105deg,transparent 8%,var(--ew-skeleton-glint) 50%,transparent 92%));
+  background-size:65% 100%;
+  background-repeat:no-repeat;
+  animation:var(--ew-skeleton-motion, none);
+}
 @media (prefers-reduced-motion: no-preference) {
-  [data-history-loading] {
-    --history-placeholder-glint: rgb(255 255 255 / 46%);
-    --history-placeholder-sheen: linear-gradient(105deg, transparent 10%, var(--history-placeholder-glint) 50%, transparent 90%);
-    --history-placeholder-motion: ework-history-sheen 2.4s ease-in-out infinite;
-  }
-  body[data-ds-dark-theme] [data-history-loading] {
-    --history-placeholder-glint: rgb(255 255 255 / 8%);
-  }
+  :root {--ew-skeleton-motion:ework-history-sheen 2.3s linear infinite}
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {--ew-skeleton-static:none}
 }
 @keyframes ework-history-sheen {
-  0%, 12% { background-position: -190% center; }
-  82%, 100% { background-position: 290% center; }
+  from {background-position:-180% center}
+  to {background-position:320% center}
 }

@@ -397,19 +397,17 @@ body[data-workspace-surface="image-factory"]:has([data-dsh-panel-host][data-odys
   .if-prompt-cycle[data-repeat=true] {display:none}
 }
 
+.if-stage:has(.if-canvas-opening) {background:var(--if-canvas)}
 .if-canvas-opening {position:absolute;inset:0;pointer-events:none}
-.if-opening-toolbar i,.if-canvas-opening .if-canvas-status i {height:9px;width:min(380px,77%);border-radius:3px;
-  background:repeating-linear-gradient(90deg,var(--if-line) 0 20px,transparent 20px 34px)}
-.if-canvas-opening .if-canvas-status i:first-child {width:72px;background:var(--if-line)}
+.if-opening-toolbar {gap:12px;overflow:hidden}
+.if-opening-toolbar i,.if-canvas-opening .if-canvas-status i {height:9px;width:clamp(18px,6%,54px);border-radius:5px}
+.if-opening-toolbar i:nth-child(3n) {width:clamp(28px,11%,90px)}
+.if-canvas-opening .if-canvas-status i:first-child {width:72px}
 .if-canvas-opening .if-canvas-status i:last-child {width:94px}
-.if-opening-drawer::before {
-  content:"";display:block;margin:16px;height:170px;border-radius:4px;
-  background:
-    linear-gradient(var(--if-line),var(--if-line)) left top/55% 10px no-repeat,
-    repeating-linear-gradient(var(--if-line) 0 18px,transparent 18px 34px) left 30px/22px 124px no-repeat,
-    repeating-linear-gradient(var(--if-line) 0 7px,transparent 7px 34px) 32px 37px/52% 110px no-repeat;
-}
+.if-opening-drawer {display:grid;align-content:start;gap:14px;padding:18px}
+.if-opening-drawer i {height:24px;width:86%;border-radius:7px}
+.if-opening-drawer i:first-child {height:10px;width:55%;margin-block-end:8px}
+.if-opening-drawer i:nth-child(3) {width:70%}
 .if-opening-scroll {overflow:hidden}
 .if-opening-artboard {width:100%;height:100%;min-width:0;min-height:0;container-type:size;display:grid;place-items:center}
-.if-opening-artboard:empty {outline:1px dashed var(--if-line);outline-offset:-1px}
-.if-opening-artboard i {display:block;max-height:100%;background:var(--if-panel);box-shadow:0 0 0 1px var(--if-line)}
+.if-opening-artboard i {display:block;max-height:100%;width:min(68cqw,100cqh);aspect-ratio:4/3;border-radius:12px}

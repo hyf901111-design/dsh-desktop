@@ -18,9 +18,12 @@ body [data-ework-grid] [data-research-node-id]{pointer-events:auto;box-sizing:bo
    outside the interactive node selectors until the real controls are mounted. */
 body [data-ework-grid] [data-research-card-placeholder]{pointer-events:auto;box-sizing:border-box;overflow:hidden;border-radius:4px;background:var(--grid-card);color:var(--grid-text)}
 body [data-ework-grid] [data-research-card-placeholder] .ew-grid-header{pointer-events:none}
-[data-research-card-placeholder] [data-opening-card-title]{width:clamp(40px,32%,132px);height:8px;border-radius:3px;background:color-mix(in srgb,currentColor 12%,transparent)}
-[data-opening-card-body]{height:42px;margin:8px 10px;opacity:.75;background:linear-gradient(var(--grid-row),var(--grid-row)) left top/71% 7px no-repeat,linear-gradient(var(--grid-row),var(--grid-row)) left 19px/53% 7px no-repeat}
-[data-opening-card-body=table]{height:min(126px,calc(100% - 52px));margin:4px 10px;background:repeating-linear-gradient(to bottom,var(--grid-row) 0 19px,transparent 19px 38px)}
+[data-research-card-placeholder] [data-opening-card-title]{width:clamp(40px,32%,132px);height:8px;border-radius:4px}
+[data-opening-card-body]{display:grid;gap:10px;margin:8px 10px;opacity:.8}
+[data-opening-card-body] i{width:71%;height:8px;border-radius:4px}
+[data-opening-card-body] i:nth-child(even){width:56%}
+[data-opening-card-body=table]{grid-template-columns:repeat(2,minmax(0,1fr))}
+[data-opening-card-body=table] i{width:90%;height:16px;border-radius:6px}
 body [data-ework-grid] [data-research-node-id][data-grid-active]{transition:none!important;z-index:50!important;box-shadow:0 4px 20px #0006!important}
 body [data-ework-grid][data-grid-operation=move] [data-grid-active]{left:var(--grid-float-left)!important;top:var(--grid-float-top)!important;cursor:grabbing}
 body [data-ework-grid][data-grid-operation=move] .ew-grid-resize-layer{display:none}

@@ -1,4 +1,4 @@
-import { presentationOpeningParts, spreadsheetOpeningParts } from './office-opening-markup'
+import { notesOpeningParagraphs, presentationOpeningParts, researchOpeningCards, spreadsheetOpeningParts } from './workspace-opening-markup'
 
 type App = 'research' | 'notes' | 'spreadsheet' | 'presentation' | 'image' | 'app-factory'
 type Mode = App | 'pending' | 'chat'
@@ -10,22 +10,36 @@ const labels: Record<Mode, [string, string]> = {
   image: ['正在打开画布', 'Opening canvas'], 'app-factory': ['正在打开应用', 'Opening app']
 }
 
-// Only structural placeholders belong here. Do not hydrate a document to render its loading state.
+const blocks = (count: number) => '<i class="ew-skeleton-block"></i>'.repeat(count)
+const heading = '<div class="srb-opening-heading" aria-hidden="true">' + blocks(2) + '</div>'
+const chatTurn = (widths: number[], followup = false) =>
+  '<div class="ew-history-placeholder-turn' + (followup ? ' ew-history-placeholder-followup' : '') + '">' +
+  '<i class="ew-history-placeholder-user"></i><div class="ew-history-placeholder-reply">' +
+  widths.map(width => '<i style="width:' + width + '%"></i>').join('') + '</div></div>'
+
+// The first frame always has a body, even while the destination is still being resolved.
 function markup(mode: Mode) {
   switch (mode) {
     case 'image':
-      return '<div class="if-toolbar if-opening-toolbar"><i></i></div><div class="if-stage"><div class="if-canvas-opening"><div class="if-stage-scroll if-opening-scroll"><div class="if-opening-artboard"></div></div><div class="if-canvas-status"><i></i><i></i></div></div></div>'
+      return '<div class="if-toolbar if-opening-toolbar">' + blocks(6) + '</div>' +
+        '<div class="if-stage"><div class="if-canvas-opening"><div class="if-stage-scroll if-opening-scroll">' +
+        '<div class="if-opening-artboard">' + blocks(1) + '</div></div><div class="if-canvas-status">' +
+        blocks(2) + '</div></div></div>'
     case 'notes':
-      return '<div class="en-body en-note-opening"><i class="en-opening-outline"></i><div class="en-main"><div class="en-document-scroll"><div class="en-document en-opening-page"><div class="en-opening-title"><i></i></div><div class="en-opening-lines"></div></div></div></div></div>'
+      return '<div class="en-body en-note-opening"><i class="en-opening-outline ew-skeleton-block"></i>' +
+        '<div class="en-main"><div class="en-document-scroll"><div class="en-document en-opening-page">' +
+        '<div class="en-opening-title">' + blocks(1) + '</div>' + notesOpeningParagraphs + '</div></div></div></div>'
     case 'spreadsheet':
       return '<div class="ew-sheet"><div class="ew-sheet-opening">' + spreadsheetOpeningParts + '</div></div>'
     case 'presentation':
       return '<div class="presentation-opening">' + presentationOpeningParts + '</div>'
     case 'research':
-      return '<div class="srb-opening-canvas history-research-preview"><div><i></i><i></i><i></i></div></div>'
+      return '<div class="srb-opening-canvas">' + researchOpeningCards + '</div>'
     case 'app-factory':
-      return '<div class="history-app-preview"><div><i></i><i></i><i></i></div><section><div><i></i><i></i><i></i></div></section></div>'
-    default: return ''
+      return '<div class="history-app-preview"><div>' + blocks(3) + '</div><section><div>' + blocks(6) + '</div></section></div>'
+    default:
+      return '<div class="history-conversation-preview"><div class="ew-history-placeholder">' +
+        chatTurn([38,100,86,64,80,52]) + chatTurn([33,88,74,48], true) + '</div></div>'
   }
 }
 
@@ -46,17 +60,22 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
   }
   const navigation = ['sherlock:sidebar-home-opened', 'sherlock:sidebar-document-will-open',
     'sherlock:knowledge-identity-changed', 'sherlock:knowledge-account-changed', 'sherlock:image-factory-reset']
+  const manualMode = (event: Event) => {
+    const target = event.target as Element
+    if (target?.closest?.('[data-conversation-view-id],[data-sidebar-chat-entry],[data-sidebar-research-entry],[data-sidebar-image-factory],[data-sidebar-browser],[data-sidebar-knowledge],.VOzbGW_trigger')) cancel()
+  }
   const otherSurface = (event: Event) => {
     const active = (event as CustomEvent).detail
     if (active?.active && !['notes', 'image-factory', 'app-factory'].includes(active.surface)) cancel()
   }
+  doc.addEventListener('click', manualMode, true)
   doc.addEventListener('sherlock:workspace-surface-change', otherSurface)
   for (const name of navigation) doc.addEventListener(name, interrupt)
   doc.addEventListener('sherlock:history-opening-settled', settled)
 
   function begin(id: string, known?: App) {
     cancel()
-    const center = doc.querySelector<HTMLElement>('.pI_x6G_centerCol')
+    let center = doc.querySelector<HTMLElement>('.pI_x6G_centerCol')
     if (!center || doc.hidden || !win.MutationObserver) return cancel
     let mode: Mode = known ?? 'pending', committed = current() === id
     const prior = current()
@@ -65,50 +84,29 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
     cover.dataset.sessionOpeningId = id
     cover.setAttribute('role', 'status')
     cover.setAttribute('aria-busy', 'true')
-    cover.innerHTML = '<div class="srb-opening-heading" aria-hidden="true"></div><div class="history-opening-body" aria-hidden="true"></div>'
+    cover.innerHTML = heading + '<div class="history-opening-body" aria-hidden="true"></div>'
     const body = cover.lastElementChild as HTMLElement
-    // Store one paint opportunity per external workspace. A cached editor can start
-    // restoring immediately when its placeholder has already reached the screen.
-    let paint: Promise<void> | undefined, finishPaint: (() => void) | undefined
-    function trackPaint() {
-      finishPaint?.()
-      paint = undefined
-      if (doc.hidden || typeof win.requestAnimationFrame !== 'function') return
-      paint = new Promise<void>(done => {
-        let frame = win.requestAnimationFrame(() => { frame = win.requestAnimationFrame(settle) })
-        // A minimized or occluded Electron window may stop producing animation frames.
-        const timer = win.setTimeout(settle, 100)
-        function settle() {
-          win.cancelAnimationFrame(frame)
-          win.clearTimeout(timer)
-          doc.removeEventListener('visibilitychange', settle)
-          finishPaint = undefined
-          done()
-        }
-        finishPaint = settle
-        doc.addEventListener('visibilitychange', settle)
-      })
-    }
+    let firstFrame = 0, painted = false
     const selectMode = (next: Mode) => {
       if (stop !== finish || !Object.hasOwn(labels, next)) return
       mode = next
-      if (cover.dataset.sessionOpeningMode !== next) {
+      cover.setAttribute('aria-label', labels[next][doc.documentElement.dataset.odysseyLocale === 'en' ? 1 : 0])
+      // Before the first paint we can use local mode metadata. After that, keep the
+      // visible skeleton still while the resolved destination mounts behind it.
+      if (!painted && cover.dataset.sessionOpeningMode !== next) {
         cover.dataset.sessionOpeningMode = next
-        cover.setAttribute('aria-label', labels[next][doc.documentElement.dataset.odysseyLocale === 'en' ? 1 : 0])
         body.innerHTML = markup(next)
-        if (next === 'image' || next === 'app-factory') trackPaint()
       }
       check()
     }
     const place = () => {
-      const box = center.getBoundingClientRect()
-      cover.style.setProperty('--history-opening-height', box.height+'px')
+      const box = center!.getBoundingClientRect()
       Object.assign(cover.style, {left: box.left+'px', top: box.top+'px', width: box.width+'px', height: box.height+'px'})
     }
     const observer = new win.MutationObserver(check)
     const resize = win.ResizeObserver && new win.ResizeObserver(place)
     function finish() {
-      finishPaint?.()
+      win.cancelAnimationFrame(firstFrame)
       observer.disconnect()
       resize?.disconnect()
       win.removeEventListener('resize', place)
@@ -117,7 +115,14 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
     }
     function check() {
       if (stop !== finish) return
-      if (!center!.isConnected) return finish()
+      if (!center!.isConnected) {
+        const replacement = doc.querySelector<HTMLElement>('.pI_x6G_centerCol')
+        if (!replacement) return
+        resize?.unobserve(center!)
+        center = replacement
+        place()
+        resize?.observe(replacement)
+      }
       const selected = current()
       if (selected !== id) {
         if (committed || selected !== prior) finish()
@@ -126,17 +131,19 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
       committed = true
       const escaped = win.CSS.escape(id)
       const root = center!.querySelector<HTMLElement>('.wSkVaW_root[data-ework-turn-session="'+escaped+'"]')
-      if (root?.querySelector('[data-chat-flow] > .Md3f7G_openError')) return finish()
+      if (mode !== 'pending' && mode !== 'image' && mode !== 'app-factory' &&
+          root?.querySelector('[data-chat-flow] > .Md3f7G_openError')) return finish()
       const surface = doc.body.dataset.workspaceSurface
       let ready: Element | null = null
       switch (mode) {
         case 'research': if (!surface) ready = center!.querySelector('[data-research-preview-session="'+escaped+'"]'); break
-        case 'spreadsheet': if (!surface) ready = center!.querySelector('[data-ework-spreadsheet-view="'+escaped+'"] .ew-sheet'); break
-        case 'presentation': if (!surface) ready = center!.querySelector('[data-ework-presentation-view="'+escaped+'"] :is(.presentation-opening,iframe)'); break
-        case 'notes': if (surface === 'notes') ready = doc.querySelector('[data-note-editor-session="'+escaped+'"][data-note-editor-active=true] .en-shell'); break
-        case 'image': if (surface === 'image-factory') ready = doc.querySelector('.image-factory:not([hidden]) [data-image-canvas-session="'+escaped+'"]'); break
-        case 'app-factory': if (surface === 'app-factory' && doc.body.dataset.appFactoryChatSession === id) ready = doc.body; break
-        case 'chat': if (!surface && root) ready = root; break
+        case 'spreadsheet': if (!surface) ready = center!.querySelector('[data-ework-spreadsheet-view="'+escaped+'"] .ew-sheet:not(:has(.ew-sheet-opening,[aria-busy=true]))'); break
+        case 'presentation': if (!surface) ready = center!.querySelector('[data-ework-presentation-view="'+escaped+'"]:not([aria-busy=true]) > iframe'); break
+        case 'notes': if (surface === 'notes') ready = doc.querySelector('[data-note-editor-session="'+escaped+'"][data-note-editor-active=true] .en-shell:not(:has(.en-note-opening))'); break
+        case 'image': if (surface === 'image-factory') ready = doc.querySelector('.image-factory:not([hidden]) [data-image-canvas-session="'+escaped+'"]:not(:has(.if-canvas-opening))'); break
+        case 'app-factory': if (surface === 'app-factory' && doc.body.dataset.appFactoryChatSession === id)
+          ready = doc.querySelector('.od-app-factory:not([hidden]):not(:has([data-factory-opening]:not([hidden] *)))'); break
+        case 'chat': if (!surface && root && !root.matches('[data-ework-session-opening]') && !root.querySelector('[data-history-loading="messages"]')) ready = root; break
       }
       if (ready) finish()
     }
@@ -144,18 +151,17 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
     onSelection = check
     onSettled = (target, result) => {
       if (target !== id) return
-      // Lookup or restoration may decline a removed/inaccessible app. Return control
-      // to the selected native session even when the prior surface is still mounted.
-      if (result === 'chat' && current() === id) finish()
-      else selectMode(result)
+      selectMode(result)
     }
     place()
     doc.body.append(cover)
+    firstFrame = win.requestAnimationFrame(() => { painted = true })
     resize?.observe(center)
     win.addEventListener('resize', place)
     observer.observe(doc.body, {subtree:true, childList:true, attributes:true, attributeFilter:[
       'data-odyssey-page','data-ework-turn-session','data-phase','data-workspace-surface','data-app-factory-chat-session',
-      'data-research-preview-session','data-note-editor-active','data-image-canvas-session','hidden'
+      'data-research-preview-session','data-note-editor-active','data-image-canvas-session','data-factory-opening',
+      'data-ework-session-opening','data-ework-spreadsheet-view','data-ework-presentation-view','aria-busy','hidden'
     ]})
     selectMode(mode)
     if (!known) {
@@ -163,9 +169,8 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
       doc.dispatchEvent(new win.CustomEvent('sherlock:resolve-history-opening-mode', {detail:{
         sessionId:id, preview:selectMode,
         beforeRestore(next: App) {
-          if (stop !== finish) return
+          if (stop !== finish) return false
           selectMode(next)
-          return paint
         },
         resolve(value: Mode | Promise<Mode>) {
           claimed = true
@@ -173,13 +178,14 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
           else void value.then(selectMode, () => selectMode('chat'))
         }
       }}))
-      if (!claimed) finish()
+      if (!claimed) selectMode('chat')
     }
     return finish
   }
   return { begin, cancel, changed, dispose() {
     cancel()
     for (const name of navigation) doc.removeEventListener(name, interrupt)
+    doc.removeEventListener('click', manualMode, true)
     doc.removeEventListener('sherlock:workspace-surface-change', otherSurface)
     doc.removeEventListener('sherlock:history-opening-settled', settled)
   }}

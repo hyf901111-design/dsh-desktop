@@ -15,7 +15,7 @@ import { displayFactoryIcon } from './display-icon'
 import { createFactoryInspirationPicker } from './inspiration'
 import { factoryProjectSummary, mountFactoryProjectDirectory, type FactoryDirectoryTarget } from './project-directory'
 import { mountProjectDirectoryTopbar } from '../project-directory-topbar'
-import { mountAppFactoryPreview, openAppFactoryVerificationPreview } from './runtime'
+import { appFactoryOpening, mountAppFactoryPreview, openAppFactoryVerificationPreview } from './runtime'
 import { factoryMarkButton, mountFactoryPreviewMarks } from './preview-marks'
 import { factoryPreviewKey, type FactoryPreviewMarkSubmission } from '../../shared/app-factory-preview-marks'
 import previewMarkStyles from './preview-marks.css?raw'
@@ -261,12 +261,15 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   }
   function mountPreview(p: ProjectDraft, pane: HTMLElement, scope: 'draft'|'published',markButton?:HTMLButtonElement) {
     const mark=epoch
+    const stage=markButton?el('div','af-preview-stage'):undefined
+    const frameHost=stage?el('div','af-preview-frame'):pane
+    const opening=appFactoryOpening(doc)
+    frameHost.replaceChildren(opening)
+    if(stage){pane.classList.add('af-author-preview');stage.append(frameHost);pane.replaceChildren(stage)}
     pendingPreview=storageQueue.then(async()=>{
       const initial=await projects.readData(p.owner,p.id,scope)
       if(mark!==epoch || !current(p))return
-      const html=p.html,stage=markButton?el('div','af-preview-stage'):undefined
-      const frameHost=stage?el('div','af-preview-frame'):pane
-      if(stage){pane.classList.add('af-author-preview');stage.append(frameHost);pane.replaceChildren(stage)}
+      const html=p.html
       preview=mountAppFactoryPreview(frameHost,html,{initial,apply:change=>{
         const write=storageQueue.then(()=>projects.updateData(p.owner,p.id,scope,change))
         storageQueue=write.catch(e=>{if(current(p))report(e)})
@@ -279,6 +282,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         previewMarks.show(view==='preview')
       }
     })
+    void pendingPreview.catch(()=>opening.remove())
     return pendingPreview
   }
   function draftHeader(p: ProjectDraft, next: FactoryEditorView) {
@@ -770,11 +774,15 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
     if(!appId){change('home');return}
     if(!profile || !isFactoryAppId(appId))throw Error('此应用无法打开。')
-    await queue
-    const snapshot=await loadPublished(profile,appId,getFactoryApp(appId))
-    if(mark!==epoch || !active())return
-    if(!snapshot)throw Error('此应用的发布版本无法读取。')
-    change('run',snapshot)
+    const opening=appFactoryOpening(doc)
+    content.replaceChildren(opening)
+    try {
+      await queue
+      const snapshot=await loadPublished(profile,appId,getFactoryApp(appId))
+      if(mark!==epoch || !active())return
+      if(!snapshot)throw Error('此应用的发布版本无法读取。')
+      change('run',snapshot)
+    } finally { opening.remove() }
   }
   async function loadPublished(owner:string,id:string,listing?:ReturnType<typeof getFactoryApp>) {
     if(!listing?.releaseId)return

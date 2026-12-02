@@ -1,3 +1,4 @@
+import { researchOpeningCards } from './workspace-opening-markup'
 import { historyOpeningPreview } from './history-opening-preview'
 import { boardOpeningPreview, savedBoardHasNodes } from './research-board-opening'
 import { watchResearchSessionTitle } from './research-session-title'
@@ -3777,10 +3778,11 @@ export function ResearchBoardCanvasOverlay({
     workspace.getSnapshot
   )
   const v = page.getView(sessionId)
-  if (page.isLoading(sessionId)) return h('div',
-    { className: 'srb-canvas-loading', role: 'status', 'aria-live': 'polite', 'aria-busy': true },
-    h('span', { className: 'srb-canvas-loading-spinner', 'aria-hidden': true }),
-    h('span', null, '正在加载画板…'))
+  if (page.isLoading(sessionId)) return h('div', {
+    className: 'srb-canvas-loading srb-opening-canvas', role: 'status', 'aria-busy': true,
+    'aria-label': document.documentElement.dataset.odysseyLocale === 'en' ? 'Loading board…' : '正在加载画板…',
+    dangerouslySetInnerHTML: { __html: researchOpeningCards }
+  })
   if (page.activationError(sessionId)) return h('div',
     { className: 'srb-canvas-loading', role: 'alert' },
     h('span', null, '画板加载失败，请重试'),

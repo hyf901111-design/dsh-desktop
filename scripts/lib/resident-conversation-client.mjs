@@ -67,7 +67,7 @@ function ResidentWelcomeSkeleton({mode,sessionId,label,residentStatus}) {
       copy && lines('p',copy.body,['94%','71%'],'ew-welcome-placeholder-copy'),
       h('div',{className:'ew-sheet-welcome-actions'},['49%','63%','55%'].slice(0,actions).map(width =>
         h('div',{key:width,className:'ew-sheet-welcome-action ew-welcome-placeholder-action'},
-          h('i',null),h('span',{style:{'--welcome-placeholder-width':width}}))))))
+          h('i',{className:'ew-skeleton-block'}),h('span',{className:'ew-skeleton-block',style:{'--welcome-placeholder-width':width}}))))))
 }
 
 function ResidentConversation({sessionId,mode,owner,composerHost,seatResizeRef,renderSlot,renderSlotChain,useSession,useSessions,useWorkspaces,useInput,t,researchWorkspaces,researchFileReferences,researchArtifactReferences}) {
@@ -177,6 +177,7 @@ export function patchResidentConversationClient(input) {
  const workspaceAgentPhase=useWorkspaceAgentGlow(workspaceAgentScope,!awaitingResident&&(workspaceWorkbenchPending||
   (scopedResident&&scopedResident!==sessionId ? scopedWorkspaceAgent : readWorkspaceAgent(session))));`)
   after('"data-ework-turn-session": subagentPanel ? void 0 : sessionId,',`
+    "data-ework-session-opening": !subagentPanel && session.openState==='loading' ? true : undefined,
     "data-ework-workspace-agent": workspaceAgentPhase ? workspaceAgentMode : undefined,
     "data-ework-workspace-agent-phase": workspaceAgentPhase,`)
   change('const rightProjectDraft=rightProjectContext&&rightDraft?', 'const projectPickerDraft=rightProjectContext&&rightDraft?')

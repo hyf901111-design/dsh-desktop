@@ -75,6 +75,13 @@ it('centers new app, session switch and native history statuses in the available
     await centered(pane.getByRole('status',{name:'正在创建新应用会话…',exact:true}))
     expect(await status.innerText()).toBe('')
     await pane.locator('[data-mode-loading-composer]').waitFor()
+    await page.emulateMedia({reducedMotion:'no-preference'})
+    const shapes=await status.locator('.ew-welcome-placeholder-action > i').evaluateAll(items=>items.map(item=>{
+      const style=getComputedStyle(item)
+      return [style.maskImage,style.clipPath,style.borderTopLeftRadius,style.animationName]
+    }))
+    expect(shapes).toEqual(Array.from({length:3},()=>['none','none','4px','ework-history-sheen']))
+    await page.emulateMedia({reducedMotion:'reduce'})
     await evidence('factory-session-creating')
     await page.setViewportSize({width:480,height:520})
     await centered(status)

@@ -17,7 +17,7 @@ let browser,frontend,editorCss
 beforeAll(async()=>{
   const pw=await import(process.env.PLAYWRIGHT_MODULE_PATH?pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href:'playwright')
   browser=await pw.chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH})
-  editorCss=(await Promise.all(['image-factory/style','notes/style','presentation/view','spreadsheet/view'].map(name=>
+  editorCss=(await Promise.all(['figma-panels','image-factory/style','notes/style','presentation/view','spreadsheet/view'].map(name=>
     readFile('src/preload/'+name+'.css','utf8')))).join('\n')
   const bundle=await build({stdin:{resolveDir:process.cwd(),contents:`
     import {historyOpeningPreview} from './src/preload/history-opening-preview'
@@ -50,18 +50,19 @@ beforeAll(async()=>{
       handles.set(id,preview.begin(id))
       current=id;preview.changed()
     }
-    function native(mode,id){
+    function native(mode,id,loading=false){
       const root=document.createElement('article')
       root.className='wSkVaW_root';root.dataset.eworkTurnSession=id;root.dataset.phase='active'
       const bodySurface={image:'image-factory',notes:'notes','app-factory':'app-factory'}[mode]
       if(bodySurface)document.body.dataset.workspaceSurface=bodySurface
       else delete document.body.dataset.workspaceSurface
-      if(mode==='image')surface.innerHTML='<div class="image-factory"><div data-image-canvas-session="'+id+'"></div></div>'
+      if(mode==='image')surface.innerHTML='<div class="image-factory"><div data-image-canvas-session="'+id+'">'+(loading?'<div class="if-canvas-opening"></div>':'')+'</div></div>'
       if(mode==='notes')surface.innerHTML='<div data-note-editor-session="'+id+'" data-note-editor-active="true"><div class="en-shell"></div></div>'
       if(mode==='app-factory'){document.body.dataset.appFactoryChatSession=id;surface.innerHTML='<div class="od-app-factory" data-app-factory-workspace-session="'+id+'"></div>'}
       if(mode==='research')root.innerHTML='<div data-research-preview-session="'+id+'"></div>'
       if(mode==='spreadsheet')root.innerHTML='<div data-ework-spreadsheet-view="'+id+'"><div class="ew-sheet"></div></div>'
-      if(mode==='presentation')root.innerHTML='<div data-ework-presentation-view="'+id+'"><div class="presentation-opening"></div></div>'
+      if(mode==='presentation')root.innerHTML='<div data-ework-presentation-view="'+id+'"><iframe></iframe></div>'
+      if(mode==='chat'&&loading)root.dataset.eworkSessionOpening='true'
       if(mode==='error')root.innerHTML='<div data-chat-flow><div class="Md3f7G_openError">无法打开历史</div></div>'
       center.append(root)
     }
@@ -95,10 +96,18 @@ for(const viewport of [{width:1140,height:550},{width:500,height:820}]){
         const pane=rect(document.querySelector('main')),box=rect(cover),target=cover.querySelector('.history-opening-body')
         const body=rect(target),parts=selectors.map(selector=>{const node=target.querySelector(selector);return node?rect(node):null})
         const front=cover.contains(document.elementFromPoint(box.x+box.w/2,box.y+box.h/2))
-        return {pane,box,body,parts,front}
+        const shapes=[...target.querySelectorAll('.ew-skeleton-block')].map(el=>{
+          const style=getComputedStyle(el)
+          return {radius:parseFloat(style.borderTopLeftRadius),motion:style.animationName,outline:style.outlineStyle}
+        })
+        const patterned=[...target.querySelectorAll('div,section')].some(el=>getComputedStyle(el).backgroundImage!=='none')
+        return {pane,box,body,parts,front,shapes,patterned}
       },fields[mode])
       expect(layout.box).toEqual(layout.pane)
       expect(layout.front).toBe(true)
+      expect(layout.patterned).toBe(false)
+      expect(layout.shapes.length).toBeGreaterThan(2)
+      expect(layout.shapes.every(shape=>shape.radius>0&&shape.motion==='ework-history-sheen'&&shape.outline==='none')).toBe(true)
       expect(layout.body.x).toBe(layout.box.x)
       expect(layout.body.w).toBe(layout.box.w)
       expect(layout.body.y-layout.box.y).toBe(44)
@@ -166,31 +175,64 @@ it.each(['open failure','resolver failure','Home','account change'])('returns to
   }finally{await page.close()}
 })
 
-it('paints a newly confirmed cold canvas before synchronous restoration can replace its placeholder',async()=>{
+it('keeps one nonempty cover through slow metadata and a native canvas that is still loading',async()=>{
   const page=await fixture({width:900,height:650})
   try {
     const observed=await page.evaluate(async()=>{
       const t=window.testHistory,id=t.prepare('image',true,true)
-      let complete=false
-      const frames=[]
-      const record=()=>{
-        if(complete)return
-        frames.push(t.state().mode)
-        requestAnimationFrame(record)
-      }
+      let restored=false
       document.addEventListener('sherlock:image-factory-restore-history',()=>{
-        complete=true
-        t.native('image',id)
+        restored=true
+        t.native('image',id,true)
       },{once:true})
       t.pick(id)
       document.dispatchEvent(new CustomEvent('sherlock:history-session-selected',{detail:{sessionId:id}}))
-      requestAnimationFrame(record)
       await t.frame()
+      const before=t.state()
+      const cover=document.querySelector('[data-session-opening-id]')
+      const content=cover.querySelector('.history-opening-body').firstElementChild
+      const blocks=cover.querySelectorAll('.ew-history-placeholder i').length
       t.deferred.get(id).resolve()
-      for(let i=0;!complete&&i<20;i++)await t.frame()
-      return {frames,complete}
+      for(let i=0;!restored&&i<20;i++)await t.frame()
+      await t.frame()
+      const held=t.state()
+      const unchanged=content===cover.querySelector('.history-opening-body').firstElementChild
+      document.querySelector('#surface .if-canvas-opening').remove()
+      await t.frame()
+      return {before,held,blocks,restored,unchanged,final:t.state()}
     })
-    expect(observed.complete).toBe(true)
-    expect(observed.frames).toContain('image')
+    expect(observed.restored).toBe(true)
+    expect(observed.blocks).toBeGreaterThan(6)
+    expect(observed.held).toEqual(observed.before)
+    expect(observed.unchanged).toBe(true)
+    expect(observed.final.id).toBeUndefined()
   } finally { await page.close() }
+})
+
+it('waits for the selected chat to finish loading after an external workspace lookup falls back',async()=>{
+  const page=await fixture({width:850,height:610})
+  try{
+    const result=await page.evaluate(async()=>{
+      const t=window.testHistory,id=t.prepare('app-factory',true)
+      t.pick(id)
+      t.native('chat',id,true)
+      await t.frame()
+      const initial=t.state()
+      t.deferred.get(id).reject(Error('lookup unavailable'))
+      document.dispatchEvent(new CustomEvent('sherlock:history-opening-settled',{detail:{sessionId:id,mode:'chat'}}))
+      await t.frame()
+      const loading=t.state()
+      const center=document.querySelector('main')
+      center.replaceWith(center.cloneNode(true))
+      await t.frame()
+      const remounted=t.state()
+      document.querySelector('[data-ework-session-opening]').removeAttribute('data-ework-session-opening')
+      await t.frame()
+      return {initial,loading,remounted,finished:t.state()}
+    })
+    expect(result.initial.id).toBeTruthy()
+    expect(result.loading).toEqual(result.initial)
+    expect(result.remounted).toEqual(result.initial)
+    expect(result.finished.id).toBeUndefined()
+  }finally{await page.close()}
 })

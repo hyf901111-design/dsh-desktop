@@ -118,8 +118,10 @@ export function patchResearchBoardCardLoading(source, restore = false) {
         onPointerDown:event=>{event.stopPropagation();boardCardQueue.reveal(node.id)},
         style:{position:'absolute',left:node.x,top:node.y,width:size.width,height:size.height,zIndex:researchCanvasStackOrder(node.stackOrder),
           transform:'translate(-50%, -50%)'}},
-        react.createElement('div',{className:'ew-grid-header'},react.createElement('i',{'data-opening-card-title':''})),
-        react.createElement('div',{'data-opening-card-body':node.containerSpec?.type==='table'?'table':'content'}));
+        react.createElement('div',{className:'ew-grid-header'},react.createElement('i',{'data-opening-card-title':'',className:'ew-skeleton-block'})),
+        react.createElement('div',{'data-opening-card-body':node.containerSpec?.type==='table'?'table':'content'},
+          Array.from({length:node.containerSpec?.type==='table'?6:2},(_,index)=>
+            react.createElement('i',{key:index,className:'ew-skeleton-block'}))));
     }
     `,
     'card',

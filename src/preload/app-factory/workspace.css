@@ -126,3 +126,15 @@ body[data-workspace-surface="app-factory"]:has([data-dsh-panel-host][data-odysse
 .od-app-factory .af-manage-button>i { width:16px;height:16px;background:currentColor;mask:center / contain no-repeat;pointer-events:none; }
 .od-app-factory .af-project-actions { margin-top:16px;padding-top:12px;border-top:1px solid var(--af-line); }
 .od-app-factory .af-dialog :is(.af-destructive,.af-delete-error) {color:var(--af-danger)}
+
+/* Keep the app frame covered until its document has loaded. */
+.od-app-factory [data-factory-opening] {
+  position:absolute;inset:0;display:grid;place-items:center;background:var(--af-canvas);
+}
+.od-app-factory [data-factory-opening] > div {
+  width:min(76%,600px);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;
+}
+.od-app-factory [data-factory-opening] i {height:clamp(45px,12vh,120px);border-radius:10px}
+.od-app-factory [data-factory-opening] i:first-child,.od-app-factory [data-factory-opening] i:nth-child(2) {grid-column:1/-1}
+.od-app-factory [data-factory-opening] i:first-child {width:45%;height:16px;border-radius:8px}
+.od-app-factory [data-factory-opening] i:nth-child(2) {height:clamp(72px,21vh,190px);border-radius:12px}

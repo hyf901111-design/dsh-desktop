@@ -221,7 +221,6 @@ html:not([data-odyssey-theme=light]) body[data-ds-dark-theme] .ew-sheet-welcome{
 .ew-sheet-welcome .ew-sheet-welcome-action{box-sizing:border-box;width:100%;min-height:36px;display:flex;align-items:center;justify-content:flex-start;gap:8px;border-radius:6px;padding:7px;text-align:start}
 .ew-sheet-welcome .ew-sheet-welcome-actions button:is(:hover,:focus-visible){background:var(--ss-hover)}
 [data-mode-welcome-skeleton] {
-  --welcome-placeholder: var(--dsw-alias-interactive-bg-hover, rgb(128 128 128 / 15%));
   pointer-events:none;
 }
 /* Keep the welcome copy's line wraps in layout, with only the bars painted. */
@@ -231,57 +230,24 @@ html:not([data-odyssey-theme=light]) body[data-ds-dark-theme] .ew-sheet-welcome{
 :is(.ew-welcome-placeholder-title,.ew-welcome-placeholder-copy) > span > span {visibility:hidden}
 :is(.ew-welcome-placeholder-title,.ew-welcome-placeholder-copy) > span::before {
   --placeholder-line-size:9px;
-  --placeholder-line-top:calc((1lh - var(--placeholder-line-size)) / 2);
-  --placeholder-line-bottom:calc((1lh + var(--placeholder-line-size)) / 2);
-  content:"";position:absolute;inset-block:0;inset-inline-start:0;width:var(--welcome-placeholder-width);
-  background:linear-gradient(transparent var(--placeholder-line-top),
-    var(--welcome-placeholder) var(--placeholder-line-top) var(--placeholder-line-bottom),
-    transparent var(--placeholder-line-bottom)) left top / 100% 1lh repeat-y;
+  --placeholder-radius:calc(var(--placeholder-line-size) / 2);
+  --placeholder-line-top:calc(50% - var(--placeholder-radius));
+  --placeholder-line-bottom:calc(50% + var(--placeholder-radius));
+  content:"";position:absolute;inset-block:0;inset-inline-start:0;width:var(--welcome-placeholder-width);border-radius:var(--placeholder-radius);
+  mask:
+    linear-gradient(transparent var(--placeholder-line-top),#000 var(--placeholder-line-top) var(--placeholder-line-bottom),transparent var(--placeholder-line-bottom))
+      center top / calc(100% - var(--placeholder-line-size)) 1lh repeat-y,
+    radial-gradient(circle var(--placeholder-radius) at 50% 50%,#000 94%,transparent 100%)
+      left top / var(--placeholder-line-size) 1lh repeat-y,
+    radial-gradient(circle var(--placeholder-radius) at 50% 50%,#000 94%,transparent 100%)
+      right top / var(--placeholder-line-size) 1lh repeat-y;
 }
 .ew-welcome-placeholder-title > span::before {--placeholder-line-size:.72em}
 .ew-welcome-placeholder-action > span {
-  display:block;width:var(--welcome-placeholder-width);height:9px;background:var(--welcome-placeholder);border-radius:4px;
+  display:block;width:var(--welcome-placeholder-width);height:9px;border-radius:5px;
 }
 .ew-welcome-placeholder-action > i {
-  display:block;flex:none;width:16px;height:16px;background:var(--welcome-placeholder);border-radius:4px;
-}
-.ew-welcome-placeholder-action:first-child > i {background:currentColor;opacity:.23}
-[data-mode-welcome-skeleton=research] .ew-welcome-placeholder-action:first-child > i {
-  mask:linear-gradient(#000 0 0) left bottom/25% 48% no-repeat,
-       linear-gradient(#000 0 0) center bottom/25% 73% no-repeat,
-       linear-gradient(#000 0 0) right bottom/25% 100% no-repeat;
-}
-[data-mode-welcome-skeleton=spreadsheet] .ew-welcome-placeholder-action:first-child > i {
-  mask:repeating-linear-gradient(90deg,#000 0 4px,transparent 4px 6px) top/100% 4px no-repeat,
-       repeating-linear-gradient(90deg,#000 0 4px,transparent 4px 6px) center/100% 4px no-repeat,
-       repeating-linear-gradient(90deg,#000 0 4px,transparent 4px 6px) bottom/100% 4px no-repeat;
-}
-[data-mode-welcome-skeleton=presentation] .ew-welcome-placeholder-action:first-child > i {
-  clip-path:polygon(0 5%,100% 5%,100% 70%,57% 70%,57% 83%,76% 93%,24% 93%,43% 83%,43% 70%,0 70%);
-  mask:linear-gradient(#000 0 0) center 3px/11px 6px no-repeat exclude,linear-gradient(#000 0 0);
-}
-[data-mode-welcome-skeleton=notes] .ew-welcome-placeholder-action:first-child > i {
-  clip-path:polygon(9% 0,65% 0,91% 26%,91% 100%,9% 100%);
-  mask:repeating-linear-gradient(#000 0 1px,transparent 1px 3px) center 7px/7px 6px no-repeat exclude,linear-gradient(#000 0 0);
-}
-[data-mode-welcome-skeleton=image-factory] .ew-welcome-placeholder-action:first-child > i {
-  mask:radial-gradient(circle at 70% 25%,#000 1.5px,transparent 2px),
-       linear-gradient(145deg,transparent 55%,#000 56%) left bottom/62% 81% no-repeat,
-       linear-gradient(44deg,#000 57%,transparent 58%) right bottom/80% 63% no-repeat;
-}
-[data-mode-welcome-skeleton=browser] .ew-welcome-placeholder-action:first-child > i {
-  border-radius:50%;mask:radial-gradient(ellipse at center,transparent 54%,#000 56%),
-       radial-gradient(ellipse 5px 8px at center,transparent 58%,#000 60% 86%,transparent 90%),
-       linear-gradient(transparent 45%,#000 46% 54%,transparent 55%);
-}
-[data-mode-welcome-skeleton=knowledge] .ew-welcome-placeholder-action:first-child > i {
-  clip-path:polygon(0 8%,44% 16%,44% 91%,0 83%,0 8%,56% 16%,100% 8%,100% 83%,56% 91%,56% 16%);
-}
-[data-mode-welcome-skeleton=app-factory] .ew-welcome-placeholder-action:first-child > i {
-  clip-path:polygon(0 0,100% 0,100% 100%,0 100%,0 0,20% 30%,20% 82%,80% 82%,80% 30%,20% 30%);
-}
-[data-mode-welcome-skeleton=app-factory-run] .ew-welcome-placeholder-action:first-child > i {
-  clip-path:polygon(21% 5%,86% 50%,21% 95%);
+  display:block;flex:none;width:16px;height:16px;border-radius:4px;
 }
 [data-research-conversation-host]:has([data-mode-welcome-skeleton]) .Md3f7G_root:has([data-chat-flow] > [data-history-loading="messages"]:only-child) {
   display:none;
@@ -608,20 +574,26 @@ body[data-ework-spreadsheet-mode] :is(.univer-popup>section>div.univer-overscrol
 
 .ew-sheet-opening {height:100%;display:flex;flex-direction:column;overflow:hidden;pointer-events:none}
 .ew-sheet-opening :is(.ew-sheet-opening-ribbon,.ew-sheet-opening-formula,.ew-sheet-opening-tabs,.ew-sheet-opening-status) {flex:none;box-sizing:border-box}
-.ew-sheet-opening i {display:block;height:9px;border-radius:3px;background:var(--ss-border)}
-.ew-sheet-opening .ew-sheet-opening-ribbon i {width:min(360px,76%);background:repeating-linear-gradient(90deg,var(--ss-border) 0 18px,transparent 18px 30px)}
-.ew-sheet-opening .ew-sheet-opening-formula i {width:78px}
+.ew-sheet-opening i {display:block;height:9px;border-radius:5px}
+.ew-sheet-opening .ew-sheet-opening-ribbon i {width:clamp(18px,5%,48px);margin-inline-end:7px}
+.ew-sheet-opening .ew-sheet-opening-ribbon i:nth-child(3n) {width:clamp(28px,8%,82px)}
+.ew-sheet-opening .ew-sheet-opening-formula i {width:min(100px,28%)}
+.ew-sheet-opening .ew-sheet-opening-formula i + i {width:min(240px,48%)}
 .ew-sheet-opening .ew-sheet-opening-tabs i {width:60px}
-.ew-sheet-opening .ew-sheet-opening-tabs i:not(:first-child) {opacity:.65}
+.ew-sheet-opening .ew-sheet-opening-tabs i:not(:first-child) {opacity:.75}
 .ew-sheet-opening-status i {width:64px}
 [data-mode-welcome-skeleton=chat] .ew-welcome-placeholder-title > span::before {inset-inline:0;margin-inline:auto}
-.ew-sheet-opening-grid,.ew-sheet-grid[aria-busy=true]::before {
-  pointer-events:none;
-  background:
-    linear-gradient(var(--ss-formula),var(--ss-formula)) top / 100% 23px no-repeat,
-    linear-gradient(var(--ss-formula),var(--ss-formula)) left / 39px 100% no-repeat,
-    linear-gradient(to bottom,var(--ss-border) 1px,transparent 1px) 40px 23px / 100% 30px,
-    linear-gradient(to right,var(--ss-border) 1px,transparent 1px) 39px 24px / 100px 100%,var(--ss-bg);
+
+.ew-sheet-opening-grid {
+  flex:1;min-height:0;overflow:hidden;box-sizing:border-box;
+  display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.45fr) minmax(0,1fr) minmax(0,.7fr);
+  align-content:start;gap:clamp(8px,1.8vw,20px);
+  padding:clamp(16px,3vw,42px);background:var(--ss-bg);
 }
-.ew-sheet-opening-grid {flex:1;min-height:0}
-.ew-sheet-grid[aria-busy=true]::before {content:'';position:absolute;inset:0;z-index:1}
+.ew-sheet-grid > .ew-sheet-opening-grid {position:absolute;inset:0;z-index:3;pointer-events:none}
+.ew-sheet-opening-grid i {display:block;border-radius:6px;height:clamp(16px,3.1vh,30px);width:var(--cell-fill,100%)}
+.ew-sheet-opening-grid i:nth-child(-n+4) {height:clamp(21px,4vh,42px)}
+.ew-sheet-opening-grid i:nth-child(4n+2) {--cell-fill:88%}
+.ew-sheet-opening-grid i:nth-child(4n+3) {--cell-fill:74%}
+.ew-sheet-opening-grid i:nth-child(4n) {--cell-fill:55%}
+.ew-sheet-opening-grid i:nth-child(9n) {--cell-fill:64%}
