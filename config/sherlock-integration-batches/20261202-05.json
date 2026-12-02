@@ -3817,6 +3817,68 @@
         ],
         "generatedAt": "2026-12-02T11:10:49.949Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "正式发布类型检查声明恢复",
+        "branch": "codex/feat/desktop-release-channel-types-20261202",
+        "baseCommit": "7fee46f7e265524f4c230504513a0eeb70c3dfbb",
+        "tipCommit": "dcf261d945e27220017c7824ed60593424bc8b9a",
+        "commits": [
+          {
+            "commit": "dcf261d945e27220017c7824ed60593424bc8b9a",
+            "parents": [
+              "7fee46f7e265524f4c230504513a0eeb70c3dfbb"
+            ],
+            "subject": "补全桌面更新通道声明以恢复正式发布类型检查"
+          }
+        ],
+        "files": [
+          {
+            "status": "A",
+            "path": "scripts/desktop-release-channels.d.mts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "正式发布类型检查与 4 项三端下载路由回归通过。",
+            "verifiedCommit": "dcf261d945e27220017c7824ed60593424bc8b9a",
+            "completedAt": "2026-12-02T11:13:43.975Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/stable-download-worker.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "正式发布类型检查与 4 项三端下载路由回归通过。",
+            "verifiedCommit": "dcf261d945e27220017c7824ed60593424bc8b9a",
+            "completedAt": "2026-12-02T11:13:43.975Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "本次仅补类型声明，四项现有下载路由和三端更新元数据回归通过。"
+        },
+        "acceptanceCriteria": [
+          "正式发布类型检查通过，更新通道类型对应现有路由。"
+        ],
+        "risks": [
+          "声明跟随现有脚本导出，不进入客户端运行逻辑。"
+        ],
+        "generatedAt": "2026-12-02T11:13:43.975Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -4061,6 +4123,23 @@
       "argv": [
         "node",
         "scripts/test-hosted-chat-resume.mjs"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node_modules/.bin/vitest",
+        "run",
+        "test/stable-download-worker.test.ts",
+        "--reporter=dot"
       ],
       "timeoutMs": 120000
     }
