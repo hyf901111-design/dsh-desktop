@@ -1375,7 +1375,8 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     const sharedView = shared ? view(id) : null
     const snapshot = shared ? sharedView?.permissions.read ? sharedView.canvas : undefined : deps.researchWorkspaces.sessions?.get(id)?.getSnapshot()
     const preview = openingPreview.begin(id, current(), deps.researchWorkspaces.openingStyle?.(id))
-    if (!preview || savedBoardHasNodes(id, snapshot, shared, win)) return preview
+    // A cached board can hand off to its real layout in the same paint.
+    if (!preview || (!snapshot && savedBoardHasNodes(id, undefined, shared, win))) return preview
     return { ...preview, painted: undefined }
   }
   async function openBoard(boardId: string) {

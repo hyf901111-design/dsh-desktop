@@ -8,7 +8,7 @@ const { patchResearchBoardCardLoading } = createRequire(import.meta.url)(
   '../scripts/lib/research-board-card-loading.mjs'
 )
 
-let browser, setup, source, skeletonStyles
+let browser, setup, source, skeletonStyles, workbenchStyles
 const cardCount = 15
 beforeAll(async () => {
   const { chromium } = await import(
@@ -25,6 +25,7 @@ beforeAll(async () => {
   })
   source = await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
   skeletonStyles = await readFile('src/preload/figma-panels.css', 'utf8')
+  workbenchStyles = await readFile('scripts/lib/research-grid-workbench.css', 'utf8')
   const output = await build({
     stdin: {
       resolveDir: resolve('.'),
@@ -34,7 +35,7 @@ beforeAll(async () => {
     import {installBoardUiStyles} from './src/preload/research-board-dialogs';
     window.__ModuleLoader__={load:value=>{window.boardPlugin=value}};
     window.dshDesktop={};
-    window.startBoardFixture=(count,style)=>{
+    window.startBoardFixture=(count,style,tabbed)=>{
       installBoardUiStyles(document);
       const noop=new Proxy(function(){},{get:()=>noop,apply:()=>noop,construct:()=>({})});
       const primitives=new Proxy({Tooltip:({children})=>children,MarkdownText:({text})=>React.createElement('p',null,text)},{get:(o,k)=>o[k]??(()=>null)});
@@ -50,6 +51,10 @@ beforeAll(async () => {
         w.setCanvasSize({width:1141,height:676,availableWidth:1141,visibleHeight:676});
         w.setWorkbenchWidth(1141);
         w.applyWorkbenchCells(panels.map((p,i)=>({id:p.nodeId,x:(i%3)*13,y:Math.floor(i/3)*12,w:i%3===2?14:13,h:12})),true);
+        if(tabbed){
+          const nav=w.createBoardTabs()
+          if(!w.moveToBoardTab(panels.slice(5).map(panel=>panel.nodeId),nav.containerSpec.tabs[1].id)) throw Error('fixture tab move failed');
+        }
         w.persist();
       }
       const registry=new api.ResearchWorkspaceRegistry(localStorage),el=document.querySelector('#root'),root=createRoot(el),preview=boardOpeningPreview(document);
@@ -86,11 +91,14 @@ beforeAll(async () => {
   setup = output.outputFiles[0].text
 }, 30000)
 afterAll(() => browser?.close())
-async function fixture(baseline = false, width = 1100, style) {
+async function fixture(baseline = false, width = 1100, style, tabbed = false) {
   const context = await browser.newContext({ viewport: { width: width + 80, height: 800 } }),
     page = await context.newPage(),
     errors = []
-  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('pageerror', (error) => {
+    errors.push(error.message)
+    if (process.env.SHERLOCK_BOARD_OPEN_METRICS) console.error(error.stack)
+  })
   await page.route('https://board.test/**', (r) =>
     r.fulfill({
       contentType: 'text/html',
@@ -102,6 +110,7 @@ async function fixture(baseline = false, width = 1100, style) {
   )
   await page.goto('https://board.test/')
   await page.addStyleTag({ content: skeletonStyles })
+  if (tabbed) await page.addStyleTag({ content: workbenchStyles })
   await page.addScriptTag({ content: setup })
   const candidate = patchResearchBoardCardLoading(source).replace(
     'exports.ResearchCanvas = ResearchCanvas;',
@@ -110,9 +119,10 @@ async function fixture(baseline = false, width = 1100, style) {
   await page.addScriptTag({
     content: baseline ? patchResearchBoardCardLoading(candidate, true) : candidate
   })
-  await page.evaluate(({ count, style }) => window.startBoardFixture(count, style), {
+  await page.evaluate(({ count, style, tabbed }) => window.startBoardFixture(count, style, tabbed), {
     count: cardCount,
-    style
+    style,
+    tabbed
   })
   return { page, errors, close: () => context.close() }
 }
@@ -204,6 +214,34 @@ it('discards an older navigation, keeps empty boards empty and mounts newly crea
     await f.close()
   }
 }, 15000)
+it('only paints opaque placeholders from the active board tab, even when switching before cards mount', async () => {
+  const f = await fixture(false, 832, 'dark', true)
+  try {
+    await f.page.evaluate(() => {
+      window.requestAnimationFrame = () => 1
+      void window.openBoard('A', false)
+    })
+    const sample = () => f.page.evaluate(() => window.sampleBoard())
+    await f.page.locator('[data-research-card-placeholder="A-0"]').waitFor()
+    expect((await sample()).skeletons).toEqual(['A-0', 'A-1', 'A-2', 'A-3', 'A-4'])
+    const opacity = await f.page.locator('[data-research-card-placeholder="A-0"]').evaluate(el => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 1
+      const paint = canvas.getContext('2d')
+      paint.fillStyle = getComputedStyle(el).backgroundColor
+      paint.fillRect(0, 0, 1, 1)
+      return paint.getImageData(0, 0, 1, 1).data[3]
+    })
+    expect(opacity).toBe(255)
+    await f.page.locator('[data-board-tab]').nth(1).evaluate(el => el.click())
+    await f.page.locator('[data-research-card-placeholder="A-5"]').waitFor()
+    expect((await sample()).skeletons).toEqual(Array.from({ length: 10 }, (_, i) => 'A-' + (i + 5)))
+    expect(f.errors).toEqual([])
+  } finally {
+    await f.close()
+  }
+}, 15000)
+
 it.runIf(process.env.SHERLOCK_BOARD_OPEN_METRICS)(
   'measures the native baseline on the same synthetic tables',
   async () => {

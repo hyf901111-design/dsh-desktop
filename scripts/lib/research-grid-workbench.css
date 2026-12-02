@@ -15,7 +15,7 @@ body [data-ework-grid] [data-research-dot-grid],body [data-ework-grid] [data-res
 body [data-ework-grid] [data-research-content-layer]{position:relative!important;inset:0!important;transform:none!important;min-height:100%;pointer-events:none;transform-origin:0 0}
 body [data-ework-grid] [data-research-node-id]{pointer-events:auto;box-sizing:border-box;border:0!important;outline:0!important;box-shadow:none!important;border-radius:4px!important;background:var(--grid-card)!important;color:var(--grid-text);transition:left 180ms cubic-bezier(.2,.8,.2,1),top 180ms cubic-bezier(.2,.8,.2,1),width 180ms cubic-bezier(.2,.8,.2,1),height 180ms cubic-bezier(.2,.8,.2,1)!important;overflow:hidden!important}
 /* Placeholder geometry follows the card until its interactive controls mount. */
-body [data-ework-grid] [data-research-card-placeholder]{pointer-events:auto;box-sizing:border-box;overflow:hidden;border-radius:8px}
+body [data-research-canvas] [data-research-card-placeholder]{pointer-events:auto;box-sizing:border-box;overflow:hidden;border-radius:4px;background-color:color-mix(in srgb,rgb(from var(--grid-card,var(--odyssey-workspace,#f2f2f2)) r g b / 1),rgb(from var(--ew-skeleton-fill) r g b / 1) 10%)}
 body [data-ework-grid] [data-research-node-id][data-grid-active]{transition:none!important;z-index:50!important;box-shadow:0 4px 20px #0006!important}
 body [data-ework-grid][data-grid-operation=move] [data-grid-active]{left:var(--grid-float-left)!important;top:var(--grid-float-top)!important;cursor:grabbing}
 body [data-ework-grid][data-grid-operation=move] .ew-grid-resize-layer{display:none}

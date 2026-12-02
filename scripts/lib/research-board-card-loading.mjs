@@ -60,8 +60,9 @@ export function createBoardCardQueue(snapshot, win) {
 }
 
 export function patchResearchBoardCardLoading(source, restore = false) {
-  const marker = '/* odyssey:research-board-card-loading:v3 */'
-  const previous = source.includes('/* odyssey:research-board-card-loading:v1 */') || source.includes('/* odyssey:research-board-card-loading:v2 */')
+  const marker = '/* odyssey:research-board-card-loading:v4 */'
+  const oldMarker = '/* odyssey:research-board-card-loading:v3 */'
+  const previous = source.includes('/* odyssey:research-board-card-loading:v1 */') || source.includes('/* odyssey:research-board-card-loading:v2 */') || source.includes(oldMarker)
   if (previous && !restore) source = patchResearchBoardCardLoading(source, true)
   if (!previous && source.includes(marker) !== restore) return source
   const insert = (anchor, body, name, before = false) => {
@@ -108,11 +109,12 @@ export function patchResearchBoardCardLoading(source, restore = false) {
       '\n' +
       createBoardCardQueue.toString() +
       `
-    function RestoringResearchCard({boardCardQueue, Card, ...props}) {
+    function RestoringResearchCard({boardCardQueue, Card, activeBoardTab = true, ...props}) {
       const {node, visible} = props;
-      const subscribe = react.useCallback(notify => boardCardQueue?.subscribe(node.id, visible, notify) ?? (() => {}), [boardCardQueue, node.id, visible]);
+      const subscribe = react.useCallback(notify => (activeBoardTab ? boardCardQueue?.subscribe(node.id, visible, notify) : undefined) ?? (() => {}), [boardCardQueue, node.id, visible, activeBoardTab]);
       const waiting = react.useSyncExternalStore(subscribe, () => boardCardQueue?.waiting(node.id) ?? false);
       if (!waiting || props.editing || props.dragging || props.resizing || ['queued','running'].includes(node.generationStatus)) return react.createElement(Card, props);
+      if (!activeBoardTab) return null;
       const size = normalizeResearchCanvasNodeGeometry(node);
       return react.createElement('div', {'data-research-card-placeholder':node.id, className:'ew-skeleton-block', 'aria-hidden':true,
         onPointerDown:event=>{event.stopPropagation();boardCardQueue.reveal(node.id)},
@@ -123,9 +125,16 @@ export function patchResearchBoardCardLoading(source, restore = false) {
     'card',
     true
   )
+  const hasActiveTabs = source.includes('/* odyssey:research-board-loading:active-tab:start */')
+  if (!restore || hasActiveTabs) insert(
+    'const canvasNodes = [...boardPage.files, ...boardPage.artifacts];',
+    '\n    const activeBoardNodeIds = new Set(canvasNodes.map(node => node.id));\n',
+    'active-tab'
+  )
   for (const card of ['ResearchStableFileCard', 'ResearchStableArtifactCard']) {
     const call = 'jsx)(' + card + ', {'
-    replace(call, 'jsx)(RestoringResearchCard, { Card: ' + card + ', boardCardQueue,')
+    replace(call, 'jsx)(RestoringResearchCard, { Card: ' + card + ', boardCardQueue,' +
+      (!restore || hasActiveTabs ? 'activeBoardTab: activeBoardNodeIds.has(node.id),' : ''))
   }
   return source
 }
