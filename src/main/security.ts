@@ -1,11 +1,11 @@
 import { shell, type BrowserWindow, type WebFrameMain } from 'electron'
 import { FACTORY_BUNDLE_SCHEME } from '../shared/app-factory-bundle'
-import { canGrantWindowPermission, isTrustedAppUrl } from './security-policy'
+import { canGrantComposerMicrophone, canGrantWindowPermission, isTrustedAppUrl } from './security-policy'
 import { youtubeSignInUrl } from '../../packages/dsh-research-task-runtime/youtube-template-contract.js'
 
 export function secureWindow(
   window: BrowserWindow,
-  options: { allowsFactoryWidget?(parent:string,target:string):boolean; allowsFactoryBundleUrl?(url:string):boolean; openWebLink?(url:string):void; allowsResearchFrameUrl?(url: string): boolean; ownsResearchFrame?(frame: WebFrameMain | null | undefined): boolean; researchFrameUrl?(frame: WebFrameMain | null | undefined): string | null; youtubeAppId?: string } = {}
+  options: { allowsFactoryWidget?(parent:string,target:string):boolean; allowsFactoryBundleUrl?(url:string):boolean; openWebLink?(url:string):void; allowsResearchFrameUrl?(url: string): boolean; ownsResearchFrame?(frame: WebFrameMain | null | undefined): boolean; researchFrameUrl?(frame: WebFrameMain | null | undefined): string | null; youtubeAppId?: string; allowsComposerMicrophone?(): boolean } = {}
 ): void {
   const openWebLink=(url:string)=>{if(options.openWebLink)options.openWebLink(url);else void shell.openExternal(url)}
   // Desktop embeds identify the installed application, not the loopback shell.
@@ -143,15 +143,27 @@ export function secureWindow(
 
   window.webContents.on('will-attach-webview', (event) => event.preventDefault())
   window.webContents.session.setPermissionCheckHandler(
-    (_webContents, permission, requestingOrigin, details) =>
-      canGrantWindowPermission(
+    (requester, permission, requestingOrigin, details) => {
+      if (permission === 'media') return requester === window.webContents && canGrantComposerMicrophone(
+        details.requestingUrl ?? requestingOrigin, requester.mainFrame.url, details.isMainFrame,
+        options.allowsComposerMicrophone?.() === true, details.mediaType ? [details.mediaType] : []
+      )
+      return canGrantWindowPermission(
         permission,
         details.requestingUrl ?? requestingOrigin,
         details.isMainFrame
       )
+    }
   )
   window.webContents.session.setPermissionRequestHandler(
     (requester, permission, callback, details) => {
+      if (permission === 'media') {
+        callback(requester === window.webContents && canGrantComposerMicrophone(
+          details.requestingUrl, requester.mainFrame.url, details.isMainFrame,
+          options.allowsComposerMicrophone?.() === true, 'mediaTypes' in details ? details.mediaTypes ?? [] : []
+        ))
+        return
+      }
       if (permission === 'fullscreen' && requester === window.webContents && !details.isMainFrame &&
           isPresentationEditorUrl(details.requestingUrl, requester.mainFrame.url) &&
           requester.mainFrame.frames.some(frame => frame.url === details.requestingUrl)) {

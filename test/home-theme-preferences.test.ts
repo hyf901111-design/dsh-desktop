@@ -47,14 +47,14 @@ it('rejects invalid choices without changing the existing valid record', () => {
   const userData = directory(), store = new HomeThemePreferenceStore(userData)
   store.set('jarrick')
   const file = join(userData, 'home-theme.json'), saved = readFileSync(file, 'utf8')
-  for (const value of [null, undefined, '', 'unknown', 'liquid-chrome', '../dark', {}, [], 1, 'x'.repeat(10_000)]) {
+  for (const value of [null, undefined, '', 'unknown', 'liquid-chrome', 'line-waves', '../dark', {}, [], 1, 'x'.repeat(10_000)]) {
     expect(store.set(value)).toBe(false)
     expect(readFileSync(file, 'utf8')).toBe(saved)
     expect(new HomeThemePreferenceStore(userData).get()).toBe('jarrick')
   }
 })
 
-it.each(['koi-pond', 'contour-tide', 'galaxy', 'letter-glitch', 'plasma', 'line-waves', 'ghost-fibers'] as const)('persists %s as a native theme across application restarts', theme => {
+it.each(['koi-pond', 'contour-tide', 'galaxy', 'letter-glitch', 'plasma', 'ghost-fibers'] as const)('persists %s as a native theme across application restarts', theme => {
   const userData = directory(), store = new HomeThemePreferenceStore(userData)
   expect(store.set(theme)).toBe(true)
   expect(new HomeThemePreferenceStore(userData).get()).toBe(theme)
@@ -67,9 +67,9 @@ it.each(['{broken', 'null', '[]', '{"version":2,"theme":"jarrick"}', '{"version"
   expect(readFileSync(file, 'utf8')).toBe(value)
 })
 
-it('migrates previously removed theme identifiers on read', () => {
+it.each(['liquid-chrome', 'line-waves'])('migrates removed theme %s on read', theme => {
   const userData = directory()
-  writeFileSync(join(userData, 'home-theme.json'), JSON.stringify({ version: 1, theme: 'liquid-chrome' }))
+  writeFileSync(join(userData, 'home-theme.json'), JSON.stringify({ version: 1, theme }))
   expect(new HomeThemePreferenceStore(userData).get()).toBe('default')
 })
 

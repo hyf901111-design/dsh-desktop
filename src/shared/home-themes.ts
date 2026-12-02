@@ -1,4 +1,4 @@
-export const HOME_THEMES = ['default', 'berber', 'vghodki', 'jarrick', 'lowfreez', 'accelbia', 'boz', 'shashidhar', 'haseeb', 'kirian', 'splines', 'antiquue', 'crt-warp', 'dither', 'koi-pond', 'contour-tide', 'galaxy', 'letter-glitch', 'plasma', 'line-waves', 'ghost-fibers'] as const
+export const HOME_THEMES = ['default', 'berber', 'vghodki', 'jarrick', 'lowfreez', 'accelbia', 'boz', 'shashidhar', 'haseeb', 'kirian', 'splines', 'antiquue', 'crt-warp', 'dither', 'koi-pond', 'contour-tide', 'galaxy', 'letter-glitch', 'plasma', 'ghost-fibers'] as const
 export type HomeTheme = typeof HOME_THEMES[number]
 export type HomeThemeSelection = HomeTheme | 'random'
 export function isHomeThemeSelection(value: unknown): value is HomeThemeSelection { return value === 'random' || isHomeTheme(value) }
@@ -10,7 +10,7 @@ export function isHomeTheme(value: unknown): value is HomeTheme {
 
 export function normalizeHomeTheme(value: unknown): HomeThemeSelection | null {
   if (isHomeThemeSelection(value)) return value
-  return typeof value === 'string' && ['emreturan', 'abramovdesign', 'pattern-waves', 'gradient-ascii', 'faulty-terminal', 'liquid-chrome'].includes(value)
+  return typeof value === 'string' && ['emreturan', 'abramovdesign', 'pattern-waves', 'gradient-ascii', 'faulty-terminal', 'liquid-chrome', 'line-waves'].includes(value)
     ? 'default'
     : null
 }

@@ -1991,8 +1991,8 @@ it('keeps the actual Play click origin while its hover tilt settles during the s
  }finally{await page.close()}
 },15000)
 
-const wallpaperKeys = ['default','berber','vghodki','jarrick','lowfreez','accelbia','boz','shashidhar','haseeb','kirian','splines','antiquue','crt-warp','dither','koi-pond','contour-tide','galaxy','letter-glitch','plasma','line-waves','ghost-fibers']
-const wallpaperNamesZh = ['静谧起航','星海航迹','碧海潮汐','星门微光','银河帆影','翡翠秘境','深空讯号','星云风暴','极光之境','远星尘光','虹光跃迁','日曜航线','时空回声','墨海流岚','锦鲤浮光','粒子潮汐','星河漫游','字符扰动','等离子流光','弦波流光','幽丝浮光']
+const wallpaperKeys = ['default','berber','vghodki','jarrick','lowfreez','accelbia','boz','shashidhar','haseeb','kirian','splines','antiquue','crt-warp','dither','koi-pond','contour-tide','galaxy','letter-glitch','plasma','ghost-fibers']
+const wallpaperNamesZh = ['静谧起航','星海航迹','碧海潮汐','星门微光','银河帆影','翡翠秘境','深空讯号','星云风暴','极光之境','远星尘光','虹光跃迁','日曜航线','时空回声','墨海流岚','锦鲤浮光','粒子潮汐','星河漫游','字符扰动','等离子流光','幽丝浮光']
 const wallpaperNamesEn = ['Quiet Departure','Star Trails','Ocean Tides','Stargate Glow','Galactic Sails','Emerald Haven','Deep Space Signal','Nebula Storm','Aurora Realm','Distant Stardust','Prismatic Drift','Solar Passage','Temporal Echo','Inksea Mist','Koi Shimmer','Contour Tide','Galaxy','Letter Glitch','Plasma','Line Waves','Ghost Fibers']
 const wallpaperTab = page => page.locator('[data-odyssey-operations-tab="wallpapers"]')
 const quickTab = page => page.locator('[data-odyssey-operations-tab="quick"]')

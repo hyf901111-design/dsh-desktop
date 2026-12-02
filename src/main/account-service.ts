@@ -17,6 +17,7 @@ import {IntegrationError} from '../shared/integrations'
 import type { BrowserSearchResult } from './search/browser-search-controller'
 import { hostedChatBridgeTimeoutMs } from '../../packages/dsh-research-task-runtime/hosted-ai-timeouts.js'
 import { requestHostedChat } from './hosted-chat-connection'
+import { connectHostedComposerVoice } from './hosted-composer-voice'
 
 type AccountProfile = { id: string; username: string; createdAt: number }
 type AccountIdentity = { id: string; profile?: AccountProfile }
@@ -47,6 +48,7 @@ export class AccountService {
   private sessionRevalidation?: { generation: number; result: Promise<void> }
   private sessionGeneration = 0
   private suspended = false
+  private composerVoiceRetryAt = 0
   private readonly speechRequests = new Map<string, Promise<Uint8Array>>()
   private sessionAbort = new AbortController()
   private hostedCatalog?: {
@@ -184,6 +186,7 @@ export class AccountService {
   private changed() {
     this.sessionGeneration++
     this.hostedCatalog = undefined
+    this.composerVoiceRetryAt = 0
     this.sessionAbort.abort()
     this.sessionAbort = new AbortController()
     for (const listener of this.listeners) {
@@ -309,6 +312,22 @@ export class AccountService {
       },
       signal: lifetime
     })
+  }
+  get composerVoiceAvailable(): boolean {
+    return !!this.accountId && Date.now() >= this.composerVoiceRetryAt
+  }
+  async openComposerVoice(signal: AbortSignal, receive: Parameters<typeof connectHostedComposerVoice>[0]['receive']) {
+    if (!this.composerVoiceAvailable) return undefined
+    const lifetime = AbortSignal.any([this.sessionAbort.signal, signal])
+    const voice = await connectHostedComposerVoice({
+      origin: this.origin, authorization: 'Bearer ' + this.token,
+      signal: lifetime, receive: event => {
+        receive(event)
+        if (event.type === 'final' && this.authenticated) this.collaborationOptions.onHostedQuotaChanged?.()
+      }
+    })
+    if (!voice && !lifetime.aborted) this.composerVoiceRetryAt = Date.now() + 30_000
+    return voice
   }
   async narratePresentation(owner: string, text: string, signal: AbortSignal): Promise<Uint8Array> {
     if (!this.authenticated || !this.accountId || this.accountId !== owner) throw Error('请登录 EWork 后使用演讲者朗读。')

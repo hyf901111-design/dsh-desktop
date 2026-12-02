@@ -1,6 +1,10 @@
-export const LINUX_RESEARCH_VOICE_SHORTCUT = 'Alt+Shift+V'
+export const FOCUSED_RESEARCH_VOICE_SHORTCUT = 'Alt+Shift+V'
 
-export type ResearchVoiceResult = { ok: boolean; error?: string }
+export function usesFocusedResearchVoiceShortcut(platform: string): platform is 'linux' | 'win32' {
+  return platform === 'linux' || platform === 'win32'
+}
+
+export type ResearchVoiceResult = { ok: boolean; error?: string; source?: 'cloud' }
 export type ResearchVoiceActiveRequest = { sessionId: string; active: boolean }
 export type ResearchVoiceRequest = { sessionId: string; requestId: string }
 export type ResearchVoiceState = 'authorizing' | 'listening' | 'transcribing'

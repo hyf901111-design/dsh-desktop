@@ -10,6 +10,7 @@ import { hostedImageModel, legacyHostedImageModels } from '../../packages/dsh-re
 
 import { speechProfile } from './speech-profile.js'
 import { speechUrl, speechInput, decodeSpeech } from './speech.js'
+import { openComposerAsr } from './composer-asr.js'
 
 const ROOT = '/v1/hosted-ai/'
 const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
@@ -296,9 +297,10 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
   return async function handle(request, env, ctx) {
     const url = new URL(request.url)
     const action = url.pathname.slice(ROOT.length)
-    if (url.search || !url.pathname.startsWith(ROOT) || !['catalog','quota','chat/completions','chat/resume','images','memory','speech'].includes(action)) return fail('NOT_FOUND', 404)
+    if (url.search || !url.pathname.startsWith(ROOT) || !['catalog','quota','chat/completions','chat/resume','images','memory','speech','composer-asr'].includes(action)) return fail('NOT_FOUND', 404)
     const resume = action === 'chat/resume'
-    const readOnly = action === 'catalog' || action === 'quota' || resume
+    const composerAsr = action === 'composer-asr'
+    const readOnly = action === 'catalog' || action === 'quota' || resume || composerAsr
     if (request.method !== (readOnly ? 'GET' : 'POST')) return fail('METHOD_NOT_ALLOWED', 405)
     const suppliedId = request.headers.get('x-ework-request-id')
     if (suppliedId && !/^[-a-zA-Z0-9_]{1,128}$/.test(suppliedId)) return fail('INVALID_REQUEST', 400)
@@ -317,6 +319,12 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
       if (!user) return fail('LOGIN_REQUIRED', 401, '请先登录 EWork。')
       const active = env.ARK_HOSTED_MODE === 'authorized-agent-plan' && nonempty(env.ARK_AGENT_PLAN_KEY)
       const ledger = ledgerFor(env.ACCOUNTS_DB)
+      if (composerAsr) {
+        if (!active || env.ARK_ENABLE_ASR !== 'true' || !(await ledger.eligible(user.id))) return fail('HOSTED_AI_NOT_ENABLED', 403)
+        if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return fail('WEBSOCKET_REQUIRED', 426)
+        if (!env.ARK_LIMITER || !(await env.ARK_LIMITER.limit({ key: action + ':' + user.id })).success) return fail('HOSTED_AI_BUSY', 429)
+        return await openComposerAsr({ env, ctx, send, ledger, userId: user.id, requestId, signal: request.signal })
+      }
       const negotiate = action === 'chat/completions' && suppliedId && request.headers.get('x-ework-stream-resume') === '1'
       if (resume || negotiate && env.HOSTED_CHAT_STREAMS) {
         if (!env.HOSTED_CHAT_STREAMS) return fail('NOT_FOUND', 404)

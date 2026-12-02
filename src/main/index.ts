@@ -286,7 +286,9 @@ const researchVoiceController = new ResearchVoiceController({
   isPackaged: app.isPackaged,
   resourcesPath: process.resourcesPath,
   appPath: app.getAppPath(),
-  locale: 'zh-CN'
+  locale: 'zh-CN',
+  cloudAvailable: () => accountService?.composerVoiceAvailable === true,
+  openComposerCloud: (signal, receive) => accountService?.openComposerVoice(signal, receive) ?? Promise.resolve(undefined)
 })
 const researchLinkFrameRegistry = new ResearchLinkFrameRegistry()
 
@@ -746,6 +748,7 @@ function createWindow(): BrowserWindow {
   })
   installPluginRecoveryNavigation(window)
   secureWindow(window, {
+    allowsComposerMicrophone: () => researchVoiceController.allowsComposerMicrophone(window),
     openWebLink:url=>{void openClientLink(window,url).catch(()=>{})},
     youtubeAppId: app.isPackaged ? desktopAppId : undefined,
     allowsFactoryWidget: (parent,target) => factoryBundles?.allowsWidget(parent,target) ?? false,

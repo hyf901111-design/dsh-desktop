@@ -5,6 +5,11 @@
 #define MA_NO_ENCODING
 #define MA_NO_ENGINE
 #define MA_NO_GENERATION
+#ifdef _WIN32
+#define NOMINMAX
+#define MA_ENABLE_ONLY_SPECIFIC_BACKENDS
+#define MA_ENABLE_WASAPI
+#endif
 #include "miniaudio.h"
 
 #include <algorithm>
@@ -17,12 +22,19 @@
 #include <future>
 #include <memory>
 #include <mutex>
-#include <poll.h>
 #include <string>
-#include <sys/stat.h>
 #include <thread>
-#include <unistd.h>
 #include <vector>
+
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+#else
+#include <poll.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -111,6 +123,8 @@ public:
     bool start(Recording& recording) {
 #if defined(__APPLE__)
         const auto backends = std::array{ma_backend_coreaudio};
+#elif defined(_WIN32)
+        const auto backends = std::array{ma_backend_wasapi};
 #else
         const auto backends = std::array{ma_backend_pulseaudio, ma_backend_alsa};
 #endif
@@ -180,12 +194,30 @@ Result recognize(whisper_context* model, const char* language, const std::vector
 }
 
 bool stopRequested(int milliseconds) {
+#ifdef _WIN32
+    // stdin is a private control pipe. A disconnect also ends capture.
+    const auto command = GetStdHandle(STD_INPUT_HANDLE);
+    const auto deadline = Clock::now() + std::chrono::milliseconds(milliseconds);
+    do {
+        DWORD available = 0;
+        if (!PeekNamedPipe(command, nullptr, 0, nullptr, &available, nullptr)) std::_Exit(0);
+        if (available) {
+            char key;
+            DWORD read = 0;
+            if (!ReadFile(command, &key, 1, &read, nullptr) || read != 1) std::_Exit(0);
+            return key == 's';
+        }
+        Sleep(10);
+    } while (Clock::now() < deadline);
+    return false;
+#else
     struct pollfd command = {STDIN_FILENO, POLLIN, 0};
     if (poll(&command, 1, milliseconds) <= 0) return false;
     char key;
     // A closed control pipe also ends this helper after its parent has exited.
     if (read(STDIN_FILENO, &key, 1) != 1) _exit(0);
     return key == 's';
+#endif
 }
 
 void listen(Recording& recording, Microphone& microphone, whisper_context* model, const char* language, std::atomic<bool>& abort) {
@@ -230,9 +262,32 @@ void readSamples(Recording& recording) {
         total += count;
     }
 }
-} // namespace
 
-int main(int argc, char** argv) {
+#ifdef _WIN32
+using ModelPath = const wchar_t*;
+
+whisper_context* loadModel(ModelPath path, whisper_context_params params) {
+    // Whisper's narrow-path loader on MinGW cannot open Unicode install paths.
+    std::unique_ptr<std::FILE, decltype(&std::fclose)> file(_wfopen(path, L"rb"), std::fclose);
+    if (!file) return nullptr;
+    whisper_model_loader loader{};
+    loader.context = file.get();
+    loader.read = [](void* context, void* output, size_t size) {
+        return std::fread(output, 1, size, static_cast<std::FILE*>(context));
+    };
+    loader.eof = [](void* context) { return std::feof(static_cast<std::FILE*>(context)) != 0; };
+    loader.close = [](void*) {};
+    return whisper_init_with_params(&loader, params);
+}
+#else
+using ModelPath = const char*;
+
+whisper_context* loadModel(ModelPath path, whisper_context_params params) {
+    return whisper_init_from_file_with_params(path, params);
+}
+#endif
+
+int run(int argc, const char* const* argv, ModelPath path) {
     if (argc == 2 && std::string(argv[1]) == "--help") {
         std::puts("Usage: sherlock-research-voice MODEL LANGUAGE [--pcm-stdin]");
         return 0;
@@ -243,8 +298,7 @@ int main(int argc, char** argv) {
     if (whisper_lang_id(language) < 0) return fail("model-unavailable");
     auto params = whisper_context_default_params();
     params.use_gpu = false;
-    std::unique_ptr<whisper_context, decltype(&whisper_free)> model(
-        whisper_init_from_file_with_params(argv[1], params), whisper_free);
+    std::unique_ptr<whisper_context, decltype(&whisper_free)> model(loadModel(path, params), whisper_free);
     if (!model) return fail("model-unavailable");
 
     Recording recording;
@@ -259,4 +313,30 @@ int main(int argc, char** argv) {
     const auto result = recognize(model.get(), language, recording.snapshot(), abort);
     if (!result.decoded) return fail("recognition-failed");
     emit("final", result.text);
+    return 0;
 }
+} // namespace
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t** argv) {
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+    if (argc < 2 || argc > 4) return 2;
+    std::array<std::string, 4> arguments;
+    std::array<const char*, 4> pointers{};
+    for (int index = 1; index < argc; ++index) {
+        const auto bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, argv[index], -1, nullptr, 0, nullptr, nullptr);
+        if (!bytes) return 2;
+        auto& converted = arguments[index];
+        converted.resize(bytes);
+        if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, argv[index], -1, converted.data(), bytes, nullptr, nullptr)) return 2;
+        converted.pop_back();
+        pointers[index] = converted.c_str();
+    }
+    return run(argc, pointers.data(), argv[1]);
+}
+#else
+int main(int argc, char** argv) {
+    return run(argc, argv, argc > 1 ? argv[1] : nullptr);
+}
+#endif

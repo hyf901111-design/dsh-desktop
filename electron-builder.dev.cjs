@@ -16,6 +16,7 @@ module.exports = {
   win: {
     ...packageJson.build.win,
     extraResources: [
+      ...packageJson.build.win.extraResources,
       { from: 'build/sherlock-plugin-profile', to: 'sherlock-plugin-profile' }
     ]
   },

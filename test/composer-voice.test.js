@@ -36,7 +36,7 @@ it('consumes Escape and rejects late callbacks after explicit stop',async()=>{
 })
 it('finishes Linux dictation on click and keeps a short final transcript with no prior partial',async()=>{
  const f=fixture();f.bridge.shortcut='Alt+Shift+V';f.bridge.stop=vi.fn(async()=>({ok:true}));await f.voice.start()
- await f.voice.finish();await f.voice.finish()
+ f.emit({type:'state',state:'listening'});await f.voice.finish()
  expect(f.bridge.stop).toHaveBeenCalledExactlyOnceWith(f.request())
  expect(f.bridge.cancel).not.toHaveBeenCalled()
  expect(f.states.at(-1)).toMatchObject({active:true,state:'transcribing'})
@@ -143,4 +143,34 @@ it('reports denied/unavailable starts inline and can retry without losing text',
 })
 it('does not begin over existing typed text',async()=>{
  const f=fixture();f.keyboard.setDraft('原文');await f.voice.start();expect(f.bridge.startComposer).not.toHaveBeenCalled()
+})
+
+it('cancels a stalled local transcription on the next click and ignores its late result',async()=>{
+ const f=fixture();f.bridge.shortcut='Alt+Shift+V';f.bridge.stop=vi.fn(()=>new Promise(()=>{}))
+ await f.voice.start();const id=f.request();f.emit({type:'state',state:'listening'});f.emit({type:'partial',text:'已识别'})
+ void f.voice.finish();expect(f.states.at(-1)).toMatchObject({active:true,state:'transcribing'})
+ await f.voice.finish();expect(f.states.at(-1).active).toBe(false);expect(f.bridge.cancel).toHaveBeenCalledWith(id)
+ f.emit({type:'final',text:'迟到识别'},id);expect(f.snapshot().draft).toBe('已识别')
+})
+
+it('cancels a local start before the microphone has connected',async()=>{
+ const f=fixture();f.bridge.shortcut='Alt+Shift+V';f.bridge.stop=vi.fn()
+ f.bridge.startComposer.mockImplementationOnce(()=>new Promise(()=>{}))
+ void f.voice.start();const id=f.request();await f.voice.finish()
+ expect(f.states.at(-1).active).toBe(false);expect(f.bridge.cancel).toHaveBeenCalledWith(id);expect(f.bridge.stop).not.toHaveBeenCalled()
+})
+
+it('recovers when the local helper never acknowledges start or finalizes a recording',async()=>{
+ const f=fixture(),timers=new Map();let tick=0
+ f.bridge.shortcut='Alt+Shift+V';f.bridge.stop=vi.fn(async()=>({ok:true}))
+ vi.spyOn(f.win,'setTimeout').mockImplementation((callback,delay)=>{timers.set(++tick,{callback,delay});return tick})
+ vi.spyOn(f.win,'clearTimeout').mockImplementation(id=>timers.delete(id))
+ f.bridge.startComposer.mockImplementationOnce(()=>new Promise(()=>{}));void f.voice.start()
+ const start=f.request();expect(timers.get(tick).delay).toBe(20_000);timers.get(tick).callback()
+ expect(f.states.at(-1).active).toBe(false);expect(f.bridge.cancel).toHaveBeenCalledWith(start)
+ await f.voice.start();const recording=f.request();f.emit({type:'state',state:'listening'});expect(timers.size).toBe(0)
+ await f.voice.finish();const finalTimer=timers.get(tick);expect(finalTimer.delay).toBe(120_000)
+ f.emit({type:'state',state:'transcribing'});expect(timers.get(tick)).toBe(finalTimer)
+ finalTimer.callback();expect(f.states.at(-1).active).toBe(false);expect(f.bridge.cancel).toHaveBeenCalledWith(recording)
+ expect(f.errors).toEqual(['连接麦克风超时，请重试。','语音识别超时，请重试。'])
 })

@@ -16,8 +16,9 @@ it('switches drafts and manages versions from anchored native menus while keepin
       import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host'
       import {presentationHeader} from './src/preload/presentation/header'
       import shell from './src/preload/figma-refinements.css?raw'
+      import menuMaterial from './src/preload/desktop-menu-material.css?raw'
       import presentation from './src/preload/presentation/view.css?raw'
-      const style=document.createElement('style'); style.textContent=presentation+shell; document.head.append(style)
+      const style=document.createElement('style'); style.textContent=presentation+shell+menuMaterial; document.head.append(style)
       setFactoryProfile('menu-fixture')
       window.switchAccount=setFactoryProfile; window.listApp=writeFactoryApp
       mountAppFactory(document,new WorkspaceSurfaceHost(document),()=> '')
