@@ -10,7 +10,7 @@ import {esbuildRawSource} from './helpers/esbuild-raw-source.mjs'
 let browser:any,script:string,css:string,refinements:string,store:NotesStore,serial=0
 const evidence=process.env.SHERLOCK_NATIVE_TABLE_EVIDENCE
 beforeAll(async()=>{
- refinements=await readFile('src/preload/figma-refinements.css','utf8')
+ refinements=await readFile('src/preload/figma-refinements.css','utf8')+await readFile('src/preload/desktop-menu-material.css','utf8')
  store=new NotesStore(await mkdtemp(resolve(tmpdir(),'sherlock-native-table-store-')))
  const output=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
  import {getDefaultReactSlashMenuItems} from '@blocknote/react';import {TableHandlesExtension} from '@blocknote/core/extensions';import {CellSelection,TableMap} from 'prosemirror-tables';import React from 'react';import {flushSync} from 'react-dom';import {createRoot} from 'react-dom/client';import {NotesApp} from './src/preload/notes/editor';import {withNativeTableSizing} from './src/preload/notes/native-table';import '@blocknote/mantine/style.css';import './src/preload/notes/style.css';

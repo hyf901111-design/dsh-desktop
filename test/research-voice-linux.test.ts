@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createLinuxResearchVoice } from '../src/main/state/research-voice-linux'
+import { createResearchVoiceHelper } from '../src/main/state/research-voice-helper'
 import type { ResearchVoiceNativeEvent } from '../src/shared/research-voice'
 
 const cleanups: Array<() => Promise<void> | void> = []
@@ -28,7 +28,7 @@ process.stdin.once("data", (data) => {
   process.stdout.write("state\\ttranscribing\\nfina")
   setImmediate(() => process.stdout.write("l\\t市场分析\\n"))
 })`, { mode: 0o755 })
-  const voice = createLinuxResearchVoice(directory)
+  const voice = createResearchVoiceHelper(directory, 'linux')
   const events: ResearchVoiceNativeEvent[] = []
   voice.init(event => events.push(event))
   cleanups.push(() => voice.dispose())

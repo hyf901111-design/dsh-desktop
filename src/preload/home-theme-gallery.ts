@@ -16,7 +16,7 @@ const LABELS: Record<HomeTheme, readonly [string, string]> = {
   'crt-warp': ['时空回声', 'Temporal Echo'], dither: ['墨海流岚', 'Inksea Mist'],
   'koi-pond': ['锦鲤浮光', 'Koi Shimmer'], 'contour-tide': ['粒子潮汐', 'Contour Tide'],
   galaxy: ['星河漫游', 'Galaxy'], 'letter-glitch': ['字符扰动', 'Letter Glitch'],
-  plasma: ['等离子流光', 'Plasma'], 'line-waves': ['弦波流光', 'Line Waves'],
+  plasma: ['等离子流光', 'Plasma'],
   'ghost-fibers': ['幽丝浮光', 'Ghost Fibers']
 }
 

@@ -17,21 +17,22 @@ type Capture = {
 
 const errors = {
   'microphone-unavailable': '无法打开默认麦克风。请检查系统声音设置中的输入设备，然后重试。',
-  'model-unavailable': '无法载入本地语音模型。请重新安装 Linux 版 EWork Odyssey 后重试。',
+  'model-unavailable': '无法载入本地语音模型。请重新安装 EWork Odyssey 后重试。',
   'empty-input': '没有识别到语音，请再试一次。',
   'recognition-failed': '本地语音识别失败，请重试。'
 } as const
 type ErrorCode = keyof typeof errors
 
 /** The helper owns its microphone and runs recognition on-device with no audio files. */
-export function createLinuxResearchVoice(root: string): ResearchVoiceNative {
-  const executable = join(root, 'sherlock-research-voice')
+export function createResearchVoiceHelper(root: string, platform: 'linux' | 'win32'): ResearchVoiceNative {
+  const windows = platform === 'win32'
+  const executable = join(root, windows ? 'sherlock-research-voice.exe' : 'sherlock-research-voice')
   const model = join(root, 'ggml-base-q5_1.bin')
   try {
     accessSync(executable, constants.X_OK)
     accessSync(model, constants.R_OK)
   } catch {
-    throw new Error('缺少可执行的 Linux 语音模块或本地语音模型，请检查安装包')
+    throw new Error('缺少可执行的语音模块或本地语音模型，请检查安装包')
   }
 
   let capture: Capture | undefined
@@ -49,7 +50,10 @@ export function createLinuxResearchVoice(root: string): ResearchVoiceNative {
   function fail(value: Capture, code: ErrorCode): void {
     if (capture !== value) return
     release(value)
-    listener?.({ type: 'error', requestId: value.id, code, message: errors[code] })
+    const message = windows && code === 'microphone-unavailable'
+      ? '无法打开默认麦克风。请检查 Windows 的输入设备和「隐私和安全性 > 麦克风」中的桌面应用访问权限。'
+      : errors[code]
+    listener?.({ type: 'error', requestId: value.id, code, message })
   }
 
   function handleLine(value: Capture, line: string): void {
@@ -82,11 +86,11 @@ export function createLinuxResearchVoice(root: string): ResearchVoiceNative {
 
   return {
     init(callback) { listener = callback },
-    setEnabled() { /* Linux shortcuts are handled by the focused BrowserWindow. */ },
+    setEnabled() { /* The focused BrowserWindow handles shortcuts for this helper. */ },
     start(id, locale) {
       if (capture) throw new Error('Voice capture is already active')
       const language = /^([a-z]{2,3})(?:-|$)/i.exec(locale)?.[1]?.toLowerCase() || 'zh'
-      const child = spawn(executable, [model, language], { stdio: ['pipe', 'pipe', 'ignore'], shell: false })
+      const child = spawn(executable, [model, language], { stdio: ['pipe', 'pipe', 'ignore'], shell: false, windowsHide: true })
       const value: Capture = { id, child, output: '', listening: false, stopRequested: false }
       capture = value
       value.timer = setTimeout(() => fail(value, 'microphone-unavailable'), 15_000)

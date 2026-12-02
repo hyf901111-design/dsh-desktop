@@ -7,6 +7,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { buildLinuxResearchVoice } from './linux/research-voice/build.mjs'
+import { buildWindowsResearchVoice } from './windows/research-voice/build.mjs'
 
 const execute = promisify(execFile)
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -40,6 +41,13 @@ export async function findNodeApiHeaders() {
 }
 
 export async function buildResearchVoice(options = {}) {
+  if (options.platform && options.platform !== 'win32') {
+    throw new Error('Use --platform win32 for a Windows voice cross-build. Build other voice targets natively.')
+  }
+  if (process.platform === 'win32' || options.platform === 'win32') {
+    if (options.testing || options.output) throw new Error('The Windows voice build uses the packaged output directory.')
+    return buildWindowsResearchVoice(projectRoot, { arch: options.arch, toolchain: process.env.EWORK_WINDOWS_VOICE_LLVM_MINGW })
+  }
   if (process.platform === 'linux') {
     if (options.testing || options.output || options.arch && options.arch !== process.arch) {
       throw new Error('Build Linux research voice on the target architecture without macOS test/output options.')
@@ -82,11 +90,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     for (let index = 2; index < process.argv.length; index++) {
       const key = process.argv[index]
       if (key === '--testing') options.testing = true
-      else if (['--arch', '--output'].includes(key) && process.argv[index + 1]) options[key.slice(2)] = process.argv[++index]
+      else if (['--arch', '--output', '--platform'].includes(key) && process.argv[index + 1]) options[key.slice(2)] = process.argv[++index]
       else throw new Error(`Unknown native voice build argument: ${key}`)
     }
     const result = await buildResearchVoice(options)
-    console.log(result.skipped ? 'Research voice build skipped (unsupported platform).' : `Research voice native module built: ${result.output} (${result.arch}${result.testing ? ', test-only' : ''})`)
+    console.log(result.skipped ? 'Research voice build skipped (unsupported platform).' : `Research voice built: ${result.output} (${result.arch}${result.testing ? ', test-only' : ''})`)
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error))
     process.exitCode = 1

@@ -41,7 +41,7 @@ function setup(platform: NodeJS.Platform = 'darwin') {
     dispose: () => { calls.push(['dispose']) }
   }
   const load = () => { if (loadFailure) throw loadFailure; return native }
-  const controller = new ResearchVoiceController({ getMainWindow: () => mainWindow, platform, loadNative: load, loadLinux: load })
+  const controller = new ResearchVoiceController({ getMainWindow: () => mainWindow, platform, loadNative: load, loadLinux: load, loadWindows: load })
   controller.attachWindow(window)
   const handlers = new Map<string, (...args: any[]) => any>()
   const disposeHandlers = registerResearchVoiceHandlers({
@@ -406,14 +406,14 @@ describe('research voice permission and ownership boundaries', () => {
   })
 
   it('returns an actionable unavailable result on other platforms without loading native code', () => {
-    const f = setup('win32')
+    const f = setup('freebsd')
     expect(f.invoke('set-active', active)).toMatchObject({ ok: false, error: expect.any(String) })
     expect(f.invoke('start', request)).toMatchObject({ ok: false, error: expect.any(String) })
     expect(f.calls).toHaveLength(0)
   })
 
-  it('uses Linux for both owners and routes the focused research shortcut only once per physical press', () => {
-    const f = setup('linux')
+  it.each(['linux', 'win32'] as const)('uses %s for both owners and routes the focused research shortcut only once per physical press', (platform) => {
+    const f = setup(platform)
     const preventDefault = vi.fn()
     const key = { type: 'keyDown', code: 'KeyV', alt: true, shift: true }
     const input = (extra: Record<string, unknown> = {}) => f.window.webContents.emit('before-input-event', { preventDefault }, { ...key, ...extra })
@@ -437,6 +437,12 @@ describe('research voice permission and ownership boundaries', () => {
     expect(f.window.delivered.filter(event => event.type === 'toggle')).toHaveLength(2)
     f.emit({ type: 'final', text: '离线转写' })
     expect(f.window.delivered.at(-1)).toEqual({ ...composer, type: 'final', text: '离线转写' })
+  })
+
+  it.each(['linux', 'win32'] as const)('advertises the shortcut to the %s renderer', (platform) => {
+    const events = new EventEmitter()
+    const bridge = createResearchVoiceBridge({ invoke: vi.fn(), on: events.on.bind(events), removeListener: events.removeListener.bind(events) }, platform)
+    expect(bridge.shortcut).toBe('Alt+Shift+V')
   })
 
   it('unsubscribes renderer event listeners and never exposes the Electron event argument', () => {

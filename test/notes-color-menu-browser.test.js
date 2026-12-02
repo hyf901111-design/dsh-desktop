@@ -2,16 +2,17 @@ import {afterAll,beforeAll,expect,it} from 'vitest'
 import {build} from 'esbuild'
 import {readFile} from 'node:fs/promises'
 import {pathToFileURL} from 'node:url'
+import {esbuildRawSource} from './helpers/esbuild-raw-source.mjs'
 
 let browser,script,refinements
 beforeAll(async()=>{
- refinements=await readFile('src/preload/figma-refinements.css','utf8')
+ refinements=await readFile('src/preload/figma-refinements.css','utf8')+await readFile('src/preload/desktop-menu-material.css','utf8')
  const output=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
   import {mountNotes} from './src/preload/notes/mount';
   const saved={title:'颜色菜单材质验收',blocks:Array.from({length:14},(_,i)=>({id:'body-'+i,type:'paragraph',content:'第'+i+'段正文，用于检查菜单下方的文字被正确模糊。'})),yjs:'',revision:0};
   const bridge={request:async(method,input)=>method==='load'?{saved}:method==='save'?{status:'saved',saved:{...input.content,revision:input.revision+1}}:{},draft:async()=>{}};
   mountNotes(document,bridge,{register:(_mode,surface)=>{surface.style.left='180px';surface.style.top='54px';surface.dataset.dark=String(document.body.hasAttribute('data-ds-dark-theme'));document.body.append(surface)},open:()=>{},close:()=>{},current:()=>'notes'});
- `},bundle:true,platform:'browser',conditions:['browser','import','style'],format:'iife',write:false,outfile:'fixture.js',logLevel:'silent',define:{'process.env.NODE_ENV':'"production"'},loader:{'.woff':'dataurl','.woff2':'dataurl','.svg':'dataurl'},plugins:[{name:'inline-production-styles',setup(b){b.onResolve({filter:/\.css\?inline$/},async args=>{const found=await b.resolve(args.path.slice(0,-7),{resolveDir:args.resolveDir,kind:args.kind});return{path:found.path,namespace:'inline-css'}});b.onLoad({filter:/.*/,namespace:'inline-css'},async args=>({contents:(await build({entryPoints:[args.path],conditions:['browser','import','style'],bundle:true,write:false,logLevel:'silent',loader:{'.woff':'dataurl','.woff2':'dataurl','.svg':'dataurl'}})).outputFiles[0].text,loader:'text'}))}},{name:'expose-editor',setup(b){b.onLoad({filter:/preload\/notes\/editor\.tsx$/},async args=>({contents:(await readFile(args.path,'utf8')).replace('  const slashMenu = useMemo','  window.editor=editor; const slashMenu = useMemo'),loader:'tsx'}))}}]})
+ `},bundle:true,platform:'browser',conditions:['browser','import','style'],format:'iife',write:false,outfile:'fixture.js',logLevel:'silent',define:{'process.env.NODE_ENV':'"production"'},loader:{'.woff':'dataurl','.woff2':'dataurl','.svg':'dataurl'},plugins:[esbuildRawSource(),{name:'inline-production-styles',setup(b){b.onResolve({filter:/\.css\?inline$/},async args=>{const found=await b.resolve(args.path.slice(0,-7),{resolveDir:args.resolveDir,kind:args.kind});return{path:found.path,namespace:'inline-css'}});b.onLoad({filter:/.*/,namespace:'inline-css'},async args=>({contents:(await build({entryPoints:[args.path],conditions:['browser','import','style'],bundle:true,write:false,logLevel:'silent',loader:{'.woff':'dataurl','.woff2':'dataurl','.svg':'dataurl'}})).outputFiles[0].text,loader:'text'}))}},{name:'expose-editor',setup(b){b.onLoad({filter:/preload\/notes\/editor\.tsx$/},async args=>({contents:(await readFile(args.path,'utf8')).replace('  const slashMenu = useMemo','  window.editor=editor; const slashMenu = useMemo'),loader:'tsx'}))}}]})
  script=output.outputFiles.find(file=>file.path.endsWith('.js')).text
  const playwright=await import(pathToFileURL(process.env.SHERLOCK_TEST_PLAYWRIGHT||'/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href)
  browser=await(playwright.chromium??playwright.default.chromium).launch({headless:true,executablePath:process.env.SHERLOCK_TEST_CHROMIUM||'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})

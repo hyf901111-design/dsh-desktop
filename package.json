@@ -296,6 +296,13 @@
     "win": {
       "icon": "build/icon.ico",
       "verifyUpdateCodeSignature": true,
+      "extraResources": [
+        {
+          "from": "build/native/windows-research-voice",
+          "to": "windows-research-voice",
+          "filter": ["sherlock-research-voice.exe", "ggml-base-q5_1.bin", "*LICENSE.txt"]
+        }
+      ],
       "target": [
         {
           "target": "nsis",

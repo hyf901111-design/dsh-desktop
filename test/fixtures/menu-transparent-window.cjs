@@ -8,7 +8,7 @@ app.setPath('userData', path.join(output, 'userdata'))
 app.on('window-all-closed', () => {})
 const read = file => fs.readFileSync(path.join(root, file), 'utf8')
 const dialogs = read('src/preload/research-board-dialogs.ts').split('export function installBoardUiStyles')[1].match(/style\.textContent = `([\s\S]*?)`/)[1]
-const css = read('src/preload/figma-final-shell.css') + read('src/preload/figma-refinements.css') + dialogs
+const css = read('src/preload/figma-final-shell.css') + read('src/preload/figma-refinements.css') + read('src/preload/desktop-menu-material.css') + dialogs
 const zoom = Math.sqrt(1.2)
 function measure(p, x, y, width, height) {
   let edge = 0, alpha = 0, count = 0

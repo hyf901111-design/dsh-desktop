@@ -66,6 +66,7 @@ import {
 } from './developer-mode'
 import { isPluginLoadError } from './plugin-error-view'
 import { mountDesktopShellStyles } from './shell-style'
+import { mountDesktopMenuMaterial } from './desktop-menu-material'
 import { mountDesktopWindowControls } from './desktop-window-controls'
 import { WINDOW_CONTROL_CHANNEL, WINDOW_CONTROL_STATE_CHANNEL, type WindowControlState } from '../shared/window-controls'
 import { mountFigmaMotionController } from './figma-motion-controller'
@@ -326,6 +327,7 @@ function initializeUi(): void {
       window.addEventListener('unload', mountFigmaScrollbars(document), { once: true })
     })
   }
+  mountDesktopMenuMaterial(document)
   sidebarUpdateControl.mount()
   const workspaceSurfaceHost = new WorkspaceSurfaceHost(document)
   configureFactoryAssetStorage(createNativeFactoryAssetStorage(ipcRenderer, getFactoryProfile))

@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import type { Input } from 'electron'
-import { createLinuxResearchVoice } from './research-voice-linux'
+import { createResearchVoiceHelper } from './research-voice-helper'
 import { registerTrustedMainWindowHandler, type TrustedWindow } from '../ipc-trust'
+import { usesFocusedResearchVoiceShortcut } from '../../shared/research-voice'
 import type { ResearchVoiceActiveRequest, ResearchVoiceEvent, ResearchVoiceNativeEvent, ResearchVoiceRequest, ResearchVoiceResult, ResearchVoiceState } from '../../shared/research-voice'
 
 export type ResearchVoiceWindow = TrustedWindow & {
@@ -36,6 +37,7 @@ type ResearchVoiceOptions = {
   locale?: string
   loadNative?(path: string): ResearchVoiceNative
   loadLinux?(root: string): ResearchVoiceNative
+  loadWindows?(root: string): ResearchVoiceNative
 }
 
 type ActiveResearch = {
@@ -44,7 +46,7 @@ type ActiveResearch = {
   frame: { processId: number; routingId: number }
 }
 type Capture = ResearchVoiceRequest & { nativeRequestId: string; active: ActiveResearch; state: ResearchVoiceState }
-const unavailable = (diagnostic?: string): ResearchVoiceResult => ({ ok: false, error: diagnostic || '此设备暂时无法使用语音识别，请在 macOS 或 Linux 版 EWork Odyssey 中重试。' })
+const unavailable = (diagnostic?: string): ResearchVoiceResult => ({ ok: false, error: diagnostic || '此设备暂时无法使用语音识别。' })
 const invalid = (): ResearchVoiceResult => ({ ok: false, error: '语音请求已失效，请返回当前研究重新开始。' })
 
 // Loading/initialization happens before microphone access; preserve the useful
@@ -114,7 +116,7 @@ export class ResearchVoiceController {
       event.preventDefault()
       if (input.type === 'keyDown' && !input.isAutoRepeat) this.receive({ type: 'toggle' })
     }
-    if (this.platform === 'linux') webContents.on('before-input-event', beforeInput)
+    if (usesFocusedResearchVoiceShortcut(this.platform)) webContents.on('before-input-event', beforeInput)
     window.on('focus', focus)
     window.on('blur', blur)
     window.on('closed', revoke)
@@ -126,7 +128,7 @@ export class ResearchVoiceController {
       window.removeListener('closed', revoke)
       webContents.removeListener('did-start-navigation', navigation)
       webContents.removeListener('render-process-gone', revoke)
-      if (this.platform === 'linux') webContents.removeListener('before-input-event', beforeInput)
+      if (usesFocusedResearchVoiceShortcut(this.platform)) webContents.removeListener('before-input-event', beforeInput)
     }
   }
 
@@ -227,7 +229,7 @@ export class ResearchVoiceController {
   }
 
   private get supportedPlatform(): boolean {
-    return this.platform === 'darwin' || this.platform === 'linux'
+    return this.platform === 'darwin' || usesFocusedResearchVoiceShortcut(this.platform)
   }
 
   private ensureNative(): ResearchVoiceNative | undefined {
@@ -239,9 +241,13 @@ export class ResearchVoiceController {
       const root = this.options.isPackaged
         ? this.options.resourcesPath || process.resourcesPath
         : join(this.options.appPath || process.cwd(), 'build')
-      if (this.platform === 'linux') {
-        const directory = this.options.isPackaged ? join(root, 'linux-research-voice') : join(root, 'native', 'linux-research-voice')
-        native = (this.options.loadLinux || createLinuxResearchVoice)(directory)
+      const platform = this.platform
+      if (usesFocusedResearchVoiceShortcut(platform)) {
+        const windows = platform === 'win32'
+        const resource = windows ? 'windows-research-voice' : 'linux-research-voice'
+        const directory = this.options.isPackaged ? join(root, resource) : join(root, 'native', resource)
+        const load = windows ? this.options.loadWindows : this.options.loadLinux
+        native = load ? load(directory) : createResearchVoiceHelper(directory, platform)
       } else {
         const load = this.options.loadNative || createRequire(import.meta.url)
         native = load(join(root, 'native', 'research-voice.node')) as ResearchVoiceNative
