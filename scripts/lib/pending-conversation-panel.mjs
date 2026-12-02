@@ -60,6 +60,35 @@ var SidebarStore = class {
  store=store.replace('this.bySession.set(sessionId, next);','if(sessionId===undefined)this.savePending(next);else this.bySession.set(sessionId, next);');
  store=store.replace('this.schedulePersist(sessionId, next);','if(sessionId!==undefined)this.schedulePersist(sessionId, next);');
  replace(original,store);
+ replace('function loadState(sessionId, prefs) {',`function readSessionPanelState(key, storage) {
+  try {
+   const raw=storage?.getItem(key);
+   if(typeof raw!=='string')return;
+   const parsed=JSON.parse(raw);
+   nextIdCounter=maxCounterId(parsed);
+   const state=sanitizeState(parsed);
+   if(!state)return;
+   return {raw,state};
+  } catch {}
+ }
+ function loadState(sessionId, prefs) {`);
+ const loadAnchor = source.indexOf('function loadState(sessionId, prefs) {');
+ const oldRead = source.slice(loadAnchor + 'function loadState(sessionId, prefs) {'.length, source.indexOf('\n\t\t\tconst viewport =', loadAnchor));
+ if (!oldRead.includes('localStorage.getItem')) throw Error('Sidebar storage read anchor drift');
+ replace(oldRead,`
+  const key=\`\${STORAGE_PREFIX}:\${sessionId}\`;
+  const storage=window.dshDesktop?.researchCanvasStorage;
+  const saved=readSessionPanelState(key,storage);
+  if(saved)return saved.state;
+  const legacy=readSessionPanelState(key,localStorage);
+  if(legacy){
+   try{storage?.setItem(key,legacy.raw)}catch{}
+   return legacy.state;
+  }`);
+ replace('localStorage.setItem(`\${STORAGE_PREFIX}:\${sessionId}`, JSON.stringify(state));',`const key=\`\${STORAGE_PREFIX}:\${sessionId}\`;
+      const raw=JSON.stringify(state);
+      try{if(window.dshDesktop?.researchCanvasStorage?.setItem(key,raw))return}catch{}
+      localStorage.setItem(key,raw);`);
  const fresh = 'makeDefaultState(viewport === void 0 ? 400 : defaultWidthFor(viewport, prefs.defaultWidthPercent), prefs.openByDefault && (viewport === void 0 || !isNarrowWidth(viewport)), prefs.tabsEnabled["editor"] === false ? "none" : "editor-home")';
  replace('return '+fresh+';', 'return seedRightTab(withKnowledgeLibrary('+fresh+'));');
  replace('panelOpen: record.panelOpen,','panelOpen: record.panelOpen,\n                knowledgeLibrarySeeded: record.knowledgeLibrarySeeded === true,\n                rightTabDefault: record.rightTabDefault === true,');

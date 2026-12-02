@@ -17,6 +17,8 @@ const RESEARCH_CANVAS_STORAGE_DIRECTORY = 'research-canvas'
 const HOME_GUIDE_SESSION_PREFIX = 'sherlock.home-guide.sessions.v1:'
 const MANAGER_WORKBENCH_MARKER = /^[a-zA-Z0-9:_-]{1,256}$/
 const SIDEBAR_VIEW_KEY = 'ework.sidebar.session-view.v1'
+const SIDEBAR_PANEL_PREFIX = 'dsh-sidebar:v1:'
+const SIDEBAR_PANEL_MAX_LENGTH = 256 * 1024
 const WORKBENCH_TRIAL_KEY = 'ework.research.openterminal-trial.v1'
 const RESPONSIVE_ARRANGE_PREFIX = 'ework.research.responsive-arrange.v1:'
 const WORKBENCH_REMOVED_PANELS_PREFIX = 'ework.research.workbench.removed.v1:'
@@ -58,7 +60,9 @@ function isSidebarTimesKey(key: unknown) {
 function validResearchCanvasStorageKey(value: unknown): value is string {
   return typeof value === 'string' &&
     value.length <= RESEARCH_CANVAS_STORAGE_MAX_KEY_LENGTH &&
-    (value === SIDEBAR_VIEW_KEY || isSidebarTimesKey(value) || value === WORKBENCH_TRIAL_KEY || value === managerWorkbenchInstallKey || RESEARCH_CANVAS_STORAGE_PREFIXES.some(
+    (value === SIDEBAR_VIEW_KEY || isSidebarTimesKey(value) || value === WORKBENCH_TRIAL_KEY || value === managerWorkbenchInstallKey ||
+      (value.startsWith(SIDEBAR_PANEL_PREFIX) && /^[a-zA-Z0-9:_-]{1,256}$/.test(value.slice(SIDEBAR_PANEL_PREFIX.length))) ||
+      RESEARCH_CANVAS_STORAGE_PREFIXES.some(
       (prefix) => value.startsWith(prefix) && value.length > prefix.length
     ))
 }
@@ -180,6 +184,7 @@ export class ResearchCanvasStorage {
       return false
     }
     if (key === SIDEBAR_VIEW_KEY && value !== 'recent' && value !== 'directory') return false
+    if (key.startsWith(SIDEBAR_PANEL_PREFIX) && value.length > SIDEBAR_PANEL_MAX_LENGTH) return false
     if (isSidebarTimesKey(key)) {
       const updates = parseSidebarTimes(value)
       if (!updates) return false

@@ -25,6 +25,19 @@ afterEach(() => {
 })
 
 describe('desktop Research canvas storage', () => {
+  it('keeps each session panel layout in desktop storage across process restarts', () => {
+    const directory = temporaryUserData()
+    const storage = new ResearchCanvasStorage(directory)
+    const open = JSON.stringify({ panelOpen: true, width: 385, splits: { active: 'conversation' } })
+    const closed = JSON.stringify({ panelOpen: false, width: 340, splits: { active: 'files' } })
+    expect(storage.setItem('dsh-sidebar:v1:session-a', open)).toBe(true)
+    expect(storage.setItem('dsh-sidebar:v1:session-b', closed)).toBe(true)
+    expect(storage.setItem('dsh-sidebar:v1:../bad', open)).toBe(false)
+    expect(storage.setItem('dsh-sidebar:v1:session-a', 'x'.repeat(256 * 1024 + 1))).toBe(false)
+    const restarted = new ResearchCanvasStorage(directory)
+    expect(restarted.getItem('dsh-sidebar:v1:session-a')).toBe(open)
+    expect(restarted.getItem('dsh-sidebar:v1:session-b')).toBe(closed)
+  })
   it('persists the last rendered session mode across restart, independently for each owner', () => {
     const directory = temporaryUserData(), key = lastWorkspaceModePrefix + 'owner:session-a'
     const storage = new ResearchCanvasStorage(directory)
