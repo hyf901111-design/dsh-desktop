@@ -95,7 +95,7 @@ function ConversationActionGroup({entry,activityNodes,detailGroups,seatProps,t,o
    react.createElement(ConversationDisclosureArrow,{open})
   ),
   open&&!active&&react.createElement(ConversationTurnActionDetails,{activityNodes,detailGroups,seatProps,t,running:entry.running}),
-  !entry.outputsInReply&&react.createElement(ConversationExecutionOutputs,{nodes:activityNodes,seatProps,running:entry.running})
+  !entry.outputsInReply&&react.createElement(ConversationExecutionOutputs,{nodes:activityNodes,seatProps,running:entry.running,mediaRequest:entry.mediaRequest})
  )
 }
 

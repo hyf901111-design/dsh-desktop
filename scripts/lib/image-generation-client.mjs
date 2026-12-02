@@ -1,7 +1,39 @@
 import { mountImageContextMenu } from './image-context-menu.mjs'
+import { commonRatios, ratios, requestedImageSize, validImageOutputSize } from '../../packages/dsh-research-task-runtime/image-output-size.js'
+import { readImageFactoryContext } from '../../packages/dsh-research-task-runtime/image-factory-context.js'
+import { authoredInstruction } from '../../packages/dsh-research-task-runtime/client-web-scope.js'
+import { requestedVideoRatio, videoRatios } from '../../packages/dsh-research-task-runtime/seedance-profile.js'
+
+function generationTurnText(order,nodeStore,turn){
+ if(turn==null)return ''
+ for(let i=order.length-1;i>=0;i--){
+  const node=nodeStore.get(order[i])
+  if(node?.kind==='user'&&(node.data?.turn??node.location?.turn?.turn??node.location?.turn)===turn)
+   return contentParts(node.data?.content??[]).text
+ }
+ return ''
+}
+
+function generationShape(args,request,isVideo,completed){
+ if(isVideo){
+  const ratio=completed?.ratio??requestedVideoRatio(authoredInstruction(request))??args.ratio
+  return (videoRatios.includes(ratio)?ratio:'16:9').split(':').join(' / ')
+ }
+ if(completed?.width>0&&completed?.height>0)return completed.width+' / '+completed.height
+ const canvas=readImageFactoryContext(request)
+ const text=canvas?.text??request
+ const explicit=(!canvas||canvas.operation==='generate')&&requestedImageSize(text,true)
+ if(explicit)return explicit.width+' / '+explicit.height
+ if(canvas)return canvas.width+' / '+canvas.height
+ if(args.size==='1536x1024')return '3 / 2'
+ if(args.size==='1024x1536')return '2 / 3'
+ if(args.size==='1024x1024')return '1 / 1'
+ const assumed=requestedImageSize(text)||requestedImageSize(typeof args.prompt==='string'?args.prompt:'')
+ return assumed?assumed.width+' / '+assumed.height:'1 / 1'
+}
 
 /** Project native tool lifecycle, including nested code-mode calls, into one image card. */
-export function imageGenerationCalls(nodes,running){
+export function imageGenerationCalls(nodes,running,request=''){
  const calls=new Map()
  function visit(root){
   if(!root)return
@@ -16,9 +48,7 @@ export function imageGenerationCalls(nodes,running){
    const errorText=(root.content??[]).filter(b=>b.type==='text').map(b=>b.text).join(' ')
    const stopped=root.error?.code==='interrupted'||root.isError&&/已取消|cancelled|canceled/i.test(errorText)
    const state=stopped?'cancelled':root.isError?'failed':image||video?'completed':'kind'in root?'failed':running?'running':'interrupted'
-   const requestedRatio=video?.ratio??args.ratio
-   const ratio=isVideo?(/^(?:16:9|9:16|1:1|4:3|3:4|21:9)$/.test(requestedRatio??'')?requestedRatio.replace(':',' / '):'16 / 9'):
-    state==='completed'&&image.width>0&&image.height>0?`${image.width} / ${image.height}`:state==='running'?'2 / 3':args.size==='1536x1024'?'3 / 2':args.size==='1024x1536'?'2 / 3':'1 / 1'
+   const ratio=generationShape(args??{},request,isVideo,video??image)
    calls.set(root.callId,{id:root.callId,state,ratio,...(isVideo&&{isVideo:true}),...(root.isError && errorText && {error:errorText.slice(0,240)}),...state==='completed'?(video?{video}:{image,...receipt.factory&&{factory:receipt.factory}}):{}})
   }
   for(const child of root.subCalls??[])visit(child)
@@ -29,9 +59,8 @@ export function imageGenerationCalls(nodes,running){
 
 export const IMAGE_GENERATION_CSS=`
 .odyssey-image-generations{display:flex;flex-direction:column;align-items:flex-start;gap:16px;margin:12px 0 4px;max-width:100%}
-.odyssey-image-generation{width:min(220px,100%);margin:0;color:var(--dsw-alias-label-primary,#25272d)}
-.odyssey-image-generation[data-state=completed]{width:min(440px,100%)}
-.odyssey-image-generation-stage{position:relative;aspect-ratio:var(--image-ratio,1);overflow:hidden;border-radius:14px;isolation:isolate;background:#ececec;display:grid;place-items:center;border:1px solid color-mix(in srgb,currentColor 7%,transparent)}
+.odyssey-image-generation{width:min(500px,100%,calc(min(68vh,580px) * var(--image-ratio-factor,1)));margin:0;color:var(--dsw-alias-label-primary,#25272d)}
+.odyssey-image-generation-stage{box-sizing:border-box;position:relative;aspect-ratio:var(--image-ratio,1);overflow:hidden;border-radius:14px;isolation:isolate;background:#ececec;display:grid;place-items:center;border:1px solid color-mix(in srgb,currentColor 7%,transparent)}
 .odyssey-image-generation-stage canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .odyssey-image-generation[data-state=running] .odyssey-image-generation-stage::after{content:'';position:absolute;inset:45% 0 0;background:linear-gradient(to bottom,transparent,#ecececaa);pointer-events:none}
 .odyssey-image-generation-status{display:flex;align-items:center;gap:7px;position:absolute;left:14px;bottom:12px;max-width:calc(100% - 28px);color:#424242;font:500 13px/20px var(--odyssey-font-ui,system-ui,sans-serif);text-shadow:0 1px 8px #ffffff66}
@@ -48,9 +77,22 @@ export const IMAGE_GENERATION_CSS=`
 .odyssey-video-open video{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none}
 .odyssey-video-open span{position:absolute;inset:0;display:grid;place-items:center}
 .odyssey-video-open svg{width:42px;height:42px;padding:10px;border-radius:50%;background:#000a}
-.odyssey-video-viewer{height:100%;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
-.odyssey-video-viewer video{display:block;width:min(100%,1080px);max-height:calc(100% - 48px);object-fit:contain;border-radius:12px;background:#141414}
-.odyssey-video-viewer a{color:#fff;border-radius:8px;padding:7px 14px;background:#353537;text-decoration:none;font:500 13px system-ui,sans-serif}
+.odyssey-video-viewer{--video-toolbar-height:44px;position:relative;width:min(calc(100vw - 40px),1080px,max(276px,calc((100vh - 128px - var(--video-toolbar-height)) * var(--video-aspect))));height:100%;min-height:0;display:flex;flex-direction:column;align-items:stretch;justify-content:center;color:#f5f5f5}
+.odyssey-video-viewport{display:grid;place-items:center;flex:0 1 auto;min-height:0;overflow:hidden;border-radius:12px 12px 0 0;background:#141414}
+.odyssey-video-viewer video{display:block;width:100%;height:auto;max-height:calc(100vh - 128px - var(--video-toolbar-height));object-fit:contain;cursor:pointer}
+.odyssey-video-viewer:is(:fullscreen,[data-expanded]){position:fixed;inset:0;width:100%;height:100%;max-width:none;z-index:2;background:#0d0d0d}
+.odyssey-video-viewer:is(:fullscreen,[data-expanded]) .odyssey-video-viewport{flex:1;border-radius:0;background:#0d0d0d}
+.odyssey-video-viewer:is(:fullscreen,[data-expanded]) video{width:100%;height:100%;max-height:none}
+.odyssey-video-controls{box-sizing:border-box;display:flex;align-items:center;gap:4px;flex:none;min-height:var(--video-toolbar-height);padding:4px 6px;border-radius:0 0 12px 12px;background:#242424}
+.odyssey-video-viewer:is(:fullscreen,[data-expanded]) .odyssey-video-controls{border-radius:0}
+.odyssey-video-control{box-sizing:border-box;flex:none;width:30px;height:30px;display:grid;place-items:center;border:0;border-radius:6px;background:transparent;color:inherit;text-decoration:none;cursor:pointer}
+.odyssey-video-control:is(:hover,:focus-visible){background:#ffffff20}
+.odyssey-video-control:disabled{opacity:.45;cursor:default}
+.odyssey-video-control svg{width:16px;height:16px}
+.odyssey-video-progress{flex:1;min-width:24px;margin:0 3px;accent-color:#eee;cursor:pointer}
+.odyssey-video-clock{flex:none;white-space:nowrap;padding-inline:2px;color:#ccc;font:500 11px/16px var(--odyssey-font-ui,system-ui,sans-serif);font-variant-numeric:tabular-nums}
+.odyssey-video-options{flex:none}
+@media(max-width:360px){.odyssey-video-controls{gap:2px}.odyssey-video-control{width:25px}.odyssey-video-clock{font-size:10px}}
 body[data-ds-dark-theme] .odyssey-image-generation .odyssey-image-generation-stage{background:#202020}
 body[data-ds-dark-theme] .odyssey-image-generation[data-state=running] .odyssey-image-generation-stage::after{background:linear-gradient(to bottom,transparent,#202020b3)}
 body[data-ds-dark-theme] .odyssey-image-generation-status{color:#fff;text-shadow:0 1px 8px #0009}
@@ -71,28 +113,108 @@ function GeneratedConversationImage({image,loadImage,t}){
  })})
 }
 
-function GeneratedConversationVideo({video,en}){
+function GeneratedConversationVideo({video,en,aspect}){
  const h=react.createElement
+ const {Menu,IconPlayOutline16,IconPauseOutline16,IconFullscreenOutline16,IconEllipsisOutline16,IconDownloadOutline16}=_deepseek_ai_dsh_client_ui_primitives
  const [open,setOpen]=react.useState(false)
+ const [expanded,setExpanded]=react.useState(false)
+ const [fullscreen,setFullscreen]=react.useState(false)
+ const [menu,setMenu]=react.useState(false)
+ const [playing,setPlaying]=react.useState(false)
+ const [muted,setMuted]=react.useState(false)
+ const [duration,setDuration]=react.useState(0)
+ const [time,setTime]=react.useState(0)
+ const [rate,setRate]=react.useState(1)
+ const view=react.useRef(null),player=react.useRef(null)
+ const wide=expanded||fullscreen
+ const hasAudio=video.generate_audio!==false
+ const labelFor=(zh,enText)=>en?enText:zh
+ const closeMenu=react.useCallback(()=>setMenu(false),[])
  const params=new URLSearchParams({sessionId:video.sessionId,path:video.path})
  const url='/sidebar/file?'+params.toString()
- const label=en?'Preview video':'预览视频'
+ const label=labelFor('预览视频','Preview video')
+ react.useEffect(()=>{
+  if(!open)return
+  const update=()=>setFullscreen(document.fullscreenElement===view.current)
+  document.addEventListener('fullscreenchange',update)
+  return ()=>document.removeEventListener('fullscreenchange',update)
+ },[open])
+ async function toggleFullscreen(){
+  const surface=view.current
+  if(!surface)return
+  if(document.fullscreenElement===surface){
+   try{await document.exitFullscreen()}catch{}
+   return
+  }
+  if(expanded){setExpanded(false);return}
+  try {
+   if(typeof surface.requestFullscreen==='function'){
+    await surface.requestFullscreen()
+    if(document.fullscreenElement===surface){setFullscreen(true);return}
+   }
+  }catch{}
+  if(surface.isConnected)setExpanded(true)
+ }
+ function close(){
+  if(menu){closeMenu();return}
+  if(wide){void toggleFullscreen();return}
+  setOpen(false)
+  setTime(0)
+  setPlaying(false)
+ }
+ function togglePlayback(){
+  const media=player.current
+  if(!media)return
+  if(media.paused)void media.play().catch(()=>{})
+  else media.pause()
+ }
+ function toggleMute(){
+  if(player.current)player.current.muted=!player.current.muted
+ }
+ function clock(seconds){
+  const value=Math.floor(seconds)
+  return Math.floor(value/60)+':'+String(value%60).padStart(2,'0')
+ }
+ const control=(name,icon,onClick,extra)=>h('button',{type:'button',className:'odyssey-video-control','aria-label':name,title:name,onClick,...extra},icon)
+ const sound=h('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
+  h('path',{d:'M3 9v6h4l5 4V5L7 9H3Z'}),h('path',{d:muted||!hasAudio?'m16 9 5 6m0-6-5 6':'M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12'}))
+ const more=labelFor('更多播放选项','More playback options')
+ const download=labelFor('下载视频','Download video')
  return h(react.Fragment,null,
   h('button',{type:'button',className:'odyssey-video-open','aria-label':label,onClick:()=>setOpen(true)},
    h('video',{src:url,preload:'metadata',muted:true,playsInline:true,'aria-hidden':true}),
-   h('span',{'aria-hidden':true},h('svg',{viewBox:'0 0 24 24',fill:'currentColor'},h('path',{d:'M8 5.5v13L19 12Z'})))),
-  open&&h(_deepseek_ai_dsh_client_ui_attachment.ImageLightbox,{onClose:()=>setOpen(false),
-   labels:{dialog:label,close:en?'Close preview':'关闭预览'}},
-   h('div',{className:'odyssey-video-viewer'},
-    h('video',{src:url,preload:'metadata',controls:true,playsInline:true,'aria-label':label}),
-    h('a',{href:url+'&download=1',download:video.name??'video.mp4'},en?'Download video':'下载视频'))))
+   h('span',{'aria-hidden':true},h(IconPlayOutline16))),
+  open&&h(_deepseek_ai_dsh_client_ui_attachment.ImageLightbox,{onClose:close,
+   labels:{dialog:label,close:labelFor('关闭预览','Close preview')}},
+   h('div',{ref:view,className:'odyssey-video-viewer','data-expanded':expanded||undefined,style:{'--video-aspect':aspect}},
+    h('div',{className:'odyssey-video-viewport'},
+     h('video',{ref:player,src:url,preload:'metadata',muted,playsInline:true,'aria-label':label,onClick:togglePlayback,
+      onLoadedMetadata:({currentTarget:media})=>{setDuration(Number.isFinite(media.duration)?media.duration:0);media.playbackRate=rate},
+      onDurationChange:({currentTarget:media})=>setDuration(Number.isFinite(media.duration)?media.duration:0),
+      onTimeUpdate:({currentTarget:media})=>setTime(media.currentTime),
+      onVolumeChange:({currentTarget:media})=>setMuted(media.muted),
+      onPlay:()=>setPlaying(true),onPause:()=>setPlaying(false),onEnded:()=>setPlaying(false)})),
+    h('div',{className:'odyssey-video-controls','aria-label':labelFor('视频播放控件','Video playback controls')},
+     control(playing?labelFor('暂停','Pause'):labelFor('播放','Play'),h(playing?IconPauseOutline16:IconPlayOutline16),togglePlayback),
+     h('input',{className:'odyssey-video-progress',type:'range',min:0,max:duration||1,step:'any',value:Math.min(time,duration),
+      disabled:!duration,'aria-label':labelFor('视频进度','Video progress'),'aria-valuetext':clock(time)+' / '+clock(duration),
+      onChange:event=>{const next=Number(event.currentTarget.value);if(player.current){player.current.currentTime=next;setTime(next)}}}),
+     h('span',{className:'odyssey-video-clock','aria-hidden':true},clock(time)+' / '+clock(duration)),
+     control(hasAudio?(muted?labelFor('取消静音','Unmute'):labelFor('静音','Mute')):labelFor('此视频无音轨','This video has no audio track'),
+      sound,toggleMute,{disabled:!hasAudio}),
+     control(wide?labelFor('退出全屏','Exit full screen'):labelFor('进入全屏','Enter full screen'),h(IconFullscreenOutline16),()=>void toggleFullscreen(),{'aria-pressed':wide}),
+     h(Menu,{open:menu,align:'end',side:'top',compact:true,className:'odyssey-video-options',
+      anchor:control(more,h(IconEllipsisOutline16),()=>setMenu(value=>!value),{'aria-haspopup':'menu','aria-expanded':menu}),
+      items:[{type:'label',id:'speed',text:labelFor('播放速度','Playback speed')},...[0.75,1,1.25,1.5,2].map(value=>({id:String(value),label:value+'×'}))],
+      selectedId:String(rate),onClose:closeMenu,onSelect:id=>{const next=Number(id);if(player.current)player.current.playbackRate=next;setRate(next);closeMenu()}}),
+     h('a',{className:'odyssey-video-control',href:url+'&download=1',download:video.name??'video.mp4','aria-label':download,title:download},h(IconDownloadOutline16))))))
 }
 
 function ImageGenerationCards({calls,loadImage,t}){
  if(!calls.length)return null
  const jsx=react_jsx_runtime.jsx,jsxs=react_jsx_runtime.jsxs,en=document.documentElement.dataset.odysseyLocale==='en'
  function completed(call){
-  if(call.video)return jsx(GeneratedConversationVideo,{video:call.video,en})
+  if(call.video)return jsx(GeneratedConversationVideo,{video:call.video,en,aspect:ratioFactor(call.ratio)})
   const {image}=call
   let caption
   if(Number.isSafeInteger(image.width)&&image.width>0&&Number.isSafeInteger(image.height)&&image.height>0){
@@ -118,20 +240,45 @@ function ImageGenerationCards({calls,loadImage,t}){
   }
   return labelFor(call)
  }
- return jsx('div',{className:'odyssey-image-generations',children:calls.map(call=>jsx('figure',{className:'odyssey-image-generation','data-state':call.state,'data-image-call-id':call.id,style:{'--image-ratio':call.ratio},'aria-label':labelFor(call),children:
+ function ratioFactor(ratio){const [width,height]=ratio.split('/').map(Number);return width/height}
+ return jsx('div',{className:'odyssey-image-generations',children:calls.map(call=>jsx('figure',{className:'odyssey-image-generation','data-state':call.state,'data-image-call-id':call.id,style:{'--image-ratio':call.ratio,'--image-ratio-factor':ratioFactor(call.ratio)},'aria-label':labelFor(call),children:
   call.state==='completed'?completed(call):jsxs('div',{className:'odyssey-image-generation-stage','aria-busy':call.state==='running',children:[call.state==='running'&&jsx('canvas',{'data-odyssey-image-flow':'','aria-hidden':true}),jsxs('div',{className:'odyssey-image-generation-status',role:'status','aria-live':'polite',children:[jsx('svg',{viewBox:'0 0 24 24',fill:'currentColor','aria-hidden':true,children:jsx('path',{d:'M12 2C13.4 8.3 15.7 10.6 22 12C15.7 13.4 13.4 15.7 12 22C10.6 15.7 8.3 13.4 2 12C8.3 10.6 10.6 8.3 12 2Z'})}),statusLabel(call)]})]})
  },call.id))})
 }
 
-function ImageGenerationOutputs({nodes,running,loadImage,t}){
- return react_jsx_runtime.jsx(ImageGenerationCards,{calls:imageGenerationCalls(nodes,running),loadImage,t})
+function ImageGenerationOutputs({nodes,running,loadImage,t,mediaRequest}){
+ return react_jsx_runtime.jsx(ImageGenerationCards,{calls:imageGenerationCalls(nodes,running,mediaRequest),loadImage,t})
 }
 
 export function patchImageGenerationClient(source){
- const marker='/* ODYSSEY_CONVERSATION_IMAGE_GENERATION_V4 */'
+ const marker='/* ODYSSEY_CONVERSATION_IMAGE_GENERATION_V5 */'
  const replace=(before,after)=>{if(source.split(before).length!==2)throw Error('Image generation client anchor drifted: '+before.slice(0,90));source=source.replace(before,()=>after)}
- const functions=`${marker}\n${imageGenerationCalls.toString()}\n${GeneratedConversationImage.toString()}\n${GeneratedConversationVideo.toString()}\n${ImageGenerationCards.toString()}\n${ImageGenerationOutputs.toString()}\n${mountImageContextMenu.toString()}\nif(typeof document!=='undefined'&&!document.getElementById('odyssey-image-generation-style')){const style=document.createElement('style');style.id='odyssey-image-generation-style';style.textContent=${JSON.stringify(IMAGE_GENERATION_CSS)};document.head.append(style)}\n`
- const current=source.indexOf(marker)
+ const functions=`${marker}
+ const generationShape = (() => {
+  const commonRatios=new Set(${JSON.stringify([...commonRatios])}),ratios=${JSON.stringify(ratios)},videoRatios=${JSON.stringify(videoRatios)};
+  ${validImageOutputSize.toString()}
+  ${requestedImageSize.toString()}
+  ${readImageFactoryContext.toString()}
+  ${authoredInstruction.toString()}
+  ${requestedVideoRatio.toString()}
+  return ${generationShape.toString()};
+ })();
+ ${generationTurnText.toString()}
+ ${imageGenerationCalls.toString()}
+ ${GeneratedConversationImage.toString()}
+ ${GeneratedConversationVideo.toString()}
+ ${ImageGenerationCards.toString()}
+ ${ImageGenerationOutputs.toString()}
+ ${mountImageContextMenu.toString()}
+ if(typeof document!=='undefined'&&!document.getElementById('odyssey-image-generation-style')){const style=document.createElement('style');style.id='odyssey-image-generation-style';style.textContent=${JSON.stringify(IMAGE_GENERATION_CSS)};document.head.append(style)}
+`
+ const requestProp='entry:entry.running?{...entry,mediaRequest:generationTurnText(order,nodeStore,entry.turn)}:entry,'
+ if(!source.includes(requestProp)){
+  const anchor=/return \(0, react_jsx_runtime\.jsx\)\(ExecutionStatusGroup, \{\s+entry,\s+activityNodes,/.exec(source)?.[0]
+  if(!anchor)throw Error('Media generation request anchor drifted')
+  replace(anchor,anchor.replace('entry,',requestProp))
+ }
+ const current=source.search(/\/\* ODYSSEY_CONVERSATION_IMAGE_GENERATION_V[45] \*\//)
  if(current>=0){
   const end=source.indexOf('function ToolImageOutputs(',current)
   if(end<0)throw Error('Image generation boundary drifted')
