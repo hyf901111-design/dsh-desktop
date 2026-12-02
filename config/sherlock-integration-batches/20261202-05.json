@@ -967,6 +967,63 @@
         ],
         "generatedAt": "2026-12-02T08:12:28.764Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "普通对话视频保存修复",
+        "branch": "codex/feat/seedance-conversation-output-20261202",
+        "baseCommit": "98dd8f8d75f646fd94dd529bc428f23bd15b10ca",
+        "tipCommit": "3e70622c469ec00acafe19edff84759e437e984b",
+        "commits": [
+          {
+            "commit": "3e70622c469ec00acafe19edff84759e437e984b",
+            "parents": [
+              "98dd8f8d75f646fd94dd529bc428f23bd15b10ca"
+            ],
+            "subject": "修复普通对话未选项目时无法保存生成视频"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workspace-web-attachment.js"
+          },
+          {
+            "status": "M",
+            "path": "test/workspace-web-attachment.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/seedance-video.test.js",
+              "test/workspace-web-attachment.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "直接相关聚焦检查通过",
+            "verifiedCommit": "3e70622c469ec00acafe19edff84759e437e984b",
+            "completedAt": "2026-12-02T08:12:28.764Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "修复针对原生验收发现的存储权限误判；修复后的签名包独立执行原生验证。"
+        },
+        "acceptanceCriteria": [
+          "普通对话未选择项目时，在当前会话确有工作区写入权限的情况下，视频可保存和预览。",
+          "只读、账号切换或输出目录失配时拒绝写入。"
+        ],
+        "risks": [
+          "手工导入网页附件的原有项目注册约束继续适用。"
+        ],
+        "generatedAt": "2026-12-02T08:12:28.764Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -1073,6 +1130,17 @@
         "test/figma-model-menu.test.ts",
         "test/chat-output-budget.test.js",
         "test/hosted-ark-runtime.test.js",
+        "--reporter=dot"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node_modules/.bin/vitest",
+        "run",
+        "test/seedance-video.test.js",
+        "test/workspace-web-attachment.test.js",
+        "test/image-generation-ui.test.js",
         "--reporter=dot"
       ],
       "timeoutMs": 120000
