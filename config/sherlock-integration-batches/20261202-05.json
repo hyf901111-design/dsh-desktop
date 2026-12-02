@@ -1,0 +1,343 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261202-05",
+  "branch": "codex/integration/20261202-05",
+  "baseMainCommit": "e9f7bb97eab444e295f8ead1fa36ba953fc403a1",
+  "expectedMainCommit": "e9f7bb97eab444e295f8ead1fa36ba953fc403a1",
+  "createdAt": "2026-12-02T07:03:37.011Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "桌面输入框语音修复及登录用户豆包流式语音转写",
+        "branch": "codex/feat/desktop-voice-menus-themes-20261202",
+        "baseCommit": "e9f7bb97eab444e295f8ead1fa36ba953fc403a1",
+        "tipCommit": "9209ff93816756fabfcc975e0c1f0a6990a8be62",
+        "commits": [
+          {
+            "commit": "b7f468b7878e6cefec0430f957197b1c80e79b4b",
+            "parents": [
+              "e9f7bb97eab444e295f8ead1fa36ba953fc403a1"
+            ],
+            "subject": "修复桌面语音输入退出和 Windows 菜单模糊，移除弦波流光主题"
+          },
+          {
+            "commit": "9209ff93816756fabfcc975e0c1f0a6990a8be62",
+            "parents": [
+              "b7f468b7878e6cefec0430f957197b1c80e79b4b"
+            ],
+            "subject": "接入登录用户的豆包流式语音转写与本机回退"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "docs/sherlock-hosted-ai.md"
+          },
+          {
+            "status": "M",
+            "path": "electron-builder.dev.cjs"
+          },
+          {
+            "status": "M",
+            "path": "package-lock.json"
+          },
+          {
+            "status": "M",
+            "path": "package.json"
+          },
+          {
+            "status": "M",
+            "path": "scripts/build-research-voice.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/capture-home-theme-previews.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/composer-voice.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/linux/research-voice/build.mjs"
+          },
+          {
+            "status": "R082",
+            "path": "scripts/research-voice/CMakeLists.txt",
+            "previousPath": "scripts/linux/research-voice/CMakeLists.txt"
+          },
+          {
+            "status": "A",
+            "path": "scripts/research-voice/assets.mjs"
+          },
+          {
+            "status": "R076",
+            "path": "scripts/research-voice/research-voice.cpp",
+            "previousPath": "scripts/linux/research-voice/research-voice.cpp"
+          },
+          {
+            "status": "R100",
+            "path": "scripts/research-voice/whisper-model-LICENSE.txt",
+            "previousPath": "scripts/linux/research-voice/whisper-model-LICENSE.txt"
+          },
+          {
+            "status": "A",
+            "path": "scripts/windows/research-voice/build.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/hosted-ai/composer-asr.js"
+          },
+          {
+            "status": "M",
+            "path": "services/hosted-ai/worker.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/account-service.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/hosted-composer-voice.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/security-policy.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/security.ts"
+          },
+          {
+            "status": "R086",
+            "path": "src/main/state/research-voice-helper.ts",
+            "previousPath": "src/main/state/research-voice-linux.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/research-voice.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/composer-microphone.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/desktop-menu-material.css"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/desktop-menu-material.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-refinements.css"
+          },
+          {
+            "status": "D",
+            "path": "src/preload/home-line-waves-renderer.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-reactbits-previews.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-reactbits-renderer.ts"
+          },
+          {
+            "status": "D",
+            "path": "src/preload/home-theme-assets/react-bits/line-waves-dark.png"
+          },
+          {
+            "status": "D",
+            "path": "src/preload/home-theme-assets/react-bits/line-waves-light.png"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-theme-gallery.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-themes.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-voice.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/home-themes.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/research-voice.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-editor-menus-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/composer-voice-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/composer-voice.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/explore-random-wallpapers-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/composer-voice-browser.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/menu-transparent-window.cjs"
+          },
+          {
+            "status": "M",
+            "path": "test/home-operations-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/home-theme-controller.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/home-theme-motion-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/home-theme-preferences.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/home-theme-preview-browser.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/hosted-composer-asr-worker.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/hosted-composer-asr.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/hosted-composer-voice.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/menu-backdrop-pixels.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/menu-surface-theme.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/notes-color-menu-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/notes-native-table-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-voice-linux.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-voice.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/slash-menu-expanded.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/hosted-composer-asr.test.js",
+              "test/hosted-composer-asr-worker.test.ts",
+              "test/hosted-composer-voice.test.ts",
+              "test/composer-voice-browser.test.js",
+              "-t",
+              "cloud|auth|PCM|cumulative|over-budget|workerd|microphone"
+            ],
+            "outcome": "passed",
+            "summary": "15 项方舟 ASR、WebSocket、授权和输入框聚焦回归。",
+            "verifiedCommit": "9209ff93816756fabfcc975e0c1f0a6990a8be62",
+            "completedAt": "2026-12-02T06:44:12.849Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-ai-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "现有在线网关的鉴权、目录、文本、生图、语音合成和用量回归。",
+            "verifiedCommit": "9209ff93816756fabfcc975e0c1f0a6990a8be62",
+            "completedAt": "2026-12-02T06:44:12.849Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实 Chromium 输入框覆盖云端中间文字、最后定稿和取消。隔离 Electron 麦克风验证脚本确认采集时可写 PCM、停止后关闭连接、录音前后媒体权限撤销。Cloudflare 现网 ASR HTTP 及 WebSocket 未登录请求均返回 401。"
+        },
+        "acceptanceCriteria": [
+          "登录并获得额度后使用豆包 ASR 2.0 边说边写入草稿。",
+          "未登录或启动时云端不可用时直接使用本机识别。",
+          "停止后定稿，取消和账号切换时立刻结束麦克风并保留已写文字。",
+          "Windows 和 Linux 可退出语音输入，Windows 菜单具备背景模糊，三端移除弦波流光。"
+        ],
+        "risks": [
+          "本轮使用连接协议和模拟供应商完成转写验收，真实方舟中间结果延迟与 Windows Linux 完整安装包待验收。",
+          "原 main 存在下载路由测试 TypeScript 声明缺失。"
+        ],
+        "generatedAt": "2026-12-02T06:44:12.849Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "node_modules/.bin/vitest",
+        "run",
+        "--maxWorkers=3",
+        "test/hosted-composer-asr.test.js",
+        "test/hosted-composer-asr-worker.test.ts",
+        "test/hosted-composer-voice.test.ts",
+        "test/composer-voice-browser.test.js",
+        "-t",
+        "cloud|auth|PCM|cumulative|over-budget|workerd|microphone"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-hosted-ai-worker.mjs"
+      ],
+      "timeoutMs": 180000
+    }
+  ],
+  "mainSynchronizations": []
+}
