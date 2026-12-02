@@ -9,38 +9,47 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "稳定右侧栏切换并加快应用会话绑定",
+        "featureName": "应用原型画板支持右侧对话读写",
         "branch": "codex/feat/mode-loading-skeletons-20261202",
-        "baseCommit": "9f4d2fe996c8ea51d725b6ea78281d7a7f78d695",
-        "tipCommit": "3922c414fd3c31a0ceeb50e1d6e36bdc6ecf10d3",
+        "baseCommit": "3922c414fd3c31a0ceeb50e1d6e36bdc6ecf10d3",
+        "tipCommit": "4a9b3e475ab86a6c96aac65353763ff127885679",
         "commits": [
           {
-            "commit": "412d60eab56a35ca31a9e348dcd24db698d3888b",
+            "commit": "4a9b3e475ab86a6c96aac65353763ff127885679",
             "parents": [
-              "9f4d2fe996c8ea51d725b6ea78281d7a7f78d695"
+              "3922c414fd3c31a0ceeb50e1d6e36bdc6ecf10d3"
             ],
-            "subject": "让右侧面板骨架共享连续柔光"
-          },
-          {
-            "commit": "3922c414fd3c31a0ceeb50e1d6e36bdc6ecf10d3",
-            "parents": [
-              "412d60eab56a35ca31a9e348dcd24db698d3888b"
-            ],
-            "subject": "稳定会话切换时的右侧栏并并行准备新应用会话"
+            "subject": "让右侧对话直接读写应用原型画板"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "scripts/lib/image-factory-tasks.mjs"
+            "path": "packages/dsh-research-task-runtime/app-factory-output-limit.js"
           },
           {
             "status": "M",
-            "path": "scripts/lib/pending-conversation-panel.mjs"
+            "path": "packages/dsh-research-task-runtime/app-factory-tool-scope.js"
           },
           {
             "status": "M",
-            "path": "scripts/lib/resident-conversations.mjs"
+            "path": "packages/dsh-research-task-runtime/app-factory.js"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/agent.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/board-prototype.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/board.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/prototype-intent.ts"
           },
           {
             "status": "M",
@@ -48,47 +57,31 @@
           },
           {
             "status": "M",
-            "path": "src/preload/figma-motion.css"
+            "path": "test/app-factory-agent.test.js"
           },
           {
             "status": "M",
-            "path": "src/preload/figma-panels.css"
+            "path": "test/app-factory-board-browser.test.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/image-factory/view.tsx"
+            "path": "test/app-factory-editor-topbar-browser.test.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/index.ts"
+            "path": "test/app-factory-generation-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-multiapp-browser.test.ts"
           },
           {
             "status": "M",
             "path": "test/app-factory-preview-mark-composer-browser.test.js"
           },
           {
-            "status": "M",
-            "path": "test/app-factory-resident-status-browser.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-workspace-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/figma-panel-motion-runtime.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/image-factory-layer-gesture.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/pending-conversation-panel.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/resident-conversations.test.js"
+            "status": "A",
+            "path": "test/app-factory-prototype-intent.test.ts"
           }
         ],
         "checks": [
@@ -100,15 +93,17 @@
               "node_modules/.bin/vitest",
               "run",
               "--maxWorkers=1",
-              "test/resident-conversations.test.js",
-              "test/image-factory-layer-gesture.test.ts",
-              "test/image-factory-native.test.js"
+              "test/app-factory-agent.test.js",
+              "test/app-factory-goal-scope.test.js",
+              "test/app-factory-goal-loop.test.js",
+              "test/app-factory-board-browser.test.ts",
+              "test/app-factory-attachments-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "新应用准备任务并行、重试复用会话、图像历史保留右侧栏，112 项通过",
-            "verifiedCommit": "3922c414fd3c31a0ceeb50e1d6e36bdc6ecf10d3",
-            "completedAt": "2026-12-02T04:20:12.188Z",
-            "timeoutMs": 120000
+            "summary": "画板原生保存、批量修改、回滚和应用工具权限，87 项通过",
+            "verifiedCommit": "4a9b3e475ab86a6c96aac65353763ff127885679",
+            "completedAt": "2026-12-02T04:56:37.208Z",
+            "timeoutMs": 180000
           },
           {
             "argv": [
@@ -118,15 +113,15 @@
               "node_modules/.bin/vitest",
               "run",
               "--maxWorkers=1",
-              "test/figma-panel-motion-runtime.test.ts",
-              "-t",
-              "avoids intermediate drawer|reserves an independent desktop pane|keeps the same bottom view"
+              "test/app-factory-preview-mark-composer-browser.test.js",
+              "test/app-factory-editor-topbar-browser.test.ts",
+              "test/app-factory-prototype-intent.test.ts"
             ],
             "outcome": "passed",
-            "summary": "宽屏与窄屏会话交接无重复状态变更，手动收起、草稿和底栏保持正确",
-            "verifiedCommit": "3922c414fd3c31a0ceeb50e1d6e36bdc6ecf10d3",
-            "completedAt": "2026-12-02T04:20:12.188Z",
-            "timeoutMs": 120000
+            "summary": "右侧输入连续七轮、原型意图路由与顶部切换，24 项通过",
+            "verifiedCommit": "4a9b3e475ab86a6c96aac65353763ff127885679",
+            "completedAt": "2026-12-02T04:56:37.208Z",
+            "timeoutMs": 180000
           },
           {
             "argv": [
@@ -136,103 +131,30 @@
               "node_modules/.bin/vitest",
               "run",
               "--maxWorkers=1",
-              "test/app-factory-workspace-browser.test.ts",
-              "test/app-factory-preview-mark-composer-browser.test.js"
+              "test/app-factory-generation-browser.test.ts",
+              "test/app-factory-multiapp-browser.test.ts",
+              "test/app-factory-preview-marks-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "应用历史恢复不重复打开侧栏，原生输入指令读取项目和保存标注的变更",
-            "verifiedCommit": "3922c414fd3c31a0ceeb50e1d6e36bdc6ecf10d3",
-            "completedAt": "2026-12-02T04:20:12.188Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
-              "node_modules/.bin/vitest",
-              "run",
-              "--maxWorkers=1",
-              "test/app-factory-resident-status-browser.test.js",
-              "-t",
-              "centers new app|paints one moving light"
-            ],
-            "outcome": "passed",
-            "summary": "右侧欢迎区、输入框加载和共享柔光实际像素验证",
-            "verifiedCommit": "3922c414fd3c31a0ceeb50e1d6e36bdc6ecf10d3",
-            "completedAt": "2026-12-02T04:20:12.188Z",
-            "timeoutMs": 120000
+            "summary": "应用生成、标注、发布和会话切换回归，12 项通过",
+            "verifiedCommit": "4a9b3e475ab86a6c96aac65353763ff127885679",
+            "completedAt": "2026-12-02T04:56:37.208Z",
+            "timeoutMs": 180000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "真实浏览器覆盖应用历史恢复、编辑、侧栏交接和加载光影。办公、图像、应用、浏览器、研究和知识库使用隔离资料与确定性模型工具。"
+          "summary": "实际渲染画板和原生聊天输入与 SQLite 的七轮浏览器验证，模型工具调用使用固定响应；本次构建随后从真实模型验证。"
         },
         "acceptanceCriteria": [
-          "历史恢复沿用目标会话的右侧状态",
-          "新应用在切换原生会话前完成工作区绑定并交接侧栏",
-          "右侧指令使用当前工作区并拒绝跨会话写入"
+          "右侧在原型画板读、画、改可编辑控件",
+          "从最新原型生成可交互预览",
+          "切换项目后拒绝迟到写入"
         ],
         "risks": [
-          "全量类型检查仍报告既有 desktop-release-channels.mjs 缺少声明。",
-          "工作区自动验证使用合成资料与确定性模型工具调用。"
+          "仓库类型检查存在已有的 stable-download-worker.test.ts 模块声明诊断"
         ],
-        "generatedAt": "2026-12-02T04:20:12.188Z"
-      },
-      "merged": {
-        "mergeCommit": "446a3c0a35aea5539229e0a2376e81e196d9a6dd",
-        "verificationCommit": "446a3c0a35aea5539229e0a2376e81e196d9a6dd",
-        "checks": [
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
-              "node_modules/.bin/vitest",
-              "run",
-              "test/app-factory-resident-status-browser.test.js",
-              "test/conversation-history-install.test.js",
-              "test/conversation-history-page-browser.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell node_modules/.bin/vitest run test/app-factory-resident-status-browser.test.js test/conversation-history-install.test.js test/conversation-history-page-browser.test.js",
-            "verifiedCommit": "446a3c0a35aea5539229e0a2376e81e196d9a6dd",
-            "completedAt": "2026-12-02T04:22:08.067Z",
-            "timeoutMs": 90000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
-              "node_modules/.bin/vitest",
-              "run",
-              "test/presentation-knowledge-drop-browser.test.js",
-              "test/history-opening-preview-browser.test.js",
-              "test/notes-preload-runtime.test.ts",
-              "test/spreadsheet-knowledge-drop-browser.test.js",
-              "test/image-brand-colors-browser.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell node_modules/.bin/vitest run test/presentation-knowledge-drop-browser.test.js test/history-opening-preview-browser.test.js test/notes-preload-runtime.test.ts test/spreadsheet-knowledge-drop-browser.test.js test/image-brand-colors-browser.test.js",
-            "verifiedCommit": "446a3c0a35aea5539229e0a2376e81e196d9a6dd",
-            "completedAt": "2026-12-02T04:22:08.067Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "--check",
-              "node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node --check node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js",
-            "verifiedCommit": "446a3c0a35aea5539229e0a2376e81e196d9a6dd",
-            "completedAt": "2026-12-02T04:22:08.067Z",
-            "timeoutMs": 10000
-          }
-        ],
-        "recordedAt": "2026-12-02T04:22:08.067Z"
+        "generatedAt": "2026-12-02T04:56:37.208Z"
       }
     }
   ],
