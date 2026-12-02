@@ -61,10 +61,10 @@ export function ConversationDisclosureArrow({open}) {
   react.createElement(_deepseek_ai_dsh_client_ui_primitives.IconChevronRightOutline14,{}))
 }
 
-export function ConversationExecutionOutputs({nodes,seatProps,running}) {
+export function ConversationExecutionOutputs({nodes,seatProps,running,mediaRequest}) {
  const {openFile,loadImage,t}=seatProps
  return react.createElement(react.Fragment,null,
-  react.createElement(ImageGenerationOutputs,{nodes,running,loadImage,t}),
+  react.createElement(ImageGenerationOutputs,{nodes,running,loadImage,t,mediaRequest}),
   react.createElement(ToolImageOutputs,{nodes,openFile,loadImage,t}))
 }
 

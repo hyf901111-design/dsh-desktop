@@ -8,14 +8,14 @@ import {createRoot} from 'react-dom/client'
 import {buildSync} from 'esbuild'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 const {patchImageGenerationClient,IMAGE_GENERATION_CSS}=createRequire(import.meta.url)('../scripts/lib/image-generation-client.mjs')
-const nativeCode=buildSync({stdin:{resolveDir:process.cwd(),contents:"export {ImageGallery,ImageLightbox} from '@deepseek-ai/dsh-client-ui-attachment';export {Menu} from '@deepseek-ai/dsh-client-ui-primitives'"},bundle:true,write:false,format:'cjs',platform:'node',loader:{'.css':'empty'},external:['react','react-dom','react/jsx-runtime']}).outputFiles[0].text
+const nativeCode=buildSync({stdin:{resolveDir:process.cwd(),contents:"export {ImageGallery,ImageLightbox} from '@deepseek-ai/dsh-client-ui-attachment';export {Menu,IconPlayOutline16,IconPauseOutline16,IconFullscreenOutline16,IconEllipsisOutline16,IconDownloadOutline16} from '@deepseek-ai/dsh-client-ui-primitives'"},bundle:true,write:false,format:'cjs',platform:'node',loader:{'.css':'empty'},external:['react','react-dom','react/jsx-runtime']}).outputFiles[0].text
 const native={exports:{}}
 new Function('require','module','exports',nativeCode)(createRequire(import.meta.url),native,native.exports)
 const {ImageGallery,ImageLightbox,Menu}=native.exports
 const patched=patchImageGenerationClient(readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'))
-const start=patched.indexOf('/* ODYSSEY_CONVERSATION_IMAGE_GENERATION_V4 */'),end=patched.indexOf('function ToolImageOutputs(',start)
+const start=patched.indexOf('/* ODYSSEY_CONVERSATION_IMAGE_GENERATION_V5 */'),end=patched.indexOf('function ToolImageOutputs(',start)
 const labels={open:'查看原图',openNamed:name=>name,image:'图片',loading:'载入中',loadFailed:'重试',lightbox:{dialog:'原图预览',close:'关闭原图预览'}}
-const {ImageGenerationOutputs,mountImageContextMenu}=new Function('react','react_jsx_runtime','_deepseek_ai_dsh_client_ui_attachment','messageImageLabels',patched.slice(start,end)+';return {ImageGenerationOutputs,mountImageContextMenu}')(react,jsx,{ImageGallery,ImageLightbox},()=>labels)
+const {ImageGenerationOutputs,mountImageContextMenu}=new Function('react','react_jsx_runtime','_deepseek_ai_dsh_client_ui_attachment','_deepseek_ai_dsh_client_ui_primitives','messageImageLabels',patched.slice(start,end)+';return {ImageGenerationOutputs,mountImageContextMenu}')(react,jsx,{ImageGallery,ImageLightbox},native.exports,()=>labels)
 const image={attachmentId:'image',mediaType:'image/png',name:'原图.png',width:1024,height:1024,bytes:64}
 const pending={name:'image_generate',callId:'one',argsRaw:'{}'}
 const done={kind:'tool-result',call:{name:'image_generate'},callId:'one',content:[{type:'text',text:JSON.stringify({kind:'odyssey-image-generation',ok:true,image})},{type:'image',attachment:image}]}
@@ -47,14 +47,41 @@ it('reuses the image lightbox for accessible video controls and a session-scoped
  opener.focus()
  await fire(opener,'click')
  const lightbox=document.querySelector('[data-image-preview-dialog]')
- expect(lightbox.querySelector('video').controls).toBe(true)
+ const player=lightbox.querySelector('video')
+ expect(player.controls).toBe(false)
+ expect(lightbox.querySelector('button[aria-label="播放"]')).not.toBeNull()
  expect(lightbox.querySelector('video').autoplay).toBe(false)
  const link=lightbox.querySelector('a')
  expect(new URL(link.href).searchParams.get('sessionId')).toBe('video-session')
  expect(new URL(link.href).searchParams.get('download')).toBe('1')
+ const button=name=>lightbox.querySelector('button[aria-label="'+name+'"]')
+ await fire(button('静音'),'click')
+ expect(player.muted).toBe(true)
+ await react.act(()=>player.dispatchEvent(new page.window.Event('volumechange')))
+ await fire(button('取消静音'),'click')
+ expect(player.muted).toBe(false)
+ await fire(button('更多播放选项'),'click')
+ const menu=lightbox.querySelector('[role=menu]')
+ expect(menu.textContent).toContain('播放速度')
+ await fire([...menu.querySelectorAll('button')].find(element=>element.textContent==='1.5×'),'click')
+ expect(player.playbackRate).toBe(1.5)
+ const viewer=lightbox.querySelector('.odyssey-video-viewer')
+ viewer.requestFullscreen=vi.fn(async()=>{throw Error('native fullscreen unavailable')})
+ await fire(button('进入全屏'),'click')
+ expect(viewer.requestFullscreen).toHaveBeenCalledOnce()
+ expect(viewer.hasAttribute('data-expanded')).toBe(true)
+ await react.act(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})))
+ expect(viewer.hasAttribute('data-expanded')).toBe(false)
  await react.act(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})))
  expect(document.querySelector('[data-image-preview-dialog]')).toBeNull()
  expect(document.activeElement).toBe(opener)
+})
+it('describes a silent clip in the audio control without presenting a volume action',async()=>{
+ const reply={kind:'odyssey-video-generation',ok:true,sessionId:'silent',video:{path:'附件-0123456789abcdef/0123456789abcdef-生成视频.mp4',
+  ratio:'9:16',generate_audio:false}}
+ await render({kind:'tool-result',callId:'silent',call:{name:'video_generate'},content:[{type:'text',text:JSON.stringify(reply)}]})
+ await fire(host.querySelector('button[aria-label="预览视频"]'),'click')
+ expect(document.querySelector('button[aria-label="此视频无音轨"]').disabled).toBe(true)
 })
 it('omits redundant captions and renders the live field plus solid breathing star',async()=>{
  await render(pending)

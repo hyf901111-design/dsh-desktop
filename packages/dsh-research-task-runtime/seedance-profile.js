@@ -14,14 +14,18 @@ export function requestedVideo(text) {
   return Boolean(lastRequest && !negative.test(lastRequest))
 }
 
+export function requestedVideoRatio(authored) {
+  const explicitRatio = /\b(\d{1,2})\s*[:：]\s*(\d{1,2})\b/u.exec(authored)
+  return explicitRatio ? explicitRatio[1] + ':' + explicitRatio[2] :
+    /竖屏|竖版|\b(?:vertical|portrait)\b/iu.test(authored) ? '9:16' :
+    /横屏|横版|\b(?:landscape|horizontal)\b/iu.test(authored) ? '16:9' : undefined
+}
+
 export function videoOptions(value = {}, authored = '') {
   const seconds = /(?:^|[^\d.])(\d+(?:\.\d+)?)\s*(?:秒|[- ]?seconds?\b|s\b)/iu.exec(authored)
-  const explicitRatio = /\b(\d{1,2})\s*[:：]\s*(\d{1,2})\b/u.exec(authored)
   const explicitResolution = /\b(?:\d{3,4}p|4k)\b/iu.exec(authored)?.[0].toLowerCase()
   const duration = seconds ? Number(seconds[1]) : value.duration ?? 5
-  const ratio = explicitRatio ? explicitRatio[1] + ':' + explicitRatio[2] :
-    /竖屏|竖版|\b(?:vertical|portrait)\b/iu.test(authored) ? '9:16' :
-    /横屏|横版|\b(?:landscape|horizontal)\b/iu.test(authored) ? '16:9' : value.ratio ?? '16:9'
+  const ratio = requestedVideoRatio(authored) ?? value.ratio ?? '16:9'
   const resolution = explicitResolution ?? value.resolution ?? '720p'
   const generate_audio = /静音|无声|不要声音|\b(?:silent|muted|no audio)\b/iu.test(authored) ? false :
     /有声|配乐|音效|旁白|\b(?:with (?:audio|music)|sound effects|voice.?over)\b/iu.test(authored) ? true :

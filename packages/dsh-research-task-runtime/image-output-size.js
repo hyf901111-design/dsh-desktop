@@ -9,7 +9,7 @@ export function validImageOutputSize(width, height) {
     width <= 4096 && height <= 4096 && width * height <= 8_000_000
 }
 
-const commonRatios = new Set(['1:1', '4:5', '5:4', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '2:1', '1:2', '21:9', '9:21'])
+export const commonRatios = new Set(['1:1', '4:5', '5:4', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '2:1', '1:2', '21:9', '9:21'])
 
 /** Read canvas dimensions from the user's description before choosing a provider size. */
 export function requestedImageSize(prompt, explicitOnly = false) {
