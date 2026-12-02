@@ -78,9 +78,9 @@ it('centers new app, session switch and native history statuses in the available
     await page.emulateMedia({reducedMotion:'no-preference'})
     const shapes=await status.locator('.ew-welcome-placeholder-action > i').evaluateAll(items=>items.map(item=>{
       const style=getComputedStyle(item)
-      return [style.maskImage,style.clipPath,style.borderTopLeftRadius,style.animationName]
+      return [style.maskImage,style.clipPath,style.borderTopLeftRadius,style.animationName,style.backgroundAttachment]
     }))
-    expect(shapes).toEqual(Array.from({length:3},()=>['none','none','4px','ework-history-sheen']))
+    expect(shapes).toEqual(Array.from({length:3},()=>['none','none','4px','none','fixed']))
     await page.emulateMedia({reducedMotion:'reduce'})
     await evidence('factory-session-creating')
     await page.setViewportSize({width:480,height:520})
@@ -212,11 +212,15 @@ it('confines the history glint to the bubbles and reply lines and honors reduced
         const s=getComputedStyle(el)
         return {motion:s.animationName,sheen:s.backgroundImage,radius:s.borderTopLeftRadius}
       })))
-      expect(styles.map(s=>s.motion)).toEqual(['ework-history-sheen','ework-history-sheen'])
+      expect(styles.map(s=>s.motion)).toEqual(['none','none'])
       expect(styles.map(s=>s.radius)).toEqual(['18px','4px'])
       expect(styles[0].sheen).toContain('linear-gradient')
       for (const time of [0,1200]) {
-        await status.evaluate((el,ms)=>{for(const a of el.getAnimations({subtree:true})){a.pause();a.currentTime=ms}},time)
+        await page.evaluate(ms=>{
+          const motion=document.documentElement.getAnimations().find(a=>a.animationName==='ework-history-sheen')
+          if(!motion)throw Error('Expected the shared skeleton sweep')
+          motion.pause();motion.currentTime=ms
+        },time)
         if (process.env.SHERLOCK_TEST_EVIDENCE_DIR) await status.screenshot({path:process.env.SHERLOCK_TEST_EVIDENCE_DIR+'/history-'+theme+'-'+time+'.png'})
       }
       await page.emulateMedia({reducedMotion:'reduce'})
