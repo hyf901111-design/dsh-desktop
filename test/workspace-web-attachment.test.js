@@ -22,7 +22,7 @@ async function fixture(){
   const ctx={
     sessions:new Map([[session.id,session],[other.id,other]]),
     workspaceRegistry:{resolveByPath:async path=>state.registered&&path===root?{id:'registered',path}:undefined},
-    get:name=>name==='sandboxPolicy'?{resolve:({session})=>({mode:state.mode,sessionId:session.id,workspaceRoot:root})}:
+    get:name=>name==='sandboxPolicy'?{resolve:({session})=>({mode:state.mode,sessionId:session.id,workspaceRoot:state.workspaceRoot??root})}:
       name==='eworkIntegrations'?{snapshot:{ownerAccountId:'owner',runtimeEpoch:state.epoch}}:undefined,
   }
   const args={url:'https://files.example.org/research/survey.bin?sig=private',sourceUrl:'https://example.org/author?token=private',license:'CC0'}
@@ -54,6 +54,23 @@ it('publishes generated MP4 under the original session and revokes delivery if t
   expect(await save(video)).toEqual(result)
   await expect(save(bytes)).rejects.toThrow(/视频格式/)
   f.state.epoch='new-account'
+  await expect(save(video)).rejects.toThrow(/工作区已变化/)
+})
+
+it('saves generated video in a standalone conversation with a writable session directory',async()=>{
+  const f=await fixture()
+  f.state.registered=false
+  const video=Buffer.from('000000186674797069736f6d00000000','hex')
+  const save=await prepareGeneratedVideoAttachment(f.ctx,{session:f.session})
+  const result=await save(video)
+  expect(await readFile(join(f.root,result.path))).toEqual(video)
+  await expect(f.save()).rejects.toThrow(/工作区/)
+  expect(f.fetch).not.toHaveBeenCalled()
+
+  f.state.mode='read-only'
+  await expect(prepareGeneratedVideoAttachment(f.ctx,{session:f.session})).rejects.toThrow(/写入权限/)
+  f.state.mode='workspace-write'
+  f.state.workspaceRoot=dirname(f.root)
   await expect(save(video)).rejects.toThrow(/工作区已变化/)
 })
 
