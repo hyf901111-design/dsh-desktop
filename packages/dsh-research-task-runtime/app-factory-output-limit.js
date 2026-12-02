@@ -16,7 +16,11 @@ export function factoryOutputLimit(owner, {agent, turn:number, step, request, si
       retry && (retry.attempts >= 2 || retry.html === turn.context.html)) return {}
 
   let instruction
-  if (turn.deployment) instruction = '原项目已经部署，沿用构建回执检查剩余事项。'
+  if (turn.context.surface==='prototype') instruction = turn.readOnly
+    ? '用 read_prototype 继续查阅当前画板并回答。'
+    : '先用 read_prototype 核对当前画板。仅在用户要求修改时，用小批 edit_prototype 完成剩余操作并核对保存回执。'
+  else if (turn.readOnly) instruction = '继续查阅资料和当前应用，并回答用户的问题。'
+  else if (turn.deployment) instruction = '原项目已经部署，沿用构建回执检查剩余事项。'
   else if (turn.requiresDeployment) instruction = '按原请求用 deploy 构建指定仓库。'
   else if (turn.context.html) instruction = '沿用当前草稿和已有操作回执，需要修改时只用小段 patch 补齐剩余功能。'
   else instruction = '若用户要求创建应用，先用一次简洁完整的 save 保存包含核心交互的可运行版本，再按原需求分步补全。'

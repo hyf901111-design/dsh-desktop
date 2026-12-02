@@ -8,9 +8,14 @@ import { normalizeFactoryIcon } from './catalog'
 import type { AppFactoryAction, AppFactoryObservation, AppFactoryVerificationPreview } from './runtime'
 import type { FactoryGenerationTurn } from './generation'
 
-export type AppFactoryContext = { id:string; title:string; description:string; html:string; mode:'author'|'run' }
+export type AppFactoryContext = { id:string; title:string; description:string; html:string; mode:'author'|'run'; surface?:'prototype' }
 export type AppFactoryArtifact = { html:string; title?:string; iconSvg?:string }
 type MaybePromise<T> = T | Promise<T>
+export type AppFactoryPrototypeTurn = {
+  current(): boolean
+  read(offset?:number): unknown
+  edit(changes:unknown): Promise<unknown>
+}
 export interface AppFactoryAgentOptions {
   getContext(draftOnly?:boolean, residentProject?:string): AppFactoryContext | undefined
   getBoard?(): FactoryBoardData | undefined
@@ -62,19 +67,21 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
   async function prepare(sessionId:string, prompt:string, admission: {
     ready?:Promise<unknown>; previewMarks?:FactoryPreviewMarkSubmission; goalScope?:()=>boolean
     generation?:(context:AppFactoryContext)=>FactoryGenerationTurn
+    prototype?:AppFactoryPrototypeTurn
   } = {}) {
-    const {ready,previewMarks,goalScope}=admission
-    const selection=options.getContext(!!goalScope)
+    const {ready,previewMarks,goalScope,prototype}=admission
+    const selection=options.getContext(!!goalScope || !!prototype)
     if (disposed || !selection) throw Error('请先选择应用画板。')
-    const context:AppFactoryContext=selection
+    const context:AppFactoryContext=prototype?{...selection,html:'',surface:'prototype'}:selection
     let savedHtml=context.html
     const abort=new win.AbortController()
     let admitted=false
     const resident=()=>admitted && context.mode==='author' && !!admission.generation
-    const selected=()=>options.getContext(!!goalScope,resident()?context.id:undefined)
+    const selected=()=>options.getContext(!!goalScope || !!prototype,resident()?context.id:undefined)
     const stillActive=()=>{
       const active=selected()
-      return !disposed && !abort.signal.aborted && (resident() || !goalScope || goalScope()) && active?.id===context.id && active.mode===context.mode
+      return !disposed && !abort.signal.aborted && (!prototype || prototype.current()) &&
+        (resident() || !goalScope || goalScope()) && active?.id===context.id && active.mode===context.mode
     }
     const connection={id:'',sessionId,abort,stillActive,resident}
     const generation=context.mode==='author'?admission.generation?.(context):undefined
@@ -99,10 +106,10 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
           doc.body.dataset.appFactoryChatSession!==sessionId || previewMarks.previewKey!==await factoryPreviewKey(context.html)))
         throw Error('应用预览或会话已变化，请移除旧引用并在当前预览重新标记。')
       if(!stillActive())throw Error('应用画板已切换。')
-      const board=context.mode==='author' && !goalScope?options.getBoard?.():undefined
+      const board=context.mode==='author' && !goalScope && !prototype?options.getBoard?.():undefined
       const attachments=board?await getFactoryAttachments(board):[]
-      const libraries=await options.listLibraries?.()
-      const assets=context.mode==='author'?(await options.listAssets?.(context.id))?.slice(-128):undefined
+      const libraries=prototype?undefined:await options.listLibraries?.()
+      const assets=context.mode==='author' && !prototype?(await options.listAssets?.(context.id))?.slice(-128):undefined
       const models=assets?.filter(item=>item.id.startsWith('glb-')).map(({id,name,bytes})=>({id,name,bytes}))
       const documents=attachments.flatMap(item=>item.kind==='document'?[{name:item.name.slice(0,256),text:item.text}]:[])
       const images=attachments.flatMap(item=>item.kind==='image'?[{type:'image' as const,name:item.name.slice(0,256),data:item.data,mediaType:item.mime}]:[])
@@ -132,7 +139,11 @@ export function bindAppFactoryAgent(doc:Document, options:AppFactoryAgentOptions
         let result:unknown, error:string|undefined
         try {
           if (!stillActive()) throw Error('当前应用画板已切换。')
-          if (args.op==='import_asset'||args.op==='import_model') {
+          if (prototype) {
+            if (args.op==='read_prototype') result=prototype.read(args.offset)
+            else if (args.op==='edit_prototype') result=await prototype.edit(args.changes)
+            else throw Error('当前任务只能读取或编辑原型画板。')
+          } else if (args.op==='import_asset'||args.op==='import_model') {
             confirmDraft()
             if(!options.importAsset)throw Error('当前客户端不能导入项目素材。')
             generation?.activate({phase:'importing'})

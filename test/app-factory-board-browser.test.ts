@@ -33,6 +33,116 @@ async function clickBoardTool(page: any, action: string) {
   }
 }
 
+it('reads and saves native prototype batches with stable layers, a single undo, and an optimistic revision', async () => {
+  const { browser, entry } = await launchBoardBrowser()
+  try {
+    const page = await browser.newPage()
+    await page.route('http://localhost/**', (route: any) => route.fulfill({ contentType: 'text/html',
+      body: '<body style="margin:0"><main style="width:800px;height:600px"></main></body>' }))
+    await page.goto('http://localhost/')
+    await page.addScriptTag({ content: entry.outputFiles[0]!.text })
+    await page.evaluate(() => {
+      const scope = window as any
+      const viewport = { x: -40, y: -20, zoom: 2 }
+      const geometry = { x: 0, y: 30, width: 100, height: 40 }
+      scope.started = 0
+      scope.nativeBoard = scope.factoryBoard.mountFactoryBoard(document.querySelector('main'), {
+        viewport, items: [
+          { ...geometry, id: 'send', kind: 'button', text: '发送' },
+          { ...geometry, x: 220, id: 'remove', kind: 'rect' },
+          { ...geometry, id: 'attachment', kind: 'document',
+            asset: { id: 'asset-id', name: '需求.pdf', mime: 'application/pdf', size: 123,
+              path: '/private/attachment.pdf', excerpt: 'private document contents' } },
+          { ...geometry, id: 'line', kind: 'connector', style: 'straight',
+            start: { x: 100, y: 50, anchor: { itemId: 'send', side: 'right', fraction: 0.5 } },
+            end: { x: 220, y: 50, anchor: { itemId: 'remove', side: 'left', fraction: 0.5 } } },
+          ...Array.from({ length: 41 }, (_, i) => ({ ...geometry, x: i * 20, id: `layer-${i}`, kind: 'rect' }))
+        ]
+      }, async (data: FactoryBoardData, edited: boolean, rollback: boolean) => {
+        scope.currentBoard = data
+        if (rollback) return
+        if (edited) scope.started++
+        if (scope.nextSave && edited) {
+          await scope.nextSave
+          scope.nextSave = undefined
+        }
+        localStorage.setItem('native-board', JSON.stringify(data))
+      })
+    })
+    const stored = (): Promise<FactoryBoardData | null> => page.evaluate(() => JSON.parse(localStorage.getItem('native-board') || 'null'))
+    const read = (offset = 0) => page.evaluate((index: number) => (window as any).nativeBoard.readPrototype(index), offset)
+    const prototype = await read()
+    expect(prototype).toMatchObject({ total: 45, nextOffset: 40, visible: { x: 20, y: 10, width: 400 } })
+    expect(prototype.items[0]).toMatchObject({ id: 'send', kind: 'button', editable: true, text: '发送', x: 0 })
+    expect(prototype.items[2]).toMatchObject({ id: 'attachment', editable: false, name: '需求.pdf' })
+    expect(JSON.stringify(prototype)).not.toMatch(/private document contents|\/private\/|asset-id/)
+    expect((await read(prototype.nextOffset)).items.map((item: any) => item.id)).toEqual([
+      'layer-36', 'layer-37', 'layer-38', 'layer-39', 'layer-40'
+    ])
+    const save = page.evaluate(async () => {
+      const scope = window as any
+      scope.basis = scope.nativeBoard.prototypeRevision()
+      try {
+        await scope.nativeBoard.editPrototype([
+          { action: 'update', id: 'send', text: '不应显示' }, { action: 'remove', id: 'attachment' }
+        ], scope.basis)
+        throw Error('locked layer was changed')
+      } catch (error) {
+        if (String(error).includes('locked layer was changed')) throw error
+      }
+      scope.nextSave = new Promise<void>((resolve, reject) => { scope.resolveSave = resolve; scope.rejectSave = reject })
+      return scope.nativeBoard.editPrototype([
+        { action: 'update', id: 'send', text: '提交', x: 45 },
+        { action: 'remove', id: 'remove' },
+        { action: 'add', kind: 'checkbox', x: 200, y: 200, text: '保存', checked: true }
+      ], scope.basis).then((receipt: unknown) => { scope.receipt = receipt; return receipt })
+    })
+    await page.waitForFunction(() => (window as any).started === 1)
+    const item = (id: string) => page.locator(`[data-item="${id}"]`)
+    await item('send').getByText('提交').waitFor({ state: 'attached' })
+    expect(await stored()).toBeNull()
+    expect(await page.evaluate(() => (window as any).receipt)).toBeUndefined()
+    await page.evaluate(() => (window as any).resolveSave())
+    const receipt = await save
+    expect(receipt).toMatchObject({ saved: true, updated: 1, removed: 1, revision: 1 })
+    expect(receipt.created).toHaveLength(1)
+    expect(receipt.created[0]).toMatch(/^[0-9a-f-]{36}$/i)
+    await expect.poll(async () => (await stored())?.items.find(layer => layer.id === 'line')).toMatchObject({
+      start: { x: 145, y: 50, anchor: { itemId: 'send', side: 'right' } }
+    })
+    expect((await read()).items.find((layer: any) => layer.id === 'line').end).toEqual({ x: 220, y: 50 })
+    expect(await item(receipt.created[0]).getAttribute('data-checked')).toBe('true')
+    expect(await item('remove').count()).toBe(0)
+    await clickBoardTool(page, 'undo')
+    expect(await item(receipt.created[0]).count()).toBe(0)
+    expect(await item('remove').count()).toBe(1)
+    expect((await read()).items[0]).toMatchObject({ text: '发送', x: 0 })
+    expect((await read()).items.find((layer: any) => layer.id === 'line').end.anchor.itemId).toBe('remove')
+    expect(await page.evaluate(async () => {
+      const scope = window as any
+      try {
+        await scope.nativeBoard.editPrototype([{ action: 'update', id: 'send', text: '过期的修改' }], scope.receipt.revision)
+        return false
+      } catch { return true }
+    })).toBe(true)
+    expect(await page.evaluate(async () => {
+      const scope = window as any
+      const basis = scope.nativeBoard.prototypeRevision()
+      document.querySelector<HTMLButtonElement>('[data-action="plus"]')!.click()
+      if (scope.nativeBoard.prototypeRevision() !== basis) return false
+      scope.nextSave = Promise.reject(Error('save failed'))
+      try {
+        await scope.nativeBoard.editPrototype([{ action: 'update', id: 'send', text: '失败的修改' }], basis)
+        return false
+      } catch { return true }
+    })).toBe(true)
+    expect((await read()).items[0]).toMatchObject({ text: '发送' })
+    expect((await stored())?.items[0]).toMatchObject({ text: '发送' })
+    await clickBoardTool(page, 'redo')
+    expect((await read()).items[0]).toMatchObject({ text: '提交' })
+  } finally { await browser.close() }
+}, 20000)
+
 it('fits a single toolbar to the center pane and keeps overflow, its submenus and keyboard focus usable', async () => {
   const {browser, entry} = await launchBoardBrowser()
   try {

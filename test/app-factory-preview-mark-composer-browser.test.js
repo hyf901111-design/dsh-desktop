@@ -1,17 +1,22 @@
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import {stripComposerWorkspaceBar} from '../scripts/lib/patch-figma-final-shell.mjs'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { registerAppFactory } from '../packages/dsh-research-task-runtime/app-factory.js'
+import { FactoryProjectStore } from '../src/main/app-factory-projects'
 
 const require = createRequire(import.meta.url)
 const file = name => readFileSync('node_modules/@deepseek-ai/'+name+'/lib/client.js','utf8')
 const html = '<!doctype html><title>原稿</title><button id="confirm">提交</button><button id="other">提交</button>'
 let browser,server,url,client,runtime,boot,dispose
 const modelRequests=[], nativeMessages=[]
+const modelPlans=new Map()
 
 function conversationSource() {
   // Patch in memory. The checkout can share its installed packages with the running desktop client.
@@ -53,11 +58,15 @@ beforeAll(async()=>{
       nativeMessages.push({sessionId,content})
       const message={id:'user-'+nativeMessages.length,role:'user',source:{kind:'user'},content}
       const agent={session:{id:sessionId,header:{},events:[{type:'user/message',data:message}]}}
-      const request=await hooks['agent/request-context']({agent,turn:1,step:1},async()=>({messages:[message]}))
+      const request=await hooks['agent/request-context']({agent,turn:1,step:1},async()=>({messages:[message],tools}))
       modelRequests.push(request)
-      const context=JSON.parse(request.messages[0].content.at(-1).text.split('【当前应用资料】')[1])
+      const context=JSON.parse(request.messages[0].content.at(-1).text.split(/【当前(?:原型|应用)资料】/)[1])
+      const execute=args=>tools[0].execute(args,{agent,signal:new AbortController().signal})
       // A deterministic model response uses the actual target in the delivered request.
-      await tools[0].execute({op:'edit_mark',mark:context.previewMarks.marks[0].ordinal,text:'确认发送'},{agent,signal:new AbortController().signal})
+      const text=content.find(part=>part.type==='text').text.split('\n<odyssey-app-turn')[0]
+      const plan=modelPlans.get(text)
+      if(plan)await plan({context,execute,request})
+      else await execute({op:'edit_mark',mark:context.previewMarks.marks[0].ordinal,text:'确认发送'})
       hooks['session/event'](agent.session,{type:'turn/end',data:{turn:1,reason:{kind:'completed'}}})
       res.end(JSON.stringify({ok:true,value:{accepted:true}}))
     }catch(error){res.statusCode=400;res.end(JSON.stringify({ok:false,error:{message:error.message}}))}
@@ -74,13 +83,17 @@ beforeAll(async()=>{
     import {factoryPreviewKey} from './src/shared/app-factory-preview-marks';
     import {mountAppFactoryPreview} from './src/preload/app-factory/runtime';
     import {factoryMarkButton,mountFactoryPreviewMarks} from './src/preload/app-factory/preview-marks';
+    import {mountAppFactory} from './src/preload/app-factory/workspace';
+    import {setFactoryProfile} from './src/preload/app-factory/catalog';
+    import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host';
     import markStyles from './src/preload/app-factory/preview-marks.css?raw';
     const fake=new Proxy(function(){},{get:()=>fake,apply:()=>fake,construct:()=>({})});
     const primitives=new Proxy({Tooltip:({children})=>children,useAnchoredMaxHeight:()=>1000},{get:(target,key)=>target[key]??fake});
     const mods=id=>id==='react'?React:id==='react/jsx-runtime'?jsx:id==='react-dom'?dom:id==='react-dom/client'?{createRoot}:id==='@deepseek-ai/dsh-client-ui-primitives'?primitives:fake;
     const rt=window.desc[0].factory(mods), client=window.desc[1].factory(id=>id==='@deepseek-ai/dsh-client-runtime/client'?rt:mods(id));
-    window.mount=async html=>{
-      const state={current:'session-A'}, shells=new Map(), notes=[],parent=document.body.dataset;
+    window.mount=async ({html,sessionId})=>{
+      const state={current:sessionId}, shells=new Map(), notes=[],parent=document.body.dataset;
+      const history=createRoot(document.querySelector('#history'));
       const sessions={list:{getSnapshot:()=>state,subscribe:()=>()=>{}},binding:()=>undefined};
       const context={id:'project-A',title:'当前应用',mode:'author',description:'',html};
       const agent=bindAppFactoryAgent(document,{getContext:()=>context,onArtifact:(_id,artifact)=>{context.html=artifact.html},onControl:()=>{}});
@@ -92,14 +105,14 @@ beforeAll(async()=>{
         defaultSink:async(text,images,mode,admission)=>{
           const session={sessionId:state.current,prompt:async content=>{
             const reply=await fetch('/native',{method:'POST',body:JSON.stringify({sessionId:state.current,content})}).then(r=>r.json());
-            if(reply.ok)createRoot(document.querySelector('#history')).render(client.historyForTest(content[0].text.split('\\n<odyssey-app-turn')[0]));
+            if(reply.ok)history.render(client.historyForTest(content[0].text.split('\\n<odyssey-app-turn')[0]));
             return reply;
           }};
           shell.commitSend(images,admission.draft);
           try{const result=await factory.prompt(session,[{type:'text',text}],mode);if(!result.ok)throw Error(result.error.message)}
           catch(error){window.failed=error.message;shell.restoreDraftState(admission)}
         }});
-      shells.set('session-A',shell);
+      shells.set(sessionId,shell);
       const other=new client.SessionInputShell({actx:{},defaultSink:()=>{}});shells.set('session-B',other);
       parent.workspaceSurface='app-factory';parent.appFactoryProject=context.id;parent.appFactoryChatSession=state.current;
       const previewKey=await factoryPreviewKey(context.html),scope={projectId:context.id,sessionId:state.current,previewKey};
@@ -109,9 +122,23 @@ beforeAll(async()=>{
       const add=id=>event({op:'add',id,target:{kind:'point',region:{x:.4,y:.2},viewport:{width:960,height:640,scrollX:0,scrollY:80},path:'index.html',elements:[{tag:'button',selector:id===first?'#confirm':'#other',text:'提交'}]}});
       const useInput=selector=>selector(React.useSyncExternalStore(shell.state.subscribe,shell.state.getSnapshot));
       const root=createRoot(document.querySelector('#composer'));
-      root.render(React.createElement(client.InputBarForTest,{useInput,useSession:sel=>sel({subagent:null,running:false,removed:false}),inputActions:shell.actions,keyboard:shell,useNotices:sel=>sel(null),useLexicon:sel=>sel(new Map()),useMenuLauncher:sel=>sel(null),useProjection:()=>undefined,sessionId:'session-A',variant:'hero',renderSlot:()=>null,t:key=>key,resolveSubmitMode:()=> 'queue',researchArtifactReferences:[],eworkNotes:true}));
+      root.render(React.createElement(client.InputBarForTest,{useInput,useSession:sel=>sel({subagent:null,running:false,removed:false}),inputActions:shell.actions,keyboard:shell,useNotices:sel=>sel(null),useLexicon:sel=>sel(new Map()),useMenuLauncher:sel=>sel(null),useProjection:()=>undefined,sessionId,variant:'hero',renderSlot:()=>null,t:key=>key,resolveSubmitMode:()=> 'queue',researchArtifactReferences:[],eworkNotes:true}));
       window.dshDesktop={appFactoryPrepare:(id,prompt,marks)=>agent.prepare(id,prompt,{previewMarks:marks}),appFactoryCancel:agent.cancel};
       window.probe={context,scope,notes,first,second,shell,other,add,event,select(project,session){parent.appFactoryProject=project;parent.appFactoryChatSession=state.current=session;document.dispatchEvent(new CustomEvent('sherlock:app-factory-session-change',{detail:{sessionId:session}}));}};
+      window.probe.openPrototype=()=>{
+        document.querySelector('#preview-editor').hidden=true;
+        const pane=document.createElement('div');
+        pane.className='pI_x6G_centerCol';
+        pane.style.cssText='position:fixed;left:12px;top:12px;width:740px;height:680px';
+        document.body.prepend(pane);
+        document.querySelector('#odyssey-right-workspace-panel').style.cssText='position:fixed;right:12px;bottom:12px;width:350px;z-index:99';
+        delete parent.workspaceSurface;
+        setFactoryProfile('prototype-qa');
+        const workspace=mountAppFactory(document,new WorkspaceSurfaceHost(document),()=> '');
+        window.probe.workspace=workspace;
+        window.dshDesktop={appFactoryPrepare:workspace.prepare,appFactoryCancel:workspace.cancel};
+        window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{create:true}}));
+      };
       window.probe.openPreview=()=>{
         const pane=document.createElement('section'),stage=document.createElement('div'),frameHost=document.createElement('div');
         pane.className='af-author-preview';stage.className='af-preview-stage';frameHost.className='af-preview-frame';
@@ -129,7 +156,7 @@ beforeAll(async()=>{
     };
   `},bundle:true,write:false,format:'iife',platform:'browser',loader:{'.css':'text','.svg':'dataurl'},plugins:[{name:'isolated-electron',setup(plugin){
     plugin.onResolve({filter:/^electron$/},()=>({path:'electron',namespace:'test'}))
-    plugin.onLoad({filter:/.*/,namespace:'test'},()=>({contents:'export const ipcRenderer={}' }))
+    plugin.onLoad({filter:/.*/,namespace:'test'},()=>({contents:'export const ipcRenderer={invoke:(_channel,...args)=>window.factoryPersistence(...args)}' }))
   }}]})).outputFiles[0].text
   const modulePath=process.env.PLAYWRIGHT_MODULE_PATH||'/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js'
   const {chromium}=await import(/* @vite-ignore */ pathToFileURL(modulePath).href)
@@ -137,15 +164,15 @@ beforeAll(async()=>{
 },30000)
 afterAll(async()=>{dispose?.();await browser?.close();if(server)await new Promise(resolve=>server.close(resolve))})
 
-async function fixture(){
-  const page=await browser.newPage()
+async function fixture(sessionId='session-A'){
+  const page=await browser.newPage({viewport:{width:1280,height:800}})
   page.setDefaultTimeout(2200)
   await page.goto(url)
   await page.evaluate(()=>{window.desc=[];window.__ModuleLoader__={load:def=>window.desc.push(def)}})
   for(const script of [runtime,client,boot])await page.addScriptTag({content:script})
   const css=[...client.matchAll(/const css(?:\$\d+)? = ("(?:[^"\\]|\\.)*");/g)].map(match=>JSON.parse(match[1])).filter(s=>s.includes('.uV2eYG_chip')).join('\n')
   await page.addStyleTag({content:css+'\n'+readFileSync('src/preload/figma-inline-references.css','utf8')+'\n#composer{width:550px}'})
-  await page.evaluate(html=>window.mount(html),html)
+  await page.evaluate(input=>window.mount(input),{html,sessionId})
   await page.locator('textarea').waitFor()
   return page
 }
@@ -233,3 +260,174 @@ it('keeps the complete native draft and blocks a marked turn when its preview re
   expect(await page.locator('[data-reference-source="app-factory-mark"]').count()).toBe(1)
  }finally{await page.close()}
 })
+
+it('reads, edits and reopens an editable prototype through multiple native sends before building its explicit app preview',async()=>{
+ const sessionId='session-'+crypto.randomUUID(), owner='prototype-qa'
+ const page=await fixture(sessionId), dir=await mkdtemp(join(tmpdir(),'factory-prototype-qa-'))
+ const store=new FactoryProjectStore(dir)
+ const plansUsed=[]
+ let release
+ try{
+  page.setDefaultTimeout(5000)
+  await page.exposeFunction('factoryPersistence',(...args)=>store.request(...args))
+  await page.evaluate(()=>window.probe.openPrototype())
+  await page.getByRole('button',{name:'绘制参考原型'}).click()
+  const board=page.getByRole('tab',{name:'原型',exact:true})
+  const input=page.locator('#odyssey-right-workspace-panel textarea')
+  const workspace=page.locator('.od-app-factory')
+  const stage=page.locator('.af-board-stage')
+  const id=await page.locator('body').getAttribute('data-app-factory-project')
+  const draft=()=>store.request('load',owner,id)
+  const boardHistory=async label=>{
+   const button=workspace.getByRole('button',{name:label,exact:true})
+   if(await button.isVisible())await button.click()
+   else {
+    await workspace.getByRole('button',{name:'更多工具',exact:true}).click()
+    await workspace.getByRole('menuitem',{name:label,exact:true}).click()
+   }
+  }
+  const send=async(text,plan)=>{
+   modelPlans.set(text,plan);plansUsed.push(text)
+   await input.fill(text)
+   await input.press('Enter')
+   await expect.poll(async()=>{
+    const failure=await page.evaluate(()=>window.failed)
+    if(failure)throw Error(failure)
+    return page.locator('#history').innerText()
+   },{timeout:5000}).toBe(text)
+  }
+  let startId,decorativeId
+  await send('帮我在左侧原型画板上绘制一个番茄时钟的产品原型图',async({context,execute})=>{
+   expect(context.surface).toBe('prototype')
+   const before=await execute({op:'read_prototype'})
+   expect(before).toMatchObject({items:[],total:0})
+   expect(before.visible.width).toBeGreaterThan(0)
+   await expect(execute({op:'save',html:'<!doctype html><main>错误预览</main>'})).rejects.toThrow(/原型/)
+   const receipt=await execute({op:'edit_prototype',changes:[
+    {action:'add',kind:'frame',x:32,y:45,width:480,height:370,text:'番茄时钟'},
+    {action:'add',kind:'rect',x:105,y:136,width:300,height:136},
+    {action:'add',kind:'text',x:193,y:178,width:110,height:42,text:'25:00'},
+    {action:'add',kind:'button',x:129,y:304,width:126,height:38,text:'开始专注'},
+    {action:'add',kind:'button',x:280,y:304,width:98,height:38,text:'重置'},
+    {action:'add',kind:'checkbox',x:145,y:364,width:150,height:27,text:'专注结束提醒',checked:true}
+   ]})
+   expect(receipt).toMatchObject({saved:true,updated:0,removed:0})
+   const saved=draft()
+   expect(saved.html).toBe('')
+   expect(saved.board.items).toHaveLength(6)
+   startId=saved.board.items.find(item=>item.text==='开始专注').id
+   decorativeId=saved.board.items.find(item=>item.kind==='rect').id
+  })
+  expect(await board.getAttribute('aria-selected')).toBe('true')
+  await stage.getByText('开始专注',{exact:true}).waitFor()
+  expect(await workspace.locator('iframe').count()).toBe(0)
+
+  const initial=draft()
+  await send('读一下当前按钮和提示，不要修改原型。',async({execute})=>{
+   const board=await execute({op:'read_prototype'})
+   expect(board.items).toEqual(expect.arrayContaining([
+    expect.objectContaining({id:startId,text:'开始专注'}),
+    expect.objectContaining({kind:'checkbox',checked:true,text:'专注结束提醒'})
+   ]))
+   await expect(execute({op:'edit_prototype',changes:[{action:'remove',id:startId}]})).rejects.toThrow(/查阅/)
+   expect(draft().board.items).toEqual(initial.board.items)
+  })
+  await send('改开始按钮为进入专注，加一个时长输入框，移除背景矩形。',async({execute})=>{
+   const receipt=await execute({op:'edit_prototype',changes:[
+    {action:'update',id:startId,text:'进入专注'},
+    {action:'add',kind:'input',x:138,y:251,width:212,height:34,text:'专注分钟数'},
+    {action:'remove',id:decorativeId}
+   ]})
+   expect(receipt).toMatchObject({saved:true,updated:1,removed:1})
+   const readback=await execute({op:'read_prototype'})
+   expect(readback.items.find(item=>item.id===startId).text).toBe('进入专注')
+   expect(readback.items.some(item=>item.id===decorativeId)).toBe(false)
+  })
+  const updated=draft().board.items
+  expect(updated.find(item=>item.kind==='input').text).toBe('专注分钟数')
+  expect(updated.find(item=>item.text==='重置')).toEqual(initial.board.items.find(item=>item.text==='重置'))
+
+  await boardHistory('撤销')
+  await expect.poll(()=>draft().board.items).toEqual(initial.board.items)
+  await boardHistory('重做')
+  await expect.poll(()=>draft().board.items).toEqual(updated)
+
+  const waiting=Promise.withResolvers()
+  release=waiting.resolve
+  let agentRead=false
+  const stale=send('把进入专注移动到最左边。',async({execute})=>{
+   await execute({op:'read_prototype'})
+   agentRead=true
+   await waiting.promise
+   await expect(execute({op:'edit_prototype',changes:[{action:'update',id:startId,x:15}]})).rejects.toThrow(/画板/)
+  })
+  await expect.poll(()=>agentRead,{timeout:5000}).toBe(true)
+  await boardHistory('撤销')
+  await expect.poll(()=>draft().board.items).toEqual(initial.board.items)
+  release();await stale
+  expect(draft().board.items).toEqual(initial.board.items)
+  await boardHistory('重做')
+  await expect.poll(()=>draft().board.items).toEqual(updated)
+
+  await send('把左侧画板上的原型图做成可运行的番茄时钟应用。',async({context,execute})=>{
+   expect(context.surface).toBeUndefined()
+   expect(context.description).toContain('进入专注')
+   expect(context.description).toContain('专注分钟数')
+   await expect(execute({op:'edit_prototype',changes:[{action:'remove',id:startId}]})).rejects.toThrow(/原型/)
+   const previewHtml='<!doctype html><html><body><main class="od-app"><label>专注分钟数 <input id="minutes" type="number" min="1" value="25"></label><output id="timer" aria-live="polite">25:00</output><button id="start">进入专注</button></main><script>document.querySelector("#start").onclick=()=>{document.querySelector("#timer").value=document.querySelector("#minutes").value+":00 · 专注中"}</script></body></html>'
+   await execute({op:'save',title:'番茄时钟',html:previewHtml})
+  })
+  const preview=workspace.frameLocator('iframe')
+  await preview.getByRole('button',{name:'进入专注'}).waitFor()
+  await preview.getByLabel('专注分钟数').fill('20')
+  await preview.getByRole('button',{name:'进入专注'}).click()
+  await preview.getByText('20:00 · 专注中').waitFor()
+  expect(draft().board.items).toEqual(updated)
+
+  await board.click()
+  await stage.getByText('进入专注',{exact:true}).waitFor()
+  // The same project has a saved app now. Board turns still cannot overwrite it.
+  const savedHtml=draft().html
+  await send('在画板上把重置改成重新开始。',async({context,execute})=>{
+   expect(context.surface).toBe('prototype')
+   const read=await execute({op:'read_prototype'})
+   const reset=read.items.find(item=>item.text==='重置')
+   await execute({op:'edit_prototype',changes:[{action:'update',id:reset.id,text:'重新开始'}]})
+  })
+  expect(await board.getAttribute('aria-selected')).toBe('true')
+  await stage.getByText('重新开始',{exact:true}).waitFor()
+  expect(draft().html).toBe(savedHtml)
+  const currentItems=draft().board.items
+  expect(await page.evaluate(([sessionId,id])=>window.probe.workspace.restoreConversation(sessionId,{projectId:id,view:'board'}),[sessionId,id])).toBe(true)
+  await stage.getByText('重新开始',{exact:true}).waitFor()
+  expect(draft().board.items).toEqual(currentItems)
+
+  const switched=Promise.withResolvers()
+  release=switched.resolve
+  let oldBoardRead=false
+  const late=send('给这个原型加一个迟到按钮。',async({execute})=>{
+   const read=await execute({op:'read_prototype'})
+   expect(read.items.find(item=>item.id===startId).text).toBe('进入专注')
+   oldBoardRead=true
+   await switched.promise
+   await expect(execute({op:'edit_prototype',changes:[
+    {action:'add',kind:'button',x:81,y:81,text:'迟到按钮'}
+   ]})).rejects.toThrow()
+  })
+  await expect.poll(()=>oldBoardRead,{timeout:5000}).toBe(true)
+  await page.evaluate(()=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{create:true}})))
+  await page.getByRole('button',{name:'绘制参考原型'}).click()
+  const newId=await page.locator('body').getAttribute('data-app-factory-project')
+  expect(newId).not.toBe(id)
+  release();await late
+  expect(draft().board.items).toEqual(currentItems)
+  await expect.poll(()=>store.request('load',owner,newId)?.board.items).toEqual([])
+  expect(await stage.getByText('迟到按钮',{exact:true}).count()).toBe(0)
+ }finally{
+  release?.()
+  for(const prompt of plansUsed)modelPlans.delete(prompt)
+  await page.close()
+  store.close()
+  await rm(dir,{recursive:true,force:true})
+ }
+},35000)

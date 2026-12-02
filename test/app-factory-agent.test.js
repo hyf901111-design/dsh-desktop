@@ -5,6 +5,7 @@ import {expect,it,vi} from 'vitest'
 import {registerAppFactory} from '../packages/dsh-research-task-runtime/app-factory.js'
 import {registerFirstResponseEffort} from '../packages/dsh-research-task-runtime/first-response-effort.js'
 import {clientModeTurn,routeModeTools} from '../packages/dsh-research-task-runtime/client-mode-profile.js'
+import {clientSdkTools} from '../packages/dsh-research-task-runtime/client-sdk-tools.js'
 import {allowTaskOpening} from '../packages/dsh-research-task-runtime/model-task-replies.js'
 import {importStaticApp} from '../packages/dsh-research-task-runtime/app-factory-import.js'
 import {appFactoryRepositories,readAppRepository} from '../packages/dsh-research-task-runtime/app-factory-repository.js'
@@ -60,6 +61,128 @@ async function openTurn(factory, input, acknowledge) {
  const request=await factory.handlers['agent/request-context']({agent},async()=>({messages:[message],tools:[{name:'bash'},{name:'app_factory'}]}))
  return {request,exec:{agent,signal:abort()},session,res}
 }
+
+const prototypeContext = {...enter().context, surface:'prototype', html:'<!doctype html><main>Existing app draft</main>'}
+
+it.each([
+ ['author', 'prototype', '在原型中添加一个确定按钮', ['read_prototype','edit_prototype']],
+ ['author', 'prototype', '检查画板。不要修改原型。', ['read_prototype']],
+ ['author', 'prototype', 'Describe the board. Do not edit the prototype.', ['read_prototype']],
+ ['author', undefined, '修改应用', ['save','read_source']],
+ ['run', undefined, '读取已发布应用', ['observe']]
+])('scopes %s app operations to its %s surface for %s',async(mode,surface,prompt,expected)=>{
+ const factory=setup(undefined,['app_factory','create_goal','get_goal','update_goal'])
+ const packets=[]
+ try {
+  const {exec,session}=await openTurn(factory,enter({context:{...prototypeContext,mode,surface},prompt}),args=>{packets.push(args);return {}})
+  const request=await factory.handlers['agent/request-context']({agent:exec.agent},()=>({messages:[session.events[0].data],tools:[factory.tool,{name:'create_goal'}]}))
+  const tool=request.tools.find(tool=>tool.name==='app_factory')
+  const operations=tool.parameters.properties.op.enum
+  if(surface==='prototype') {
+   expect(operations).toEqual(expected)
+   expect(Object.keys(tool.parameters.properties).sort()).toEqual(expected.length===2?['changes','offset','op']:['offset','op'])
+   expect(request.tools.map(tool=>tool.name)).toEqual(['app_factory'])
+   expect(factory.handlers.guard({...exec,name:'create_goal'})).toBeTruthy()
+   expect(JSON.stringify(request.messages)).not.toContain('Existing app draft')
+  } else {
+   expect(operations).toEqual(expect.arrayContaining(expected))
+   expect(operations).not.toContain('read_prototype')
+   expect(operations).not.toContain('edit_prototype')
+   expect(tool.parameters.properties).not.toHaveProperty('changes')
+  }
+  const refused=surface==='prototype' ? [
+   {op:'save',html:'<!doctype html><main>Other app</main>'},
+   {op:'patch',edits:[{find:'draft',replace:'updated'}]},
+   {op:'deploy',repository:'example/other'},
+   {op:'observe'},
+   ...(expected.length===1 ? [{op:'edit_prototype',changes:[{action:'add',kind:'rect',x:20,y:20}]}] : [])
+  ] : [{op:'read_prototype'},{op:'edit_prototype',changes:[{action:'add',kind:'rect',x:20,y:20}]}]
+  for(const args of refused) {
+   expect(factory.handlers.guard({...exec,name:'app_factory',arguments:args})).toBeTruthy()
+   await expect(factory.tool.execute(args,exec)).rejects.toThrow()
+  }
+  expect(packets).toEqual([])
+ } finally {factory.dispose()}
+})
+
+it('restricts the code SDK schema and nested dispatch on the prototype',async()=>{
+ const factory=setup(undefined,['app_factory','create_goal','run_code'],true)
+ try {
+  const {exec,session}=await openTurn(factory,enter({context:prototypeContext,prompt:'只看画板。'}),()=>({}))
+  const request=await factory.handlers['agent/request-context']({agent:exec.agent},()=>({messages:[session.events[0].data],
+   tools:[factory.tool,{name:'create_goal'}],[clientSdkTools]:{}}))
+  expect(request.tools.map(tool=>tool.name)).toEqual(['app_factory'])
+  expect(request.tools[0].parameters.properties.op.enum).toEqual(['read_prototype'])
+  expect(factory.handlers.guard({...exec,name:'app_factory',parent:'run_code',arguments:{op:'edit_prototype'}})).toBeTruthy()
+  expect(factory.handlers.guard({...exec,name:'app_factory',parent:'run_code',arguments:{op:'read_prototype'}})).toBeUndefined()
+ } finally {factory.dispose()}
+})
+
+it.each([
+ {context:{...prototypeContext,mode:'run'}},
+ {context:{...prototypeContext,surface:'other'}},
+ {context:prototypeContext,goal:true,prompt:''},
+ {context:prototypeContext,previewMarks:{}}
+])('rejects incompatible prototype admissions',async overrides=>{
+ const factory=setup(), res=response()
+ try {
+  await factory.rpc(enter(overrides),res)
+  expect(res.writeHead.mock.calls[0][0]).toBe(400)
+ } finally {factory.dispose()}
+})
+
+it('forwards bounded prototype read and edit packets and requires a native save receipt',async()=>{
+ const factory=setup(), packets=[]
+ const visible={x:0,y:0,width:600,height:400}
+ const board={items:[{id:'existing',kind:'button',x:10,y:10,width:100,height:32,text:'确定',editable:true}],total:41,nextOffset:40,visible}
+ const lastPage={items:[{id:'old',kind:'rect',x:40,y:40,width:48,height:48,editable:true}],total:41,visible}
+ const receipt={saved:true,created:['fresh'],updated:1,removed:1,revision:2}
+ const changes=[{action:'add',kind:'checkbox',x:20,y:30,text:'确认',checked:false},
+  {action:'update',id:'existing',width:160},{action:'remove',id:'old'}]
+ try {
+  const {exec}=await openTurn(factory,enter({context:prototypeContext}),args=>{
+   packets.push(args)
+   if(args.op==='read_prototype')return args.offset ? lastPage : board
+   return packets.length===3 ? receipt : {...receipt,saved:'true'}
+  })
+  await expect(factory.tool.execute({op:'read_prototype'},exec)).resolves.toEqual(board)
+  await expect(factory.tool.execute({op:'read_prototype',offset:40},exec)).resolves.toEqual(lastPage)
+  await expect(factory.tool.execute({op:'edit_prototype',changes},exec)).resolves.toEqual(receipt)
+  await expect(factory.tool.execute({op:'edit_prototype',changes},exec)).rejects.toThrow(/保存回执/u)
+  expect(packets).toEqual([{op:'read_prototype',offset:0},{op:'read_prototype',offset:40},{op:'edit_prototype',changes},{op:'edit_prototype',changes}])
+ } finally {factory.dispose()}
+})
+
+it('rejects invalid prototype changes and pagination before contacting the native board',async()=>{
+ const factory=setup(), packets=[]
+ const add={action:'add',kind:'frame',x:10,y:10}
+ const invalid=[{op:'read_prototype',offset:-1},{op:'read_prototype',offset:1.5},
+  {op:'read_prototype',offset:Number.MAX_SAFE_INTEGER+1},{op:'read_prototype',html:'draft'},
+  ...[[],Array(41).fill(add),Array.from({length:11},(_,i)=>({action:'remove',id:'item'+i})),
+   [{action:'add',kind:'frame',x:10}], [{...add,id:'new'}],[{...add,x:1000001}], [{...add,width:0}],
+   [{...add,text:'a'.repeat(1001)}], [{...add,checked:true}],[{...add,html:'draft'}],
+   [{action:'update',id:'current'}],[{action:'update',id:'',text:'New'}],[{action:'remove',id:'old',x:1}]]
+   .map(changes=>({op:'edit_prototype',changes}))]
+ try {
+  const {exec}=await openTurn(factory,enter({context:prototypeContext}),args=>{packets.push(args);return {saved:true}})
+  for(const args of invalid)await expect(factory.tool.execute(args,exec)).rejects.toThrow()
+  expect(packets).toEqual([])
+ } finally {factory.dispose()}
+})
+
+it.each([
+ ['在原型中画一个登录页','read_prototype'],
+ ['只读。检查原型。','read_prototype']
+])('keeps output-limit recovery within prototype scope for %s',async(prompt,firstOp)=>{
+ const factory=setup()
+ try {
+  const {exec,request}=await openTurn(factory,enter({context:prototypeContext,prompt}),()=>({}))
+  const notice=factory.handlers['agent/output-limit']({...exec,request},()=>undefined).notice.content[0].text
+  expect(notice).toContain(firstOp)
+  expect(notice).not.toMatch(/\b(?:save|patch|deploy)\b/u)
+  if(prompt.startsWith('只读'))expect(notice).not.toContain('edit_prototype')
+ } finally {factory.dispose()}
+})
 
 it.each([false,true])('keeps the native question available from the first app step in code mode %s and continues from its actual answer',async code=>{
  const offered=code?[{name:'run_code'}]:[{name:'app_factory'},{name:'ask_user_question'}]

@@ -107,7 +107,7 @@ it('keeps drawn ink in its own draft and generation checkpoint when preview or a
         const input=JSON.parse(String(init!.body))
         if(input.op==='ack')return Response.json({ok:true})
         scope.lastTurn=input
-        const messages=[{ready:true,key:'ink'}, {requestId:crypto.randomUUID(),args:{op:'save',html:'<p>笔迹预览</p>'}}]
+        const messages=[{ready:true,key:'ink'}, {requestId:crypto.randomUUID(),args:{op:'save',html:'<p>笔迹预览</p>'}}, {end:true}]
         return new Response(messages.map(message=>JSON.stringify(message)).join('\n')+'\n',
           {headers:{'x-app-turn':crypto.randomUUID()}})
       }
