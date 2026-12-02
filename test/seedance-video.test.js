@@ -53,7 +53,7 @@ describe('Seedance intent and settings', () => {
 
 it('submits one authenticated task, polls an account-bound receipt, meters it, and downloads MP4', async () => {
   const mp4 = Buffer.from('000000186674797069736f6d00000000', 'hex')
-  const providerUrl = 'https://ark-content-generation-cn-beijing.tos-cn-beijing.volces.com/file.mp4?signature=fake'
+  const providerUrl = 'https://ark-acg-cn-beijing.tos-cn-beijing.volces.com/file.mp4?signature=fake'
   const task = 'cgt-test-1'
   const account = request => request.headers.get('authorization')?.endsWith('2') ? 'second' : 'first'
   const ids = new Set()

@@ -6,7 +6,10 @@ import { maxVideoBytes, seedanceModel, videoOptions } from '../../packages/dsh-r
 
 const taskUrl = ARK_PLAN_BASE + '/contents/generations/tasks'
 const taskIdPattern = /^cgt-[A-Za-z0-9-]{1,100}$/
-const outputHost = 'ark-content-generation-cn-beijing.tos-cn-beijing.volces.com'
+const outputHosts = new Set([
+  'ark-acg-cn-beijing.tos-cn-beijing.volces.com',
+  'ark-content-generation-cn-beijing.tos-cn-beijing.volces.com'
+])
 const referenceImage = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/
 const afpPerTenThousandTokens = 233
 const toUnits = tokens => Math.ceil(tokens * afpPerTenThousandTokens * AFP_UNITS / 10_000)
@@ -103,7 +106,7 @@ export async function handleSeedance({ action, request, requestId, userId, secre
   if (status.status !== 'succeeded') return fail('HOSTED_AI_VIDEO_FAILED', 422, '方舟未能完成视频生成。')
   let url
   try { url = new URL(status.content?.video_url) } catch {}
-  if (url?.protocol !== 'https:' || url.hostname !== outputHost || url.port || url.username || url.password || url.hash)
+  if (url?.protocol !== 'https:' || !outputHosts.has(url.hostname) || url.port || url.username || url.password || url.hash)
     return fail('HOSTED_AI_VIDEO_DELIVERY', 502, '视频下载地址无效。')
   // The signed storage request does not receive the Ark API credential.
   const download = await send(url.href, { redirect: 'manual', signal })
