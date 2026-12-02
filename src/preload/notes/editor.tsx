@@ -261,9 +261,10 @@ export function NotesApp(props: Props) {
   useEffect(() => { let live = true; props.bridge.request('load', { sessionId: props.sessionId }).then((value: NoteLoad) => { if (live) { setLoaded(value); setRecovery(!!value.draft) } }).catch((e: Error) => live && setLoadError(e.message)); return () => { live = false } }, [props.sessionId, props.bridge])
   return <div className="en-shell"><style>{notePlaceholderCss(document.documentElement.dataset.odysseyLocale)}</style>
     {loadError ? <div className="en-load-error"><p>{t(loadError)}</p><button onClick={refresh}>{t("重新读取")}</button></div> : !loaded ? <div className="en-body en-note-opening" role="status" aria-busy="true" aria-label={t("正在打开笔记…")}>
-      <span className="en-opening-outline" aria-hidden="true" />
+      <span className="en-opening-outline ew-skeleton-block" aria-hidden="true" />
       <div className="en-main"><div className="en-document-scroll"><div className="en-document en-opening-page">
-        <div className="en-opening-title" aria-hidden="true"><i /></div><div className="en-opening-lines" aria-hidden="true" />
+        <div className="en-opening-title" aria-hidden="true"><i className="ew-skeleton-block" /></div>
+        <div className="en-opening-lines" aria-hidden="true">{Array.from({length:6},(_,index)=><i key={index} className="ew-skeleton-block" />)}</div>
       </div></div></div>
     </div> : <NotesEditor key={props.sessionId + ':' + loadVersion} {...props} initial={loaded.saved} recovery={recovery ? loaded.draft : undefined} recovering={recovering} onRecovery={resolveRecovery} onReload={refresh} />}
   </div>

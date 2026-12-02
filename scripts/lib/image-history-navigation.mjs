@@ -98,7 +98,7 @@ export function installImageHistoryNavigation({ doc, win, sessions, storage, his
             return chat
           }
           if (beforeRestore) {
-            try { await beforeRestore(target) } catch { return chat }
+            try { if (await beforeRestore(target) === false) return chat } catch { return chat }
             if (!current()) return chat
             const latest = nativeMode(id)
             if (latest !== 'chat') return {mode:latest}

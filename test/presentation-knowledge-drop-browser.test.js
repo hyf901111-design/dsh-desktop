@@ -99,14 +99,21 @@ it('holds the slide skeleton through the iframe handshake and ignores an old ope
     await expect.poll(()=>started).toBe(true)
     const host = page.locator('[data-ework-presentation-view]')
     const opening = host.locator('iframe')
-    await page.addStyleTag({content:'.pI_x6G_centerCol{width:100%} body{margin:0} #odyssey-right-workspace-panel{display:none}'})
+    const shell=await readFile('src/preload/figma-panels.css','utf8')
+    await page.addStyleTag({content:shell+'\n.pI_x6G_centerCol{width:100%} body{margin:0} #odyssey-right-workspace-panel{display:none}'})
     expect(await host.getAttribute('aria-busy')).toBe('true')
+    const slideShape=await host.locator('.presentation-opening-stage i').evaluate(node=>{
+      const style=getComputedStyle(node)
+      return [style.backgroundColor,style.borderTopLeftRadius,style.animationName]
+    })
+    expect(slideShape[0]).not.toBe('rgba(0, 0, 0, 0)')
+    expect(slideShape.slice(1)).toEqual(['8px','ework-history-sheen'])
     expect(await opening.evaluate(node=>getComputedStyle(node).opacity)).toBe('0')
     const loading=await editorOpeningLayout(page,'presentation','opening',{
       ribbon:host.locator('.presentation-opening-ribbon'), info:host.locator('.presentation-opening-info'),
       pages:host.locator('.presentation-opening-pages'), stage:host.locator('.presentation-opening-stage'),
       notes:host.locator('.presentation-opening-notes'), footer:host.locator('.presentation-opening-footer'),
-      thumb:host.locator('.presentation-opening-pages i').first(), slide:host.locator('.presentation-opening-stage i')
+      thumb:host.locator('.presentation-opening-thumb').first(), slide:host.locator('.presentation-opening-stage i')
     })
     await page.frames().find(frame=>frame.url().startsWith(editor)).evaluate(()=>
       parent.postMessage({channel:'odyssey-presentation',type:'painted',documentId:null},'*'))

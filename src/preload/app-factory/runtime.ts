@@ -37,6 +37,16 @@ export function openAppFactoryVerificationPreview(view:HTMLElement, html:string,
 }
 
 export type FactoryBundleHost = {owner:string; projectId:string; scope:FactoryBundleScope; open:(request:FactoryBundleRequest)=>Promise<FactoryBundleAddress>}
+export function appFactoryOpening(doc: Document): HTMLElement {
+  const status = doc.createElement('div')
+  status.setAttribute('role','status')
+  status.setAttribute('aria-busy','true')
+  status.setAttribute('aria-label',doc.documentElement.dataset.odysseyLocale==='en'?'Opening app…':'正在打开应用…')
+  status.dataset.factoryOpening=''
+  status.innerHTML='<div aria-hidden="true">'+'<i class="ew-skeleton-block"></i>'.repeat(5)+'</div>'
+  return status
+}
+
 export function mountAppFactoryPreview(container: HTMLElement, html: string, storage?:AppFactoryStorage, bundleHost?:FactoryBundleHost,readAsset?:ReadAsset,readLibrary?:ReadLibrary,interactive=true) {
   const doc = container.ownerDocument, win = doc.defaultView!
   const frame = doc.createElement('iframe')
@@ -184,12 +194,10 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
     } else request.reject(Error('应用返回的界面数据无效。'))
   }
   win.addEventListener('message', receive)
-  let status:HTMLElement|undefined
-  if(!bundle)container.replaceChildren(frame)
+  const status = container.querySelector<HTMLElement>(':scope > [data-factory-opening]') ?? appFactoryOpening(doc)
+  frame.addEventListener('load',()=>status.remove(),{once:true})
+  if(!bundle)container.replaceChildren(frame,status)
   else {
-    status=doc.createElement('div')
-    status.setAttribute('role','status')
-    status.textContent='正在打开本地应用…'
     container.replaceChildren(status)
     const openBundle=async()=>{
       if(!bundleHost)throw Error('此客户端无法打开本地应用部署。')
@@ -200,12 +208,16 @@ export function mountAppFactoryPreview(container: HTMLElement, html: string, sto
           address.origin!==url.protocol+'//'+url.host)throw Error('本地应用地址无效。')
       expectedOrigin=address.origin
       frame.src=address.url
-      container.replaceChildren(frame)
+      container.insertBefore(frame,status)
     }
     void openBundle().catch(error=>{
       if(disposed)return
       openingError=error instanceof Error?error:Error('本地应用部署无法打开。')
-      status!.textContent=openingError.message
+      status.removeAttribute('aria-busy')
+      status.removeAttribute('aria-label')
+      delete status.dataset.factoryOpening
+      status.setAttribute('role','alert')
+      status.textContent=openingError.message
       for(const job of pending.values())job.reject(openingError)
     })
   }

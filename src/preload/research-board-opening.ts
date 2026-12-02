@@ -1,3 +1,4 @@
+import { researchOpeningCards } from './workspace-opening-markup'
 type Nodes = { files?: readonly unknown[]; artifacts?: readonly unknown[] }
 type StorageReader = { getItem(key: string): string | null; hasNodes?(key: string): boolean | null }
 
@@ -58,10 +59,12 @@ export function boardOpeningPreview(doc: Document) {
       const heading = doc.createElement('div')
       heading.className = 'srb-opening-heading'
       heading.setAttribute('aria-hidden', 'true')
+      heading.innerHTML = '<i class="ew-skeleton-block"></i><i class="ew-skeleton-block"></i>'
       const canvas = doc.createElement('div')
       canvas.className = 'srb-opening-canvas'
       canvas.dataset.workbenchStyle = boardStyle || (doc.body.hasAttribute('data-ds-dark-theme') ? 'dark' : 'light')
       canvas.setAttribute('aria-hidden', 'true')
+      canvas.innerHTML = researchOpeningCards
       cover.append(heading, canvas)
       doc.body.append(cover)
       const followCenter = typeof win.ResizeObserver === 'function'

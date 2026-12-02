@@ -1,4 +1,4 @@
-import { spreadsheetOpeningParts } from '../office-opening-markup'
+import { spreadsheetOpeningGrid, spreadsheetOpeningParts } from '../workspace-opening-markup'
 import {address,blankSheet,parseRange,safeFormula,sheetName,label,validatedChart,workbookHasContent,workbookChartKinds,workbookChartPalettes,DEFAULT_WORKBOOK_CHART_PALETTE,SHEET_ROW_HEADER_WIDTH,SHEET_COLUMN_HEADER_HEIGHT,MAX_COLUMNS,MAX_ROWS,MAX_SHEETS,type Workbook,type WorkbookChart,type WorkbookChartLayout,type WorkbookComponent,type WorkbookComponentPlacement} from '../../shared/spreadsheet/workbook'
 import {chartKindLabels,escapeSheetText as text,inferChartFields,spreadsheetChartData,spreadsheetChartSvg} from './chart'
 import type {WorkbookRecord} from '../../main/spreadsheet/store'
@@ -618,8 +618,12 @@ class SpreadsheetView{
   try{if(previous)viewport=this.current()?.getScrollState()}catch{}
   this.modeToken++;const token=this.modeToken
   this.engine?.dispose();this.engine=undefined;this.grid.replaceChildren()
-  if(record.workbook&&!same)this.grid.setAttribute('aria-busy','true')
+  if(record.workbook&&!same){
+   this.grid.setAttribute('aria-busy','true')
+   this.grid.insertAdjacentHTML('afterbegin',spreadsheetOpeningGrid)
+  }
   else this.grid.removeAttribute('aria-busy')
+  const loadingGrid=this.grid.querySelector('.ew-sheet-opening-grid')
   this.record=record;this.dirty=false;this.contentDirty=false;this.calculationDirty=false;this.formulaDirty=false
   if(!this.sharedReadOnly&&workbookHasContent(record.workbook))markWorkspaceProjectEdited(this.doc,this.sessionId)
   this.selection=undefined;this.summary='';this.active='A1';this.formula='';this.zoom=100;this.count=1
@@ -650,7 +654,7 @@ class SpreadsheetView{
    this.paint();this.readSelection();this.renderChart();this.renderComponent()
    if(added&&same&&this.chartCards.has(added.chartId))this.selectChart(added.chartId)
   }catch(error){if(!this.disposed&&token===this.modeToken)this.say('表格引擎无法启动：'+errorMessage(error),true)}
-  finally{if(!this.disposed&&token===this.modeToken)this.grid.removeAttribute('aria-busy')}
+  finally{loadingGrid?.remove();if(!this.disposed&&token===this.modeToken)this.grid.removeAttribute('aria-busy')}
  }
  private readSelection(navigation?:'expand'|'move'){
   if(!this.engine||this.disposed)return
