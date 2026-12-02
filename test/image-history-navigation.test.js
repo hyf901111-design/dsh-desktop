@@ -138,16 +138,16 @@ it.each(['image','other','legacy-image'])('classifies the actual mixed session o
     f.open()
     expect(await result).toBe(mode==='other'?'chat':'image')
     await vi.waitFor(()=>expect(mode==='other'?f.settled:f.restored).toHaveBeenCalledOnce())
-    expect(f.preview).toHaveBeenCalledExactlyOnceWith('image')
+    expect(f.preview).not.toHaveBeenCalled()
     expect(f.historyTab).toHaveBeenCalledExactlyOnceWith(id)
     expect(f.storage.hasCanvas).toHaveBeenCalledExactlyOnceWith(id,3)
     expect(f.win.fetch).toHaveBeenCalledOnce()
   } finally {await f.close()}
 })
 
-it('only previews a newly created empty dedicated image task before its authority resolves',async()=>{
+it('uses the resolved mode for a blank dedicated image task',async()=>{
   const f=preflightFixture({blank:true})
-  try {const result=f.resolve();expect(f.preview).toHaveBeenCalledExactlyOnceWith('image');expect(await result).toBe('image')}
+  try {const result=f.resolve();expect(f.preview).not.toHaveBeenCalled();expect(await result).toBe('image')}
   finally {await f.close()}
 })
 
@@ -200,9 +200,8 @@ it('rechecks private authority after a persisted history read and withholds meta
   expect(JSON.parse(res.end.mock.lastCall[0])).not.toHaveProperty('mode')
 })
 
-it.each(['same','prompt','updated','native','identity','running','revoked','non-image'])('previews only a verified unchanged image history and still checks the current owner on reopening (%s)',async change=>{
+it.each(['same','native','identity','revoked','non-image'])('rechecks the current mode and owner when reopening an image session (%s)',async change=>{
   const f=preflightFixture({blank:false})
-  // No local artwork metadata: only the verified previous visit can provide a synchronous hint.
   f.storage.hasCanvas.mockResolvedValue(false)
   f.doc.addEventListener('sherlock:image-factory-restore-history',()=>{f.doc.body.dataset.workspaceSurface='image-factory'})
   try {
@@ -210,16 +209,12 @@ it.each(['same','prompt','updated','native','identity','running','revoked','non-
     await vi.waitFor(()=>expect(f.restored).toHaveBeenCalledOnce())
     expect(f.preview).not.toHaveBeenCalled()
     delete f.doc.body.dataset.workspaceSurface;f.list.current='before'
-    if(change==='prompt')f.list.byId[id].projectionValues.sessionListMetadata.lastPromptAt++
-    if(change==='updated')f.list.byId[id].updatedAt++
     if(change==='native')f.viewFor.mockReturnValue('notes')
     if(change==='identity')f.emit('knowledge-identity-changed')
-    if(change==='running')f.list.byId[id].running=true
     if(change==='revoked')f.sessions.officeSessionHidden.mockReturnValue(true)
     if(change==='non-image')f.win.fetch.mockResolvedValue(Response.json({mode:'other'}))
     const warm=f.resolve()
-    if(change==='same' || change==='non-image')expect(f.preview).toHaveBeenCalledExactlyOnceWith('image')
-    else expect(f.preview).not.toHaveBeenCalled()
+    expect(f.preview).not.toHaveBeenCalled()
     f.open()
     expect(await warm).toBe(change==='native'?'notes':['non-image','revoked'].includes(change)?'chat':'image')
     if(change==='non-image'){expect(f.win.fetch).toHaveBeenCalledTimes(2);expect(f.restored).toHaveBeenCalledTimes(1)}
@@ -238,7 +233,7 @@ function deferred(){
   return {promise,resolve}
 }
 
-it.each(['loaded tab','cold closed tab','old canvas'])('previews only the empty image layout from %s before reading the private history',async evidence=>{
+it.each(['loaded tab','cold closed tab','old canvas'])('waits for the current mode with older image evidence from a %s',async evidence=>{
   const f=preflightFixture({blank:false})
   const gate=deferred(),tabs=deferred(),canvas=deferred()
   f.win.fetch.mockImplementation(()=>gate.promise)
@@ -247,16 +242,15 @@ it.each(['loaded tab','cold closed tab','old canvas'])('previews only the empty 
   f.storage.hasCanvas.mockImplementation(()=>canvas.promise)
   try{
     const result=f.resolve();f.open()
-    if(evidence==='loaded tab')expect(f.preview).toHaveBeenCalledExactlyOnceWith('image')
-    else expect(f.preview).not.toHaveBeenCalled()
+    expect(f.preview).not.toHaveBeenCalled()
     if(evidence==='cold closed tab'){
       tabs.resolve({epoch:3,tabs:[],closed:[{scope:id,title:'已关闭的图像页签'}]})
-      await vi.waitFor(()=>expect(f.preview).toHaveBeenCalledExactlyOnceWith('image'))
+      await vi.waitFor(()=>expect(f.storage.hasCanvas).toHaveBeenCalledExactlyOnceWith(id,3))
     }
     expect(f.win.fetch).not.toHaveBeenCalled()
     canvas.resolve(true)
     await vi.waitFor(()=>expect(f.win.fetch).toHaveBeenCalledOnce())
-    expect(f.preview).toHaveBeenCalledExactlyOnceWith('image')
+    expect(f.preview).not.toHaveBeenCalled()
     expect(f.restored).not.toHaveBeenCalled()
     gate.resolve(Response.json({mode:'other'}))
     expect(await result).toBe('chat')
@@ -264,8 +258,8 @@ it.each(['loaded tab','cold closed tab','old canvas'])('previews only the empty 
   }finally{await f.close()}
 })
 
-it.each(['ordinary','temporary','reused native view','revoked while reading tabs','different selection'])('withholds the artwork hint for %s',async condition=>{
-  const target=condition==='ordinary'?'session-00000000-0000-4000-8000-000000000123':id
+it.each(['temporary','reused native view','revoked while reading tabs','different selection'])('does not restore an image from a stale lookup for %s',async condition=>{
+  const target=id
   const f=preflightFixture({target,count:2}),tabs=deferred()
   f.historyTab.mockReturnValue({});f.storage.read.mockImplementation(()=>tabs.promise)
   try{
@@ -276,21 +270,7 @@ it.each(['ordinary','temporary','reused native view','revoked while reading tabs
     tabs.resolve({epoch:3,tabs:[{scope:target,title:'图像',temporary:condition==='temporary'}]})
     await result
     expect(f.preview).not.toHaveBeenCalled()
-    if(condition!=='ordinary')expect(f.restored).not.toHaveBeenCalled()
-  }finally{await f.close()}
-})
-
-it.each(['host verdict','explicit Chat navigation'])('suppresses a speculative image layout after %s only while that revision is unchanged',async cause=>{
-  const f=preflightFixture({mode:'other'});f.historyTab.mockReturnValue({epoch:3,tab:{scope:id}})
-  try{
-    if(cause==='host verdict'){const first=f.resolve();f.open();expect(await first).toBe('chat');f.preview.mockClear()}
-    else f.emit('sidebar-document-will-open',{sessionId:id,view:'chat'})
-    f.list.current='before'
-    const known=f.resolve();expect(f.preview).not.toHaveBeenCalled();f.open()
-    expect(await known).toBe('chat');expect(f.preview).not.toHaveBeenCalled()
-    f.list.byId[id].projectionValues.sessionListMetadata.lastPromptAt++
-    const updated=f.resolve();expect(f.preview).toHaveBeenCalledExactlyOnceWith('image')
-    expect(await updated).toBe('chat');expect(f.restored).not.toHaveBeenCalled()
+    expect(f.restored).not.toHaveBeenCalled()
   }finally{await f.close()}
 })
 

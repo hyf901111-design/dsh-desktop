@@ -330,7 +330,7 @@ it('compares fifteen native cards and their placeholders at three canvas widths'
         }
         expect(placeholder.children).toBe(0)
         expect(parseFloat(placeholder.box.radius)).toBeGreaterThan(0)
-        expect(placeholder.gradient).toContain('linear-gradient')
+        expect(placeholder.gradient).toContain('radial-gradient')
         expect(placeholder.box.x).toBeGreaterThanOrEqual(done.content.x)
         expect(placeholder.box.x + placeholder.box.w).toBeLessThanOrEqual(done.content.x + done.content.w)
       }

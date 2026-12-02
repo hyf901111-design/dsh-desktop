@@ -6,6 +6,7 @@ import {PNG} from 'pngjs'
 import {afterAll,beforeAll,expect,it} from 'vitest'
 
 const fields={
+  chat:['.ew-history-placeholder-user','.ew-history-placeholder-reply'],
   research:['.srb-opening-canvas'],
   image:['.if-opening-tool-group','.if-stage','.if-opening-artboard','.if-opening-photo','.if-opening-filmstrip','.if-opening-zoom'],
   notes:['.en-body','.en-opening-title i','.en-opening-lines'],
@@ -107,7 +108,7 @@ for(const viewport of [{width:1140,height:550},{width:500,height:820}]){
         const pane=rect(document.querySelector('main')),box=rect(cover),target=cover.querySelector('.history-opening-body')
         const body=rect(target),parts=selectors.map(selector=>{const node=target.querySelector(selector);return node?rect(node):null})
         const front=cover.contains(document.elementFromPoint(box.x+box.w/2,box.y+box.h/2))
-        const shapes=[...target.querySelectorAll('.ew-skeleton-block')].map(el=>{
+        const shapes=[...target.querySelectorAll('.ew-skeleton-block,.ew-history-placeholder i')].map(el=>{
           const style=getComputedStyle(el)
           return {radius:parseFloat(style.borderTopLeftRadius),motion:style.animationName,outline:style.outlineStyle,attachment:style.backgroundAttachment,box:visibleRect(el)}
         })
@@ -161,40 +162,47 @@ for(const viewport of [{width:1140,height:550},{width:500,height:820}]){
     }finally{await page.close()}
   })
 }
-it('sweeps one feathered diagonal highlight across the thumbnail rail and slide canvas',async()=>{
+it('moves one feathered light across the rail, canvas and adjacent pane',async()=>{
   const page=await fixture({width:1140,height:700})
   try{
     await page.evaluate(()=>window.testHistory.first('presentation'))
-    const probes=await page.evaluate(()=>['.presentation-opening-thumb','.presentation-opening-stage i'].map(selector=>{
-      const box=document.querySelector('.history-opening-preview '+selector).getBoundingClientRect()
-      return [Math.round(box.x+box.width/2),Math.round(box.y+box.height/2)]
-    }))
+    const probes=await page.evaluate(()=>{
+      const center=el=>{const box=el.getBoundingClientRect();return [Math.round(box.x+box.width/2),Math.round(box.y+box.height/2)]}
+      const rail=document.querySelector('.history-opening-preview .presentation-opening-thumb')
+      const canvas=document.querySelector('.history-opening-preview .presentation-opening-stage i')
+      const sidebar=document.createElement('i')
+      sidebar.className='ew-skeleton-block'
+      sidebar.style.cssText='display:block;position:fixed;right:3px;top:56%;width:10px;height:28px;border-radius:5px'
+      document.querySelector('aside').append(sidebar)
+      return [center(rail),center(canvas),center(sidebar)]
+    })
     const scope=page.locator('html')
     const sample=async target=>{
       await scope.evaluate((root,position)=>{
-        root.style.animationTimingFunction='linear'
         const motions=root.getAnimations().filter(animation=>animation.animationName==='ework-history-sheen')
         if(motions.length!==1)throw Error('Expected one animation on the root')
         const [motion]=motions
         motion.pause()
-        motion.currentTime=motion.effect.getTiming().duration*(position+.22)/1.44
+        motion.currentTime=motion.effect.getTiming().duration*position
       },target)
       return PNG.sync.read(await page.screenshot())
     }
-    const radians=114*Math.PI/180
-    const along=([x,y])=>(x*Math.sin(radians)-y*Math.cos(radians))/(1140*Math.sin(radians)-700*Math.cos(radians))
     const pixel=(image,[x,y])=>image.data[(y*image.width+x)*4]
-    const atStart=await sample(-.21)
-    const atRail=await sample(along(probes[0]))
-    const atCanvas=await sample(along(probes[1]))
-    const [rail,canvas]=probes
-    expect(pixel(atRail,rail)-pixel(atStart,rail)).toBeGreaterThan(9)
-    expect(pixel(atRail,canvas)).toBe(pixel(atStart,canvas))
-    expect(pixel(atCanvas,rail)).toBe(pixel(atStart,rail))
-    expect(pixel(atCanvas,canvas)-pixel(atStart,canvas)).toBeGreaterThan(9)
+    const atStart=await sample(0)
+    const atRail=await sample(.32)
+    const atCanvas=await sample(.61)
+    const atRight=await sample(.8)
+    const [rail,canvas,sidebar]=probes
+    const light=(image,point)=>pixel(image,point)-pixel(atStart,point)
+    expect(light(atRail,rail)).toBeGreaterThan(6)
+    expect(light(atRail,canvas)).toBe(0)
+    expect(light(atRail,sidebar)).toBe(0)
+    expect(light(atCanvas,rail)).toBeLessThan(light(atRail,rail))
+    expect(light(atCanvas,canvas)).toBeGreaterThan(8)
+    expect(light(atRight,canvas)).toBeLessThan(light(atCanvas,canvas))
+    expect(light(atRight,sidebar)).toBeGreaterThan(light(atCanvas,sidebar)+6)
     const [x,y]=canvas
-    const top=[x+32,y-72], bottom=[x+32,y+72]
-    expect(pixel(atCanvas,top)-pixel(atStart,top)).toBeGreaterThan(pixel(atCanvas,bottom)-pixel(atStart,bottom))
+    expect(light(atCanvas,[x,y+65])).toBeGreaterThan(light(atCanvas,[x,y-65]))
   }finally{await page.close()}
 })
 it('keeps the newest target covered when an older lookup, restore or disposer finishes afterward',async()=>{
@@ -289,6 +297,49 @@ it('shows a workspace skeleton then the app preview when a cold app session reso
   } finally { await page.close() }
 })
 
+it('shows message turns as soon as a cold conversation resolves, while its history is still loading',async()=>{
+  const page=await fixture({width:900,height:650})
+  try {
+    const id=await page.evaluate(async()=>{
+      const t=window.testHistory,id=t.prepare('chat',true)
+      t.pick(id)
+      t.native('chat',id,true)
+      await t.frame()
+      return id
+    })
+    const cover=page.locator('[data-session-opening-id]')
+    expect(await cover.getAttribute('data-session-opening-mode')).toBe('pending')
+    expect(await cover.locator('.history-pending-preview i').evaluateAll(blocks=>blocks.map(block=>block.offsetHeight))).toEqual([8,8,8])
+    await page.evaluate(async id=>{
+      const t=window.testHistory
+      t.deferred.get(id).resolve()
+      await t.frame()
+    },id)
+    expect(await cover.getAttribute('data-session-opening-mode')).toBe('chat')
+    expect(await cover.locator('.ew-history-placeholder-user').count()).toBe(2)
+    expect(await cover.locator('.ew-history-placeholder-reply').count()).toBe(2)
+    await page.locator('[data-ework-session-opening]').evaluate(root=>root.removeAttribute('data-ework-session-opening'))
+    await cover.waitFor({state:'detached'})
+  } finally { await page.close() }
+})
+
+it('uses the native chat skeleton when a confirmed app cannot be restored',async()=>{
+  const page=await fixture({width:850,height:610})
+  try {
+    const id=await page.evaluate(()=>window.testHistory.first('app-factory').then(state=>state.id))
+    const cover=page.locator('[data-session-opening-id]')
+    expect(await cover.getAttribute('data-session-opening-mode')).toBe('app-factory')
+    await page.evaluate(id=>{
+      window.testHistory.native('chat',id,true)
+      document.dispatchEvent(new CustomEvent('sherlock:history-opening-settled',{detail:{sessionId:id,mode:'chat'}}))
+    },id)
+    expect(await cover.getAttribute('data-session-opening-mode')).toBe('chat')
+    expect(await cover.locator('.af-opening-hero').count()).toBe(0)
+    await page.locator('[data-ework-session-opening]').evaluate(root=>root.removeAttribute('data-ework-session-opening'))
+    await cover.waitFor({state:'detached'})
+  } finally { await page.close() }
+})
+
 it('waits for the selected chat to finish loading after an external workspace lookup falls back',async()=>{
   const page=await fixture({width:850,height:610})
   try{
@@ -311,8 +362,9 @@ it('waits for the selected chat to finish loading after an external workspace lo
       return {initial,loading,remounted,finished:t.state()}
     })
     expect(result.initial.id).toBeTruthy()
-    expect(result.loading).toEqual(result.initial)
-    expect(result.remounted).toEqual(result.initial)
+    expect(result.initial.mode).toBe('pending')
+    expect(result.loading).toEqual({id:result.initial.id,mode:'chat'})
+    expect(result.remounted).toEqual(result.loading)
     expect(result.finished.id).toBeUndefined()
   }finally{await page.close()}
 })

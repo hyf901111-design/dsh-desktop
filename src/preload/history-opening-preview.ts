@@ -38,7 +38,7 @@ function markup(mode: Mode) {
     case 'app-factory':
       return '<div class="history-app-preview">' + factoryOpeningPreview + '</div>'
     case 'pending':
-      return '<div class="history-pending-preview"><div>' + blocks(3) + '</div></div>'
+      return '<div class="history-pending-preview">' + blocks(3) + '</div>'
     case 'chat':
       return '<div class="history-conversation-preview"><div class="ew-history-placeholder">' +
         chatTurn([38,100,86,64,80,52]) + chatTurn([33,88,74,48], true) + '</div></div>'
@@ -88,15 +88,11 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
     cover.setAttribute('aria-busy', 'true')
     cover.innerHTML = heading + '<div class="history-opening-body" aria-hidden="true"></div>'
     const body = cover.lastElementChild as HTMLElement
-    let firstFrame = 0, painted = false
-    const selectMode = (next: Mode, resolved = false) => {
+    const selectMode = (next: Mode) => {
       if (stop !== finish || !Object.hasOwn(labels, next)) return
-      mode = next
-      cover.setAttribute('aria-label', labels[next][doc.documentElement.dataset.odysseyLocale === 'en' ? 1 : 0])
-      // A cold workspace can replace the neutral layout once its type is known.
-      // Keep a mode-specific layout in place until the destination is ready.
-      const revealedWorkspace = resolved && cover.dataset.sessionOpeningMode === 'pending' && next !== 'chat'
-      if ((!painted || revealedWorkspace) && cover.dataset.sessionOpeningMode !== next) {
+      if (cover.dataset.sessionOpeningMode !== next) {
+        mode = next
+        cover.setAttribute('aria-label', labels[next][doc.documentElement.dataset.odysseyLocale === 'en' ? 1 : 0])
         cover.dataset.sessionOpeningMode = next
         body.innerHTML = markup(next)
       }
@@ -109,7 +105,6 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
     const observer = new win.MutationObserver(check)
     const resize = win.ResizeObserver && new win.ResizeObserver(place)
     function finish() {
-      win.cancelAnimationFrame(firstFrame)
       observer.disconnect()
       resize?.disconnect()
       win.removeEventListener('resize', place)
@@ -164,7 +159,6 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
     }
     place()
     doc.body.append(cover)
-    firstFrame = win.requestAnimationFrame(() => { painted = true })
     resize?.observe(center)
     win.addEventListener('resize', place)
     observer.observe(doc.body, {subtree:true, childList:true, attributes:true, attributeFilter:[
@@ -176,15 +170,15 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
     if (!known) {
       let claimed = false
       doc.dispatchEvent(new win.CustomEvent('sherlock:resolve-history-opening-mode', {detail:{
-        sessionId:id, preview:selectMode,
+        sessionId:id,
         beforeRestore(next: App) {
           if (stop !== finish) return false
-          selectMode(next, true)
+          selectMode(next)
         },
         resolve(value: Mode | Promise<Mode>) {
           claimed = true
-          if (typeof value === 'string') selectMode(value, true)
-          else void value.then(next => selectMode(next, true), () => selectMode('chat'))
+          if (typeof value === 'string') selectMode(value)
+          else void value.then(selectMode, () => selectMode('chat'))
         }
       }}))
       if (!claimed) selectMode('chat')

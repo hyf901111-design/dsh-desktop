@@ -217,7 +217,7 @@ it('confines the history glint to the bubbles and reply lines and honors reduced
       })))
       expect(styles.map(s=>s.motion)).toEqual(['none','none'])
       expect(styles.map(s=>s.radius)).toEqual(['18px','4px'])
-      expect(styles[0].sheen).toContain('linear-gradient')
+      expect(styles[0].sheen).toContain('radial-gradient')
       for (const time of [0,1200]) {
         await page.evaluate(ms=>{
           const motion=document.documentElement.getAnimations().find(a=>a.animationName==='ework-history-sheen')

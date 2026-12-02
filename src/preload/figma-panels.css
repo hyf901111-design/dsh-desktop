@@ -513,10 +513,15 @@ body .sRp_composer .wSkVaW_composerStack [data-odyssey-composer-workspace][data-
   block-size: 4px;
 }
 /* Shared paint for solid, rounded loading shapes. Layout stays with each surface. */
-@property --ew-skeleton-sweep {
+@property --ew-skeleton-light-x {
   syntax:'<percentage>';
   inherits:true;
-  initial-value:0%;
+  initial-value:-48%;
+}
+@property --ew-skeleton-light-y {
+  syntax:'<percentage>';
+  inherits:true;
+  initial-value:16%;
 }
 :root {--ew-skeleton-fill:rgb(30 40 52 / 10%);--ew-skeleton-glint:rgb(255 255 255 / 47%)}
 :is(html[data-odyssey-theme=dark],html[data-theme=dark],body[data-ds-dark-theme],[data-dark=true],[data-workbench-style=dark],[data-workbench-style=openterminal]) {
@@ -532,23 +537,24 @@ body .sRp_composer .wSkVaW_composerStack [data-odyssey-composer-workspace][data-
 [data-chat-flow] > [data-history-loading="messages"]:not(:only-child),
 :is(.ew-welcome-placeholder-title,.ew-welcome-placeholder-copy) > span::before {
   background-color:var(--ew-skeleton-fill);
-  background-image:linear-gradient(114deg,
-    transparent calc(var(--ew-skeleton-sweep) - var(--ew-skeleton-band-width)),
-    color-mix(in srgb,var(--ew-skeleton-glint) 36%,transparent) calc(var(--ew-skeleton-sweep) - var(--ew-skeleton-band-width) * .55),
-    var(--ew-skeleton-glint) var(--ew-skeleton-sweep),
-    color-mix(in srgb,var(--ew-skeleton-glint) 36%,transparent) calc(var(--ew-skeleton-sweep) + var(--ew-skeleton-band-width) * .55),
-    transparent calc(var(--ew-skeleton-sweep) + var(--ew-skeleton-band-width)));
+  background-image:radial-gradient(ellipse var(--ew-skeleton-light-size) at var(--ew-skeleton-light-x) var(--ew-skeleton-light-y),
+    var(--ew-skeleton-glint),
+    color-mix(in srgb,var(--ew-skeleton-glint) 64%,transparent) 36%,
+    color-mix(in srgb,var(--ew-skeleton-glint) 19%,transparent) 70%,
+    transparent 100%);
   background-attachment:fixed;
   background-repeat:no-repeat;
 }
 @media (prefers-reduced-motion: no-preference) {
-  /* Viewport coordinates make the same sweep visible through every rounded block. */
+  /* The viewport anchors one moving light. The rounded shapes only clip its paint. */
   :root:has(.ew-skeleton-block,.ew-history-placeholder,[data-mode-loading-composer],[data-mode-loading-workspace],[data-history-loading],.ew-welcome-placeholder-title,.ew-welcome-placeholder-copy) {
-    animation:ework-history-sheen 2.9s cubic-bezier(.34,.07,.6,.96) infinite;
-    --ew-skeleton-band-width:min(18%,235px);
+    animation:ework-history-sheen 3.3s linear infinite;
+    --ew-skeleton-light-size:44vw 52vh;
   }
 }
 @keyframes ework-history-sheen {
-  from {--ew-skeleton-sweep:-22%}
-  to {--ew-skeleton-sweep:122%}
+  0% {--ew-skeleton-light-x:-48%;--ew-skeleton-light-y:16%}
+  32% {--ew-skeleton-light-x:8%;--ew-skeleton-light-y:38%}
+  64% {--ew-skeleton-light-x:65%;--ew-skeleton-light-y:57%}
+  100% {--ew-skeleton-light-x:148%;--ew-skeleton-light-y:86%}
 }

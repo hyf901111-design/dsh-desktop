@@ -383,10 +383,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
         if(prepared && result.mode!=='app-factory')return
         restorePrepared=!!prepared
         const location=prepared ? result.location : await win.dshDesktop.appFactoryConversationLocation(id)
-        if(location && current()){
-          restored=await win.dshDesktop.appFactoryRestoreConversation(id,location)
-          if(restored===true)result?.confirmed?.()
-        }
+        if(location && current()) restored=await win.dshDesktop.appFactoryRestoreConversation(id,location)
       } catch { /* An unavailable app leaves the selected native conversation open. */ }
       if(restorePrepared && current() && (restored===false || doc.body.dataset.workspaceSurface!=='app-factory'))
         emit('history-opening-settled',{sessionId:id,mode:'chat'})
