@@ -176,6 +176,7 @@ import {
   type LocalSearchRuntime
 } from './search/local-search-runtime'
 import { isLastWorkspaceMode, lastWorkspaceModePrefix, ResearchCanvasStorage } from './state/research-canvas-storage'
+import { migrateLegacySidebarPanels } from './state/sidebar-panel-upgrade-migration'
 import { registerFactoryPreviewLibraries } from './app-factory-preview-libraries'
 import { registerFactoryProjects } from './app-factory-projects'
 import { registerAppFactoryAssets } from './app-factory-assets'
@@ -1485,6 +1486,8 @@ async function bootstrap(): Promise<void> {
       ? knowledgeFilePreview?.savePresentation(identity, path, version, bytes) ?? false : undefined
   }) })
   const researchCanvasStorage = new ResearchCanvasStorage(app.getPath('userData'))
+  const sidebarPanelMigration = migrateLegacySidebarPanels(app.getPath('userData'), researchCanvasStorage)
+    .catch(() => console.warn('[sidebar] unable to import legacy panel state'))
   const canvasActions = new CanvasActionBridge({
     send: value => { if(!mainWindow || mainWindow.isDestroyed())throw Error('画板窗口不可用'); mainWindow.webContents.send('research:canvas-actions:request',value) },
     residentLease:(chat,board)=>researchBoardsService?.isSharedSession(board)||researchBoardsService?.isSharedSession(chat)?undefined:clientCapabilities.researchCanvasLease(chat,board),
@@ -2239,6 +2242,7 @@ async function bootstrap(): Promise<void> {
     return { ok: runtime.snapshot().phase === 'ready' }
   })
   installMenu()
+  await sidebarPanelMigration
   await launchHarness()
   if (!developmentBuild && !acceptanceOrigin) {
     startUpdateManager()
