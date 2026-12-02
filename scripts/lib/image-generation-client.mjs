@@ -83,16 +83,25 @@ export const IMAGE_GENERATION_CSS=`
 .odyssey-video-viewer:is(:fullscreen,[data-expanded]){position:fixed;inset:0;width:100%;height:100%;max-width:none;z-index:2;background:#0d0d0d}
 .odyssey-video-viewer:is(:fullscreen,[data-expanded]) .odyssey-video-viewport{flex:1;border-radius:0;background:#0d0d0d}
 .odyssey-video-viewer:is(:fullscreen,[data-expanded]) video{width:100%;height:100%;max-height:none}
-.odyssey-video-controls{box-sizing:border-box;display:flex;align-items:center;gap:4px;flex:none;min-height:var(--video-toolbar-height);padding:4px 6px;border-radius:0 0 12px 12px;background:#242424}
+.odyssey-video-controls{
+ --video-control-size:32px;container-type:inline-size;box-sizing:border-box;display:flex;align-items:center;
+ gap:4px;flex:none;min-height:var(--video-toolbar-height);padding:4px 8px;border-radius:0 0 12px 12px;background:#242424;
+}
 .odyssey-video-viewer:is(:fullscreen,[data-expanded]) .odyssey-video-controls{border-radius:0}
-.odyssey-video-control{box-sizing:border-box;flex:none;width:30px;height:30px;display:grid;place-items:center;border:0;border-radius:6px;background:transparent;color:inherit;text-decoration:none;cursor:pointer}
-.odyssey-video-control:is(:hover,:focus-visible){background:#ffffff20}
-.odyssey-video-control:disabled{opacity:.45;cursor:default}
-.odyssey-video-control svg{width:16px;height:16px}
+.odyssey-video-control,.odyssey-video-options{flex:none;inline-size:var(--video-control-size);block-size:var(--video-control-size)}
+.odyssey-video-control{
+ box-sizing:border-box;appearance:none;display:grid;place-items:center;margin:0;padding:0;border:0;border-radius:8px;
+ background:transparent;color:inherit;text-decoration:none;line-height:1;cursor:pointer;
+}
+.odyssey-video-control:not(:disabled):is(:hover,:focus-visible,[aria-expanded=true]){background:color-mix(in srgb,currentColor 12%,transparent)}
+.odyssey-video-control:not(:disabled):active{background:color-mix(in srgb,currentColor 20%,transparent)}
+.odyssey-video-control:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+.odyssey-video-control:disabled{color:#919191;cursor:default}
+.odyssey-video-control>svg{display:block;inline-size:18px;block-size:18px;pointer-events:none}
 .odyssey-video-progress{flex:1;min-width:24px;margin:0 3px;accent-color:#eee;cursor:pointer}
 .odyssey-video-clock{flex:none;white-space:nowrap;padding-inline:2px;color:#ccc;font:500 11px/16px var(--odyssey-font-ui,system-ui,sans-serif);font-variant-numeric:tabular-nums}
-.odyssey-video-options{flex:none}
-@media(max-width:360px){.odyssey-video-controls{gap:2px}.odyssey-video-control{width:25px}.odyssey-video-clock{font-size:10px}}
+.odyssey-video-options{display:flex;align-items:center;justify-content:center}
+@container(max-width:284px){.odyssey-video-control,.odyssey-video-options{--video-control-size:28px}.odyssey-video-clock{font-size:10px}}
 body[data-ds-dark-theme] .odyssey-image-generation .odyssey-image-generation-stage{background:#202020}
 body[data-ds-dark-theme] .odyssey-image-generation[data-state=running] .odyssey-image-generation-stage::after{background:linear-gradient(to bottom,transparent,#202020b3)}
 body[data-ds-dark-theme] .odyssey-image-generation-status{color:#fff;text-shadow:0 1px 8px #0009}
@@ -115,7 +124,7 @@ function GeneratedConversationImage({image,loadImage,t}){
 
 function GeneratedConversationVideo({video,en,aspect}){
  const h=react.createElement
- const {Menu,IconPlayOutline16,IconPauseOutline16,IconFullscreenOutline16,IconEllipsisOutline16,IconDownloadOutline16}=_deepseek_ai_dsh_client_ui_primitives
+ const {Menu,IconPlayOutline16}=_deepseek_ai_dsh_client_ui_primitives
  const [open,setOpen]=react.useState(false)
  const [expanded,setExpanded]=react.useState(false)
  const [fullscreen,setFullscreen]=react.useState(false)
@@ -181,8 +190,10 @@ function GeneratedConversationVideo({video,en,aspect}){
   return Math.floor(value/60)+':'+String(value%60).padStart(2,'0')
  }
  const control=(name,icon,onClick,extra)=>h('button',{type:'button',className:'odyssey-video-control','aria-label':name,title:name,onClick,...extra},icon)
- const sound=h('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},
-  h('path',{d:'M3 9v6h4l5 4V5L7 9H3Z'}),h('path',{d:muted||!hasAudio?'m16 9 5 6m0-6-5 6':'M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12'}))
+ const icon=(d,strokeWidth=1.8)=>h('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth,
+  strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true,focusable:'false'},h('path',{d}))
+ const soundIcon='M3 9v6h4l5 4V5L7 9H3Z '+(muted||!hasAudio?'m16 9 5 6m0-6-5 6':'M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12')
+ const fullscreenIcon=wide?'M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5':'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5'
  const more=labelFor('更多播放选项','More playback options')
  const download=labelFor('下载视频','Download video')
  return h(react.Fragment,null,
@@ -200,19 +211,20 @@ function GeneratedConversationVideo({video,en,aspect}){
       onVolumeChange:({currentTarget:media})=>setMuted(media.muted),
       onPlay:()=>setPlaying(true),onPause:()=>setPlaying(false),onEnded:()=>setPlaying(false)})),
     h('div',{className:'odyssey-video-controls','aria-label':labelFor('视频播放控件','Video playback controls')},
-     control(playing?labelFor('暂停','Pause'):labelFor('播放','Play'),h(playing?IconPauseOutline16:IconPlayOutline16),togglePlayback),
+     control(playing?labelFor('暂停','Pause'):labelFor('播放','Play'),icon(playing?'M9 5v14m6-14v14':'m7 5 12 7-12 7Z'),togglePlayback),
      h('input',{className:'odyssey-video-progress',type:'range',min:0,max:duration||1,step:'any',value:Math.min(time,duration),
       disabled:!duration,'aria-label':labelFor('视频进度','Video progress'),'aria-valuetext':clock(time)+' / '+clock(duration),
       onChange:event=>{const next=Number(event.currentTarget.value);if(player.current){player.current.currentTime=next;setTime(next)}}}),
      h('span',{className:'odyssey-video-clock','aria-hidden':true},clock(time)+' / '+clock(duration)),
      control(hasAudio?(muted?labelFor('取消静音','Unmute'):labelFor('静音','Mute')):labelFor('此视频无音轨','This video has no audio track'),
-      sound,toggleMute,{disabled:!hasAudio}),
-     control(wide?labelFor('退出全屏','Exit full screen'):labelFor('进入全屏','Enter full screen'),h(IconFullscreenOutline16),()=>void toggleFullscreen()),
+      icon(soundIcon),toggleMute,{disabled:!hasAudio}),
+     control(wide?labelFor('退出全屏','Exit full screen'):labelFor('进入全屏','Enter full screen'),icon(fullscreenIcon),()=>void toggleFullscreen()),
      h(Menu,{open:menu,align:'end',side:'top',compact:true,className:'odyssey-video-options',
-      anchor:control(more,h(IconEllipsisOutline16),()=>setMenu(value=>!value),{'aria-haspopup':'menu','aria-expanded':menu}),
+      anchor:control(more,icon('M5 12h.01M12 12h.01M19 12h.01',3),()=>setMenu(value=>!value),{'aria-haspopup':'menu','aria-expanded':menu}),
       items:[{type:'label',id:'speed',text:labelFor('播放速度','Playback speed')},...[0.75,1,1.25,1.5,2].map(value=>({id:String(value),label:value+'×'}))],
       selectedId:String(rate),onClose:closeMenu,onSelect:id=>{const next=Number(id);if(player.current)player.current.playbackRate=next;setRate(next);closeMenu()}}),
-     h('a',{className:'odyssey-video-control',href:url+'&download=1',download:video.name??'video.mp4','aria-label':download,title:download},h(IconDownloadOutline16))))))
+     h('a',{className:'odyssey-video-control',href:url+'&download=1',download:video.name??'video.mp4','aria-label':download,title:download},
+      icon('M12 3v12m-4-4 4 4 4-4M5 16v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3'))))))
 }
 
 function ImageGenerationCards({calls,loadImage,t}){

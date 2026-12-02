@@ -8,7 +8,7 @@ import {createRoot} from 'react-dom/client'
 import {buildSync} from 'esbuild'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 const {patchImageGenerationClient,IMAGE_GENERATION_CSS}=createRequire(import.meta.url)('../scripts/lib/image-generation-client.mjs')
-const nativeCode=buildSync({stdin:{resolveDir:process.cwd(),contents:"export {ImageGallery,ImageLightbox} from '@deepseek-ai/dsh-client-ui-attachment';export {Menu,IconPlayOutline16,IconPauseOutline16,IconFullscreenOutline16,IconEllipsisOutline16,IconDownloadOutline16} from '@deepseek-ai/dsh-client-ui-primitives'"},bundle:true,write:false,format:'cjs',platform:'node',loader:{'.css':'empty'},external:['react','react-dom','react/jsx-runtime']}).outputFiles[0].text
+const nativeCode=buildSync({stdin:{resolveDir:process.cwd(),contents:"export {ImageGallery,ImageLightbox} from '@deepseek-ai/dsh-client-ui-attachment';export {Menu,IconPlayOutline16} from '@deepseek-ai/dsh-client-ui-primitives'"},bundle:true,write:false,format:'cjs',platform:'node',loader:{'.css':'empty'},external:['react','react-dom','react/jsx-runtime']}).outputFiles[0].text
 const native={exports:{}}
 new Function('require','module','exports',nativeCode)(createRequire(import.meta.url),native,native.exports)
 const {ImageGallery,ImageLightbox,Menu}=native.exports
@@ -55,21 +55,32 @@ it('reuses the image lightbox for accessible video controls and a session-scoped
  expect(new URL(link.href).searchParams.get('sessionId')).toBe('video-session')
  expect(new URL(link.href).searchParams.get('download')).toBe('1')
  const button=name=>lightbox.querySelector('button[aria-label="'+name+'"]')
+ const icons=[button('播放'),button('静音'),button('进入全屏'),button('更多播放选项'),link]
+ for(const action of icons){
+  const icon=action.querySelector('svg')
+  expect(icon.getAttribute('viewBox')).toBe('0 0 24 24')
+  expect(icon.getAttribute('aria-hidden')).toBe('true')
+  expect(action.classList.contains('odyssey-video-control')).toBe(true)
+ }
+ const enterIcon=button('进入全屏').querySelector('path').getAttribute('d')
  await fire(button('静音'),'click')
  expect(player.muted).toBe(true)
  await react.act(()=>player.dispatchEvent(new page.window.Event('volumechange')))
  await fire(button('取消静音'),'click')
  expect(player.muted).toBe(false)
  await fire(button('更多播放选项'),'click')
+ expect(button('更多播放选项').getAttribute('aria-expanded')).toBe('true')
  const menu=lightbox.querySelector('[role=menu]')
  expect(menu.textContent).toContain('播放速度')
  await fire([...menu.querySelectorAll('button')].find(element=>element.textContent==='1.5×'),'click')
  expect(player.playbackRate).toBe(1.5)
+ expect(button('更多播放选项').getAttribute('aria-expanded')).toBe('false')
  const viewer=lightbox.querySelector('.odyssey-video-viewer')
  viewer.requestFullscreen=vi.fn(()=>new Promise(()=>{}))
  await fire(button('进入全屏'),'click')
  expect(viewer.requestFullscreen).toHaveBeenCalledOnce()
  expect(viewer.hasAttribute('data-expanded')).toBe(true)
+ expect(button('退出全屏').querySelector('path').getAttribute('d')).not.toBe(enterIcon)
  await react.act(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})))
  expect(viewer.hasAttribute('data-expanded')).toBe(false)
  await react.act(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})))
