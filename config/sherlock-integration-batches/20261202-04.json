@@ -1,0 +1,209 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261202-04",
+  "branch": "codex/integration/20261202-04",
+  "baseMainCommit": "b7a1993562f2f92ac2baeed923d9d5abadf960b6",
+  "expectedMainCommit": "b7a1993562f2f92ac2baeed923d9d5abadf960b6",
+  "createdAt": "2026-12-02T01:38:56.985Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "各模式加载骨架和右侧欢迎页占位",
+        "branch": "codex/feat/mode-loading-skeletons-20261202",
+        "baseCommit": "b7a1993562f2f92ac2baeed923d9d5abadf960b6",
+        "tipCommit": "78151b2b56cdbc842dc50294cb38a5bb9d6fc056",
+        "commits": [
+          {
+            "commit": "78151b2b56cdbc842dc50294cb38a5bb9d6fc056",
+            "parents": [
+              "b7a1993562f2f92ac2baeed923d9d5abadf960b6"
+            ],
+            "subject": "按工作模式细化无文字加载骨架并对齐右栏欢迎页"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-history-page.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/image-factory-native.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/resident-conversation-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/spreadsheet-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-panels.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/history-opening-preview.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/style.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/view.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/editor.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/style.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/office-opening-markup.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/presentation/view.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-board-dialogs.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/spreadsheet/view.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/spreadsheet/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-resident-status-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/conversation-history-install.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/presentation-knowledge-drop-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/spreadsheet-knowledge-drop-browser.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "node_modules/.bin/vitest",
+              "run",
+              "test/app-factory-resident-status-browser.test.js",
+              "test/conversation-history-install.test.js",
+              "test/conversation-history-page-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "右栏、对话历史和原生补丁 15 项通过",
+            "verifiedCommit": "78151b2b56cdbc842dc50294cb38a5bb9d6fc056",
+            "completedAt": "2026-12-02T01:37:24.344979+00:00",
+            "timeoutMs": 90000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "node_modules/.bin/vitest",
+              "run",
+              "test/presentation-knowledge-drop-browser.test.js",
+              "test/history-opening-preview-browser.test.js",
+              "test/notes-preload-runtime.test.ts",
+              "test/spreadsheet-knowledge-drop-browser.test.js",
+              "test/image-brand-colors-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "历史导航、演示、笔记、表格和图片工坊 39 项通过，演示用例使用 build:presentation 生成的编辑器资源",
+            "verifiedCommit": "78151b2b56cdbc842dc50294cb38a5bb9d6fc056",
+            "completedAt": "2026-12-02T01:37:24.344979+00:00",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "--check",
+              "node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js"
+            ],
+            "outcome": "passed",
+            "summary": "重新应用补丁后通过生成的原生对话模块语法检查",
+            "verifiedCommit": "78151b2b56cdbc842dc50294cb38a5bb9d6fc056",
+            "completedAt": "2026-12-02T01:37:24.344979+00:00",
+            "timeoutMs": 10000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "使用 Chromium 渲染生产组件，验证右栏在窄宽度下与真实欢迎页的边界误差不超过 2px，主对话骨架显示两组问答占位，并覆盖编辑器加载与恢复。未启动共享桌面客户端。"
+        },
+        "acceptanceCriteria": [
+          "骨架内无可见加载文字，失败提示正常显示",
+          "右栏占位跟随各模式欢迎页的版心与输入区",
+          "普通对话有两组问答轮廓，各工作模式有可辨认的形状"
+        ],
+        "risks": [
+          "完整 TypeScript 检查被基线已有的 stable-download-worker.test.ts 缺失声明阻塞",
+          "需要桌面客户端验收时使用项目本地测试运行手册"
+        ],
+        "generatedAt": "2026-12-02T01:37:24.344979+00:00"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+        "node_modules/.bin/vitest",
+        "run",
+        "test/app-factory-resident-status-browser.test.js",
+        "test/conversation-history-install.test.js",
+        "test/conversation-history-page-browser.test.js"
+      ],
+      "timeoutMs": 90000
+    },
+    {
+      "argv": [
+        "env",
+        "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+        "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+        "node_modules/.bin/vitest",
+        "run",
+        "test/presentation-knowledge-drop-browser.test.js",
+        "test/history-opening-preview-browser.test.js",
+        "test/notes-preload-runtime.test.ts",
+        "test/spreadsheet-knowledge-drop-browser.test.js",
+        "test/image-brand-colors-browser.test.js"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "--check",
+        "node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js"
+      ],
+      "timeoutMs": 10000
+    }
+  ],
+  "mainSynchronizations": []
+}
