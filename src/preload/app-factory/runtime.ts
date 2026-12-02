@@ -1,4 +1,5 @@
 import { workspaceColorScheme } from '../workspace-surface-host'
+import { factoryOpeningPreview } from '../workspace-opening-markup'
 import {installPreviewControls, installPreviewTheme,type FactoryPreviewDiagnostic} from './preview-frame'
 import {installPreviewMarkInspection} from './preview-mark-frame'
 import {createPreviewMarkInspector, type FactoryPreviewMarkInspector} from './preview-mark-inspector'
@@ -43,7 +44,7 @@ export function appFactoryOpening(doc: Document): HTMLElement {
   status.setAttribute('aria-busy','true')
   status.setAttribute('aria-label',doc.documentElement.dataset.odysseyLocale==='en'?'Opening app…':'正在打开应用…')
   status.dataset.factoryOpening=''
-  status.innerHTML='<div aria-hidden="true">'+'<i class="ew-skeleton-block"></i>'.repeat(5)+'</div>'
+  status.innerHTML=factoryOpeningPreview
   return status
 }
 

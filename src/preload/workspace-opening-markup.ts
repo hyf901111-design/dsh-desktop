@@ -11,9 +11,21 @@ export const presentationOpeningParts = part('presentation-opening-ribbon', 9) +
   presentationPages + part('presentation-opening-stage', 1) +
   part('presentation-opening-notes', 3) + part('presentation-opening-footer', 6)
 
-export const spreadsheetOpeningGrid = part('ew-sheet-opening-grid', 36)
+const spreadsheetOpeningColumns = '<i class="ew-skeleton-block ew-sheet-opening-column"></i>'.repeat(8)
+const spreadsheetOpeningRow = '<i class="ew-skeleton-block ew-sheet-opening-row-header"></i>' +
+  '<i class="ew-skeleton-block ew-sheet-opening-cell"></i>'.repeat(8)
+export const spreadsheetOpeningGrid = '<div class="ew-sheet-opening-grid" aria-hidden="true">' +
+  '<i class="ew-skeleton-block ew-sheet-opening-corner"></i>' + spreadsheetOpeningColumns + spreadsheetOpeningRow.repeat(14) + '</div>'
 export const spreadsheetOpeningParts = part('ew-sheet-opening-ribbon', 7) + part('ew-sheet-opening-formula', 2) +
   spreadsheetOpeningGrid + part('ew-sheet-opening-tabs', 3) + part('ew-sheet-opening-status', 1)
 
 export const researchOpeningCards = '<div class="ew-research-opening-cards" aria-hidden="true">' + blocks(5) + '</div>'
 export const notesOpeningParagraphs = '<div class="en-opening-lines" aria-hidden="true">' + blocks(6) + '</div>'
+
+export const imageOpeningTools = [2, 2, 3, 2].map(count => part('if-opening-tool-group', count)).join('')
+export const imageOpeningArtwork = '<div class="if-opening-artwork">' +
+  '<i class="ew-skeleton-block if-opening-photo"></i>' + part('if-opening-filmstrip', 3) + '</div>'
+export const imageOpeningStatus = part('if-opening-readout', 2) + part('if-opening-zoom', 4)
+
+export const factoryOpeningPreview = '<div class="af-opening-preview" aria-hidden="true">' +
+  part('af-opening-navigation', 4) + part('af-opening-hero', 4) + part('af-opening-tiles', 3) + '</div>'

@@ -6,6 +6,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, us
 import { createRoot } from 'react-dom/client'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import { mountWorkspaceTopbarStyles } from '../workspace-topbar'
+import { imageOpeningArtwork, imageOpeningStatus, imageOpeningTools } from '../workspace-opening-markup'
 import { canNavigateGlobalWorkspace, findWorkspaceSession, navigateGlobalWorkspace, navigateWorkspaceView, sessionWorkspaceViews, observeWorkspaceViews, takeWorkspaceViewsExpansion, workspaceModeNavigationAttribute } from '../workspace-view-shortcuts'
 import { canvasImageTypes, maximumCanvasLayers, validCanvasScope, brandArtworkIds, type BrandArtworkId, type BrandColorPart, type BrandOverlay, type CanvasImageType, type CanvasScope, type CanvasStorage } from '../../shared/image-factory-canvas'
 import { CanvasWorkspace, createImageLayer, layerColorEditKey } from './canvas-workspace'
@@ -1833,9 +1834,8 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
     <input ref={file} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={event => {
       void importFile(event.currentTarget.files?.[0]); event.currentTarget.value = ''
     }}/>
-    {showOpening && !current && <div className="if-toolbar if-opening-toolbar" aria-hidden="true">
-      {Array.from({length:6},(_,index)=><i className="ew-skeleton-block" key={index} />)}
-    </div>}
+    {showOpening && !current && <div className="if-toolbar if-opening-toolbar" aria-hidden="true"
+      dangerouslySetInnerHTML={{__html:imageOpeningTools}} />}
     {current && <nav ref={toolbar} className="if-toolbar" aria-label={t('画布编辑工具', 'Canvas tools')}>
       {toolbarGroups.map((group, index) => {
         const overflow = index >= visibleToolbarGroups
@@ -1864,14 +1864,16 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
     </nav>}
     <div id="image-factory-task-workspace" data-image-canvas-session={canvasSelected ? scope ?? undefined : undefined} className="if-stage" data-drawer-open={!!drawer && (!!current || showOpening)} data-brand-dragging={brandDragging} ref={stage}>
       {showOpening ? <div className="if-canvas-opening" role="status" aria-busy="true" aria-label={t("正在打开画布…", "Opening canvas…")}>
-        <div className="if-stage-scroll if-opening-scroll" aria-hidden="true"><div className="if-opening-artboard">
-          <i className="ew-skeleton-block" style={openingSize ? {aspectRatio:openingSize.width / openingSize.height,
-            width:'min(100cqw, '+(100 * openingSize.width / openingSize.height)+'cqh, '+openingSize.width+'px)'} : undefined} />
-        </div></div>
+        <div className="if-stage-scroll if-opening-scroll" aria-hidden="true">
+          <div className="if-opening-artboard" style={openingSize ? {
+            '--if-opening-aspect': openingSize.width / openingSize.height,
+            '--if-opening-width': 'min(100cqw, '+(100 * openingSize.width / openingSize.height)+'cqh, '+openingSize.width+'px)'
+          } as CSSProperties : undefined} dangerouslySetInnerHTML={{__html:imageOpeningArtwork}} />
+        </div>
         {drawer && <div className="if-drawer if-opening-drawer" aria-hidden="true">
           {Array.from({length:4},(_,index)=><i className="ew-skeleton-block" key={index} />)}
         </div>}
-        <div className="if-canvas-status" aria-hidden="true"><i className="ew-skeleton-block" /><i className="ew-skeleton-block" /></div>
+        <div className="if-canvas-status" aria-hidden="true" dangerouslySetInnerHTML={{__html:imageOpeningStatus}} />
       </div>
         : !creating && status === 'error' ? <div className="if-canvas-message" role="alert">
           <span>{t('画布暂时无法读取。', 'The canvas could not be opened.')}</span>

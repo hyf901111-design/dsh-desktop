@@ -60,8 +60,8 @@ export function createBoardCardQueue(snapshot, win) {
 }
 
 export function patchResearchBoardCardLoading(source, restore = false) {
-  const marker = '/* odyssey:research-board-card-loading:v2 */'
-  const previous = source.includes('/* odyssey:research-board-card-loading:v1 */')
+  const marker = '/* odyssey:research-board-card-loading:v3 */'
+  const previous = source.includes('/* odyssey:research-board-card-loading:v1 */') || source.includes('/* odyssey:research-board-card-loading:v2 */')
   if (previous && !restore) source = patchResearchBoardCardLoading(source, true)
   if (!previous && source.includes(marker) !== restore) return source
   const insert = (anchor, body, name, before = false) => {
@@ -114,14 +114,10 @@ export function patchResearchBoardCardLoading(source, restore = false) {
       const waiting = react.useSyncExternalStore(subscribe, () => boardCardQueue?.waiting(node.id) ?? false);
       if (!waiting || props.editing || props.dragging || props.resizing || ['queued','running'].includes(node.generationStatus)) return react.createElement(Card, props);
       const size = normalizeResearchCanvasNodeGeometry(node);
-      return react.createElement('div', {'data-research-card-placeholder':node.id, 'aria-hidden':true,
+      return react.createElement('div', {'data-research-card-placeholder':node.id, className:'ew-skeleton-block', 'aria-hidden':true,
         onPointerDown:event=>{event.stopPropagation();boardCardQueue.reveal(node.id)},
-        style:{position:'absolute',left:node.x,top:node.y,width:size.width,height:size.height,zIndex:researchCanvasStackOrder(node.stackOrder),
-          transform:'translate(-50%, -50%)'}},
-        react.createElement('div',{className:'ew-grid-header'},react.createElement('i',{'data-opening-card-title':'',className:'ew-skeleton-block'})),
-        react.createElement('div',{'data-opening-card-body':node.containerSpec?.type==='table'?'table':'content'},
-          Array.from({length:node.containerSpec?.type==='table'?6:2},(_,index)=>
-            react.createElement('i',{key:index,className:'ew-skeleton-block'}))));
+        style:{position:'absolute',left:node.x-size.width/2,top:node.y-size.height/2,
+          width:size.width,height:size.height,zIndex:researchCanvasStackOrder(node.stackOrder)}});
     }
     `,
     'card',

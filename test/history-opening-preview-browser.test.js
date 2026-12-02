@@ -7,17 +7,17 @@ import {afterAll,beforeAll,expect,it} from 'vitest'
 
 const fields={
   research:['.srb-opening-canvas'],
-  image:['.if-opening-toolbar','.if-stage','.if-opening-artboard','.if-canvas-status'],
+  image:['.if-opening-tool-group','.if-stage','.if-opening-artboard','.if-opening-photo','.if-opening-filmstrip','.if-opening-zoom'],
   notes:['.en-body','.en-opening-title i','.en-opening-lines'],
-  spreadsheet:['.ew-sheet-opening-ribbon','.ew-sheet-opening-formula','.ew-sheet-opening-grid','.ew-sheet-opening-tabs','.ew-sheet-opening-status'],
+  spreadsheet:['.ew-sheet-opening-ribbon','.ew-sheet-opening-formula','.ew-sheet-opening-grid','.ew-sheet-opening-tabs','.ew-sheet-opening-status','.ew-sheet-opening-column','.ew-sheet-opening-row-header'],
   presentation:['.presentation-opening-ribbon','.presentation-opening-info','.presentation-opening-pages','.presentation-opening-stage i','.presentation-opening-notes','.presentation-opening-footer'],
-  'app-factory':['.history-app-preview > div','.history-app-preview > section']
+  'app-factory':['.af-opening-navigation','.af-opening-hero','.af-opening-tiles']
 }
 let browser,frontend,editorCss
 beforeAll(async()=>{
   const pw=await import(process.env.PLAYWRIGHT_MODULE_PATH?pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href:'playwright')
   browser=await pw.chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH})
-  editorCss=(await Promise.all(['figma-panels','image-factory/style','notes/style','presentation/view','spreadsheet/view'].map(name=>
+  editorCss=(await Promise.all(['figma-panels','image-factory/style','app-factory/workspace','notes/style','presentation/view','spreadsheet/view'].map(name=>
     readFile('src/preload/'+name+'.css','utf8')))).join('\n')
   const bundle=await build({stdin:{resolveDir:process.cwd(),contents:`
     import {historyOpeningPreview} from './src/preload/history-opening-preview'
@@ -89,23 +89,41 @@ for(const viewport of [{width:1140,height:550},{width:500,height:820}]){
   it.each(modes)('paints the target %s layout in the first frame at '+viewport.width+'px and clips all four corners',async mode=>{
     const page=await fixture(viewport)
     try{
+      if(viewport.width===1140) await page.evaluate(()=>document.body.setAttribute('data-ds-dark-theme',''))
       const first=await page.evaluate(mode=>window.testHistory.first(mode),mode)
       expect(first.mode).toBe(mode)
       const layout=await page.locator('[data-session-opening-id]').evaluate((cover,selectors)=>{
         const rect=el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height}}
+        const visibleRect=el=>{
+          let {x,y,w,h}=rect(el), right=x+w, bottom=y+h
+          for(let parent=el.parentElement;parent&&parent!==cover;parent=parent.parentElement){
+            const {overflowX,overflowY}=getComputedStyle(parent)
+            const bounds=rect(parent)
+            if(overflowX!=='visible'){x=Math.max(x,bounds.x);right=Math.min(right,bounds.x+bounds.w)}
+            if(overflowY!=='visible'){y=Math.max(y,bounds.y);bottom=Math.min(bottom,bounds.y+bounds.h)}
+          }
+          return {x,y,w:right-x,h:bottom-y}
+        }
         const pane=rect(document.querySelector('main')),box=rect(cover),target=cover.querySelector('.history-opening-body')
         const body=rect(target),parts=selectors.map(selector=>{const node=target.querySelector(selector);return node?rect(node):null})
         const front=cover.contains(document.elementFromPoint(box.x+box.w/2,box.y+box.h/2))
         const shapes=[...target.querySelectorAll('.ew-skeleton-block')].map(el=>{
           const style=getComputedStyle(el)
-          return {radius:parseFloat(style.borderTopLeftRadius),motion:style.animationName,outline:style.outlineStyle,attachment:style.backgroundAttachment}
+          return {radius:parseFloat(style.borderTopLeftRadius),motion:style.animationName,outline:style.outlineStyle,attachment:style.backgroundAttachment,box:visibleRect(el)}
         })
         const patterned=[...target.querySelectorAll('div,section')].some(el=>getComputedStyle(el).backgroundImage!=='none')
-        return {pane,box,body,parts,front,shapes,patterned}
+        const visible=shapes.map(shape=>shape.box).filter(({w,h})=>w>0&&h>0)
+        const overlapping=visible.some((a,index)=>visible.slice(index+1).some(b=>
+          a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y))
+        const paintedWrappers=[...target.querySelectorAll('.if-opening-artwork,.if-opening-filmstrip,.af-opening-preview,.af-opening-hero')]
+          .filter(el=>getComputedStyle(el).backgroundColor!=='rgba(0, 0, 0, 0)').length
+        return {pane,box,body,parts,front,shapes,patterned,overlapping,paintedWrappers}
       },fields[mode])
       expect(layout.box).toEqual(layout.pane)
       expect(layout.front).toBe(true)
       expect(layout.patterned).toBe(false)
+      expect(layout.overlapping).toBe(false)
+      expect(layout.paintedWrappers).toBe(0)
       expect(layout.shapes.length).toBeGreaterThan(2)
       expect(layout.shapes.every(shape=>shape.radius>0&&shape.motion==='none'&&shape.outline==='none'&&shape.attachment==='fixed')).toBe(true)
       expect(layout.body.x).toBe(layout.box.x)
@@ -131,14 +149,19 @@ for(const viewport of [{width:1140,height:550},{width:500,height:820}]){
         await mkdir(process.env.SHERLOCK_HISTORY_PREVIEW_EVIDENCE,{recursive:true})
         await writeFile(join(process.env.SHERLOCK_HISTORY_PREVIEW_EVIDENCE,mode+'-'+viewport.width+'.png'),capture)
       }
-      if(mode==='spreadsheet')expect(layout.parts.map(part=>part.h)).toEqual([42,34,layout.body.h-142,38,28])
+      if(mode==='spreadsheet'){
+        expect(layout.parts.slice(0,5).map(part=>part.h)).toEqual([42,34,layout.body.h-142,38,28])
+        const grid=page.locator('.ew-sheet-opening-grid')
+        expect(await grid.locator('.ew-sheet-opening-column').count()).toBe(8)
+        expect(await grid.locator('.ew-sheet-opening-row-header').count()).toBe(14)
+      }
       expect(await page.evaluate(()=>window.testHistory.state().mode)).toBe(mode)
       await page.evaluate(([id,mode])=>window.testHistory.native(mode,id),[first.id,mode])
       await page.waitForFunction(()=>!window.testHistory.state().id)
     }finally{await page.close()}
   })
 }
-it('sweeps one highlight across the thumbnail rail and slide canvas in screen order',async()=>{
+it('sweeps one feathered diagonal highlight across the thumbnail rail and slide canvas',async()=>{
   const page=await fixture({width:1140,height:700})
   try{
     await page.evaluate(()=>window.testHistory.first('presentation'))
@@ -148,23 +171,30 @@ it('sweeps one highlight across the thumbnail rail and slide canvas in screen or
     }))
     const scope=page.locator('html')
     const sample=async target=>{
-      await scope.evaluate((root,x)=>{
+      await scope.evaluate((root,position)=>{
+        root.style.animationTimingFunction='linear'
         const motions=root.getAnimations().filter(animation=>animation.animationName==='ework-history-sheen')
         if(motions.length!==1)throw Error('Expected one animation on the root')
         const [motion]=motions
         motion.pause()
-        motion.currentTime=motion.effect.getTiming().duration*(x/innerWidth+.25)/1.5
+        motion.currentTime=motion.effect.getTiming().duration*(position+.22)/1.44
       },target)
-      const image=PNG.sync.read(await page.screenshot())
-      return probes.map(([x,y])=>image.data[(y*image.width+x)*4])
+      return PNG.sync.read(await page.screenshot())
     }
-    const atStart=await sample(-1140*.25)
-    const atRail=await sample(probes[0][0])
-    const atCanvas=await sample(probes[1][0])
-    expect(atRail[0]-atStart[0]).toBeGreaterThan(10)
-    expect(atRail[1]).toBe(atStart[1])
-    expect(atCanvas[0]).toBe(atStart[0])
-    expect(atCanvas[1]-atStart[1]).toBeGreaterThan(10)
+    const radians=114*Math.PI/180
+    const along=([x,y])=>(x*Math.sin(radians)-y*Math.cos(radians))/(1140*Math.sin(radians)-700*Math.cos(radians))
+    const pixel=(image,[x,y])=>image.data[(y*image.width+x)*4]
+    const atStart=await sample(-.21)
+    const atRail=await sample(along(probes[0]))
+    const atCanvas=await sample(along(probes[1]))
+    const [rail,canvas]=probes
+    expect(pixel(atRail,rail)-pixel(atStart,rail)).toBeGreaterThan(9)
+    expect(pixel(atRail,canvas)).toBe(pixel(atStart,canvas))
+    expect(pixel(atCanvas,rail)).toBe(pixel(atStart,rail))
+    expect(pixel(atCanvas,canvas)-pixel(atStart,canvas)).toBeGreaterThan(9)
+    const [x,y]=canvas
+    const top=[x+32,y-72], bottom=[x+32,y+72]
+    expect(pixel(atCanvas,top)-pixel(atStart,top)).toBeGreaterThan(pixel(atCanvas,bottom)-pixel(atStart,bottom))
   }finally{await page.close()}
 })
 it('keeps the newest target covered when an older lookup, restore or disposer finishes afterward',async()=>{
@@ -219,22 +249,43 @@ it('keeps one nonempty cover through slow metadata and a native canvas that is s
       await t.frame()
       const before=t.state()
       const cover=document.querySelector('[data-session-opening-id]')
-      const content=cover.querySelector('.history-opening-body').firstElementChild
-      const blocks=cover.querySelectorAll('.ew-history-placeholder i').length
+      const blocks=cover.querySelectorAll('.history-opening-body .ew-skeleton-block').length
       t.deferred.get(id).resolve()
       for(let i=0;!restored&&i<20;i++)await t.frame()
       await t.frame()
       const held=t.state()
-      const unchanged=content===cover.querySelector('.history-opening-body').firstElementChild
+      const sameCover=cover===document.querySelector('[data-session-opening-id]')
       document.querySelector('#surface .if-canvas-opening').remove()
       await t.frame()
-      return {before,held,blocks,restored,unchanged,final:t.state()}
+      return {before,held,blocks,restored,sameCover,final:t.state()}
     })
     expect(observed.restored).toBe(true)
-    expect(observed.blocks).toBeGreaterThan(6)
-    expect(observed.held).toEqual(observed.before)
-    expect(observed.unchanged).toBe(true)
+    expect(observed.blocks).toBeGreaterThan(2)
+    expect(observed.before.mode).toBe('pending')
+    expect(observed.held).toEqual({id:observed.before.id,mode:'image'})
+    expect(observed.sameCover).toBe(true)
     expect(observed.final.id).toBeUndefined()
+  } finally { await page.close() }
+})
+
+it('shows a workspace skeleton then the app preview when a cold app session resolves',async()=>{
+  const page=await fixture({width:900,height:650})
+  try {
+    const id=await page.evaluate(async()=>{
+      const t=window.testHistory,id=t.prepare('app-factory',true)
+      t.pick(id)
+      await t.frame()
+      return id
+    })
+    const cover=page.locator('[data-session-opening-id]')
+    expect(await cover.getAttribute('data-session-opening-mode')).toBe('pending')
+    expect(await cover.locator('.history-conversation-preview').count()).toBe(0)
+    await page.evaluate(id=>window.testHistory.deferred.get(id).resolve(),id)
+    await cover.locator('.af-opening-hero').waitFor()
+    expect(await cover.getAttribute('data-session-opening-mode')).toBe('app-factory')
+    expect(await cover.locator('.history-conversation-preview').count()).toBe(0)
+    await page.evaluate(id=>window.testHistory.native('app-factory',id),id)
+    await cover.waitFor({state:'detached'})
   } finally { await page.close() }
 })
 
