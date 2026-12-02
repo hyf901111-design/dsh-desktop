@@ -138,8 +138,7 @@ it.each(['restored','missing','revoked'])('uses the single preflight project bin
    else expect(fallback).not.toHaveBeenCalled()
    let next;const preview=vi.fn()
    h.emit('resolve-history-opening-mode',{sessionId:previous,preview,resolve:value=>{next=value}})
-   if(outcome==='restored')expect(preview).toHaveBeenCalledExactlyOnceWith('app-factory')
-   else expect(preview).not.toHaveBeenCalled()
+   expect(preview).not.toHaveBeenCalled()
    expect(await next).toBe('app-factory')
    expect(lookup).toHaveBeenCalledTimes(2)
  } finally {image();h.route.dispose();await h.win.happyDOM.abort()}
