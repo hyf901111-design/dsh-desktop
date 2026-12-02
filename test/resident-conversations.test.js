@@ -334,6 +334,19 @@ it('reuses a sessionless standalone chat, keeps it when a draft acquires its pro
  h.present('browser',{tabId:'first'});expect(h.route.active('browser')).toBe(first)
  h.route.dispose()
 })
+it('keeps the native loading markers safe while the home composer has no session',()=>{
+ const installed=readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
+ const updated=patchResidentConversationClient(installed)
+ const marker=updated.match(/^\s*"data-ework-session-opening": ([^\n]+),$/m)?.[1]
+ const welcome=updated.match(/^\s*const loadingRightWelcome=([^\n]+);$/m)?.[1]
+ expect(marker).toBeTruthy()
+ expect(welcome).toBeTruthy()
+ const loading=new Script(`[${marker}, ${welcome}]`)
+ const state={residentEligible:true,scopedResident:undefined,subagentPanel:false}
+ expect(loading.runInNewContext({...state,session:undefined,openState:undefined})).toEqual([undefined,false])
+ expect(loading.runInNewContext({...state,session:{openState:'loading',chat:{order:[]}},openState:'loading'})).toEqual([true,true])
+})
+
 it('replays the native resident menu and renderer patches against the installed bundles',()=>{
  const installed=readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
  const raw=stripResidentConversationClient(installed),updated=patchResidentConversationClient(installed)

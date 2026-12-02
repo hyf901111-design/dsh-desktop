@@ -159,7 +159,7 @@ export function patchResidentConversationClient(input) {
  const scopedResident=resident?.id;
  const awaitingResident=resident?.loading||!!resident?.failure;
  const loadingWelcomeMode=projectWelcomeMode||rightProjectMode;
- const loadingRightWelcome=residentEligible&&!scopedResident&&session.openState==='loading'&&!session.chat.order.length;
+ const loadingRightWelcome=residentEligible&&!scopedResident&&openState==='loading'&&!session.chat.order.length;
  const workspaceAgentMode=residentEligible&&!boundProjectWelcome&&(!composerApp||browserAppActive||composerApp==='notes')?rightProjectMode:undefined;
  const workspaceAgentSession=scopedResident&&scopedResident!==sessionId?eworkResidentChats?.sessionFor(scopedResident):undefined;
  const subscribeWorkspaceAgent=react.useCallback(notify=>workspaceAgentSession?.subscribe(notify)||(()=>{}),[workspaceAgentSession]);
@@ -177,7 +177,7 @@ export function patchResidentConversationClient(input) {
  const workspaceAgentPhase=useWorkspaceAgentGlow(workspaceAgentScope,!awaitingResident&&(workspaceWorkbenchPending||
   (scopedResident&&scopedResident!==sessionId ? scopedWorkspaceAgent : readWorkspaceAgent(session))));`)
   after('"data-ework-turn-session": subagentPanel ? void 0 : sessionId,',`
-    "data-ework-session-opening": !subagentPanel && session.openState==='loading' ? true : undefined,
+    "data-ework-session-opening": !subagentPanel && openState==='loading' ? true : undefined,
     "data-ework-workspace-agent": workspaceAgentPhase ? workspaceAgentMode : undefined,
     "data-ework-workspace-agent-phase": workspaceAgentPhase,`)
   change('const rightProjectDraft=rightProjectContext&&rightDraft?', 'const projectPickerDraft=rightProjectContext&&rightDraft?')
