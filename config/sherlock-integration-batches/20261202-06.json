@@ -59,6 +59,26 @@
           "完整文案需要此桌面客户端改动，通知来源为独立管理后台分支。尚无共享客户端验收。"
         ],
         "generatedAt": "2026-12-02T11:06:29.449Z"
+      },
+      "merged": {
+        "mergeCommit": "5520ace607967452772b8500b0bc3a33560f7227",
+        "verificationCommit": "5520ace607967452772b8500b0bc3a33560f7227",
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/quota-reset-notification.test.ts",
+              "test/research-boards-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/quota-reset-notification.test.ts test/research-boards-service.test.ts",
+            "verifiedCommit": "5520ace607967452772b8500b0bc3a33560f7227",
+            "completedAt": "2026-12-02T15:19:32.974Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "recordedAt": "2026-12-02T15:19:32.974Z"
       }
     }
   ],
