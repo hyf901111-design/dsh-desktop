@@ -3941,6 +3941,65 @@
         ],
         "generatedAt": "2026-12-02T11:27:00.991Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "模型重试后手动续接保留终端回执",
+        "branch": "codex/feat/interrupted-shell-receipts-20261202",
+        "baseCommit": "9b8f875cb9b99b377be75e6d37d69412c0529ac2",
+        "tipCommit": "f09d22bd867af209ceea817547c46187eace00b4",
+        "commits": [
+          {
+            "commit": "f09d22bd867af209ceea817547c46187eace00b4",
+            "parents": [
+              "9b8f875cb9b99b377be75e6d37d69412c0529ac2"
+            ],
+            "subject": "保留手动续接前已获成功回执的终端命令"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/interrupted-task-recovery.js"
+          },
+          {
+            "status": "M",
+            "path": "test/task-opening-sdk-recovery.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-chat-idle.test.js",
+              "test/hosted-quota-notice.test.js",
+              "test/workbench-resume-request.test.js",
+              "test/workbench-observed-sources.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "五项套件 83 个聚焦用例通过，覆盖五次失败后继续任务，并以真实文件断言保存结果只有一行。",
+            "verifiedCommit": "f09d22bd867af209ceea817547c46187eace00b4",
+            "completedAt": "2026-12-02T12:25:06.768Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "旧包原生界面复现五次重连和继续任务，恢复请求失去历史终端回执并重复写入。修改通过实际 Harness SDK 的受控失败和手动续接用例。"
+        },
+        "acceptanceCriteria": [
+          "恢复请求应保留本任务已有成功回执的终端命令。",
+          "网络恢复后继续任务，阶段文件只追加一次。"
+        ],
+        "risks": [
+          "续接仅保留最近 8 条有明确成功回执的终端命令及简短说明，不复制原输出。"
+        ],
+        "generatedAt": "2026-12-02T12:25:06.768Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -4221,6 +4280,19 @@
         "--check"
       ],
       "timeoutMs": 10000
+    },
+    {
+      "argv": [
+        "node_modules/.bin/vitest",
+        "run",
+        "test/task-opening-sdk-recovery.test.js",
+        "test/hosted-chat-idle.test.js",
+        "test/hosted-quota-notice.test.js",
+        "test/workbench-resume-request.test.js",
+        "test/workbench-observed-sources.test.js",
+        "--reporter=dot"
+      ],
+      "timeoutMs": 120000
     }
   ],
   "mainSynchronizations": []
