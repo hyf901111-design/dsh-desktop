@@ -203,7 +203,7 @@ body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([
   --odyssey-composer-shadow:inset 0 0 28px rgb(255 255 255 / .58);
 }
 body[data-ds-dark-theme] .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) {
-  --odyssey-composer-shadow:inset 0 0 28px rgb(188 208 255 / .13);
+  --odyssey-composer-shadow:inset 0 0 28px rgb(210 210 210 / .13);
 }
 /* Keep native button states, using a translucent wash over the home glass. */
 body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) :is(.uV2eYG_add,.dsh-paperclip) {
@@ -217,7 +217,7 @@ body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([
 body[data-ds-dark-theme] .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) :is(.uV2eYG_add,.dsh-paperclip) {
   --dsw-specific-selector:rgb(255 255 255 / .09);
   --dsw-alias-interactive-bg-hover-solid:rgb(255 255 255 / .14);
-  box-shadow:inset 0 0 12px rgb(188 208 255 / .12);
+  box-shadow:inset 0 0 12px rgb(210 210 210 / .12);
 }
 body .pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"] .uV2eYG_card:not([data-odyssey-subagent-panel] *, .sRp_composer *) :is(.uV2eYG_add,.dsh-paperclip) > svg {
   width:14px;
