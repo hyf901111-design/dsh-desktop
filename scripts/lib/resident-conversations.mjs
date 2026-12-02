@@ -84,6 +84,24 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
       (cwd && state.items.find(item=>item.path===cwd))
     return item?.workspaceId ?? (cwd && state.phase !== 'pending' ? null : undefined)
   }
+  const nameFactorySession = async (entry,id) => {
+    if (!entry.placeholder || entry.named) return
+    const response = await win.fetch('/sherlock/app-factory/turn', {
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'seed-title',sessionId:id})
+    })
+    if (!response.ok) throw Error((await response.json()).error || '新应用会话标题未能保存。')
+    entry.named = true
+  }
+  const confirmFactoryWorkspace = async (entry,id) => {
+    if (!entry.placeholder || entry.workspaceId == null) return
+    const joined = () => workspaces.list.getSnapshot().items.find(item=>item.workspaceId===entry.workspaceId)?.sessionIds?.includes(id)
+    if (joined()) return
+    await workspaces.refresh()
+    if (!joined()) {
+      entry.provisional = undefined
+      throw Error('新会话尚未加入当前工作区，请重试。')
+    }
+  }
   // Retain a successfully created id across a transfer, bind, or open failure.
   const allocate = async (entry,bindProject = true) => {
     if (!entry.prepared) {
@@ -100,26 +118,12 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
           entry.provisional = created
         }
         const id = entry.provisional
-        await binding(id)
         if (!isCurrent(entry)) throw Error('当前工作区已变化。')
-        if (entry.placeholder && !entry.named) {
-          const response = await win.fetch('/sherlock/app-factory/turn', {
-            method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({op:'seed-title',sessionId:id})
-          })
-          if (!response.ok) throw Error((await response.json()).error || '新应用会话标题未能保存。')
-          entry.named = true
-          if (!isCurrent(entry)) throw Error('当前工作区已变化。')
-        }
-        const joined = () => workspaces.list.getSnapshot().items.find(item=>item.workspaceId===entry.workspaceId)?.sessionIds?.includes(id)
-        if (entry.placeholder && entry.workspaceId != null && !joined()) {
-          await workspaces.refresh()
-          if (!joined()) {
-            entry.provisional = undefined
-            throw Error('新会话尚未加入当前工作区，请重试。')
-          }
-          if (!isCurrent(entry)) throw Error('当前工作区已变化。')
-        }
-        await prepare(id)
+        // Each step uses the allocated id. Finish all writes before allowing a retry.
+        const results = await Promise.allSettled([
+          binding(id),nameFactorySession(entry,id),confirmFactoryWorkspace(entry,id),Promise.resolve().then(()=>prepare(id))
+        ])
+        for (const result of results) if (result.status === 'rejected') throw result.reason
         if (!isCurrent(entry)) throw Error('当前工作区已变化。')
         if (entry.projectId && bindProject)
           await win.dshDesktop.appFactoryBindConversation(entry.projectId, id)
@@ -150,7 +154,10 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
       // The native subscription can present the new owner synchronously.
       view = {...view,owner:id,workspaceId}
       try {
-        if (sessions.list.getSnapshot().current !== id) sessions.open(id)
+        if (sessions.list.getSnapshot().current !== id) {
+          if (entry.provisional === id) emit('workspace-session-panel-handoff',{from:before.owner,to:id})
+          sessions.open(id)
+        }
         if (sessions.list.getSnapshot().current !== id) throw Error('未能选中项目对话，请重试。')
       } catch (failure) {view = before;throw failure}
       entry.owner = id

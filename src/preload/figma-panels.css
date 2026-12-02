@@ -551,10 +551,23 @@ body .sRp_composer .wSkVaW_composerStack [data-odyssey-composer-workspace][data-
     animation:ework-history-sheen 3.3s linear infinite;
     --ew-skeleton-light-size:44vw 52vh;
   }
+  /* Bring the shared light into view immediately when only the right pane is loading. */
+  :root:has(.t8lSSG_panel:not(.t8lSSG_panelHidden) :is([data-mode-loading-composer],[data-mode-loading-workspace],[data-history-loading],.ew-welcome-placeholder-title)):not(:has(
+    :is(.ew-skeleton-block,.ew-history-placeholder,[data-mode-loading-composer],[data-mode-loading-workspace],[data-history-loading]):not(.t8lSSG_panel *,[hidden] *)
+  )) {
+    animation-name:ework-right-pane-sheen;
+    --ew-skeleton-light-size:44vw 65vh;
+  }
 }
 @keyframes ework-history-sheen {
   0% {--ew-skeleton-light-x:-48%;--ew-skeleton-light-y:16%}
   32% {--ew-skeleton-light-x:8%;--ew-skeleton-light-y:38%}
   64% {--ew-skeleton-light-x:65%;--ew-skeleton-light-y:57%}
   100% {--ew-skeleton-light-x:148%;--ew-skeleton-light-y:86%}
+}
+@keyframes ework-right-pane-sheen {
+  0%,100% {--ew-skeleton-light-x:77%;--ew-skeleton-light-y:44%}
+  28% {--ew-skeleton-light-x:91%;--ew-skeleton-light-y:63%}
+  53% {--ew-skeleton-light-x:111%;--ew-skeleton-light-y:68%}
+  76% {--ew-skeleton-light-x:99%;--ew-skeleton-light-y:19%}
 }

@@ -266,6 +266,8 @@ it('shows one original session title in Images through the first message and his
   })
   const disposeShortcuts = mountSessionWorkspaceViewShortcuts(document, () => host.revealConversation())
   const headline = () => document.querySelector('.if-top .workspace-app-title')?.textContent
+  const showChat = vi.fn()
+  document.addEventListener('sherlock:image-factory-show-chat', showChat)
   try {
     await act(async () => {
       factory.openInSession('new-chat')
@@ -274,6 +276,7 @@ it('shows one original session title in Images through the first message and his
       }))
     })
     expect(headline()).toBe('新对话')
+    expect(showChat).toHaveBeenCalledOnce()
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
     expect(document.querySelector('.if-top [data-workspace-session-title]')).toBeNull()
     await act(async () => {
@@ -295,9 +298,11 @@ it('shows one original session title in Images through the first message and his
       }))
     })
     expect(headline()).toBe('极光展海报配色')
+    expect(showChat).toHaveBeenCalledOnce()
     expect(document.querySelector('.if-top [data-workspace-session-title]')).toBeNull()
     expect(document.querySelector('.if-top [role=tab][aria-selected=true]')?.textContent).toContain('极光展海报配色')
   } finally {
+    document.removeEventListener('sherlock:image-factory-show-chat', showChat)
     disposeShortcuts()
     await act(async () => factory.dispose())
     host.dispose()

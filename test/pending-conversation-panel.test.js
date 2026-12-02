@@ -26,17 +26,17 @@ it('preserves native pane behavior, removes eager creation, and keeps compact fi
  const document={documentElement:root,addEventListener:(name,handler)=>{if(name==='sherlock:knowledge-session-chat')showChat=handler}}
  const window={addEventListener:()=>{}}
  const store={getSnapshot:()=>({sessionId})}
- const render=new Function('react','document','window','store','current','sessionId','state','setCompactPanelOpen',fragment)
+ const render=new Function('react','document','window','store','ctx','current','sessionId','state','setCompactPanelOpen',fragment)
  const select=(id)=>{
   nextRef=0;sessionId=id
-  render(react,document,window,store,id,id,{panelOpen:true},value=>values.push(value))
+  render(react,document,window,store,{},id,id,{panelOpen:true},value=>values.push(value))
  }
  select(undefined);select('first');expect(values.at(-1)).toBe(true)
- select('other');expect(values.at(-1)).toBe(false)
+ select('other');expect(values).toEqual([false,true])
  showChat({detail:{sessionId:'from-knowledge'}})
  select('from-knowledge');expect(values.at(-1)).toBe(true)
- select('unrelated');expect(values.at(-1)).toBe(false)
- select('from-knowledge');expect(values.at(-1)).toBe(false)
+ select('unrelated');expect(values).toEqual([false,true,true])
+ select('from-knowledge');expect(values).toEqual([false,true,true])
  showChat({detail:{sessionId:'from-knowledge'}});expect(values.at(-1)).toBe(true)
  select(undefined)
  root.dataset={homeGuideTransition:'entry',homeGuideTransitionSession:'ppt'}

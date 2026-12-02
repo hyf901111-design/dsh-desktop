@@ -374,7 +374,10 @@ export function createImageFactoryTasks({ sessions, win, isActive, signal, syncS
       tabs = [...tabs, token.tab]
       if (template) { keep(id); setTitle({ scope: id, title: template }) }
       else saveTitle(id, 'blank', blankTitle())
-      if (revision === navigation && isActive() && sessions.list.getSnapshot().current === before) select(id)
+      if (revision === navigation && isActive() && sessions.list.getSnapshot().current === before) {
+        win.document?.dispatchEvent(new win.CustomEvent('sherlock:workspace-session-panel-handoff',{detail:{from:before,to:id}}))
+        select(id)
+      }
       return id
     } finally {
       if (openToken === token) {

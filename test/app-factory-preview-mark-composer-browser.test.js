@@ -110,7 +110,7 @@ beforeAll(async()=>{
       const useInput=selector=>selector(React.useSyncExternalStore(shell.state.subscribe,shell.state.getSnapshot));
       const root=createRoot(document.querySelector('#composer'));
       root.render(React.createElement(client.InputBarForTest,{useInput,useSession:sel=>sel({subagent:null,running:false,removed:false}),inputActions:shell.actions,keyboard:shell,useNotices:sel=>sel(null),useLexicon:sel=>sel(new Map()),useMenuLauncher:sel=>sel(null),useProjection:()=>undefined,sessionId:'session-A',variant:'hero',renderSlot:()=>null,t:key=>key,resolveSubmitMode:()=> 'queue',researchArtifactReferences:[],eworkNotes:true}));
-      window.dshDesktop={appFactoryPrepare:(id,prompt,marks)=>agent.prepare(id,prompt,undefined,marks),appFactoryCancel:agent.cancel};
+      window.dshDesktop={appFactoryPrepare:(id,prompt,marks)=>agent.prepare(id,prompt,{previewMarks:marks}),appFactoryCancel:agent.cancel};
       window.probe={context,scope,notes,first,second,shell,other,add,event,select(project,session){parent.appFactoryProject=project;parent.appFactoryChatSession=state.current=session;document.dispatchEvent(new CustomEvent('sherlock:app-factory-session-change',{detail:{sessionId:session}}));}};
       window.probe.openPreview=()=>{
         const pane=document.createElement('section'),stage=document.createElement('div'),frameHost=document.createElement('div');

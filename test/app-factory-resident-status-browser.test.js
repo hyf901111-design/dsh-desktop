@@ -3,6 +3,7 @@ import {build} from 'esbuild'
 import {readFileSync,writeFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {pathToFileURL} from 'node:url'
+import {PNG} from 'pngjs'
 
 const require=createRequire(import.meta.url)
 const bundle=name=>readFileSync('node_modules/@deepseek-ai/'+name+'/lib/client.js','utf8')
@@ -18,7 +19,7 @@ beforeAll(async()=>{
   const trajectory=bundle('dsh-client-ui-trajectory').replace('exports.apply = apply;', 'exports.Boundary = EarlierHistoryBoundary; exports.apply = apply;')
   scripts=[bundle('dsh-client-runtime'),source,trajectory].map(code=>code.split('\n//# sourceMappingURL=')[0]).concat(app.outputFiles.find(file=>file.path.endsWith('.js')).text)
   styles=[require.resolve('@deepseek-ai/dsh-client-ui-theme/styles/design-platform.css'),
-    ...['figma-final-shell','figma-home','figma-panels','figma-refinements','figma-reading','spreadsheet/view'].map(file=>'src/preload/'+file+'.css')].map(file=>readFileSync(file,'utf8')).join('\n')
+    ...['figma-final-shell','figma-home','figma-panels','figma-motion','figma-refinements','figma-reading','spreadsheet/view'].map(file=>'src/preload/'+file+'.css')].map(file=>readFileSync(file,'utf8')).join('\n')
   const pw=await import(process.env.PLAYWRIGHT_MODULE_PATH?pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href:'playwright')
   browser=await pw.chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH})
 },30000)
@@ -178,6 +179,62 @@ it('uses the native reading column for loading and loaded ordinary conversations
   expect(await bubble.evaluate(el => Math.abs(el.getBoundingClientRect().right -
     el.closest('[data-chat-flow]').getBoundingClientRect().right))).toBeLessThan(2)
 }), 15000)
+
+it('paints one moving light through the native right panel, including its input placeholder', () =>
+  withFactoryPane(async ({page,pane}) => {
+    await page.getByRole('button',{name:'创建新应用'}).click()
+    const welcome=pane.locator('.ew-welcome-placeholder-action > i').first()
+    const input=pane.locator('[data-mode-loading-composer] > i')
+    await input.waitFor()
+    await pane.evaluate(el=>{
+      el.classList.add('t8lSSG_panel')
+      el.querySelector('.panel-body').classList.add('t8lSSG_panelBody')
+      el.style.background='#242424'
+      document.documentElement.dataset.odysseyMotionReady='true'
+      document.body.toggleAttribute('data-ds-dark-theme',true)
+    })
+    const [action,card]=await Promise.all([welcome.boundingBox(),input.boundingBox()])
+    const locations=[
+      [action.x+action.width/2,action.y+action.height/2],
+      [card.x+24,card.y+card.height/2],
+      [card.x+card.width-24,card.y+card.height/2]
+    ]
+    async function pixels() {
+      const image=PNG.sync.read(await page.screenshot())
+      return locations.map(([x,y])=>image.data[(Math.round(y)*image.width+Math.round(x))*4])
+    }
+    const base=await pixels()
+    async function sample(phase) {
+      await page.evaluate(position=>{
+        const motions=document.documentElement.getAnimations()
+        if(motions.length!==1)throw Error('Expected one shared skeleton animation')
+        const [motion]=motions
+        motion.pause()
+        motion.currentTime=motion.effect.getTiming().duration*position
+      },phase)
+      return (await pixels()).map((value,index)=>value-base[index])
+    }
+
+    await page.emulateMedia({reducedMotion:'no-preference'})
+    const first=await sample(0)
+    const early=await sample(.15)
+    expect(Math.max(first[0], early[0])).toBeGreaterThan(8)
+    expect(Math.max(first[1], early[1], first[2], early[2])).toBeGreaterThan(5)
+    expect(early[2]).toBeGreaterThan(first[2]+3)
+
+    // When the center is loading too, the same viewport light crosses both panes.
+    await page.locator('main').evaluate(el=>{
+      const shape=document.createElement('i')
+      shape.className='ew-skeleton-block'
+      el.append(shape)
+    })
+    const atCenter=await sample(.61)
+    const atRight=await sample(.8)
+    expect(atCenter[0]).toBeGreaterThan(atRight[0]+4)
+    expect(atRight[2]).toBeGreaterThan(atCenter[2]+4)
+    await page.emulateMedia({reducedMotion:'reduce'})
+    expect(await pixels()).toEqual(base)
+  }))
 
 it('keeps the timeline load action focusable and suppresses its visible tooltip while history is pending', () =>
   withFactoryPane(async ({page}) => {
