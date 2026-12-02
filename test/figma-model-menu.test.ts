@@ -25,6 +25,7 @@ it('opens the model list directly unless the current model has a choice of reaso
     {id:'ework-ark',name:'EWork · 火山方舟',models:[
       {id:'doubao-seed-2.1-lite',name:'Doubao Seed 2.1 Lite',supportsImageInput:true},
       {id:'glm-5.3',name:'GLM 5.3'},
+      {id:'glm-5.4',name:'GLM 5.4',supportsImageInput:true},
       {id:'deepseek-v4-pro',name:'DeepSeek V4 Pro'},
       {id:'kimi-k3.1-pro',name:'Kimi K3.1 Pro',supportsImageInput:true},
       {id:'deepseek-v4.1-flash',name:'DeepSeek V4.1 Flash',supportsImageInput:true}
@@ -136,13 +137,14 @@ it('opens the model list directly unless the current model has a choice of reaso
     expect(new Set(headings.map(heading => heading?.id)).size).toBe(groups.length)
     const hostedRows = groups.slice(0,-1).flatMap(group => [...group.querySelectorAll('[role=menuitemradio]')])
     expect(hostedRows.map(row => row.querySelector('.odyssey-model-vision-tag')?.textContent ?? null))
-      .toEqual(['视觉','视觉',null,'视觉',null])
-    await click(hostedRows[3]!)
-    expect(select).toHaveBeenLastCalledWith({provider:'ework-ark',model:'deepseek-v4.1-flash'})
+      .toEqual(['视觉','视觉',null,'视觉',null,'视觉'])
+    await click(hostedRows.find(row=>row.textContent?.includes('GLM 5.4'))!)
+    expect(select).toHaveBeenLastCalledWith({provider:'ework-ark',model:'glm-5.4'})
     await click(trigger)
     await click(win.document.querySelector('[role=menuitem]')!)
     await toggleLogin(false)
     expect(win.document.querySelector('[role=menu]')?.textContent).not.toContain('Doubao Seed 2.1 Lite')
+    expect(win.document.querySelector('[role=menu]')?.textContent).not.toContain('GLM 5.4')
     // The footer is available without a configured provider or a hosted account.
     await update({groups:[]})
     const openAccount = vi.fn()

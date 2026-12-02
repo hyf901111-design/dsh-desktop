@@ -46,11 +46,15 @@ export function patchDeepSeekOutputBudget(source) {
 
 export function patchPiOutputBudget(source) {
   const marker = '/* sherlock:pi-output-budget:v1 */'
-  if (source.includes(marker)) return source
   const catalog = ARK_TEXT_MODELS.map(({id,contextWindow,maxOutputTokens}) => [id,{contextWindow,maxTokens:maxOutputTokens}])
+  const limits = `const arkChatLimits = new Map(${JSON.stringify(catalog)});`
+  if (source.includes(marker)) {
+    const declaration = source.match(/^const arkChatLimits = new Map\([^\n]*\);$/m)?.[0]
+    if (!declaration) throw Error('Patched model output budget is missing its Ark catalog')
+    return source.replace(declaration, limits)
+  }
   const resolver = 'function resolveRouteModels(request) {'
-  source = replaceRequired(source, resolver, [marker, officialDeepSeekLimits.toString(), negotiatedChatCapacity.toString(),
-    `const arkChatLimits = new Map(${JSON.stringify(catalog)});`, resolver].join('\n'))
+  source = replaceRequired(source, resolver, [marker, officialDeepSeekLimits.toString(), negotiatedChatCapacity.toString(), limits, resolver].join('\n'))
   for (const [field, constant, fallback] of [['defaultContextWindow','DEFAULT_CONTEXT_WINDOW',262144], ['defaultMaxTokens','DEFAULT_MAX_TOKENS',32768]]) {
     const schema = field + ': z.number().step(1).min(1)'
     source = replaceRequired(source, schema + '.default(' + constant + ')', schema)
