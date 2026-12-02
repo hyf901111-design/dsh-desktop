@@ -5,6 +5,7 @@ import { AiQuotaLedger, AFP_UNITS } from '../services/accounts/ai-quota.js'
 import { handleAccountRequest, hash } from '../services/accounts/auth.js'
 import { handleAdminApi } from '../services/admin-console/api.mjs'
 import { AdminRepository } from '../services/admin-console/repository.mjs'
+import { notificationsPage } from '../services/collaboration/repository.js'
 
 const mf = new Miniflare(convertV4MiniflareOptions({
   workers: [{ modules: true, script: 'export default {fetch(){return new Response()}}',
@@ -43,6 +44,7 @@ try {
   })
   const request = (userId, amountUnits, requestId = crypto.randomUUID()) => ({ userId, requestId, step: 0, amountUnits })
 
+  assert.equal((await api('/api/ai-quota/reset', { operationId: { toString: null } })).status, 400)
   const initial = await quota.summary()
   assert.equal(initial.eligibleUsers, 2)
   assert.equal(initial.month.limit, 900000)
@@ -196,7 +198,18 @@ try {
   await quota.reserve(inFlight)
   const beforeReset = await quota.summary()
   const reset = {operationId:crypto.randomUUID()}
-  assert.equal((await api('/api/ai-quota/reset',reset)).status, 200)
+  const resetResults = await Promise.all([api('/api/ai-quota/reset', reset), api('/api/ai-quota/reset', reset)])
+  assert.deepEqual(resetResults.map(result => result.status).sort(), [200, 409])
+  const recipients = (await db.prepare('SELECT id FROM users ORDER BY id').all()).results.map(user => user.id)
+  const queued = (await db.prepare('SELECT recipient_id FROM research_notification_outbox ORDER BY recipient_id').all()).results
+  assert.deepEqual(queued.map(row => row.recipient_id), recipients)
+  for (const id of recipients) {
+    const inbox = await notificationsPage({ ACCOUNTS_DB: db }, id)
+    assert.equal(inbox.unreadCount, 1)
+    assert.deepEqual(inbox.notifications.map(({ type, boardTitle, message, readAt }) => ({ type, boardTitle, message, readAt })), [{
+      type: 'quotaReset', boardTitle: '船长，补给到了', message: '你的Odyssey额度已重置，请继续你的探索。', readAt: null
+    }])
+  }
   const afterReset = await quota.summary()
   assert.equal(afterReset.week.used, 0)
   assert.equal(afterReset.fiveHour.used, 0)
@@ -224,6 +237,24 @@ try {
     assert.deepEqual(active.data.users.slice(0,2).map(user=>user.id), ids)
     assert.equal(active.data.users[2].aiQuota.lastUsedAt, null)
   }
+  const lateUser = 'registered-after-reset'
+  await addUser(lateUser)
+  assert.deepEqual((await notificationsPage({ ACCOUNTS_DB: db }, lateUser)).notifications, [])
+
+  await db.exec("CREATE TRIGGER reject_notice_fixture BEFORE INSERT ON research_notification_outbox BEGIN SELECT RAISE(ABORT, 'fixture outbox failure'); END;")
+  const failedReset = { operationId: crypto.randomUUID() }
+  assert.equal((await api('/api/ai-quota/reset', failedReset)).status, 503)
+  assert.equal((await quota.user('sort-fixture-28')).week.used, 1)
+  assert.equal((await notificationsPage({ ACCOUNTS_DB: db }, 'user-one')).unreadCount, 1)
+  assert.equal(await db.prepare('SELECT id FROM admin_audit WHERE id=?').bind(failedReset.operationId).first(), null)
+  await db.exec('DROP TRIGGER reject_notice_fixture')
+
+  assert.equal((await api('/api/ai-quota/reset', failedReset)).status, 200)
+  assert.equal((await notificationsPage({ ACCOUNTS_DB: db }, 'user-one')).unreadCount, 2)
+  assert.equal((await notificationsPage({ ACCOUNTS_DB: db }, lateUser)).unreadCount, 1)
+  await db.prepare('DELETE FROM ai_quota_pool WHERE id=1').run()
+  assert.equal((await api('/api/ai-quota/reset', { operationId: crypto.randomUUID() })).status, 503)
+  assert.equal((await notificationsPage({ ACCOUNTS_DB: db }, 'user-one')).unreadCount, 2)
   console.log('PASS AI 额度：注册重分、并发扣减、月度硬上限、跨页排序、全局档位、批量重置与活跃记录。')
 } finally {
   await mf.dispose()

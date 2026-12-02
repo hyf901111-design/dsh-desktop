@@ -143,10 +143,18 @@ export class AdminRepository {
     return {ok:true}
   }
   async resetQuotaPool(input) {
-    if (!await this.quota.ready()) throw new AdminError('AI 额度数据尚未初始化', 503)
+    if (!await this.quota.ready() || !await this.first('SELECT id FROM ai_quota_pool WHERE id=1')) {
+      throw new AdminError('AI 额度数据尚未初始化', 503)
+    }
+    const notificationPrefix = `quota-reset:${randomUUID()}:`
+    const notification = JSON.stringify({ boardTitle: '船长，补给到了', message: '你的Odyssey额度已重置，请继续你的探索。' })
     await this.mutate({...input, reason: '恢复所有用户的 5 小时和周额度'}, 'reset-ai-quota-pool', 'ai-quota-pool', '所有用户', [
       this.statement(`UPDATE ai_quota_pool SET reset_revision=revision+1, revision=revision+1,
-        roster_version=roster_version+1 WHERE id=1`)
+        roster_version=roster_version+1 WHERE id=1`),
+      this.statement(`INSERT INTO research_notifications(id,recipient_id,board_id,event_version,type,payload,created_at)
+        SELECT ? || id,id,'',1,'quotaReset',?,? FROM users`, notificationPrefix, notification, Date.now()),
+      this.statement(`INSERT INTO research_notification_outbox(id,notification_id,recipient_id)
+        SELECT ? || id,? || id,id FROM users`, notificationPrefix, notificationPrefix)
     ])
     return {ok:true}
   }
