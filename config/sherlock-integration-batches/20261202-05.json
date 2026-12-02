@@ -888,6 +888,85 @@
         ],
         "recordedAt": "2026-12-02T07:54:56.046Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "登录用户 GLM 5.4 模型菜单",
+        "branch": "codex/feat/glm54-menu-20261202",
+        "baseCommit": "98dd8f8d75f646fd94dd529bc428f23bd15b10ca",
+        "tipCommit": "774ff2e7abb1d8044385262aa59f4a4664095717",
+        "commits": [
+          {
+            "commit": "774ff2e7abb1d8044385262aa59f4a4664095717",
+            "parents": [
+              "98dd8f8d75f646fd94dd529bc428f23bd15b10ca"
+            ],
+            "subject": "为登录用户接入方舟 GLM 5.4 模型"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "docs/sherlock-hosted-ai.md"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/direct-output-budget.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/test-hosted-ai-worker.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/hosted-ai/ark-catalog.js"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-model-menu.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-ai-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "直接相关聚焦检查通过",
+            "verifiedCommit": "774ff2e7abb1d8044385262aa59f4a4664095717",
+            "completedAt": "2026-12-02T08:12:28.764Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/figma-model-menu.test.ts",
+              "test/chat-output-budget.test.js",
+              "test/hosted-ark-runtime.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "直接相关聚焦检查通过",
+            "verifiedCommit": "774ff2e7abb1d8044385262aa59f4a4664095717",
+            "completedAt": "2026-12-02T08:12:28.764Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "签名桌面隔离实例中验证访客隐藏、登录出现 GLM 5.4 视觉选项、选择后显示真实方舟回复。"
+        },
+        "acceptanceCriteria": [
+          "登录且配额有效的用户可从 GLM 分组选用 GLM 5.4，并通过现有企业套餐网关完成推理。"
+        ],
+        "risks": [
+          "线上账号网关需采用新目录，客户端通过现有动态目录读取。"
+        ],
+        "generatedAt": "2026-12-02T08:12:28.764Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -984,6 +1063,17 @@
       "argv": [
         "node",
         "scripts/test-hosted-ai-worker.mjs"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node_modules/.bin/vitest",
+        "run",
+        "test/figma-model-menu.test.ts",
+        "test/chat-output-budget.test.js",
+        "test/hosted-ark-runtime.test.js",
+        "--reporter=dot"
       ],
       "timeoutMs": 120000
     }
