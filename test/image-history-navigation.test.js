@@ -310,6 +310,21 @@ it.each(['image','app-factory'])('waits for the target %s preview to paint befor
   }finally{await f.close()}
 })
 
+it('resolves a confirmed app preview while an unrelated image lookup is still pending',async()=>{
+  const id='session-00000000-0000-4000-8000-000000000123'
+  const f=preflightFixture({target:id}),artwork=deferred()
+  f.storage.hasCanvas.mockImplementation(()=>artwork.promise)
+  f.lookup.mockResolvedValue({projectId:'fixture',view:'board'})
+  try {
+    const beforeRestore=vi.fn()
+    const result=f.resolve(id,beforeRestore)
+    f.open()
+    await vi.waitFor(()=>expect(beforeRestore).toHaveBeenCalledExactlyOnceWith('app-factory'))
+    expect(await result).toBe('app-factory')
+    expect(f.restored).not.toHaveBeenCalled()
+  }finally{await f.close();artwork.resolve(false)}
+})
+
 it.each(['account','permission','selection','native view','explicit Chat navigation'])('does not return stale restoration authority when %s changes during the paint handshake',async change=>{
   const f=preflightFixture({count:2}),paint=deferred(),beforeRestore=vi.fn(()=>paint.promise)
   try{

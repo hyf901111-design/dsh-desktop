@@ -586,14 +586,12 @@ body[data-ework-spreadsheet-mode] :is(.univer-popup>section>div.univer-overscrol
 
 .ew-sheet-opening-grid {
   flex:1;min-height:0;overflow:hidden;box-sizing:border-box;
-  display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1.45fr) minmax(0,1fr) minmax(0,.7fr);
-  align-content:start;gap:clamp(8px,1.8vw,20px);
-  padding:clamp(16px,3vw,42px);background:var(--ss-bg);
+  display:grid;grid-template-columns:clamp(16px,4%,32px) repeat(8,minmax(0,1fr));
+  grid-auto-rows:clamp(15px,2.7vh,23px);align-content:start;align-items:center;
+  gap:4px clamp(3px,.7vw,10px);padding:5px 8px;background:var(--ss-bg);
 }
 .ew-sheet-grid > .ew-sheet-opening-grid {position:absolute;inset:0;z-index:3;pointer-events:none}
-.ew-sheet-opening-grid i {display:block;border-radius:6px;height:clamp(16px,3.1vh,30px);width:var(--cell-fill,100%)}
-.ew-sheet-opening-grid i:nth-child(-n+4) {height:clamp(21px,4vh,42px)}
-.ew-sheet-opening-grid i:nth-child(4n+2) {--cell-fill:88%}
-.ew-sheet-opening-grid i:nth-child(4n+3) {--cell-fill:74%}
-.ew-sheet-opening-grid i:nth-child(4n) {--cell-fill:55%}
-.ew-sheet-opening-grid i:nth-child(9n) {--cell-fill:64%}
+.ew-sheet-opening .ew-sheet-opening-grid i,.ew-sheet-grid > .ew-sheet-opening-grid i {display:block;border-radius:4px;height:70%;opacity:.71}
+.ew-sheet-opening-cell:nth-child(4n) {width:84%}
+.ew-sheet-opening-grid i:is(.ew-sheet-opening-corner,.ew-sheet-opening-column,.ew-sheet-opening-row-header) {height:88%;opacity:1}
+.ew-sheet-opening-grid i.ew-sheet-opening-row-header {width:70%;justify-self:center}

@@ -87,7 +87,9 @@ export function installImageHistoryNavigation({ doc, win, sessions, storage, his
         }
         const factory = /^session-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(id) && win.dshDesktop?.appFactoryConversationLocation
           ? Promise.resolve().then(() => current() && win.dshDesktop.appFactoryConversationLocation(id)).catch(() => undefined) : undefined
-        result = Promise.all([factory, imageMode(id,current,tab,showArtwork).catch(() => undefined)]).then(async ([location, image]) => {
+        const artwork = imageMode(id,current,tab,showArtwork).catch(() => undefined)
+        result = Promise.resolve(factory).then(async location => {
+          const image = location ? undefined : await artwork
           if (!current()) return chat
           const native = nativeMode(id)
           if (native !== 'chat') return {mode:native}

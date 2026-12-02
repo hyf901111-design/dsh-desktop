@@ -74,7 +74,10 @@ it('centers new app, session switch and native history statuses in the available
     await page.getByRole('button',{name:'创建新应用'}).click()
     await centered(pane.getByRole('status',{name:'正在创建新应用会话…',exact:true}))
     expect(await status.innerText()).toBe('')
-    await pane.locator('[data-mode-loading-composer]').waitFor()
+    const composerSkeleton=pane.locator('[data-mode-loading-composer]')
+    await composerSkeleton.waitFor()
+    expect(await composerSkeleton.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
+    expect(await composerSkeleton.evaluate(el=>el.querySelector('i').getBoundingClientRect().bottom<=el.querySelector('span').getBoundingClientRect().top)).toBe(true)
     await page.emulateMedia({reducedMotion:'no-preference'})
     const shapes=await status.locator('.ew-welcome-placeholder-action > i').evaluateAll(items=>items.map(item=>{
       const style=getComputedStyle(item)

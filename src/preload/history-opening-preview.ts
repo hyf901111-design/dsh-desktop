@@ -1,4 +1,4 @@
-import { notesOpeningParagraphs, presentationOpeningParts, researchOpeningCards, spreadsheetOpeningParts } from './workspace-opening-markup'
+import { factoryOpeningPreview, imageOpeningArtwork, imageOpeningStatus, imageOpeningTools, notesOpeningParagraphs, presentationOpeningParts, researchOpeningCards, spreadsheetOpeningParts } from './workspace-opening-markup'
 
 type App = 'research' | 'notes' | 'spreadsheet' | 'presentation' | 'image' | 'app-factory'
 type Mode = App | 'pending' | 'chat'
@@ -21,10 +21,10 @@ const chatTurn = (widths: number[], followup = false) =>
 function markup(mode: Mode) {
   switch (mode) {
     case 'image':
-      return '<div class="if-toolbar if-opening-toolbar">' + blocks(6) + '</div>' +
+      return '<div class="if-toolbar if-opening-toolbar">' + imageOpeningTools + '</div>' +
         '<div class="if-stage"><div class="if-canvas-opening"><div class="if-stage-scroll if-opening-scroll">' +
-        '<div class="if-opening-artboard">' + blocks(1) + '</div></div><div class="if-canvas-status">' +
-        blocks(2) + '</div></div></div>'
+        '<div class="if-opening-artboard">' + imageOpeningArtwork + '</div></div><div class="if-canvas-status">' +
+        imageOpeningStatus + '</div></div></div>'
     case 'notes':
       return '<div class="en-body en-note-opening"><i class="en-opening-outline ew-skeleton-block"></i>' +
         '<div class="en-main"><div class="en-document-scroll"><div class="en-document en-opening-page">' +
@@ -36,8 +36,10 @@ function markup(mode: Mode) {
     case 'research':
       return '<div class="srb-opening-canvas">' + researchOpeningCards + '</div>'
     case 'app-factory':
-      return '<div class="history-app-preview"><div>' + blocks(3) + '</div><section><div>' + blocks(6) + '</div></section></div>'
-    default:
+      return '<div class="history-app-preview">' + factoryOpeningPreview + '</div>'
+    case 'pending':
+      return '<div class="history-pending-preview"><div>' + blocks(3) + '</div></div>'
+    case 'chat':
       return '<div class="history-conversation-preview"><div class="ew-history-placeholder">' +
         chatTurn([38,100,86,64,80,52]) + chatTurn([33,88,74,48], true) + '</div></div>'
   }
@@ -87,13 +89,14 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
     cover.innerHTML = heading + '<div class="history-opening-body" aria-hidden="true"></div>'
     const body = cover.lastElementChild as HTMLElement
     let firstFrame = 0, painted = false
-    const selectMode = (next: Mode) => {
+    const selectMode = (next: Mode, resolved = false) => {
       if (stop !== finish || !Object.hasOwn(labels, next)) return
       mode = next
       cover.setAttribute('aria-label', labels[next][doc.documentElement.dataset.odysseyLocale === 'en' ? 1 : 0])
-      // Before the first paint we can use local mode metadata. After that, keep the
-      // visible skeleton still while the resolved destination mounts behind it.
-      if (!painted && cover.dataset.sessionOpeningMode !== next) {
+      // A cold workspace can replace the neutral layout once its type is known.
+      // Keep a mode-specific layout in place until the destination is ready.
+      const revealedWorkspace = resolved && cover.dataset.sessionOpeningMode === 'pending' && next !== 'chat'
+      if ((!painted || revealedWorkspace) && cover.dataset.sessionOpeningMode !== next) {
         cover.dataset.sessionOpeningMode = next
         body.innerHTML = markup(next)
       }
@@ -137,7 +140,13 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
       let ready: Element | null = null
       switch (mode) {
         case 'research': if (!surface) ready = center!.querySelector('[data-research-preview-session="'+escaped+'"]'); break
-        case 'spreadsheet': if (!surface) ready = center!.querySelector('[data-ework-spreadsheet-view="'+escaped+'"] .ew-sheet:not(:has(.ew-sheet-opening,[aria-busy=true]))'); break
+        case 'spreadsheet': {
+          if (surface) break
+          const sheet = center!.querySelector('[data-ework-spreadsheet-view="'+escaped+'"] > .ew-sheet')
+          const loading = sheet?.querySelector(':scope > .ew-sheet-empty:not([hidden]) .ew-sheet-opening, :scope > .ew-sheet-grid:not([hidden])[aria-busy=true]')
+          if (!loading) ready = sheet
+          break
+        }
         case 'presentation': if (!surface) ready = center!.querySelector('[data-ework-presentation-view="'+escaped+'"]:not([aria-busy=true]) > iframe'); break
         case 'notes': if (surface === 'notes') ready = doc.querySelector('[data-note-editor-session="'+escaped+'"][data-note-editor-active=true] .en-shell:not(:has(.en-note-opening))'); break
         case 'image': if (surface === 'image-factory') ready = doc.querySelector('.image-factory:not([hidden]) [data-image-canvas-session="'+escaped+'"]:not(:has(.if-canvas-opening))'); break
@@ -170,12 +179,12 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
         sessionId:id, preview:selectMode,
         beforeRestore(next: App) {
           if (stop !== finish) return false
-          selectMode(next)
+          selectMode(next, true)
         },
         resolve(value: Mode | Promise<Mode>) {
           claimed = true
-          if (typeof value === 'string') selectMode(value)
-          else void value.then(selectMode, () => selectMode('chat'))
+          if (typeof value === 'string') selectMode(value, true)
+          else void value.then(next => selectMode(next, true), () => selectMode('chat'))
         }
       }}))
       if (!claimed) selectMode('chat')

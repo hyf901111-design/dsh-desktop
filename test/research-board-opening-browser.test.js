@@ -8,7 +8,7 @@ const { patchResearchBoardCardLoading } = createRequire(import.meta.url)(
   '../scripts/lib/research-board-card-loading.mjs'
 )
 
-let browser, setup, source
+let browser, setup, source, skeletonStyles
 const cardCount = 15
 beforeAll(async () => {
   const { chromium } = await import(
@@ -24,6 +24,7 @@ beforeAll(async () => {
     headless: true
   })
   source = await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
+  skeletonStyles = await readFile('src/preload/figma-panels.css', 'utf8')
   const output = await build({
     stdin: {
       resolveDir: resolve('.'),
@@ -100,6 +101,7 @@ async function fixture(baseline = false, width = 1100, style) {
     })
   )
   await page.goto('https://board.test/')
+  await page.addStyleTag({ content: skeletonStyles })
   await page.addScriptTag({ content: setup })
   const candidate = patchResearchBoardCardLoading(source).replace(
     'exports.ResearchCanvas = ResearchCanvas;',
@@ -257,10 +259,8 @@ it('compares fifteen native cards and their placeholders at three canvas widths'
             Array.from(document.querySelectorAll(selector), (el) => ({
               id: el.dataset.researchCardPlaceholder ?? el.dataset.researchNodeId,
               box: rect(el),
-              title: rect(
-                el.querySelector('.ew-grid-title, [data-opening-card-title]') ?? el.firstElementChild
-              ),
-              header: rect(el.querySelector('.ew-grid-header'))
+              children: el.childElementCount,
+              gradient: getComputedStyle(el).backgroundImage
             }))
           return {
             cover: rect(document.querySelector('[data-research-opening-session]')),
@@ -327,14 +327,10 @@ it('compares fifteen native cards and their placeholders at three canvas widths'
         const card = done.cards.find((value) => value.id === placeholder.id)
         for (const key of ['x', 'y', 'w', 'h']) {
           expect(Math.abs(placeholder.box[key] - card.box[key])).toBeLessThan(0.1)
-          expect(Math.abs(placeholder.header[key] - card.header[key])).toBeLessThan(0.1)
         }
-        expect(placeholder.box.radius).toBe(card.box.radius)
-        expect(placeholder.box.bg).toBe(card.box.bg)
-        expect(Math.abs(placeholder.title.x - card.title.x)).toBeLessThan(0.1)
-        expect(
-          Math.abs(placeholder.title.y + placeholder.title.h / 2 - (card.title.y + card.title.h / 2))
-        ).toBeLessThan(0.1)
+        expect(placeholder.children).toBe(0)
+        expect(parseFloat(placeholder.box.radius)).toBeGreaterThan(0)
+        expect(placeholder.gradient).toContain('linear-gradient')
         expect(placeholder.box.x).toBeGreaterThanOrEqual(done.content.x)
         expect(placeholder.box.x + placeholder.box.w).toBeLessThanOrEqual(done.content.x + done.content.w)
       }

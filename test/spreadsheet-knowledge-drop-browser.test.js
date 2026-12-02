@@ -26,9 +26,15 @@ beforeAll(async () => {
       import {mountKnowledgePanels} from './src/preload/knowledge/panel'
       import {mountWorkspaceAppWelcome} from './src/preload/workspace-welcome'
       import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host'
+      import {historyOpeningPreview} from './src/preload/history-opening-preview'
+      import {installBoardUiStyles} from './src/preload/research-board-dialogs'
       import {createHomeGuidePointer} from './src/preload/home-guide-pointer'
       import {installSpreadsheetReferences} from './scripts/lib/spreadsheet-inline-references.mjs'
       const spreadsheet = mountSpreadsheet(document,{request:window.requestSheet,subscribe:()=>()=>{}},()=>window.initialOfficeProject)
+      window.openWorkbookHistory = () => {
+        installBoardUiStyles(document)
+        historyOpeningPreview(document,()=> 'sheet').begin('sheet','spreadsheet')
+      }
       window.selectGuideRange = async target => {
         const pointer = createHomeGuidePointer(document,{runId:'range-guide',signal:new AbortController().signal,waitUntilPlaying:async()=>{},wait:async()=>{}})
         const view = spreadsheet.cashFlowGuideView('sheet')
@@ -268,6 +274,37 @@ it('shows the workbook skeleton, exposes a failed load for retry, and restores t
     expectEditorLayout(loading,await editorOpeningLayout(page,'spreadsheet','ready',areas(page.locator('.ew-sheet'),page.locator('.ew-sheet-grid'))))
     expect(reads).toBe(2)
   } finally {release();await page.close()}
+})
+
+it('removes the history cover once the saved workbook opens, even with an unrelated busy child',async()=>{
+  const {request}=fixture('history-workbook')
+  await request('create',{...key,generation:'view',revision:0,name:'历史工作簿'})
+  const page=await browser.newPage({viewport:{width:940,height:660}})
+  let finish
+  const gate=new Promise(resolve=>{finish=resolve})
+  try {
+    await page.exposeFunction('requestSheet',async(action,input)=>{
+      if(action==='load')await gate
+      return request(action,input)
+    })
+    await page.route('http://localhost/**',route=>route.fulfill({contentType:'text/html',body:
+      '<main class="pI_x6G_centerCol" style="position:relative;height:600px" data-odyssey-page="spreadsheet"><div data-ework-spreadsheet-view="sheet"></div></main>'}))
+    await page.goto('http://localhost/')
+    await page.addScriptTag({content:script})
+    await page.evaluate(()=>{
+      window.openWorkbookHistory()
+      document.querySelector('.ew-sheet-components').setAttribute('aria-busy','true')
+    })
+    const cover=page.locator('[data-session-opening-id="sheet"]')
+    await cover.waitFor()
+    expect(await page.locator('.ew-sheet-empty .ew-sheet-opening').count()).toBe(1)
+    finish()
+    await page.locator('.ew-sheet-grid canvas:visible').first().waitFor()
+    await cover.waitFor({state:'detached',timeout:1800})
+    expect(await page.locator('.ew-sheet-empty .ew-sheet-opening').count()).toBe(0)
+    expect(await page.locator('.ew-sheet-components').getAttribute('aria-busy')).toBe('true')
+    await page.getByRole('textbox',{name:'单元格地址'}).click()
+  }finally{finish();await page.close()}
 })
 
 it('opens a new workbook without painting the editor’s empty welcome while creation is pending', async () => {

@@ -399,15 +399,27 @@ body[data-workspace-surface="image-factory"]:has([data-dsh-panel-host][data-odys
 
 .if-stage:has(.if-canvas-opening) {background:var(--if-canvas)}
 .if-canvas-opening {position:absolute;inset:0;pointer-events:none}
-.if-opening-toolbar {gap:12px;overflow:hidden}
-.if-opening-toolbar i,.if-canvas-opening .if-canvas-status i {height:9px;width:clamp(18px,6%,54px);border-radius:5px}
-.if-opening-toolbar i:nth-child(3n) {width:clamp(28px,11%,90px)}
-.if-canvas-opening .if-canvas-status i:first-child {width:72px}
-.if-canvas-opening .if-canvas-status i:last-child {width:94px}
-.if-opening-drawer {display:grid;align-content:start;gap:14px;padding:18px}
+.if-opening-toolbar {gap:clamp(9px,1.4vw,18px);container-type:inline-size}
+.if-opening-tool-group,.if-opening-readout,.if-opening-zoom {display:flex;align-items:center;gap:6px}
+.if-opening-tool-group i {width:26px;height:25px;border-radius:7px}
+.if-opening-tool-group:not(:first-child) i {width:clamp(31px,5vw,62px)}
+.if-opening-tool-group:last-child {margin-inline-start:auto}
+@container (max-width:390px) {
+  .if-opening-tool-group:last-child i:first-child {display:none}
+}
+.if-opening-readout i {width:40px;height:9px;border-radius:5px}
+.if-opening-readout i:last-child {width:24px;opacity:.65}
+.if-opening-zoom i {width:18px;height:19px;border-radius:6px}
+.if-opening-zoom i:nth-child(even) {width:27px;height:9px}
+.if-opening-drawer {display:grid;align-content:start;gap:14px;padding:18px;background:none;animation:none}
 .if-opening-drawer i {height:24px;width:86%;border-radius:7px}
 .if-opening-drawer i:first-child {height:10px;width:55%;margin-block-end:8px}
 .if-opening-drawer i:nth-child(3) {width:70%}
 .if-opening-scroll {overflow:hidden}
 .if-opening-artboard {width:100%;height:100%;min-width:0;min-height:0;container-type:size;display:grid;place-items:center}
-.if-opening-artboard i {display:block;max-height:100%;width:min(68cqw,100cqh);aspect-ratio:4/3;border-radius:12px}
+.if-opening-artwork {display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr);
+  gap:clamp(4px,min(1.3cqw,2cqh),12px);width:var(--if-opening-width,min(76cqw,113cqh));
+  aspect-ratio:var(--if-opening-aspect,4/3)}
+.if-opening-photo {border-radius:clamp(6px,2cqw,12px)}
+.if-opening-filmstrip {display:grid;grid-template-rows:repeat(3,minmax(0,1fr));gap:inherit}
+.if-opening-filmstrip i {border-radius:clamp(4px,1.3cqw,9px);opacity:.72}
