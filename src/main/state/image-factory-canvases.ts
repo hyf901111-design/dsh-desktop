@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { lstatSync } from 'node:fs'
 import { lstat, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import {
@@ -166,6 +167,12 @@ export class ImageFactoryCanvases {
       current()
       return Boolean(canvas)
     }, epoch)
+  }
+
+  hasSavedCanvas(sessionId: string): boolean {
+    try {
+      return lstatSync(join(this.directory(this.identity().owner, sessionId), metadataName)).isFile()
+    } catch { return false }
   }
 
   hasEditedCanvas(sessionId: string) {

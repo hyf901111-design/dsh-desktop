@@ -1,10 +1,10 @@
 import { factoryOpeningPreview, imageOpeningArtwork, imageOpeningStatus, imageOpeningTools, notesOpeningParagraphs, presentationOpeningParts, researchOpeningCards, spreadsheetOpeningParts } from './workspace-opening-markup'
 
 type App = 'research' | 'notes' | 'spreadsheet' | 'presentation' | 'image' | 'app-factory'
-type Mode = App | 'pending' | 'chat'
+type Mode = App | 'chat'
 
 const labels: Record<Mode, [string, string]> = {
-  pending: ['正在打开会话', 'Opening session'], chat: ['正在打开对话', 'Opening conversation'],
+  chat: ['正在打开对话', 'Opening conversation'],
   research: ['正在打开看板', 'Opening board'], notes: ['正在打开笔记', 'Opening note'],
   spreadsheet: ['正在打开表格', 'Opening spreadsheet'], presentation: ['正在打开演示', 'Opening presentation'],
   image: ['正在打开画布', 'Opening canvas'], 'app-factory': ['正在打开应用', 'Opening app']
@@ -17,7 +17,6 @@ const chatTurn = (widths: number[], followup = false) =>
   '<i class="ew-history-placeholder-user"></i><div class="ew-history-placeholder-reply">' +
   widths.map(width => '<i style="width:' + width + '%"></i>').join('') + '</div></div>'
 
-// The first frame always has a body, even while the destination is still being resolved.
 function markup(mode: Mode) {
   switch (mode) {
     case 'image':
@@ -37,11 +36,11 @@ function markup(mode: Mode) {
       return '<div class="srb-opening-canvas">' + researchOpeningCards + '</div>'
     case 'app-factory':
       return '<div class="history-app-preview">' + factoryOpeningPreview + '</div>'
-    case 'pending':
-      return '<div class="history-pending-preview">' + blocks(3) + '</div>'
     case 'chat':
       return '<div class="history-conversation-preview"><div class="ew-history-placeholder">' +
-        chatTurn([38,100,86,64,80,52]) + chatTurn([33,88,74,48], true) + '</div></div>'
+        chatTurn([38,100,86,64]) + chatTurn([33,88,74,48], true) + chatTurn([26,82,61], true) +
+        '</div><div class="history-chat-composer"><i class="ew-skeleton-block history-chat-input"></i>' +
+        '<div class="history-chat-actions">' + blocks(4) + '</div></div></div>'
   }
 }
 
@@ -79,7 +78,7 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
     cancel()
     let center = doc.querySelector<HTMLElement>('.pI_x6G_centerCol')
     if (!center || doc.hidden || !win.MutationObserver) return cancel
-    let mode: Mode = known ?? 'pending', committed = current() === id
+    let mode: Mode = known ?? 'chat', committed = current() === id, resolvingLegacyMode = false
     const prior = current()
     const cover = doc.createElement('div')
     cover.className = 'srb-opening-preview history-opening-preview'
@@ -129,7 +128,7 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
       committed = true
       const escaped = win.CSS.escape(id)
       const root = center!.querySelector<HTMLElement>('.wSkVaW_root[data-ework-turn-session="'+escaped+'"]')
-      if (mode !== 'pending' && mode !== 'image' && mode !== 'app-factory' &&
+      if (mode !== 'image' && mode !== 'app-factory' &&
           root?.querySelector('[data-chat-flow] > .Md3f7G_openError')) return finish()
       const surface = doc.body.dataset.workspaceSurface
       let ready: Element | null = null
@@ -147,7 +146,7 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
         case 'image': if (surface === 'image-factory') ready = doc.querySelector('.image-factory:not([hidden]) [data-image-canvas-session="'+escaped+'"]:not(:has(.if-canvas-opening))'); break
         case 'app-factory': if (surface === 'app-factory' && doc.body.dataset.appFactoryChatSession === id)
           ready = doc.querySelector('.od-app-factory:not([hidden]):not(:has([data-factory-opening]:not([hidden] *)))'); break
-        case 'chat': if (!surface && root && !root.matches('[data-ework-session-opening]') && !root.querySelector('[data-history-loading="messages"]')) ready = root; break
+        case 'chat': if (!resolvingLegacyMode && !surface && root && !root.matches('[data-ework-session-opening]') && !root.querySelector('[data-history-loading="messages"]')) ready = root; break
       }
       if (ready) finish()
     }
@@ -166,8 +165,8 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
       'data-research-preview-session','data-note-editor-active','data-image-canvas-session','data-factory-opening',
       'data-ework-session-opening','data-ework-spreadsheet-view','data-ework-presentation-view','aria-busy','hidden'
     ]})
-    selectMode(mode)
-    if (!known) {
+    if (known) selectMode(known)
+    else {
       let claimed = false
       doc.dispatchEvent(new win.CustomEvent('sherlock:resolve-history-opening-mode', {detail:{
         sessionId:id,
@@ -178,7 +177,12 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
         resolve(value: Mode | Promise<Mode>) {
           claimed = true
           if (typeof value === 'string') selectMode(value)
-          else void value.then(selectMode, () => selectMode('chat'))
+          else {
+            resolvingLegacyMode = true
+            selectMode('chat')
+            const resolved = (next: Mode) => { resolvingLegacyMode = false; selectMode(next) }
+            void value.then(resolved, () => resolved('chat'))
+          }
         }
       }}))
       if (!claimed) selectMode('chat')

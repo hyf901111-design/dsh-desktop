@@ -927,6 +927,8 @@ contextBridge.exposeInMainWorld(
       check: (rows: unknown) => ipcRenderer.sendSync('office-sessions:check', rows)
     }),
     standaloneConversationDirectory: (): Promise<string> => ipcRenderer.invoke('conversation:standalone-directory'),
+    historyWorkspaceMode: (id: string) => ipcRenderer.sendSync('history:workspace-mode', id),
+    rememberHistoryWorkspaceMode: (id: string, mode: string) => ipcRenderer.sendSync('history:workspace-mode', id, mode) === true,
     imageFactoryTasks: Object.freeze({
       read: () => ipcRenderer.invoke('image-factory:tabs-read'),
       write: (value: unknown) => ipcRenderer.invoke('image-factory:tabs-write', value),

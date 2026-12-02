@@ -116,6 +116,8 @@ export class WorkspaceSurfaceHost {
     }
     private sync(back = false, notify = true) {
         const current = this.current();
+        const previous = this.document.body.dataset.workspaceSurface;
+        if (previous && previous !== current?.surface) this.dispatch('sherlock:workspace-surface-will-close', { surface: previous });
         for (const [name, element] of this.surfaces) {
             element.hidden = name !== current?.surface && element !== this.departure?.element;
             element.style.display = element.hidden ? 'none' : '';

@@ -4,6 +4,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   RESEARCH_CANVAS_STORAGE_MAX_VALUE_LENGTH,
+  lastWorkspaceModePrefix,
   ResearchCanvasStorage,
   researchCanvasStoragePath
 } from '../src/main/state/research-canvas-storage'
@@ -24,6 +25,16 @@ afterEach(() => {
 })
 
 describe('desktop Research canvas storage', () => {
+  it('persists the last rendered session mode across restart, independently for each owner', () => {
+    const directory = temporaryUserData(), key = lastWorkspaceModePrefix + 'owner:session-a'
+    const storage = new ResearchCanvasStorage(directory)
+    expect(storage.setItem(key, 'app-factory')).toBe(true)
+    expect(storage.setItem(key, 'chat')).toBe(true)
+    expect(storage.setItem(key, 'pending')).toBe(false)
+    const reopened = new ResearchCanvasStorage(directory)
+    expect(reopened.getItem(key)).toBe('chat')
+    expect(reopened.getItem(lastWorkspaceModePrefix + 'other:session-a')).toBeNull()
+  })
   it.each(['report','workbench'])('persists a %s guide across reader restart while retaining its account boundary', kind => {
     const directory = temporaryUserData(), key = 'sherlock.home-guide.sessions.v1:account%3Areport-owner'
     const record = { version: 1, scope: 'account:report-owner', entries: [{ kind, sessionId: 'report-example', cwd: '/workspace/report-example', title: '研究报告示例', createdAt: 1 }] }

@@ -271,10 +271,8 @@ body .en-root .bn-mantine .bn-menu-dropdown.bn-drag-handle-menu::before{content:
 .en-opening-outline {position:absolute;inset:14px auto auto 20px;width:42px;height:8px;border-radius:4px}
 .en-opening-title {height:44px;display:flex;align-items:center;margin-bottom:26px}
 .en-opening-title i {width:clamp(80px,34%,218px);height:16px;border-radius:8px}
-.en-opening-lines {display:grid;gap:16px;padding-block:10px}
+.en-opening-lines {display:grid;gap:clamp(14px,2.5vh,24px);padding-block:clamp(12px,3vh,30px)}
 .en-opening-lines i {height:8px;width:94%;border-radius:4px}
 .en-opening-lines i:nth-child(2) {width:82%}
-.en-opening-lines i:nth-child(3) {width:63%}
-.en-opening-lines i:nth-child(4) {width:90%;margin-top:20px}
-.en-opening-lines i:nth-child(5) {width:86%}
-.en-opening-lines i:nth-child(6) {width:54%}
+.en-opening-lines i:nth-child(3) {width:87%}
+.en-opening-lines i:nth-child(4) {width:58%}

@@ -418,8 +418,8 @@ body[data-workspace-surface="image-factory"]:has([data-dsh-panel-host][data-odys
 .if-opening-scroll {overflow:hidden}
 .if-opening-artboard {width:100%;height:100%;min-width:0;min-height:0;container-type:size;display:grid;place-items:center}
 .if-opening-artwork {display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr);
-  gap:clamp(4px,min(1.3cqw,2cqh),12px);width:var(--if-opening-width,min(76cqw,113cqh));
-  aspect-ratio:var(--if-opening-aspect,4/3)}
+  gap:clamp(4px,min(1.3cqw,2cqh),12px);width:var(--if-opening-width,min(94cqw,154cqh));
+  aspect-ratio:var(--if-opening-aspect,5/3)}
 .if-opening-photo {border-radius:clamp(6px,2cqw,12px)}
 .if-opening-filmstrip {display:grid;grid-template-rows:repeat(3,minmax(0,1fr));gap:inherit}
 .if-opening-filmstrip i {border-radius:clamp(4px,1.3cqw,9px);opacity:.72}

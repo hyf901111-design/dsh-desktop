@@ -175,7 +175,7 @@ import {
   startLocalSearchRuntime,
   type LocalSearchRuntime
 } from './search/local-search-runtime'
-import { ResearchCanvasStorage } from './state/research-canvas-storage'
+import { isLastWorkspaceMode, lastWorkspaceModePrefix, ResearchCanvasStorage } from './state/research-canvas-storage'
 import { registerFactoryPreviewLibraries } from './app-factory-preview-libraries'
 import { registerFactoryProjects } from './app-factory-projects'
 import { registerAppFactoryAssets } from './app-factory-assets'
@@ -884,7 +884,7 @@ function restartHarness(): Promise<void> {
 let scheduledRunner: TaskRunner | undefined
 
 let flushResearchNativeWeb:(()=>Promise<void>)|undefined
-function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage): void {
+function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, imageCanvases: ImageFactoryCanvases): void {
   registerHomeThemePreferences(ipcMain, () => mainWindow, app.getPath('userData'))
   ipcMain.removeHandler('conversation:standalone-directory')
   registerTrustedMainWindowHandler(ipcMain, 'conversation:standalone-directory', () => mainWindow, async () => {
@@ -902,6 +902,19 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage): 
     return owner === null ? null : createHash('sha256').update(owner).digest('hex')
   }
   const factoryProjects = registerFactoryProjects(ipcMain, () => mainWindow, app.getPath('userData'), factoryProfile)
+  ipcMain.removeAllListeners('history:workspace-mode')
+  registerTrustedMainWindowListener(ipcMain, 'history:workspace-mode', () => mainWindow, (_event, id: unknown, mode?: unknown) => {
+    const owner = factoryProfile()
+    if (!owner || typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,256}$/.test(id)) return null
+    const key = lastWorkspaceModePrefix + owner + ':' + id
+    if (mode !== undefined) return isLastWorkspaceMode(mode) && researchCanvasStorage.setItem(key, mode)
+    const saved = researchCanvasStorage.getItem(key)
+    if (isLastWorkspaceMode(saved) && saved !== 'app-factory') return { mode: saved }
+    const location = factoryProjects.conversationLocation(owner, id)
+    if (location) return { mode: 'app-factory', location, legacy: saved === null }
+    if (saved === 'app-factory') return { mode: 'chat' }
+    return imageCanvases.hasSavedCanvas(id) ? { mode: 'image', legacy: true } : null
+  }, null)
   factoryGoalScope=factoryProjects.goalScope
   registerNavigationShortcutPreferences(ipcMain, () => mainWindow, app.getPath('userData'), navigationOwner, factoryProjects.pendingReleaseNumber)
   registerFactoryPreviewLibraries(ipcMain,()=>mainWindow,desktopResourcePath('app-factory-libraries'))
@@ -993,11 +1006,10 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage): 
     },
     researchSidebarProjection: (id: string) => researchBoardsService
       ? researchBoardsService.sidebarProjection(id) : researchCanvasStorage.sidebarProjection(id),
-    researchCanvasStorageGet: (key: unknown) => researchBoardsService
-      ? researchBoardsService.readCanvasStorage(key)
-      : researchCanvasStorage.getItem(key),
+    researchCanvasStorageGet: (key: unknown) => typeof key === 'string' && key.startsWith(lastWorkspaceModePrefix) ? null
+      : researchBoardsService ? researchBoardsService.readCanvasStorage(key) : researchCanvasStorage.getItem(key),
     researchCanvasStorageSet: (key: unknown, value: unknown) =>
-      researchBoardsService
+      typeof key === 'string' && key.startsWith(lastWorkspaceModePrefix) ? false : researchBoardsService
         ? researchBoardsService.writeCanvasStorage(key, value)
         : researchCanvasStorage.setItem(key, value),
     onStorageReadRejected: (error) =>
@@ -2081,7 +2093,7 @@ async function bootstrap(): Promise<void> {
       }
     }
   })
-  registerHarnessHandlers(researchCanvasStorage)
+  registerHarnessHandlers(researchCanvasStorage, factoryCanvases)
   const scheduledStore = new TaskStore(join(app.getPath('userData'), 'scheduled-tasks.json'), Date.now, prompt => generateTaskTitle(runtime.snapshot().url, prompt))
   isScheduledSession = id => scheduledStore.list().some(task => task.sessionId === id || task.runs.some(run => run.sessionId === id))
   let scheduledLoadError: unknown

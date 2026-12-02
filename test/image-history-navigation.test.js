@@ -125,7 +125,8 @@ it.each(['research','notes','spreadsheet','presentation','trajectory'])('resolve
     expect(f.resolve()).toBe(native==='trajectory'?'spreadsheet':native)
     f.open()
     await Promise.resolve()
-    expect(f.viewFor).toHaveBeenCalledExactlyOnceWith(id)
+    if(native==='research')expect(f.viewFor).not.toHaveBeenCalled()
+    else expect(f.viewFor).toHaveBeenCalledExactlyOnceWith(id)
     expect(f.lookup).not.toHaveBeenCalled();expect(f.storage.hasCanvas).not.toHaveBeenCalled()
     expect(f.win.fetch).not.toHaveBeenCalled()
   } finally {await f.close()}
@@ -179,7 +180,7 @@ it('does not probe a hidden, absent or removed session, subagent or personal sta
     f.list.byId[id].removed=true;expect(f.resolve()).toBe('chat')
     f.list.byId[id]={origin:'subagent'};expect(f.resolve()).toBe('chat')
     f.list.byId[id]={};expect(f.resolve()).toBe('research')
-    expect(f.viewFor).toHaveBeenCalledExactlyOnceWith(id)
+    expect(f.viewFor).not.toHaveBeenCalled()
     expect(f.storage.read).not.toHaveBeenCalled();expect(f.win.fetch).not.toHaveBeenCalled();expect(f.lookup).not.toHaveBeenCalled()
   } finally {await f.close()}
 })
