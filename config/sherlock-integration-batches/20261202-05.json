@@ -1362,6 +1362,69 @@
         ],
         "recordedAt": "2026-12-02T08:13:53.420Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "重启后恢复会话右侧屏",
+        "branch": "codex/feat/panel-restart-20261202",
+        "baseCommit": "ea127a40d6d93ebd4eadf62f6ce59e8a0e4cee47",
+        "tipCommit": "51b1edd8e1fe9557e295a155ea4ac6a0e9d0855e",
+        "commits": [
+          {
+            "commit": "51b1edd8e1fe9557e295a155ea4ac6a0e9d0855e",
+            "parents": [
+              "ea127a40d6d93ebd4eadf62f6ce59e8a0e4cee47"
+            ],
+            "subject": "跨客户端重启恢复每个会话的右侧屏状态"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/pending-conversation-panel.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/research-canvas-storage.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/pending-conversation-panel.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/research-canvas-storage.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/pending-conversation-panel.test.js",
+              "test/research-canvas-storage.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "27 项聚焦检查通过，覆盖不同页面存储上下文下的已展开、已收起、已选页签及旧状态导入。",
+            "verifiedCommit": "51b1edd8e1fe9557e295a155ea4ac6a0e9d0855e",
+            "completedAt": "2026-12-02T08:21:51.311Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "27 项聚焦检查通过，覆盖不同页面存储上下文下的已展开、已收起、已选页签及旧状态导入。"
+        },
+        "acceptanceCriteria": [
+          "重启后从桌面存储恢复每个会话右侧屏开合、宽度及页签。"
+        ],
+        "risks": [
+          "升级前保存在其他本地端口的状态无法从当前页面读取。"
+        ],
+        "generatedAt": "2026-12-02T08:21:51.311Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -1479,6 +1542,16 @@
         "test/seedance-video.test.js",
         "test/workspace-web-attachment.test.js",
         "test/image-generation-ui.test.js",
+        "--reporter=dot"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node_modules/.bin/vitest",
+        "run",
+        "test/pending-conversation-panel.test.js",
+        "test/research-canvas-storage.test.ts",
         "--reporter=dot"
       ],
       "timeoutMs": 120000
