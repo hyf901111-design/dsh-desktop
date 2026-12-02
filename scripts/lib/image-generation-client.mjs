@@ -80,14 +80,10 @@ export const IMAGE_GENERATION_CSS=`
 .odyssey-video-viewer{--video-toolbar-height:44px;position:relative;width:min(calc(100vw - 40px),1080px,max(276px,calc((100vh - 128px - var(--video-toolbar-height)) * var(--video-aspect))));height:100%;min-height:0;display:flex;flex-direction:column;align-items:stretch;justify-content:center;color:#f5f5f5}
 .odyssey-video-viewport{display:grid;place-items:center;flex:0 1 auto;min-height:0;overflow:hidden;border-radius:12px 12px 0 0;background:#141414}
 .odyssey-video-viewer video{display:block;width:100%;height:auto;max-height:calc(100vh - 128px - var(--video-toolbar-height));object-fit:contain;cursor:pointer}
-.odyssey-video-viewer:is(:fullscreen,[data-expanded]){position:fixed;inset:0;width:100%;height:100%;max-width:none;z-index:2;background:#0d0d0d}
-.odyssey-video-viewer:is(:fullscreen,[data-expanded]) .odyssey-video-viewport{flex:1;border-radius:0;background:#0d0d0d}
-.odyssey-video-viewer:is(:fullscreen,[data-expanded]) video{width:100%;height:100%;max-height:none}
 .odyssey-video-controls{
  --video-control-size:32px;container-type:inline-size;box-sizing:border-box;display:flex;align-items:center;
  gap:4px;flex:none;min-height:var(--video-toolbar-height);padding:4px 8px;border-radius:0 0 12px 12px;background:#242424;
 }
-.odyssey-video-viewer:is(:fullscreen,[data-expanded]) .odyssey-video-controls{border-radius:0}
 .odyssey-video-control,.odyssey-video-options{flex:none;inline-size:var(--video-control-size);block-size:var(--video-control-size)}
 .odyssey-video-control{
  box-sizing:border-box;appearance:none;display:grid;place-items:center;margin:0;padding:0;border:0;border-radius:8px;
@@ -126,52 +122,21 @@ function GeneratedConversationVideo({video,en,aspect}){
  const h=react.createElement
  const {Menu,IconPlayOutline16}=_deepseek_ai_dsh_client_ui_primitives
  const [open,setOpen]=react.useState(false)
- const [expanded,setExpanded]=react.useState(false)
- const [fullscreen,setFullscreen]=react.useState(false)
  const [menu,setMenu]=react.useState(false)
  const [playing,setPlaying]=react.useState(false)
  const [muted,setMuted]=react.useState(false)
  const [duration,setDuration]=react.useState(0)
  const [time,setTime]=react.useState(0)
  const [rate,setRate]=react.useState(1)
- const view=react.useRef(null),player=react.useRef(null),fullscreenIntent=react.useRef(false)
- const wide=expanded||fullscreen
+ const player=react.useRef(null)
  const hasAudio=video.generate_audio!==false
  const labelFor=(zh,enText)=>en?enText:zh
  const closeMenu=react.useCallback(()=>setMenu(false),[])
  const params=new URLSearchParams({sessionId:video.sessionId,path:video.path})
  const url='/sidebar/file?'+params.toString()
  const label=labelFor('预览视频','Preview video')
- react.useEffect(()=>{
-  if(!open)return
-  const update=()=>setFullscreen(document.fullscreenElement===view.current)
-  document.addEventListener('fullscreenchange',update)
-  return ()=>document.removeEventListener('fullscreenchange',update)
- },[open])
- async function toggleFullscreen(){
-  const surface=view.current
-  if(!surface)return
-  if(wide||document.fullscreenElement===surface){
-   fullscreenIntent.current=false
-   setExpanded(false)
-   if(document.fullscreenElement===surface)try{await document.exitFullscreen()}catch{}
-   return
-  }
-  fullscreenIntent.current=true
-  setExpanded(true)
-  try {
-   if(typeof surface.requestFullscreen==='function'){
-    await surface.requestFullscreen()
-    if(document.fullscreenElement!==surface)return
-    if(!fullscreenIntent.current){await document.exitFullscreen();return}
-    setFullscreen(true)
-    setExpanded(false)
-   }
-  }catch{}
- }
  function close(){
   if(menu){closeMenu();return}
-  if(wide){void toggleFullscreen();return}
   setOpen(false)
   setTime(0)
   setPlaying(false)
@@ -192,8 +157,7 @@ function GeneratedConversationVideo({video,en,aspect}){
  const control=(name,icon,onClick,extra)=>h('button',{type:'button',className:'odyssey-video-control','aria-label':name,title:name,onClick,...extra},icon)
  const icon=(d,strokeWidth=1.8)=>h('svg',{viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth,
   strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true,focusable:'false'},h('path',{d}))
- const soundIcon='M3 9v6h4l5 4V5L7 9H3Z '+(muted||!hasAudio?'m16 9 5 6m0-6-5 6':'M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12')
- const fullscreenIcon=wide?'M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5':'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5'
+ const soundIcon='M3 9v6h4l5 4V5L7 9H3Z '+(muted||!hasAudio?'M16 9l5 6m0-6-5 6':'M16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12')
  const more=labelFor('更多播放选项','More playback options')
  const download=labelFor('下载视频','Download video')
  return h(react.Fragment,null,
@@ -202,7 +166,7 @@ function GeneratedConversationVideo({video,en,aspect}){
    h('span',{'aria-hidden':true},h(IconPlayOutline16))),
   open&&h(_deepseek_ai_dsh_client_ui_attachment.ImageLightbox,{onClose:close,
    labels:{dialog:label,close:labelFor('关闭预览','Close preview')}},
-   h('div',{ref:view,className:'odyssey-video-viewer','data-expanded':expanded||undefined,style:{'--video-aspect':aspect}},
+   h('div',{className:'odyssey-video-viewer',style:{'--video-aspect':aspect}},
     h('div',{className:'odyssey-video-viewport'},
      h('video',{ref:player,src:url,preload:'metadata',muted,playsInline:true,'aria-label':label,onClick:togglePlayback,
       onLoadedMetadata:({currentTarget:media})=>{setDuration(Number.isFinite(media.duration)?media.duration:0);media.playbackRate=rate},
@@ -218,7 +182,6 @@ function GeneratedConversationVideo({video,en,aspect}){
      h('span',{className:'odyssey-video-clock','aria-hidden':true},clock(time)+' / '+clock(duration)),
      control(hasAudio?(muted?labelFor('取消静音','Unmute'):labelFor('静音','Mute')):labelFor('此视频无音轨','This video has no audio track'),
       icon(soundIcon),toggleMute,{disabled:!hasAudio}),
-     control(wide?labelFor('退出全屏','Exit full screen'):labelFor('进入全屏','Enter full screen'),icon(fullscreenIcon),()=>void toggleFullscreen()),
      h(Menu,{open:menu,align:'end',side:'top',compact:true,className:'odyssey-video-options',
       anchor:control(more,icon('M5 12h.01M12 12h.01M19 12h.01',3),()=>setMenu(value=>!value),{'aria-haspopup':'menu','aria-expanded':menu}),
       items:[{type:'label',id:'speed',text:labelFor('播放速度','Playback speed')},...[0.75,1,1.25,1.5,2].map(value=>({id:String(value),label:value+'×'}))],

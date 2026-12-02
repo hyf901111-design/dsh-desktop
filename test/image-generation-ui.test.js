@@ -55,17 +55,18 @@ it('reuses the image lightbox for accessible video controls and a session-scoped
  expect(new URL(link.href).searchParams.get('sessionId')).toBe('video-session')
  expect(new URL(link.href).searchParams.get('download')).toBe('1')
  const button=name=>lightbox.querySelector('button[aria-label="'+name+'"]')
- const icons=[button('播放'),button('静音'),button('进入全屏'),button('更多播放选项'),link]
+ const icons=[button('播放'),button('静音'),button('更多播放选项'),link]
  for(const action of icons){
   const icon=action.querySelector('svg')
   expect(icon.getAttribute('viewBox')).toBe('0 0 24 24')
   expect(icon.getAttribute('aria-hidden')).toBe('true')
   expect(action.classList.contains('odyssey-video-control')).toBe(true)
  }
- const enterIcon=button('进入全屏').querySelector('path').getAttribute('d')
+ expect(lightbox.querySelector('button[aria-label*="全屏"]')).toBeNull()
  await fire(button('静音'),'click')
  expect(player.muted).toBe(true)
  await react.act(()=>player.dispatchEvent(new page.window.Event('volumechange')))
+ expect(button('取消静音').querySelector('path').getAttribute('d')).toContain('Z M16 9l5 6')
  await fire(button('取消静音'),'click')
  expect(player.muted).toBe(false)
  await fire(button('更多播放选项'),'click')
@@ -75,14 +76,6 @@ it('reuses the image lightbox for accessible video controls and a session-scoped
  await fire([...menu.querySelectorAll('button')].find(element=>element.textContent==='1.5×'),'click')
  expect(player.playbackRate).toBe(1.5)
  expect(button('更多播放选项').getAttribute('aria-expanded')).toBe('false')
- const viewer=lightbox.querySelector('.odyssey-video-viewer')
- viewer.requestFullscreen=vi.fn(()=>new Promise(()=>{}))
- await fire(button('进入全屏'),'click')
- expect(viewer.requestFullscreen).toHaveBeenCalledOnce()
- expect(viewer.hasAttribute('data-expanded')).toBe(true)
- expect(button('退出全屏').querySelector('path').getAttribute('d')).not.toBe(enterIcon)
- await react.act(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})))
- expect(viewer.hasAttribute('data-expanded')).toBe(false)
  await react.act(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})))
  expect(document.querySelector('[data-image-preview-dialog]')).toBeNull()
  expect(document.activeElement).toBe(opener)
@@ -92,7 +85,10 @@ it('describes a silent clip in the audio control without presenting a volume act
   ratio:'9:16',generate_audio:false}}
  await render({kind:'tool-result',callId:'silent',call:{name:'video_generate'},content:[{type:'text',text:JSON.stringify(reply)}]})
  await fire(host.querySelector('button[aria-label="预览视频"]'),'click')
- expect(document.querySelector('button[aria-label="此视频无音轨"]').disabled).toBe(true)
+ const audio=document.querySelector('button[aria-label="此视频无音轨"]')
+ expect(audio.disabled).toBe(true)
+ expect(audio.title).toBe('此视频无音轨')
+ expect(audio.querySelector('path').getAttribute('d')).toContain('Z M16 9l5 6')
 })
 it('omits redundant captions and renders the live field plus solid breathing star',async()=>{
  await render(pending)
