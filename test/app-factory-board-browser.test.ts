@@ -391,12 +391,17 @@ it('retains taps, short and interrupted pen strokes with their real endpoints ac
     const model = () => page.evaluate(() => JSON.parse(localStorage.getItem('ink')!) as FactoryBoardData)
     const stage = page.locator('.af-board-stage')
     const pen = page.getByRole('button', {name:'画笔 (P)'})
+    const select = page.getByRole('button', {name:'选择 (V)'})
+    const selectedItems = stage.locator('[data-selected]')
     const begin = async (x: number, y: number) => { await page.mouse.move(x, y); await page.mouse.down() }
     await pen.click()
     for (const [x,y,dx,dy] of [[100,120,0,0], [130,150,3,-2], [150,180,45,0], [180,210,0,38]]) {
       await begin(x!,y!)
+      expect(await selectedItems.count()).toBe(0)
       await page.mouse.move(x!+dx!,y!+dy!,{steps:2})
+      expect(await selectedItems.count()).toBe(0)
       await page.mouse.up()
+      expect(await selectedItems.count()).toBe(0)
     }
     let ink: FactoryBoardData['items'] = (await model()).items
     expect(ink.map(item => [item.width,item.height])).toEqual([[1,1],[3,2],[45,1],[1,38]])
@@ -425,8 +430,10 @@ it('retains taps, short and interrupted pen strokes with their real endpoints ac
     expect(await page.evaluate(() => (window as any).writes)).toBe(7)
     await page.keyboard.press('Control+z')
     expect((await model()).items).toHaveLength(6)
+    expect(await selectedItems.count()).toBe(0)
     await page.keyboard.press('Control+Shift+z')
     expect((await model()).items).toHaveLength(7)
+    expect(await selectedItems.count()).toBe(0)
 
     for (const cancel of ['escape','pointercancel']) {
       await begin(240,320)
@@ -464,6 +471,18 @@ it('retains taps, short and interrupted pen strokes with their real endpoints ac
     await page.mouse.up()
     expect((await model()).items.at(-1)).toMatchObject({kind:'pen',width:50,height:10})
     expect(await stage.locator('polyline').count()).toBe(ink.length+1)
+
+    await pen.click()
+    await select.click()
+    expect(await selectedItems.count()).toBe(0)
+    const lastStroke = stage.locator('[data-kind="pen"]').last()
+    await lastStroke.click()
+    expect(await lastStroke.getAttribute('data-selected')).toBe('')
+    expect(await lastStroke.evaluate((element: Element) => getComputedStyle(element).outlineColor)).toBe('rgb(36, 155, 250)')
+    await pen.click()
+    expect(await selectedItems.count()).toBe(0)
+    await select.click()
+    expect(await selectedItems.count()).toBe(0)
   } finally { await browser.close() }
 }, 30000)
 

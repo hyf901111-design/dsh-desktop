@@ -495,8 +495,9 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
     renderSelection()
   }
   function renderSelection() {
-    for (const [id, record] of nodes) record.element.toggleAttribute('data-selected', selected.has(id))
-    stage.toggleAttribute('data-multiselect', selected.size > 1)
+    const showSelection = tool !== 'pen'
+    for (const [id, record] of nodes) record.element.toggleAttribute('data-selected', showSelection && selected.has(id))
+    stage.toggleAttribute('data-multiselect', showSelection && selected.size > 1)
     updateControls()
   }
   function commit(next: FactoryBoardItem[], nextSelection = selected, previousSelection = selected, contentEdited = true) {
@@ -520,9 +521,13 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
   }
   function setTool(value: Tool) {
     clearPendingConnection()
+    const switchesPen = (tool === 'pen') !== (value === 'pen')
     tool = value
     portHint.hidden=true
-    updateControls()
+    if (switchesPen) {
+      selected = new Set()
+      renderSelection()
+    } else updateControls()
     stage.focus({ preventScroll: true })
   }
   function scenePoint(point: Point): Point {
@@ -928,7 +933,7 @@ export function mountFactoryBoard(host: HTMLElement, initial: FactoryBoardData,
       const key = id()
       const frameName = '画框 ' + (items.filter(item => item.kind === 'frame').length + 1)
       gesture = { kind: 'draw', start, tool, id: key, trail: [start], frameName }
-      selected = new Set([key])
+      selected = new Set(tool === 'pen' ? [] : [key])
       transient = shapeAt(tool, start, start, [start], key, frameName)
       renderItems()
     }
