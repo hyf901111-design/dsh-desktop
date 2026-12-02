@@ -176,6 +176,61 @@
           "完整类型检查仍有基线已有的发布渠道模块类型声明缺失"
         ],
         "generatedAt": "2026-12-02T02:18:48.431792+00:00"
+      },
+      "merged": {
+        "mergeCommit": "0376818fdc9e4a5efaadbce613bd9ffec8531133",
+        "verificationCommit": "0376818fdc9e4a5efaadbce613bd9ffec8531133",
+        "checks": [
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "node_modules/.bin/vitest",
+              "run",
+              "test/app-factory-resident-status-browser.test.js",
+              "test/conversation-history-install.test.js",
+              "test/conversation-history-page-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell node_modules/.bin/vitest run test/app-factory-resident-status-browser.test.js test/conversation-history-install.test.js test/conversation-history-page-browser.test.js",
+            "verifiedCommit": "0376818fdc9e4a5efaadbce613bd9ffec8531133",
+            "completedAt": "2026-12-02T02:20:01.485Z",
+            "timeoutMs": 90000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "node_modules/.bin/vitest",
+              "run",
+              "test/presentation-knowledge-drop-browser.test.js",
+              "test/history-opening-preview-browser.test.js",
+              "test/notes-preload-runtime.test.ts",
+              "test/spreadsheet-knowledge-drop-browser.test.js",
+              "test/image-brand-colors-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell node_modules/.bin/vitest run test/presentation-knowledge-drop-browser.test.js test/history-opening-preview-browser.test.js test/notes-preload-runtime.test.ts test/spreadsheet-knowledge-drop-browser.test.js test/image-brand-colors-browser.test.js",
+            "verifiedCommit": "0376818fdc9e4a5efaadbce613bd9ffec8531133",
+            "completedAt": "2026-12-02T02:20:01.485Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "--check",
+              "node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node --check node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js",
+            "verifiedCommit": "0376818fdc9e4a5efaadbce613bd9ffec8531133",
+            "completedAt": "2026-12-02T02:20:01.485Z",
+            "timeoutMs": 10000
+          }
+        ],
+        "recordedAt": "2026-12-02T02:20:01.485Z"
       }
     }
   ],
