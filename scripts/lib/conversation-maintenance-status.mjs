@@ -1,6 +1,7 @@
-import {modelConnectionCodes, modelReconnectLimit} from './model-reconnect.mjs'
+import {legacyModelConnectionCodes, modelConnectionCodes, modelReconnectLimit} from './model-reconnect.mjs'
 
-const marker = '/* ework:conversation-maintenance-status:v1 */'
+const marker = '/* ework:conversation-maintenance-status:v2 */'
+const legacyMarker = '/* ework:conversation-maintenance-status:v1 */'
 
 function conversationReconnectStatus({running, runningTurn, timeline, order, nodeStore}) {
   if (!running || !Number.isSafeInteger(runningTurn)) return null
@@ -55,8 +56,10 @@ ${liveAnchor}
 		}`]
 ]
 
-function transform(source, inverse) {
-  for (const [before, after] of changes) {
+function transform(source, inverse, legacy = false) {
+  for (const [before, updated] of changes) {
+    const after = legacy ? updated.replace(marker, legacyMarker)
+      .replace(JSON.stringify(modelConnectionCodes), JSON.stringify(legacyModelConnectionCodes)) : updated
     const [from, to] = inverse ? [after, before] : [before, after]
     if (source.split(from).length !== 2) throw Error('Conversation maintenance status anchor drifted')
     source = source.replace(from, () => to)
@@ -64,5 +67,6 @@ function transform(source, inverse) {
   return source
 }
 
-export const stripConversationMaintenanceStatus = source => source.includes(marker) ? transform(source, true) : source
+export const stripConversationMaintenanceStatus = source => source.includes(marker) ? transform(source, true) :
+  source.includes(legacyMarker) ? transform(source, true, true) : source
 export const patchConversationMaintenanceStatus = source => transform(stripConversationMaintenanceStatus(source), false)

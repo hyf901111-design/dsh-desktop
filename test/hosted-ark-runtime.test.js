@@ -105,6 +105,11 @@ test('the real model adapter only registers entitled chat models and uses its ca
       res.writeHead(504,{'content-type':'application/json'}).end(JSON.stringify({error:{code:'HOSTED_AI_UPSTREAM_TIMEOUT',message:'方舟模型未在上游时限内开始响应。'}}))
       return
     }
+    if (['HOSTED_AI_UNAVAILABLE','HOSTED_AI_STREAM_ROUTE_UNAVAILABLE'].includes(requests.at(-1).data.messages[0].content)) {
+      const code=requests.at(-1).data.messages[0].content
+      res.writeHead(503,{'content-type':'application/json'}).end(JSON.stringify({error:{code,message:'暂时无法连接云端模型服务。'}}))
+      return
+    }
     if (requests.at(-1).data.messages[0].content === 'legacy-upstream-failure') {
       res.writeHead(502,{'content-type':'application/json'}).end(JSON.stringify({error:{code:'HOSTED_AI_UPSTREAM',message:'方舟暂时未能完成请求。'}}))
       return
@@ -215,6 +220,10 @@ test('the real model adapter only registers entitled chat models and uses its ca
       type:'finish',reason:{kind:'error',failure:{code:'HOSTED_AI_UPSTREAM'}}
     })
     expect(requests).toHaveLength(beforeTimeout+2)
+    for(const code of ['HOSTED_AI_UNAVAILABLE','HOSTED_AI_STREAM_ROUTE_UNAVAILABLE'])
+      expect(await run([{role:'user',content:[{type:'text',text:code}]}])).toMatchObject({
+        type:'finish',reason:{kind:'error',failure:{code:'TRANSPORT'}}
+      })
     const oldGenerate=service.image.capture()
     const lastCatalog=catalog
     catalogStatus=502
@@ -239,7 +248,7 @@ test('the real model adapter only registers entitled chat models and uses its ca
     expect(service.image.available()).toBe(false)
     expect(service.image.unavailable()).toBe(false)
     await expect(oldGenerate({},{signal:new AbortController().signal,maxBytes:100})).rejects.toThrow('账号已切换')
-    expect(requests).toHaveLength(11)
+    expect(requests).toHaveLength(13)
     expect(new Set(requests.map(request=>request.requestId)).size).toBe(requests.length)
   }finally{service.dispose();server.closeAllConnections();await new Promise(resolve=>server.close(resolve))}
 })

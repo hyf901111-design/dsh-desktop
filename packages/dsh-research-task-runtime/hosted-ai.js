@@ -128,7 +128,7 @@ class HostedPiAiAdapter extends PiAiAdapter {
         visibleFailure = { ...failure, code: 'CONTEXT_WINDOW_EXCEEDED', message: '当前对话已达到模型的上下文上限。' }
       } else if (/\bHOSTED_AI_UPSTREAM_TIMEOUT\b/.test(failure.message)) {
         visibleFailure = hasOutput
-          ? { ...failure, code: 'TRANSPORT', message: '模型输出中断，请重新发起请求。' }
+          ? { ...failure, code: 'TRANSPORT', message: '接收模型输出时连接中断。' }
           : { ...failure, code: 'HOSTED_AI_UPSTREAM_TIMEOUT' }
       } else if (/\bHOSTED_AI_UPSTREAM\b/.test(failure.message)) {
         // Older gateways wrap the upstream first-response timeout as a 502.
@@ -144,8 +144,9 @@ class HostedPiAiAdapter extends PiAiAdapter {
       } else if (failure.message.includes('HOSTED_AI_PAYLOAD_TOO_LARGE') || failure.message.includes('本次消息和图片过大') ||
                  failure.message.includes('本次发送的图片太多')) {
         visibleFailure = { ...failure, code: 'HOSTED_AI_PAYLOAD_TOO_LARGE', message: '本次消息和图片过大，请压缩图片或缩短消息后重试。' }
-      } else if (isInterruptedModelStream(failure.message)) {
-        visibleFailure = { ...failure, code: 'TRANSPORT', message: '模型输出中断，请重新发起请求。' }
+      } else if (isInterruptedModelStream(failure.message) ||
+                 /\bHOSTED_AI_(?:UNAVAILABLE|STREAM_ROUTE_UNAVAILABLE)\b/.test(failure.message)) {
+        visibleFailure = { ...failure, code: 'TRANSPORT', message: '与云端模型的连接中断。' }
       }
       yield { ...event, reason: { ...event.reason, failure: visibleFailure } }
     }

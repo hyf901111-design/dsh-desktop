@@ -26,7 +26,7 @@ const entries = [
   ['@earendil-works/pi-ai', '/* sherlock:openai-responses-tool-optionals:v1 */', true, 'dist/api/openai-responses.js', source=>patchResponsesSummaryContext(patchOpenAIResponsesToolOptionals(source))],
   ['@earendil-works/pi-ai', '/* sherlock:hosted-chat-completion-tail:v1 */', true, 'dist/api/openai-completions.js', source=>patchCompletionPublicSummary(patchHostedChatStreamTail(source))],
   ['@earendil-works/pi-ai', '/* ework:responses-public-summary:v1 */', true, 'dist/api/openai-responses-shared.js', patchResponsesPublicSummary],
-  ['@deepseek-ai/dsh-agent-loop', '/* sherlock:model-reconnect:rc7:v1 */', true, 'lib/index.js', source =>
+  ['@deepseek-ai/dsh-agent-loop', '/* sherlock:model-reconnect:rc7:v2 */', true, 'lib/index.js', source =>
     patchModelReconnect(patchWorkbenchOutputLimit(patchFirstResponseEffort(patchHumanSteeringYield(patchMemoryRequestContext(source)))))],
   ['@deepseek-ai/dsh-system-prompt', 'Introduce yourself as EWork Odyssey', true],
   ['@deepseek-ai/dsh-subagent', '/* CANVAS_TASK_OWNED_SETTLEMENT */', true],

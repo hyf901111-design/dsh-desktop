@@ -65,8 +65,10 @@ it('shows five quiet reconnect states, keeps automatic compaction visible, and r
   await expect.poll(()=>compact.innerText({timeout:300})).toBe('正在自动压缩上下文…')
   expect(await page.locator(liveSelector).count()).toBe(0)
   const reconnect=page.locator('[data-conversation-maintenance="reconnect"]')
-  for(let attempt=1;attempt<=5;attempt++){
-   await page.evaluate(attempt=>window.responseFixture.maintenance('retry',attempt),attempt)
+  const errorsDuringReconnect=['HOSTED_AI_UPSTREAM_BEFORE_OUTPUT','HOSTED_AI_UPSTREAM_TIMEOUT','TIMEOUT','STREAM_CLOSED','TRANSPORT']
+  for(const [index,code] of errorsDuringReconnect.entries()){
+   const attempt=index+1
+   await page.evaluate(({attempt,code})=>window.responseFixture.maintenance('retry',attempt,code),{attempt,code})
    await expect.poll(()=>reconnect.innerText({timeout:300})).toBe(`正在重新建立连接 ${attempt}/5`)
   }
   expect(await compact.innerText()).toBe('上下文已自动压缩')
