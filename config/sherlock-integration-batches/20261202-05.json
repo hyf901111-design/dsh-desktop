@@ -1942,6 +1942,104 @@
         ],
         "generatedAt": "2026-12-02T08:59:06.011Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "模型首包超时与断线自动恢复",
+        "branch": "codex/feat/model-reconnect-recovery-20261202",
+        "baseCommit": "b70d4017fb58b29b901f8c5a765d5156c151c83b",
+        "tipCommit": "2127ad1ce5602f6f605341cd9f99166a139f52c7",
+        "commits": [
+          {
+            "commit": "2127ad1ce5602f6f605341cd9f99166a139f52c7",
+            "parents": [
+              "b70d4017fb58b29b901f8c5a765d5156c151c83b"
+            ],
+            "subject": "让模型首包超时和响应流关闭触发同一步骤重连"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/hosted-ai.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-maintenance-status.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/model-reconnect.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/profile-runtime-patches.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/conversation-live-activity-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/conversation-response-progress-browser.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/hosted-ark-runtime.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/task-opening-sdk-recovery.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/task-opening-sdk-recovery.test.js",
+              "test/hosted-ark-runtime.test.js",
+              "test/hosted-chat-stream-tail.test.js",
+              "test/profile-runtime-patches.test.js",
+              "test/hosted-quota-notice.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "51 项 SDK、桥接、错误及打包检查通过，浏览器渲染复现从首包超时到五次重连及手动继续状态。",
+            "verifiedCommit": "2127ad1ce5602f6f605341cd9f99166a139f52c7",
+            "completedAt": "2026-12-02T08:59:06.011Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/conversation-live-activity-browser.test.js",
+              "-t",
+              "five quiet reconnect states",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "51 项 SDK、桥接、错误及打包检查通过，浏览器渲染复现从首包超时到五次重连及手动继续状态。",
+            "verifiedCommit": "2127ad1ce5602f6f605341cd9f99166a139f52c7",
+            "completedAt": "2026-12-02T08:59:06.011Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "51 项 SDK、桥接、错误及打包检查通过，浏览器渲染复现从首包超时到五次重连及手动继续状态。"
+        },
+        "acceptanceCriteria": [
+          "首包超时、流异常关闭和临时模型连接失败按同一失败步骤重连，最多五次。",
+          "重连只重复模型请求，已完成的工具动作和工作区结果保留。额度、权限及重复请求提示继续准确。"
+        ],
+        "risks": [
+          "真实生产断线无法保证上游可恢复，达到重试上限后按现有进度继续。"
+        ],
+        "generatedAt": "2026-12-02T08:59:06.011Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -2091,6 +2189,30 @@
         "test/image-generation-ui.test.js",
         "test/seedance-video.test.js",
         "test/image-generation-flow.test.js",
+        "--reporter=dot"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node_modules/.bin/vitest",
+        "run",
+        "test/task-opening-sdk-recovery.test.js",
+        "test/hosted-ark-runtime.test.js",
+        "test/hosted-chat-stream-tail.test.js",
+        "test/profile-runtime-patches.test.js",
+        "test/hosted-quota-notice.test.js",
+        "--reporter=dot"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node_modules/.bin/vitest",
+        "run",
+        "test/conversation-live-activity-browser.test.js",
+        "-t",
+        "five quiet reconnect states",
         "--reporter=dot"
       ],
       "timeoutMs": 120000
