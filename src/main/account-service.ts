@@ -15,7 +15,6 @@ import {
 import { ResearchBoardsError } from '../shared/research-boards'
 import {IntegrationError} from '../shared/integrations'
 import type { BrowserSearchResult } from './search/browser-search-controller'
-import { hostedChatBridgeTimeoutMs } from '../../packages/dsh-research-task-runtime/hosted-ai-timeouts.js'
 import { requestHostedChat } from './hosted-chat-connection'
 import { connectHostedComposerVoice } from './hosted-composer-voice'
 
@@ -295,8 +294,7 @@ export class AccountService {
   private async hostedRequest(path: string, signal: AbortSignal, body?: Buffer, requestId?: string): Promise<Response> {
     if (!this.authenticated) return Response.json({ error: { code: 'LOGIN_REQUIRED' } }, { status: 401 })
     const chat = path === 'chat/completions'
-    const timeout = body === undefined ? 8000 : chat ? hostedChatBridgeTimeoutMs : 310000
-    const lifetime = AbortSignal.any([signal, this.sessionAbort.signal, AbortSignal.timeout(timeout)])
+    const lifetime = AbortSignal.any([signal, this.sessionAbort.signal])
     const send = this.collaborationOptions.fetch ?? fetch
     const url = this.origin + '/v1/hosted-ai/' + path
     const authorization = 'Bearer ' + this.token
@@ -310,7 +308,7 @@ export class AccountService {
         authorization, 'content-type': 'application/json',
         ...(requestId ? { 'x-ework-request-id': requestId } : {})
       },
-      signal: lifetime
+      signal: AbortSignal.any([lifetime, AbortSignal.timeout(body === undefined ? 8000 : 310000)])
     })
   }
   get composerVoiceAvailable(): boolean {
