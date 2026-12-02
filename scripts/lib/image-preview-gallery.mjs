@@ -18,10 +18,7 @@ function EworkImageLightbox({src,alt,labels,onClose,index=0,total=1,onPrevious,o
     if(event.key==='ArrowLeft'&&a.index>0)a.onPrevious?.()
     if(event.key==='ArrowRight'&&a.index<a.total-1)a.onNext?.()
    }else if(event.key==='Tab'){
-    const fullscreen=document.fullscreenElement
-    const panel=fullscreen&&root.current.contains(fullscreen)?fullscreen:
-      root.current.querySelector('.odyssey-video-viewer[data-expanded]')??root.current
-    const buttons=[...panel.querySelectorAll('button:not(:disabled), a[href], input:not(:disabled), video[controls]')]
+    const buttons=[...root.current.querySelectorAll('button:not(:disabled), a[href], input:not(:disabled), video[controls]')]
     // A navigation button can become disabled (or a retry button disappear)
     // while focused. Recover to an enabled control instead of tabbing behind the modal.
     const current=buttons.indexOf(document.activeElement)
