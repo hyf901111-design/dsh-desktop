@@ -604,6 +604,151 @@
         ],
         "recordedAt": "2026-12-02T07:32:58.361Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "Seedance 视频生成与会话预览",
+        "branch": "codex/feat/seedance-video-20261202",
+        "baseCommit": "9209ff93816756fabfcc975e0c1f0a6990a8be62",
+        "tipCommit": "98dd8f8d75f646fd94dd529bc428f23bd15b10ca",
+        "commits": [
+          {
+            "commit": "87e31947b83607be484c237a21479ef7de724272",
+            "parents": [
+              "9209ff93816756fabfcc975e0c1f0a6990a8be62"
+            ],
+            "subject": "接入方舟 Seedance 视频生成与会话预览"
+          },
+          {
+            "commit": "c85f5cce6b34da794cf5c1915d207d505a09ad94",
+            "parents": [
+              "87e31947b83607be484c237a21479ef7de724272"
+            ],
+            "subject": "完善 Seedance 任务查询和套餐结算"
+          },
+          {
+            "commit": "98dd8f8d75f646fd94dd529bc428f23bd15b10ca",
+            "parents": [
+              "c85f5cce6b34da794cf5c1915d207d505a09ad94"
+            ],
+            "subject": "适配方舟 Seedance 实际成片下载域名"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "docs/sherlock-hosted-ai.md"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/client-mode-profile.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/hosted-ai.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/index.js"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/seedance-profile.js"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/seedance-provider.js"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/video-generation-tool.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workspace-web-attachment.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/image-generation-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/image-preview-gallery.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/patch-sherlock-better-sidebar.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/hosted-ai/seedance.js"
+          },
+          {
+            "status": "M",
+            "path": "services/hosted-ai/worker.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/account-service.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/image-generation-ui.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/seedance-video.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/workspace-web-attachment.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/seedance-video.test.js",
+              "test/workspace-web-attachment.test.js",
+              "test/image-generation-client.test.js",
+              "test/client-mode-profile.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "122 项聚焦检查通过",
+            "verifiedCommit": "98dd8f8d75f646fd94dd529bc428f23bd15b10ca",
+            "completedAt": "2026-12-02T07:54:00.505Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-ai-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "本地网关及 D1 回归通过",
+            "verifiedCommit": "98dd8f8d75f646fd94dd529bc428f23bd15b10ca",
+            "completedAt": "2026-12-02T07:54:00.505Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实企业席位提交 1 个 Seedance 2.5 任务，4 秒 480p 静音，回执 38830 token，按 904.739 AFP 结算。已支持实际返回的下载主机，通过当前对话组件的预览、播放、暂停和下载字节校验。该组件在隔离浏览器验收。"
+        },
+        "acceptanceCriteria": [
+          "有权限的会话根据用户意图将视频提交给方舟 Seedance 2.5，时长、比例、分辨率和音频可由提示词指定。",
+          "视频结果保存至当前会话，沿用媒体预览，提供播放、暂停和下载。"
+        ],
+        "risks": [
+          "真实企业套餐允许 Seedance 2.5，官方超额后付费规则未提供该模型的后付费。线上 EWork 网关需单独启用该模型。",
+          "基于包含语音接口的本地提交。当前签名运行的右侧栏客户端仍绑定此前的批次。"
+        ],
+        "generatedAt": "2026-12-02T07:54:00.505Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -682,6 +827,26 @@
         "--reporter=dot"
       ],
       "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node_modules/.bin/vitest",
+        "run",
+        "test/seedance-video.test.js",
+        "test/workspace-web-attachment.test.js",
+        "test/image-generation-client.test.js",
+        "test/client-mode-profile.test.js",
+        "test/image-generation-ui.test.js",
+        "--reporter=dot"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-hosted-ai-worker.mjs"
+      ],
+      "timeoutMs": 120000
     }
   ],
   "mainSynchronizations": []
