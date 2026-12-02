@@ -16,7 +16,8 @@
    content opacity and corner radius stay fixed during both directions. */
 :root[data-odyssey-motion-ready="true"] .t8lSSG_panel {
   visibility:visible;
-  transform:translateX(0);
+  /* A settled panel lets its loading shapes sample the same viewport light as the canvas. */
+  transform:none;
   clip-path:none;
   transition:
     transform var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease),
