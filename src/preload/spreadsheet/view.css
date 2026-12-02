@@ -587,7 +587,7 @@ body[data-ework-spreadsheet-mode] :is(.univer-popup>section>div.univer-overscrol
 .ew-sheet-opening-grid {
   flex:1;min-height:0;overflow:hidden;box-sizing:border-box;
   display:grid;grid-template-columns:clamp(16px,4%,32px) repeat(8,minmax(0,1fr));
-  grid-auto-rows:clamp(15px,2.7vh,23px);align-content:start;align-items:center;
+  grid-auto-rows:minmax(0,1fr);align-items:center;
   gap:4px clamp(3px,.7vw,10px);padding:5px 8px;background:var(--ss-bg);
 }
 .ew-sheet-grid > .ew-sheet-opening-grid {position:absolute;inset:0;z-index:3;pointer-events:none}

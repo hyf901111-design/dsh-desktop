@@ -20,6 +20,9 @@ const SIDEBAR_VIEW_KEY = 'ework.sidebar.session-view.v1'
 const WORKBENCH_TRIAL_KEY = 'ework.research.openterminal-trial.v1'
 const RESPONSIVE_ARRANGE_PREFIX = 'ework.research.responsive-arrange.v1:'
 const WORKBENCH_REMOVED_PANELS_PREFIX = 'ework.research.workbench.removed.v1:'
+export const lastWorkspaceModePrefix = 'ework.session.last-workspace-mode.v1:'
+export const isLastWorkspaceMode = (mode: unknown): mode is 'chat' | 'research' | 'notes' | 'spreadsheet' | 'presentation' | 'image' | 'app-factory' =>
+  typeof mode === 'string' && ['chat', 'research', 'notes', 'spreadsheet', 'presentation', 'image', 'app-factory'].includes(mode)
 const RESEARCH_CANVAS_STORAGE_PREFIXES = [
   HOME_GUIDE_SESSION_PREFIX,
   'sherlock.knowledge.copy-title.v1:',
@@ -39,6 +42,7 @@ const RESEARCH_CANVAS_STORAGE_PREFIXES = [
   'ework.research.table-columns.v1:',
   'sherlock.research.canvas.preview-revocations.v1:',
   'sherlock.research.session-engaged.v1:',
+  lastWorkspaceModePrefix,
   'ework.session.view.v1:'
 ] as const
 const RESEARCH_CANVAS_STORAGE_MAX_KEY_LENGTH = 1_024
@@ -192,6 +196,7 @@ export class ResearchCanvasStorage {
     if (key.startsWith('ework.research.preview.v1:') && !['preview', 'edit'].includes(value)) return false
     if (key.startsWith(RESPONSIVE_ARRANGE_PREFIX) && value !== 'auto' && value !== 'manual') return false
     if (key.startsWith('ework.session.view.v1:') && !['', 'chat', 'research', 'notes', 'trajectory', 'spreadsheet', 'presentation'].includes(value)) return false
+    if (key.startsWith(lastWorkspaceModePrefix) && !isLastWorkspaceMode(value)) return false
     if (key.startsWith('ework.research.table-columns.v1:') && !validTableColumnPreference(value)) return false
     if (key.startsWith('ework.research.presentation.v1:') && !validWorkbenchPresentation(value)) return false
     if (key.startsWith('sherlock.workbench.auto-arrange.v1:') && !validWorkbenchArrange(value)) return false
@@ -258,6 +263,7 @@ export class ResearchCanvasStorage {
           (key.startsWith('ework.research.preview.v1:') && !['preview', 'edit'].includes(record.value)) ||
           (key.startsWith(RESPONSIVE_ARRANGE_PREFIX) && record.value !== 'auto' && record.value !== 'manual') ||
           (key.startsWith('ework.session.view.v1:') && !['', 'chat', 'research', 'notes', 'trajectory', 'spreadsheet', 'presentation'].includes(record.value)) ||
+          (key.startsWith(lastWorkspaceModePrefix) && !isLastWorkspaceMode(record.value)) ||
           (key.startsWith('ework.research.table-columns.v1:') && !validTableColumnPreference(record.value)) ||
           (key.startsWith('ework.research.presentation.v1:') && !validWorkbenchPresentation(record.value)) ||
           (key.startsWith('sherlock.workbench.auto-arrange.v1:') && !validWorkbenchArrange(record.value))) return null

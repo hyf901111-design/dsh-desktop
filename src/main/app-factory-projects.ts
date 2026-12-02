@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import type { IpcMain } from 'electron'
-import type { ProjectDraft, ProjectVersion } from '../shared/app-factory-projects'
+import type { FactoryConversationLocation, ProjectDraft, ProjectVersion } from '../shared/app-factory-projects'
 import { applyAppFactoryStorageChange, type AppFactoryStorageChange } from '../shared/app-factory-storage'
 import { serializeFactoryBundle, type FactoryBundleRequest } from '../shared/app-factory-bundle'
 import { isFactoryAppId } from '../shared/navigation-shortcuts'
@@ -256,6 +256,11 @@ export function registerFactoryProjects(ipc:IpcMain,getWindow:()=>TrustedWindow|
     }
   })
   return {
+    conversationLocation: (owner:string,sessionId:string): FactoryConversationLocation | undefined => {
+      checkOwner(owner)
+      if (!store && !existsSync(join(userData,'app-factory','projects.sqlite'))) return
+      return projects().request('conversationLocation',owner,sessionId) as FactoryConversationLocation | undefined
+    },
     goalScope: (sessionId:string) => {
       const owner=getProfile()
       if(!owner || !store && !existsSync(join(userData,'app-factory','projects.sqlite')))return

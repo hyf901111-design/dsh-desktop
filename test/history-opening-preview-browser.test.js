@@ -6,7 +6,7 @@ import {PNG} from 'pngjs'
 import {afterAll,beforeAll,expect,it} from 'vitest'
 
 const fields={
-  chat:['.ew-history-placeholder-user','.ew-history-placeholder-reply'],
+  chat:['.ew-history-placeholder-user','.ew-history-placeholder-reply','.history-chat-input','.history-chat-actions'],
   research:['.srb-opening-canvas'],
   image:['.if-opening-tool-group','.if-stage','.if-opening-artboard','.if-opening-photo','.if-opening-filmstrip','.if-opening-zoom'],
   notes:['.en-body','.en-opening-title i','.en-opening-lines'],
@@ -26,11 +26,14 @@ beforeAll(async()=>{
     import {installImageHistoryNavigation} from './scripts/lib/image-history-navigation.mjs'
     installBoardUiStyles(document)
     let current='old',seq=0
-    const records=new Map(), deferred=new Map(),handles=new Map(),byId={}
+    const records=new Map(), deferred=new Map(),handles=new Map(),byId={},saved=new Map()
     const sessions={list:{getSnapshot:()=>({current,byId})}}
     const preview=historyOpeningPreview(document,()=>current)
     const metadata=async id=>{if(deferred.has(id))await deferred.get(id).promise;return records.get(id)}
-    window.dshDesktop={appFactoryConversationLocation:async id=>(await metadata(id))==='app-factory'?{projectId:'test'}:undefined}
+    window.dshDesktop={appFactoryConversationLocation:async id=>(await metadata(id))==='app-factory'?{projectId:'test'}:undefined,
+      historyWorkspaceMode:id=>saved.get(id) ?? (records.get(id)==='app-factory'?{mode:'app-factory',legacy:true,location:{projectId:'test'}}:
+        records.get(id)==='image'?{mode:'image',legacy:true}:undefined),
+      rememberHistoryWorkspaceMode:(id,mode)=>{saved.set(id,{mode,...(mode==='app-factory'&&{location:{projectId:'test'}})});return true}}
     // The native resolver shares these local results with the session switch. No real account or server is used.
     installImageHistoryNavigation({doc:document,win:{CustomEvent,fetch:async(_url,request)=>({ok:true,json:async()=>({mode:await metadata(JSON.parse(request.body).sessionId)})}),dshDesktop:window.dshDesktop},
       sessions,isBoardOnly:()=>false,viewFor:id=>records.get(id),historyTab:id=>({epoch:1,tab:records.get(id)==='image'?{scope:id}:undefined}),
@@ -52,8 +55,9 @@ beforeAll(async()=>{
       current=id;preview.changed()
     }
     function native(mode,id,loading=false){
+      for(const old of center.querySelectorAll('.wSkVaW_root')) old.remove()
       const root=document.createElement('article')
-      root.className='wSkVaW_root';root.dataset.eworkTurnSession=id;root.dataset.phase='active'
+      root.className='wSkVaW_root';root.dataset.eworkTurnSession=id;root.dataset.phase='active';root.dataset.eworkTurnView=mode
       const bodySurface={image:'image-factory',notes:'notes','app-factory':'app-factory'}[mode]
       if(bodySurface)document.body.dataset.workspaceSurface=bodySurface
       else delete document.body.dataset.workspaceSurface
@@ -69,11 +73,45 @@ beforeAll(async()=>{
     }
     const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>resolve()))
     const state=()=>{const cover=document.querySelector('[data-session-opening-id]');return {id:cover?.dataset.sessionOpeningId,mode:cover?.dataset.sessionOpeningMode}}
-    window.testHistory={prepare,pick,native,frame,state,handles,preview,deferred,async first(mode,slow=false){
+    window.testHistory={prepare,pick,native,frame,state,handles,preview,deferred,saved,async first(mode,slow=false){
       const id=prepare(mode,slow);native(mode,'old-same-mode');pick(id);await frame();return {id,...state()}
     }}
   `},bundle:true,write:false,format:'iife',platform:'browser',target:'chrome140'})
   frontend=bundle.outputFiles[0].text
+})
+
+it.each(['image','app-factory','chat'])('reopens a previously visited %s session with its saved skeleton before legacy lookup settles',async mode=>{
+  const page=await fixture({width:900,height:650})
+  try {
+    const result=await page.evaluate(async mode=>{
+      const t=window.testHistory, id=t.prepare(mode), other=t.prepare('notes')
+      t.pick(id);await t.frame();t.native(mode,id)
+      await t.frame();await t.frame()
+      const saved=t.saved.get(id)?.mode
+      t.pick(other);t.native('notes',other);await t.frame()
+      t.deferred.set(id,{promise:new Promise(()=>{})})
+      t.pick(id)
+      return {saved,first:t.state().mode}
+    },mode)
+    expect(result).toEqual({saved:mode,first:mode})
+  } finally { await page.close() }
+})
+
+it('keeps the last actual mode when switching the same image session back to chat before leaving',async()=>{
+  const page=await fixture({width:900,height:650})
+  try {
+    const result=await page.evaluate(async()=>{
+      const t=window.testHistory, id=t.prepare('image'), other=t.prepare('notes')
+      t.pick(id);t.native('image',id);await t.frame();await t.frame()
+      const image=t.saved.get(id)?.mode
+      t.native('chat',id);await t.frame();await t.frame()
+      const chat=t.saved.get(id)?.mode
+      t.pick(other);t.native('notes',other);await t.frame()
+      t.pick(id)
+      return {image,chat,first:t.state().mode}
+    })
+    expect(result).toEqual({image:'image',chat:'chat',first:'chat'})
+  } finally { await page.close() }
 })
 afterAll(async()=>{await browser?.close()})
 async function fixture(viewport){
@@ -154,7 +192,12 @@ for(const viewport of [{width:1140,height:550},{width:500,height:820}]){
         expect(layout.parts.slice(0,5).map(part=>part.h)).toEqual([42,34,layout.body.h-142,38,28])
         const grid=page.locator('.ew-sheet-opening-grid')
         expect(await grid.locator('.ew-sheet-opening-column').count()).toBe(8)
-        expect(await grid.locator('.ew-sheet-opening-row-header').count()).toBe(14)
+        expect(await grid.locator('.ew-sheet-opening-row-header').count()).toBe(22)
+      }
+      if(mode==='chat'){
+        const composer=layout.parts[3]
+        expect(layout.box.y+layout.box.h-composer.y-composer.h).toBeLessThanOrEqual(16)
+        expect(layout.parts[2].h).toBeGreaterThan(40)
       }
       expect(await page.evaluate(()=>window.testHistory.state().mode)).toBe(mode)
       await page.evaluate(([id,mode])=>window.testHistory.native(mode,id),[first.id,mode])
@@ -232,7 +275,10 @@ it.each(['open failure','resolver failure','Home','account change'])('returns to
       const t=window.testHistory,id=t.prepare(reason==='resolver failure'?'app-factory':'research',reason==='resolver failure')
       t.pick(id);await t.frame();const before=t.state()
       if(reason==='open failure')t.native('error',id)
-      if(reason==='resolver failure'){t.native('chat',id);t.deferred.get(id).reject(new Error('synthetic lookup failed'))}
+      if(reason==='resolver failure'){
+        t.native('chat',id)
+        document.dispatchEvent(new CustomEvent('sherlock:history-opening-settled',{detail:{sessionId:id,mode:'chat'}}))
+      }
       if(reason==='Home'||reason==='account change')document.dispatchEvent(new CustomEvent(reason==='Home'?'sherlock:sidebar-home-opened':'sherlock:knowledge-account-changed'))
       await t.frame();return {before,after:t.state(),hit:document.querySelector('main').contains(document.elementFromPoint(300,220))}
     },reason)
@@ -242,7 +288,7 @@ it.each(['open failure','resolver failure','Home','account change'])('returns to
   }finally{await page.close()}
 })
 
-it('keeps one nonempty cover through slow metadata and a native canvas that is still loading',async()=>{
+it('shows a saved image canvas before history can load and holds the cover until it is ready',async()=>{
   const page=await fixture({width:900,height:650})
   try {
     const observed=await page.evaluate(async()=>{
@@ -258,7 +304,6 @@ it('keeps one nonempty cover through slow metadata and a native canvas that is s
       const before=t.state()
       const cover=document.querySelector('[data-session-opening-id]')
       const blocks=cover.querySelectorAll('.history-opening-body .ew-skeleton-block').length
-      t.deferred.get(id).resolve()
       for(let i=0;!restored&&i<20;i++)await t.frame()
       await t.frame()
       const held=t.state()
@@ -269,14 +314,14 @@ it('keeps one nonempty cover through slow metadata and a native canvas that is s
     })
     expect(observed.restored).toBe(true)
     expect(observed.blocks).toBeGreaterThan(2)
-    expect(observed.before.mode).toBe('pending')
+    expect(observed.before.mode).toBe('image')
     expect(observed.held).toEqual({id:observed.before.id,mode:'image'})
     expect(observed.sameCover).toBe(true)
     expect(observed.final.id).toBeUndefined()
   } finally { await page.close() }
 })
 
-it('shows a workspace skeleton then the app preview when a cold app session resolves',async()=>{
+it('uses the existing application binding in the first frame even when legacy lookup is blocked',async()=>{
   const page=await fixture({width:900,height:650})
   try {
     const id=await page.evaluate(async()=>{
@@ -286,18 +331,15 @@ it('shows a workspace skeleton then the app preview when a cold app session reso
       return id
     })
     const cover=page.locator('[data-session-opening-id]')
-    expect(await cover.getAttribute('data-session-opening-mode')).toBe('pending')
-    expect(await cover.locator('.history-conversation-preview').count()).toBe(0)
-    await page.evaluate(id=>window.testHistory.deferred.get(id).resolve(),id)
-    await cover.locator('.af-opening-hero').waitFor()
     expect(await cover.getAttribute('data-session-opening-mode')).toBe('app-factory')
+    expect(await cover.locator('.af-opening-hero').count()).toBe(1)
     expect(await cover.locator('.history-conversation-preview').count()).toBe(0)
     await page.evaluate(id=>window.testHistory.native('app-factory',id),id)
     await cover.waitFor({state:'detached'})
   } finally { await page.close() }
 })
 
-it('shows message turns as soon as a cold conversation resolves, while its history is still loading',async()=>{
+it('shows message turns and the input on an old chat without waiting for legacy lookup',async()=>{
   const page=await fixture({width:900,height:650})
   try {
     const id=await page.evaluate(async()=>{
@@ -308,16 +350,10 @@ it('shows message turns as soon as a cold conversation resolves, while its histo
       return id
     })
     const cover=page.locator('[data-session-opening-id]')
-    expect(await cover.getAttribute('data-session-opening-mode')).toBe('pending')
-    expect(await cover.locator('.history-pending-preview i').evaluateAll(blocks=>blocks.map(block=>block.offsetHeight))).toEqual([8,8,8])
-    await page.evaluate(async id=>{
-      const t=window.testHistory
-      t.deferred.get(id).resolve()
-      await t.frame()
-    },id)
     expect(await cover.getAttribute('data-session-opening-mode')).toBe('chat')
-    expect(await cover.locator('.ew-history-placeholder-user').count()).toBe(2)
-    expect(await cover.locator('.ew-history-placeholder-reply').count()).toBe(2)
+    expect(await cover.locator('.ew-history-placeholder-user:visible').count()).toBe(2)
+    expect(await cover.locator('.ew-history-placeholder-reply:visible').count()).toBe(2)
+    expect(await cover.locator('.history-chat-input:visible').count()).toBe(1)
     await page.locator('[data-ework-session-opening]').evaluate(root=>root.removeAttribute('data-ework-session-opening'))
     await cover.waitFor({state:'detached'})
   } finally { await page.close() }
@@ -349,7 +385,6 @@ it('waits for the selected chat to finish loading after an external workspace lo
       t.native('chat',id,true)
       await t.frame()
       const initial=t.state()
-      t.deferred.get(id).reject(Error('lookup unavailable'))
       document.dispatchEvent(new CustomEvent('sherlock:history-opening-settled',{detail:{sessionId:id,mode:'chat'}}))
       await t.frame()
       const loading=t.state()
@@ -362,7 +397,7 @@ it('waits for the selected chat to finish loading after an external workspace lo
       return {initial,loading,remounted,finished:t.state()}
     })
     expect(result.initial.id).toBeTruthy()
-    expect(result.initial.mode).toBe('pending')
+    expect(result.initial.mode).toBe('app-factory')
     expect(result.loading).toEqual({id:result.initial.id,mode:'chat'})
     expect(result.remounted).toEqual(result.loading)
     expect(result.finished.id).toBeUndefined()
