@@ -3193,6 +3193,67 @@
         ],
         "recordedAt": "2026-12-02T09:29:07.021Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "移除全屏按钮并修正声音图标",
+        "branch": "codex/feat/video-audio-toolbar-20261202",
+        "baseCommit": "d85e3d78a78c6ed1a5cd9e514ca13c0a07103010",
+        "tipCommit": "24b2f37dd592fdf5962b400ac711a4e456701762",
+        "commits": [
+          {
+            "commit": "24b2f37dd592fdf5962b400ac711a4e456701762",
+            "parents": [
+              "d85e3d78a78c6ed1a5cd9e514ca13c0a07103010"
+            ],
+            "subject": "移除视频全屏按钮并校正静音图标"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/image-generation-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/image-preview-gallery.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/image-generation-ui.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "17 项聚焦测试和真实 Chromium 媒体验收通过，覆盖有声音、静音、无音轨及图标几何边界，确认全屏入口已移除、等尺寸布局及播放暂停、倍速和下载正常。",
+            "verifiedCommit": "24b2f37dd592fdf5962b400ac711a4e456701762",
+            "completedAt": "2026-12-02T09:32:34.735Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "17 项聚焦测试和真实 Chromium 媒体验收通过，覆盖有声音、静音、无音轨及图标几何边界，确认全屏入口已移除、等尺寸布局及播放暂停、倍速和下载正常。"
+        },
+        "acceptanceCriteria": [
+          "视频播放器没有全屏控件",
+          "有声视频正常切换静音，无音轨的禁用态图标与其他图标居中",
+          "播放、更多菜单、下载保持可用"
+        ],
+        "risks": [
+          "无音轨状态根据生成结果元数据呈现。"
+        ],
+        "generatedAt": "2026-12-02T09:32:34.735Z"
+      }
     }
   ],
   "integrationChecks": [
