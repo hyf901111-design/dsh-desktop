@@ -32,13 +32,14 @@ export async function readSeedanceVideo(response, signal) {
   }
 }
 
-export function seedanceProvider({ base, request, current, lifetime, ready, delay = wait }) {
+export function seedanceProvider({ base, request, current, lifetime, ready, unavailableReason, delay = wait }) {
   return {
     available: () => current()?.video === true,
     ready,
+    unavailableReason,
     capture() {
       const access = current()
-      if (!access?.video) throw Error('请登录并使用已开通 Seedance 的 EWork 套餐。')
+      if (!access?.video) throw Error(unavailableReason?.() ?? '当前无法使用 Seedance 视频生成。')
       return async (input, { signal, requestId, assertCurrent }) => {
         const active = AbortSignal.any([signal, lifetime])
         const check = () => {

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { requestedVideo, videoOptions } from '../packages/dsh-research-task-runtime/seedance-profile.js'
 import { seedanceProvider } from '../packages/dsh-research-task-runtime/seedance-provider.js'
+import { registerHostedAi } from '../packages/dsh-research-task-runtime/hosted-ai.js'
+import { registerVideoGenerationTool } from '../packages/dsh-research-task-runtime/video-generation-tool.js'
 import { clientModeTurn, disallowedModeTool, routeModeTools } from '../packages/dsh-research-task-runtime/client-mode-profile.js'
 import { createHostedAiHandler } from '../services/hosted-ai/worker.js'
 
@@ -49,6 +51,48 @@ describe('Seedance intent and settings', () => {
     expect(routeModeTools({ tools }, advice).tools).toEqual([])
     expect(disallowedModeTool(advice, 'video_generate')).toBeTruthy()
   })
+})
+
+it('withholds the video tool and gives the service status when an older catalog has no video capability', async () => {
+  const events = [{ type: 'user/message', data: { id: 'video-request', source: { kind: 'user', clientMode: 'conversation' },
+    content: [{ type: 'text', text: '帮我生成一段10秒 16:9 的视频' }] } }]
+  const agent = { id: 'agent', session: { id: 'session', events } }
+  let context, prepare, tool
+  const ctx = {
+    tools: { register(value) { tool = value; return () => {} } },
+    systemPrompt: { context(value) { context = value.text; return () => {} } },
+    on(_name, run) { prepare = run; return () => {} },
+    agents: { get: () => agent }
+  }
+  const reason = '当前 EWork 服务未向该账号开放 Seedance 视频生成。'
+  const ready = vi.fn()
+  const available = vi.fn(() => false)
+  const dispose = registerVideoGenerationTool(ctx, { available, ready, unavailableReason: () => reason })
+  try {
+    const request = { tools: [{ name: 'video_generate' }, { name: 'other' }] }
+    expect(await prepare({ agent }, async () => request)).toEqual({ tools: [{ name: 'other' }] })
+    expect(context({ agent })).toContain(reason)
+    await expect(tool.execute({ prompt: 'cowboy on a dairy cow' }, { agent })).rejects.toThrow(reason)
+    available.mockReturnValue(true)
+    expect(await prepare({ agent }, async () => request)).toBe(request)
+  } finally { dispose() }
+})
+
+it.each([
+  ['guest', { models: [], image: false }, 200, '请先登录 EWork'],
+  ['inactive plan', { models: [], image: false, generation: 1 }, 200, '未获得 Seedance'],
+  ['legacy service', { models: [{ id: 'model', name: 'Model', contextWindow: 8192 }], image: true, generation: 1 }, 200, '未向该账号开放'],
+  ['service outage', { status: 'unavailable' }, 503, '暂时无法确认']
+])('distinguishes the unavailable video capability for %s', async (_case, catalog, status, message) => {
+  const hosted = registerHostedAi({ llm: { registerAdapter: () => () => {} } }, {
+    bridge: JSON.stringify({ url: 'http://127.0.0.1:1234/fund-research', token: 'f'.repeat(64) }),
+    request: async () => Response.json(catalog, { status })
+  })
+  try {
+    await hosted.refresh()
+    expect(hosted.video.available()).toBe(false)
+    expect(hosted.video.unavailableReason()).toContain(message)
+  } finally { hosted.dispose() }
 })
 
 it('submits one authenticated task, polls an account-bound receipt, meters it, and downloads MP4', async () => {
