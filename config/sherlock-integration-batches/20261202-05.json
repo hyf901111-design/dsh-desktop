@@ -3879,6 +3879,68 @@
         ],
         "generatedAt": "2026-12-02T11:13:43.975Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "对话首页输入框中性内发光",
+        "branch": "codex/feat/neutral-home-composer-glow-20261202",
+        "baseCommit": "eff31f109679d0e23de1b8dea1b010db55802327",
+        "tipCommit": "f48b1935c80204c067478ccd3bfc5cbbf3a1bd6e",
+        "commits": [
+          {
+            "commit": "f48b1935c80204c067478ccd3bfc5cbbf3a1bd6e",
+            "parents": [
+              "eff31f109679d0e23de1b8dea1b010db55802327"
+            ],
+            "subject": "去除对话首页输入框内发光的蓝色色相"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/figma-home.css"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/figma-motion-controller.test.ts",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "首页样式聚焦回归 6 项通过。",
+            "verifiedCommit": "f48b1935c80204c067478ccd3bfc5cbbf3a1bd6e",
+            "completedAt": "2026-12-02T11:27:00.991Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check"
+            ],
+            "outcome": "passed",
+            "summary": "仅将暗色首页输入框与两个按钮的内阴影改为等值 RGB。",
+            "verifiedCommit": "f48b1935c80204c067478ccd3bfc5cbbf3a1bd6e",
+            "completedAt": "2026-12-02T11:27:00.991Z",
+            "timeoutMs": 10000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 核验暗色和浅色首页的输入框、添加及附件按钮均为中性内发光。首页保留 12px 毛玻璃效果，历史会话输入框表现一致。"
+        },
+        "acceptanceCriteria": [
+          "暗色首页输入框和工具按钮内发光无色相。"
+        ],
+        "risks": [
+          "样式仅作用于首页对话输入框及其工具按钮。"
+        ],
+        "generatedAt": "2026-12-02T11:27:00.991Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -4142,6 +4204,23 @@
         "--reporter=dot"
       ],
       "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node_modules/.bin/vitest",
+        "run",
+        "test/figma-motion-controller.test.ts",
+        "--reporter=dot"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "timeoutMs": 10000
     }
   ],
   "mainSynchronizations": []
