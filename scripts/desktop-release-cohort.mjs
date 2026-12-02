@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { readPreviewUpdateConfig } from './lib/windows-preview-update.mjs'
 import { createReadStream } from 'node:fs'
 import { copyFile, lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -148,6 +149,10 @@ export async function verifyDesktopReleaseCohort({ assetDirectory, version, sour
       throw new Error('The manual Windows preview requires a separate development installer and verified unsigned binaries.')
     }
     const artifactNames = filenames(target)
+    if (name === 'windows-x64-preview' && receipt.previewUpdatePublicKey !== undefined) {
+      readPreviewUpdateConfig({ publicKey: receipt.previewUpdatePublicKey })
+      artifactNames.push(WINDOWS_PREVIEW_INSTALLER + '.blockmap')
+    }
     if (!receipt.artifacts || Object.keys(receipt.artifacts).length !== artifactNames.length) {
       throw new Error(`Incomplete artifact inventory in ${receiptName}.`)
     }
@@ -201,7 +206,7 @@ async function verifyWindowsInstaller(directory) {
   return { publisher, signerThumbprint: signature.signerThumbprint }
 }
 
-function verifyWindowsPreview(directory) {
+async function verifyWindowsPreview(directory) {
   const { productName, win } = createRequire(import.meta.url)('../electron-builder.dev.cjs')
   const executable = path.join('win-unpacked', (win.executableName ?? productName) + '.exe')
   for (const artifact of [WINDOWS_PREVIEW_INSTALLER, executable]) {
@@ -210,7 +215,14 @@ function verifyWindowsPreview(directory) {
     ], { encoding: 'utf8', env: { ...process.env, SHERLOCK_RELEASE_ARTIFACT: path.resolve(directory, artifact) } }).trim()
     if (status !== 'NotSigned') throw new Error(`Unexpected Windows preview signature for ${artifact}: ${status}`)
   }
-  return { channel: 'development', signatureStatus: 'NotSigned' }
+  const resource = path.join(directory, 'win-unpacked', 'resources', 'windows-preview-update.json')
+  const config = await readFile(resource, 'utf8').then(JSON.parse).catch(error => {
+    if (error.code === 'ENOENT') return null
+    throw error
+  })
+  if (config?.testOrigin !== undefined) throw Error('A loopback Windows preview build cannot be released.')
+  const previewUpdate = config && readPreviewUpdateConfig(config)
+  return { channel: 'development', signatureStatus: 'NotSigned', ...(previewUpdate && { previewUpdatePublicKey: previewUpdate.publicKey }) }
 }
 
 async function buildDesktopRelease(targetName, directory) {
@@ -238,9 +250,11 @@ async function buildDesktopRelease(targetName, directory) {
   const sourceDirectory = path.resolve(projectRoot, target.directory)
   let signature = {}
   if (targetName === 'windows-x64') signature = await verifyWindowsInstaller(sourceDirectory)
-  if (targetName === 'windows-x64-preview') signature = verifyWindowsPreview(sourceDirectory)
+  if (targetName === 'windows-x64-preview') signature = await verifyWindowsPreview(sourceDirectory)
   const artifacts = {}
-  for (const filename of filenames(target)) {
+  const artifactNames = filenames(target)
+  if (signature.previewUpdatePublicKey) artifactNames.push(WINDOWS_PREVIEW_INSTALLER + '.blockmap')
+  for (const filename of artifactNames) {
     const source = path.join(sourceDirectory, filename.endsWith('.deb') ? 'deb' : '', filename)
     if ((await lstat(source)).mtimeMs < started) throw new Error(`Build did not regenerate ${filename}.`)
     const output = path.join(directory, filename)

@@ -24,6 +24,22 @@ describe('Sherlock stable download Worker', () => {
     expect((await open('latest/latest.yml')).status).toBe(503)
   })
 
+  it('serves the signed Windows preview manifest independently of desktop activation', async () => {
+    const manifest = '{"payload":"signed","signature":"example"}'
+    const bucket = {
+      head: vi.fn(async (key: string) => key === 'preview/windows/manifest.json' &&
+        ({ size: manifest.length, httpEtag: '"preview"', uploaded: new Date(), writeHttpMetadata() {} })),
+      get: vi.fn(async () => ({ body: manifest }))
+    }
+    const get = (path: string) => worker.fetch(new Request('https://updates.evanarts.com' + path), { SHERLOCK_RELEASES: bucket })
+    const response = await get('/preview/windows/manifest.json?noCache=42')
+    expect(response.headers.get('cache-control')).toBe(STABLE_DOWNLOAD_CACHE_CONTROL)
+    expect(response.headers.get('content-type')).toBe('application/json')
+    await expect(response.text()).resolves.toBe(manifest)
+    expect(bucket.get).toHaveBeenCalledExactlyOnceWith('preview/windows/manifest.json', { onlyIf: { etagMatches: undefined } })
+    expect((await get('/preview/windows/manifest.json.bak')).status).toBe(404)
+  })
+
   it('preserves the origin response while forcing the mutable DMG alias to bypass browser caches', async () => {
     const originResponse = new Response('x', {
       status: 206,
@@ -59,6 +75,7 @@ describe('Sherlock stable download Worker', () => {
     const patterns = Array.from(config.matchAll(/^pattern = "([^"]+)"$/gm), match => match[1])
     const mutablePaths = [
       ...Object.values(DESKTOP_UPDATE_FEEDS),
+      'preview/windows/manifest.json',
       'download/sherlock-mac-arm64.dmg',
       'download/EWork-Odyssey-mac-arm64.dmg'
     ]

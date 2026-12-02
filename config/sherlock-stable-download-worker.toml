@@ -37,6 +37,10 @@ zone_id = "6f467b786713bdf33ed46e8a89d780d9"
 pattern = "updates.evanarts.com/latest/latest-linux-arm64.yml*"
 zone_id = "6f467b786713bdf33ed46e8a89d780d9"
 
+[[routes]]
+pattern = "updates.evanarts.com/preview/windows/manifest.json*"
+zone_id = "6f467b786713bdf33ed46e8a89d780d9"
+
 [[r2_buckets]]
 binding = "SHERLOCK_RELEASES"
 bucket_name = "sherlock-releases"

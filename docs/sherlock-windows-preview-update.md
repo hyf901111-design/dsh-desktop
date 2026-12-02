@@ -1,0 +1,22 @@
+# Windows 开发预览更新
+
+开发预览保留 `EWork Odyssey Dev` 的应用身份和按用户安装路径。已发出的 1.8.6 手动包需要覆盖安装一次带更新配置的预览包。之后在「设置 → 关于」检查更新，下载成功后由用户确认安装并重启。NSIS 缓存中的旧安装包可用于差分下载，缓存或旧索引不可用时会下载完整安装包。
+
+## 构建和验收
+
+预览构建在原有 Windows x64 预览配置上通过 `EWORK_WINDOWS_PREVIEW_UPDATE_PUBLIC_KEY` 嵌入 Ed25519 公钥（base64 DER SPKI）。安装包和主程序均保持 `NotSigned`。客户端先验证更新清单签名，再依照清单中的版本、大小和 SHA-512 获取预览安装包。
+
+隔离验收时使用独立密钥和 `EWORK_WINDOWS_PREVIEW_TEST_ORIGIN=http://127.0.0.1:<port>`。只有此模式允许用 `EWORK_WINDOWS_PREVIEW_TEST_VERSION` 为两份临时安装包指定不同版本，源码版本保持原值。正式构建收据拒绝带本机测试地址的包。使用专用 Windows 用户安装第一份包，验证签名异常时拒绝更新，再用同一客户端检查、差分下载、安装和重启。检查旧包缓存、实际 HTTP 206、重启后的版本及用户数据。
+
+## 发布
+
+验收通过后，从干净的正式构建提交打包。发布者离线持有私钥，构建机只需要同一通道的公钥。生成自包含的签名清单：
+
+```bash
+EWORK_WINDOWS_PREVIEW_SIGNING_KEY_FILE=/secure/path/windows-preview.pem \
+  node scripts/sign-windows-preview-update.mjs \
+  --installer /path/to/sherlock-dev-windows-x64-setup.exe \
+  --version <版本号> --output /path/to/manifest.json
+```
+
+先发布并校验版本目录下的预览安装包和同名 `.exe.blockmap`，两者都应保留。再用发布归档及对应构建收据核对已签清单，最后将单个清单写入 R2 的 `preview/windows/manifest.json`，公开入口为同路径。下载 Worker 对清单禁止缓存，预览清单独立于桌面稳定更新源。回退时恢复前一份已签清单，不覆盖版本目录中的文件。发布后核对清单签名、版本、安装包身份以及真实单段 Range 下载。

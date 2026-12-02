@@ -1,4 +1,4 @@
-import { DESKTOP_ACTIVATION_KEY, DESKTOP_UPDATE_FEEDS, WINDOWS_PREVIEW_INSTALLER, WINDOWS_STABLE_FEED } from './desktop-release-channels.mjs'
+import { DESKTOP_ACTIVATION_KEY, DESKTOP_UPDATE_FEEDS, WINDOWS_PREVIEW_INSTALLER, WINDOWS_PREVIEW_MANIFEST_PATH, WINDOWS_STABLE_FEED } from './desktop-release-channels.mjs'
 
 // Serve public release objects directly from R2 so HEAD cannot poison a later Range response.
 const STABLE = 'download/sherlock-mac-arm64.dmg'
@@ -29,7 +29,8 @@ export async function serveReleaseDownload(request, bucket) {
   const requestedKey = url.pathname.slice(1)
   const stableDownload = requestedKey === BRANDED_DOWNLOAD || requestedKey === STABLE
   const updateFeed = feedKeys.includes(requestedKey)
-  if (url.hostname !== 'updates.evanarts.com' || (!stableDownload && !updateFeed && !IMMUTABLE.test(requestedKey))) {
+  const previewManifest = url.pathname === WINDOWS_PREVIEW_MANIFEST_PATH
+  if (url.hostname !== 'updates.evanarts.com' || (!stableDownload && !updateFeed && !previewManifest && !IMMUTABLE.test(requestedKey))) {
     return new Response('Not found', { status: 404 })
   }
   if (!['GET', 'HEAD'].includes(request.method)) {
@@ -78,7 +79,8 @@ export async function serveReleaseDownload(request, bucket) {
   }
   headers.set('last-modified', info.uploaded.toUTCString())
   headers.set('accept-ranges', 'bytes')
-  headers.set('cache-control', stableDownload || updateFeed ? NO_CACHE : 'public, max-age=31536000, immutable')
+  headers.set('cache-control', stableDownload || updateFeed || previewManifest ? NO_CACHE : 'public, max-age=31536000, immutable')
+  if (previewManifest) headers.set('content-type', 'application/json')
   if (requestedKey === BRANDED_DOWNLOAD) {
     headers.set('content-disposition', 'attachment; filename="EWork-Odyssey-mac-arm64.dmg"')
   }

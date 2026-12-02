@@ -1,4 +1,6 @@
 import { app, autoUpdater as nativeUpdater, BrowserWindow, ipcMain, powerMonitor, shell } from 'electron'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { disposeNativeMacPreparation, prepareNativeMacInstall, resetNativeMacPreparation } from './native-install'
 import { cancelUpdateRestartReceipt, consumeUpdateRestartReceipt, writeUpdateRestartReceipt } from './restart-receipt'
 import { armMacRenameRecovery, repairRenamedMacDock } from './mac-update-recovery'
@@ -7,6 +9,8 @@ import type { UpdateInfo } from 'builder-util-runtime'
 import { validateLocalUpdateEnvironment, type LocalUpdateEnvironment } from './local-update-guard'
 import type { LocalDownloadUpdater } from './local-download-updater'
 import type { LocalCheckUpdater } from './local-check-updater'
+import { readPreviewUpdateConfig } from '../../../scripts/lib/windows-preview-update.mjs'
+import { WindowsPreviewProvider } from './windows-preview-provider'
 import { installMacUpdateTransfer, cancelMacUpdateTransfer, type MacTransferProgress } from './mac-download'
 import type { UpdateStatus } from '../../shared/contracts'
 import {
@@ -56,6 +60,25 @@ let started = false
 let handlersRegistered = false
 let localDownloadUpdater: LocalDownloadUpdater | undefined
 let prepareForRestart: (() => Promise<void>) | undefined
+let windowsPreviewConfigured: boolean | undefined
+
+export async function initializeWindowsPreviewUpdates(): Promise<boolean> {
+  windowsPreviewConfigured = false
+  if (updateAccess !== 'production' || !app.isPackaged || process.platform !== 'win32' || process.arch !== 'x64') return false
+  try {
+    const source = await readFile(join(process.resourcesPath, 'windows-preview-update.json'), 'utf8')
+    const { origin, publicKey } = readPreviewUpdateConfig(JSON.parse(source))
+    autoUpdater = new electronUpdater.NsisUpdater()
+    autoUpdater.disableWebInstaller = true
+    autoUpdater.setFeedURL({
+      provider: 'custom', updateProvider: WindowsPreviewProvider, url: origin, publicKey
+    } as Parameters<typeof autoUpdater.setFeedURL>[0])
+    windowsPreviewConfigured = true
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[updater] Invalid Windows preview update configuration', error)
+  }
+  return windowsPreviewConfigured
+}
 
 /** Called before IPC/menu registration. An attempted local setup can never fall back to production. */
 export async function initializeLocalUpdateChecks(input: LocalUpdateEnvironment, temporaryDirectory: string): Promise<void> {
@@ -445,6 +468,7 @@ function supportsDebianDownloads(): boolean {
 }
 
 function supportsUpdates(): boolean {
+  if (windowsPreviewConfigured === false && updateAccess === 'production') return false
   return supportsDebianDownloads() || supportsAutoUpdates(app.isPackaged, process.platform, {
     file: process.env.APPIMAGE,
     directory: process.env.APPDIR,
