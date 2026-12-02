@@ -3624,6 +3624,107 @@
         ],
         "generatedAt": "2026-12-02T10:07:24.565Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "内置视频失败原因和单轮提交",
+        "branch": "codex/feat/seedance-failure-handling-20261202",
+        "baseCommit": "2476145f613022625b463e85ce1ace57e927aae2",
+        "tipCommit": "eff31f109679d0e23de1b8dea1b010db55802327",
+        "commits": [
+          {
+            "commit": "eff31f109679d0e23de1b8dea1b010db55802327",
+            "parents": [
+              "2476145f613022625b463e85ce1ace57e927aae2"
+            ],
+            "subject": "修复原生视频失败诊断并阻止同轮重复生成和外部回退"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/client-mode-profile.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/seedance-profile.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/seedance-provider.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/video-generation-tool.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/image-generation-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/hosted-ai/seedance.js"
+          },
+          {
+            "status": "M",
+            "path": "services/hosted-ai/worker.js"
+          },
+          {
+            "status": "M",
+            "path": "test/image-generation-ui.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/seedance-video.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=3",
+              "test/seedance-video.test.js",
+              "test/image-generation-ui.test.js",
+              "test/image-generation-client.test.js",
+              "test/client-mode-profile.test.js",
+              "test/turn-client-mode.test.js",
+              "test/conversation-components-policy.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "329 项聚焦回归通过。",
+            "verifiedCommit": "eff31f109679d0e23de1b8dea1b010db55802327",
+            "completedAt": "2026-12-02T11:10:49.949Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-hosted-ai-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "329 项聚焦回归通过。",
+            "verifiedCommit": "eff31f109679d0e23de1b8dea1b010db55802327",
+            "completedAt": "2026-12-02T11:10:49.949Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "生成卡片渲染与失败提示已覆盖。"
+        },
+        "acceptanceCriteria": [
+          "明确要求生成新视频时使用内置 Seedance。",
+          "失效的同一请求停止继续提交和外部回退。",
+          "卡片展示失败、超时、取消或方舟已知原因，保留诊断关联。"
+        ],
+        "risks": [
+          "供应商响应与输送故障由本地模拟服务复现。"
+        ],
+        "generatedAt": "2026-12-02T11:10:49.949Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -3831,6 +3932,21 @@
         "test/image-generation-client.test.js",
         "test/image-generation-ui.test.js",
         "test/conversation-response-history.test.js",
+        "--reporter=dot"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node_modules/.bin/vitest",
+        "run",
+        "--maxWorkers=3",
+        "test/seedance-video.test.js",
+        "test/image-generation-ui.test.js",
+        "test/image-generation-client.test.js",
+        "test/client-mode-profile.test.js",
+        "test/turn-client-mode.test.js",
+        "test/conversation-components-policy.test.js",
         "--reporter=dot"
       ],
       "timeoutMs": 120000
