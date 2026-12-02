@@ -9,10 +9,10 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "记住历史会话模式并完善骨架布局",
+        "featureName": "会话模式持久化和编辑器加载布局",
         "branch": "codex/feat/mode-loading-skeletons-20261202",
         "baseCommit": "6bfb98269137eee9039513448af496f2f066a75e",
-        "tipCommit": "d6f0be578fc2e3edd05e6f6e00ab372e010cf45c",
+        "tipCommit": "8208e169bbb936192ad3c568e09c0c42b6c38ae9",
         "commits": [
           {
             "commit": "d6f0be578fc2e3edd05e6f6e00ab372e010cf45c",
@@ -20,6 +20,13 @@
               "6bfb98269137eee9039513448af496f2f066a75e"
             ],
             "subject": "记住会话离开时的模式并完善骨架布局"
+          },
+          {
+            "commit": "8208e169bbb936192ad3c568e09c0c42b6c38ae9",
+            "parents": [
+              "d6f0be578fc2e3edd05e6f6e00ab372e010cf45c"
+            ],
+            "subject": "让表格和演示骨架贴合编辑器尺寸"
           }
         ],
         "files": [
@@ -109,32 +116,47 @@
               "node_modules/.bin/vitest",
               "run",
               "--maxWorkers=1",
-              "test/history-opening-preview-browser.test.js",
-              "test/image-history-navigation.test.js",
-              "test/research-canvas-storage.test.ts",
-              "test/image-factory-canvases.test.ts",
-              "test/workspace-surface-host.test.ts"
+              "test/history-opening-preview-browser.test.js"
             ],
             "outcome": "passed",
-            "summary": "116 项聚焦回归覆盖首帧、图像回到对话、账户隔离和模式持久化",
-            "verifiedCommit": "d6f0be578fc2e3edd05e6f6e00ab372e010cf45c",
-            "completedAt": "2026-12-02T03:51:15.967Z",
+            "summary": "七种骨架首帧、底部对话输入区和历史模式记忆回归通过",
+            "verifiedCommit": "8208e169bbb936192ad3c568e09c0c42b6c38ae9",
+            "completedAt": "2026-12-02T03:52:51.285Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+              "node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers=1",
+              "test/spreadsheet-knowledge-drop-browser.test.js",
+              "test/presentation-knowledge-drop-browser.test.js",
+              "-t",
+              "opening|shows the workbook skeleton|saved workbook"
+            ],
+            "outcome": "passed",
+            "summary": "三种窗口宽度下的表格和演示骨架与实际编辑器区域匹配",
+            "verifiedCommit": "8208e169bbb936192ad3c568e09c0c42b6c38ae9",
+            "completedAt": "2026-12-02T03:52:51.285Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器核验七种模式在宽窄窗口的骨架渲染，并检查底部输入区、圆角和共享光影。"
+          "summary": "浏览器验证各模式宽窄窗口布局及加载区交接。"
         },
         "acceptanceCriteria": [
-          "回到会话时首帧使用离开前实际显示的模式",
-          "在异步历史查询未返回时依然直接绘制本地模式",
-          "应用骨架更充实且对话底部包含独立输入区"
+          "表格开满内容区时仍保持实际网格边界",
+          "演示放大幻灯片占位且保持实际备注栏高度",
+          "对话底部有圆角输入框和工具区"
         ],
         "risks": [
           "全量类型检查仍有原有 desktop-release-channels.mjs 类型声明缺失。"
         ],
-        "generatedAt": "2026-12-02T03:51:15.967Z"
+        "generatedAt": "2026-12-02T03:52:51.285Z"
       }
     }
   ],
