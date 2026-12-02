@@ -1,5 +1,5 @@
 import {afterEach,expect,it,vi} from 'vitest'
-import {mkdtemp,readFile,writeFile,symlink,rm} from 'node:fs/promises'
+import {appendFile,mkdtemp,readFile,writeFile,symlink,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
@@ -207,6 +207,44 @@ it.each([true,false])('retries interrupted model requests in the native turn wit
  expect(new Set(retries.map(({turn,step,retryId})=>JSON.stringify([turn,step,retryId]))).size).toBe(1)
  expect(events.filter(event=>event.type==='llm/retry-started')).toHaveLength(5)
  expect(endOf(events)).toMatchObject(succeeds?{kind:'completed'}:{kind:'error',error:{code:'MODEL_RECONNECT_EXHAUSTED'}})
+})
+
+it('keeps a completed shell write visible when continuing after model reconnect exhaustion', async () => {
+ const {patchModelReconnect}=require('../scripts/lib/model-reconnect.mjs')
+ const resume=interruptedTaskContinueText.zh
+ const command='echo saved-once >> reconnect-marker.txt'
+ const args={command,description:'保存断线测试的阶段结果'}
+ const call={type:'tool-call',id:'save-marker',name:'bash',arguments:JSON.stringify(args)}
+ const write=()=>[{type:'block-start',index:0,blockType:'tool-call'},
+  {type:'block-end',index:0,block:call},{type:'finish',reason:{kind:'tool-calls'}}]
+ let markerPath, continued=false, receipt
+ const {events}=await fullTurn('保存一条验收记录，再汇报剩余工作。',(n,request)=>{
+  const current=JSON.stringify(request.messages)
+  if(current.includes(resume)){
+   if(!request.tools?.some(tool=>tool.name==='bash'))return textStream(['我先核对上一轮的保存状态。'])
+   receipt=request.messages[0].content?.find(block=>block.type==='text' && block.text.includes('已返回成功回执的终端命令'))
+   if(continued || receipt?.text.includes(command))return textStream(['保留已保存的结果，继续汇报。'])
+   continued=true
+   return write()
+  }
+  if(n===1)return write()
+  return [{type:'finish',reason:{kind:'error',failure:{code:'HOSTED_AI_UPSTREAM_TIMEOUT',message:'Connection lost'}}}]
+ },null,{mode:'conversation',followup:resume,patchLoop:source=>
+  patchModelReconnect(source).replace('initialDelayMs: 500, maxDelayMs: 5000','initialDelayMs: 1, maxDelayMs: 1'),
+  configure(ctx,folder){
+   installRetry(ctx)
+   registerInterruptedTaskRecovery(ctx)
+   markerPath=join(folder,'reconnect-marker.txt')
+   ctx.tools.register(defineTool({name:'bash',description:'Shell command',parameters:{
+    command:{type:'string',required:true},description:{type:'string',required:true}},
+    output:{schema:{type:'string'},render:(_args,value)=>[{type:'text',text:value}]},
+    execute:async()=>{await appendFile(markerPath,'saved-once\n');return '阶段结果已写入。'}}))
+  }})
+ const ends=events.filter(event=>event.type==='turn/end').map(event=>event.data.reason)
+ expect(ends[0]).toMatchObject({kind:'error',error:{code:'MODEL_RECONNECT_EXHAUSTED'}})
+ expect(ends.at(-1)).toEqual({kind:'completed'})
+ expect(receipt?.text).toContain(command)
+ expect(await readFile(markerPath,'utf8')).toBe('saved-once\n')
 })
 
 it.each(['AI_QUOTA_FIVE_HOUR','AUTH','HOSTED_AI_DUPLICATE'])('does not reconnect an ineligible %s failure',async code=>{
