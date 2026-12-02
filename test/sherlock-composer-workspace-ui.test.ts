@@ -190,6 +190,7 @@ async function loadClientBundle(
     Text: options?.window?.Text,
     ResizeObserver: options?.window?.ResizeObserver,
     MutationObserver: options?.window?.MutationObserver,
+    CustomEvent: options?.window?.CustomEvent,
     requestAnimationFrame: options?.window?.requestAnimationFrame?.bind(options.window),
     cancelAnimationFrame: options?.window?.cancelAnimationFrame?.bind(options.window),
     setTimeout,
@@ -469,10 +470,11 @@ async function mountConversationRoot(
     return value
   }
   const researchSidebar = new (client.ResearchSidebarCoordinator as new () => {
-    attach(service: Record<string, unknown>, t: (key: string) => string): () => void
+    attach(service: Record<string, unknown>, t: (key: string) => string, sessions: unknown): () => void
   })()
   const detachResearchSidebar = researchSidebar.attach({
     registerTab(descriptor: Record<string, unknown>) {
+      if (descriptor.id !== 'sherlock-research-conversation') return () => undefined
       sidebarDescriptor = descriptor
       return () => { sidebarDescriptor = undefined }
     },
@@ -482,7 +484,6 @@ async function mountConversationRoot(
     }),
     openTab(seed: Record<string, unknown>, scope: { sessionId: string }) {
       const state = sidebarStateFor(scope.sessionId)
-      state.panelOpen = true
       state.splits = {
         kind: 'leaf', id: 'pane-1', active: seed.id,
         tabs: [seed, { id: 'files-tab', type: 'editor', title: 'Files' }]
@@ -491,8 +492,7 @@ async function mountConversationRoot(
       lifecycle?.enterResearch()
     },
     updateTab: () => undefined,
-    closeTab(_tabId: string, scope: { sessionId: string }) {
-      sidebarStateFor(scope.sessionId).panelOpen = false
+    closeTab() {
       transitions.leave += 1
       lifecycle?.leaveResearch()
     },
@@ -503,7 +503,9 @@ async function mountConversationRoot(
         ...(patch.width === undefined ? {} : { width: patch.width })
       })
     }
-  }, translate)
+  }, translate, {
+    list: { subscribe: () => () => undefined, getSnapshot: () => ({ current: activeSidebarSessionId, byId: {} }) }
+  })
   const renderSidebar = (activeSessionId: string) => {
     const Component = sidebarDescriptor?.component as ComponentType<Record<string, unknown>>
     sidebarRoot.render(createElement(Component, {
@@ -721,6 +723,7 @@ async function mountConversationRoot(
     researchWorkspaces,
     session,
     sessionId,
+    sidebarStateFor,
     transitions,
     workspace: researchWorkspaces.for(sessionId),
     async rerenderSession(
@@ -2104,6 +2107,37 @@ describe('Sherlock workspace and composer controls', () => {
         args: [{ open: false, width: 438 }, { sessionId: 'research-session' }]
       }
     ])
+  })
+
+  it.each([true, false])('preserves the app-history pane with saved open=%s after leaving Images', async (panelOpen) => {
+    const mounted = await mountConversationRoot('chat')
+    const { browserWindow, sessionId, sidebarStateFor } = mounted
+    const doc = browserWindow.document
+    const surface = (value?: string) => act(async () => {
+      if (value) doc.body.dataset.workspaceSurface = value
+      else delete doc.body.dataset.workspaceSurface
+      doc.dispatchEvent(new browserWindow.CustomEvent('sherlock:workspace-surface-change'))
+    })
+    try {
+      await surface('image-factory')
+      const image = sidebarStateFor(sessionId)
+      Object.assign(image, { panelOpen: true, width: 427 })
+      const factoryId = 'factory-history'
+      const factory = sidebarStateFor(factoryId)
+      Object.assign(factory, { panelOpen, width: 489 })
+
+      // A history row releases the old surface before the restored app arrives.
+      await surface()
+      await mounted.rerenderSession(factoryId)
+      expect(factory).toMatchObject({ panelOpen, width: 489 })
+      await surface('app-factory')
+
+      expect(image).toMatchObject({ panelOpen: true, width: 427 })
+      expect(factory).toMatchObject({ panelOpen, width: 489 })
+      expect(factory.splits.tabs).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: 'sherlock-research-conversation' })
+      ]))
+    } finally { await mounted.cleanup() }
   })
 
   it('restores each session Research sidebar width instead of inheriting another mode width', async () => {

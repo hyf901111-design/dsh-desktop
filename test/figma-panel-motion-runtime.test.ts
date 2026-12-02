@@ -33,7 +33,7 @@ async function mountStatefulSidebar(desktop = false, noSession = false) {
   Object.assign(browserWindow, { __ModuleLoader__: { load(value: typeof descriptor) { descriptor = value } } })
   const executable = patched.replace(
     '\t\texports.apply = apply;',
-    '\t\texports.__testSidebar = Sidebar;\n\t\texports.__testSidebarStore = SidebarStore;\n\t\texports.apply = apply;'
+    '\t\texports.__testSidebar = Sidebar;\n\t\texports.__testSidebarStore = SidebarStore;\n\t\texports.__testSidebarService = createBetterSidebarService;\n\t\texports.apply = apply;'
   )
   runInNewContext(executable, {
     window: browserWindow,
@@ -87,6 +87,8 @@ async function mountStatefulSidebar(desktop = false, noSession = false) {
   const SidebarStore = client.__testSidebarStore as new () => any
   const Sidebar = client.__testSidebar as (props: Record<string, unknown>) => unknown
   const store = new SidebarStore()
+  const createSidebarService = client.__testSidebarService as (target: typeof store) => any
+  const service = createSidebarService(store)
   store.setPrefs({ ...store.getPrefs(), openByDefault: true, bottomPanelAutoTerminal: false, tabsEnabled: { editor: false, probe: true } })
   store.setSession(noSession ? undefined : 'motion-session')
   store.reduce((state: any) => ({
@@ -110,7 +112,7 @@ async function mountStatefulSidebar(desktop = false, noSession = false) {
       getSnapshot: () => sessionSnapshot } },
     betterSidebar: {
       getTabs: () => [{ id: 'probe', title: 'Motion probe', component: StatefulProbe }],
-      getTab: (id: string) => id === 'probe' ? { id: 'probe', title: 'Motion probe', component: StatefulProbe } : undefined,
+      getTab: (id: string) => id === 'probe' ? { id: 'probe', title: 'Motion probe', component: StatefulProbe } : service.getTab(id),
       isTabEnabled: (id: string) => id === 'probe',
       activateTab: () => undefined,
       closeTab: () => undefined,
@@ -147,6 +149,7 @@ async function mountStatefulSidebar(desktop = false, noSession = false) {
     browserWindow,
     host,
     store,
+    service,
     selectSession: (id: string) => {
       sessionSnapshot = {...sessionSnapshot,current:id}
       for (const listener of sessionListeners) listener()
@@ -165,6 +168,77 @@ async function mountStatefulSidebar(desktop = false, noSession = false) {
 }
 
 describe('Figma panel production lifecycle', () => {
+  it('installs a saved workspace conversation without revealing its collapsed drawer', async () => {
+    const mounted = await mountStatefulSidebar(true)
+    const { browserWindow, host, store, service, selectSession } = mounted
+    const tabId = 'sherlock-research-conversation'
+    const drawer = host.querySelector('[data-dsh-panel-host]')
+    try {
+      store.reduceFor('next-session', (state: any) => ({ ...state, panelOpen: false }))
+      await act(async () => selectSession('next-session'))
+      expect(drawer?.getAttribute('data-odyssey-panel-right')).toBe('closed')
+      const changes: string[] = []
+      browserWindow.addEventListener('sherlock:global-right-panel-state', () => {
+        changes.push(drawer?.getAttribute('data-odyssey-panel-right') ?? 'missing')
+      })
+      service.registerTab({ id: tabId, title: '对话' })
+      await act(async () => service.openTab({
+        id: tabId, type: tabId, path: 'sherlock://research/conversation',
+        meta: { sherlockPinned: true, sherlockClosable: false }
+      }, { sessionId: 'next-session' }))
+
+      expect(store.tabOpen('next-session', tabId)).toBe(true)
+      expect(drawer?.getAttribute('data-odyssey-panel-right')).toBe('closed')
+      expect(changes).toEqual([])
+    } finally { await mounted.restore() }
+  })
+
+  it('restores the saved Chat and Files selections during project history loading', async () => {
+    const mounted = await mountStatefulSidebar(true)
+    const { browserWindow, host, service, selectSession } = mounted
+    const doc = browserWindow.document
+    const tabId = 'sherlock-research-conversation'
+    const openChat = (sessionId: string) => service.openTab({
+      id: tabId, type: tabId, path: 'sherlock://research/conversation',
+      meta: { sherlockPinned: true, sherlockClosable: false }
+    }, { sessionId })
+    const chat = () => host.querySelector('[data-odyssey-resident-conversation-tab]')
+    const selection = () => host.querySelector('#odyssey-right-workspace-panel [role="tab"][aria-selected="true"]')
+    const panelChanges: Array<string | undefined> = []
+    browserWindow.addEventListener('sherlock:global-right-panel-state', () => {
+      panelChanges.push(doc.body.dataset.odysseyGlobalRightOpen)
+    })
+    const opening = doc.createElement('div')
+    opening.className = 'history-opening-preview'
+    const openHistory = async (sessionId: string, mode: string) => {
+      await act(async () => {
+        opening.dataset.sessionOpeningId = sessionId
+        opening.dataset.sessionOpeningMode = mode
+        doc.dispatchEvent(new browserWindow.Event('sherlock:history-opening-preview-change'))
+        selectSession(sessionId)
+      })
+    }
+    try {
+      service.registerTab({ id: tabId, title: '对话', component: () => null })
+      service.registerTab({ id: 'test-files', title: '文件', component: () => null })
+      await act(async () => {
+        openChat('motion-session')
+        service.activateTab(tabId, { sessionId: 'motion-session' })
+        openChat('next-session')
+        service.openTab({ type: 'test-files' }, { sessionId: 'next-session' })
+        doc.body.append(opening)
+      })
+      await openHistory('next-session', 'app-factory')
+      expect(selection()?.textContent).toContain('文件')
+      await openHistory('motion-session', 'image')
+      expect(chat()).not.toBeNull()
+      expect(chat()).toBe(selection())
+      await openHistory('next-session', 'app-factory')
+      expect(selection()?.textContent).toContain('文件')
+      expect(panelChanges).toEqual([])
+    } finally { await mounted.restore() }
+  })
+
   it.each([1380,801])('avoids intermediate drawer toggles during right-pane session handoff at %d px', async width => {
     const mounted = await mountStatefulSidebar(true)
     const {browserWindow,host,store,selectSession}=mounted

@@ -5,20 +5,15 @@ export function reconcileResearchConversation(coordinator) {
   const sessionId = snapshot?.sessionId;
   if (!sessionId) return;
   const activeBinding = coordinator.stores?.get(sessionId)?.getSnapshot().binding?.active;
+  // The workbench hides Chat when the center owns it. Keep the saved tab
+  // selection intact while a project's right-side conversation is binding.
+  if (activeBinding === false) return;
   if (activeBinding === undefined && !coordinator.previous.has(sessionId)) return;
   const find = node => node?.kind === 'leaf'
     ? node.tabs?.find(tab => tab.id === 'sherlock-research-conversation')
     : node?.children?.map(find).find(Boolean);
   const tab = find(snapshot.state?.splits);
   const scope = { sessionId };
-  if (activeBinding === false) {
-    // An adopted or hydrated chat session can already contain the app's pinned tab.
-    if (tab) {
-      service.updateTab(tab.id, { meta: { ...tab.meta, sherlockPinned: false, sherlockClosable: true } }, scope);
-      service.closeTab(tab.id, scope);
-    }
-    return;
-  }
   const activeLeaf = node => node?.kind === 'leaf' ? (node.id === snapshot.state?.activePane ? node : null) : node?.children?.map(activeLeaf).find(Boolean);
   const active = activeLeaf(snapshot.state?.splits)?.active;
   const meta = { sherlockPinned: true, sherlockClosable: false };
@@ -26,8 +21,6 @@ export function reconcileResearchConversation(coordinator) {
     service.openTab({ id: 'sherlock-research-conversation', type: 'sherlock-research-conversation',
       title: coordinator.title, path: 'sherlock://research/conversation', meta }, scope);
     if (active && snapshot.state?.rightTabDefault !== true) service.activateTab?.(active, scope);
-    // Restoring a resident tab must preserve an explicitly collapsed panel.
-    if (snapshot.state?.panelOpen === false) service.setPanelState?.({ open: false }, scope);
   } else if (tab.meta?.sherlockPinned !== true || tab.meta?.sherlockClosable !== false) {
     service.updateTab(tab.id, { meta: { ...tab.meta, ...meta } }, scope);
   }
@@ -83,6 +76,17 @@ export function patchResearchResidentConversation(source) {
     const title = 'title: () => t("research.right.conversation"),';
     if (source.split(title).length !== 2) throw Error('Resident conversation placement anchor missing');
     source = source.replace(title, title + '\n                    ' + placement);
+  }
+  if (!source.includes('enter(sessionId, preservePanel = false) {')) {
+    const change = (before, after) => {
+      if (source.split(before).length !== 2) throw Error('Workspace conversation panel anchor missing: '+before);
+      source = source.replace(before, after);
+    };
+    change('enter(sessionId) {', 'enter(sessionId, preservePanel = false) {');
+    change('/* ework:knowledge-resident-conversation */ if', 'if (preservePanel) return;\n                /* ework:knowledge-resident-conversation */ if');
+    change('leave(sessionId, detached = false) {', 'leave(sessionId, detached = false, preservePanel = false) {');
+    change('const previous = this.previous.get(sessionId);\n\t\t\t\tthis.previous.delete(sessionId);\n\t\t\t\tif (service === null) return;',
+           'const previous = this.previous.get(sessionId);\n\t\t\t\tthis.previous.delete(sessionId);\n\t\t\t\tif (service === null || preservePanel) return;');
   }
   if (source.includes(marker)) return source;
   const replace = (before, after) => {

@@ -422,7 +422,12 @@ ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').
  const mode="const sidebarMode=(research || activeView==='notes')&&(!homeGuideResident||homeGuideSidebar);"
  replace(mode,`const sidebarMode=(research || activeView==='notes' || browserAppActive || pendingRight || boundProjectWelcome || projectWelcomeMode)&&(!homeGuideResident||homeGuideSidebar||browserAppActive||pendingRight);`)
  replace('if (sessionId === void 0 || homeGuideResident&&!homeGuideSidebar) return;', 'if (sessionId === void 0 || homeGuideResident&&!homeGuideSidebar&&!browserAppActive) return;')
- replace('[resolvedActions, detailsSelection, sidebarMode, homeGuideResident, researchSidebar, sessionId]', '[resolvedActions, detailsSelection, sidebarMode, homeGuideResident, homeGuideSidebar, browserAppActive, researchSidebar, sessionId]')
+ replace('[resolvedActions, detailsSelection, sidebarMode, homeGuideResident, researchSidebar, sessionId]', '[resolvedActions, detailsSelection, sidebarMode, homeGuideResident, homeGuideSidebar, browserAppActive, composerApp, researchSidebar, sessionId]')
+ replace('const previous = researchStateRef.current;', `const previous = researchStateRef.current;
+ const preservePanel = composerApp === 'image-factory' || composerApp === 'app-factory';`)
+ replace('researchSidebar.enter(sessionId);', 'researchSidebar.enter(sessionId, preservePanel);')
+ replace('researchSidebar.leave(previous.sessionId, sessionChanged);', 'researchSidebar.leave(previous.sessionId, sessionChanged, previous.preservePanel);')
+ replace('researchStateRef.current = { sessionId, active: sidebarMode };', 'researchStateRef.current = { sessionId, active: sidebarMode, preservePanel };')
  replace('}, EWorkSharedInputBar);','}, EWorkPendingInputBar);')
 
  // Feed the native global ConversationRoot/Panel/ComposerSurface with a draft,

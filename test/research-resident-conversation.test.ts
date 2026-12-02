@@ -15,7 +15,7 @@ function fixture(tabs:any[]=[],panelOpen=true) {
 it('restores the conversation after sidebar hydration drops all tabs',()=>{
  const c=fixture([],false);reconcileResearchConversation(c)
  expect(c.service.openTab).toHaveBeenCalledWith(expect.objectContaining({id:'sherlock-research-conversation',meta:{sherlockPinned:true,sherlockClosable:false}}),{sessionId:'board'})
- expect(c.service.setPanelState).toHaveBeenCalledWith({open:false},{sessionId:'board'})
+ expect(c.service.setPanelState).not.toHaveBeenCalled()
 })
 it('keeps active file and child tabs without opening or activating the existing conversation',()=>{
  const c=fixture([{id:'child'},{id:'sherlock-research-conversation',meta:{sherlockPinned:true,sherlockClosable:false}}]);reconcileResearchConversation(c)
@@ -69,12 +69,13 @@ it('hides the research workspace selector while leaving the browser and home wor
  expect(patchBoardFileOwnership(patched)).toBe(patched)
 })
 
-it('removes a persisted resident conversation when a chat session owns the center', () => {
+it('keeps the persisted right tab selection while the center is temporarily a chat', () => {
  const id = 'sherlock-research-conversation'
- const c = fixture([{id:'files'}, {id,meta:{sherlockPinned:true,sherlockClosable:false}}])
+ const c = fixture([{id,meta:{sherlockPinned:true,sherlockClosable:false}}, {id:'files'}])
  const stores = new Map([['board',{getSnapshot:()=>({binding:{active:false}})}]])
  reconcileResearchConversation({...c,stores})
- expect(c.service.updateTab).toHaveBeenCalledWith(id,{meta:{sherlockPinned:false,sherlockClosable:true}},{sessionId:'board'})
- expect(c.service.closeTab).toHaveBeenCalledExactlyOnceWith(id,{sessionId:'board'})
+ expect(c.service.updateTab).not.toHaveBeenCalled()
+ expect(c.service.closeTab).not.toHaveBeenCalled()
+ expect(c.service.getSnapshot().state.splits.active).toBe(id)
  expect(c.service.setPanelState).not.toHaveBeenCalled()
 })
