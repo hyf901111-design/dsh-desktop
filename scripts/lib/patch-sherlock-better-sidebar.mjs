@@ -1711,6 +1711,45 @@ function patchVirtualBoardListing(source) {
 }
 
 export function patchBetterSidebarServer(source) {
+  const videoMarker = '/* sherlock:generated-video-preview:v1 */'
+  if (!source.includes(videoMarker)) {
+    source = replaceExact(source, '".avif": "image/avif",', '".avif": "image/avif",\n\t".mp4": "video/mp4",', 'MP4 preview MIME type')
+    source = replaceExact(source, 'import { chmodSync, existsSync, readFileSync, realpathSync } from "node:fs";',
+      'import { chmodSync, createReadStream as sherlockReadVideo, existsSync, readFileSync, realpathSync } from "node:fs";\nimport {pipeline as sherlockPipeVideo} from "node:stream/promises";', 'video preview streaming')
+    const routeStart = source.indexOf('path: "/sidebar/file",')
+    const end = source.indexOf('"dsh-better-sidebar: /sidebar/file media route"', routeStart)
+    if (routeStart < 0 || end < 0) throw Error('Generated video preview route missing')
+    const segment = source.slice(routeStart, end)
+    const bounded = replaceExact(segment, 'if (!info.isFile() || info.size > resolved.mediaLimit)',
+      `${videoMarker}
+                const generatedVideo = /(?:^|[\\\\/])附件-[a-f0-9]{16}[\\\\/][a-f0-9]{16}-生成视频\\.mp4$/u.test(path);
+                if (!info.isFile() || info.size > (generatedVideo ? 64 * 1024 * 1024 : resolved.mediaLimit))`, 'generated video limit')
+    const ranged = replaceExact(bounded, 'const body = await readFile(path);', '', 'defer buffered media read')
+    const streaming = replaceExact(ranged, 'res.writeHead(200, headers);\n\t\t\t\tres.end(body);', `if (generatedVideo && type === 'video/mp4') {
+                  headers['accept-ranges'] = 'bytes';
+                  if (url.searchParams.get('download') === '1') headers['content-disposition'] = "attachment; filename*=UTF-8''"+encodeURIComponent('生成视频.mp4');
+                  const range = req.headers.range;
+                  let start = 0, end = info.size - 1;
+                  if (range !== undefined) {
+                    const match = /^bytes=(\\d*)-(\\d*)$/.exec(range);
+                    const first = match?.[1], last = match?.[2];
+                    start = first ? Number(first) : last ? Math.max(0,info.size - Number(last)) : info.size;
+                    end = Math.min(end, first && last ? Number(last) : end);
+                    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start > end) {
+                      res.writeHead(416, {...headers,'content-range':'bytes */'+info.size}); res.end(); return;
+                    }
+                    headers['content-range'] = 'bytes '+start+'-'+end+'/'+info.size;
+                  }
+                  headers['content-length'] = end - start + 1;
+                  res.writeHead(range === undefined ? 200 : 206, headers);
+                  await sherlockPipeVideo(sherlockReadVideo(path, { start, end }), res).catch(() => res.destroy());
+                  return;
+                }
+                const body = await readFile(path);
+                res.writeHead(200, headers);
+                res.end(body);`, 'generated video seekable delivery')
+    source = source.slice(0, routeStart) + streaming + source.slice(end)
+  }
   const scopeMarker = '/* sherlock:session-read-image-media:v2 */'
   if (source.includes('/* sherlock:session-attached-media:v1 */') && !source.includes(scopeMarker)) {
     const start = source.indexOf('function sherlockSessionHasChatFile(')

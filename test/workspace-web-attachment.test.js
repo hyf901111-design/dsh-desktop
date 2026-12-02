@@ -4,7 +4,7 @@ import {mkdtemp,readFile,readdir,realpath,rm,symlink,unlink,writeFile} from 'nod
 import {tmpdir} from 'node:os'
 import {basename,dirname,join} from 'node:path'
 import {afterEach,expect,it,vi} from 'vitest'
-import {downloadWorkspaceAttachment,workspaceAttachmentWritable} from '../packages/dsh-research-task-runtime/workspace-web-attachment.js'
+import {downloadWorkspaceAttachment,prepareGeneratedVideoAttachment,workspaceAttachmentWritable} from '../packages/dsh-research-task-runtime/workspace-web-attachment.js'
 import {allowsWorkspaceAttachment} from '../packages/dsh-research-task-runtime/client-web-scope.js'
 
 const roots=[]
@@ -42,6 +42,19 @@ it('writes and rereads exact bytes, reuses duplicate imports and separates sessi
   expect(endpoint).toBe(env.SHERLOCK_LOCAL_SEARCH_URL+'/download')
   expect(call.headers.authorization).toBe('Bearer fixture')
   expect(JSON.parse(call.body)).toEqual({url:f.args.url})
+})
+
+it('publishes generated MP4 under the original session and revokes delivery if the account changes',async()=>{
+  const f=await fixture()
+  const video=Buffer.from('000000186674797069736f6d00000000','hex')
+  const save=await prepareGeneratedVideoAttachment(f.ctx,{session:f.session})
+  const result=await save(video)
+  expect(result.path).toMatch(/^附件-[a-f0-9]{16}\/[a-f0-9]{16}-生成视频\.mp4$/)
+  expect(await readFile(join(f.root,result.path))).toEqual(video)
+  expect(await save(video)).toEqual(result)
+  await expect(save(bytes)).rejects.toThrow(/视频格式/)
+  f.state.epoch='new-account'
+  await expect(save(video)).rejects.toThrow(/工作区已变化/)
 })
 
 it.each(['只读模式，正文字体是什么？','请勿联网，保存字体。','只从本地工作区查找。','先读报告，仅提供链接。','只给链接。','不要在当前工作区写文件。','无需保存任何文件。','Read-only. Find the report.','Do not save anything locally.'])('keeps the workspace untouched under %s',async prompt=>{

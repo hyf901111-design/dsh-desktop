@@ -13,6 +13,7 @@ import {componentAcquisitionFollowup} from './component-acquisition-followup.js'
 import { SOURCE_SELECTION_GUIDANCE } from './data-source-policy.js'
 import { workbenchStructuredSourceGuidance } from './workbench-source-progress.js'
 import {registerImageGenerationTool, registerImageRegionDispatch} from './image-generation-tool.js'
+import {registerVideoGenerationTool} from './video-generation-tool.js'
 import {registerHostedAi, isInterruptedModelStream} from './hosted-ai.js'
 import { registerHomePresentationRuntime } from './home-presentation-runtime.js'
 import { registerHomeReportRuntime } from './home-report-runtime.js'
@@ -3796,6 +3797,7 @@ export async function apply(ctx) {
     const disposeAppFactory = registerAppFactory(ctx, {isTrustedRequest, hostedImage:hostedAi?.image})
     const disposeNotesAi = registerNotesAi(ctx, {isTrustedRequest, readJsonBody,loadFileText:loadResearchFileText,hostedImage:hostedAi?.image})
     const disposeImageGenerationTool = registerImageGenerationTool(ctx, {hosted: hostedAi?.image})
+    const disposeVideoGenerationTool = registerVideoGenerationTool(ctx, hostedAi?.video)
     const disposeImageRegionDispatch = registerImageRegionDispatch(ctx)
     const disposeWebAttachment = registerWorkspaceWebAttachment(ctx)
     const disposeClientSdkTools = registerClientSdkTools(ctx)
@@ -3820,6 +3822,7 @@ export async function apply(ctx) {
       disposeClientSdkTools()
       disposeImageRegionDispatch()
       disposeImageGenerationTool()
+      disposeVideoGenerationTool()
       hostedAi?.dispose()
       disposeAppFactory()
       disposeRoutes()
@@ -3861,6 +3864,7 @@ export async function apply(ctx) {
       disposeClientSdkTools()
       disposeImageRegionDispatch()
       disposeImageGenerationTool()
+      disposeVideoGenerationTool()
       hostedAi?.dispose()
       await context.dispose()
       disposeAppFactory()

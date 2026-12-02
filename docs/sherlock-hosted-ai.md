@@ -22,12 +22,15 @@
 | `ARK_HOSTED_MODE=authorized-agent-plan` | 显式开启获准的推理路线 |
 | `ARK_AGENT_PLAN_KEY` | 获准用于该代理及账号范围的 Agent Plan 专属 Key |
 | `ARK_ENABLE_SEEDREAM=true` | 文生图与改图获准后单独开启 |
+| `ARK_ENABLE_SEEDANCE=true` | 核对企业席位的 Seedance 2.5 权益和关闭该模型超额后付费后，单独开启视频生成 |
 | `ARK_ENABLE_ASR=true` | 关闭方舟超额后付费并核对席位授权后，单独开启输入框云端语音转写 |
 | `ARK_ENABLE_OPENVIKING=true`、`ARK_AUTHORIZED_ACCOUNT_IDS` 与 `OPENVIKING_USER_KEYS` | 云记忆需同时启用、列入逗号分隔的账号名单并配置独立 User Key。Key 使用账号 ID 到凭据的 Secret JSON，拒绝跨账号复用同一 Key |
 
 上线推理前，核对项目席位范围、关闭超额后付费、当前 AFP 系数、图片大小计费、D1 池限额和供应商账单。缺少可信完成用量或上游执行结果不明时保留预留，未自动重试；对账后由后台处理。模型接入及费用依据：[企业版兼容接口](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-other-tools?lang=zh)、[企业版抵扣规则](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-afp-credits-billing-rules?lang=zh)、[订阅套餐条款](https://docs.volcengine.com/docs/ark/subscription-package-service-terms-conditions?lang=zh)、[Seedream 接口](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-visual-models?lang=zh)、[OpenViking 用户隔离](https://docs.volcengine.com/docs/vector_database_vikingdb/Databasesspaceandusers?lang=en)。
 
 Seedream 5.5 固定生成单张 1K 图片，按企业版席位档位预留并结算 43.3 AFP/张输出图与 16.6 AFP/张输入参考图。
+
+Seedance 2.5 通过 Agent Plan 企业版提交异步视频任务。账号额度按输出分辨率与时长预留，按方舟回执中的 `usage.completion_tokens` 结算。客户端支持 4–30 秒、480p 或 720p、画面比例、同步声音及本会话的参考图。成片保存为会话工作区的 MP4，可在对话中预览和下载。 [方舟企业版视觉接口](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-visual-models?lang=zh)
 
 聚焦验证：`node scripts/test-hosted-ai-worker.mjs` 运行本地 workerd + D1，模拟方舟与 OpenViking。客户端浏览器夹具加载现有探索模块并模拟 5 小时、周用量，签名客户端和真实供应商调用另行验收。
 

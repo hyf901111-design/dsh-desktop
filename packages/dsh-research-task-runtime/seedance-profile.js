@@ -1,0 +1,33 @@
+export const seedanceModel = 'doubao-seedance-2.5'
+export const videoRatios = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9']
+export const videoResolutions = ['480p', '720p']
+export const maxVideoBytes = 64 * 1024 * 1024
+
+export function requestedVideo(text) {
+  if (typeof text !== 'string' || !text.trim()) return false
+  const clauses = text.split(/[。！？!?；;，,\n]/u)
+  const video = /视频|短片|影片|动画片|预告片|宣传片|\b(?:video|film|clip|animation)\b/iu
+  const create = /生成|制作|做(?:成|一|个)|创作|渲染|输出|出(?:一|个)|拍(?:摄|一|个)|(?:变|转)成|文生视频|图生视频|\b(?:generate|make|create|produce|render|animate)\b/iu
+  const discussion = /(?:怎么|如何|怎样|教程|原理|要多久|多少钱|支持吗|能生成吗)|视频(?:生成|制作)?(?:模型|接口|工具|功能|提示词|脚本|分镜|封面|海报)|生成视频的(?:提示词|脚本|方案|应用|软件|网页)|视频(?:生成|编辑|剪辑|制作)(?:器|应用|软件|网页)|\b(?:how to|how do|explain|pricing)\b|\b(?:prompt|script|storyboard|poster|thumbnail)\s+(?:for|of)\b|\bvideo\s+(?:generation (?:api|model|app|feature)|editor|script|prompt|thumbnail)\b/iu
+  const negative = /(?:不要|别|先不|暂不|不用|无需|禁止).{0,12}(?:生成|制作|做|出)|\b(?:don't|do not|never)\s+(?:generate|make|create|produce|render|animate)\b/iu
+  const lastRequest = clauses.findLast(part => video.test(part) && create.test(part) && !discussion.test(part))
+  return Boolean(lastRequest && !negative.test(lastRequest))
+}
+
+export function videoOptions(value = {}, authored = '') {
+  const seconds = /(?:^|[^\d.])(\d+(?:\.\d+)?)\s*(?:秒|[- ]?seconds?\b|s\b)/iu.exec(authored)
+  const explicitRatio = /\b(\d{1,2})\s*[:：]\s*(\d{1,2})\b/u.exec(authored)
+  const explicitResolution = /\b(?:\d{3,4}p|4k)\b/iu.exec(authored)?.[0].toLowerCase()
+  const duration = seconds ? Number(seconds[1]) : value.duration ?? 5
+  const ratio = explicitRatio ? explicitRatio[1] + ':' + explicitRatio[2] :
+    /竖屏|竖版|\b(?:vertical|portrait)\b/iu.test(authored) ? '9:16' :
+    /横屏|横版|\b(?:landscape|horizontal)\b/iu.test(authored) ? '16:9' : value.ratio ?? '16:9'
+  const resolution = explicitResolution ?? value.resolution ?? '720p'
+  const generate_audio = /静音|无声|不要声音|\b(?:silent|muted|no audio)\b/iu.test(authored) ? false :
+    /有声|配乐|音效|旁白|\b(?:with (?:audio|music)|sound effects|voice.?over)\b/iu.test(authored) ? true :
+      value.generate_audio ?? true
+  if (!Number.isInteger(duration) || duration < 4 || duration > 30) throw Error('视频时长请选择 4 到 30 秒。')
+  if (!videoRatios.includes(ratio)) throw Error('视频宽高比请选择 16:9、9:16、1:1、4:3、3:4 或 21:9。')
+  if (!videoResolutions.includes(resolution) || typeof generate_audio !== 'boolean') throw Error('视频分辨率请选择 480p 或 720p。')
+  return { duration, ratio, resolution, generate_audio }
+}
