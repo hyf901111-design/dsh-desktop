@@ -144,7 +144,7 @@ const CSS=`
 [data-conversation-action-icon]>svg{width:14px;height:14px}
 [data-conversation-action-summary]{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 `+conversationTurnDisclosureCss
-const START='/* ework:conversation-response-history:v11 */',V10='/* ework:conversation-response-history:v10 */',V9='/* ework:conversation-response-history:v9 */',V8='/* ework:conversation-response-history:v8 */',V7='/* ework:conversation-response-history:v7 */',V6='/* ework:conversation-response-history:v6 */',V5='/* ework:conversation-response-history:v5 */',V4='/* ework:conversation-response-history:v4 */',V3='/* ework:conversation-response-history:v3 */',V2='/* ework:conversation-response-history:v2 */',V1='/* ework:conversation-response-history:v1 */',END='/* ework:conversation-response-history:end */'
+const START='/* ework:conversation-response-history:v12 */',V11='/* ework:conversation-response-history:v11 */',V10='/* ework:conversation-response-history:v10 */',V9='/* ework:conversation-response-history:v9 */',V8='/* ework:conversation-response-history:v8 */',V7='/* ework:conversation-response-history:v7 */',V6='/* ework:conversation-response-history:v6 */',V5='/* ework:conversation-response-history:v5 */',V4='/* ework:conversation-response-history:v4 */',V3='/* ework:conversation-response-history:v3 */',V2='/* ework:conversation-response-history:v2 */',V1='/* ework:conversation-response-history:v1 */',END='/* ework:conversation-response-history:end */'
 const definition=()=>START+'\nconst conversationFactoryActions='+JSON.stringify(conversationFactoryActions)+';\n'+[
  conversationGoalProgress,conversationPublicStep,conversationActionDescriptor,conversationActionSummary,ConversationActionGroup,SharedConversationProgress,
  renderConversationTurnHistory,ConversationTurnDisclosure,ConversationDisclosureArrow,ConversationExecutionOutputs,
@@ -270,7 +270,8 @@ const liveHistoryPairs=[
   "prefix:['model-wait','thinking','tool-result','pending'].includes(state.kind)?(english?'Thinking':'正在思考'):state.label.replace(/[…]+$/u,''),...ticker"]
 ]
 function transform(source,inverse=false,marker=START){
- const disclosure=marker===START||marker===V10||marker===V9
+ const nodeDetails=marker===START||marker===V11
+ const disclosure=nodeDetails||marker===V10||marker===V9
  const hasTimes=marker===V8||marker===V7
  const current=disclosure||hasTimes||marker===V6||marker===V5
  source=scope(source,'function compactConversationFlow(', '\n\t\t/** Merge transient steering', [['return entries;',current?'return conversationGoalProgress(entries,nodeStore,runningTurn);':'return conversationResponseHistory(entries,nodeStore,runningTurn);']],inverse)
@@ -298,16 +299,16 @@ function transform(source,inverse=false,marker=START){
   if(source.includes('function ConversationLiveActivity('))source=scope(source,'function ConversationLiveActivity(','\nfunction conversationPublicReplies(',liveHistoryPairs,inverse)
  }
  if(marker===V10)source=scope(source,'id: "chat",','registerResearchCanvasView(slots, t, researchWorkspaces, researchOfficePreview);',[chatDetailSlotPair],inverse)
- if(marker===START)source=scope(source,'function ChatNodeSeat(','function ExecutionDetailGroupIcon(',chatDetailNodePairs,inverse)
+ if(nodeDetails)source=scope(source,'function ChatNodeSeat(','function ExecutionDetailGroupIcon(',chatDetailNodePairs,inverse)
  if(current)source=scope(source,'const StatsLine =','\n\t\t//#endregion',[statsDisplayPair],inverse)
  const presentation=disclosure?actionPresentation.map(([before,after])=>[before,after.replace('t,open,setExpanded}', 't,open,setExpanded,liveActivity}')]):actionPresentation
  return scope(source,'const ExecutionStatusGroup =','\n\t\t//#endregion',current?presentation:marker===V1?pairs:marker===V4?[...pairs,elapsedPair,...goalPairs]:[...pairs,elapsedPair],inverse)
 }
 export function stripConversationResponseHistory(source){
- const markers=[V1,V2,V3,V4,V5,V6,V7,V8,V9,V10,START].filter(marker=>source.includes(marker)),marker=markers[0],a=marker?source.indexOf(marker):-1;if(a<0){if(source.includes('ework:conversation-response-history:')||source.includes('function conversationResponseHistory('))throw Error('Unknown response history layer');return source}
+ const markers=[V1,V2,V3,V4,V5,V6,V7,V8,V9,V10,V11,START].filter(marker=>source.includes(marker)),marker=markers[0],a=marker?source.indexOf(marker):-1;if(a<0){if(source.includes('ework:conversation-response-history:')||source.includes('function conversationResponseHistory('))throw Error('Unknown response history layer');return source}
  const b=source.indexOf(END,a),block=source.slice(a,b+END.length+1)
  const hash=marker===V9?'45212869c3323e12c2b5d006bf533459e88390d469fddba624990b86ee513b91':marker===V8?'f049dfc3b23d3f195d7eacfb113e2a40e2e4670bdfefe54d284f50c148cab327':marker===V7?'43b5f542aa512446496943ae7f761c30659fbb6880d33361cd54fc3b19f3bd7b':marker===V6?'a1c41d7bb614625283b8b1a3a5c8092aea7b9fe1b19064f984b6e7050afbe10f':marker===V5?'12672a2fd2f3905631b3f7484efe91ebb972a3f6cfdf54cba52ef53e51ebed94':marker===V4?'3bd47bca216a13686e83ea0266dba346782f332f68b1acf877d1ce374b81eae1':marker===V3?'95c3769d6b74b34cff7416d59b8dcc454bdec2edf79ff1adb9a6d043df511434':marker===V1?'f2776ffff6caa19670085e265d2622bdc2f20dfaf592040379c90f475a28eebd':marker===V2?'043382be6a05ceb2d4b2deba02f90502fb7c56da09be15f52d4c2dedbc3b7cce':null
- const expectedHash=marker===V10?'f07be02f5bfb9ddf4e45006fb4237f438e0ea8118eb24fb264c54db6a1691502':hash
+ const expectedHash=marker===V11?'904d2073adb962852511674c2d2bee374ab8aadd921ea5062daaacf8e6433874':marker===V10?'f07be02f5bfb9ddf4e45006fb4237f438e0ea8118eb24fb264c54db6a1691502':hash
  if(markers.length!==1||source.split(marker).length!==2||source.split(END).length!==2||(expectedHash?createHash('sha256').update(block).digest('hex')!==expectedHash:block!==definition()))throw Error('Response history definition drifted')
  return transform(source.replace(block,''),true,marker)
 }
