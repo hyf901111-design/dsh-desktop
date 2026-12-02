@@ -1890,7 +1890,7 @@
         "featureName": "视频预览原生控件与生成卡片比例",
         "branch": "codex/feat/media-preview-controls-20261202",
         "baseCommit": "3e70622c469ec00acafe19edff84759e437e984b",
-        "tipCommit": "1076a52b1e18ad494c6b3dfe065d76dd46addf8b",
+        "tipCommit": "b70d4017fb58b29b901f8c5a765d5156c151c83b",
         "commits": [
           {
             "commit": "1076a52b1e18ad494c6b3dfe065d76dd46addf8b",
@@ -1898,6 +1898,13 @@
               "3e70622c469ec00acafe19edff84759e437e984b"
             ],
             "subject": "修复视频预览控制并按请求比例放大生成卡片"
+          },
+          {
+            "commit": "b70d4017fb58b29b901f8c5a765d5156c151c83b",
+            "parents": [
+              "1076a52b1e18ad494c6b3dfe065d76dd46addf8b"
+            ],
+            "subject": "兼容已有会话模块中的生成卡片补丁升级"
           }
         ],
         "files": [
@@ -1941,18 +1948,30 @@
         "checks": [
           {
             "argv": [
+              "node",
+              "scripts/patch-web-frontend-loading.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "从上一版渲染器序列化层升级成功，保留现有补丁的逆向恢复。",
+            "verifiedCommit": "b70d4017fb58b29b901f8c5a765d5156c151c83b",
+            "completedAt": "2026-12-02T08:42:20.886Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
               "node_modules/.bin/vitest",
               "run",
               "test/image-generation-client.test.js",
               "test/image-generation-ui.test.js",
               "test/seedance-video.test.js",
               "test/image-generation-flow.test.js",
+              "test/conversation-response-history.test.js",
               "--reporter=dot"
             ],
             "outcome": "passed",
-            "summary": "35 项直接相关测试通过。",
-            "verifiedCommit": "1076a52b1e18ad494c6b3dfe065d76dd46addf8b",
-            "completedAt": "2026-12-02T08:38:37.303Z",
+            "summary": "44 项相关检查通过。",
+            "verifiedCommit": "b70d4017fb58b29b901f8c5a765d5156c151c83b",
+            "completedAt": "2026-12-02T08:42:20.886Z",
             "timeoutMs": 120000
           }
         ],
@@ -1967,7 +1986,7 @@
         "risks": [
           "图片未声明尺寸时只能在生成前预估比例，完成后采用交付文件尺寸。"
         ],
-        "generatedAt": "2026-12-02T08:38:37.303Z"
+        "generatedAt": "2026-12-02T08:42:20.886Z"
       }
     }
   ],
