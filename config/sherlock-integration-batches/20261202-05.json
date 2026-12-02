@@ -2530,6 +2530,62 @@
         ],
         "recordedAt": "2026-12-02T09:01:15.934Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "视频播放器统一图标和交互反馈",
+        "branch": "codex/feat/media-control-polish-20261202",
+        "baseCommit": "78e7e20227811cdb24ab34bff09b2d92b78a2e33",
+        "tipCommit": "d85e3d78a78c6ed1a5cd9e514ca13c0a07103010",
+        "commits": [
+          {
+            "commit": "d85e3d78a78c6ed1a5cd9e514ca13c0a07103010",
+            "parents": [
+              "78e7e20227811cdb24ab34bff09b2d92b78a2e33"
+            ],
+            "subject": "统一视频播放图标和按钮悬停反馈"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/image-generation-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/image-generation-ui.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "17 项聚焦测试和实际 Chromium 验证通过，覆盖统一图标画布与视觉居中、32/28 像素点击区、悬停和展开反馈、键盘操作、静音、全屏、变速与下载。",
+            "verifiedCommit": "d85e3d78a78c6ed1a5cd9e514ca13c0a07103010",
+            "completedAt": "2026-12-02T09:07:32.343Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "17 项聚焦测试和实际 Chromium 验证通过，覆盖统一图标画布与视觉居中、32/28 像素点击区、悬停和展开反馈、键盘操作、静音、全屏、变速与下载。"
+        },
+        "acceptanceCriteria": [
+          "控制栏五个图标在同一网格和悬停容器中居中，窄预览保留等尺寸点击区域",
+          "静音、全屏、更多、下载均可操作，菜单展开保留背景，无音轨的静音图标保持禁用"
+        ],
+        "risks": [
+          "无声视频禁用静音切换，有声控件使用独立样片验证。"
+        ],
+        "generatedAt": "2026-12-02T09:07:32.343Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -2703,6 +2759,16 @@
         "test/conversation-live-activity-browser.test.js",
         "-t",
         "five quiet reconnect states",
+        "--reporter=dot"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node_modules/.bin/vitest",
+        "run",
+        "test/image-generation-client.test.js",
+        "test/image-generation-ui.test.js",
         "--reporter=dot"
       ],
       "timeoutMs": 120000
