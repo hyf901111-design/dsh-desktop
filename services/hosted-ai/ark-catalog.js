@@ -12,6 +12,7 @@ export const ARK_TEXT_MODELS = [
   ['deepseek-v4.1-flash-economy', 'DeepSeek V4.1 Flash Economy', M, 384000, 200, true],
   ['deepseek-v4-flash', 'DeepSeek V4 Flash', M, 384000, 50],
   ['glm-5.3', 'GLM 5.3', M, 128000, 450],
+  ['glm-5.4', 'GLM 5.4', 1048576, 128000, 450, true],
   ['glm-5.3-flash', 'GLM 5.3 Flash', M, 128000, 50, true],
   ['deepseek-v4-pro', 'DeepSeek V4 Pro', M, 384000, 550]
 ].map(([id, name, contextWindow, maxOutputTokens, unitsPerToken, supportsImageInput = false]) => ({ id, name, contextWindow, maxOutputTokens, unitsPerToken, supportsImageInput }))

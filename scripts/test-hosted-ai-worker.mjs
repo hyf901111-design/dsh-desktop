@@ -175,7 +175,7 @@ try {
   try {
     const directory = await send('catalog', token)
     assert.equal(directory.status, 200, 'The catalog must not read the usage ledger')
-    assert.equal((await directory.json()).models.length, 11)
+    assert.equal((await directory.json()).models.length, 12)
     await db.prepare('INSERT INTO ai_quota_user_settings(user_id,paused,version) VALUES(?,1,1)').bind('alice').run()
     assert.deepEqual(await (await send('catalog', token)).json(), { models: [], image: false })
     assert.equal((await send('memory', token, { query: '偏好是什么' })).status, 403)
@@ -185,12 +185,15 @@ try {
     await db.exec('ALTER TABLE test_quota_history RENAME TO ai_quota_requests')
   }
   const otherCatalog = await (await send('catalog',other)).json()
-  assert.equal(otherCatalog.models.length,11,'An eligible account outside the trial list can choose hosted models')
+  assert.equal(otherCatalog.models.length,12,'An eligible account outside the trial list can choose hosted models')
   assert.equal(otherCatalog.image,true)
   assert.equal(otherCatalog.memory,undefined)
   assert.equal(calls,0)
   const catalog = await (await send('catalog',token)).json()
-  assert.equal(catalog.models.length,11)
+  assert.equal(catalog.models.length,12)
+  assert.deepEqual(catalog.models.find(model=>model.id==='glm-5.4'),{
+    id:'glm-5.4',name:'GLM 5.4',contextWindow:1048576,maxOutputTokens:128000,supportsImageInput:true
+  })
   assert.ok(catalog.models.every(model=>!('unitsPerToken' in model) && !model.id.includes('seedream') && !model.id.includes('k2.7')))
   assert.equal(catalog.image,true)
   assert.equal(catalog.memory,true)
@@ -246,7 +249,8 @@ try {
     ['doubao-seed-2.1-lite', 50, true, 256000], ['doubao-seed-2.0-mini', 25, true, 128000],
     ['kimi-k3.1-pro', 700, true, 1024000], ['deepseek-v4.1-flash', 250, true, 384000],
     ['deepseek-v4.1-flash-economy', 200, true, 384000], ['deepseek-v4-flash', 50, false, 384000],
-    ['glm-5.3', 450, false, 128000], ['glm-5.3-flash', 50, true, 128000], ['deepseek-v4-pro', 550, false, 384000]
+    ['glm-5.3', 450, false, 128000], ['glm-5.4', 450, true, 128000],
+    ['glm-5.3-flash', 50, true, 128000], ['deepseek-v4-pro', 550, false, 384000]
   ]
   const inline = [{type:'text',text:'读图'},{type:'image_url',image_url:{
     url:'data:image/png;base64,' + pngFixture, file_id:'untrusted-file-id'
