@@ -2,10 +2,11 @@ import { Buffer } from 'node:buffer'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { AFP_UNITS } from '../accounts/ai-quota.js'
 import { ARK_PLAN_BASE } from './ark-catalog.js'
-import { maxVideoBytes, seedanceModel, videoOptions } from '../../packages/dsh-research-task-runtime/seedance-profile.js'
+import { maxVideoBytes, safeSeedanceErrorCode, seedanceFailureMessages, seedanceModel, videoOptions } from '../../packages/dsh-research-task-runtime/seedance-profile.js'
 
 const taskUrl = ARK_PLAN_BASE + '/contents/generations/tasks'
 const taskIdPattern = /^cgt-[A-Za-z0-9-]{1,100}$/
+const terminalFailures = new Set(['failed', 'cancelled', 'expired'])
 const outputHosts = new Set([
   'ark-acg-cn-beijing.tos-cn-beijing.volces.com',
   'ark-content-generation-cn-beijing.tos-cn-beijing.volces.com'
@@ -57,11 +58,28 @@ function generationInput(input) {
   }
 }
 
-export async function handleSeedance({ action, request, requestId, userId, secret, ledger, send, readJson, replyHeaders, fail }) {
+function failureReason(providerStatus, providerCode, providerHttpStatus) {
+  if (providerStatus === 'expired' || providerStatus === 'cancelled') return providerStatus
+  if (/sensitivecontentdetected|contentfilter|contentpolicy/i.test(providerCode ?? '')) return 'contentRejected'
+  if (/^invalidparameter(?:\.|$)/i.test(providerCode ?? '')) return 'invalidParameters'
+  if (providerHttpStatus === 429) return 'rateLimited'
+  if (providerHttpStatus === 401 || providerHttpStatus === 403) return 'permissionDenied'
+  if (/^internal(?:error|serviceerror)(?:\.|$)/i.test(providerCode ?? '')) return 'serviceError'
+  return providerStatus
+}
+
+export async function handleSeedance({ action, request, requestId, userId, secret, ledger, send, readJson, replyHeaders, fail, diagnostic }) {
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(85000)])
   const headers = { authorization: 'Bearer ' + secret, 'content-type': 'application/json' }
   const result = (body, status = 200) => Response.json(body, { status, headers: replyHeaders })
   const invalid = () => fail('INVALID_REQUEST', 400, '视频生成参数无效。')
+  const providerFailure = (code, httpStatus, { providerStatus, error, providerHttpStatus, task }) => {
+    const providerCode = safeSeedanceErrorCode(error?.code)
+    const reason = failureReason(providerStatus, providerCode, providerHttpStatus)
+    const videoFailure = { reason, providerStatus, ...(providerCode && { providerCode }) }
+    diagnostic?.(code, { ...videoFailure, providerHttpStatus, ...(task && { arkTaskId: task.taskId, generationRequestId: task.requestId }) })
+    return fail(code, httpStatus, seedanceFailureMessages[reason].zh, { videoFailure })
+  }
   let input
   try { input = await readJson(request, action === 'videos' ? 12_000_000 : 2000) } catch { return invalid() }
   if (action === 'videos') {
@@ -77,9 +95,11 @@ export async function handleSeedance({ action, request, requestId, userId, secre
     }
     const response = await send(taskUrl, { method: 'POST', headers, redirect: 'manual', signal, body: JSON.stringify(body) })
     if (!response.ok) {
-      await response.body?.cancel()
+      const upstream = await readJson(response, 16_000).catch(() => null)
+      if (!response.bodyUsed) await response.body?.cancel()
       if ([400, 401, 403, 404, 422, 429].includes(response.status)) await ledger.settle({ ...reservation, actualUnits: 0 })
-      return fail('HOSTED_AI_VIDEO_UPSTREAM', response.status === 429 ? 429 : 502, '方舟暂时未能接受视频任务。')
+      return providerFailure('HOSTED_AI_VIDEO_UPSTREAM', response.status === 429 ? 429 : 502,
+        { providerStatus: 'rejected', error: upstream?.error, providerHttpStatus: response.status })
     }
     const { id } = await readJson(response, 16_000)
     if (typeof id !== 'string' || !taskIdPattern.test(id)) return fail('HOSTED_AI_VIDEO_UPSTREAM', 502, '方舟未返回有效的视频任务编号。')
@@ -94,16 +114,19 @@ export async function handleSeedance({ action, request, requestId, userId, secre
     return fail('HOSTED_AI_VIDEO_STATUS', response.status === 429 ? 429 : 502, '暂时无法查询视频任务。')
   }
   const status = await readJson(response, 64_000)
-  if (status.id !== task.taskId) return fail('HOSTED_AI_VIDEO_STATUS', 502, '方舟返回的视频任务不匹配。')
+  if (status?.id !== task.taskId) return fail('HOSTED_AI_VIDEO_STATUS', 502, '方舟返回的视频任务不匹配。')
   if (['queued','running'].includes(status.status)) return result({ status: status.status }, 202)
+  const terminalFailure = terminalFailures.has(status.status)
+  if (!terminalFailure && status.status !== 'succeeded')
+    return fail('HOSTED_AI_VIDEO_STATUS', 502, '暂时无法确认方舟的视频任务状态。')
   const tokens = status.usage?.completion_tokens
   if (Number.isSafeInteger(tokens) && tokens >= 0) {
     const actualUnits = toUnits(tokens)
     if (actualUnits <= task.units) await ledger.settle({ userId, requestId: task.requestId, actualUnits })
-  } else if (['failed', 'cancelled', 'expired'].includes(status.status)) {
+  } else if (terminalFailure) {
     await ledger.settle({ userId, requestId: task.requestId, actualUnits: 0 })
   }
-  if (status.status !== 'succeeded') return fail('HOSTED_AI_VIDEO_FAILED', 422, '方舟未能完成视频生成。')
+  if (terminalFailure) return providerFailure('HOSTED_AI_VIDEO_FAILED', 422, { providerStatus: status.status, error: status.error, task })
   let url
   try { url = new URL(status.content?.video_url) } catch {}
   if (url?.protocol !== 'https:' || !outputHosts.has(url.hostname) || url.port || url.username || url.password || url.hash)
