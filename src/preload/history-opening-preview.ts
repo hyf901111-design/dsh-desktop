@@ -49,6 +49,7 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
   let stop: (() => void) | undefined
   let onSelection: (() => void) | undefined
   let onSettled: ((id: string, mode: Mode) => void) | undefined
+  const notifyPreview = () => doc.dispatchEvent(new win.Event('sherlock:history-opening-preview-change'))
   const cancel = () => stop?.()
   const changed = () => onSelection?.()
   const settled = (e: Event) => {
@@ -94,6 +95,7 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
         cover.setAttribute('aria-label', labels[next][doc.documentElement.dataset.odysseyLocale === 'en' ? 1 : 0])
         cover.dataset.sessionOpeningMode = next
         body.innerHTML = markup(next)
+        notifyPreview()
       }
       check()
     }
@@ -109,6 +111,7 @@ export function historyOpeningPreview(doc: Document, current: () => string | und
       win.removeEventListener('resize', place)
       cover.remove()
       if (stop === finish) { stop = undefined; onSelection = undefined; onSettled = undefined }
+      notifyPreview()
     }
     function check() {
       if (stop !== finish) return

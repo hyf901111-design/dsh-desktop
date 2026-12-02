@@ -102,8 +102,10 @@ it('shows the resident chat tab only when the current workspace places its conve
  const start = source.indexOf('const { state, tree, newTabOptions, actions, onNewTab, renderTab, getTabIcon, getTabBadge, conversationPlacement')
  const end = source.indexOf('\n\t\t\treturn', start)
  let topBarNavigation = false
+ let opening
  const document = {
   body: { dataset: { workspaceSurface: 'app-welcome' } },
+  querySelector: () => opening,
   documentElement: { hasAttribute: key => topBarNavigation && key === 'data-workspace-mode-navigation' },
  }
  const react = { useSyncExternalStore: (_subscribe, snapshot) => snapshot() }
@@ -124,7 +126,7 @@ it('shows the resident chat tab only when the current workspace places its conve
  const splits = { children: [pane, openFile] }
  let active = true
  const conversationPlacement = { subscribe: () => () => {}, getSnapshot: () => ({ binding: active === undefined ? null : { active } }) }
- const render = (placement = conversationPlacement) => project({ state: { splits }, conversationPlacement: placement }, react, document, () => {}, () => {}, allLeaves, mapLeaf)
+ const render = (placement = conversationPlacement) => project({ state: { splits }, sessionId: 'existing-session', conversationPlacement: placement }, react, document, () => {}, () => {}, allLeaves, mapLeaf)
  expect(render().children).toEqual([{ ...pane, tabs: [knowledge, files], active: knowledge.id }, openFile])
  expect(pane.active).toBe(chat.id)
  topBarNavigation = true
@@ -140,6 +142,15 @@ it('shows the resident chat tab only when the current workspace places its conve
   expect(render().children).toEqual([{ ...pane, tabs: [knowledge, files], active: knowledge.id }, openFile])
   expect(pane.active).toBe(chat.id)
  }
+ opening = { dataset: { sessionOpeningId: 'another-session', sessionOpeningMode: 'app-factory' } }
+ expect(render().children[0].active).toBe(knowledge.id)
+ opening.dataset.sessionOpeningId = 'existing-session'
+ for (const mode of ['app-factory', 'image', 'spreadsheet', 'presentation', 'research', 'notes']) {
+  opening.dataset.sessionOpeningMode = mode
+  expect(render()).toBe(splits)
+ }
+ opening.dataset.sessionOpeningMode = 'chat'
+ expect(render().children[0].active).toBe(knowledge.id)
  active = true
  expect(render()).toBe(splits)
 })
