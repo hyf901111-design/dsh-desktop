@@ -22,6 +22,7 @@
 | `ARK_HOSTED_MODE=authorized-agent-plan` | 显式开启获准的推理路线 |
 | `ARK_AGENT_PLAN_KEY` | 获准用于该代理及账号范围的 Agent Plan 专属 Key |
 | `ARK_ENABLE_SEEDREAM=true` | 文生图与改图获准后单独开启 |
+| `ARK_ENABLE_ASR=true` | 关闭方舟超额后付费并核对席位授权后，单独开启输入框云端语音转写 |
 | `ARK_ENABLE_OPENVIKING=true`、`ARK_AUTHORIZED_ACCOUNT_IDS` 与 `OPENVIKING_USER_KEYS` | 云记忆需同时启用、列入逗号分隔的账号名单并配置独立 User Key。Key 使用账号 ID 到凭据的 Secret JSON，拒绝跨账号复用同一 Key |
 
 上线推理前，核对项目席位范围、关闭超额后付费、当前 AFP 系数、图片大小计费、D1 池限额和供应商账单。缺少可信完成用量或上游执行结果不明时保留预留，未自动重试；对账后由后台处理。模型接入及费用依据：[企业版兼容接口](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-other-tools?lang=zh)、[企业版抵扣规则](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-afp-credits-billing-rules?lang=zh)、[订阅套餐条款](https://docs.volcengine.com/docs/ark/subscription-package-service-terms-conditions?lang=zh)、[Seedream 接口](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-visual-models?lang=zh)、[OpenViking 用户隔离](https://docs.volcengine.com/docs/vector_database_vikingdb/Databasesspaceandusers?lang=en)。
@@ -31,6 +32,12 @@ Seedream 5.5 固定生成单张 1K 图片，按企业版席位档位预留并结
 聚焦验证：`node scripts/test-hosted-ai-worker.mjs` 运行本地 workerd + D1，模拟方舟与 OpenViking。客户端浏览器夹具加载现有探索模块并模拟 5 小时、周用量，签名客户端和真实供应商调用另行验收。
 
 按本地构建手册启动签名测试包后，运行 `node scripts/start-native-acceptance-services.mjs --hosted-ai`，将隔离客户端连接到脚本输出的本地服务。使用 `fixture.json` 的「验收所有者」查看 11 个模型和 29% 的初始 5 小时余量，再切换到「验收编辑者」。用编辑者在客户端发送普通文本，确认收到「套餐文本调用验证成功。」，再发送「验收生成图片」，确认图片落到当前会话并产生一次生图扣减。退出后确认套餐目录清空。此流程使用真实登录、网关、额度处理器和本地 D1，方舟响应由本机模拟。
+
+## 输入框语音转写
+
+- 输入框录音开始时以当前 EWork 会话访问 `GET /v1/hosted-ai/composer-asr` 的 WebSocket。网关逐次核对登录、账号可用性和额度，使用服务端的 Agent Plan 专属 Key 连接豆包 ASR 2.0 双向流式接口。未登录、连接失败或额度不足时使用本机识别。会话退出或切换账号时中止原录音。
+- 音频用 16 kHz 单声道 PCM 分块传输，音频和识别文本均不进入服务端日志或持久化存储。每次录音最多 90 秒，实际可用时长以当前预留额度为准。网关按已发送给方舟的音频时长结算，使用企业版 450 AFP/小时费率。 [方舟语音模型](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-voice-model?lang=zh) [AFP 抵扣规则](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-afp-credits-billing-rules?lang=zh)
+- 聚焦测试为 `test/hosted-composer-asr.test.js`、`test/hosted-composer-voice.test.ts`、`test/research-voice.test.ts` 和输入框语音回归。真实方舟验收使用同一批合成中文录音对照首字延迟、停止后定稿时间和错字率，并按请求 ID 核对额度。
 
 ## 变更验收与故障定位
 

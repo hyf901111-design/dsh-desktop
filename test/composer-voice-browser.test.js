@@ -16,11 +16,11 @@ beforeAll(async()=>{
  await mkdir(evidence,{recursive:true})
 },30000)
 afterAll(()=>browser?.close())
-async function fixture(mode='conversation',dark=false,width=1050,localMicrophone=false){
+async function fixture(mode='conversation',dark=false,width=1050,localMicrophone=false,cloudMicrophone=false){
  const page=await browser.newPage({viewport:{width,height:760}}),errors=[],assetWarnings=[];page.on('pageerror',error=>errors.push(error.message));page.on('console',message=>{if(message.type()==='error'){if(message.text().includes('ERR_INVALID_URL')&&message.location().url.startsWith('data:font/ttf;base64,'))assetWarnings.push('Existing native DshChipCell inline font unavailable in isolated fixture');else errors.push(message.text())}});page.setDefaultTimeout(3000)
  await page.route('https://composer-voice.local/**',route=>route.fulfill({contentType:'text/html',body:'<!doctype html>'}));await page.goto('https://composer-voice.local/')
  await page.setContent('<title>原生输入框语音验证</title><meta charset="utf-8"><style>'+css+`body{margin:0;font:14px/22px system-ui;background:${dark?'#171717':'#eee'};--dsw-alias-label-primary:${dark?'#eee':'#252525'};--dsw-alias-label-secondary:#888;--dsw-specific-input-major:${dark?'#2e2e2e':'#fff'};--dsw-alias-button-info-fill:${dark?'#eee':'#333'};--dsw-alias-border-l2-darkmode-thin:#0001;--dsh-composer-side-clearance:0px;--dsh-composer-card-max-width:720px;color:${dark?'#eee':'#252525'}}.uV2eYG_root{width:100%}.uV2eYG_card{padding:12px}.uV2eYG_primary{color:${dark?'#222':'#fff'}}textarea{min-height:80px}#composer{position:fixed;left:16px;bottom:30px;width:min(720px,calc(100vw - 32px))}#menus{position:fixed;left:16px;bottom:150px;width:540px}</style><button id="outside">其它控件</button><main id="composer" data-composer-card></main><div id="menus"></div>`)
- await page.evaluate(({mode,dark,localMicrophone})=>{window.fixtureMode=mode;window.fixtureLocalMicrophone=localMicrophone;window.nativeModules={};if(dark)document.body.setAttribute('data-ds-dark-theme','');if(mode==='notes'){document.body.dataset.workspaceSurface='notes';document.querySelector('#composer').dataset.eworkNotesComposerHost='native-notes'}else if(mode==='research'){document.body.dataset.workspaceSurface='research';document.querySelector('#composer').dataset.researchComposerHost=''}}, {mode,dark,localMicrophone})
+ await page.evaluate(({mode,dark,localMicrophone,cloudMicrophone})=>{window.fixtureMode=mode;window.fixtureLocalMicrophone=localMicrophone;window.fixtureCloudMicrophone=cloudMicrophone;window.nativeModules={};if(dark)document.body.setAttribute('data-ds-dark-theme','');if(mode==='notes'){document.body.dataset.workspaceSurface='notes';document.querySelector('#composer').dataset.eworkNotesComposerHost='native-notes'}else if(mode==='research'){document.body.dataset.workspaceSurface='research';document.querySelector('#composer').dataset.researchComposerHost=''}}, {mode,dark,localMicrophone,cloudMicrophone})
  for(const[name,source]of Object.entries(sources)){await page.evaluate(()=>window.__ModuleLoader__={load:descriptor=>window.lastDescriptor=descriptor});await page.addScriptTag({content:source});await page.evaluate(name=>window.nativeModules[name]=window.lastDescriptor,name)}
  await page.addScriptTag({content:script});await page.locator('textarea').waitFor().catch(async error=>{throw Error(JSON.stringify({errors,body:await page.locator('body').innerText()})+' '+error.message)})
  return{page,errors,assetWarnings,input:page.locator('textarea'),start:()=>page.getByRole('button',{name:'语音输入',exact:true}).click(),emit:event=>page.evaluate(event=>probe.emit(event),event),close:async()=>{await page.evaluate(()=>window.probe.dispose());await page.close()}}
@@ -105,6 +105,20 @@ it.each(['cancel','complete'])('lets local microphone transcription %s and relea
   expect(await f.page.evaluate(()=>probe.cancels)).toHaveLength(outcome==='cancel'?1:0)
   expect(await f.page.getByRole('button',{name:'发送',exact:true}).isEnabled()).toBe(true)
   expect(f.errors).toEqual([])
+ }finally{await f.close()}
+})
+it('finishes cloud microphone dictation on macOS and leaves the text ready to send',async()=>{
+ const f=await fixture('conversation',false,1050,false,true);try{
+  await f.start();await f.emit({type:'state',state:'listening'})
+  await f.page.getByRole('group',{name:'正在聆听，云端识别'}).waitFor()
+  await f.emit({type:'partial',text:'云端草稿'})
+  await f.page.getByRole('button',{name:'停止语音输入',exact:true}).click()
+  await f.page.getByRole('button',{name:'取消语音识别',exact:true}).waitFor()
+  expect(await f.page.evaluate(()=>probe.voiceStops.length)).toBe(1)
+  await f.emit({type:'final',text:'云端草稿已完成'})
+  expect(await f.input.inputValue()).toBe('云端草稿已完成')
+  expect(await f.page.getByRole('button',{name:'发送',exact:true}).isEnabled()).toBe(true)
+  expect(await f.page.evaluate(()=>probe.submits)).toEqual([])
  }finally{await f.close()}
 })
 it('keeps capture through Enter and typing, then sends only after explicit Escape',async()=>{

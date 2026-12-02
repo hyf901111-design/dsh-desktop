@@ -4,7 +4,7 @@ export function usesFocusedResearchVoiceShortcut(platform: string): platform is 
   return platform === 'linux' || platform === 'win32'
 }
 
-export type ResearchVoiceResult = { ok: boolean; error?: string }
+export type ResearchVoiceResult = { ok: boolean; error?: string; source?: 'cloud' }
 export type ResearchVoiceActiveRequest = { sessionId: string; active: boolean }
 export type ResearchVoiceRequest = { sessionId: string; requestId: string }
 export type ResearchVoiceState = 'authorizing' | 'listening' | 'transcribing'

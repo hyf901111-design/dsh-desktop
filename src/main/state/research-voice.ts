@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { Input } from 'electron'
 import { createResearchVoiceHelper } from './research-voice-helper'
 import { registerTrustedMainWindowHandler, type TrustedWindow } from '../ipc-trust'
+import type { HostedComposerVoice, HostedVoiceEvent } from '../hosted-composer-voice'
 import { usesFocusedResearchVoiceShortcut } from '../../shared/research-voice'
 import type { ResearchVoiceActiveRequest, ResearchVoiceEvent, ResearchVoiceNativeEvent, ResearchVoiceRequest, ResearchVoiceResult, ResearchVoiceState } from '../../shared/research-voice'
 
@@ -38,6 +39,8 @@ type ResearchVoiceOptions = {
   loadNative?(path: string): ResearchVoiceNative
   loadLinux?(root: string): ResearchVoiceNative
   loadWindows?(root: string): ResearchVoiceNative
+  cloudAvailable?(): boolean
+  openComposerCloud?(signal: AbortSignal, receive: (event: HostedVoiceEvent) => void): Promise<HostedComposerVoice | undefined>
 }
 
 type ActiveResearch = {
@@ -45,7 +48,12 @@ type ActiveResearch = {
   window: ResearchVoiceWindow
   frame: { processId: number; routingId: number }
 }
-type Capture = ResearchVoiceRequest & { nativeRequestId: string; active: ActiveResearch; state: ResearchVoiceState }
+type Capture = ResearchVoiceRequest & {
+  nativeRequestId: string
+  active: ActiveResearch
+  state: ResearchVoiceState
+  cloud?: { abort: AbortController; connection?: HostedComposerVoice }
+}
 const unavailable = (diagnostic?: string): ResearchVoiceResult => ({ ok: false, error: diagnostic || '此设备暂时无法使用语音识别。' })
 const invalid = (): ResearchVoiceResult => ({ ok: false, error: '语音请求已失效，请返回当前研究重新开始。' })
 
@@ -162,18 +170,76 @@ export class ResearchVoiceController {
   }
 
   /** Temporary input dictation never replaces the research/Fn registration. */
-  startComposer(value: unknown): ResearchVoiceResult {
+  startComposer(value: unknown): ResearchVoiceResult | Promise<ResearchVoiceResult> {
     if (!requestPayload(value) || this.disposed) return invalid()
     if (!this.supportedPlatform) return unavailable()
-    if (this.nativeFailure) return unavailable(this.nativeFailure)
     const window = this.options.getMainWindow()
     if (!window || window.isDestroyed() || window.webContents.isDestroyed() || !window.isFocused() || this.capture) return invalid()
     this.attachWindow(window)
-    if (!this.ensureNative()) return unavailable(this.nativeFailure)
     const frame = window.webContents.mainFrame
-    this.composer = { sessionId: value.sessionId, window, frame: { processId: frame.processId, routingId: frame.routingId } }
+    const owner = { sessionId: value.sessionId, window, frame: { processId: frame.processId, routingId: frame.routingId } }
+    this.composer = owner
     this.updateShortcut()
-    return this.beginCapture(value, this.composer)
+    if (this.options.cloudAvailable?.() && this.options.openComposerCloud) {
+      return this.beginComposerCloud(value, owner, this.options.openComposerCloud)
+    }
+    return this.beginLocalComposer(value, owner)
+  }
+
+  private beginLocalComposer(value: ResearchVoiceRequest, owner: ActiveResearch): ResearchVoiceResult {
+    const result = this.beginCapture(value, owner)
+    if (!result.ok) this.releaseComposer(owner)
+    return result
+  }
+
+  private async beginComposerCloud(value: ResearchVoiceRequest, owner: ActiveResearch, open: NonNullable<ResearchVoiceOptions['openComposerCloud']>): Promise<ResearchVoiceResult> {
+    const cloud: NonNullable<Capture['cloud']> = { abort: new AbortController() }
+    const capture: Capture = { ...value, nativeRequestId: randomUUID(), active: owner, state: 'authorizing', cloud }
+    this.capture = capture
+    this.send(owner, { ...value, type: 'state', state: 'authorizing' })
+    try {
+      cloud.connection = await open(cloud.abort.signal, event => this.receive({ ...event, requestId: capture.nativeRequestId }))
+    } catch { /* An unavailable backend falls back before microphone capture begins. */ }
+    if (this.capture !== capture || !this.currentActive(owner)) {
+      cloud.connection?.close()
+      return invalid()
+    }
+    if (cloud.connection) return { ok: true, source: 'cloud' }
+    return this.useLocalComposer(value)
+  }
+
+  allowsComposerMicrophone(window: ResearchVoiceWindow): boolean {
+    const capture = this.capture
+    return !!capture?.cloud?.connection && capture.state === 'authorizing' &&
+      capture.active === this.composer && capture.active.window === window && this.currentActive(capture.active)
+  }
+
+  useLocalComposer(value: unknown): ResearchVoiceResult {
+    if (!requestPayload(value)) return invalid()
+    const capture = this.capture
+    if (!capture?.cloud || capture.state !== 'authorizing' || !this.matchesCapture(value) || !this.currentActive(capture.active)) return invalid()
+    this.capture = undefined
+    this.closeCloud(capture)
+    return this.beginLocalComposer(value, capture.active)
+  }
+
+  composerAudio(value: unknown): ResearchVoiceResult {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return invalid()
+    const { pcm, level, ...identity } = value as Record<string, unknown>
+    if (!requestPayload(identity) || !(pcm instanceof Uint8Array) || pcm.byteLength < 2 || pcm.byteLength > 6400 ||
+      pcm.byteLength % 2 || typeof level !== 'number' || !Number.isFinite(level)) return invalid()
+    const capture = this.capture
+    const connection = capture?.cloud?.connection
+    if (!capture || !connection || !this.matchesCapture(identity) || !this.currentActive(capture.active) || capture.state === 'transcribing') return invalid()
+    try {
+      connection.write(pcm)
+      if (capture.state === 'authorizing') this.receive({ type: 'state', state: 'listening', requestId: capture.nativeRequestId })
+      this.receive({ type: 'level', level, requestId: capture.nativeRequestId })
+      return { ok: true }
+    } catch {
+      this.receive({ type: 'error', code: 'cloud-asr-failed', message: '云端语音连接已中断，已识别的文字已保留。', requestId: capture.nativeRequestId })
+      return { ok: false }
+    }
   }
 
   private beginCapture(value: ResearchVoiceRequest, active: ActiveResearch): ResearchVoiceResult {
@@ -197,9 +263,15 @@ export class ResearchVoiceController {
 
   stop(value: unknown): ResearchVoiceResult {
     if (!requestPayload(value) || !this.matchesCapture(value)) return invalid()
-    if (!this.currentActive(this.capture!.active, this.capture!.active !== this.composer)) { this.cancelCapture(); return invalid() }
+    const capture = this.capture!
+    if (!this.currentActive(capture.active, capture.active !== this.composer)) { this.cancelCapture(); return invalid() }
     try {
-      this.native!.stop(this.capture!.nativeRequestId)
+      if (capture.cloud) {
+        if (capture.state === 'transcribing') return { ok: true }
+        this.receive({ type: 'state', state: 'transcribing', requestId: capture.nativeRequestId })
+        if (!capture.cloud.connection) { this.cancelCapture(); return invalid() }
+        capture.cloud.connection.finish()
+      } else this.native!.stop(capture.nativeRequestId)
       return { ok: true }
     } catch {
       this.cancelCapture()
@@ -300,6 +372,7 @@ export class ResearchVoiceController {
       this.send(capture.active, { ...identity, type: 'level', level: Math.max(0, Math.min(1, event.level)) })
     } else if (event.type === 'final' && typeof event.text === 'string') {
       this.capture = undefined
+      this.closeCloud(capture)
       this.clearBlurTimer()
       if (!this.currentActive(capture.active, capture.active !== this.composer)) {
         this.send(capture.active, { ...identity, type: 'cancelled' })
@@ -313,6 +386,7 @@ export class ResearchVoiceController {
       this.releaseComposer(capture.active)
     } else if (event.type === 'error' || event.type === 'cancelled') {
       this.capture = undefined
+      this.closeCloud(capture)
       this.clearBlurTimer()
       this.send(capture.active, event.type === 'cancelled'
         ? { ...identity, type: 'cancelled' }
@@ -326,13 +400,21 @@ export class ResearchVoiceController {
     try { active.window.webContents.send('research:voice:event', event) } catch { /* A destroyed renderer cannot own a result. */ }
   }
 
+  private closeCloud(capture: Capture): void {
+    capture.cloud?.abort.abort()
+    try { capture.cloud?.connection?.close() } catch { /* The capture is already revoked. */ }
+  }
+
   private cancelCapture(notify = true): void {
     const capture = this.capture
     this.capture = undefined
     this.clearBlurTimer()
     if (!capture) return
     // Revoke first: native cancellation can synchronously emit a terminal callback.
-    try { this.native?.cancel(capture.nativeRequestId) } catch { /* Ownership is already revoked. */ }
+    try {
+      if (capture.cloud) this.closeCloud(capture)
+      else this.native?.cancel(capture.nativeRequestId)
+    } catch { /* Ownership is already revoked. */ }
     if (notify) this.send(capture.active, { type: 'cancelled', sessionId: capture.sessionId, requestId: capture.requestId })
     this.releaseComposer(capture.active)
   }
@@ -385,7 +467,7 @@ export function registerResearchVoiceHandlers(options: {
   getMainWindow(): TrustedWindow | undefined
   controller: ResearchVoiceController
 }): () => void {
-  const actions = { 'set-active': 'setActive', start: 'start', 'start-composer': 'startComposer', stop: 'stop', cancel: 'cancel' } as const
+  const actions = { 'set-active': 'setActive', start: 'start', 'start-composer': 'startComposer', 'start-composer-local': 'useLocalComposer', 'composer-audio': 'composerAudio', stop: 'stop', cancel: 'cancel' } as const
   const channels = Object.entries(actions).map(([action, method]) => {
     const channel = `research:voice:${action}`
     options.ipcMain.removeHandler(channel)

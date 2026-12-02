@@ -23,14 +23,14 @@ export function createComposerVoiceSession(options){
  const stop=(cancelNative=true)=>{
   if(cancelNative)clearCaret()
   const req=request;if(!req)return false
-  request=null;win.clearTimeout(req.phaseTimer);win.clearTimeout(req.compositionTimer);win.clearTimeout(req.editTimer);observer?.disconnect();publish({active:false,state:null,levels:Array(12).fill(0)})
+  request=null;win.clearTimeout(req.phaseTimer);win.clearTimeout(req.compositionTimer);win.clearTimeout(req.editTimer);observer?.disconnect();publish({active:false,state:null,source:null,levels:Array(12).fill(0)})
   if(cancelNative&&req.started)cancel(req)
   return true
  }
  const updatePhase=(req,phase)=>{
   if(phase===state.state)return
   win.clearTimeout(req.phaseTimer)
-  if(bridge.shortcut&&phase!=='listening'){
+  if((bridge.shortcut||req.source==='cloud')&&phase!=='listening'){
    req.phaseTimer=win.setTimeout(()=>{
     if(request!==req)return
     stop();onError(phase==='authorizing'?'连接麦克风超时，请重试。':'语音识别超时，请重试。')
@@ -163,13 +163,17 @@ export function createComposerVoiceSession(options){
     const result=await bridge.startComposer(identity)
     if(request!==req){if(result?.ok)cancel(req);return}
     if(!result?.ok){stop();onError(result?.error||'无法开始语音输入，请重试。')}
-    else reconcile()
+    else {
+     req.source=result.source
+     if(req.source==='cloud')publish({source:req.source})
+     reconcile()
+    }
    }catch(error){if(request===req){stop();onError('无法开始语音输入，请重试。')}}
   },
   stop,reconcile,
   async finish(){
    const req=request;if(!req)return
-   if(!bridge?.shortcut||state.state!=='listening'){stop();return}
+   if((!bridge?.shortcut&&req.source!=='cloud')||state.state!=='listening'){stop();return}
    updatePhase(req,'transcribing')
    try{
     const result=await bridge.stop(req.identity)
@@ -214,9 +218,9 @@ function composerVoiceIcon(react){
 }
 function renderComposerVoicePill(react,voice){
  if(!voice.present)return null
- const label=voice.state==='authorizing'?(voice.localMicrophone?'正在连接麦克风':'等待麦克风权限'):voice.state==='transcribing'?'正在识别':'正在聆听'
+ const label=voice.source==='cloud'&&voice.state==='listening'?'正在聆听，云端识别':voice.state==='authorizing'?(voice.localMicrophone?'正在连接麦克风':'等待麦克风权限'):voice.state==='transcribing'?'正在识别':'正在聆听'
  const stopLabel=voice.state==='transcribing'?'取消语音识别':'停止语音输入'
- return react.createElement('div',{'data-composer-voice-pill':'','data-open':String(voice.active),role:voice.active?'group':undefined,'aria-label':voice.active?label:undefined,'aria-hidden':!voice.active||undefined},
+ return react.createElement('div',{'data-composer-voice-pill':'','data-open':String(voice.active),role:voice.active?'group':undefined,'aria-label':voice.active?label:undefined,title:voice.source==='cloud'?label:undefined,'aria-hidden':!voice.active||undefined},
   react.createElement('div',{'data-composer-voice-content':''},
   react.createElement('span',{'data-composer-voice-wave':'','data-level':voice.levels.at(-1),'aria-hidden':true},voice.levels.map((level,index)=>react.createElement('i',{key:index,style:{height:2+level*14+'px',opacity:.3+level*.7}}))),
   react.createElement('button',{type:'button',disabled:!voice.active,tabIndex:voice.active?undefined:-1,'aria-label':voice.active?stopLabel:undefined,title:voice.active?stopLabel:undefined,onPointerDown:voice.active?event=>{event.preventDefault();event.stopPropagation()}:undefined,onMouseDown:voice.active?event=>event.preventDefault():undefined,onClick:voice.active?event=>{event.preventDefault();event.stopPropagation();voice.stop()}:undefined},react.createElement('svg',{viewBox:'0 0 16 16',width:14,height:14,'aria-hidden':true},react.createElement('rect',{x:3,y:3,width:10,height:10,rx:1,fill:'currentColor'})))))

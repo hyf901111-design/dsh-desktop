@@ -25,7 +25,7 @@ class FakeWindow extends EventEmitter {
 
 const cleanup: Array<() => void> = []
 afterEach(() => { cleanup.splice(0).reverse().forEach((fn) => fn()); vi.useRealTimers() })
-function setup(platform: NodeJS.Platform = 'darwin') {
+function setup(platform: NodeJS.Platform = 'darwin', options = {}) {
   const window = new FakeWindow()
   let mainWindow = window
   let callback!: (event: ResearchVoiceNativeEvent) => void
@@ -41,7 +41,7 @@ function setup(platform: NodeJS.Platform = 'darwin') {
     dispose: () => { calls.push(['dispose']) }
   }
   const load = () => { if (loadFailure) throw loadFailure; return native }
-  const controller = new ResearchVoiceController({ getMainWindow: () => mainWindow, platform, loadNative: load, loadLinux: load, loadWindows: load })
+  const controller = new ResearchVoiceController({ getMainWindow: () => mainWindow, platform, loadNative: load, loadLinux: load, loadWindows: load, ...options })
   controller.attachWindow(window)
   const handlers = new Map<string, (...args: any[]) => any>()
   const disposeHandlers = registerResearchVoiceHandlers({
@@ -455,5 +455,40 @@ describe('research voice permission and ownership boundaries', () => {
     unsubscribe()
     events.emit('research:voice:event', {}, { type: 'toggle', sessionId: 'b' })
     expect(received).toHaveLength(1)
+  })
+})
+
+describe('hosted composer dictation selection', () => {
+  it('does not contact the cloud before login and falls back if a signed-in connection is unavailable', async () => {
+    const open = vi.fn(async () => undefined)
+    const offline = setup('darwin', { cloudAvailable: () => false, openComposerCloud: open })
+    expect(await offline.invoke('start-composer', composer)).toEqual({ ok: true })
+    expect(open).not.toHaveBeenCalled()
+    const loggedIn = setup('darwin', { cloudAvailable: () => true, openComposerCloud: open })
+    expect(await loggedIn.invoke('start-composer', composer)).toEqual({ ok: true })
+    expect(open).toHaveBeenCalledOnce()
+    expect(loggedIn.calls.some(([action]) => action === 'start')).toBe(true)
+  })
+
+  it('grants a short-lived window-scoped microphone lease and retains the draft on stop', async () => {
+    const cloud = { write: vi.fn(), finish: vi.fn(), close: vi.fn() }
+    let receive!: (event: { type: 'final'; text: string }) => void
+    const f = setup('darwin', {
+      cloudAvailable: () => true,
+      openComposerCloud: async (_signal: AbortSignal, onEvent: typeof receive) => { receive = onEvent; return cloud }
+    })
+    expect(await f.invoke('start-composer', composer)).toEqual({ ok: true, source: 'cloud' })
+    expect(f.controller.allowsComposerMicrophone(f.window)).toBe(true)
+    expect(f.controller.allowsComposerMicrophone(new FakeWindow())).toBe(false)
+    const chunk = { ...composer, pcm: new Uint8Array(1024), level: 0.4 }
+    expect(() => f.invoke('composer-audio', chunk, { processId: 1, routingId: 3 })).toThrow(/main EWork Odyssey window/)
+    expect(cloud.write).not.toHaveBeenCalled()
+    expect(f.invoke('composer-audio', chunk)).toEqual({ ok: true })
+    expect(f.controller.allowsComposerMicrophone(f.window)).toBe(false)
+    expect(f.window.delivered.some(event => event.type === 'state' && event.state === 'listening')).toBe(true)
+    expect(f.invoke('stop', composer)).toEqual({ ok: true })
+    expect(cloud.finish).toHaveBeenCalledOnce()
+    receive({ type: 'final', text: '云端转写' })
+    expect(f.window.delivered.at(-1)).toEqual({ ...composer, type: 'final', text: '云端转写' })
   })
 })
