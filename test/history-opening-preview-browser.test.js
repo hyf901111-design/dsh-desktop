@@ -98,7 +98,7 @@ for(const viewport of [{width:1140,height:550},{width:500,height:820}]){
         const front=cover.contains(document.elementFromPoint(box.x+box.w/2,box.y+box.h/2))
         const shapes=[...target.querySelectorAll('.ew-skeleton-block')].map(el=>{
           const style=getComputedStyle(el)
-          return {radius:parseFloat(style.borderTopLeftRadius),motion:style.animationName,outline:style.outlineStyle}
+          return {radius:parseFloat(style.borderTopLeftRadius),motion:style.animationName,outline:style.outlineStyle,attachment:style.backgroundAttachment}
         })
         const patterned=[...target.querySelectorAll('div,section')].some(el=>getComputedStyle(el).backgroundImage!=='none')
         return {pane,box,body,parts,front,shapes,patterned}
@@ -107,7 +107,7 @@ for(const viewport of [{width:1140,height:550},{width:500,height:820}]){
       expect(layout.front).toBe(true)
       expect(layout.patterned).toBe(false)
       expect(layout.shapes.length).toBeGreaterThan(2)
-      expect(layout.shapes.every(shape=>shape.radius>0&&shape.motion==='ework-history-sheen'&&shape.outline==='none')).toBe(true)
+      expect(layout.shapes.every(shape=>shape.radius>0&&shape.motion==='none'&&shape.outline==='none'&&shape.attachment==='fixed')).toBe(true)
       expect(layout.body.x).toBe(layout.box.x)
       expect(layout.body.w).toBe(layout.box.w)
       expect(layout.body.y-layout.box.y).toBe(44)
@@ -138,6 +138,35 @@ for(const viewport of [{width:1140,height:550},{width:500,height:820}]){
     }finally{await page.close()}
   })
 }
+it('sweeps one highlight across the thumbnail rail and slide canvas in screen order',async()=>{
+  const page=await fixture({width:1140,height:700})
+  try{
+    await page.evaluate(()=>window.testHistory.first('presentation'))
+    const probes=await page.evaluate(()=>['.presentation-opening-thumb','.presentation-opening-stage i'].map(selector=>{
+      const box=document.querySelector('.history-opening-preview '+selector).getBoundingClientRect()
+      return [Math.round(box.x+box.width/2),Math.round(box.y+box.height/2)]
+    }))
+    const scope=page.locator('html')
+    const sample=async target=>{
+      await scope.evaluate((root,x)=>{
+        const motions=root.getAnimations().filter(animation=>animation.animationName==='ework-history-sheen')
+        if(motions.length!==1)throw Error('Expected one animation on the root')
+        const [motion]=motions
+        motion.pause()
+        motion.currentTime=motion.effect.getTiming().duration*(x/innerWidth+.25)/1.5
+      },target)
+      const image=PNG.sync.read(await page.screenshot())
+      return probes.map(([x,y])=>image.data[(y*image.width+x)*4])
+    }
+    const atStart=await sample(-1140*.25)
+    const atRail=await sample(probes[0][0])
+    const atCanvas=await sample(probes[1][0])
+    expect(atRail[0]-atStart[0]).toBeGreaterThan(10)
+    expect(atRail[1]).toBe(atStart[1])
+    expect(atCanvas[0]).toBe(atStart[0])
+    expect(atCanvas[1]-atStart[1]).toBeGreaterThan(10)
+  }finally{await page.close()}
+})
 it('keeps the newest target covered when an older lookup, restore or disposer finishes afterward',async()=>{
   const page=await fixture({width:740,height:580})
   try{

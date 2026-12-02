@@ -104,10 +104,10 @@ it('holds the slide skeleton through the iframe handshake and ignores an old ope
     expect(await host.getAttribute('aria-busy')).toBe('true')
     const slideShape=await host.locator('.presentation-opening-stage i').evaluate(node=>{
       const style=getComputedStyle(node)
-      return [style.backgroundColor,style.borderTopLeftRadius,style.animationName]
+      return [style.backgroundColor,style.borderTopLeftRadius,style.animationName,style.backgroundAttachment]
     })
     expect(slideShape[0]).not.toBe('rgba(0, 0, 0, 0)')
-    expect(slideShape.slice(1)).toEqual(['8px','ework-history-sheen'])
+    expect(slideShape.slice(1)).toEqual(['8px','none','fixed'])
     expect(await opening.evaluate(node=>getComputedStyle(node).opacity)).toBe('0')
     const loading=await editorOpeningLayout(page,'presentation','opening',{
       ribbon:host.locator('.presentation-opening-ribbon'), info:host.locator('.presentation-opening-info'),

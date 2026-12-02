@@ -509,6 +509,11 @@ body .sRp_composer .uV2eYG_card[data-mode-loading-composer] {
   block-size: 4px;
 }
 /* Shared paint for solid, rounded loading shapes. Layout stays with each surface. */
+@property --ew-skeleton-sweep {
+  syntax:'<length>';
+  inherits:true;
+  initial-value:0px;
+}
 :root {--ew-skeleton-fill:rgb(30 40 52 / 10%);--ew-skeleton-glint:rgb(255 255 255 / 58%)}
 :is(html[data-odyssey-theme=dark],html[data-theme=dark],body[data-ds-dark-theme],[data-dark=true],[data-workbench-style=dark],[data-workbench-style=openterminal]) {
   --ew-skeleton-fill:rgb(255 255 255 / 10%);
@@ -523,18 +528,21 @@ body .sRp_composer .uV2eYG_card[data-mode-loading-composer] {
 [data-chat-flow] > [data-history-loading="messages"]:not(:only-child),
 :is(.ew-welcome-placeholder-title,.ew-welcome-placeholder-copy) > span::before {
   background-color:var(--ew-skeleton-fill);
-  background-image:var(--ew-skeleton-static, linear-gradient(105deg,transparent 8%,var(--ew-skeleton-glint) 50%,transparent 92%));
-  background-size:65% 100%;
+  background-image:linear-gradient(to right,
+    transparent calc(var(--ew-skeleton-sweep) - var(--ew-skeleton-band-width)),
+    var(--ew-skeleton-glint) var(--ew-skeleton-sweep),
+    transparent calc(var(--ew-skeleton-sweep) + var(--ew-skeleton-band-width)));
+  background-attachment:fixed;
   background-repeat:no-repeat;
-  animation:var(--ew-skeleton-motion, none);
 }
 @media (prefers-reduced-motion: no-preference) {
-  :root {--ew-skeleton-motion:ework-history-sheen 2.3s linear infinite}
-}
-@media (prefers-reduced-motion: reduce) {
-  :root {--ew-skeleton-static:none}
+  /* Viewport coordinates make the same sweep visible through every rounded block. */
+  :root:has(.ew-skeleton-block,.ew-history-placeholder,[data-mode-loading-composer],[data-mode-loading-workspace],[data-history-loading],.ew-welcome-placeholder-title,.ew-welcome-placeholder-copy) {
+    animation:ework-history-sheen 2.3s linear infinite;
+    --ew-skeleton-band-width:min(18vw,220px);
+  }
 }
 @keyframes ework-history-sheen {
-  from {background-position:-180% center}
-  to {background-position:320% center}
+  from {--ew-skeleton-sweep:-25vw}
+  to {--ew-skeleton-sweep:125vw}
 }
