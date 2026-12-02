@@ -64,7 +64,7 @@ export function ConversationDisclosureArrow({open}) {
 export function ConversationExecutionOutputs({nodes,seatProps,running,mediaRequest}) {
  const {openFile,loadImage,t}=seatProps
  return react.createElement(react.Fragment,null,
-  react.createElement(ImageGenerationOutputs,{nodes,running,loadImage,t,mediaRequest}),
+  react.createElement(ImageGenerationOutputs,{nodes,running,loadImage,t,mediaRequest,sessionId:seatProps.annotationSessionId??seatProps.sessionId}),
   react.createElement(ToolImageOutputs,{nodes,openFile,loadImage,t}))
 }
 

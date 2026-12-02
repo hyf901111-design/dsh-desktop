@@ -3797,7 +3797,7 @@ export async function apply(ctx) {
     const disposeAppFactory = registerAppFactory(ctx, {isTrustedRequest, hostedImage:hostedAi?.image})
     const disposeNotesAi = registerNotesAi(ctx, {isTrustedRequest, readJsonBody,loadFileText:loadResearchFileText,hostedImage:hostedAi?.image})
     const disposeImageGenerationTool = registerImageGenerationTool(ctx, {hosted: hostedAi?.image})
-    const disposeVideoGenerationTool = registerVideoGenerationTool(ctx, hostedAi?.video)
+    const disposeVideoGenerationTool = registerVideoGenerationTool(ctx, hostedAi?.video, { isTrustedRequest })
     const disposeImageRegionDispatch = registerImageRegionDispatch(ctx)
     const disposeWebAttachment = registerWorkspaceWebAttachment(ctx)
     const disposeClientSdkTools = registerClientSdkTools(ctx)

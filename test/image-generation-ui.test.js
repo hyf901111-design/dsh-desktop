@@ -31,19 +31,47 @@ beforeEach(()=>{
 })
 beforeEach(()=>{const style=document.createElement('style');style.textContent=IMAGE_GENERATION_CSS;document.head.append(style)})
 afterEach(async()=>{await react.act(()=>{disposeMenu?.();root?.unmount()});root=undefined;host?.remove();page.window.close();vi.unstubAllGlobals()})
-const render=async data=>{
+const render=async (data,sessionId)=>{
  host=document.createElement('div');document.body.append(host);root=createRoot(host)
  const load=vi.fn(async()=> 'blob:http://localhost/original')
- await react.act(()=>root.render(jsx.jsx(ImageGenerationOutputs,{nodes:[{kind:'tool-call',data:{root:data}}],running:true,loadImage:load,t:v=>v})))
+ await react.act(()=>root.render(jsx.jsx(ImageGenerationOutputs,{nodes:[{kind:'tool-call',data:{root:data}}],running:true,loadImage:load,t:v=>v,sessionId})))
  return load
 }
 const fire=async(el,type,props={})=>react.act(()=>el.dispatchEvent(new MouseEvent(type,{bubbles:true,cancelable:true,...props})))
+it('shows the reported video phase and keeps timing across polls and session switches',async()=>{
+ vi.useFakeTimers()
+ try{
+  const startedAt=Date.now()-18_000
+  let phase='queued',available=true
+  const lookup=vi.fn(async()=>Response.json(available?{progress:{phase,startedAt}}:{} ,{status:available?200:503}))
+  vi.stubGlobal('fetch',lookup)
+  const call={name:'video_generate',callId:'video:code:1',argsRaw:'{"ratio":"9:16"}'}
+  await render(call,'video-session')
+  const progress=()=>host.querySelector('.odyssey-video-generation-footer .odyssey-video-generation-progress')
+  expect(progress().querySelector('[role=status]').textContent).toBe('排队中')
+  expect(progress().querySelector('[role=timer]').textContent).toBe('00:18')
+  expect(new URL(lookup.mock.calls[0][0],'http://localhost').searchParams.get('callId')).toBe(call.callId)
+  available=false
+  await react.act(()=>vi.advanceTimersByTimeAsync(2_000))
+  expect(progress().querySelector('[role=status]').textContent).toBe('排队中')
+  expect(progress().querySelector('[role=timer]').textContent).toBe('00:20')
+  available=true
+  phase='running'
+  await react.act(()=>root.render(null))
+  await react.act(()=>vi.advanceTimersByTimeAsync(3_000))
+  expect(lookup).toHaveBeenCalledTimes(2)
+  await react.act(()=>root.render(jsx.jsx(ImageGenerationOutputs,{nodes:[{kind:'tool-call',data:{root:call}}],running:true,sessionId:'video-session'})))
+  expect(progress().querySelector('[role=status]').textContent).toBe('生成中')
+  expect(progress().querySelector('[role=timer]').textContent).toBe('00:23')
+ }finally{vi.useRealTimers()}
+})
 it('reuses the image lightbox for accessible video controls and a session-scoped download',async()=>{
  const reply={kind:'odyssey-video-generation',ok:true,sessionId:'video-session',video:{name:'生成视频.mp4',
-  path:'附件-0123456789abcdef/0123456789abcdef-生成视频.mp4',ratio:'9:16'}}
+  path:'附件-0123456789abcdef/0123456789abcdef-生成视频.mp4',ratio:'9:16',elapsedMs:62_300}}
  await render({kind:'tool-result',callId:'video',call:{name:'video_generate'},content:[{type:'text',text:JSON.stringify(reply)}]})
  const opener=host.querySelector('button[aria-label="预览视频"]')
  expect(opener).not.toBeNull()
+ expect(host.querySelector('figcaption').textContent).toBe('用时 01:02')
  opener.focus()
  await fire(opener,'click')
  const lightbox=document.querySelector('[data-image-preview-dialog]')

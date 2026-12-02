@@ -1,4 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { isTrustedRequest } from '../packages/dsh-research-task-runtime/index.js'
 import { requestedVideo, videoOptions } from '../packages/dsh-research-task-runtime/seedance-profile.js'
 import { seedanceProvider } from '../packages/dsh-research-task-runtime/seedance-provider.js'
 import { registerHostedAi } from '../packages/dsh-research-task-runtime/hosted-ai.js'
@@ -95,6 +99,59 @@ it.each([
   } finally { hosted.dispose() }
 })
 
+it('serves active progress for the matching local session and call, then saves the total duration', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'video-progress-'))
+  const session = { id: 'session-one', header: { cwd: directory }, events: [{
+    type: 'user/message', data: { id: 'message', source: { kind: 'user', clientMode: 'conversation' },
+      content: [{ type: 'text', text: '生成一段 4 秒的视频' }] }
+  }] }
+  const agent = { id: session.id, session }
+  const entered = Promise.withResolvers()
+  const finish = Promise.withResolvers()
+  const mp4 = Buffer.from('000000186674797069736f6d00000000', 'hex')
+  let tool, route
+  const dispose = registerVideoGenerationTool({
+    tools: { register(value) { tool = value; return () => {} } },
+    webServer: { register(value) { route = value; return () => { route = undefined } } },
+    on: () => () => {}, systemPrompt: { context: () => () => {} },
+    agents: new Map([[agent.id, agent]]), sessions: new Map([[session.id, session]]),
+    get: name => name === 'sandboxPolicy' ? { resolve: () => ({ mode: 'workspace-write', workspaceRoot: directory, sessionId: session.id }) } : undefined
+  }, {
+    available: () => true,
+    capture: () => async (_input, { onProgress }) => {
+      onProgress('queued')
+      entered.resolve(onProgress)
+      return finish.promise
+    }
+  }, { isTrustedRequest })
+  const lookup = (sessionId = session.id, callId = 'call:sub', site = 'same-origin') => {
+    const res = { writeHead(status) { this.status = status; return this }, end(body) { this.body = body ? JSON.parse(body) : null } }
+    route.handler({ method: 'GET', url: route.path + '?' + new URLSearchParams({ sessionId, callId }),
+      socket: { remoteAddress: '127.0.0.1' }, headers: { 'sec-fetch-site': site } }, res)
+    return res
+  }
+  const run = tool.execute({ prompt: 'A ball rolling' }, { agent, callId: 'call:sub' })
+  try {
+    expect(lookup().body.progress.phase).toBe('preparing')
+    const update = await Promise.race([entered.promise, run])
+    const queued = lookup().body.progress
+    expect(queued).toMatchObject({ phase: 'queued', startedAt: expect.any(Number) })
+    expect(lookup('other-session').body.progress).toBeNull()
+    expect(lookup(session.id, 'another-call').body.progress).toBeNull()
+    expect(lookup(session.id, 'call:sub', 'cross-site').status).toBe(403)
+    update('running')
+    expect(lookup().body.progress).toEqual({ ...queued, phase: 'running' })
+    finish.resolve(mp4)
+    expect(await run).toMatchObject({ ok: true, video: { elapsedMs: expect.any(Number) } })
+    expect(lookup().body.progress).toBeNull()
+  } finally {
+    finish.resolve(mp4)
+    await run.catch(() => {})
+    dispose()
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
 it('submits one authenticated task, polls an account-bound receipt, meters it, and downloads MP4', async () => {
   const mp4 = Buffer.from('000000186674797069736f6d00000000', 'hex')
   const providerUrl = 'https://ark-acg-cn-beijing.tos-cn-beijing.volces.com/file.mp4?signature=fake'
@@ -127,7 +184,7 @@ it('submits one authenticated task, polls an account-bound receipt, meters it, a
     }
     if (failNextTask) return Response.json({ id: task, status: 'failed' })
     if (++lookups === 1) return new Response(null, { status: 503 })
-    return Response.json(lookups === 2 ? { id: task, status: 'running' } :
+    return Response.json(lookups === 2 ? { id: task, status: 'queued' } : lookups === 3 ? { id: task, status: 'running' } :
       { id: task, status: 'succeeded', usage: { completion_tokens: 50_000 }, content: { video_url: providerUrl } })
   })
   const handler = createHostedAiHandler({ send, ledgerFor: () => ledger })
@@ -161,9 +218,11 @@ it('submits one authenticated task, polls an account-bound receipt, meters it, a
   const provider = seedanceProvider({ base: 'http://127.0.0.1/hosted-ai', request: runtimeFetch, delay: async () => {},
     current: () => ({ key: 'runtime-key.1', video: true }), lifetime: signal })
   const input = { prompt: 'A ball rolls down a quiet street', ...videoOptions({}, '做一段 8 秒竖屏 480p 静音短片'), references: [] }
-  const result = await provider.capture()(input, { signal, requestId: 'a'.repeat(64), assertCurrent: () => {} })
+  const onProgress = vi.fn()
+  const result = await provider.capture()(input, { signal, requestId: 'a'.repeat(64), assertCurrent: () => {}, onProgress })
   expect(result).toEqual(mp4)
-  expect(runtimeFetch).toHaveBeenCalledTimes(4)
+  expect(onProgress.mock.calls.flat()).toEqual(['submitted', 'queued', 'running', 'downloading'])
+  expect(runtimeFetch).toHaveBeenCalledTimes(5)
   expect(ledger.settle).toHaveBeenCalledExactlyOnceWith({ userId: 'first', requestId: 'a'.repeat(64), actualUnits: 1_165_000_000 })
   expect((await fetchWorker(post('videos', input))).status).toBe(409)
   expect(send.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(1)
