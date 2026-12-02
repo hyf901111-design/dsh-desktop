@@ -9,34 +9,75 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "骨架整体流光与空白画面修复",
+        "featureName": "图像、应用和表格平铺骨架及历史模式加载",
         "branch": "codex/feat/mode-loading-skeletons-20261202",
-        "baseCommit": "1bbc2bace376d0da9e2b3a093a2680071bb6d07e",
-        "tipCommit": "e514c7ee891f2175a12a9c1f215e3a58fc9fbe22",
+        "baseCommit": "e514c7ee891f2175a12a9c1f215e3a58fc9fbe22",
+        "tipCommit": "864aeddc222e8a036d0d9ca6eb0dd6d726f8b19f",
         "commits": [
           {
-            "commit": "3dcaa64d9cbc3423f0964ff4123937e8b1b7c13c",
+            "commit": "864aeddc222e8a036d0d9ca6eb0dd6d726f8b19f",
             "parents": [
-              "1bbc2bace376d0da9e2b3a093a2680071bb6d07e"
+              "e514c7ee891f2175a12a9c1f215e3a58fc9fbe22"
             ],
-            "subject": "修复无会话首页的加载状态判断"
-          },
-          {
-            "commit": "e514c7ee891f2175a12a9c1f215e3a58fc9fbe22",
-            "parents": [
-              "3dcaa64d9cbc3423f0964ff4123937e8b1b7c13c"
-            ],
-            "subject": "让圆角骨架共享整组流光"
+            "subject": "细化各模式的平铺骨架并恢复历史工作簿显示"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "scripts/lib/resident-conversation-client.mjs"
+            "path": "scripts/lib/image-history-navigation.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/research-board-card-loading.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/research-grid-workbench.css"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/workbench-style.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/runtime.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.css"
           },
           {
             "status": "M",
             "path": "src/preload/figma-panels.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/history-opening-preview.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/style.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/image-factory/view.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-board-dialogs.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/spreadsheet/view.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/spreadsheet/view.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/workspace-opening-markup.ts"
           },
           {
             "status": "M",
@@ -48,29 +89,22 @@
           },
           {
             "status": "M",
-            "path": "test/presentation-knowledge-drop-browser.test.js"
+            "path": "test/image-brand-colors-browser.test.js"
           },
           {
             "status": "M",
-            "path": "test/resident-conversations.test.js"
+            "path": "test/image-history-navigation.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/research-board-opening-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/spreadsheet-knowledge-drop-browser.test.js"
           }
         ],
         "checks": [
-          {
-            "argv": [
-              "node_modules/.bin/vitest",
-              "run",
-              "--maxWorkers=1",
-              "test/resident-conversations.test.js",
-              "-t",
-              "keeps the native loading markers safe"
-            ],
-            "outcome": "passed",
-            "summary": "打开无会话首页时的原生加载状态回归通过",
-            "verifiedCommit": "e514c7ee891f2175a12a9c1f215e3a58fc9fbe22",
-            "completedAt": "2026-12-02T02:35:14.758Z",
-            "timeoutMs": 20000
-          },
           {
             "argv": [
               "env",
@@ -80,84 +114,36 @@
               "run",
               "--maxWorkers=1",
               "test/history-opening-preview-browser.test.js",
+              "test/image-history-navigation.test.js",
+              "test/spreadsheet-knowledge-drop-browser.test.js",
+              "test/image-brand-colors-browser.test.js",
+              "test/app-factory-workspace-browser.test.ts",
               "test/app-factory-resident-status-browser.test.js",
-              "test/presentation-knowledge-drop-browser.test.js"
+              "test/presentation-knowledge-drop-browser.test.js",
+              "test/research-board-opening-browser.test.js",
+              "test/notes-preload-runtime.test.ts"
             ],
             "outcome": "passed",
-            "summary": "37 项骨架、右栏和演示浏览器验证通过",
-            "verifiedCommit": "e514c7ee891f2175a12a9c1f215e3a58fc9fbe22",
-            "completedAt": "2026-12-02T02:35:14.758Z",
-            "timeoutMs": 120000
+            "summary": "工作簿打开、会话分类、骨架与原生编辑器聚焦检查通过",
+            "verifiedCommit": "864aeddc222e8a036d0d9ca6eb0dd6d726f8b19f",
+            "completedAt": "2026-12-02T03:10:14.375Z",
+            "timeoutMs": 210000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 像素采样验证整条高光先经过缩略图栏再经过幻灯片画布，并覆盖减少动态效果设置。"
+          "summary": "使用真实浏览器渲染检查各模式平铺和整组斜向流光。复现工作簿已打开但外层占位未退出，并确认恢复后公式栏可点击。"
         },
         "acceptanceCriteria": [
-          "无会话首页不访问不存在的会话状态",
-          "单条高光横跨圆角块面",
-          "历史会话从骨架切换至真实内容"
+          "图像和应用模式具有不同的平铺布局",
+          "图像或应用历史会话不出现对话占位",
+          "表格骨架采用列头、行号区、单元格和工作表标签",
+          "工作簿就绪或失败后释放外层骨架"
         ],
         "risks": [
-          "桌面包签名和真实窗口验证在集成构建后执行。"
+          "TypeScript 全量检查存在原有 desktop-release-channels.mjs 的类型声明缺失。"
         ],
-        "generatedAt": "2026-12-02T02:35:14.758Z"
-      },
-      "merged": {
-        "mergeCommit": "20551a238192594776882b89cc6d9bc4658d2711",
-        "verificationCommit": "20551a238192594776882b89cc6d9bc4658d2711",
-        "checks": [
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
-              "node_modules/.bin/vitest",
-              "run",
-              "test/app-factory-resident-status-browser.test.js",
-              "test/conversation-history-install.test.js",
-              "test/conversation-history-page-browser.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell node_modules/.bin/vitest run test/app-factory-resident-status-browser.test.js test/conversation-history-install.test.js test/conversation-history-page-browser.test.js",
-            "verifiedCommit": "20551a238192594776882b89cc6d9bc4658d2711",
-            "completedAt": "2026-12-02T02:35:18.380Z",
-            "timeoutMs": 90000
-          },
-          {
-            "argv": [
-              "env",
-              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
-              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
-              "node_modules/.bin/vitest",
-              "run",
-              "test/presentation-knowledge-drop-browser.test.js",
-              "test/history-opening-preview-browser.test.js",
-              "test/notes-preload-runtime.test.ts",
-              "test/spreadsheet-knowledge-drop-browser.test.js",
-              "test/image-brand-colors-browser.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：env PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell node_modules/.bin/vitest run test/presentation-knowledge-drop-browser.test.js test/history-opening-preview-browser.test.js test/notes-preload-runtime.test.ts test/spreadsheet-knowledge-drop-browser.test.js test/image-brand-colors-browser.test.js",
-            "verifiedCommit": "20551a238192594776882b89cc6d9bc4658d2711",
-            "completedAt": "2026-12-02T02:35:18.380Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "--check",
-              "node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node --check node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js",
-            "verifiedCommit": "20551a238192594776882b89cc6d9bc4658d2711",
-            "completedAt": "2026-12-02T02:35:18.380Z",
-            "timeoutMs": 10000
-          }
-        ],
-        "recordedAt": "2026-12-02T02:35:18.380Z"
+        "generatedAt": "2026-12-02T03:10:14.375Z"
       }
     }
   ],
