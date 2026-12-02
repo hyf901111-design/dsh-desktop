@@ -1883,6 +1883,92 @@
         ],
         "recordedAt": "2026-12-02T08:28:13.474Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "视频预览原生控件与生成卡片比例",
+        "branch": "codex/feat/media-preview-controls-20261202",
+        "baseCommit": "3e70622c469ec00acafe19edff84759e437e984b",
+        "tipCommit": "1076a52b1e18ad494c6b3dfe065d76dd46addf8b",
+        "commits": [
+          {
+            "commit": "1076a52b1e18ad494c6b3dfe065d76dd46addf8b",
+            "parents": [
+              "3e70622c469ec00acafe19edff84759e437e984b"
+            ],
+            "subject": "修复视频预览控制并按请求比例放大生成卡片"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/image-output-size.d.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/image-output-size.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/seedance-profile.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-response-history.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/conversation-turn-disclosure.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/image-generation-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/image-preview-gallery.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/image-generation-client.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/image-generation-ui.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/image-generation-client.test.js",
+              "test/image-generation-ui.test.js",
+              "test/seedance-video.test.js",
+              "test/image-generation-flow.test.js",
+              "--reporter=dot"
+            ],
+            "outcome": "passed",
+            "summary": "35 项直接相关测试通过。",
+            "verifiedCommit": "1076a52b1e18ad494c6b3dfe065d76dd46addf8b",
+            "completedAt": "2026-12-02T08:38:37.303Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 使用真实有声视频验证播放暂停、静音开关、共享更多菜单、速度设置、全屏进出、下载及焦点复原。验证 850px 主栏与 310px 窄栏内 10 种加载尺寸。"
+        },
+        "acceptanceCriteria": [
+          "视频全屏可进可退并保持控制条，有声视频可切换静音，无音轨有明确状态。",
+          "更多使用客户端菜单。图像和视频的生成占位按请求比例使用同一完成态限宽规则。"
+        ],
+        "risks": [
+          "图片未声明尺寸时只能在生成前预估比例，完成后采用交付文件尺寸。"
+        ],
+        "generatedAt": "2026-12-02T08:38:37.303Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -2020,6 +2106,18 @@
         "run",
         "test/research-board-opening-browser.test.js",
         "test/research-board-opening.test.ts",
+        "--reporter=dot"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node_modules/.bin/vitest",
+        "run",
+        "test/image-generation-client.test.js",
+        "test/image-generation-ui.test.js",
+        "test/seedance-video.test.js",
+        "test/image-generation-flow.test.js",
         "--reporter=dot"
       ],
       "timeoutMs": 120000
