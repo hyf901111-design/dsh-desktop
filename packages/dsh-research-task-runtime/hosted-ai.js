@@ -6,6 +6,7 @@ import { openAICompletionsApi } from '@earendil-works/pi-ai/api/openai-completio
 import { boundedImageJson, ImageGenerationError, validateGeneratedImage } from './image-generation-provider.js'
 import { hostedChatIdleTimeoutMs } from './hosted-ai-timeouts.js'
 import { hostedImageModel, legacyHostedImageModels } from './hosted-image-model.js'
+import { seedanceProvider } from './seedance-provider.js'
 
 export const HOSTED_ARK_PROVIDER = 'ework-ark'
 // Catalogs from older gateways accept up to 32,768 output tokens.
@@ -198,7 +199,7 @@ export function registerHostedAi(ctx, { request = globalThis.fetch, bridge = pro
     const active = Number.isSafeInteger(generation) && generation >= 0 && models.length > 0
     catalogUnavailable = false
     if (value?.status !== 'stale') retainUntil = active ? Date.now() + 60000 : 0
-    const next = JSON.stringify(active ? [generation, models, value.image === true] : null)
+    const next = JSON.stringify(active ? [generation, models, value.image === true, value.video === true] : null)
     if (next === fingerprint) return
     fingerprint = next
     registration?.()
@@ -208,7 +209,7 @@ export function registerHostedAi(ctx, { request = globalThis.fetch, bridge = pro
       const key = token + '.' + generation
       const adapter = adapterFor(ctx, base, key, models)
       registration = ctx.llm.registerAdapter([HOSTED_ARK_PROVIDER], adapter)
-      state = { key, image: value.image === true }
+      state = { key, image: value.image === true, video: value.video === true }
     }
   }
   const unavailable = (clear = false) => {
@@ -295,7 +296,8 @@ export function registerHostedAi(ctx, { request = globalThis.fetch, bridge = pro
       }
     }
   }
-  return { image, refresh, dispose() {
+  const video = seedanceProvider({ base, request, current: () => state, lifetime: lifetime.signal, ready: () => pending })
+  return { image, video, refresh, dispose() {
     disposed = true; state = undefined; lifetime.abort(); clearInterval(timer); unregisterAccountChange?.(); unregisterRetryContext?.(); registration?.()
   } }
 }

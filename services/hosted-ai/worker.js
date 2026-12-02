@@ -4,6 +4,7 @@ import { Buffer } from 'node:buffer'
 import { AiQuotaError, AiQuotaLedger } from '../accounts/ai-quota.js'
 import { openVikingKey, vikingMemory } from './openviking.js'
 import { ARK_TEXT_MODELS, ARK_PLAN_BASE } from './ark-catalog.js'
+import { handleSeedance, seedanceEnabled } from './seedance.js'
 import { ChatReplay, replayRetentionMs, replayStatus, streamOffset } from './chat-replay.js'
 import { hostedChatUpstreamTimeoutMs } from '../../packages/dsh-research-task-runtime/hosted-ai-timeouts.js'
 import { hostedImageModel, legacyHostedImageModels } from '../../packages/dsh-research-task-runtime/hosted-image-model.js'
@@ -297,7 +298,7 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
   return async function handle(request, env, ctx) {
     const url = new URL(request.url)
     const action = url.pathname.slice(ROOT.length)
-    if (url.search || !url.pathname.startsWith(ROOT) || !['catalog','quota','chat/completions','chat/resume','images','memory','speech','composer-asr'].includes(action)) return fail('NOT_FOUND', 404)
+    if (url.search || !url.pathname.startsWith(ROOT) || !['catalog','quota','chat/completions','chat/resume','images','videos','videos/status','memory','speech','composer-asr'].includes(action)) return fail('NOT_FOUND', 404)
     const resume = action === 'chat/resume'
     const composerAsr = action === 'composer-asr'
     const readOnly = action === 'catalog' || action === 'quota' || resume || composerAsr
@@ -349,7 +350,15 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
         stage = 'catalog'
         if ((!active && !memoryKey) || !(await ledger.eligible(user.id))) return json({ models: [], image: false })
         return json({ models: active ? ARK_TEXT_MODELS.map(({ unitsPerToken, ...model }) => model) : [],
-          image: active && env.ARK_ENABLE_SEEDREAM === 'true', ...(memoryKey ? { memory: true } : {}) })
+          image: active && env.ARK_ENABLE_SEEDREAM === 'true',
+          ...(active && seedanceEnabled(env) ? { video: true } : {}), ...(memoryKey ? { memory: true } : {}) })
+      }
+      if (action === 'videos' || action === 'videos/status') {
+        stage = 'video'
+        if (!active || !seedanceEnabled(env) || !(await ledger.eligible(user.id))) return fail('HOSTED_AI_NOT_ENABLED', 403, '当前账号未开通视频生成。')
+        if (!env.ARK_LIMITER || !(await env.ARK_LIMITER.limit({ key: action + ':' + user.id })).success) return fail('HOSTED_AI_BUSY', 429)
+        return await handleSeedance({ action, request, requestId, userId: user.id, secret: env.ARK_AGENT_PLAN_KEY,
+          ledger, send, readJson, replyHeaders: requestHeaders, fail: requestFailure })
       }
       if (action === 'memory') {
         stage = 'memory'

@@ -10,6 +10,7 @@ import {createClientCapabilityRegistry} from './client-capabilities.js'
 import {classifyResearchCreationRequest} from './component-delivery-intent.js'
 import {readImageFactoryContext} from './image-factory-context.js'
 import {imageFactoryNeedsCanvas} from './image-canvas-intent.js'
+import {requestedVideo} from './seedance-profile.js'
 
 const modes = {
   conversation: '对话。用户要在回复里放组件时，用 conversation.components.create 保存完整 artifact。',
@@ -136,6 +137,7 @@ const noToolsInEnglish = /^(?:please\s+)?(?:(?:do not|don't|never)\s+(?:call|inv
 
 function describeTurn(mode, text, factory) {
   const actionable = authoredInstruction(text)
+  const video = requestedVideo(actionable)
   const clauses = actionable.split(/[。！？!?；;，,\n]/u).map(part => part.trim()).filter(Boolean)
   const noTools = actionable.split(/[。！？!?；;，,.\n]/u).map(part => part.trim())
     .some(part => noToolsInChinese.test(part) || noToolsInEnglish.test(part))
@@ -154,6 +156,7 @@ function describeTurn(mode, text, factory) {
   const boundImageEdit = factory?.operation === 'edit' && factory.internalReference && imageFactoryNeedsCanvas(text, false, true)
   const image = boundImageEdit || factory?.wholeCanvas || factory?.operation === 'region' || factory?.operation === 'cutout' || visualBrief || clauses.some((part,index) => {
     if (index < discussionAt) return false
+    if (requestedVideo(part)) return false
     if (mode==='research' && dataDrawing.test(part) && !visualObject.test(part)) return false
     if (/(?:之前|刚才|以前|已经|刚刚|曾经).{0,12}(?:生成|制作|设计|画|修改|调整)|(?:翻译|复述|改写)(?:这|下|一)/u.test(part) || denied.test(part) || advice.test(part) || /(?:生图|出图|生成图片|画画|编辑图片)(?:的)?(?:功能|能力|工具|时间|费用|价格|限制|模型|需要|要多久|流程|失败|原理)|(?:能|会|可以)(?:生图|生成图片|画画|编辑图片)[吗么]$|(?:怎样|怎么样|好不好|是否合适)$|\b(?:can you|do you) (?:generate|edit|create) (?:images|pictures)\b/iu.test(part) || /(?:是否|能不能|可以).{0,28}吗$|(?:可行|怎样|怎么样|好吗|合适吗|能生成吗)$|^can (?:this|the) /iu.test(part)) return false
     if (promptRequest && !/^(?:然后|再|接着|并且?|同时|最后|and |then )(?:请|直接|实际|用.{0,12})?/iu.test(part)) return false
@@ -182,7 +185,7 @@ function describeTurn(mode, text, factory) {
   const localOnly = localSearch && !coherentWrites && !/(?:正文|内容里|打开文件|读(?:取|一下).{0,8}(?:报告|文件)|\b(?:contents?|open|read)\b)/iu.test(actionable)
     && (offline || !requestsWebLookup(actionable.replace(/(?:search|look up)/giu,'')))
   const requestedSurface = /看板|工作台|组件|卡片|仪表盘|表格|图表|原型|页面|画布|\b(?:dashboard|workbench|component|widget|chart|table|prototype|canvas)\b/iu.test(actionable)
-  const create = requestedSurface && !readOnly && !image && !promptRequest ? classifyResearchCreationRequest(text) : null
+  const create = requestedSurface && !readOnly && !image && !video && !promptRequest ? classifyResearchCreationRequest(text) : null
   const appRead = localSearch || nativeSubject.test(text) && nativeRead.test(text)
   const worksheetRequest = mode === 'spreadsheet' && /(?:[\p{Script=Han}]{1,10}(?:统计表|分析表|明细表|工资表|清单表|台账)|工资表|数据分析任务|\bpayroll\b)/iu.test(text)
   const appEdit = !readOnly && coherentWrites && (presentationAppend || worksheetRequest || nativeSubject.test(text) || ['presentation','spreadsheet','notes','knowledge'].includes(mode) && /(?:字[号体]|第.{1,6}[页行列]|颜色|单元格|标题|备注|行高|列宽|公式)/u.test(text))
@@ -195,9 +198,9 @@ function describeTurn(mode, text, factory) {
       nativeEdit.test(part) && !denied.test(part) && !advice.test(part))) namedMarkdown = 'edit'
     else if (nativeRead.test(actionable)) namedMarkdown = 'read'
   }
-  const direct = image || shared || appRead || appEdit || namedMarkdown || Boolean(create)
+  const direct = image || video || shared || appRead || appEdit || namedMarkdown || Boolean(create)
   const simple = !direct && !externalEvidence.test(text) && (simpleConversation.test(text) || readOnly)
-  return {mode, text, factory, image, shared, localSearch, localOnly, noTools, offline, ...(offline && {webReferences:permittedWebReferences(text)}), offlineLocal:localSearch && offline, offlineShared, create, readOnly, appRead, appEdit, namedMarkdown, simple, hasFile:activeFile.test(text)}
+  return {mode, text, factory, image, ...(video && {video}), shared, localSearch, localOnly, noTools, offline, ...(offline && {webReferences:permittedWebReferences(text)}), offlineLocal:localSearch && offline, offlineShared, create, readOnly, appRead, appEdit, namedMarkdown, simple, hasFile:activeFile.test(text)}
 }
 
 const offlineBrowserOps = ['observe','edit','undo','close']
@@ -339,6 +342,7 @@ export function routeModeTools(request, turn) {
       return web ? [web] : []
     }
     if (turn.offline && isExternalLookup(tool.name)) return []
+    if (tool.name === 'video_generate') return turn.video && !turn.offline && !turn.localOnly ? [tool] : []
     if (turn.factory?.wholeCanvas) {
       const source = !turn.offline && (['financial_query','public_data_query'].includes(tool.name) ||
         tool.name === 'browser_use' && (wantsBrowser || requestsWebLookup(turn.text)))
@@ -376,6 +380,7 @@ export function disallowedModeTool(turn, name, args) {
   if (turn.offline && isExternalLookup(name) && !permitsWebCall(turn,name,args)) return '本轮按用户限定的本地资料作答。'
   if (turn.offlineShared) return '他人共享文件需要联网，本轮只允许离线。'
   if ((turn.localOnly || turn.offlineLocal) && !['client_action','run_code'].includes(name)) return '请用本轮的本机知识库检索能力取得真实匹配回执。'
+  if (name === 'video_generate' && (!turn.video || turn.offline)) return '本轮未授权使用云端生成实际视频。'
   if (imageTools.has(name) && !imageToolAllowed(turn, name)) return '本轮没有要求生成或修改图片；请直接回答用户的问题。'
   if (name === 'client_action' && !turnCapabilities(turn).some(item => item.id === args?.capability))
     return '该操作不在本轮当前应用或用户请求的范围内。'

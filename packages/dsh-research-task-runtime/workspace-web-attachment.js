@@ -2,13 +2,14 @@ import {defineTool} from '@deepseek-ai/dsh-tools'
 import {createHash,randomUUID} from 'node:crypto'
 import {constants} from 'node:fs'
 import {link,lstat,mkdir,open,realpath,unlink} from 'node:fs/promises'
-import {basename,extname,isAbsolute,join} from 'node:path'
+import {basename,extname,isAbsolute,join,relative,sep} from 'node:path'
 import {appFactoryTurnId} from './app-factory-turn.js'
 import {activeFactoryGoal,latestAppTurn} from './app-factory-goal.js'
 import {allowsWorkspaceAttachment,workspaceAttachmentTool} from './client-web-scope.js'
 import {clientModeTurn} from './client-mode-profile.js'
 import {canvasHumanRequest} from './canvas-task-routing.js'
 import {directWorkspaceAttachmentScope} from './workspace-attachment-scope.js'
+import {maxVideoBytes} from './seedance-profile.js'
 export {withWorkspaceAttachmentScope} from './workspace-attachment-scope.js'
 
 const maxBytes=64*1024*1024
@@ -86,9 +87,7 @@ export async function workspaceAttachmentWritable(ctx,session,env=process.env){
   }catch{return false}
 }
 
-export async function downloadWorkspaceAttachment(ctx,{session,prompt,signal,assertCurrent},args,options={}){
-  if(!allowsWorkspaceAttachment(prompt))throw Error('此请求未授权在会话工作区保存公开文件。')
-  const env=options.env??process.env
+async function attachmentPublication(ctx,{session,signal,assertCurrent},env){
   const owner=sessionOwner(ctx,session,env)
   const check=()=>{
     signal?.throwIfAborted()
@@ -104,15 +103,11 @@ export async function downloadWorkspaceAttachment(ctx,{session,prompt,signal,ass
     if(now.id!==workspace.id||now.root!==workspace.root)throw switched()
     check()
   }
-  if(!args||Object.getPrototypeOf(args)!==Object.prototype||Object.keys(args).some(key=>!['url','name','sourceUrl','license'].includes(key)))throw Error('附件操作只能指定公开文件、文件名、来源与许可。')
-  const url=sourceUrl(args.url),source=args.sourceUrl===undefined?undefined:canonical(sourceUrl(args.sourceUrl))
-  if(args.license!==undefined&&(typeof args.license!=='string'||args.license.length>600))throw Error('许可或署名说明限 600 个字符。')
-  if(args.name!==undefined&&(typeof args.name!=='string'||!args.name.trim()))throw Error('请提供有效的附件名称。')
-  if(args.name!==undefined)basenameFor(args.name,'')
-  check()
-  const file=await getBytes(url,signal,options),sha256=digest(file.bytes)
-  let name
-  try{name=basenameFor(args.name||file.name,file.mimeType)}catch(e){if(args.name)throw e;name=basenameFor('',file.mimeType)}
+  return { session, owner, workspace, check, writable }
+}
+
+async function publishWorkspaceAttachment({session,owner,workspace,check,writable},file,name){
+  const sha256=digest(file.bytes)
   await writable()
   const directory=join(workspace.root,'附件-'+digest(JSON.stringify([owner.accountId??'',session.id])).slice(0,16))
   await mkdir(directory,{mode:0o700}).catch(e=>{if(e.code!=='EEXIST')throw e})
@@ -142,7 +137,7 @@ export async function downloadWorkspaceAttachment(ctx,{session,prompt,signal,ass
       }finally{await actual.close()}
       await writable()
       await verifyFolder()
-      return {kind:'workspace-attachment',saved:true,name,path,bytes:file.bytes.length,sha256,mimeType:file.mimeType,source:canonical(url),...(source&&{sourceUrl:source}),...(args.license&&{license:args.license})}
+      return {kind:'workspace-attachment',saved:true,name,path,bytes:file.bytes.length,sha256,mimeType:file.mimeType}
     }catch(error){
       if(committed && own && fileId(own,await lstat(path).catch(()=>({}))))await unlink(path).catch(()=>{})
       throw error
@@ -151,6 +146,33 @@ export async function downloadWorkspaceAttachment(ctx,{session,prompt,signal,ass
       if(own&&fileId(own,await lstat(temp).catch(()=>({}))))await unlink(temp).catch(()=>{})
     }
   })
+}
+
+export async function downloadWorkspaceAttachment(ctx,execution,args,options={}){
+  if(!allowsWorkspaceAttachment(execution.prompt))throw Error('此请求未授权在会话工作区保存公开文件。')
+  const scope=await attachmentPublication(ctx,execution,options.env??process.env)
+  if(!args||Object.getPrototypeOf(args)!==Object.prototype||Object.keys(args).some(key=>!['url','name','sourceUrl','license'].includes(key)))throw Error('附件操作只能指定公开文件、文件名、来源与许可。')
+  const url=sourceUrl(args.url),source=args.sourceUrl===undefined?undefined:canonical(sourceUrl(args.sourceUrl))
+  if(args.license!==undefined&&(typeof args.license!=='string'||args.license.length>600))throw Error('许可或署名说明限 600 个字符。')
+  if(args.name!==undefined&&(typeof args.name!=='string'||!args.name.trim()))throw Error('请提供有效的附件名称。')
+  if(args.name!==undefined)basenameFor(args.name,'')
+  scope.check()
+  const file=await getBytes(url,execution.signal,options)
+  let name
+  try{name=basenameFor(args.name||file.name,file.mimeType)}catch(e){if(args.name)throw e;name=basenameFor('',file.mimeType)}
+  const saved=await publishWorkspaceAttachment(scope,file,name)
+  return {...saved,source:canonical(url),...(source&&{sourceUrl:source}),...(args.license&&{license:args.license})}
+}
+
+export async function prepareGeneratedVideoAttachment(ctx,execution){
+  // Bind the verified workspace and account before the paid task starts.
+  const scope=await attachmentPublication(ctx,execution,process.env)
+  return async bytes=>{
+    if(!Buffer.isBuffer(bytes)||bytes.length<16||bytes.length>maxVideoBytes||bytes.toString('ascii',4,8)!=='ftyp')
+      throw Error('视频格式无效或超出大小限制。')
+    const saved=await publishWorkspaceAttachment(scope,{bytes,mimeType:'video/mp4'},'生成视频.mp4')
+    return {name:saved.name,path:relative(scope.workspace.root,saved.path).split(sep).join('/'),bytes:saved.bytes}
+  }
 }
 
 export function registerWorkspaceWebAttachment(ctx,options={}){

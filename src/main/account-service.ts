@@ -21,7 +21,7 @@ import { connectHostedComposerVoice } from './hosted-composer-voice'
 
 type AccountProfile = { id: string; username: string; createdAt: number }
 type AccountIdentity = { id: string; profile?: AccountProfile }
-type HostedCatalog = { models: unknown[]; image: boolean; memory?: boolean }
+type HostedCatalog = { models: unknown[]; image: boolean; memory?: boolean; video?: boolean }
 type HostedCatalogResult = HostedCatalog & { status?: 'stale' }
 const emptyHostedCatalog: HostedCatalog = { models: [], image: false }
 const hostedCatalogTtlMs = 60_000
@@ -392,7 +392,8 @@ export class AccountService {
       if (response.ok) {
         const result = await response.json()
         if (Array.isArray(result?.models) && typeof result.image === 'boolean') {
-          value = { models: result.models, image: result.image, ...(result.memory === true ? { memory: true } : {}) }
+          value = { models: result.models, image: result.image, ...(result.memory === true ? { memory: true } : {}),
+            ...(result.video === true ? { video: true } : {}) }
         }
       } else {
         await response.body?.cancel()
@@ -452,7 +453,7 @@ export class AccountService {
       else res.writeHead(503).end(JSON.stringify({ generation, status: 'unavailable' }))
       return
     }
-    if (!['chat/completions', 'images'].includes(path ?? '') || req.method !== 'POST' || !equal(secret + '.' + generation) || !this.authenticated) {
+    if (!['chat/completions', 'images', 'videos', 'videos/status'].includes(path ?? '') || req.method !== 'POST' || !equal(secret + '.' + generation) || !this.authenticated) {
       res.writeHead(401, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { code: 'LOGIN_REQUIRED', message: '请登录后重新选择云端模型。' } }))
       return
     }
@@ -473,13 +474,15 @@ export class AccountService {
     if (generation !== this.generation || signal.signal.aborted) { res.writeHead(401).end(); return }
     try {
       const suppliedId = req.headers['x-ework-request-id']
-      const idPattern = path === 'images' ? /^[0-9a-f]{64}$/ : /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+      const idPattern = path === 'images' || path === 'videos' ? /^[0-9a-f]{64}$/ : /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
       const requestId = typeof suppliedId === 'string' && idPattern.test(suppliedId) ? suppliedId : undefined
       const response = await this.hostedRequest(path!, signal.signal, Buffer.concat(chunks), requestId)
       if (generation !== this.generation || signal.signal.aborted) { await response.body?.cancel(); res.writeHead(401).end(); return }
       const responseId = response.headers.get('x-ework-request-id')
+      const length = response.headers.get('content-length')
       res.writeHead(response.status, {
         'content-type': response.headers.get('content-type') ?? 'application/json', 'cache-control': 'no-store',
+        ...(path === 'videos/status' && response.ok && length && /^\d{1,9}$/.test(length) ? { 'content-length': length } : {}),
         ...(responseId && /^[-a-zA-Z0-9_]{1,128}$/.test(responseId) ? { 'x-ework-request-id': responseId } : {})
       })
       if (response.body) await pipeline(Readable.from(response.body as unknown as AsyncIterable<Uint8Array>), res)

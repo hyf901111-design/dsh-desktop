@@ -1,0 +1,133 @@
+import { describe, expect, it, vi } from 'vitest'
+import { requestedVideo, videoOptions } from '../packages/dsh-research-task-runtime/seedance-profile.js'
+import { seedanceProvider } from '../packages/dsh-research-task-runtime/seedance-provider.js'
+import { clientModeTurn, disallowedModeTool, routeModeTools } from '../packages/dsh-research-task-runtime/client-mode-profile.js'
+import { createHostedAiHandler } from '../services/hosted-ai/worker.js'
+
+describe('Seedance intent and settings', () => {
+  it.each([
+    '生成一段 8 秒的竖屏视频，720p，静音',
+    '把这张图片做成一个宣传短片',
+    '请制作一条产品介绍视频',
+    '做一个视频介绍我的应用',
+    'Create a video showing how the app works',
+    'Create a 5-second video of a cat in the rain'
+  ])('admits generation from %s', prompt => expect(requestedVideo(prompt)).toBe(true))
+
+  it.each([
+    '写一个生成视频的提示词',
+    '怎么用 Seedance 生成视频？',
+    '制作视频剪辑应用',
+    '请生成一张视频封面',
+    '帮我接入 Seedance 视频生成模型',
+    '先不生成视频，只讨论方案',
+    '想生成视频，但现在不要生成视频',
+    'Write a script for a video'
+  ])('keeps discussion, apps and images out of video generation for %s', prompt =>
+    expect(requestedVideo(prompt)).toBe(false))
+
+  it('honors authored parameters and validates supported values', () => {
+    expect(videoOptions({}, '生成一段8秒竖屏视频，480p，静音')).toEqual({
+      duration: 8, ratio: '9:16', resolution: '480p', generate_audio: false
+    })
+    expect(videoOptions({ duration: 12, ratio: '1:1', generate_audio: true })).toMatchObject({
+      duration: 12, ratio: '1:1', generate_audio: true
+    })
+    expect(() => videoOptions({}, '生成一段60秒的视频')).toThrow()
+    expect(() => videoOptions({ ratio: '5:7' })).toThrow()
+  })
+
+  it('advertises and admits the video tool only for the current authored turn', () => {
+    const tools = ['image_generate', 'video_generate'].map(name => ({ name }))
+    const turn = (text, mode = 'conversation') => clientModeTurn({ events: [{
+      type: 'user/message', data: { id: 'user', source: { kind: 'user', clientMode: mode }, content: [{ type: 'text', text }] }
+    }] })
+    const generate = turn('把这张图片制作成一段 8 秒的短视频', 'image')
+    expect(routeModeTools({ tools }, generate).tools).toEqual([{ name: 'video_generate' }])
+    expect(disallowedModeTool(generate, 'video_generate')).toBeUndefined()
+    const advice = turn('请写一个生成视频的提示词')
+    expect(routeModeTools({ tools }, advice).tools).toEqual([])
+    expect(disallowedModeTool(advice, 'video_generate')).toBeTruthy()
+  })
+})
+
+it('submits one authenticated task, polls an account-bound receipt, meters it, and downloads MP4', async () => {
+  const mp4 = Buffer.from('000000186674797069736f6d00000000', 'hex')
+  const providerUrl = 'https://ark-acg-cn-beijing.tos-cn-beijing.volces.com/file.mp4?signature=fake'
+  const task = 'cgt-test-1'
+  const account = request => request.headers.get('authorization')?.endsWith('2') ? 'second' : 'first'
+  const ids = new Set()
+  const ledger = {
+    eligible: vi.fn(async () => true),
+    reserve: vi.fn(async ({ requestId }) => {
+      const duplicate = ids.has(requestId)
+      ids.add(requestId)
+      return { duplicate }
+    }),
+    settle: vi.fn(async () => {})
+  }
+  let lookups = 0
+  let failNextTask = false
+  const send = vi.fn(async (url, options) => {
+    if (url === providerUrl) {
+      expect(options.headers).toBeUndefined()
+      return new Response(mp4, { headers: { 'content-length': String(mp4.length) } })
+    }
+    expect(url).toMatch(/^https:\/\/ark\.cn-beijing\.volces\.com\/api\/plan\/v3\/contents\/generations\/tasks/)
+    if (options.method === 'POST') {
+      expect(JSON.parse(options.body)).toMatchObject({
+        model: 'doubao-seedance-2.5', duration: 8, ratio: '9:16', resolution: '480p', generate_audio: false,
+        content: [{ type: 'text', text: 'A ball rolls down a quiet street' }]
+      })
+      return Response.json({ id: task })
+    }
+    if (failNextTask) return Response.json({ id: task, status: 'failed' })
+    if (++lookups === 1) return new Response(null, { status: 503 })
+    return Response.json(lookups === 2 ? { id: task, status: 'running' } :
+      { id: task, status: 'succeeded', usage: { completion_tokens: 50_000 }, content: { video_url: providerUrl } })
+  })
+  const handler = createHostedAiHandler({ send, ledgerFor: () => ledger })
+  const env = {
+    ARK_HOSTED_MODE: 'authorized-agent-plan', ARK_AGENT_PLAN_KEY: 'test-key', ARK_ENABLE_SEEDANCE: 'true',
+    ARK_LIMITER: { limit: async () => ({ success: true }) }
+  }
+  const fetchWorker = (request, enabled = true) => handler(request, {
+    ...env, ARK_ENABLE_SEEDANCE: String(enabled),
+    ACCOUNTS_DB: { prepare: () => ({ bind: () => ({ first: async () => ({ id: account(request) }) }) }) }
+  })
+  const post = (path, body, key = '1'.repeat(64), id = 'a'.repeat(64)) => new Request('https://local.invalid/v1/hosted-ai/' + path, {
+    method: 'POST', body: JSON.stringify(body), headers: {
+      'content-type': 'application/json', ...(key && { authorization: 'Bearer ' + key }), 'x-ework-request-id': id
+    }
+  })
+  expect((await fetchWorker(post('videos', {}, ''))).status).toBe(401)
+  expect((await fetchWorker(post('videos', {}), false)).status).toBe(403)
+  expect((await fetchWorker(post('videos', { prompt: 'video', duration: 31 }))).status).toBe(400)
+  expect(send).not.toHaveBeenCalled()
+
+  const runtimeFetch = vi.fn(async (url, options) => {
+    if (url.endsWith('/videos')) return fetchWorker(post('videos', JSON.parse(options.body)))
+    const response = await fetchWorker(post('videos/status', JSON.parse(options.body)))
+    const receipt = JSON.parse(options.body).receipt
+    const crossAccount = await fetchWorker(post('videos/status', { receipt }, '2'.repeat(64)))
+    expect(crossAccount.status).toBe(403)
+    return response
+  })
+  const signal = new AbortController().signal
+  const provider = seedanceProvider({ base: 'http://127.0.0.1/hosted-ai', request: runtimeFetch, delay: async () => {},
+    current: () => ({ key: 'runtime-key.1', video: true }), lifetime: signal })
+  const input = { prompt: 'A ball rolls down a quiet street', ...videoOptions({}, '做一段 8 秒竖屏 480p 静音短片'), references: [] }
+  const result = await provider.capture()(input, { signal, requestId: 'a'.repeat(64), assertCurrent: () => {} })
+  expect(result).toEqual(mp4)
+  expect(runtimeFetch).toHaveBeenCalledTimes(4)
+  expect(ledger.settle).toHaveBeenCalledExactlyOnceWith({ userId: 'first', requestId: 'a'.repeat(64), actualUnits: 1_165_000_000 })
+  expect((await fetchWorker(post('videos', input))).status).toBe(409)
+  expect(send.mock.calls.filter(([, options]) => options.method === 'POST')).toHaveLength(1)
+
+  failNextTask = true
+  const failedId = 'b'.repeat(64)
+  const failedTask = await fetchWorker(post('videos', input, '1'.repeat(64), failedId))
+  const { receipt } = await failedTask.json()
+  expect((await fetchWorker(post('videos/status', { receipt }))).status).toBe(422)
+  expect(ledger.settle).toHaveBeenLastCalledWith({ userId: 'first', requestId: failedId, actualUnits: 0 })
+})

@@ -8,14 +8,14 @@ import {createRoot} from 'react-dom/client'
 import {buildSync} from 'esbuild'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 const {patchImageGenerationClient,IMAGE_GENERATION_CSS}=createRequire(import.meta.url)('../scripts/lib/image-generation-client.mjs')
-const nativeCode=buildSync({stdin:{resolveDir:process.cwd(),contents:"export {ImageGallery} from '@deepseek-ai/dsh-client-ui-attachment';export {Menu} from '@deepseek-ai/dsh-client-ui-primitives'"},bundle:true,write:false,format:'cjs',platform:'node',loader:{'.css':'empty'},external:['react','react-dom','react/jsx-runtime']}).outputFiles[0].text
+const nativeCode=buildSync({stdin:{resolveDir:process.cwd(),contents:"export {ImageGallery,ImageLightbox} from '@deepseek-ai/dsh-client-ui-attachment';export {Menu} from '@deepseek-ai/dsh-client-ui-primitives'"},bundle:true,write:false,format:'cjs',platform:'node',loader:{'.css':'empty'},external:['react','react-dom','react/jsx-runtime']}).outputFiles[0].text
 const native={exports:{}}
 new Function('require','module','exports',nativeCode)(createRequire(import.meta.url),native,native.exports)
-const {ImageGallery,Menu}=native.exports
+const {ImageGallery,ImageLightbox,Menu}=native.exports
 const patched=patchImageGenerationClient(readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'))
 const start=patched.indexOf('/* ODYSSEY_CONVERSATION_IMAGE_GENERATION_V4 */'),end=patched.indexOf('function ToolImageOutputs(',start)
 const labels={open:'查看原图',openNamed:name=>name,image:'图片',loading:'载入中',loadFailed:'重试',lightbox:{dialog:'原图预览',close:'关闭原图预览'}}
-const {ImageGenerationOutputs,mountImageContextMenu}=new Function('react_jsx_runtime','_deepseek_ai_dsh_client_ui_attachment','messageImageLabels',patched.slice(start,end)+';return {ImageGenerationOutputs,mountImageContextMenu}')(jsx,{ImageGallery},()=>labels)
+const {ImageGenerationOutputs,mountImageContextMenu}=new Function('react','react_jsx_runtime','_deepseek_ai_dsh_client_ui_attachment','messageImageLabels',patched.slice(start,end)+';return {ImageGenerationOutputs,mountImageContextMenu}')(react,jsx,{ImageGallery,ImageLightbox},()=>labels)
 const image={attachmentId:'image',mediaType:'image/png',name:'原图.png',width:1024,height:1024,bytes:64}
 const pending={name:'image_generate',callId:'one',argsRaw:'{}'}
 const done={kind:'tool-result',call:{name:'image_generate'},callId:'one',content:[{type:'text',text:JSON.stringify({kind:'odyssey-image-generation',ok:true,image})},{type:'image',attachment:image}]}
@@ -38,6 +38,24 @@ const render=async data=>{
  return load
 }
 const fire=async(el,type,props={})=>react.act(()=>el.dispatchEvent(new MouseEvent(type,{bubbles:true,cancelable:true,...props})))
+it('reuses the image lightbox for accessible video controls and a session-scoped download',async()=>{
+ const reply={kind:'odyssey-video-generation',ok:true,sessionId:'video-session',video:{name:'生成视频.mp4',
+  path:'附件-0123456789abcdef/0123456789abcdef-生成视频.mp4',ratio:'9:16'}}
+ await render({kind:'tool-result',callId:'video',call:{name:'video_generate'},content:[{type:'text',text:JSON.stringify(reply)}]})
+ const opener=host.querySelector('button[aria-label="预览视频"]')
+ expect(opener).not.toBeNull()
+ opener.focus()
+ await fire(opener,'click')
+ const lightbox=document.querySelector('[data-image-preview-dialog]')
+ expect(lightbox.querySelector('video').controls).toBe(true)
+ expect(lightbox.querySelector('video').autoplay).toBe(false)
+ const link=lightbox.querySelector('a')
+ expect(new URL(link.href).searchParams.get('sessionId')).toBe('video-session')
+ expect(new URL(link.href).searchParams.get('download')).toBe('1')
+ await react.act(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})))
+ expect(document.querySelector('[data-image-preview-dialog]')).toBeNull()
+ expect(document.activeElement).toBe(opener)
+})
 it('omits redundant captions and renders the live field plus solid breathing star',async()=>{
  await render(pending)
  expect(host.querySelector('figcaption')).toBeNull()
