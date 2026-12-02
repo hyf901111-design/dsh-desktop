@@ -207,7 +207,7 @@ body[data-ds-dark-theme] .presentation-archive-dialog { color-scheme: dark; }
 .presentation-opening-page-row:nth-child(odd) .presentation-opening-page-label {width:58%}
 .presentation-opening-stage {container-type:size;display:grid;place-items:center;background:var(--deck-stage)}
 .presentation-opening-stage i {
-  width:min(95cqw,calc(94cqh * var(--deck-opening-ratio)));aspect-ratio:var(--deck-opening-ratio);border-radius:8px;
+  width:min(90cqw,calc(90cqh * var(--deck-opening-ratio)));aspect-ratio:var(--deck-opening-ratio);border-radius:8px;
 }
 .presentation-opening-notes {padding:18px 12px;display:grid;align-content:start;gap:10px;overflow:hidden}
 .presentation-opening-notes i:first-child {width:min(82%,480px)}
