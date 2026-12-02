@@ -61,8 +61,20 @@ function fsReceiptPaths(name, content, args) {
   } catch { return [] }
 }
 
+function shellReceipt(args) {
+  try {
+    const {command, description} = typeof args === 'string' ? JSON.parse(args) : args
+    if (typeof command !== 'string' || !command.trim()) return
+    return {
+      command: command.length > 480 ? command.slice(0, 480) + '…' : command,
+      ...(typeof description === 'string' && description.trim() ? {description: description.slice(0, 160)} : {})
+    }
+  } catch { return }
+}
+
 function taskProgress(events, start, end) {
   const calls = new Map(), paths = new Set()
+  const shell = []
   let todos = []
   const remember = files => {
     for (const path of files) {
@@ -83,6 +95,13 @@ function taskProgress(events, start, end) {
       if (!call || call.turn !== data.turn || data.error) continue
       const result = message.content.find(block => block.type === 'tool-result' && block.toolCallId === call.callId)
       if (result?.isError !== false) continue
+      if (call.name === 'bash') {
+        const receipt = shellReceipt(call.arguments)
+        if (receipt) {
+          shell.push(receipt)
+          if (shell.length > 8) shell.shift()
+        }
+      }
       remember(fsReceiptPaths(call.name, result.content, call.arguments))
       remember(verifiedFileDelivery(message, call.name, data.turn)?.paths ?? [])
       remember(homeGuideDeliveryPaths(message, call.name))
@@ -93,10 +112,10 @@ function taskProgress(events, start, end) {
       remember(verifiedCodeFileDelivery(events[index])?.paths ?? [])
     }
   }
-  return {todos, paths: [...paths]}
+  return {todos, paths: [...paths], shell}
 }
 
-function taskFacts(original, {todos, paths}) {
+function taskFacts(original, {todos, paths, shell}) {
   const text = original.map(textOf).filter(Boolean).join('\n\n')
   const request = text.length <= 6000 ? text : text.slice(0, 4500) + '\n[省略较长原文的中段]\n' + text.slice(-1500)
   // Keep conventional ticket keys even when their occurrence falls inside the omitted excerpt.
@@ -113,6 +132,7 @@ function taskFacts(original, {todos, paths}) {
     request ? '原始用户任务\n' + request : '',
     tickets.size ? '原任务保留的工单编号\n' + [...tickets].join('、') : '',
     paths.length ? '工具已确认写入或交付的文件路径\n' + JSON.stringify(paths) : '',
+    shell.length ? '已返回成功回执的终端命令（如有后台进程，先核对当前状态）\n' + JSON.stringify(shell) : '',
     checklist.length ? '上次保存的待办状态\n' + JSON.stringify(checklist) : ''
   ].filter(Boolean)
 }
