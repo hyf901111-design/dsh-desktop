@@ -98,6 +98,48 @@
           "云端生成使用模拟响应完成验证。"
         ],
         "generatedAt": "2026-12-03T10:03:29.945Z"
+      },
+      "merged": {
+        "mergeCommit": "3db5171c998f1b83507b8dfa694ee07093c4e643",
+        "verificationCommit": "3db5171c998f1b83507b8dfa694ee07093c4e643",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "3db5171c998f1b83507b8dfa694ee07093c4e643",
+            "completedAt": "2026-12-03T10:03:55.743Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/account-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node_modules/.bin/vitest run test/account-service.test.ts",
+            "verifiedCommit": "3db5171c998f1b83507b8dfa694ee07093c4e643",
+            "completedAt": "2026-12-03T10:03:55.743Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-fund-data-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-fund-data-worker.mjs",
+            "verifiedCommit": "3db5171c998f1b83507b8dfa694ee07093c4e643",
+            "completedAt": "2026-12-03T10:03:55.743Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "recordedAt": "2026-12-03T10:03:55.743Z"
       }
     },
     {
