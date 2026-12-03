@@ -91,6 +91,25 @@
           "旧壁纸需重新生成才能应用预置的静态调色与字符纹理。云端等待状态通过模拟响应验证。"
         ],
         "generatedAt": "2026-12-03T08:21:02Z"
+      },
+      "merged": {
+        "mergeCommit": "40bc27936751589eba592a50ab49d89742d92cf7",
+        "verificationCommit": "40bc27936751589eba592a50ab49d89742d92cf7",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "40bc27936751589eba592a50ab49d89742d92cf7",
+            "completedAt": "2026-12-03T08:22:56.182Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-12-03T08:22:56.182Z"
       }
     }
   ],
