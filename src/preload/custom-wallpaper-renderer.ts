@@ -3,14 +3,14 @@ import {
   type CustomWallpaper, type CustomWallpaperEffect
 } from '../shared/custom-home-wallpaper'
 import type { HomeThemePreview } from './home-theme-controls'
-import { brushLight, canvas2d, clamp, cover, ease, luminance, scatter } from './wallpaper-canvas'
+import { brushLight, canvas2d, clamp, cover, createLightArtwork, ease, luminance } from './wallpaper-canvas'
 import { createStyledWallpaperMotion, gradeStyledWallpaper } from './styled-wallpaper-effects'
+import { paintAsciiArtwork } from './ascii-wallpaper-artwork'
 
 const outputWidth = 3200
 const outputHeight = 1800
 const asciiLoopSeconds = 14
 const asciiLightMaskWidth = 1600
-export const asciiLightPalette = 'invert(1) hue-rotate(180deg) saturate(.75)'
 
 function encodeWallpaper(canvas: HTMLCanvasElement, limit: number, preferredQuality: number): string {
   let source = canvas
@@ -99,94 +99,10 @@ function gradeArtwork(ctx: CanvasRenderingContext2D, effect: 'drift' | 'glow') {
   ctx.putImageData(frame, 0, 0)
 }
 
-function asciiEdge(dx: number, dy: number): string {
-  if (Math.abs(dx) > Math.abs(dy) * 1.5) return '|'
-  if (Math.abs(dy) > Math.abs(dx) * 1.5) return '='
-  return dx * dy > 0 ? '/' : '\\'
-}
-
-function paintAscii(doc: Document, source: CanvasImageSource, legacy = false): HTMLCanvasElement {
-  const cols = 68, rows = 34
-  const cellWidth = outputWidth / cols, cellHeight = outputHeight / rows
-  const sampleWidth = cols * 4, sampleHeight = rows * 4
-  const { context } = canvas2d(doc, sampleWidth, sampleHeight)
-  // Older files already have glyphs baked in. Average the old ink into tones
-  // before sampling so the two character grids cannot interfere.
-  if (legacy) context.filter = 'blur(3px)'
-  context.drawImage(source, 0, 0, sampleWidth, sampleHeight)
-  const pixels = context.getImageData(0, 0, sampleWidth, sampleHeight).data
-  const histogram = new Uint32Array(64)
-  let red = 0, green = 0, blue = 0, samples = 0
-  for (let offset = 0; offset < pixels.length; offset += 16) {
-    const bin = Math.floor(luminance(pixels, offset) * (histogram.length - 1))
-    histogram[bin] = histogram[bin]! + 1
-    red += pixels[offset]!
-    green += pixels[offset + 1]!
-    blue += pixels[offset + 2]!
-    samples++
-  }
-  const percentile = (fraction: number) => {
-    let count = 0
-    for (let bin = 0; bin < histogram.length; bin++) {
-      count += histogram[bin]!
-      if (count >= samples * fraction) return bin / (histogram.length - 1)
-    }
-    return 1
-  }
-  const low = percentile(.03), high = percentile(.98)
-  const black = Math.max(.012, low * .89)
-  const white = Math.max(black + (legacy ? .12 : .29), high)
-  // Build the artwork on a blank canvas. Only the sampled tones and colors
-  // from the source contribute to the result, never its original pixels.
-  const { canvas, context: target } = canvas2d(doc, outputWidth, outputHeight)
-  const backdrop = (channel: number, base: number) => Math.round(base + channel / samples * .08)
-  target.fillStyle = `rgb(${backdrop(red, 7)},${backdrop(green, 11)},${backdrop(blue, 17)})`
-  target.fillRect(0, 0, outputWidth, outputHeight)
-  if (high - low < .024) return canvas
-
-  const glyphs = ' .,:;-+=*oxO08#%@'
-  const stride = sampleWidth * 4
-  target.textAlign = 'center'
-  target.textBaseline = 'middle'
-  target.font = `${cellWidth * .60}px ui-monospace, Menlo, monospace`
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) {
-      const index = (row * cols + col) * 7
-      const offset = (row * 4 + 1) * stride + (col * 4 + 1) * 4
-      const topLeft = luminance(pixels, offset)
-      const topRight = luminance(pixels, offset + 4)
-      const bottomLeft = luminance(pixels, offset + stride)
-      const bottomRight = luminance(pixels, offset + stride + 4)
-      const tone = (topLeft + topRight + bottomLeft + bottomRight) / 4
-      // Look across the whole cell for contours. The interior still supplies
-      // the local tone, so marks on a dark ridge survive without filling the shadows.
-      const near = offset - stride - 4, far = offset + 2 * stride + 8
-      const upperLeft = luminance(pixels, near), upperRight = luminance(pixels, near + 12)
-      const lowerLeft = luminance(pixels, far - 12), lowerRight = luminance(pixels, far)
-      const dx = (upperRight + lowerRight - upperLeft - lowerLeft) / 2
-      const dy = (lowerLeft + lowerRight - upperLeft - upperRight) / 2
-      const detail = Math.hypot(dx, dy)
-      const contour = ease(.045, .23, detail)
-      const strength = Math.max(clamp((tone - black) / (white - black), 0, 1) ** .94, contour * .53)
-      const coverage = ease(.13, .51, strength)
-      if (contour < .35 && scatter(index + 4) >= coverage) continue
-      const density = clamp(Math.round(strength * (glyphs.length - 1) + scatter(index) - .48), 0, glyphs.length - 1)
-      if (!density) continue
-
-      const glyph = contour > .35 && (strength < .72 || scatter(index + 1) < .64)
-        ? asciiEdge(dx, dy) : glyphs[density]!
-      const channel = (component: number) => {
-        const sample = (pixels[offset + component]! + pixels[offset + component + 4]! +
-          pixels[offset + component + stride]! + pixels[offset + component + stride + 4]!) / 4
-        return Math.round(clamp(75 + strength * 128 + (sample - tone * 255) * 1.25, 37, 210))
-      }
-      target.fillStyle = `rgba(${channel(0)},${channel(1)},${channel(2)},${.40 + strength * .52})`
-      // Keep each glyph inside its cell with a gutter at both sides.
-      const x = (col + .5 + (scatter(index + 2) - .5) * .08 + clamp(dx * .28, -.08, .08)) * cellWidth
-      const y = (row + .5 + (scatter(index + 3) - .5) * .08 + clamp(dy * .28, -.08, .08)) * cellHeight
-      target.fillText(glyph, x, y)
-    }
-  }
+function gradePhoto(doc: Document, img: HTMLImageElement, effect: Exclude<CustomWallpaperEffect, 'ascii'>) {
+  const { canvas, context } = composeArtwork(doc, img)
+  if (isStyledWallpaperEffect(effect)) gradeStyledWallpaper(context, effect)
+  else gradeArtwork(context, effect)
   return canvas
 }
 
@@ -194,10 +110,7 @@ export async function prepareWallpaperArtwork(doc: Document, source: string, eff
   const img = doc.createElement('img')
   img.src = source
   await img.decode()
-  const composition = composeArtwork(doc, img)
-  const canvas = effect === 'ascii' ? paintAscii(doc, composition.canvas) : composition.canvas
-  if (isStyledWallpaperEffect(effect)) gradeStyledWallpaper(composition.context, effect)
-  else if (effect !== 'ascii') gradeArtwork(composition.context, effect)
+  const canvas = effect === 'ascii' ? paintAsciiArtwork(doc, img, outputWidth, outputHeight) : gradePhoto(doc, img, effect)
   const thumb = canvas2d(doc, 360, 203)
   thumb.context.imageSmoothingQuality = 'high'
   thumb.context.drawImage(canvas, 0, 0, thumb.canvas.width, thumb.canvas.height)
@@ -219,6 +132,7 @@ function inspectLight(
   // The mosaic's corner is the plain backdrop. Keep the illumination off it,
   // but let midtone strokes catch the light along with the brightest ink.
   const inkFloor = luminance(pixels, 0) + .032
+  const backdrop = `rgb(${pixels[0]},${pixels[1]},${pixels[2]})`
   let sum = 0, xSum = 0, ySum = 0, rSum = 0, gSum = 0, bSum = 0
   let xx = 0, xy = 0, yy = 0
   let center = 0, centerWeight = 0
@@ -269,20 +183,33 @@ function inspectLight(
     angle: clamp(axis, -.39, .39),
     rgb: `${tint(rSum)},${tint(gSum)},${tint(bSum)}`,
     center: center / centerWeight,
+    backdrop,
     layer: layer.canvas
   }
 }
 
-function sweepAsciiLight(
-  ctx: CanvasRenderingContext2D, seconds: number, offset: number, color: string, opacity: number, verticalOffset: number
-) {
+function paintAsciiLight(ctx: CanvasRenderingContext2D, seconds: number, light: ReturnType<typeof inspectLight>, dark: boolean) {
   const { width, height } = ctx.canvas
-  const phase = ((seconds % asciiLoopSeconds) / asciiLoopSeconds + offset) % 1
-  // The entire light is outside the frame at the wrap point.
-  const x = (-.76 + phase * 2.52) * width
-  const curve = Math.sin(phase * 2 * Math.PI)
-  const y = (.58 - phase * .30 + .06 * curve + verticalOffset) * height
-  brushLight(ctx, x, y, width * (.48 + .05 * curve), height * .62, -.37 + .12 * curve, color, opacity)
+  const phase = (seconds % asciiLoopSeconds) / asciiLoopSeconds * 2 * Math.PI
+  // Two overlapping reflections follow the image's bright region on different
+  // paths, with continuously changing direction and falloff across the loop.
+  const x = .41 + .22 * light.x + .36 * Math.sin(phase - .64) + .05 * Math.sin(2 * phase + .6)
+  const y = .27 + .37 * light.y + .13 * Math.cos(phase + .35) + .04 * Math.sin(2 * phase)
+  const breath = .5 + .5 * Math.sin(phase + .9)
+  brushLight(ctx, x * width, y * height, width * (.38 + .12 * breath), height * .62,
+    light.angle - .28 + .15 * Math.sin(phase), dark ? '152,211,245' : '156,193,231',
+    (dark ? .65 : .55) + breath * .22)
+  const reflectionX = .50 - .28 * Math.sin(phase + .68)
+  const reflectionY = .53 + .16 * Math.sin(phase + 1.8)
+  brushLight(ctx, reflectionX * width, reflectionY * height, width * .48, height * .54,
+    .18 + .12 * Math.cos(phase), dark ? light.rgb : '228,192,174', (dark ? .52 : .50) - breath * .15)
+}
+
+function drawAsciiField(ctx: CanvasRenderingContext2D, source: CanvasImageSource, sw: number, sh: number) {
+  const { width, height } = ctx.canvas
+  const scale = Math.min(width / sw, height / sh)
+  const w = sw * scale, h = sh * scale
+  ctx.drawImage(source, (width - w) / 2, (height - h) / 2, w, h)
 }
 
 function paintLightRibbon(
@@ -326,6 +253,7 @@ export function createCustomWallpaperSurface(
   let styledMotion: ReturnType<typeof createStyledWallpaperMotion> | undefined
   let artwork: HTMLImageElement | HTMLCanvasElement = picture
   let lightArtwork: HTMLCanvasElement | undefined
+  let lightBackdrop = '#eef2f7'
   let artworkWidth = 0, artworkHeight = 0
   let disposed = false, elapsed = 0, dark = true
   const paint = () => {
@@ -343,17 +271,25 @@ export function createCustomWallpaperSurface(
     const { naturalWidth, naturalHeight } = picture
     const radius = Math.max(w, h)
     const { layer } = light
+    if (!dark && !styledMotion && !lightArtwork) {
+      lightArtwork = createLightArtwork(doc, artwork, artworkWidth, artworkHeight, effect)
+      if (effect === 'ascii') {
+        const corner = lightArtwork.getContext('2d')!.getImageData(0, 0, 1, 1).data
+        lightBackdrop = `rgb(${corner[0]},${corner[1]},${corner[2]})`
+      }
+    }
+    const base = !dark && lightArtwork ? lightArtwork : artwork
     if (styledMotion) {
       styledMotion(ctx, elapsed, dark)
     } else if (effect === 'drift') {
-      cover(ctx, picture, naturalWidth, naturalHeight, w, h, 1.088 + breath * .022, w * x * .038, h * y * .021)
+      cover(ctx, base, naturalWidth, naturalHeight, w, h, 1.088 + breath * .022, w * x * .038, h * y * .021)
       cover(ctx, layer, layer.width, layer.height, w, h, 1.110 + breath * .022, w * x * .051, h * y * .030)
-      ctx.globalCompositeOperation = 'screen'
+      ctx.globalCompositeOperation = dark ? 'screen' : 'multiply'
       brushLight(ctx, (light.x + x * .13) * w, (light.y + y * .06) * h, radius * .56, radius * .20,
         -.32, light.rgb, .052 + breath * .073)
     } else if (effect === 'glow' && lightField) {
-      cover(ctx, picture, naturalWidth, naturalHeight, w, h, 1.012, 0, 0)
-      ctx.globalCompositeOperation = 'screen'
+      cover(ctx, base, naturalWidth, naturalHeight, w, h, 1.012, 0, 0)
+      ctx.globalCompositeOperation = dark ? 'screen' : 'multiply'
       ctx.globalAlpha = .29 + .30 * breath
       cover(ctx, layer, layer.width, layer.height, w, h, 1.10, x * w * .056, y * h * .070)
       ctx.globalAlpha = 1
@@ -371,23 +307,18 @@ export function createCustomWallpaperSurface(
       cover(ctx, field, fw, fh, w, h)
     } else if (lightField) {
       // Keep the artwork still and confine moving light to the ink of the glyphs.
-      if (!dark && !lightArtwork) {
-        const paper = canvas2d(doc, artworkWidth, artworkHeight)
-        paper.context.filter = asciiLightPalette
-        paper.context.drawImage(artwork, 0, 0)
-        lightArtwork = paper.canvas
-      }
-      cover(ctx, dark ? artwork : lightArtwork ?? artwork, artworkWidth, artworkHeight, w, h)
+      ctx.fillStyle = dark ? light.backdrop : lightBackdrop
+      ctx.fillRect(0, 0, w, h)
+      drawAsciiField(ctx, base, artworkWidth, artworkHeight)
       const { canvas: field, context } = lightField
       const fw = field.width, fh = field.height
       context.clearRect(0, 0, fw, fh)
-      sweepAsciiLight(context, elapsed, .41, dark ? '154,231,255' : '140,188,242', dark ? .92 : .76, 0)
-      sweepAsciiLight(context, elapsed, .84, dark ? light.rgb : '230,183,154', dark ? .66 : .56, .08)
+      paintAsciiLight(context, elapsed, light, dark)
       context.globalCompositeOperation = 'destination-in'
       cover(context, layer, layer.width, layer.height, fw, fh)
       context.globalCompositeOperation = 'source-over'
       ctx.globalCompositeOperation = 'screen'
-      cover(ctx, field, fw, fh, w, h)
+      drawAsciiField(ctx, field, artworkWidth, artworkHeight)
     }
     ctx.globalCompositeOperation = 'source-over'
 
@@ -398,7 +329,7 @@ export function createCustomWallpaperSurface(
       ctx.fillStyle = vignette
       ctx.fillRect(0, 0, w, h)
     }
-    const opacity = effect === 'ascii' ? (dark ? .54 : .30) : styledMotion ? (dark ? .34 : .28) : dark
+    const opacity = effect === 'ascii' ? (dark ? .47 : .27) : styledMotion ? (dark ? .34 : .28) : dark
       ? clamp(.11 + (light.center - .31) * .52, .08, .37)
       : clamp(.19 + (.81 - light.center) * .68, .14, .60)
     const underlay = dark ? '13,17,23' : '247,249,253'
@@ -417,7 +348,7 @@ export function createCustomWallpaperSurface(
     artworkWidth = picture.naturalWidth
     artworkHeight = picture.naturalHeight
     if (effect === 'ascii' && asciiLayout !== currentAsciiLayout) {
-      artwork = paintAscii(doc, picture, true)
+      artwork = paintAsciiArtwork(doc, picture, outputWidth, outputHeight, true)
       artworkWidth = outputWidth
       artworkHeight = outputHeight
     }

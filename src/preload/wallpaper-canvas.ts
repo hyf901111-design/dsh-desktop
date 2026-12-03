@@ -1,3 +1,15 @@
+import type { CustomWallpaperEffect } from '../shared/custom-home-wallpaper'
+
+const pastelPhoto = 'saturate(.84) invert(1) brightness(.27) invert(1)'
+export const wallpaperLightFilters: Record<CustomWallpaperEffect, string> = {
+  ascii: 'invert(1) hue-rotate(180deg) saturate(.75)',
+  ink: 'invert(1) hue-rotate(180deg) saturate(.48) sepia(.13)',
+  neon: pastelPhoto,
+  stardust: pastelPhoto,
+  glow: pastelPhoto,
+  drift: pastelPhoto
+}
+
 export function canvas2d(doc: Document, width: number, height: number, alpha = false) {
   const canvas = doc.createElement('canvas')
   canvas.width = width
@@ -5,6 +17,15 @@ export function canvas2d(doc: Document, width: number, height: number, alpha = f
   const context = canvas.getContext('2d', { alpha })
   if (!context) throw Error('Canvas unavailable')
   return { canvas, context }
+}
+
+export function createLightArtwork(
+  doc: Document, source: CanvasImageSource, width: number, height: number, effect: CustomWallpaperEffect
+) {
+  const { canvas, context } = canvas2d(doc, width, height)
+  context.filter = wallpaperLightFilters[effect]
+  context.drawImage(source, 0, 0, width, height)
+  return canvas
 }
 
 export function cover(

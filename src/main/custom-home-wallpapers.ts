@@ -32,7 +32,8 @@ function nameOf(value: unknown): string | undefined {
 type Entry = CustomWallpaper & { savedAt: number }
 const summary = ({ id, name, effect, thumbnail, asciiLayout }: CustomWallpaper): CustomWallpaper => ({
   id, name, effect, thumbnail,
-  ...(effect === 'ascii' && (asciiLayout === 'spaced' || asciiLayout === 'sparse' || asciiLayout === currentAsciiLayout) && { asciiLayout })
+  ...(effect === 'ascii' && (asciiLayout === 'spaced' || asciiLayout === 'sparse' || asciiLayout === 'contour' ||
+    asciiLayout === currentAsciiLayout) && { asciiLayout })
 })
 
 export class CustomHomeWallpaperStore {

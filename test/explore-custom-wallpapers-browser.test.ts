@@ -218,10 +218,13 @@ it('builds the image from ASCII ink and loops the light without moving or redraw
         const start = frame(0), middle = frame(3), end = frame(14), beforeWrap = frame(13.98)
         const passes = [2.24, 8.26].map(time => difference(frame(time - .01), frame(time + .01)))
         const frames = [0, 2, 4, 6, 8, 10, 12].map(time => frame(time))
-        let visibleLight = 0
+        let visibleLight = 0, visibleInk = 0
         for (let i = 1; i < start.length; i += 4) {
           const greens = frames.map(pixels => pixels[i]!)
-          if (Math.max(...greens) - Math.min(...greens) >= 14) visibleLight++
+          const brightest = Math.max(...greens)
+          if (brightest < 95) continue
+          visibleInk++
+          if (brightest - Math.min(...greens) >= 14) visibleLight++
         }
         const screenWidth = surface.canvas.width
         const lightStart = frame(0, false), lightMiddle = frame(3, false), lightEnd = frame(14, false)
@@ -234,7 +237,7 @@ it('builds the image from ASCII ink and loops the light without moving or redraw
         surface.dispose()
         return { drawn, impressions, smallestGap, uniformBackdrop: uniformBackdrop / (uncompressed.length / 4),
           storedWidth: image.naturalWidth, storedHeight: image.naturalHeight, screenWidth,
-          visibleLight: visibleLight / area, lightBackground: lightBackground / area, darkInk: darkInk / area,
+          visibleLight: visibleLight / visibleInk, lightBackground: lightBackground / area, darkInk: darkInk / area,
           lightMotion: difference(lightStart, lightMiddle), lightSeam: difference(lightStart, lightEnd),
           ascii: [...characters].every(value => /^[!-~]$/.test(value)),
           unique: characters.size, spaces: spaces / (skyPixels.length / 4), ink: ink / (skyPixels.length / 4),
@@ -244,25 +247,72 @@ it('builds the image from ASCII ink and loops the light without moving or redraw
     expect.soft(sample.storedWidth).toBe(3200)
     expect.soft(sample.storedHeight).toBe(1800)
     expect.soft(sample.screenWidth).toBe(1280)
-    expect.soft(sample.visibleLight).toBeGreaterThan(.045)
+    expect.soft(sample.visibleLight).toBeGreaterThan(.25)
     expect.soft(sample.lightBackground).toBeGreaterThan(.80)
-    expect.soft(sample.darkInk).toBeGreaterThan(.025)
+    expect.soft(sample.darkInk).toBeGreaterThan(.018)
     expect.soft(sample.lightMotion).toBeGreaterThan(.28)
     expect.soft(sample.lightSeam).toBe(0)
     expect.soft(sample.smallestGap).toBeGreaterThan(17)
-    expect.soft(sample.drawn).toBeGreaterThan(1100)
-    expect.soft(sample.drawn).toBeLessThan(2400)
+    expect.soft(sample.drawn).toBeGreaterThan(850)
+    expect.soft(sample.drawn).toBeLessThan(1550)
     expect(sample.impressions).toBe(sample.drawn)
     expect(sample.ascii).toBe(true)
     expect(sample.unique).toBeGreaterThan(8)
     expect(sample.uniformBackdrop).toBeGreaterThan(.55)
     expect(sample.spaces).toBeGreaterThan(.35)
-    expect(sample.ink).toBeGreaterThan(.045)
+    expect(sample.ink).toBeGreaterThan(.032)
     expect(sample.motion).toBeGreaterThan(.35)
     expect(sample.seam).toBe(0)
     expect(sample.nearSeam).toBeLessThan(.3)
     for (const pass of sample.passes) expect(pass).toBeLessThan(.3)
     expect(f.errors).toEqual([])
+  } finally { await f.close() }
+}, 20_000)
+
+it('draws the subject boundary when the foreground and background share the same luminance', async () => {
+  const f = await fixture({ customWallpapers: true })
+  try {
+    const result = await f.page.evaluate(async () => {
+      const source = document.createElement('canvas')
+      source.width = 640
+      source.height = 360
+      const context = source.getContext('2d')!
+      context.fillStyle = '#20567d'
+      context.fillRect(0, 0, 640, 360)
+      context.fillStyle = '#a63720'
+      context.beginPath()
+      context.moveTo(120, 255)
+      context.lineTo(320, 72)
+      context.lineTo(520, 255)
+      context.closePath()
+      context.fill()
+      const { image } = await (window as any).wallpaperRenderer.prepareWallpaperArtwork(document, source.toDataURL(), 'ascii')
+      const picture = document.createElement('img')
+      picture.src = image
+      await picture.decode()
+      context.drawImage(picture, 0, 0, 640, 360)
+      const pixels = context.getImageData(0, 0, 640, 360).data
+      let nearOutline = 0, awayFromOutline = 0
+      const hits = new Set<string>()
+      for (let y = 0; y < 360; y++) {
+        for (let x = 0; x < 640; x++) {
+          const i = (y * 640 + x) * 4
+          if (Math.max(pixels[i]!, pixels[i + 1]!, pixels[i + 2]!) < 85) continue
+          const onLeft = x >= 110 && x <= 327 && Math.abs(y - (72 + (320 - x) * .915)) < 11
+          const onRight = x >= 313 && x <= 530 && Math.abs(y - (72 + (x - 320) * .915)) < 11
+          const onBase = x >= 110 && x <= 530 && Math.abs(y - 255) < 11
+          if (onLeft || onRight || onBase) nearOutline++
+          else awayFromOutline++
+          if (onLeft) hits.add('left')
+          if (onRight) hits.add('right')
+          if (onBase) hits.add('base')
+        }
+      }
+      return { nearOutline, awayFromOutline, sides: hits.size }
+    })
+    expect(result.sides).toBe(3)
+    expect(result.nearOutline).toBeGreaterThan(120)
+    expect(result.awayFromOutline).toBeLessThan(result.nearOutline * .25)
   } finally { await f.close() }
 }, 20_000)
 
@@ -318,16 +368,19 @@ it('applies the selected style and keeps its animation after saving and reopenin
       }
       const first = pixels()
       await new Promise(resolve => setTimeout(resolve, 1600))
+      if (!node.isConnected) return 0
       const later = pixels()
-      if (['ascii', 'ink', 'neon', 'stardust'].includes(node.dataset.customWallpaperEffect ?? '')) {
+      const effect = node.dataset.customWallpaperEffect
+      if (effect === 'ascii' || effect === 'ink' || effect === 'neon' || effect === 'stardust') {
         // Measure local movement without averaging it away in still regions.
         const differences = []
         for (let i = 0; i < first.length; i += 4) {
+          if (effect === 'ascii' && Math.max(first[i + 1]!, later[i + 1]!) < 36) continue
           differences.push(Math.max(Math.abs(first[i]! - later[i]!),
             Math.abs(first[i + 1]! - later[i + 1]!), Math.abs(first[i + 2]! - later[i + 2]!)))
         }
         differences.sort((a, b) => a - b)
-        return differences[Math.floor(differences.length * .975)]!
+        return differences[Math.floor(differences.length * .975)] ?? 0
       }
       return first.reduce((difference, pixel, index) => difference + Math.abs(pixel - later[index]!), 0) / (first.length * .75)
     })
@@ -349,20 +402,42 @@ it('applies the selected style and keeps its animation after saving and reopenin
       const card = explore.getByRole('button', { name: `预设动效 ${effect}`, exact: true })
       await uiExpect(card.locator('img')).toHaveAttribute('src', /^data:image\/jpeg;base64,/)
       thumbnails.add((await card.locator('img').getAttribute('src'))!)
+      await f.page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'))
+      await uiExpect(card.locator('img')).toHaveCSS('filter', /invert/, { timeout: 1500 })
+      await card.hover()
+      const hoverPreview = card.locator('canvas[data-home-theme-preview]')
+      await uiExpect(hoverPreview).toBeVisible()
+      await expect.poll(() => hoverPreview.evaluate((node: HTMLCanvasElement) =>
+        node.getContext('2d')!.getImageData(0, 0, 1, 1).data[1])).toBeGreaterThan(180)
+      await f.page.evaluate(() => document.body.setAttribute('data-ds-dark-theme', ''))
+      await uiExpect(card.locator('img')).toHaveCSS('filter', 'none')
       await card.click()
       await f.page.keyboard.press('Escape')
       await uiExpect(explore).not.toBeVisible()
       await f.page.evaluate(() => (window as any).fixture.restart())
       const background = f.page.locator(`[data-odyssey-home-theme-background] canvas[data-custom-wallpaper-effect=${effect}]`)
       await uiExpect(background).toBeVisible()
-      expect(await motion(background)).toBeGreaterThan(1.6)
+      // A restored wallpaper can first use the thumbnail canvas while its full
+      // image is being read. Measure movement on the currently visible canvas.
+      await expect.poll(() => motion(background), { message: `${effect} on the restored home view`, timeout: 8000 })
+        .toBeGreaterThan(1.6)
       await f.page.screenshot({ path: evidence + `/${effect}-home.png` })
     }
+    await f.page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'))
+    await open(f.page)
+    await f.page.getByRole('tab', { name: '主题壁纸', exact: true }).click()
+    await uiExpect(f.page.locator('[data-odyssey-custom-thumbnail]')).toHaveCount(6)
+    await f.page.locator('.odyssey-explore-content').evaluate(async (node: HTMLElement) => {
+      await Promise.allSettled(node.getAnimations({ subtree: true })
+        .filter(animation => animation.effect?.getTiming().iterations !== Infinity)
+        .map(animation => animation.finished))
+    })
+    await f.page.screenshot({ path: evidence + '/custom-wallpaper-cards-light.png' })
     expect(thumbnails.size).toBe(6)
     expect(await f.page.evaluate(() => (window as any).wallpaperCalls)).toEqual([])
     expect(f.errors).toEqual([])
   } finally { await f.close() }
-}, 65_000)
+}, 75_000)
 
 it.each(['flat', 'portrait'] as const)('previews local %s artwork without obscuring its content', async (kind) => {
   const f = await fixture({ customWallpapers: true, width: 1300, height: 850, reduced: true })
