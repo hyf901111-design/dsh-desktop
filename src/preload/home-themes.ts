@@ -138,7 +138,7 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
       const wallpaper = wallpapers.get(theme)
       if (!wallpaper) return null
       const source = !preview && activeArtwork?.id === theme ? activeArtwork.image : wallpaper.thumbnail
-      const custom = createCustomWallpaperSurface(doc, source, wallpaper.effect, preview ? 480 : 1280,
+      const custom = createCustomWallpaperSurface(doc, source, wallpaper.effect, preview ? 960 : 3200,
         wallpaper.asciiLayout)
       if (custom) {
         custom.canvas.setAttribute('aria-hidden', 'true')

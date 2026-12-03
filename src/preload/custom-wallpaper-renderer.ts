@@ -1,9 +1,13 @@
-import type { CustomWallpaper, CustomWallpaperEffect } from '../shared/custom-home-wallpaper'
+import {
+  customWallpaperImageLimit, customWallpaperJpegPrefix, customWallpaperThumbnailLimit,
+  type CustomWallpaper, type CustomWallpaperEffect
+} from '../shared/custom-home-wallpaper'
 import type { HomeThemePreview } from './home-theme-controls'
 
-const outputWidth = 1600
-const outputHeight = 900
+const outputWidth = 3200
+const outputHeight = 1800
 const asciiLoopSeconds = 14
+const asciiLightMaskWidth = 1600
 
 function canvas2d(doc: Document, width: number, height: number, alpha = false) {
   const canvas = doc.createElement('canvas')
@@ -12,6 +16,23 @@ function canvas2d(doc: Document, width: number, height: number, alpha = false) {
   const context = canvas.getContext('2d', { alpha })
   if (!context) throw Error('Canvas unavailable')
   return { canvas, context }
+}
+
+function encodeWallpaper(canvas: HTMLCanvasElement, limit: number, preferredQuality: number): string {
+  let source = canvas
+  for (;;) {
+    for (const quality of [preferredQuality, preferredQuality - .09, preferredQuality - .22, preferredQuality - .4]) {
+      const image = source.toDataURL('image/jpeg', quality)
+      if (!image.startsWith(customWallpaperJpegPrefix)) throw Error('Could not encode wallpaper')
+      const padding = image.endsWith('==') ? 2 : Number(image.endsWith('='))
+      if ((image.length - customWallpaperJpegPrefix.length) * .75 - padding <= limit) return image
+    }
+    const smaller = canvas2d(source.ownerDocument, Math.max(1, Math.floor(source.width * .8)),
+      Math.max(1, Math.floor(source.height * .8)))
+    smaller.context.imageSmoothingQuality = 'high'
+    smaller.context.drawImage(source, 0, 0, smaller.canvas.width, smaller.canvas.height)
+    source = smaller.canvas
+  }
 }
 
 function cover(
@@ -26,13 +47,15 @@ function cover(
 export async function wallpaperReference(doc: Document, file: File): Promise<string> {
   const bitmap = await createImageBitmap(file)
   try {
-    const scale = Math.min(1, 1536 / Math.max(bitmap.width, bitmap.height))
+    const scale = Math.min(1, outputWidth / Math.max(bitmap.width, bitmap.height),
+      Math.sqrt(outputWidth * outputHeight / (bitmap.width * bitmap.height)))
     const width = Math.max(1, Math.round(bitmap.width * scale)), height = Math.max(1, Math.round(bitmap.height * scale))
     const { canvas, context } = canvas2d(doc, width, height)
     context.fillStyle = '#18202a'
     context.fillRect(0, 0, width, height)
+    context.imageSmoothingQuality = 'high'
     context.drawImage(bitmap, 0, 0, width, height)
-    return canvas.toDataURL('image/jpeg', .88)
+    return encodeWallpaper(canvas, customWallpaperImageLimit, .96)
   } finally { bitmap.close() }
 }
 
@@ -46,6 +69,7 @@ function ease(min: number, max: number, value: number) {
 function composeArtwork(doc: Document, image: HTMLImageElement) {
   const { naturalWidth: width, naturalHeight: height } = image
   const { canvas, context } = canvas2d(doc, outputWidth, outputHeight)
+  context.imageSmoothingQuality = 'high'
   const fit = Math.min(outputWidth / width, outputHeight / height)
   const fittedWidth = Math.max(1, Math.round(width * fit)), fittedHeight = Math.max(1, Math.round(height * fit))
   const spansWidth = fittedWidth === outputWidth
@@ -59,8 +83,8 @@ function composeArtwork(doc: Document, image: HTMLImageElement) {
   // composition keeps both ends of the source and has no hard panel edges.
   context.drawImage(image, 0, 0, outputWidth, outputHeight)
   context.save()
-  context.filter = 'blur(48px) saturate(.9)'
-  context.drawImage(image, -54, -54, outputWidth + 108, outputHeight + 108)
+  context.filter = 'blur(96px) saturate(.9)'
+  context.drawImage(image, -108, -108, outputWidth + 216, outputHeight + 216)
   context.restore()
   context.fillStyle = 'rgba(16,23,32,.10)'
   context.fillRect(0, 0, outputWidth, outputHeight)
@@ -157,7 +181,7 @@ function paintAscii(doc: Document, source: CanvasImageSource, legacy = false): H
   const stride = sampleWidth * 4
   target.textAlign = 'center'
   target.textBaseline = 'middle'
-  target.font = '14px ui-monospace, Menlo, monospace'
+  target.font = `${cellHeight * 7 / 9}px ui-monospace, Menlo, monospace`
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
       const index = (row * cols + col) * 7
@@ -199,8 +223,10 @@ export async function prepareWallpaperArtwork(doc: Document, source: string, eff
   const canvas = effect === 'ascii' ? paintAscii(doc, composition.canvas) : composition.canvas
   if (effect !== 'ascii') gradeArtwork(composition.context, effect)
   const thumb = canvas2d(doc, 360, 203)
+  thumb.context.imageSmoothingQuality = 'high'
   thumb.context.drawImage(canvas, 0, 0, thumb.canvas.width, thumb.canvas.height)
-  return { image: canvas.toDataURL('image/jpeg', .9), thumbnail: thumb.canvas.toDataURL('image/jpeg', .86), effect,
+  return { image: encodeWallpaper(canvas, customWallpaperImageLimit, .97),
+    thumbnail: encodeWallpaper(thumb.canvas, customWallpaperThumbnailLimit, .91), effect,
     ...(effect === 'ascii' && { asciiLayout: 'spaced' as const }) }
 }
 
@@ -208,12 +234,15 @@ function inspectLight(
   doc: Document, picture: HTMLImageElement | HTMLCanvasElement, pictureWidth: number, pictureHeight: number,
   effect: CustomWallpaperEffect, maximumWidth: number
 ) {
-  const width = effect === 'ascii' ? Math.min(maximumWidth, pictureWidth) : 360
+  const width = effect === 'ascii' ? Math.min(asciiLightMaskWidth, maximumWidth, pictureWidth) : 360
   const height = Math.max(1, Math.round(width * pictureHeight / pictureWidth))
   const { context } = canvas2d(doc, width, height, true)
   context.drawImage(picture, 0, 0, width, height)
   const texture = context.getImageData(0, 0, width, height)
   const pixels = texture.data
+  // The mosaic's corner is the plain backdrop. Keep the illumination off it,
+  // but let midtone strokes catch the light along with the brightest ink.
+  const inkFloor = luminance(pixels, 0) + .032
   let sum = 0, xSum = 0, ySum = 0, rSum = 0, gSum = 0, bSum = 0
   let xx = 0, xy = 0, yy = 0
   let center = 0, centerWeight = 0
@@ -241,7 +270,7 @@ function inspectLight(
         // Feather the foreground over the landscape, keeping the horizon intact.
         pixels[offset + 3] = 155 * ease(.43, .94, y / height) * (1 - .68 * ease(.22, .68, tone))
       } else {
-        const highlight = effect === 'ascii' ? ease(.19, .55, tone) : ease(.22, .84, tone)
+        const highlight = effect === 'ascii' ? ease(inkFloor, inkFloor + .26, tone) : ease(.22, .84, tone)
         pixels[offset] = 124 + pixels[offset]! * .51
         pixels[offset + 1] = 142 + pixels[offset + 1]! * .44
         pixels[offset + 2] = 170 + pixels[offset + 2]! * .33
@@ -292,8 +321,9 @@ function sweepAsciiLight(
   const phase = ((seconds % asciiLoopSeconds) / asciiLoopSeconds + offset) % 1
   // The entire light is outside the frame at the wrap point.
   const x = (-.76 + phase * 2.52) * width
-  const y = (.63 - phase * .31 + verticalOffset) * height
-  brushLight(ctx, x, y, width * .61, height * .64, -.38, color, opacity)
+  const curve = Math.sin(phase * 2 * Math.PI)
+  const y = (.58 - phase * .30 + .06 * curve + verticalOffset) * height
+  brushLight(ctx, x, y, width * (.48 + .05 * curve), height * .62, -.37 + .12 * curve, color, opacity)
 }
 
 function paintLightRibbon(
@@ -382,8 +412,8 @@ export function createCustomWallpaperSurface(
       const { canvas: field, context } = lightField
       const fw = field.width, fh = field.height
       context.clearRect(0, 0, fw, fh)
-      sweepAsciiLight(context, elapsed, .41, '156,237,252', .52, 0)
-      sweepAsciiLight(context, elapsed, .74, light.rgb, .33, .10)
+      sweepAsciiLight(context, elapsed, .41, '154,231,255', .92, 0)
+      sweepAsciiLight(context, elapsed, .84, light.rgb, .66, .08)
       context.globalCompositeOperation = 'destination-in'
       cover(context, layer, layer.width, layer.height, fw, fh)
       context.globalCompositeOperation = 'source-over'
@@ -399,11 +429,13 @@ export function createCustomWallpaperSurface(
       ctx.fillStyle = vignette
       ctx.fillRect(0, 0, w, h)
     }
-    const opacity = effect === 'ascii' && dark ? .60 : dark
+    const opacity = effect === 'ascii' && dark ? .54 : dark
       ? clamp(.11 + (light.center - .31) * .52, .08, .37)
       : clamp(.19 + (.81 - light.center) * .68, .14, .60)
     const underlay = dark ? '13,17,23' : '247,249,253'
-    const veil = ctx.createRadialGradient(w * .5, h * .51, 0, w * .5, h * .51, radius * .57)
+    const centerY = h * (effect === 'ascii' ? .48 : .51)
+    const veil = ctx.createRadialGradient(w * .5, centerY, 0, w * .5, centerY,
+      radius * (effect === 'ascii' ? .46 : .57))
     veil.addColorStop(0, `rgba(${underlay},${opacity})`)
     veil.addColorStop(.52, `rgba(${underlay},${opacity * .7})`)
     veil.addColorStop(1, `rgba(${underlay},${opacity * .13})`)
@@ -430,7 +462,8 @@ export function createCustomWallpaperSurface(
     canvas,
     ready,
     resize(width, height) {
-      const scale = Math.min(1, maximumWidth / Math.max(width, height))
+      const pixelRatio = Math.min(2, doc.defaultView?.devicePixelRatio ?? 1)
+      const scale = Math.min(pixelRatio, maximumWidth / Math.max(width, height))
       const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale))
       if (w === canvas.width && h === canvas.height) return
       canvas.width = w

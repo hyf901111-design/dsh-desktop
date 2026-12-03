@@ -128,7 +128,7 @@ it('generates from a prompt without a reference and reuses the result when chang
 }, 20_000)
 
 it('builds the image from ASCII ink and loops the light without moving or redrawing glyphs', async () => {
-  const f = await fixture({ customWallpapers: true, reduced: true })
+  const f = await fixture({ customWallpapers: true, reduced: true, deviceScaleFactor: 2 })
   try {
     const sample = await f.page.evaluate(async () => {
       const renderer = (window as any).wallpaperRenderer
@@ -186,7 +186,7 @@ it('builds the image from ASCII ink and loops the light without moving or redraw
           if (skyPixels[i + 1]! < 45) spaces++
           if (skyPixels[i + 1]! > 105) ink++
         }
-        const surface = renderer.createCustomWallpaperSurface(document, draft.image, 'ascii', 640, draft.asciiLayout)
+        const surface = renderer.createCustomWallpaperSurface(document, draft.image, 'ascii', 1280, draft.asciiLayout)
         surface.resize(640, 360)
         await surface.ready
         const sampler = document.createElement('canvas')
@@ -201,14 +201,27 @@ it('builds the image from ASCII ink and loops the light without moving or redraw
         const difference = (a: Uint8ClampedArray, b: Uint8ClampedArray) =>
           a.reduce((sum, value, index) => sum + Math.abs(value - b[index]!), 0) / (.75 * a.length)
         const start = frame(0), middle = frame(3), end = frame(14), beforeWrap = frame(13.98)
-        const passes = [3.64, 8.26].map(time => difference(frame(time - .01), frame(time + .01)))
+        const passes = [2.24, 8.26].map(time => difference(frame(time - .01), frame(time + .01)))
+        const frames = [0, 2, 4, 6, 8, 10, 12].map(frame)
+        let visibleLight = 0
+        for (let i = 1; i < start.length; i += 4) {
+          const greens = frames.map(pixels => pixels[i]!)
+          if (Math.max(...greens) - Math.min(...greens) >= 14) visibleLight++
+        }
+        const screenWidth = surface.canvas.width
         surface.dispose()
         return { drawn, impressions, smallestGap, uniformBackdrop: uniformBackdrop / (uncompressed.length / 4),
+          storedWidth: image.naturalWidth, storedHeight: image.naturalHeight, screenWidth,
+          visibleLight: visibleLight / (start.length / 4),
           ascii: [...characters].every(value => /^[!-~]$/.test(value)),
           unique: characters.size, spaces: spaces / (skyPixels.length / 4), ink: ink / (skyPixels.length / 4),
           motion: difference(start, middle), seam: difference(start, end), nearSeam: difference(start, beforeWrap), passes }
       } finally { prototype.fillText = fillText }
     })
+    expect.soft(sample.storedWidth).toBe(3200)
+    expect.soft(sample.storedHeight).toBe(1800)
+    expect.soft(sample.screenWidth).toBe(1280)
+    expect.soft(sample.visibleLight).toBeGreaterThan(.12)
     expect(sample.smallestGap).toBeGreaterThan(3)
     expect(sample.drawn).toBeGreaterThan(2200)
     expect(sample.drawn).toBeLessThan(5200)

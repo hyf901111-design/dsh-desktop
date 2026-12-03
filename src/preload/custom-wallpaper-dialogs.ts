@@ -268,7 +268,7 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
         const draft = await prepareWallpaperArtwork(doc, image, effect)
         if (task.signal.aborted) return
         stage(t('正在渲染预览…', 'Rendering the preview…'))
-        const next = createCustomWallpaperSurface(doc, draft.image, effect, 850, draft.asciiLayout)
+        const next = createCustomWallpaperSurface(doc, draft.image, effect, 1700, draft.asciiLayout)
         surface = next
         if (next) next.resize(preview.clientWidth, preview.clientHeight)
         const drawn = await next?.ready
