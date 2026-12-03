@@ -58,18 +58,29 @@ export function patchSessionFeedbackExport(source) {
                   }));`)
 }
 
+export function stripDuplicateSessionFeedbackCommand(source) {
+  const start = '\n    /* sherlock:session-feedback-command:v1 */'
+  const end = '}), "session-feedback: command");'
+  const offset = source.indexOf(start)
+  if (offset < 0) return source
+  const boundary = source.indexOf(end, offset)
+  if (boundary < 0) throw Error('Duplicate session feedback command boundary missing')
+  return source.slice(0, offset) + source.slice(boundary + end.length)
+}
+
 export function patchSessionFeedbackHost(source) {
-  if (source.includes('sherlock:session-feedback-command:v1')) return source
-  return exact(source, '}), "session-log-download: command");', `}), "session-log-download: command");
-    /* sherlock:session-feedback-command:v1 */
-    ctx.effect(() => ctx.commands.register({
-      name: "feedback",
-      description: "Report a problem with this session",
-      recordInput: false,
-      handler: (invocation) => invocation.rawInput.trim() === ""
-        ? {kind: "success"}
-        : {kind: "error"}
-    }), "session-feedback: command");`)
+  const marker = '/* sherlock:session-feedback-command:v2 */'
+  if (source.includes(marker)) return source
+  const before = `description: "record feedback about this session",
+		input: { hint: "<text>" },
+		recordInput: false,
+		handler: (invocation) => executeFeedbackCommand(invocation, ctx)`
+  return exact(source, before, `${marker}
+    description: "Report a problem with this session",
+    recordInput: false,
+    handler: (invocation) => invocation.rawInput.trim() === ""
+      ? {kind: "success"}
+      : executeFeedbackCommand(invocation, ctx)`)
 }
 
 export function patchSessionFeedbackCommandLabel(source) {
