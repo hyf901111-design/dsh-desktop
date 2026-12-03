@@ -38,6 +38,10 @@ it('opens the central project directory and edits, manages and confirms deletion
       }})
       new ScheduledTaskView(document,{},host,undefined,{newNote:async()=>{},openFactoryApp:shortcuts.openSidebar}).mount()
       const rightPane = document.querySelector('[data-fixture-right]')
+      const home = document.querySelector('.wSkVaW_root')
+      document.addEventListener('sherlock:workspace-surface-change', ({detail})=>{
+        home.dataset.odysseyPage=detail.active?'conversation':'home'
+      })
       const setPanelState = ({open})=>{
         rightPane.dataset.odysseyPanelRight=open?'open':'closed'
         rightPane.querySelector('button').setAttribute('aria-expanded',String(open))

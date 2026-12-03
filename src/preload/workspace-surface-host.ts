@@ -101,8 +101,9 @@ export class WorkspaceSurfaceHost {
         this.popSurface();
     }
     returnToResidentHome() {
-        const home = this.background?.querySelector('.wSkVaW_root[data-odyssey-page="home"]:not([hidden], [hidden] *, [data-odyssey-subagent-panel] *)');
-        if (this.history.length !== 1 || !home) return false;
+        // The caller captured Home before opening the surface. The native
+        // conversation adopts the app presentation while the surface is active.
+        if (this.history.length !== 1) return false;
         this.popSurface();
         return true;
     }
