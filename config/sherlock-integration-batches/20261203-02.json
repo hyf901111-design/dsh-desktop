@@ -178,6 +178,85 @@
         ],
         "recordedAt": "2026-12-03T00:39:17.891Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "从管理我的应用返回时恢复首页右栏",
+        "branch": "codex/feat/home-manage-apps-right-sidebar-20261203",
+        "baseCommit": "8d7ec151c2ddd486f272d1b203defc475917bde0",
+        "tipCommit": "4ee3ce10bbe4d807ad8caa9340374fea93872e84",
+        "commits": [
+          {
+            "commit": "4ee3ce10bbe4d807ad8caa9340374fea93872e84",
+            "parents": [
+              "8d7ec151c2ddd486f272d1b203defc475917bde0"
+            ],
+            "subject": "从管理我的应用返回时恢复首页右栏状态"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/knowledge-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/workspace-surface-host.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-project-directory-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--testTimeout=20000",
+              "test/app-factory-project-directory-browser.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/knowledge-composer.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "应用目录、原生侧栏桥接和工作区导航的 32 项聚焦检查通过",
+            "verifiedCommit": "4ee3ce10bbe4d807ad8caa9340374fea93872e84",
+            "completedAt": "2026-12-03T00:51:14.405Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过",
+            "verifiedCommit": "4ee3ce10bbe4d807ad8caa9340374fea93872e84",
+            "completedAt": "2026-12-03T00:51:14.405Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 从首页快捷入口进入应用管理，验证返回后恢复初始收起或展开状态。"
+        },
+        "acceptanceCriteria": [
+          "对话首页的管理我的应用入口进入后自动展开右侧栏",
+          "点击管理页返回按钮时恢复首页进入之前的右栏开合状态"
+        ],
+        "risks": [],
+        "generatedAt": "2026-12-03T00:51:14.405Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -197,6 +276,17 @@
         "npm",
         "run",
         "typecheck"
+      ],
+      "timeoutMs": 60000
+    },
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "--testTimeout=20000",
+        "test/app-factory-project-directory-browser.test.ts",
+        "test/workspace-surface-host.test.ts",
+        "test/knowledge-composer.test.js"
       ],
       "timeoutMs": 60000
     }
