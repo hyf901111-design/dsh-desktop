@@ -25,7 +25,16 @@ export async function handleAdminApi(request,repo) {
       match=path.match(/^\/api\/invites\/([a-f0-9]{64})$/);if(match)return apiJson(await repo.invite(match[1]))
       match=path.match(/^\/api\/feedback\/([a-f0-9]{64})(?:\/(log|images\/(\d)))?$/u)
       if(match){
-        if(match[2]==='log')return apiJson(await repo.feedbackLog(match[1]))
+        if(match[2]==='log'){
+          const {log}=await repo.feedbackLog(match[1])
+          if(params.get('download')!=='1')return apiJson({log})
+          return new Response(log,{headers:{
+            'content-type':'text/plain; charset=utf-8',
+            'content-disposition':`attachment; filename="ework-session-diagnostics-${match[1].slice(0,8)}.txt"`,
+            'cache-control':'no-store',
+            'x-content-type-options':'nosniff'
+          }})
+        }
         if(match[3]!==undefined)return apiJson(await repo.feedbackImage(match[1],Number(match[3])))
         return apiJson(await repo.feedbackDetail(match[1]))
       }

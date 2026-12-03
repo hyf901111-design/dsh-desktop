@@ -1,6 +1,10 @@
 import React, { useState } from 'react'
-import { download, time, useResource } from './api'
+import { time, useResource } from './api'
 import { Button, Feedback, Header, Modal, Pagination } from './components'
+
+function FeedbackLogDownload({ id }) {
+  return <a className="button feedback-download" href={`/api/feedback/${id}/log?download=1`} download>下载日志</a>
+}
 
 function FeedbackAttachment({ id, attachment }) {
   const log = attachment === 'log'
@@ -8,10 +12,7 @@ function FeedbackAttachment({ id, attachment }) {
   return <div className="feedback-attachment">
     <Feedback {...resource}/>
     {resource.data && (log
-      ? <>
-        <Button icon="download" onClick={() => download(`ework-session-diagnostics-${id.slice(0, 8)}.txt`, resource.data.log)}>下载日志</Button>
-        <pre className="feedback-log">{resource.data.log}</pre>
-      </>
+      ? <pre className="feedback-log">{resource.data.log}</pre>
       : <img className="feedback-image" src={resource.data.image} alt={`反馈截图 ${attachment + 1}`}/>)}
   </div>
 }
@@ -33,15 +34,19 @@ function FeedbackDetail({ id, onClose }) {
         <h3>反馈内容</h3>
         <p className="feedback-message">{item.message || '未填写文字描述'}</p>
       </section>
-      {(item.imageCount > 0 || item.hasLog) && <section className="feedback-section">
+      <section className="feedback-section">
         <h3>附件</h3>
+        {!item.hasLog && <p className="feedback-missing-log">此条反馈未附会话日志。</p>}
         <div className="feedback-attachment-actions">
-          {item.hasLog && <Button aria-expanded={attachment === 'log'} onClick={() => toggle('log')}>会话诊断日志</Button>}
+          {item.hasLog && <>
+            <Button aria-expanded={attachment === 'log'} onClick={() => toggle('log')}>预览会话日志</Button>
+            <FeedbackLogDownload id={id}/>
+          </>}
           {Array.from({ length: item.imageCount }, (_, index) =>
             <Button key={index} aria-expanded={attachment === index} onClick={() => toggle(index)}>截图 {index + 1}</Button>)}
         </div>
         {attachment !== null && <FeedbackAttachment key={attachment} id={id} attachment={attachment}/>}
-      </section>}
+      </section>
     </>}
   </Modal>
 }
@@ -66,7 +71,10 @@ export function ProblemFeedback({ revision }) {
             <td className="feedback-attachment-label">{[
               item.imageCount > 0 && `${item.imageCount} 张截图`, item.hasLog && '会话日志'
             ].filter(Boolean).join(' · ') || '—'}</td>
-            <td><Button onClick={() => setSelected(item.id)}>查看</Button></td>
+            <td><div className="feedback-row-actions">
+              <Button onClick={() => setSelected(item.id)}>查看</Button>
+              {item.hasLog && <FeedbackLogDownload id={item.id}/>}
+            </div></td>
           </tr>)}</tbody>
         </table>
       </div>}

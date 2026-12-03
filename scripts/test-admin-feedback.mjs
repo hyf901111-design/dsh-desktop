@@ -46,6 +46,8 @@ try {
   const get = (path, headers = {}) => worker.dispatchFetch(origin + path, { headers })
   assert.equal((await get('/api/feedback')).status, 401)
   assert.equal((await get(`/api/feedback/${id}/log`, { authorization: 'Bearer ' + 'd'.repeat(64) })).status, 401)
+  const downloadUrl = notificationId => `/api/feedback/${notificationId}/log?download=1`
+  assert.equal((await get(downloadUrl(id))).status, 401)
   const login = await worker.dispatchFetch(origin + '/api/auth/login', {
     method: 'POST', headers: { origin, 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.1' },
     body: JSON.stringify({ username: 'reviewer', password })
@@ -65,10 +67,17 @@ try {
   assert.equal(JSON.stringify(list).includes('TIMEOUT'), false)
   assert.equal((await (await get(`/api/feedback/${id}`, headers)).json()).message, message)
   assert.deepEqual(await (await get(`/api/feedback/${id}/log`, headers)).json(), { log })
+  const attachment = await get(downloadUrl(id), headers)
+  assert.equal(attachment.headers.get('content-type'), 'text/plain; charset=utf-8')
+  assert.equal(attachment.headers.get('content-disposition'), 'attachment; filename="ework-session-diagnostics-aaaaaaaa.txt"')
+  assert.equal(attachment.headers.get('cache-control'), 'no-store')
+  assert.equal(await attachment.text(), log)
   assert.deepEqual(await (await get(`/api/feedback/${id}/images/0`, headers)).json(), { image })
   assert.equal((await get(`/api/feedback/${other}`, headers)).status, 404)
   assert.equal((await get(`/api/feedback/${id}/images/1`, headers)).status, 404)
   assert.equal((await get(`/api/feedback/${older}/log`, headers)).status, 404)
+  assert.equal((await get(downloadUrl(older), headers)).status, 404)
+  assert.equal((await get(downloadUrl(id), { ...headers, 'sec-fetch-site': 'cross-site' })).status, 403)
   assert.equal((await get('/api/feedback', { ...headers, 'sec-fetch-site': 'cross-site' })).status, 403)
   console.log('PASS 管理员反馈列表、旧反馈、原文和附件，以及匿名、客户端凭据和跨站访问隔离')
 } finally { await worker.dispose() }
