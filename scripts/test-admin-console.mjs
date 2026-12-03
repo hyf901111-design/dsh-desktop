@@ -45,6 +45,12 @@ try {
   assert.equal((await call(`/api/invites/${inviteId}/status`,action({disabled:true}))).status,200)
   assert.equal((await call(`/api/invites/${inviteId}/status`,action({disabled:false}))).status,200)
   assert.equal((await call('/api/invites')).data.invites.find(i=>i.id===inviteId).status,'exhausted')
+  await db.exec(readFileSync(new URL('../services/accounts/migrations/0009_account_client_versions.sql',import.meta.url),'utf8').replaceAll('\n',' '))
+  const listUser = async () => (await call('/api/users?q=admin_test')).data.users[0]
+  assert.equal((await listUser()).clientVersion, null)
+  await db.prepare('INSERT INTO account_client_versions(user_id,version,reported_at) VALUES(?,?,?)')
+    .bind(user.id,'1.9.0-rc.1',Date.now()).run()
+  assert.equal((await listUser()).clientVersion, '1.9.0-rc.1')
   assert.equal((await call('/api/users?q=admin_test')).data.total,1)
   assert.equal((await call('/api/users?q=%27%20OR%201%3D1--')).data.total,0)
   assert.equal((await call('/api/usage?days=30')).data.totals.requests,1)

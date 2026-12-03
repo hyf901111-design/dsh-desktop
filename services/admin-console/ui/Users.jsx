@@ -5,6 +5,7 @@ import {formatAfp,UserAiQuota} from './AiQuota'
 
 const columns = [
   ['username', '用户', 'asc'],
+  ['clientVersion', '客户端版本'],
   ['status', '账号状态', 'asc'],
   ['fiveHour', '5 小时剩余', 'desc'],
   ['week', '本周剩余', 'desc'],
@@ -46,6 +47,7 @@ function UserTable({users,sort,onSort,loading,onSelect}) {
     <table className="users-table">
       <thead><tr>
         {columns.map(([field,label,initialDirection])=>{
+          if (!initialDirection) return <th key={field} scope="col">{label}</th>
           const active=sort.field===field
           const ascending=sort.direction==='asc'
           return <th key={field} scope="col" aria-sort={active?(ascending?'ascending':'descending'):undefined}>
@@ -62,6 +64,7 @@ function UserTable({users,sort,onSort,loading,onSelect}) {
           <span className="avatar">{user.username.slice(0,1).toUpperCase()}</span>
           <div><strong>{user.username}</strong><small>{user.publicId||user.id.slice(0,12)}</small></div>
         </div></td>
+        <td className="tabular">{user.clientVersion || <span className="secondary">未上报</span>}</td>
         <td><div className="cell-stack">
           <Badge disabled={user.disabled}/>
           {!user.disabled&&user.aiQuota?.paused&&<small>AI 额度已暂停</small>}
@@ -107,7 +110,7 @@ export function Users({revision,refresh,onAction}){
       <UserTable users={resource.data?.users??[]} sort={sort} onSort={changeSort} loading={resource.loading} onSelect={setSelected}/>
       <Feedback {...resource} empty={resource.data?.users.length===0}/>{error&&<p className="error inline-error">{error}</p>}
       {resource.data&&<Pagination data={resource.data} onChange={setPage}/>}</section>
-    <Note>活跃用户指近 30 天有 AI 额度扣减记录。近期云端活跃指 15 分钟内有云端请求。登录时间按会话的 30 天有效期推算。</Note>
+    <Note>客户端版本取自账号最近一次上报。活跃用户指近 30 天有 AI 额度扣减记录。近期云端活跃指 15 分钟内有云端请求。登录时间按会话的 30 天有效期推算。</Note>
     {selected&&<UserDetail id={selected} revision={revision} onRefresh={refresh} onClose={()=>setSelected(null)} onAction={onAction}/>}
   </>
 }

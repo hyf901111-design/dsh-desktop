@@ -9,7 +9,7 @@ const origin='https://admin.test'
 const mf=new Miniflare(convertV4MiniflareOptions({workers:[{modules:true,script:built.outputFiles[0].text,compatibilityDate:'2026-08-27',compatibilityFlags:['nodejs_compat'],bindings:{ADMIN_ORIGIN:origin,ADMIN_CSRF_SECRET:'a'.repeat(64)},d1Databases:{ACCOUNTS_DB:'admin-online-test'}}]}))
 try{
   const db=await mf.getD1Database('ACCOUNTS_DB')
-  for(const name of ['0001_accounts.sql','0002_research_boards.sql','0003_admin_console.sql','0004_admin_auth.sql','0005_ai_quota.sql','0006_ai_quota_controls.sql'])await db.exec(readFileSync(new URL('../services/accounts/migrations/'+name,import.meta.url),'utf8').replaceAll('\n',' '))
+  for(const name of ['0001_accounts.sql','0002_research_boards.sql','0003_admin_console.sql','0004_admin_auth.sql','0005_ai_quota.sql','0006_ai_quota_controls.sql','0009_account_client_versions.sql'])await db.exec(readFileSync(new URL('../services/accounts/migrations/'+name,import.meta.url),'utf8').replaceAll('\n',' '))
   await db.prepare('UPDATE ai_quota_pool SET first_start=unixepoch()-3600,first_end=unixepoch()+2592000 WHERE id=1').run()
   const accountId=crypto.randomUUID()
   await db.prepare('INSERT INTO admin_accounts(id,username,password_hash,created_at) VALUES(?,?,?,?)').bind(accountId,'admin',passwordHash('synthetic-admin-password'),Math.floor(Date.now()/1000)).run()

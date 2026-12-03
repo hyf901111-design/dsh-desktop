@@ -14,6 +14,7 @@ const idOf = value => { if(typeof value!=='string'||!/^[-a-zA-Z0-9]{1,128}$/.tes
 const userColumns = `u.id,u.username,u.created_at AS createdAt,u.disabled,p.public_id AS publicId,NULLIF(MAX(COALESCE(a.last_login_at,0),COALESCE((SELECT MAX(s.expires_at)-2592000 FROM sessions s WHERE s.user_id=u.id),0)),0) AS lastLoginAt,a.last_seen_at AS lastSeenAt,
  (SELECT COUNT(*) FROM sessions s WHERE s.user_id=u.id AND s.expires_at>unixepoch() AND u.disabled=0) AS sessionCount,
  (SELECT COUNT(*) FROM usage_events e WHERE e.user_id=u.id AND e.started_at>=unixepoch()-2592000) AS requestCount`
+const listedUserColumns = userColumns + ',(SELECT version FROM account_client_versions WHERE user_id=u.id) AS clientVersion'
 const userFrom = 'FROM users u LEFT JOIN research_public_ids p ON p.user_id=u.id LEFT JOIN account_activity a ON a.user_id=u.id'
 const userOrder = new Map([
   ['username','u.username COLLATE NOCASE'], ['status','u.disabled'], ['lastLoginAt','lastLoginAt'],
@@ -89,7 +90,7 @@ export class AdminRepository {
       const ids=matching.slice(offset,offset+pageSize).map(row=>row.id)
       users=[]
       if(ids.length){
-        const rows=await this.rows(`SELECT ${userColumns} ${userFrom} WHERE u.id IN (${ids.map(()=>'?').join(',')})`,...ids)
+        const rows=await this.rows(`SELECT ${listedUserColumns} ${userFrom} WHERE u.id IN (${ids.map(()=>'?').join(',')})`,...ids)
         const byId=new Map(rows.map(row=>[row.id,row]))
         users=ids.map(id=>byId.get(id)).filter(Boolean)
       }
@@ -99,7 +100,7 @@ export class AdminRepository {
       const order=`${userOrder.get(sort)} ${direction.toUpperCase()}${nulls},${tie}`
       const [count,rows,quota]=await Promise.all([
         this.first(`SELECT COUNT(*) AS total ${userFrom}${where}`,...args),
-        this.rows(`SELECT ${userColumns} ${userFrom}${where} ORDER BY ${order} LIMIT ? OFFSET ?`,...args,pageSize,offset),
+        this.rows(`SELECT ${listedUserColumns} ${userFrom}${where} ORDER BY ${order} LIMIT ? OFFSET ?`,...args,pageSize,offset),
         balancesPromise
       ])
       total=count.total

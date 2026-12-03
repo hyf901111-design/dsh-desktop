@@ -17,7 +17,7 @@ try {
   const migrate = name => db.exec(readFileSync(
     new URL('../services/accounts/migrations/' + name, import.meta.url), 'utf8'
   ).replaceAll('\n', ' '))
-  for (const name of ['0001_accounts.sql', '0002_research_boards.sql', '0003_admin_console.sql']) await migrate(name)
+  for (const name of ['0001_accounts.sql', '0002_research_boards.sql', '0003_admin_console.sql', '0009_account_client_versions.sql']) await migrate(name)
   const invite = 'synthetic-ai-quota-invite'
   await db.prepare('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,unixepoch()+3600,100)').bind(hash(invite)).run()
   const addUser = (id, disabled = 0) => db.prepare(
@@ -143,6 +143,8 @@ try {
   assert.equal(newest.data.users[0].id, 'sort-fixture-01')
   assert.equal(newest.data.users.some(user => user.id === 'sort-fixture-28'), false)
 
+  await db.prepare('INSERT INTO account_client_versions(user_id,version,reported_at) VALUES(?,?,?)')
+    .bind('sort-fixture-28', '1.8.7', Date.now()).run()
   const cheapest = await list('fiveHour', 'asc')
   const laterPage = await list('fiveHour', 'asc', 2)
   assert.deepEqual(cheapest.data.users.slice(0, 2).map(user => user.id), ['sort-fixture-28', 'sort-fixture-27'])
@@ -150,6 +152,7 @@ try {
   assert.equal(new Set([...cheapest.data.users, ...laterPage.data.users].map(user => user.id)).size, 28)
   const reverse = await list('week', 'desc', 2)
   assert.deepEqual(reverse.data.users.slice(-2).map(user => user.id), ['sort-fixture-27', 'sort-fixture-28'])
+  assert.deepEqual(cheapest.data.users.slice(0, 2).map(user => user.clientVersion), ['1.8.7', null])
   const row = cheapest.data.users[0]
   const drawer = (await api('/api/users/' + row.id)).data.aiQuota
   assert.deepEqual(row.aiQuota.week, drawer.week)

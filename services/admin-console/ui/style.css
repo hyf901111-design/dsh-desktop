@@ -61,7 +61,7 @@ dialog{padding:24px;border:1px solid var(--border);border-radius:16px;background
 .quota-presets{margin-bottom:16px}
 .quota-overview-body>.quota-feedback{margin:0 0 14px}
 
-.table-scroll .users-table{min-width:1080px}
+.table-scroll .users-table{min-width:1180px}
 .users-table th,.users-table td{padding-inline:13px}
 .users-table th:has(.user-sort-button){padding-block:0}
 .users-table .cell-stack>.badge{align-self:flex-start}
