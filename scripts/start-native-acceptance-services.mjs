@@ -91,14 +91,16 @@ const mf = new Miniflare(convertV4MiniflareOptions({
 }))
 const origin = (await mf.ready).origin
 const db = await mf.getD1Database('ACCOUNTS_DB')
-const feedbackMigrations = ['0007_feedback_images.sql', '0008_feedback_session_logs.sql']
+const resumableAccountMigrations = [
+  '0007_feedback_images.sql', '0008_feedback_session_logs.sql', '0009_account_client_versions.sql'
+]
 const applyMigration = async name =>
   db.exec((await readFile('services/accounts/migrations/' + name, 'utf8')).replaceAll('\n', ' '))
 if (resume) {
-  for (const name of feedbackMigrations) await applyMigration(name)
+  for (const name of resumableAccountMigrations) await applyMigration(name)
 }
 if (!resume) {
-  const migrations = ['0001_accounts.sql', '0002_research_boards.sql', '0006_knowledge_shares.sql', ...feedbackMigrations]
+  const migrations = ['0001_accounts.sql', '0002_research_boards.sql', '0006_knowledge_shares.sql', ...resumableAccountMigrations]
   if (hostedAi) migrations.push('0005_ai_quota.sql')
   for (const name of migrations) await applyMigration(name)
   const invite = 'local-acceptance-20260911'

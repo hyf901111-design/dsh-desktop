@@ -87,6 +87,26 @@ it('keeps cloud session credentials out of renderer replies and encrypts persist
     `encrypted:${token}`
   )
 })
+it('reports the running version on account registration, login, and session checks', async () => {
+  const user = { id: 'owner-a', username: 'tester', createdAt: 1 }
+  const token = 'a'.repeat(64)
+  const reported: [string, string | null][] = []
+  const remote: typeof fetch = async (input, init) => {
+    const request = new Request(input, init)
+    const action = new URL(request.url).pathname.split('/').at(-1)!
+    reported.push([action, request.headers.get('x-ework-client-version')])
+    return Response.json(action === 'me' ? { user } : { user, token })
+  }
+  const { service, dir } = await setup({ fetch: remote, clientVersion: '1.8.7' })
+  await service.invoke('register', {})
+  await service.invoke('login', {})
+
+  const upgraded = new AccountService(dir, { fetch: remote, clientVersion: '1.9.0' })
+  services.push(upgraded)
+  await upgraded.start()
+  expect(await upgraded.invoke('me', undefined)).toEqual({ user })
+  expect(reported).toEqual([['register', '1.8.7'], ['login', '1.8.7'], ['me', '1.9.0']])
+})
 it('rejects unauthenticated local bridge calls and requires a logged-in account', async () => {
   const { endpoint } = await setup()
   expect(
