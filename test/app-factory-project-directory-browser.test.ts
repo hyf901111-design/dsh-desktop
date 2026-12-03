@@ -39,13 +39,13 @@ it('opens the central project directory and edits, manages and confirms deletion
       new ScheduledTaskView(document,{},host,undefined,{newNote:async()=>{},openFactoryApp:shortcuts.openSidebar}).mount()
       const rightPane = document.querySelector('[data-fixture-right]')
       const setPanelState = ({open})=>{
-        document.body.dataset.odysseyGlobalRightOpen=String(open)
-        rightPane.setAttribute('aria-expanded',String(open))
+        rightPane.dataset.odysseyPanelRight=open?'open':'closed'
+        rightPane.querySelector('button').setAttribute('aria-expanded',String(open))
       }
       setPanelState({open:false})
-      rightPane.onclick=()=>setPanelState({open:rightPane.getAttribute('aria-expanded')!=='true'})
+      rightPane.onclick=()=>setPanelState({open:rightPane.dataset.odysseyPanelRight!=='open'})
       installKnowledgeSidebar({service:{
-        registerTab:()=>()=>{}, getSnapshot:()=>({sessionId:undefined}), setPanelState,
+        registerTab:()=>()=>{}, getSnapshot:()=>({sessionId:'empty-workspace-chat'}), setPanelState,
       },document})
       mountHomeAppShortcuts(document, action=>{
         window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{
@@ -87,7 +87,7 @@ it('opens the central project directory and edits, manages and confirms deletion
       return store.request(method,account,id,value,pointer)
     })
     await page.route('https://factory.test/',(route:any)=>route.fulfill({contentType:'text/html; charset=utf-8',
-      body:'<title>EWork Odyssey</title><link rel="icon" href="data:,"><style>body{margin:0}main{position:fixed;inset:14px 270px 20px 90px}</style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div class="hHd-Xa_newSessionGroup"></div></aside><main class="pI_x6G_centerCol"><section class="wSkVaW_root" data-odyssey-page="home"><div class="wSkVaW_composerHero"><div class="uV2eYG_card"></div></div></section></main><button data-fixture-right>右栏</button>'}))
+      body:'<title>EWork Odyssey</title><link rel="icon" href="data:,"><style>body{margin:0}main{position:fixed;inset:14px 270px 20px 90px}</style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div class="hHd-Xa_newSessionGroup"></div></aside><main class="pI_x6G_centerCol"><section class="wSkVaW_root" data-odyssey-page="home" data-ework-turn-session="empty-workspace-chat"><div class="wSkVaW_composerHero"><div class="uV2eYG_card"></div></div></section></main><aside data-dsh-panel-host data-fixture-right><button>右栏</button></aside>'}))
     await page.route(/^https:\/\/factory\.test\/odyssey-home-[a-z]+-28\.svg$/,(route:any)=>route.fulfill({
       contentType:'image/svg+xml',body:decodeURIComponent(icon.split(',')[1]!)
     }))

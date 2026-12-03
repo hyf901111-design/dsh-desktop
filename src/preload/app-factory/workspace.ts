@@ -755,10 +755,10 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   }
   function openManagedProjects(fromHome: boolean) {
     profile=getFactoryProfile()
-    const homePanel = fromHome ? doc.body.dataset.odysseyGlobalRightOpen : undefined
+    const homePanel = fromHome ? doc.querySelector<HTMLElement>('[data-dsh-panel-host]')?.dataset.odysseyPanelRight : undefined
     host.open('app-factory',manageAppsRoute,'visit')
     if(host.current()?.route!==manageAppsRoute)return
-    openDirectory({view:'home'},true,homePanel === undefined ? undefined : homePanel === 'true')
+    openDirectory({view:'home'},true,homePanel === undefined ? undefined : homePanel === 'open')
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
   }
 
