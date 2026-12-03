@@ -185,6 +185,7 @@ import { FACTORY_BUNDLE_SCHEME } from '../shared/app-factory-bundle'
 import { registerFactoryBundles } from './app-factory-bundles'
 import { registerFactoryDeployments } from './app-factory-deployment'
 import { registerNavigationShortcutPreferences } from './navigation-shortcut-preferences'
+import { CustomHomeWallpaperStore, registerCustomHomeWallpapers } from './custom-home-wallpapers'
 import { initializeFirstLaunchAppearance, registerHomeThemePreferences } from './home-theme-preferences'
 import {PowerPreferenceStore, PowerSettingsController} from './power/controller'
 import {LinuxLidGuard, linuxSleepPreventionSafe} from './power/linux-lid-guard'
@@ -890,7 +891,13 @@ let scheduledRunner: TaskRunner | undefined
 
 let flushResearchNativeWeb:(()=>Promise<void>)|undefined
 function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, imageCanvases: ImageFactoryCanvases): void {
-  registerHomeThemePreferences(ipcMain, () => mainWindow, app.getPath('userData'))
+  const userData = app.getPath('userData')
+  const wallpapers = new CustomHomeWallpaperStore(userData)
+  registerHomeThemePreferences(ipcMain, () => mainWindow, userData, id => wallpapers.has(id))
+  registerCustomHomeWallpapers(ipcMain, () => mainWindow, wallpapers, async (input, signal) => {
+    if (!accountService) throw Error('EWork 壁纸生成服务暂时不可用。')
+    return accountService.generateHomeWallpaper(input, signal)
+  })
   ipcMain.removeHandler('conversation:standalone-directory')
   registerTrustedMainWindowHandler(ipcMain, 'conversation:standalone-directory', () => mainWindow, async () => {
     const today = new Date()

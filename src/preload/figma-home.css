@@ -49,6 +49,7 @@ body:has([data-odyssey-panel-right="open"]) #root [data-dsh-frame] > [data-pane=
 [data-ds-dark-theme] [data-odyssey-home-theme-background][data-home-theme-family="contour-tide"] { background:#0c0e12; }
 [data-odyssey-home-theme-background] canvas { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 [data-home-theme-fallback] { width:100%; height:100%; object-fit:cover; }
+[data-home-theme-family="custom"] [data-home-theme-fallback] { opacity:.48; }
 [data-odyssey-home-theme-background][hidden] { display:none !important; }
 /* A stable tab-like backing keeps the panel entry legible over every shader. */
 body:has(.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"]:not([data-odyssey-subagent-panel] *)) [data-dsh-panel-host][data-odyssey-panel-right="closed"] .t8lSSG_toggleButton {
