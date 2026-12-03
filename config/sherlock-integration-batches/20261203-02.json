@@ -114,6 +114,55 @@
           "AI 自动评估和版本排期未接入，回执仅确认已送达。"
         ],
         "generatedAt": "2026-12-03T02:00:59.023Z"
+      },
+      "merged": {
+        "mergeCommit": "3c0bea4e85e258db650f8ccf8b9d34c27c0ab2a6",
+        "verificationCommit": "3c0bea4e85e258db650f8ccf8b9d34c27c0ab2a6",
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/session-feedback-log.test.ts",
+              "test/problem-feedback-worker.test.js",
+              "test/research-board-notifications-center.test.ts",
+              "test/session-export-dialog-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/session-feedback-log.test.ts test/problem-feedback-worker.test.js test/research-board-notifications-center.test.ts test/session-export-dialog-browser.test.js",
+            "verifiedCommit": "3c0bea4e85e258db650f8ccf8b9d34c27c0ab2a6",
+            "completedAt": "2026-12-03T02:02:18.778Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "3c0bea4e85e258db650f8ccf8b9d34c27c0ab2a6",
+            "completedAt": "2026-12-03T02:02:18.778Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--testTimeout=20000",
+              "test/app-factory-project-directory-browser.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/knowledge-composer.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --testTimeout=20000 test/app-factory-project-directory-browser.test.ts test/workspace-surface-host.test.ts test/knowledge-composer.test.js",
+            "verifiedCommit": "3c0bea4e85e258db650f8ccf8b9d34c27c0ab2a6",
+            "completedAt": "2026-12-03T02:02:18.778Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "recordedAt": "2026-12-03T02:02:18.778Z"
       }
     },
     {
