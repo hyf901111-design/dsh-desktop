@@ -143,6 +143,40 @@
           "真实桌面客户端尚未验收。"
         ],
         "generatedAt": "2026-12-03T00:38:43.384Z"
+      },
+      "merged": {
+        "mergeCommit": "9dd4615d02c8163e539e93512c552bc722382b04",
+        "verificationCommit": "9dd4615d02c8163e539e93512c552bc722382b04",
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/session-feedback-log.test.ts",
+              "test/problem-feedback-worker.test.js",
+              "test/research-board-notifications-center.test.ts",
+              "test/session-export-dialog-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/session-feedback-log.test.ts test/problem-feedback-worker.test.js test/research-board-notifications-center.test.ts test/session-export-dialog-browser.test.js",
+            "verifiedCommit": "9dd4615d02c8163e539e93512c552bc722382b04",
+            "completedAt": "2026-12-03T00:39:17.891Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "9dd4615d02c8163e539e93512c552bc722382b04",
+            "completedAt": "2026-12-03T00:39:17.891Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "recordedAt": "2026-12-03T00:39:17.891Z"
       }
     }
   ],
