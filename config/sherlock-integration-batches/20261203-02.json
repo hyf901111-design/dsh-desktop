@@ -11,15 +11,15 @@
         "schemaVersion": 1,
         "featureName": "会话日志导出和问题反馈回执",
         "branch": "codex/feat/session-log-feedback-20261203",
-        "baseCommit": "49ac049ce6dd6434be55d40609320d676fbff2d7",
-        "tipCommit": "3b031bae1c9ca58cabc468a1903549982be4e70c",
+        "baseCommit": "3b031bae1c9ca58cabc468a1903549982be4e70c",
+        "tipCommit": "a74d7c3a439606312e1a38806f5ac2780f051c52",
         "commits": [
           {
-            "commit": "3b031bae1c9ca58cabc468a1903549982be4e70c",
+            "commit": "a74d7c3a439606312e1a38806f5ac2780f051c52",
             "parents": [
-              "49ac049ce6dd6434be55d40609320d676fbff2d7"
+              "3b031bae1c9ca58cabc468a1903549982be4e70c"
             ],
-            "subject": "新增会话反馈斜杠入口和对话送达回执"
+            "subject": "复用内置反馈命令修复客户端启动冲突"
           }
         ],
         "files": [
@@ -30,22 +30,6 @@
           {
             "status": "M",
             "path": "scripts/patch-web-frontend-loading.mjs"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/notification-center.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/research-board-notifications-ui.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/ui-copy.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/research-board-notifications-center.test.ts"
           },
           {
             "status": "M",
@@ -64,9 +48,9 @@
               "test/problem-feedback-worker.test.js"
             ],
             "outcome": "passed",
-            "summary": "日志导出、反馈入口、对话回执和协作服务的 41 项聚焦检查通过",
-            "verifiedCommit": "3b031bae1c9ca58cabc468a1903549982be4e70c",
-            "completedAt": "2026-12-03T01:32:23.749Z",
+            "summary": "两插件共同注册、日志导出、会话反馈回执等 41 项聚焦检查通过",
+            "verifiedCommit": "a74d7c3a439606312e1a38806f5ac2780f051c52",
+            "completedAt": "2026-12-03T01:43:48.700Z",
             "timeoutMs": 60000
           },
           {
@@ -77,73 +61,25 @@
             ],
             "outcome": "passed",
             "summary": "类型检查通过",
-            "verifiedCommit": "3b031bae1c9ca58cabc468a1903549982be4e70c",
-            "completedAt": "2026-12-03T01:32:23.749Z",
+            "verifiedCommit": "a74d7c3a439606312e1a38806f5ac2780f051c52",
+            "completedAt": "2026-12-03T01:43:48.700Z",
             "timeoutMs": 60000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 验证 ZIP 和反馈导入分开选择，DOM 验证发送回执仅出现在来源会话的消息流。"
+          "summary": "Chromium 验证 ZIP 和反馈导入分开选择，DOM 验证发送回执位于来源会话消息流。"
         },
         "acceptanceCriteria": [
+          "复用 Harness 内置 /feedback，启动时不会重复注册",
           "会话 /export 先展示下载 ZIP 或导入问题反馈的选择",
           "会话 /feedback 直接导入诊断日志到待提交反馈表单",
-          "仅在明确提交成功后，来源会话显示已送达研发中心的回执"
+          "服务器确认发送后，来源会话显示已送达研发中心的回执"
         ],
         "risks": [
           "AI 自动评估和版本排期未接入，回执仅确认已送达。"
         ],
-        "generatedAt": "2026-12-03T01:32:23.749Z"
-      },
-      "merged": {
-        "mergeCommit": "2d55c2ed469077a2d7881c5a9cf228bf463c0eac",
-        "verificationCommit": "2d55c2ed469077a2d7881c5a9cf228bf463c0eac",
-        "checks": [
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/session-feedback-log.test.ts",
-              "test/problem-feedback-worker.test.js",
-              "test/research-board-notifications-center.test.ts",
-              "test/session-export-dialog-browser.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/session-feedback-log.test.ts test/problem-feedback-worker.test.js test/research-board-notifications-center.test.ts test/session-export-dialog-browser.test.js",
-            "verifiedCommit": "2d55c2ed469077a2d7881c5a9cf228bf463c0eac",
-            "completedAt": "2026-12-03T01:32:28.269Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "2d55c2ed469077a2d7881c5a9cf228bf463c0eac",
-            "completedAt": "2026-12-03T01:32:28.269Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "--testTimeout=20000",
-              "test/app-factory-project-directory-browser.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/knowledge-composer.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --testTimeout=20000 test/app-factory-project-directory-browser.test.ts test/workspace-surface-host.test.ts test/knowledge-composer.test.js",
-            "verifiedCommit": "2d55c2ed469077a2d7881c5a9cf228bf463c0eac",
-            "completedAt": "2026-12-03T01:32:28.269Z",
-            "timeoutMs": 60000
-          }
-        ],
-        "recordedAt": "2026-12-03T01:32:28.269Z"
+        "generatedAt": "2026-12-03T01:43:48.700Z"
       }
     },
     {
