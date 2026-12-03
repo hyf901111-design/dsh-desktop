@@ -86,8 +86,8 @@ it('keeps the native export command and localizes its desktop menu description',
  expect([...commands.keys()]).toEqual(['export','feedback'])
  const feedback=commands.get('feedback')
  expect(feedback.recordInput).toBe(false)
- expect(feedback.input).toBeUndefined()
- expect(feedback.handler({rawInput:''})).toEqual({kind:'success'})
+ expect(feedback.input?.hint).toBeTruthy()
+ expect(feedbackHost).toContain('executeFeedbackCommand(invocation, ctx)')
 })
 it('preserves native Escape/footer dismissal and custom headless dialog controls',async()=>{
  const{page,errors}=await fixture('dark','en')

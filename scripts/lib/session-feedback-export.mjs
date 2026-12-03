@@ -3,13 +3,18 @@ import { isSessionFeedbackReply, mergeSessionFeedbackReplies, readSessionFeedbac
 } from '../../src/shared/session-feedback-reply.mjs'
 
 const marker = '/* sherlock:feedback-from-session-export:v2 */'
+const feedbackPopup = `
+                if (commandName === "feedback" && window.dshDesktop)
+                  document.dispatchEvent(new CustomEvent("sherlock:feedback-import-session-log", {
+                    detail: {sessionId: String(sessionId)}
+                  }));`
 const exact = (source, before, after) => {
   if (source.split(before).length !== 2) throw Error('Session feedback patch anchor changed: ' + before.slice(0, 80))
   return source.replace(before, () => after)
 }
 
 export function patchSessionFeedbackExport(source) {
-  if (source.includes(marker)) return source
+  if (source.includes(marker)) return source.replace(feedbackPopup, '')
   const start = source.indexOf('function SessionLogDownloadDialog(')
   const end = source.indexOf('\n\t\t//#endregion', start)
   if (start < 0 || end < 0) throw Error('Session export dialog not found')
@@ -55,11 +60,7 @@ export function patchSessionFeedbackExport(source) {
                 if (commandName === "export") {
                   if (window.dshDesktop) controller.choose(sessionId);
                   else controller.download(sessionId);
-                }
-                if (commandName === "feedback" && window.dshDesktop)
-                  document.dispatchEvent(new CustomEvent("sherlock:feedback-import-session-log", {
-                    detail: {sessionId: String(sessionId)}
-                  }));`)
+                }`)
 }
 
 export function stripDuplicateSessionFeedbackCommand(source) {
@@ -73,18 +74,23 @@ export function stripDuplicateSessionFeedbackCommand(source) {
 }
 
 export function patchSessionFeedbackHost(source) {
-  const marker = '/* sherlock:session-feedback-command:v2 */'
+  const marker = '/* sherlock:session-feedback-command:v3 */'
   if (source.includes(marker)) return source
   const before = `description: "record feedback about this session",
 		input: { hint: "<text>" },
 		recordInput: false,
 		handler: (invocation) => executeFeedbackCommand(invocation, ctx)`
-  return exact(source, before, `${marker}
+  const v2 = `/* sherlock:session-feedback-command:v2 */
     description: "Report a problem with this session",
     recordInput: false,
     handler: (invocation) => invocation.rawInput.trim() === ""
       ? {kind: "success"}
-      : executeFeedbackCommand(invocation, ctx)`)
+      : executeFeedbackCommand(invocation, ctx)`
+  return exact(source, source.includes(v2) ? v2 : before, `${marker}
+    description: "Report a problem with this session",
+    input: { hint: "<text>" },
+    recordInput: false,
+    handler: (invocation) => executeFeedbackCommand(invocation, ctx)`)
 }
 
 export function patchSessionFeedbackCommandLabel(source) {
@@ -170,9 +176,64 @@ function SessionFeedbackAssistantReply({ reply, t }) {
   react.createElement(MessageIconActions, { text, time: reply.time, clock: 'end', t }))
 }
 
-const replyStart = '/* sherlock:session-feedback-reply:start */'
+function isComposerFeedbackDraft(draft) {
+  return /^\s*\/feedback(?:\s|$)/u.test(draft)
+}
+
+async function submitComposerFeedback(shell, attempt, imageIds) {
+  const snapshot = shell.snapshot
+  if (snapshot.occurrences.length)
+    throw Error(document.documentElement.dataset.odysseyLocale === 'en'
+      ? 'Feedback supports text and images. Remove other references and try again.'
+      : '反馈支持文字和图片，请移除其他引用后重试。')
+  const sessionId = shell.deps.conversationComponentSessionId
+  const conversation = shell.deps.imageConversation?.()
+  const files = conversation?.draftImages(imageIds) ?? []
+  if (files.length !== imageIds.length)
+    throw Error(document.documentElement.dataset.odysseyLocale === 'en'
+      ? 'An attachment is unavailable. Attach the image again.'
+      : '有图片附件已失效，请重新添加。')
+  const signature = JSON.stringify([sessionId, attempt.draftSnapshot, imageIds])
+  let submission = eworkComposerFeedbackOperations.get(shell)
+  if (submission?.signature !== signature) {
+    submission = { signature, operationId: crypto.randomUUID() }
+    eworkComposerFeedbackOperations.set(shell, submission)
+  }
+  const attachments = await Promise.all(files.map(async ({ file }) => ({
+    type: file.type, bytes: await file.arrayBuffer()
+  })))
+  attempt.signal.throwIfAborted()
+  await window.dshDesktop.submitSessionFeedback({
+    sessionId, operationId: submission.operationId,
+    message: attempt.draftSnapshot.trim().slice('/feedback'.length).trim(), attachments
+  })
+  eworkComposerFeedbackOperations.delete(shell)
+  return { kind: 'success' }
+}
+
+const previousReplyStart = '/* sherlock:session-feedback-reply:start */'
+const replyStart = '/* sherlock:session-feedback-reply:v2 */'
 const replyEnd = '/* sherlock:session-feedback-reply:end */'
 const conversationPairs = [
+  ['\n                if (this.deps.sharedSubmit?.(mode)) return;',
+    '\n                if (!(window.dshDesktop?.submitSessionFeedback && isComposerFeedbackDraft(this.snapshot.draft)) && this.deps.sharedSubmit?.(mode)) return;'],
+  ['adjudicate(attempt, draft) {\n', `adjudicate(attempt, draft) {
+      if (window.dshDesktop?.submitSessionFeedback && isComposerFeedbackDraft(draft)) {
+        this.run(this.core.dispatch({type:"adjudicated",attempt,outcome:{claim:{token:"/feedback "}}}));
+        return;
+      }
+`],
+  ['Promise.resolve().then(() => claim.submit(args, this.deps.actx)).then((outcome) => {\n\t\t\t\t\tif (this.dead(attempt)) return;',
+    `const feedback = claim.token === "/feedback " && window.dshDesktop?.submitSessionFeedback;
+    const images = feedback ? [...this.imageIds] : [];
+    Promise.resolve().then(() => feedback ? submitComposerFeedback(this, attempt, images) : claim.submit(args, this.deps.actx)).then((outcome) => {
+      if (this.dead(attempt)) return;
+      if (feedback && outcome.kind === "success") {
+        const submitted = new Set(images);
+        this.imageIds = this.imageIds.filter(id => !submitted.has(id));
+        for (const id of images) this.deps.imageConversation?.()?.releaseDraftImage(id);
+      }`],
+
   ['const order = useSession((s) => s.chat.order);\n\t\t\tconst nodeStore', 'const sessionFeedbackReplies = useSessionFeedbackReplies(sessionId);\n\t\t\tconst order = useSession((s) => s.chat.order);\n\t\t\tconst nodeStore'],
   ['renderConversationTurnHistory(nativeSubmittedFlow,nodeStore,timeline,seatProps,', 'renderConversationTurnHistory(mergeSessionFeedbackReplies(nativeSubmittedFlow,sessionFeedbackReplies,entry=>sessionFeedbackFlowTime(entry,nodeStore,timeline)),nodeStore,timeline,seatProps,'],
   ['(entry) => {if(entry.kind==="native-submitted-user")', '(entry) => {if(entry.kind==="feedback-reply")return react.createElement(SessionFeedbackAssistantReply,{key:entry.key,reply:entry.reply,t});if(entry.kind==="native-submitted-user")'],
@@ -184,12 +245,15 @@ const conversationPairs = [
 
 export function stripSessionFeedbackConversation(source) {
   source = source.replace('"data-session-feedback-flow": sessionId, ', '')
-  if (!source.includes(replyStart)) return source
-  const start = source.indexOf(replyStart)
+  const current = source.includes(replyStart)
+  const start = source.indexOf(current ? replyStart : previousReplyStart)
+  if (start < 0) return source
   const end = source.indexOf(replyEnd, start)
   if (end < 0) throw Error('Session feedback reply patch boundary missing')
   source = source.slice(0, start) + source.slice(end + replyEnd.length + 1)
-  for (const [before, after] of conversationPairs) source = exact(source, after, before)
+  for (const [before, after] of current ? conversationPairs : conversationPairs.slice(3)) {
+    source = exact(source, after, before)
+  }
   return source
 }
 
@@ -200,8 +264,9 @@ export function patchSessionFeedbackConversation(source) {
     'const sessionFeedbackReplyEvent = '+JSON.stringify(sessionFeedbackReplyEvent),
     'const sessionFeedbackReplyPrefix = '+JSON.stringify(sessionFeedbackReplyPrefix),
     'const sessionFeedbackReplyLimit = '+sessionFeedbackReplyLimit,
+    'const eworkComposerFeedbackOperations = new WeakMap()',
     ...[isSessionFeedbackReply, mergeSessionFeedbackReplies, readSessionFeedbackReplies, sessionFeedbackReplyKey,
-      createSessionFeedbackReplyStore, useSessionFeedbackReplies, sessionFeedbackFlowTime, SessionFeedbackAssistantReply].map(fn => fn.toString()),
+      createSessionFeedbackReplyStore, useSessionFeedbackReplies, sessionFeedbackFlowTime, SessionFeedbackAssistantReply, isComposerFeedbackDraft, submitComposerFeedback].map(fn => fn.toString()),
     'const eworkSessionFeedbackReplies = createSessionFeedbackReplyStore(typeof document === "undefined" ? undefined : document)'
   ].join('\n')
   const anchor = 'function ChatView('
