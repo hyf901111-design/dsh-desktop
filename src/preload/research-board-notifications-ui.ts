@@ -2,7 +2,7 @@ import { feedbackImagePicker } from './problem-feedback-images'
 import { MAX_FEEDBACK_IMAGES, isFeedbackImage } from '../../packages/dsh-research-collaboration/feedback-images.js'
 import { isFeedbackLog } from '../../packages/dsh-research-collaboration/feedback-log.js'
 import { feedbackLogFilename, feedbackLogImportEvent, isFeedbackSessionId, readSessionFeedbackLog } from './session-feedback-log'
-import { englishUiCopy } from './ui-copy'
+import { sessionFeedbackReplyEvent } from '../shared/session-feedback-reply.mjs'
 import centerStyles from './notification-center.css?inline'
 import closeIcon from './notification-assets/close.svg?inline'
 import emptyIcon from './notification-assets/empty.svg?inline'
@@ -65,11 +65,6 @@ export function mountResearchBoardNotifications(
   let problemForm: HTMLFormElement | undefined
   let importProblemLog: ((sessionId: string) => Promise<void>) | undefined
   let pendingLog: AbortController | undefined
-  const sessionReceipts = new Map<string, string>()
-  const receipt = doc.createElement('p')
-  receipt.className = 'srb-session-feedback-receipt'
-  receipt.dataset.sessionFeedbackReceipt = ''
-  receipt.setAttribute('role', 'status')
   let feedbackToast: HTMLElement | undefined
   let feedbackTimer: number | undefined
   let latestUpdateSeenAt: number | undefined
@@ -346,6 +341,8 @@ export function mountResearchBoardNotifications(
       title.textContent = `${actor?.username ?? '用户'} 的问题反馈`
       subtitle.textContent = typeof n.message === 'string' ? n.message : ''
       const meta = appendLines(row, title, subtitle, n.createdAt)
+      const attachments = doc.createElement('div')
+      attachments.className = 'srb-feedback-attachments'
       if (typeof n.logHash === 'string' && /^[a-f0-9]{64}$/u.test(n.logHash)) {
         const button = boardButton(doc, '查看会话日志', async () => {
           closePanel()
@@ -364,14 +361,12 @@ export function mountResearchBoardNotifications(
             preview.body.append(contents)
           }, '正在加载日志…')
         })
-        meta.parentElement?.append(button)
+        attachments.append(button)
       }
       if (Array.isArray(n.imageHashes) && n.imageHashes.length) {
-        const links = doc.createElement('div')
-        links.className = 'srb-feedback-images'
         n.imageHashes.slice(0, MAX_FEEDBACK_IMAGES).forEach((_, position) => {
           const label = '查看图片 ' + (position + 1)
-          links.append(boardButton(doc, label, async () => {
+          attachments.append(boardButton(doc, label, async () => {
             closePanel()
             const preview = boardDialog(doc, label)
             feedbackAttachmentDialog = preview
@@ -391,8 +386,8 @@ export function mountResearchBoardNotifications(
             }, '正在加载图片…')
           }))
         })
-        meta.parentElement?.append(links)
       }
+      if (attachments.childElementCount) meta.after(attachments)
       if (!n.readAt) appendMarkRead(meta, () => markRead([n.notificationId]), isMarkingMessage(n.notificationId))
       return row
     }
@@ -582,30 +577,6 @@ export function mountResearchBoardNotifications(
     return visible.find(input => input === doc.activeElement) ??
       visible.find(input => input.closest('#odyssey-right-workspace-panel')) ?? visible[0]
   }
-  function renderFeedbackReceipt() {
-    if (!sessionReceipts.size) { receipt.remove(); return }
-    const input = activeFeedbackComposer()
-    const sessionId = input?.dataset.odysseyFileReferenceSession
-    const message = sessionId ? sessionReceipts.get(sessionId) : undefined
-    const scope = input?.closest('[data-research-conversation-panel], .wSkVaW_root')
-    const flow = isFeedbackSessionId(sessionId)
-      ? (scope ?? doc).querySelector<HTMLElement>(`[data-session-feedback-flow="${sessionId}"]`)
-      : undefined
-    const host = flow ?? input?.closest('[data-research-composer-host], [data-center-composer-host], .sRp_composer')
-    if (!message || !host) { receipt.remove(); return }
-    const copy = doc.documentElement.dataset.odysseyLocale === 'en' ? englishUiCopy[message] ?? message : message
-    if (receipt.textContent !== copy) receipt.textContent = copy
-    if (receipt.parentElement !== host) {
-      if (flow) flow.append(receipt)
-      else host.prepend(receipt)
-    }
-  }
-  function publishFeedbackReceipt(sessionId: string, message: string) {
-    sessionReceipts.delete(sessionId)
-    sessionReceipts.set(sessionId, message)
-    if (sessionReceipts.size > 25) sessionReceipts.delete(sessionReceipts.keys().next().value!)
-    renderFeedbackReceipt()
-  }
   function openProblemForm() {
     if (!panel || !account || problemForm) return
     const form = doc.createElement('form')
@@ -627,10 +598,7 @@ export function mountResearchBoardNotifications(
       renderPanel()
       panel?.querySelector<HTMLButtonElement>('[data-problem-feedback-entry]')?.focus()
     }
-    const back = boardButton(doc, '返回', () => {
-      if (feedbackSessionId) publishFeedbackReceipt(feedbackSessionId, '已返回消息中心，问题反馈未发送。')
-      leave()
-    })
+    const back = boardButton(doc, '返回', leave)
     const send = doc.createElement('button')
     send.type = 'submit'
     send.className = 'srb-primary'
@@ -647,9 +615,6 @@ export function mountResearchBoardNotifications(
     })
     attach.className = 'srb-problem-import'
     attach.hidden = !feedbackSessionId
-    const updateReceipt = (message: string) => {
-      if (feedbackSessionId) publishFeedbackReceipt(feedbackSessionId, message)
-    }
     const picker = feedbackImagePicker(doc, form, status, update)
     function update(contentChanged: boolean) {
       if (contentChanged) operationId = win.crypto.randomUUID()
@@ -672,7 +637,6 @@ export function mountResearchBoardNotifications(
         pendingLog = undefined
         log = undefined
         status.textContent = ''
-        updateReceipt('已移除会话日志。你仍可填写并发送问题反馈。')
         renderLog()
         update(true)
         input.focus()
@@ -682,7 +646,6 @@ export function mountResearchBoardNotifications(
     importProblemLog = async sessionId => {
       if (form.inert) return
       if (feedbackSessionId && feedbackSessionId !== sessionId) {
-        sessionReceipts.delete(feedbackSessionId)
         log = undefined
         renderLog()
         update(true)
@@ -692,7 +655,6 @@ export function mountResearchBoardNotifications(
       const request = new win.AbortController()
       pendingLog = request
       status.textContent = '正在导入会话日志…'
-      updateReceipt('正在准备会话诊断日志…')
       update(false)
       try {
         const next = await loadFeedbackLog(sessionId, request.signal)
@@ -702,12 +664,10 @@ export function mountResearchBoardNotifications(
         log = next
         renderLog()
         status.textContent = '会话日志已添加'
-        updateReceipt('问题反馈草稿已准备好，已附上会话日志。填写问题后即可发送。')
         update(changed)
       } catch {
         if (pendingLog === request && problemForm === form) {
           status.textContent = '会话日志导入失败，可点击导入按钮重试。'
-          updateReceipt('会话日志导入失败。可在问题反馈表单里重试。')
         }
       } finally {
         if (pendingLog === request && problemForm === form) {
@@ -723,14 +683,16 @@ export function mountResearchBoardNotifications(
       form.inert = true
       send.disabled = true
       status.textContent = '正在发送…'
-      updateReceipt('正在发送问题反馈…')
       const owner = account
       const generation = state?.account.generation
       try {
         await call('notifications.feedback', { operationId, message: input.value.trim(),
           ...(picker.images.length ? { images: [...picker.images] } : {}), ...(log ? { log } : {}) })
-        if (account === owner && state?.account.generation === generation && !disposed)
-          updateReceipt('你的反馈已发送至 EWork Odyssey 智能研发中心。通过评估并完成优化的问题，将随对应版本更新发布。')
+        if (feedbackSessionId && account === owner && state?.account.generation === generation && !disposed) {
+          doc.dispatchEvent(new win.CustomEvent(sessionFeedbackReplyEvent, {
+            detail: { sessionId: feedbackSessionId, accountId: owner, id: operationId, time: Date.now() }
+          }))
+        }
         if (problemForm !== form) return
         leave()
         if (panel) showFeedbackToast('反馈已发送')
@@ -738,7 +700,6 @@ export function mountResearchBoardNotifications(
         if (problemForm !== form) return
         const code = (error as { code?: string }).code
         status.textContent = code === 'RATE_LIMITED' ? '发送过于频繁，请稍后重试。' : '反馈发送失败，请稍后重试。'
-        updateReceipt(status.textContent)
         form.inert = false
         send.disabled = false
         input.focus()
@@ -1010,7 +971,6 @@ export function mountResearchBoardNotifications(
     const id = (event as CustomEvent).detail?.sessionId
     if (!isFeedbackSessionId(id) || disposed) return
     if (!account) {
-      publishFeedbackReceipt(id, '请先登录账号，再发送问题反馈。')
       showFeedbackToast('请先登录账号再发送反馈')
       return
     }
@@ -1021,7 +981,6 @@ export function mountResearchBoardNotifications(
   doc.addEventListener(feedbackLogImportEvent, receiveLogImport)
   function reconcile() {
     if (disposed) return
-    renderFeedbackReceipt()
     const host = doc.querySelector('[data-research-board-bell-host]')
     if (!host) return
     if (!bell?.isConnected || bell.parentElement !== host) {
@@ -1055,8 +1014,6 @@ export function mountResearchBoardNotifications(
       burst = 0
       account = id
       marking.clear()
-      sessionReceipts.clear()
-      receipt.remove()
       invitationStates.clear()
       shown = new Map()
       try {
@@ -1137,8 +1094,7 @@ export function mountResearchBoardNotifications(
   })
   const observer = new win.MutationObserver(reconcile)
   observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: [
-    'data-notice-unpositioned', 'data-odyssey-locale', 'data-odyssey-file-reference-session', 'data-session-feedback-flow',
-    'data-workspace-surface-hidden', 'aria-hidden', 'inert', 'hidden'
+    'data-notice-unpositioned', 'data-odyssey-locale', 'data-workspace-surface-hidden', 'aria-hidden', 'inert', 'hidden'
   ] })
   const visibility = () => { if (doc.visibilityState === 'hidden') pause(); else { reconcile(); resume() } }
   doc.addEventListener('visibilitychange', visibility)
@@ -1195,7 +1151,6 @@ export function mountResearchBoardNotifications(
     clearProblemLogImport()
     off()
     observer.disconnect()
-    receipt.remove()
     doc.removeEventListener('visibilitychange', visibility)
     feedbackAttachmentDialog?.close()
     closeBubble(false)

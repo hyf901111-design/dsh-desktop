@@ -16,6 +16,7 @@ import {homeGuideSessionTitle,isHomeGuideSessionTitle} from '../../packages/dsh-
 import { imagePosterReplayModel } from '../../packages/dsh-research-task-runtime/image-poster-guide-copy.js'
 import { researchBoardRunning } from './research-board-activity'
 import { orderBoardConversationGroups } from './research-board-conversation-order'
+import { mergeSessionFeedbackReplies, type SessionFeedbackReply } from '../shared/session-feedback-reply.mjs'
 import { ResearchBoardTaskProgress, componentTask, taskForMessage } from './research-board-task-progress'
 import { TemporaryBoards } from './temporary-board'
 import { installBoardSessionFork } from './board-session-fork'
@@ -3501,7 +3502,7 @@ export function ResearchBoardQueue({ page, sessionId, QueueDock, ...props }: any
 export function ResearchBoardDiscussion({
   page,
   sessionId,
-  MarkdownText, NativeGroup, NativeMessage, nativeProps
+  MarkdownText, NativeGroup, NativeMessage, nativeProps, sessionFeedbackReplies = [], FeedbackReply
 }: {
   page: ResearchBoardsPage
   sessionId: string
@@ -3509,6 +3510,8 @@ export function ResearchBoardDiscussion({
   NativeGroup?: React.ComponentType<any>
   NativeMessage?: React.ComponentType<any>
   nativeProps?: any
+  sessionFeedbackReplies?: SessionFeedbackReply[]
+  FeedbackReply?: React.ComponentType<{ reply: SessionFeedbackReply; t: any }>
 }) {
   useBoard(page)
   const v = page.getView(sessionId)
@@ -3687,13 +3690,15 @@ export function ResearchBoardDiscussion({
           boardTaskStatus(t) ?? '研究任务已完成。')))
     )
   }
+  const rows = mergeSessionFeedbackReplies(groups, sessionFeedbackReplies, group => group.rows[0]?.createdAt)
+  const empty = !rows.length && !pendingSend
   return h(
     'div',
-    { className: 'srb-discussion' + (!groups.length && !pendingSend ? ' srb-discussion-empty' : ''), 'data-shared-discussion': sessionId },
-    !groups.length && !pendingSend &&
-      h('p', { className: 'sRp_emptyState' }, '探索更远，洞见更深'),
-    ...groups.map((group) =>
-      h(
+    { className: 'srb-discussion' + (empty ? ' srb-discussion-empty' : ''), 'data-shared-discussion': sessionId },
+    empty && h('p', { className: 'sRp_emptyState' }, '探索更远，洞见更深'),
+    ...rows.map((group) => 'reply' in group
+      ? FeedbackReply && h(FeedbackReply, { key: group.key, reply: group.reply, t: nativeProps.t })
+      : h(
         'section',
         {
           key: group.key,

@@ -1,3 +1,7 @@
+import { isSessionFeedbackReply, mergeSessionFeedbackReplies, readSessionFeedbackReplies,
+  sessionFeedbackReplyEvent, sessionFeedbackReplyKey, sessionFeedbackReplyLimit, sessionFeedbackReplyPrefix
+} from '../../src/shared/session-feedback-reply.mjs'
+
 const marker = '/* sherlock:feedback-from-session-export:v2 */'
 const exact = (source, before, after) => {
   if (source.split(before).length !== 2) throw Error('Session feedback patch anchor changed: ' + before.slice(0, 80))
@@ -91,9 +95,117 @@ export function patchSessionFeedbackCommandLabel(source) {
   return exact(source, source.includes(old) ? old : before, after)
 }
 
+export function createSessionFeedbackReplyStore(doc) {
+  const listeners = new Set()
+  const pending = new Map()
+  let revision = 0
+  const nativeStorage = () => doc?.defaultView?.dshDesktop?.researchCanvasStorage
+  const read = key => {
+    if (!key) return []
+    if (pending.has(key)) return pending.get(key)
+    try { return readSessionFeedbackReplies(nativeStorage()?.getItem(key)) ?? [] }
+    catch { return [] }
+  }
+  doc?.addEventListener(sessionFeedbackReplyEvent, event => {
+    const { sessionId, accountId, id, time } = event.detail ?? {}
+    const key = sessionFeedbackReplyKey(accountId, sessionId)
+    const row = { id, time }
+    if (!key || !isSessionFeedbackReply(row)) return
+    const previous = read(key)
+    if (previous.some(reply => reply.id === id)) return
+    const rows = [...previous, row].sort((a, b) => a.time - b.time).slice(-sessionFeedbackReplyLimit)
+    let stored = false
+    try { stored = nativeStorage()?.setItem(key, JSON.stringify(rows)) === true } catch {}
+    if (stored) pending.delete(key)
+    else {
+      pending.delete(key)
+      pending.set(key, rows)
+      if (pending.size > 25) pending.delete(pending.keys().next().value)
+    }
+    revision++
+    for (const notify of listeners) notify()
+  })
+  return {
+    read,
+    version: () => revision,
+    subscribe: notify => {
+      listeners.add(notify)
+      return () => listeners.delete(notify)
+    }
+  }
+}
+
+function useSessionFeedbackReplies(sessionId) {
+  const revision = react.useSyncExternalStore(eworkSessionFeedbackReplies.subscribe, eworkSessionFeedbackReplies.version)
+  const accountId = react.useSyncExternalStore(
+    notify => sherlockBoardsAdapter?.subscribe?.(notify) ?? (() => {}),
+    () => sherlockBoardsAdapter?.getState()?.account.user?.userId
+  )
+  return react.useMemo(() => eworkSessionFeedbackReplies.read(sessionFeedbackReplyKey(accountId, sessionId)), [accountId, sessionId, revision])
+}
+
+function sessionFeedbackFlowTime(entry, nodeStore, timeline) {
+  if (entry.kind === 'node') return nodeStore.get(entry.key)?.data?.time
+  if (entry.kind === 'execution') return timeline.turns.get(entry.turn)?.start?.time
+  if (entry.kind === 'note-conversation') return entry.row.startedAt
+  if (entry.kind === 'canvas-task') return entry.task.resumedAt ?? entry.task.createdAt
+  return entry.submission?.observedAt
+}
+
+function SessionFeedbackAssistantReply({ reply, t }) {
+  const locale = react.useSyncExternalStore(subscribeEWorkModeLocale, eworkModeLocale)
+  const text = locale === 'en'
+    ? 'Your feedback has been sent to the EWork Odyssey Intelligent R&D Center. Issues that are reviewed and resolved will be included in the corresponding release.'
+    : '你的反馈已发送至 EWork Odyssey 智能研发中心。通过评估并完成优化的问题，将随对应版本更新发布。'
+  const key = 'feedback:' + reply.id
+  const blocks = react.useMemo(() => [{ kind: 'text', text }], [text])
+  return react.createElement('div', {
+    className: ChatView_module_css_default.flowItem,
+    'data-chat-anchor-key': key,
+    'data-chat-flow-key': key,
+    'data-chat-flow-kind': 'assistant-step',
+    'data-session-feedback-reply': '',
+  },
+  react.createElement(AssistantMarkdown, { blocks, streaming: false, t }),
+  react.createElement(MessageIconActions, { text, time: reply.time, clock: 'end', t }))
+}
+
+const replyStart = '/* sherlock:session-feedback-reply:start */'
+const replyEnd = '/* sherlock:session-feedback-reply:end */'
+const conversationPairs = [
+  ['const order = useSession((s) => s.chat.order);\n\t\t\tconst nodeStore', 'const sessionFeedbackReplies = useSessionFeedbackReplies(sessionId);\n\t\t\tconst order = useSession((s) => s.chat.order);\n\t\t\tconst nodeStore'],
+  ['renderConversationTurnHistory(nativeSubmittedFlow,nodeStore,timeline,seatProps,', 'renderConversationTurnHistory(mergeSessionFeedbackReplies(nativeSubmittedFlow,sessionFeedbackReplies,entry=>sessionFeedbackFlowTime(entry,nodeStore,timeline)),nodeStore,timeline,seatProps,'],
+  ['(entry) => {if(entry.kind==="native-submitted-user")', '(entry) => {if(entry.kind==="feedback-reply")return react.createElement(SessionFeedbackAssistantReply,{key:entry.key,reply:entry.reply,t});if(entry.kind==="native-submitted-user")'],
+  ['const followSig = \`${openState}:${firstSeq}:', 'const followSig = \`${sessionFeedbackReplies.at(-1)?.id ?? ""}:${openState}:${firstSeq}:'],
+  ['\n const conversationVacant=!primarySubmitted', '\n const hasFeedbackReply=useSessionFeedbackReplies(sessionId).length>0;\n const conversationVacant=!hasFeedbackReply&&!primarySubmitted'],
+  ['\n  const order = props.useSession(s => s.chat.order)', '\n  const sessionFeedbackReplies = useSessionFeedbackReplies(props.sessionId)\n  const order = props.useSession(s => s.chat.order)'],
+  ['NativeGroup: SharedResearchRequest, NativeMessage: SharedResearchMessage, nativeProps', 'NativeGroup: SharedResearchRequest, NativeMessage: SharedResearchMessage, nativeProps,\n    sessionFeedbackReplies, FeedbackReply: SessionFeedbackAssistantReply'],
+]
+
+export function stripSessionFeedbackConversation(source) {
+  source = source.replace('"data-session-feedback-flow": sessionId, ', '')
+  if (!source.includes(replyStart)) return source
+  const start = source.indexOf(replyStart)
+  const end = source.indexOf(replyEnd, start)
+  if (end < 0) throw Error('Session feedback reply patch boundary missing')
+  source = source.slice(0, start) + source.slice(end + replyEnd.length + 1)
+  for (const [before, after] of conversationPairs) source = exact(source, after, before)
+  return source
+}
+
 export function patchSessionFeedbackConversation(source) {
-  const marker = '"data-session-feedback-flow": sessionId,'
-  if (source.includes(marker)) return source
-  const flow = '"data-chat-flow": "", "data-research-task-conversation":'
-  return exact(source, flow, marker + ' ' + flow)
+  if (source.includes(replyStart)) return source
+  source = stripSessionFeedbackConversation(source)
+  const helpers = [
+    'const sessionFeedbackReplyEvent = '+JSON.stringify(sessionFeedbackReplyEvent),
+    'const sessionFeedbackReplyPrefix = '+JSON.stringify(sessionFeedbackReplyPrefix),
+    'const sessionFeedbackReplyLimit = '+sessionFeedbackReplyLimit,
+    ...[isSessionFeedbackReply, mergeSessionFeedbackReplies, readSessionFeedbackReplies, sessionFeedbackReplyKey,
+      createSessionFeedbackReplyStore, useSessionFeedbackReplies, sessionFeedbackFlowTime, SessionFeedbackAssistantReply].map(fn => fn.toString()),
+    'const eworkSessionFeedbackReplies = createSessionFeedbackReplyStore(typeof document === "undefined" ? undefined : document)'
+  ].join('\n')
+  const anchor = 'function ChatView('
+  source = exact(source, anchor, replyStart + '\n' + helpers + '\n' + replyEnd + '\n' + anchor)
+  for (const [before, after] of conversationPairs) source = exact(source, before, after)
+  return source
 }

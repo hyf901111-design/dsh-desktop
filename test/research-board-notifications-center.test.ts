@@ -79,7 +79,7 @@ it('keeps only the last requested log when the previous import finishes late', a
   expect(f.invoke).not.toHaveBeenCalled()
 })
 
-it('shows a session log import button and posts a receipt only in the originating conversation', async () => {
+it('publishes one assistant reply for the originating session after a successful submission', async () => {
   const log = 'EWork Odyssey session diagnostics\n'
   const f = fixture([], undefined, async () => log)
   const conversation = f.w.document.createElement('div')
@@ -93,28 +93,36 @@ it('shows a session log import button and posts a receipt only in the originatin
   expect(attach.hidden).toBe(false)
   attach.click()
   await tick()
-  const receipt = () => conversation.querySelector('[data-session-feedback-flow] [data-session-feedback-receipt]')
-  expect(receipt()?.textContent).toContain('已附上会话日志')
+  const replies: unknown[] = []
+  f.w.document.addEventListener('sherlock:session-feedback-replied', event =>
+    replies.push((event as import('happy-dom').CustomEvent).detail))
+  expect(f.w.document.querySelector('.srb-problem-form [role=status]')?.textContent).toBe('会话日志已添加')
+  expect(conversation.querySelector('[data-session-feedback-receipt]')).toBeNull()
+  expect(replies).toEqual([])
   const form = f.w.document.querySelector<HTMLFormElement>('.srb-problem-form')!
   const next = conversation.querySelector('textarea')!
   next.dataset.odysseyFileReferenceSession = 'other-chat'
   form.querySelector<HTMLButtonElement>('button[type=submit]')!.click()
   await tick()
-  expect(receipt()).toBeNull()
-  next.dataset.odysseyFileReferenceSession = 'feedback-chat'
-  await tick()
-  expect(receipt()?.textContent).toBe('你的反馈已发送至 EWork Odyssey 智能研发中心。通过评估并完成优化的问题，将随对应版本更新发布。')
+  expect(replies).toEqual([{
+    sessionId: 'feedback-chat', accountId: 'u', id: expect.any(String), time: expect.any(Number)
+  }])
+  expect(conversation.querySelector('[data-session-feedback-receipt]')).toBeNull()
 })
 
 it('loads a received diagnostic log only when the recipient opens it', async () => {
-  const entry = { ...note('feedback', 1, 'accepted'), type: 'feedback', logHash: '1'.repeat(64) }
+  const entry = { ...note('feedback', 1, 'accepted'), type: 'feedback', message: '反馈内容', logHash: '1'.repeat(64) }
   const f = fixture([entry])
   const log = 'EWork Odyssey session diagnostics\n<diagnostic text>\n'
   f.invoke.mockResolvedValueOnce({ ok: true, value: { log } as any })
   await tick()
   f.bell().click()
   expect(f.invoke).not.toHaveBeenCalled()
-  f.button('查看会话日志').click()
+  const attachment = f.button('查看会话日志')
+  const attachments = attachment.closest('.srb-feedback-attachments')
+  expect(attachments?.previousElementSibling?.className).toBe('srb-notification-meta')
+  expect(attachments?.parentElement?.querySelector('.srb-notification-subtitle')?.textContent).toBe('反馈内容')
+  attachment.click()
   await tick()
   expect(f.invoke).toHaveBeenCalledWith('notifications.feedbackLog', { notificationId: entry.notificationId })
   const preview = f.w.document.querySelector('.srb-feedback-log-content')!
