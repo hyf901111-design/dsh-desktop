@@ -147,16 +147,32 @@ it('builds the image from ASCII ink and loops the light without moving or redraw
       original.fill()
       const characters = new Set<string>()
       let impressions = 0
+      let smallestGap = Infinity
+      let lastGlyph: { x: number; y: number; right: number } | undefined
+      let mosaic: HTMLCanvasElement | undefined
       const prototype = CanvasRenderingContext2D.prototype
       const fillText = prototype.fillText
       prototype.fillText = function (text, ...args) {
         characters.add(text)
         impressions++
+        mosaic = this.canvas
+        const [x, y] = args
+        const box = this.measureText(text)
+        if (lastGlyph && x > lastGlyph.x && Math.abs(y - lastGlyph.y) < 3) {
+          smallestGap = Math.min(smallestGap, x - box.actualBoundingBoxLeft - lastGlyph.right)
+        }
+        lastGlyph = { x, y, right: x + box.actualBoundingBoxRight }
         fillText.call(this, text, ...args)
       }
       try {
         const draft = await renderer.prepareWallpaperArtwork(document, source.toDataURL(), 'ascii')
         const drawn = impressions
+        const uncompressed = mosaic!.getContext('2d')!.getImageData(0, 0, mosaic!.width, 180).data
+        const baseColor = uncompressed.slice(0, 3)
+        let uniformBackdrop = 0
+        for (let i = 0; i < uncompressed.length; i += 4) {
+          if (baseColor.every((value, channel) => uncompressed[i + channel] === value)) uniformBackdrop++
+        }
         const image = document.createElement('img')
         image.src = draft.image
         await image.decode()
@@ -170,7 +186,7 @@ it('builds the image from ASCII ink and loops the light without moving or redraw
           if (skyPixels[i + 1]! < 45) spaces++
           if (skyPixels[i + 1]! > 105) ink++
         }
-        const surface = renderer.createCustomWallpaperSurface(document, draft.image, 'ascii', 640)
+        const surface = renderer.createCustomWallpaperSurface(document, draft.image, 'ascii', 640, draft.asciiLayout)
         surface.resize(640, 360)
         await surface.ready
         const sampler = document.createElement('canvas')
@@ -187,15 +203,19 @@ it('builds the image from ASCII ink and loops the light without moving or redraw
         const start = frame(0), middle = frame(3), end = frame(14), beforeWrap = frame(13.98)
         const passes = [3.64, 8.26].map(time => difference(frame(time - .01), frame(time + .01)))
         surface.dispose()
-        return { drawn, impressions, ascii: [...characters].every(value => /^[!-~]$/.test(value)),
+        return { drawn, impressions, smallestGap, uniformBackdrop: uniformBackdrop / (uncompressed.length / 4),
+          ascii: [...characters].every(value => /^[!-~]$/.test(value)),
           unique: characters.size, spaces: spaces / (skyPixels.length / 4), ink: ink / (skyPixels.length / 4),
           motion: difference(start, middle), seam: difference(start, end), nearSeam: difference(start, beforeWrap), passes }
       } finally { prototype.fillText = fillText }
     })
-    expect(sample.drawn).toBeGreaterThan(6000)
+    expect(sample.smallestGap).toBeGreaterThan(3)
+    expect(sample.drawn).toBeGreaterThan(2200)
+    expect(sample.drawn).toBeLessThan(5200)
     expect(sample.impressions).toBe(sample.drawn)
     expect(sample.ascii).toBe(true)
     expect(sample.unique).toBeGreaterThan(8)
+    expect(sample.uniformBackdrop).toBeGreaterThan(.55)
     expect(sample.spaces).toBeGreaterThan(.35)
     expect(sample.ink).toBeGreaterThan(.07)
     expect(sample.motion).toBeGreaterThan(.6)
@@ -248,8 +268,8 @@ it('applies the selected style and keeps its animation after saving and reopenin
     const presets = editor.getByRole('combobox', { name: '风格与动效' })
     const motion = (canvas: any) => canvas.evaluate(async (node: HTMLCanvasElement) => {
       const sample = document.createElement('canvas')
-      sample.width = 96
-      sample.height = 54
+      sample.width = 320
+      sample.height = 180
       const context = sample.getContext('2d')!
       const pixels = () => {
         context.drawImage(node, 0, 0, sample.width, sample.height)
@@ -258,6 +278,17 @@ it('applies the selected style and keeps its animation after saving and reopenin
       const first = pixels()
       await new Promise(resolve => setTimeout(resolve, 1600))
       const later = pixels()
+      if (node.dataset.customWallpaperEffect === 'ascii') {
+        // Most of the frame is static by design. Measure the moving ink at
+        // a resolution that retains the spaces between individual glyphs.
+        const differences = []
+        for (let i = 0; i < first.length; i += 4) {
+          differences.push(Math.max(Math.abs(first[i]! - later[i]!),
+            Math.abs(first[i + 1]! - later[i + 1]!), Math.abs(first[i + 2]! - later[i + 2]!)))
+        }
+        differences.sort((a, b) => a - b)
+        return differences[Math.floor(differences.length * .975)]!
+      }
       return first.reduce((difference, pixel, index) => difference + Math.abs(pixel - later[index]!), 0) / (first.length * .75)
     })
     for (const effect of ['drift', 'ascii', 'glow']) {
@@ -281,6 +312,7 @@ it('applies the selected style and keeps its animation after saving and reopenin
       const background = f.page.locator(`[data-odyssey-home-theme-background] canvas[data-custom-wallpaper-effect=${effect}]`)
       await uiExpect(background).toBeVisible()
       expect(await motion(background)).toBeGreaterThan(1.6)
+      if (effect === 'ascii') await f.page.screenshot({ path: evidence + '/ascii-home.png' })
     }
     expect(await f.page.evaluate(() => (window as any).wallpaperCalls)).toEqual([])
     expect(f.errors).toEqual([])

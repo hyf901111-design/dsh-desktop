@@ -13,6 +13,7 @@ export type CustomWallpaper = {
   name: string
   effect: CustomWallpaperEffect
   thumbnail: string
+  asciiLayout?: 'spaced'
 }
 
 export type CustomWallpaperDraft = Omit<CustomWallpaper, 'id'> & { image: string }
