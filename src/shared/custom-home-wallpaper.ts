@@ -1,4 +1,6 @@
-export const customWallpaperEffects = ['drift', 'ascii', 'glow'] as const
+export const styledWallpaperEffects = ['ink', 'neon', 'stardust'] as const
+export type StyledWallpaperEffect = typeof styledWallpaperEffects[number]
+export const customWallpaperEffects = ['drift', 'ascii', 'glow', ...styledWallpaperEffects] as const
 export type CustomWallpaperEffect = typeof customWallpaperEffects[number]
 export type CustomWallpaperId = `custom-${string}`
 
@@ -7,14 +9,14 @@ export const customWallpaperPromptLimit = 1200
 export const customWallpaperImageLimit = 2_000_000
 export const customWallpaperThumbnailLimit = 96_000
 export const customWallpaperJpegPrefix = 'data:image/jpeg;base64,'
-export const currentAsciiLayout = 'sparse' as const
+export const currentAsciiLayout = 'contour' as const
 
 export type CustomWallpaper = {
   id: CustomWallpaperId
   name: string
   effect: CustomWallpaperEffect
   thumbnail: string
-  asciiLayout?: 'spaced' | typeof currentAsciiLayout
+  asciiLayout?: 'spaced' | 'sparse' | typeof currentAsciiLayout
 }
 
 export type CustomWallpaperDraft = Omit<CustomWallpaper, 'id'> & { image: string }
@@ -33,4 +35,8 @@ export function isCustomWallpaperId(value: unknown): value is CustomWallpaperId 
 
 export function isCustomWallpaperEffect(value: unknown): value is CustomWallpaperEffect {
   return customWallpaperEffects.includes(value as CustomWallpaperEffect)
+}
+
+export function isStyledWallpaperEffect(value: CustomWallpaperEffect): value is StyledWallpaperEffect {
+  return styledWallpaperEffects.includes(value as StyledWallpaperEffect)
 }

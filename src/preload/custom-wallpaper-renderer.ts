@@ -1,23 +1,16 @@
 import {
-  currentAsciiLayout, customWallpaperImageLimit, customWallpaperJpegPrefix, customWallpaperThumbnailLimit,
+  currentAsciiLayout, customWallpaperImageLimit, customWallpaperJpegPrefix, customWallpaperThumbnailLimit, isStyledWallpaperEffect,
   type CustomWallpaper, type CustomWallpaperEffect
 } from '../shared/custom-home-wallpaper'
 import type { HomeThemePreview } from './home-theme-controls'
+import { brushLight, canvas2d, clamp, cover, ease, luminance, scatter } from './wallpaper-canvas'
+import { createStyledWallpaperMotion, gradeStyledWallpaper } from './styled-wallpaper-effects'
 
 const outputWidth = 3200
 const outputHeight = 1800
 const asciiLoopSeconds = 14
 const asciiLightMaskWidth = 1600
 export const asciiLightPalette = 'invert(1) hue-rotate(180deg) saturate(.75)'
-
-function canvas2d(doc: Document, width: number, height: number, alpha = false) {
-  const canvas = doc.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const context = canvas.getContext('2d', { alpha })
-  if (!context) throw Error('Canvas unavailable')
-  return { canvas, context }
-}
 
 function encodeWallpaper(canvas: HTMLCanvasElement, limit: number, preferredQuality: number): string {
   let source = canvas
@@ -36,15 +29,6 @@ function encodeWallpaper(canvas: HTMLCanvasElement, limit: number, preferredQual
   }
 }
 
-function cover(
-  ctx: CanvasRenderingContext2D, source: CanvasImageSource, sw: number, sh: number,
-  width: number, height: number, zoom = 1, x = 0, y = 0
-): void {
-  const ratio = Math.max(width / sw, height / sh) * zoom
-  const w = sw * ratio, h = sh * ratio
-  ctx.drawImage(source, (width - w) / 2 + x, (height - h) / 2 + y, w, h)
-}
-
 export async function wallpaperReference(doc: Document, file: File): Promise<string> {
   const bitmap = await createImageBitmap(file)
   try {
@@ -58,13 +42,6 @@ export async function wallpaperReference(doc: Document, file: File): Promise<str
     context.drawImage(bitmap, 0, 0, width, height)
     return encodeWallpaper(canvas, customWallpaperImageLimit, .96)
   } finally { bitmap.close() }
-}
-
-const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
-
-function ease(min: number, max: number, value: number) {
-  const t = clamp((value - min) / (max - min), 0, 1)
-  return t * t * (3 - 2 * t)
 }
 
 function composeArtwork(doc: Document, image: HTMLImageElement) {
@@ -103,11 +80,7 @@ function composeArtwork(doc: Document, image: HTMLImageElement) {
   return { canvas, context }
 }
 
-function luminance(pixels: Uint8ClampedArray, offset: number): number {
-  return (.2126 * pixels[offset]! + .7152 * pixels[offset + 1]! + .0722 * pixels[offset + 2]!) / 255
-}
-
-function gradeArtwork(ctx: CanvasRenderingContext2D, effect: Exclude<CustomWallpaperEffect, 'ascii'>) {
+function gradeArtwork(ctx: CanvasRenderingContext2D, effect: 'drift' | 'glow') {
   const frame = ctx.getImageData(0, 0, outputWidth, outputHeight)
   const pixels = frame.data
   const luminous = effect === 'glow'
@@ -124,13 +97,6 @@ function gradeArtwork(ctx: CanvasRenderingContext2D, effect: Exclude<CustomWallp
     pixels[offset + 2] = value + (pixels[offset + 2]! - color) * saturation + shadow * (luminous ? 28 : 20) - amber * 10
   }
   ctx.putImageData(frame, 0, 0)
-}
-
-// Stable offsets let glyphs break alignment without flickering during motion.
-function scatter(index: number): number {
-  let value = Math.imul(index ^ 0x9e3779b9, 0x45d9f3b)
-  value = Math.imul(value ^ (value >>> 16), 0x45d9f3b)
-  return ((value ^ (value >>> 16)) >>> 0) / 0x100000000
 }
 
 function asciiEdge(dx: number, dy: number): string {
@@ -192,16 +158,22 @@ function paintAscii(doc: Document, source: CanvasImageSource, legacy = false): H
       const bottomLeft = luminance(pixels, offset + stride)
       const bottomRight = luminance(pixels, offset + stride + 4)
       const tone = (topLeft + topRight + bottomLeft + bottomRight) / 4
-      const dx = (topRight + bottomRight - topLeft - bottomLeft) / 2
-      const dy = (bottomLeft + bottomRight - topLeft - topRight) / 2
+      // Look across the whole cell for contours. The interior still supplies
+      // the local tone, so marks on a dark ridge survive without filling the shadows.
+      const near = offset - stride - 4, far = offset + 2 * stride + 8
+      const upperLeft = luminance(pixels, near), upperRight = luminance(pixels, near + 12)
+      const lowerLeft = luminance(pixels, far - 12), lowerRight = luminance(pixels, far)
+      const dx = (upperRight + lowerRight - upperLeft - lowerLeft) / 2
+      const dy = (lowerLeft + lowerRight - upperLeft - upperRight) / 2
       const detail = Math.hypot(dx, dy)
-      const strength = clamp((tone - black) / (white - black) + Math.min(.12, detail * .45), 0, 1) ** .94
-      const coverage = ease(.13, .51, strength + detail * .35)
-      if (scatter(index + 4) >= coverage) continue
+      const contour = ease(.045, .23, detail)
+      const strength = Math.max(clamp((tone - black) / (white - black), 0, 1) ** .94, contour * .53)
+      const coverage = ease(.13, .51, strength)
+      if (contour < .35 && scatter(index + 4) >= coverage) continue
       const density = clamp(Math.round(strength * (glyphs.length - 1) + scatter(index) - .48), 0, glyphs.length - 1)
       if (!density) continue
 
-      const glyph = density > 2 && density < 12 && detail > .085 && scatter(index + 1) < .60
+      const glyph = contour > .35 && (strength < .72 || scatter(index + 1) < .64)
         ? asciiEdge(dx, dy) : glyphs[density]!
       const channel = (component: number) => {
         const sample = (pixels[offset + component]! + pixels[offset + component + 4]! +
@@ -210,8 +182,8 @@ function paintAscii(doc: Document, source: CanvasImageSource, legacy = false): H
       }
       target.fillStyle = `rgba(${channel(0)},${channel(1)},${channel(2)},${.40 + strength * .52})`
       // Keep each glyph inside its cell with a gutter at both sides.
-      const x = (col + .5 + (scatter(index + 2) - .5) * .08) * cellWidth
-      const y = (row + .5 + (scatter(index + 3) - .5) * .08) * cellHeight
+      const x = (col + .5 + (scatter(index + 2) - .5) * .08 + clamp(dx * .28, -.08, .08)) * cellWidth
+      const y = (row + .5 + (scatter(index + 3) - .5) * .08 + clamp(dy * .28, -.08, .08)) * cellHeight
       target.fillText(glyph, x, y)
     }
   }
@@ -224,7 +196,8 @@ export async function prepareWallpaperArtwork(doc: Document, source: string, eff
   await img.decode()
   const composition = composeArtwork(doc, img)
   const canvas = effect === 'ascii' ? paintAscii(doc, composition.canvas) : composition.canvas
-  if (effect !== 'ascii') gradeArtwork(composition.context, effect)
+  if (isStyledWallpaperEffect(effect)) gradeStyledWallpaper(composition.context, effect)
+  else if (effect !== 'ascii') gradeArtwork(composition.context, effect)
   const thumb = canvas2d(doc, 360, 203)
   thumb.context.imageSmoothingQuality = 'high'
   thumb.context.drawImage(canvas, 0, 0, thumb.canvas.width, thumb.canvas.height)
@@ -300,23 +273,6 @@ function inspectLight(
   }
 }
 
-function brushLight(
-  ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number,
-  angle: number, color: string, opacity: number
-) {
-  ctx.save()
-  ctx.translate(x, y)
-  ctx.rotate(angle)
-  ctx.scale(width, height)
-  const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)
-  gradient.addColorStop(0, `rgba(${color},${opacity})`)
-  gradient.addColorStop(.47, `rgba(${color},${opacity * .48})`)
-  gradient.addColorStop(1, 'transparent')
-  ctx.fillStyle = gradient
-  ctx.fillRect(-1, -1, 2, 2)
-  ctx.restore()
-}
-
 function sweepAsciiLight(
   ctx: CanvasRenderingContext2D, seconds: number, offset: number, color: string, opacity: number, verticalOffset: number
 ) {
@@ -367,6 +323,7 @@ export function createCustomWallpaperSurface(
   const picture = doc.createElement('img')
   let lightField = effect === 'glow' ? canvas2d(doc, 360, 203, true) : undefined
   let light: ReturnType<typeof inspectLight> | undefined
+  let styledMotion: ReturnType<typeof createStyledWallpaperMotion> | undefined
   let artwork: HTMLImageElement | HTMLCanvasElement = picture
   let lightArtwork: HTMLCanvasElement | undefined
   let artworkWidth = 0, artworkHeight = 0
@@ -386,7 +343,9 @@ export function createCustomWallpaperSurface(
     const { naturalWidth, naturalHeight } = picture
     const radius = Math.max(w, h)
     const { layer } = light
-    if (effect === 'drift') {
+    if (styledMotion) {
+      styledMotion(ctx, elapsed, dark)
+    } else if (effect === 'drift') {
       cover(ctx, picture, naturalWidth, naturalHeight, w, h, 1.088 + breath * .022, w * x * .038, h * y * .021)
       cover(ctx, layer, layer.width, layer.height, w, h, 1.110 + breath * .022, w * x * .051, h * y * .030)
       ctx.globalCompositeOperation = 'screen'
@@ -439,7 +398,7 @@ export function createCustomWallpaperSurface(
       ctx.fillStyle = vignette
       ctx.fillRect(0, 0, w, h)
     }
-    const opacity = effect === 'ascii' ? (dark ? .54 : .30) : dark
+    const opacity = effect === 'ascii' ? (dark ? .54 : .30) : styledMotion ? (dark ? .34 : .28) : dark
       ? clamp(.11 + (light.center - .31) * .52, .08, .37)
       : clamp(.19 + (.81 - light.center) * .68, .14, .60)
     const underlay = dark ? '13,17,23' : '247,249,253'
@@ -463,6 +422,7 @@ export function createCustomWallpaperSurface(
       artworkHeight = outputHeight
     }
     light = inspectLight(doc, artwork, artworkWidth, artworkHeight, effect, maximumWidth)
+    if (isStyledWallpaperEffect(effect)) styledMotion = createStyledWallpaperMotion(doc, picture, effect)
     if (effect === 'ascii') lightField = canvas2d(doc, light.layer.width, light.layer.height, true)
     paint()
     return true
@@ -489,6 +449,7 @@ export function createCustomWallpaperSurface(
     dispose() {
       disposed = true
       light = undefined
+      styledMotion = undefined
       lightArtwork = undefined
       picture.removeAttribute('src')
     }
