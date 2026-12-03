@@ -9,35 +9,20 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "ASCII 字符疏排、浅色模式和默认本地构建约定",
+        "featureName": "自定义壁纸新增水墨、霓虹和星尘动态预设",
         "branch": "codex/feat/custom-theme-wallpaper-20261203",
-        "baseCommit": "f59c9262ae7eb851bdc3df6b99f0fd46643ff760",
-        "tipCommit": "63f28d02b9efc8bba4b46fb6e23a53649a44b4ea",
+        "baseCommit": "63f28d02b9efc8bba4b46fb6e23a53649a44b4ea",
+        "tipCommit": "7c912fdda4004fcbae614f31caedb4137a8fdf09",
         "commits": [
           {
-            "commit": "24d293c5dd9d8757ce5b541afe7ce5849c3105ab",
+            "commit": "7c912fdda4004fcbae614f31caedb4137a8fdf09",
             "parents": [
-              "f59c9262ae7eb851bdc3df6b99f0fd46643ff760"
+              "63f28d02b9efc8bba4b46fb6e23a53649a44b4ea"
             ],
-            "subject": "疏排 ASCII 壁纸并适配浅色模式"
-          },
-          {
-            "commit": "63f28d02b9efc8bba4b46fb6e23a53649a44b4ea",
-            "parents": [
-              "24d293c5dd9d8757ce5b541afe7ce5849c3105ab"
-            ],
-            "subject": "约定客户端修改后默认构建启动本地测试版"
+            "subject": "改善 ASCII 轮廓并新增三种动态壁纸预设"
           }
         ],
         "files": [
-          {
-            "status": "M",
-            "path": "AGENTS.md"
-          },
-          {
-            "status": "M",
-            "path": "docs/sherlock-local-test-runbook.md"
-          },
           {
             "status": "M",
             "path": "src/main/custom-home-wallpapers.ts"
@@ -51,16 +36,12 @@
             "path": "src/preload/custom-wallpaper-renderer.ts"
           },
           {
-            "status": "M",
-            "path": "src/preload/figma-home.css"
+            "status": "A",
+            "path": "src/preload/styled-wallpaper-effects.ts"
           },
           {
-            "status": "M",
-            "path": "src/preload/home-theme-gallery.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/home-themes.ts"
+            "status": "A",
+            "path": "src/preload/wallpaper-canvas.ts"
           },
           {
             "status": "M",
@@ -84,8 +65,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 检查通过",
-            "verifiedCommit": "63f28d02b9efc8bba4b46fb6e23a53649a44b4ea",
-            "completedAt": "2026-12-03T11:24:28.310Z",
+            "verifiedCommit": "7c912fdda4004fcbae614f31caedb4137a8fdf09",
+            "completedAt": "2026-12-03T11:44:44.550Z",
             "timeoutMs": 180000
           },
           {
@@ -101,79 +82,25 @@
               "2"
             ],
             "outcome": "passed",
-            "summary": "62 项聚焦测试通过",
-            "verifiedCommit": "63f28d02b9efc8bba4b46fb6e23a53649a44b4ea",
-            "completedAt": "2026-12-03T11:24:28.310Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "git",
-              "diff",
-              "--check"
-            ],
-            "outcome": "passed",
-            "summary": "源码和构建约定无空白缺陷",
-            "verifiedCommit": "63f28d02b9efc8bba4b46fb6e23a53649a44b4ea",
-            "completedAt": "2026-12-03T11:24:28.310Z",
+            "summary": "62 项聚焦测试通过，六种预设逐个预览、保存、应用和重开",
+            "verifiedCommit": "7c912fdda4004fcbae614f31caedb4137a8fdf09",
+            "completedAt": "2026-12-03T11:44:44.550Z",
             "timeoutMs": 180000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 验证深浅实时切换、减少动态效果状态、首页恢复与缩略图；山景实测疏排和循环光影。"
+          "summary": "逐一对比山景深色与夜景浅色，六种预设走真实渲染入口并保存、应用、重开。"
         },
         "acceptanceCriteria": [
-          "新旧 ASCII 壁纸使用更疏的字符排布及纯色留白。",
-          "首页、编辑预览和缩略图跟随外观切换色板，保留循环流光。",
-          "修改客户端后默认执行本地构建、启动和真实窗口核验。"
+          "下拉菜单增加水墨晕染、霓虹描边、影像粒子，选中时同时应用画面处理与动态效果。",
+          "ASCII 拼图按原图边缘布置字符，保留疏朗字距、深浅色适配和 3200 × 1800 输出。",
+          "六种预设可预览、保存、应用并在重开后继续播放。"
         ],
         "risks": [
-          "已保存的旧壁纸从旧成品取样和重排，细节以旧成品为限。"
+          "已保存的旧 ASCII 壁纸从旧成品重新取样，细节以旧成品为限。"
         ],
-        "generatedAt": "2026-12-03T11:24:28.310Z"
-      },
-      "merged": {
-        "mergeCommit": "6e3fd3e68de4920ed91abd09e9d7082d71a4abd4",
-        "verificationCommit": "6e3fd3e68de4920ed91abd09e9d7082d71a4abd4",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "6e3fd3e68de4920ed91abd09e9d7082d71a4abd4",
-            "completedAt": "2026-12-03T11:24:39.888Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "node_modules/.bin/vitest",
-              "run",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node_modules/.bin/vitest run test/account-service.test.ts",
-            "verifiedCommit": "6e3fd3e68de4920ed91abd09e9d7082d71a4abd4",
-            "completedAt": "2026-12-03T11:24:39.888Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-fund-data-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-fund-data-worker.mjs",
-            "verifiedCommit": "6e3fd3e68de4920ed91abd09e9d7082d71a4abd4",
-            "completedAt": "2026-12-03T11:24:39.888Z",
-            "timeoutMs": 60000
-          }
-        ],
-        "recordedAt": "2026-12-03T11:24:39.888Z"
+        "generatedAt": "2026-12-03T11:44:44.550Z"
       }
     },
     {
