@@ -79,6 +79,33 @@ it('keeps only the last requested log when the previous import finishes late', a
   expect(f.invoke).not.toHaveBeenCalled()
 })
 
+it('shows a session log import button and posts a receipt only in the originating conversation', async () => {
+  const log = 'EWork Odyssey session diagnostics\n'
+  const f = fixture([], undefined, async () => log)
+  const conversation = f.w.document.createElement('div')
+  conversation.setAttribute('data-center-composer-host', '')
+  conversation.innerHTML = '<div data-session-feedback-flow="feedback-chat"></div><textarea data-odyssey-file-reference-session="feedback-chat"></textarea>'
+  f.w.document.body.append(conversation)
+  await tick()
+  f.bell().click()
+  f.button('问题反馈').click()
+  const attach = f.button('导入当前会话日志')
+  expect(attach.hidden).toBe(false)
+  attach.click()
+  await tick()
+  const receipt = () => conversation.querySelector('[data-session-feedback-flow] [data-session-feedback-receipt]')
+  expect(receipt()?.textContent).toContain('已附上会话日志')
+  const form = f.w.document.querySelector<HTMLFormElement>('.srb-problem-form')!
+  const next = conversation.querySelector('textarea')!
+  next.dataset.odysseyFileReferenceSession = 'other-chat'
+  form.querySelector<HTMLButtonElement>('button[type=submit]')!.click()
+  await tick()
+  expect(receipt()).toBeNull()
+  next.dataset.odysseyFileReferenceSession = 'feedback-chat'
+  await tick()
+  expect(receipt()?.textContent).toBe('你的反馈已发送至 EWork Odyssey 智能研发中心。通过评估并完成优化的问题，将随对应版本更新发布。')
+})
+
 it('loads a received diagnostic log only when the recipient opens it', async () => {
   const entry = { ...note('feedback', 1, 'accepted'), type: 'feedback', logHash: '1'.repeat(64) }
   const f = fixture([entry])
