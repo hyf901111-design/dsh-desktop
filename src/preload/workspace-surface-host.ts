@@ -98,6 +98,14 @@ export class WorkspaceSurfaceHost {
             const rail=this.document.querySelector('[data-dsh-sidebar-root]');
             if (rail && !rail.dispatchEvent(new this.document.defaultView!.CustomEvent('sherlock:sidebar-show-home',{bubbles:true,cancelable:true}))) return;
         }
+        this.popSurface();
+    }
+    returnToResidentHome() {
+        if (this.history.length !== 1 || !this.openedFromHome || !this.conversationReady(null)) return false;
+        this.popSurface();
+        return true;
+    }
+    private popSurface() {
         this.clearDeparture();
         const previous = this.history.pop(); this.sync(!!previous);
     }

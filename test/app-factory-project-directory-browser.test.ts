@@ -18,6 +18,8 @@ it('opens the central project directory and edits, manages and confirms deletion
       import {mountWorkspaceAppWelcome} from './src/preload/workspace-welcome'
       import {ScheduledTaskView} from './src/preload/scheduled/view'
       import {mountNavigationShortcuts} from './src/preload/navigation-shortcuts'
+      import {mountHomeAppShortcuts} from './src/preload/home-app-shortcuts'
+      import {installKnowledgeSidebar} from './scripts/lib/knowledge-client.mjs'
       import {getFactoryAppListing,setFactoryProfile,writeFactoryApp} from './src/preload/app-factory/catalog'
       setFactoryProfile('directory-fixture')
       window.installListing=writeFactoryApp
@@ -35,7 +37,21 @@ it('opens the central project directory and edits, manages and confirms deletion
         window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{manage:action==='manage-apps',create:action==='app-factory'}}))
       }})
       new ScheduledTaskView(document,{},host,undefined,{newNote:async()=>{},openFactoryApp:shortcuts.openSidebar}).mount()
-      window.dispatchEvent(new CustomEvent('odyssey:open-app-factory'))
+      const rightPane = document.querySelector('[data-fixture-right]')
+      const setPanelState = ({open})=>{
+        document.body.dataset.odysseyGlobalRightOpen=String(open)
+        rightPane.setAttribute('aria-expanded',String(open))
+      }
+      setPanelState({open:false})
+      rightPane.onclick=()=>setPanelState({open:rightPane.getAttribute('aria-expanded')!=='true'})
+      installKnowledgeSidebar({service:{
+        registerTab:()=>()=>{}, getSnapshot:()=>({sessionId:undefined}), setPanelState,
+      },document})
+      mountHomeAppShortcuts(document, action=>{
+        window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{
+          detail:{manage:action==='manage-apps',create:action==='app-factory',fromHome:true},
+        }))
+      })
     `},bundle:true,write:false,format:'iife',loader:{'.css':'text','.svg':'dataurl'},
     plugins:[{name:'project-store',setup(context) {
       context.onResolve({filter:/^electron$/},()=>({path:'electron',namespace:'fixture'}))
@@ -71,13 +87,27 @@ it('opens the central project directory and edits, manages and confirms deletion
       return store.request(method,account,id,value,pointer)
     })
     await page.route('https://factory.test/',(route:any)=>route.fulfill({contentType:'text/html; charset=utf-8',
-      body:'<title>EWork Odyssey</title><style>body{margin:0}main{position:fixed;inset:14px 270px 20px 90px}</style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div class="hHd-Xa_newSessionGroup"></div></aside><main class="pI_x6G_centerCol"><section class="wSkVaW_root"></section></main>'}))
-    await page.route('https://factory.test/odyssey-home-plugin-28.svg',(route:any)=>route.fulfill({
+      body:'<title>EWork Odyssey</title><link rel="icon" href="data:,"><style>body{margin:0}main{position:fixed;inset:14px 270px 20px 90px}</style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div class="hHd-Xa_newSessionGroup"></div></aside><main class="pI_x6G_centerCol"><section class="wSkVaW_root" data-odyssey-page="home"><div class="wSkVaW_composerHero"><div class="uV2eYG_card"></div></div></section></main><button data-fixture-right>右栏</button>'}))
+    await page.route(/^https:\/\/factory\.test\/odyssey-home-[a-z]+-28\.svg$/,(route:any)=>route.fulfill({
       contentType:'image/svg+xml',body:decodeURIComponent(icon.split(',')[1]!)
     }))
     await page.goto('https://factory.test/')
     await page.addScriptTag({content:source.outputFiles[0]!.text})
     await page.evaluate((app:unknown)=>(window as any).installListing(app),released)
+    const homeTray = page.getByRole('navigation',{name:'应用快捷入口'})
+    const rightPane = page.getByRole('button',{name:'右栏',exact:true})
+    const manager = page.getByRole('region',{name:'管理我的应用',exact:true})
+    for (const originallyOpen of [false, true]) {
+      if (originallyOpen) await rightPane.click()
+      await homeTray.getByRole('button',{name:'管理我的应用',exact:true}).click()
+      await manager.getByRole('heading',{name:'最近项目',exact:true}).waitFor()
+      expect(await rightPane.getAttribute('aria-expanded')).toBe('true')
+      if (originallyOpen) await rightPane.click()
+      await manager.getByRole('button',{name:'返回上一页'}).click()
+      await homeTray.waitFor()
+      await expect.poll(()=>rightPane.getAttribute('aria-expanded')).toBe(String(originallyOpen))
+    }
+    await page.evaluate(()=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory')))
     const creator = page.getByRole('region',{name:'创建新应用',exact:true})
     await creator.getByRole('heading',{name:'创建新应用',exact:true}).waitFor()
     await creator.getByRole('button',{name:'最近项目'}).click()
@@ -187,7 +217,6 @@ it('opens the central project directory and edits, manages and confirms deletion
     await page.getByRole('button',{name:'更多',exact:true}).click()
     const sidebarMenu=page.locator('[data-sidebar-more]')
     await sidebarMenu.getByRole('menuitem',{name:'管理我的应用',exact:true}).click()
-    const manager=page.getByRole('region',{name:'管理我的应用',exact:true})
     await manager.getByRole('heading',{name:'最近项目',exact:true}).waitFor()
     expect(await manager.locator('.af-directory-brand').textContent()).toBe('管理我的应用')
     expect(await manager.locator('.af-directory-brand i').evaluate((el:HTMLElement)=>el.style.maskImage)).toContain(factoryManagementIcon)

@@ -708,7 +708,7 @@ function initializeUi(): void {
     void openSessionWorkspaceView(detail.sessionId, detail.view).catch(() => {})
   }
   document.addEventListener(sessionWorkspaceViewEvent, onSessionWorkspaceView)
-  const openNavigationApp = async (app: NavigationShortcut | FactoryAppDestination, signal: AbortSignal, region?: NavigationRegion, sessionId?: string) => {
+  const openNavigationApp = async (app: NavigationShortcut | FactoryAppDestination, signal: AbortSignal, region?: NavigationRegion | 'home', sessionId?: string) => {
     const request = ++workspaceViewRequest
     if (region !== 'top') {
       document.documentElement.removeAttribute(workspaceModeNavigationAttribute)
@@ -725,7 +725,7 @@ function initializeUi(): void {
       if (isFactoryAppId(app) && !getFactoryApp(app)) throw new Error('找不到已发布应用')
       if (sessionId) document.body.dataset.sessionWorkspaceSwitch = sessionId
       window.dispatchEvent(new CustomEvent('odyssey:open-app-factory', {
-        detail: { appId: isFactoryAppId(app) ? app : undefined, create: app === 'app-factory', manage: app === 'manage-apps' }
+        detail: { appId: isFactoryAppId(app) ? app : undefined, create: app === 'app-factory', manage: app === 'manage-apps', fromHome: region === 'home' && !origin }
       }))
       return
     }
@@ -779,7 +779,7 @@ function initializeUi(): void {
   }
   const disposeSessionWorkspaceViews = mountSessionWorkspaceViewShortcuts(document,
     () => workspaceSurfaceHost.revealConversation(), (app, signal, sessionId) => openNavigationApp(app, signal, 'top', sessionId))
-  const disposeHomeAppShortcuts = mountHomeAppShortcuts(document, openNavigationApp)
+  const disposeHomeAppShortcuts = mountHomeAppShortcuts(document, (app, signal) => openNavigationApp(app, signal, 'home'))
   if (appVersionFromArguments(process.argv) === POST_UPDATE_INTRO_VERSION) {
     const disposePostUpdateIntro = mountPostUpdateIntro(document,
       () => ipcRenderer.invoke(POST_UPDATE_INTRO_CLAIM_CHANNEL))
