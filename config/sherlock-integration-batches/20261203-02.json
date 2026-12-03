@@ -184,26 +184,18 @@
         "schemaVersion": 1,
         "featureName": "从管理我的应用返回时恢复首页右栏",
         "branch": "codex/feat/home-manage-apps-right-sidebar-20261203",
-        "baseCommit": "4ee3ce10bbe4d807ad8caa9340374fea93872e84",
-        "tipCommit": "4851c3a1792becb32f6ddddf47a25b82d61a4a73",
+        "baseCommit": "4851c3a1792becb32f6ddddf47a25b82d61a4a73",
+        "tipCommit": "a545e9249df07db676071789f1efcaa61ad4a8ac",
         "commits": [
           {
-            "commit": "4851c3a1792becb32f6ddddf47a25b82d61a4a73",
+            "commit": "a545e9249df07db676071789f1efcaa61ad4a8ac",
             "parents": [
-              "4ee3ce10bbe4d807ad8caa9340374fea93872e84"
+              "4851c3a1792becb32f6ddddf47a25b82d61a4a73"
             ],
-            "subject": "保留已关联会话的首页右栏开合状态"
+            "subject": "按进入来源返回对话首页并恢复右栏"
           }
         ],
         "files": [
-          {
-            "status": "M",
-            "path": "scripts/lib/knowledge-client.mjs"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/workspace.ts"
-          },
           {
             "status": "M",
             "path": "src/preload/workspace-surface-host.ts"
@@ -224,9 +216,9 @@
               "test/knowledge-composer.test.js"
             ],
             "outcome": "passed",
-            "summary": "应用目录、原生侧栏桥接和工作区导航的 32 项聚焦检查通过",
-            "verifiedCommit": "4851c3a1792becb32f6ddddf47a25b82d61a4a73",
-            "completedAt": "2026-12-03T01:08:46.017Z",
+            "summary": "应用目录、侧栏和工作区导航的 32 项聚焦检查通过",
+            "verifiedCommit": "a545e9249df07db676071789f1efcaa61ad4a8ac",
+            "completedAt": "2026-12-03T01:12:44.557Z",
             "timeoutMs": 60000
           },
           {
@@ -237,70 +229,21 @@
             ],
             "outcome": "passed",
             "summary": "类型检查通过",
-            "verifiedCommit": "4851c3a1792becb32f6ddddf47a25b82d61a4a73",
-            "completedAt": "2026-12-03T01:08:46.017Z",
+            "verifiedCommit": "a545e9249df07db676071789f1efcaa61ad4a8ac",
+            "completedAt": "2026-12-03T01:12:44.557Z",
             "timeoutMs": 60000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 使用已关联空会话的首页，从应用管理返回后可恢复收起和展开。"
+          "summary": "Chromium 模拟 native 在管理页改写底层对话展示状态，验证返回后恢复原始收起和展开。"
         },
         "acceptanceCriteria": [
           "对话首页的管理我的应用入口进入后自动展开右侧栏",
           "点击管理页返回按钮时恢复首页进入之前的右栏开合状态"
         ],
         "risks": [],
-        "generatedAt": "2026-12-03T01:08:46.017Z"
-      },
-      "merged": {
-        "mergeCommit": "49a8acb71e2e9323d31121e25153f89a48e0601d",
-        "verificationCommit": "49a8acb71e2e9323d31121e25153f89a48e0601d",
-        "checks": [
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/session-feedback-log.test.ts",
-              "test/problem-feedback-worker.test.js",
-              "test/research-board-notifications-center.test.ts",
-              "test/session-export-dialog-browser.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/session-feedback-log.test.ts test/problem-feedback-worker.test.js test/research-board-notifications-center.test.ts test/session-export-dialog-browser.test.js",
-            "verifiedCommit": "49a8acb71e2e9323d31121e25153f89a48e0601d",
-            "completedAt": "2026-12-03T01:08:50.499Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "49a8acb71e2e9323d31121e25153f89a48e0601d",
-            "completedAt": "2026-12-03T01:08:50.499Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "--testTimeout=20000",
-              "test/app-factory-project-directory-browser.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/knowledge-composer.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --testTimeout=20000 test/app-factory-project-directory-browser.test.ts test/workspace-surface-host.test.ts test/knowledge-composer.test.js",
-            "verifiedCommit": "49a8acb71e2e9323d31121e25153f89a48e0601d",
-            "completedAt": "2026-12-03T01:08:50.499Z",
-            "timeoutMs": 60000
-          }
-        ],
-        "recordedAt": "2026-12-03T01:08:50.499Z"
+        "generatedAt": "2026-12-03T01:12:44.557Z"
       }
     }
   ],
