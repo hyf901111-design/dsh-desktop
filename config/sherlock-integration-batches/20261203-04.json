@@ -9,23 +9,34 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "自定义壁纸风格与动效预设和自动播放",
+        "featureName": "ASCII 壁纸、纯提示词生成和演示会话删除入口",
         "branch": "codex/feat/custom-theme-wallpaper-20261203",
-        "baseCommit": "0d5ecb9e5e8f8074cca09bd609a8951baf91dc25",
-        "tipCommit": "a1fc254c4a96a3408a798fe8294dc77fe6e1cb6d",
+        "baseCommit": "a1fc254c4a96a3408a798fe8294dc77fe6e1cb6d",
+        "tipCommit": "6c5ada5eb51c9cb256ea05f751538031bf4a7855",
         "commits": [
           {
-            "commit": "a1fc254c4a96a3408a798fe8294dc77fe6e1cb6d",
+            "commit": "e8ff0fe4ab643f0c6000bbf141248127a198efa8",
             "parents": [
-              "0d5ecb9e5e8f8074cca09bd609a8951baf91dc25"
+              "a1fc254c4a96a3408a798fe8294dc77fe6e1cb6d"
             ],
-            "subject": "合并自定义壁纸风格与动效预设并增强自动播放"
+            "subject": "完善 ASCII 壁纸拼图与循环光影并支持纯提示词生成"
+          },
+          {
+            "commit": "6c5ada5eb51c9cb256ea05f751538031bf4a7855",
+            "parents": [
+              "e8ff0fe4ab643f0c6000bbf141248127a198efa8"
+            ],
+            "subject": "修复最近会话中个人看板演示缺少删除入口"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/preload/custom-wallpaper-dialogs.css"
+            "path": "src/main/custom-home-wallpapers.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/custom-wallpaper-generation.ts"
           },
           {
             "status": "M",
@@ -37,7 +48,35 @@
           },
           {
             "status": "M",
+            "path": "src/preload/research-boards-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/sidebar-recent-sessions.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/custom-home-wallpaper.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/custom-home-wallpapers.test.ts"
+          },
+          {
+            "status": "M",
             "path": "test/explore-custom-wallpapers-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/fixtures/sidebar-recent-sessions-browser.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/helpers/explore-menu-browser-fixture.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/sidebar-recent-sessions-browser.test.js"
           }
         ],
         "checks": [
@@ -49,12 +88,15 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 检查通过",
-            "verifiedCommit": "a1fc254c4a96a3408a798fe8294dc77fe6e1cb6d",
-            "completedAt": "2026-12-03T08:44:01Z",
+            "verifiedCommit": "6c5ada5eb51c9cb256ea05f751538031bf4a7855",
+            "completedAt": "2026-12-03T09:23:12Z",
             "timeoutMs": 180000
           },
           {
             "argv": [
+              "env",
+              "PLAYWRIGHT_MODULE_PATH=/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js",
+              "PLAYWRIGHT_EXECUTABLE_PATH=/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell",
               "npm",
               "test",
               "--",
@@ -64,71 +106,34 @@
               "test/home-theme-preferences.test.ts",
               "test/home-theme-controller.test.ts",
               "test/home-theme-controls.test.ts",
+              "test/sidebar-recent-sessions-browser.test.js",
+              "test/sidebar-session-switcher-browser.test.ts",
+              "test/workspace-session-archive-browser.test.js",
+              "test/sidebar-more-dismissal-browser.test.ts",
               "--maxWorkers",
               "2"
             ],
             "outcome": "passed",
-            "summary": "6 组聚焦测试，66 项通过",
-            "verifiedCommit": "a1fc254c4a96a3408a798fe8294dc77fe6e1cb6d",
-            "completedAt": "2026-12-03T08:44:01Z",
+            "summary": "10 组聚焦测试，88 项通过",
+            "verifiedCommit": "6c5ada5eb51c9cb256ea05f751538031bf4a7855",
+            "completedAt": "2026-12-03T09:23:12Z",
             "timeoutMs": 180000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 对三种预设逐项验证下拉选择、预览帧变化、保存并重新打开首页后的持续播放。核对宽窄窗口并生成新旧 8 秒对比视频。"
+          "summary": "逐帧对比山景、夜景、竖图的 ASCII 渲染，核对 14 秒回环和光带出画接缝。Chromium 验证纯提示词保存和底图复用，以及演示会话的悬停、键盘、取消、确认和删除后列表更新。"
         },
         "acceptanceCriteria": [
-          "三种预设集中在风格与动效下拉菜单，每种预设对同一参考图同时应用自己的画风与动画。",
-          "留空提示词或已有云端图时切换预设自动更新预览，不追加云端请求。",
-          "预览和首页都自动播放，保持与内置壁纸一致的可见性和减少动态效果行为。"
+          "ASCII 用高密度字符重建画面，光影只扫过字符并无缝循环。",
+          "没有参考图时可仅凭提示词生成，切换预设时复用该底图。",
+          "最近使用的会话中，置顶为个人看板的本地演示会话可通过更多菜单打开删除确认。"
         ],
         "risks": [
-          "线上生图服务在聚焦浏览器测试中使用模拟响应。"
+          "旧 ASCII 作品原图未保留，需要从原图重新生成才能应用新的字符拼图。",
+          "云端生成使用模拟响应完成验证。"
         ],
-        "generatedAt": "2026-12-03T08:44:01Z"
-      },
-      "merged": {
-        "mergeCommit": "f7be49e8b98a577f267b4c25eaffb1967f7203fc",
-        "verificationCommit": "f7be49e8b98a577f267b4c25eaffb1967f7203fc",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "f7be49e8b98a577f267b4c25eaffb1967f7203fc",
-            "completedAt": "2026-12-03T08:47:54.154Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "node_modules/.bin/vitest",
-              "run",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node_modules/.bin/vitest run test/account-service.test.ts",
-            "verifiedCommit": "f7be49e8b98a577f267b4c25eaffb1967f7203fc",
-            "completedAt": "2026-12-03T08:47:54.154Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-fund-data-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-fund-data-worker.mjs",
-            "verifiedCommit": "f7be49e8b98a577f267b4c25eaffb1967f7203fc",
-            "completedAt": "2026-12-03T08:47:54.154Z",
-            "timeoutMs": 60000
-          }
-        ],
-        "recordedAt": "2026-12-03T08:47:54.154Z"
+        "generatedAt": "2026-12-03T09:23:12Z"
       }
     },
     {
