@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261203-02",
+  "branch": "codex/integration/20261203-02",
+  "baseMainCommit": "8d7ec151c2ddd486f272d1b203defc475917bde0",
+  "expectedMainCommit": "8d7ec151c2ddd486f272d1b203defc475917bde0",
+  "createdAt": "2026-12-03T00:38:47.177Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "会话日志导出与问题反馈",
+        "branch": "codex/feat/session-log-feedback-20261203",
+        "baseCommit": "8d7ec151c2ddd486f272d1b203defc475917bde0",
+        "tipCommit": "49ac049ce6dd6434be55d40609320d676fbff2d7",
+        "commits": [
+          {
+            "commit": "49ac049ce6dd6434be55d40609320d676fbff2d7",
+            "parents": [
+              "8d7ec151c2ddd486f272d1b203defc475917bde0"
+            ],
+            "subject": "支持导出会话日志并一键附加到问题反馈"
+          }
+        ],
+        "files": [
+          {
+            "status": "A",
+            "path": "packages/dsh-research-collaboration/feedback-log.d.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-collaboration/feedback-log.js"
+          },
+          {
+            "status": "A",
+            "path": "scripts/lib/session-feedback-export.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/patch-web-frontend-loading.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/start-native-acceptance-services.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/accounts/migrations/0008_feedback_session_logs.sql"
+          },
+          {
+            "status": "M",
+            "path": "services/collaboration/PROTOCOL.md"
+          },
+          {
+            "status": "M",
+            "path": "services/collaboration/http.js"
+          },
+          {
+            "status": "M",
+            "path": "services/collaboration/repository.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/collaboration-client.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/research-boards-service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notification-center.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-board-notifications-ui.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/session-feedback-log.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/ui-copy.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/problem-feedback-worker.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/research-board-notifications-center.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/session-export-dialog-browser.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/session-feedback-log.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/session-feedback-log.test.ts",
+              "test/problem-feedback-worker.test.js",
+              "test/research-board-notifications-center.test.ts",
+              "test/session-export-dialog-browser.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "会话诊断导出、反馈草稿、原生对话框以及本地 Worker 的 40 项聚焦检查通过",
+            "verifiedCommit": "49ac049ce6dd6434be55d40609320d676fbff2d7",
+            "completedAt": "2026-12-03T00:38:43.384Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "项目类型检查通过",
+            "verifiedCommit": "49ac049ce6dd6434be55d40609320d676fbff2d7",
+            "completedAt": "2026-12-03T00:38:43.384Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 验证原生导出窗口发出当前会话导入意图，消息中心 DOM 验证预览、移除、替换和显式提交。"
+        },
+        "acceptanceCriteria": [
+          "会话 /export 保持完整 ZIP 下载并显示反馈导入入口",
+          "导入当前会话诊断内容，可预览、移除并由用户发送",
+          "接收方按权限访问附件并对重复提交去重"
+        ],
+        "risks": [
+          "线上日志附件需要先应用账号迁移 0008 并部署新版协作服务。",
+          "真实桌面客户端尚未验收。"
+        ],
+        "generatedAt": "2026-12-03T00:38:43.384Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/session-feedback-log.test.ts",
+        "test/problem-feedback-worker.test.js",
+        "test/research-board-notifications-center.test.ts",
+        "test/session-export-dialog-browser.test.js"
+      ],
+      "timeoutMs": 60000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 60000
+    }
+  ],
+  "mainSynchronizations": []
+}
