@@ -1,6 +1,6 @@
 {
   "name": "sherlock",
-  "version": "1.8.7",
+  "version": "1.8.8",
   "description": "EWork Odyssey local-first desktop knowledge assistant.",
   "desktopName": "com.evanarts.sherlock.desktop",
   "private": true,
@@ -303,7 +303,11 @@
         {
           "from": "build/native/windows-research-voice",
           "to": "windows-research-voice",
-          "filter": ["sherlock-research-voice.exe", "ggml-base-q5_1.bin", "*LICENSE.txt"]
+          "filter": [
+            "sherlock-research-voice.exe",
+            "ggml-base-q5_1.bin",
+            "*LICENSE.txt"
+          ]
         }
       ],
       "target": [

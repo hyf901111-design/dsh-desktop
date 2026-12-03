@@ -19,6 +19,17 @@ type ManualUpdateChecker = () => Promise<UpdateStatus>
 const releaseNotes: Record<SherlockAboutLocale, SherlockReleaseNote[]> = {
   zh: [
     {
+      "version": "1.8.8",
+      "date": "2026-12-03",
+      "items": [
+        "自定义动态壁纸 · 在「探索 → 主题壁纸」添加壁纸，可上传参考图，也可只写提示词。生成时显示进度，可在弹窗内预览和保存，已保存的壁纸可从卡片上删除。",
+        "六种风格与动效 · 在同一个下拉菜单选择样式，壁纸会自动循环播放。ASCII 字符沿原图主体轮廓排布，平坦区域留白，光影沿字符柔和流动。",
+        "浅色主题 · 自定义壁纸的缩略图、悬停预览和应用后的背景都会随客户端切换浅色配色。",
+        "演示会话 · 修复部分演示会话悬停时不显示更多按钮的问题，可从菜单删除会话。",
+        "客户端版本 · 登录的客户端会向账号服务上报当前版本，便于排查版本相关问题。"
+      ]
+    },
+    {
       "version": "1.8.7",
       "date": "2026-12-03",
       "items": [
@@ -911,6 +922,17 @@ const releaseNotes: Record<SherlockAboutLocale, SherlockReleaseNote[]> = {
     }
   ],
   en: [
+    {
+      "version": "1.8.8",
+      "date": "2026-12-03",
+      "items": [
+        "Custom animated wallpapers · Open Explore → Theme Wallpapers to add a wallpaper using a reference image or a text prompt. Follow the generation progress, preview and save in the dialog, and delete saved wallpapers from their cards.",
+        "Six styles with matching motion · Choose a style from one menu and the wallpaper loops automatically. ASCII characters trace the main subject, leaving flat areas open while light flows gently across the characters.",
+        "Light theme · Custom wallpaper thumbnails, hover previews, and applied backgrounds follow the client’s light color scheme.",
+        "Demo conversations · Fixed a missing More button on hover for some demo conversations. The menu lets you delete the conversation.",
+        "Client version · Signed-in clients report their current version to the account service to help diagnose version-specific issues."
+      ]
+    },
     {
       "version": "1.8.7",
       "date": "2026-12-03",
