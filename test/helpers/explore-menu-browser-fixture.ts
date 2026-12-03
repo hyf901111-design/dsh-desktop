@@ -29,7 +29,14 @@ beforeAll(async()=>{
  const wallpaperStorage=window.enableCustomWallpapers?{
   list:async()=>[...savedWallpapers.values()].map(({image,...entry})=>entry),
   read:async id=>savedWallpapers.get(id)?.image??null,
-  generate:async ({prompt,image},signal)=>{signal.throwIfAborted();window.wallpaperCalls.push({prompt,hasReference:image.startsWith('data:image/jpeg;base64,')});return image},
+  generate:async ({prompt,image},signal)=>{
+   signal.throwIfAborted();window.wallpaperCalls.push({prompt,hasReference:image.startsWith('data:image/jpeg;base64,')});
+   if(window.holdWallpaper) await new Promise((resolve,reject)=>{
+    signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
+    window.finishWallpaper=error=>error?reject(Error(error)):resolve();
+   });
+   signal.throwIfAborted();return image;
+  },
   save:async value=>{const entry={...value,id:'custom-'+crypto.randomUUID()};savedWallpapers.set(entry.id,entry);const {image,...summary}=entry;return summary},
   remove:async id=>savedWallpapers.delete(id)
  }:undefined;

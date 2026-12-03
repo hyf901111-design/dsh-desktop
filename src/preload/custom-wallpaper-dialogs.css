@@ -23,6 +23,7 @@
   color:var(--hint)
 }
 .odyssey-custom-wallpaper-stage>img,.odyssey-custom-wallpaper-stage>canvas { position:absolute; inset:0; width:100%; height:100%; display:block; object-fit:cover }
+.odyssey-custom-wallpaper-stage[aria-busy=true]>img { opacity:.62 }
 .odyssey-custom-wallpaper-fields { display:grid; gap:12px; min-width:0 }
 .odyssey-custom-wallpaper-fields label { display:grid; gap:5px; font-size:13px; font-weight:560 }
 .odyssey-custom-wallpaper-fields input:not([type=file]),.odyssey-custom-wallpaper-fields textarea {
@@ -53,6 +54,15 @@ body:not([data-ds-dark-theme]) .odyssey-custom-wallpaper-dialog button img { fil
 .odyssey-custom-wallpaper-dialog footer>div { display:flex; flex:none; flex-wrap:wrap; gap:8px }
 .odyssey-custom-wallpaper-dialog footer p { margin:0; color:var(--hint); font-size:12px; overflow-wrap:anywhere }
 .odyssey-custom-wallpaper-dialog footer p[data-error] { color:var(--danger) }
+.odyssey-custom-wallpaper-dialog footer p[data-loading] { display:flex; align-items:center; gap:8px }
+.odyssey-custom-wallpaper-dialog footer p[data-loading]::before {
+  content:""; box-sizing:border-box; width:14px; height:14px; flex:none; border:2px solid var(--line);
+  border-top-color:var(--accent); border-radius:50%; animation:odyssey-custom-wallpaper-loading .8s linear infinite
+}
+@keyframes odyssey-custom-wallpaper-loading { to { transform:rotate(360deg) } }
+@media (prefers-reduced-motion:reduce) {
+  .odyssey-custom-wallpaper-dialog footer p[data-loading]::before { animation:none }
+}
 .odyssey-custom-wallpaper-dialog button[data-variant=primary] { color:var(--accent-ink); border-color:transparent; background:var(--accent); font-weight:600 }
 .odyssey-custom-wallpaper-dialog button[data-variant=primary]:hover:enabled { background:var(--accent); filter:brightness(1.12) }
 .odyssey-custom-wallpaper-dialog button[data-variant=danger] { color:var(--danger) }

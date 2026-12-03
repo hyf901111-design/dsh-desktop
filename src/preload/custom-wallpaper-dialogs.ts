@@ -132,6 +132,7 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
     const footer = doc.createElement('footer'), actions = doc.createElement('div')
     const status = doc.createElement('p')
     status.role = 'status'
+    status.setAttribute('aria-atomic', 'true')
     const generate = button(t('生成预览', 'Generate preview'))
     const save = button(t('保存壁纸', 'Save wallpaper'), 'primary')
     actions.append(generate, save)
@@ -146,6 +147,11 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
     const message = (text: string, error = false) => {
       status.textContent = text
       status.toggleAttribute('data-error', error)
+    }
+    const stage = (text: string) => {
+      preview.setAttribute('aria-busy', 'true')
+      status.dataset.loading = ''
+      message(text)
     }
     const updateButtons = () => {
       const busy = !!operation || saving
@@ -249,19 +255,29 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
       const task = new win.AbortController()
       operation = task
       const input = prompt.value.trim()
+      const cachedImage = cached?.prompt === input ? cached.image : undefined
       invalidate()
-      message(t('正在生成预览…', 'Generating preview…'))
       try {
-        const image = input ? (cached?.prompt === input ? cached.image : await library.generate({ prompt: input, image: reference }, task.signal)) : reference
+        let image = cachedImage ?? reference
+        if (input && !cachedImage) {
+          stage(t('正在云端生成壁纸…', 'Generating artwork in the cloud…'))
+          image = await library.generate({ prompt: input, image: reference }, task.signal)
+        }
         if (task.signal.aborted) return
         cached = { prompt: input, image }
-        artwork = await prepareWallpaperArtwork(doc, image, effect)
+        stage(t('正在合成壁纸动效…', 'Styling the wallpaper and applying motion…'))
+        const draft = await prepareWallpaperArtwork(doc, image, effect)
         if (task.signal.aborted) return
-        surface = createCustomWallpaperSurface(doc, artwork.image, effect, 850)
-        if (!surface) throw Error(t('无法显示壁纸预览。', 'The wallpaper preview could not be displayed.'))
-        preview.append(surface.canvas)
+        stage(t('正在渲染预览…', 'Rendering the preview…'))
+        const next = createCustomWallpaperSurface(doc, draft.image, effect, 850)
+        surface = next
+        if (next) next.resize(preview.clientWidth, preview.clientHeight)
+        const drawn = await next?.ready
+        if (task.signal.aborted) return
+        if (!drawn || !next) throw Error(t('无法显示壁纸预览。', 'The wallpaper preview could not be displayed.'))
+        artwork = draft
+        preview.append(next.canvas)
         refImage.hidden = placeholder.hidden = true
-        surface.resize(preview.clientWidth, preview.clientHeight)
         syncMotion()
         message(t('预览已生成', 'Preview ready'))
       } catch (error) {
@@ -272,6 +288,8 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
             t('生成预览失败，请稍后重试。', 'Could not generate the preview. Check sign-in and image quota, then try again.'), true)
         }
       } finally {
+        preview.removeAttribute('aria-busy')
+        delete status.dataset.loading
         operation = undefined
         if (!closed) updateButtons()
       }
