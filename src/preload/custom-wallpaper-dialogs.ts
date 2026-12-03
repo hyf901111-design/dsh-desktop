@@ -141,7 +141,7 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
     let reference = '', operation: AbortController | undefined, saving = false, closed = false
     let cached: { prompt: string; image: string } | undefined
     let artwork: Awaited<ReturnType<typeof prepareWallpaperArtwork>> | undefined
-    let surface: HomeThemePreview | null = null, frame = 0, started = 0, lastFrame = 0, fileRevision = 0
+    let surface: HomeThemePreview | null = null, frame = 0, elapsed = 0, lastFrame = 0, fileRevision = 0
     const reduced = win.matchMedia('(prefers-reduced-motion: reduce)')
     const message = (text: string, error = false) => {
       status.textContent = text
@@ -156,29 +156,30 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
       for (const [, node] of effectButtons) node.disabled = busy
     }
     const dark = () => doc.body.hasAttribute('data-ds-dark-theme')
-    const render = (seconds = 0) => surface?.render(seconds, dark())
+    const render = () => surface?.render(elapsed, dark())
     const tick = (now: number) => {
       frame = 0
       if (!surface || closed || reduced.matches || doc.hidden) return
-      started ||= now
       if (!lastFrame || now - lastFrame >= 1000 / 24) {
+        if (lastFrame) elapsed += Math.min(.1, (now - lastFrame) / 1000)
         lastFrame = now
-        render((now - started) / 1000)
+        render()
       }
       frame = win.requestAnimationFrame(tick)
     }
     const syncMotion = () => {
       win.cancelAnimationFrame(frame)
-      frame = started = lastFrame = 0
+      frame = lastFrame = 0
       render()
       if (surface && !reduced.matches && !doc.hidden) frame = win.requestAnimationFrame(tick)
     }
     const resize = new win.ResizeObserver(() => {
       surface?.resize(preview.clientWidth, preview.clientHeight)
-      render(started ? (win.performance.now() - started) / 1000 : 0)
+      render()
     })
     const clearPreview = () => {
       win.cancelAnimationFrame(frame)
+      elapsed = 0
       surface?.dispose()
       surface?.canvas.remove()
       surface = null

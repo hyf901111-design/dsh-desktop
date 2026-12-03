@@ -79,3 +79,59 @@ it('makes animated presets locally and respects reduced motion at narrow widths'
     expect(f.errors).toEqual([])
   } finally { await f.close() }
 }, 20_000)
+
+it.each(['flat', 'portrait'] as const)('previews local %s artwork without obscuring its content', async (kind) => {
+  const f = await fixture({ customWallpapers: true, width: 1300, height: 850, reduced: true })
+  try {
+    await open(f.page)
+    await f.page.getByRole('tab', { name: '主题壁纸', exact: true }).click()
+    await f.page.getByRole('button', { name: '添加自定义壁纸', exact: true }).click()
+    const editor = f.page.getByRole('dialog', { name: '添加自定义壁纸', exact: true })
+    const encoded: string = await f.page.evaluate((shape: string) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = shape === 'flat' ? 640 : 300
+      canvas.height = shape === 'flat' ? 360 : 600
+      const ctx = canvas.getContext('2d')!
+      ctx.fillStyle = '#7e9bb0'
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      if (shape === 'portrait') {
+        ctx.fillStyle = '#ee573f'
+        ctx.fillRect(65, 28, 170, 110)
+        ctx.fillStyle = '#236aec'
+        ctx.fillRect(65, 462, 170, 110)
+      }
+      return canvas.toDataURL('image/png').split(',')[1]!
+    }, kind)
+    await editor.locator('input[type=file]').setInputFiles({
+      name: kind + '.png', mimeType: 'image/png', buffer: Buffer.from(encoded, 'base64')
+    })
+    await editor.getByRole('button', { name: kind === 'flat' ? 'ASCII 字符' : '柔和流光', exact: true }).click()
+    await editor.getByRole('button', { name: '生成预览', exact: true }).click()
+    const canvas = editor.locator('canvas[data-custom-wallpaper-effect]')
+    await uiExpect(canvas).toBeVisible()
+    const sample = () => canvas.evaluate((node: HTMLCanvasElement) => {
+      const { width: w, height: h } = node
+      const pixels = node.getContext('2d')!.getImageData(0, 0, w, h).data
+      const center = (Math.floor(h / 2) * w + Math.floor(w / 2)) * 4
+      let variation = 0, count = 0, red = 0, blue = 0
+      for (let y = Math.floor(h * .06); y < h * .94; y++) {
+        for (let x = Math.floor(w * .21); x < w * .79; x++) {
+          const p = (y * w + x) * 4
+          variation += Math.abs(pixels[p]! - pixels[p + 4]!)
+          count++
+          if (pixels[p]! - pixels[p + 2]! > 45 && y < h * .3) red++
+          if (pixels[p + 2]! - pixels[p]! > 65 && y > h * .7) blue++
+        }
+      }
+      return { variation: variation / count, red, blue, center: pixels[center + 2]! }
+    })
+    await expect.poll(async () => (await sample()).center).toBeGreaterThan(60)
+    const pixels = await sample()
+    if (kind === 'flat') expect(pixels.variation).toBeLessThan(2)
+    else {
+      expect(pixels.red).toBeGreaterThan(150)
+      expect(pixels.blue).toBeGreaterThan(150)
+    }
+    expect(f.errors).toEqual([])
+  } finally { await f.close() }
+}, 20_000)
