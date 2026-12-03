@@ -85,6 +85,25 @@
           "已保存的旧 ASCII 或已裁切图是旧版位图，若需要新的静态样式，需用原图重新生成。"
         ],
         "generatedAt": "2026-12-03T07:44:10.476Z"
+      },
+      "merged": {
+        "mergeCommit": "5baea0a4aecf291ac7f2a4a8b23f6ba752a376df",
+        "verificationCommit": "5baea0a4aecf291ac7f2a4a8b23f6ba752a376df",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "5baea0a4aecf291ac7f2a4a8b23f6ba752a376df",
+            "completedAt": "2026-12-03T07:47:41.106Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-12-03T07:47:41.106Z"
       }
     }
   ],
