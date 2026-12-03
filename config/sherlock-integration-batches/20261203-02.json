@@ -11,60 +11,21 @@
         "schemaVersion": 1,
         "featureName": "会话日志导出和问题反馈回执",
         "branch": "codex/feat/session-log-feedback-20261203",
-        "baseCommit": "816d5726288c2007df43320a42de54575a7c0223",
-        "tipCommit": "2b8586a75b6491168f74742c8d5041170943fd3f",
+        "baseCommit": "2b8586a75b6491168f74742c8d5041170943fd3f",
+        "tipCommit": "bb2d52f3f051760013883f76f30ee5e5779c3f5a",
         "commits": [
           {
-            "commit": "b865d31d6b97a100b4eee9ff1dd902bbb0030003",
+            "commit": "bb2d52f3f051760013883f76f30ee5e5779c3f5a",
             "parents": [
-              "816d5726288c2007df43320a42de54575a7c0223"
+              "2b8586a75b6491168f74742c8d5041170943fd3f"
             ],
-            "subject": "支持用对话输入框提交反馈文字图片和日志"
-          },
-          {
-            "commit": "2b8586a75b6491168f74742c8d5041170943fd3f",
-            "parents": [
-              "b865d31d6b97a100b4eee9ff1dd902bbb0030003"
-            ],
-            "subject": "保留消息中心原有反馈表单和附件入口"
+            "subject": "验证反馈补丁可与知识库输入框补丁共同加载"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "scripts/lib/session-feedback-export.mjs"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/composer-feedback.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/index.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/notification-center.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/problem-feedback-images.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/research-board-notifications-ui.ts"
-          },
-          {
-            "status": "A",
-            "path": "test/composer-feedback.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/research-board-notifications-center.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/session-export-dialog-browser.test.js"
+            "path": "test/knowledge-composer.test.js"
           }
         ],
         "checks": [
@@ -82,8 +43,8 @@
             ],
             "outcome": "passed",
             "summary": "44 项对话反馈、附件、消息中心和日志送达聚焦测试通过",
-            "verifiedCommit": "2b8586a75b6491168f74742c8d5041170943fd3f",
-            "completedAt": "2026-12-03T02:05:13.743Z",
+            "verifiedCommit": "bb2d52f3f051760013883f76f30ee5e5779c3f5a",
+            "completedAt": "2026-12-03T02:07:55.717Z",
             "timeoutMs": 60000
           },
           {
@@ -94,8 +55,20 @@
             ],
             "outcome": "passed",
             "summary": "类型检查通过",
-            "verifiedCommit": "2b8586a75b6491168f74742c8d5041170943fd3f",
-            "completedAt": "2026-12-03T02:05:13.743Z",
+            "verifiedCommit": "bb2d52f3f051760013883f76f30ee5e5779c3f5a",
+            "completedAt": "2026-12-03T02:07:55.717Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/knowledge-composer.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "打包后的客户端补丁兼容性检查 16 项通过",
+            "verifiedCommit": "bb2d52f3f051760013883f76f30ee5e5779c3f5a",
+            "completedAt": "2026-12-03T02:07:55.717Z",
             "timeoutMs": 60000
           }
         ],
@@ -112,7 +85,7 @@
         "risks": [
           "AI 自动评估和版本排期未接入，回执仅确认已送达。"
         ],
-        "generatedAt": "2026-12-03T02:05:13.743Z"
+        "generatedAt": "2026-12-03T02:07:55.717Z"
       }
     },
     {
