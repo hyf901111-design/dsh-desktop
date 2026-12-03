@@ -19,11 +19,47 @@ it('creates, previews, applies, restores and removes a custom wallpaper', async 
     await editor.getByRole('textbox', { name: '壁纸名称' }).fill('像素潮汐')
     await editor.getByRole('textbox', { name: '提示词' }).fill('保留潮汐轮廓，改成冷蓝色')
     await editor.getByRole('button', { name: 'ASCII 字符', exact: true }).click()
-    await editor.getByRole('button', { name: '生成预览', exact: true }).click()
+    await f.page.evaluate(() => { (window as any).holdWallpaper = true })
+    const status = editor.getByRole('status')
+    const generate = editor.getByRole('button', { name: '生成预览', exact: true })
+    await generate.click()
+    await uiExpect(status).toHaveText('正在云端生成壁纸…')
+    await uiExpect(status).toHaveAttribute('data-loading', '')
+    expect(await status.evaluate((node: HTMLElement) => getComputedStyle(node, '::before').animationName))
+      .toBe('odyssey-custom-wallpaper-loading')
+    const preview = editor.getByRole('region', { name: '壁纸预览' })
+    await uiExpect(preview).toHaveAttribute('aria-busy', 'true')
+    await uiExpect(generate).toBeDisabled()
+    await uiExpect(save).toBeDisabled()
+    await f.page.screenshot({ path: evidence + '/editor-generating.png' })
+    await f.page.evaluate(() => (window as any).finishWallpaper('生图暂时不可用'))
+    await uiExpect(status).toHaveText('生图暂时不可用')
+    await uiExpect(status).not.toHaveAttribute('data-loading', '')
+    await uiExpect(generate).toBeEnabled()
+    await generate.click()
+    await uiExpect(status).toHaveText('正在云端生成壁纸…')
+    await status.evaluate((node: HTMLElement) => {
+      const stages: string[] = []
+      ;(window as any).wallpaperStages = stages
+      const observer = new MutationObserver(() => {
+        stages.push(node.textContent ?? '')
+        if (!node.hasAttribute('data-loading')) observer.disconnect()
+      })
+      observer.observe(node, { childList: true })
+      ;(window as any).finishWallpaper()
+    })
     await uiExpect(save).toBeEnabled()
+    await uiExpect(status).toHaveText('预览已生成')
+    await uiExpect(preview).not.toHaveAttribute('aria-busy', 'true')
+    expect(await f.page.evaluate(() => (window as any).wallpaperStages)).toEqual([
+      '正在合成壁纸动效…', '正在渲染预览…', '预览已生成'
+    ])
     await uiExpect(editor.locator('canvas[data-custom-wallpaper-effect=ascii]')).toBeVisible()
     const calls = await f.page.evaluate(() => (window as any).wallpaperCalls)
-    expect(calls).toEqual([{ prompt: '保留潮汐轮廓，改成冷蓝色', hasReference: true }])
+    expect(calls).toEqual([
+      { prompt: '保留潮汐轮廓，改成冷蓝色', hasReference: true },
+      { prompt: '保留潮汐轮廓，改成冷蓝色', hasReference: true }
+    ])
     await f.page.screenshot({ path: evidence + '/editor.png' })
     await save.click()
     const card = f.page.getByRole('button', { name: '像素潮汐', exact: true })

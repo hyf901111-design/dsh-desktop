@@ -37,6 +37,11 @@ export async function wallpaperReference(doc: Document, file: File): Promise<str
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
 
+function ease(min: number, max: number, value: number) {
+  const t = clamp((value - min) / (max - min), 0, 1)
+  return t * t * (3 - 2 * t)
+}
+
 function composeArtwork(doc: Document, image: HTMLImageElement) {
   const { naturalWidth: width, naturalHeight: height } = image
   const { canvas, context } = canvas2d(doc, outputWidth, outputHeight)
@@ -76,6 +81,32 @@ function luminance(pixels: Uint8ClampedArray, offset: number): number {
   return (.2126 * pixels[offset]! + .7152 * pixels[offset + 1]! + .0722 * pixels[offset + 2]!) / 255
 }
 
+function gradeArtwork(ctx: CanvasRenderingContext2D, effect: CustomWallpaperEffect) {
+  const frame = ctx.getImageData(0, 0, outputWidth, outputHeight)
+  const pixels = frame.data
+  for (let offset = 0; offset < pixels.length; offset += 4) {
+    const tone = luminance(pixels, offset)
+    const shadow = 1 - tone
+    const color = tone * 255
+    const contrast = ease(0, 1, tone)
+    if (effect === 'ascii') {
+      const ink = 9 + contrast * 130
+      pixels[offset] = ink * .75 + pixels[offset]! * .17
+      pixels[offset + 1] = ink + pixels[offset + 1]! * .20
+      pixels[offset + 2] = ink * 1.09 + pixels[offset + 2]! * .23
+    } else {
+      const luminous = effect === 'glow'
+      const value = (color * .53 + contrast * 120) * (luminous ? .87 : .93) + 4
+      const saturation = luminous ? .85 : .72
+      const amber = ease(.32, .84, tone)
+      pixels[offset] = value + (pixels[offset]! - color) * saturation + amber * (luminous ? 10 : 27) - shadow * 6
+      pixels[offset + 1] = value + (pixels[offset + 1]! - color) * saturation + shadow * (luminous ? 1 : 9)
+      pixels[offset + 2] = value + (pixels[offset + 2]! - color) * saturation + shadow * (luminous ? 28 : 20) - amber * 10
+    }
+  }
+  ctx.putImageData(frame, 0, 0)
+}
+
 // Stable offsets let glyphs break alignment without flickering during motion.
 function scatter(index: number): number {
   let value = Math.imul(index ^ 0x9e3779b9, 0x45d9f3b)
@@ -84,27 +115,34 @@ function scatter(index: number): number {
 }
 
 function detailGlyph(dx: number, dy: number, detail: number, accent: number): string {
-  if (detail < .075) return accent < .42 ? '·' : accent < .76 ? ':' : '+'
-  if (Math.abs(dx) > Math.abs(dy) * 1.7) return accent > .32 ? '|' : ':'
-  if (Math.abs(dy) > Math.abs(dx) * 1.7) return accent > .35 ? '–' : '·'
+  if (detail < .069) return accent < .37 ? '.' : accent < .68 ? ':' : accent < .90 ? '+' : 'o'
+  if (accent > .84) return detail > .17 ? '@' : '*'
+  if (Math.abs(dx) > Math.abs(dy) * 1.65) return accent > .40 ? '|' : ':'
+  if (Math.abs(dy) > Math.abs(dx) * 1.65) return accent > .45 ? '-' : '+'
   return dx * dy > 0 ? '/' : '\\'
 }
 
 function paintAscii(doc: Document, source: HTMLCanvasElement, target: CanvasRenderingContext2D): void {
-  const cols = 122, rows = 66, sampleWidth = cols * 3, sampleHeight = rows * 3
+  const cols = 118, rows = 64, sampleWidth = cols * 3, sampleHeight = rows * 3
   const { context } = canvas2d(doc, sampleWidth, sampleHeight)
   context.drawImage(source, 0, 0, sampleWidth, sampleHeight)
   const pixels = context.getImageData(0, 0, sampleWidth, sampleHeight).data
-  target.fillStyle = 'rgba(12,23,32,.17)'
-  target.fillRect(0, 0, outputWidth, outputHeight)
+  gradeArtwork(target, 'ascii')
   target.textAlign = 'center'
   target.textBaseline = 'middle'
 
+  let lo = 1, hi = 0
+  for (let offset = 0; offset < pixels.length; offset += 20) {
+    const tone = luminance(pixels, offset)
+    lo = Math.min(lo, tone)
+    hi = Math.max(hi, tone)
+  }
+  const range = ease(.04, .35, hi - lo)
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
       const index = (row * cols + col) * 7
-      const x = (col + .12 + .76 * scatter(index + 1)) / cols
-      const y = (row + .12 + .76 * scatter(index + 2)) / rows
+      const x = (col + scatter(index + 1) + .24 * (row % 2)) / cols
+      const y = (row + scatter(index + 2)) / rows
       const sx = clamp(Math.floor(x * sampleWidth), 2, sampleWidth - 3)
       const sy = clamp(Math.floor(y * sampleHeight), 2, sampleHeight - 3)
       const offset = (sy * sampleWidth + sx) * 4, stride = sampleWidth * 8
@@ -112,16 +150,16 @@ function paintAscii(doc: Document, source: HTMLCanvasElement, target: CanvasRend
       const top = luminance(pixels, offset - stride), bottom = luminance(pixels, offset + stride)
       const tone = luminance(pixels, offset), dx = right - left, dy = bottom - top
       const detail = Math.max(Math.hypot(dx, dy), Math.abs(tone - (left + right + top + bottom) / 4) * 1.35)
-      if (scatter(index + 3) >= clamp((detail - .017) * 6.2, 0, .86)) continue
+      const band = .64 + .36 * Math.sin((x * 1.9 - y * .9) * Math.PI + .9)
+      const field = range * ease(lo + .08, lo + Math.max(.16, (hi - lo) * .66), tone) * band
+      if (scatter(index + 3) >= clamp(field * .68 + (detail - .012) * 4.7, 0, .88)) continue
 
-      const contrast = tone > .73 ? -.55 : .77
-      const channel = (offsetBy: number) => {
-        const value = pixels[offset + offsetBy]!
-        return Math.round(contrast > 0 ? value + (246 - value) * contrast : value * (1 + contrast))
-      }
-      const opacity = clamp(.20 + detail * .85, .20, .69)
-      target.fillStyle = `rgba(${channel(0)},${channel(1)},${channel(2)},${opacity})`
-      target.font = `${Math.round(11 + scatter(index + 4) * 10)}px ui-monospace, Menlo, monospace`
+      const opacity = clamp(.22 + field * .29 + detail * 1.12, .20, .80)
+      const r = Math.round(110 + pixels[offset]! * .48)
+      const g = Math.round(178 + pixels[offset + 1]! * .28)
+      const b = Math.round(186 + pixels[offset + 2]! * .26)
+      target.fillStyle = `rgba(${r},${g},${b},${opacity})`
+      target.font = `${Math.round(10 + field * 4 + scatter(index + 4) * 9)}px ui-monospace, Menlo, monospace`
       target.fillText(detailGlyph(dx, dy, detail, scatter(index + 5)), x * outputWidth, y * outputHeight)
     }
   }
@@ -133,26 +171,33 @@ export async function prepareWallpaperArtwork(doc: Document, source: string, eff
   await img.decode()
   const { canvas, context } = composeArtwork(doc, img)
   if (effect === 'ascii') paintAscii(doc, canvas, context)
+  else gradeArtwork(context, effect)
   const thumb = canvas2d(doc, 360, 203)
   thumb.context.drawImage(canvas, 0, 0, thumb.canvas.width, thumb.canvas.height)
   return { image: canvas.toDataURL('image/jpeg', .9), thumbnail: thumb.canvas.toDataURL('image/jpeg', .86), effect }
 }
 
-function inspectLight(doc: Document, picture: HTMLImageElement) {
-  const width = 32, height = 18
-  const { context } = canvas2d(doc, width, height)
+function inspectLight(doc: Document, picture: HTMLImageElement, effect: CustomWallpaperEffect) {
+  const width = 360, height = Math.max(1, Math.round(width * picture.naturalHeight / picture.naturalWidth))
+  const { context } = canvas2d(doc, width, height, true)
   context.drawImage(picture, 0, 0, width, height)
-  const pixels = context.getImageData(0, 0, width, height).data
+  const texture = context.getImageData(0, 0, width, height)
+  const pixels = texture.data
   let sum = 0, xSum = 0, ySum = 0, rSum = 0, gSum = 0, bSum = 0
+  let xx = 0, xy = 0, yy = 0
   let center = 0, centerWeight = 0
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const offset = (y * width + x) * 4
       const tone = luminance(pixels, offset)
       const weight = Math.max(0, tone - .43) ** 3
+      const u = (x + .5) / width, v = (y + .5) / height
       sum += weight
-      xSum += weight * (x + .5) / width
-      ySum += weight * (y + .5) / height
+      xSum += weight * u
+      ySum += weight * v
+      xx += weight * u * u
+      xy += weight * u * v
+      yy += weight * v * v
       rSum += weight * pixels[offset]!
       gSum += weight * pixels[offset + 1]!
       bSum += weight * pixels[offset + 2]!
@@ -160,26 +205,91 @@ function inspectLight(doc: Document, picture: HTMLImageElement) {
       const emphasis = Math.max(0, 1 - distance * 3)
       center += tone * emphasis
       centerWeight += emphasis
+
+      if (effect === 'drift') {
+        // Feather the foreground over the landscape, keeping the horizon intact.
+        pixels[offset + 3] = 155 * ease(.43, .94, y / height) * (1 - .68 * ease(.22, .68, tone))
+      } else {
+        const highlight = effect === 'ascii' ? ease(.12, .60, tone) : ease(.22, .84, tone)
+        pixels[offset] = 124 + pixels[offset]! * .51
+        pixels[offset + 1] = 142 + pixels[offset + 1]! * .44
+        pixels[offset + 2] = 170 + pixels[offset + 2]! * .33
+        pixels[offset + 3] = highlight * 255
+      }
     }
   }
+  const layer = canvas2d(doc, width, height, true)
+  context.putImageData(texture, 0, 0)
+  layer.context.filter = effect === 'glow' ? 'blur(13px)' : effect === 'ascii' ? 'blur(2px)' : 'none'
+  layer.context.drawImage(context.canvas, 0, 0)
+
   const tint = (channel: number) => Math.round(sum > .01 ? 154 + channel / sum * .38 : 215)
+  const x = sum > .01 ? xSum / sum : .48
+  const y = sum > .01 ? ySum / sum : .43
+  const axis = sum > .01 ? Math.atan2(2 * (xy / sum - x * y), xx / sum - x * x - (yy / sum - y * y)) / 2 : 0
   return {
-    x: sum > .01 ? clamp(xSum / sum, .23, .77) : .48,
-    y: sum > .01 ? clamp(ySum / sum, .21, .70) : .43,
+    x: clamp(x, .23, .77),
+    y: clamp(y, .21, .70),
+    angle: clamp(axis, -.39, .39),
     rgb: `${tint(rSum)},${tint(gSum)},${tint(bSum)}`,
-    center: center / centerWeight
+    center: center / centerWeight,
+    layer: layer.canvas
   }
+}
+
+function brushLight(
+  ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number,
+  angle: number, color: string, opacity: number
+) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(angle)
+  ctx.scale(width, height)
+  const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, 1)
+  gradient.addColorStop(0, `rgba(${color},${opacity})`)
+  gradient.addColorStop(.47, `rgba(${color},${opacity * .48})`)
+  gradient.addColorStop(1, 'transparent')
+  ctx.fillStyle = gradient
+  ctx.fillRect(-1, -1, 2, 2)
+  ctx.restore()
+}
+
+function paintLightRibbon(
+  ctx: CanvasRenderingContext2D, w: number, h: number, x: number, y: number, breathing: number,
+  angle: number, color: string, opacity: number
+) {
+  ctx.save()
+  ctx.translate(w * x, h * y)
+  ctx.rotate(angle)
+  ctx.scale(w, h)
+  const edge = .12 + breathing * .13
+  const silk = ctx.createLinearGradient(0, -.36, 0, .37)
+  silk.addColorStop(0, 'transparent')
+  silk.addColorStop(.45, `rgba(${color},${opacity})`)
+  silk.addColorStop(.74, `rgba(${color},${opacity * .52})`)
+  silk.addColorStop(1, 'transparent')
+  ctx.fillStyle = silk
+  ctx.beginPath()
+  ctx.moveTo(-.86, .34)
+  ctx.bezierCurveTo(-.53, .26, -.47, -.35, -.08, -.21 + breathing * .10)
+  ctx.bezierCurveTo(.21, -.10, .35, .19, .89, -.29)
+  ctx.bezierCurveTo(.45, .19 + edge, .18, .02 + edge, -.08, -.21 + edge + breathing * .10)
+  ctx.bezierCurveTo(-.37, -.26 + edge, -.45, .48, -.86, .44)
+  ctx.closePath()
+  ctx.fill()
+  ctx.restore()
 }
 
 /** The same painter is used by the editor, gallery hover, and home background. */
 export function createCustomWallpaperSurface(
   doc: Document, source: string, effect: CustomWallpaperEffect, maximumWidth: number
-): HomeThemePreview | null {
+): (HomeThemePreview & { ready: Promise<boolean> }) | null {
   const canvas = doc.createElement('canvas')
   const ctx = canvas.getContext('2d', { alpha: false })
   if (!ctx) return null
   canvas.dataset.customWallpaperEffect = effect
   const picture = doc.createElement('img')
+  const lightField = effect === 'drift' ? undefined : canvas2d(doc, 360, 203, true)
   let light: ReturnType<typeof inspectLight> | undefined
   let disposed = false, elapsed = 0, dark = true
   const paint = () => {
@@ -190,32 +300,63 @@ export function createCustomWallpaperSurface(
       return
     }
 
-    // Offset periods and phases avoid a single synchronized back-and-forth beat.
-    const horizontal = .72 * Math.sin(elapsed * .101 + .2) + .28 * Math.sin(elapsed * .063 + 1.7)
-    const vertical = .70 * Math.sin(elapsed * .083 + 1.1) + .30 * Math.sin(elapsed * .041 - .7)
-    const breath = .5 + .5 * Math.sin(elapsed * .074 + .8)
-    const drift = effect === 'drift'
-    const amplitude = drift ? 1 : effect === 'ascii' ? .36 : .19
-    const zoom = 1 + amplitude * (.031 + .011 * breath)
-    cover(ctx, picture, picture.naturalWidth, picture.naturalHeight, w, h, zoom,
-      horizontal * w * .012 * amplitude, vertical * h * .009 * amplitude)
-
+    const x = .70 * Math.sin(elapsed * .146 - .6) + .30 * Math.sin(elapsed * .071 + 1.7)
+    const y = .68 * Math.sin(elapsed * .106 + 1.1) + .32 * Math.sin(elapsed * .058 - .7)
+    const breath = .5 + .5 * Math.sin(elapsed * .118 + .8)
+    const { naturalWidth, naturalHeight } = picture
     const radius = Math.max(w, h)
-    if (!drift) {
-      const x = w * (light.x + horizontal * .079), y = h * (light.y + vertical * .053)
-      const reflection = ctx.createRadialGradient(x, y, 0, x, y, radius * (.39 + .045 * breath))
-      const opacity = (effect === 'ascii' ? .071 : .115) * (.78 + .26 * breath)
-      reflection.addColorStop(0, `rgba(${light.rgb},${opacity})`)
-      reflection.addColorStop(.48, `rgba(${light.rgb},${opacity * .54})`)
-      reflection.addColorStop(1, 'transparent')
+    const { layer } = light
+    if (effect === 'drift') {
+      cover(ctx, picture, naturalWidth, naturalHeight, w, h, 1.052 + breath * .019, w * x * .019, h * y * .016)
+      cover(ctx, layer, layer.width, layer.height, w, h, 1.066 + breath * .019, w * x * .027, h * y * .023)
       ctx.globalCompositeOperation = 'screen'
-      ctx.fillStyle = reflection
+      brushLight(ctx, (light.x + x * .065) * w, (light.y + y * .04) * h, radius * .54, radius * .18,
+        -.32, light.rgb, .048 + breath * .055)
+    } else if (effect === 'glow' && lightField) {
+      cover(ctx, picture, naturalWidth, naturalHeight, w, h, 1.012, 0, 0)
+      ctx.globalCompositeOperation = 'screen'
+      ctx.globalAlpha = .29 + .30 * breath
+      cover(ctx, layer, layer.width, layer.height, w, h, 1.10, x * w * .056, y * h * .070)
+      ctx.globalAlpha = 1
+      const { canvas: field, context } = lightField
+      const fw = field.width, fh = field.height
+      const ribbonX = .35 + light.x * .28 + x * .09
+      const ribbonY = .24 + light.y * .29 + y * .14
+      context.clearRect(0, 0, fw, fh)
+      context.filter = 'blur(12px)'
+      paintLightRibbon(context, fw, fh, ribbonX, ribbonY - .08, 1 - breath, light.angle - .08, '104,120,248', .44)
+      context.filter = 'blur(6px)'
+      paintLightRibbon(context, fw, fh, ribbonX + .08, ribbonY, breath, light.angle, light.rgb, .35 + breath * .08)
+      context.filter = 'none'
+      cover(ctx, field, fw, fh, w, h)
+    } else if (lightField) {
+      // Let illumination travel through the glyph texture while the letters stay in place.
+      cover(ctx, picture, naturalWidth, naturalHeight, w, h, 1.008, 0, 0)
+      const { canvas: field, context } = lightField
+      const fw = field.width, fh = field.height
+      context.clearRect(0, 0, fw, fh)
+      brushLight(context, (.48 + x * .46) * fw, (.48 + y * .25) * fh, fw * .53, fh * .63,
+        -.44 + y * .25, '114,245,226', .78)
+      brushLight(context, (.73 - x * .12) * fw, (.54 - y * .20) * fh, fw * .37, fh * .50,
+        .3, light.rgb, .27 + breath * .30)
+      context.globalCompositeOperation = 'destination-in'
+      cover(context, layer, layer.width, layer.height, fw, fh, 1.008, 0, 0)
+      context.globalCompositeOperation = 'source-over'
+      ctx.globalCompositeOperation = 'screen'
+      cover(ctx, field, fw, fh, w, h)
+    }
+    ctx.globalCompositeOperation = 'source-over'
+
+    if (dark) {
+      const vignette = ctx.createRadialGradient(w * .50, h * .46, radius * .22, w * .50, h * .46, radius * .78)
+      vignette.addColorStop(0, 'transparent')
+      vignette.addColorStop(1, 'rgba(7,12,23,.38)')
+      ctx.fillStyle = vignette
       ctx.fillRect(0, 0, w, h)
-      ctx.globalCompositeOperation = 'source-over'
     }
     const opacity = dark
-      ? clamp(.075 + (light.center - .38) * .48, .06, .36)
-      : clamp(.15 + (.66 - light.center) * .70, .11, .56)
+      ? clamp(.11 + (light.center - .31) * .52, .08, .37)
+      : clamp(.19 + (.81 - light.center) * .68, .14, .60)
     const underlay = dark ? '13,17,23' : '247,249,253'
     const veil = ctx.createRadialGradient(w * .5, h * .51, 0, w * .5, h * .51, radius * .57)
     veil.addColorStop(0, `rgba(${underlay},${opacity})`)
@@ -224,14 +365,17 @@ export function createCustomWallpaperSurface(
     ctx.fillStyle = veil
     ctx.fillRect(0, 0, w, h)
   }
-  picture.onload = () => {
-    if (disposed) return
-    light = inspectLight(doc, picture)
-    paint()
-  }
   picture.src = source
+  const ready = picture.decode().then(() => {
+    if (disposed) return false
+    light = inspectLight(doc, picture, effect)
+    paint()
+    return true
+  }).catch(() => false)
+
   return {
     canvas,
+    ready,
     resize(width, height) {
       const scale = Math.min(1, maximumWidth / Math.max(width, height))
       const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale))
@@ -248,7 +392,7 @@ export function createCustomWallpaperSurface(
     },
     dispose() {
       disposed = true
-      picture.onload = null
+      light = undefined
       picture.removeAttribute('src')
     }
   }
