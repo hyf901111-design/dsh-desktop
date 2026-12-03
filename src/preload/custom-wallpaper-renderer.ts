@@ -1,10 +1,9 @@
-import type { CustomWallpaperEffect } from '../shared/custom-home-wallpaper'
+import type { CustomWallpaper, CustomWallpaperEffect } from '../shared/custom-home-wallpaper'
 import type { HomeThemePreview } from './home-theme-controls'
 
 const outputWidth = 1600
 const outputHeight = 900
 const asciiLoopSeconds = 14
-const asciiLightWidth = 768
 
 function canvas2d(doc: Document, width: number, height: number, alpha = false) {
   const canvas = doc.createElement('canvas')
@@ -115,11 +114,14 @@ function asciiEdge(dx: number, dy: number): string {
   return dx * dy > 0 ? '/' : '\\'
 }
 
-function paintAscii(doc: Document, source: HTMLCanvasElement, target: CanvasRenderingContext2D): void {
-  const cols = 148, rows = 68
+function paintAscii(doc: Document, source: CanvasImageSource, legacy = false): HTMLCanvasElement {
+  const cols = 104, rows = 50
   const cellWidth = outputWidth / cols, cellHeight = outputHeight / rows
   const sampleWidth = cols * 4, sampleHeight = rows * 4
   const { context } = canvas2d(doc, sampleWidth, sampleHeight)
+  // Older files already have glyphs baked in. Average the old ink into tones
+  // before sampling so the two character grids cannot interfere.
+  if (legacy) context.filter = 'blur(3px)'
   context.drawImage(source, 0, 0, sampleWidth, sampleHeight)
   const pixels = context.getImageData(0, 0, sampleWidth, sampleHeight).data
   const histogram = new Uint32Array(64)
@@ -142,17 +144,20 @@ function paintAscii(doc: Document, source: HTMLCanvasElement, target: CanvasRend
   }
   const low = percentile(.03), high = percentile(.98)
   const black = Math.max(.012, low * .89)
-  const white = Math.max(black + .29, high)
+  const white = Math.max(black + (legacy ? .12 : .29), high)
+  // Build the artwork on a blank canvas. Only the sampled tones and colors
+  // from the source contribute to the result, never its original pixels.
+  const { canvas, context: target } = canvas2d(doc, outputWidth, outputHeight)
   const backdrop = (channel: number, base: number) => Math.round(base + channel / samples * .08)
   target.fillStyle = `rgb(${backdrop(red, 7)},${backdrop(green, 11)},${backdrop(blue, 17)})`
   target.fillRect(0, 0, outputWidth, outputHeight)
-  if (high - low < .024) return
+  if (high - low < .024) return canvas
 
   const glyphs = ' .,:;-+=*oxO08#%@'
   const stride = sampleWidth * 4
   target.textAlign = 'center'
   target.textBaseline = 'middle'
-  target.font = '15px ui-monospace, Menlo, monospace'
+  target.font = '14px ui-monospace, Menlo, monospace'
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
       const index = (row * cols + col) * 7
@@ -165,7 +170,7 @@ function paintAscii(doc: Document, source: HTMLCanvasElement, target: CanvasRend
       const dx = (topRight + bottomRight - topLeft - bottomLeft) / 2
       const dy = (bottomLeft + bottomRight - topLeft - topRight) / 2
       const detail = Math.hypot(dx, dy)
-      const strength = clamp((tone - black) / (white - black) + Math.min(.12, detail * .45), 0, 1) ** .79
+      const strength = clamp((tone - black) / (white - black) + Math.min(.12, detail * .45), 0, 1) ** .94
       const density = clamp(Math.round(strength * (glyphs.length - 1) + scatter(index) - .48), 0, glyphs.length - 1)
       if (!density) continue
 
@@ -174,31 +179,37 @@ function paintAscii(doc: Document, source: HTMLCanvasElement, target: CanvasRend
       const channel = (component: number) => {
         const sample = (pixels[offset + component]! + pixels[offset + component + 4]! +
           pixels[offset + component + stride]! + pixels[offset + component + stride + 4]!) / 4
-        return Math.round(clamp(96 + strength * 150 + (sample - tone * 255) * 1.20, 46, 253))
+        return Math.round(clamp(75 + strength * 128 + (sample - tone * 255) * 1.25, 37, 210))
       }
-      target.fillStyle = `rgba(${channel(0)},${channel(1)},${channel(2)},${.49 + strength * .51})`
-      const x = (col + .43 + (row % 2) * .17 + (scatter(index + 2) - .5) * .19) * cellWidth
-      const y = (row + .47 + (scatter(index + 3) - .5) * .12) * cellHeight
+      target.fillStyle = `rgba(${channel(0)},${channel(1)},${channel(2)},${.40 + strength * .52})`
+      // Keep each glyph inside its cell with a gutter at both sides.
+      const x = (col + .5 + (scatter(index + 2) - .5) * .08) * cellWidth
+      const y = (row + .5 + (scatter(index + 3) - .5) * .08) * cellHeight
       target.fillText(glyph, x, y)
     }
   }
+  return canvas
 }
 
 export async function prepareWallpaperArtwork(doc: Document, source: string, effect: CustomWallpaperEffect) {
   const img = doc.createElement('img')
   img.src = source
   await img.decode()
-  const { canvas, context } = composeArtwork(doc, img)
-  if (effect === 'ascii') paintAscii(doc, canvas, context)
-  else gradeArtwork(context, effect)
+  const composition = composeArtwork(doc, img)
+  const canvas = effect === 'ascii' ? paintAscii(doc, composition.canvas) : composition.canvas
+  if (effect !== 'ascii') gradeArtwork(composition.context, effect)
   const thumb = canvas2d(doc, 360, 203)
   thumb.context.drawImage(canvas, 0, 0, thumb.canvas.width, thumb.canvas.height)
-  return { image: canvas.toDataURL('image/jpeg', .9), thumbnail: thumb.canvas.toDataURL('image/jpeg', .86), effect }
+  return { image: canvas.toDataURL('image/jpeg', .9), thumbnail: thumb.canvas.toDataURL('image/jpeg', .86), effect,
+    ...(effect === 'ascii' && { asciiLayout: 'spaced' as const }) }
 }
 
-function inspectLight(doc: Document, picture: HTMLImageElement, effect: CustomWallpaperEffect) {
-  const width = effect === 'ascii' ? Math.min(asciiLightWidth, picture.naturalWidth) : 360
-  const height = Math.max(1, Math.round(width * picture.naturalHeight / picture.naturalWidth))
+function inspectLight(
+  doc: Document, picture: HTMLImageElement | HTMLCanvasElement, pictureWidth: number, pictureHeight: number,
+  effect: CustomWallpaperEffect, maximumWidth: number
+) {
+  const width = effect === 'ascii' ? Math.min(maximumWidth, pictureWidth) : 360
+  const height = Math.max(1, Math.round(width * pictureHeight / pictureWidth))
   const { context } = canvas2d(doc, width, height, true)
   context.drawImage(picture, 0, 0, width, height)
   const texture = context.getImageData(0, 0, width, height)
@@ -230,7 +241,7 @@ function inspectLight(doc: Document, picture: HTMLImageElement, effect: CustomWa
         // Feather the foreground over the landscape, keeping the horizon intact.
         pixels[offset + 3] = 155 * ease(.43, .94, y / height) * (1 - .68 * ease(.22, .68, tone))
       } else {
-        const highlight = effect === 'ascii' ? ease(.145, .36, tone) : ease(.22, .84, tone)
+        const highlight = effect === 'ascii' ? ease(.19, .55, tone) : ease(.22, .84, tone)
         pixels[offset] = 124 + pixels[offset]! * .51
         pixels[offset + 1] = 142 + pixels[offset + 1]! * .44
         pixels[offset + 2] = 170 + pixels[offset + 2]! * .33
@@ -313,17 +324,18 @@ function paintLightRibbon(
 
 /** The same painter is used by the editor, gallery hover, and home background. */
 export function createCustomWallpaperSurface(
-  doc: Document, source: string, effect: CustomWallpaperEffect, maximumWidth: number
+  doc: Document, source: string, effect: CustomWallpaperEffect, maximumWidth: number,
+  asciiLayout?: CustomWallpaper['asciiLayout']
 ): (HomeThemePreview & { ready: Promise<boolean> }) | null {
   const canvas = doc.createElement('canvas')
   const ctx = canvas.getContext('2d', { alpha: false })
   if (!ctx) return null
   canvas.dataset.customWallpaperEffect = effect
   const picture = doc.createElement('img')
-  const lightField = effect === 'drift' ? undefined : effect === 'ascii'
-    ? canvas2d(doc, asciiLightWidth, Math.round(asciiLightWidth * outputHeight / outputWidth), true)
-    : canvas2d(doc, 360, 203, true)
+  let lightField = effect === 'glow' ? canvas2d(doc, 360, 203, true) : undefined
   let light: ReturnType<typeof inspectLight> | undefined
+  let artwork: HTMLImageElement | HTMLCanvasElement = picture
+  let artworkWidth = 0, artworkHeight = 0
   let disposed = false, elapsed = 0, dark = true
   const paint = () => {
     const w = canvas.width, h = canvas.height
@@ -366,12 +378,12 @@ export function createCustomWallpaperSurface(
       cover(ctx, field, fw, fh, w, h)
     } else if (lightField) {
       // Keep the artwork still and confine moving light to the ink of the glyphs.
-      cover(ctx, picture, naturalWidth, naturalHeight, w, h)
+      cover(ctx, artwork, artworkWidth, artworkHeight, w, h)
       const { canvas: field, context } = lightField
       const fw = field.width, fh = field.height
       context.clearRect(0, 0, fw, fh)
-      sweepAsciiLight(context, elapsed, .41, '156,237,252', .90, 0)
-      sweepAsciiLight(context, elapsed, .74, light.rgb, .52, .10)
+      sweepAsciiLight(context, elapsed, .41, '156,237,252', .52, 0)
+      sweepAsciiLight(context, elapsed, .74, light.rgb, .33, .10)
       context.globalCompositeOperation = 'destination-in'
       cover(context, layer, layer.width, layer.height, fw, fh)
       context.globalCompositeOperation = 'source-over'
@@ -387,7 +399,7 @@ export function createCustomWallpaperSurface(
       ctx.fillStyle = vignette
       ctx.fillRect(0, 0, w, h)
     }
-    const opacity = dark
+    const opacity = effect === 'ascii' && dark ? .60 : dark
       ? clamp(.11 + (light.center - .31) * .52, .08, .37)
       : clamp(.19 + (.81 - light.center) * .68, .14, .60)
     const underlay = dark ? '13,17,23' : '247,249,253'
@@ -401,7 +413,15 @@ export function createCustomWallpaperSurface(
   picture.src = source
   const ready = picture.decode().then(() => {
     if (disposed) return false
-    light = inspectLight(doc, picture, effect)
+    artworkWidth = picture.naturalWidth
+    artworkHeight = picture.naturalHeight
+    if (effect === 'ascii' && !asciiLayout) {
+      artwork = paintAscii(doc, picture, true)
+      artworkWidth = outputWidth
+      artworkHeight = outputHeight
+    }
+    light = inspectLight(doc, artwork, artworkWidth, artworkHeight, effect, maximumWidth)
+    if (effect === 'ascii') lightField = canvas2d(doc, light.layer.width, light.layer.height, true)
     paint()
     return true
   }).catch(() => false)

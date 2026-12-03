@@ -30,7 +30,10 @@ function nameOf(value: unknown): string | undefined {
 }
 
 type Entry = CustomWallpaper & { savedAt: number }
-const summary = ({ id, name, effect, thumbnail }: Entry): CustomWallpaper => ({ id, name, effect, thumbnail })
+const summary = ({ id, name, effect, thumbnail, asciiLayout }: CustomWallpaper): CustomWallpaper => ({
+  id, name, effect, thumbnail,
+  ...(effect === 'ascii' && asciiLayout === 'spaced' && { asciiLayout })
+})
 
 export class CustomHomeWallpaperStore {
   private readonly root: string
@@ -81,7 +84,9 @@ export class CustomHomeWallpaperStore {
     const thumbnail = decodeJpeg(draft?.thumbnail, customWallpaperThumbnailLimit)
     if (!image || !thumbnail) return null
     const id = `custom-${randomUUID()}` as const
-    const entry = { id, name, effect: draft.effect, thumbnail: encodeJpeg(thumbnail), savedAt: Date.now() }
+    const item = summary({ id, name, effect: draft.effect, thumbnail: encodeJpeg(thumbnail),
+      asciiLayout: draft.asciiLayout })
+    const entry: Entry = { ...item, savedAt: Date.now() }
     const temp = join(this.root, '.' + id)
     try {
       await mkdir(this.root, { recursive: true, mode: 0o700 })
@@ -89,7 +94,7 @@ export class CustomHomeWallpaperStore {
       await writeFile(join(temp, 'image.jpg'), image, { mode: 0o600, flush: true })
       await writeFile(join(temp, 'wallpaper.json'), JSON.stringify(entry), { mode: 0o600, flush: true })
       await rename(temp, join(this.root, id))
-      return summary(entry)
+      return item
     } catch {
       await rm(temp, { recursive: true, force: true }).catch(() => {})
       return null
