@@ -192,10 +192,10 @@ it('composes with the installed native client patch sequence and keeps its resto
   const installed = source('conversation')
   const withoutOuterPatches = value =>
     stripBrowserAppNative(stripResearchBoardHeaderClient(stripConversationPermissionDefault(stripSpreadsheetClient(value))))
-  // The packaged mode hook embeds Function.toString(). Unwind it in the same
-  // Node runtime as the packager, before Vitest transforms the helper.
+  // Unwind the outer feedback and mode layers in the same Node runtime as the
+  // packager, before Vitest transforms the embedded Function.toString helpers.
   const unwrapped = execFileSync(process.execPath, ['--input-type=module', '-e',
-    "import fs from 'node:fs'; import {stripResidentConversationClient} from './scripts/lib/resident-conversation-client.mjs'; import {stripTurnModeConversation} from './scripts/lib/turn-client-mode.mjs'; process.stdout.write(stripTurnModeConversation(stripResidentConversationClient(fs.readFileSync(0,'utf8'))))"],
+    "import fs from 'node:fs'; import {stripResidentConversationClient} from './scripts/lib/resident-conversation-client.mjs'; import {stripTurnModeConversation} from './scripts/lib/turn-client-mode.mjs'; import {stripSessionFeedbackConversation} from './scripts/lib/session-feedback-export.mjs'; process.stdout.write(stripTurnModeConversation(stripResidentConversationClient(stripSessionFeedbackConversation(fs.readFileSync(0,'utf8')))))"],
     {input: installed, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024})
   const base = stripKnowledgeConversation(withoutOuterPatches(stripKnowledgeSharedResearch(stripComposerWorkspaceBar(unwrapped))))
   const knowledge = patchKnowledgeConversation(base)
