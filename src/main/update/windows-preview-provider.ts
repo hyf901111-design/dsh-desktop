@@ -1,7 +1,7 @@
-import { GenericProvider } from 'electron-updater/out/providers/GenericProvider'
+import { GenericProvider } from 'electron-updater/out/providers/GenericProvider.js'
 import type { GenericServerOptions, UpdateInfo } from 'builder-util-runtime'
 import type { AppUpdater } from 'electron-updater'
-import type { ProviderRuntimeOptions } from 'electron-updater/out/providers/Provider'
+import type { ProviderRuntimeOptions } from 'electron-updater/out/providers/Provider.js'
 import {
   verifyPreviewUpdateManifest,
   windowsPreviewManifestLimit,
