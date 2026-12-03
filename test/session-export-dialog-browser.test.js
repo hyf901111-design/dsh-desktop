@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {WORKBENCH_PRESENTATION_CSS} from '../packages/dsh-research-task-runtime/workbench-presentation.js'
-import {patchSessionFeedbackExport,patchSessionFeedbackCommandLabel,patchSessionFeedbackHost} from '../scripts/lib/session-feedback-export.mjs'
+import {patchSessionFeedbackExport,patchSessionFeedbackCommandLabel,patchSessionFeedbackHost,stripDuplicateSessionFeedbackCommand} from '../scripts/lib/session-feedback-export.mjs'
 
 let browser,script,nativeCss,workbenchCss,shellCss
 const output=process.env.SHERLOCK_EXPORT_DIALOG_OUTPUT||await mkdtemp(join(tmpdir(),'session-export-dialog-'))
@@ -71,14 +71,23 @@ it('keeps the native export command and localizes its desktop menu description',
  expect(patched).toContain('导出当前会话日志')
  expect(patched).toContain('问题反馈（附上当前会话日志）')
  expect(()=>new Function(patched)).not.toThrow()
- const host=patchSessionFeedbackHost(await readFile('node_modules/@deepseek-ai/dsh-session-log-export/lib/index.js','utf8'))
- const commands=[]
- const apply=new Function(host.slice(0,host.lastIndexOf('export {'))+'; return apply')()
- apply({effect:fn=>fn(),commands:{register:command=>commands.push(command)}})
- const feedback=commands.find(command=>command.name==='feedback')
+ const pluginRoot='node_modules/@deepseek-ai/'
+ const exportHost=stripDuplicateSessionFeedbackCommand(await readFile(pluginRoot+'dsh-session-log-export/lib/index.js','utf8'))
+ const feedbackHost=patchSessionFeedbackHost(await readFile(pluginRoot+'dsh-command-feedback/lib/index.js','utf8'))
+ const commands=new Map()
+ const context={effect:fn=>fn(),commands:{register:command=>{
+  if(commands.has(command.name))throw Error('Duplicate command: '+command.name)
+  commands.set(command.name,command)
+ }}}
+ for(const host of [exportHost,feedbackHost]){
+  const entry=host.slice(0,host.lastIndexOf('export {')).replace(/^import .*;\n/m,'')
+  new Function(entry+'; return apply')()(context)
+ }
+ expect([...commands.keys()]).toEqual(['export','feedback'])
+ const feedback=commands.get('feedback')
  expect(feedback.recordInput).toBe(false)
+ expect(feedback.input).toBeUndefined()
  expect(feedback.handler({rawInput:''})).toEqual({kind:'success'})
- expect(feedback.handler({rawInput:'private data'})).toEqual({kind:'error'})
 })
 it('preserves native Escape/footer dismissal and custom headless dialog controls',async()=>{
  const{page,errors}=await fixture('dark','en')
