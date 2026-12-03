@@ -112,6 +112,48 @@
           "旧壁纸沿用已存图像的原始细节，显示时使用新流光。"
         ],
         "generatedAt": "2026-12-03T10:37:08.999Z"
+      },
+      "merged": {
+        "mergeCommit": "f69c2dc7a13cf543a13160e7b327fc8aa3a1ceb7",
+        "verificationCommit": "f69c2dc7a13cf543a13160e7b327fc8aa3a1ceb7",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "f69c2dc7a13cf543a13160e7b327fc8aa3a1ceb7",
+            "completedAt": "2026-12-03T10:37:25.875Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/account-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node_modules/.bin/vitest run test/account-service.test.ts",
+            "verifiedCommit": "f69c2dc7a13cf543a13160e7b327fc8aa3a1ceb7",
+            "completedAt": "2026-12-03T10:37:25.875Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-fund-data-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-fund-data-worker.mjs",
+            "verifiedCommit": "f69c2dc7a13cf543a13160e7b327fc8aa3a1ceb7",
+            "completedAt": "2026-12-03T10:37:25.875Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "recordedAt": "2026-12-03T10:37:25.875Z"
       }
     },
     {
