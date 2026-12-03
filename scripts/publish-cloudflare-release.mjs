@@ -197,16 +197,16 @@ export async function verifyDesktopActivation(entry, fetchImpl = fetch) {
   }))
 }
 
-export async function preflightProductionPublication(plan, { version, resume }, fetchImpl = fetch) {
-  const compareVersions = (left, right) => {
-    const leftParts = left.split('.').map(Number)
-    const rightParts = right.split('.').map(Number)
-    for (let index = 0; index < 3; index++) {
-      if (leftParts[index] !== rightParts[index]) return leftParts[index] - rightParts[index]
-    }
-    return 0
+export function compareVersions(left, right) {
+  const leftParts = left.split('.').map(Number)
+  const rightParts = right.split('.').map(Number)
+  for (let index = 0; index < 3; index++) {
+    if (leftParts[index] !== rightParts[index]) return leftParts[index] - rightParts[index]
   }
+  return 0
+}
 
+export async function preflightProductionPublication(plan, { version, resume }, fetchImpl = fetch) {
   const activation = plan.find(entry => entry.phase === 'activation')
   const feeds = activation
     ? Object.keys(JSON.parse(await readFile(activation.source, 'utf8')).feeds)
@@ -243,7 +243,7 @@ export async function preflightProductionPublication(plan, { version, resume }, 
   }))
 }
 
-async function verifyPublishedArtifacts(plan) {
+export async function verifyPublishedArtifacts(plan) {
   await Promise.all(plan.filter(entry => entry.phase === 'immutable').map(async entry => {
     const response = await fetch(new URL(entry.key, RELEASE_ORIGIN), { ...PUBLIC_REQUEST, method: 'HEAD' })
     await verifyPublishedArtifact(entry, response)
@@ -260,7 +260,7 @@ async function verifyPublishedArtifacts(plan) {
   }))
 }
 
-async function verifyPublishedArtifact(entry, response) {
+export async function verifyPublishedArtifact(entry, response) {
   validateExistingImmutableResponse({ key: entry.key, localSize: (await stat(entry.source)).size, response })
   const remoteSha512 = response.headers.get('x-sherlock-sha512')
   if (remoteSha512) {
@@ -299,7 +299,7 @@ async function skipVerifiedImmutableUploads(uploads, production) {
   return pending
 }
 
-async function startMultipartWorker({ bucket, version }) {
+export async function startMultipartWorker({ bucket, version, windowsPreviewOnly = false }) {
   const root = await mkdtemp(path.join(tmpdir(), 'sherlock-r2-multipart-'))
   const config = path.join(root, 'wrangler.toml')
   const workerName = `sherlock-release-upload-${randomBytes(4).toString('hex')}`
@@ -330,7 +330,8 @@ async function startMultipartWorker({ bucket, version }) {
         '--var',
         `RELEASE_UPLOAD_TOKEN:${token}`,
         '--var',
-        `RELEASE_VERSION:${version}`
+        `RELEASE_VERSION:${version}`,
+        ...(windowsPreviewOnly ? ['--var', 'RELEASE_NAMESPACE:windows-preview'] : [])
       ],
       token
     )
@@ -412,7 +413,7 @@ async function waitForMultipartWorker({ endpoint, token }) {
   throw new Error(`Timed out waiting for multipart Worker at ${endpoint}.`)
 }
 
-function runWrangler(arguments_) {
+export function runWrangler(arguments_) {
   const executable = wranglerExecutable()
   return new Promise((resolve, reject) => {
     const child = spawn(executable, [...arguments_, '--install-skills=false'], {

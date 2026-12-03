@@ -1,9 +1,10 @@
 import path from 'node:path'
-import { cp } from 'node:fs/promises'
+import { cp, writeFile } from 'node:fs/promises'
 import builderUtil from 'builder-util'
 import { pruneMacArm64Prebuilds } from './lib/prune-macos-arm64-prebuilds.mjs'
 import { installBundledTaskPython } from './lib/bundled-task-python.mjs'
 import { syncProfileRuntimePatches, verifyProfileRuntimePatches } from './lib/profile-runtime-patches.mjs'
+import { readPreviewUpdateConfig } from './lib/windows-preview-update.mjs'
 
 // electron-builder can deduplicate a nested registry copy over the patched
 // top-level package. Restore only version-matched entries before signing.
@@ -14,6 +15,17 @@ export default async function afterPack(context) {
     : path.join(appOutDir, 'resources/app')
   await syncProfileRuntimePatches(packager.projectDir, runtimeRoot)
   await verifyProfileRuntimePatches(packager.projectDir, path.join(runtimeRoot, 'node_modules'))
+  if (electronPlatformName === 'win32' && packager.config.appId === 'io.dsh.desktop.dev') {
+    const publicKey = process.env.EWORK_WINDOWS_PREVIEW_UPDATE_PUBLIC_KEY
+    const testOrigin = process.env.EWORK_WINDOWS_PREVIEW_TEST_ORIGIN
+    if (publicKey || testOrigin) {
+      const config = { publicKey, ...(testOrigin && { testOrigin }) }
+      readPreviewUpdateConfig(config)
+      const resources = path.dirname(runtimeRoot)
+      await writeFile(path.join(resources, 'windows-preview-update.json'), JSON.stringify(config) + '\n')
+      await writeFile(path.join(resources, 'app-update.yml'), 'updaterCacheDirName: sherlock-dev-updater\nverifyUpdateCodeSignature: false\n')
+    }
+  }
   // Restrict this to our single-architecture output. Universal packaging also
   // runs this hook on an arm64 intermediate in a separate *-arm64-temp folder.
   if (electronPlatformName === 'darwin' && context.arch === builderUtil.Arch.arm64 &&

@@ -1,6 +1,7 @@
 import { open, stat } from 'node:fs/promises'
 import { resolve4 } from 'node:dns/promises'
 import https from 'node:https'
+import { windowsPreviewInstallerKey } from './desktop-release-channels.mjs'
 
 export const WRANGLER_MAX_UPLOAD_BYTES = 300 * 1024 * 1024
 export const DEFAULT_MULTIPART_PART_SIZE = 16 * 1024 * 1024
@@ -16,7 +17,7 @@ export function assertMultipartReleaseKey(key, version) {
   const immutable = new RegExp(
     `^releases/v${escapedVersion}/(?:sherlock-mac-arm64(?:-legacy)?\\.(?:zip|dmg)|sherlock-linux-(?:x64|arm64)\\.(?:AppImage|deb)|sherlock-(?:dev-)?windows-x64-setup\\.exe)$`
   )
-  if (immutable.test(key) || key === 'download/sherlock-mac-arm64.dmg') return
+  if (immutable.test(key) || key === windowsPreviewInstallerKey(version) || key === 'download/sherlock-mac-arm64.dmg') return
   if (/^releases\/v[^/]+\//.test(key)) {
     throw new Error(`Multipart uploads may only target the current release v${version}: ${key}`)
   }

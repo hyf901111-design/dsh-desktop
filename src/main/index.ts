@@ -142,6 +142,7 @@ import { isAbortedNavigationError, shouldLoadHarnessUrl } from './window-navigat
 import {
   checkForUpdates,
   initializeLocalUpdateChecks,
+  initializeWindowsPreviewUpdates,
   registerUpdateHandlers,
   setUpdateRestartPreparation,
   startUpdateManager,
@@ -1450,6 +1451,7 @@ async function bootstrap(): Promise<void> {
     userData: app.getPath('userData'),
     appData: app.getPath('appData')
   }, tmpdir())
+  const previewUpdates = developmentBuild && process.platform === 'win32' && await initializeWindowsPreviewUpdates()
   registerUpdateHandlers(() => mainWindow)
   registerTrustedMainWindowHandler(ipcMain, POST_UPDATE_INTRO_CLAIM_CHANNEL, () => mainWindow,
     () => app.isPackaged && claimPostUpdateIntro(app.getPath('userData'), app.getVersion()))
@@ -2244,7 +2246,7 @@ async function bootstrap(): Promise<void> {
   installMenu()
   await sidebarPanelMigration
   await launchHarness()
-  if (!developmentBuild && !acceptanceOrigin) {
+  if ((!developmentBuild || previewUpdates) && !acceptanceOrigin) {
     startUpdateManager()
   }
 }

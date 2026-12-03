@@ -1,4 +1,8 @@
 const packageJson = require('./package.json')
+const testVersion = process.env.EWORK_WINDOWS_PREVIEW_TEST_VERSION
+if (testVersion && (!process.env.EWORK_WINDOWS_PREVIEW_TEST_ORIGIN || !/^\d+\.\d+\.\d+$/.test(testVersion))) {
+  throw Error('A temporary Windows preview version requires an isolated test update origin.')
+}
 
 module.exports = {
   ...packageJson.build,
@@ -11,7 +15,8 @@ module.exports = {
   extraMetadata: {
     name: 'sherlock-dev',
     productName: 'EWork Odyssey Dev',
-    dshDesktopChannel: 'development'
+    dshDesktopChannel: 'development',
+    ...(testVersion && { version: testVersion })
   },
   win: {
     ...packageJson.build.win,

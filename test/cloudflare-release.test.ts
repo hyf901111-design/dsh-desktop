@@ -131,6 +131,21 @@ describe('Cloudflare release plan', () => {
     expect(response.status).toBe(200)
   })
 
+  it('restricts a Windows preview upload session to its own immutable installer', async () => {
+    const version = '1.8.6'
+    const previewKey = 'preview/windows/releases/v1.8.6/sherlock-dev-windows-x64-setup.exe'
+    const createMultipartUpload = async () => ({ uploadId: 'session' })
+    const request = (key: string) => multipartWorker.fetch(new Request('https://example.com/multipart/create', {
+      method: 'POST',
+      headers: { authorization: 'Bearer token' },
+      body: JSON.stringify({ key, version })
+    }), { RELEASE_VERSION: version, RELEASE_UPLOAD_TOKEN: 'token', RELEASE_NAMESPACE: 'windows-preview', SHERLOCK_RELEASES: { createMultipartUpload } })
+    expect(() => assertMultipartReleaseKey(previewKey, version)).not.toThrow()
+    expect((await request(previewKey)).status).toBe(200)
+    expect((await request(previewKey.replace('v1.8.6', 'v1.8.5'))).status).toBe(400)
+    expect((await request(previewKey.replace('preview/windows/', ''))).status).toBe(400)
+  })
+
   it.each([['latest-linux.yml', 'x64'], ['latest-linux-arm64.yml', 'arm64']])(
     'publishes %s with the AppImage and the matching Debian installer', async (metadataName, arch) => {
       const { assets, prepared } = await fixture()
