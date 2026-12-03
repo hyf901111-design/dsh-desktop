@@ -306,6 +306,7 @@ it('applies the selected style and keeps its animation after saving and reopenin
     const editor = f.page.getByRole('dialog', { name: '添加自定义壁纸', exact: true })
     const explore = f.page.getByRole('dialog', { name: '探索', exact: true })
     const presets = editor.getByRole('combobox', { name: '风格与动效' })
+    const thumbnails = new Set<string>()
     const motion = (canvas: any) => canvas.evaluate(async (node: HTMLCanvasElement) => {
       const sample = document.createElement('canvas')
       sample.width = 320
@@ -318,9 +319,8 @@ it('applies the selected style and keeps its animation after saving and reopenin
       const first = pixels()
       await new Promise(resolve => setTimeout(resolve, 1600))
       const later = pixels()
-      if (node.dataset.customWallpaperEffect === 'ascii') {
-        // Most of the frame is static by design. Measure the moving ink at
-        // a resolution that retains the spaces between individual glyphs.
+      if (['ascii', 'ink', 'neon', 'stardust'].includes(node.dataset.customWallpaperEffect ?? '')) {
+        // Measure local movement without averaging it away in still regions.
         const differences = []
         for (let i = 0; i < first.length; i += 4) {
           differences.push(Math.max(Math.abs(first[i]! - later[i]!),
@@ -331,10 +331,11 @@ it('applies the selected style and keeps its animation after saving and reopenin
       }
       return first.reduce((difference, pixel, index) => difference + Math.abs(pixel - later[index]!), 0) / (first.length * .75)
     })
-    for (const effect of ['drift', 'ascii', 'glow']) {
+    for (const effect of ['ink', 'neon', 'stardust', 'drift', 'ascii', 'glow']) {
       await open(f.page)
       await f.page.getByRole('tab', { name: '主题壁纸', exact: true }).click()
       await f.page.getByRole('button', { name: '添加自定义壁纸', exact: true }).click()
+      await uiExpect(presets.locator(`option[value=${effect}]`)).toHaveCount(1, { timeout: 1500 })
       await editor.locator('input[type=file]').setInputFiles('src/preload/image-factory/gallery-art/efund-mountain-sunrise.jpg')
       const generate = editor.getByRole('button', { name: '生成预览' })
       await uiExpect(generate).toBeEnabled()
@@ -345,19 +346,23 @@ it('applies the selected style and keeps its animation after saving and reopenin
       await uiExpect(preview).toBeVisible()
       expect(await motion(preview)).toBeGreaterThan(1.6)
       await editor.getByRole('button', { name: '保存壁纸' }).click()
-      await explore.getByRole('button', { name: `预设动效 ${effect}`, exact: true }).click()
+      const card = explore.getByRole('button', { name: `预设动效 ${effect}`, exact: true })
+      await uiExpect(card.locator('img')).toHaveAttribute('src', /^data:image\/jpeg;base64,/)
+      thumbnails.add((await card.locator('img').getAttribute('src'))!)
+      await card.click()
       await f.page.keyboard.press('Escape')
       await uiExpect(explore).not.toBeVisible()
       await f.page.evaluate(() => (window as any).fixture.restart())
       const background = f.page.locator(`[data-odyssey-home-theme-background] canvas[data-custom-wallpaper-effect=${effect}]`)
       await uiExpect(background).toBeVisible()
       expect(await motion(background)).toBeGreaterThan(1.6)
-      if (effect === 'ascii') await f.page.screenshot({ path: evidence + '/ascii-home.png' })
+      await f.page.screenshot({ path: evidence + `/${effect}-home.png` })
     }
+    expect(thumbnails.size).toBe(6)
     expect(await f.page.evaluate(() => (window as any).wallpaperCalls)).toEqual([])
     expect(f.errors).toEqual([])
   } finally { await f.close() }
-}, 40_000)
+}, 65_000)
 
 it.each(['flat', 'portrait'] as const)('previews local %s artwork without obscuring its content', async (kind) => {
   const f = await fixture({ customWallpapers: true, width: 1300, height: 850, reduced: true })

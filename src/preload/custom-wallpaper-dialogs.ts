@@ -12,7 +12,10 @@ const maxUploadBytes = 20 * 1024 * 1024
 const effects: Record<CustomWallpaperEffect, readonly [string, string]> = {
   drift: ['电影风格 · 缓慢漂移', 'Cinematic · Slow drift'],
   ascii: ['ASCII 字符拼图 · 循环光影', 'ASCII mosaic · Looping light'],
-  glow: ['极光风格 · 柔和流光', 'Aurora · Soft glow']
+  glow: ['极光风格 · 柔和流光', 'Aurora · Soft glow'],
+  ink: ['水墨晕染 · 墨色游走', 'Ink wash · Flowing ink'],
+  neon: ['霓虹描边 · 沿线流光', 'Neon contours · Traveling light'],
+  stardust: ['影像粒子 · 星尘漂流', 'Stardust · Floating particles']
 }
 
 export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeThemeController['customWallpapers']>) {
