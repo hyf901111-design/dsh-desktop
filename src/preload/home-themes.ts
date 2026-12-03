@@ -1,4 +1,5 @@
-import { asciiLightPalette, createCustomWallpaperSurface } from './custom-wallpaper-renderer'
+import { createCustomWallpaperSurface } from './custom-wallpaper-renderer'
+import { wallpaperLightFilters } from './wallpaper-canvas'
 import { isCustomWallpaperId, type CustomWallpaper, type CustomWallpaperStorage } from '../shared/custom-home-wallpaper'
 import type {HomeThemeController, HomeThemePreview} from './home-theme-controls'
 import { createHomeFlowField } from './home-flow'
@@ -165,7 +166,9 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
   }
   const updateStill = () => {
     if (!still) return
-    still.toggleAttribute('data-odyssey-ascii-thumbnail', wallpapers.get(renderedTheme)?.effect === 'ascii')
+    const effect = wallpapers.get(renderedTheme)?.effect
+    still.toggleAttribute('data-odyssey-custom-thumbnail', !!effect)
+    if (effect) still.style.setProperty('--odyssey-wallpaper-light-filter', wallpaperLightFilters[effect])
     const src = (isCustomWallpaperId(renderedTheme)
       ? wallpapers.get(renderedTheme)?.thumbnail
       : staticFrame(renderedTheme, dark) ?? thumbs.get(renderedTheme + ':' + dark)) ?? (dark ? defaultDark : defaultLight)
@@ -178,7 +181,6 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
     still = doc.createElement('img')
     still.alt = ''
     still.dataset.homeThemeFallback = ''
-    still.style.setProperty('--odyssey-ascii-light-filter', asciiLightPalette)
     updateStill()
     background.append(still)
   }

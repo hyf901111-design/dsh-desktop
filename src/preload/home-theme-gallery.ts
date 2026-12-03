@@ -2,7 +2,7 @@ import {createExplorePager} from './explore-pager'
 import { HOME_THEMES, type HomeTheme, type HomeThemeId, type HomeThemeSelection } from '../shared/home-themes'
 import type { HomeThemeController, HomeThemePreview } from './home-theme-controls'
 import { customWallpaperDialogs } from './custom-wallpaper-dialogs'
-import { asciiLightPalette } from './custom-wallpaper-renderer'
+import { wallpaperLightFilters } from './wallpaper-canvas'
 import { isCustomWallpaperId, type CustomWallpaper } from '../shared/custom-home-wallpaper'
 import plusIcon from './image-factory/assets/plus.svg?inline'
 import trashIcon from './image-factory/assets/trash.svg?inline'
@@ -156,11 +156,9 @@ export function createHomeThemeGallery(doc: Document, controller: HomeThemeContr
       const cell = doc.createElement('div'), remove = doc.createElement('button')
       cell.className = 'odyssey-custom-wallpaper-card'
       const card = makeCard(item.id)
-      if (item.effect === 'ascii') {
-        const thumbnail = card.querySelector('img')!
-        thumbnail.dataset.odysseyAsciiThumbnail = ''
-        thumbnail.style.setProperty('--odyssey-ascii-light-filter', asciiLightPalette)
-      }
+      const thumbnail = card.querySelector('img')!
+      thumbnail.dataset.odysseyCustomThumbnail = ''
+      thumbnail.style.setProperty('--odyssey-wallpaper-light-filter', wallpaperLightFilters[item.effect])
       const icon = doc.createElement('img')
       icon.src = trashIcon; icon.alt = ''; icon.draggable = false
       remove.type = 'button'; remove.className = 'odyssey-custom-wallpaper-delete'; remove.tabIndex = visible ? 0 : -1

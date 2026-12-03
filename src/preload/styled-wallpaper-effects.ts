@@ -1,5 +1,5 @@
 import type { StyledWallpaperEffect } from '../shared/custom-home-wallpaper'
-import { brushLight, canvas2d, cover, ease, luminance, scatter } from './wallpaper-canvas'
+import { brushLight, canvas2d, cover, createLightArtwork, ease, luminance, scatter } from './wallpaper-canvas'
 
 function sampleArtwork(doc: Document, picture: CanvasImageSource, ratio: number) {
   const width = 512, height = Math.max(1, Math.round(width / ratio))
@@ -186,19 +186,8 @@ export function createStyledWallpaperMotion(doc: Document, picture: HTMLImageEle
   let paper: HTMLCanvasElement | undefined
   return (ctx: CanvasRenderingContext2D, seconds: number, dark: boolean) => {
     const { width: w, height: h } = ctx.canvas
-    if (effect === 'ink' && !dark && !paper) {
-      const pale = canvas2d(doc, width, height)
-      pale.context.filter = 'invert(1) hue-rotate(180deg) saturate(.48) sepia(.13)'
-      pale.context.drawImage(picture, 0, 0)
-      paper = pale.canvas
-    }
-    if (!dark && effect !== 'ink') {
-      ctx.fillStyle = '#eef1f7'
-      ctx.fillRect(0, 0, w, h)
-      ctx.globalAlpha = .31
-    }
-    cover(ctx, dark ? picture : paper ?? picture, width, height, w, h)
-    ctx.globalAlpha = 1
+    const artwork = dark ? picture : (paper ??= createLightArtwork(doc, picture, width, height, effect))
+    cover(ctx, artwork, width, height, w, h)
     motion(ctx, (seconds % 16) * Math.PI * 2 / 16, dark)
   }
 }
