@@ -11,15 +11,15 @@
         "schemaVersion": 1,
         "featureName": "会话日志导出和问题反馈回执",
         "branch": "codex/feat/session-log-feedback-20261203",
-        "baseCommit": "3b031bae1c9ca58cabc468a1903549982be4e70c",
-        "tipCommit": "a74d7c3a439606312e1a38806f5ac2780f051c52",
+        "baseCommit": "a74d7c3a439606312e1a38806f5ac2780f051c52",
+        "tipCommit": "816d5726288c2007df43320a42de54575a7c0223",
         "commits": [
           {
-            "commit": "a74d7c3a439606312e1a38806f5ac2780f051c52",
+            "commit": "816d5726288c2007df43320a42de54575a7c0223",
             "parents": [
-              "3b031bae1c9ca58cabc468a1903549982be4e70c"
+              "a74d7c3a439606312e1a38806f5ac2780f051c52"
             ],
-            "subject": "复用内置反馈命令修复客户端启动冲突"
+            "subject": "在对话流显示反馈回复并调整消息中心日志入口"
           }
         ],
         "files": [
@@ -33,7 +33,39 @@
           },
           {
             "status": "M",
-            "path": "test/session-export-dialog-browser.test.js"
+            "path": "src/main/state/research-canvas-storage.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notification-center.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-board-notifications-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-boards-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/ui-copy.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/session-feedback-reply.d.mts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/session-feedback-reply.mjs"
+          },
+          {
+            "status": "M",
+            "path": "test/research-board-notifications-center.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/session-feedback-reply.test.js"
           }
         ],
         "checks": [
@@ -42,15 +74,16 @@
               "./node_modules/.bin/vitest",
               "run",
               "--testTimeout=20000",
+              "test/session-feedback-reply.test.js",
               "test/session-export-dialog-browser.test.js",
               "test/research-board-notifications-center.test.ts",
               "test/session-feedback-log.test.ts",
               "test/problem-feedback-worker.test.js"
             ],
             "outcome": "passed",
-            "summary": "两插件共同注册、日志导出、会话反馈回执等 41 项聚焦检查通过",
-            "verifiedCommit": "a74d7c3a439606312e1a38806f5ac2780f051c52",
-            "completedAt": "2026-12-03T01:43:48.700Z",
+            "summary": "43 项日志导出、来源会话回执、日志入口及发送聚焦检查通过",
+            "verifiedCommit": "816d5726288c2007df43320a42de54575a7c0223",
+            "completedAt": "2026-12-03T02:00:59.023Z",
             "timeoutMs": 60000
           },
           {
@@ -61,74 +94,26 @@
             ],
             "outcome": "passed",
             "summary": "类型检查通过",
-            "verifiedCommit": "a74d7c3a439606312e1a38806f5ac2780f051c52",
-            "completedAt": "2026-12-03T01:43:48.700Z",
+            "verifiedCommit": "816d5726288c2007df43320a42de54575a7c0223",
+            "completedAt": "2026-12-03T02:00:59.023Z",
             "timeoutMs": 60000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 验证 ZIP 和反馈导入分开选择，DOM 验证发送回执位于来源会话消息流。"
+          "summary": "对话客户端补丁可以解析、复用和完整还原，测试覆盖成功事件绑定的来源会话和消息中心日志入口。"
         },
         "acceptanceCriteria": [
           "复用 Harness 内置 /feedback，启动时不会重复注册",
           "会话 /export 先展示下载 ZIP 或导入问题反馈的选择",
           "会话 /feedback 直接导入诊断日志到待提交反馈表单",
-          "服务器确认发送后，来源会话显示已送达研发中心的回执"
+          "服务器确认发送后，来源会话显示已送达研发中心的回执",
+          "反馈提交成功使用标准 AI 回复样式，日志入口与消息中心正文左对齐"
         ],
         "risks": [
           "AI 自动评估和版本排期未接入，回执仅确认已送达。"
         ],
-        "generatedAt": "2026-12-03T01:43:48.700Z"
-      },
-      "merged": {
-        "mergeCommit": "b5cb7afa2d4a7157f14f96ab80834cc063fdc831",
-        "verificationCommit": "b5cb7afa2d4a7157f14f96ab80834cc063fdc831",
-        "checks": [
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/session-feedback-log.test.ts",
-              "test/problem-feedback-worker.test.js",
-              "test/research-board-notifications-center.test.ts",
-              "test/session-export-dialog-browser.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/session-feedback-log.test.ts test/problem-feedback-worker.test.js test/research-board-notifications-center.test.ts test/session-export-dialog-browser.test.js",
-            "verifiedCommit": "b5cb7afa2d4a7157f14f96ab80834cc063fdc831",
-            "completedAt": "2026-12-03T01:43:53.561Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "b5cb7afa2d4a7157f14f96ab80834cc063fdc831",
-            "completedAt": "2026-12-03T01:43:53.561Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "--testTimeout=20000",
-              "test/app-factory-project-directory-browser.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/knowledge-composer.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --testTimeout=20000 test/app-factory-project-directory-browser.test.ts test/workspace-surface-host.test.ts test/knowledge-composer.test.js",
-            "verifiedCommit": "b5cb7afa2d4a7157f14f96ab80834cc063fdc831",
-            "completedAt": "2026-12-03T01:43:53.561Z",
-            "timeoutMs": 60000
-          }
-        ],
-        "recordedAt": "2026-12-03T01:43:53.561Z"
+        "generatedAt": "2026-12-03T02:00:59.023Z"
       }
     },
     {
