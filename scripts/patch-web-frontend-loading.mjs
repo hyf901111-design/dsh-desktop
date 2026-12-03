@@ -82,7 +82,7 @@ import { patchFigmaCanvasContextMenu } from './lib/figma-canvas-context-menu.mjs
 import { patchFigmaReadingConversation, patchFigmaReadingTables, patchFigmaReadingWeb } from './lib/figma-reading-client.mjs'
 import { patchFigmaModelMenu, patchHostModelCatalog, patchModelCatalogSchema } from './lib/figma-model-menu.mjs'
 import { patchSlashFlyoutOptions, patchSlashFlyoutPrimary, patchSlashLauncher } from './lib/slash-command-flyout.mjs'
-import { patchSessionFeedbackCommandLabel, patchSessionFeedbackExport } from './lib/session-feedback-export.mjs'
+import { patchSessionFeedbackCommandLabel, patchSessionFeedbackConversation, patchSessionFeedbackExport, patchSessionFeedbackHost } from './lib/session-feedback-export.mjs'
 import { patchSkillCommandPopup, patchSkillCommandLabels } from './lib/skill-command-menu.mjs'
 import {patchPlainSlashInput,stripPlainSlashInput} from './lib/plain-slash-input.mjs'
 import {patchComposerVoice,stripComposerVoice} from './lib/composer-voice.mjs'
@@ -243,6 +243,8 @@ await installResearchBoardClientPatches()
 const conversationPath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js')
 const sessionFeedbackExportPath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-session-log-export/lib/client.js')
 writeFileSync(sessionFeedbackExportPath, patchSessionFeedbackExport(readFileSync(sessionFeedbackExportPath, 'utf8')))
+const sessionFeedbackHostPath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-session-log-export/lib/index.js')
+writeFileSync(sessionFeedbackHostPath, patchSessionFeedbackHost(readFileSync(sessionFeedbackHostPath, 'utf8')))
 writeFileSync(conversationPath, patchResearchNativeWeb(patchCanvasCreationTools(patchFigmaRefinementConversation(patchFigmaCanvasGestures(patchConversationFileReference(patchFigmaInlineReferences(patchFigmaUpdateWorkspace(readFileSync(conversationPath, 'utf8')))))))))
 
 const trajectoryPath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-client-ui-trajectory/lib/client.js')
@@ -456,6 +458,7 @@ writeFileSync(conversationPath,patchComposerWorkspaceBar(readFileSync(conversati
 
 writeFileSync(conversationPath,patchResidentConversationClient(patchTurnModeConversation(readFileSync(conversationPath,'utf8'))))
 writeFileSync(conversationPath,patchResearchBoardCardLoading(patchConversationMaintenanceStatus(readFileSync(conversationPath,'utf8'))))
+writeFileSync(conversationPath,patchSessionFeedbackConversation(readFileSync(conversationPath,'utf8')))
 for (const [file, part] of [
   ['dsh-client-runtime/lib/client.js', 'runtime'],
   ['dsh-client-runtime/lib/types/client/sessions/session.d.ts', 'runtime-types'],

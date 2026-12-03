@@ -247,6 +247,20 @@ body[data-workspace-surface=browser] .srb-notifications-toast { top: 64px; }
 .srb-problem-actions { display: flex; justify-content: flex-end; gap: 12px; }
 .srb-problem-log { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; }
 .srb-problem-log:empty { display: none; }
+.srb-problem-import { align-self: flex-start; }
+.srb-problem-import[hidden] { display: none; }
+.srb-session-feedback-receipt {
+  box-sizing: border-box;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 .srb-problem-log details { flex: 1; min-width: 0; }
 .srb-problem-log summary { cursor: pointer; overflow-wrap: anywhere; color: var(--center-text); }
 .srb-problem-log button { flex: none; }

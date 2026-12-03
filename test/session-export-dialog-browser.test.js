@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {WORKBENCH_PRESENTATION_CSS} from '../packages/dsh-research-task-runtime/workbench-presentation.js'
-import {patchSessionFeedbackExport,patchSessionFeedbackCommandLabel} from '../scripts/lib/session-feedback-export.mjs'
+import {patchSessionFeedbackExport,patchSessionFeedbackCommandLabel,patchSessionFeedbackHost} from '../scripts/lib/session-feedback-export.mjs'
 
 let browser,script,nativeCss,workbenchCss,shellCss
 const output=process.env.SHERLOCK_EXPORT_DIALOG_OUTPUT||await mkdtemp(join(tmpdir(),'session-export-dialog-'))
@@ -28,7 +28,7 @@ beforeAll(async()=>{
  import * as React from 'react';import * as react_jsx_runtime from 'react/jsx-runtime';import {createRoot} from 'react-dom/client';import * as _deepseek_ai_dsh_client_ui_primitives from '@deepseek-ai/dsh-client-ui-primitives';
  ${dialog}
  const copies={zh:{'dialog.successTitle':'Session 导出已开始下载','dialog.successDescription':'浏览器正在下载 Session ZIP 文件。','dialog.close':'关闭'},en:{'dialog.successTitle':'Session export download started','dialog.successDescription':'The browser is downloading the Session ZIP file.','dialog.close':'Close'}};
- function App(){const[open,setOpen]=React.useState(true),[custom,setCustom]=React.useState(false);const dismiss=()=>{window.dismissed++;setOpen(false)};window.exportDialog={show:()=>setOpen(true),custom:()=>setCustom(true)};const t=key=>copies[window.locale][key]??key;return <><SessionLogDownloadDialog sessionId='fixture' useSessionLogDownload={select=>select({bySession:{fixture:{status:'success',open:open&&!custom}}})} dismiss={dismiss} t={t}/>{custom&&<_deepseek_ai_dsh_client_ui_primitives.Modal open onClose={dismiss} title='自定义弹窗' headless><button className='custom-close' onClick={dismiss}>×</button><p>自定义内容</p></_deepseek_ai_dsh_client_ui_primitives.Modal>}</>};window.dismissed=0;createRoot(document.getElementById('root')).render(<App/>);
+ function App(){const[open,setOpen]=React.useState(true),[custom,setCustom]=React.useState(false);const dismiss=()=>{window.dismissed++;setOpen(false)};window.exportDialog={show:()=>setOpen(true),custom:()=>setCustom(true)};const t=key=>copies[window.locale][key]??key;return <><SessionLogDownloadDialog sessionId='fixture' useSessionLogDownload={select=>select({bySession:{fixture:{status:window.dshDesktop?'ready':'success',open:open&&!custom}}})} request={()=>{window.requestedDownload=true}} dismiss={dismiss} t={t}/>{custom&&<_deepseek_ai_dsh_client_ui_primitives.Modal open onClose={dismiss} title='自定义弹窗' headless><button className='custom-close' onClick={dismiss}>×</button><p>自定义内容</p></_deepseek_ai_dsh_client_ui_primitives.Modal>}</>};window.dismissed=0;createRoot(document.getElementById('root')).render(<App/>);
  `},bundle:true,jsx:'automatic',platform:'browser',format:'iife',write:false,loader:{'.css':'empty'},logLevel:'silent',plugins:[{name:'native-modal-css-map',setup(b){b.onLoad({filter:/dsh-client-ui-primitives\/lib\/index\.js$/},async args=>({contents:(await readFile(args.path,'utf8')).replace('var Modal_module_css_default = {};','var Modal_module_css_default = '+JSON.stringify(names)+';').replace('var Button_module_css_default = {};','var Button_module_css_default = '+JSON.stringify(buttonNames)+';'),loader:'js'}))}}]})).outputFiles[0].text
  const pw=await import(pathToFileURL('/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href)
  browser=await(pw.default??pw).chromium.launch({headless:true,executablePath:'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
@@ -55,9 +55,11 @@ it('starts a feedback import for the session shown in the native export dialog',
  const{page,errors}=await fixture('dark','zh',true)
  try{
   await page.evaluate(()=>document.addEventListener('sherlock:feedback-import-session-log',event=>{window.feedbackSession=event.detail.sessionId}))
+  expect(await page.getByRole('button',{name:'下载 ZIP'}).count()).toBe(1)
   await page.getByRole('button',{name:'导入问题反馈'}).click()
   await expect.poll(()=>page.evaluate(()=>window.feedbackSession)).toBe('fixture')
   expect(await page.getByRole('dialog').count()).toBe(0)
+  expect(await page.evaluate(()=>window.requestedDownload)).toBeUndefined()
   expect(errors).toEqual([])
  }finally{await page.close()}
 },10000)
@@ -67,7 +69,16 @@ it('keeps the native export command and localizes its desktop menu description',
  const patched=patchSessionFeedbackCommandLabel(source)
  expect(patchSessionFeedbackCommandLabel(patched)).toBe(patched)
  expect(patched).toContain('导出当前会话日志')
+ expect(patched).toContain('问题反馈（附上当前会话日志）')
  expect(()=>new Function(patched)).not.toThrow()
+ const host=patchSessionFeedbackHost(await readFile('node_modules/@deepseek-ai/dsh-session-log-export/lib/index.js','utf8'))
+ const commands=[]
+ const apply=new Function(host.slice(0,host.lastIndexOf('export {'))+'; return apply')()
+ apply({effect:fn=>fn(),commands:{register:command=>commands.push(command)}})
+ const feedback=commands.find(command=>command.name==='feedback')
+ expect(feedback.recordInput).toBe(false)
+ expect(feedback.handler({rawInput:''})).toEqual({kind:'success'})
+ expect(feedback.handler({rawInput:'private data'})).toEqual({kind:'error'})
 })
 it('preserves native Escape/footer dismissal and custom headless dialog controls',async()=>{
  const{page,errors}=await fixture('dark','en')
