@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { hash, passwordHash } from '../accounts/auth.js'
 import { AiQuotaError, AiQuotaLedger, AFP_UNITS, MAX_QUOTA, NORMAL_QUOTA } from '../accounts/ai-quota.js'
+import { MAX_FEEDBACK_IMAGES, isFeedbackImage } from '../../packages/dsh-research-collaboration/feedback-images.js'
+import { isFeedbackLog } from '../../packages/dsh-research-collaboration/feedback-log.js'
 
 export class AdminError extends Error {
   constructor(message, status=400) { super(message); this.status=status }
@@ -23,6 +25,21 @@ const quotaOrder = new Map([
   ['lastUsedAt', quota => quota.lastUsedAt]
 ])
 const stableUserOrder = 'u.created_at DESC,u.id'
+
+function feedbackRecord(row, summary = false) {
+  let payload
+  try { payload = JSON.parse(row.payload) } catch {}
+  const message = typeof payload?.message === 'string' ? payload.message : ''
+  return {
+    id: row.id,
+    createdAt: row.createdAt,
+    sender: typeof payload?.actor?.username === 'string' ? payload.actor.username : '未知用户',
+    ...(!summary ? { senderId: typeof payload?.actor?.userId === 'string' ? payload.actor.userId : undefined } : {}),
+    message: summary && message.length > 160 ? message.slice(0, 160) + '…' : message,
+    imageCount: Array.isArray(payload?.imageHashes) ? Math.min(MAX_FEEDBACK_IMAGES, payload.imageHashes.length) : 0,
+    hasLog: typeof payload?.logHash === 'string' && /^[a-f0-9]{64}$/u.test(payload.logHash)
+  }
+}
 
 function compareBalance(left, right, balances, sortValue, direction) {
   const a = balances.has(left.id) ? sortValue(balances.get(left.id)) : null
@@ -260,6 +277,36 @@ export class AdminRepository {
     const totals=await this.first("SELECT (SELECT COUNT(*) FROM research_boards) AS boards,(SELECT COUNT(*) FROM board_members WHERE status='active') AS members,(SELECT COUNT(*) FROM board_invitations WHERE status='pending' AND expires_at>?) AS pending",Date.now())
     const boards=await this.rows("SELECT b.id,b.owner_id AS ownerId,u.username AS owner,b.created_at AS createdAt,(SELECT COUNT(*) FROM board_members m WHERE m.board_id=b.id AND m.status='active') AS members FROM research_boards b JOIN users u ON u.id=b.owner_id ORDER BY b.created_at DESC,b.id LIMIT 25 OFFSET ?",(page-1)*25)
     return {totals,boards,page,pageSize:25,total:totals.boards}
+  }
+  async feedback(params) {
+    const page = pageOf(params), pageSize = 25
+    const [rows, total] = await Promise.all([
+      this.rows(`SELECT id, payload, created_at AS createdAt FROM research_notifications
+        WHERE type='feedback' ORDER BY created_at DESC, cursor DESC LIMIT ? OFFSET ?`, pageSize, (page - 1) * pageSize),
+      this.first("SELECT COUNT(*) AS n FROM research_notifications WHERE type='feedback'")
+    ])
+    return { records: rows.map(row => feedbackRecord(row, true)), total: total.n, page, pageSize }
+  }
+  async feedbackDetail(id) {
+    const row = await this.first(`SELECT id, payload, created_at AS createdAt FROM research_notifications
+      WHERE id=? AND type='feedback'`, id)
+    if (!row) throw new AdminError('未找到这条问题反馈', 404)
+    return feedbackRecord(row)
+  }
+  async feedbackImage(id, position) {
+    if (!Number.isInteger(position) || position < 0 || position >= MAX_FEEDBACK_IMAGES)
+      throw new AdminError('未找到这张反馈图片', 404)
+    const row = await this.first(`SELECT i.image FROM research_feedback_images i
+      JOIN research_notifications n ON n.id=i.notification_id WHERE n.id=? AND n.type='feedback' AND i.position=?`, id, position)
+    if (!isFeedbackImage(row?.image)) throw new AdminError('未找到这张反馈图片', 404)
+    return { image: row.image }
+  }
+  async feedbackLog(id) {
+    const item = await this.feedbackDetail(id)
+    if (!item.hasLog) throw new AdminError('未找到这条反馈的日志', 404)
+    const row = await this.first('SELECT log FROM research_feedback_session_logs WHERE notification_id=?', id)
+    if (!isFeedbackLog(row?.log)) throw new AdminError('未找到这条反馈的日志', 404)
+    return { log: row.log }
   }
   async audit(params) {
     const page=pageOf(params)

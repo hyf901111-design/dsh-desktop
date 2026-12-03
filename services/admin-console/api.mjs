@@ -19,9 +19,16 @@ export async function handleAdminApi(request,repo) {
       if(path==='/api/usage')return apiJson(await repo.usage(params))
       if(path==='/api/ai-quota')return apiJson(await repo.aiQuota())
       if(path==='/api/collaboration')return apiJson(await repo.collaboration(params))
+      if(path==='/api/feedback')return apiJson(await repo.feedback(params))
       if(path==='/api/audit')return apiJson(await repo.audit(params))
       let match=path.match(/^\/api\/users\/([-a-zA-Z0-9]+)$/);if(match)return apiJson(await repo.user(match[1],{includeQuota:true}))
       match=path.match(/^\/api\/invites\/([a-f0-9]{64})$/);if(match)return apiJson(await repo.invite(match[1]))
+      match=path.match(/^\/api\/feedback\/([a-f0-9]{64})(?:\/(log|images\/(\d)))?$/u)
+      if(match){
+        if(match[2]==='log')return apiJson(await repo.feedbackLog(match[1]))
+        if(match[3]!==undefined)return apiJson(await repo.feedbackImage(match[1],Number(match[3])))
+        return apiJson(await repo.feedbackDetail(match[1]))
+      }
     }
     if(request.method==='POST'){
       const input=await readAdminBody(request)
