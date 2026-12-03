@@ -102,7 +102,8 @@ function RecentSessionActions({ row, menu }: { row: RecentSession; menu: Session
     const frame = requestAnimationFrame(() => menuButtons()[0]?.focus({ preventScroll: true }))
     return () => cancelAnimationFrame(frame)
   }, [open, menuButtons])
-  const items = menu.items.map(item => 'label' in item && item.id === 'rename'
+  const firstItem = menu.items.find(item => 'id' in item && 'label' in item && !('disabled' in item && item.disabled))
+  const items = menu.items.map(item => item === firstItem && 'label' in item
     ? { ...item, label: <span id={firstItemId}>{item.label}</span> } : item)
 
   return <span data-recent-actions="" onKeyDown={event => {
@@ -230,7 +231,12 @@ export function SidebarRecentSessions({ page, english }: { page: ResearchBoardsP
     empty={page.sessionListLoading() ? <div data-recent-loading="" role="status" aria-busy="true" aria-label={english ? 'Loading conversations' : '正在加载会话'}>
       <i /><i /><i /><i />
     </div> : <p>{english ? 'No conversations yet' : '暂无会话'}</p>} render={row => {
-      const menu = row.area === 'workspaces' && row.sessionId ? sessionMenu?.(row.title, english) : undefined
+      const id = row.sessionId
+      const localDemo = id && row.area === 'boards' && !row.boardId && !page.isShared(id) && page.getHomeGuideSession(id)
+      const nativeMenu = id && (row.area === 'workspaces' || localDemo) ? sessionMenu?.(row.title, english) : undefined
+      const menu = localDemo && nativeMenu
+        ? { ...nativeMenu, items: nativeMenu.items.filter(item => 'id' in item && item.id === 'delete') }
+        : nativeMenu
       return <div key={row.key} data-sidebar-recent-row="">
         <button type="button" data-recent-key={row.key} aria-current={row.sessionId && row.sessionId === current ? 'true' : undefined}
           title={row.location ? row.title + ' · ' + row.location : row.title} onClick={() => void open(row)}>
@@ -239,7 +245,7 @@ export function SidebarRecentSessions({ page, english }: { page: ResearchBoardsP
           <span data-ui-preserve="">{row.title}</span>
           {duplicates.has(row.title) && <small data-ui-preserve="">{row.location}</small>}
         </button>
-        {menu && <RecentSessionActions row={row} menu={menu} />}
+        {menu?.items.length ? <RecentSessionActions row={row} menu={menu} /> : null}
       </div>
     }} />
 }

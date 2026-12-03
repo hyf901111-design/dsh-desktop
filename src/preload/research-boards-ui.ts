@@ -1937,7 +1937,8 @@ export function createResearchBoardsPage(deps: PageDependencies) {
   }
   const visibleBoardState = () => {
     const pending = !!deps.sessions.officeSessionHidden && deps.sessions.list.getSnapshot().phase === 'pending'
-    const favorites = state.favorites.filter(f => !pending && !deps.sessions.officeSessionHidden?.(f.sessionId)).map(f => {
+    const deleted = new Set<string>(deps.workspaces.list.getSnapshot().deletedSessionIds ?? [])
+    const favorites = state.favorites.filter(f => !pending && !deleted.has(f.sessionId) && !deps.sessions.officeSessionHidden?.(f.sessionId)).map(f => {
       const title = deps.sessions.officeDocumentTitle?.(f.sessionId)
       return title && title !== f.title ? {...f, title} : f
     })

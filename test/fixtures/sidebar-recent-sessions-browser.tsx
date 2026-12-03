@@ -27,11 +27,13 @@ const items = [
   { workspaceId: 'two', title: '工作区二', path: '/two', sessionIds: ['review', 'pin', 'image', 'sub', 'blank', 'draft'] }
 ]
 const residentImage = new URLSearchParams(location.search).has('resident-image')
+const demoActions = new URLSearchParams(location.search).has('demo-actions')
+const pinnedTitle = demoActions ? '白酒龙头研究工作台（演示案例）' : '个人看板'
 const opens: string[] = [], completed: (string | null)[] = [], denied: string[] = []
 const officeHidden = new Map<string,string>()
 const summary = (id: string, title: string, updatedAt: number, flags = {}) => ({ id, title, displayTitle: title, updatedAt, ...flags })
 const entries = [summary('newest', '简报', 50), summary('product', '同名', 40, { pendingInteraction: 'approval' }),
-  summary('review', '同名', 30), summary('pin', '个人看板', 20), summary('image', '图像画布', 10),
+  summary('review', '同名', 30), summary('pin', pinnedTitle, 20, { cwd: '/two' }), summary('image', '图像画布', 10),
   summary('removed', '已删除', 400, { removed: true }), summary('hidden', '已归档', 100), summary('sub', '子代理', 200, { origin: 'subagent' }), summary('blank', '', 300, { blank: true }), summary('draft', '', 299, { blank: true })]
 if (residentImage) {entries.push(summary('image-two','第二张画布',9));items[1].sessionIds.push('image-two')}
 for (let i = 0, count = Number(new URLSearchParams(location.search).get('extra')); i < count; i++) {
@@ -75,7 +77,7 @@ const sessions = { list, ...(residentImage && {officeSessionHidden:(id:string)=>
 let research: string | undefined
 window.addEventListener('sherlock:conversation-initial-research', e => { research = (e as CustomEvent).detail.sessionId })
 const boardSnapshot = () => ({ version: 1, eventSeq: boardEventSeq, account: { status: 'ready', generation: 1, user: { userId: 'user' } },
-  favorites: loading ? [] : [{ favoriteId: 'f', sessionId: 'pin', title: '个人看板', dedicated: true, createdAt: 70, updatedAt: 80 }],
+  favorites: loading ? [] : [{ favoriteId: 'f', sessionId: 'pin', title: pinnedTitle, dedicated: true, createdAt: 70, updatedAt: 80 }],
   boards: remoteMode ? [{ ...remoteBoard, localSessionId: boundId }] : [], current: null, recoveries: [],
   notifications: { notifications: [], cursor: 0, unreadCount: 0, pendingCount: 0 } })
 const boardView = () => ({board: remoteBoard, boardId: remoteBoard.boardId, localSessionId: boundId, connection: 'online',
@@ -97,6 +99,14 @@ const bridge = {
     if (action === 'board.activate' && input.localSessionId) value = boardView()
     return {ok:true, value}
   }
+}
+if (demoActions) {
+  const storage = new Map([['sherlock.home-guide.sessions.v1:account%3Auser', JSON.stringify({ version: 1,
+    scope: 'account:user', entries: [{ kind: 'workbench', sessionId: 'pin', cwd: '/two', title: pinnedTitle, createdAt: 1 }] })]])
+  win.dshDesktop = { researchCanvasStorage: {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => { storage.set(key, value); return true }
+  } }
 }
 const page = createResearchBoardsPage({ document, sessions, workspaces, researchWorkspaces: { for: () => canvas }, inputHub: { shells: new Map() }, bridge } as any)
 if (residentImage) {
@@ -171,6 +181,8 @@ nativeManager.subscribe(() => {
   list.set({ ...snapshot, byId, ...(residentImage && {current:nativeManager.getListSnapshot().current}) })
 })
 win.fixture = { open: sessions.open, deny:(id:string)=>officeHidden.set(id,'访问已撤销'), navigation:()=>({current:list.getSnapshot().current,opens,completed,denied,surface:document.body.dataset.workspaceSurface??null}),
+  demoState: () => ({ registered: !!page.getHomeGuideSession('pin'), favorite: page.getState().favorites.some(entry => entry.sessionId === 'pin'),
+    deleted: workspaces.list.getSnapshot().deletedSessionIds }),
   finishList() { list.set({ ...list.getSnapshot(), phase: 'ready' }) },
   frame(payload: unknown) { nativeManager.handleMuxEnvelope({ rpcId: 'test', payload }) }, remove(id: string) { const current = list.getSnapshot()
   const byId = { ...current.byId }; delete byId[id]
