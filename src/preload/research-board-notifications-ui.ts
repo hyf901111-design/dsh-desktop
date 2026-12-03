@@ -358,6 +358,7 @@ export function mountResearchBoardNotifications(
             preview.body.append(contents)
           }, '正在加载日志…')
         })
+        button.className = 'srb-feedback-log-action'
         meta.parentElement?.append(button)
       }
       if (Array.isArray(n.imageHashes) && n.imageHashes.length) {

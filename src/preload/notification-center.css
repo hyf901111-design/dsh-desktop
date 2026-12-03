@@ -239,6 +239,18 @@ body[data-workspace-surface=browser] .srb-notifications-toast { top: 64px; }
 .srb-notifications [data-problem-feedback] .srb-notification-subtitle {
   white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; text-overflow: clip;
 }
+.srb-notifications .srb-feedback-log-action {
+  grid-column: 1 / -1;
+  justify-self: start;
+  min-height: 28px;
+  padding: 4px 0;
+  color: var(--center-text);
+  text-align: start;
+}
+.srb-notifications .srb-feedback-log-action:hover:not(:disabled) {
+  background: transparent;
+  text-decoration: underline;
+}
 .srb-problem-form { display: flex; flex-direction: column; padding: 18px 20px; gap: 10px; flex: 1; min-height: 0; overflow: auto; }
 .srb-problem-form label { display: flex; flex: 1; flex-direction: column; gap: 12px; color: var(--center-text); font-size: 16px; }
 .srb-problem-form textarea { box-sizing: border-box; width: 100%; flex: 1; min-height: 64px; resize: none; border: 1px solid var(--center-line); border-radius: 8px; padding: 10px; background: var(--center-bg); color: var(--center-text); font-family: inherit; font-size: 13px; line-height: 20px; }
