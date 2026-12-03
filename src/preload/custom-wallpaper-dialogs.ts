@@ -11,7 +11,7 @@ import {
 const maxUploadBytes = 20 * 1024 * 1024
 const effects: Record<CustomWallpaperEffect, readonly [string, string]> = {
   drift: ['电影风格 · 缓慢漂移', 'Cinematic · Slow drift'],
-  ascii: ['ASCII 字符 · 流动高光', 'ASCII art · Moving highlights'],
+  ascii: ['ASCII 字符拼图 · 循环光影', 'ASCII mosaic · Looping light'],
   glow: ['极光风格 · 柔和流光', 'Aurora · Soft glow']
 }
 
@@ -78,7 +78,8 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
     file.hidden = true
     const upload = button('', 'upload')
     const uploadLabel = doc.createElement('span')
-    uploadLabel.textContent = t('上传参考图', 'Upload reference image')
+    const uploadText = t('上传参考图（可选）', 'Upload reference image (optional)')
+    uploadLabel.textContent = uploadText
     upload.append(icon(uploadIcon), uploadLabel)
     upload.addEventListener('click', () => file.click())
     fields.append(upload, file)
@@ -112,8 +113,8 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
     hint.className = 'odyssey-custom-wallpaper-hint'
     hint.id = 'odyssey-custom-wallpaper-cloud-hint'
     prompt.setAttribute('aria-describedby', hint.id)
-    hint.textContent = t('填写提示词后生成预览会将参考图发送至 EWork 云端，并使用生图额度。留空可在本机应用所选风格和动效。',
-      'Generating with a prompt sends the reference to EWork and uses image quota. Leave it blank to apply the selected style and motion locally.')
+    hint.textContent = t('可只填提示词，也可搭配参考图。生成时会使用 EWork 云端生图额度，有参考图时一并发送。留空提示词可在本机处理参考图。',
+      'Use a prompt alone or add a reference. EWork uses image quota and receives the reference if provided. Leave the prompt blank to process a reference locally.')
     fields.append(hint)
     columns.append(preview, fields)
 
@@ -128,6 +129,7 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
     dialog.append(columns, footer)
 
     let reference = '', operation: AbortController | undefined, saving = false, closed = false
+    let readingReference = false
     let cached: { prompt: string; image: string } | undefined
     let artwork: Awaited<ReturnType<typeof prepareWallpaperArtwork>> | undefined
     let surface: HomeThemePreview | null = null, frame = 0, elapsed = 0, lastFrame = 0, fileRevision = 0
@@ -143,7 +145,7 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
     }
     const updateButtons = () => {
       const busy = !!operation || saving
-      generate.disabled = busy || !reference
+      generate.disabled = busy || readingReference || (!reference && !prompt.value.trim())
       save.disabled = busy || !artwork || !name.value.trim()
       close.disabled = saving
       prompt.disabled = upload.disabled = preset.disabled = busy
@@ -211,15 +213,19 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
       if (!picked) return
       file.value = ''
       const revision = ++fileRevision
+      readingReference = false
       reference = ''
       cached = undefined
       refImage.removeAttribute('src')
-      uploadLabel.textContent = t('上传参考图', 'Upload reference image')
+      uploadLabel.textContent = uploadText
+      upload.removeAttribute('title')
       invalidate()
       if (!['image/png', 'image/jpeg', 'image/webp'].includes(picked.type) || picked.size > maxUploadBytes) {
         message(t('请上传不超过 20 MB 的 PNG、JPG 或 WebP 图片。', 'Choose a PNG, JPG, or WebP image up to 20 MB.'), true)
         return
       }
+      readingReference = true
+      updateButtons()
       try {
         const image = await wallpaperReference(doc, picked)
         if (closed || revision !== fileRevision) return
@@ -235,13 +241,18 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
       } catch {
         if (!closed && revision === fileRevision)
           message(t('无法读取这张图片，请更换文件。', 'This image could not be read. Choose another file.'), true)
+      } finally {
+        if (!closed && revision === fileRevision) {
+          readingReference = false
+          updateButtons()
+        }
       }
     }
     async function generatePreview() {
-      if (operation || !reference) return
+      const input = prompt.value.trim()
+      if (closed || saving || operation || readingReference || (!input && !reference)) return
       const task = new win.AbortController()
       operation = task
-      const input = prompt.value.trim()
       const effect = preset.value as CustomWallpaperEffect
       const cachedImage = cached?.prompt === input ? cached.image : undefined
       invalidate()
@@ -249,7 +260,7 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
         let image = cachedImage ?? reference
         if (input && !cachedImage) {
           stage(t('正在云端生成壁纸…', 'Generating artwork in the cloud…'))
-          image = await library.generate({ prompt: input, image: reference }, task.signal)
+          image = await library.generate(reference ? { prompt: input, image: reference } : { prompt: input }, task.signal)
         }
         if (task.signal.aborted) return
         cached = { prompt: input, image }
@@ -264,6 +275,7 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
         if (task.signal.aborted) return
         if (!drawn || !next) throw Error(t('无法显示壁纸预览。', 'The wallpaper preview could not be displayed.'))
         artwork = draft
+        if (!name.value.trim()) name.value = name.placeholder
         preview.append(next.canvas)
         refImage.hidden = placeholder.hidden = true
         syncMotion()
@@ -285,7 +297,7 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
     generate.onclick = generatePreview
     preset.onchange = () => {
       const input = prompt.value.trim()
-      if (reference && (!input || cached?.prompt === input)) void generatePreview()
+      if ((!input && reference) || cached?.prompt === input) void generatePreview()
       else invalidate()
     }
     save.onclick = async () => {

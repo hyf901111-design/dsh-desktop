@@ -52,6 +52,19 @@ it('sends the original prompt and uploaded reference in one hosted image request
   )).rejects.toThrow('本 5 小时可用额度不足')
 })
 
+it('generates from the prompt alone without attaching an empty reference', async () => {
+  const prompt = '在深蓝色星云上方漂浮的山脉'
+  const png = (await readFile('src/preload/home-theme-assets/default-dark.png')).toString('base64')
+  const result = await generateCustomWallpaperImage({ prompt }, async body => {
+    const sent = JSON.parse(body.toString('utf8'))
+    expect(sent.prompt).toContain(prompt)
+    expect(sent.prompt).not.toContain('根据参考图')
+    expect(sent).not.toHaveProperty('references')
+    return Response.json({ data: png })
+  })
+  expect(result).toBe('data:image/png;base64,' + png)
+})
+
 it('allows generation only from the main frame and aborts a request when its dialog closes', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'custom-wallpaper-ipc-'))
   try {
@@ -59,12 +72,14 @@ it('allows generation only from the main frame and aborts a request when its dia
     const webContents = { mainFrame: { processId: 4, routingId: 9 } }
     const frame = { sender: webContents, senderFrame: webContents.mainFrame }
     let started = 0
+    const inputs: unknown[] = []
     registerCustomHomeWallpapers(
       { removeHandler: name => { handlers.delete(name) }, handle: (name, handler) => { handlers.set(name, handler) } },
       () => ({ isDestroyed: () => false, webContents }),
       new CustomHomeWallpaperStore(directory),
-      async (_, signal) => new Promise((_resolve, reject) => {
+      async (input, signal) => new Promise((_resolve, reject) => {
         started++
+        inputs.push(input)
         signal.addEventListener('abort', () => reject(Error('cancelled')), { once: true })
       })
     )
@@ -74,10 +89,15 @@ it('allows generation only from the main frame and aborts a request when its dia
     const image = await jpeg()
     expect(() => generate({ ...frame, senderFrame: { processId: 4, routingId: 10 } }, id, { prompt: 'fixture', image })).toThrow()
     await expect(generate(frame, id, { prompt: '', image })).resolves.toHaveProperty('error')
+    await expect(generate(frame, id, { prompt: 'fixture', image: '' })).resolves.toHaveProperty('error')
     expect(started).toBe(0)
     const pending = generate(frame, id, { prompt: 'fixture', image })
     expect(started).toBe(1)
     cancel(frame, id)
     await expect(pending).resolves.toEqual({ error: 'cancelled' })
+    const promptOnly = generate(frame, id, { prompt: ' moonlight ' })
+    expect(inputs).toEqual([{ prompt: 'fixture', image }, { prompt: 'moonlight' }])
+    cancel(frame, id)
+    await expect(promptOnly).resolves.toEqual({ error: 'cancelled' })
   } finally { await rm(directory, { recursive: true, force: true }) }
 })

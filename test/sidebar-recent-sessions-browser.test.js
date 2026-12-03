@@ -290,6 +290,48 @@ it('reveals workspace session actions on recent rows and runs the native menu ac
   } catch (error) { if (errors.length) throw new Error(errors.join(' | '), { cause: error }); throw error } finally { await page.close() }
 }, 15000)
 
+it('reveals delete for a pinned local demo session without exposing it for a shared board', async () => {
+  const page = await browser.newPage()
+  page.setDefaultTimeout(2000)
+  await page.route('https://recent-demo.test/**', route => route.fulfill({ contentType: 'text/html',
+    body: '<!doctype html><meta charset=utf-8><style>html,body,#root{height:100%;margin:0;font:14px system-ui}</style><div id="root"></div>' }))
+  await page.addInitScript(sources => { window.native = sources }, native)
+  try {
+    await page.goto('https://recent-demo.test/?workspace-actions&demo-actions&shared-board=first')
+    await page.addScriptTag({ content: bundle })
+    await page.addStyleTag({ content: style })
+    await page.getByRole('button', { name: '最近使用的会话', exact: true }).click()
+    const recent = page.getByRole('navigation', { name: '最近使用的会话' })
+    const demo = recent.locator('[data-sidebar-recent-row]:has([data-recent-key="favorite:f"])')
+    const shared = recent.locator('[data-sidebar-recent-row]:has([data-recent-key="board:remote"])')
+    const state = () => page.evaluate(() => window.fixture.demoState())
+    await demo.waitFor()
+    await expect.poll(state).toEqual({ registered: true, favorite: true, deleted: [] })
+    await shared.hover()
+    expect(await shared.locator('[data-recent-more]').count()).toBe(0)
+    const more = demo.getByRole('button', { name: '会话“白酒龙头研究工作台（演示案例）”的操作', exact: true })
+    expect(await more.evaluate(button => getComputedStyle(button).opacity)).toBe('0')
+    await demo.hover()
+    await expect.poll(() => more.evaluate(button => getComputedStyle(button).opacity)).toBe('1')
+    await more.focus()
+    await page.keyboard.press('Enter')
+    const deleteItem = page.getByRole('menuitem', { name: '删除会话', exact: true })
+    await expect.poll(() => deleteItem.evaluate(button => document.activeElement === button)).toBe(true)
+    await page.keyboard.press('Enter')
+    const confirmation = page.getByRole('dialog', { name: '删除会话', exact: true })
+    await confirmation.getByText('删除「白酒龙头研究工作台（演示案例）」？', { exact: false }).waitFor()
+    await confirmation.getByRole('button', { name: '取消', exact: true }).click()
+    expect(await demo.count()).toBe(1)
+    await demo.hover()
+    await more.click()
+    await deleteItem.click()
+    await confirmation.getByRole('button', { name: '删除会话', exact: true }).click()
+    await demo.waitFor({ state: 'detached' })
+    await expect.poll(state).toEqual({ registered: false, favorite: false, deleted: ['pin'] })
+    expect(await shared.count()).toBe(1)
+  } finally { await page.close() }
+}, 15_000)
+
 it('restores only content edits and the view mode across loopback ports, keeping ambiguous legacy clocks isolated', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'odyssey-sidebar-visits-'))
   const modeKey = 'ework.sidebar.session-view.v1', visits = 'ework.sidebar.visits.v1', edits = 'ework.sidebar.content-edits.v1'
