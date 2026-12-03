@@ -1,4 +1,6 @@
-import type {HomeTheme, HomeThemeSelection} from '../shared/home-themes'
+import type {HomeThemeId, HomeThemeSelection} from '../shared/home-themes'
+
+import type { CustomWallpaper, CustomWallpaperStorage } from '../shared/custom-home-wallpaper'
 
 export type HomeThemePreview = {
   canvas: HTMLCanvasElement
@@ -10,9 +12,12 @@ export type HomeThemePreview = {
 export type HomeThemeController = {
   getSelected(): HomeThemeSelection
   select(id: HomeThemeSelection): void
-  getThumbnail(id: HomeTheme): string | null
+  getThumbnail(id: HomeThemeId): string | null
   /** A transient view of the real wallpaper renderer; callers own its lifetime. */
-  createPreview?(id: HomeTheme): HomeThemePreview | null
+  createPreview?(id: HomeThemeId): HomeThemePreview | null
+  customWallpapers?: Pick<CustomWallpaperStorage, 'generate' | 'save' | 'remove'> & {
+    list(): readonly CustomWallpaper[]
+  }
   subscribe(listener: () => void): () => void
 }
 

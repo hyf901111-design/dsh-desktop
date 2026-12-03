@@ -2,12 +2,13 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writ
 import { join } from 'node:path'
 import { isHomeThemeSelection, normalizeHomeTheme, type HomeThemeSelection } from '../shared/home-themes'
 import { registerTrustedMainWindowListener, type TrustedWindow, type TrustedWindowEvent } from './ipc-trust'
+import { isCustomWallpaperId } from '../shared/custom-home-wallpaper'
 import { isFreshDesktopProfile } from './state/launch-root'
 
 /** A desktop preference is independent of Harness's changing localhost port. */
 export class HomeThemePreferenceStore {
   private readonly file: string
-  constructor(private readonly userData: string) { this.file = join(userData, 'home-theme.json') }
+  constructor(private readonly userData: string, private readonly hasWallpaper: (id: string) => boolean = () => false) { this.file = join(userData, 'home-theme.json') }
 
   get(): HomeThemeSelection | null {
     try {
@@ -15,12 +16,13 @@ export class HomeThemePreferenceStore {
       const saved: unknown = JSON.parse(readFileSync(this.file, 'utf8'))
       if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return null
       const record = saved as { version?: unknown; theme?: unknown }
-      return record.version === 1 ? normalizeHomeTheme(record.theme) : null
+      const theme = record.version === 1 ? normalizeHomeTheme(record.theme) : null
+      return isCustomWallpaperId(theme) && !this.hasWallpaper(theme) ? 'default' : theme
     } catch { return null }
   }
 
   set(theme: unknown): boolean {
-    if (!isHomeThemeSelection(theme)) return false
+    if (!isHomeThemeSelection(theme) || (isCustomWallpaperId(theme) && !this.hasWallpaper(theme))) return false
     const temporary = `${this.file}.${process.pid}.tmp`
     try {
       mkdirSync(this.userData, { recursive: true, mode: 0o700 })
@@ -49,8 +51,8 @@ type PreferenceIpc = {
   on(channel: string, listener: (event: TrustedWindowEvent & { returnValue: unknown }, value?: unknown) => void): unknown
 }
 
-export function registerHomeThemePreferences(ipc: PreferenceIpc, getWindow: () => TrustedWindow | undefined, userData: string): void {
-  const store = new HomeThemePreferenceStore(userData)
+export function registerHomeThemePreferences(ipc: PreferenceIpc, getWindow: () => TrustedWindow | undefined, userData: string, hasWallpaper?: (id: string) => boolean): void {
+  const store = new HomeThemePreferenceStore(userData, hasWallpaper)
   // Tiny synchronous writes complete before a subsequent close/restart request.
   ipc.removeAllListeners('desktop-home-theme:get')
   registerTrustedMainWindowListener(ipc, 'desktop-home-theme:get', getWindow, () => store.get(), null)

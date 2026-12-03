@@ -79,6 +79,7 @@ import { defaultNavigationShortcuts, isFactoryAppId, type FactoryAppDestination,
 import { mountImageGenerationFlow } from './image-generation-flow'
 import { imageFactoryOpenEvent, mountImageFactory } from './image-factory/view'
 import { mountImagePosterGuide } from './image-factory/poster-guide'
+import { customWallpaperBridge } from './custom-wallpaper-bridge'
 import { mountHomeThemes, getHomeThemeController } from './home-themes'
 import {toggleHomeAppearance} from './home-theme-controls'
 import {mountPowerSettings} from './power-settings'
@@ -316,7 +317,7 @@ function initializeUi(): void {
     window.addEventListener('unload', mountHomeThemes(document, {
       get: () => ipcRenderer.sendSync('desktop-home-theme:get'),
       set: theme => ipcRenderer.sendSync('desktop-home-theme:set', theme) === true
-    }), { once: true })
+    }, customWallpaperBridge(ipcRenderer)), { once: true })
     window.addEventListener('unload', mountFigmaResizeFeedback(document), { once: true })
     if (process.platform === 'darwin') window.addEventListener('unload', mountWindowResize(document, edge => ipcRenderer.send('desktop-window:resize', edge)), { once: true })
     window.addEventListener('unload', mountFigmaResponsiveHeader(document), { once: true })

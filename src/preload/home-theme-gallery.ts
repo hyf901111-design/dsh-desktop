@@ -1,10 +1,16 @@
 import {createExplorePager} from './explore-pager'
-import { HOME_THEMES, type HomeTheme, type HomeThemeSelection } from '../shared/home-themes'
+import { HOME_THEMES, type HomeTheme, type HomeThemeId, type HomeThemeSelection } from '../shared/home-themes'
 import type { HomeThemeController, HomeThemePreview } from './home-theme-controls'
+import { customWallpaperDialogs } from './custom-wallpaper-dialogs'
+import { isCustomWallpaperId, type CustomWallpaper } from '../shared/custom-home-wallpaper'
+import plusIcon from './image-factory/assets/plus.svg?inline'
+import trashIcon from './image-factory/assets/trash.svg?inline'
 import sun from './home-operations-icons/sun.svg?inline'
 import moon from './home-operations-icons/moon.svg?inline'
 import randomIcon from './home-operations-icons/wallpaper-random.svg?inline'
 import randomDisc from './home-operations-icons/wallpaper-random-disc.svg?inline'
+
+type GalleryId = HomeThemeSelection | 'add-custom'
 
 const LABELS: Record<HomeTheme, readonly [string, string]> = {
   default: ['静谧起航', 'Quiet Departure'], berber: ['星海航迹', 'Star Trails'],
@@ -37,14 +43,18 @@ export function createHomeThemeGallery(doc: Document, controller: HomeThemeContr
   const element = doc.createElement('div')
   element.className = 'odyssey-theme-gallery'
   element.dataset.odysseyThemeGallery = ''
-  const ids: readonly HomeThemeSelection[] = options.paged ? ['random', ...HOME_THEMES] : HOME_THEMES
-  const cards = new Map<HomeThemeSelection, HTMLButtonElement>()
-  let capacity = 15
+  const library = options.paged ? controller.customWallpapers : undefined
+  const editor = library && customWallpaperDialogs(doc, library)
+  let ids: readonly GalleryId[] = options.paged ? ['random', ...(editor ? ['add-custom' as const] : []), ...HOME_THEMES] : HOME_THEMES
+  const cards = new Map<GalleryId, HTMLButtonElement>()
+  const custom = new Map<string, { item: CustomWallpaper; cell: HTMLElement; remove: HTMLButtonElement }>()
+  const cells = () => ids.map(id => custom.get(id)?.cell ?? cards.get(id)!)
+  let capacity = 15, pageStep = 0
   const pager = options.paged ? createExplorePager(element, 'wallpaper', () => { pointer = keyboard = null; stopPreview() }) : undefined
   if (pager) element.dataset.paged = ''
   let visible = false, columns = 5, layoutSignature = '', layoutHeight = 0
-  let disposed = false, pointer: HomeThemeSelection | null = null, keyboard: HomeThemeSelection | null = null
-  let pending = 0, frame = 0, active: { id: HomeTheme; view: HomeThemePreview; seconds: number; previous: number } | null = null
+  let disposed = false, pointer: GalleryId | null = null, keyboard: GalleryId | null = null
+  let pending = 0, frame = 0, active: { id: HomeThemeId; view: HomeThemePreview; seconds: number; previous: number } | null = null
   const freezes = new Map<HTMLCanvasElement, number>()
   const dark = () => doc.body.hasAttribute('data-ds-dark-theme')
   const stopPreview = (fade = false) => {
@@ -67,7 +77,8 @@ export function createHomeThemeGallery(doc: Document, controller: HomeThemeContr
       } catch { /* Static thumbnail stays visible if copying a lost context fails. */ }
     }
     previous.view.dispose(); previous.view.canvas.remove()
-    delete cards.get(previous.id)!.dataset.previewPlaying
+    const card = cards.get(previous.id)
+    if (card) delete card.dataset.previewPlaying
   }
   const sizePreview = () => {
     if (!active) return
@@ -88,7 +99,7 @@ export function createHomeThemeGallery(doc: Document, controller: HomeThemeContr
     const id = pointer ?? keyboard
     if (active?.id === id && visible && !doc.hidden && !reduced.matches) return
     stopPreview(visible && !doc.hidden)
-    if (!id || id === 'random' || disposed || !visible || doc.hidden || reduced.matches || !options.livePreview || !controller.createPreview) return
+    if (!id || id === 'random' || id === 'add-custom' || disposed || !visible || doc.hidden || reduced.matches || !options.livePreview || !controller.createPreview) return
     // Avoid shader work while the pointer is merely crossing the grid.
     pending = win.setTimeout(() => {
       pending = 0
@@ -108,14 +119,65 @@ export function createHomeThemeGallery(doc: Document, controller: HomeThemeContr
   const english = () => doc.documentElement.dataset.odysseyLocale === 'en'
   const labels = () => {
     for (const [id, card] of cards) {
-      const name = id === 'random' ? (english() ? 'Random wallpaper' : '随机壁纸') : LABELS[id][english() ? 1 : 0]
+      const item = custom.get(id)
+      const name = id === 'random' ? (english() ? 'Random wallpaper' : '随机壁纸')
+        : id === 'add-custom' ? (english() ? 'Add custom wallpaper' : '添加自定义壁纸')
+        : item?.item.name ?? LABELS[id as HomeTheme][english() ? 1 : 0]
       card.querySelector('.odyssey-wallpaper-name')!.textContent = name
       card.setAttribute('aria-label', name)
-      card.setAttribute('aria-pressed', String(controller.getSelected() === id))
+      if (id !== 'add-custom') card.setAttribute('aria-pressed', String(controller.getSelected() === id))
+      if (item) {
+        card.title = name
+        const label = english() ? 'Delete ' + name : '删除' + name
+        item.remove.setAttribute('aria-label', label)
+        item.remove.title = label
+      }
     }
     pager?.labels()
   }
+  const refreshCustomCards = () => {
+    if (!library || !editor) return
+    const items = library.list()
+    const next = new Set(items.map(item => item.id))
+    const existingOrder = ids.filter(isCustomWallpaperId)
+    if (items.length === existingOrder.length && items.every((item, index) => existingOrder[index] === item.id)) return
+    for (const [id, state] of custom) {
+      if (next.has(state.item.id)) continue
+      if (active?.id === id) stopPreview()
+      if (pointer === id) pointer = null
+      if (keyboard === id) keyboard = null
+      state.cell.remove()
+      custom.delete(id)
+      cards.delete(state.item.id)
+    }
+    for (const item of items) {
+      if (custom.has(item.id)) continue
+      const cell = doc.createElement('div'), remove = doc.createElement('button')
+      cell.className = 'odyssey-custom-wallpaper-card'
+      const card = makeCard(item.id)
+      const icon = doc.createElement('img')
+      icon.src = trashIcon; icon.alt = ''; icon.draggable = false
+      remove.type = 'button'; remove.className = 'odyssey-custom-wallpaper-delete'; remove.tabIndex = visible ? 0 : -1
+      remove.append(icon)
+      remove.onclick = () => {
+        pointer = keyboard = null
+        stopPreview()
+        const index = ids.indexOf(item.id)
+        editor.confirmRemove(item, () => {
+          const next = Math.max(0, Math.min(index, ids.length - 1))
+          pager?.show(Math.floor(next / capacity), false)
+          cards.get(ids[next]!)?.focus()
+        })
+      }
+      cell.append(card, remove)
+      custom.set(item.id, { item, cell, remove })
+    }
+    ids = ['random', 'add-custom', ...items.map(item => item.id), ...HOME_THEMES]
+    layoutSignature = ''
+    pager?.layout(cells(), capacity, pageStep)
+  }
   const refresh = () => {
+    refreshCustomCards()
     labels()
     if (!visible) return
     for (const [id, card] of cards) {
@@ -123,6 +185,7 @@ export function createHomeThemeGallery(doc: Document, controller: HomeThemeContr
         for (const image of card.querySelectorAll<HTMLImageElement>('img[data-mosaic-theme]')) { const thumbnail = controller.getThumbnail(image.dataset.mosaicTheme as HomeTheme); if (thumbnail) image.src = thumbnail; image.hidden = !thumbnail }
         continue
       }
+      if (id === 'add-custom') continue
       const image = card.querySelector('img')!
       const thumbnail = controller.getThumbnail(id)
       if (thumbnail && image.getAttribute('src') !== thumbnail) image.src = thumbnail
@@ -131,15 +194,18 @@ export function createHomeThemeGallery(doc: Document, controller: HomeThemeContr
     }
     if (active && !active.view.render(active.seconds, dark())) stopPreview()
   }
-  for (const id of ids) {
+  function makeCard(id: GalleryId) {
     const card = doc.createElement('button')
-    card.type = 'button'; card.className = 'odyssey-wallpaper-card'; card.dataset.homeThemeId = id; card.tabIndex = -1
+    card.type = 'button'; card.className = 'odyssey-wallpaper-card'; card.dataset.homeThemeId = id; card.tabIndex = visible ? 0 : -1
     const preview = doc.createElement('span'); preview.className = 'odyssey-wallpaper-preview'
     const image = doc.createElement('img'); image.alt = ''; image.draggable = false; image.hidden = true
     if (id === 'random') {
       const mosaic = doc.createElement('span'); mosaic.className = 'odyssey-wallpaper-mosaic'
       for (const theme of ['berber', 'accelbia', 'antiquue', 'default']) { const tile = doc.createElement('img'); tile.alt = ''; tile.draggable = false; tile.dataset.mosaicTheme = theme; mosaic.append(tile) }
       const disc = doc.createElement('img'), icon = doc.createElement('img'); disc.src = randomDisc; disc.alt = ''; disc.className = 'odyssey-wallpaper-random-disc'; icon.src = randomIcon; icon.alt = ''; icon.className = 'odyssey-wallpaper-random-icon'; preview.append(mosaic, disc, icon)
+    } else if (id === 'add-custom') {
+      const icon = doc.createElement('img'); icon.src = plusIcon; icon.alt = ''
+      preview.append(icon)
     } else preview.append(image)
     const name = doc.createElement('span'); name.className = 'odyssey-wallpaper-name'
     card.append(preview, name)
@@ -147,7 +213,17 @@ export function createHomeThemeGallery(doc: Document, controller: HomeThemeContr
     card.addEventListener('pointerleave', () => { if (pointer === id) pointer = null; reconcilePreview() })
     card.addEventListener('focus', () => { if (card.matches(':focus-visible')) { keyboard = id; reconcilePreview() } })
     card.addEventListener('blur', () => { if (keyboard === id) keyboard = null; reconcilePreview() })
-    card.addEventListener('click', () => { if (visible) controller.select(id) })
+    card.addEventListener('click', () => {
+      if (!visible) return
+      if (id !== 'add-custom') { controller.select(id); return }
+      pointer = keyboard = null
+      stopPreview()
+      editor?.open(item => {
+        const index = ids.indexOf(item.id)
+        if (index >= 0) pager?.show(Math.floor(index / capacity), false)
+        cards.get(item.id)?.focus()
+      })
+    })
     card.addEventListener('keydown', event => {
       const index = ids.indexOf(id)
       const offset = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns } as Record<string, number>)[event.key]
@@ -155,9 +231,15 @@ export function createHomeThemeGallery(doc: Document, controller: HomeThemeContr
       if (target === null || event.altKey || event.ctrlKey || event.metaKey) return
       event.preventDefault(); if (options.paged) { stopPreview(); pager?.show(Math.floor(target / capacity)) }; cards.get(ids[target]!)?.focus()
     })
-    cards.set(id, card); if (!options.paged) element.append(card)
+    cards.set(id, card)
+    return card
   }
-  pager?.layout([...cards.values()], capacity, 0)
+  for (const id of ids) {
+    const card = makeCard(id)
+    if (!options.paged) element.append(card)
+  }
+  refreshCustomCards()
+  pager?.layout(cells(), capacity, 0)
   const unsubscribe = controller.subscribe(refresh)
   const leaveWindow = () => { pointer = keyboard = null; stopPreview(); for (const [freeze, timer] of freezes) { win.clearTimeout(timer); freeze.remove() }; freezes.clear() }
   const visibility = () => { if (doc.hidden) leaveWindow() }
@@ -179,8 +261,9 @@ export function createHomeThemeGallery(doc: Document, controller: HomeThemeContr
     setVisible(next) {
       if (visible === next) return
       visible = next
-      if (!visible) leaveWindow()
+      if (!visible) { leaveWindow(); editor?.close() }
       for (const card of cards.values()) card.tabIndex = visible ? 0 : -1
+      for (const { remove } of custom.values()) remove.tabIndex = visible ? 0 : -1
       pager?.setVisible(visible)
       if (visible) refresh()
     },
@@ -222,12 +305,12 @@ export function createHomeThemeGallery(doc: Document, controller: HomeThemeContr
         element.style.setProperty('--odyssey-wallpaper-preview-height', `${previewHeight}px`)
         if (!options.paged) element.style.setProperty('--odyssey-wallpaper-preview-width', `${previewHeight * 146.4 / 78}px`)
         element.style.setProperty('--odyssey-wallpaper-row-height', `${rowHeight}px`)
-        if (options.paged) { capacity = columns * 3; element.style.setProperty('--odyssey-wallpaper-page-height', `${totalHeight}px`); pager?.layout([...cards.values()], capacity, totalHeight + 32); labels() }
+        if (options.paged) { capacity = columns * 3; pageStep = totalHeight + 32; element.style.setProperty('--odyssey-wallpaper-page-height', `${totalHeight}px`); pager?.layout(cells(), capacity, pageStep); labels() }
         sizePreview()
         layoutSignature = signature; layoutHeight = totalHeight
         return totalHeight
       } finally { if (wasHidden) { element.hidden = true; element.style.visibility = visibility } }
     },
-    dispose() { pager?.dispose(); disposed = true; visible = false; leaveWindow(); unsubscribe(); doc.removeEventListener('visibilitychange', visibility); doc.removeEventListener('scroll', scrolled, true); win.removeEventListener('blur', leaveWindow); reduced.removeEventListener('change', reducedChanged); element.remove() }
+    dispose() { editor?.dispose(); pager?.dispose(); disposed = true; visible = false; leaveWindow(); unsubscribe(); doc.removeEventListener('visibilitychange', visibility); doc.removeEventListener('scroll', scrolled, true); win.removeEventListener('blur', leaveWindow); reduced.removeEventListener('change', reducedChanged); element.remove() }
   }
 }

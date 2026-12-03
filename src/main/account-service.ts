@@ -16,6 +16,8 @@ import { ResearchBoardsError } from '../shared/research-boards'
 import {IntegrationError} from '../shared/integrations'
 import type { BrowserSearchResult } from './search/browser-search-controller'
 import { requestHostedChat } from './hosted-chat-connection'
+import { generateCustomWallpaperImage } from './custom-wallpaper-generation'
+import type { CustomWallpaperGeneration } from '../shared/custom-home-wallpaper'
 import { connectHostedComposerVoice } from './hosted-composer-voice'
 
 type AccountProfile = { id: string; username: string; createdAt: number }
@@ -310,6 +312,19 @@ export class AccountService {
       },
       signal: AbortSignal.any([lifetime, AbortSignal.timeout(body === undefined ? 8000 : 310000)])
     })
+  }
+  async generateHomeWallpaper(input: CustomWallpaperGeneration, signal: AbortSignal): Promise<string> {
+    if (!this.authenticated) throw Error('请登录 EWork 后使用提示词生成壁纸。')
+    const generation = this.generation
+    try {
+      const image = await generateCustomWallpaperImage(input, body =>
+        this.hostedRequest('images', signal, body, randomUUID()))
+      signal.throwIfAborted()
+      if (generation !== this.generation) throw Error('账号已切换，请重新生成壁纸。')
+      return image
+    } finally {
+      if (generation === this.generation && this.authenticated) this.collaborationOptions.onHostedQuotaChanged?.()
+    }
   }
   get composerVoiceAvailable(): boolean {
     return !!this.accountId && Date.now() >= this.composerVoiceRetryAt

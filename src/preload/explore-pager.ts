@@ -28,7 +28,7 @@ export function createExplorePager(element: HTMLElement, kind: 'wallpaper' | 'ap
       dot.setAttribute('aria-label', name + (i + 1) + (en ? '' : ' 页')); dot.tabIndex = visible ? 0 : -1
     })
   }
-  function layout(cards: readonly HTMLButtonElement[], capacity: number, pageStep: number) {
+  function layout(cards: readonly HTMLElement[], capacity: number, pageStep: number) {
     step = pageStep
     const count = Math.ceil(cards.length / capacity)
     while (pages.length < count) {

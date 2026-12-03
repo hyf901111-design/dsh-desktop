@@ -3,10 +3,11 @@ import {writeFile} from 'node:fs/promises'
 import {createExploreBrowserFixture} from './helpers/explore-menu-browser-fixture'
 const {evidence,fixture,open,uiExpect}=createExploreBrowserFixture('/tmp/odyssey-history-edit-board-fill/wallpapers')
 it.each([[1600,1000],[850,700]])('keeps the random card first and changes entire wallpaper pages with wheel, anchors and keyboard (%sx%s)',async(width,height)=>{
- const f=await fixture({width,height,dark:true});try{
+ const f=await fixture({width,height,dark:true,customWallpapers:true});try{
   await f.page.emulateMedia({reducedMotion:'no-preference'});await open(f.page);await f.page.getByRole('tab',{name:'主题壁纸',exact:true}).click()
   const random=f.page.getByRole('button',{name:'随机壁纸',exact:true}),second=f.page.getByRole('button',{name:'主题第 2 页',exact:true}),first=f.page.getByRole('button',{name:'主题第 1 页',exact:true})
   await uiExpect(random).toBeVisible();expect(await f.page.locator('[data-paged] [data-home-theme-id]').first().getAttribute('data-home-theme-id')).toBe('random')
+  await uiExpect(f.page.getByRole('button',{name:'添加自定义壁纸',exact:true})).toBeVisible()
   await random.click();await uiExpect(random).toHaveAttribute('aria-pressed','true');expect(await f.page.evaluate(()=>(window as any).fixture.selected())).toBe('random')
   const header=await f.page.locator('.odyssey-explore-header').boundingBox(),nav=await f.page.locator('.odyssey-explore-navigation').boundingBox()
   await expect.poll(()=>random.evaluate((node:HTMLElement)=>getComputedStyle(node.querySelector('.odyssey-wallpaper-preview')!,'::after').opacity)).toBe('1')
@@ -27,7 +28,7 @@ it.each([[1600,1000],[850,700]])('keeps the random card first and changes entire
   await f.page.screenshot({path:evidence+'/second-'+width+'.png'})
   await f.page.waitForTimeout(550);await f.page.getByRole('button',{name:'锦鲤浮光',exact:true}).hover();await f.page.mouse.wheel(0,-100);await uiExpect(first).toHaveAttribute('aria-current','page');await second.click();
   await first.click();await uiExpect(random).toBeVisible();await random.focus();await random.press('End');await uiExpect(second).toHaveAttribute('aria-current','page');await f.page.keyboard.press('Home');await uiExpect(first).toHaveAttribute('aria-current','page')
-  await f.page.getByRole('button',{name:'星云风暴',exact:true}).click();expect(await f.page.evaluate(()=>(window as any).fixture.selected())).toBe('shashidhar');expect(f.errors).toEqual([])
+  await f.page.getByRole('button',{name:'星海航迹',exact:true}).click();expect(await f.page.evaluate(()=>(window as any).fixture.selected())).toBe('berber');expect(f.errors).toEqual([])
  }finally{await f.close()}
 },30000)
 
@@ -39,7 +40,7 @@ it.each([
   ['Plasma', 'plasma', '等离子流光'],
   ['Ghost Fibers', 'ghost-fibers', '幽丝浮光']
 ])('previews and persists %s through the Explore wallpaper picker', async (_name, id, label) => {
-  const f = await fixture({ width: 850, height: 700, dark: true, reduced: false })
+  const f = await fixture({ width: 850, height: 700, dark: true, reduced: false, customWallpapers: true })
   try {
     await open(f.page)
     await f.page.getByRole('tab', { name: '主题壁纸', exact: true }).click()

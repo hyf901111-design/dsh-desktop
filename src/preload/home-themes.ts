@@ -1,3 +1,5 @@
+import { createCustomWallpaperSurface } from './custom-wallpaper-renderer'
+import { isCustomWallpaperId, type CustomWallpaper, type CustomWallpaperStorage } from '../shared/custom-home-wallpaper'
 import type {HomeThemeController, HomeThemePreview} from './home-theme-controls'
 import { createHomeFlowField } from './home-flow'
 import { createHomeThemeRenderer, type HomeShaderThemeId, type HomeThemeRenderer } from './home-theme-renderer'
@@ -9,7 +11,7 @@ import koiLight from './home-theme-assets/koi-pond-light.png?inline'
 import koiDark from './home-theme-assets/koi-pond-dark.png?inline'
 import contourLight from './home-theme-assets/contour-tide-light.png?inline'
 import contourDark from './home-theme-assets/contour-tide-dark.png?inline'
-import { HOME_THEMES as THEMES, HOME_THEME_STORAGE_KEY as STORAGE_KEY, isHomeTheme as validTheme, isHomeThemeSelection, normalizeHomeTheme, type HomeThemeSelection as Selection, type HomeTheme as Theme, type HomeThemePreferences } from '../shared/home-themes'
+import { HOME_THEMES as THEMES, HOME_THEME_STORAGE_KEY as STORAGE_KEY, isHomeThemeSelection, normalizeHomeTheme, type HomeThemeSelection as Selection, type HomeTheme as Theme, type HomeThemeId, type HomeThemePreferences } from '../shared/home-themes'
 
 const STATIC_THEME_FRAMES: Partial<Record<Theme, { light: string; dark: string }>> = {
   default: { light: defaultLight, dark: defaultDark },
@@ -29,7 +31,7 @@ export function getHomeThemeController(doc: Document = document): HomeThemeContr
 type Surface = { canvas: HTMLCanvasElement } & Pick<HomeThemeRenderer, 'resize' | 'render' | 'interact' | 'dispose'>
 
 /** One owner for homepage decoration; the native composer and appearance store stay native. */
-export function mountHomeThemes(doc: Document = document, preferences?: HomeThemePreferences): () => void {
+export function mountHomeThemes(doc: Document = document, preferences?: HomeThemePreferences, wallpaperStorage?: CustomWallpaperStorage): () => void {
   const existing = mounted.get(doc)
   if (existing) return existing
   const win = doc.defaultView
@@ -59,13 +61,17 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
   // old page must not overwrite a choice successfully saved by another page.
   const recoverPending = !!preferences && !!pending && (durable === null || durable === pending.previous)
   let selected: Selection = recoverPending ? pending!.theme : durable ?? legacy ?? 'default'
+  if (!wallpaperStorage && isCustomWallpaperId(selected)) selected = 'default'
   if (recoverPending || (durable === null && legacy !== null)) savePreference(selected)
   else if (durable !== null || legacy !== null) try {
     win.localStorage.setItem(STORAGE_KEY, selected)
     win.localStorage.removeItem(PENDING_STORAGE_KEY)
   } catch {}
-  const randomTheme = (previous?: Theme): Theme => { const choices = THEMES.filter(id => id !== previous); return choices[Math.min(choices.length - 1, Math.floor(Math.random() * choices.length))]! }
-  let renderedTheme: Theme = selected === 'random' ? randomTheme() : selected
+  const randomTheme = (previous?: HomeThemeId): Theme => { const choices = THEMES.filter(id => id !== previous); return choices[Math.min(choices.length - 1, Math.floor(Math.random() * choices.length))]! }
+  let renderedTheme: HomeThemeId = selected === 'random' ? randomTheme() : selected
+  const wallpapers = new Map<string, CustomWallpaper>()
+  let activeArtwork: { id: HomeThemeId; image: string } | undefined
+  let artworkLoad = 0
   let rotationTimer = 0, rotateAt = Date.now() + 300000
   let host: HTMLElement | null = null, background: HTMLElement | null = null
   let surface: Surface | null = null, visible = false, dark = doc.body.hasAttribute('data-ds-dark-theme')
@@ -127,7 +133,18 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
       dispose() { pixels = null }
     }
   }
-  const makeSurface = (theme: Theme, mode = dark, preview = false): Surface | null => {
+  const makeSurface = (theme: HomeThemeId, mode = dark, preview = false): Surface | null => {
+    if (isCustomWallpaperId(theme)) {
+      const wallpaper = wallpapers.get(theme)
+      if (!wallpaper) return null
+      const source = !preview && activeArtwork?.id === theme ? activeArtwork.image : wallpaper.thumbnail
+      const custom = createCustomWallpaperSurface(doc, source, wallpaper.effect, preview ? 480 : 1280)
+      if (custom) {
+        custom.canvas.setAttribute('aria-hidden', 'true')
+        custom.canvas.dataset.homeThemeCanvas = theme
+      }
+      return custom
+    }
     let canvas = doc.createElement('canvas')
     canvas.setAttribute('aria-hidden', 'true')
     canvas.dataset.homeThemeCanvas = theme
@@ -147,8 +164,9 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
   }
   const updateStill = () => {
     if (!still) return
-    const src = staticFrame(renderedTheme, dark)
-      ?? thumbs.get(renderedTheme + ':' + dark) ?? (dark ? defaultDark : defaultLight)
+    const src = (isCustomWallpaperId(renderedTheme)
+      ? wallpapers.get(renderedTheme)?.thumbnail
+      : staticFrame(renderedTheme, dark) ?? thumbs.get(renderedTheme + ':' + dark)) ?? (dark ? defaultDark : defaultLight)
     if (still.getAttribute('src') !== src) still.src = src
   }
   const showStill = () => {
@@ -232,12 +250,14 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
     } else showStill()
     background.dataset.homeThemeId = renderedTheme
     background.dataset.homeThemeSelection = selected
-    background.dataset.homeThemeFamily = renderedTheme === 'contour-tide' ? 'contour-tide'
+    background.dataset.homeThemeFamily = isCustomWallpaperId(renderedTheme) ? 'custom'
+      : renderedTheme === 'contour-tide' ? 'contour-tide'
       : renderedTheme === 'koi-pond' ? 'koi' : isReactBitsTheme(renderedTheme) ? 'react-bits' : 'open-shaders'
     resume()
   }
-  const thumbnail = (theme: Theme): string | null => {
-    if (disposed || !validTheme(theme)) return null
+  const thumbnail = (theme: HomeThemeId): string | null => {
+    if (disposed) return null
+    if (isCustomWallpaperId(theme)) return wallpapers.get(theme)?.thumbnail ?? null
     const dark = doc.body.hasAttribute('data-ds-dark-theme')
     const still = staticFrame(theme, dark)
     if (still) return still
@@ -265,11 +285,23 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
       notify(); scheduleRotation()
     }, Math.max(0, rotateAt - Date.now()))
   }
+  const loadArtwork = () => {
+    const id = renderedTheme, load = ++artworkLoad
+    activeArtwork = undefined
+    if (!isCustomWallpaperId(id) || !wallpapers.has(id) || !wallpaperStorage) return
+    void wallpaperStorage.read(id).then(image => {
+      if (disposed || load !== artworkLoad || renderedTheme !== id || !image) return
+      activeArtwork = { id, image }
+      if (visible) replaceSurface(false)
+    }).catch(() => {})
+  }
   const select = (id: Selection, persist = true) => {
-    if (disposed || !isHomeThemeSelection(id) || id === selected) return
+    if (disposed || !isHomeThemeSelection(id) || id === selected ||
+        (isCustomWallpaperId(id) && !wallpapers.has(id))) return
     selected = id; renderedTheme = id === 'random' ? randomTheme(renderedTheme) : id
     rotateAt = Date.now() + 300000; scheduleRotation()
     if (persist) savePreference(id)
+    loadArtwork()
     if (visible) replaceSurface(true)
     notify()
   }
@@ -278,7 +310,7 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
     select,
     getThumbnail: thumbnail,
     createPreview(theme) {
-      if (disposed || !validTheme(theme)) return null
+      if (disposed) return null
       const value = makeSurface(theme, doc.body.hasAttribute('data-ds-dark-theme'), true)
       if (!value) return null
       let released = false
@@ -291,9 +323,43 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
       previews.add(preview)
       return preview
     },
+    ...(wallpaperStorage && { customWallpapers: {
+      list: () => [...wallpapers.values()],
+      generate: (input, signal) => wallpaperStorage.generate(input, signal),
+      async save(draft) {
+        const item = await wallpaperStorage.save(draft)
+        if (item && !disposed) {
+          const previous = [...wallpapers.values()]
+          wallpapers.clear()
+          wallpapers.set(item.id, item)
+          for (const prior of previous) wallpapers.set(prior.id, prior)
+          notify()
+        }
+        return item
+      },
+      async remove(id) {
+        if (!wallpapers.has(id) || !await wallpaperStorage.remove(id)) return false
+        wallpapers.delete(id)
+        if (!disposed) {
+          if (selected === id) select('default')
+          else notify()
+        }
+        return true
+      }
+    } }),
     subscribe(listener) { if (disposed) return () => {}; listeners.add(listener); return () => { listeners.delete(listener) } }
   }
   controllers.set(doc, controller)
+  if (wallpaperStorage) void wallpaperStorage.list().then(items => {
+    if (disposed) return
+    for (const item of items) if (!wallpapers.has(item.id)) wallpapers.set(item.id, item)
+    if (isCustomWallpaperId(selected)) {
+      if (!wallpapers.has(selected)) { select('default'); return }
+      loadArtwork()
+      if (visible) replaceSurface(false)
+    }
+    notify()
+  }).catch(() => {})
   const teardown = () => {
     stop(); clearTransition()
     host?.removeEventListener('pointermove', movePointer)
