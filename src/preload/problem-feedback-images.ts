@@ -1,7 +1,7 @@
 import { isFeedbackImage, MAX_FEEDBACK_IMAGE_BYTES, MAX_FEEDBACK_IMAGES } from '../../packages/dsh-research-collaboration/feedback-images.js'
 import { boardButton } from './research-board-dialogs'
 
-async function prepareImage(doc: Document, file: File): Promise<string> {
+export async function prepareFeedbackImage(doc: Document, file: File): Promise<string> {
   const win = doc.defaultView!
   if (!/^image\/(png|jpeg|webp|gif|avif|bmp)$/i.test(file.type))
     throw new Error('请选择 PNG、JPEG、WebP、GIF、AVIF 或 BMP 图片。')
@@ -75,7 +75,7 @@ export function feedbackImagePicker(doc: Document, form: HTMLFormElement, status
     let added = false
     try {
       const prepared: string[] = []
-      for (const file of selected) prepared.push(await prepareImage(doc, file))
+      for (const file of selected) prepared.push(await prepareFeedbackImage(doc, file))
       images.push(...prepared)
       added = true
     } catch (error) {

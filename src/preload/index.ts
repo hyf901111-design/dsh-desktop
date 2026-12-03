@@ -43,6 +43,7 @@ import { mountWindowResize } from './window-resize'
 import { createCanvasActionsBridge } from './canvas-actions'
 import { mountUiLocalization } from './ui-localization'
 import { mountFloatingSurfaces } from './floating-surfaces'
+import { createComposerFeedbackSubmitter } from './composer-feedback'
 import { mountResearchBoardNotifications } from './research-board-notifications-ui'
 import { mountAccountUi } from './account-ui'
 import { createResearchBoardsBridge } from './research-boards'
@@ -909,6 +910,7 @@ contextBridge.exposeInMainWorld(
       }
     }),
     researchBoards: createResearchBoardsBridge(ipcRenderer),
+    submitSessionFeedback: createComposerFeedbackSubmitter(document, createResearchBoardsBridge(ipcRenderer)),
     homeGuideAssets: Object.freeze({ request: (input: unknown) => ipcRenderer.invoke('home-guide:assets', input) }),
     showComponentContextMenu: (input: unknown): Promise<string | null> => ipcRenderer.invoke('ui:component-context-menu',input),
     componentContextMenuKey: (menuId: string,key: string) => ipcRenderer.invoke('ui:component-context-menu-key',menuId,key),
