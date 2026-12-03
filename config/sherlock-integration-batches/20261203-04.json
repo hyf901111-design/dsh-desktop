@@ -195,6 +195,48 @@
           "上线需先应用共享 D1 迁移，并配合管理后台部署。"
         ],
         "generatedAt": "2026-12-03T08:07:42.201Z"
+      },
+      "merged": {
+        "mergeCommit": "9661bb4cb4d965a35dfa9b5b0e619575176457ce",
+        "verificationCommit": "9661bb4cb4d965a35dfa9b5b0e619575176457ce",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "9661bb4cb4d965a35dfa9b5b0e619575176457ce",
+            "completedAt": "2026-12-03T08:23:26.469Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/account-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node_modules/.bin/vitest run test/account-service.test.ts",
+            "verifiedCommit": "9661bb4cb4d965a35dfa9b5b0e619575176457ce",
+            "completedAt": "2026-12-03T08:23:26.469Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-fund-data-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-fund-data-worker.mjs",
+            "verifiedCommit": "9661bb4cb4d965a35dfa9b5b0e619575176457ce",
+            "completedAt": "2026-12-03T08:23:26.469Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "recordedAt": "2026-12-03T08:23:26.469Z"
       }
     }
   ],
