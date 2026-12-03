@@ -1748,6 +1748,7 @@ async function bootstrap(): Promise<void> {
   )
   accountService = new AccountService(join(app.getPath('userData'), 'accounts'), {
     origin: acceptanceOrigin,
+    clientVersion: app.getVersion(),
     onHostedQuotaChanged: () => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('account:quota-changed')
     }

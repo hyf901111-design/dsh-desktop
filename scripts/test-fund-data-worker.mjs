@@ -78,18 +78,36 @@ for (const redirectUpstream of [false, true]) {
     await db.exec(schema.replaceAll('\n',' '))
     const invite='synthetic-invite-20260907'
     await db.prepare('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,1)').bind(hash(invite),Math.floor(Date.now()/1000)+3600).run()
-    const auth=async(action,body,token)=>mf.dispatchFetch(`https://fund.local/v1/account/${action}`,{method:body?'POST':'GET',headers:{'content-type':'application/json','cf-connecting-ip':'192.0.2.40',...(token?{authorization:`Bearer ${token}`}:{})},...(body?{body:JSON.stringify(body)}:{})})
+    await db.exec(readFileSync(new URL('../services/accounts/migrations/0009_account_client_versions.sql',import.meta.url),'utf8').replaceAll('\n',' '))
+    const auth = (action, body, token, clientVersion) => mf.dispatchFetch(`https://fund.local/v1/account/${action}`, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.40',
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(clientVersion ? { 'x-ework-client-version': clientVersion } : {})
+      },
+      ...(body ? { body: JSON.stringify(body) } : {})
+    })
     const anon=await mf.dispatchFetch('https://fund.local/v1/fund-research/query',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})
     assert.equal(anon.status,401)
     const password = 'T3st8xyz'
     assert.equal((await auth('register',{username:'tester',password:'T3st7xy',invite})).status,400)
-    const registered=await auth('register',{username:'tester',password,invite})
+    const registered=await auth('register',{username:'tester',password,invite},null,'1.8.7')
     assert.equal(registered.status,200,await registered.clone().text())
     const {token,user}=await registered.json()
+    const version = () => db.prepare('SELECT version FROM account_client_versions WHERE user_id=?').bind(user.id).first('version')
+    assert.equal(await version(), '1.8.7')
     assert.equal((await auth('register',{username:'tester2',password,invite})).status,400)
-    assert.equal((await auth('login',{username:'tester',password:'T3st7xy'})).status,401)
-    assert.equal((await auth('login',{username:'tester',password})).status,200)
+    assert.equal((await auth('login',{username:'tester',password:'T3st7xy'},null,'9.9.9')).status,401)
+    assert.equal((await auth('me',null,null,'9.9.9')).status,401)
+    assert.equal(await version(), '1.8.7')
+    assert.equal((await auth('login',{username:'tester',password},null,'1.9.0-rc.1')).status,200)
+    assert.equal(await version(), '1.9.0-rc.1')
+    assert.equal((await auth('me',null,token,'1.9.1')).status,200)
+    assert.equal(await version(), '1.9.1')
+    assert.equal((await auth('me',null,token,'invalid version')).status,200)
     assert.equal((await auth('me',null,token)).status,200)
+    assert.equal(await version(), '1.9.1')
     const provider = createHostedFundProvider({
       fetch: async (url, init) => {
         assert.equal(init.headers.authorization, undefined)

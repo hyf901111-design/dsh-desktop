@@ -64,6 +64,7 @@ export class AccountService {
     private readonly collaborationOptions: {
       origin?: string
       fetch?: typeof fetch
+      clientVersion?: string
       onHostedQuotaChanged?: () => void
     } = {}
   ) {
@@ -669,6 +670,8 @@ export class AccountService {
       const user = action === 'me' ? this.identity?.profile : undefined
       return user ? { user, error } : { error }
     }
+    const clientVersion = this.collaborationOptions.clientVersion
+    const reportsClientVersion = action === 'me' || action === 'login' || action === 'register'
     const suspend = action === 'logout' || action === 'password'
     if (suspend) {
       this.suspended = true
@@ -680,6 +683,7 @@ export class AccountService {
         redirect: 'error',
         headers: {
           'content-type': 'application/json',
+          ...(clientVersion && reportsClientVersion ? { 'x-ework-client-version': clientVersion } : {}),
           ...(this.token ? { authorization: `Bearer ${this.token}` } : {})
         },
         ...(['me', 'usage'].includes(action)
