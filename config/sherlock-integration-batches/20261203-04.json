@@ -101,6 +101,48 @@
           "已保存的旧 ASCII 壁纸从旧成品重新取样，细节以旧成品为限。"
         ],
         "generatedAt": "2026-12-03T11:44:44.550Z"
+      },
+      "merged": {
+        "mergeCommit": "a9c0195909f61c891471a329f4e7ab56aab11a48",
+        "verificationCommit": "a9c0195909f61c891471a329f4e7ab56aab11a48",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "a9c0195909f61c891471a329f4e7ab56aab11a48",
+            "completedAt": "2026-12-03T11:44:59.232Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/account-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node_modules/.bin/vitest run test/account-service.test.ts",
+            "verifiedCommit": "a9c0195909f61c891471a329f4e7ab56aab11a48",
+            "completedAt": "2026-12-03T11:44:59.232Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-fund-data-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-fund-data-worker.mjs",
+            "verifiedCommit": "a9c0195909f61c891471a329f4e7ab56aab11a48",
+            "completedAt": "2026-12-03T11:44:59.232Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "recordedAt": "2026-12-03T11:44:59.232Z"
       }
     },
     {
