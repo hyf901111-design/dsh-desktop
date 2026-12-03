@@ -3,6 +3,7 @@ import type { HomeThemePreview } from './home-theme-controls'
 
 const outputWidth = 1600
 const outputHeight = 900
+const motionRate: Record<CustomWallpaperEffect, number> = { drift: 2.1, ascii: 3.6, glow: 3.4 }
 
 function canvas2d(doc: Document, width: number, height: number, alpha = false) {
   const canvas = doc.createElement('canvas')
@@ -183,6 +184,7 @@ function inspectLight(doc: Document, picture: HTMLImageElement, effect: CustomWa
   context.drawImage(picture, 0, 0, width, height)
   const texture = context.getImageData(0, 0, width, height)
   const pixels = texture.data
+  const glyphs: { x: number; y: number; phase: number; character: string }[] = []
   let sum = 0, xSum = 0, ySum = 0, rSum = 0, gSum = 0, bSum = 0
   let xx = 0, xy = 0, yy = 0
   let center = 0, centerWeight = 0
@@ -210,7 +212,15 @@ function inspectLight(doc: Document, picture: HTMLImageElement, effect: CustomWa
         // Feather the foreground over the landscape, keeping the horizon intact.
         pixels[offset + 3] = 155 * ease(.43, .94, y / height) * (1 - .68 * ease(.22, .68, tone))
       } else {
-        const highlight = effect === 'ascii' ? ease(.12, .60, tone) : ease(.22, .84, tone)
+        const ascii = effect === 'ascii'
+        const highlight = ascii ? ease(.09, .53, tone) : ease(.22, .84, tone)
+        if (ascii && x < width - 1 && y < height - 1 && scatter(offset) < .033) {
+          const gradientX = luminance(pixels, offset + 4) - tone
+          const gradientY = luminance(pixels, offset + width * 4) - tone
+          const detail = Math.hypot(gradientX, gradientY)
+          if (detail > .081) glyphs.push({ x: u, y: v, phase: scatter(offset + 1) * Math.PI * 2,
+            character: detailGlyph(gradientX, gradientY, detail, scatter(offset + 2)) })
+        }
         pixels[offset] = 124 + pixels[offset]! * .51
         pixels[offset + 1] = 142 + pixels[offset + 1]! * .44
         pixels[offset + 2] = 170 + pixels[offset + 2]! * .33
@@ -233,7 +243,8 @@ function inspectLight(doc: Document, picture: HTMLImageElement, effect: CustomWa
     angle: clamp(axis, -.39, .39),
     rgb: `${tint(rSum)},${tint(gSum)},${tint(bSum)}`,
     center: center / centerWeight,
-    layer: layer.canvas
+    layer: layer.canvas,
+    glyphs
   }
 }
 
@@ -300,18 +311,19 @@ export function createCustomWallpaperSurface(
       return
     }
 
-    const x = .70 * Math.sin(elapsed * .146 - .6) + .30 * Math.sin(elapsed * .071 + 1.7)
-    const y = .68 * Math.sin(elapsed * .106 + 1.1) + .32 * Math.sin(elapsed * .058 - .7)
-    const breath = .5 + .5 * Math.sin(elapsed * .118 + .8)
+    const time = elapsed * motionRate[effect]
+    const x = .70 * Math.sin(time * .146 - .6) + .30 * Math.sin(time * .071 + 1.7)
+    const y = .68 * Math.sin(time * .106 + 1.1) + .32 * Math.sin(time * .058 - .7)
+    const breath = .5 + .5 * Math.sin(time * .118 + .8)
     const { naturalWidth, naturalHeight } = picture
     const radius = Math.max(w, h)
     const { layer } = light
     if (effect === 'drift') {
-      cover(ctx, picture, naturalWidth, naturalHeight, w, h, 1.052 + breath * .019, w * x * .019, h * y * .016)
-      cover(ctx, layer, layer.width, layer.height, w, h, 1.066 + breath * .019, w * x * .027, h * y * .023)
+      cover(ctx, picture, naturalWidth, naturalHeight, w, h, 1.088 + breath * .022, w * x * .038, h * y * .021)
+      cover(ctx, layer, layer.width, layer.height, w, h, 1.110 + breath * .022, w * x * .051, h * y * .030)
       ctx.globalCompositeOperation = 'screen'
-      brushLight(ctx, (light.x + x * .065) * w, (light.y + y * .04) * h, radius * .54, radius * .18,
-        -.32, light.rgb, .048 + breath * .055)
+      brushLight(ctx, (light.x + x * .13) * w, (light.y + y * .06) * h, radius * .56, radius * .20,
+        -.32, light.rgb, .052 + breath * .073)
     } else if (effect === 'glow' && lightField) {
       cover(ctx, picture, naturalWidth, naturalHeight, w, h, 1.012, 0, 0)
       ctx.globalCompositeOperation = 'screen'
@@ -320,13 +332,14 @@ export function createCustomWallpaperSurface(
       ctx.globalAlpha = 1
       const { canvas: field, context } = lightField
       const fw = field.width, fh = field.height
-      const ribbonX = .35 + light.x * .28 + x * .09
-      const ribbonY = .24 + light.y * .29 + y * .14
+      const ribbonX = .35 + light.x * .28 + x * .15
+      const ribbonY = .24 + light.y * .29 + y * .19
+      const angle = light.angle + y * .23
       context.clearRect(0, 0, fw, fh)
       context.filter = 'blur(12px)'
-      paintLightRibbon(context, fw, fh, ribbonX, ribbonY - .08, 1 - breath, light.angle - .08, '104,120,248', .44)
-      context.filter = 'blur(6px)'
-      paintLightRibbon(context, fw, fh, ribbonX + .08, ribbonY, breath, light.angle, light.rgb, .35 + breath * .08)
+      paintLightRibbon(context, fw, fh, ribbonX, ribbonY - .08, 1 - breath, angle - .15, '104,120,248', .49)
+      context.filter = 'blur(4px)'
+      paintLightRibbon(context, fw, fh, ribbonX + .08, ribbonY, breath, angle, light.rgb, .38 + breath * .15)
       context.filter = 'none'
       cover(ctx, field, fw, fh, w, h)
     } else if (lightField) {
@@ -335,13 +348,25 @@ export function createCustomWallpaperSurface(
       const { canvas: field, context } = lightField
       const fw = field.width, fh = field.height
       context.clearRect(0, 0, fw, fh)
-      brushLight(context, (.48 + x * .46) * fw, (.48 + y * .25) * fh, fw * .53, fh * .63,
-        -.44 + y * .25, '114,245,226', .78)
+      const sweep = .49 + x * .65
+      brushLight(context, sweep * fw, (.46 + y * .28) * fh, fw * .48, fh * .64,
+        -.44 + y * .25, '114,245,226', .86)
       brushLight(context, (.73 - x * .12) * fw, (.54 - y * .20) * fh, fw * .37, fh * .50,
         .3, light.rgb, .27 + breath * .30)
       context.globalCompositeOperation = 'destination-in'
       cover(context, layer, layer.width, layer.height, fw, fh, 1.008, 0, 0)
       context.globalCompositeOperation = 'source-over'
+      context.fillStyle = '#a5f8ef'
+      context.font = '4.5px ui-monospace, Menlo, monospace'
+      context.textAlign = 'center'
+      context.textBaseline = 'middle'
+      for (const glyph of light.glyphs) {
+        const nearby = 1 - ease(0, .39, Math.abs(glyph.x - sweep))
+        const shimmer = .54 + .46 * Math.sin(time * .63 + glyph.phase)
+        context.globalAlpha = nearby * shimmer * .92
+        context.fillText(glyph.character, glyph.x * fw, glyph.y * fh)
+      }
+      context.globalAlpha = 1
       ctx.globalCompositeOperation = 'screen'
       cover(ctx, field, fw, fh, w, h)
     }

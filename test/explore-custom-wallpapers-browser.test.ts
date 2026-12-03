@@ -18,7 +18,7 @@ it('creates, previews, applies, restores and removes a custom wallpaper', async 
     await editor.locator('input[type=file]').setInputFiles('src/preload/home-theme-assets/contour-tide-dark.png')
     await editor.getByRole('textbox', { name: '壁纸名称' }).fill('像素潮汐')
     await editor.getByRole('textbox', { name: '提示词' }).fill('保留潮汐轮廓，改成冷蓝色')
-    await editor.getByRole('button', { name: 'ASCII 字符', exact: true }).click()
+    await editor.getByRole('combobox', { name: '风格与动效' }).selectOption('ascii')
     await f.page.evaluate(() => { (window as any).holdWallpaper = true })
     const status = editor.getByRole('status')
     const generate = editor.getByRole('button', { name: '生成预览', exact: true })
@@ -61,6 +61,12 @@ it('creates, previews, applies, restores and removes a custom wallpaper', async 
       { prompt: '保留潮汐轮廓，改成冷蓝色', hasReference: true }
     ])
     await f.page.screenshot({ path: evidence + '/editor.png' })
+    const presets = editor.getByRole('combobox', { name: '风格与动效' })
+    await presets.selectOption('glow')
+    await uiExpect(editor.locator('canvas[data-custom-wallpaper-effect=glow]')).toBeVisible()
+    await presets.selectOption('ascii')
+    await uiExpect(editor.locator('canvas[data-custom-wallpaper-effect=ascii]')).toBeVisible()
+    expect(await f.page.evaluate(() => (window as any).wallpaperCalls)).toEqual(calls)
     await save.click()
     const card = f.page.getByRole('button', { name: '像素潮汐', exact: true })
     await uiExpect(editor).not.toBeVisible()
@@ -96,8 +102,8 @@ it('makes animated presets locally and respects reduced motion at narrow widths'
     await f.page.getByRole('button', { name: '添加自定义壁纸', exact: true }).click()
     const editor = f.page.getByRole('dialog', { name: '添加自定义壁纸', exact: true })
     await editor.locator('input[type=file]').setInputFiles('src/preload/home-theme-assets/contour-tide-light.png')
-    await editor.getByRole('button', { name: '柔和流光', exact: true }).click()
-    await editor.getByRole('button', { name: '生成预览', exact: true }).click()
+    await uiExpect(editor.getByRole('button', { name: '生成预览' })).toBeEnabled()
+    await editor.getByRole('combobox', { name: '风格与动效' }).selectOption('glow')
     const canvas = editor.locator('canvas[data-custom-wallpaper-effect=glow]')
     await uiExpect(canvas).toBeVisible()
     const pixels = () => canvas.evaluate((node: HTMLCanvasElement) => node.toDataURL())
@@ -107,14 +113,67 @@ it('makes animated presets locally and respects reduced motion at narrow widths'
     const stable = await pixels()
     await f.page.waitForTimeout(150)
     expect(await pixels()).toBe(stable)
+    await f.page.emulateMedia({ reducedMotion: 'no-preference' })
+    await expect.poll(pixels).not.toBe(stable)
+    await uiExpect(editor.getByRole('button', { name: /播放动效|暂停动效/ })).toHaveCount(0)
     expect(await f.page.evaluate(() => (window as any).wallpaperCalls)).toEqual([])
-    expect(await editor.evaluate((node: HTMLDialogElement) => node.scrollWidth === node.clientWidth)).toBe(true)
     await f.page.screenshot({ path: evidence + '/editor-light-narrow.png' })
+    expect(await editor.evaluate((node: HTMLDialogElement) => ({
+      horizontalOverflow: node.scrollWidth - node.clientWidth,
+      footerClipped: node.querySelector('footer')!.getBoundingClientRect().bottom > node.getBoundingClientRect().bottom
+    }))).toEqual({ horizontalOverflow: 0, footerClipped: false })
     await f.page.keyboard.press('Escape')
     await uiExpect(f.page.getByRole('dialog', { name: '探索', exact: true })).toBeVisible()
     expect(f.errors).toEqual([])
   } finally { await f.close() }
 }, 20_000)
+
+it('applies the selected style and keeps its animation after saving and reopening the home view', async () => {
+  const f = await fixture({ customWallpapers: true, width: 1350, height: 900, reduced: false })
+  try {
+    const editor = f.page.getByRole('dialog', { name: '添加自定义壁纸', exact: true })
+    const explore = f.page.getByRole('dialog', { name: '探索', exact: true })
+    const presets = editor.getByRole('combobox', { name: '风格与动效' })
+    const motion = (canvas: any) => canvas.evaluate(async (node: HTMLCanvasElement) => {
+      const sample = document.createElement('canvas')
+      sample.width = 96
+      sample.height = 54
+      const context = sample.getContext('2d')!
+      const pixels = () => {
+        context.drawImage(node, 0, 0, sample.width, sample.height)
+        return context.getImageData(0, 0, sample.width, sample.height).data
+      }
+      const first = pixels()
+      await new Promise(resolve => setTimeout(resolve, 1600))
+      const later = pixels()
+      return first.reduce((difference, pixel, index) => difference + Math.abs(pixel - later[index]!), 0) / (first.length * .75)
+    })
+    for (const effect of ['drift', 'ascii', 'glow']) {
+      await open(f.page)
+      await f.page.getByRole('tab', { name: '主题壁纸', exact: true }).click()
+      await f.page.getByRole('button', { name: '添加自定义壁纸', exact: true }).click()
+      await editor.locator('input[type=file]').setInputFiles('src/preload/image-factory/gallery-art/efund-mountain-sunrise.jpg')
+      const generate = editor.getByRole('button', { name: '生成预览' })
+      await uiExpect(generate).toBeEnabled()
+      await editor.getByRole('textbox', { name: '壁纸名称' }).fill(`预设动效 ${effect}`)
+      if (effect === 'drift') await generate.click()
+      else await presets.selectOption(effect)
+      const preview = editor.locator(`canvas[data-custom-wallpaper-effect=${effect}]`)
+      await uiExpect(preview).toBeVisible()
+      expect(await motion(preview)).toBeGreaterThan(1.6)
+      await editor.getByRole('button', { name: '保存壁纸' }).click()
+      await explore.getByRole('button', { name: `预设动效 ${effect}`, exact: true }).click()
+      await f.page.keyboard.press('Escape')
+      await uiExpect(explore).not.toBeVisible()
+      await f.page.evaluate(() => (window as any).fixture.restart())
+      const background = f.page.locator(`[data-odyssey-home-theme-background] canvas[data-custom-wallpaper-effect=${effect}]`)
+      await uiExpect(background).toBeVisible()
+      expect(await motion(background)).toBeGreaterThan(1.6)
+    }
+    expect(await f.page.evaluate(() => (window as any).wallpaperCalls)).toEqual([])
+    expect(f.errors).toEqual([])
+  } finally { await f.close() }
+}, 40_000)
 
 it.each(['flat', 'portrait'] as const)('previews local %s artwork without obscuring its content', async (kind) => {
   const f = await fixture({ customWallpapers: true, width: 1300, height: 850, reduced: true })
@@ -141,8 +200,9 @@ it.each(['flat', 'portrait'] as const)('previews local %s artwork without obscur
     await editor.locator('input[type=file]').setInputFiles({
       name: kind + '.png', mimeType: 'image/png', buffer: Buffer.from(encoded, 'base64')
     })
-    await editor.getByRole('button', { name: kind === 'flat' ? 'ASCII 字符' : '柔和流光', exact: true }).click()
-    await editor.getByRole('button', { name: '生成预览', exact: true }).click()
+    const generate = editor.getByRole('button', { name: '生成预览' })
+    await uiExpect(generate).toBeEnabled()
+    await editor.getByRole('combobox', { name: '风格与动效' }).selectOption(kind === 'flat' ? 'ascii' : 'glow')
     const canvas = editor.locator('canvas[data-custom-wallpaper-effect]')
     await uiExpect(canvas).toBeVisible()
     const sample = () => canvas.evaluate((node: HTMLCanvasElement) => {

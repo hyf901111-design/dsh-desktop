@@ -10,9 +10,9 @@ import {
 
 const maxUploadBytes = 20 * 1024 * 1024
 const effects: Record<CustomWallpaperEffect, readonly [string, string]> = {
-  drift: ['缓慢漂移', 'Slow drift'],
-  ascii: ['ASCII 字符', 'ASCII art'],
-  glow: ['柔和流光', 'Soft glow']
+  drift: ['电影风格 · 缓慢漂移', 'Cinematic · Slow drift'],
+  ascii: ['ASCII 字符 · 流动高光', 'ASCII art · Moving highlights'],
+  glow: ['极光风格 · 柔和流光', 'Aurora · Soft glow']
 }
 
 export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeThemeController['customWallpapers']>) {
@@ -83,7 +83,7 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
     upload.addEventListener('click', () => file.click())
     fields.append(upload, file)
 
-    const field = (label: string, control: HTMLInputElement | HTMLTextAreaElement) => {
+    const field = (label: string, control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement) => {
       const wrapper = doc.createElement('label')
       const caption = doc.createElement('span')
       caption.textContent = label
@@ -100,32 +100,20 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
     prompt.placeholder = t('例如，保留山脉轮廓，改成低饱和的蓝紫色', 'For example, keep the mountain silhouettes in muted blue and violet')
     field(t('提示词', 'Prompt'), prompt)
 
-    const effectGroup = doc.createElement('fieldset'), legend = doc.createElement('legend')
-    legend.textContent = t('动效', 'Motion')
-    effectGroup.append(legend)
-    const choices = doc.createElement('div')
-    choices.className = 'odyssey-custom-wallpaper-effects'
-    effectGroup.append(choices)
-    let effect: CustomWallpaperEffect = 'drift'
-    const effectButtons = customWallpaperEffects.map(key => {
-      const choice = button(t(...effects[key]))
-      choice.setAttribute('aria-pressed', String(key === effect))
-      choice.onclick = () => {
-        if (key === effect) return
-        effect = key
-        for (const [value, node] of effectButtons) node.setAttribute('aria-pressed', String(value === effect))
-        invalidate()
-      }
-      choices.append(choice)
-      return [key, choice] as const
-    })
-    fields.append(effectGroup)
+    const preset = doc.createElement('select')
+    for (const effect of customWallpaperEffects) {
+      const option = doc.createElement('option')
+      option.value = effect
+      option.textContent = t(...effects[effect])
+      preset.append(option)
+    }
+    field(t('风格与动效', 'Style and motion'), preset)
     const hint = doc.createElement('p')
     hint.className = 'odyssey-custom-wallpaper-hint'
     hint.id = 'odyssey-custom-wallpaper-cloud-hint'
     prompt.setAttribute('aria-describedby', hint.id)
-    hint.textContent = t('填写提示词会将参考图发送到 EWork 云端生图，并使用生图额度。留空可在本机应用动效。',
-      'A prompt sends the reference to EWork image generation and uses image quota. Leave it blank to apply the effect locally.')
+    hint.textContent = t('填写提示词后生成预览会将参考图发送至 EWork 云端，并使用生图额度。留空可在本机应用所选风格和动效。',
+      'Generating with a prompt sends the reference to EWork and uses image quota. Leave it blank to apply the selected style and motion locally.')
     fields.append(hint)
     columns.append(preview, fields)
 
@@ -158,8 +146,7 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
       generate.disabled = busy || !reference
       save.disabled = busy || !artwork || !name.value.trim()
       close.disabled = saving
-      prompt.disabled = upload.disabled = busy
-      for (const [, node] of effectButtons) node.disabled = busy
+      prompt.disabled = upload.disabled = preset.disabled = busy
     }
     const dark = () => doc.body.hasAttribute('data-ds-dark-theme')
     const render = () => surface?.render(elapsed, dark())
@@ -250,11 +237,12 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
           message(t('无法读取这张图片，请更换文件。', 'This image could not be read. Choose another file.'), true)
       }
     }
-    generate.onclick = async () => {
+    async function generatePreview() {
       if (operation || !reference) return
       const task = new win.AbortController()
       operation = task
       const input = prompt.value.trim()
+      const effect = preset.value as CustomWallpaperEffect
       const cachedImage = cached?.prompt === input ? cached.image : undefined
       invalidate()
       try {
@@ -293,6 +281,12 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
         operation = undefined
         if (!closed) updateButtons()
       }
+    }
+    generate.onclick = generatePreview
+    preset.onchange = () => {
+      const input = prompt.value.trim()
+      if (reference && (!input || cached?.prompt === input)) void generatePreview()
+      else invalidate()
     }
     save.onclick = async () => {
       if (!artwork || !name.value.trim() || saving) return
