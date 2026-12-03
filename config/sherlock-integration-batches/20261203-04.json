@@ -111,6 +111,91 @@
         ],
         "recordedAt": "2026-12-03T08:22:56.182Z"
       }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "账号上报客户端版本",
+        "branch": "codex/feat/account-client-version-20261203",
+        "baseCommit": "3ad3d3d4faced3919cac3750bd0c99f7f8a0437c",
+        "tipCommit": "1e9c10487e234f9478b8fb35591af36c96ee1736",
+        "commits": [
+          {
+            "commit": "1e9c10487e234f9478b8fb35591af36c96ee1736",
+            "parents": [
+              "3ad3d3d4faced3919cac3750bd0c99f7f8a0437c"
+            ],
+            "subject": "功能：记录账号最近上报的客户端版本"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/start-native-acceptance-services.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/test-fund-data-worker.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/accounts/auth.js"
+          },
+          {
+            "status": "A",
+            "path": "services/accounts/migrations/0009_account_client_versions.sql"
+          },
+          {
+            "status": "M",
+            "path": "src/main/account-service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/account-service.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node_modules/.bin/vitest",
+              "run",
+              "test/account-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "账号客户端 38 项聚焦测试通过。",
+            "verifiedCommit": "1e9c10487e234f9478b8fb35591af36c96ee1736",
+            "completedAt": "2026-12-03T08:07:42.201Z",
+            "timeoutMs": 60000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-fund-data-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "真实 Worker 与本地 D1 覆盖版本登记、更新、鉴权和兼容行为。",
+            "verifiedCommit": "1e9c10487e234f9478b8fb35591af36c96ee1736",
+            "completedAt": "2026-12-03T08:07:42.201Z",
+            "timeoutMs": 60000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "not-applicable",
+          "summary": "客户端上报由账号服务聚焦测试覆盖，管理后台使用隔离 D1 完成浏览器验证。"
+        },
+        "acceptanceCriteria": [
+          "登录、注册和恢复会话时上报实际运行版本。",
+          "未鉴权、无版本或无效版本的请求不改写版本记录。"
+        ],
+        "risks": [
+          "上线需先应用共享 D1 迁移，并配合管理后台部署。"
+        ],
+        "generatedAt": "2026-12-03T08:07:42.201Z"
+      }
     }
   ],
   "integrationChecks": [
@@ -121,6 +206,21 @@
         "typecheck"
       ],
       "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node_modules/.bin/vitest",
+        "run",
+        "test/account-service.test.ts"
+      ],
+      "timeoutMs": 60000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-fund-data-worker.mjs"
+      ],
+      "timeoutMs": 60000
     }
   ],
   "mainSynchronizations": []
