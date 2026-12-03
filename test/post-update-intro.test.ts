@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { claimPostUpdateIntro, preparePostUpdateIntro } from '../src/main/post-update-intro'
 
-const releaseVersion = '1.8.6'
+const releaseVersion = '1.8.7'
 
 let profile: string
 beforeEach(() => { profile = mkdtempSync(join(tmpdir(), 'odyssey-update-intro-')) })
@@ -16,15 +16,15 @@ function installReceipt(version: string): void {
   writeFileSync(join(harness, 'bundled-plugin-profile.json'), JSON.stringify({ version: 1, appVersion: version }))
 }
 
-describe('1.8.6 update introduction', () => {
+describe('1.8.7 update introduction', () => {
   it('claims a verified upgrade once, even if the user closes the dialog immediately', () => {
-    installReceipt('1.8.5')
-    writeFileSync(join(profile, 'post-update-intro-1.8.5.shown'), '')
+    installReceipt('1.8.6')
+    writeFileSync(join(profile, 'post-update-intro-1.8.6.shown'), '')
     preparePostUpdateIntro(profile, releaseVersion)
     installReceipt(releaseVersion)
     expect(claimPostUpdateIntro(profile, releaseVersion)).toBe(true)
     expect(claimPostUpdateIntro(profile, releaseVersion)).toBe(false)
-    installReceipt('1.8.5')
+    installReceipt('1.8.6')
     preparePostUpdateIntro(profile, releaseVersion)
     expect(claimPostUpdateIntro(profile, releaseVersion)).toBe(false)
   })
@@ -45,13 +45,13 @@ describe('1.8.6 update introduction', () => {
     expect(claimPostUpdateIntro(profile, releaseVersion)).toBe(false)
   })
 
-  it.each([releaseVersion, '1.8.7', 'broken', '1.8.6-beta.1'])('does not treat an installation receipt for %s as an upgrade', version => {
+  it.each([releaseVersion, '1.8.8', 'broken', '1.8.7-beta.1'])('does not treat an installation receipt for %s as an upgrade', version => {
     installReceipt(version)
     preparePostUpdateIntro(profile, releaseVersion)
     expect(claimPostUpdateIntro(profile, releaseVersion)).toBe(false)
   })
 
-  it.each(['1.8.5', '1.8.7', '1.8.6-beta.1'])('does not show on %s even with a pending 1.8.6 prompt', version => {
+  it.each(['1.8.6', '1.8.8', '1.8.7-beta.1'])('does not show on %s even with a pending 1.8.7 prompt', version => {
     installReceipt('1.8.4')
     preparePostUpdateIntro(profile, releaseVersion)
     preparePostUpdateIntro(profile, version)

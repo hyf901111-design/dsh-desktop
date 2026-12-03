@@ -40,7 +40,8 @@ it.each([
   ['1.8.3', '1.8.2', 4, '2026-11-29'],
   ['1.8.4', '1.8.3', 7, '2026-11-30'],
   ['1.8.5', '1.8.4', 8, '2026-12-01'],
-  ['1.8.6', '1.8.5', 9, '2026-12-02']
+  ['1.8.6', '1.8.5', 9, '2026-12-02'],
+  ['1.8.7', '1.8.6', 6, '2026-12-03']
 ] as const)('includes the full published %s history in About', async (version, previousVersion, count, date) => {
   const published = await readFile(new URL(`../docs/releases/sherlock-${version}.md`, import.meta.url), 'utf8')
   const notes = published.split('\n## 发布范围\n')[0]!

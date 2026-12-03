@@ -296,7 +296,8 @@ describe('GitHub release contract', () => {
     expect(main).toContain("app.commandLine.getSwitchValue('sherlock-user-data-dir')")
     expect(main).toContain("app.commandLine.getSwitchValue('sherlock-app-data-dir')")
     expect(main).toContain("app.setPath('userData', identity.userData)")
-    expect(main).toContain('if (!developmentBuild && !acceptanceOrigin)')
+    expect(main).toContain("developmentBuild && process.platform === 'win32' && await initializeWindowsPreviewUpdates()")
+    expect(main).toMatch(/if \(\(!developmentBuild \|\| previewUpdates\) && !acceptanceOrigin\) \{\s+startUpdateManager\(\)/u)
   })
 
   it('collects tag build artifacts and preserves the isolated Windows preview', async () => {

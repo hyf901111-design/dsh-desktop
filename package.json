@@ -1,6 +1,6 @@
 {
   "name": "sherlock",
-  "version": "1.8.6",
+  "version": "1.8.7",
   "description": "EWork Odyssey local-first desktop knowledge assistant.",
   "desktopName": "com.evanarts.sherlock.desktop",
   "private": true,
