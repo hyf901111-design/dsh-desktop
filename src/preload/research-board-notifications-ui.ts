@@ -2,7 +2,6 @@ import { feedbackImagePicker } from './problem-feedback-images'
 import { MAX_FEEDBACK_IMAGES, isFeedbackImage } from '../../packages/dsh-research-collaboration/feedback-images.js'
 import { isFeedbackLog } from '../../packages/dsh-research-collaboration/feedback-log.js'
 import { feedbackLogFilename, feedbackLogImportEvent, isFeedbackSessionId, readSessionFeedbackLog } from './session-feedback-log'
-import { sessionFeedbackReplyEvent } from '../shared/session-feedback-reply.mjs'
 import centerStyles from './notification-center.css?inline'
 import closeIcon from './notification-assets/close.svg?inline'
 import emptyIcon from './notification-assets/empty.svg?inline'
@@ -341,8 +340,6 @@ export function mountResearchBoardNotifications(
       title.textContent = `${actor?.username ?? '用户'} 的问题反馈`
       subtitle.textContent = typeof n.message === 'string' ? n.message : ''
       const meta = appendLines(row, title, subtitle, n.createdAt)
-      const attachments = doc.createElement('div')
-      attachments.className = 'srb-feedback-attachments'
       if (typeof n.logHash === 'string' && /^[a-f0-9]{64}$/u.test(n.logHash)) {
         const button = boardButton(doc, '查看会话日志', async () => {
           closePanel()
@@ -361,12 +358,14 @@ export function mountResearchBoardNotifications(
             preview.body.append(contents)
           }, '正在加载日志…')
         })
-        attachments.append(button)
+        meta.parentElement?.append(button)
       }
       if (Array.isArray(n.imageHashes) && n.imageHashes.length) {
+        const links = doc.createElement('div')
+        links.className = 'srb-feedback-images'
         n.imageHashes.slice(0, MAX_FEEDBACK_IMAGES).forEach((_, position) => {
           const label = '查看图片 ' + (position + 1)
-          attachments.append(boardButton(doc, label, async () => {
+          links.append(boardButton(doc, label, async () => {
             closePanel()
             const preview = boardDialog(doc, label)
             feedbackAttachmentDialog = preview
@@ -386,8 +385,8 @@ export function mountResearchBoardNotifications(
             }, '正在加载图片…')
           }))
         })
+        meta.parentElement?.append(links)
       }
-      if (attachments.childElementCount) meta.after(attachments)
       if (!n.readAt) appendMarkRead(meta, () => markRead([n.notificationId]), isMarkingMessage(n.notificationId))
       return row
     }
@@ -683,16 +682,9 @@ export function mountResearchBoardNotifications(
       form.inert = true
       send.disabled = true
       status.textContent = '正在发送…'
-      const owner = account
-      const generation = state?.account.generation
       try {
         await call('notifications.feedback', { operationId, message: input.value.trim(),
           ...(picker.images.length ? { images: [...picker.images] } : {}), ...(log ? { log } : {}) })
-        if (feedbackSessionId && account === owner && state?.account.generation === generation && !disposed) {
-          doc.dispatchEvent(new win.CustomEvent(sessionFeedbackReplyEvent, {
-            detail: { sessionId: feedbackSessionId, accountId: owner, id: operationId, time: Date.now() }
-          }))
-        }
         if (problemForm !== form) return
         leave()
         if (panel) showFeedbackToast('反馈已发送')

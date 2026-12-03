@@ -79,7 +79,7 @@ it('keeps only the last requested log when the previous import finishes late', a
   expect(f.invoke).not.toHaveBeenCalled()
 })
 
-it('publishes one assistant reply for the originating session after a successful submission', async () => {
+it('keeps message-center feedback in its own form and confirmation', async () => {
   const log = 'EWork Odyssey session diagnostics\n'
   const f = fixture([], undefined, async () => log)
   const conversation = f.w.document.createElement('div')
@@ -104,9 +104,8 @@ it('publishes one assistant reply for the originating session after a successful
   next.dataset.odysseyFileReferenceSession = 'other-chat'
   form.querySelector<HTMLButtonElement>('button[type=submit]')!.click()
   await tick()
-  expect(replies).toEqual([{
-    sessionId: 'feedback-chat', accountId: 'u', id: expect.any(String), time: expect.any(Number)
-  }])
+  expect(replies).toEqual([])
+  expect(f.w.document.querySelector('.srb-notifications-toast')?.textContent).toContain('反馈已发送')
   expect(conversation.querySelector('[data-session-feedback-receipt]')).toBeNull()
 })
 
@@ -118,11 +117,7 @@ it('loads a received diagnostic log only when the recipient opens it', async () 
   await tick()
   f.bell().click()
   expect(f.invoke).not.toHaveBeenCalled()
-  const attachment = f.button('查看会话日志')
-  const attachments = attachment.closest('.srb-feedback-attachments')
-  expect(attachments?.previousElementSibling?.className).toBe('srb-notification-meta')
-  expect(attachments?.parentElement?.querySelector('.srb-notification-subtitle')?.textContent).toBe('反馈内容')
-  attachment.click()
+  f.button('查看会话日志').click()
   await tick()
   expect(f.invoke).toHaveBeenCalledWith('notifications.feedbackLog', { notificationId: entry.notificationId })
   const preview = f.w.document.querySelector('.srb-feedback-log-content')!
