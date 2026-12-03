@@ -131,13 +131,14 @@ export function registerCustomHomeWallpapers(
   register('generate', async (id, value) => {
     const input = value as Partial<CustomWallpaperGeneration> | null
     const prompt = typeof input?.prompt === 'string' ? input.prompt.trim() : ''
+    const reference = input?.image
     if (!isCustomWallpaperId(id) || !prompt || prompt.length > customWallpaperPromptLimit ||
-        !decodeJpeg(input?.image, customWallpaperImageLimit)) return { error: '壁纸图片或提示词无效。' }
+        (reference !== undefined && !decodeJpeg(reference, customWallpaperImageLimit))) return { error: '壁纸图片或提示词无效。' }
     if (pending && !pending.controller.signal.aborted) return { error: '已有壁纸正在生成，请稍后重试。' }
     const current = { id, controller: new AbortController() }
     pending = current
     try {
-      const image = await generate({ prompt, image: input!.image! }, current.controller.signal)
+      const image = await generate(reference ? { prompt, image: reference } : { prompt }, current.controller.signal)
       current.controller.signal.throwIfAborted()
       return { image }
     } catch (error) {

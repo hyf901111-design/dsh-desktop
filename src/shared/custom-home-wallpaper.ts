@@ -16,7 +16,7 @@ export type CustomWallpaper = {
 }
 
 export type CustomWallpaperDraft = Omit<CustomWallpaper, 'id'> & { image: string }
-export type CustomWallpaperGeneration = { prompt: string; image: string }
+export type CustomWallpaperGeneration = { prompt: string; image?: string }
 export type CustomWallpaperStorage = {
   list(): Promise<CustomWallpaper[]>
   read(id: CustomWallpaperId): Promise<string | null>

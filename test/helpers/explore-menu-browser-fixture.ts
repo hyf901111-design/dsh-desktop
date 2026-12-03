@@ -14,6 +14,7 @@ beforeAll(async()=>{
  await mkdir(evidence,{recursive:true})
  const result=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
  import{mountUiLocalization}from'./src/preload/ui-localization';mountUiLocalization(document);
+ import{prepareWallpaperArtwork,createCustomWallpaperSurface}from'./src/preload/custom-wallpaper-renderer';
  import {setFactoryProfile,writeFactoryApp,unpublishFactoryApp,factoryManagementIcon,factoryPlusIcon} from './src/preload/app-factory/catalog';
  window.testAppCatalog={setFactoryProfile,writeFactoryApp,unpublishFactoryApp,factoryManagementIcon,factoryPlusIcon};
  import{mountExploreMenu}from'./src/preload/explore-menu';import{mountHomeOperations}from'./src/preload/home-operations';import{mountDesktopShellStyles}from'./src/preload/shell-style';mountDesktopShellStyles(document);import{mountAccountUi}from'./src/preload/account-ui';import{mountResearchBoardNotifications}from'./src/preload/research-board-notifications-ui';import{installExploreSearch}from'./src/preload/explore-search';import{mountHomeThemes,getHomeThemeController}from'./src/preload/home-themes';import{createHomeOperationsActions}from'./src/preload/home-operations-actions';import{installHomeOperationsNavigation}from'./src/preload/home-operations-navigation';
@@ -25,17 +26,18 @@ beforeAll(async()=>{
  const snapshot={current:'current',byId:{current:{id:'current',title:'保留会话'}},ids:['current']};const offNavigation=installHomeOperationsNavigation({document,sessions:{list:{getSnapshot:()=>snapshot,subscribe:()=>()=>{}},binding:()=>({session:{getSnapshot:()=>({})}}),subagentAddress:()=>undefined,open:()=>{}},workspaces:{list:{getSnapshot:()=>({items:[]})},connectWorkspace:async()=>''},inputHub:{shell:()=>({snapshot:{phase:'plain',draftRev:0}})},composerBlocks:{storeFor:()=>({getSnapshot:()=>undefined})}});
  const actions=createHomeOperationsActions(document,{request:async()=>({type:'snapshot',snapshot:{rows:[{kind:'skill',id:'builtin:efund-ppt-maker',name:'PPT',enabled:true,revision:1},{kind:'skill',id:'builtin:ework-equity-research',name:'研报',enabled:true,revision:1}]}}),useSkill:async input=>window.calls.push({skill:input.id,prefill:input.prefill.text})});
  window.wallpaperCalls=[];
+ if(window.enableCustomWallpapers) window.wallpaperRenderer={prepareWallpaperArtwork,createCustomWallpaperSurface};
  const savedWallpapers=new Map();
  const wallpaperStorage=window.enableCustomWallpapers?{
   list:async()=>[...savedWallpapers.values()].map(({image,...entry})=>entry),
   read:async id=>savedWallpapers.get(id)?.image??null,
   generate:async ({prompt,image},signal)=>{
-   signal.throwIfAborted();window.wallpaperCalls.push({prompt,hasReference:image.startsWith('data:image/jpeg;base64,')});
+   signal.throwIfAborted();window.wallpaperCalls.push({prompt,hasReference:image?.startsWith('data:image/jpeg;base64,')??false});
    if(window.holdWallpaper) await new Promise((resolve,reject)=>{
     signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
     window.finishWallpaper=error=>error?reject(Error(error)):resolve();
    });
-   signal.throwIfAborted();return image;
+   signal.throwIfAborted();return image??window.wallpaperGeneratedImage;
   },
   save:async value=>{const entry={...value,id:'custom-'+crypto.randomUUID()};savedWallpapers.set(entry.id,entry);const {image,...summary}=entry;return summary},
   remove:async id=>savedWallpapers.delete(id)

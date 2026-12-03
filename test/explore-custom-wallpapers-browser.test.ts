@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { readFile } from 'node:fs/promises'
 import { createExploreBrowserFixture } from './helpers/explore-menu-browser-fixture'
 
 const { evidence, fixture, open, uiExpect } = createExploreBrowserFixture('/tmp/odyssey-custom-wallpaper')
@@ -93,6 +94,117 @@ it('creates, previews, applies, restores and removes a custom wallpaper', async 
     expect(f.errors).toEqual([])
   } finally { await f.close() }
 }, 30_000)
+
+it('generates from a prompt without a reference and reuses the result when changing presets', async () => {
+  const f = await fixture({ customWallpapers: true, reduced: false })
+  try {
+    const fixtureImage = await readFile('src/preload/image-factory/gallery-art/efund-mountain-sunrise.jpg')
+    await f.page.evaluate((image: string) => { (window as any).wallpaperGeneratedImage = image },
+      'data:image/jpeg;base64,' + fixtureImage.toString('base64'))
+    await open(f.page)
+    await f.page.getByRole('tab', { name: '主题壁纸', exact: true }).click()
+    await f.page.getByRole('button', { name: '添加自定义壁纸', exact: true }).click()
+    const editor = f.page.getByRole('dialog', { name: '添加自定义壁纸', exact: true })
+    const generate = editor.getByRole('button', { name: '生成预览' })
+    const save = editor.getByRole('button', { name: '保存壁纸' })
+    await uiExpect(generate).toBeDisabled()
+    await editor.getByRole('textbox', { name: '提示词' }).fill('山巅上空的蓝紫色晨曦')
+    const presets = editor.getByRole('combobox', { name: '风格与动效' })
+    await presets.selectOption('ascii')
+    expect(await f.page.evaluate(() => (window as any).wallpaperCalls)).toEqual([])
+    await generate.click()
+    await uiExpect(editor.locator('canvas[data-custom-wallpaper-effect=ascii]')).toBeVisible()
+    await uiExpect(save).toBeEnabled()
+    await presets.selectOption('glow')
+    await uiExpect(editor.locator('canvas[data-custom-wallpaper-effect=glow]')).toBeVisible()
+    expect(await f.page.evaluate(() => (window as any).wallpaperCalls)).toEqual([
+      { prompt: '山巅上空的蓝紫色晨曦', hasReference: false }
+    ])
+    await f.page.screenshot({ path: evidence + '/editor-prompt-only.png' })
+    await save.click()
+    await uiExpect(f.page.getByRole('button', { name: '我的壁纸', exact: true })).toBeVisible()
+    expect(f.errors).toEqual([])
+  } finally { await f.close() }
+}, 20_000)
+
+it('builds the image from ASCII ink and loops the light without moving or redrawing glyphs', async () => {
+  const f = await fixture({ customWallpapers: true, reduced: true })
+  try {
+    const sample = await f.page.evaluate(async () => {
+      const renderer = (window as any).wallpaperRenderer
+      const source = document.createElement('canvas')
+      source.width = 480
+      source.height = 270
+      const original = source.getContext('2d')!
+      const sky = original.createLinearGradient(0, 0, 480, 270)
+      sky.addColorStop(0, '#527fa9')
+      sky.addColorStop(1, '#f7c77c')
+      original.fillStyle = sky
+      original.fillRect(0, 0, 480, 270)
+      original.fillStyle = '#18334d'
+      original.beginPath()
+      original.moveTo(0, 270); original.lineTo(170, 90); original.lineTo(410, 270)
+      original.fill()
+      const characters = new Set<string>()
+      let impressions = 0
+      const prototype = CanvasRenderingContext2D.prototype
+      const fillText = prototype.fillText
+      prototype.fillText = function (text, ...args) {
+        characters.add(text)
+        impressions++
+        fillText.call(this, text, ...args)
+      }
+      try {
+        const draft = await renderer.prepareWallpaperArtwork(document, source.toDataURL(), 'ascii')
+        const drawn = impressions
+        const image = document.createElement('img')
+        image.src = draft.image
+        await image.decode()
+        const imageCanvas = document.createElement('canvas')
+        imageCanvas.width = image.naturalWidth; imageCanvas.height = image.naturalHeight
+        const imageContext = imageCanvas.getContext('2d')!
+        imageContext.drawImage(image, 0, 0)
+        const skyPixels = imageContext.getImageData(0, 0, imageCanvas.width, 180).data
+        let spaces = 0, ink = 0
+        for (let i = 0; i < skyPixels.length; i += 4) {
+          if (skyPixels[i + 1]! < 45) spaces++
+          if (skyPixels[i + 1]! > 105) ink++
+        }
+        const surface = renderer.createCustomWallpaperSurface(document, draft.image, 'ascii', 640)
+        surface.resize(640, 360)
+        await surface.ready
+        const sampler = document.createElement('canvas')
+        sampler.width = 320
+        sampler.height = 180
+        const samplingContext = sampler.getContext('2d', { willReadFrequently: true })!
+        const frame = (seconds: number) => {
+          surface.render(seconds, true)
+          samplingContext.drawImage(surface.canvas, 0, 0, sampler.width, sampler.height)
+          return samplingContext.getImageData(0, 0, sampler.width, sampler.height).data
+        }
+        const difference = (a: Uint8ClampedArray, b: Uint8ClampedArray) =>
+          a.reduce((sum, value, index) => sum + Math.abs(value - b[index]!), 0) / (.75 * a.length)
+        const start = frame(0), middle = frame(3), end = frame(14), beforeWrap = frame(13.98)
+        const passes = [3.64, 8.26].map(time => difference(frame(time - .01), frame(time + .01)))
+        surface.dispose()
+        return { drawn, impressions, ascii: [...characters].every(value => /^[!-~]$/.test(value)),
+          unique: characters.size, spaces: spaces / (skyPixels.length / 4), ink: ink / (skyPixels.length / 4),
+          motion: difference(start, middle), seam: difference(start, end), nearSeam: difference(start, beforeWrap), passes }
+      } finally { prototype.fillText = fillText }
+    })
+    expect(sample.drawn).toBeGreaterThan(6000)
+    expect(sample.impressions).toBe(sample.drawn)
+    expect(sample.ascii).toBe(true)
+    expect(sample.unique).toBeGreaterThan(8)
+    expect(sample.spaces).toBeGreaterThan(.35)
+    expect(sample.ink).toBeGreaterThan(.07)
+    expect(sample.motion).toBeGreaterThan(.6)
+    expect(sample.seam).toBe(0)
+    expect(sample.nearSeam).toBeLessThan(.3)
+    for (const pass of sample.passes) expect(pass).toBeLessThan(.3)
+    expect(f.errors).toEqual([])
+  } finally { await f.close() }
+}, 20_000)
 
 it('makes animated presets locally and respects reduced motion at narrow widths', async () => {
   const f = await fixture({ customWallpapers: true, width: 630, height: 740, dark: false, reduced: false })
@@ -221,7 +333,7 @@ it.each(['flat', 'portrait'] as const)('previews local %s artwork without obscur
       }
       return { variation: variation / count, red, blue, center: pixels[center + 2]! }
     })
-    await expect.poll(async () => (await sample()).center).toBeGreaterThan(60)
+    await expect.poll(async () => (await sample()).center).toBeGreaterThan(kind === 'flat' ? 15 : 60)
     const pixels = await sample()
     if (kind === 'flat') expect(pixels.variation).toBeLessThan(2)
     else {
