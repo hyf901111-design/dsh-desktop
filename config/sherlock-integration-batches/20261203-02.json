@@ -11,15 +11,22 @@
         "schemaVersion": 1,
         "featureName": "会话日志导出和问题反馈回执",
         "branch": "codex/feat/session-log-feedback-20261203",
-        "baseCommit": "a74d7c3a439606312e1a38806f5ac2780f051c52",
-        "tipCommit": "816d5726288c2007df43320a42de54575a7c0223",
+        "baseCommit": "816d5726288c2007df43320a42de54575a7c0223",
+        "tipCommit": "2b8586a75b6491168f74742c8d5041170943fd3f",
         "commits": [
           {
-            "commit": "816d5726288c2007df43320a42de54575a7c0223",
+            "commit": "b865d31d6b97a100b4eee9ff1dd902bbb0030003",
             "parents": [
-              "a74d7c3a439606312e1a38806f5ac2780f051c52"
+              "816d5726288c2007df43320a42de54575a7c0223"
             ],
-            "subject": "在对话流显示反馈回复并调整消息中心日志入口"
+            "subject": "支持用对话输入框提交反馈文字图片和日志"
+          },
+          {
+            "commit": "2b8586a75b6491168f74742c8d5041170943fd3f",
+            "parents": [
+              "b865d31d6b97a100b4eee9ff1dd902bbb0030003"
+            ],
+            "subject": "保留消息中心原有反馈表单和附件入口"
           }
         ],
         "files": [
@@ -28,12 +35,12 @@
             "path": "scripts/lib/session-feedback-export.mjs"
           },
           {
-            "status": "M",
-            "path": "scripts/patch-web-frontend-loading.mjs"
+            "status": "A",
+            "path": "src/preload/composer-feedback.ts"
           },
           {
             "status": "M",
-            "path": "src/main/state/research-canvas-storage.ts"
+            "path": "src/preload/index.ts"
           },
           {
             "status": "M",
@@ -41,31 +48,23 @@
           },
           {
             "status": "M",
+            "path": "src/preload/problem-feedback-images.ts"
+          },
+          {
+            "status": "M",
             "path": "src/preload/research-board-notifications-ui.ts"
           },
           {
-            "status": "M",
-            "path": "src/preload/research-boards-ui.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/ui-copy.ts"
-          },
-          {
             "status": "A",
-            "path": "src/shared/session-feedback-reply.d.mts"
-          },
-          {
-            "status": "A",
-            "path": "src/shared/session-feedback-reply.mjs"
+            "path": "test/composer-feedback.test.ts"
           },
           {
             "status": "M",
             "path": "test/research-board-notifications-center.test.ts"
           },
           {
-            "status": "A",
-            "path": "test/session-feedback-reply.test.js"
+            "status": "M",
+            "path": "test/session-export-dialog-browser.test.js"
           }
         ],
         "checks": [
@@ -78,12 +77,13 @@
               "test/session-export-dialog-browser.test.js",
               "test/research-board-notifications-center.test.ts",
               "test/session-feedback-log.test.ts",
-              "test/problem-feedback-worker.test.js"
+              "test/problem-feedback-worker.test.js",
+              "test/composer-feedback.test.ts"
             ],
             "outcome": "passed",
-            "summary": "43 项日志导出、来源会话回执、日志入口及发送聚焦检查通过",
-            "verifiedCommit": "816d5726288c2007df43320a42de54575a7c0223",
-            "completedAt": "2026-12-03T02:00:59.023Z",
+            "summary": "44 项对话反馈、附件、消息中心和日志送达聚焦测试通过",
+            "verifiedCommit": "2b8586a75b6491168f74742c8d5041170943fd3f",
+            "completedAt": "2026-12-03T02:05:13.743Z",
             "timeoutMs": 60000
           },
           {
@@ -94,75 +94,25 @@
             ],
             "outcome": "passed",
             "summary": "类型检查通过",
-            "verifiedCommit": "816d5726288c2007df43320a42de54575a7c0223",
-            "completedAt": "2026-12-03T02:00:59.023Z",
+            "verifiedCommit": "2b8586a75b6491168f74742c8d5041170943fd3f",
+            "completedAt": "2026-12-03T02:05:13.743Z",
             "timeoutMs": 60000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "对话客户端补丁可以解析、复用和完整还原，测试覆盖成功事件绑定的来源会话和消息中心日志入口。"
+          "summary": "对话反馈客户端补丁可完整升级和还原，自动验证了同条反馈的日志、描述、图片与失败重试。"
         },
         "acceptanceCriteria": [
-          "复用 Harness 内置 /feedback，启动时不会重复注册",
-          "会话 /export 先展示下载 ZIP 或导入问题反馈的选择",
-          "会话 /feedback 直接导入诊断日志到待提交反馈表单",
-          "服务器确认发送后，来源会话显示已送达研发中心的回执",
-          "反馈提交成功使用标准 AI 回复样式，日志入口与消息中心正文左对齐"
+          "点击反馈命令将 /feedback 写入原输入框，不激活消息中心",
+          "使用现有输入框附加图片，与描述及日志一起提交",
+          "后端确认成功后在来源会话显示标准 AI 样式回复",
+          "保持消息中心反馈和附件布局"
         ],
         "risks": [
           "AI 自动评估和版本排期未接入，回执仅确认已送达。"
         ],
-        "generatedAt": "2026-12-03T02:00:59.023Z"
-      },
-      "merged": {
-        "mergeCommit": "3c0bea4e85e258db650f8ccf8b9d34c27c0ab2a6",
-        "verificationCommit": "3c0bea4e85e258db650f8ccf8b9d34c27c0ab2a6",
-        "checks": [
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/session-feedback-log.test.ts",
-              "test/problem-feedback-worker.test.js",
-              "test/research-board-notifications-center.test.ts",
-              "test/session-export-dialog-browser.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/session-feedback-log.test.ts test/problem-feedback-worker.test.js test/research-board-notifications-center.test.ts test/session-export-dialog-browser.test.js",
-            "verifiedCommit": "3c0bea4e85e258db650f8ccf8b9d34c27c0ab2a6",
-            "completedAt": "2026-12-03T02:02:18.778Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "3c0bea4e85e258db650f8ccf8b9d34c27c0ab2a6",
-            "completedAt": "2026-12-03T02:02:18.778Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "--testTimeout=20000",
-              "test/app-factory-project-directory-browser.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/knowledge-composer.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --testTimeout=20000 test/app-factory-project-directory-browser.test.ts test/workspace-surface-host.test.ts test/knowledge-composer.test.js",
-            "verifiedCommit": "3c0bea4e85e258db650f8ccf8b9d34c27c0ab2a6",
-            "completedAt": "2026-12-03T02:02:18.778Z",
-            "timeoutMs": 60000
-          }
-        ],
-        "recordedAt": "2026-12-03T02:02:18.778Z"
+        "generatedAt": "2026-12-03T02:05:13.743Z"
       }
     },
     {
