@@ -1,5 +1,5 @@
 import {
-  customWallpaperImageLimit, customWallpaperJpegPrefix, customWallpaperThumbnailLimit,
+  currentAsciiLayout, customWallpaperImageLimit, customWallpaperJpegPrefix, customWallpaperThumbnailLimit,
   type CustomWallpaper, type CustomWallpaperEffect
 } from '../shared/custom-home-wallpaper'
 import type { HomeThemePreview } from './home-theme-controls'
@@ -8,6 +8,7 @@ const outputWidth = 3200
 const outputHeight = 1800
 const asciiLoopSeconds = 14
 const asciiLightMaskWidth = 1600
+export const asciiLightPalette = 'invert(1) hue-rotate(180deg) saturate(.75)'
 
 function canvas2d(doc: Document, width: number, height: number, alpha = false) {
   const canvas = doc.createElement('canvas')
@@ -139,7 +140,7 @@ function asciiEdge(dx: number, dy: number): string {
 }
 
 function paintAscii(doc: Document, source: CanvasImageSource, legacy = false): HTMLCanvasElement {
-  const cols = 104, rows = 50
+  const cols = 68, rows = 34
   const cellWidth = outputWidth / cols, cellHeight = outputHeight / rows
   const sampleWidth = cols * 4, sampleHeight = rows * 4
   const { context } = canvas2d(doc, sampleWidth, sampleHeight)
@@ -181,7 +182,7 @@ function paintAscii(doc: Document, source: CanvasImageSource, legacy = false): H
   const stride = sampleWidth * 4
   target.textAlign = 'center'
   target.textBaseline = 'middle'
-  target.font = `${cellHeight * 7 / 9}px ui-monospace, Menlo, monospace`
+  target.font = `${cellWidth * .60}px ui-monospace, Menlo, monospace`
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
       const index = (row * cols + col) * 7
@@ -195,6 +196,8 @@ function paintAscii(doc: Document, source: CanvasImageSource, legacy = false): H
       const dy = (bottomLeft + bottomRight - topLeft - topRight) / 2
       const detail = Math.hypot(dx, dy)
       const strength = clamp((tone - black) / (white - black) + Math.min(.12, detail * .45), 0, 1) ** .94
+      const coverage = ease(.13, .51, strength + detail * .35)
+      if (scatter(index + 4) >= coverage) continue
       const density = clamp(Math.round(strength * (glyphs.length - 1) + scatter(index) - .48), 0, glyphs.length - 1)
       if (!density) continue
 
@@ -227,7 +230,7 @@ export async function prepareWallpaperArtwork(doc: Document, source: string, eff
   thumb.context.drawImage(canvas, 0, 0, thumb.canvas.width, thumb.canvas.height)
   return { image: encodeWallpaper(canvas, customWallpaperImageLimit, .97),
     thumbnail: encodeWallpaper(thumb.canvas, customWallpaperThumbnailLimit, .91), effect,
-    ...(effect === 'ascii' && { asciiLayout: 'spaced' as const }) }
+    ...(effect === 'ascii' && { asciiLayout: currentAsciiLayout }) }
 }
 
 function inspectLight(
@@ -365,6 +368,7 @@ export function createCustomWallpaperSurface(
   let lightField = effect === 'glow' ? canvas2d(doc, 360, 203, true) : undefined
   let light: ReturnType<typeof inspectLight> | undefined
   let artwork: HTMLImageElement | HTMLCanvasElement = picture
+  let lightArtwork: HTMLCanvasElement | undefined
   let artworkWidth = 0, artworkHeight = 0
   let disposed = false, elapsed = 0, dark = true
   const paint = () => {
@@ -408,12 +412,18 @@ export function createCustomWallpaperSurface(
       cover(ctx, field, fw, fh, w, h)
     } else if (lightField) {
       // Keep the artwork still and confine moving light to the ink of the glyphs.
-      cover(ctx, artwork, artworkWidth, artworkHeight, w, h)
+      if (!dark && !lightArtwork) {
+        const paper = canvas2d(doc, artworkWidth, artworkHeight)
+        paper.context.filter = asciiLightPalette
+        paper.context.drawImage(artwork, 0, 0)
+        lightArtwork = paper.canvas
+      }
+      cover(ctx, dark ? artwork : lightArtwork ?? artwork, artworkWidth, artworkHeight, w, h)
       const { canvas: field, context } = lightField
       const fw = field.width, fh = field.height
       context.clearRect(0, 0, fw, fh)
-      sweepAsciiLight(context, elapsed, .41, '154,231,255', .92, 0)
-      sweepAsciiLight(context, elapsed, .84, light.rgb, .66, .08)
+      sweepAsciiLight(context, elapsed, .41, dark ? '154,231,255' : '140,188,242', dark ? .92 : .76, 0)
+      sweepAsciiLight(context, elapsed, .84, dark ? light.rgb : '230,183,154', dark ? .66 : .56, .08)
       context.globalCompositeOperation = 'destination-in'
       cover(context, layer, layer.width, layer.height, fw, fh)
       context.globalCompositeOperation = 'source-over'
@@ -429,7 +439,7 @@ export function createCustomWallpaperSurface(
       ctx.fillStyle = vignette
       ctx.fillRect(0, 0, w, h)
     }
-    const opacity = effect === 'ascii' && dark ? .54 : dark
+    const opacity = effect === 'ascii' ? (dark ? .54 : .30) : dark
       ? clamp(.11 + (light.center - .31) * .52, .08, .37)
       : clamp(.19 + (.81 - light.center) * .68, .14, .60)
     const underlay = dark ? '13,17,23' : '247,249,253'
@@ -447,7 +457,7 @@ export function createCustomWallpaperSurface(
     if (disposed) return false
     artworkWidth = picture.naturalWidth
     artworkHeight = picture.naturalHeight
-    if (effect === 'ascii' && !asciiLayout) {
+    if (effect === 'ascii' && asciiLayout !== currentAsciiLayout) {
       artwork = paintAscii(doc, picture, true)
       artworkWidth = outputWidth
       artworkHeight = outputHeight
@@ -479,6 +489,7 @@ export function createCustomWallpaperSurface(
     dispose() {
       disposed = true
       light = undefined
+      lightArtwork = undefined
       picture.removeAttribute('src')
     }
   }

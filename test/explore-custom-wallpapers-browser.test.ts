@@ -62,6 +62,15 @@ it('creates, previews, applies, restores and removes a custom wallpaper', async 
       { prompt: '保留潮汐轮廓，改成冷蓝色', hasReference: true }
     ])
     await f.page.screenshot({ path: evidence + '/editor.png' })
+    const asciiPreview = editor.locator('canvas[data-custom-wallpaper-effect=ascii]')
+    const cornerLightness = (canvas: any) => canvas.evaluate((node: HTMLCanvasElement) =>
+      node.getContext('2d')!.getImageData(0, 0, 1, 1).data[1])
+    await f.page.emulateMedia({ reducedMotion: 'reduce' })
+    await f.page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'))
+    await expect.poll(() => cornerLightness(asciiPreview)).toBeGreaterThan(215)
+    await f.page.evaluate(() => document.body.setAttribute('data-ds-dark-theme', ''))
+    await expect.poll(() => cornerLightness(asciiPreview)).toBeLessThan(65)
+    await f.page.emulateMedia({ reducedMotion: 'no-preference' })
     const presets = editor.getByRole('combobox', { name: '风格与动效' })
     await presets.selectOption('glow')
     await uiExpect(editor.locator('canvas[data-custom-wallpaper-effect=glow]')).toBeVisible()
@@ -75,9 +84,15 @@ it('creates, previews, applies, restores and removes a custom wallpaper', async 
     await card.click()
     await uiExpect(card).toHaveAttribute('aria-pressed', 'true')
     await f.page.evaluate(() => (window as any).fixture.restart())
-    await uiExpect(f.page.locator('[data-odyssey-home-theme-background] canvas[data-custom-wallpaper-effect=ascii]')).toBeVisible()
+    const applied = f.page.locator('[data-odyssey-home-theme-background] canvas[data-custom-wallpaper-effect=ascii]')
+    await uiExpect(applied).toBeVisible()
+    await f.page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'))
+    await expect.poll(() => cornerLightness(applied)).toBeGreaterThan(215)
     await open(f.page)
     await f.page.getByRole('tab', { name: '主题壁纸', exact: true }).click()
+    await f.page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'))
+    await uiExpect(card.locator('img')).toHaveCSS('filter', /invert/)
+    await f.page.evaluate(() => document.body.setAttribute('data-ds-dark-theme', ''))
     await card.hover()
     const remove = f.page.getByRole('button', { name: '删除像素潮汐', exact: true })
     await uiExpect(remove).toHaveCSS('opacity', '1')
@@ -193,8 +208,8 @@ it('builds the image from ASCII ink and loops the light without moving or redraw
         sampler.width = 320
         sampler.height = 180
         const samplingContext = sampler.getContext('2d', { willReadFrequently: true })!
-        const frame = (seconds: number) => {
-          surface.render(seconds, true)
+        const frame = (seconds: number, dark = true) => {
+          surface.render(seconds, dark)
           samplingContext.drawImage(surface.canvas, 0, 0, sampler.width, sampler.height)
           return samplingContext.getImageData(0, 0, sampler.width, sampler.height).data
         }
@@ -202,17 +217,25 @@ it('builds the image from ASCII ink and loops the light without moving or redraw
           a.reduce((sum, value, index) => sum + Math.abs(value - b[index]!), 0) / (.75 * a.length)
         const start = frame(0), middle = frame(3), end = frame(14), beforeWrap = frame(13.98)
         const passes = [2.24, 8.26].map(time => difference(frame(time - .01), frame(time + .01)))
-        const frames = [0, 2, 4, 6, 8, 10, 12].map(frame)
+        const frames = [0, 2, 4, 6, 8, 10, 12].map(time => frame(time))
         let visibleLight = 0
         for (let i = 1; i < start.length; i += 4) {
           const greens = frames.map(pixels => pixels[i]!)
           if (Math.max(...greens) - Math.min(...greens) >= 14) visibleLight++
         }
         const screenWidth = surface.canvas.width
+        const lightStart = frame(0, false), lightMiddle = frame(3, false), lightEnd = frame(14, false)
+        let lightBackground = 0, darkInk = 0
+        for (let i = 1; i < lightStart.length; i += 4) {
+          if (lightStart[i]! >= 220) lightBackground++
+          if (lightStart[i]! < 175) darkInk++
+        }
+        const area = start.length / 4
         surface.dispose()
         return { drawn, impressions, smallestGap, uniformBackdrop: uniformBackdrop / (uncompressed.length / 4),
           storedWidth: image.naturalWidth, storedHeight: image.naturalHeight, screenWidth,
-          visibleLight: visibleLight / (start.length / 4),
+          visibleLight: visibleLight / area, lightBackground: lightBackground / area, darkInk: darkInk / area,
+          lightMotion: difference(lightStart, lightMiddle), lightSeam: difference(lightStart, lightEnd),
           ascii: [...characters].every(value => /^[!-~]$/.test(value)),
           unique: characters.size, spaces: spaces / (skyPixels.length / 4), ink: ink / (skyPixels.length / 4),
           motion: difference(start, middle), seam: difference(start, end), nearSeam: difference(start, beforeWrap), passes }
@@ -221,17 +244,21 @@ it('builds the image from ASCII ink and loops the light without moving or redraw
     expect.soft(sample.storedWidth).toBe(3200)
     expect.soft(sample.storedHeight).toBe(1800)
     expect.soft(sample.screenWidth).toBe(1280)
-    expect.soft(sample.visibleLight).toBeGreaterThan(.12)
-    expect(sample.smallestGap).toBeGreaterThan(3)
-    expect(sample.drawn).toBeGreaterThan(2200)
-    expect(sample.drawn).toBeLessThan(5200)
+    expect.soft(sample.visibleLight).toBeGreaterThan(.045)
+    expect.soft(sample.lightBackground).toBeGreaterThan(.80)
+    expect.soft(sample.darkInk).toBeGreaterThan(.025)
+    expect.soft(sample.lightMotion).toBeGreaterThan(.28)
+    expect.soft(sample.lightSeam).toBe(0)
+    expect.soft(sample.smallestGap).toBeGreaterThan(17)
+    expect.soft(sample.drawn).toBeGreaterThan(1100)
+    expect.soft(sample.drawn).toBeLessThan(2400)
     expect(sample.impressions).toBe(sample.drawn)
     expect(sample.ascii).toBe(true)
     expect(sample.unique).toBeGreaterThan(8)
     expect(sample.uniformBackdrop).toBeGreaterThan(.55)
     expect(sample.spaces).toBeGreaterThan(.35)
-    expect(sample.ink).toBeGreaterThan(.07)
-    expect(sample.motion).toBeGreaterThan(.6)
+    expect(sample.ink).toBeGreaterThan(.045)
+    expect(sample.motion).toBeGreaterThan(.35)
     expect(sample.seam).toBe(0)
     expect(sample.nearSeam).toBeLessThan(.3)
     for (const pass of sample.passes) expect(pass).toBeLessThan(.3)

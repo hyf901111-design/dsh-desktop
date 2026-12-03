@@ -7,13 +7,14 @@ export const customWallpaperPromptLimit = 1200
 export const customWallpaperImageLimit = 2_000_000
 export const customWallpaperThumbnailLimit = 96_000
 export const customWallpaperJpegPrefix = 'data:image/jpeg;base64,'
+export const currentAsciiLayout = 'sparse' as const
 
 export type CustomWallpaper = {
   id: CustomWallpaperId
   name: string
   effect: CustomWallpaperEffect
   thumbnail: string
-  asciiLayout?: 'spaced'
+  asciiLayout?: 'spaced' | typeof currentAsciiLayout
 }
 
 export type CustomWallpaperDraft = Omit<CustomWallpaper, 'id'> & { image: string }

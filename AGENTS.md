@@ -1,5 +1,6 @@
 # Sherlock 项目约定
 
+- 每次完成客户端修改并通过聚焦验证后，默认按 `docs/sherlock-local-test-runbook.md` 构建、启动并核验本地测试版，保持应用打开供用户试用。用户明确要求跳过时按其要求执行。
 - 当用户说“本地启动看看”“构建给我测试”“测试一下最新版本”或同义表达时，必须走 `docs/sherlock-local-test-runbook.md`：使用 `./script/build_and_run.sh --verify` 构建并启动本地测试版，明确跳过 Apple 公证，不上传 Cloudflare、不修改公开更新源、不递增版本、不推送源码或标签；完成后必须核验真实 Sherlock 主界面而非只检查进程，并让应用保持打开供用户测试。
 - 用户说“发布正式版”“更新上传发布正式版”“发布 Sherlock 正式版”“发布大版本”或明确要求对外发布/让现有用户升级时，使用 `sherlock-release` 技能并完整执行 `docs/sherlock-formal-release-runbook.md`。
 - 正式版默认从同一干净的本地 `main` 提交构建同版本的 macOS Apple Silicon、Windows x64、Linux x64。三端实际安装包都通过验收，所有已启用架构的归档和证据齐全后，才一次开放更新。任何平台的构建、签名或验收失败时，保留所有现有更新通道。

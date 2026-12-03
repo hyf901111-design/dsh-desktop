@@ -152,6 +152,7 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
     }
     const dark = () => doc.body.hasAttribute('data-ds-dark-theme')
     const render = () => surface?.render(elapsed, dark())
+    const appearance = new win.MutationObserver(render)
     const tick = (now: number) => {
       frame = 0
       if (!surface || closed || reduced.matches || doc.hidden) return
@@ -193,6 +194,7 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
       operation?.abort()
       clearPreview()
       resize.disconnect()
+      appearance.disconnect()
       doc.removeEventListener('visibilitychange', syncMotion)
       reduced.removeEventListener('change', syncMotion)
       if (dialog.open) dialog.close()
@@ -203,6 +205,7 @@ export function customWallpaperDialogs(doc: Document, library: NonNullable<HomeT
     close.onclick = closeEditor
     dialog.addEventListener('cancel', event => { event.preventDefault(); if (!saving) closeEditor() })
     resize.observe(preview)
+    appearance.observe(doc.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
     doc.addEventListener('visibilitychange', syncMotion)
     reduced.addEventListener('change', syncMotion)
     name.oninput = updateButtons

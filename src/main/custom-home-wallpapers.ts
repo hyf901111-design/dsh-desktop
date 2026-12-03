@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { registerTrustedMainWindowHandler, type TrustedWindow, type TrustedWindowEvent } from './ipc-trust'
 import {
   customWallpaperImageLimit, customWallpaperThumbnailLimit, customWallpaperJpegPrefix,
-  customWallpaperNameLimit, customWallpaperPromptLimit, isCustomWallpaperEffect, isCustomWallpaperId,
+  customWallpaperNameLimit, customWallpaperPromptLimit, currentAsciiLayout, isCustomWallpaperEffect, isCustomWallpaperId,
   type CustomWallpaper, type CustomWallpaperDraft, type CustomWallpaperGeneration, type CustomWallpaperId
 } from '../shared/custom-home-wallpaper'
 
@@ -32,7 +32,7 @@ function nameOf(value: unknown): string | undefined {
 type Entry = CustomWallpaper & { savedAt: number }
 const summary = ({ id, name, effect, thumbnail, asciiLayout }: CustomWallpaper): CustomWallpaper => ({
   id, name, effect, thumbnail,
-  ...(effect === 'ascii' && asciiLayout === 'spaced' && { asciiLayout })
+  ...(effect === 'ascii' && (asciiLayout === 'spaced' || asciiLayout === currentAsciiLayout) && { asciiLayout })
 })
 
 export class CustomHomeWallpaperStore {
