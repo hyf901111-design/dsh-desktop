@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {WORKBENCH_PRESENTATION_CSS} from '../packages/dsh-research-task-runtime/workbench-presentation.js'
+import {patchSessionFeedbackExport,patchSessionFeedbackCommandLabel} from '../scripts/lib/session-feedback-export.mjs'
 
 let browser,script,nativeCss,workbenchCss,shellCss
 const output=process.env.SHERLOCK_EXPORT_DIALOG_OUTPUT||await mkdtemp(join(tmpdir(),'session-export-dialog-'))
@@ -17,7 +18,7 @@ beforeAll(async()=>{
  const grid=await readFile('scripts/lib/research-grid-workbench.mjs','utf8'),expression=grid.match(/const nativePresentation=([^\n]+)/)?.[1]
  expect(expression).toBeTruthy();workbenchCss=new Function('WORKBENCH_PRESENTATION_CSS','return '+expression)(WORKBENCH_PRESENTATION_CSS)
  const shell=await readFile('src/preload/shell-style.ts','utf8');shellCss=shell.match(/const desktopShellStyles = `([\s\S]*?)`/)?.[1];expect(shellCss).toBeTruthy()
- const exported=await readFile('node_modules/@deepseek-ai/dsh-session-log-export/lib/client.js','utf8'),start=exported.indexOf('function SessionLogDownloadDialog('),end=exported.indexOf('\n\t\t//#endregion',start)
+ const exported=patchSessionFeedbackExport(await readFile('node_modules/@deepseek-ai/dsh-session-log-export/lib/client.js','utf8')),start=exported.indexOf('function SessionLogDownloadDialog('),end=exported.indexOf('\n\t\t//#endregion',start)
  expect(start).toBeGreaterThan(0);expect(end).toBeGreaterThan(start)
  const dialog=exported.slice(start,end)
  const buttonNames={button:'_button_kz6gm_4',md:'_md_kz6gm_24',sm:'_sm_kz6gm_30',primary:'_primary_kz6gm_38',ghost:'_ghost_kz6gm_47',outline:'_outline_kz6gm_56',toolbar:'_toolbar_kz6gm_65',icon:'_icon_kz6gm_73'}
@@ -33,9 +34,9 @@ beforeAll(async()=>{
  browser=await(pw.default??pw).chromium.launch({headless:true,executablePath:'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
 },30000)
 afterAll(()=>browser?.close())
-async function fixture(mode,locale){
+async function fixture(mode,locale,desktop=false){
  const page=await browser.newPage({viewport:{width:780,height:520},deviceScaleFactor:2}),errors=[];page.on('pageerror',error=>errors.push(error.message))
- await page.setContent('<div id="root"></div>');await page.evaluate(({mode,locale})=>{window.locale=locale;if(mode==='dark')document.body.setAttribute('data-ds-dark-theme','')},{mode,locale})
+ await page.setContent('<div id="root"></div>');await page.evaluate(({mode,locale,desktop})=>{window.locale=locale;document.documentElement.dataset.odysseyLocale=locale;if(desktop)window.dshDesktop={};if(mode==='dark')document.body.setAttribute('data-ds-dark-theme','')},{mode,locale,desktop})
  await page.addStyleTag({content:nativeCss+'\n'+workbenchCss+'\n:root{--dsw-alias-button-primary-fill:#252525;--dsw-alias-label-primary-foreground:#fff;--dsw-alias-bg-layer-2:#fff;--dsw-alias-label-primary:#252525;--dsw-alias-label-secondary:#777;--dsw-alias-border-inverted:#ddd;--dsw-alias-bg-mask-1:#0007}body[data-ds-dark-theme]{--dsw-alias-button-primary-fill:#f8f9fa;--dsw-alias-label-primary-foreground:#171717;--dsw-alias-bg-layer-2:#2b2b2b;--dsw-alias-label-primary:#eee;--dsw-alias-label-secondary:#aaa;--dsw-alias-border-inverted:#555}.custom-close{width:40px;height:36px;padding:4px 9px}'});await page.addScriptTag({content:script});await page.locator('._close_15u5s_61').waitFor();return{page,errors}
 }
 async function metrics(page){return page.locator('._close_15u5s_61').evaluate(button=>{const svg=button.querySelector('svg'),rect=node=>{const r=node.getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height}};return{button:rect(button),svg:rect(svg),padding:getComputedStyle(button).padding,svgShrink:getComputedStyle(svg).flexShrink,footer:rect(document.querySelector('._footer_15u5s_97 button'))}})}
@@ -49,6 +50,25 @@ it.each([['light','zh'],['dark','zh'],['light','en'],['dark','en']])('keeps the 
   const b=after.button;await page.mouse.click(b.x+2,b.y+2);expect(await page.evaluate(()=>window.dismissed)).toBe(1);expect(await page.getByRole('dialog').count()).toBe(0);expect(errors).toEqual([])
  }finally{await page.close()}
 },10000)
+
+it('starts a feedback import for the session shown in the native export dialog',async()=>{
+ const{page,errors}=await fixture('dark','zh',true)
+ try{
+  await page.evaluate(()=>document.addEventListener('sherlock:feedback-import-session-log',event=>{window.feedbackSession=event.detail.sessionId}))
+  await page.getByRole('button',{name:'导入问题反馈'}).click()
+  await expect.poll(()=>page.evaluate(()=>window.feedbackSession)).toBe('fixture')
+  expect(await page.getByRole('dialog').count()).toBe(0)
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+},10000)
+
+it('keeps the native export command and localizes its desktop menu description', async () => {
+ const source=await readFile('node_modules/@deepseek-ai/dsh-client-ui-commands/lib/client.js','utf8')
+ const patched=patchSessionFeedbackCommandLabel(source)
+ expect(patchSessionFeedbackCommandLabel(patched)).toBe(patched)
+ expect(patched).toContain('导出当前会话日志')
+ expect(()=>new Function(patched)).not.toThrow()
+})
 it('preserves native Escape/footer dismissal and custom headless dialog controls',async()=>{
  const{page,errors}=await fixture('dark','en')
  try{

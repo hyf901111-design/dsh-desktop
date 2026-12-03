@@ -1,4 +1,5 @@
 import { MAX_FEEDBACK_IMAGE_URL, MAX_FEEDBACK_IMAGES, validFeedbackImages } from '../../packages/dsh-research-collaboration/feedback-images.js'
+import { MAX_FEEDBACK_LOG_BYTES, isFeedbackLog } from '../../packages/dsh-research-collaboration/feedback-log.js'
 import { cleanupKnowledgeUploads, handleKnowledgeRequest } from './knowledge.js'
 import { authenticate, hash } from '../accounts/auth.js'
 import { LIMITS } from '../../packages/dsh-research-collaboration/protocol.js'
@@ -154,15 +155,25 @@ export async function handleRequest(request, env, ctx) {
       return json(await notificationsPage(env, user.id, after, pageSize))
     }
     if (path === '/notifications/feedback' && request.method === 'POST') {
-      const input = await jsonBody(request, 16384 + MAX_FEEDBACK_IMAGES * MAX_FEEDBACK_IMAGE_URL)
+      const input = await jsonBody(request, 16384 + MAX_FEEDBACK_IMAGES * MAX_FEEDBACK_IMAGE_URL + 2 * MAX_FEEDBACK_LOG_BYTES)
       const images = input.images ?? []
-      if (Object.keys(input).some(key => !['operationId', 'message', 'images'].includes(key)) ||
-          !validFeedbackImages(images) || typeof input.message !== 'string' || input.message.length > 2000) fail('INVALID_INPUT')
+      const log = input.log
+      if (Object.keys(input).some(key => !['operationId', 'message', 'images', 'log'].includes(key)) ||
+          !validFeedbackImages(images) || (log !== undefined && !isFeedbackLog(log)) ||
+          typeof input.message !== 'string' || input.message.length > 2000) fail('INVALID_INPUT')
       const message = input.message.trim()
-      if (!message && !images.length) fail('INVALID_INPUT')
-      const id = await submitProblemFeedback(env, user, operationId(input.operationId), message, images)
+      if (!message && !images.length && !log) fail('INVALID_INPUT')
+      const id = await submitProblemFeedback(env, user, operationId(input.operationId), message, images, log)
       ctx.waitUntil(flushOutbox(env).catch(() => {}))
       return json({ notificationId: id })
+    }
+    const feedbackLog = path.match(/^\/notifications\/feedback\/([a-f0-9]{64})\/log$/u)
+    if (feedbackLog && request.method === 'GET') {
+      const row = await sql(env, `SELECT l.log FROM research_feedback_session_logs l
+        JOIN research_notifications n ON n.id=l.notification_id
+        WHERE n.recipient_id=? AND n.id=?`, user.id, feedbackLog[1]).first()
+      if (!row) fail('NOT_FOUND', 404)
+      return json({ log: row.log })
     }
     const feedbackImage = path.match(/^\/notifications\/feedback\/([a-f0-9]{64})\/images\/(\d)$/)
     if (feedbackImage && request.method === 'GET') {

@@ -1,4 +1,5 @@
 import { MAX_FEEDBACK_IMAGES, validFeedbackImages } from '../../packages/dsh-research-collaboration/feedback-images.js'
+import { isFeedbackLog } from '../../packages/dsh-research-collaboration/feedback-log.js'
 import { ResearchBoardsError } from '../shared/research-boards'
 export const COLLABORATION_ORIGIN = 'https://updates.evanarts.com'
 export type CollaborationEndpoint =
@@ -13,8 +14,9 @@ export type CollaborationEndpoint =
   | { kind: 'board.command'; boardId: string; body: Record<string, unknown> }
   | { kind: 'receipt'; boardId: string; operationId: string }
   | { kind: 'notifications.list'; after: number; limit?: number }
-  | { kind: 'notifications.feedback'; operationId: string; message: string; images?: string[] }
+  | { kind: 'notifications.feedback'; operationId: string; message: string; images?: string[]; log?: string }
   | { kind: 'notifications.feedbackImage'; notificationId: string; position: number }
+  | { kind: 'notifications.feedbackLog'; notificationId: string }
   | { kind: 'notifications.read'; notificationIds?: string[] }
   | {
       kind: 'invitation.respond'
@@ -149,17 +151,22 @@ export function collaborationRequestSpec(
       }
       break
     case 'notifications.feedback':
-      exact(e, ['kind', 'operationId', 'message', 'images'])
+      exact(e, ['kind', 'operationId', 'message', 'images', 'log'])
       safeId(e.operationId)
-      if (!validFeedbackImages(e.images ?? []) || typeof e.message !== 'string' || (!e.message.trim() && !e.images?.length) || e.message.length > 2000)
+      if (!validFeedbackImages(e.images ?? []) || (e.log !== undefined && !isFeedbackLog(e.log)) ||
+          typeof e.message !== 'string' || (!e.message.trim() && !e.images?.length && !e.log) || e.message.length > 2000)
         throw new ResearchBoardsError('INVALID_REQUEST')
-      spec = json('/notifications/feedback', { operationId: e.operationId, message: e.message, images: e.images })
+      spec = json('/notifications/feedback', { operationId: e.operationId, message: e.message, images: e.images, log: e.log })
       break
     case 'notifications.feedbackImage':
       exact(e, ['kind', 'notificationId', 'position'])
       if (!Number.isInteger(e.position) || e.position < 0 || e.position >= MAX_FEEDBACK_IMAGES)
         throw new ResearchBoardsError('INVALID_REQUEST')
       spec = { path: `/notifications/feedback/${safeId(e.notificationId)}/images/${e.position}`, method: 'GET' }
+      break
+    case 'notifications.feedbackLog':
+      exact(e, ['kind', 'notificationId'])
+      spec = { path: `/notifications/feedback/${safeId(e.notificationId)}/log`, method: 'GET' }
       break
     case 'notifications.read':
       exact(e, ['kind', 'notificationIds'])

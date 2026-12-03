@@ -82,6 +82,7 @@ import { patchFigmaCanvasContextMenu } from './lib/figma-canvas-context-menu.mjs
 import { patchFigmaReadingConversation, patchFigmaReadingTables, patchFigmaReadingWeb } from './lib/figma-reading-client.mjs'
 import { patchFigmaModelMenu, patchHostModelCatalog, patchModelCatalogSchema } from './lib/figma-model-menu.mjs'
 import { patchSlashFlyoutOptions, patchSlashFlyoutPrimary, patchSlashLauncher } from './lib/slash-command-flyout.mjs'
+import { patchSessionFeedbackCommandLabel, patchSessionFeedbackExport } from './lib/session-feedback-export.mjs'
 import { patchSkillCommandPopup, patchSkillCommandLabels } from './lib/skill-command-menu.mjs'
 import {patchPlainSlashInput,stripPlainSlashInput} from './lib/plain-slash-input.mjs'
 import {patchComposerVoice,stripComposerVoice} from './lib/composer-voice.mjs'
@@ -240,6 +241,8 @@ writeFileSync(gridConversationPath,restoreResearchGridWorkbench(stripHomeGuideNa
 await installResearchBoardClientPatches()
 
 const conversationPath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js')
+const sessionFeedbackExportPath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-session-log-export/lib/client.js')
+writeFileSync(sessionFeedbackExportPath, patchSessionFeedbackExport(readFileSync(sessionFeedbackExportPath, 'utf8')))
 writeFileSync(conversationPath, patchResearchNativeWeb(patchCanvasCreationTools(patchFigmaRefinementConversation(patchFigmaCanvasGestures(patchConversationFileReference(patchFigmaInlineReferences(patchFigmaUpdateWorkspace(readFileSync(conversationPath, 'utf8')))))))))
 
 const trajectoryPath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-client-ui-trajectory/lib/client.js')
@@ -253,7 +256,7 @@ for (const [name, patch] of [
   ['dsh-client-ui-user-questions', patchQuestionCountdown],
   ['dsh-client-ui-model-selection', patchFigmaModelMenu],
   ['dsh-client-connection', patchModelCatalogSchema],
-  ['dsh-client-ui-commands', source => patchSlashFlyoutOptions(patchSkillCommandPopup(source))],
+  ['dsh-client-ui-commands', source => patchSessionFeedbackCommandLabel(patchSlashFlyoutOptions(patchSkillCommandPopup(source)))],
   ['dsh-client-ui-input-trigger', source => patchSlashFlyoutPrimary(patchSkillCommandLabels(source))],
   ['dsh-client-ui-permission-presets', source => patchFigmaPermissionMenu(source, true)],
   ['dsh-client-ui-workspace', source => patchWorkspaceDragFeedback(patchFigmaWorkspaceMenus(patchFigmaNavigationTitles(source)))],

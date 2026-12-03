@@ -1,4 +1,5 @@
 import { validFeedbackImages } from '../../packages/dsh-research-collaboration/feedback-images.js'
+import { isFeedbackLog } from '../../packages/dsh-research-collaboration/feedback-log.js'
 import { starterWatchlistDocument, starterWatchlistTitle } from '../../packages/dsh-research-task-runtime/watchlist-board.js'
 import { withSharedCanvasCompatibilityLayout } from '../shared/shared-board-layout'
 import { cleanActivity } from 'dsh-research-collaboration/activity'
@@ -2690,18 +2691,24 @@ export class ResearchBoardsService {
         return result
       }
       case 'notifications.feedback': {
-        const p = exact(input, ['operationId', 'message'], ['images'])
+        const p = exact(input, ['operationId', 'message'], ['images', 'log'])
         const images = p.images ?? []
-        if (typeof p.message !== 'string' || !validFeedbackImages(images)) throw new ResearchBoardsError('INVALID_REQUEST')
+        const log = p.log
+        if (typeof p.message !== 'string' || !validFeedbackImages(images) ||
+            (log !== undefined && !isFeedbackLog(log))) throw new ResearchBoardsError('INVALID_REQUEST')
         return this.client.request({
           kind: 'notifications.feedback', operationId: safeId(p.operationId), message: p.message.trim(),
-          ...(images.length ? { images } : {})
+          ...(images.length ? { images } : {}), ...(log ? { log } : {})
         }, this.generationAbort.signal)
       }
       case 'notifications.feedbackImage': {
         const p = exact(input, ['notificationId', 'position'])
         if (typeof p.position !== 'number') throw new ResearchBoardsError('INVALID_REQUEST')
         return this.client.request({ kind: 'notifications.feedbackImage', notificationId: safeId(p.notificationId), position: p.position }, this.generationAbort.signal)
+      }
+      case 'notifications.feedbackLog': {
+        const p = exact(input, ['notificationId'])
+        return this.client.request({ kind: 'notifications.feedbackLog', notificationId: safeId(p.notificationId) }, this.generationAbort.signal)
       }
       case 'notifications.read': {
         const p = exact(input, [], ['notificationIds'])

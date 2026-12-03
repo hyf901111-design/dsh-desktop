@@ -1,13 +1,15 @@
-import { Window, type HTMLButtonElement } from 'happy-dom'
+import { Window, type HTMLButtonElement, type HTMLFormElement } from 'happy-dom'
 import { afterEach, expect, it, vi } from 'vitest'
 import { mountResearchBoardNotifications } from '../src/preload/research-board-notifications-ui'
 import { WorkspaceSurfaceHost } from '../src/preload/workspace-surface-host'
+import { feedbackLogFilename, feedbackLogImportEvent } from '../src/preload/session-feedback-log'
 import type { ResearchBoardsBridge, ResearchBoardsState, Notification } from '../src/shared/research-boards'
 
 const cleanups: Array<() => void> = []
 afterEach(() => { cleanups.splice(0).forEach(fn => fn()) })
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
-function fixture(notes: Notification[] = [], load = async (state: ResearchBoardsState) => state) {
+function fixture(notes: Notification[] = [], load = async (state: ResearchBoardsState) => state,
+  loadFeedbackLog?: (sessionId: string, signal: AbortSignal) => Promise<string>) {
   const w = new Window({ url: 'https://ework.local' })
   w.document.body.innerHTML = '<aside data-dsh-sidebar-root><footer data-dsh-sidebar-footer><div data-research-board-bell-host></div></footer></aside><button id="outside">outside</button>'
   const state: ResearchBoardsState = { version: 1, eventSeq: 1, account: { status: 'ready', generation: 1, user: { userId: 'u', username: '甲', publicId: '0000000001' } }, favorites: [], boards: [], current: null, recoveries: [], notifications: { cursor: 1, unreadCount: notes.filter(n => !n.readAt).length, pendingCount: notes.filter(n => n.invitation?.status === 'pending').length, notifications: notes } }
@@ -21,12 +23,77 @@ function fixture(notes: Notification[] = [], load = async (state: ResearchBoards
   const bridge: ResearchBoardsBridge = { isSharedSession: () => false, getSnapshot: () => load(state), subscribe: () => () => {}, invoke }
   const document = w.document as unknown as Document
   const host = new WorkspaceSurfaceHost(document)
-  const dispose = mountResearchBoardNotifications(document, bridge, () => host.revealConversation())
+  const dispose = mountResearchBoardNotifications(document, bridge, () => host.revealConversation(), loadFeedbackLog)
   cleanups.push(() => { dispose(); host.dispose(); w.happyDOM.abort() })
   const button = (label: string) => w.document.querySelector<HTMLButtonElement>(`.srb-notifications button[aria-label="${label}"]`)!
   const bell = () => w.document.querySelector<HTMLButtonElement>('.srb-bell')!
   return { w, state, invoke, button, bell, host }
 }
+
+it('imports the selected session log into an existing feedback draft and sends only on submit', async () => {
+  const log = 'EWork Odyssey session diagnostics\nturn/end reason=error\n'
+  const load = vi.fn(async () => log)
+  const f = fixture([], undefined, load)
+  await tick()
+  f.bell().click()
+  f.button('问题反馈').click()
+  const form = f.w.document.querySelector<HTMLFormElement>('.srb-problem-form')!
+  const input = form.querySelector('textarea')!
+  input.value = '报错后无法继续'
+  const importLog = (sessionId: string) => f.w.document.dispatchEvent(new f.w.CustomEvent(feedbackLogImportEvent, {
+    detail: { sessionId }
+  }))
+  importLog('board-session')
+  await tick()
+  expect(load).toHaveBeenCalledWith('board-session', expect.anything())
+  expect(form.querySelector('summary')?.textContent).toBe(feedbackLogFilename)
+  expect(form.querySelector('pre')?.textContent).toBe(log)
+  expect(input.value).toBe('报错后无法继续')
+  expect(f.invoke).not.toHaveBeenCalled()
+  f.button('移除日志').click()
+  expect(form.querySelector('pre')).toBeNull()
+  importLog('board-session')
+  await tick()
+  form.querySelector<HTMLButtonElement>('button[type=submit]')!.click()
+  await tick()
+  expect(f.invoke).toHaveBeenCalledOnce()
+  expect(f.invoke).toHaveBeenCalledWith('notifications.feedback', expect.objectContaining({
+    message: '报错后无法继续', log
+  }))
+})
+
+it('keeps only the last requested log when the previous import finishes late', async () => {
+  let settle!: (text: string) => void
+  const load = vi.fn<(sessionId: string, signal: AbortSignal) => Promise<string>>()
+    .mockImplementationOnce(() => new Promise(resolve => { settle = resolve }))
+    .mockResolvedValueOnce('second log')
+  const f = fixture([], undefined, load)
+  await tick()
+  for (const sessionId of ['first', 'second']) {
+    f.w.document.dispatchEvent(new f.w.CustomEvent(feedbackLogImportEvent, { detail: { sessionId } }))
+  }
+  expect(load.mock.calls[0]![1].aborted).toBe(true)
+  settle('first log')
+  await tick()
+  expect(f.w.document.querySelector('.srb-problem-form pre')?.textContent).toBe('second log')
+  expect(f.invoke).not.toHaveBeenCalled()
+})
+
+it('loads a received diagnostic log only when the recipient opens it', async () => {
+  const entry = { ...note('feedback', 1, 'accepted'), type: 'feedback', logHash: '1'.repeat(64) }
+  const f = fixture([entry])
+  const log = 'EWork Odyssey session diagnostics\n<diagnostic text>\n'
+  f.invoke.mockResolvedValueOnce({ ok: true, value: { log } as any })
+  await tick()
+  f.bell().click()
+  expect(f.invoke).not.toHaveBeenCalled()
+  f.button('查看会话日志').click()
+  await tick()
+  expect(f.invoke).toHaveBeenCalledWith('notifications.feedbackLog', { notificationId: entry.notificationId })
+  const preview = f.w.document.querySelector('.srb-feedback-log-content')!
+  expect(preview.textContent).toBe(log)
+  expect(preview.childElementCount).toBe(0)
+})
 function note(id: string, readAt: number | null, status: 'pending' | 'accepted'): Notification {
   return { notificationId: id, eventVersion: 1, type: status === 'pending' ? 'invitation' : 'invitationResult', boardId: 'board', boardTitle: id, createdAt: 1, readAt, invitation: { invitationId: id, version: 1, status } }
 }
