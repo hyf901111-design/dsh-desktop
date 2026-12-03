@@ -12,6 +12,7 @@ import path from 'node:path'
 import { firstResearchSidebarTitle, type ResearchSidebarProjection } from '../../shared/research-session-projection.mjs'
 import { sidebarEditsKey, parseSidebarTimes } from '../../shared/sidebar-session-storage.mjs'
 import { managerWorkbenchInstallKey } from '../../shared/research-boards'
+import { readSessionFeedbackReplies, sessionFeedbackReplyPrefix } from '../../shared/session-feedback-reply.mjs'
 
 const RESEARCH_CANVAS_STORAGE_DIRECTORY = 'research-canvas'
 const HOME_GUIDE_SESSION_PREFIX = 'sherlock.home-guide.sessions.v1:'
@@ -61,6 +62,7 @@ function validResearchCanvasStorageKey(value: unknown): value is string {
   return typeof value === 'string' &&
     value.length <= RESEARCH_CANVAS_STORAGE_MAX_KEY_LENGTH &&
     (value === SIDEBAR_VIEW_KEY || isSidebarTimesKey(value) || value === WORKBENCH_TRIAL_KEY || value === managerWorkbenchInstallKey ||
+      (value.startsWith(sessionFeedbackReplyPrefix) && /^[a-zA-Z0-9_-]{1,128}:[a-zA-Z0-9_-]{1,128}$/u.test(value.slice(sessionFeedbackReplyPrefix.length))) ||
       (value.startsWith(SIDEBAR_PANEL_PREFIX) && /^[a-zA-Z0-9:_-]{1,256}$/.test(value.slice(SIDEBAR_PANEL_PREFIX.length))) ||
       RESEARCH_CANVAS_STORAGE_PREFIXES.some(
       (prefix) => value.startsWith(prefix) && value.length > prefix.length
@@ -185,6 +187,7 @@ export class ResearchCanvasStorage {
     }
     if (key === SIDEBAR_VIEW_KEY && value !== 'recent' && value !== 'directory') return false
     if (key.startsWith(SIDEBAR_PANEL_PREFIX) && value.length > SIDEBAR_PANEL_MAX_LENGTH) return false
+    if (key.startsWith(sessionFeedbackReplyPrefix) && !readSessionFeedbackReplies(value)) return false
     if (isSidebarTimesKey(key)) {
       const updates = parseSidebarTimes(value)
       if (!updates) return false
@@ -261,6 +264,7 @@ export class ResearchCanvasStorage {
       if (record.key !== key || !validResearchCanvasStorageValue(record.value) ||
           (key === SIDEBAR_VIEW_KEY && record.value !== 'recent' && record.value !== 'directory') ||
           (isSidebarTimesKey(key) && !parseSidebarTimes(record.value)) ||
+          (key.startsWith(sessionFeedbackReplyPrefix) && !readSessionFeedbackReplies(record.value)) ||
           (key.startsWith(HOME_GUIDE_SESSION_PREFIX) && !validHomeGuideRegistry(key, record.value)) ||
           (key === WORKBENCH_TRIAL_KEY && !['enabled', 'disabled'].includes(record.value)) ||
           (key === managerWorkbenchInstallKey && !MANAGER_WORKBENCH_MARKER.test(record.value)) ||

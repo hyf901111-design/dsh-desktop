@@ -82,7 +82,7 @@ import { patchFigmaCanvasContextMenu } from './lib/figma-canvas-context-menu.mjs
 import { patchFigmaReadingConversation, patchFigmaReadingTables, patchFigmaReadingWeb } from './lib/figma-reading-client.mjs'
 import { patchFigmaModelMenu, patchHostModelCatalog, patchModelCatalogSchema } from './lib/figma-model-menu.mjs'
 import { patchSlashFlyoutOptions, patchSlashFlyoutPrimary, patchSlashLauncher } from './lib/slash-command-flyout.mjs'
-import { patchSessionFeedbackCommandLabel, patchSessionFeedbackConversation, patchSessionFeedbackExport, patchSessionFeedbackHost, stripDuplicateSessionFeedbackCommand } from './lib/session-feedback-export.mjs'
+import { patchSessionFeedbackCommandLabel, patchSessionFeedbackConversation, patchSessionFeedbackExport, patchSessionFeedbackHost, stripDuplicateSessionFeedbackCommand, stripSessionFeedbackConversation } from './lib/session-feedback-export.mjs'
 import { patchSkillCommandPopup, patchSkillCommandLabels } from './lib/skill-command-menu.mjs'
 import {patchPlainSlashInput,stripPlainSlashInput} from './lib/plain-slash-input.mjs'
 import {patchComposerVoice,stripComposerVoice} from './lib/composer-voice.mjs'
@@ -229,6 +229,7 @@ patchStyles(asset('.css'))
 
 // Restore just this patch before earlier passes update their exact anchors.
 const gridConversationPath=join(process.cwd(),'node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js')
+writeFileSync(gridConversationPath,stripSessionFeedbackConversation(readFileSync(gridConversationPath,'utf8')))
 writeFileSync(gridConversationPath,stripKnowledgeSharedResearch(stripComposerWorkspaceBar(stripTurnModeConversation(stripResidentConversationClient(stripConversationMaintenanceStatus(patchResearchBoardCardLoading(readFileSync(gridConversationPath,'utf8'), true)))))))
 // Unwind our outer action/restore records before lifecycle and grid refreshes.
 writeFileSync(gridConversationPath,stripKnowledgeConversation(stripBrowserAppNative(stripResearchBoardHeaderClient(stripConversationPermissionDefault(stripSpreadsheetClient(readFileSync(gridConversationPath,'utf8')))))))
