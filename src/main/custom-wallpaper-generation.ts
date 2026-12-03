@@ -32,7 +32,7 @@ export async function generateCustomWallpaperImage(
     size: '1536x1024',
     references: [image],
     prompt: '根据参考图和用户要求创作一张适合桌面应用的全幅横向壁纸。保留用户指定的主体和构图，' +
-      '以宽屏背景为目标，画面平衡，避免界面元素、边框、水印及用户未要求的文字。\n用户要求：' + prompt
+      '以宽屏背景为目标，画面平衡，保留自然的材质与明暗过渡。避免无意的棋盘格和重复纹理，避免界面元素、边框、水印及用户未要求的文字。\n用户要求：' + prompt
   }))
   const response = await request(body).catch(() => { throw Error(unavailable) })
   if (!response.ok) {
