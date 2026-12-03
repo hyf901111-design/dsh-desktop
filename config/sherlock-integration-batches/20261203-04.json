@@ -1,0 +1,178 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261203-04",
+  "branch": "codex/integration/20261203-04",
+  "baseMainCommit": "3ad3d3d4faced3919cac3750bd0c99f7f8a0437c",
+  "expectedMainCommit": "3ad3d3d4faced3919cac3750bd0c99f7f8a0437c",
+  "createdAt": "2026-12-03T07:17:53.853Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "探索新增自定义动态主题壁纸",
+        "branch": "codex/feat/custom-theme-wallpaper-20261203",
+        "baseCommit": "3ad3d3d4faced3919cac3750bd0c99f7f8a0437c",
+        "tipCommit": "0ce2c082f421626b4b11f98ae617646f5abfc5ca",
+        "commits": [
+          {
+            "commit": "0ce2c082f421626b4b11f98ae617646f5abfc5ca",
+            "parents": [
+              "3ad3d3d4faced3919cac3750bd0c99f7f8a0437c"
+            ],
+            "subject": "新增自定义动态主题壁纸的生成、预览和管理"
+          }
+        ],
+        "files": [
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/hosted-image-model.d.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/account-service.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/custom-home-wallpapers.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/custom-wallpaper-generation.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/home-theme-preferences.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/custom-wallpaper-bridge.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/custom-wallpaper-dialogs.css"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/custom-wallpaper-dialogs.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/custom-wallpaper-renderer.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/explore-menu.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/explore-pager.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-home.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-theme-controls.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-theme-gallery.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-themes.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/custom-home-wallpaper.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/home-themes.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/custom-home-wallpapers.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/explore-custom-wallpapers-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/explore-random-wallpapers-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/helpers/explore-menu-browser-fixture.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/explore-custom-wallpapers-browser.test.ts",
+              "test/explore-random-wallpapers-browser.test.ts",
+              "test/custom-home-wallpapers.test.ts",
+              "test/home-theme-preferences.test.ts",
+              "test/home-theme-controller.test.ts",
+              "test/home-theme-controls.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "6 个文件共 63 项聚焦测试通过",
+            "verifiedCommit": "0ce2c082f421626b4b11f98ae617646f5abfc5ca",
+            "completedAt": "2026-12-03T07:09:48.257Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 检查通过",
+            "verifiedCommit": "0ce2c082f421626b4b11f98ae617646f5abfc5ca",
+            "completedAt": "2026-12-03T07:09:48.257Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 使用生产 Explore 模块验证深浅色、1440×900 和 630×740、生成预览、保存应用、重载恢复和确认删除。截图保存在 /private/tmp/odyssey-custom-wallpaper。"
+        },
+        "acceptanceCriteria": [
+          "添加自定义壁纸卡片紧跟随机壁纸。上传图片后可以输入提示词并选择缓慢漂移、ASCII 字符或柔和流光。",
+          "提示词和参照图走 EWork 生图网关。空提示词在本机处理。预览、卡片悬停和实际背景沿用同一绘制实现。",
+          "保存后卡片即时加入，应用后重载恢复。自定义卡片悬停显示删除入口，确认后移除，删除当前选中项回到默认壁纸。"
+        ],
+        "risks": [
+          "浏览器用模拟云端回执，方舟实际成图与安装版 Electron 客户端仍可在集成验收时核验。"
+        ],
+        "generatedAt": "2026-12-03T07:09:48.257Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    }
+  ],
+  "mainSynchronizations": []
+}
