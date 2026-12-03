@@ -9,23 +9,31 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "会话日志导出和问题反馈回执",
+        "featureName": "消息中心会话日志入口对齐",
         "branch": "codex/feat/session-log-feedback-20261203",
-        "baseCommit": "2b8586a75b6491168f74742c8d5041170943fd3f",
-        "tipCommit": "bb2d52f3f051760013883f76f30ee5e5779c3f5a",
+        "baseCommit": "bb2d52f3f051760013883f76f30ee5e5779c3f5a",
+        "tipCommit": "37cfc5a2bea71187c5c379ea4c9af3950273fa68",
         "commits": [
           {
-            "commit": "bb2d52f3f051760013883f76f30ee5e5779c3f5a",
+            "commit": "37cfc5a2bea71187c5c379ea4c9af3950273fa68",
             "parents": [
-              "2b8586a75b6491168f74742c8d5041170943fd3f"
+              "bb2d52f3f051760013883f76f30ee5e5779c3f5a"
             ],
-            "subject": "验证反馈补丁可与知识库输入框补丁共同加载"
+            "subject": "将消息中心会话日志入口左对齐"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "test/knowledge-composer.test.js"
+            "path": "src/preload/notification-center.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-board-notifications-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-board-notifications-center.test.ts"
           }
         ],
         "checks": [
@@ -33,18 +41,12 @@
             "argv": [
               "./node_modules/.bin/vitest",
               "run",
-              "--testTimeout=20000",
-              "test/session-feedback-reply.test.js",
-              "test/session-export-dialog-browser.test.js",
-              "test/research-board-notifications-center.test.ts",
-              "test/session-feedback-log.test.ts",
-              "test/problem-feedback-worker.test.js",
-              "test/composer-feedback.test.ts"
+              "test/research-board-notifications-center.test.ts"
             ],
             "outcome": "passed",
-            "summary": "44 项对话反馈、附件、消息中心和日志送达聚焦测试通过",
-            "verifiedCommit": "bb2d52f3f051760013883f76f30ee5e5779c3f5a",
-            "completedAt": "2026-12-03T02:07:55.717Z",
+            "summary": "消息中心与反馈记录 30 项检查通过",
+            "verifiedCommit": "37cfc5a2bea71187c5c379ea4c9af3950273fa68",
+            "completedAt": "2026-12-03T02:52:57.961Z",
             "timeoutMs": 60000
           },
           {
@@ -55,86 +57,22 @@
             ],
             "outcome": "passed",
             "summary": "类型检查通过",
-            "verifiedCommit": "bb2d52f3f051760013883f76f30ee5e5779c3f5a",
-            "completedAt": "2026-12-03T02:07:55.717Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/knowledge-composer.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "打包后的客户端补丁兼容性检查 16 项通过",
-            "verifiedCommit": "bb2d52f3f051760013883f76f30ee5e5779c3f5a",
-            "completedAt": "2026-12-03T02:07:55.717Z",
+            "verifiedCommit": "37cfc5a2bea71187c5c379ea4c9af3950273fa68",
+            "completedAt": "2026-12-03T02:52:57.961Z",
             "timeoutMs": 60000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "对话反馈客户端补丁可完整升级和还原，自动验证了同条反馈的日志、描述、图片与失败重试。"
+          "summary": "以实际消息中心模块和样式渲染带日志、未读带图、无日志三条反馈。两条日志按钮均与正文左对齐，点击能打开日志。"
         },
         "acceptanceCriteria": [
-          "点击反馈命令将 /feedback 写入原输入框，不激活消息中心",
-          "使用现有输入框附加图片，与描述及日志一起提交",
-          "后端确认成功后在来源会话显示标准 AI 样式回复",
-          "保持消息中心反馈和附件布局"
+          "有日志时在反馈正文下方左对齐显示查看会话日志",
+          "未读右侧标记和图片入口可同时显示",
+          "点选仍打开原会话日志预览"
         ],
-        "risks": [
-          "AI 自动评估和版本排期未接入，回执仅确认已送达。"
-        ],
-        "generatedAt": "2026-12-03T02:07:55.717Z"
-      },
-      "merged": {
-        "mergeCommit": "5bf768e2f5c97795a29ae81c82bba48adbe8da22",
-        "verificationCommit": "5bf768e2f5c97795a29ae81c82bba48adbe8da22",
-        "checks": [
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/session-feedback-log.test.ts",
-              "test/problem-feedback-worker.test.js",
-              "test/research-board-notifications-center.test.ts",
-              "test/session-export-dialog-browser.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/session-feedback-log.test.ts test/problem-feedback-worker.test.js test/research-board-notifications-center.test.ts test/session-export-dialog-browser.test.js",
-            "verifiedCommit": "5bf768e2f5c97795a29ae81c82bba48adbe8da22",
-            "completedAt": "2026-12-03T02:08:00.499Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "5bf768e2f5c97795a29ae81c82bba48adbe8da22",
-            "completedAt": "2026-12-03T02:08:00.499Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "--testTimeout=20000",
-              "test/app-factory-project-directory-browser.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/knowledge-composer.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --testTimeout=20000 test/app-factory-project-directory-browser.test.ts test/workspace-surface-host.test.ts test/knowledge-composer.test.js",
-            "verifiedCommit": "5bf768e2f5c97795a29ae81c82bba48adbe8da22",
-            "completedAt": "2026-12-03T02:08:00.499Z",
-            "timeoutMs": 60000
-          }
-        ],
-        "recordedAt": "2026-12-03T02:08:00.499Z"
+        "risks": [],
+        "generatedAt": "2026-12-03T02:52:57.961Z"
       }
     },
     {
