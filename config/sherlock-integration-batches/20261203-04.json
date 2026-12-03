@@ -9,30 +9,38 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "高清自定义壁纸、ASCII 循环流光和本地转换脚本",
+        "featureName": "ASCII 字符疏排、浅色模式和默认本地构建约定",
         "branch": "codex/feat/custom-theme-wallpaper-20261203",
-        "baseCommit": "3e7de73706699ddde68c17efe649ace9d0c76301",
-        "tipCommit": "f59c9262ae7eb851bdc3df6b99f0fd46643ff760",
+        "baseCommit": "f59c9262ae7eb851bdc3df6b99f0fd46643ff760",
+        "tipCommit": "63f28d02b9efc8bba4b46fb6e23a53649a44b4ea",
         "commits": [
           {
-            "commit": "e62dffb0539c5d40ce8c8d7cebf21a9f795f7a26",
+            "commit": "24d293c5dd9d8757ce5b541afe7ce5849c3105ab",
             "parents": [
-              "3e7de73706699ddde68c17efe649ace9d0c76301"
+              "f59c9262ae7eb851bdc3df6b99f0fd46643ff760"
             ],
-            "subject": "新增本地图片转 ASCII 壁纸脚本"
+            "subject": "疏排 ASCII 壁纸并适配浅色模式"
           },
           {
-            "commit": "f59c9262ae7eb851bdc3df6b99f0fd46643ff760",
+            "commit": "63f28d02b9efc8bba4b46fb6e23a53649a44b4ea",
             "parents": [
-              "e62dffb0539c5d40ce8c8d7cebf21a9f795f7a26"
+              "24d293c5dd9d8757ce5b541afe7ce5849c3105ab"
             ],
-            "subject": "提高自定义壁纸清晰度并增强 ASCII 循环流光"
+            "subject": "约定客户端修改后默认构建启动本地测试版"
           }
         ],
         "files": [
           {
-            "status": "A",
-            "path": "scripts/render-ascii-wallpaper.mjs"
+            "status": "M",
+            "path": "AGENTS.md"
+          },
+          {
+            "status": "M",
+            "path": "docs/sherlock-local-test-runbook.md"
+          },
+          {
+            "status": "M",
+            "path": "src/main/custom-home-wallpapers.ts"
           },
           {
             "status": "M",
@@ -44,15 +52,27 @@
           },
           {
             "status": "M",
+            "path": "src/preload/figma-home.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-theme-gallery.ts"
+          },
+          {
+            "status": "M",
             "path": "src/preload/home-themes.ts"
           },
           {
             "status": "M",
-            "path": "test/explore-custom-wallpapers-browser.test.ts"
+            "path": "src/shared/custom-home-wallpaper.ts"
           },
           {
             "status": "M",
-            "path": "test/helpers/explore-menu-browser-fixture.ts"
+            "path": "test/custom-home-wallpapers.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/explore-custom-wallpapers-browser.test.ts"
           }
         ],
         "checks": [
@@ -64,8 +84,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 检查通过",
-            "verifiedCommit": "f59c9262ae7eb851bdc3df6b99f0fd46643ff760",
-            "completedAt": "2026-12-03T10:37:08.999Z",
+            "verifiedCommit": "63f28d02b9efc8bba4b46fb6e23a53649a44b4ea",
+            "completedAt": "2026-12-03T11:24:28.310Z",
             "timeoutMs": 180000
           },
           {
@@ -82,78 +102,36 @@
             ],
             "outcome": "passed",
             "summary": "62 项聚焦测试通过",
-            "verifiedCommit": "f59c9262ae7eb851bdc3df6b99f0fd46643ff760",
-            "completedAt": "2026-12-03T10:37:08.999Z",
+            "verifiedCommit": "63f28d02b9efc8bba4b46fb6e23a53649a44b4ea",
+            "completedAt": "2026-12-03T11:24:28.310Z",
             "timeoutMs": 180000
           },
           {
             "argv": [
-              "node",
-              "--check",
-              "scripts/render-ascii-wallpaper.mjs"
+              "git",
+              "diff",
+              "--check"
             ],
             "outcome": "passed",
-            "summary": "图片转 ASCII 命令行脚本语法检查",
-            "verifiedCommit": "f59c9262ae7eb851bdc3df6b99f0fd46643ff760",
-            "completedAt": "2026-12-03T10:37:08.999Z",
+            "summary": "源码和构建约定无空白缺陷",
+            "verifiedCommit": "63f28d02b9efc8bba4b46fb6e23a53649a44b4ea",
+            "completedAt": "2026-12-03T11:24:28.310Z",
             "timeoutMs": 180000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 验证同一山景的 Retina 绘制与 14 秒循环；实跑本地 CLI 并核对图像像素。"
+          "summary": "Chromium 验证深浅实时切换、减少动态效果状态、首页恢复与缩略图；山景实测疏排和循环光影。"
         },
         "acceptanceCriteria": [
-          "自定义壁纸在实测中可保存为 3200 × 1800，Retina 预览按设备像素绘制。",
-          "ASCII 图像仍由分隔明确的字符重建，光影沿笔画更明显地循环。",
-          "命令行复用客户端处理逻辑，样图转换输出高清 JPEG。"
+          "新旧 ASCII 壁纸使用更疏的字符排布及纯色留白。",
+          "首页、编辑预览和缩略图跟随外观切换色板，保留循环流光。",
+          "修改客户端后默认执行本地构建、启动和真实窗口核验。"
         ],
         "risks": [
-          "旧壁纸沿用已存图像的原始细节，显示时使用新流光。"
+          "已保存的旧壁纸从旧成品取样和重排，细节以旧成品为限。"
         ],
-        "generatedAt": "2026-12-03T10:37:08.999Z"
-      },
-      "merged": {
-        "mergeCommit": "f69c2dc7a13cf543a13160e7b327fc8aa3a1ceb7",
-        "verificationCommit": "f69c2dc7a13cf543a13160e7b327fc8aa3a1ceb7",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "f69c2dc7a13cf543a13160e7b327fc8aa3a1ceb7",
-            "completedAt": "2026-12-03T10:37:25.875Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "node_modules/.bin/vitest",
-              "run",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node_modules/.bin/vitest run test/account-service.test.ts",
-            "verifiedCommit": "f69c2dc7a13cf543a13160e7b327fc8aa3a1ceb7",
-            "completedAt": "2026-12-03T10:37:25.875Z",
-            "timeoutMs": 60000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-fund-data-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-fund-data-worker.mjs",
-            "verifiedCommit": "f69c2dc7a13cf543a13160e7b327fc8aa3a1ceb7",
-            "completedAt": "2026-12-03T10:37:25.875Z",
-            "timeoutMs": 60000
-          }
-        ],
-        "recordedAt": "2026-12-03T10:37:25.875Z"
+        "generatedAt": "2026-12-03T11:24:28.310Z"
       }
     },
     {
