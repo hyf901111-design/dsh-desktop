@@ -161,6 +161,25 @@
           "浏览器用模拟云端回执，方舟实际成图与安装版 Electron 客户端仍可在集成验收时核验。"
         ],
         "generatedAt": "2026-12-03T07:09:48.257Z"
+      },
+      "merged": {
+        "mergeCommit": "a2cf1013b1a7c62556f400c12a8b0734fc674aa9",
+        "verificationCommit": "a2cf1013b1a7c62556f400c12a8b0734fc674aa9",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "a2cf1013b1a7c62556f400c12a8b0734fc674aa9",
+            "completedAt": "2026-12-03T07:18:38.301Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-12-03T07:18:38.301Z"
       }
     }
   ],
