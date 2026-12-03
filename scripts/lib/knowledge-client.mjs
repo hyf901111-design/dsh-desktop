@@ -323,9 +323,8 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   service.setPanelState?.({open:true},scope())
  }
  const restoreFactoryHomePanel=({detail})=>{
-  const target=scope()
-  if(!doc.body.dataset.workspaceSurface && target.sessionId===undefined && typeof detail?.open==='boolean')
-   service.setPanelState?.({open:detail.open},target)
+  if(!doc.body.dataset.workspaceSurface && typeof detail?.open==='boolean')
+   service.setPanelState?.({open:detail.open},scope())
  }
  doc.addEventListener('sherlock:app-factory-show-chat',openFactoryChat)
  doc.addEventListener('sherlock:app-factory-restore-home-panel',restoreFactoryHomePanel)

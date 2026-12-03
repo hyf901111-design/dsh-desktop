@@ -101,7 +101,8 @@ export class WorkspaceSurfaceHost {
         this.popSurface();
     }
     returnToResidentHome() {
-        if (this.history.length !== 1 || !this.openedFromHome || !this.conversationReady(null)) return false;
+        const home = this.background?.querySelector('.wSkVaW_root[data-odyssey-page="home"]:not([hidden], [hidden] *, [data-odyssey-subagent-panel] *)');
+        if (this.history.length !== 1 || !home) return false;
         this.popSurface();
         return true;
     }
