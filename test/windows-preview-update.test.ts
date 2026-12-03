@@ -18,7 +18,7 @@ describe('Windows preview update trust', () => {
   it('verifies and resolves an update to the versioned preview installer', () => {
     const verified = verifyPreviewUpdateManifest(JSON.stringify(signedManifest()), trustedKey)
     expect(verified.version).toBe('1.8.7')
-    expect(verified.files).toEqual([{ url: '/releases/v1.8.7/sherlock-dev-windows-x64-setup.exe', size: payload.size, sha512: payload.sha512 }])
+    expect(verified.files).toEqual([{ url: '/preview/windows/releases/v1.8.7/sherlock-dev-windows-x64-setup.exe', size: payload.size, sha512: payload.sha512 }])
   })
 
   it('rejects both unsigned and tampered manifests', () => {

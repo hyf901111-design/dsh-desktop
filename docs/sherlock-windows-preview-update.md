@@ -19,4 +19,15 @@ EWORK_WINDOWS_PREVIEW_SIGNING_KEY_FILE=/secure/path/windows-preview.pem \
   --version <版本号> --output /path/to/manifest.json
 ```
 
-先发布并校验版本目录下的预览安装包和同名 `.exe.blockmap`，两者都应保留。再用发布归档及对应构建收据核对已签清单，最后将单个清单写入 R2 的 `preview/windows/manifest.json`，公开入口为同路径。下载 Worker 对清单禁止缓存，预览清单独立于桌面稳定更新源。回退时恢复前一份已签清单，不覆盖版本目录中的文件。发布后核对清单签名、版本、安装包身份以及真实单段 Range 下载。
+先发布并校验 `preview/windows/releases/v<版本号>/` 中的预览安装包和同名 `.exe.blockmap`。独立通道首发可以使用 1.8.6，既有手动版仍从 `releases/v1.8.6/` 下载。独立通道后续版本必须递增，两处的安装包都按不可变对象处理。
+
+用发布归档及对应构建收据核对已签清单，最后将单个清单写入 R2 的 `preview/windows/manifest.json`，公开入口为同路径。下载 Worker 对清单禁止缓存，预览清单独立于桌面稳定更新源。回退时恢复前一份已签清单，不覆盖版本目录中的文件。发布后核对清单签名、版本、安装包身份以及真实单段 Range 下载。保留历史差分索引，供跨版本更新时读取。
+
+先部署包含独立预览路由的下载 Worker。按正式发布手册记录 Windows 安装验收，`targets` 使用 `windows-x64-preview`。从本地 `main` 先预演下面的发布命令，确认通道与产物后追加 `--publish`：
+
+```bash
+node scripts/publish-windows-preview-release.mjs \
+  --assets /path/to/windows-preview-archive \
+  --manifest /path/to/manifest.json \
+  --acceptance /path/to/acceptance.json
+```

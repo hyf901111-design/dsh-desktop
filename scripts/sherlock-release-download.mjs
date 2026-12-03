@@ -1,4 +1,4 @@
-import { DESKTOP_ACTIVATION_KEY, DESKTOP_UPDATE_FEEDS, WINDOWS_PREVIEW_INSTALLER, WINDOWS_PREVIEW_MANIFEST_PATH, WINDOWS_STABLE_FEED } from './desktop-release-channels.mjs'
+import { DESKTOP_ACTIVATION_KEY, DESKTOP_UPDATE_FEEDS, WINDOWS_PREVIEW_ASSET_KEY, WINDOWS_PREVIEW_INSTALLER, WINDOWS_PREVIEW_MANIFEST_PATH, WINDOWS_STABLE_FEED } from './desktop-release-channels.mjs'
 
 // Serve public release objects directly from R2 so HEAD cannot poison a later Range response.
 const STABLE = 'download/sherlock-mac-arm64.dmg'
@@ -30,7 +30,8 @@ export async function serveReleaseDownload(request, bucket) {
   const stableDownload = requestedKey === BRANDED_DOWNLOAD || requestedKey === STABLE
   const updateFeed = feedKeys.includes(requestedKey)
   const previewManifest = url.pathname === WINDOWS_PREVIEW_MANIFEST_PATH
-  if (url.hostname !== 'updates.evanarts.com' || (!stableDownload && !updateFeed && !previewManifest && !IMMUTABLE.test(requestedKey))) {
+  const immutable = IMMUTABLE.test(requestedKey) || WINDOWS_PREVIEW_ASSET_KEY.test(requestedKey)
+  if (url.hostname !== 'updates.evanarts.com' || (!stableDownload && !updateFeed && !previewManifest && !immutable)) {
     return new Response('Not found', { status: 404 })
   }
   if (!['GET', 'HEAD'].includes(request.method)) {

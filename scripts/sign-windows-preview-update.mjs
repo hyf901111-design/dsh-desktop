@@ -3,11 +3,11 @@ import { createReadStream } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { parseArgs } from 'node:util'
+import { WINDOWS_PREVIEW_INSTALLER } from './desktop-release-channels.mjs'
 import {
   previewManifestPayload,
   verifyPreviewUpdateManifest,
-  windowsPreviewChannel,
-  windowsPreviewInstaller
+  windowsPreviewChannel
 } from './lib/windows-preview-update.mjs'
 
 const { values } = parseArgs({ options: {
@@ -15,7 +15,7 @@ const { values } = parseArgs({ options: {
   output: { type: 'string' }, notes: { type: 'string' }
 } })
 const keyFile = process.env.EWORK_WINDOWS_PREVIEW_SIGNING_KEY_FILE
-if (!values.installer || basename(values.installer) !== windowsPreviewInstaller ||
+if (!values.installer || basename(values.installer) !== WINDOWS_PREVIEW_INSTALLER ||
     !values.version || !values.output || !keyFile) {
   throw Error('Provide --installer, --version, --output and EWORK_WINDOWS_PREVIEW_SIGNING_KEY_FILE.')
 }

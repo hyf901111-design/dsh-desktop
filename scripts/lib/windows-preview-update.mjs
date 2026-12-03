@@ -1,8 +1,7 @@
 import { createPublicKey, verify } from 'node:crypto'
-import { WINDOWS_PREVIEW_INSTALLER, WINDOWS_PREVIEW_MANIFEST_PATH } from '../desktop-release-channels.mjs'
+import { WINDOWS_PREVIEW_MANIFEST_PATH, windowsPreviewInstallerKey } from '../desktop-release-channels.mjs'
 
 export const windowsPreviewManifestPath = WINDOWS_PREVIEW_MANIFEST_PATH
-export const windowsPreviewInstaller = WINDOWS_PREVIEW_INSTALLER
 export const windowsPreviewChannel = 'windows-x64-preview'
 export const windowsPreviewManifestLimit = 256 * 1024
 
@@ -39,7 +38,7 @@ export function previewManifestPayload(payload) {
       !Number.isSafeInteger(size) || size <= 0 || size > 2 ** 31 || !base64(sha512, 64, 64) ||
       (releaseNotes !== undefined && (typeof releaseNotes !== 'string' || releaseNotes.length > 24576)) ||
       Object.keys(extra).length !== 0) throw Error('Windows 预览更新清单内容无效。')
-  const url = `/releases/v${version}/${windowsPreviewInstaller}`
+  const url = `/${windowsPreviewInstallerKey(version)}`
   return {
     version,
     files: [{ url, size, sha512 }],

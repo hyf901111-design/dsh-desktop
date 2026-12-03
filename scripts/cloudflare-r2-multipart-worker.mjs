@@ -1,3 +1,5 @@
+import { windowsPreviewInstallerKey } from './desktop-release-channels.mjs'
+
 const json = (value, status = 200) =>
   Response.json(value, {
     status,
@@ -16,6 +18,12 @@ function assertAuthorized(request, env) {
 function assertReleaseTarget(key, version, env) {
   if (version !== env.RELEASE_VERSION) {
     throw new HttpError(400, 'Release version does not match the active upload session.')
+  }
+  if (env.RELEASE_NAMESPACE === 'windows-preview') {
+    if (key !== windowsPreviewInstallerKey(version)) {
+      throw new HttpError(400, 'Key is outside the Windows preview upload session.')
+    }
+    return
   }
   const escapedVersion = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const immutable = new RegExp(
