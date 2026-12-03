@@ -70,8 +70,20 @@ dialog{padding:24px;border:1px solid var(--border);border-radius:16px;background
 .user-sort-button:focus-visible,.user-table-scroll:focus-visible{outline:2px solid var(--muted);outline-offset:-2px}
 .user-sort-direction{display:inline-block;min-width:10px;text-align:center;color:var(--muted);font-size:12px}
 .users-table th[aria-sort] .user-sort-direction{color:var(--text);font-weight:650}
+.user-quota-balance{display:flex;align-items:center;gap:8px}
 .user-quota-cell .cell-stack{gap:4px}
 .user-quota-value{font-weight:600;font-variant-numeric:tabular-nums}
+.user-quota-ring{
+  position:relative;display:grid;place-items:center;flex:none;
+  width:40px;height:40px;font-size:10px;font-weight:650;font-variant-numeric:tabular-nums
+}
+.user-quota-ring::before{
+  content:"";position:absolute;inset:0;border-radius:50%;
+  background:conic-gradient(var(--quota-fill,var(--group)) var(--quota-progress),var(--active) 0);
+  mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px))
+}
+.user-quota-ring[data-low=true]{--quota-fill:var(--danger)}
+.user-quota-ring[data-empty=true]::before{background:var(--active)}
 
 .feedback-date,.feedback-attachment-label{white-space:nowrap}
 .feedback-summary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;max-width:420px}

@@ -6,8 +6,8 @@ import {formatAfp,UserAiQuota} from './AiQuota'
 const columns = [
   ['username', '用户', 'asc'],
   ['status', '账号状态', 'asc'],
-  ['fiveHour', '5 小时可用', 'desc'],
-  ['week', '本周可用', 'desc'],
+  ['fiveHour', '5 小时剩余', 'desc'],
+  ['week', '本周剩余', 'desc'],
   ['lastUsedAt', '最近 AI 使用', 'desc'],
   ['lastLoginAt', '最近登录', 'desc'],
   ['sessionCount', '有效会话', 'desc'],
@@ -15,12 +15,28 @@ const columns = [
   ['createdAt', '注册时间', 'desc']
 ]
 
-function QuotaCell({quota}) {
+function QuotaCell({quota, label}) {
+  if (!quota) {
+    return <td className="user-quota-cell"><span className="secondary" aria-label="额度暂不可用">—</span></td>
+  }
+
+  const ratio = quota.limit > 0 ? Math.min(1, quota.remaining / quota.limit) : 0
+  const rounded = Math.round(ratio * 100)
+  const percent = ratio > 0 && ratio < 1 ? Math.max(1, Math.min(99, rounded)) : rounded
+
   return <td className="user-quota-cell">
-    {quota ? <div className="cell-stack">
-      <span className="user-quota-value">{formatAfp(quota.remaining)} <small>AFP</small></span>
-      <small>额度 {formatAfp(quota.limit)}</small>
-    </div> : <span className="secondary" aria-label="额度暂不可用">—</span>}
+    <div className="user-quota-balance">
+      <div className="user-quota-ring" role="meter" aria-label={label}
+        aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}
+        data-low={ratio > 0 && ratio < 0.1} data-empty={ratio === 0}
+        style={{'--quota-progress': `${percent}%`}}>
+        <span aria-hidden="true">{percent}%</span>
+      </div>
+      <div className="cell-stack">
+        <span className="user-quota-value">{formatAfp(quota.remaining)} <small>AFP</small></span>
+        <small>额度 {formatAfp(quota.limit)}</small>
+      </div>
+    </div>
   </td>
 }
 
@@ -50,8 +66,8 @@ function UserTable({users,sort,onSort,loading,onSelect}) {
           <Badge disabled={user.disabled}/>
           {!user.disabled&&user.aiQuota?.paused&&<small>AI 额度已暂停</small>}
         </div></td>
-        <QuotaCell quota={user.aiQuota?.fiveHour}/>
-        <QuotaCell quota={user.aiQuota?.week}/>
+        <QuotaCell quota={user.aiQuota?.fiveHour} label="5 小时剩余额度"/>
+        <QuotaCell quota={user.aiQuota?.week} label="本周剩余额度"/>
         <td><div className="cell-stack">
           {user.aiQuota?.lastUsedAt ? time(user.aiQuota.lastUsedAt) :
             <span className="secondary">{user.aiQuota ? '未使用' : '—'}</span>}
