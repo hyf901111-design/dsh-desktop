@@ -33,6 +33,13 @@ export function requestedVideo(text) {
   return Boolean(lastRequest && !negative.test(lastRequest))
 }
 
+// Duration-only edits need an active video brief to identify their subject.
+export function requestedVideoDurationRevision(text) {
+  const instruction = text.trim()
+  return /^(?:请\s*)?(?:(?:把|将)(?:刚才的|上一版的)?(?:视频|短片|时长)\s*)?(?:再\s*)?(?:缩短|缩减|延长|加长|改|调)(?:成|到|为|至)\s*\d+(?:\.\d+)?\s*(?:秒(?:钟)?|s)\s*(?:吧|即可|就好)?[。！!]?$/iu.test(instruction) ||
+    /^(?:please )?(?:(?:shorten|extend|change|set) (?:it|the (?:video|clip|duration)) to|make (?:it|the (?:video|clip))) \d+(?:\.\d+)?\s*(?:s|seconds?)(?:,? please)?[.!]?$/iu.test(instruction)
+}
+
 export function requestedVideoRatio(authored) {
   const explicitRatio = /\b(\d{1,2})\s*[:：]\s*(\d{1,2})\b/u.exec(authored)
   return explicitRatio ? explicitRatio[1] + ':' + explicitRatio[2] :

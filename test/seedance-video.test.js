@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isTrustedRequest } from '../packages/dsh-research-task-runtime/index.js'
@@ -8,7 +8,14 @@ import { seedanceProvider } from '../packages/dsh-research-task-runtime/seedance
 import { registerHostedAi } from '../packages/dsh-research-task-runtime/hosted-ai.js'
 import { registerVideoGenerationTool } from '../packages/dsh-research-task-runtime/video-generation-tool.js'
 import { clientModeTurn, disallowedModeTool, routeModeTools } from '../packages/dsh-research-task-runtime/client-mode-profile.js'
+import { AiQuotaError } from '../services/accounts/ai-quota.js'
 import { createHostedAiHandler } from '../services/hosted-ai/worker.js'
+
+const videoBrief = '生成一段 12 秒的竖屏视频，720p，静音'
+const humanMessage = (id, text, clientMode = 'conversation') => ({
+  id, role: 'user', source: { kind: 'user', clientMode }, content: [{ type: 'text', text }]
+})
+const userEvent = message => ({ type: 'user/message', data: message })
 
 describe('Seedance intent and settings', () => {
   it.each([
@@ -70,6 +77,108 @@ describe('Seedance intent and settings', () => {
     for (const name of alternatives) expect(disallowedModeTool(turn, name)).toContain('EWork')
     expect(disallowedModeTool(turn, 'video_generate')).toBeUndefined()
   })
+
+  it.each([
+    ['there is no prior video', [], '缩短成5s吧'],
+    ['the topic has changed', [videoBrief, '帮我缩短这段口播文案'], '缩短成5s吧'],
+    ['the prior brief prohibited tools', [videoBrief + '。不要使用工具'], '缩短成5s吧'],
+    ['the prior brief required offline work', [videoBrief + '。不要联网'], '缩短成5s吧'],
+    ['the adjustment is a question', [videoBrief], '缩短成5s可以吗？'],
+    ['the adjustment is quoted', [videoBrief], '「缩短成5s吧」']
+  ])('does not expose the paid video tool when %s', (_case, previous, followup) => {
+    const events = [...previous, followup].map((text, index) => userEvent(humanMessage(String(index), text)))
+    const turn = clientModeTurn({ events })
+    expect(routeModeTools({ tools: [{ name: 'video_generate' }] }, turn).tools).toEqual([])
+    expect(disallowedModeTool(turn, 'video_generate')).toBeTruthy()
+  })
+})
+
+it('routes a claimed 5-second follow-up back to Seedance after a quota rejection and saves the returned video', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'video-duration-followup-'))
+  const mp4 = Buffer.from('000000186674797069736f6d00000000', 'hex')
+  const imageData = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jtdsAAAAASUVORK5CYII='
+  const ref = { attachmentId: 'cover', bytes: Buffer.from(imageData, 'base64').length, mediaType: 'image/png' }
+  const initial = humanMessage('initial', videoBrief)
+  initial.content.push({ type: 'image', attachment: ref })
+  const followup = humanMessage('shorter', '缩短成5s吧')
+  const session = { id: 'duration-followup', header: { cwd: directory },
+    events: [{ type: 'turn/start', data: { turn: 1 } }, userEvent(initial)] }
+  const agent = { id: session.id, session }
+  const providerUrl = 'https://ark-acg-cn-beijing.tos-cn-beijing.volces.com/test.mp4'
+  const taskId = 'cgt-duration-followup'
+  const submitted = []
+  const send = vi.fn(async (url, options) => {
+    if (url === providerUrl) return new Response(mp4, { headers: { 'content-length': String(mp4.length) } })
+    if (options.method === 'POST') {
+      submitted.push(JSON.parse(options.body))
+      return Response.json({ id: taskId })
+    }
+    return Response.json({ id: taskId, status: 'succeeded', usage: { completion_tokens: 50_000 },
+      content: { video_url: providerUrl } })
+  })
+  const settle = vi.fn(async () => {})
+  const ledger = {
+    eligible: async () => true,
+    async reserve({ amountUnits }) {
+      if (amountUnits > 5_000_000_000) throw new AiQuotaError('AI_QUOTA_FIVE_HOUR', '本 5 小时可用额度不足', 429)
+      return { duplicate: false }
+    },
+    settle
+  }
+  const worker = createHostedAiHandler({ send, ledgerFor: () => ledger })
+  const env = {
+    ARK_HOSTED_MODE: 'authorized-agent-plan', ARK_AGENT_PLAN_KEY: 'test-key', ARK_ENABLE_SEEDANCE: 'true',
+    ARK_LIMITER: { limit: async () => ({ success: true }) },
+    ACCOUNTS_DB: { prepare: () => ({ bind: () => ({ first: async () => ({ id: 'account' }) }) }) }
+  }
+  const lifetime = new AbortController()
+  const provider = seedanceProvider({
+    base: 'https://local.invalid/v1/hosted-ai',
+    request: (url, options) => worker(new Request(url, options), env),
+    current: () => ({ key: '1'.repeat(64), video: true }), lifetime: lifetime.signal, delay: async () => {}
+  })
+  let tool, prepare
+  const dispose = registerVideoGenerationTool({
+    tools: { register(value) { tool = value; return () => {} } },
+    on(_name, run) { prepare = run; return () => {} },
+    systemPrompt: { context: () => () => {} },
+    agents: new Map([[agent.id, agent]]),
+    sessions: new Map([[session.id, session]]),
+    get: name => ({
+      sandboxPolicy: { resolve: () => ({ mode: 'workspace-write', workspaceRoot: directory, sessionId: session.id }) },
+      attachments: { readImage: async image => ({ ref: image, data: Buffer.from(imageData, 'base64') }) }
+    })[name]
+  }, provider)
+  const toolArgs = { prompt: 'A ball rolling along a quiet street', duration: 12, ratio: '16:9', resolution: '480p', generate_audio: true }
+  try {
+    await expect(tool.execute(toolArgs, { agent, callId: 'initial-call' })).rejects.toMatchObject({ code: 'AI_QUOTA_FIVE_HOUR' })
+    expect(send).not.toHaveBeenCalled()
+
+    const splice = (removedCount, inserted) => ({ type: 'agent/inbox/spliced', data: { target: 'next-turn', start: 0, removedCount, inserted } })
+    session.events.push({ type: 'turn/end', data: { turn: 1 } }, splice(0, [followup]),
+      { type: 'turn/start', data: { turn: 2 } }, splice(1, []))
+    const tools = [{ name: 'video_generate' }, { name: 'financial_query' }]
+    const turn = clientModeTurn(session)
+    expect((await prepare({ agent }, async () => routeModeTools({ tools }, turn))).tools).toEqual([tools[0]])
+    expect(disallowedModeTool(turn, 'financial_query')).toBeTruthy()
+    expect(disallowedModeTool(turn, 'video_generate')).toBeUndefined()
+
+    session.events.push(userEvent({ ...followup }))
+    const video = await tool.execute(toolArgs, { agent, callId: 'followup-call' })
+    expect(submitted).toEqual([expect.objectContaining({
+      duration: 5, ratio: '9:16', resolution: '720p', generate_audio: false,
+      content: [{ type: 'text', text: toolArgs.prompt }, { type: 'image_url', role: 'reference_image',
+        image_url: { url: 'data:image/png;base64,' + imageData } }]
+    })])
+    expect(video).toMatchObject({ ok: true, video: { duration: 5, ratio: '9:16', resolution: '720p', generate_audio: false } })
+    expect(await readFile(join(directory, video.video.path))).toEqual(mp4)
+    expect(settle).toHaveBeenCalledTimes(1)
+    expect((await prepare({ agent }, async () => routeModeTools({ tools }, clientModeTurn(session)))).tools).toEqual([])
+  } finally {
+    dispose()
+    lifetime.abort()
+    await rm(directory, { recursive: true, force: true })
+  }
 })
 
 it('withholds the video tool and gives the service status when an older catalog has no video capability', async () => {
