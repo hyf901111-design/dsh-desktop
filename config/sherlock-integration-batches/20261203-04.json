@@ -9,17 +9,17 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "自定义壁纸预置风格与生成进度",
+        "featureName": "自定义壁纸风格与动效预设和自动播放",
         "branch": "codex/feat/custom-theme-wallpaper-20261203",
-        "baseCommit": "5cb247f927dec17ac8fb9d39ae9eda016e2e0398",
-        "tipCommit": "0d5ecb9e5e8f8074cca09bd609a8951baf91dc25",
+        "baseCommit": "0d5ecb9e5e8f8074cca09bd609a8951baf91dc25",
+        "tipCommit": "a1fc254c4a96a3408a798fe8294dc77fe6e1cb6d",
         "commits": [
           {
-            "commit": "0d5ecb9e5e8f8074cca09bd609a8951baf91dc25",
+            "commit": "a1fc254c4a96a3408a798fe8294dc77fe6e1cb6d",
             "parents": [
-              "5cb247f927dec17ac8fb9d39ae9eda016e2e0398"
+              "0d5ecb9e5e8f8074cca09bd609a8951baf91dc25"
             ],
-            "subject": "增强自定义壁纸预置风格并显示生成阶段"
+            "subject": "合并自定义壁纸风格与动效预设并增强自动播放"
           }
         ],
         "files": [
@@ -38,10 +38,6 @@
           {
             "status": "M",
             "path": "test/explore-custom-wallpapers-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/helpers/explore-menu-browser-fixture.ts"
           }
         ],
         "checks": [
@@ -53,8 +49,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 检查通过",
-            "verifiedCommit": "0d5ecb9e5e8f8074cca09bd609a8951baf91dc25",
-            "completedAt": "2026-12-03T08:21:02Z",
+            "verifiedCommit": "a1fc254c4a96a3408a798fe8294dc77fe6e1cb6d",
+            "completedAt": "2026-12-03T08:44:01Z",
             "timeoutMs": 180000
           },
           {
@@ -72,44 +68,25 @@
               "2"
             ],
             "outcome": "passed",
-            "summary": "6 组聚焦测试，65 项通过",
-            "verifiedCommit": "0d5ecb9e5e8f8074cca09bd609a8951baf91dc25",
-            "completedAt": "2026-12-03T08:21:02Z",
+            "summary": "6 组聚焦测试，66 项通过",
+            "verifiedCommit": "a1fc254c4a96a3408a798fe8294dc77fe6e1cb6d",
+            "completedAt": "2026-12-03T08:44:01Z",
             "timeoutMs": 180000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 对照三款内置主题、旧版和新版，自定义壁纸通过不同图、两种外观及 12 秒动态样本核验。生成阶段、失败和重试已在探索弹窗验证。"
+          "summary": "Chromium 对三种预设逐项验证下拉选择、预览帧变化、保存并重新打开首页后的持续播放。核对宽窄窗口并生成新旧 8 秒对比视频。"
         },
         "acceptanceCriteria": [
-          "缓慢漂移具备分层移动和电影调色，ASCII 字符按原图疏密分布并保持稳定，柔和流光沿原图亮部形成缓慢形变的光带。",
-          "生成区显示真实的云端生图、动效合成和预览渲染阶段，失败后可重试，预览完成才允许保存。",
-          "以三张样图和三款内置壁纸做实际浏览器渲染对照。"
+          "三种预设集中在风格与动效下拉菜单，每种预设对同一参考图同时应用自己的画风与动画。",
+          "留空提示词或已有云端图时切换预设自动更新预览，不追加云端请求。",
+          "预览和首页都自动播放，保持与内置壁纸一致的可见性和减少动态效果行为。"
         ],
         "risks": [
-          "旧壁纸需重新生成才能应用预置的静态调色与字符纹理。云端等待状态通过模拟响应验证。"
+          "线上生图服务在聚焦浏览器测试中使用模拟响应。"
         ],
-        "generatedAt": "2026-12-03T08:21:02Z"
-      },
-      "merged": {
-        "mergeCommit": "40bc27936751589eba592a50ab49d89742d92cf7",
-        "verificationCommit": "40bc27936751589eba592a50ab49d89742d92cf7",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "40bc27936751589eba592a50ab49d89742d92cf7",
-            "completedAt": "2026-12-03T08:22:56.182Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-12-03T08:22:56.182Z"
+        "generatedAt": "2026-12-03T08:44:01Z"
       }
     },
     {
