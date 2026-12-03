@@ -9,23 +9,23 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "自定义壁纸自然动效与字符纹理",
+        "featureName": "自定义壁纸预置风格与生成进度",
         "branch": "codex/feat/custom-theme-wallpaper-20261203",
-        "baseCommit": "0ce2c082f421626b4b11f98ae617646f5abfc5ca",
-        "tipCommit": "5cb247f927dec17ac8fb9d39ae9eda016e2e0398",
+        "baseCommit": "5cb247f927dec17ac8fb9d39ae9eda016e2e0398",
+        "tipCommit": "0d5ecb9e5e8f8074cca09bd609a8951baf91dc25",
         "commits": [
           {
-            "commit": "5cb247f927dec17ac8fb9d39ae9eda016e2e0398",
+            "commit": "0d5ecb9e5e8f8074cca09bd609a8951baf91dc25",
             "parents": [
-              "0ce2c082f421626b4b11f98ae617646f5abfc5ca"
+              "5cb247f927dec17ac8fb9d39ae9eda016e2e0398"
             ],
-            "subject": "优化自定义壁纸的自然动效和字符纹理"
+            "subject": "增强自定义壁纸预置风格并显示生成阶段"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/main/custom-wallpaper-generation.ts"
+            "path": "src/preload/custom-wallpaper-dialogs.css"
           },
           {
             "status": "M",
@@ -38,9 +38,25 @@
           {
             "status": "M",
             "path": "test/explore-custom-wallpapers-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/helpers/explore-menu-browser-fixture.ts"
           }
         ],
         "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 检查通过",
+            "verifiedCommit": "0d5ecb9e5e8f8074cca09bd609a8951baf91dc25",
+            "completedAt": "2026-12-03T08:21:02Z",
+            "timeoutMs": 180000
+          },
           {
             "argv": [
               "npm",
@@ -51,59 +67,30 @@
               "test/custom-home-wallpapers.test.ts",
               "test/home-theme-preferences.test.ts",
               "test/home-theme-controller.test.ts",
-              "test/home-theme-controls.test.ts"
+              "test/home-theme-controls.test.ts",
+              "--maxWorkers",
+              "2"
             ],
             "outcome": "passed",
             "summary": "6 组聚焦测试，65 项通过",
-            "verifiedCommit": "5cb247f927dec17ac8fb9d39ae9eda016e2e0398",
-            "completedAt": "2026-12-03T07:44:10.476Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "TypeScript 检查通过",
-            "verifiedCommit": "5cb247f927dec17ac8fb9d39ae9eda016e2e0398",
-            "completedAt": "2026-12-03T07:44:10.476Z",
+            "verifiedCommit": "0d5ecb9e5e8f8074cca09bd609a8951baf91dc25",
+            "completedAt": "2026-12-03T08:21:02Z",
             "timeoutMs": 180000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 加载现有 Explore 模块并验证生成、预览、保存、恢复及减少动态效果。横竖山景的三种预设均完成同图和跨帧验证。"
+          "summary": "Chromium 对照三款内置主题、旧版和新版，自定义壁纸通过不同图、两种外观及 12 秒动态样本核验。生成阶段、失败和重试已在探索弹窗验证。"
         },
         "acceptanceCriteria": [
-          "缓慢漂移与柔和流光采用低幅度的自然变化，局部流光从原图亮部取色。",
-          "ASCII 在细节和轮廓处布置非规则字符，平坦区域保持干净和原图色彩。",
-          "高宽比差异较大的原图保留主体，通过柔和延展铺满背景。"
+          "缓慢漂移具备分层移动和电影调色，ASCII 字符按原图疏密分布并保持稳定，柔和流光沿原图亮部形成缓慢形变的光带。",
+          "生成区显示真实的云端生图、动效合成和预览渲染阶段，失败后可重试，预览完成才允许保存。",
+          "以三张样图和三款内置壁纸做实际浏览器渲染对照。"
         ],
         "risks": [
-          "已保存的旧 ASCII 或已裁切图是旧版位图，若需要新的静态样式，需用原图重新生成。"
+          "旧壁纸需重新生成才能应用预置的静态调色与字符纹理。云端等待状态通过模拟响应验证。"
         ],
-        "generatedAt": "2026-12-03T07:44:10.476Z"
-      },
-      "merged": {
-        "mergeCommit": "5baea0a4aecf291ac7f2a4a8b23f6ba752a376df",
-        "verificationCommit": "5baea0a4aecf291ac7f2a4a8b23f6ba752a376df",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "5baea0a4aecf291ac7f2a4a8b23f6ba752a376df",
-            "completedAt": "2026-12-03T07:47:41.106Z",
-            "timeoutMs": 180000
-          }
-        ],
-        "recordedAt": "2026-12-03T07:47:41.106Z"
+        "generatedAt": "2026-12-03T08:21:02Z"
       }
     }
   ],
