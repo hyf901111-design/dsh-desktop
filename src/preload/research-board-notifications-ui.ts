@@ -1,5 +1,7 @@
 import { feedbackImagePicker } from './problem-feedback-images'
 import { MAX_FEEDBACK_IMAGES, isFeedbackImage } from '../../packages/dsh-research-collaboration/feedback-images.js'
+import { isFeedbackLog } from '../../packages/dsh-research-collaboration/feedback-log.js'
+import { feedbackLogFilename, feedbackLogImportEvent, isFeedbackSessionId, readSessionFeedbackLog } from './session-feedback-log'
 import centerStyles from './notification-center.css?inline'
 import closeIcon from './notification-assets/close.svg?inline'
 import emptyIcon from './notification-assets/empty.svg?inline'
@@ -25,7 +27,10 @@ import {
 export function mountResearchBoardNotifications(
   doc: Document,
   bridge: ResearchBoardsBridge,
-  revealWorkspace?: () => void
+  revealWorkspace?: () => void,
+  loadFeedbackLog: (sessionId: string, signal: AbortSignal) => Promise<string> =
+    (sessionId, signal) => readSessionFeedbackLog(doc.location.origin, sessionId,
+      AbortSignal.any([signal, AbortSignal.timeout(25_000)]))
 ) {
   const win = doc.defaultView!
   installBoardUiStyles(doc)
@@ -55,8 +60,10 @@ export function mountResearchBoardNotifications(
   let reconnecting = false
   const marking = new Set<{ ids: string[]; version?: string; all: boolean }>()
   let feedback: { text: string; retry?: () => Promise<void> } | undefined
-  let imageDialog: ReturnType<typeof boardDialog> | undefined
+  let feedbackAttachmentDialog: ReturnType<typeof boardDialog> | undefined
   let problemForm: HTMLFormElement | undefined
+  let importProblemLog: ((sessionId: string) => Promise<void>) | undefined
+  let pendingLog: AbortController | undefined
   let feedbackToast: HTMLElement | undefined
   let feedbackTimer: number | undefined
   let latestUpdateSeenAt: number | undefined
@@ -211,7 +218,7 @@ export function mountResearchBoardNotifications(
     feedbackToast?.remove()
     feedbackToast = undefined
   }
-  function showSuccess(message: string) {
+  function showFeedbackToast(message: string) {
     clearFeedbackToast()
     const toast = doc.createElement('div')
     toast.className = 'srb-notifications-toast'
@@ -333,6 +340,26 @@ export function mountResearchBoardNotifications(
       title.textContent = `${actor?.username ?? '用户'} 的问题反馈`
       subtitle.textContent = typeof n.message === 'string' ? n.message : ''
       const meta = appendLines(row, title, subtitle, n.createdAt)
+      if (typeof n.logHash === 'string' && /^[a-f0-9]{64}$/u.test(n.logHash)) {
+        const button = boardButton(doc, '查看会话日志', async () => {
+          closePanel()
+          const preview = boardDialog(doc, '会话诊断日志')
+          feedbackAttachmentDialog = preview
+          preview.dialog.addEventListener('close', () => {
+            if (feedbackAttachmentDialog === preview) feedbackAttachmentDialog = undefined
+          }, { once: true })
+          await preview.run(async () => {
+            const { log } = await call<{ log: string }>('notifications.feedbackLog', { notificationId: n.notificationId })
+            if (!preview.dialog.isConnected) return
+            if (!isFeedbackLog(log)) throw Error('无法读取会话日志。')
+            const contents = doc.createElement('pre')
+            contents.className = 'srb-feedback-log-content'
+            contents.textContent = log
+            preview.body.append(contents)
+          }, '正在加载日志…')
+        })
+        meta.parentElement?.append(button)
+      }
       if (Array.isArray(n.imageHashes) && n.imageHashes.length) {
         const links = doc.createElement('div')
         links.className = 'srb-feedback-images'
@@ -341,10 +368,12 @@ export function mountResearchBoardNotifications(
           links.append(boardButton(doc, label, async () => {
             closePanel()
             const preview = boardDialog(doc, label)
-            imageDialog = preview
+            feedbackAttachmentDialog = preview
             preview.dialog.dataset.imagePreviewDialog = ''
             preview.dialog.classList.add('srb-feedback-image-dialog')
-            preview.dialog.addEventListener('close', () => { if (imageDialog === preview) imageDialog = undefined }, { once: true })
+            preview.dialog.addEventListener('close', () => {
+              if (feedbackAttachmentDialog === preview) feedbackAttachmentDialog = undefined
+            }, { once: true })
             await preview.run(async () => {
               const result = await call<{ image: string }>('notifications.feedbackImage', { notificationId: n.notificationId, position })
               if (!preview.dialog.isConnected) return
@@ -512,7 +541,7 @@ export function mountResearchBoardNotifications(
       }
       if (ids.length) await refresh()
       reconcile()
-      if (all && panel === openedPanel && current()) showSuccess('已全部标为已读')
+      if (all && panel === openedPanel && current()) showFeedbackToast('已全部标为已读')
     } catch {
       if (openedPanel && panel === openedPanel && current()) {
         feedback = { text: '标记已读失败，请重试。', retry: all ? markAllRead : () => markRead(ids, version) }
@@ -536,6 +565,11 @@ export function mountResearchBoardNotifications(
       renderPanel()
     }
   }
+  function clearProblemLogImport() {
+    pendingLog?.abort()
+    pendingLog = undefined
+    importProblemLog = undefined
+  }
   function openProblemForm() {
     if (!panel || !account || problemForm) return
     const form = doc.createElement('form')
@@ -551,6 +585,7 @@ export function mountResearchBoardNotifications(
     status.role = 'status'
     const actions = doc.createElement('div')
     const leave = () => {
+      clearProblemLogImport()
       problemForm = undefined
       panelSignature = ''
       renderPanel()
@@ -563,10 +598,60 @@ export function mountResearchBoardNotifications(
     send.textContent = '发送反馈'
     send.disabled = true
     let operationId = win.crypto.randomUUID()
+    let log: string | undefined
+    const logAttachment = doc.createElement('div')
+    logAttachment.className = 'srb-problem-log'
     const picker = feedbackImagePicker(doc, form, status, update)
     function update(contentChanged: boolean) {
       if (contentChanged) operationId = win.crypto.randomUUID()
-      send.disabled = picker.busy || (!input.value.trim() && !picker.images.length)
+      send.disabled = !!pendingLog || picker.busy || (!input.value.trim() && !picker.images.length && !log)
+    }
+    function renderLog() {
+      logAttachment.replaceChildren()
+      if (!log) return
+      const details = doc.createElement('details')
+      const summary = doc.createElement('summary')
+      summary.textContent = feedbackLogFilename
+      const contents = doc.createElement('pre')
+      contents.className = 'srb-feedback-log-content'
+      contents.textContent = log
+      details.append(summary, contents)
+      const remove = boardButton(doc, '移除日志', () => {
+        pendingLog?.abort()
+        pendingLog = undefined
+        log = undefined
+        status.textContent = ''
+        renderLog()
+        update(true)
+        input.focus()
+      })
+      logAttachment.append(details, remove)
+    }
+    importProblemLog = async sessionId => {
+      if (form.inert) return
+      pendingLog?.abort()
+      const request = new win.AbortController()
+      pendingLog = request
+      status.textContent = '正在导入会话日志…'
+      update(false)
+      try {
+        const next = await loadFeedbackLog(sessionId, request.signal)
+        if (pendingLog !== request || problemForm !== form) return
+        if (!isFeedbackLog(next)) throw Error('Invalid feedback log')
+        const changed = log !== next
+        log = next
+        renderLog()
+        status.textContent = '会话日志已添加'
+        update(changed)
+      } catch {
+        if (pendingLog === request && problemForm === form)
+          status.textContent = '会话日志导入失败，可从导出窗口重试。'
+      } finally {
+        if (pendingLog === request && problemForm === form) {
+          pendingLog = undefined
+          update(false)
+        }
+      }
     }
     input.oninput = () => update(true)
     form.onsubmit = async event => {
@@ -577,10 +662,10 @@ export function mountResearchBoardNotifications(
       status.textContent = '正在发送…'
       try {
         await call('notifications.feedback', { operationId, message: input.value.trim(),
-          ...(picker.images.length ? { images: [...picker.images] } : {}) })
+          ...(picker.images.length ? { images: [...picker.images] } : {}), ...(log ? { log } : {}) })
         if (problemForm !== form) return
         leave()
-        if (panel) showSuccess('反馈已发送')
+        if (panel) showFeedbackToast('反馈已发送')
       } catch (error) {
         if (problemForm !== form) return
         const code = (error as { code?: string }).code
@@ -592,7 +677,7 @@ export function mountResearchBoardNotifications(
     }
     actions.className = 'srb-problem-actions'
     actions.append(picker.add, back, send)
-    form.append(label, picker.files, picker.previews, status, actions)
+    form.append(label, picker.files, picker.previews, logAttachment, status, actions)
     panel.replaceChildren(form)
     anchor(panel)
     input.focus()
@@ -852,6 +937,15 @@ export function mountResearchBoardNotifications(
     if (problemForm) problemForm.querySelector('textarea')?.focus()
     else panel.querySelector<HTMLButtonElement>('[aria-selected=true]')?.focus()
   }
+  const receiveLogImport = (event: Event) => {
+    const id = (event as CustomEvent).detail?.sessionId
+    if (!isFeedbackSessionId(id) || disposed) return
+    if (!account) { showFeedbackToast('请先登录账号再发送反馈'); return }
+    if (!panel) openPanel()
+    openProblemForm()
+    void importProblemLog?.(id)
+  }
+  doc.addEventListener(feedbackLogImportEvent, receiveLogImport)
   function reconcile() {
     if (disposed) return
     const host = doc.querySelector('[data-research-board-bell-host]')
@@ -877,8 +971,9 @@ export function mountResearchBoardNotifications(
     const id = next.account.user?.userId ?? ''
     if (id !== account) {
       closeBubble(false)
-      imageDialog?.close()
-      imageDialog = undefined
+      feedbackAttachmentDialog?.close()
+      feedbackAttachmentDialog = undefined
+      clearProblemLogImport()
       problemForm = undefined
       if (panel && account) closePanel()
       queue = []
@@ -1018,10 +1113,11 @@ export function mountResearchBoardNotifications(
   win.addEventListener('resize', resize)
   return () => {
     disposed = true
+    clearProblemLogImport()
     off()
     observer.disconnect()
     doc.removeEventListener('visibilitychange', visibility)
-    imageDialog?.close()
+    feedbackAttachmentDialog?.close()
     closeBubble(false)
     clearFeedbackToast()
     panel?.remove()
@@ -1029,6 +1125,7 @@ export function mountResearchBoardNotifications(
     doc.removeEventListener('keydown', keyboard)
     doc.removeEventListener('pointerdown', outside, true)
     doc.removeEventListener('ework-update-status', receiveUpdate)
+    doc.removeEventListener(feedbackLogImportEvent, receiveLogImport)
     win.removeEventListener('resize', resize)
   }
 }

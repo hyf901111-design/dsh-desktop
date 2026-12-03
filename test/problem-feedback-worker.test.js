@@ -16,7 +16,7 @@ it('delivers feedback only to hyf90, preserves it across reconnects and deduplic
   let socket
   try {
     const db = await worker.getD1Database('ACCOUNTS_DB')
-    for (const name of ['0001_accounts', '0002_research_boards', '0007_feedback_images']) {
+    for (const name of ['0001_accounts', '0002_research_boards', '0007_feedback_images', '0008_feedback_session_logs']) {
       const sql = await readFile('services/accounts/migrations/' + name + '.sql', 'utf8')
       await db.exec(sql.replaceAll('\n', ' '))
     }
@@ -73,6 +73,20 @@ it('delivers feedback only to hyf90, preserves it across reconnects and deduplic
     expect((await call(sender, image)).status).toBe(404)
     expect((await call(recipient, { ...image, position: 2 })).status).toBe(404)
     expect((await call(sender, { ...attached, images: [png] })).status).toBe(409)
+    const log = 'EWork Odyssey session diagnostics\nturn/end reason=error error=RATE_LIMIT http=429\n'
+    const report = { ...input, operationId: 'retry-log', message: '', log }
+    const logResponse = await call(sender, report)
+    expect(logResponse.status).toBe(200)
+    const logReceipt = await logResponse.json()
+    expect(await (await call(sender, report)).json()).toEqual(logReceipt)
+    expect((await call(sender, { ...report, log: log + 'different' })).status).toBe(409)
+    const logInbox = await list(recipient)
+    expect(logInbox.notifications.find(item => item.notificationId === logReceipt.notificationId).logHash).toMatch(/^[a-f0-9]{64}$/)
+    expect(JSON.stringify(logInbox)).not.toContain('RATE_LIMIT')
+    const logEndpoint = { kind: 'notifications.feedbackLog', notificationId: logReceipt.notificationId }
+    expect((await call(sender, logEndpoint)).status).toBe(404)
+    expect((await call('invalid', logEndpoint)).status).toBe(401)
+    expect(await (await call(recipient, logEndpoint)).json()).toEqual({ log })
     const invalid = await worker.dispatchFetch(origin + '/v1/collaboration/notifications/feedback', {
       method: 'POST', headers: { authorization: 'Bearer ' + sender, 'content-type': 'application/json' },
       body: JSON.stringify({ message: '', operationId: 'bad-image', images: ['data:image/png;base64,PGh0bWw+'] })

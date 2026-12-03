@@ -245,6 +245,12 @@ body[data-workspace-surface=browser] .srb-notifications-toast { top: 64px; }
 .srb-problem-form textarea:focus-visible { outline: 1px solid var(--center-focus); }
 .srb-problem-form p { margin: 0; color: var(--center-muted); }
 .srb-problem-actions { display: flex; justify-content: flex-end; gap: 12px; }
+.srb-problem-log { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; }
+.srb-problem-log:empty { display: none; }
+.srb-problem-log details { flex: 1; min-width: 0; }
+.srb-problem-log summary { cursor: pointer; overflow-wrap: anywhere; color: var(--center-text); }
+.srb-problem-log button { flex: none; }
+.srb-feedback-log-content { max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 monospace; }
 
 .srb-problem-form p:empty, .srb-problem-previews:empty { display: none; }
 .srb-problem-actions > button:first-child { margin-right: auto; }
