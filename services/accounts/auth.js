@@ -80,7 +80,23 @@ const publicUser = (user) => ({
   username: user.username,
   createdAt: user.created_at
 })
-async function session(db, user) {
+async function recordClientVersion(db, userId, version, reportedAt) {
+  if (
+    !version ||
+    version.length > 64 ||
+    !/^\d+\.\d+\.\d+(?:-[\da-z-]+(?:\.[\da-z-]+)*)?(?:\+[\da-z-]+(?:\.[\da-z-]+)*)?$/i.test(version)
+  ) return
+  try {
+    await db.prepare(
+      'INSERT INTO account_client_versions(user_id,version,reported_at) VALUES(?,?,?) ' +
+      'ON CONFLICT(user_id) DO UPDATE SET version=excluded.version,reported_at=excluded.reported_at ' +
+      'WHERE excluded.reported_at>=account_client_versions.reported_at'
+    ).bind(userId, version, reportedAt).run()
+  } catch {
+    // Version reporting must not affect account access during a migration or database write failure.
+  }
+}
+async function session(db, user, clientVersion, reportedAt) {
   const token = randomBytes(32).toString('hex'),
     expiresAt = now() + 30 * 86400
   const inserted = await db
@@ -90,12 +106,15 @@ async function session(db, user) {
     .bind(hash(token), expiresAt, user.id, user.password_hash)
     .run()
   if (inserted.meta.changes !== 1) return authError('INVALID_CREDENTIALS')
+  await recordClientVersion(db, user.id, clientVersion, reportedAt)
   return json({ user: publicUser(user), token, expiresAt })
 }
 export async function handleAccountRequest(request, env) {
   const path = new URL(request.url).pathname,
     db = env.ACCOUNTS_DB
   if (!db) return authError('ACCOUNT_SERVICE_UNAVAILABLE', 503)
+  const clientVersion = request.headers.get('x-ework-client-version')
+  const reportedAt = Date.now()
   try {
     if (path === '/v1/account/login' || path === '/v1/account/register') {
       const registering = path === '/v1/account/register'
@@ -148,7 +167,7 @@ export async function handleAccountRequest(request, env) {
             400
           )
         }
-        return await session(db, user)
+        return await session(db, user, clientVersion, reportedAt)
       }
       const user = await db
         .prepare('SELECT * FROM users WHERE username=? COLLATE NOCASE')
@@ -160,12 +179,14 @@ export async function handleAccountRequest(request, env) {
       )
       if (!user || user.disabled || !valid)
         return authError('INVALID_CREDENTIALS')
-      return await session(db, user)
+      return await session(db, user, clientVersion, reportedAt)
     }
     const user = await authenticate(request, env)
     if (!user) return authError('LOGIN_REQUIRED')
-    if (path === '/v1/account/me' && request.method === 'GET')
+    if (path === '/v1/account/me' && request.method === 'GET') {
+      await recordClientVersion(db, user.id, clientVersion, reportedAt)
       return json({ user: publicUser(user) })
+    }
     if (path === '/v1/account/logout' && request.method === 'POST') {
       await db
         .prepare('DELETE FROM sessions WHERE hash=?')
