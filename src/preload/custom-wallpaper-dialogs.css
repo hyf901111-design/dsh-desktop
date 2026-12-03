@@ -8,6 +8,7 @@
   -webkit-app-region:no-drag
 }
 [data-ds-dark-theme] .odyssey-custom-wallpaper-dialog {
+  color-scheme:dark;
   --paper:#222427; --ink:#e6eaf0; --hint:#a9b2bf; --line:#3e424a; --control:#2c3036;
   --hover:#383f49; --accent:#b5ceff; --accent-ink:#142b55; --danger:#ffadb3
 }
@@ -26,15 +27,12 @@
 .odyssey-custom-wallpaper-stage[aria-busy=true]>img { opacity:.62 }
 .odyssey-custom-wallpaper-fields { display:grid; gap:12px; min-width:0 }
 .odyssey-custom-wallpaper-fields label { display:grid; gap:5px; font-size:13px; font-weight:560 }
-.odyssey-custom-wallpaper-fields input:not([type=file]),.odyssey-custom-wallpaper-fields textarea {
+.odyssey-custom-wallpaper-fields :is(input:not([type=file]),textarea,select) {
   display:block; width:100%; min-width:0; font:inherit; font-weight:400; padding:8px 10px; background:var(--control);
   color:var(--ink); border:1px solid var(--line); border-radius:8px; outline-offset:2px
 }
 .odyssey-custom-wallpaper-fields textarea { height:84px; min-height:68px; resize:vertical }
 .odyssey-custom-wallpaper-fields :is(input,textarea)::placeholder { color:var(--hint); opacity:.78 }
-.odyssey-custom-wallpaper-fields fieldset { min-width:0; padding:0; border:0; margin:0 }
-.odyssey-custom-wallpaper-fields legend { padding:0; margin-bottom:5px; font-size:13px; font-weight:560 }
-.odyssey-custom-wallpaper-effects { display:flex; flex-wrap:wrap; gap:6px }
 .odyssey-custom-wallpaper-hint { margin:0; color:var(--hint); line-height:1.55; font-size:12px }
 .odyssey-custom-wallpaper-dialog button {
   min-height:32px; appearance:none; border:1px solid var(--line); border-radius:8px; padding:6px 12px;
@@ -42,14 +40,12 @@
 }
 .odyssey-custom-wallpaper-dialog button:hover:enabled { background:var(--hover) }
 .odyssey-custom-wallpaper-dialog button:disabled { opacity:.45; cursor:default }
-.odyssey-custom-wallpaper-dialog :is(input,textarea,button):focus-visible { outline:2px solid var(--ds-focus-ring,#578cf5); outline-offset:2px }
+.odyssey-custom-wallpaper-dialog :is(input,textarea,select,button):focus-visible { outline:2px solid var(--ds-focus-ring,#578cf5); outline-offset:2px }
 .odyssey-custom-wallpaper-dialog button[data-variant=close] { display:grid; place-items:center; width:32px; padding:0; background:transparent; border-color:transparent }
 .odyssey-custom-wallpaper-dialog button img { width:16px; height:16px; flex:none }
 body:not([data-ds-dark-theme]) .odyssey-custom-wallpaper-dialog button img { filter:brightness(.38) }
 .odyssey-custom-wallpaper-dialog button[data-variant=upload] { display:flex; align-items:center; justify-content:center; gap:8px; width:100%; border-style:dashed }
 .odyssey-custom-wallpaper-dialog button[data-variant=upload] span { min-width:0; overflow:hidden; text-overflow:ellipsis }
-.odyssey-custom-wallpaper-effects button { padding:4px 9px; min-height:28px; font-size:12px }
-.odyssey-custom-wallpaper-effects button[aria-pressed=true] { background:var(--hover); border-color:var(--accent); color:var(--accent) }
 .odyssey-custom-wallpaper-dialog footer { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:18px }
 .odyssey-custom-wallpaper-dialog footer>div { display:flex; flex:none; flex-wrap:wrap; gap:8px }
 .odyssey-custom-wallpaper-dialog footer p { margin:0; color:var(--hint); font-size:12px; overflow-wrap:anywhere }
@@ -71,7 +67,7 @@ body:not([data-ds-dark-theme]) .odyssey-custom-wallpaper-dialog button img { fil
 @media (max-width:650px) {
   .odyssey-custom-wallpaper-dialog { padding:16px }
   .odyssey-custom-wallpaper-columns { grid-template-columns:minmax(0,1fr); gap:12px }
-  .odyssey-custom-wallpaper-stage { aspect-ratio:2.35 }
+  .odyssey-custom-wallpaper-stage { aspect-ratio:2.6 }
   .odyssey-custom-wallpaper-dialog footer { flex-wrap:wrap }
   .odyssey-custom-wallpaper-dialog footer>div { margin-inline-start:auto }
 }
