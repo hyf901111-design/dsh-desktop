@@ -195,6 +195,26 @@ describe('auth field errors in the real form and browser layout', () => {
     expect(await authBackground().count()).toBe(0)
     expect(await page.locator(`main canvas[data-home-theme-canvas="${id}"]`).count()).toBe(1)
   })
+  it.each([false, true])('shows and operates the circular close control (dark=%s)', async dark => {
+    await open({ dark })
+    const close = page.getByRole('button', { name: '关闭登录' })
+    const appearance = await close.evaluate(button => {
+      const style = getComputedStyle(button)
+      const icon = button.querySelector('svg').getBoundingClientRect()
+      return {
+        width: button.offsetWidth, height: button.offsetHeight, radius: style.borderRadius,
+        background: style.backgroundColor, border: style.borderTopWidth,
+        iconWidth: icon.width, iconHeight: icon.height
+      }
+    })
+    expect(appearance).toMatchObject({
+      width: 40, height: 40, radius: '50%', border: '1px', iconWidth: 24, iconHeight: 24
+    })
+    expect(appearance.background).not.toBe('rgba(0, 0, 0, 0)')
+    await page.locator('.sherlock-auth-switch').click()
+    await close.click()
+    expect(await page.getByRole('dialog').count()).toBe(0)
+  })
   it('retains entered credentials across validation and service errors, clearing only the edited field', async () => {
     await open()
     await page.locator('input[name=username]').fill('验收_local')

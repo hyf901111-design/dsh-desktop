@@ -17,7 +17,7 @@ import themeLight from './figma-settings-assets/theme-light.svg?raw'
 import themeDark from './figma-settings-assets/theme-dark.svg?raw'
 import modeStandard from './figma-settings-assets/mode-standard.svg?raw'
 import authCss from './figma-auth.css?raw'
-import authClose from './figma-settings-assets/auth-close.svg?raw'
+import authClose from './explore-assets/close.svg?raw'
 import { createSettingsBackgroundController } from './settings-background'
 import { MIN_NEW_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } from '../../services/accounts/password-policy.js'
 type Account = { id: string; username: string; createdAt: number }
@@ -52,7 +52,6 @@ export function mountAccountUi(
  .sherlock-account-avatar svg{display:block;width:100%;height:100%}
  .sherlock-account-avatar[data-authenticated=true]{background:transparent url("${accountBackground}") center/cover no-repeat;color:#fff;font-weight:600;font-style:normal}
  .sherlock-auth-logo{display:block;width:88px;height:auto;fill:currentColor}.sherlock-auth-logo path{fill:#080909}body[data-ds-dark-theme] .sherlock-auth-logo path{fill:#fff}
- .sherlock-auth-close{position:absolute;right:12px;top:10px;border:0;background:transparent;color:inherit;font:22px system-ui;cursor:pointer;width:30px;height:30px}
  .VOzbGW_trigger{display:none!important}
  .VOzbGW_panel[data-account-active] .VOzbGW_options,.VOzbGW_panel[data-account-active] .VOzbGW_header{display:none!important}
  .sherlock-account-button,.sherlock-account-menu button,.sherlock-account-nav{font:inherit;color:inherit;background:transparent;border:0;cursor:pointer;text-align:left;border-radius:8px;padding:9px 12px}
