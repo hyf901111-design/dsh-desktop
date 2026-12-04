@@ -7,10 +7,12 @@ type Clock = { remaining: number; deadline: number; timer?: ReturnType<typeof se
 export function createHomeGuideTimeline(options: {
   steps: readonly GuideStep[]
   run(step: string): Promise<void>
+  canRetryInterruptedStep?(step: string, error: unknown): boolean
   onChange?(state: { phase: GuidePhase; index: number; holding: boolean; busy: boolean }): void
   onError?(error: unknown): void
 }) {
   let phase: GuidePhase = 'ready', index = 0, active = false, holding = false, generation = 0, single = false
+  let retryResumedStep = false
   let timer: ReturnType<typeof setTimeout> | undefined, deadline = 0, remaining = 0
   const gates = new Set<{ resolve(): void; reject(error: Error): void }>(), clocks = new Set<Clock>()
   const aborted = () => Object.assign(Error('教程已结束。'), { name: 'AbortError' })
@@ -28,9 +30,19 @@ export function createHomeGuideTimeline(options: {
     for (const gate of gates) gate.reject(aborted()); gates.clear()
     for (const clock of clocks) clock.reject(aborted()); clocks.clear()
   }
-  const failed = (error: unknown) => {
+  const failed = (step: GuideStep, error: unknown) => {
     if (phase === 'disposed') return
-    generation++; clear(); active = false; phase = 'error'; rejectWaiters(); notify(); options.onError?.(error)
+    const retry = retryResumedStep && options.canRetryInterruptedStep?.(step.id, error)
+    retryResumedStep = false
+    generation++; clear(); active = false; rejectWaiters()
+    if (retry) {
+      // A resumed menu can refer to controls that disappeared while paused.
+      // Reacquire them by retrying the same step once.
+      if (phase === 'paused') notify()
+      else execute()
+      return
+    }
+    phase = 'error'; notify(); options.onError?.(error)
   }
   const nextScene = () => {
     clear(); index++; active = false; holding = false; remaining = 0
@@ -42,6 +54,7 @@ export function createHomeGuideTimeline(options: {
   const execute = () => {
     if (phase !== 'playing' || active) return
     if (!options.steps[index]) { phase = 'completed'; notify(); return }
+    retryResumedStep = false
     active = true
     const attempt = generation, step = options.steps[index]!
     notify()
@@ -54,7 +67,7 @@ export function createHomeGuideTimeline(options: {
       remaining = Math.max(0, step.hold); holding = true
       if (single) { single = false; phase = 'paused'; stopClocks() }
       notify(); schedule()
-    }, error => { if (generation === attempt) failed(error) })
+    }, error => { if (generation === attempt) failed(step, error) })
   }
   return {
     snapshot,
@@ -62,8 +75,9 @@ export function createHomeGuideTimeline(options: {
       if (phase !== 'error') return
       holding = false; phase = 'ready'; this.play()
     },
-    play() {
+    play({ retryInterruptedStep = false } = {}) {
       if (phase !== 'ready' && phase !== 'paused') return
+      if (retryInterruptedStep && active && !holding) retryResumedStep = true
       phase = 'playing'; single = false; wake(); notify()
       if (active) { if (holding) schedule() } else execute()
     },

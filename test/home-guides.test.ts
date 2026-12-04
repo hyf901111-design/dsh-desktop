@@ -273,6 +273,62 @@ test('a board action can remain paused for more than its active timeout budget',
  }finally{window.removeEventListener('sherlock:home-guide-native-request',receive)}
 })
 
+test.each(['after resume','while reopening','retry also fails'] as const)('one Continue retries the interrupted component menu step (%s)',async scenario=>{
+ vi.useFakeTimers()
+ const f=fixture(),commands:Array<{command:string;runId:string;sessionId:string;requestId:string}>=[]
+ const respond=(request:typeof commands[number],ok=true)=>window.dispatchEvent(new CustomEvent('sherlock:home-guide-native-reply',{detail:{
+  requestId:request.requestId,runId:request.runId,ok,...ok?{}:{message:'操作目标不可用，请重新打开。'}
+ }}))
+ const receive=(event:Event)=>{
+  const request=(event as CustomEvent).detail
+  commands.push(request)
+  if(request.command!=='board-watchlist'&&request.command!=='dispose')respond(request)
+ }
+ window.addEventListener('sherlock:home-guide-native-request',receive)
+ try{
+  await f.controller.start('board')
+  await vi.advanceTimersByTimeAsync(2300)
+  const attempt=commands.at(-1)!
+  expect(attempt.command).toBe('board-watchlist')
+  f.header.dataset.eworkNotesSession='another-session'
+  window.dispatchEvent(new CustomEvent('sherlock:home-action-context-changed'))
+  expect(document.querySelector<HTMLElement>('[data-home-guide]')?.dataset.phase).toBe('paused')
+  let completeOpen:(()=>void)|undefined
+  if(scenario==='while reopening'){
+   f.setOpen((detail,reply)=>{completeOpen=()=>reply({sessionId:detail.sessionId,cwd:'/tmp/example',title:'已保存示例'})})
+  }
+  f.header.querySelector<HTMLButtonElement>('[aria-label="继续播放演示"]')!.click()
+  await vi.advanceTimersByTimeAsync(0)
+  respond(attempt,false)
+  await vi.advanceTimersByTimeAsync(0)
+  if(scenario==='while reopening'){
+   expect(commands.at(-1)).toBe(attempt)
+   expect(completeOpen).toBeTypeOf('function')
+   completeOpen!()
+   await vi.advanceTimersByTimeAsync(0)
+  }
+  const retry=commands.at(-1)!
+  expect(commands.map(request=>request.command)).toEqual(['mount-board','board-library','board-indices','board-watchlist','board-watchlist'])
+  expect(retry).toMatchObject({command:attempt.command,runId:attempt.runId,sessionId:attempt.sessionId})
+  expect(retry.requestId).not.toBe(attempt.requestId)
+  expect(document.querySelector('.odyssey-home-guide-fault')?.hasAttribute('hidden')).toBe(true)
+  expect(f.requests.filter(request=>request.command==='prepare')).toHaveLength(1)
+  respond(retry,scenario!=='retry also fails')
+  await vi.advanceTimersByTimeAsync(1100)
+  if(scenario==='retry also fails'){
+   expect(commands.at(-1)).toBe(retry)
+   expect(document.querySelector<HTMLElement>('[data-home-guide]')?.dataset.phase).toBe('error')
+   expect(document.querySelector('.odyssey-home-guide-fault')?.hasAttribute('hidden')).toBe(false)
+  }else{
+   expect(commands.at(-1)?.command).toBe('board-quote')
+   expect(document.querySelector<HTMLElement>('[data-home-guide]')?.dataset.phase).toBe('playing')
+  }
+ }finally{
+  await f.controller.reset(false)
+  window.removeEventListener('sherlock:home-guide-native-request',receive)
+ }
+})
+
 test('builds all six board components after native readiness, with reading time after each completed action',async()=>{
  vi.useFakeTimers();const f=fixture(),commands:string[]=[];let mount:any,library:any,handoff:any
  const scenes:[string,number][]=[['board-library',900],['board-indices',1400],['board-watchlist',1100],['board-quote',1100],['board-arrange-foundation',1800],['board-news',1100],['board-announcements',1200],['board-calendar',1000],['board-arrange',3000],['board-link',2200],['board-add',2200],['board-smart-container',1000],['board-smart-generate',3000]]

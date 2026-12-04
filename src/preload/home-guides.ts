@@ -159,7 +159,7 @@ function mountBoard(document:Document,host:HTMLElement,options:HomeGuideMountOpt
   const clean=()=>{deadline.abort();if(handoffTimer!==undefined)win.clearTimeout(handoffTimer);win.removeEventListener('sherlock:home-guide-native-reply',receive);pending.delete(cancel)}
   const cancel=()=>{clean();reject(aborted())}
   const receive=(event:Event)=>{const reply=(event as CustomEvent).detail;if(reply?.requestId!==requestId||reply.runId!==options.runId)return;clean();reply.ok?resolve():reject(Error(reply.message||'研究教程尚未就绪。'))}
-  const timeout=()=>{clean();reject(Error('研究教程尚未就绪，请重试。'))}
+  const timeout=()=>{clean();reject(new win.DOMException('研究教程尚未就绪，请重试。','TimeoutError'))}
   // The handoff runs after the playback clock has stopped.
   if(command==='board-handoff')handoffTimer=win.setTimeout(timeout,6000)
   else void options.wait(command==='board-add'?90000:30000,deadline.signal).then(timeout,()=>{})
@@ -264,7 +264,7 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   }
   throw aborted()
  }
- const resumeActive=(run:Run,afterRestore?:()=>void)=>{
+ const resumeActive=(run:Run)=>{
   if(active!==run)return Promise.reject(aborted())
   if(run.returning)return run.returning
   run.returning=(async()=>{
@@ -292,7 +292,12 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
     run.attach(view)
    }
    run.hiddenPause=false
-   if(afterRestore)afterRestore();else run.timeline?.play()
+   // A pending action can report its failure while the original view is opening.
+   const recovery=run.recovery
+   if(recovery){
+    if(recovery.label==='重新播放演示')showPlaybackControl(run,false)
+    else recovery.resume()
+   }else run.timeline?.play({retryInterruptedStep:true})
    visibility()
   })().finally(()=>{if(transition===run.id)releaseTransition();run.returning=undefined})
   return run.returning
@@ -589,7 +594,11 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
    }
    const scenes:readonly Scene[]=definition.steps
    const applied=new Set<string>()
-   run.timeline=createHomeGuideTimeline({steps:scenes.map(([id,,,hold])=>({id,hold})),run:async step=>{
+   const canRetry=(step:string)=>applied.has(step)||adapter.canRetry?.(step)===true
+   run.timeline=createHomeGuideTimeline({steps:scenes.map(([id,,,hold])=>({id,hold})),canRetryInterruptedStep:(step,error)=>{
+    const name=(error as {name?:string})?.name
+    return name!=='AbortError'&&name!=='TimeoutError'&&canRetry(step)
+   },run:async step=>{
     await waitForResident(run);ensure();diagnostic(run,'step-start','playback',step)
     try{
      if(planning&&step==='plan'){planReady=true;run.resident.dataset.homeGuidePlanReady=run.id}
@@ -627,7 +636,7 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
     if(active!==run)return
     adapterWorking=false;glow.settle();playback(run,false);hideCue();if(kind==='spreadsheet')void adapter.flush?.().catch(()=>{})
     const step=scenes[run.timeline?.snapshot().index??0]?.[0]
-    const retry=!!step&&(applied.has(step)||adapter.canRetry?.(step))
+    const retry=!!step&&canRetry(step)
     fault(error instanceof Error?error.message:'演示已中断，已保留当前内容。',retry?()=>run.timeline?.retry():restart,retry?'继续播放演示':'重新播放演示')
     if(!retry&&kind==='note'&&(error as {name?:string})?.name!=='AbortError'&&document.documentElement.dataset.homeGuidePointerRun===run.id)
      void handoffSaved().then(()=>{if(!active&&token===generation)showRecovery(run.sessionId,'重新播放演示',restart)},error=>{
@@ -661,7 +670,7 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   if(active!==run)return
   if(playing)pauseActive()
   else if(run.recovery?.label==='重新播放演示')run.recovery.resume()
-  else void resumeActive(run,run.recovery?.resume).catch(error=>{
+  else void resumeActive(run).catch(error=>{
    if(active!==run)return
    saveFailure(error instanceof Error?error.message:'原演示页面尚未就绪，进度已保留。','')
    showPlaybackControl(run,false)
