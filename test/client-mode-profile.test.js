@@ -1,4 +1,5 @@
 import {it, expect, vi} from 'vitest'
+import {markAgentLoopRequest} from '@deepseek-ai/dsh-llm'
 import {clientModeTurn, disallowedModeTool, modeProfilePrompt, routeModeTools} from '../packages/dsh-research-task-runtime/client-mode-profile.js'
 import {registerConversationComponentsPolicy} from '../packages/dsh-research-task-runtime/conversation-components-policy.js'
 import {imageFactoryPrompt} from '../packages/dsh-research-task-runtime/image-factory-context.js'
@@ -355,4 +356,36 @@ it('retains paired history hits when a later search in the same batch is empty',
  expect(evidence).toContain('空结果仅对应')
  current.events.push({type:'user/message',data:message('conversation','请从其他会话查询另一个项目。','new-user')})
  expect((await model()).messages).toHaveLength(1)
+})
+
+it('does not stream an answer before a history lookup returns a usable receipt',async()=>{
+ const current=session('conversation','请查找其他会话提到的北辰灰鹭，引用原始消息。')
+ const hooks={},agent={session:current}
+ registerConversationComponentsPolicy({agents:{get:()=>agent},systemPrompt:{context:()=>()=>{}},tools:{guard:()=>()=>{}},on:(name,fn)=>{hooks[name]=fn;return()=>{}}})
+ const wire=markAgentLoopRequest({sessionId:current.id,messages:[current.events[1].data],tools:schemas})
+ const guess='两个关键词都未找到，无法引用。'
+ const text=[{type:'block-start',index:0,blockType:'text'},{type:'text-delta',index:0,text:guess},{type:'block-end',index:0,block:{type:'text',text:guess}}]
+ const tool=[
+  {type:'block-start',index:1,blockType:'tool-call'},
+  {type:'block-end',index:1,block:{type:'tool-call',id:'history-1',name:'client_action',arguments:'{}'}},
+  {type:'finish',reason:{kind:'tool-calls'}}
+ ]
+ const received=async chunks=>{
+  const stream=async function*(){yield* chunks}
+  const output=[]
+  for await(const chunk of (hooks['llm/stream']??((_wire,next)=>next()))(wire,stream))output.push(chunk)
+  return output
+ }
+ expect(await received([...text,...tool])).toEqual(tool)
+ const attempt=(data)=>[
+  {type:'tool/call',data:{turn:3,callId:'lookup',name:'client_action',arguments:JSON.stringify({requestId:'lookup-1',capability:'history.search',arguments:{query:'北辰灰鹭'}})}},
+  {type:'tool/result',data:{turn:3,message:{source:{kind:'tool',callId:'lookup'},content:[{type:'tool-result',toolCallId:'lookup',content:[{type:'text',text:JSON.stringify({status:'succeeded',capability:'history.search',requestId:'lookup-1',data})}]}]}}}
+ ]
+ const end={type:'finish',reason:{kind:'stop'}}
+ current.events.push(...attempt({items:[],indexing:true}))
+ const pending=await received([...text,end])
+ expect(pending.find(chunk=>chunk.type==='text-delta').text).toContain('索引正在建立')
+ expect(JSON.stringify(pending)).not.toContain(guess)
+ current.events.push(...attempt({items:[],projectAvailable:true}))
+ expect(await received([...text,end])).toEqual([...text,end])
 })

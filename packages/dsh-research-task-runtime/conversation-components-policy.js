@@ -1,3 +1,4 @@
+import {isAgentLoopRequest} from '@deepseek-ai/dsh-llm'
 import {interruptedBoardRequest} from './workbench-resume-request.js'
 import {manualCanvasDraftSelected} from './manual-canvas-draft.js'
 import {allowsWorkspaceAttachment,workspaceAttachmentTool,permittedWebReferences, permitsWebCall, publicWebTools, restrictsWebLookup, scopedWebTool} from './client-web-scope.js'
@@ -13,7 +14,7 @@ import {scopedModeTurn, selectedReadIssue, workspaceReferenceIntent} from './cli
 import {LOST_VIEW_GUIDANCE,isVisibleCapabilityTool} from './client-visible-binding.js'
 import {clientModeTurn, disallowedModeTool, lostVisibleClientView, modeProfilePrompt, routeModeTools} from './client-mode-profile.js'
 import {homeGuideReplayTools} from './home-guide-replay-route.js'
-import {historySearchModelMessage} from './history-search-evidence.js'
+import {deferHistorySearchAnswer, historySearchModelMessage, historySearchReceipts} from './history-search-evidence.js'
 import {spreadsheetQuickPrompt} from './spreadsheet-quick-prompts.js'
 
 // Prompt assembly runs before the first claimed message is committed as
@@ -74,6 +75,11 @@ function authorityBoundary(session){
  }
  return -1
 }
+function currentHistorySearch(session) {
+ const events=session.events??[],start=Math.max(authorityBoundary(session),events.findLastIndex(event=>event.type==='turn/start'))
+ return {receipts:historySearchReceipts(events.slice(start+1)),boundarySeq:events[start]?.seq}
+}
+
 /** Only an actual successful catalog tool receipt after this human/turn grants
  * a mode. Assistant prose, old rounds and parallel pending calls cannot do so. */
 export function latestClientModeForAuthority(session){
@@ -247,8 +253,8 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
    }
    request=routeModeTools(request,effective)
    if(effective.historySearch){
-    const events=session.events??[],start=Math.max(authorityBoundary(session),events.findLastIndex(event=>event.type==='turn/start'))
-    const evidence=historySearchModelMessage(events.slice(start+1),events[start]?.seq)
+    const {receipts, boundarySeq}=currentHistorySearch(session)
+    const evidence=historySearchModelMessage(receipts,boundarySeq)
     if(evidence)request={...request,messages:[...(request.messages??[]),evidence]}
    }
    if(request.tools?.some(tool=>tool.name==='research_workbench_create')&&denial(session))
@@ -289,6 +295,16 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
   }
   return denial(session)?{...request,tools:request.tools?.filter(tool=>tool.name!=='research_workbench_create')}:request
  })
+ const disposeHistoryStream=ctx.on('llm/stream',(request,next)=>{
+  if(request.purpose||!isAgentLoopRequest(request))return next()
+  const session=ctx.agents?.get(request.sessionId)?.session
+  const turn=clientModeTurn(session)
+  const human=request.messages?.findLast(message=>message.role==='user'&&message.source?.kind==='user')
+  if(!turn?.historySearch||turn.noTools||human?.id!==turn.messageId||
+     !request.tools?.some(tool=>tool.name==='client_action'))return next()
+  const {receipts}=currentHistorySearch(session)
+  return receipts.complete?next():deferHistorySearchAnswer(next(),receipts)
+ })
  const retried=new WeakMap()
  const disposeStop=ctx.on('agent/turn-stopping',({agent,turn,signal})=>{
   const session=agent?.session,human=planningHumanRequest(session)
@@ -319,5 +335,5 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
    content:[{type:'text',text:'当前工作簿尚未收到单元格写入回执。保留原需求，直接读取当前工作簿并提交真实数据和公式，收到 saved=true 后再确认。若没有可整理的数据，或权限与视图已变化，请明确说明。'}]
   })
  })
- return()=>{disposeStop();disposeWire();disposeGuard?.();disposePrompt()}
+ return()=>{disposeStop();disposeHistoryStream();disposeWire();disposeGuard?.();disposePrompt()}
 }
