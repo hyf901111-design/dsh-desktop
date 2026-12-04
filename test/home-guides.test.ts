@@ -123,7 +123,7 @@ test('prepares and opens an independent saved session before mounting the tutori
  expect(f.header.dataset.eworkNotesSession).toBe('example-note');expect(f.text.value).toBe('原有草稿')
  await f.controller.reset();expect(f.release).toHaveBeenCalledOnce();expect(f.header.dataset.eworkNotesSession).toBe('example-note')
 })
-test.each(['board','note','ppt'] as const)('autoplays %s with a top-bar control, then pauses and exits through Escape',async kind=>{
+test.each(['board','note','ppt'] as const)('autoplays %s with a top-bar control and retains the breakpoint across repeated Escape',async kind=>{
  const f=fixture(),receive=(event:Event)=>{const d=(event as CustomEvent).detail;if(d.command!=='dispose')window.dispatchEvent(new CustomEvent('sherlock:home-guide-native-reply',{detail:{requestId:d.requestId,runId:d.runId,ok:true}}))}
  window.addEventListener('sherlock:home-guide-native-request',receive)
  try{
@@ -134,7 +134,10 @@ test.each(['board','note','ppt'] as const)('autoplays %s with a top-bar control,
   document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
   expect(document.querySelector<HTMLElement>('[data-home-guide]')?.dataset.phase).toBe('paused')
   expect(f.header.querySelector('[aria-label="继续播放演示"]')).not.toBeNull()
-  document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await Promise.resolve();await Promise.resolve()
+  document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+  expect(document.querySelector<HTMLElement>('[data-home-guide]')?.dataset.phase).toBe('paused')
+  expect(f.header.querySelector('[aria-label="继续播放演示"]')).not.toBeNull()
+  await f.controller.reset()
   expect(document.querySelector('[data-home-guide]')).toBeNull();expect(f.text.value).toBe('原有草稿')
  }finally{window.removeEventListener('sherlock:home-guide-native-request',receive)}
 })
@@ -183,19 +186,13 @@ test('flushes the note before releasing its view and never restores an old sessi
  expect(document.querySelector('[data-home-guide]')).not.toBeNull();finish();await closing
  expect(f.release).toHaveBeenCalledOnce();expect(document.querySelector('[data-home-guide]')).toBeNull();expect(f.header.dataset.eworkNotesSession).toBe('example-note')
 })
-test.each(['reset','navigation','owner-changed','escape','blur-then-reset'] as const)('releases the interaction lease immediately on %s while saving is pending',async exit=>{
+test.each(['reset','blur-then-reset'] as const)('releases the interaction lease immediately on %s while saving is pending',async exit=>{
  const f=fixture();await f.controller.start('note');let saved!:()=>void
  f.flush.mockImplementationOnce(()=>new Promise<void>(resolve=>{saved=resolve}))
  const resident=f.header.parentElement!,composer=f.text.parentElement!,body=resident.querySelector<HTMLElement>('.wSkVaW_scrollBody')!,guide=document.querySelector<HTMLElement>('[data-home-guide]')!
  expect(composer.inert).toBe(true);expect(body.inert).toBe(true)
- let closing:Promise<void>|undefined
- if(exit==='navigation')f.header.querySelector<HTMLButtonElement>('[data-conversation-view-id="chat"]')!.click()
- else if(exit==='owner-changed'){f.header.dataset.eworkNotesSession='new-user-session';window.dispatchEvent(new CustomEvent('sherlock:home-action-context-changed'))}
- else if(exit==='escape'){
-  document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
-  document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
- }
- else{if(exit==='blur-then-reset')focus(false);closing=f.controller.reset(false)}
+ if(exit==='blur-then-reset')focus(false)
+ const closing=f.controller.reset(false)
  try{
   expect(f.flush).toHaveBeenCalledOnce();expect(f.release).not.toHaveBeenCalled()
   expect(composer.inert).toBe(false);expect(body.inert).toBe(false)
@@ -203,8 +200,22 @@ test.each(['reset','navigation','owner-changed','escape','blur-then-reset'] as c
   expect(guide.isConnected).toBe(true);expect(guide.style.display).toBe('none');expect(guide.inert).toBe(true)
   // React can reuse the resident composer for the next session during this save.
   f.text.value='用户现在输入的新草稿';f.text.focus();expect(document.activeElement).toBe(f.text)
- }finally{saved();if(closing)await closing;else await vi.waitFor(()=>expect(f.release).toHaveBeenCalledOnce())}
+ }finally{saved();await closing}
  expect(f.text.value).toBe('用户现在输入的新草稿');expect(composer.inert).toBe(false)
+})
+test.each(['navigation','owner-changed'] as const)('releases UI ownership without saving or remounting on %s',async exit=>{
+ const f=fixture();await f.controller.start('note')
+ const guide=document.querySelector<HTMLElement>('[data-home-guide]')!
+ if(exit==='navigation')f.header.querySelector<HTMLButtonElement>('[data-conversation-view-id="chat"]')!.click()
+ else{
+  f.header.dataset.eworkNotesSession='new-user-session'
+  window.dispatchEvent(new CustomEvent('sherlock:home-action-context-changed'))
+ }
+ expect(f.flush).not.toHaveBeenCalled();expect(f.release).not.toHaveBeenCalled()
+ expect(guide.dataset.phase).toBe('paused')
+ expect(guide.style.display).toBe('none')
+ expect(f.text.parentElement?.inert).toBe(false)
+ expect(f.header.querySelector('[aria-label="继续播放演示"]')).not.toBeNull()
 })
 test('does not clear a pre-existing inert owner while ending an example',async()=>{
  const f=fixture();f.text.parentElement!.inert=true;await f.controller.start('note');let saved!:()=>void
