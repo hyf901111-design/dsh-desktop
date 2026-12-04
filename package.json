@@ -111,6 +111,7 @@
     "apache-arrow": "18.1.0",
     "cheerio": "^1.2.0",
     "classic-level": "3.0.0",
+    "distortion-waves": "0.1.0",
     "docx": "9.10.0",
     "dsh-computer-backends": "file:packages/dsh-computer-backends",
     "dsh-desktop-market-installer": "file:packages/dsh-desktop-market-installer",

@@ -1,4 +1,5 @@
 import { WorkspaceSurfaceHost } from '../../src/preload/workspace-surface-host'
+import { mountWorkspaceDistortionWave } from '../../src/preload/workspace-distortion-wave'
 import { mountImageFactory } from '../../src/preload/image-factory/view'
 import { installImageFactoryContext } from '../../scripts/lib/image-factory-native.mjs'
 import { readImageFactoryContext } from '../../packages/dsh-research-task-runtime/image-factory-context.js'
@@ -56,6 +57,7 @@ const binding = installImageFactoryContext({
   },
 })
 editor.openInSession(sessionId)
+mountWorkspaceDistortionWave(document)
 function addResult(root) {
   chat.nodes.set(root.callId, { kind: 'tool-call', data: { root } })
   chat.order.push(root.callId)

@@ -19,6 +19,7 @@ import {createComponentDataBridge} from './component-data-bridge'
 import {createClientCapabilitiesBridge} from './client-capabilities'
 import {createConversationComponentsBridge} from './conversation-components'
 import { WorkspaceSurfaceHost } from './workspace-surface-host'
+import { mountWorkspaceDistortionWave } from './workspace-distortion-wave'
 import { mountWorkspaceTopbarStyles } from './workspace-topbar'
 import { mountWorkspaceContentIndicators } from './workspace-content-indicators'
 import {
@@ -315,6 +316,7 @@ function initializeUi(): void {
     }, process.platform === 'linux' ? 'linux' : 'darwin'), {once: true})
     mountNativeThemeSync({ document, ipcRenderer })
     mountDesktopShellStyles(document)
+    window.addEventListener('unload', mountWorkspaceDistortionWave(document), { once: true })
     window.addEventListener('unload', mountFigmaMotionController(document), { once: true })
     window.addEventListener('unload', mountFigmaResizeFeedback(document), { once: true })
     if (process.platform === 'darwin') window.addEventListener('unload', mountWindowResize(document, edge => ipcRenderer.send('desktop-window:resize', edge)), { once: true })
