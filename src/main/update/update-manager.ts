@@ -11,6 +11,7 @@ import type { LocalDownloadUpdater } from './local-download-updater'
 import type { LocalCheckUpdater } from './local-check-updater'
 import { readPreviewUpdateConfig } from '../../../scripts/lib/windows-preview-update.mjs'
 import { WindowsPreviewProvider } from './windows-preview-provider'
+import { WindowsPreviewUpdater } from './windows-preview-updater'
 import { installMacUpdateTransfer, cancelMacUpdateTransfer, type MacTransferProgress } from './mac-download'
 import type { UpdateStatus } from '../../shared/contracts'
 import {
@@ -68,7 +69,7 @@ export async function initializeWindowsPreviewUpdates(): Promise<boolean> {
   try {
     const source = await readFile(join(process.resourcesPath, 'windows-preview-update.json'), 'utf8')
     const { origin, publicKey } = readPreviewUpdateConfig(JSON.parse(source))
-    const previewUpdater = new electronUpdater.NsisUpdater()
+    const previewUpdater = new WindowsPreviewUpdater()
     previewUpdater.disableWebInstaller = true
     previewUpdater.installDirectory = dirname(app.getPath('exe'))
     previewUpdater.setFeedURL({
