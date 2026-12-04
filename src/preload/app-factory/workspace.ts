@@ -819,14 +819,14 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     change(next,p,false,false,sessionId)
     return true
   }
-  const workspaceGeneration=(p:ProjectDraft,sessionId:string,overWorkspace:boolean)=>(context:AppFactoryContext):FactoryGenerationTurn=>{
+  const workspaceGeneration=(p:ProjectDraft,sessionId:string,overWorkspace:boolean,fromRightComposer:boolean)=>(context:AppFactoryContext):FactoryGenerationTurn=>{
     const {width,height}=content.getBoundingClientRect()
     const resident=residentDraft(p.id)??{draft:p,turns:0,size:{width,height}}
     resident.turns++
     residentDrafts.set(p.id,resident)
     generationSession=doc.body.dataset.appFactoryChatSession??sessionId
     syncGeneration()
-    const turn=generation.begin(overWorkspace || !!context.html,overWorkspace,{projectId:p.id,sessionId})
+    const turn=generation.begin(overWorkspace || !!context.html,overWorkspace,{projectId:p.id,sessionId},fromRightComposer)
     let mutating=false
     return {update:turn.update,activate(update){
       if(!mutating && current(p) && view!=='run' && generationSession===sessionId){
@@ -971,7 +971,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       if(!selected())return
       await queue
       if(!selected())return
-      return agent.prepare(scope.sessionId,'',{goalScope:selected,generation:workspaceGeneration(p!,scope.sessionId,view==='preview'||view==='board')})
+      return agent.prepare(scope.sessionId,'',{goalScope:selected,generation:workspaceGeneration(p!,scope.sessionId,view==='preview'||view==='board',false)})
     },
     async prepare(sessionId:string,prompt:string,marks?:FactoryPreviewMarkSubmission){
       if(!active())throw Error(`请先打开「${createAppLabel}」。`)
@@ -992,7 +992,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         if(current(p) && view==='home')await projects.rememberConversationView(p.owner,p.id,sessionId,'home').catch(()=>{})
       })
       return agent.prepare(sessionId,prompt,prototype?{ready,prototype}:
-        {ready,previewMarks:marks,generation:workspaceGeneration(p,sessionId,overWorkspace)})
+        {ready,previewMarks:marks,generation:workspaceGeneration(p,sessionId,overWorkspace,true)})
     },
     cancel:agent.cancel,
     dispose(){

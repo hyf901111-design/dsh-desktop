@@ -5,7 +5,7 @@ import { noteUiText as t } from '../../../packages/dsh-research-task-runtime/not
 import {componentLibraryMenuGroups} from '../../../packages/dsh-research-task-runtime/component-library-catalog.js'
 import {workbenchText} from '../../../packages/dsh-research-task-runtime/workbench-locale.js'
 import {capabilityReceiptText} from '../../../packages/dsh-research-task-runtime/client-capability-receipts.js'
-import {createWorkspaceAgentGlow} from '../../../scripts/lib/workspace-agent-activity.mjs'
+import {createWorkspaceAgentGlow,isNoteWorkspaceOperation} from '../../../scripts/lib/workspace-agent-activity.mjs'
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, createContext, useContext } from 'react'
 import { createPortal } from 'react-dom'
 import { BlockNoteEditor, BlockNoteSchema, defaultBlockSpecs, createUserStore } from '@blocknote/core'
@@ -305,7 +305,7 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
   const references=useNoteReferenceContext(editor,props.sessionId,scroll,!!props.recovery||props.active===false||!!props.sharedReadOnly,
     props.guide ? HOME_NOTES_GUIDE_REFERENCE_LIMIT : undefined)
   const [assistantVisible,setAssistantVisible]=useState(false),[writing,setWriting]=useState(false),anchorVersion=useRef(0)
-  const [documentWriting,setDocumentWriting]=useState(false),composerPlans=useRef<{requestId:string;plans:NativeNotePreviewPlan[];components:any[];projected?:any[];fingerprint:string;selectedNativeBlockIds:string[]}>(),composerPreview=useRef<{requestId:string;plans:NativeNotePreviewPlan[];components:any[];updates?:any[];markdown?:string;inlineOrder?:string}>(),composerChildren=useRef(new Set<string>())
+  const [documentWriting,setDocumentWriting]=useState(false),composerPlans=useRef<{requestId:string;fromRightComposer:boolean;plans:NativeNotePreviewPlan[];components:any[];projected?:any[];fingerprint:string;selectedNativeBlockIds:string[]}>(),composerPreview=useRef<{requestId:string;plans:NativeNotePreviewPlan[];components:any[];updates?:any[];markdown?:string;inlineOrder?:string}>(),composerChildren=useRef(new Set<string>())
   const writableDocument=useRef(false);writableDocument.current=!viewPreview&&!props.recovery
   // Only a submitted composer request can prepare a preview in its own hidden editor.
   const backgroundPreview=(id?:string)=>!props.guide&&!!id&&request.current===id&&composerPlans.current?.requestId===id&&writableDocument.current&&!disposed.current&&!!scroll.current?.isConnected
@@ -598,12 +598,12 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
     })
     externalCapabilities.current=external
     const ready=()=>{void props.bridge.request('capability-ready',{sessionId:props.sessionId,documentId:client.current,active:current()}).catch(()=>{})}
-    // Composer requests can run directly in the note editor without a native agent turn.
+    // Track capability calls from the right-side composer independently of editor actions.
     const activityHost=scroll.current?.closest('.en-body')
     const composerOperations=new Set<string>()
     const glow=createWorkspaceAgentGlow(phase=>{
-      if(phase)activityHost?.setAttribute('data-ework-note-agent',phase)
-      else activityHost?.removeAttribute('data-ework-note-agent')
+      if(phase)activityHost?.setAttribute('data-ework-note-composer-agent',phase)
+      else activityHost?.removeAttribute('data-ework-note-composer-agent')
     })
     const finishOperation=(id:string)=>{
       if(!live||!composerOperations.delete(id))return
@@ -614,9 +614,9 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
       if(input?.sessionId!==props.sessionId)return
       const externalInput=input.release||input.action==='context.acquire'||input.generationId?.startsWith('harness:')||external.owns(input.requestId)
       if(input.cancel)finishOperation(input.requestId)
-      const composerOperation=!externalInput&&!input.cancel&&current()&&!!composerPlans.current&&
+      const composerOperation=!externalInput&&!input.cancel&&current()&&composerPlans.current?.fromRightComposer===true&&
         input.generationId===composerPlans.current.requestId&&input.generationId===request.current&&
-        typeof input.requestId==='string'&&typeof input.action==='string'&&input.action.startsWith('notes.')
+        typeof input.requestId==='string'&&isNoteWorkspaceOperation(input.action)
       if(composerOperation){
         composerOperations.add(input.requestId)
         glow.update(true)
@@ -719,7 +719,7 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
     if(!component&&captured.text)paintSelection(captured)
     if(inlineTarget){inlineCreations.current.clear();inlineRequest.current={requestId,anchor:inlineTarget};setInlineDraft(value=>value?{...value,error:undefined,reply:undefined}:value)}
     const selectedNativeBlockIds=selectedNativeNoteBlocks(editor,context.range)
-    composerPlans.current=inlineTarget||component?undefined:{requestId,plans:[],components:[],fingerprint,selectedNativeBlockIds};composerPreview.current=undefined
+    composerPlans.current=inlineTarget||component?undefined:{requestId,fromRightComposer:!retry&&admission?.submissionId!==undefined,plans:[],components:[],fingerprint,selectedNativeBlockIds};composerPreview.current=undefined
     request.current = requestId;setWriting(true);setDocumentWriting(!!inlineTarget||component||!!guideSummary.current); publishComposer({running:true}); setError(''); setPreview(undefined)
     if(composerPlans.current)retainComposer(true)
     let pending = ''

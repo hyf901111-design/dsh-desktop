@@ -3,3 +3,5 @@ export function createWorkspaceAgentGlow(publish: (phase: 'active' | 'settling' 
   settle(): void
   reset(): void
 }
+
+export function isNoteWorkspaceOperation(capability: unknown): boolean

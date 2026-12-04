@@ -27,6 +27,9 @@ beforeAll(async()=>{
  const fixture:Plugin={name:'native-note-operations-fixture',resolveId:id=>id===entry?entry:undefined,load:id=>id===entry?`
  import {YjsThreadStore} from '@blocknote/core/yjs';import {DefaultThreadStoreAuth} from '@blocknote/core/comments';import {findChallengeQuote} from ${JSON.stringify(resolve('src/preload/notes/challenge-anchors.ts'))};import {CHALLENGE_KIND,CHALLENGE_USER} from ${JSON.stringify(resolve('src/preload/notes/challenge-controller.ts'))};
  import {noteInlineBlockIdentity} from ${JSON.stringify(resolve('src/preload/notes/inline-ai.ts'))}; window.identity=id=>noteInlineBlockIdentity(window.editor,id); import React from 'react';import {createRoot} from 'react-dom/client';import {NotesApp} from ${JSON.stringify(resolve('src/preload/notes/editor.tsx'))};
+ import {mountWorkspaceDistortionWave} from ${JSON.stringify(resolve('src/preload/workspace-distortion-wave.ts'))};
+ import waveCss from ${JSON.stringify(resolve('src/preload/workspace-agent-activity.css')+'?raw')};
+ const style=document.createElement('style');style.textContent=waveCss;document.head.append(style);mountWorkspaceDistortionWave(document);
  import '@blocknote/mantine/style.css';import ${JSON.stringify(resolve('src/preload/notes/style.css'))};import ${JSON.stringify(resolve('src/preload/notes/challenge.css'))};
  window.armNativeTiming=dimension=>{let observer;const submit=()=>{window.fastTiming={submitAt:performance.now(),dimension};observer=new MutationObserver(()=>{const table=document.querySelector('.bn-editor table'),cells=table?.querySelectorAll('td');if(cells?.length===dimension*dimension&&table.getBoundingClientRect().width>0&&table.getBoundingClientRect().height>0){window.fastTiming.visibleAt=performance.now();window.fastTiming.visibleCells=[...cells].filter(cell=>{const r=cell.getBoundingClientRect();return r.width>0&&r.height>0&&r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth}).length;observer.disconnect()}});observer.observe(document.querySelector('.bn-editor'),{childList:true,subtree:true})};const key=e=>{if(e.key==='Enter'&&!e.shiftKey&&e.target.matches('.en-space-ai textarea')){document.removeEventListener('keydown',key,true);document.removeEventListener('sherlock:notes-submit',side,true);submit()}},side=()=>{document.removeEventListener('keydown',key,true);document.removeEventListener('sherlock:notes-submit',side,true);submit()};document.addEventListener('keydown',key,true);document.addEventListener('sherlock:notes-submit',side,true)};
  window.seedComment=async(blockId,quote,message,extra={})=>{const store=new YjsThreadStore(CHALLENGE_USER,window.noteDoc.getMap('threads'),new DefaultThreadStoreAuth(CHALLENGE_USER,'editor')),thread=await store.createThread({metadata:{kind:CHALLENGE_KIND,issue:{blockId,quote,category:'grammar',message,evidence:[],...extra},sourceText:quote},initialComment:{body:[{type:'paragraph',content:message}]}});const range=findChallengeQuote(window.editor,blockId,quote);if(range)window.editor.transact(tr=>tr.setMeta('addToHistory',false).addMark(range.from,range.to,tr.doc.type.schema.marks.comment.create({threadId:thread.id,orphan:false})));return thread.id};
@@ -56,7 +59,7 @@ async function open(modelOutput?:(request:any)=>unknown){
  await page.exposeFunction('hostNativeRequest',host);await page.exposeFunction('hostNativeReady',(input:any,readOnly:boolean)=>{writable=!readOnly;return host('capability-ready',input)})
  await page.exposeFunction('mainCapabilityReply',(input:any)=>{const reply=main.respond(input,'fixture');return reply.ok?reply:host('capability-reply',input)});await page.exposeFunction('nativeStore',(method:string,input:any)=>host(method,input))
  page.on('pageerror',(error:Error)=>errors.push(error.message))
- await page.route('https://native-note.test/**',(route:any)=>route.fulfill({contentType:'text/html',body:'<!doctype html><body data-workspace-surface="notes"><header data-ework-notes-session="native-fixture"></header><section class="en-root"><div id="root" class="en-editor-host"></div></section></body>'}));await page.goto('https://native-note.test/');await page.addScriptTag({content:'var exports={};\n'+script});await page.locator('.bn-editor').waitFor()
+ await page.route('https://native-note.test/**',(route:any)=>route.fulfill({contentType:'text/html',body:'<!doctype html><body data-workspace-surface="notes"><header data-ework-notes-session="native-fixture"></header><section class="en-root" data-workspace-surface="notes"><div id="root" class="en-editor-host"></div></section></body>'}));await page.goto('https://native-note.test/');await page.addScriptTag({content:'var exports={};\n'+script});await page.locator('.bn-editor').waitFor()
  await page.evaluate(()=>{const w=window as any;w.editor.replaceBlocks(w.editor.document,w.saved.blocks);w.editor.focus();w.editor.setTextCursorPosition('anchor','start')})
  return{page,context,errors,store,main,session,host,modelRequests,setHistoryWritable:(value:boolean)=>{historyWritable=value},history:()=>noteConversationRows(session),flushHistory:()=>runtimeContext.sessions.flush(session),restartHistory:()=>{const value=JSON.parse(readFileSync(historyPath,'utf8'));session=Session.fromRestore('native-fixture' as any,value.events,value.header)},async close(){main.dispose();disposeService();disposeRuntime();disposeAi();await new Promise<void>(done=>server.close(()=>done()));await context.close();rmSync(root,{recursive:true,force:true})}}
 }
@@ -67,12 +70,35 @@ async function capability(page:any,parent:any,action:string,args:any,id='native-
  return page.evaluate((id:string)=>(window as any).calls.find((x:any)=>x.method==='capability-reply'&&x.input.requestId===id&&('result'in x.input||'error'in x.input)).input,id)
 }
 
-async function submit(page:any,prompt:string){
- await page.evaluate((prompt:string)=>document.dispatchEvent(new CustomEvent('sherlock:notes-submit',{detail:{sessionId:'native-fixture',prompt,images:[]}})),prompt)
+async function submit(page:any,prompt:string,fromRightComposer=false){
+ await page.evaluate(({prompt,fromRightComposer}:{prompt:string;fromRightComposer:boolean})=>{
+  const admission=fromRightComposer?{submissionId:1,draft:prompt,draftRev:0,imageIds:[]}:undefined
+  document.dispatchEvent(new CustomEvent('sherlock:notes-submit',{detail:{sessionId:'native-fixture',prompt,images:[],admission,submissionId:admission?.submissionId}}))
+ },{prompt,fromRightComposer})
  await expect.poll(()=>page.evaluate(()=>(window as any).calls.filter((x:any)=>x.method==='generate').length)).toBe(1)
  return page.evaluate(()=>(window as any).calls.find((x:any)=>x.method==='generate').input)
 }
 const body=(page:any)=>page.evaluate(()=>JSON.parse(JSON.stringify((window as any).editor.document)))
+it.each([false,true])('scopes note workspace activity to an admitted right-side message (%s)',async fromRightComposer=>{
+ const f=await open()
+ try {
+  await f.page.emulateMedia({reducedMotion:'reduce'})
+  const surface=f.page.locator('body > [data-workspace-surface=notes]')
+  const wave=()=>surface.getAttribute('data-workspace-distortion-wave')
+  const parent=await submit(f.page,'读取并更新第一段',fromRightComposer)
+  expect(await wave()).toBeNull()
+  const read=await capability(f.page,parent,'notes.blocks.read',{scope:'note'})
+  const write=await capability(f.page,parent,'notes.blocks.apply',{revision:read.result.data.revision,
+   operations:[{op:'update',blockId:'before',block:{content:'第一段已整理'}}]})
+  expect(write.result.status).toBe('succeeded')
+  if(fromRightComposer)await expect.poll(wave).toBe('static')
+  else expect(await wave()).toBeNull()
+  await f.page.evaluate(()=>(window as any).modelResolve({kind:'conversation',markdown:''}))
+  await f.page.locator('[data-note-preview-state=ready]').waitFor()
+  await expect.poll(wave,{timeout:4000}).toBeNull()
+  expect(f.errors).toEqual([])
+ } finally {await f.close()}
+},15000)
 it('prepares the original note edit while another app is open and applies it only on return',async()=>{
  const f=await open();try{
   const before=await body(f.page),parent=await submit(f.page,'把前段改为跨应用完成的段落')

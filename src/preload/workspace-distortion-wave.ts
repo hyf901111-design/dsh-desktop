@@ -1,8 +1,8 @@
 import { WaveController } from 'distortion-waves'
 
 const centerRoot = '.pI_x6G_centerCol .wSkVaW_root:not([hidden], [hidden] *, [data-odyssey-subagent-panel] *)'
-const activeNote = '[data-ework-note-agent=active]:not([hidden], [hidden] *, [data-note-editor-active=false], [data-note-editor-active=false] *)'
-const workspaceNodes = '.pI_x6G_centerCol, .wSkVaW_root, [data-workspace-surface], [data-ework-note-agent], [data-image-canvas-session], .af-generation'
+const activeNote = '[data-ework-note-composer-agent=active]:not([hidden], [hidden] *, [data-note-editor-active=false], [data-note-editor-active=false] *)'
+const workspaceNodes = '.pI_x6G_centerCol, .wSkVaW_root, [data-workspace-surface], [data-ework-note-composer-agent], [data-image-canvas-session], .af-generation'
 const maxRenderPixels = 480_000
 
 type Playback = {
@@ -140,7 +140,7 @@ export function mountWorkspaceDistortionWave(doc: Document) {
     const active = surface.dataset.eworkDemoAgent === 'active' ||
       (owner && residentActive(owner)) ||
       ((mode ?? surface.dataset.eworkTurnView) === 'notes' && surface.querySelector(activeNote)) ||
-      (mode === 'app-factory' && surface.hasAttribute('data-generating') && !surface.querySelector(':scope > .af-generation[data-leaving]'))
+      (mode === 'app-factory' && surface.querySelector(':scope > .af-generation[data-factory-composer-operation]:not([data-leaving])'))
     if (active) {
       if (!playback) start(surface, scope)
       else if (playback.release !== undefined) {
@@ -173,10 +173,10 @@ export function mountWorkspaceDistortionWave(doc: Document) {
     )) sync()
   })
   observer.observe(doc.body, { subtree: true, childList: true, attributes: true, attributeFilter: [
-    'data-workspace-surface', 'hidden', 'data-generating', 'data-leaving',
+    'data-workspace-surface', 'hidden', 'data-factory-composer-operation', 'data-leaving',
     'data-ework-workspace-agent', 'data-ework-workspace-agent-phase', 'data-ework-demo-agent',
     'data-ework-turn-session', 'data-ework-turn-view', 'data-image-canvas-session',
-    'data-ework-note-agent', 'data-note-editor-active',
+    'data-ework-note-composer-agent', 'data-note-editor-active',
   ] })
   doc.addEventListener('visibilitychange', sync)
   reducedMotion.addEventListener('change', syncPreference)

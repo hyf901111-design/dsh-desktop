@@ -1,3 +1,8 @@
+export function isNoteWorkspaceOperation(capability) {
+  return typeof capability === 'string' &&
+    capability.startsWith('notes.') && capability !== 'notes.challenge.configure'
+}
+
 export function workspaceAgentToolMatches(mode, tool) {
   const name = tool.name
   if (mode === 'browser') return name === 'browser_use'
@@ -17,7 +22,8 @@ export function workspaceAgentToolMatches(mode, tool) {
   if (typeof capability !== 'string') return false
   if (mode === 'research') return capability.startsWith('canvas.')
   if (mode === 'knowledge') return /^knowledge\.(inspect|filter(\.undo)?|file\.(read|organize)|markdown\.(inspect|save))$/.test(capability)
-  return ['notes', 'spreadsheet', 'presentation'].includes(mode) && capability.startsWith(mode + '.')
+  if (mode === 'notes') return isNoteWorkspaceOperation(capability)
+  return ['spreadsheet', 'presentation'].includes(mode) && capability.startsWith(mode + '.')
 }
 
 export function workspaceAgentActivity(session, mode, currentTurn, isWorkbenchRequest) {

@@ -126,7 +126,7 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
   await playing();validTarget(target,true);if(fromTarget)validTarget(fromTarget,true)
   if(tracked&&document.documentElement.dataset.homeGuidePointerRun!==options.runId)throw abortError()
  }
- const click=async(target:HTMLElement,label:string,startsWork=false)=>{await point(target,label);const position=homeGuideTargetPoint(document,target);if(target.hasAttribute('data-bn-thread-id'))target.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1,button:0,clientX:position.x,clientY:position.y,view:document.defaultView}));else{target.click();target.focus({preventScroll:true})}if(startsWork)options.workspaceActivity?.(true);await frame()}
+ const click=async(target:HTMLElement,label:string)=>{await point(target,label);const position=homeGuideTargetPoint(document,target);if(target.hasAttribute('data-bn-thread-id'))target.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,detail:1,button:0,clientX:position.x,clientY:position.y,view:document.defaultView}));else{target.click();target.focus({preventScroll:true})}await frame()}
  const flush=()=>disposed?(finalFlush||Promise.resolve()):editor?.flush()||Promise.resolve()
  const dispose=()=>{
   if(disposed)return
@@ -229,12 +229,12 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
   await click(input,'使用空格功能画一年股价与基准折线图')
   const setter=Object.getOwnPropertyDescriptor(document.defaultView!.HTMLTextAreaElement.prototype,'value')!.set!
   for(let offset=4;offset<HOME_NOTES_CHART_PROMPT.length+4;offset+=4){await playing();unchanged();validTarget(input,true);setter.call(input,HOME_NOTES_CHART_PROMPT.slice(0,offset));input.dispatchEvent(new Event('input',{bubbles:true}));await wait(70)}
-  await click(await until(()=>query<HTMLButtonElement>('.en-space-ai-send:not(:disabled)')),'生成一年股价与基准折线图',true)
+  await click(await until(()=>query<HTMLButtonElement>('.en-space-ai-send:not(:disabled)')),'生成一年股价与基准折线图')
  }
  const chartReview=async()=>{
   await until(()=>query<HTMLButtonElement>('.en-space-ai[data-review] button[aria-label="'+t('确认本次 AI 生成')+'"]'),90000)
   if(editor!.snapshot().blocks.filter(block=>block.type==='research').length!==1)throw Error('图表生成位置已变化。')
-  expected=fingerprint();await flush();options.workspaceActivity?.(false)
+  expected=fingerprint();await flush()
  }
  const chartApply=async()=>{
   unchanged();host.dataset.notesGuideCaretHidden='true';await click(await until(()=>query<HTMLButtonElement>('.en-space-ai[data-review] button[aria-label="'+t('确认本次 AI 生成')+'"]:not(:disabled)')),'确认一年股价与基准对比图')
@@ -312,9 +312,9 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
  const review=async()=>{
   options.onStatus?.('逐项核对归因、计算和表达')
   const trigger=await until(()=>toolQuery<HTMLButtonElement>('.en-challenge-trigger'))
-  if(trigger.getAttribute('aria-expanded')==='true')await click(trigger,'确认严格模式并开始检查',true)
+  if(trigger.getAttribute('aria-expanded')==='true')await click(trigger,'确认严格模式并开始检查')
   await until(()=>new Set([...host.querySelectorAll<HTMLElement>('.bn-editor [data-bn-thread-id]')].map(node=>node.dataset.bnThreadId)).size===3,10000)
-  expected=fingerprint();options.onStatus?.('发现整段归因、一处环比统计和一句表达三处问题');await flush();options.workspaceActivity?.(false)
+  expected=fingerprint();options.onStatus?.('发现整段归因、一处环比统计和一句表达三处问题');await flush()
  }
  const select=async()=>{
   options.onStatus?.('点击小段季度环比统计标记')
@@ -337,21 +337,21 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
   options.onStatus?.('点击 AI 优化，先阅读建议与计算依据')
   const selector=await selectedCard()
   const optimize=await until(()=>query<HTMLButtonElement>(selector+' .en-challenge-optimize'))
-  await click(optimize,'AI 优化这一段',true)
-  await until(()=>query<HTMLButtonElement>(selector+' .en-challenge-replace:not(:disabled)'));await flush();options.workspaceActivity?.(false)
+  await click(optimize,'AI 优化这一段')
+  await until(()=>query<HTMLButtonElement>(selector+' .en-challenge-replace:not(:disabled)'));await flush()
  }
  const replace=async()=>{
   if(!selectedThread)throw Error('请先查看演示段落。')
   const selector=await selectedCard()
   const apply=await until(()=>query<HTMLButtonElement>(selector+' .en-challenge-replace:not(:disabled)'))
   options.onStatus?.('把核对后的完整句替换回原文，保留修订记录')
-  await click(apply,'替换到原文',true)
+  await click(apply,'替换到原文')
   await until(()=>noteText(editor!.snapshot().blocks.find(block=>block.id==='guide-note-growth')?.content).startsWith(HOME_NOTES_GROWTH_REPLACEMENT))
   await frame();expected=fingerprint()
   // The native scheduler rechecks the corrected paragraph against the same
   // local demo bridge. Persist its current coverage before ordinary Notes
   // remounts, so revisiting an untouched example does not request a live model.
-  await until(()=>editor!.reviewReady(),10000);await flush();options.workspaceActivity?.(false)
+  await until(()=>editor!.reviewReady(),10000);await flush()
   options.onStatus?.('环比已修正为14.29%，邻句与依据保留')
  }
  const nativeReady=()=>{assert();if(!native||document.documentElement.dataset.homeGuidePointerRun!==options.runId)throw Error('原生笔记输入区已变化，请重新播放。');return native}
@@ -383,9 +383,9 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
  }
  const replaceConsensus=async()=>{
   const selector=await selectedCard(),apply=await until(()=>query<HTMLButtonElement>(selector+' .en-challenge-replace:not(:disabled)'))
-  await click(apply,'替换整段观点，保留财务事实并补上现金转化边界',true)
+  await click(apply,'替换整段观点，保留财务事实并补上现金转化边界')
   await until(()=>noteText(editor!.snapshot().blocks.find(block=>block.id==='guide-note-consensus')?.content).startsWith(HOME_NOTES_CONSENSUS_REPLACEMENT))
-  await frame();expected=fingerprint();await until(()=>editor!.reviewReady(),10000);await flush();options.workspaceActivity?.(false)
+  await frame();expected=fingerprint();await until(()=>editor!.reviewReady(),10000);await flush()
  }
  const rewriteButton=()=>{assert();return [...document.querySelectorAll<HTMLButtonElement>('.en-ai-format')].find(button=>{try{validTarget(button,true);return true}catch{return false}})}
  const preview=async(replace=false)=>until(()=>{
@@ -401,11 +401,10 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
   const verify=(event:Event)=>{const value=(event as CustomEvent).detail;if(value?.runId!==options.runId||value.sessionId!==sessionId||value.generationRequestId!==summaryRequestId||typeof value.requestId!=='string')return;let ok=false;try{summaryUnchanged();ok=true}catch{}document.defaultView!.dispatchEvent(new CustomEvent('sherlock:home-guide-notes-tail-reply',{detail:{runId:options.runId,sessionId,requestId:value.requestId,ok}}))}
   document.defaultView!.addEventListener('sherlock:home-guide-notes-tail-check',verify)
   try{await nativeReady().appendSummary()}finally{document.defaultView!.removeEventListener('sherlock:home-guide-notes-tail-check',verify)}
-  options.workspaceActivity?.(true)
   await until(()=>noteText(editor!.snapshot().blocks.at(-1)?.content)===HOME_NOTES_TASK_RESULT);await frame()
   const after=editor!.snapshot().blocks.filter(block=>block.type==='research'||noteText(block.content).trim())
   if(after.length!==before.length+1||JSON.stringify(after.slice(0,-1))!==JSON.stringify(before))throw Error('总结添加位置已变化，现有笔记已保留。')
-  expected=fingerprint();await flush();options.workspaceActivity?.(false)
+  expected=fingerprint();await flush()
  }
 
  const selectParagraph=async()=>{
@@ -454,8 +453,8 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
   await click(button,'结合整段上下文改写');await nativeReady().type('selection');options.workspaceActivity?.(true);await preview(true);unchanged();options.workspaceActivity?.(false)
  }
  const rewriteApply=async()=>{
-  const apply=await preview(true);unchanged();await click(apply,'替换所选整段，保留其它段落',true)
-  await until(()=>text().includes(HOME_NOTES_REWRITE_RESULT));await frame();expected=fingerprint();await until(()=>editor!.reviewReady(),10000);await flush();options.workspaceActivity?.(false)
+  const apply=await preview(true);unchanged();await click(apply,'替换所选整段，保留其它段落')
+  await until(()=>text().includes(HOME_NOTES_REWRITE_RESULT));await frame();expected=fingerprint();await until(()=>editor!.reviewReady(),10000);await flush()
  }
  const returnTop=async()=>{
   await playing();unchanged();const area=await until(()=>query('.en-document-scroll')),sameEditor=query('.bn-editor')

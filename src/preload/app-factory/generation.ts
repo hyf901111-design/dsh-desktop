@@ -67,7 +67,7 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   layer.insertAdjacentHTML('beforeend',workspaceWelcomeDots)
   layer.append(body)
   const locale = () => doc.documentElement.dataset.odysseyLocale === 'en' ? 1 : 0
-  type State = {scope:GenerationScope;editing:boolean;overWorkspace:boolean; phase:keyof typeof phases; kind?:keyof typeof formats; source:string; mutating:boolean}
+  type State = {scope:GenerationScope;editing:boolean;overWorkspace:boolean; fromRightComposer:boolean; phase:keyof typeof phases; kind?:keyof typeof formats; source:string; mutating:boolean}
   const turns = new Set<State>()
   let visibleProject:string|undefined,visibleSession:string|undefined
   let shown:State|undefined, frame=0
@@ -140,6 +140,7 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
     layer.removeAttribute('data-leaving')
     layer.removeAttribute('aria-hidden')
     layer.toggleAttribute('data-over-workspace',next.overWorkspace)
+    layer.toggleAttribute('data-factory-composer-operation',next.fromRightComposer)
     if (entering) {
       const focusInside = root.contains(doc.activeElement)
       header.inert = true; content.inert = true; content.setAttribute('aria-busy','true'); root.dataset.generating = 'true'
@@ -193,8 +194,8 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
       if(layer.isConnected)detach()
       render()
     },
-    begin(editing:boolean,overWorkspace:boolean,scope:GenerationScope):FactoryGenerationTurn {
-      const turn:State = {scope,editing,overWorkspace,phase:'preparing',source:'',mutating:false}
+    begin(editing:boolean,overWorkspace:boolean,scope:GenerationScope,fromRightComposer:boolean):FactoryGenerationTurn {
+      const turn:State = {scope,editing,overWorkspace,fromRightComposer,phase:'preparing',source:'',mutating:false}
       turns.add(turn)
       function updateProgress(update:FactoryGenerationUpdate) {
         if (!turns.has(turn) || !turn.mutating || !Object.hasOwn(phases,update.phase)) return

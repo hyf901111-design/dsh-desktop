@@ -226,6 +226,7 @@ it('checks three actual evidence cards, corrects the consensus and returns the s
    if(step==='note-select-paragraph'){expect(await page.evaluate(()=>getSelection().toString())).toBe(HOME_NOTES_GUIDE_SELECTION);expect(await page.evaluate(()=>window.guideCues.some(row=>row.label==='先查看句内表达标记的 AI 评论'))).toBe(true)}
    if(step==='note-rewrite-apply')expect(await page.locator('[data-id="guide-note-cashflow"] .bn-inline-content').innerText()).toBe(HOME_NOTES_REWRITE_RESULT)
    if(step==='note-task-compose'){
+    expect(await page.evaluate(()=>window.guideActivity)).toEqual([true,false,true])
     expect(await page.evaluate(()=>window.guideCues.slice(window.beforeSummaryCueCount).some(cue=>cue.label==='在全新空白行继续'))).toBe(false)
     expect(parts).toHaveLength(7);expect(JSON.stringify(blocks)).not.toContain(HOME_NOTES_TASK_RESULT)
     await expect.poll(()=>page.locator('.en-main [data-note-preview-state="generating"] .en-ai-loading').count()).toBe(1)
@@ -233,6 +234,7 @@ it('checks three actual evidence cards, corrects the consensus and returns the s
     await page.screenshot({path:join(evidenceDir,'summary-pending-main.png')});await expect.poll(()=>page.evaluate(()=>typeof window.releaseSummary)).toBe('function');await page.evaluate(()=>window.releaseSummary())
    }
    if(step==='note-task-review'){
+    expect(await page.evaluate(()=>window.guideActivity)).toEqual([true,false,true,false])
     expect(blocks).toEqual(summaryBeforeBlocks);expect(parts).toHaveLength(7);expect(JSON.stringify(blocks)).not.toContain(HOME_NOTES_TASK_RESULT)
     expect(await page.locator('.en-main [data-note-preview-state="ready"] .en-preview').count()).toBe(1);expect(await page.locator('[data-note-result-preview]').count()).toBe(0)
     expect(await page.evaluate(()=>window.summaryPendingRequest===document.querySelector('.en-main [data-note-preview-state="ready"]').dataset.notePreviewRequestId)).toBe(true);expect(await page.locator('.en-main .en-preview button').allTextContents()).toEqual(['×','添加至正文','重新撰写','放弃']);expect(await page.locator('.en-space-ai').count()).toBe(0)
@@ -324,9 +326,9 @@ it('keeps the chart tail empty until click then shows the real hint caret and ro
  const{context,page,errors}=await fixture();try{
   await page.emulateMedia({reducedMotion:'reduce'});await page.evaluate(()=>window.startNativeGuide())
   for(const step of ['write','note-chart-compose','note-chart-review'])await page.evaluate(step=>window.guide.runStep(step),step)
-  expect(await page.evaluate(()=>window.guideActivity)).toEqual([true,false])
+  expect(await page.evaluate(()=>window.guideActivity)).toEqual([])
   await page.evaluate(()=>window.guide.runStep('note-chart-apply'))
-  expect(await page.evaluate(()=>window.guideActivity)).toEqual([true,false])
+  expect(await page.evaluate(()=>window.guideActivity)).toEqual([])
   await page.evaluate(()=>{window.nativeAutoAck=false;window.guidePointerPending=[];window.pendingMiddle=window.guide.runStep('note-write-middle')})
   await expect.poll(()=>page.evaluate(()=>window.guidePointerPending.length)).toBe(1)
   const before=await page.evaluate(()=>{
@@ -460,14 +462,15 @@ it('streams into the actual NotesApp, reviews in the real strict picker and appl
   await page.waitForTimeout(2200)
   expect(await page.locator('.en-challenge-trigger').getAttribute('aria-busy')).toBe('true');expect(await page.locator('.bn-editor [data-bn-thread-id]').count()).toBe(0)
   await page.evaluate(()=>{window.guideGate=()=>Promise.resolve();for(const resume of window.noteResumes)resume()})
-  await page.evaluate(()=>window.reviewStep);expect(await page.locator('.bn-editor [data-bn-thread-id]').count()).toBeGreaterThanOrEqual(3)
+  await page.evaluate(()=>window.reviewStep);expect(await page.evaluate(()=>window.guideActivity)).toEqual([]);expect(await page.locator('.bn-editor [data-bn-thread-id]').count()).toBeGreaterThanOrEqual(3)
   for(const step of ['consensus-select','consensus-optimize','consensus-replace'])await page.evaluate(step=>window.guide.runStep(step),step)
-  await page.evaluate(()=>window.guide.runStep('select'));expect(await page.locator('.en-challenge-card').innerText()).toContain('复合年化')
+  await page.evaluate(()=>window.guide.runStep('select'));expect(await page.locator('.en-challenge-card').innerText()).toContain('环比增长174.57%')
   await page.screenshot({path:'/tmp/home-guide-notes-strict-challenge-20261024.png'})
   await page.evaluate(()=>window.guide.runStep('growth-evidence'))
   await page.evaluate(()=>{window.optimizeStep=window.guide.runStep('optimize')})
   await expect.poll(()=>page.getByRole('progressbar',{name:'正在优化'}).count(),{timeout:4000}).toBe(1)
   expect(await page.locator('.en-challenge-replace').count()).toBe(0)
+  expect(await page.evaluate(()=>window.guideActivity)).toEqual([])
   await page.evaluate(()=>window.optimizeStep);expect(await page.locator('.bn-editor').innerText()).toContain('环比增长174.57%');expect(await page.locator('.en-challenge-replace').count()).toBe(1)
   await page.evaluate(()=>window.guide.runStep('replace'));expect(await page.locator('.bn-editor').innerText()).toContain('环比增长14.29%');expect(await page.locator('.bn-editor').innerText()).not.toContain('环比增长174.57%')
   expect(await page.locator('[data-en-replacement-id]').count()).toBeGreaterThan(0);expect(await page.locator('.en-error').count()).toBe(0)

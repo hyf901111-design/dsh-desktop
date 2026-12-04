@@ -2,6 +2,9 @@ import {createRequire} from 'node:module'
 
 // Use production Node bytes for strict function-toString installation records.
 const require=createRequire(import.meta.url)
+const {stripSessionFeedbackConversation}=require('../../scripts/lib/session-feedback-export.mjs')
+const {patchResearchBoardCardLoading}=require('../../scripts/lib/research-board-card-loading.mjs')
+const {stripConversationMaintenanceStatus}=require('../../scripts/lib/conversation-maintenance-status.mjs')
 const {stripResidentConversationClient}=require('../../scripts/lib/resident-conversation-client.mjs')
 const {stripTurnModeConversation}=require('../../scripts/lib/turn-client-mode.mjs')
 const {stripConversationLiveActivity}=require('../../scripts/lib/conversation-live-activity.mjs')
@@ -18,7 +21,10 @@ const {stripSpreadsheetClient}=require('../../scripts/lib/spreadsheet-client.mjs
 // These resident wrappers are outside the submission/progress and grid layers.
 // Match patch-web-frontend-loading.mjs without weakening any inverse guard.
 export const stripConversationLiveUi=source=>{
- const outer=stripSpreadsheetClient(stripKnowledgeSharedResearch(stripComposerWorkspaceBar(stripTurnModeConversation(stripResidentConversationClient(source)))))
+ const outer=[
+  stripSessionFeedbackConversation,source=>patchResearchBoardCardLoading(source,true),stripConversationMaintenanceStatus,
+  stripResidentConversationClient,stripTurnModeConversation,stripComposerWorkspaceBar,stripKnowledgeSharedResearch,stripSpreadsheetClient,
+ ].reduce((bundle,strip)=>strip(bundle),source)
  const workspace=stripKnowledgeConversation(stripBrowserAppNative(stripResearchBoardHeaderClient(stripConversationPermissionDefault(outer))))
  return stripComposerVoice(stripConversationLiveActivity(stripMessageEditClient(workspace)))
 }

@@ -102,9 +102,11 @@ it.each([
    const hit=panel.appendChild(document.createElement('button'))
    hit.style.cssText='position:absolute;right:0;top:45%;height:10%;width:10px;padding:0;background:transparent'
    window.toggleWorkspaceGlow=(source,on)=>{
+    const generation=source==='generating' && (panel.querySelector('.af-generation')??panel.appendChild(document.createElement('div')))
+    if(generation)generation.className='af-generation'
     const attrs=source==='demo'?[panel,'data-ework-demo-agent','active']:
-      source==='generating'?[panel,'data-generating','']:
-      source==='editor'?[hit,'data-ework-note-agent','active']:[workspace,'data-ework-workspace-agent',mode]
+      source==='generating'?[generation,'data-factory-composer-operation','']:
+      source==='editor'?[hit,'data-ework-note-composer-agent','active']:[workspace,'data-ework-workspace-agent',mode]
     if(on)attrs[0].setAttribute(attrs[1],attrs[2])
     else attrs[0].removeAttribute(attrs[1])
     if(source==='tool') {
@@ -121,7 +123,15 @@ it.each([
    .toBe(homePanel==='open'?'16px':'12px')
   const sources=['tool','demo']
   if (mode==='notes') sources.push('editor')
-  if (mode==='app-factory' && className) sources.push('generating')
+  if (mode==='app-factory' && className) {
+   await page.evaluate(()=>{
+    const panel=document.querySelector('[data-glow-panel]')
+    panel.dataset.generating='true'
+    panel.appendChild(document.createElement('div')).className='af-generation'
+   })
+   expect(await page.locator('[data-workspace-wave-layer]').count()).toBe(0)
+   sources.push('generating')
+  }
   for(const source of sources) await expectWorkspaceGlow(page, page.locator(className?'[data-glow-panel]':'.pI_x6G_centerCol'),
     on=>page.evaluate(([source,on])=>window.toggleWorkspaceGlow(source,on),[source,on]))
  } finally { await page.close() }

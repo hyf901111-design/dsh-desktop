@@ -22,6 +22,7 @@ it('recognizes workspace operations only in the owning mode', () => {
     expect(workspaceAgentToolMatches(mode, call)).toBe(true)
     expect(workspaceAgentToolMatches('chat', call)).toBe(false)
   }
+  expect(workspaceAgentToolMatches('notes', capability('notes.challenge.configure'))).toBe(false)
   expect(workspaceAgentToolMatches('notes', capability('presentation.apply'))).toBe(false)
   expect(workspaceAgentToolMatches('research', tool('web_search'))).toBe(false)
   expect(workspaceAgentToolMatches('research', tool('research_component_data', { action: 'templates' }))).toBe(false)

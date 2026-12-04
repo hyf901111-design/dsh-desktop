@@ -1,7 +1,7 @@
 import {createResidentConversations} from './resident-conversations.mjs'
 import {transferFactoryWorkspaceDraft} from './factory-workspace-draft.mjs'
 import {classifyResearchCreationRequest} from '../../packages/dsh-research-task-runtime/component-delivery-intent.js'
-import {createWorkspaceAgentGlow,useWorkspaceAgentGlow,workspaceAgentActivity,workspaceAgentToolMatches,workspaceAgentWorkbenchActive} from './workspace-agent-activity.mjs'
+import {createWorkspaceAgentGlow,isNoteWorkspaceOperation,useWorkspaceAgentGlow,workspaceAgentActivity,workspaceAgentToolMatches,workspaceAgentWorkbenchActive} from './workspace-agent-activity.mjs'
 
 function ResidentMessages({sessionId,useStore,actions,renderSlot,bindDraftMirror}) {
   const draft = useStore(s => s.draft), drafts = useStore(s => s.workspaceDrafts)
@@ -132,7 +132,7 @@ export function patchResidentConversationClient(input) {
   const after=(marker,code)=>change(marker,marker+'\n'+code)
   before('function HomeGuideNativeOriginalConversationRoot(',[
     'let eworkResidentChats;',ResidentMessages.toString(),ResidentFactoryWorkspace.toString(),ResidentWorkspaceSkeleton.toString(),ResidentWelcomeSkeleton.toString(),ResidentConversation.toString(),
-    workspaceAgentToolMatches.toString(),workspaceAgentActivity.toString(),workspaceAgentWorkbenchActive.toString(),
+    isNoteWorkspaceOperation.toString(),workspaceAgentToolMatches.toString(),workspaceAgentActivity.toString(),workspaceAgentWorkbenchActive.toString(),
     createWorkspaceAgentGlow.toString(),useWorkspaceAgentGlow.toString(),
     'const classifyWorkspaceAgentRequest='+classifyResearchCreationRequest.toString()+';'
   ].join('\n'))
