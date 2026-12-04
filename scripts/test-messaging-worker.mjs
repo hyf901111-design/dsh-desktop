@@ -131,7 +131,21 @@ try {
   assert.equal(download.status, 200)
   assert.equal(download.headers.get('cache-control'), 'no-store')
   assert.match(download.headers.get('content-disposition'), /^attachment; filename\*=UTF-8''%/)
-  assert.deepEqual(Buffer.from(await download.arrayBuffer()), bytes)
+  const downloaded = Buffer.from(await download.arrayBuffer())
+  assert.deepEqual(downloaded, bytes)
+  // Forwarding uses a distinct copy staged by the previous recipient.
+  const forwardedFile = await put(randomUUID(), attachment.name, downloaded, 'bob')
+  assert.notEqual(forwardedFile.id, attachment.id)
+  const forward = { id: randomUUID(), text: first.text, recipientId: 'dave', attachments: [forwardedFile] }
+  const forwarded = (await expectJson(await send('bob', forward))).message
+  assert.deepEqual(await inbox('dave'), [forwarded])
+  const forwardedDownload = await request('/attachments/' + forwardedFile.id, 'dave')
+  assert.equal(forwardedDownload.status, 200)
+  assert.deepEqual(Buffer.from(await forwardedDownload.arrayBuffer()), bytes)
+  await error(request('/attachments/' + attachment.id, 'dave'), 404, 'ATTACHMENT_NOT_FOUND')
+  await error(request('/attachments/' + forwardedFile.id, 'alice'), 404, 'ATTACHMENT_NOT_FOUND')
+  await ack('dave', forward.id)
+  await removeExpired(db, bucket, Date.now())
 
   assert.deepEqual(await ack('outsider', group.id), { ok: true })
   assert.deepEqual(await inbox('bob'), [first])
@@ -167,9 +181,14 @@ try {
   await assert.rejects(db.prepare("UPDATE yigoutong_organization_members SET organization_id='B' WHERE user_id='bob'").run(),
     /REPLACE_MEMBERSHIP_TO_CHANGE_ORGANIZATION/)
 
+  const abandonedUpload = await put(randomUUID(), '未发送附件.txt', 'abandoned')
   const expiringAttachment = await put(randomUUID(), '过期附件.txt', 'expires')
   const expiring = { id: randomUUID(), text: '过期邮件', recipientId: 'bob', attachments: [expiringAttachment] }
-  await expectJson(await send('alice', expiring))
+  const expiringMessage = (await expectJson(await send('alice', expiring))).message
+  await removeExpired(db, bucket, Date.now() + 25 * 3600_000)
+  await error(request('/attachments/' + abandonedUpload.id, 'alice'), 404, 'ATTACHMENT_NOT_FOUND')
+  assert.equal((await request('/attachments/' + expiringAttachment.id, 'bob')).status, 200)
+  assert.deepEqual(await inbox('bob'), [expiringMessage])
   const future = Date.now() + 9 * 86400_000
   await removeExpired(db, bucket, future)
   assert.equal(await count(db, 'yigoutong_mail'), 0)
@@ -187,7 +206,7 @@ try {
   assert.equal(await count(db, 'yigoutong_mail'), 0)
   assert.equal(await count(db, 'yigoutong_rooms'), 0)
 
-  console.log('Messaging Worker passed account and organization scope, concurrent retries, private attachments, ACK, revocation and expiry.')
+  console.log('Messaging Worker passed account scope, group delivery, concurrent retries, independent attachment forwarding, ACK, revocation, and separate upload/mail expiry.')
 } finally {
   await mf.dispose()
 }

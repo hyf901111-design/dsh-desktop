@@ -1,8 +1,10 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { MessagingDraft, MessagingMessage, MessagingSnapshot, MessagingThread } from '../src/shared/messaging'
+import type {
+  MessagingConversation, MessagingDraft, MessagingMessage, MessagingRoom, MessagingSnapshot, MessagingThread, MessagingWireMessage
+} from '../src/shared/messaging'
 import { packageAttachment, canOpen, canPreview } from '../src/main/messaging/attachments'
 import { MessagingCloud, type MessagingTransport } from '../src/main/messaging/cloud'
 import { MessagingService } from '../src/main/messaging/service'
@@ -34,6 +36,7 @@ const directory = (self: string) => ({
   rooms: []
 })
 const png = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10, 12, 20)
+const webm = Uint8Array.of(0x1a, 0x45, 0xdf, 0xa3, 0x77, 0x65, 0x62, 0x6d, 0x01)
 const cleanups: Array<() => void> = []
 afterEach(() => {
   for (const dispose of cleanups.splice(0).reverse()) dispose()
@@ -49,7 +52,7 @@ function setup(
   root: string,
   identity: ReturnType<typeof account>,
   fetch: MessagingTransport,
-  capture = async (): Promise<StoredAttachment | null> => null
+  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'saveFile' | 'openFile' | 'capture'>> = {}
 ) {
   const service = new MessagingService({
     root,
@@ -60,7 +63,8 @@ function setup(
     chooseFiles: async () => [],
     saveFile: async () => false,
     openFile: async () => {},
-    capture
+    capture: async () => null,
+    ...options
   })
   cleanups.push(() => service.stop())
   return service
@@ -174,7 +178,7 @@ describe('desktop messaging', () => {
       if (route === '/directory') return Response.json(directory(identity.accountId))
       if (route === '/inbox') return Response.json({ messages: [] })
       throw Error('Unexpected route ' + route)
-    }, () => new Promise(resolve => { complete = resolve }))
+    }, { capture: () => new Promise<StoredAttachment>(resolve => { complete = resolve }) })
     await service.request({ action: 'refresh' })
     await service.request({ action: 'create-direct', userId: 'contact-b' })
     await service.request({ action: 'create-direct', userId: 'contact-c' })
@@ -216,6 +220,284 @@ describe('desktop messaging', () => {
     expect(edited.attachments).toMatchObject([{ name: '已标注.png' }])
     expect(edited.attachments[0]?.id).not.toBe(original.id)
     await expect(service.request({ action: 'preview-attachment', attachmentId: original.id })).rejects.toThrow()
+  })
+
+  it('searches contacts, creates a group, replies in context and forwards independent image/video copies', async () => {
+    const identity = account()
+    const files = [packageAttachment('现场图.png', png), packageAttachment('录屏.webm', webm)]
+    const incoming: MessagingWireMessage = {
+      id: 'original', senderId: 'contact-b', senderName: '同事乙', recipientId: identity.accountId,
+      createdAt: 100, text: '请查看现场图和录屏。', mentions: [], attachments: files.map(file => file.attachment)
+    }
+    let inbox = [incoming]
+    let room: MessagingRoom | undefined
+    const sends: Omit<MessagingWireMessage, 'senderId' | 'senderName' | 'createdAt'>[] = []
+    const uploads = new Map<string, Uint8Array>()
+    const acks: string[][] = []
+    const transport = vi.fn<MessagingTransport>(async (route, init) => {
+      switch (route) {
+        case '/directory': return Response.json({ ...directory(identity.accountId), rooms: room ? [room] : [] })
+        case '/inbox': return Response.json({ messages: inbox })
+        case '/ack': {
+          const { ids } = jsonRequest(init) as { ids: string[] }
+          acks.push(ids)
+          inbox = inbox.filter(message => !ids.includes(message.id))
+          return Response.json({ ok: true })
+        }
+        case '/rooms': {
+          const input = jsonRequest(init) as MessagingRoom
+          room = { ...input, memberIds: [identity.accountId, ...input.memberIds] }
+          return Response.json({ room }, { status: 201 })
+        }
+        case '/messages': {
+          const message = jsonRequest(init)
+          sends.push(message)
+          return Response.json({ message: { ...message, createdAt: 200 + sends.length, senderId: identity.accountId, senderName: '自己' } })
+        }
+        default: {
+          const url = new URL('https://example.test' + route)
+          const id = url.pathname.split('/').at(-1)!
+          if (init.method === 'PUT') {
+            const bytes = init.body as Uint8Array
+            uploads.set(id, bytes)
+            return Response.json({ attachment: {
+              id, name: url.searchParams.get('name'), mime: new Headers(init.headers).get('content-type'), size: bytes.byteLength
+            } })
+          }
+          const existing = files.find(file => file.attachment.id === id)
+          if (!existing) throw Error('Unexpected attachment ' + id)
+          return new Response(Uint8Array.from(existing.bytes))
+        }
+      }
+    })
+    const service = setup(makeRoot(), identity, transport)
+    expect(await service.request({ action: 'refresh' })).toMatchObject({ status: 'online', unread: 1 })
+    for (const file of files) {
+      expect(await service.request({ action: 'preview-attachment', attachmentId: file.attachment.id })).toEqual(file)
+    }
+    expect(await service.request({ action: 'directory', query: '  同事丙  ' })).toMatchObject({
+      contacts: [{ id: 'contact-c', name: '同事丙' }]
+    })
+    await expect(service.request({ action: 'create-direct', userId: 'unknown' })).rejects.toThrow('组织通讯录')
+    await expect(service.request({ action: 'create-group', title: '工作小组', userIds: ['unknown'] })).rejects.toThrow('组织内成员')
+    const group = await service.request({ action: 'create-group', title: ' 工作小组 ', userIds: ['contact-b', 'contact-c', 'contact-b'] }) as MessagingConversation
+    expect(group).toMatchObject({ kind: 'group', title: '工作小组', memberIds: [identity.accountId, 'contact-b', 'contact-c'] })
+    expect(await service.request({ action: 'directory', query: '小组' })).toMatchObject({ rooms: [room], contacts: [] })
+    const direct = 'direct:contact-b'
+    await service.request({ action: 'save-draft', conversationId: direct, text: '收到。', replyTo: incoming.id, mentions: ['contact-b'] })
+    await expect(service.request({ action: 'send', conversationId: group.id, text: '跨群回复', replyTo: incoming.id })).rejects.toThrow('当前会话')
+    const reply = await service.request({ action: 'send', conversationId: direct, text: '收到。' }) as MessagingMessage
+    await service.request({ action: 'refresh' })
+    expect(sends[0]).toMatchObject({ id: reply.id, recipientId: 'contact-b', replyTo: incoming.id, mentions: ['contact-b'] })
+    expect(await service.request({ action: 'thread', conversationId: direct })).toMatchObject({ draft: { text: '', mentions: [] } })
+
+    await service.request({ action: 'save-draft', conversationId: group.id, text: '已有的群聊草稿。' })
+    const forwarded = await service.request({ action: 'forward', conversationId: group.id, messageId: incoming.id }) as MessagingMessage
+    await service.request({ action: 'refresh' })
+    expect(sends[1]).toMatchObject({ roomId: room?.id, text: incoming.text, mentions: [], attachments: forwarded.attachments })
+    expect(sends[1]).not.toHaveProperty('replyTo')
+    const groupThread = await service.request({ action: 'thread', conversationId: group.id }) as MessagingThread
+    expect(groupThread.messages).toMatchObject([{ id: forwarded.id, status: 'sent' }])
+    expect(groupThread.draft.text).toBe('已有的群聊草稿。')
+    const beforeLocalDelete = transport.mock.calls.length
+    await service.request({ action: 'remove-message', messageId: incoming.id })
+    expect(transport.mock.calls).toHaveLength(beforeLocalDelete)
+    inbox = [incoming]
+    await service.request({ action: 'refresh' })
+    expect(acks).toEqual([[incoming.id], [incoming.id]])
+    const directThread = await service.request({ action: 'thread', conversationId: direct }) as MessagingThread
+    expect(directThread.messages.map(message => message.id)).toEqual([reply.id])
+    for (const [index, original] of files.entries()) {
+      const copied = forwarded.attachments[index]!
+      expect(copied).toEqual({ ...original.attachment, id: expect.any(String) })
+      expect(copied.id).not.toBe(original.attachment.id)
+      expect(uploads.get(copied.id)).toEqual(original.bytes)
+      await expect(service.request({ action: 'preview-attachment', attachmentId: original.attachment.id })).rejects.toThrow()
+      expect(await service.request({ action: 'preview-attachment', attachmentId: copied.id })).toEqual({
+        attachment: copied, bytes: original.bytes
+      })
+    }
+  })
+
+  it('acknowledges multiple incoming pages and paginates tied timestamps without gaps', async () => {
+    const identity = account()
+    const messages = Array.from({ length: 105 }, (_, index): MessagingWireMessage => ({
+      id: 'message-' + String(index).padStart(3, '0'), text: '消息 ' + index, senderId: 'contact-b', senderName: '乙',
+      recipientId: identity.accountId, createdAt: 1000 + Math.floor(index / 50), mentions: [], attachments: []
+    }))
+    let inbox = messages
+    const pageSizes: number[] = []
+    const service = setup(makeRoot(), identity, async (route, init) => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: inbox.slice(0, 100) })
+      if (route === '/ack') {
+        const { ids } = jsonRequest(init) as { ids: string[] }
+        pageSizes.push(ids.length)
+        inbox = inbox.filter(message => !ids.includes(message.id))
+        return Response.json({ ok: true })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    expect(await service.request({ action: 'refresh' })).toMatchObject({ unread: 105 })
+    expect(pageSizes).toEqual([100, 5])
+    const request = { action: 'thread', conversationId: 'direct:contact-b' }
+    const latest = await service.request(request) as MessagingThread
+    const { createdAt, id } = latest.messages[0]!
+    expect(latest.messages).toHaveLength(100)
+    const earlier = await service.request({ ...request, before: { createdAt, id } }) as MessagingThread
+    expect(earlier.messages).toHaveLength(5)
+    expect([...earlier.messages, ...latest.messages].map(message => message.id)).toEqual(messages.map(message => message.id))
+    expect(await service.request({ ...request, before: { createdAt: 1000, id: 'message-000' } })).toMatchObject({ messages: [] })
+    await expect(service.request({ ...request, before: { createdAt: -1, id } })).rejects.toThrow('分页位置无效')
+    expect(await service.request({ action: 'mark-read', conversationId: request.conversationId })).toMatchObject({ unread: 0 })
+  })
+
+  it('does not acknowledge a truncated attachment and still acknowledges other complete deliveries', async () => {
+    const identity = account()
+    const file = packageAttachment('未下载完整的录屏.webm', webm)
+    const base = { senderId: 'contact-b', senderName: '乙', recipientId: identity.accountId, createdAt: 1000, mentions: [] }
+    let inbox: MessagingWireMessage[] = [
+      { ...base, id: 'message-asset', text: '请查看录屏', attachments: [file.attachment] },
+      { ...base, id: 'message-text', text: '正文先到', attachments: [] }
+    ]
+    const checks: string[][] = []
+    let downloads = 0
+    const service = setup(makeRoot(), identity, async (route, init) => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: inbox })
+      if (route === '/ack') {
+        const { ids } = jsonRequest(init) as { ids: string[] }
+        checks.push(ids)
+        inbox = inbox.filter(message => !ids.includes(message.id))
+        return Response.json({ ok: true })
+      }
+      if (route === '/attachments/' + file.attachment.id) return new Response(++downloads === 1 ? webm.slice(0, 2) : webm)
+      throw Error('Unexpected route ' + route)
+    })
+    expect(await service.request({ action: 'refresh' })).toMatchObject({ status: 'offline', unread: 1 })
+    expect(checks).toEqual([['message-text']])
+    const thread = { action: 'thread', conversationId: 'direct:contact-b' }
+    expect(await service.request(thread)).toMatchObject({ messages: [{ id: 'message-text' }] })
+    await expect(service.request({ action: 'preview-attachment', attachmentId: file.attachment.id })).rejects.toThrow()
+    expect(await service.request({ action: 'refresh' })).toMatchObject({ status: 'online', unread: 2 })
+    expect(checks).toEqual([['message-text'], ['message-asset']])
+    expect(await service.request({ action: 'preview-attachment', attachmentId: file.attachment.id })).toEqual(file)
+  })
+
+  it('distinguishes a signed-out user from a valid account without an organization', async () => {
+    const identity = account()
+    const transport = vi.fn<MessagingTransport>(async route => {
+      if (route === '/directory') return Response.json({ self: { id: identity.accountId, name: '个人账号' }, organization: null, contacts: [], rooms: [] })
+      throw Error('Unexpected route ' + route)
+    })
+    const service = setup(makeRoot(), identity, transport)
+    expect(await service.request({ action: 'refresh' })).toMatchObject({ status: 'organization-required', directory: { organization: null }, unread: 0 })
+    expect(transport.mock.calls.map(([route]) => route)).toEqual(['/directory'])
+    await expect(service.request({ action: 'create-direct', userId: 'contact-b' })).rejects.toThrow('组织通讯录')
+    identity.authenticated = false
+    identity.switchTo('')
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ status: 'signed-out', accountId: null, directory: null, conversations: [] })
+    expect(await service.request({ action: 'directory' })).toBeNull()
+    await expect(service.request({ action: 'thread' })).rejects.toThrow('先登录')
+  })
+
+  it('handles native chooser cancellation, reads dropped files and routes safe open and save actions', async () => {
+    const identity = account()
+    const root = makeRoot()
+    const picture = join(root, '原图.png')
+    const document = join(root, '详情.txt')
+    const executable = join(root, 'example.command')
+    const text = new TextEncoder().encode('验收附件')
+    const opaque = new TextEncoder().encode('本地文件测试')
+    writeFileSync(picture, png)
+    writeFileSync(document, text)
+    writeFileSync(executable, opaque)
+    const chooseFiles = vi.fn<() => Promise<string[]>>().mockResolvedValueOnce([]).mockResolvedValueOnce([picture, document])
+    const saveFile = vi.fn<(name: string, bytes: Uint8Array, assertCurrent: () => void) => Promise<boolean>>()
+      .mockImplementationOnce(async (_name, _data, assertCurrent) => { assertCurrent(); return false })
+      .mockImplementationOnce(async (_name, _data, assertCurrent) => { assertCurrent(); return true })
+    const openFile = vi.fn(async (_name: string, _data: Uint8Array, assertCurrent: () => void) => { assertCurrent() })
+    const transport = vi.fn<MessagingTransport>(async route => { throw Error('Unexpected route ' + route) })
+    const service = setup(root, identity, transport, { chooseFiles, saveFile, openFile })
+    await service.request({ action: 'save-draft', text: '原草稿' })
+    expect(await service.request({ action: 'choose-files' })).toMatchObject({ text: '原草稿', attachments: [] })
+    const picked = await service.request({ action: 'choose-files' }) as MessagingDraft
+    const [image, plain] = picked.attachments
+    expect(picked.attachments).toMatchObject([{ name: '原图.png', mime: 'image/png' }, { name: '详情.txt', mime: 'text/plain' }])
+    const dropped = await service.request({ action: 'attach-files', paths: [executable] }) as MessagingDraft
+    const unsafe = dropped.attachments.at(-1)!
+    await expect(service.request({ action: 'attach-files', paths: [picture, document] })).rejects.toThrow('最多添加 4 个')
+    await expect(service.request({ action: 'attach-files', paths: [root] })).rejects.toThrow('普通文件')
+    expect(await service.request({ action: 'preview-attachment', attachmentId: image!.id })).toEqual({ attachment: image, bytes: png })
+    expect(await service.request({ action: 'preview-attachment', attachmentId: plain!.id })).toEqual({ attachment: plain, bytes: null })
+    expect(await service.request({ action: 'open-attachment', attachmentId: plain!.id })).toEqual({ ok: true })
+    expect(openFile).toHaveBeenCalledExactlyOnceWith('详情.txt', text, expect.any(Function))
+    await expect(service.request({ action: 'open-attachment', attachmentId: unsafe.id })).rejects.toThrow('请先保存')
+    expect(await service.request({ action: 'save-attachment', attachmentId: unsafe.id })).toEqual({ ok: false })
+    expect(await service.request({ action: 'save-attachment', attachmentId: unsafe.id })).toEqual({ ok: true })
+    expect(saveFile).toHaveBeenLastCalledWith('example.command', opaque, expect.any(Function))
+    expect(await service.request({ action: 'remove-attachment', attachmentId: unsafe.id })).toMatchObject({
+      attachments: [image, plain], text: '原草稿'
+    })
+    await expect(service.request({ action: 'preview-attachment', attachmentId: unsafe.id })).rejects.toThrow('尚未下载')
+  })
+
+  it('keeps the draft unchanged on capture cancellation and accepts a recorded WebM', async () => {
+    const identity = account()
+    const capture = vi.fn<() => Promise<StoredAttachment | null>>()
+      .mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce(packageAttachment('录屏.webm', webm))
+    const service = setup(makeRoot(), identity, async route => { throw Error('Unexpected route ' + route) }, { capture })
+    await service.request({ action: 'save-draft', text: '录制说明。' })
+    expect(await service.request({ action: 'capture-screenshot' })).toMatchObject({ text: '录制说明。', attachments: [] })
+    expect(await service.request({ action: 'capture-recording' })).toMatchObject({ text: '录制说明。', attachments: [] })
+    const recording = await service.request({ action: 'capture-recording' }) as MessagingDraft
+    expect(recording.attachments[0]).toMatchObject({ name: '录屏.webm', mime: 'video/webm', size: webm.byteLength })
+    expect(capture.mock.calls).toEqual([
+      ['screenshot', expect.any(AbortSignal)], ['recording', expect.any(AbortSignal)], ['recording', expect.any(AbortSignal)]
+    ])
+    expect(await service.request({ action: 'preview-attachment', attachmentId: recording.attachments[0]!.id })).toMatchObject({ bytes: webm })
+  })
+
+  it('exposes a failed send, retries its stable ID and preserves attachments not selected for this message', async () => {
+    const identity = account()
+    let postCount = 0
+    const uploaded: string[] = []
+    const service = setup(makeRoot(), identity, async (route, init) => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/messages') {
+        if (++postCount === 1) return Response.json({ error: { code: 'MESSAGE_TARGET_UNAVAILABLE' } }, { status: 403 })
+        return Response.json({ message: { ...jsonRequest(init), senderId: identity.accountId, senderName: '自己', createdAt: 1 } })
+      }
+      if (route.startsWith('/attachments/')) {
+        const url = new URL('https://example.test' + route)
+        const id = url.pathname.split('/').at(-1)!
+        uploaded.push(id)
+        return Response.json({ attachment: {
+          id, name: url.searchParams.get('name'), mime: new Headers(init.headers).get('content-type'), size: (init.body as Uint8Array).byteLength
+        } })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    await service.request({ action: 'refresh' })
+    await service.request({ action: 'create-direct', userId: 'contact-b' })
+    const conversationId = 'direct:contact-b'
+    const draft = await service.request({ action: 'attach-data', conversationId,
+      files: [{ name: '一.png', bytes: png }, { name: '二.webm', bytes: webm }] }) as MessagingDraft
+    const [sent, unsent] = draft.attachments
+    const queued = await service.request({ action: 'send', conversationId, text: '', attachmentIds: [sent!.id] }) as MessagingMessage
+    await service.request({ action: 'refresh' })
+    expect(await service.request({ action: 'thread', conversationId })).toMatchObject({
+      messages: [{ id: queued.id, status: 'failed', error: expect.stringContaining('不可用') }], draft: { attachments: [unsent] }
+    })
+    expect(await service.request({ action: 'retry', messageId: queued.id })).toMatchObject({ id: queued.id, status: 'queued' })
+    await service.request({ action: 'refresh' })
+    expect(await service.request({ action: 'thread', conversationId })).toMatchObject({
+      messages: [{ id: queued.id, status: 'sent', attachments: [sent] }], draft: { attachments: [unsent] }
+    })
+    expect(uploaded).toEqual([sent!.id])
+    expect(postCount).toBe(2)
+    await expect(service.request({ action: 'retry', messageId: queued.id })).rejects.toThrow('找不到待发送的消息')
   })
 })
 

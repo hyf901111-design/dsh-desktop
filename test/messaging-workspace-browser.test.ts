@@ -12,6 +12,11 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     import {mountNavigationShortcuts} from './src/preload/navigation-shortcuts'
     import {installKnowledgeSidebar} from './scripts/lib/knowledge-client.mjs'
     window.dshDesktop={knowledgeFilePreview:async()=>undefined}
+    const writeClipboard = navigator.clipboard.write.bind(navigator.clipboard)
+    Object.defineProperty(navigator.clipboard,'write',{value:async items=>{
+      await writeClipboard(items)
+      window.copiedImageSize=(await items[0].getType('image/png')).size
+    }})
     const right=document.querySelector('#odyssey-right-workspace-panel')
     const tabs=new Map()
     const subscriptions=new Set()
@@ -41,8 +46,9 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     }})
 
     const now = Date.now()
-    const file = { id:'image', name:'走查截图.png', size:1024, mime:'image/png' }
-    const annotated = {...file,id:'annotated',name:'走查截图（已标注）.png'}
+    const file = { id:'11111111-2222-4333-8444-666666666666', name:'走查截图.png', size:1024, mime:'image/png' }
+    const video = { id:'recording', name:'桌面录屏.webm', size:2048, mime:'video/webm' }
+    const annotated = {...file,id:'11111111-2222-4333-8444-777777777777',name:'走查截图（已标注）.png'}
     const pdf = { id:'11111111-2222-4333-8444-555555555555', name:'体验走查清单.pdf', size:2000, mime:'application/pdf' }
     const group = 'group:team'
     const people = [{id:'lin',name:'林知夏'},{id:'chen',name:'陈予安'}]
@@ -52,6 +58,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       {id:'short',senderId:'self',senderName:'我',roomId:'team',conversationId:group,text:'好，清单整理完我发你。',mentions:[],attachments:[file],createdAt:now,status:'sent'},
     ]
     conversations[0].lastMessage = messages[1]
+    messages.unshift({...messages[0],id:'long',text:'较长的消息应该达到可读宽度后自然换行。'.repeat(10),attachments:[],createdAt:now-12000})
     const drafts = new Map()
     window.calls = []
     const snapshot = () => ({ accountId:'self',status:'online',conversations,unread:conversations[0].unread,refreshedAt:now,
@@ -67,7 +74,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
         switch(input.action) {
           case 'snapshot': case 'refresh': return snapshot()
           case 'mark-read': conversations[0].unread=0;return snapshot()
-          case 'thread': return {conversationId:id,draft:draft(id),messages:id===group ? messages : []}
+          case 'thread': return {conversationId:id,draft:draft(id),messages:messages.filter(message=>message.conversationId===id)}
           case 'create-direct': {
             const contact=people.find(p=>p.id===input.userId)
             const result={id:'direct:'+contact.id,kind:'direct',title:contact.name,memberIds:['self',contact.id],updatedAt:0,unread:0}
@@ -75,9 +82,27 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
           }
           case 'save-draft': drafts.set(id,{...draft(id),text:input.text,replyTo:input.replyTo,mentions:input.mentions});return draft(id)
           case 'capture-screenshot': drafts.set(id,{...draft(id),attachments:[file]});return draft(id)
+          case 'capture-recording': drafts.set(id,{...draft(id),attachments:[video]});return draft(id)
+          case 'attach-data': drafts.set(id,{...draft(id),attachments:input.files.map(entry=>({...file,name:entry.name}))});return draft(id)
+          case 'remove-attachment': drafts.set(id,{...draft(id),attachments:draft(id).attachments.filter(entry=>entry.id!==input.attachmentId)});return draft(id)
+          case 'save-attachment': return {ok:true}
+          case 'forward': {
+            const original=messages.find(message=>message.id===input.messageId)
+            const value={...original,id:'forwarded',conversationId:id,senderId:'self',senderName:'我'}
+            messages.push(value);return value
+          }
+          case 'remove-message': {
+            const index=messages.findIndex(message=>message.id===input.messageId)
+            if(index>=0)messages.splice(index,1)
+            return snapshot()
+          }
+          case 'retry': {
+            const message=messages.find(message=>message.id===input.messageId)
+            message.status='sent';return message
+          }
           case 'replace-draft-attachment': drafts.set(id,{...draft(id),attachments:[annotated]});return draft(id)
           case 'send': {
-            const outgoing={...messages[1],id:'new',text:input.text,replyTo:input.replyTo,mentions:input.mentions,
+            const outgoing={...messages[1],id:messages.some(message=>message.id==='new')?'next':'new',text:input.text,replyTo:input.replyTo,mentions:input.mentions,
               attachments:draft(id).attachments,createdAt:now+1}
             messages.push(outgoing);drafts.delete(id);return outgoing
           }
@@ -88,12 +113,21 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
         }
       },
     })
+    window.prepareAiDraft = () => {
+      drafts.set(group,{...draft(group),text:'AI 已准备的本机草稿'})
+      app.aiDraftReady(null,{conversationId:group})
+    }
+    window.failMessage = () => {
+      messages.push({...messages[0],id:'failed',senderId:'self',text:'需要重试的消息',status:'failed',attachments:[]})
+      app.changed()
+    }
     mountNavigationShortcuts(document,{read:()=>({side:['browser','research','spreadsheet']}),save:()=>true,open:id=>id==='messaging'&&app.open()})
   ` }, bundle: true, format: 'iife', write: false, loader: { '.css': 'text', '.svg': 'dataurl' } })
   const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 840 }, reducedMotion: 'reduce' })
     page.setDefaultTimeout(6000)
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'https://messaging.test' })
     const png = Buffer.from(await page.evaluate(() => {
       const canvas = document.createElement('canvas')
       canvas.width = 320; canvas.height = 180
@@ -135,6 +169,10 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(await dock.getByRole('button', { name: '对话', exact: true }).getAttribute('aria-pressed')).toBe('true')
     await page.getByRole('tab', { name: '联系人', exact: true }).click()
     expect(await page.getByText('易沟通验收组织', { exact: true }).isVisible()).toBe(true)
+    const contacts = page.getByRole('textbox', { name: '搜索联系人' })
+    await contacts.fill('陈')
+    expect(await page.getByRole('button', { name: '陈予安', exact: true }).isVisible()).toBe(true)
+    expect(await page.getByRole('button', { name: '林知夏', exact: true }).count()).toBe(0)
     await page.getByRole('tab', { name: '最近会话' }).click()
     await page.getByRole('button', { name: /产品体验小组/ }).click()
 
@@ -144,6 +182,9 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(await outgoing.locator('.im-avatar').count()).toBe(1)
     expect(await page.locator('[data-message-id=older] .im-bubble').count()).toBe(1)
     expect(await bubble.evaluate((node: HTMLElement) => node.offsetHeight)).toBe(50)
+    const longBox = (await page.locator('[data-message-id=long] .im-bubble').boundingBox())!
+    expect(longBox.width).toBeLessThanOrEqual(520)
+    expect(longBox.height).toBeGreaterThan(50)
     expect((await outgoing.locator('.im-file-card').boundingBox())!.y).toBeLessThan((await bubble.boundingBox())!.y)
     expect(await page.locator('.im-session').first().evaluate((node: HTMLElement) => node.offsetHeight)).toBe(56)
 
@@ -163,6 +204,13 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await page.getByRole('button', { name: '截图', exact: true }).click()
     await page.getByRole('button', { name: '移除 走查截图.png' }).waitFor()
     await page.locator('.im-draft-file').hover()
+    await page.getByRole('button', { name: '复制图片', exact: true }).click()
+    await page.getByText('已复制图片', { exact: true }).waitFor()
+    expect(await page.evaluate(() => (window as any).copiedImageSize)).toBeGreaterThan(0)
+    await page.locator('.im-draft-file').hover()
+    await page.getByRole('button', { name: '查看图片', exact: true }).click()
+    expect(await dock.getByRole('button', { name: '走查截图.png', exact: true }).getAttribute('data-tab-type')).toBe('editor')
+    await page.locator('.im-draft-file').hover()
     await page.getByRole('button', { name: '标注图片', exact: true }).click()
     const canvas = page.getByRole('dialog', { name: '标注图片' }).locator('canvas')
     await canvas.waitFor()
@@ -176,10 +224,12 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await page.getByRole('button', { name: '发送消息', exact: true }).click()
     await page.locator('[data-message-id=new] .im-bubble').waitFor()
     expect(await page.evaluate(() => (window as any).calls.find((call: any) => call.action === 'send').mentions)).toEqual(['lin'])
-    expect(await page.evaluate(() => (window as any).calls.find((call: any) => call.action === 'send').attachmentIds)).toEqual(['annotated'])
+    expect(await page.evaluate(() => (window as any).calls.find((call: any) => call.action === 'send').attachmentIds)).toEqual(['11111111-2222-4333-8444-777777777777'])
 
     await page.getByRole('tab', { name: '文件', exact: true }).click()
     expect(await page.getByText('文件名', { exact: true }).isVisible()).toBe(true)
+    await page.getByRole('button', { name: '保存 体验走查清单.pdf' }).click()
+    expect(await page.evaluate(() => (window as any).calls.find((call: any) => call.action === 'save-attachment')?.attachmentId)).toBe('11111111-2222-4333-8444-555555555555')
     await page.getByRole('button', { name: '预览 体验走查清单.pdf' }).click()
     const editor = dock.getByRole('button', { name: '体验走查清单.pdf', exact: true })
     expect(await editor.getAttribute('data-tab-type')).toBe('editor')
@@ -195,5 +245,55 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(await editor.getAttribute('aria-pressed')).toBe('false')
     await page.getByRole('tab', { name: '对话', exact: true }).click()
     if (evidence) await page.screenshot({ path: join(evidence, 'chat.png') })
+
+    await page.getByRole('button', { name: '表情', exact: true }).click()
+    await page.getByRole('button', { name: '🎉', exact: true }).click()
+    expect(await input.inputValue()).toBe('🎉')
+    await page.getByRole('button', { name: '截图与录屏', exact: true }).click()
+    await page.getByRole('button', { name: '录屏', exact: true }).click()
+    await page.getByRole('button', { name: '移除 桌面录屏.webm' }).waitFor()
+    await page.getByRole('button', { name: '移除 桌面录屏.webm' }).click()
+    await page.getByRole('button', { name: '移除 桌面录屏.webm' }).waitFor({ state: 'detached' })
+
+    await input.evaluate(async (node: HTMLTextAreaElement) => {
+      const bytes = await (await fetch('/fixture.png')).arrayBuffer()
+      const clipboardData = new DataTransfer()
+      clipboardData.items.add(new File([bytes], '粘贴图片.png', { type: 'image/png' }))
+      node.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+    })
+    await page.getByRole('button', { name: '移除 粘贴图片.png' }).waitFor()
+    await input.press('Enter')
+    await page.locator('[data-message-id=next]').getByText('🎉', { exact: true }).waitFor()
+    expect(await page.evaluate(() => (window as any).calls.filter((call: any) => call.action === 'send').length)).toBe(2)
+
+    await page.evaluate(() => (window as any).failMessage())
+    await page.getByRole('button', { name: '发送失败 · 重试', exact: true }).click()
+    await page.getByRole('button', { name: '发送失败 · 重试', exact: true }).waitFor({ state: 'detached' })
+    expect(await page.evaluate(() => (window as any).calls.some((call: any) => call.action === 'retry' && call.messageId === 'failed'))).toBe(true)
+
+    await bubble.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: '转发', exact: true }).click()
+    const forward = page.getByRole('dialog', { name: '转发消息' })
+    await forward.getByRole('button', { name: '陈予安', exact: true }).click()
+    await forward.getByRole('button', { name: '转发', exact: true }).click()
+    await forward.waitFor({ state: 'detached' })
+    expect(await page.evaluate(() => (window as any).calls.find((call: any) => call.action === 'forward'))).toMatchObject({
+      conversationId: 'direct:chen', messageId: 'short',
+    })
+
+    await page.evaluate(() => (window as any).prepareAiDraft())
+    await expect.poll(() => input.inputValue()).toBe('AI 已准备的本机草稿')
+    expect(await page.evaluate(() => (window as any).calls.filter((call: any) => call.action === 'send').length)).toBe(2)
+    await bubble.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: '删除本地消息', exact: true }).click()
+    await page.getByRole('dialog', { name: '删除本地消息' }).getByRole('button', { name: '确认删除', exact: true }).click()
+    await outgoing.waitFor({ state: 'detached' })
+
+    await page.getByRole('button', { name: '陈予安', exact: true }).click()
+    await page.locator('[data-message-id=forwarded]').getByText('好，清单整理完我发你。', { exact: true }).waitFor()
+    expect(await page.getByRole('button', { name: '提及群成员', exact: true }).count()).toBe(0)
+    expect(await input.inputValue()).toBe('')
+    await page.getByRole('button', { name: /产品体验小组/ }).click()
+    await expect.poll(() => input.inputValue()).toBe('AI 已准备的本机草稿')
   } finally { await browser.close() }
 }, 30000)
