@@ -13,9 +13,9 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { rm, symlink } from 'node:fs/promises'
 import path from 'node:path'
-import { copyWindowsProfile } from './windows-profile-copy'
+import { copyWindowsProfile, createPrivateWindowsProfileRoot } from './windows-profile-copy'
 
 const RECEIPT_FILENAME = 'bundled-plugin-profile.json'
 const CONTENT_FINGERPRINT_FILENAME = 'sherlock-profile-content.sha256'
@@ -30,6 +30,7 @@ export interface BundledPluginProfileInstallOptions {
 export interface WindowsProfilePreparation {
   signal: AbortSignal
   showStartupWindow(): Promise<void>
+  installationDirectory?: string
 }
 
 export interface BundledPluginProfileInstallResult {
@@ -160,6 +161,39 @@ function removeRetiredCustomPlugins(harnessPath: string, retiredPlugins: string[
   }
 }
 
+async function stageWindowsProfile(
+  source: string,
+  stageRoot: string,
+  stagedProfile: string,
+  { signal, installationDirectory, showStartupWindow }: WindowsProfilePreparation
+): Promise<string | undefined> {
+  await showStartupWindow()
+  try {
+    await copyWindowsProfile(source, stagedProfile, signal)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOSPC') throw error
+    await rm(stagedProfile, { recursive: true, force: true, maxRetries: 3 })
+    let alternateRoot: string | undefined
+    try {
+      if (installationDirectory) {
+        alternateRoot = await createPrivateWindowsProfileRoot(installationDirectory, stageRoot, signal)
+      }
+      if (alternateRoot) {
+        const alternateProfile = path.join(alternateRoot, 'web')
+        await copyWindowsProfile(source, alternateProfile, signal)
+        signal.throwIfAborted()
+        await symlink(alternateProfile, stagedProfile, 'junction')
+        return alternateRoot
+      }
+    } catch (fallbackError) {
+      if (alternateRoot) await rm(alternateRoot, { recursive: true, force: true, maxRetries: 3 })
+      signal.throwIfAborted()
+      console.warn('[desktop] Unable to prepare the Windows plugin profile on the installation volume.', fallbackError)
+    }
+    throw new Error('用户数据盘空间不足，安装盘也无法准备内置插件。请释放磁盘空间后重新打开 EWork Odyssey。', { cause: error })
+  }
+}
+
 /**
  * Install the product-owned plugin profile before Harness starts.
  *
@@ -207,14 +241,14 @@ export async function installBundledPluginProfile(
   const stagedProfilePath = path.join(stageRoot, 'web')
   const backupRoot = path.join(harnessPath, 'profile-sync-backups')
   let backupDirectory: string | undefined
+  let alternateRoot: string | undefined
   let oldProfileMoved = false
   let newProfileInstalled = false
 
   try {
     if (windowsPreparation) {
       const { signal } = windowsPreparation
-      await windowsPreparation.showStartupWindow()
-      await copyWindowsProfile(options.bundledProfilePath, stagedProfilePath, signal)
+      alternateRoot = await stageWindowsProfile(options.bundledProfilePath, stageRoot, stagedProfilePath, windowsPreparation)
       // Cancellation may arrive while the final file is being copied. The
       // live profile and its receipt are committed together on the main thread.
       signal.throwIfAborted()
@@ -264,6 +298,7 @@ export async function installBundledPluginProfile(
     if (oldProfileMoved && backupDirectory && existsSync(backupDirectory)) {
       renameSync(backupDirectory, targetProfilePath)
     }
+    if (alternateRoot) await rm(alternateRoot, { recursive: true, force: true, maxRetries: 3 })
     throw error
   } finally {
     if (windowsPreparation) await rm(stageRoot, { recursive: true, force: true, maxRetries: 3 })

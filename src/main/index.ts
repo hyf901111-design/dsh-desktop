@@ -2283,7 +2283,8 @@ if (upgradeSwitch) {
       windowsProfileAbort = new AbortController()
       windowsProfileInstall = initializeAppData({
         signal: windowsProfileAbort.signal,
-        showStartupWindow: showWindowsStartupWindow
+        showStartupWindow: showWindowsStartupWindow,
+        installationDirectory: dirname(app.getPath('exe'))
       })
       try {
         await windowsProfileInstall

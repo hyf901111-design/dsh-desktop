@@ -30,7 +30,9 @@ afterEach(async () => {
 
 function fakeProcess(started = true) {
   const pid = started ? 4242 : undefined
-  const child = Object.assign(new EventEmitter(), { pid, kill: vi.fn(() => true) })
+  const child = Object.assign(new EventEmitter(), {
+    pid, kill: vi.fn(() => true), stdout: new EventEmitter(), stderr: new EventEmitter()
+  })
   vi.mocked(spawn).mockReturnValue(child as unknown as ChildProcess)
   return child
 }
@@ -45,17 +47,27 @@ it.each([0, 1])('recognizes clean Robocopy completion %i and uses literal paths 
     source, target, '/E', '/COPY:DAT', '/DCOPY:DAT', '/MT:8', '/R:1', '/W:1',
     '/SJ', '/SL', '/NFL', '/NDL', '/NJH', '/NJS', '/NP'
   ])
-  expect(options).toEqual({ windowsHide: true, stdio: 'ignore' })
+  expect(options).toEqual({ windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
   child.emit('close', code, null)
   await done
 })
 
-it.each([2, 4, 7, 8, 16])('rejects unexpected staging contents or copy failure %i without a silent retry', async code => {
+it.each([2, 4, 7, 8, 9, 16])('rejects unexpected staging contents or copy failure %i without a silent retry', async code => {
   const child = fakeProcess()
   const done = copyWindowsProfile(source, target, freshSignal())
   child.emit('close', code, null)
   await expect(done).rejects.toThrow(`status ${code}`)
   await expect(readFile(join(target, 'fixture'))).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('recognizes a localized disk-full error and waits for the writer to stop', async () => {
+  const child = fakeProcess()
+  const done = copyWindowsProfile(source, target, freshSignal())
+  child.stdout.emit('data', Buffer.from('错误 112 (0x0000'))
+  child.stdout.emit('data', Buffer.from('0070) 文件复制失败'))
+  expect(child.kill).toHaveBeenCalledOnce()
+  child.emit('close', null, 'SIGTERM')
+  await expect(done).rejects.toMatchObject({ code: 'ENOSPC' })
 })
 
 it('holds cancellation until the native writer has closed, even after receiving an error', async () => {
