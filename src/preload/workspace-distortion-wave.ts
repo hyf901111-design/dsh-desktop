@@ -3,9 +3,8 @@ import { WaveController } from 'distortion-waves'
 type Playback = {
   surface: HTMLElement
   scope: string | undefined
-  active: boolean
   controller?: WaveController
-  next?: number
+  release?: number
 }
 
 export function mountWorkspaceDistortionWave(doc: Document) {
@@ -15,32 +14,34 @@ export function mountWorkspaceDistortionWave(doc: Document) {
 
   function stop() {
     if (!playback) return
-    const { surface, controller, next } = playback
+    const { surface, controller, release } = playback
     playback = undefined
-    win.clearTimeout(next)
+    win.clearTimeout(release)
     controller?.destroy()
     delete surface.dataset.workspaceDistortionWave
   }
 
-  function play(current: Playback) {
-    const { surface, controller } = current
-    if (current !== playback || !current.active || !controller) return
-    try {
-      controller.play()
-      if (controller.debug.webgl) return
-    } catch {
-      // Drivers can expose WebGL2 and still fail to compile the shader.
-    }
-    controller.destroy()
+  function showStatic(current: Playback) {
+    current.controller?.destroy()
     current.controller = undefined
-    surface.dataset.workspaceDistortionWave = 'static'
+    current.surface.dataset.workspaceDistortionWave = 'static'
+  }
+
+  function finish(current: Playback) {
+    if (!current.controller) {
+      stop()
+      return
+    }
+    if (current.release !== undefined) return
+    current.surface.dataset.workspaceDistortionWave = 'leaving'
+    current.release = win.setTimeout(stop, 460)
   }
 
   function start(surface: HTMLElement, scope: string | undefined) {
-    const current: Playback = { surface, scope, active: true }
+    const current: Playback = { surface, scope }
     playback = current
     if (reducedMotion.matches) {
-      surface.dataset.workspaceDistortionWave = 'static'
+      showStatic(current)
       return
     }
 
@@ -50,6 +51,22 @@ export function mountWorkspaceDistortionWave(doc: Document) {
     const controller = current.controller = new WaveController(surface, doc.createElement('div'))
     controller.update({
       type: 'horizontal',
+      waveStyle: {
+        // Keep the library's rim alive until the workspace activity fades it out.
+        linger: Number.MAX_SAFE_INTEGER / 1000,
+        anticipation: .62,
+        strength: .50,
+        amplitude: 18,
+        aberration: .40,
+        pull: 14,
+        blur: 10,
+        gatherGlow: .14,
+        gatherDots: .65,
+        particleCount: 44,
+        rimStrength: .56,
+        hairlineOpacity: .56,
+        hairlineWhite: .52,
+      },
       // The image editor is DOM; app previews contain an iframe that snapshots omit.
       capture: surface.dataset.workspaceSurface === 'image-factory',
       live: false,
@@ -57,11 +74,17 @@ export function mountWorkspaceDistortionWave(doc: Document) {
       resolution: 1,
       onFinish: () => {
         if (current !== playback) return
-        if (!current.active) stop()
-        else current.next = win.setTimeout(() => play(current), 450)
+        if (current.release !== undefined) stop()
+        else showStatic(current)
       },
     })
-    play(current)
+    try {
+      controller.play()
+      if (controller.debug.webgl) return
+    } catch {
+      // Drivers can expose WebGL2 and still fail to compile the shader.
+    }
+    showStatic(current)
   }
 
   function sync() {
@@ -80,11 +103,14 @@ export function mountWorkspaceDistortionWave(doc: Document) {
       (mode === 'app-factory' && surface.hasAttribute('data-generating') && !surface.querySelector(':scope > .af-generation[data-leaving]')) ||
       !!doc.querySelector(`.pI_x6G_centerCol .wSkVaW_root[data-ework-workspace-agent=${mode}][data-ework-workspace-agent-phase=active]`)
     if (active) {
-      if (playback) playback.active = true
-      else start(surface, scope)
+      if (!playback) start(surface, scope)
+      else if (playback.release !== undefined) {
+        win.clearTimeout(playback.release)
+        playback.release = undefined
+        surface.dataset.workspaceDistortionWave = 'webgl'
+      }
     } else if (playback) {
-      playback.active = false
-      if (!playback.controller?.debug.running) stop()
+      finish(playback)
     }
   }
 

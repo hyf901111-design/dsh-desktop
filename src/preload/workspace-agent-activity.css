@@ -28,8 +28,13 @@ body[data-workspace-surface=knowledge]:has(.pI_x6G_centerCol .wSkVaW_root[data-e
   }
 }
 
-body > [data-workspace-distortion-wave=webgl] > canvas[data-dw-skip] {
+body > [data-workspace-distortion-wave] > canvas[data-dw-skip] {
   z-index: 32 !important;
+  transition: opacity 420ms ease-out;
+}
+
+body > [data-workspace-distortion-wave=leaving] > canvas[data-dw-skip] {
+  opacity: 0;
 }
 
 body > [data-workspace-distortion-wave=static]::after {

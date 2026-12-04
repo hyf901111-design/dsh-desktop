@@ -89,6 +89,26 @@ it('updates editable layers on the visible template as tool results arrive while
 
     await page.evaluate(() => window.testImage.generateBackground())
     await expect.poll(() => page.evaluate(() => window.testImage.status().attachmentReads)).toBe(1)
+    const sustained = await wave.evaluate(canvas => new Promise(resolve => {
+      const gl = canvas.getContext('webgl2')
+      const pixel = new Uint8Array(4)
+      const colors = new Set()
+      const start = performance.now()
+      let interrupted = false
+      let nextSample = start + 4500
+      const observe = now => {
+        if (!canvas.isConnected || getComputedStyle(canvas).display === 'none') interrupted = true
+        if (now >= nextSample) {
+          gl.readPixels(Math.floor(canvas.width / 2), canvas.height - 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+          if (pixel[3] > 12) colors.add(pixel.slice(0, 3).join(','))
+          nextSample = now + 100
+        }
+        if (now - start >= 5300) resolve({ interrupted, flowing: colors.size > 1 })
+        else requestAnimationFrame(observe)
+      }
+      requestAnimationFrame(observe)
+    }))
+    expect(sustained).toEqual({ interrupted: false, flowing: true })
     await page.evaluate(() => {
       const layers = window.testImage.submitted().context.targetLayers
       window.testImage.applyLayers(layers.filter(layer => layer.kind !== 'image').map(({ kind, key }) => ({
@@ -125,6 +145,7 @@ it('updates editable layers on the visible template as tool results arrive while
       window.testImage.finishTurn()
       document.querySelector('.wSkVaW_root').dataset.eworkWorkspaceAgentPhase = 'settling'
     })
+    await expect.poll(() => surface.getAttribute('data-workspace-distortion-wave')).toBe('leaving')
     await expect.poll(() => page.evaluate(() => window.imageJobSettled), { timeout: 5000 }).toBe(true)
     await wave.waitFor({ state: 'detached', timeout: 6500 })
     await page.evaluate(() => {
