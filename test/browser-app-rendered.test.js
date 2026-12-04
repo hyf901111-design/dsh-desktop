@@ -137,6 +137,67 @@ it.each([
  } finally { await page.close() }
 })
 
+it('keeps the workspace wave continuous across corners and the inner falloff', async () => {
+ const {page}=await fixture(1120,950)
+ const wave=page.locator('[data-workspace-wave-layer] > canvas[data-dw-skip]')
+ try {
+  const time=new Date('2026-12-04T04:00:00Z')
+  await page.clock.install({time})
+  await page.clock.pauseAt(new Date(time.getTime()+1000))
+  await page.evaluate(()=>{
+   const getContext=HTMLCanvasElement.prototype.getContext
+   HTMLCanvasElement.prototype.getContext=function(type,options){
+    return getContext.call(this,type,type==='webgl2'?{...options,preserveDrawingBuffer:true}:options)
+   }
+   document.body.dataset.workspaceSurface='app-factory'
+   document.body.insertAdjacentHTML('beforeend',
+    '<section data-workspace-surface="app-factory" style="position:fixed;left:84px;top:10px;width:900px;height:880px;border-radius:16px;background:#1e1e1e">'+
+    '<section class="af-generation" data-factory-composer-operation></section></section>')
+  })
+  // Include later frames when several moving peaks overlap and light the inner edge.
+  const sampleTimes=[...Array.from({length:20},(_,i)=>4750+i*450),51250,111750,112000,114500,145500]
+  const peaks=[]
+  let elapsed=0
+  for(const sampleTime of sampleTimes){
+   await page.clock.fastForward(sampleTime-elapsed)
+   elapsed=sampleTime
+   peaks.push(await wave.evaluate(canvas=>{
+    const gl=canvas.getContext('webgl2')
+    const {width,height}=canvas
+    const pixels=new Uint8Array(width*height*4)
+    gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels)
+    const alpha=(x,y)=>pixels[(y*width+x)*4+3]
+    let edge=0,sideStep=0,falloffStep=0,cornerStep=0
+    for(let offset=.2;offset<.81;offset+=.05){
+     const x=Math.floor(width*offset),y=Math.floor(height*offset)
+     const sides=[d=>alpha(d,y),d=>alpha(width-1-d,y),d=>alpha(x,d),d=>alpha(x,height-1-d)]
+     for(const side of sides){
+      edge=Math.max(edge,side(2))
+      for(let d=18;d<110;d++){
+       const step=Math.abs(side(d+1)-side(d))
+       sideStep=Math.max(sideStep,step)
+       // At this viewport size the stock render cutoff is about 76 backing pixels in.
+       if(d>=70&&d<=82)falloffStep=Math.max(falloffStep,step)
+      }
+     }
+    }
+    for(let d=18;d<110;d++){
+     for(const right of [false,true])for(const top of [false,true]){
+      const fromX=x=>right?width-1-x:x
+      const fromY=y=>top?height-1-y:y
+      cornerStep=Math.max(cornerStep,Math.abs(alpha(fromX(d+1),fromY(d-1))-alpha(fromX(d-1),fromY(d+1))))
+     }
+    }
+    return {edge,sideStep,falloffStep,cornerStep}
+   }))
+  }
+  expect(Math.max(...peaks.map(p=>p.edge))).toBeGreaterThan(30)
+  expect.soft(Math.max(...peaks.map(p=>p.sideStep)), 'inner edge opacity must fall off continuously').toBeLessThan(12)
+  expect.soft(Math.max(...peaks.map(p=>p.falloffStep)), 'the end of the glow must blend into the workspace').toBeLessThan(4)
+  expect(Math.max(...peaks.map(p=>p.cornerStep)), 'the glow must cross the corner diagonal smoothly').toBeLessThan(12)
+ }finally{await page.close()}
+}, 20000)
+
 it('keeps a single WebGL wave during settlement and limits rendering on a large workbench', async () => {
  const {page}=await fixture(2400,1600)
  const workbench=page.locator('.wSkVaW_root')
