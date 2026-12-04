@@ -51,21 +51,22 @@ export function mountWorkspaceDistortionWave(doc: Document) {
     const controller = current.controller = new WaveController(surface, doc.createElement('div'))
     controller.update({
       type: 'horizontal',
+      palette: '#6896ce',
       waveStyle: {
         // Keep the library's rim alive until the workspace activity fades it out.
         linger: Number.MAX_SAFE_INTEGER / 1000,
         anticipation: .62,
-        strength: .50,
-        amplitude: 18,
-        aberration: .40,
-        pull: 14,
-        blur: 10,
-        gatherGlow: .14,
-        gatherDots: .65,
-        particleCount: 44,
-        rimStrength: .56,
-        hairlineOpacity: .56,
-        hairlineWhite: .52,
+        strength: .30,
+        amplitude: 11,
+        aberration: 0,
+        pull: 8,
+        blur: 8,
+        gatherGlow: .09,
+        particleCount: 0,
+        rimWidth: 11,
+        rimStrength: .35,
+        hairlineOpacity: .30,
+        hairlineWhite: 0,
       },
       // The image editor is DOM; app previews contain an iframe that snapshots omit.
       capture: surface.dataset.workspaceSurface === 'image-factory',

@@ -93,22 +93,33 @@ it('updates editable layers on the visible template as tool results arrive while
       const gl = canvas.getContext('webgl2')
       const pixel = new Uint8Array(4)
       const colors = new Set()
+      const midX = Math.floor(canvas.width / 2)
+      const midY = Math.floor(canvas.height / 2)
+      const sides = [[midX, canvas.height - 2], [canvas.width - 2, midY], [midX, 1], [1, midY]]
       const start = performance.now()
       let interrupted = false
+      let blueOnly = true
+      let peakOpacity = 0
       let nextSample = start + 4500
       const observe = now => {
         if (!canvas.isConnected || getComputedStyle(canvas).display === 'none') interrupted = true
         if (now >= nextSample) {
-          gl.readPixels(Math.floor(canvas.width / 2), canvas.height - 2, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
-          if (pixel[3] > 12) colors.add(pixel.slice(0, 3).join(','))
+          sides.forEach(([x, y], index) => {
+            gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+            if (pixel[3] <= 12) return
+            if (index === 0) colors.add(pixel.slice(0, 3).join(','))
+            blueOnly &&= pixel[2] > pixel[1] && pixel[1] >= pixel[0]
+            peakOpacity = Math.max(peakOpacity, pixel[3] / 255)
+          })
           nextSample = now + 100
         }
-        if (now - start >= 5300) resolve({ interrupted, flowing: colors.size > 1 })
+        if (now - start >= 5300) resolve({ interrupted, flowing: colors.size > 1, blueOnly, peakOpacity })
         else requestAnimationFrame(observe)
       }
       requestAnimationFrame(observe)
     }))
-    expect(sustained).toEqual({ interrupted: false, flowing: true })
+    expect(sustained).toMatchObject({ interrupted: false, flowing: true, blueOnly: true })
+    expect(sustained.peakOpacity).toBeLessThan(.52)
     await page.evaluate(() => {
       const layers = window.testImage.submitted().context.targetLayers
       window.testImage.applyLayers(layers.filter(layer => layer.kind !== 'image').map(({ kind, key }) => ({

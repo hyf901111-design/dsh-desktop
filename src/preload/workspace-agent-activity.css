@@ -44,7 +44,7 @@ body > [data-workspace-distortion-wave=static]::after {
   z-index: 32;
   border-radius: inherit;
   pointer-events: none;
-  box-shadow: inset 0 0 0 1px rgb(145 183 233 / .55), inset 0 0 20px -8px rgb(145 183 233 / .48);
+  box-shadow: inset 0 0 0 1px rgb(104 150 206 / .36), inset 0 0 20px -8px rgb(104 150 206 / .3);
 }
 
 :is(.wSkVaW_root, body > [data-workspace-surface]):is(
