@@ -18,6 +18,13 @@
 - id: web-search-deepseek
   disabled: true
 
+# The sidebar and the explicitly requested history tool share Harness's local
+# FTS5 index. Keep it in this profile and open it only on the first search.
+- id: session-query-sqlite
+  config:
+    path: !!js dshHomePath('session-search-index.sqlite')
+    openAt: first-search
+
 - insert:
     - id: directory-picker-electron-desktop-surface
       name: '@deepseek-ai/dsh-client-ui-directory-picker-native'

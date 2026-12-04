@@ -20,7 +20,8 @@ export class HistorySearch {
   async search(query: unknown, input: { currentId?: string; projectOnly?: boolean; projectSessionId?: string; limit: number }, signal?: AbortSignal) {
     if (typeof query !== 'string' || !query.trim() || query.length > 400 || query.includes('\0')) throw Error('请输入有效的会话检索词。')
     const identity = this.options.identity()
-    const timeout = AbortSignal.timeout(8500)
+    // A first search can populate the SQLite index from archived logs on disk.
+    const timeout = AbortSignal.timeout(25_000)
     const operation = signal ? AbortSignal.any([timeout, signal]) : timeout
     const check = () => {
       operation.throwIfAborted()
