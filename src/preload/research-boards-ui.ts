@@ -1988,13 +1988,14 @@ export function createResearchBoardsPage(deps: PageDependencies) {
         }, english)
     },
     searchSessions(query: string) { return sidebarSearchResults(visibleBoardState(), deps.sessions.list.getSnapshot().byId, deps.workspaces.list.getSnapshot().archivedSessionIds ?? [], query) },
-    async searchHistory(query: string): Promise<SidebarSearchResult[]> {
+    async searchHistory(query: string) {
       const result = await bridge.searchHistory?.(query)
       const rows = new Map(api.searchSessions('').filter(row => row.sessionId).map(row => [row.sessionId, row]))
-      return (result?.items ?? []).flatMap(hit => {
+      const matches = (result?.items ?? []).flatMap(hit => {
         const row = rows.get(hit.sessionId)
         return row ? [{ ...row, snippet: hit.excerpt }] : []
       })
+      return { rows: matches, indexing: result?.indexing === true }
     },
     validateHistorySource: (id: string, seq: number) => bridge.openHistorySource?.(id, seq),
     subscribeSearch(listener: () => void) {

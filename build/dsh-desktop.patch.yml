@@ -24,6 +24,7 @@
   config:
     path: !!js dshHomePath('session-search-index.sqlite')
     openAt: first-search
+    transcriptOnly: true
 
 - insert:
     - id: directory-picker-electron-desktop-surface

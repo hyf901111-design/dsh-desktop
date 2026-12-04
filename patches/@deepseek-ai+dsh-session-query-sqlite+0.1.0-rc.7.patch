@@ -1,5 +1,5 @@
 diff --git a/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/index.js b/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/index.js
-index b249a4f..ce2910f 100644
+index b249a4f..53a815a 100644
 --- a/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/index.js
 @@ -7,7 +7,7 @@ import { dirname, resolve } from "node:path";
@@ -7,7 +7,7 @@ index b249a4f..ce2910f 100644
  /** SQLite schema for the disposable session full-text read model. */
  /** Current derived-index schema version. Incompatible versions reset in place. */
 -const SESSION_QUERY_SQLITE_SCHEMA_VERSION = 8;
-+const SESSION_QUERY_SQLITE_SCHEMA_VERSION = 9;
++const SESSION_QUERY_SQLITE_SCHEMA_VERSION = 10;
  /** SQLite application id protecting unrelated databases from derived resets. */
  const SESSION_QUERY_SQLITE_APPLICATION_ID = 1146308689;
  const DERIVED_USER_TABLES = new Set([
@@ -42,7 +42,41 @@ index b249a4f..ce2910f 100644
      )
    `);
  }
-@@ -799,7 +799,7 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
+@@ -481,6 +481,7 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
+ 			"first-search",
+ 			"never"
+ 		]).default("startup"),
++		transcriptOnly: z.boolean().default(false),
+ 		journalMode: z.union([
+ 			"wal",
+ 			"delete",
+@@ -718,10 +719,14 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
+ 					if (canReuseIndexed && indexed.get(entry.header.id)?.revision === entry.revision) continue;
+ 					if (initiallyLive.has(entry.header.id) || this.ctx.sessions.get(entry.header.id) !== void 0) continue;
+ 					assertNotAborted(signal);
+-					const loaded = await persistence.inspect(entry.header.id, signal);
++					// The inventory already verified the source identity. Use its known
++					// path to avoid searching every workspace again for each cold log.
++					const loaded = persistence.readListEvents
++						? await persistence.readListEvents(entry.header, signal)
++						: await persistence.inspect(entry.header.id, signal);
+ 					assertNotAborted(signal);
+ 					assertSessionHeadersCompatible(entry.header, loaded.meta);
+-					entry.loaded = observeSession(loaded.meta, loaded.events);
++					entry.loaded = observeSession(loaded.meta, loaded.events, this.config.transcriptOnly);
+ 				}
+ 				assertNotAborted(signal);
+ 				const afterSnapshots = await persistence.listSnapshots(signal);
+@@ -737,7 +742,7 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
+ 			}
+ 			const live = /* @__PURE__ */ new Map();
+ 			for (const session of this.ctx.sessions.list()) {
+-				const observed = observeLive(session);
++				const observed = observeSession(session.header, session.events, this.config.transcriptOnly);
+ 				const durable = persisted.get(session.id);
+ 				if (durable !== void 0) assertSessionHeadersCompatible(observed.header, durable.header);
+ 				live.set(session.id, observed);
+@@ -799,7 +804,7 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
  		}
  	}
  	_querySessions(request, offset, persistenceBinding) {
@@ -51,7 +85,7 @@ index b249a4f..ce2910f 100644
  		const sessionWhere = buildSessionWhere(request.sessionFilters);
  		const eventWhere = buildEventWhere(request.eventFilters);
  		assertFts5OuterPredicateCount(sessionWhere.predicateCount + eventWhere.predicateCount);
-@@ -831,7 +831,7 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
+@@ -831,7 +836,7 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
      `).all(...bindings);
  	}
  	_queryEvents(request, offset, persistenceBinding) {
@@ -60,7 +94,7 @@ index b249a4f..ce2910f 100644
  		const eventWhere = buildEventWhere(request.filters);
  		assertFts5OuterPredicateCount(1 + eventWhere.predicateCount);
  		const where = ["session_id = ?", eventWhere.sql].filter(Boolean).join(" AND ");
-@@ -918,7 +918,10 @@ function headerBindings(header) {
+@@ -918,7 +923,10 @@ function headerBindings(header) {
  		header.agentPreset ?? null
  	];
  }
@@ -72,7 +106,7 @@ index b249a4f..ce2910f 100644
  	return { sql: `WITH candidates AS (
        SELECT
          pd.session_id AS session_id,
-@@ -935,11 +938,11 @@ function selectedDocumentsSql() {
+@@ -935,11 +943,11 @@ function selectedDocumentsSql() {
          pd.type AS type,
          CAST(pd.time AS INTEGER) AS time,
          pd.surface AS surface,
@@ -86,7 +120,7 @@ index b249a4f..ce2910f 100644
          AND ? = 1
          AND NOT EXISTS (SELECT 1 FROM temp.live_sessions AS ls WHERE ls.id = pd.session_id)
        UNION ALL
-@@ -958,11 +961,11 @@ function selectedDocumentsSql() {
+@@ -958,11 +966,11 @@ function selectedDocumentsSql() {
          ld.type AS type,
          CAST(ld.time AS INTEGER) AS time,
          ld.surface AS surface,
@@ -100,7 +134,7 @@ index b249a4f..ce2910f 100644
      ), matched AS (
        SELECT *,
          (
-@@ -973,16 +976,16 @@ function selectedDocumentsSql() {
+@@ -973,30 +981,31 @@ function selectedDocumentsSql() {
      )` };
  }
  function selectedDocumentsParams(query, persistenceVisible) {
@@ -122,8 +156,57 @@ index b249a4f..ce2910f 100644
  		expression,
  		"﷐",
  		Buffer.byteLength("﷐", "utf8")
+ 	];
+ }
+-function observeLive(session) {
+-	return observeSession(session.header, session.events);
+-}
+-function observeSession(header, events) {
++function observeSession(header, events, transcriptOnly) {
+ 	const detachedHeader = structuredClone(header);
+ 	const detachedEvents = events.map((event) => structuredClone(event));
+ 	return {
+ 		header: detachedHeader,
+-		documents: buildSessionEventSearchDocuments(detachedHeader.id, detachedEvents),
++		documents: buildSessionEventSearchDocuments(detachedHeader.id, detachedEvents)
++			.filter(event => !transcriptOnly || (event.type === "user/message" || event.type === "assistant/message") && event.surface === "current")
++			.map(event => transcriptOnly && event.type === "user/message"
++				? { ...event, text: event.text.replace(/^␞(?:EWORK_ODYSSEY|SHERLOCK)_RESEARCH_FILES_V1 [^␟\r\n]*(?:␟|$)/u, "") }
++				: event),
+ 		fingerprint: createHash("sha256").update(JSON.stringify({
+ 			header: detachedHeader,
+ 			events: detachedEvents
+@@ -1073,6 +1082,7 @@ function resolveConfig(config) {
+ 	const resolved = {
+ 		path: config.path,
+ 		openAt: config.openAt ?? "startup",
++		transcriptOnly: config.transcriptOnly ?? false,
+ 		journalMode: config.journalMode ?? "wal",
+ 		defaultLimit: config.defaultLimit ?? 20,
+ 		maxLimit: config.maxLimit ?? 100,
+diff --git a/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/types/index.d.ts b/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/types/index.d.ts
+index 1a8f09e..55f9b25 100644
+--- a/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/types/index.d.ts
++++ b/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/types/index.d.ts
+@@ -41,6 +41,8 @@ export interface Config extends SessionQueryConfig {
+      * never imported or opened. Defaults to `startup`.
+      */
+     openAt?: OpenAt;
++    /** Limit the derived index to current user and assistant messages. */
++    transcriptOnly?: boolean;
+     /** SQLite journal mode. Defaults to `wal`. */
+     journalMode?: JournalMode;
+     /** Page size when a request omits `limit`. At most `Number.MAX_SAFE_INTEGER - 1`; defaults to 20. */
+@@ -55,6 +57,7 @@ export interface Config extends SessionQueryConfig {
+ interface ResolvedConfig {
+     path: string;
+     openAt: OpenAt;
++    transcriptOnly: boolean;
+     journalMode: JournalMode;
+     defaultLimit: number;
+     maxLimit: number;
 diff --git a/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/types/schema.d.ts b/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/types/schema.d.ts
-index 4810b53..ef87a39 100644
+index 4810b53..43134fb 100644
 --- a/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/types/schema.d.ts
 +++ b/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/types/schema.d.ts
 @@ -1,7 +1,7 @@
@@ -131,7 +214,7 @@ index 4810b53..ef87a39 100644
  import type { DatabaseSync } from 'node:sqlite';
  /** Current derived-index schema version. Incompatible versions reset in place. */
 -export declare const SESSION_QUERY_SQLITE_SCHEMA_VERSION = 8;
-+export declare const SESSION_QUERY_SQLITE_SCHEMA_VERSION = 9;
++export declare const SESSION_QUERY_SQLITE_SCHEMA_VERSION = 10;
  /** SQLite application id protecting unrelated databases from derived resets. */
  export declare const SESSION_QUERY_SQLITE_APPLICATION_ID = 1146308689;
  /** Supported SQLite journal modes. */

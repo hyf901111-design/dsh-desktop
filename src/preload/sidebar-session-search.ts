@@ -23,7 +23,7 @@ export function sidebarSearchResults(state: ResearchBoardsState, sessions: Recor
   }
   return results.sort((a, b) => b.time - a.time || a.key.localeCompare(b.key))
 }
-export function showSidebarSessionSearch(doc: Document, source: { results(query: string): SidebarSearchResult[]; searchHistory?(query: string): Promise<SidebarSearchResult[]>; subscribe(fn: () => void): () => void; open(result: SidebarSearchResult): Promise<void> }) {
+export function showSidebarSessionSearch(doc: Document, source: { results(query: string): SidebarSearchResult[]; searchHistory?(query: string): Promise<{ rows: SidebarSearchResult[]; indexing: boolean }>; subscribe(fn: () => void): () => void; open(result: SidebarSearchResult): Promise<void> }) {
   const ui = boardDialog(doc, '搜索会话')
   ui.dialog.classList.add('srb-session-search')
   ui.dialog.addEventListener('pointerdown', event => {
@@ -37,7 +37,7 @@ export function showSidebarSessionSearch(doc: Document, source: { results(query:
   ui.body.append(input, count, list)
   let active = 0, rows: HTMLButtonElement[] = [], results: SidebarSearchResult[] = [], opening = false
   let hits: SidebarSearchResult[] = [], searchTimer: ReturnType<typeof setTimeout> | undefined, searchId = 0
-  let searching = false, searchFailed = false
+  let searching = false, searchFailed = false, indexing = false
   const select = (index: number, focus = false) => {
     const last = rows[active]
     if (last) last.dataset.active = 'false'
@@ -116,7 +116,7 @@ export function showSidebarSessionSearch(doc: Document, source: { results(query:
     appendPage(size)
     count.textContent = results.length ? `${results.length} 个会话` : '没有匹配的会话'
     if (!results.length) {
-      const empty = doc.createElement('p'); empty.className = 'srb-session-search-empty'; empty.textContent = searching ? '正在搜索消息…' : searchFailed ? '消息检索暂不可用' : '没有匹配的会话'; list.append(empty)
+      const empty = doc.createElement('p'); empty.className = 'srb-session-search-empty'; empty.textContent = indexing ? '正在建立消息索引…' : searching ? '正在搜索消息…' : searchFailed ? '消息检索暂不可用' : '没有匹配的会话'; list.append(empty)
     }
     select(index, focused >= 0)
   }
@@ -125,20 +125,23 @@ export function showSidebarSessionSearch(doc: Document, source: { results(query:
     clearTimeout(searchTimer)
     hits = []
     searchFailed = false
+    indexing = false
     const query = input.value.trim()
     searching = !!query && !!source.searchHistory
     render(true)
     if (!searching) return
-    searchTimer = setTimeout(async () => {
-      let fetched: SidebarSearchResult[] = []
-      let failed = false
-      try { fetched = await source.searchHistory!(query.slice(0, 400)) } catch { failed = true }
+    const load = async () => {
+      let result: Awaited<ReturnType<NonNullable<typeof source.searchHistory>>> | undefined
+      try { result = await source.searchHistory!(query.slice(0, 400)) } catch {}
       if (id !== searchId || !ui.dialog.open) return
-      hits = fetched
-      searchFailed = failed
-      searching = false
+      hits = result?.rows ?? []
+      indexing = result?.indexing === true
+      searchFailed = !result
+      searching = indexing
       render()
-    }, 270)
+      if (indexing) searchTimer = setTimeout(load, 2200)
+    }
+    searchTimer = setTimeout(load, 270)
   })
   ui.body.addEventListener('keydown', event => {
     if (event.isComposing) return

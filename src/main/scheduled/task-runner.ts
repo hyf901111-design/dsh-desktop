@@ -26,7 +26,7 @@ export function harnessRpc(url: () => string | undefined): Rpc {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ type: 'client-request', rpcId, method, payload }),
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
+      signal: signal ?? AbortSignal.timeout(30_000),
     })
     if (!response.ok) throw new Error(`执行服务返回 HTTP ${response.status}`)
     const body = (await response.json()) as any

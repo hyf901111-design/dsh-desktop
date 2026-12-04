@@ -1,3 +1,5 @@
+import { canvasHumanText } from '../../../packages/dsh-research-task-runtime/canvas-task-routing.js'
+import { setTimeout as pause } from 'node:timers/promises'
 import { historyCitation, historySessionId, type HistoryHit } from '../../shared/history-search'
 import type { Rpc } from '../scheduled/task-runner'
 
@@ -11,6 +13,8 @@ type Message = {
 type History = { events: Array<{ event: { seq: number; type: string; data?: Message & { message?: Message } } }> }
 
 export class HistorySearch {
+  private indexing?: { identity: string; controller: AbortController; ready: Promise<true> }
+
   constructor(private readonly options: {
     rpc: Rpc
     identity: () => string
@@ -27,6 +31,11 @@ export class HistorySearch {
       operation.throwIfAborted()
       if (identity !== this.options.identity()) throw Error('当前账户或执行服务已变化。')
     }
+    if (!await Promise.race([this.prepareIndex(identity), pause(900, false, { signal: operation, ref: false })])) {
+      check()
+      return { items: [], hasMore: false, indexing: true }
+    }
+    check()
     const [result, workspaces] = await Promise.all([
       this.options.rpc<SearchResult>('session.search', { query: query.trim() }, undefined, operation),
       this.options.rpc<WorkspaceList>('workspace.list', {}, undefined, operation)
@@ -69,6 +78,23 @@ export class HistorySearch {
     return hit
   }
 
+  private prepareIndex(identity: string) {
+    if (this.indexing?.identity === identity) return this.indexing.ready
+    this.indexing?.controller.abort()
+    const controller = new AbortController()
+    const operation = AbortSignal.any([controller.signal, AbortSignal.timeout(480_000)])
+    // The user's field may close or change while a cold corpus is being built.
+    // Keep that one local operation independent of the individual UI requests.
+    const ready = this.options.rpc<SearchResult>('session.search', { query: 'ework-index-bootstrap' }, undefined, operation)
+      .then(() => true as const)
+      .catch(error => {
+        if (this.indexing?.controller === controller) this.indexing = undefined
+        throw error
+      })
+    this.indexing = { identity, controller, ready }
+    return ready
+  }
+
   private async isRootSession(id: string, signal?: AbortSignal) {
     const listing = await this.options.rpc<SessionList>('session.list', { identitySessionId: id }, undefined, signal)
     return listing.items.some(item => item.sessionId === id && !item.parentSessionId && item.origin !== 'subagent')
@@ -81,15 +107,16 @@ export class HistorySearch {
     const role = event?.type === 'assistant/message' ? 'assistant' :
       event?.type === 'user/message' && message?.source?.kind === 'user' ? 'user' : undefined
     const content = message?.content
-    const text = typeof content === 'string' ? content : (content ?? [])
+    const raw = typeof content === 'string' ? content : (content ?? [])
       .filter(part => part.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n')
-    if (!role || !text.trim()) return
+    const text = role === 'user' ? canvasHumanText(raw) : raw
+    if (!role || !text?.trim()) return
     const needle = snippet?.replace(/^[…\s]+|[…\s]+$/gu, '') ?? ''
     const lower = text.toLowerCase()
     const queryMatch = query ? lower.indexOf(query.trim().toLowerCase()) : -1
     const match = queryMatch >= 0 ? queryMatch : needle ? lower.indexOf(needle.toLowerCase()) : -1
     const start = match >= 0 ? Math.max(0, match - 120) : 0
-    const excerpt = match < 0 && needle ? needle.slice(0, 240) : text.slice(start, start + (snippet ? 1100 : 180)).trim()
+    const excerpt = text.slice(start, start + (snippet ? 1100 : 180)).trim()
     return { sessionId: id, seq, excerpt, role, citation: historyCitation(id, seq) }
   }
 }

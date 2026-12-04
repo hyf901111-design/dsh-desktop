@@ -222,7 +222,7 @@ export type BoardsError = {
 export type BoardsResult<T = unknown> =
   { ok: true; value: T } | { ok: false; error: BoardsError }
 export type ResearchBoardsBridge = {
-  searchHistory?(query: string): Promise<{ items: import('./history-search').HistoryHit[] }>
+  searchHistory?(query: string): Promise<{ items: import('./history-search').HistoryHit[]; indexing?: boolean }>
   openHistorySource?(id: string, seq: number): Promise<import('./history-search').HistoryHit>
   isSharedSession(sessionId: string): boolean
   getSnapshot(): Promise<ResearchBoardsState>
