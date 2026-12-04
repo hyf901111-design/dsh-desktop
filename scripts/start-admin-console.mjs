@@ -12,7 +12,11 @@ if(local){
   mf=new Miniflare(convertV4MiniflareOptions({workers:[{modules:true,script:'export default {fetch(){return new Response("local")}}',compatibilityDate:'2026-08-27',d1Databases:{ACCOUNTS_DB:'admin-local'}}]}))
   const localDb=await mf.getD1Database('ACCOUNTS_DB')
   db={prepare:sql=>localDb.prepare(sql),batch:statements=>localDb.batch(statements),exec:sql=>localDb.exec(sql),environment:'local',label:'本地验证数据'}
-  for(const name of ['0001_accounts.sql','0002_research_boards.sql','0003_admin_console.sql','0005_ai_quota.sql','0006_ai_quota_controls.sql','0007_feedback_images.sql','0008_feedback_session_logs.sql','0009_account_client_versions.sql'])await db.exec((await readFile(new URL(`../services/accounts/migrations/${name}`,import.meta.url),'utf8')).replaceAll('\n',' '))
+  const migrations=['0001_accounts.sql','0002_research_boards.sql','0003_admin_console.sql','0005_ai_quota.sql','0006_ai_quota_controls.sql','0007_feedback_images.sql','0008_feedback_session_logs.sql','0009_account_client_versions.sql','0010_yigoutong.sql']
+  for(const name of migrations){
+    const sql=await readFile(new URL(`../services/accounts/migrations/${name}`,import.meta.url),'utf8')
+    await db.exec(sql.replace(/^--.*$/gm,'').replaceAll('\n',' '))
+  }
   const {passwordHash,hash}=await import('../services/accounts/auth.js')
   await db.prepare('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,100)').bind(hash('synthetic-admin-local-invite'),Math.floor(Date.now()/1000)+86400*7).run()
   const pw=passwordHash('local-fixture-password')

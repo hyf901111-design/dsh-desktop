@@ -18,6 +18,7 @@ try{
     return {status:r.status,cookie:r.headers.get('set-cookie'),headers:r.headers,data:await r.json()}
   }
   assert.equal((await call('/api/users')).status,401)
+  assert.equal((await call('/api/organizations')).status,401)
   assert.equal((await call('/api/users',{authorization:'Bearer '+'a'.repeat(64)})).status,401)
   assert.equal((await call('/api/ai-quota')).status,401)
   assert.equal((await call('/api/ai-quota/reset',{data:{}})).status,401)
@@ -27,11 +28,14 @@ try{
   assert.equal(login.status,200,JSON.stringify(login.data));assert.match(login.cookie,/__Host-odyssey_admin=/);assert.match(login.cookie,/Secure/);assert.match(login.cookie,/HttpOnly/);assert.match(login.cookie,/SameSite=Strict/)
   const cookie=login.cookie.split(';')[0],context=await call('/api/context',{cookie}),csrf=context.data.csrf
   assert.equal(context.data.mode,'online');assert.equal(context.data.actor,'admin')
+  assert.equal((await call('/api/organizations',{cookie})).data.code,'MIGRATION_REQUIRED')
+  await db.exec(readFileSync(new URL('../services/accounts/migrations/0010_yigoutong.sql',import.meta.url),'utf8')
+    .replace(/^--.*$/gm,'').replaceAll('\n',' '))
   assert.equal((await call('/api/users',{cookie})).status,200)
   assert.equal((await call('/api/users',{cookie,'sec-fetch-site':'cross-site'})).status,403)
   assert.equal((await call('/api/invites',{cookie,data:{}})).status,403)
   assert.equal((await call('/api/invites',{cookie,csrf,requestOrigin:'https://evil.test',data:{}})).status,403)
-  const created=await call('/api/invites',{cookie,csrf,data:{operationId:crypto.randomUUID(),reason:'线上认证聚焦测试',count:1,days:7,maxUses:1,label:'synthetic'}})
+  const created=await call('/api/invites',{cookie,csrf,data:{operationId:crypto.randomUUID(),reason:'线上认证聚焦测试',count:1,days:7,maxUses:2,label:'synthetic'}})
   assert.equal(created.status,200,JSON.stringify(created.data))
   const clientId=crypto.randomUUID()
   await db.prepare('INSERT INTO users(id,username,password_hash,invite_hash,created_at) VALUES(?,?,?,?,unixepoch())')
@@ -49,7 +53,54 @@ try{
   const quotaDetail=await call('/api/users/'+clientId,{cookie})
   assert.equal(quotaDetail.data.aiQuota.fiveHourLimit,30)
   assert.equal(quotaDetail.data.aiQuota.weekLimit,150)
+  const disabledId=crypto.randomUUID()
+  await db.prepare('INSERT INTO users(id,username,password_hash,invite_hash,created_at,disabled) VALUES(?,?,?,?,unixepoch(),1)')
+    .bind(disabledId,'disabled_fixture','synthetic-hash',created.data.invites[0].id).run()
+  async function organizationAction(path, data) {
+    return call('/api/organizations'+path, {cookie,csrf,data:{operationId:crypto.randomUUID(),reason:'组织管理聚焦测试',...data}})
+  }
+  assert.equal((await call('/api/organizations',{cookie,data:{}})).status,403)
+  assert.equal((await organizationAction('',{name:'\u0000Invalid'})).status,400)
+  const createInput={name:'同事协作组',operationId:crypto.randomUUID()}
+  const organization=await organizationAction('',createInput)
+  assert.equal(organization.status,200,JSON.stringify(organization.data))
+  assert.equal((await organizationAction('',createInput)).status,409)
+  assert.equal((await organizationAction('',{name:'同事协作组'})).status,409)
+  const second=(await organizationAction('',{name:'另一组织'})).data.id
+  const orgPath='/'+organization.data.id
+  const orgMembers=()=>call('/api/organizations'+orgPath+'/members',{cookie})
+  const candidates=()=>call('/api/organizations/available-users?q=fixture',{cookie})
+  assert.deepEqual((await candidates()).data.users.map(user=>user.id),[clientId])
+  assert.equal((await organizationAction(orgPath+'/add-member',{userId:disabledId})).status,409)
+  const add=await organizationAction(orgPath+'/add-member',{userId:clientId})
+  assert.equal(add.status,200,JSON.stringify(add.data))
+  assert.equal((await organizationAction('/'+second+'/add-member',{userId:clientId})).status,409)
+  assert.equal((await candidates()).data.total,0)
+  const detail=(await orgMembers()).data
+  assert.equal(detail.members[0].username,'quota_fixture')
+  assert.equal((await organizationAction(orgPath+'/rename',{name:'新名称',updatedAt:detail.organization.updatedAt})).status,200)
+  assert.equal((await organizationAction(orgPath+'/delete',{updatedAt:detail.organization.updatedAt})).status,409)
+  const listed=(await call('/api/organizations?q='+encodeURIComponent('新名称'),{cookie})).data
+  assert.equal(listed.total,1)
+  assert.equal(listed.organizations[0].memberCount,1)
+  const removeInput={userId:clientId,membershipId:detail.members[0].membershipId}
+  assert.equal((await organizationAction(orgPath+'/remove-member',removeInput)).status,200)
+  assert.equal((await candidates()).data.total,1)
+  const retryInput={userId:clientId,operationId:crypto.randomUUID()}
+  const repeatedAdds=await Promise.all([
+    organizationAction(orgPath+'/add-member',retryInput),
+    organizationAction(orgPath+'/add-member',retryInput)
+  ])
+  assert.deepEqual(repeatedAdds.map(result=>result.status).sort(),[200,409])
+  assert.equal((await organizationAction(orgPath+'/remove-member',removeInput)).status,409)
+  assert.equal((await orgMembers()).data.members.length,1)
+  assert.equal((await organizationAction(orgPath+'/delete',{updatedAt:listed.organizations[0].updatedAt})).status,200)
+  assert.equal((await orgMembers()).status,404)
+  assert.equal((await candidates()).data.total,1)
   const audit=await call('/api/audit',{cookie});assert.equal(audit.data.records[0].actor,'admin')
+  const organizationAudit=audit.data.records.filter(record=>record.action.includes('organization'))
+  assert.equal(organizationAudit.length,7)
+  assert.ok(organizationAudit.every(record=>record.actor==='admin'&&record.reason==='组织管理聚焦测试'))
   assert.equal((await call('/api/bootstrap',{data:{code:'a'.repeat(64)}})).status,401)
   const session2=await call('/api/auth/login',{data:{username:'admin',password:'synthetic-admin-password'}})
   const changed=await call('/api/auth/password',{cookie,csrf,data:{currentPassword:'synthetic-admin-password',password:'changed-synthetic-password'}})
@@ -64,5 +115,5 @@ try{
   assert.equal((await call('/api/users',{cookie:nextCookie})).status,401)
   for(let i=0;i<10;i++)await call('/api/auth/login',{ip:'192.0.2.99',data:{username:'nonexistent',password:'bad-password'}})
   assert.equal((await call('/api/auth/login',{ip:'192.0.2.99',data:{username:'admin',password:'changed-synthetic-password'}})).status,429)
-  console.log('PASS 线上管理员：独立登录、客户端令牌隔离、AI 额度查看与调整权限、Secure Cookie、Origin/CSRF、登录限流、审计身份、改密撤销全部设备和退出失效。')
+  console.log('PASS 线上管理员：独立登录、客户端令牌隔离、AI 额度、组织及成员管理、Secure Cookie、Origin/CSRF、登录限流、审计身份、改密撤销全部设备和退出失效。')
 }finally{await mf.dispose()}

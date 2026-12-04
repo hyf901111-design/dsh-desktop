@@ -12,9 +12,14 @@ export async function handleAdminApi(request,repo) {
   const {pathname:path,searchParams:params}=new URL(request.url)
   try {
     if(!await repo.ready())return apiJson({error:'管理数据表尚未初始化，请运行管理迁移命令',code:'MIGRATION_REQUIRED'},503)
+    if ((path === '/api/organizations' || path.startsWith('/api/organizations/')) && !await repo.organizationsReady()) {
+      return apiJson({error:'易沟通组织数据表尚未初始化，请先应用账号数据库迁移',code:'MIGRATION_REQUIRED'},503)
+    }
     if(request.method==='GET'){
       if(path==='/api/overview')return apiJson(await repo.overview())
       if(path==='/api/users')return apiJson(await repo.users(params))
+      if (path === '/api/organizations') return apiJson(await repo.organizations(params))
+      if (path === '/api/organizations/available-users') return apiJson(await repo.availableOrganizationUsers(params))
       if(path==='/api/invites')return apiJson(await repo.invites(params))
       if(path==='/api/usage')return apiJson(await repo.usage(params))
       if(path==='/api/ai-quota')return apiJson(await repo.aiQuota())
@@ -22,6 +27,8 @@ export async function handleAdminApi(request,repo) {
       if(path==='/api/feedback')return apiJson(await repo.feedback(params))
       if(path==='/api/audit')return apiJson(await repo.audit(params))
       let match=path.match(/^\/api\/users\/([-a-zA-Z0-9]+)$/);if(match)return apiJson(await repo.user(match[1],{includeQuota:true}))
+      match = path.match(/^\/api\/organizations\/([-a-zA-Z0-9]+)\/members$/)
+      if (match) return apiJson(await repo.organizationMembers(match[1], params))
       match=path.match(/^\/api\/invites\/([a-f0-9]{64})$/);if(match)return apiJson(await repo.invite(match[1]))
       match=path.match(/^\/api\/feedback\/([a-f0-9]{64})(?:\/(log|images\/(\d)))?$/u)
       if(match){
@@ -42,6 +49,9 @@ export async function handleAdminApi(request,repo) {
     if(request.method==='POST'){
       const input=await readAdminBody(request)
       if(path==='/api/invites')return apiJson(await repo.createInvites(input))
+      if (path === '/api/organizations') return apiJson(await repo.createOrganization(input))
+      const organization = path.match(/^\/api\/organizations\/([-a-zA-Z0-9]+)\/(rename|delete|add-member|remove-member)$/)
+      if (organization) return apiJson(await repo.organizationAction(organization[1], organization[2], input))
       if(path==='/api/ai-quota/settings')return apiJson(await repo.updateQuotaPool(input))
       if(path==='/api/ai-quota/reset')return apiJson(await repo.resetQuotaPool(input))
       let match=path.match(/^\/api\/users\/([-a-zA-Z0-9]+)\/ai-quota$/)

@@ -99,3 +99,21 @@ dialog{padding:24px;border:1px solid var(--border);border-radius:16px;background
 .feedback-attachment{display:grid;justify-items:start;gap:8px;margin-top:12px;min-width:0}
 .feedback-log{box-sizing:border-box;width:100%;overflow:auto;max-height:360px;padding:12px;border:1px solid var(--line);border-radius:8px;font:12px/1.55 monospace}
 .feedback-image{display:block;max-width:100%;height:auto;border-radius:8px}
+
+.organization-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.organization-search{min-width:0;max-width:100%}
+.organization-search input{min-width:0;max-width:100%}
+.organization-members>.organization-search{margin:12px 0}
+.organization-members td:first-child,.organization-members th:first-child{padding-left:10px}
+.organization-members td{height:48px}
+.organization-candidates{margin:8px 0 12px;border:1px solid var(--border);border-radius:8px}
+.organization-candidates .feedback{min-height:70px}
+.organization-candidate{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--divider);cursor:pointer}
+.organization-candidate:nth-last-child(2){border-bottom:0}
+.organization-candidate:has(:checked){background:var(--active)}
+.organization-candidate small{display:block;color:var(--muted);overflow-wrap:anywhere}
+.organization-candidate .mono{font-size:10px}
+.organization-candidate input{margin:0;accent-color:var(--text)}
+.organization-candidates .pagination{padding:9px 12px}
+.organization-picked{margin-bottom:10px;color:var(--muted)}
+.organization-picked strong{color:var(--text);font-weight:500}

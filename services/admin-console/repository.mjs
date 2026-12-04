@@ -26,6 +26,20 @@ const quotaOrder = new Map([
   ['lastUsedAt', quota => quota.lastUsedAt]
 ])
 const stableUserOrder = 'u.created_at DESC,u.id'
+const organizationColumns = 'o.id,o.name,o.created_at AS createdAt,o.updated_at AS updatedAt'
+
+function organizationName(input) {
+  const name = typeof input === 'string' ? input.trim() : ''
+  if (!name || name.length > 80 || /\p{Cc}/u.test(name)) throw new AdminError('请输入 1–80 字的有效组织名称')
+  return name
+}
+
+function organizationPage(params, pageSize = 25) {
+  const query = (params.get('q') || '').trim()
+  if (query.length > 128) throw new AdminError('搜索内容过长')
+  const page = pageOf(params)
+  return {query, page, pageSize, offset: (page - 1) * pageSize}
+}
 
 function feedbackRecord(row, summary = false) {
   let payload
@@ -56,6 +70,11 @@ export class AdminRepository {
   async rows(sql,...params) { return (await this.statement(sql,...params).all()).results }
   async first(sql,...params) { return this.statement(sql,...params).first() }
   async ready() { return !!(await this.first("SELECT name FROM sqlite_master WHERE type='table' AND name='admin_audit'")) }
+  async organizationsReady() {
+    const {total} = await this.first(`SELECT COUNT(*) AS total FROM sqlite_master WHERE type='table'
+      AND name IN ('yigoutong_organizations','yigoutong_organization_members')`)
+    return total === 2
+  }
   async overview() {
     return this.first(`SELECT (SELECT COUNT(*) FROM users) AS totalUsers,(SELECT COUNT(*) FROM users WHERE disabled=1) AS disabledUsers,
       (SELECT COUNT(*) FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.expires_at>unixepoch() AND u.disabled=0) AS validSessions,
@@ -114,6 +133,114 @@ export class AdminRepository {
       if(await this.quota.ready())return await this.quota.balances()
     }catch{/* Keep the accounts available when the quota pool cannot be read. */}
     return new Map()
+  }
+  async organizations(params) {
+    const {query, page, pageSize, offset} = organizationPage(params)
+    const filter = `FROM yigoutong_organizations o WHERE instr(lower(o.name),lower(?))>0 OR instr(o.id,?)>0`
+    const [count, organizations] = await Promise.all([
+      this.first(`SELECT COUNT(*) AS total ${filter}`, query, query),
+      this.rows(`SELECT ${organizationColumns},(SELECT COUNT(*) FROM yigoutong_organization_members m
+        WHERE m.organization_id=o.id) AS memberCount ${filter}
+        ORDER BY o.name COLLATE NOCASE,o.id LIMIT ? OFFSET ?`, query, query, pageSize, offset)
+    ])
+    return {organizations, total: count.total, page, pageSize}
+  }
+  async organization(id) {
+    const organization = await this.first(`SELECT ${organizationColumns} FROM yigoutong_organizations o WHERE o.id=?`, idOf(id))
+    if (!organization) throw new AdminError('组织不存在或已删除', 404)
+    return organization
+  }
+  async organizationMembers(id, params) {
+    const organization = await this.organization(id)
+    const {query, page, pageSize, offset} = organizationPage(params)
+    const filter = `FROM yigoutong_organization_members m JOIN users u ON u.id=m.user_id
+      WHERE m.organization_id=? AND (instr(lower(u.username),lower(?))>0 OR instr(u.id,?)>0)`
+    const [count, members] = await Promise.all([
+      this.first(`SELECT COUNT(*) AS total ${filter}`, id, query, query),
+      this.rows(`SELECT u.id,u.username,u.disabled,m.created_at AS createdAt,m.membership_id AS membershipId
+        ${filter} ORDER BY u.username COLLATE NOCASE,u.id LIMIT ? OFFSET ?`, id, query, query, pageSize, offset)
+    ])
+    return {organization, members, total: count.total, page, pageSize}
+  }
+  async availableOrganizationUsers(params) {
+    const {query, page, pageSize, offset} = organizationPage(params, 6)
+    const filter = `FROM users u WHERE u.disabled=0 AND (instr(lower(u.username),lower(?))>0 OR instr(u.id,?)>0)
+      AND NOT EXISTS (SELECT 1 FROM yigoutong_organization_members m WHERE m.user_id=u.id)`
+    const [count, users] = await Promise.all([
+      this.first(`SELECT COUNT(*) AS total ${filter}`, query, query),
+      this.rows(`SELECT u.id,u.username ${filter} ORDER BY u.username COLLATE NOCASE,u.id LIMIT ? OFFSET ?`,
+        query, query, pageSize, offset)
+    ])
+    return {users, total: count.total, page, pageSize}
+  }
+  async createOrganization(input) {
+    const name = organizationName(input.name)
+    const id = randomUUID()
+    const stamp = Date.now()
+    const statement = this.statement(`INSERT INTO yigoutong_organizations(id,name,created_at,updated_at)
+      SELECT ?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM yigoutong_organizations WHERE name=? COLLATE NOCASE)`,
+    id, name, stamp, stamp, name)
+    await this.mutateOrganization(input, 'create-organization', id, name, statement, '已存在同名组织')
+    return {ok: true, id}
+  }
+  async organizationAction(id, action, input) {
+    const organization = await this.organization(id)
+    if (action === 'add-member' || action === 'remove-member') {
+      await this.changeOrganizationMember(organization, action, input)
+      return {ok: true}
+    }
+
+    const version = integer(input.updatedAt, 1, Number.MAX_SAFE_INTEGER - 1)
+    if (action === 'rename') {
+      const name = organizationName(input.name)
+      const statement = this.statement(`UPDATE yigoutong_organizations SET name=?,updated_at=? WHERE id=? AND updated_at=?
+        AND NOT EXISTS (SELECT 1 FROM yigoutong_organizations WHERE id<>? AND name=? COLLATE NOCASE)`,
+      name, Math.max(Date.now(), version + 1), id, version, id, name)
+      await this.mutateOrganization(input, 'rename-organization', id, `${organization.name} → ${name}`,
+        statement, '组织已更新或名称已被使用，请刷新后重试')
+    } else if (action === 'delete') {
+      const statement = this.statement('DELETE FROM yigoutong_organizations WHERE id=? AND updated_at=?', id, version)
+      await this.mutateOrganization(input, 'delete-organization', id, organization.name, statement, '组织已更新，请刷新后重试')
+    } else {
+      throw new AdminError('无效的组织操作')
+    }
+    return {ok: true}
+  }
+  async changeOrganizationMember(organization, action, input) {
+    const id = organization.id
+    const userId = idOf(input.userId)
+    const user = await this.first('SELECT username FROM users WHERE id=?', userId)
+    if (!user) throw new AdminError('账号不存在', 404)
+    const label = `${organization.name} · ${user.username}`
+    if (action === 'add-member') {
+      const statement = this.statement(`INSERT INTO yigoutong_organization_members(organization_id,user_id,created_at)
+        SELECT o.id,u.id,? FROM yigoutong_organizations o JOIN users u ON u.id=? AND u.disabled=0
+        WHERE o.id=? AND NOT EXISTS (SELECT 1 FROM yigoutong_organization_members WHERE user_id=u.id)`,
+      Date.now(), userId, id)
+      await this.mutateOrganization(input, 'add-organization-member', id, label, statement,
+        '此账号可能已停用或已加入组织，请刷新后重试')
+    } else {
+      const membershipId = idOf(input.membershipId)
+      const statement = this.statement('DELETE FROM yigoutong_organization_members WHERE organization_id=? AND user_id=? AND membership_id=?',
+        id, userId, membershipId)
+      await this.mutateOrganization(input, 'remove-organization-member', id, label, statement, '该成员的组织关系已更新，请刷新后重试')
+    }
+  }
+  async mutateOrganization(input, action, id, label, statement, conflictMessage) {
+    const audit = this.auditStatement(input, action, id, label, true)
+    const alreadyApplied = () => this.first('SELECT id FROM admin_audit WHERE id=?', input.operationId)
+    const repeated = () => new AdminError('该操作已完成，请刷新查看', 409)
+    if (await alreadyApplied()) throw repeated()
+    try {
+      // Record an audit entry only when the preceding statement changed a row in this transaction.
+      const [, auditResult] = await this.db.batch([statement, audit])
+      if (auditResult.meta.changes === 1) return
+    } catch (error) {
+      if (await alreadyApplied()) throw repeated()
+      throw error
+    }
+    if (await alreadyApplied()) throw repeated()
+    throw new AdminError(conflictMessage, 409)
   }
   async user(id,{includeQuota=false}={}) {
     idOf(id)
@@ -204,10 +331,11 @@ export class AdminRepository {
     }
     return {ok:true,operationId:input.operationId}
   }
-  auditStatement(input,action,targetId,targetLabel) {
+  auditStatement(input,action,targetId,targetLabel,onlyAfterChange=false) {
     if(typeof input.operationId!=='string'||!/^[a-f0-9-]{36}$/.test(input.operationId))throw new AdminError('操作标识无效，请刷新重试')
     if(typeof input.reason!=='string'||input.reason.trim().length<2||input.reason.length>200)throw new AdminError('请填写 2–200 字的操作原因')
-    return this.statement('INSERT INTO admin_audit(id,actor,action,target_id,target_label,reason,created_at) VALUES(?,?,?,?,?,?,?)',input.operationId,this.actor,action,targetId,targetLabel,input.reason.trim(),now())
+    const values = onlyAfterChange ? 'SELECT ?,?,?,?,?,?,? WHERE changes()=1' : 'VALUES(?,?,?,?,?,?,?)'
+    return this.statement(`INSERT INTO admin_audit(id,actor,action,target_id,target_label,reason,created_at) ${values}`,input.operationId,this.actor,action,targetId,targetLabel,input.reason.trim(),now())
   }
   async mutate(input,action,targetId,targetLabel,statements) {
     const audit=this.auditStatement(input,action,targetId,targetLabel)
