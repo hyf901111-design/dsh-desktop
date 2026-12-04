@@ -287,6 +287,52 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   }
  })
  const scope=()=>({sessionId:service.getSnapshot().sessionId})
+ const win=doc.defaultView
+ const messagingTabs=new Map()
+ const messagingSurface=()=>doc.body.dataset.workspaceSurface==='messaging'
+ const chatId='sherlock-research-conversation'
+ const revealNativeToggle=()=>{
+  // Compact presentation controls its own open state even when the session panel is open.
+  const compact=doc.querySelector('[data-odyssey-panel-compact="true"]')
+  const toggle=(compact||(!service.setPanelState&&doc))?.querySelector?.('[data-odyssey-panel-entry="right"]')
+  if(toggle?.getAttribute('aria-expanded')==='false')toggle.click()
+ }
+ const messagingPreview=event=>{
+  const {id,name}=event.detail??{}
+  if(!messagingSurface()||typeof win?.dshDesktop?.knowledgeFilePreview!=='function'||
+     typeof id!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(id)||
+     typeof name!=='string'||!name.trim()||name.length>180||/[\\/\p{Cc}]/u.test(name))return
+  const target=scope()
+  const fileId='messaging:'+id
+  const tabId='knowledge-file:'+fileId
+  service.openTab({id:tabId,type:'editor',title:name,path:'messaging/'+id+'/'+name,
+   meta:{fileId,sherlockPanel:'right',treeOpen:false}},target)
+  service.activateTab?.(tabId,target)
+  messagingTabs.set(JSON.stringify([target.sessionId,tabId]),{tabId,target})
+  doc.dispatchEvent(new win.CustomEvent('sherlock:knowledge-preview-reopen',{detail:fileId}))
+  service.setPanelState?.({open:true},target)
+  revealNativeToggle()
+  event.preventDefault()
+ }
+ const closeMessagingPreviews=()=>{
+  const tabs=Array.from(messagingTabs.values())
+  messagingTabs.clear()
+  for(const {tabId,target} of tabs)service.closeTab?.(tabId,target)
+ }
+ const publishMessagingAiVisibility=()=>{
+  const active=node=>node?.kind==='leaf'?node.active===chatId:node?.children?.some(active)===true
+  const open=doc.body.dataset.odysseyGlobalRightOpen
+  const visible=messagingSurface()&&!doc.hidden&&open==='true'&&active(service.getSnapshot()?.state?.splits)
+  if(visible===(doc.body.dataset.eworkMessagingAiVisible==='true'))return
+  if(visible)doc.body.dataset.eworkMessagingAiVisible='true'
+  else delete doc.body.dataset.eworkMessagingAiVisible
+  doc.dispatchEvent(new win.CustomEvent('sherlock:messaging-ai-visibility',{detail:{visible}}))
+ }
+ const messagingSurfaceChanged=()=>{
+  if(!messagingSurface())closeMessagingPreviews()
+  publishMessagingAiVisibility()
+ }
+ const visibilitySubscription=service.subscribeState?.(publishMessagingAiVisibility)
  const openLibrary=()=>service.openTab({type:libraryId,meta:{sherlockPanel:'right'}},scope())
  const preview=event=>{
   const detail=event.detail
@@ -319,29 +365,57 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   service.activateTab?.(id,target)
   service.setPanelState?.({open:true},target)
  }
- const openFactoryChat=event=>{
-  const surface=event.type==='sherlock:app-factory-show-chat'?'app-factory':'image-factory'
+ const openAppChat=event=>{
+  const surface=event.type==='sherlock:messaging-show-chat'?'messaging':
+   event.type==='sherlock:app-factory-show-chat'?'app-factory':'image-factory'
   if(doc.body.dataset.workspaceSurface!==surface)return
   if(event.detail?.ensureTab){
    const {sessionId}=scope()
    openSessionChat({detail:{sessionId,pending:sessionId===undefined}})
-   return
+  }else{
+   service.activateTab?.(chatId,scope())
+   service.setPanelState?.({open:true},scope())
   }
-  service.activateTab?.('sherlock-research-conversation',scope())
-  service.setPanelState?.({open:true},scope())
+  if(surface==='messaging')revealNativeToggle()
  }
  const restoreFactoryHomePanel=({detail})=>{
   if(!doc.body.dataset.workspaceSurface && typeof detail?.open==='boolean')
    service.setPanelState?.({open:detail.open},scope())
  }
- doc.addEventListener('sherlock:app-factory-show-chat',openFactoryChat)
+ doc.addEventListener('sherlock:app-factory-show-chat',openAppChat)
  doc.addEventListener('sherlock:app-factory-restore-home-panel',restoreFactoryHomePanel)
- doc.addEventListener('sherlock:image-factory-show-chat',openFactoryChat)
+ doc.addEventListener('sherlock:image-factory-show-chat',openAppChat)
  doc.addEventListener('sherlock:knowledge-session-chat',openSessionChat)
  doc.addEventListener('sherlock:knowledge-preview-file',preview)
  doc.addEventListener('sherlock:knowledge-library-open-tab',openLibrary)
  doc.addEventListener('sherlock:knowledge-activate-chat',activate)
- return()=>{off();offFile();doc.removeEventListener('sherlock:app-factory-show-chat',openFactoryChat);doc.removeEventListener('sherlock:app-factory-restore-home-panel',restoreFactoryHomePanel);doc.removeEventListener('sherlock:image-factory-show-chat',openFactoryChat);doc.removeEventListener('sherlock:knowledge-session-chat',openSessionChat);doc.removeEventListener('sherlock:knowledge-preview-file',preview);doc.removeEventListener('sherlock:knowledge-library-open-tab',openLibrary);doc.removeEventListener('sherlock:knowledge-activate-chat',activate)}
+ doc.addEventListener('sherlock:messaging-show-chat',openAppChat)
+ doc.addEventListener('sherlock:messaging-preview-file',messagingPreview)
+ doc.addEventListener('sherlock:knowledge-account-changed',closeMessagingPreviews)
+ doc.addEventListener('sherlock:workspace-surface-change',messagingSurfaceChanged)
+ doc.addEventListener('visibilitychange',publishMessagingAiVisibility)
+ win?.addEventListener('sherlock:global-right-panel-state',publishMessagingAiVisibility)
+ publishMessagingAiVisibility()
+ return()=>{
+  visibilitySubscription?.()
+  closeMessagingPreviews()
+  delete doc.body.dataset.eworkMessagingAiVisible
+  off()
+  offFile()
+  doc.removeEventListener('sherlock:app-factory-show-chat',openAppChat)
+  doc.removeEventListener('sherlock:app-factory-restore-home-panel',restoreFactoryHomePanel)
+  doc.removeEventListener('sherlock:image-factory-show-chat',openAppChat)
+  doc.removeEventListener('sherlock:knowledge-session-chat',openSessionChat)
+  doc.removeEventListener('sherlock:knowledge-preview-file',preview)
+  doc.removeEventListener('sherlock:knowledge-library-open-tab',openLibrary)
+  doc.removeEventListener('sherlock:knowledge-activate-chat',activate)
+  doc.removeEventListener('sherlock:messaging-show-chat',openAppChat)
+  doc.removeEventListener('sherlock:messaging-preview-file',messagingPreview)
+  doc.removeEventListener('sherlock:knowledge-account-changed',closeMessagingPreviews)
+  doc.removeEventListener('sherlock:workspace-surface-change',messagingSurfaceChanged)
+  doc.removeEventListener('visibilitychange',publishMessagingAiVisibility)
+  win?.removeEventListener('sherlock:global-right-panel-state',publishMessagingAiVisibility)
+ }
 }
 
 export function installKnowledgeSourceNavigation({ sessions, workspaces, selectView, boards, document: doc = document }) {

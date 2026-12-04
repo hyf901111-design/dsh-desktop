@@ -153,6 +153,7 @@ export function registerClientTools(ctx,{env=process.env,fetch:request=globalThi
         const identity=executionIdentity(exec)
         const turn=clientModeTurn(exec.agent.session)
         if(turn&&identity.authorityId!==turn.messageId)throw Error('用户输入已更新，请按当前消息继续。')
+        if(call?.capability.startsWith('messaging.')&&turn?.mode!=='messaging')throw Error('当前用户请求未绑定易沟通右侧对话。')
         const expectedMode=identity.authorityId&&turn?.mode
         let endpoint
         try{endpoint=capabilityEndpoint(env)}catch{throw Error('客户端能力服务不可用。')}

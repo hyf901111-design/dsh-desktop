@@ -5,11 +5,12 @@ import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, messagingConver
   type MessagingAction, type MessagingAttachment, type MessagingConversation, type MessagingDraft,
   type MessagingMessage, type MessagingRequest, type MessagingResult, type MessagingSnapshot, type MessagingThread } from '../../shared/messaging'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
-import { Avatar, FilePreview, IconButton, Modal, PersonRow, summary, timeLabel } from './components'
+import { Avatar, IconButton, Modal, PersonRow, summary, timeLabel } from './components'
 import { Composer } from './composer'
 import { ConversationFiles, Messages, messageActions, type MessageAction } from './conversation'
 import { canvasPng, DraftImageEditor, draftImagePng } from './image-editor'
 import { MessagingIcon } from './icons'
+import { openMessagingAttachmentPreview } from './native-preview'
 import styles from './workspace.css?raw'
 
 type MessagingBridge = {
@@ -48,12 +49,21 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
   root.render(<Workspace bridge={bridge} sidebar={sidebar} doc={doc} />)
   return {
     open() {
+      const entering = host.current()?.surface !== 'messaging'
       host.open('messaging')
       attachSidebar()
       const rail = sidebar.closest<HTMLElement>('[data-dsh-sidebar-root]')
       if (rail?.dataset.dshSidebarWide === 'false') rail.querySelector<HTMLButtonElement>('.hHd-Xa_toggle')?.click()
+      if (entering && host.current()?.surface === 'messaging') {
+        doc.dispatchEvent(new win.CustomEvent('sherlock:messaging-show-chat', { detail: { ensureTab: true } }))
+      }
     },
     changed() { doc.dispatchEvent(new win.Event('sherlock:messaging-changed')) },
+    aiDraftReady(_event: unknown, value: { conversationId?: string }) {
+      if (typeof value?.conversationId === 'string') {
+        doc.dispatchEvent(new win.CustomEvent('sherlock:messaging-ai-draft-ready', { detail: value.conversationId }))
+      }
+    },
     dispose() { observer.disconnect(); root.unmount(); scope.remove(); sidebar.remove(); style.remove() }
   }
 }
@@ -67,7 +77,6 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   const [query, setQuery] = useState('')
   const [selection, setSelection] = useState<string | null>(null)
   const [thread, setThread] = useState(emptyThread(null))
-  const [file, setFile] = useState<MessagingAttachment>()
   const [menu, setMenu] = useState<Location>()
   const [dialog, setDialog] = useState<Dialog>()
   const [status, setStatus] = useState('')
@@ -88,6 +97,18 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   const chatScope = useRef<HTMLDivElement>(null)
   const activeRef = useRef(active)
   const operation = useRef(false)
+
+  function publishThread(id: string | null) {
+    if (doc.body.dataset.eworkMessagingConversation === (id ?? undefined)) return
+    if (id) doc.body.dataset.eworkMessagingConversation = id
+    else delete doc.body.dataset.eworkMessagingConversation
+    doc.dispatchEvent(new win.Event('sherlock:messaging-context-change'))
+  }
+
+  function preview(attachment: MessagingAttachment) {
+    if (!openMessagingAttachmentPreview(doc, attachment))
+      tell('右侧屏暂时无法打开这个文件')
+  }
 
   function tell(message: string) {
     setStatus(message)
@@ -188,6 +209,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
       const open = doc.body.dataset.workspaceSurface === 'messaging'
       activeRef.current = open
       setActive(open)
+      publishThread(open ? selected.current : null)
       if (open) void refresh(true)
       else {
         if (selected.current) void flush(selected.current).catch(() => {})
@@ -195,23 +217,41 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
       }
     }
     const changed = () => { void refresh() }
+    const aiDraftReady = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail
+      if (id !== selected.current || !activeRef.current) return
+      if (edits.current.has(id)) {
+        tell('输入框有正在编辑的内容，请核对当前草稿')
+      } else {
+        tell('AI 已写入草稿，确认后可发送')
+        void refresh()
+      }
+    }
+    const flushDraftOnFocusChange = (event: FocusEvent) => {
+      if (!(event.target instanceof win.HTMLElement) || !event.target.matches('.im-composer textarea')) return
+      const id = selected.current
+      if (id) void flush(id).catch(() => {})
+    }
     const onAccount = (event: Event) => {
       const id = (event as CustomEvent<{ accountId?: string | null }>).detail?.accountId ?? null
       if (account.current === id) return
       account.current = id
       accountEpoch.current++
       selected.current = null
+      publishThread(null)
       operation.current = false
       timers.current.forEach(timer => win.clearTimeout(timer))
       timers.current.clear(); edits.current.clear(); saves.current.clear()
       setBusy(false); setLoadingEarlier(false); setExhausted(false); setStatus('')
       setSelection(null); applyThread(emptyThread(null)); setSnapshot(initialSnapshot)
-      setDialog(undefined); setFile(undefined); setMenu(undefined); setQuery(''); setView('recent'); setMode('dialogue')
+      setDialog(undefined); setMenu(undefined); setQuery(''); setView('recent'); setMode('dialogue')
       doc.body.removeAttribute('data-messaging-unread')
       if (activeRef.current) void refresh(true)
     }
     doc.addEventListener('sherlock:workspace-surface-change', surfaceChanged)
     doc.addEventListener('sherlock:messaging-changed', changed)
+    doc.addEventListener('sherlock:messaging-ai-draft-ready', aiDraftReady)
+    doc.addEventListener('focusout', flushDraftOnFocusChange)
     win.addEventListener('sherlock:account-state', onAccount)
     win.dispatchEvent(new win.Event('sherlock:account-state-request'))
     void refresh(activeRef.current)
@@ -219,9 +259,12 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
       accountEpoch.current++
       timers.current.forEach(timer => win.clearTimeout(timer))
       win.clearTimeout(statusTimer.current)
+      publishThread(null)
       doc.body.removeAttribute('data-messaging-unread')
       doc.removeEventListener('sherlock:workspace-surface-change', surfaceChanged)
       doc.removeEventListener('sherlock:messaging-changed', changed)
+      doc.removeEventListener('sherlock:messaging-ai-draft-ready', aiDraftReady)
+      doc.removeEventListener('focusout', flushDraftOnFocusChange)
       win.removeEventListener('sherlock:account-state', onAccount)
     }
   }, [])
@@ -242,7 +285,8 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
     const epoch = accountEpoch.current
     if (selected.current) void flush(selected.current).catch(() => {})
     selected.current = id
-    setSelection(id); setMode('dialogue'); setFile(undefined); setMenu(undefined)
+    publishThread(activeRef.current ? id : null)
+    setSelection(id); setMode('dialogue'); setMenu(undefined)
     setExhausted(false); setLoadingEarlier(false)
     const local = edits.current.get(id)
     applyThread({ ...emptyThread(id), ...(local ? { draft: local } : {}) })
@@ -258,14 +302,6 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
     } catch (error) {
       if (selected.current === id) tell(errorMessage(error, '暂时无法打开此会话'))
     }
-  }
-
-  function closePreview() {
-    const name = file?.name
-    setFile(undefined)
-    if (!name) return
-    win.requestAnimationFrame(() => [...(chatScope.current?.querySelectorAll<HTMLButtonElement>('[aria-label]') ?? [])]
-      .find(button => button.getAttribute('aria-label') === `预览 ${name}`)?.focus({ preventScroll: true }))
   }
 
   async function run<T>(work: () => Promise<T>, fallback: string): Promise<T | undefined> {
@@ -399,8 +435,6 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
     if (staged.length < files.length) tell('部分附件超过数量或大小限制')
     return updated ?? rendered.current.draft
   }, '添加附件失败')
-  const openAttachment = (attachment: MessagingAttachment) => void run(() =>
-    bridge.request({ action: 'open-attachment', attachmentId: attachment.id }), '暂时无法打开该文件')
   const saveAttachment = (attachment: MessagingAttachment) => void run(() =>
     bridge.request({ action: 'save-attachment', attachmentId: attachment.id }), '暂时无法保存该文件')
   const showMenu = (message: MessagingMessage, event: React.MouseEvent<HTMLElement>) => {
@@ -447,10 +481,9 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
           <p className="im-sidebar-empty">{query ? '没有匹配的联系人' : '暂无联系人'}</p>}
       </div>}
     </div>, sidebar)}
-    <div className="im-layout" ref={chatScope} data-preview={!!file} onKeyDown={event => {
+    <div className="im-layout" ref={chatScope} onKeyDown={event => {
       if (event.key !== 'Escape' || dialog || event.defaultPrevented) return
       if (menu) { event.stopPropagation(); setMenu(undefined) }
-      else if (file) { event.stopPropagation(); closePreview() }
     }}>
       <div className="im-conversation">
         <header className="im-header workspace-app-topbar">
@@ -474,14 +507,14 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
         {current && signedIn ? mode === 'dialogue' ? <>
           <Messages messages={thread.messages} accountId={snapshot.accountId ?? directory?.self.id} conversationId={current.id} people={allPeople}
             canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} selectedMenu={menu?.id} load={load}
-            preview={setFile} menu={showMenu} perform={perform} earlier={() => void earlier()} />
+            preview={preview} menu={showMenu} perform={perform} earlier={() => void earlier()} />
           {canCompose ? <div className="im-composer-wrap im-reading">
             <Composer key={current.id} draft={thread.draft} busy={busy} people={people} group={current.kind === 'group'}
               reply={thread.messages.find(message => message.id === thread.draft.replyTo)}
               change={updateDraft} send={() => void send()} choose={() => void draftWork(id => bridge.request({ action: 'choose-files', conversationId: id }), '暂时无法选择附件')}
               attach={files => void addFiles(files)} paste={files => void addFiles(files)}
               remove={attachmentId => void draftWork(id => bridge.request({ action: 'remove-attachment', conversationId: id, attachmentId }), '移除附件失败')}
-              preview={setFile} annotate={image => setDialog({ type: 'annotate', file: image })}
+              preview={preview} annotate={image => setDialog({ type: 'annotate', file: image })}
               copyImage={image => void run(async () => {
                 const canvas = await draftImagePng(image, load, doc)
                 await win.navigator.clipboard.write([new ClipboardItem({ 'image/png': await canvasPng(canvas) })])
@@ -490,7 +523,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
               capture={recording => void draftWork(id => bridge.request({ action: recording ? 'capture-recording' : 'capture-screenshot', conversationId: id }), recording ? '暂时无法录屏' : '暂时无法截图')}
               load={load} report={tell} />
           </div> : <div className="im-composer-wrap im-reading im-read-only">仅可查看这台设备上的会话记录</div>}
-        </> : <ConversationFiles messages={thread.messages} load={load} preview={setFile} save={saveAttachment} earlier={() => void earlier()} canLoadEarlier={canLoadEarlier} /> :
+        </> : <ConversationFiles messages={thread.messages} load={load} preview={preview} save={saveAttachment} earlier={() => void earlier()} canLoadEarlier={canLoadEarlier} /> :
           <div className="im-empty">
             <span className="im-empty-icon"><MessagingIcon name={snapshot.status === 'organization-required' ? 'people' : 'chat'} /></span>
             <strong>{snapshot.status === 'signed-out' ? '登录后使用易沟通' : snapshot.status === 'organization-required'
@@ -500,7 +533,6 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
             {snapshot.status === 'online' && contacts.length > 0 && <button type="button" className="im-secondary" onClick={() => setDialog({ type: 'create' })}>发起会话</button>}
           </div>}
       </div>
-      {file && signedIn && <FilePreview key={file.id} file={file} load={load} download={() => saveAttachment(file)} dismiss={closePreview} open={() => openAttachment(file)} />}
       {status && <div className="im-toast" role="status">{status}</div>}
     </div>
     {menu && chosenMessage && active && createPortal(<div className="im-context" ref={menuBox} role="menu" aria-label="消息操作"

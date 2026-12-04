@@ -12,6 +12,32 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     doc.addEventListener('sherlock:' + name, callback)
     cleanup.push(() => doc.removeEventListener('sherlock:' + name, callback))
   }
+  let messagingBinding, bindingSerial = 0
+  let bindingWork = Promise.resolve()
+  function bindMessaging(entry = selected, id = entry?.id, refresh = false) {
+    const bridge = win.dshDesktop?.clientCapabilities
+    if (!bridge) return Promise.resolve()
+    const next = entry?.mode === 'messaging' && entry.tabId && id &&
+      doc.body.dataset.workspaceSurface === 'messaging' &&
+      doc.body.dataset.eworkMessagingConversation === entry.tabId &&
+      doc.body.dataset.eworkMessagingAiVisible === 'true'
+      ? {sessionId:entry.owner ?? id, conversationId:id, messagingConversationId:entry.tabId, mode:'messaging'} : undefined
+    const previous = messagingBinding
+    const same = previous && next && previous.sessionId === next.sessionId &&
+      previous.conversationId === next.conversationId && previous.messagingConversationId === next.messagingConversationId
+    if (!refresh && (same || !previous && !next)) return bindingWork
+    const serial = ++bindingSerial
+    messagingBinding = next
+    bindingWork = (async () => {
+      if (previous && !same) await bridge.bind({...previous,active:false})
+      if (next && serial === bindingSerial) await bridge.bind({...next,active:true})
+    })().catch(failure => {
+      if (serial === bindingSerial) messagingBinding = undefined
+      throw failure
+    })
+    return bindingWork
+  }
+  const syncMessagingBinding = () => { void bindMessaging().catch(()=>{}) }
   const publish = () => {
     version++
     const {dataset} = doc.body
@@ -26,6 +52,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     else delete dataset.appFactoryChatSession
     if (previousFactory !== dataset.appFactoryChatSession)
       emit('app-factory-session-change', {sessionId: dataset.appFactoryChatSession})
+    syncMessagingBinding()
     emit('resident-chat-change', {sessionId: id, mode})
     for (const listener of listeners) listener()
   }
@@ -50,7 +77,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   const keyFor = context => JSON.stringify(context.mode === 'app-factory'
     ? [context.mode, factory?.projectId ?? null, factory?.scope ?? 'draft', factory?.projectId ? null : context.workspaceId]
     : [context.mode, context.owner, context.tabId, context.workspaceId])
-  const makeEntry = () => ({key:view.key, workspaceId:view.workspaceId, mode:view.mode, owner:view.owner,
+  const makeEntry = () => ({key:view.key, workspaceId:view.workspaceId, mode:view.mode, owner:view.owner,tabId:view.tabId,
     projectId:view.mode === 'app-factory' ? factory?.projectId : undefined,
     scope:view.mode === 'app-factory' ? factory?.scope ?? 'draft' : undefined})
   const isCurrent = entry => !disposed && view?.key === entry.key && sessions.list.getSnapshot().current === view.owner &&
@@ -125,6 +152,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
         ])
         for (const result of results) if (result.status === 'rejected') throw result.reason
         if (!isCurrent(entry)) throw Error('当前工作区已变化。')
+        if (entry.mode === 'messaging') await bindMessaging(entry,id)
         if (entry.projectId && bindProject)
           await win.dshDesktop.appFactoryBindConversation(entry.projectId, id)
         if (!isCurrent(entry)) throw Error('当前工作区已变化。')
@@ -221,7 +249,11 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   }
   const show = activateProject => {
     selected = view && entries.get(view.key)
-    if (view?.mode === 'app-factory' && !selected) {
+    if (view?.mode === 'messaging' && !selected) {
+      const entry = makeEntry()
+      entries.set(entry.key, selected = entry)
+      addPending(entry)
+    } else if (view?.mode === 'app-factory' && !selected) {
       const entry = makeEntry()
       entries.set(entry.key, selected = entry)
       if (factory?.projectId && (factory.createSession || factory.existing)) loadFactory(entry)
@@ -408,7 +440,14 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   })
   listen('app-factory-chat-scope',changeFactory)
   listen('app-factory-open-chat',openFactory)
-  listen('workspace-surface-change',()=>{surfaceChange++})
+  listen('workspace-surface-change',()=>{surfaceChange++;syncMessagingBinding()})
+  listen('messaging-context-change',syncMessagingBinding)
+  listen('messaging-ai-visibility',syncMessagingBinding)
+  const refreshMessaging = win.setInterval?.(() => {
+    if (messagingBinding) void bindMessaging(selected,undefined,true).catch(()=>{})
+  }, 30000)
+  cleanup.push(()=>win.clearInterval?.(refreshMessaging))
+
   listen('history-session-selected',reopenHistory)
   listen('search-session-opened',reopenHistory)
   listen('app-factory-chat-catalog-request',event => {
@@ -427,7 +466,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   cleanup.push(sessions.list.subscribe(catalogChanged), workspaces.list.subscribe(catalogChanged))
   return {
     present, start, selectFactoryWorkspace, snapshot:() => version, subscribe(fn){listeners.add(fn);return () => listeners.delete(fn)},
-    read(mode,owner){return mode === view?.mode && owner === view?.owner ? selected : undefined},
+    read(mode,owner,tabId){return mode === view?.mode && owner === view?.owner && (mode !== 'messaging' || tabId === view?.tabId) ? selected : undefined},
     sessionFor(id){return id ? sessions.binding(id)?.session : undefined},
     hasChatHandoff(owner){return projectChatHandoff?.mode==='chat'&&projectChatHandoff.owner===owner&&!!projectChatHandoff.id||
       view?.mode==='chat'&&view.owner===owner&&!!selected?.id},

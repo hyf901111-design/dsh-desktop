@@ -25,12 +25,13 @@ function method(source, start, end, name, scope = {}) {
 }
 
 function workspace() {
-  const state = { current: 'a', surface: undefined, views: {a: 'chat', b: 'spreadsheet'}, visible: undefined, welcome: undefined, resident: undefined }
+  const state = { current: 'a', surface: undefined, views: {a: 'chat', b: 'spreadsheet'}, visible: undefined, welcome: undefined, resident: undefined, residentMode: undefined }
   const resolve = (id, pending) => currentTurnMode(id,{
     current: () => state.current,
     surface: () => state.surface,
     welcome: () => state.welcome,
     residentOwner: id => id === state.resident ? state.current : id,
+    residentMode: id => id === state.resident ? state.residentMode : undefined,
     visibleView: () => state.visible,
     viewFor: id => state.views[id],
     isBoardOnly: id => id === 'board',
@@ -39,6 +40,22 @@ function workspace() {
 }
 
 describe('workspace mode at admission', () => {
+  it('admits messaging mode for the selected resident or its pending first prompt at Home', () => {
+    const {state, resolve} = workspace()
+    state.current = undefined
+    state.surface = 'messaging'
+    state.resident = 'right'
+    state.residentMode = 'messaging'
+    expect(resolve('right', 'chat')).toBe('messaging')
+    expect(resolve(undefined, 'messaging')).toBe('messaging')
+    expect(resolve('b', 'messaging')).toBe('spreadsheet')
+    state.surface = 'browser'
+    expect(resolve('right', 'messaging')).toBe('conversation')
+    const schemaText = between(host, 'const sessionPromptRequestSchema = ', ';').replace('const sessionPromptRequestSchema = ', '')
+    const schema = runInNewContext(schemaText, {'z$1':z,sessionIdSchema:z.string(),promptContentPartSchema:z.object({type:z.literal('text'),text:z.string()})})
+    expect(schema.parse({sessionId:'right',mode:'queue',clientMode:'messaging',content:[{type:'text',text:'总结当前消息'}]}).clientMode).toBe('messaging')
+  })
+
   it('follows the visible surface, board, reopened view, and first-send handoff', () => {
     const {state, resolve} = workspace()
     expect(resolve('a')).toBe('conversation')

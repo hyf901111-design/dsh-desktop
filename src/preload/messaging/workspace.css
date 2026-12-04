@@ -146,7 +146,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   container-type: inline-size;
 }
 .im-workspace[hidden] { display: none !important; }
-.im-layout { display: flex; width: 100%; height: 100%; gap: 10px; position: relative; min-width: 0; }
+.im-layout { display: flex; width: 100%; height: 100%; position: relative; min-width: 0; }
 .im-conversation {
   display: flex; flex-direction: column; flex: 1 1 0%;
   min-width: 0; min-height: 0; overflow: hidden; border-radius: 16px;
@@ -206,7 +206,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-hover-actions .im-icon-button { width: 27px; height: 24px; }
 .im-hover-actions .im-icon { width: 14px; height: 14px; }
 .im-message:is(:hover,:focus-within,[data-menu=true]) .im-hover-actions { opacity: 1; transform: none; pointer-events: auto; }
-.im-message-empty,.im-preview-empty { margin: 36px auto; text-align: center; color: var(--im-faint); font-size: 13px; }
+.im-message-empty { margin: 36px auto; text-align: center; color: var(--im-faint); font-size: 13px; }
 .im-more-messages { display: flex !important; margin: 2px auto 12px; padding: 5px 10px !important; font-size: 12px !important; color: var(--im-accent) !important; }
 
 .im-workspace .im-file-card {
@@ -299,25 +299,6 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-context button[data-danger=true] { color: var(--im-danger); }
 .im-context button:not(:first-child):last-child[data-danger=true] { border-top: 1px solid var(--im-line); }
 
-.im-preview {
-  flex: 0 0 clamp(250px,34%,446px); display: flex; flex-direction: column; min-width: 0;
-  background: var(--im-control); border-radius: 14px; overflow: hidden; animation: im-panel-in 190ms cubic-bezier(.2,.7,.2,1);
-}
-.im-preview-header {
-  display: flex; flex: none; min-height: 44px; align-items: center; padding: 0 9px 0 12px;
-  gap: 3px; border-bottom: 1px solid var(--im-line);
-}
-.im-preview-header strong {
-  flex: 1; font-size: 13px; font-weight: 550; overflow: hidden; min-width: 0; white-space: nowrap; text-overflow: ellipsis;
-}
-.im-preview-meta { flex: none; padding: 9px 14px 11px; color: var(--im-faint); font-size: 11px; }
-.im-preview-media { display: grid; align-items: start; justify-items: center; min-height: 0; overflow: auto; padding: 14px; }
-.im-preview-media :is(img,video,audio) { max-width: 100%; border-radius: 5px; }
-.im-preview-media video { max-height: 70vh; }
-.im-preview-empty { display: grid; justify-items: center; gap: 9px; }
-.im-pdf-sheet { flex: 1 1 0%; min-height: 0; padding-top: 12px; }
-.im-pdf-count { flex: none; text-align: center; padding: 8px; font-size: 12px; color: var(--im-faint); }
-
 .im-empty {
   flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px;
   padding: 24px; text-align: center; color: var(--im-ink); animation: im-fade-in 140ms ease-out;
@@ -354,18 +335,15 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-member small { margin-left: auto; color: var(--im-faint); }
 @container (max-width: 645px) {
   .im-reading { width: calc(100% - 26px); }
-  .im-layout[data-preview=true] .im-message-body { max-width: calc(100% - 38px); }
-  .im-layout[data-preview=true] .im-composer-line { flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
-  .im-layout[data-preview=true] .im-composer textarea { min-width: min(90px,100%); }
+  .im-composer-line { flex-wrap: wrap; justify-content: flex-end; }
+  .im-composer textarea { min-width: min(100px,100%); }
 }
 @container (max-width: 470px) {
-  .im-layout[data-preview=true] .im-preview { position: absolute; inset: 0 0 0 auto; width: min(298px,88%); z-index: 5; box-shadow: -6px 0 24px #0003; }
   .im-file-row,.im-files-header { grid-template-columns: minmax(0,1fr) minmax(68px,24%) 26px; }
   .im-file-row .im-file-sender,.im-files-header > span:nth-child(2) { display: none; }
 }
 @keyframes im-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes im-slide-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-@keyframes im-panel-in { from { opacity: 0; transform: translateX(7px); } to { opacity: 1; transform: none; } }
 @media(prefers-reduced-motion:reduce) {
   :is(.im-workspace,.im-sidebar,.im-context) * { animation-duration: 0ms !important; transition-duration: 0ms !important; }
 }

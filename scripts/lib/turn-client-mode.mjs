@@ -1,12 +1,15 @@
 // Read the active UI at the send boundary. Never borrow another session's foreground
 // surface when a session-bound operation resumes in the background.
-export function currentTurnMode(sessionId, { current, surface, viewFor, isBoardOnly, visibleView, welcome, residentOwner }, pendingView) {
+export function currentTurnMode(sessionId, { current, surface, viewFor, isBoardOnly, visibleView, welcome, residentOwner, residentMode }, pendingView) {
   const modes = {
     chat: 'conversation', conversation: 'conversation', research: 'research', notes: 'notes',
     spreadsheet: 'spreadsheet', presentation: 'presentation', trajectory: 'trajectory',
     'image-factory': 'image', image: 'image', knowledge: 'knowledge', browser: 'browser', 'app-factory': 'conversation', 'app-welcome': 'conversation',
+    messaging: 'messaging',
   }
   const known = value => Object.hasOwn(modes, value) ? modes[value] : undefined
+  if (surface() === 'messaging' && (sessionId ? residentMode?.(sessionId) === 'messaging' : pendingView === 'messaging'))
+    return 'messaging'
   const owner = current()
   const attached = sessionId && owner && residentOwner?.(sessionId) === owner
   if (sessionId === owner || attached) {
@@ -18,12 +21,12 @@ export function currentTurnMode(sessionId, { current, surface, viewFor, isBoardO
     }
     if (sessionId !== undefined || pendingView === undefined) {
       const overlay = known(active)
-      if (overlay) return overlay
+      if (overlay && overlay !== 'messaging') return overlay
       const visible = known(visibleView?.(owner))
       if (visible) return visible
     }
   }
-  if (pendingView !== undefined) return known(pendingView)
+  if (pendingView !== undefined && pendingView !== 'messaging') return known(pendingView)
   if (sessionId === undefined) return 'conversation'
   return isBoardOnly(sessionId) ? 'research' : known(viewFor(sessionId)) ?? 'conversation'
 }
@@ -42,6 +45,7 @@ ctx.effect(() => {
           pending: document.documentElement.hasAttribute('data-workspace-mode-navigation')}
       : undefined,
     residentOwner: id => eworkResidentChats?.ownerFor(id, eworkResidentChats?.modeFor(id)),
+    residentMode: id => eworkResidentChats?.modeFor(id),
     visibleView: id => Array.from(document.querySelectorAll('[data-ework-turn-session]')).find(node => node.dataset.eworkTurnSession === id)?.dataset.eworkTurnView,
     viewFor: id => slots.resolveStore(chatStore, id).getSnapshot().view,
     isBoardOnly: id => sherlockShared(id) || sherlockBoardsAdapter?.isBoardOnly(id) === true,
@@ -129,13 +133,18 @@ export function patchTurnModeConversation(source) {
 }
 
 const previousModes = ['conversation', 'research', 'notes', 'spreadsheet', 'presentation', 'image', 'knowledge', 'browser', 'trajectory']
-const modes = [...previousModes, 'research-welcome', 'notes-welcome', 'spreadsheet-welcome', 'presentation-welcome']
-const previousModeType = previousModes.map(value => `'${value}'`).join(' | ')
+const welcomeModes = [...previousModes, 'research-welcome', 'notes-welcome', 'spreadsheet-welcome', 'presentation-welcome']
+const modes = [...welcomeModes, 'messaging']
 const modeType = modes.map(value => `'${value}'`).join(' | ')
 export function patchTurnModeTransport(source, part) {
   let replacements = []
-  if (part.endsWith('-types')) source = source.replaceAll('clientMode?: '+previousModeType+';', 'clientMode?: '+modeType+';')
-    .replaceAll('clientMode?: '+previousModeType+')', 'clientMode?: '+modeType+')')
+  if (part.endsWith('-types')) {
+    for (const prior of [previousModes, welcomeModes]) {
+      const type = prior.map(value => `'${value}'`).join(' | ')
+      source = source.replaceAll('clientMode?: '+type+';', 'clientMode?: '+modeType+';')
+        .replaceAll('clientMode?: '+type+')', 'clientMode?: '+modeType+')')
+    }
+  }
   if (part === 'runtime') {
     replacements = [
       ['async prompt(content, mode) {', `async prompt(content, mode, clientMode = ${read('this.sessionId')}) {`],
@@ -157,9 +166,11 @@ export function patchTurnModeTransport(source, part) {
       const head = source.indexOf(prefix), start = source.indexOf(schema, head)
       if (head < 0 || start < 0) throw Error('Missing session.prompt request schema')
       const modified = `${schema}\n    clientMode: ${zod}.enum(${JSON.stringify(modes)}).optional(),`
-      const previous = `${schema}\n    clientMode: ${zod}.enum(${JSON.stringify(previousModes)}).optional(),`
-      if (!source.startsWith(modified, start))
-        source = source.slice(0, start) + modified + source.slice(start + (source.startsWith(previous, start) ? previous.length : schema.length))
+      if (!source.startsWith(modified, start)) {
+        const prior = [previousModes, welcomeModes].map(values => `${schema}\n    clientMode: ${zod}.enum(${JSON.stringify(values)}).optional(),`)
+          .find(value => source.startsWith(value, start))
+        source = source.slice(0, start) + modified + source.slice(start + (prior ?? schema).length)
+      }
     }
     if (part === 'host' || part === 'handler') {
       replacements = [

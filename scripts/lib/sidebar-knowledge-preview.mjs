@@ -18,7 +18,9 @@ function useKnowledgeEditorSource(fileId, scope, tab, sidebar) {
     let failed = false
     let source
     const shared = fileId.length === 32
-    const errorMessage = () => shared ? '该文件已取消共享或不可用。' : '此知识库文件已不可用。'
+    const messaging = fileId.startsWith('messaging:')
+    const errorMessage = () => messaging ? '附件预览已失效，请从易沟通重新打开。' :
+      shared ? '该文件已取消共享或不可用。' : '此知识库文件已不可用。'
     const clear = (message) => {
       request++
       failed = true
@@ -76,7 +78,7 @@ function useKnowledgeEditorSource(fileId, scope, tab, sidebar) {
         }
       }
     }
-    const accountChanged = () => clear('账号已切换，请从知识库重新打开文件。')
+    const accountChanged = () => clear(messaging ? '账号已切换，请从易沟通重新打开附件。' : '账号已切换，请从知识库重新打开文件。')
     const reopen = event => {
       if (event.detail !== fileId) return
       if (failed) void load()
@@ -84,7 +86,7 @@ function useKnowledgeEditorSource(fileId, scope, tab, sidebar) {
     }
     document.addEventListener('sherlock:knowledge-preview-reopen', reopen)
     document.addEventListener('sherlock:knowledge-account-changed', accountChanged)
-    document.addEventListener('sherlock:knowledge-changed', check)
+    document.addEventListener(messaging ? 'sherlock:messaging-changed' : 'sherlock:knowledge-changed', check)
     if (shared) document.addEventListener('sherlock:knowledge-shared-access-changed', check)
     document.addEventListener('visibilitychange', check)
     window.addEventListener('focus', check)
@@ -97,7 +99,7 @@ function useKnowledgeEditorSource(fileId, scope, tab, sidebar) {
       if (timer !== null) window.clearInterval(timer)
       document.removeEventListener('sherlock:knowledge-preview-reopen', reopen)
       document.removeEventListener('sherlock:knowledge-account-changed', accountChanged)
-      document.removeEventListener('sherlock:knowledge-changed', check)
+      document.removeEventListener(messaging ? 'sherlock:messaging-changed' : 'sherlock:knowledge-changed', check)
       if (shared) document.removeEventListener('sherlock:knowledge-shared-access-changed', check)
       document.removeEventListener('visibilitychange', check)
       window.removeEventListener('focus', check)
@@ -168,6 +170,14 @@ function KnowledgeImageCanvasActions({ row, ToolbarAction, onError }) {
 
 const marker = '/* sherlock:native-knowledge-editor:v1 */'
 const revisionMarker = '/* sherlock:knowledge-preview-revisions:v1 */'
+const attachmentMarker = '/* sherlock:managed-attachment-preview:v1 */'
+function patchAttachmentLifecycle(source) {
+  if (source.includes(attachmentMarker)) return source
+  const start = source.indexOf('function useKnowledgeEditorSource(')
+  const end = source.indexOf('function nativeKnowledgeViewer(', start)
+  if (start < 0 || end < 0) throw Error('Native managed editor source missing')
+  return source.slice(0, start) + attachmentMarker + '\n' + useKnowledgeEditorSource.toString() + '\n' + source.slice(end)
+}
 const scopedReplace = (source, from, to) => {
   if (source.split(from).length !== 2) throw Error('Native knowledge editor source drifted: ' + from.slice(0, 80))
   return source.replace(from, to)
@@ -189,7 +199,7 @@ function patchImageCanvasActions(source) {
 }
 
 export function patchSidebarKnowledgePreview(source) {
-  if (source.includes(revisionMarker)) return patchImageCanvasActions(source)
+  if (source.includes(revisionMarker)) return patchImageCanvasActions(patchAttachmentLifecycle(source))
   if (source.includes(marker)) {
     const start = source.indexOf('function useKnowledgeEditorSource(')
     const end = source.indexOf('function nativeKnowledgeViewer(', start)
@@ -200,7 +210,7 @@ export function patchSidebarKnowledgePreview(source) {
     rest = scopedReplace(rest,
       '!isPptx && (!managedId || managedWritable) && toolbar?.modes === true',
       '!isPptx && (!managedId || managedWritable || toolbar?.dirty === true) && toolbar?.modes === true')
-    return patchImageCanvasActions(source.slice(0, start) + revisionMarker + '\n' + useKnowledgeEditorSource.toString() + '\n' + rest)
+    return patchImageCanvasActions(source.slice(0, start) + revisionMarker + '\n' + attachmentMarker + '\n' + useKnowledgeEditorSource.toString() + '\n' + rest)
   }
   const start = source.indexOf('function EditorHost(props) {')
   const end = source.indexOf('function EditorPathInput(props) {', start)
@@ -238,7 +248,7 @@ export function patchSidebarKnowledgePreview(source) {
                                 managedRevision: managedSource?.revision,
                                 writeManagedText: managedId && managedWritable ? writeManagedText : undefined,`)
   replace('annotationSource: annotationPreview?.annotationSource,', `annotationSource: managedId ? (managedWritable && isPptx && scope.sessionId ? {sessionId:scope.sessionId,source:{kind:"knowledge-file",nodeId:managedId}} : undefined) : annotationPreview?.annotationSource,`)
-  const prefix = [marker, revisionMarker, useKnowledgeEditorSource.toString(), nativeKnowledgeViewer.toString(), KnowledgePassiveMedia.toString()].join('\n')
+  const prefix = [marker, revisionMarker, attachmentMarker, useKnowledgeEditorSource.toString(), nativeKnowledgeViewer.toString(), KnowledgePassiveMedia.toString()].join('\n')
   let next = source.slice(0, start) + prefix + '\n' + host + source.slice(end)
   const pdfStart = next.indexOf('function PdfView(props) {')
   const pdfEnd = next.indexOf('function builtinViewers()', pdfStart)
