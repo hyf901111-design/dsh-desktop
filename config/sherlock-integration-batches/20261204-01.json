@@ -1,0 +1,377 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261204-01",
+  "branch": "codex/integration/20261204-01",
+  "baseMainCommit": "e950a1055549d9403e908727a015df36586189d5",
+  "expectedMainCommit": "e950a1055549d9403e908727a015df36586189d5",
+  "createdAt": "2026-12-04T15:02:57.030Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "Windows 开发预览覆盖安装和客户端升级修复",
+        "branch": "codex/feat/windows-188-shell-recovery-20261204",
+        "baseCommit": "0633b795f51c9930cea3f6202c9ba833eff101a3",
+        "tipCommit": "faa2b05af648277b87444bcd80b7abc674ee5758",
+        "commits": [
+          {
+            "commit": "969fc5598e00e0caa272a807039981e8763a09eb",
+            "parents": [
+              "0633b795f51c9930cea3f6202c9ba833eff101a3"
+            ],
+            "subject": "修复：恢复 Windows 1.8.8 的三色窗口控件、探索与主题"
+          },
+          {
+            "commit": "ee7af55ea7a5029ced58e6fc925ebba3dc26cc1a",
+            "parents": [
+              "969fc5598e00e0caa272a807039981e8763a09eb"
+            ],
+            "subject": "修复：Windows 客户端更新覆盖原目录并自动重启"
+          },
+          {
+            "commit": "1a6225b148d38ac1f26b9430e95870a9487d6512",
+            "parents": [
+              "ee7af55ea7a5029ced58e6fc925ebba3dc26cc1a"
+            ],
+            "subject": "修复：补回 Windows 电脑控制与应用工坊隔离预览"
+          },
+          {
+            "commit": "1f7f314b0fa12b7ebeab052b5cc4465457d030c2",
+            "parents": [
+              "1a6225b148d38ac1f26b9430e95870a9487d6512"
+            ],
+            "subject": "修复：恢复 Windows 笔记内联斜杠菜单"
+          },
+          {
+            "commit": "e9ae0f7bd59a96a2a4cba33f234e8944264e5f14",
+            "parents": [
+              "1f7f314b0fa12b7ebeab052b5cc4465457d030c2"
+            ],
+            "subject": "修复：让电脑控制回归用例兼容 Windows 路径"
+          },
+          {
+            "commit": "e44661636852f718ce3bdf339a94943ff0b06e43",
+            "parents": [
+              "e9ae0f7bd59a96a2a4cba33f234e8944264e5f14"
+            ],
+            "subject": "修复：限制 Windows 安装检查范围并避免卸载程序长时间阻塞"
+          },
+          {
+            "commit": "7425c57c7be7cf459321124946188cdf9c65eb94",
+            "parents": [
+              "e44661636852f718ce3bdf339a94943ff0b06e43"
+            ],
+            "subject": "修复：覆盖安装旧版 Windows 预览客户端时接管卸载流程"
+          },
+          {
+            "commit": "015ea1e75e9586abc53d5870a21c62760154517e",
+            "parents": [
+              "7425c57c7be7cf459321124946188cdf9c65eb94"
+            ],
+            "subject": "修复：Windows 用户数据盘空间不足时在安装盘准备内置插件"
+          },
+          {
+            "commit": "212adf6b8f8d4acff77ea81b54612fadbf20073b",
+            "parents": [
+              "015ea1e75e9586abc53d5870a21c62760154517e"
+            ],
+            "subject": "修复：保持 Windows 跨盘插件的共享依赖解析"
+          },
+          {
+            "commit": "35f6097e939790661f48a5f5ab44b1458ecb0c30",
+            "parents": [
+              "212adf6b8f8d4acff77ea81b54612fadbf20073b"
+            ],
+            "subject": "优化：加快登录后首次模型目录的失败恢复"
+          },
+          {
+            "commit": "852c1d2f6584e15af79fe4614a24d3179c004b3c",
+            "parents": [
+              "35f6097e939790661f48a5f5ab44b1458ecb0c30"
+            ],
+            "subject": "修复：Windows 客户端升级时复用内容未变的内置插件"
+          },
+          {
+            "commit": "1f51a74d660d379f79423aaaefffd7b851e3301a",
+            "parents": [
+              "852c1d2f6584e15af79fe4614a24d3179c004b3c"
+            ],
+            "subject": "修复：Windows 差分更新按安装包校验值绑定缓存索引"
+          },
+          {
+            "commit": "faa2b05af648277b87444bcd80b7abc674ee5758",
+            "parents": [
+              "1f51a74d660d379f79423aaaefffd7b851e3301a"
+            ],
+            "subject": "修复：避免 Windows 覆盖安装误判旧版卸载失败"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "docs/app-factory-next-preview.md"
+          },
+          {
+            "status": "M",
+            "path": "package.json"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-computer-backends/index.js"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-computer-backends/windows.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-computer-backends/worker.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-integration-runtime/computer-use-tools.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-integration-runtime/computer-use.js"
+          },
+          {
+            "status": "A",
+            "path": "patches/app-builder-lib+26.15.3.patch"
+          },
+          {
+            "status": "A",
+            "path": "scripts/build-app-factory-windows.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/build-app-factory-windows.ps1"
+          },
+          {
+            "status": "A",
+            "path": "scripts/build-computer-windows.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/restore-packaged-runtime-patches.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/windows/ComputerUse.cs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/windows/ComputerUseNative.cs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/windows/app-factory-sandbox.cs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/windows/computer-use.manifest"
+          },
+          {
+            "status": "M",
+            "path": "src/main/account-service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-build.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-factory-next-runtime.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/app-factory-windows-sandbox.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/bundled-plugin-profile.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/computer/candidates.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/integrations/bundled-computer-use.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/update/update-manager.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/update/windows-preview-updater.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/windows-profile-copy.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/desktop-computer-stop.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-final-shell.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/native-theme-sync.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/notes/editor.tsx"
+          },
+          {
+            "status": "D",
+            "path": "src/preload/windows-titlebar.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/desktop-menu.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/account-service.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-build.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/brand-migration.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/bundled-plugin-profile.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/computer-candidates-host.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/desktop-window-controls.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/sidebar-vibrancy.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/single-instance-profile.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/update-differential.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/update-manager.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/windows-odyssey-shell.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/windows-profile-copy.test.ts"
+          },
+          {
+            "status": "D",
+            "path": "test/windows-titlebar.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过。",
+            "verifiedCommit": "faa2b05af648277b87444bcd80b7abc674ee5758",
+            "completedAt": "2026-12-04T15:02:11.735Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/windows-odyssey-shell.test.ts",
+              "test/update-manager.test.ts",
+              "test/update-differential.test.ts",
+              "test/windows-profile-copy.test.ts",
+              "test/account-service.test.ts",
+              "test/app-factory-build.test.ts",
+              "test/computer-candidates-host.test.ts",
+              "test/desktop-window-controls.test.ts",
+              "test/release.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "Windows 发布与客户端聚焦检查通过。",
+            "verifiedCommit": "faa2b05af648277b87444bcd80b7abc674ee5758",
+            "completedAt": "2026-12-04T15:02:11.735Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "独立 Windows 11 验收已覆盖安装、更新缓存和插件保留。1.8.9 成品仍需使用已发布的 1.8.8 客户端检查更新并重启验证。"
+        },
+        "acceptanceCriteria": [
+          "Windows 开发预览保留三色按钮、主题与已安装功能。",
+          "覆盖安装、差分缓存和内置插件升级稳定。"
+        ],
+        "risks": [
+          "1.8.9 正式安装包需单独验收。"
+        ],
+        "generatedAt": "2026-12-04T15:02:11.735Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/windows-odyssey-shell.test.ts",
+        "test/update-manager.test.ts",
+        "test/update-differential.test.ts",
+        "test/windows-profile-copy.test.ts",
+        "test/account-service.test.ts",
+        "test/app-factory-build.test.ts",
+        "test/computer-candidates-host.test.ts",
+        "test/desktop-window-controls.test.ts",
+        "test/release.test.ts"
+      ],
+      "timeoutMs": 180000
+    }
+  ],
+  "mainSynchronizations": []
+}
