@@ -1251,6 +1251,8 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     // Release the source surface before its listener sees the guide's session.
     doc.dispatchEvent(new win.CustomEvent('sherlock:sidebar-document-will-open', { detail: { view } }))
     check()
+    // Clear the native Home override recorded when the user left this board.
+    if (view === 'research') prime(sessionId)
     navigation++
     deps.sessions.open(sessionId)
   }

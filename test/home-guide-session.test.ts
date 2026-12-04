@@ -84,6 +84,16 @@ it.each(['board','workbench','note','spreadsheet','ppt','report','presentation-e
  ])
  expect(f.opened).toEqual([entry.sessionId])
 })
+it('re-primes an existing board in the native research view without creating a second session',async()=>{
+ const f=await fixture(),entry=await f.reply(f.send('board'))
+ await f.reply(f.send('board','open',{sessionId:entry.sessionId}))
+ const primed:string[]=[]
+ f.win.addEventListener('sherlock:conversation-initial-research',(event:any)=>primed.push(event.detail.sessionId))
+ expect(await f.reply(f.send('board','open',{sessionId:entry.sessionId}))).toMatchObject({ok:true,fresh:false})
+ expect(primed).toEqual([entry.sessionId])
+ expect(f.opened).toEqual([entry.sessionId,entry.sessionId])
+ expect(f.requests.filter(request=>request[0]==='create')).toHaveLength(1)
+})
 it('prepares a dedicated report session and gives its separate replay the same concise demo title', async () => {
   const f = await fixture(), first = await f.reply(f.send('report'))
   expect(first).toMatchObject({ ok: true, title: '研究报告示例（演示案例）', fresh: true })

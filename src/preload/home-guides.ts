@@ -245,13 +245,16 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
  }
  const residentView=(run:Run)=>{
   const surface=document.body.dataset.workspaceSurface
-  if(selected()!==run.sessionId||(run.kind==='image-poster'?surface!=='image-factory':!!surface))return
+  const poster=run.kind==='image-poster'
+  if(poster?surface!=='image-factory'||selected()!==run.sessionId:!!surface)return
   const center=document.querySelector<HTMLElement>('.pI_x6G_centerCol')
-  const resident=[...(center?.querySelectorAll<HTMLElement>('.wSkVaW_root')??[])].find(node=>!node.closest('[data-odyssey-subagent-panel]'))??(run.kind==='image-poster'?center:undefined)
+  const resident=[...(center?.querySelectorAll<HTMLElement>('.wSkVaW_root')??[])].find(node=>!node.closest('[data-odyssey-subagent-panel]'))??(poster?center:undefined)
   if(!center||!resident)return
-  const mode=homeGuideMode(run.kind),modeTab=resident.querySelector('[data-srb-tabs] [data-conversation-view-id="'+mode+'"]')
-  if(modeTab&&modeTab.getAttribute('aria-selected')!=='true')return
-  if(!modeTab&&mode==='research'&&resident.dataset.odysseyPage&&resident.dataset.odysseyPage!=='research')return
+  if(poster)return {center,resident}
+  if((resident.dataset.homeGuideViewSession??selected())!==run.sessionId)return
+  const mode=homeGuideMode(run.kind),rendered=resident.dataset.eworkTurnView,modeTab=resident.querySelector('[data-srb-tabs] [data-conversation-view-id="'+mode+'"]')
+  if(rendered?rendered!==mode:modeTab&&modeTab.getAttribute('aria-selected')!=='true')return
+  if(!rendered&&!modeTab&&mode==='research'&&resident.dataset.odysseyPage&&resident.dataset.odysseyPage!=='research')return
   return {center,resident}
  }
  const waitForResident=async(run:Run)=>{
@@ -270,9 +273,12 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
     if(!view){
      adapters.revealConversation?.()
      if(!residentView(run)){
-      ownedNavigation++
-      try{await exchangeSession(document,{kind:run.kind,command:'open',sessionId:run.sessionId},run.abort.signal)}
-      finally{ownedNavigation--}
+      transition=run.id
+      document.documentElement.dataset.homeGuideTransition=transition
+      bindTransitionSession(run.sessionId,run.kind)
+      let opening:Promise<Session>
+      ownedNavigation++;try{opening=exchangeSession(document,{kind:run.kind,command:'open',sessionId:run.sessionId},run.abort.signal)}finally{ownedNavigation--}
+      await opening
       if(run.kind==='image-poster')adapters.reopenImageSession?.(run.sessionId)
      }
     }
@@ -288,7 +294,7 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
    run.hiddenPause=false
    if(afterRestore)afterRestore();else run.timeline?.play()
    visibility()
-  })().finally(()=>{run.returning=undefined})
+  })().finally(()=>{if(transition===run.id)releaseTransition();run.returning=undefined})
   return run.returning
  }
  const suspend=(run:Run,reason:NotesGuideDiagnosticReason)=>{
@@ -555,7 +561,7 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
    blockResident()
   }
   const context=new win.MutationObserver(run.reconcile)
-  context.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-selected','data-odyssey-page','data-ework-notes-session','data-workspace-surface']})
+  context.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-selected','data-odyssey-page','data-ework-turn-view','data-home-guide-view-session','data-ework-notes-session','data-workspace-surface']})
   run.cleanup=()=>{parkedControls?.remove();glow.reset();if(nativeWork)win.removeEventListener('sherlock:home-guide-workspace-activity',nativeActivity);resize.disconnect();context.disconnect();win.removeEventListener('resize',position);releaseResident()}
   const guideTab=homeGuideMode(kind),tab=resident.querySelector<HTMLButtonElement>('[data-srb-tabs] [data-conversation-view-id="'+guideTab+'"]')
   if(!input.entry?.demoEntry){ownedNavigation++;try{if(tab?.getAttribute('aria-selected')!=='true')tab?.click()}finally{ownedNavigation--}}
