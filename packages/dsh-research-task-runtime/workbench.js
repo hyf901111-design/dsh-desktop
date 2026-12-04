@@ -537,6 +537,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                         prepared.forEach((p,i)=>preparedReceipt(p,receipts[i]));
                     }
                     if(generated.length){
+                        exec.signal?.throwIfAborted();
                         const receipts = await runtime.startBatch({ parentSessionId, panels: generated.map(p => ({ canvasNodeId: p.nodeId, kind: 'container', prompt: workbenchPanelPrompt(plan, p,comparisonReferenceTime) })) }, {panels:generated.map(panelContext)});
                         generated.forEach((p, i) => { p.taskId = receipts[i].taskId; delete p.error; });
                     }
@@ -550,6 +551,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
             const startSourcePanels = async panels => {
                 const startGroup = async (group, launch, record) => {
                     if (!group.length) return;
+                    exec.signal?.throwIfAborted();
                     try {
                         const receipts = await launch(group);
                         group.forEach((panel,index) => {
@@ -622,42 +624,40 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
             // Let the canvas mount the exact validated plan before any panel
             // preparation starts. The bounded fallback also supports headless
             // sessions without an open renderer.
-            await waitForCanvas(id);
-            if (fundReader) {
-                try {
-                    const data=await acquireFundComparison({count:fundCount,query:(request,signal)=>fundReader(request,exec,signal),signal:exec.signal});
-                    exec.signal?.throwIfAborted();
-                    const artifacts = fundComparisonArtifacts(data);
-                    sharedEvidence = JSON.stringify(artifacts[0]);
-                    for (const panel of plan.panels) {
-                        const artifact = prepareFundComparisonPanel(panel,data,artifacts);
-                        if (artifact) panel.artifact = artifact;
+            try {
+                await waitForCanvas(id);
+                exec.signal?.throwIfAborted();
+                if (fundReader) {
+                    try {
+                        const data=await acquireFundComparison({count:fundCount,query:(request,signal)=>fundReader(request,exec,signal),signal:exec.signal});
+                        exec.signal?.throwIfAborted();
+                        const artifacts = fundComparisonArtifacts(data);
+                        sharedEvidence = JSON.stringify(artifacts[0]);
+                        for (const panel of plan.panels) {
+                            const artifact = prepareFundComparisonPanel(panel,data,artifacts);
+                            if (artifact) panel.artifact = artifact;
+                        }
+                    } catch (error) {
+                        exec.signal?.throwIfAborted();
+                        plan.acquisitionWarning=error instanceof Error?error.message:'共同取数未完成，转入各组件继续获取。';
                     }
-                } catch (error) {
-                    if (exec.signal?.aborted) {
-                        for (const panel of plan.panels) panel.error = '面板生成已取消，尚未启动。';
-                        plan.ready = true;
-                        mountedPlans.delete(id);
-                        await persist();
-                        exec.signal.throwIfAborted();
-                    }
-                    plan.acquisitionWarning=error instanceof Error?error.message:'共同取数未完成，转入各组件继续获取。';
                 }
-            }
-            if (input.generationMode === 'deferred') {
-                if (exec.signal?.aborted) {
-                    for (const panel of plan.panels) panel.error = '面板生成已取消，尚未启动。';
-                    plan.ready = true; await persist(); exec.signal.throwIfAborted();
+                exec.signal?.throwIfAborted();
+                if (input.generationMode === 'deferred' || input.dataMode === 'simulated') await startDeferred(plan);
+                else await startSourcePanels(plan.panels);
+            } catch (error) {
+                // Keep receipts for children already dispatched. Only unbound
+                // cards belong to this failed or cancelled planning operation.
+                for (const panel of plan.panels) {
+                    if (!panel.taskId && !panel.error) panel.error = exec.signal?.aborted
+                        ? '面板生成已取消，尚未启动。' : startupFailure;
                 }
-                await startDeferred(plan);
-            } else if (input.dataMode === 'simulated') {
-                await startDeferred(plan);
-            } else {
-                await startSourcePanels(plan.panels);
+                throw error;
+            } finally {
+                plan.ready = true;
+                mountedPlans.delete(id);
+                await persist();
             }
-            plan.ready = true;
-            mountedPlans.delete(id);
-            await persist();
             return workbenchPlanReceipt(plan,input);
         };
         const pending = chain.then(run);

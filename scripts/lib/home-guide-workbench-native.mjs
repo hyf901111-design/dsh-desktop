@@ -1,3 +1,4 @@
+import {isHomeWorkbenchPlaceholder,isResearchGenerationPending,settleHomeWorkbenchPlaceholders} from '../../src/shared/research-generation-activity.mjs'
 import {HOME_WORKBENCH_STEPS,HOME_WORKBENCH_PANELS,HOME_WORKBENCH_TABS,HOME_WORKBENCH_PROMPT} from '../../packages/dsh-research-task-runtime/home-workbench-contract.js'
 const START='/* odyssey:home-workbench-native:start:v1 */',END='/* odyssey:home-workbench-native:end:v1 */'
 const BIND='/* odyssey:home-workbench-binding:v1 */'
@@ -32,6 +33,13 @@ export function homeWorkbenchReplayCells(tab,m,sessionId){
 
  return cells
 }
+function homeWorkbenchPlaybackState(target, sessionId, state) {
+ const states=target.__eworkResearchReplayStates ??= new Map()
+ if(state)states.set(sessionId,state)
+ else states.delete(sessionId)
+ target.dispatchEvent(new target.CustomEvent('ework:research-replay-state',{detail:{sessionId}}))
+}
+
 function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorkspaces}){
  const[entry,setEntry]=react.useState(null),[planning,setPlanning]=react.useState(null),[canvasWidth,setCanvasWidth]=react.useState(null)
  react.useLayoutEffect(()=>{
@@ -107,7 +115,15 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
   const dispose=()=>{
    const t=owned;if(!t)return;owned=null;t.controller.abort();activity(t,false);for(const animation of t.animations)animation.cancel();for(const p of HomeWorkbenchPanels)HomeWorkbenchGenerationStages.delete(nodeId(p.tab,p.role))
    let saved=false
-   if(t.resource.owner===t){const w=t.resource.workspace;if(!t.complete){const ids=new Set(HomeWorkbenchPanels.map(p=>nodeId(p.tab,p.role)));w.setArtifacts(w.getSnapshot().artifacts.map(n=>ids.has(n.id)&&['running','queued'].includes(n.generationStatus)?{...n,generationStatus:'cancelled',generationCompletedAt:Date.now()}:n))}saved=w.persist()===true;w.cancelTransient?.();t.resource.owner=null}t.offProgress?.();publishResearchWorkbenchProgress(window,sessionId,t.resource.workspace.getSnapshot().artifacts,false,false)
+   t.offProgress?.();t.offSession?.()
+   if(t.resource.owner===t){
+    const w=t.resource.workspace,artifacts=w.getSnapshot().artifacts
+    const settled=settleHomeWorkbenchPlaceholders(artifacts,Date.now())
+    if(settled!==artifacts)w.setArtifacts(settled)
+    saved=w.persist()===true;w.cancelTransient?.();t.resource.owner=null
+    homeWorkbenchPlaybackState(window,sessionId,null)
+   }
+   publishResearchWorkbenchProgress(window,sessionId,t.resource.workspace.getSnapshot().artifacts,false,false)
    const receipt={ticket:t,saved,promise:fetch('/sherlock/home-guide/workbench',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'dispose',sessionId,runId:t.detail.runId}),keepalive:true}).then(async response=>{const result=await response.json();if(!response.ok||!result.ok)throw Error(result.message||'研究会话尚未保存。');return result})};receipt.promise.catch(()=>{});released.set(t.detail.runId,receipt);if(released.size>8)released.delete(released.keys().next().value)
    if(!stopped){setEntry(null);setPlanning(null)}
   }
@@ -182,7 +198,17 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
     if(resource.owner||!shell||d.fresh!==true||shell.snapshot.draft||shell.snapshot.imageIds?.length||shell.snapshot.occurrences?.length||resource.workspace.getSnapshot().artifacts.length)throw Error('请使用独立的空白研究示例。')
     const t={detail:{...d},host,resource,provider:{...resource.provider,runId:d.runId},shell,controller:new AbortController(),playing:latestPlayback?.runId===d.runId&&latestPlayback.playing===true,animations:[],typedCount:0,draft:'',revision:shell.snapshot.draftRev,index:-1,complete:false};owned=t;resource.owner=t
     HomePresentationSubmissions?.watch({sessionId,session:HomeWorkbenchNativeDeps.sessions?.binding?.(sessionId)?.session,signal:t.controller.signal,current:()=>check(t)})
-    await rpc(t,'prepare',{fresh:true,cwd:d.cwd});const publish=()=>publishResearchWorkbenchProgress(window,sessionId,resource.workspace.getSnapshot().artifacts,true,false);t.offProgress=resource.workspace.subscribe(publish);publish();await rpc(t,'playback',{playing:t.playing&&!document.hidden});check(t);resource.workspace.setViewport({x:0,y:0,scale:1});setEntry(t);await waitFor(t,()=>!!host.querySelector('[data-research-canvas]'),false);await readyInput(t,false);return
+    homeWorkbenchPlaybackState(window,sessionId,{playing:t.playing&&!document.hidden,at:Date.now()});
+    await rpc(t,'prepare',{fresh:true,cwd:d.cwd});
+    const publish=()=>publishResearchWorkbenchProgress(window,sessionId,resource.workspace.getSnapshot().artifacts,t.playing&&!document.hidden,false);
+    t.publish=publish;t.offProgress=resource.workspace.subscribe(publish);publish();
+    const replaySession=HomeWorkbenchNativeDeps?.sessions.binding(sessionId)?.session
+    t.offSession=replaySession?.subscribe(()=>{
+     if(owned!==t)return
+     const chat=replaySession.getSnapshot().chat,receipt=chat.nodes.values().find(node=>node.kind==='home-workbench-plan'&&node.data?.runId===d.runId)
+     if(receipt?.data.phase==='stopped')dispose()
+    })
+    await rpc(t,'playback',{playing:t.playing&&!document.hidden});check(t);resource.workspace.setViewport({x:0,y:0,scale:1});setEntry(t);await waitFor(t,()=>!!host.querySelector('[data-research-canvas]'),false);await readyInput(t,false);return
    }
    const t=owned;if(!t||t.detail.runId!==d.runId||t.detail.hostId!==d.hostId)throw changed();check(t)
    const index=HomeWorkbenchSteps.findIndex(s=>s.id===d.command);if(index<0||index>t.index+1)throw Error('工作台步骤顺序已变化。');if(index<=t.index)return;await playing(t)
@@ -243,7 +269,7 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
    if(index===24){if(!HomeWorkbenchPanels.every(p=>{const node=panelNode(t,p);return node?.generationStatus==='completed'&&node.containerSpec}))throw Error('仍有研究组件未生成完成。');save(t);await rpc(t,'checkpoint',{stage:'completed'});t.complete=true;await rpc(t,'flush');save(t);activity(t,false)}t.index=index
   }
   const receive=e=>{const d=e.detail;if(stopped||!d||d.sessionId!==sessionId||typeof d.requestId!=='string')return;const fingerprint=JSON.stringify(d),prior=requests.get(d.requestId);if(prior){if(prior.fingerprint!==fingerprint)return reply(d,false,'请求标识已使用。');prior.promise.then(()=>reply(d,true),error=>reply(d,false,error.message));return}const promise=execute(d);requests.set(d.requestId,{fingerprint,promise});if(requests.size>128)requests.delete(requests.keys().next().value);promise.then(()=>reply(d,true),error=>{if(owned?.detail.runId===d.runId)dispose();reply(d,false,error.message)})}
-  const playback=e=>{const d=e.detail;if(d?.sessionId!==sessionId)return;latestPlayback=d;const t=owned;if(!t||d.runId!==t.detail.runId)return;t.playing=d.playing===true;for(const animation of t.animations)(t.playing&&!document.hidden?animation.play():animation.pause());t.playbackTask=(t.playbackTask??Promise.resolve()).catch(()=>{}).then(()=>rpc(t,'playback',{playing:t.playing&&!document.hidden}));void t.playbackTask.catch(()=>{if(owned===t)dispose()})}
+  const playback=e=>{const d=e.detail;if(d?.sessionId!==sessionId)return;latestPlayback=d;const t=owned;if(!t||d.runId!==t.detail.runId)return;t.playing=d.playing===true;const playing=t.playing&&!document.hidden,previous=window.__eworkResearchReplayStates?.get(sessionId);if(previous?.playing!==playing)homeWorkbenchPlaybackState(window,sessionId,{playing,at:Date.now()});t.publish?.();for(const animation of t.animations)(playing?animation.play():animation.pause());t.playbackTask=(t.playbackTask??Promise.resolve()).catch(()=>{}).then(()=>rpc(t,'playback',{playing:t.playing&&!document.hidden}));void t.playbackTask.catch(()=>{if(owned===t)dispose()})}
   const visibility=()=>{if(owned)playback({detail:{sessionId,runId:owned.detail.runId,playing:owned.playing}})},reset=()=>dispose(),observer=new MutationObserver(()=>{if(owned)try{check(owned)}catch{dispose()}})
   observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-ework-notes-session','data-home-guide']})
   window.addEventListener('sherlock:home-guide-workbench-request',receive);window.addEventListener('sherlock:home-guide-playback',playback);document.addEventListener('visibilitychange',visibility);window.addEventListener('sherlock:home-action-context-changed',reset)
@@ -253,13 +279,38 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
  return react_dom.createPortal(react.createElement(HomeGuideNativeFinancialContext.Provider,{value:entry.provider},react.createElement('div',{'data-home-guide-native':entry.detail.runId,'data-home-workbench-native':'',style:{position:'absolute',left:0,top:0,bottom:0,width:canvasWidth??'100%',minWidth:0,minHeight:0,overflow:'hidden','--odyssey-workspace-header-height':'0px'}},react.createElement(ResearchCanvas,{sessionId,researchWorkspaces,t:key=>key}),planning&&react.createElement('section',{className:'odyssey-creation-planning-card','data-home-workbench-planning':'','data-planning-grid':'','data-research-compact-chrome':'','data-research-creation-planning':planning.dealing?'dealing':'planning',style:{position:'absolute',left:'50%',top:'50%',width:320,height:220,transform:'translate(-50%,-50%)',zIndex:4}},react.createElement(ResearchGenerationProcess,{node:{id:'hwb-plan:'+sessionId,title:'规划研究工作台',generationStatus:'running',generationStartedAt:planning.startedAt,generationEvents:[]},sessionId,phaseOverride:planning.phase,detailOverride:planning.detail})))),entry.host)
 }
 function NativeHomeWorkbenchGenerationProcess(props){
+ const demo=isHomeWorkbenchPlaceholder(props.node)&&isResearchGenerationPending(props.node)
+ const read=()=>demo?window.__eworkResearchReplayStates?.get(props.sessionId):undefined
+ const subscribe=notify=>{
+  if(!demo)return ()=>{}
+  const change=event=>{if(event.detail?.sessionId===props.sessionId)notify()}
+  window.addEventListener('ework:research-replay-state',change)
+  return ()=>window.removeEventListener('ework:research-replay-state',change)
+ }
+ const replay=react.useSyncExternalStore(subscribe,read,()=>undefined)
+ if(demo&&replay?.playing!==true){
+  const node={...props.node,generationStatus:replay?'paused':'cancelled',generationCompletedAt:replay?.at}
+  return react.createElement(HomeWorkbenchOriginalGenerationProcess,{...props,node})
+ }
  const info=HomeWorkbenchGenerationStages.get(props.node?.id)
  if(!info)return react.createElement(HomeWorkbenchOriginalGenerationProcess,props)
  const phases={watchlist:['准备自选标的','贵州茅台、五粮液、泸州老窖 · 4月30日收盘快照'],quote:info.stage===10?['已取得行情快照','日K与成交数据已就绪，正在配置均线与指标']:['载入标的行情','对齐不复权日K、成交量与MACD'],disclosure:['整理最新披露','2025年度及2026一季报 · 核对指标与同比口径'],performance:['整理业绩趋势','按单季口径计算营收和归母净利润'],peers:['对齐同业口径','固定三家公司 · 盈利、现金与估值比较'],valuation:['准备估值输入','关联年报EPS与收盘价，配置PE与盈利变化参数'],matrix:['计算敏感性矩阵','根据上游EPS与估值参数逐项计算'],dividend:['整理分红方案','区分已实施分红与年度预案'],cashflow:['整理盈利与现金流','对齐2023—2025年度指标与披露口径'],directory:['整理公告资料','匹配正式报告、披露日期与原文位置'],reader:['载入当前报告','读取财务与经营披露摘要'],analysis:['解读当前报告','计算增长差异与现金转化，保留口径边界'],news:['整理行业公开信息','保留原始来源、披露时间与研究样本']}
  const [phase,detail]=props.node.generationStatus==='queued'?['等待上游就绪',info.parent==='directory'?'等待公告目录确认当前报告':info.parent==='valuation'?'等待估值输入确认EPS与参数':'等待自选标的就绪']:phases[info.role]??['准备组件','整理当前研究内容']
  return react.createElement(HomeWorkbenchOriginalGenerationProcess,{...props,phaseOverride:phase,detailOverride:detail})
 }
-function NativeWorkbenchConversationRoot(props){return react.createElement(react.Fragment,null,react.createElement(HomeWorkbenchOriginalConversationRoot,props),react.createElement(NativeHomeWorkbenchPortal,{sessionId:props.sessionId,subagentPanel:props.subagentPanel,researchWorkspaces:props.researchWorkspaces}))}
+function NativeWorkbenchConversationRoot(props){
+ const {sessionId,subagentPanel,researchWorkspaces}=props
+ react.useEffect(()=>{
+  if(subagentPanel||!sessionId||window.__eworkResearchReplayStates?.has(sessionId))return
+  const workspace=researchWorkspaces?.for(sessionId),artifacts=workspace?.getSnapshot().artifacts
+  if(!artifacts)return
+  // A replay can only start in a fresh workspace. Reloaded placeholders
+  // have no live owner and cannot be resumed by reopening the conversation.
+  const settled=settleHomeWorkbenchPlaceholders(artifacts,Date.now())
+  if(settled!==artifacts){workspace.setArtifacts(settled);workspace.persist()}
+ },[sessionId,subagentPanel,researchWorkspaces])
+ return react.createElement(react.Fragment,null,react.createElement(HomeWorkbenchOriginalConversationRoot,props),react.createElement(NativeHomeWorkbenchPortal,{sessionId,subagentPanel,researchWorkspaces}))
+}
 function one(source,before,after){if(source.split(before).length!==2)throw Error('Home workbench native anchor drifted: '+before.slice(0,90));return source.replace(before,after)}
 export function stripHomeGuideWorkbenchNative(source){
  const traces=[START,END,BIND,SEND,'HomeWorkbenchNativeDeps','NativeHomeWorkbenchPortal','NativeWorkbenchConversationRoot','HomeWorkbenchOriginalConversationRoot','HomeWorkbenchOriginalGenerationProcess','isHomeWorkbenchReplaySubmission','workbenchReplaySubmission'];if(!source.includes(START)){if(traces.some(t=>source.includes(t)))throw Error('Home workbench native strip anchor drifted');return source}
@@ -270,7 +321,7 @@ export function stripHomeGuideWorkbenchNative(source){
 export function patchHomeGuideWorkbenchNative(source){
  source=stripHomeGuideWorkbenchNative(source)
  if(source.includes('/* EWORK_RESEARCH_SEND_ADMISSION_V1 */'))for(const [before,after] of sendHooks)source=one(source,before,after)
- const definitions=START+'\nlet HomeWorkbenchNativeDeps=null;\nconst HomeWorkbenchGenerationStages=new Map();\nconst HomeWorkbenchSteps='+JSON.stringify(HOME_WORKBENCH_STEPS)+';\nconst HomeWorkbenchPanels='+JSON.stringify(HOME_WORKBENCH_PANELS)+';\nconst HomeWorkbenchTabs='+JSON.stringify(HOME_WORKBENCH_TABS)+';\nconst HomeWorkbenchPrompt='+JSON.stringify(HOME_WORKBENCH_PROMPT)+';\n'+[isHomeWorkbenchReplaySubmission,homeWorkbenchReplayCells,NativeHomeWorkbenchPortal,NativeHomeWorkbenchGenerationProcess,NativeWorkbenchConversationRoot].map(fn=>fn.toString()).join('\n')+'\nconst HomeWorkbenchOriginalGenerationProcess=ResearchGenerationProcess;\nResearchGenerationProcess=NativeHomeWorkbenchGenerationProcess;\nconst HomeWorkbenchOriginalConversationRoot=ConversationRoot;\nConversationRoot=NativeWorkbenchConversationRoot;\n'+END
+ const definitions=START+'\nlet HomeWorkbenchNativeDeps=null;\nconst HomeWorkbenchGenerationStages=new Map();\nconst HomeWorkbenchSteps='+JSON.stringify(HOME_WORKBENCH_STEPS)+';\nconst HomeWorkbenchPanels='+JSON.stringify(HOME_WORKBENCH_PANELS)+';\nconst HomeWorkbenchTabs='+JSON.stringify(HOME_WORKBENCH_TABS)+';\nconst HomeWorkbenchPrompt='+JSON.stringify(HOME_WORKBENCH_PROMPT)+';\n'+[isHomeWorkbenchPlaceholder,isResearchGenerationPending,settleHomeWorkbenchPlaceholders,homeWorkbenchPlaybackState,isHomeWorkbenchReplaySubmission,homeWorkbenchReplayCells,NativeHomeWorkbenchPortal,NativeHomeWorkbenchGenerationProcess,NativeWorkbenchConversationRoot].map(fn=>fn.toString()).join('\n')+'\nconst HomeWorkbenchOriginalGenerationProcess=ResearchGenerationProcess;\nResearchGenerationProcess=NativeHomeWorkbenchGenerationProcess;\nconst HomeWorkbenchOriginalConversationRoot=ConversationRoot;\nConversationRoot=NativeWorkbenchConversationRoot;\n'+END
  source=one(source,'exports.ConversationRoot = ConversationRoot;',definitions+'\nexports.ConversationRoot = ConversationRoot;\n'+EXPORT)
  return one(source,'const composerBlocks = new ComposerBlockRegistry();','const composerBlocks = new ComposerBlockRegistry();\n'+BIND+'\n'+EFFECT)
 }

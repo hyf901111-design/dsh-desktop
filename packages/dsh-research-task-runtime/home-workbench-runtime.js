@@ -82,7 +82,18 @@ export function createHomeWorkbenchRuntime(ctx,tasks,{env=process.env}={}){
     if(ctx.agents.get(input.sessionId)!==agent||agent.status==='running'||session.events.length!==expectedEvents||await realpath(input.cwd)!==root)throw Error('示例会话或目录已变化，未安装预置执行器。')
     runs.set(input.sessionId,run)
     run.off.push(agent.ctx.on('agent/request',()=>{current(run);return{provider:PROVIDER,model:'v1',maxTokens:2048}},{prepend:true}))
-    run.off.push(ctx.on('session/event',async(owner,event)=>{if(owner!==session||event.type!=='turn/end')return;if(run.complete)return releaseRoute(run);if(event.data.reason?.kind!=='completed'){run.interrupted=true;notify(run);const error=Error(event.data.reason?.error?.message||'示例执行已停止。');run.accepted.reject(error);for(const gate of run.milestones.values())gate.reject(error);await Promise.resolve();stopProgress(run)}}))
+    run.off.push(ctx.on('session/event',async(owner,event)=>{
+     if(owner!==session||event.type!=='turn/end'||run.turn!==undefined&&event.data.turn!==run.turn)return
+     if(run.complete)return releaseRoute(run)
+     if(run.cancelled)return
+     run.interrupted=true;notify(run)
+     const error=Error(event.data.reason?.error?.message||'示例执行已停止。')
+     run.accepted.reject(error);for(const gate of run.milestones.values())gate.reject(error)
+     // Append the terminal receipt before any delayed UI cleanup. The
+     // renderer may already be gone after the native Stop action.
+     await Promise.resolve();stopProgress(run);await releaseRoute(run)
+     await ctx.sessions.flush(session)
+    }))
     presentHomeGuideReplayRoute(ctx, run, PROVIDER, 2048)
     return prepared
    }finally{if(preparing.get(input.sessionId)===ticket)preparing.delete(input.sessionId)}

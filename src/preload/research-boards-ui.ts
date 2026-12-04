@@ -1960,10 +1960,16 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     subscribeActivity(id: string, listener: () => void) {
       const offList = deps.sessions.list.subscribe(listener)
       const offWorkspace = deps.researchWorkspaces.for(id).subscribe(listener)
-      return () => { offList(); offWorkspace() }
+      const replayChanged = (event: Event) => {
+        if ((event as CustomEvent).detail?.sessionId === id) listener()
+      }
+      win.addEventListener('ework:research-replay-state', replayChanged)
+      return () => { offList(); offWorkspace(); win.removeEventListener('ework:research-replay-state', replayChanged) }
     },
     isRunning(id: string) {
-      return researchBoardRunning(deps.sessions.list.getSnapshot().byId, id, deps.researchWorkspaces.for(id).getSnapshot().artifacts)
+      const replay = (win as any).__eworkResearchReplayStates?.get(id)
+      return researchBoardRunning(deps.sessions.list.getSnapshot().byId, id,
+        deps.researchWorkspaces.for(id).getSnapshot().artifacts, replay?.playing)
     },
     editedAt: (id: string) =>
       deps.sessions.list.getSnapshot().byId[id]?.updatedAt as

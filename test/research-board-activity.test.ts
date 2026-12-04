@@ -12,3 +12,17 @@ it('tracks parent, descendants and queued component work, then clears on complet
   expect(researchBoardRunning(sessions,'p',[{generationStatus:'failed'},{generationStatus:'completed'}])).toBe(false)
   expect(researchBoardRunning({p:{parentId:'c'},c:{parentId:'p'}},'p')).toBe(false)
 })
+
+it('clears paused or detached replay placeholders while preserving independent child work', () => {
+  const group = 'hwb:board:overview'
+  const staged = { id: group + ':quote', workbenchId: group, generationStatus: 'running' }
+  const live = { ...staged, generationTaskId: 'child-task' }
+  const sessions = { board: { running: true }, child: { parentId: 'board', running: false } }
+  expect(researchBoardRunning(sessions, 'board', [staged], true)).toBe(true)
+  expect(researchBoardRunning(sessions, 'board', [staged], false)).toBe(false)
+  sessions.board.running = false
+  expect(researchBoardRunning(sessions, 'board', [staged])).toBe(false)
+  expect(researchBoardRunning(sessions, 'board', [live])).toBe(true)
+  sessions.child.running = true
+  expect(researchBoardRunning(sessions, 'board', [staged], false)).toBe(true)
+})

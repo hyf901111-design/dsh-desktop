@@ -1,3 +1,4 @@
+import {isResearchGenerationPending,isHomeWorkbenchPlaceholder,isResearchGenerationActive} from '../../src/shared/research-generation-activity.mjs'
 import {createResidentConversations} from './resident-conversations.mjs'
 import {transferFactoryWorkspaceDraft} from './factory-workspace-draft.mjs'
 import {classifyResearchCreationRequest} from '../../packages/dsh-research-task-runtime/component-delivery-intent.js'
@@ -132,7 +133,8 @@ export function patchResidentConversationClient(input) {
   const after=(marker,code)=>change(marker,marker+'\n'+code)
   before('function HomeGuideNativeOriginalConversationRoot(',[
     'let eworkResidentChats;',ResidentMessages.toString(),ResidentFactoryWorkspace.toString(),ResidentWorkspaceSkeleton.toString(),ResidentWelcomeSkeleton.toString(),ResidentConversation.toString(),
-    isNoteWorkspaceOperation.toString(),workspaceAgentToolMatches.toString(),workspaceAgentActivity.toString(),workspaceAgentWorkbenchActive.toString(),
+    isNoteWorkspaceOperation.toString(),workspaceAgentToolMatches.toString(),workspaceAgentActivity.toString(),
+    'const workspaceAgentWorkbenchActive=(()=>{'+[isResearchGenerationPending,isHomeWorkbenchPlaceholder,isResearchGenerationActive].map(fn=>fn.toString()).join('\n')+'\nreturn '+workspaceAgentWorkbenchActive.toString()+'})();',
     createWorkspaceAgentGlow.toString(),useWorkspaceAgentGlow.toString(),
     'const classifyWorkspaceAgentRequest='+classifyResearchCreationRequest.toString()+';'
   ].join('\n'))
@@ -168,10 +170,11 @@ export function patchResidentConversationClient(input) {
  const scopedWorkspaceAgent=react.useSyncExternalStore(subscribeWorkspaceAgent,()=>readWorkspaceAgent(workspaceAgentSession?.getSnapshot()));
  const subscribeWorkspacePlanning=react.useCallback(notify=>{
   window.addEventListener('odyssey:creation-progress',notify);
-  return ()=>window.removeEventListener('odyssey:creation-progress',notify);
+  window.addEventListener('ework:research-replay-state',notify);
+  return ()=>{window.removeEventListener('odyssey:creation-progress',notify);window.removeEventListener('ework:research-replay-state',notify);};
  },[]);
  const workspaceWorkbenchPending=react.useSyncExternalStore(subscribeWorkspacePlanning,()=>workspaceAgentMode==='research'&&(
-  workspaceAgentWorkbenchActive(odysseyCreationIntents.get(sessionId),researchWorkspaceSnapshot2.artifacts)||
+  workspaceAgentWorkbenchActive(odysseyCreationIntents.get(sessionId),researchWorkspaceSnapshot2.artifacts,window.__eworkResearchReplayStates?.get(sessionId)?.playing)||
   workspaceAgentWorkbenchActive(odysseyCreationIntents.get(scopedResident),[])));
  const workspaceAgentScope=workspaceAgentMode&&JSON.stringify([workspaceAgentMode,sessionId,scopedResident,browserTabId]);
  const workspaceAgentPhase=useWorkspaceAgentGlow(workspaceAgentScope,!awaitingResident&&(workspaceWorkbenchPending||

@@ -1,3 +1,5 @@
+import {isResearchGenerationActive} from '../../src/shared/research-generation-activity.mjs'
+
 export function isNoteWorkspaceOperation(capability) {
   return typeof capability === 'string' &&
     capability.startsWith('notes.') && capability !== 'notes.challenge.configure'
@@ -57,9 +59,9 @@ export function workspaceAgentActivity(session, mode, currentTurn, isWorkbenchRe
   return lastReceipt || false
 }
 
-export function workspaceAgentWorkbenchActive(intent, artifacts) {
+export function workspaceAgentWorkbenchActive(intent, artifacts, replayPlaying) {
   return (intent?.kind === 'workbench' && ['dealing', 'syncing'].includes(intent.state)) ||
-    artifacts.some(node => node.workbenchId && ['queued', 'running', 'retrying'].includes(node.generationStatus))
+    artifacts.some(node => node.workbenchId && isResearchGenerationActive(node, replayPlaying))
 }
 
 /**

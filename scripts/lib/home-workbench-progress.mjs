@@ -58,11 +58,16 @@ export function homeWorkbenchReceiptAnchors(flow,nodeStore,readTurn,anchors){
 export function isHomeWorkbenchReceipt(plans){return plans?.some(p=>typeof p.replay?.runId==='string')===true}
 export function homeWorkbenchProgressState(plans,snapshot,english,state){
  if(!isHomeWorkbenchReceipt(plans))return state
- const say=(zh,en)=>english?en:zh,unplaced=Math.max(0,state.planned-state.total),ended=plans.some(p=>p.replay?.phase==='stopped'),paused=plans.some(p=>p.replay?.phase==='paused'),finished=plans.some(p=>p.replay?.phase==='completed'),complete=state.total===state.planned&&state.completed===state.planned
+ const say=(zh,en)=>english?en:zh,unplaced=Math.max(0,state.planned-state.total)
+ const finished=plans.some(p=>p.replay?.phase==='completed'),complete=state.total===state.planned&&state.completed===state.planned
+ const ended=plans.some(p=>p.replay?.phase==='stopped')||(!finished&&snapshot?.active===false&&state.cancelled>0&&!state.pending)
+ const paused=!ended&&!finished&&plans.some(p=>p.replay?.phase==='paused')
  const phase=complete?'completed':ended||finished?'partial':state.unknown?'unknown':paused?'paused':snapshot?.active===false?'inactive':state.failed||state.cancelled?'partial':'running'
  const fraction=state.completed+'/'+state.planned
  const title=complete?say('组件已生成 · '+fraction,'Components generated · '+fraction):ended?say('组件生成已停止 · '+fraction+' 已生成','Generation stopped · '+fraction+' generated'):paused?say('组件生成已暂停 · '+fraction+' 已生成','Generation paused · '+fraction+' generated'):phase==='inactive'?say('组件状态等待更新 · '+fraction,'Awaiting component status · '+fraction):phase==='unknown'?say('组件状态待确认 · '+fraction,'Component status needs verification · '+fraction):phase==='partial'?say('组件生成已结束 · '+fraction+' 已生成','Generation ended · '+fraction+' generated'):say('组件生成中 · 已生成 '+fraction,'Generating components · '+fraction+' generated')
- const detail=[say('已生成 '+state.completed,state.completed+' generated'),state.pending?say((ended?'已停止 ':'进行中 ')+state.pending,state.pending+(ended?' stopped':' in progress')):'',unplaced?say((ended?'未开始 ':finished?'当前画布缺少 ':'待放置 ')+unplaced,unplaced+(ended?' not started':finished?' absent from the current canvas':' awaiting placement')):'',state.failed?say('未完成 '+state.failed,state.failed+' failed'):'',state.cancelled?say('已停止 '+state.cancelled,state.cancelled+' stopped'):'',state.unknown?say('待确认 '+state.unknown,state.unknown+' unverified'):''].filter(Boolean).join(' · ')
+ const stoppedCount=state.cancelled+(ended?state.pending:0)
+ const pendingDetail=state.pending&&!ended?say((paused?'已暂停 ':phase==='running'?'进行中 ':'待确认 ')+state.pending,state.pending+(paused?' paused':phase==='running'?' in progress':' unverified')):''
+ const detail=[say('已生成 '+state.completed,state.completed+' generated'),pendingDetail,unplaced?say((ended?'未开始 ':finished?'当前画布缺少 ':'待放置 ')+unplaced,unplaced+(ended?' not started':finished?' absent from the current canvas':' awaiting placement')):'',state.failed?say('未完成 '+state.failed,state.failed+' failed'):'',stoppedCount?say('已停止 '+stoppedCount,stoppedCount+' stopped'):'',state.unknown?say('待确认 '+state.unknown,state.unknown+' unverified'):''].filter(Boolean).join(' · ')
  const refreshLines=state.completed>0?[say('固定历史快照 · 不接入实时更新','Fixed historical snapshot · No live updates')]:[]
  return {...state,phase,title,detail,unplaced,refreshLines,refreshHistory:'',refreshDetail:refreshLines.join('')}
 }

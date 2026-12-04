@@ -1,4 +1,5 @@
 import {expect,it} from 'vitest'
+import {settleHomeWorkbenchPlaceholders} from '../src/shared/research-generation-activity.mjs'
 import {readFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {runInNewContext} from 'node:vm'
@@ -34,6 +35,25 @@ it('pause and cancellation preserve truthful counts without generic model retry 
  const paused=plans().map(p=>({...p,replay:{...p.replay,phase:'paused'}})),stopped=plans().map(p=>({...p,replay:{...p.replay,phase:'stopped'}}))
  expect(progress(paused,snapshot(5))).toMatchObject({phase:'paused',completed:5,unplaced:10})
  const state=progress(stopped,snapshot(5));expect(state.phase).toBe('partial');expect(state.detail).toContain('未开始 10');expect(state.title).toContain('已停止')
+})
+it('freezes detached cards and reports paused or stopped work without a running count',()=>{
+ const id=data.plans[0].id
+ const pending={id:id+':quote',workbenchId:id,generationStatus:'running',generationStartedAt:100}
+ const completed={...pending,id:id+':watchlist',generationStatus:'completed'}
+ const live={...pending,id:id+':analysis',generationTaskId:'real-task'}
+ const artifacts=[pending,completed,live]
+ const settled=settleHomeWorkbenchPlaceholders(artifacts,800)
+ expect(settled[0]).toMatchObject({generationStatus:'cancelled',generationCompletedAt:800})
+ expect(settled[1]).toBe(completed)
+ expect(settled[2]).toBe(live)
+ expect(settleHomeWorkbenchPlaceholders(settled,900)).toBe(settled)
+ const paused=plans().map(p=>({...p,replay:{...p.replay,phase:'paused'}}))
+ const activeCards={...snapshot(5,'queued'),active:false}
+ expect(progress(paused,activeCards).detail).toContain('已暂停 5')
+ expect(progress(paused,activeCards).detail).not.toContain('进行中')
+ const stopped={...snapshot(5,'cancelled'),active:false}
+ expect(progress(paused,stopped).title).toContain('已停止')
+ expect(progress(paused,stopped).detail).toContain('已停止 5')
 })
 it('does not resume generation if a completed replay later has a component removed',()=>{
  const p=plans().map(p=>({...p,replay:{...p.replay,phase:'completed'}})),state=progress(p,snapshot(14));expect(state.phase).toBe('partial');expect(state.title).toContain('已结束');expect(state.detail).toContain('当前画布缺少 1')
