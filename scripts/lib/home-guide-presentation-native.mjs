@@ -110,11 +110,12 @@ function NativeHomePresentationPortal({sessionId,subagentPanel=false}){
   let stopped=false,owned=null
   const requests=new Map(),changed=()=>new DOMException('教程页面或对话已变化。','AbortError')
   const reply=(detail,ok,message)=>{if(!stopped)window.dispatchEvent(new window.CustomEvent('sherlock:home-guide-presentation-reply',{detail:{requestId:detail.requestId,runId:detail.runId,sessionId,ok,...(message?{message}:{})}}))}
+  const ownsHost=(guide,detail)=>typeof homeGuideOwnsHost==='function'&&homeGuideOwnsHost(guide,detail,sessionId)
   const hostFor=detail=>{
    const host=document.getElementById(detail.hostId),container=host?.closest('[data-home-guide]'),center=container?.closest('.pI_x6G_centerCol')
-   if(!host?.isConnected||!center||container.dataset.homeGuide!==detail.runId||host.closest('[data-odyssey-subagent-panel]'))throw changed()
-   const header=[...center.querySelectorAll('[data-srb-session-header][data-ework-notes-session]')].find(el=>!el.closest('[data-odyssey-subagent-panel]'))
-   if(!header||header.dataset.eworkNotesSession!==sessionId)throw changed()
+   if(!host?.isConnected||container?.dataset.homeGuide!==detail.runId||host.closest('[data-odyssey-subagent-panel]'))throw changed()
+   const header=[...(center?.querySelectorAll('[data-srb-session-header][data-ework-notes-session]')??[])].find(el=>!el.closest('[data-odyssey-subagent-panel]'))
+   if(header?.dataset.eworkNotesSession!==sessionId&&!ownsHost(container,detail))throw changed()
    const entry=HomePresentationNativeDeps?.getHomeGuideSession?.(sessionId)
    if(!entry||!['ppt','report'].includes(detail.kind??'ppt')||entry.kind!==(detail.kind??'ppt')||entry.cwd!==detail.cwd)throw Error('请从首页重新创建独立的演示示例会话。')
    return host
@@ -343,7 +344,7 @@ function NativeHomePresentationPortal({sessionId,subagentPanel=false}){
   }
   const playback=event=>{const ticket=owned,detail=event.detail;if(!ticket||detail?.sessionId!==sessionId||detail.runId!==ticket.detail.runId)return;ticket.playing=detail.playing===true;if(ticket.detail.fresh){ticket.playbackTask=(ticket.playbackTask??Promise.resolve()).catch(()=>{}).then(()=>{check(ticket);return rpc(ticket,'playback',{playing:ticket.playing&&!document.hidden})});void ticket.playbackTask.catch(error=>{if(error?.name!=='AbortError'&&owned===ticket){dispose();reply(ticket.detail,false,error?.message)}})}}
   const visibility=()=>{if(owned)playback({detail:{sessionId,runId:owned.detail.runId,playing:owned.playing}})}
-  const reset=()=>dispose(),observer=new MutationObserver(()=>{if(owned){try{check(owned)}catch{dispose()}}})
+  const reset=()=>{if(owned&&!ownsHost(owned.host.closest('[data-home-guide]'),owned.detail))dispose()},observer=new MutationObserver(()=>{if(owned){try{check(owned)}catch{dispose()}}})
   observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-ework-notes-session','data-home-guide']})
   window.addEventListener('sherlock:home-guide-presentation-request',receive);window.addEventListener('sherlock:home-guide-playback',playback);document.addEventListener('visibilitychange',visibility);window.addEventListener('sherlock:home-action-context-changed',reset);window.addEventListener('sherlock:skill-menu-reset',reset);document.addEventListener('sherlock:notes-reset',reset)
   return()=>{dispose();stopped=true;observer.disconnect();window.removeEventListener('sherlock:home-guide-presentation-request',receive);window.removeEventListener('sherlock:home-guide-playback',playback);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('sherlock:home-action-context-changed',reset);window.removeEventListener('sherlock:skill-menu-reset',reset);document.removeEventListener('sherlock:notes-reset',reset)}
@@ -352,7 +353,8 @@ function NativeHomePresentationPortal({sessionId,subagentPanel=false}){
 }
 
 function NativePresentationConversationRoot(props){
- return react.createElement(react.Fragment,null,react.createElement(HomePresentationOriginalConversationRoot,props),react.createElement(NativeHomePresentationPortal,{sessionId:props.sessionId,subagentPanel:props.subagentPanel}))
+ const actorSession=typeof homeGuideActorSession==='function'?homeGuideActorSession(props.sessionId,props.subagentPanel):props.sessionId
+ return react.createElement(react.Fragment,null,react.createElement(HomePresentationOriginalConversationRoot,props),react.createElement(NativeHomePresentationPortal,{sessionId:actorSession,subagentPanel:props.subagentPanel}))
 }
 function one(source,before,after){if(source.split(before).length!==2)throw Error('Home presentation native anchor drifted: '+before.slice(0,80));return source.replace(before,after)}
 const PRESENTATION_BINDING='/* odyssey:home-presentation-binding:v1 */'

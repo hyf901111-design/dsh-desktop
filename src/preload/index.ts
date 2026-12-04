@@ -565,6 +565,7 @@ function initializeUi(): void {
     },
     mountWorkbench: mountHomeWorkbenchGuide,
     currentImageSession: () => imageFactory.currentSession(),
+    reopenImageSession: id => imageFactory.openInSession(id),
     mountImagePoster: async (doc, _host, options) => mountImagePosterGuide(doc, options, imageFactory.openPosterGuide),
     mountSpreadsheet: async (doc, _host, options) => mountCashFlowGuide(doc, options, spreadsheetView!,
       () => ipcRenderer.invoke('knowledge:spreadsheet-guide-source')) })

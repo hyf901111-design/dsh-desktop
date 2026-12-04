@@ -278,7 +278,7 @@ export function mountCashFlowGuide(document: Document, options: HomeGuideMountOp
     await rpc('prepare')
     preparing = true
   }
-  const releaseUserAction = observeHomeGuideUserActions(document, () => {if(!completed) options.onTakeover?.()},
+  const releaseUserAction = observeHomeGuideUserActions(document, event => {if(!completed) options.onTakeover?.(event)},
     '.ew-sheet,.t8lSSG_panel,[data-component-menu-surface="spreadsheet"]')
   const end = () => {
     if (closing) return closing

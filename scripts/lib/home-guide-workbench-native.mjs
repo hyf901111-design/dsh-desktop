@@ -55,6 +55,7 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
   const requests=new Map(),released=new Map(),changed=reason=>new DOMException('工作台演示或当前会话已变化。'+(reason?' ['+reason+']':''),'AbortError')
   const reply=(d,ok,message)=>{if(!stopped||d.command==='flush')window.dispatchEvent(new CustomEvent('sherlock:home-guide-workbench-reply',{detail:{requestId:d.requestId,runId:d.runId,sessionId,ok,...message?{message}:{}}}))}
   const activity=(t,active)=>window.dispatchEvent(new CustomEvent('sherlock:home-guide-workspace-activity',{detail:{runId:t.detail.runId,sessionId,active}}))
+  const ownsHost=(guide,detail)=>typeof homeGuideOwnsHost==='function'&&homeGuideOwnsHost(guide,detail,sessionId)
   const hostFor=d=>{
    const host=document.getElementById(d.hostId)
    if(!host?.isConnected)throw changed('HWB_HOST_MISSING')
@@ -62,8 +63,7 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
    if(!guide)throw changed('HWB_RUN_MISSING')
    if(guide.dataset.homeGuide!==d.runId)throw changed('HWB_RUN_MISMATCH')
    const center=guide.closest('.pI_x6G_centerCol'),header=[...(center?.querySelectorAll('[data-srb-session-header][data-ework-notes-session]')??[])].find(el=>!el.closest('[data-odyssey-subagent-panel]'))
-   if(!header)throw changed('HWB_HEADER_MISSING')
-   if(header.dataset.eworkNotesSession!==sessionId)throw changed('HWB_SESSION_MISMATCH')
+   if(header?.dataset.eworkNotesSession!==sessionId&&!ownsHost(guide,d))throw changed(header?'HWB_SESSION_MISMATCH':'HWB_HEADER_MISSING')
    if(typeof HomeWorkbenchNativeDeps?.getHomeGuideSession!=='function')throw changed('HWB_DEPS_UNAVAILABLE')
    const saved=HomeWorkbenchNativeDeps.getHomeGuideSession(sessionId)
    if(!saved)throw changed('HWB_REGISTRATION_UNAVAILABLE')
@@ -272,7 +272,7 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
   }
   const receive=e=>{const d=e.detail;if(stopped||!d||d.sessionId!==sessionId||typeof d.requestId!=='string')return;const fingerprint=JSON.stringify(d),prior=requests.get(d.requestId);if(prior){if(prior.fingerprint!==fingerprint)return reply(d,false,'请求标识已使用。');prior.promise.then(()=>reply(d,true),error=>reply(d,false,error.message));return}const promise=execute(d);requests.set(d.requestId,{fingerprint,promise});if(requests.size>128)requests.delete(requests.keys().next().value);promise.then(()=>reply(d,true),error=>{if(owned?.detail.runId===d.runId)dispose();reply(d,false,error.message)})}
   const playback=e=>{const d=e.detail;if(d?.sessionId!==sessionId)return;latestPlayback=d;const t=owned;if(!t||d.runId!==t.detail.runId)return;t.playing=d.playing===true;const playing=t.playing&&!document.hidden,previous=window.__eworkResearchReplayStates?.get(sessionId);if(previous?.playing!==playing)homeWorkbenchPlaybackState(window,sessionId,{playing,at:Date.now()});t.publish?.();for(const animation of t.animations)(playing?animation.play():animation.pause());t.playbackTask=(t.playbackTask??Promise.resolve()).catch(()=>{}).then(()=>rpc(t,'playback',{playing:t.playing&&!document.hidden}));void t.playbackTask.catch(()=>{if(owned===t)dispose()})}
-  const visibility=()=>{if(owned)playback({detail:{sessionId,runId:owned.detail.runId,playing:owned.playing}})},reset=()=>dispose(),observer=new MutationObserver(()=>{if(owned)try{check(owned)}catch{dispose()}})
+  const visibility=()=>{if(owned)playback({detail:{sessionId,runId:owned.detail.runId,playing:owned.playing}})},reset=()=>{if(owned&&!ownsHost(owned.host.closest('[data-home-guide]'),owned.detail))dispose()},observer=new MutationObserver(()=>{if(owned)try{check(owned)}catch{dispose()}})
   observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-ework-notes-session','data-home-guide']})
   window.addEventListener('sherlock:home-guide-workbench-request',receive);window.addEventListener('sherlock:home-guide-playback',playback);document.addEventListener('visibilitychange',visibility);window.addEventListener('sherlock:home-action-context-changed',reset)
   return()=>{dispose();stopped=true;observer.disconnect();window.removeEventListener('sherlock:home-guide-workbench-request',receive);window.removeEventListener('sherlock:home-guide-playback',playback);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('sherlock:home-action-context-changed',reset)}
@@ -302,6 +302,7 @@ function NativeHomeWorkbenchGenerationProcess(props){
 }
 function NativeWorkbenchConversationRoot(props){
  const {sessionId,subagentPanel,researchWorkspaces}=props
+ const actorSession=typeof homeGuideActorSession==='function'?homeGuideActorSession(sessionId,subagentPanel):sessionId
  react.useEffect(()=>{
   if(subagentPanel||!sessionId||window.__eworkResearchReplayStates?.has(sessionId))return
   const workspace=researchWorkspaces?.for(sessionId),artifacts=workspace?.getSnapshot().artifacts
@@ -311,7 +312,7 @@ function NativeWorkbenchConversationRoot(props){
   const settled=settleHomeWorkbenchPlaceholders(artifacts,Date.now())
   if(settled!==artifacts){workspace.setArtifacts(settled);workspace.persist()}
  },[sessionId,subagentPanel,researchWorkspaces])
- return react.createElement(react.Fragment,null,react.createElement(HomeWorkbenchOriginalConversationRoot,props),react.createElement(NativeHomeWorkbenchPortal,{sessionId,subagentPanel,researchWorkspaces}))
+ return react.createElement(react.Fragment,null,react.createElement(HomeWorkbenchOriginalConversationRoot,props),react.createElement(NativeHomeWorkbenchPortal,{sessionId:actorSession,subagentPanel,researchWorkspaces}))
 }
 function one(source,before,after){if(source.split(before).length!==2)throw Error('Home workbench native anchor drifted: '+before.slice(0,90));return source.replace(before,after)}
 export function stripHomeGuideWorkbenchNative(source){

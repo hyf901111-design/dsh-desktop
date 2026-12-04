@@ -123,7 +123,7 @@ export async function mountPresentationEditGuideChat(document: Document, options
     if (detail?.ending && detail.runId === options.runId && detail.sessionId === options.sessionId) dispose()
   }
   if (options.signal.aborted) throw abort()
-  const releaseUserAction = observeHomeGuideUserActions(document, () => options.onTakeover?.(), '[data-research-composer-host],.t8lSSG_panel')
+  const releaseUserAction = observeHomeGuideUserActions(document, event => options.onTakeover?.(event), '[data-research-composer-host],.t8lSSG_panel')
   function dispose() {
     if (controller.signal.aborted) return
     controller.abort()

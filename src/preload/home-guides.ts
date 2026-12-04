@@ -13,7 +13,7 @@ import {createWorkspaceAgentGlow} from '../../scripts/lib/workspace-agent-activi
 
 export type HomeGuideKind = HomeGuideEntryKind
 export type HomeGuideAdapter = { runStep(step: any): Promise<void>; canRetry?(step: string): boolean; finishPlayback?(): Promise<void>; flush?(): Promise<void>; dispose(): void }
-export type HomeGuideMountOptions = { kind?:HomeGuideKind; signal: AbortSignal; runId: string; sessionId: string; cwd: string; fresh: boolean; wait(ms: number, signal?: AbortSignal): Promise<void>; waitUntilPlaying(): Promise<void>; onStatus(text: string): void; point?(action:HomeGuidePointerAction):Promise<void>; onTakeover?():void; workspaceActivity?(active:boolean):void }
+export type HomeGuideMountOptions = { kind?:HomeGuideKind; signal: AbortSignal; runId: string; sessionId: string; cwd: string; fresh: boolean; wait(ms: number, signal?: AbortSignal): Promise<void>; waitUntilPlaying(): Promise<void>; onStatus(text: string): void; point?(action:HomeGuidePointerAction):Promise<void>; onTakeover?(event?:Event):void; workspaceActivity?(active:boolean):void }
 type Adapters = {
  flushEntrySource?(kind:HomeGuideKind): Promise<void>
  beforeOpen?(session: Session & {kind:HomeGuideKind},sourceFlushed?:boolean): void | Promise<void>
@@ -22,6 +22,7 @@ type Adapters = {
  mountNotes(document: Document, host: HTMLElement, options: HomeGuideMountOptions): Promise<HomeGuideAdapter>
  mountPresentationEdit?(document: Document, host: HTMLElement, options: HomeGuideMountOptions): Promise<HomeGuideAdapter>
  currentImageSession?(): string | undefined
+ reopenImageSession?(sessionId:string):void
  mountImagePoster?(document: Document, host: HTMLElement, options: HomeGuideMountOptions): Promise<HomeGuideAdapter>
  mountSpreadsheet?(document: Document, host: HTMLElement, options: HomeGuideMountOptions): Promise<HomeGuideAdapter>
  mountWorkbench?(document: Document, host: HTMLElement, options: HomeGuideMountOptions): Promise<HomeGuideAdapter>
@@ -167,7 +168,7 @@ function mountBoard(document:Document,host:HTMLElement,options:HomeGuideMountOpt
  })
  const dispose=()=>{if(disposed)return;disposed=true;options.signal.removeEventListener('abort',dispose);for(const cancel of pending)cancel();win.dispatchEvent(new win.CustomEvent('sherlock:home-guide-native-request',{detail:{requestId:win.crypto.randomUUID(),runId:options.runId,sessionId:options.sessionId,hostId:host.id,command:'dispose'}}))}
  options.signal.addEventListener('abort',dispose,{once:true})
- return exchange('mount-board').then(()=>({canRetry:step=>!disposed&&step==='board-add',runStep:async step=>{await options.waitUntilPlaying();await exchange(step)},finishPlayback:()=>exchange('board-handoff'),dispose}),error=>{dispose();throw error})
+ return exchange('mount-board').then(()=>({canRetry:step=>!disposed&&['board-library','board-indices','board-watchlist','board-quote','board-news','board-announcements','board-calendar','board-link','board-add'].includes(step),runStep:async step=>{await options.waitUntilPlaying();await exchange(step)},finishPlayback:()=>exchange('board-handoff'),dispose}),error=>{dispose();throw error})
 }
 
 /** Saved examples use normal sessions; this shell owns their autoplay lifetime. */
@@ -175,7 +176,7 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
  const win=document.defaultView!,style=document.createElement('style');style.id='odyssey-home-guide-style';style.textContent=styles;document.head.append(style)
  let disposed=false,generation=0,ownedNavigation=0,preparing:{controller:AbortController;kind:HomeGuideKind;source?:string;target?:string}|undefined,closing=Promise.resolve()
  let transition:string|undefined
- type Run={id:string;kind:HomeGuideKind;sessionId:string;abort:AbortController;root:HTMLElement;resident:HTMLElement;center:HTMLElement;content:HTMLElement;adapter?:HomeGuideAdapter;timeline?:GuideTimeline;hiddenPause?:boolean;pointer?:ReturnType<typeof createHomeGuidePointer>;handoff?:()=>void;cleanup():void;status:HTMLElement;diagnosticPhase?:string;pauseReason?:NotesGuideDiagnosticReason;resumeReason?:NotesGuideDiagnosticReason}
+ type Run={id:string;kind:HomeGuideKind;sessionId:string;abort:AbortController;root:HTMLElement;resident:HTMLElement;center:HTMLElement;content:HTMLElement;adapter?:HomeGuideAdapter;timeline?:GuideTimeline;hiddenPause?:boolean;suspended?:boolean;returning?:Promise<void>;recovery?:{label:string;resume():void};park():void;attach(view:{center:HTMLElement;resident:HTMLElement}):void;reconcile():void;pointer?:ReturnType<typeof createHomeGuidePointer>;handoff?:()=>void;cleanup():void;status:HTMLElement;diagnosticPhase?:string;pauseReason?:NotesGuideDiagnosticReason;resumeReason?:NotesGuideDiagnosticReason}
  let active:Run|undefined
  const diagnostic=(run:Run,phase:NotesGuideDiagnosticPhase,reason:NotesGuideDiagnosticReason,step?:string,error?:unknown)=>{
   if(run.kind!=='note')return
@@ -199,18 +200,21 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
  const hideCue=()=>active?.pointer?.hide()
  let recovery:HTMLButtonElement|undefined
  const clearRecovery=()=>{recovery?.remove();recovery=undefined}
- const showRecovery=(sessionId:string|undefined, label:string, resume:()=>void, pause=false)=>{
-  if(disposed||selected()!==sessionId)return
+ const recoveryHeader=()=>{
   const surface=document.body.dataset.workspaceSurface
-  const header=(surface&&document.querySelector(`[data-workspace-surface="${CSS.escape(surface)}"]:not([hidden]) .workspace-app-topbar`))||
+  return (surface&&document.querySelector(`[data-workspace-surface="${CSS.escape(surface)}"]:not([hidden]) .workspace-app-topbar`))||
     document.querySelector('.pI_x6G_centerCol [data-srb-session-header]:not([aria-hidden=true],[data-odyssey-subagent-panel] *)')||
     document.querySelector('.pI_x6G_centerCol .wSkVaW_header')
+ }
+ const showRecovery=(sessionId:string|undefined, label:string, resume:()=>void, pause=false,allowAway=false)=>{
+  if(disposed||!allowAway&&selected()!==sessionId)return
+  const header=recoveryHeader()
   if(!header)return
   clearRecovery()
   const button=document.createElement('button');button.type='button';button.className='odyssey-home-guide-resume'
   button.setAttribute('aria-label',label);button.title=label
   button.innerHTML=pause?'<svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16"><path fill="currentColor" d="M4 3h3v10H4zm5 0h3v10H9z"/></svg>':'<svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16"><path d="M4 2.9a.7.7 0 0 1 1.06-.6l7.62 5.1a.72.72 0 0 1 0 1.2l-7.62 5.1a.7.7 0 0 1-1.06-.6z" fill="currentColor"/></svg>'
-  button.onclick=()=>{if(selected()!==sessionId)return;clearRecovery();resume()}
+  button.onclick=()=>{if(!allowAway&&selected()!==sessionId)return;clearRecovery();resume()}
   const utilities=header.querySelector('[data-srb-utilities]')
   if(utilities)utilities.prepend(button);else header.append(button)
   recovery=button
@@ -227,9 +231,6 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   // over the resident DOM that React may already be reusing for another view.
   if(run.kind==='presentation-edit')run.abort.abort()
   run.cleanup();run.root.style.display='none';run.root.inert=true
-  if(run.center.dataset.homeGuideActive===run.id){delete run.center.dataset.homeGuideActive;delete run.center.dataset.homeGuideKind;run.center.style.removeProperty('--odyssey-home-guide-controls-height')}
-  if(run.resident.dataset.homeGuideResident===run.id){delete run.resident.dataset.homeGuideResident;delete run.resident.dataset.homeGuideLive}
-  if(run.resident.dataset.homeGuidePlanning===run.id){delete run.resident.dataset.homeGuidePlanning;delete run.resident.dataset.homeGuidePlanReady}
   if(restoreFocus&&selected()===run.sessionId)run.resident.querySelector<HTMLElement>('[data-srb-tabs] [aria-selected=true]')?.focus({preventScroll:true})
   const finish=()=>{
    try{
@@ -242,6 +243,66 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   closing=run.adapter.flush().catch(error=>{saveFailure(error instanceof Error?error.message:'请返回示例后重试。');win.dispatchEvent(new win.CustomEvent('sherlock:home-guide-save-error',{detail:{sessionId:run.sessionId,message:error instanceof Error?error.message:'示例尚未保存，请返回后重试。'}}))}).finally(finish)
   return closing
  }
+ const residentView=(run:Run)=>{
+  const surface=document.body.dataset.workspaceSurface
+  if(selected()!==run.sessionId||(run.kind==='image-poster'?surface!=='image-factory':!!surface))return
+  const center=document.querySelector<HTMLElement>('.pI_x6G_centerCol')
+  const resident=[...(center?.querySelectorAll<HTMLElement>('.wSkVaW_root')??[])].find(node=>!node.closest('[data-odyssey-subagent-panel]'))??(run.kind==='image-poster'?center:undefined)
+  if(!center||!resident)return
+  const mode=homeGuideMode(run.kind),modeTab=resident.querySelector('[data-srb-tabs] [data-conversation-view-id="'+mode+'"]')
+  if(modeTab&&modeTab.getAttribute('aria-selected')!=='true')return
+  if(!modeTab&&mode==='research'&&resident.dataset.odysseyPage&&resident.dataset.odysseyPage!=='research')return
+  return {center,resident}
+ }
+ const waitForResident=async(run:Run)=>{
+  while(active===run&&!run.abort.signal.aborted){
+   if(!run.suspended&&residentView(run))return
+   await new Promise<void>(resolve=>win.setTimeout(resolve,32))
+  }
+  throw aborted()
+ }
+ const resumeActive=(run:Run,afterRestore?:()=>void)=>{
+  if(active!==run)return Promise.reject(aborted())
+  if(run.returning)return run.returning
+  run.returning=(async()=>{
+   if(run.suspended){
+    let view=residentView(run)
+    if(!view){
+     adapters.revealConversation?.()
+     if(!residentView(run)){
+      ownedNavigation++
+      try{await exchangeSession(document,{kind:run.kind,command:'open',sessionId:run.sessionId},run.abort.signal)}
+      finally{ownedNavigation--}
+      if(run.kind==='image-poster')adapters.reopenImageSession?.(run.sessionId)
+     }
+    }
+    const deadline=Date.now()+6000
+    while(!(view=residentView(run))){
+     if(active!==run||run.abort.signal.aborted)throw aborted()
+     if(Date.now()>deadline)throw Error('原演示页面尚未就绪，进度已保留。')
+     await new Promise<void>(resolve=>win.setTimeout(resolve,32))
+    }
+    if(active!==run||run.abort.signal.aborted)throw aborted()
+    run.attach(view)
+   }
+   run.hiddenPause=false
+   if(afterRestore)afterRestore();else run.timeline?.play()
+   visibility()
+  })().finally(()=>{run.returning=undefined})
+  return run.returning
+ }
+ const suspend=(run:Run,reason:NotesGuideDiagnosticReason)=>{
+  if(run.suspended)return
+  run.suspended=true
+  run.hiddenPause=false
+  run.pauseReason=reason
+  // Park the exact same host so the native portal and its in-flight scene stay mounted.
+  run.park()
+  run.timeline?.pause()
+  run.pointer?.hide()
+  playback(run,false)
+  showPlaybackControl(run,false)
+ }
  const retryEntry=(kind:HomeGuideKind,sessionId:string|undefined)=>{
   showRecovery(sessionId,'重新播放演示',()=>{
    void start(kind,{replay:true}).catch(error=>{
@@ -253,6 +314,14 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
  }
  const start=async(kind:HomeGuideKind,input:{replay?:boolean;entry?:HomeOperationActionContext}={})=>{
   if(disposed||input.entry?.signal.aborted)throw aborted();if(!(kind in EXAMPLES))throw Error('暂不支持此教程。')
+  const paused=active
+  if(paused?.kind===kind&&['ready','playing','paused'].includes(paused.timeline?.snapshot().phase??'')){
+   const entry=input.entry
+   if(entry?.demoEntry){await entry.demoEntry.closeOwned();entry.handoff?.()}
+   else if(entry){await entry.revealComposer();entry.handoff?.()}
+   await resumeActive(paused)
+   return
+  }
   clearRecovery()
   const token=++generation;preparing?.controller.abort();preparing=undefined
   await close(false,false,'restart');releaseTransition();if(disposed||token!==generation)throw aborted()
@@ -381,7 +450,7 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   const resident=entryView?.resident??[...(center?.querySelectorAll<HTMLElement>('.wSkVaW_root')||[])]
    .find(node=>!node.closest('[data-odyssey-subagent-panel]'))??(kind==='image-poster'?center:undefined)
   if(!center||!resident||!resident.isConnected){entryPointer?.dispose();controller.abort();releaseTransition();throw Error('示例页面尚未就绪。')}
-  const definition=EXAMPLES[kind],root=document.createElement('section');root.className='odyssey-home-guide';root.dataset.homeGuide=id;root.dataset.kind=kind;root.setAttribute('aria-label',definition.title+' · 示例教程')
+  const definition=EXAMPLES[kind],root=document.createElement('section');root.className='odyssey-home-guide';root.dataset.homeGuide=id;root.dataset.homeGuideSession=session.sessionId;root.dataset.kind=kind;root.setAttribute('aria-label',definition.title+' · 示例教程')
   const content=document.createElement('div');content.id='odyssey-home-guide-content-'+id;content.className='odyssey-home-guide-content'+(kind==='note'?' en-root':'');content.dataset.homeGuideContent='';if(kind==='note')content.dataset.homeGuideNotes='';content.dataset.dark=String(document.body.hasAttribute('data-ds-dark-theme'))
   const notice=document.createElement('div');notice.className='odyssey-home-guide-fault';notice.hidden=true;notice.setAttribute('role','alert')
   const status=document.createElement('p');status.className='odyssey-home-guide-status';status.textContent='正在打开已保存的示例…'
@@ -392,16 +461,17 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   })}
   const fault=(message:string,resume=restart,label='重新播放演示')=>{
     root.dataset.phase='error';notice.hidden=false;status.textContent=message
-    showRecovery(run.sessionId,label,()=>{notice.hidden=true;resume()})
+    run.recovery={label,resume:()=>{run.recovery=undefined;notice.hidden=true;resume()}}
+    showPlaybackControl(run,false)
   }
   const blocked=new Map<HTMLElement,boolean>()
-  const run:Run={id,kind,sessionId:session.sessionId,abort:controller,root,resident,center,content,status,cleanup:()=>{}}
+  const run:Run={id,kind,sessionId:session.sessionId,abort:controller,root,resident,center,content,status,park:()=>{},attach:()=>{},reconcile:()=>{},cleanup:()=>{}}
   let glowTarget:HTMLElement|undefined, adapterWorking=false
   const glow=createWorkspaceAgentGlow(phase=>{
    if(glowTarget&&!phase){delete glowTarget.dataset.eworkDemoAgent;glowTarget=undefined}
    if(!phase||active!==run||controller.signal.aborted)return
    const target=kind==='image-poster'
-    ?document.querySelector<HTMLElement>('body > [data-workspace-surface=image-factory]:not([hidden])') : resident
+    ?document.querySelector<HTMLElement>('body > [data-workspace-surface=image-factory]:not([hidden])') : run.resident
    if(!target)return
    if(glowTarget&&glowTarget!==target)delete glowTarget.dataset.eworkDemoAgent
    glowTarget=target
@@ -421,28 +491,76 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
    if(detail?.runId===run.id&&detail.sessionId===run.sessionId&&typeof detail.active==='boolean')workspaceActivity(detail.active)
   }
   const nativeWork=kind==='board'||kind==='workbench'
+  const parkedControls=nativeWork?document.createElement('style'):undefined
+  if(parkedControls)parkedControls.textContent=`[data-ework-toolbar-owner="${CSS.escape(run.sessionId)}"],[data-home-guide-native-library="${CSS.escape(run.id)}"]{display:none!important}`
   if(nativeWork)win.addEventListener('sherlock:home-guide-workspace-activity',nativeActivity)
-  active=run;resident.dataset.homeGuideResident=id;center.dataset.homeGuideActive=id;center.dataset.homeGuideKind=kind;if(kind==='ppt'||kind==='report'||kind==='workbench'||kind==='spreadsheet'||kind==='presentation-edit'||kind==='image-poster')resident.dataset.homeGuideLive='true';if(kind==='ppt'||kind==='report')resident.dataset.homeGuidePlanning=id
-  const blockResident=()=>{if(kind==='ppt'||kind==='report'||kind==='workbench'||kind==='spreadsheet'||kind==='presentation-edit'||kind==='image-poster')return;const chrome=resident.querySelector('[data-srb-session-header],.wSkVaW_header');for(const child of resident.children){if(!(child instanceof win.HTMLElement)||child===chrome||child.contains(chrome))continue;if(!blocked.has(child))blocked.set(child,child.inert);child.inert=true}}
-  blockResident();(kind==='image-poster'?document.body:center).append(root);releaseTransition();playback(run,false)
-  const position=()=>{if(!root.isConnected)return;const bounds=center.getBoundingClientRect(),chrome=resident.querySelector('[data-srb-session-header],.wSkVaW_header')?.getBoundingClientRect(),top=Math.max(bounds.top,chrome?.bottom??bounds.top+44);root.style.left=bounds.left+'px';root.style.top=top+'px';root.style.width=bounds.width+'px';root.style.height=Math.max(1,bounds.bottom-top)+'px'}
-  const resize=new win.ResizeObserver(position);resize.observe(center);const chrome=resident.querySelector('[data-srb-session-header],.wSkVaW_header');if(chrome)resize.observe(chrome);win.addEventListener('resize',position);position()
-  const context=new win.MutationObserver(()=>{
-   if(active!==run)return
-   const surface=document.body.dataset.workspaceSurface
-   const reason=selected()!==run.sessionId?'owner-changed':!resident.isConnected?'source-removed':surface&&!(kind==='image-poster'&&surface==='image-factory')?'surface-changed':undefined
-   if(reason){void close(false,false,reason);return}
-   if(document.querySelector('.VOzbGW_overlay'))pauseActive()
-   const phase=run.timeline?.snapshot().phase
-   if(!recovery?.isConnected&&(phase==='playing'||phase==='paused'))showPlaybackControl(run,phase==='playing')
+  const live=kind!=='board'&&kind!=='note',planning=kind==='ppt'||kind==='report'
+  let planReady=false
+  const releaseResident=()=>{
+   const {center,resident}=run
+   if(center.dataset.homeGuideActive===id){delete center.dataset.homeGuideActive;delete center.dataset.homeGuideKind;center.style.removeProperty('--odyssey-home-guide-controls-height')}
+   if(resident.dataset.homeGuideResident===id){delete resident.dataset.homeGuideResident;delete resident.dataset.homeGuideLive}
+   if(resident.dataset.homeGuidePlanning===id){delete resident.dataset.homeGuidePlanning;delete resident.dataset.homeGuidePlanReady}
+   for(const[child,inert]of blocked)child.inert=inert
+   blocked.clear()
+  }
+  const blockResident=()=>{
+   if(live||run.suspended)return
+   const {resident}=run,chrome=resident.querySelector('[data-srb-session-header],.wSkVaW_header')
+   for(const child of resident.children){if(!(child instanceof win.HTMLElement)||child===chrome||child.contains(chrome))continue;if(!blocked.has(child))blocked.set(child,child.inert);child.inert=true}
+  }
+  const position=()=>{
+   if(run.suspended||!root.isConnected)return
+   const {center,resident}=run,bounds=center.getBoundingClientRect(),chrome=resident.querySelector('[data-srb-session-header],.wSkVaW_header')?.getBoundingClientRect(),top=Math.max(bounds.top,chrome?.bottom??bounds.top+44)
+   Object.assign(root.style,{left:bounds.left+'px',top:top+'px',width:bounds.width+'px',height:Math.max(1,bounds.bottom-top)+'px'})
+  }
+  const resize=new win.ResizeObserver(position)
+  run.attach=({center,resident})=>{
+   run.center=center;run.resident=resident
+   resident.dataset.homeGuideResident=id;center.dataset.homeGuideActive=id;center.dataset.homeGuideKind=kind
+   if(live)resident.dataset.homeGuideLive='true'
+   if(planning)resident.dataset.homeGuidePlanning=id
+   if(planReady)resident.dataset.homeGuidePlanReady=id
+   const container=kind==='image-poster'?document.body:center
+   container.append(root)
+   delete root.dataset.homeGuideSuspended
+   parkedControls?.remove()
+   root.style.removeProperty('display');root.inert=false;run.suspended=false
+   resize.disconnect();resize.observe(center)
+   const chrome=resident.querySelector('[data-srb-session-header],.wSkVaW_header');if(chrome)resize.observe(chrome)
+   blockResident();position()
+  }
+  run.park=()=>{
+   root.dataset.homeGuideSuspended='true'
+   root.inert=true;root.style.display='none'
+   document.body.append(root)
+   if(parkedControls)document.head.append(parkedControls)
+   resize.disconnect();releaseResident();glow.settle()
+  }
+  active=run
+  if(nativeWork||planning||kind==='note')document.documentElement.dataset.homeGuideNativeSession=run.sessionId
+  run.attach({center,resident})
+  releaseTransition();playback(run,false)
+  win.addEventListener('resize',position)
+  run.reconcile=()=>{
+   if(active!==run||!run.timeline)return
+   const view=residentView(run)
+   if(!run.suspended&&(!view||view.center!==run.center||view.resident!==run.resident||!root.isConnected)){
+    suspend(run,selected()!==run.sessionId?'owner-changed':document.body.dataset.workspaceSurface?'surface-changed':'source-removed')
+    return
+   }
+   if(!run.suspended&&document.querySelector('.VOzbGW_overlay'))pauseActive()
+   const phase=run.timeline.snapshot().phase
+   if(!run.returning&&!recoveryHeader()?.contains(recovery??null)&&(phase==='playing'||phase==='paused'||run.suspended))showPlaybackControl(run,phase==='playing'&&!run.suspended)
    blockResident()
-  })
-  context.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-ework-notes-session','data-workspace-surface']})
-  run.cleanup=()=>{glow.reset();if(nativeWork)win.removeEventListener('sherlock:home-guide-workspace-activity',nativeActivity);resize.disconnect();context.disconnect();win.removeEventListener('resize',position);for(const[body,inert]of blocked)body.inert=inert}
+  }
+  const context=new win.MutationObserver(run.reconcile)
+  context.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-selected','data-odyssey-page','data-ework-notes-session','data-workspace-surface']})
+  run.cleanup=()=>{parkedControls?.remove();glow.reset();if(nativeWork)win.removeEventListener('sherlock:home-guide-workspace-activity',nativeActivity);resize.disconnect();context.disconnect();win.removeEventListener('resize',position);releaseResident()}
   const guideTab=homeGuideMode(kind),tab=resident.querySelector<HTMLButtonElement>('[data-srb-tabs] [data-conversation-view-id="'+guideTab+'"]')
   if(!input.entry?.demoEntry){ownedNavigation++;try{if(tab?.getAttribute('aria-selected')!=='true')tab?.click()}finally{ownedNavigation--}}
-  const ensure=()=>{if(active!==run||controller.signal.aborted||selected()!==run.sessionId)throw aborted()}
-  const options:HomeGuideMountOptions={kind,signal:controller.signal,sessionId:run.sessionId,cwd:session.cwd,runId:id,fresh:session.fresh!==false,waitUntilPlaying:()=>run.timeline?run.timeline.waitUntilPlaying():Promise.resolve(),wait:(ms,signal)=>run.timeline?run.timeline.wait(ms,signal):new Promise((resolve,reject)=>{const signals=[controller.signal,...(signal?[signal]:[])];if(signals.some(item=>item.aborted)){reject(aborted());return}const clean=()=>{win.clearTimeout(timer);for(const item of signals)item.removeEventListener('abort',stop)},stop=()=>{clean();reject(aborted())},timer=win.setTimeout(()=>{clean();resolve()},ms);for(const item of signals)item.addEventListener('abort',stop,{once:true})}),onStatus:text=>{if(active===run)status.textContent=text},point:async action=>{await run.pointer?.perform(action)},onTakeover:()=>{if(active===run)void close(false,false,'editor-input')}}
+  const ensure=()=>{if(active!==run||controller.signal.aborted)throw aborted()}
+  const options:HomeGuideMountOptions={kind,signal:controller.signal,sessionId:run.sessionId,cwd:session.cwd,runId:id,fresh:session.fresh!==false,waitUntilPlaying:()=>run.timeline?run.timeline.waitUntilPlaying():Promise.resolve(),wait:(ms,signal)=>run.timeline?run.timeline.wait(ms,signal):new Promise((resolve,reject)=>{const signals=[controller.signal,...(signal?[signal]:[])];if(signals.some(item=>item.aborted)){reject(aborted());return}const clean=()=>{win.clearTimeout(timer);for(const item of signals)item.removeEventListener('abort',stop)},stop=()=>{clean();reject(aborted())},timer=win.setTimeout(()=>{clean();resolve()},ms);for(const item of signals)item.addEventListener('abort',stop,{once:true})}),onStatus:text=>{if(active===run)status.textContent=text},point:async action=>{await run.pointer?.perform(action)},onTakeover:event=>{if(active!==run||run.suspended||!residentView(run))return;if(event?.type==='click'&&(event.target as Element)?.closest?.('[role=tab],[data-odyssey-resident-files-tab]')){pauseActive();return}void close(false,false,'editor-input')}}
   options.workspaceActivity=workspaceActivity
   mountedOptions=options;run.pointer=entryPointer??createHomeGuidePointer(document,options);document.documentElement.dataset.homeGuidePointerRun=id
   try{
@@ -454,23 +572,29 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
    if(active!==run||controller.signal.aborted){adapter.dispose();throw aborted()}run.adapter=adapter;ensure()
    if(session.fresh===false){await close(false,true);return}
    const handoffSaved=async(completed=false)=>{
-    const current=()=>{ensure();if(token!==generation||!root.isConnected||!resident.isConnected||!center.contains(resident))throw aborted()}
-    current();diagnostic(run,'handoff-start','handoff')
-    if(completed&&adapter.finishPlayback){await adapter.finishPlayback();current()}
-    await (adapter.flush?.()??Promise.resolve());current()
-    const handoff=await adapters.prepareHandoff?.({...session,kind},controller.signal);current()
+    const current=async()=>{await waitForResident(run);ensure();if(token!==generation||!root.isConnected)throw aborted()}
+    await current();diagnostic(run,'handoff-start','handoff')
+    if(completed&&adapter.finishPlayback){await adapter.finishPlayback();await current()}
+    await (adapter.flush?.()??Promise.resolve());await current()
+    const handoff=await adapters.prepareHandoff?.({...session,kind},controller.signal);await current()
     if(handoff)run.handoff=handoff;diagnostic(run,'handoff-end','handoff');await close(false,true,'handoff')
    }
    const scenes:readonly Scene[]=definition.steps
    const applied=new Set<string>()
    run.timeline=createHomeGuideTimeline({steps:scenes.map(([id,,,hold])=>({id,hold})),run:async step=>{
-    ensure();diagnostic(run,'step-start','playback',step)
+    await waitForResident(run);ensure();diagnostic(run,'step-start','playback',step)
     try{
-     if((kind==='ppt'||kind==='report')&&step==='plan')resident.dataset.homeGuidePlanReady=run.id
+     if(planning&&step==='plan'){planReady=true;run.resident.dataset.homeGuidePlanReady=run.id}
      if(!applied.has(step)){await adapter.runStep(step);ensure();applied.add(step)}
      if(kind==='image-poster'&&step==='poster-template'||kind==='presentation-edit'&&step==='drag-import'||kind==='spreadsheet'&&step==='import-file'||kind==='workbench'&&step==='wb-03'||kind==='board'&&step==='board-indices'||kind==='note'&&step==='write'||(kind==='ppt'||kind==='report')&&step==='send'){
-      await options.waitUntilPlaying();ensure()
-      await exchangeSession(document,{kind,command:'activate-title',sessionId:run.sessionId},controller.signal);ensure()
+      await options.waitUntilPlaying();await waitForResident(run);ensure()
+      try{await exchangeSession(document,{kind,command:'activate-title',sessionId:run.sessionId},controller.signal)}
+      catch(error){
+       if(!run.suspended||controller.signal.aborted)throw error
+       await options.waitUntilPlaying();await waitForResident(run)
+       await exchangeSession(document,{kind,command:'activate-title',sessionId:run.sessionId},controller.signal)
+      }
+      ensure()
      }
      diagnostic(run,'step-end','step-complete',step)
     }catch(error){diagnostic(run,'step-fail',notesGuideFailureReason(error),step,error);throw error}
@@ -503,11 +627,21 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
       if(active===run)fault(error instanceof Error?error.message:'示例尚未保存，请重试。')
      })
    }})
-   run.timeline.play();visibility()
+   run.reconcile();if(!run.suspended)run.timeline.play();visibility()
   }catch(error){if(active!==run||controller.signal.aborted)throw error;playback(run,false);fault(error instanceof Error?error.message:'示例尚未就绪，请重试。')}
  }
- const changed=()=>{if(preparing){const current=selected();if(current===preparing.source||current===preparing.target)return;preparing.controller.abort();preparing=undefined;generation++;releaseTransition()}if(active&&selected()!==active.sessionId)void close(false,false,'owner-changed')}
- const navigate=(event:Event)=>{if(ownedNavigation)return;const target=(event.target as Element)?.closest?.('[data-srb-tabs] button[data-conversation-view-id]:not([aria-selected=true])');if(!target)return;if(preparing){preparing.controller.abort();preparing=undefined;generation++;releaseTransition()}if(active&&!active.root.contains(target))void close(false,false,'navigation');else if(!active)clearRecovery()}
+ const changed=()=>{
+  if(preparing){const current=selected();if(current===preparing.source||current===preparing.target)return;preparing.controller.abort();preparing=undefined;generation++;releaseTransition()}
+  active?.reconcile()
+ }
+ const navigate=(event:Event)=>{
+  if(ownedNavigation)return
+  const target=(event.target as Element)?.closest?.('[data-srb-tabs] button[data-conversation-view-id]:not([aria-selected=true])')
+  if(!target)return
+  if(preparing){preparing.controller.abort();preparing=undefined;generation++;releaseTransition()}
+  if(active?.timeline&&!active.root.contains(target))suspend(active,'navigation')
+  else if(!active)clearRecovery()
+ }
  const pauseActive=()=>{
   const run=active
   if(!run?.timeline)return
@@ -515,31 +649,36 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   run.timeline.pause()
   run.pointer?.hide()
  }
- const showPlaybackControl=(run:Run,playing:boolean)=>showRecovery(run.sessionId,playing?'暂停演示':'继续播放演示',()=>{
+ const showPlaybackControl=(run:Run,playing:boolean)=>showRecovery(run.sessionId,run.recovery?.label??(playing?'暂停演示':'继续播放演示'),()=>{
   if(active!==run)return
   if(playing)pauseActive()
-  else{run.hiddenPause=false;run.timeline?.play()}
- },playing)
+  else if(run.recovery?.label==='重新播放演示')run.recovery.resume()
+  else void resumeActive(run,run.recovery?.resume).catch(error=>{
+   if(active!==run)return
+   saveFailure(error instanceof Error?error.message:'原演示页面尚未就绪，进度已保留。','')
+   showPlaybackControl(run,false)
+  })
+ },playing,run.suspended)
  const pauseNativeStop=(event:Event)=>{
   const run=active,target=(event.target as Element)?.closest?.('button.uV2eYG_primary')
-  if(!run?.timeline||!target||!event.isTrusted||!['playing','paused'].includes(run.timeline.snapshot().phase))return
+  if(!run?.timeline||run.suspended||!target||!event.isTrusted||!['playing','paused'].includes(run.timeline.snapshot().phase))return
   if(!/^(?:停止生成|停止|Stop generating|Stop)$/iu.test(target.getAttribute('aria-label')??target.getAttribute('title')??''))return
   const input=target.closest('.uV2eYG_root')?.querySelector<HTMLTextAreaElement>('textarea[data-odyssey-file-reference-session]')
   if(input?.dataset.odysseyFileReferenceSession!==run.sessionId||target.closest('[data-odyssey-subagent-panel]'))return
   event.preventDefault();event.stopImmediatePropagation();pauseActive()
  }
  const escape=(event:KeyboardEvent)=>{
-  if(!(active||preparing)||event.key!=='Escape'||event.defaultPrevented)return
+  if(!(active||preparing)||active?.suspended||event.key!=='Escape'||event.defaultPrevented)return
   // Let a native popup handle its own Escape key.
   if(document.querySelector('dialog[open],.VOzbGW_overlay')||event.repeat)return
   event.preventDefault()
   if(preparing){generation++;preparing.controller.abort();preparing=undefined;releaseTransition()}
-  if(active?.timeline?.snapshot().phase==='playing'){pauseActive();return}
+  if(active?.timeline){pauseActive();return}
   void close(true,false,'escape')
  }
  // The native note reviewer also pauses on window blur. Its actor must share
  // that gate so background time cannot consume a foreground review budget.
- const visibility=()=>{const run=active;if(!run?.timeline)return;if(document.hidden||!document.hasFocus()){if(run.timeline.snapshot().phase==='playing'){run.hiddenPause=true;run.pauseReason=document.hidden?'document-hidden':'window-blur';run.timeline.pause()}}else if(run.hiddenPause){run.hiddenPause=false;run.resumeReason='foreground-restored';run.timeline.play()}}
+ const visibility=()=>{const run=active;if(!run?.timeline||run.suspended)return;if(document.hidden||!document.hasFocus()){if(run.timeline.snapshot().phase==='playing'){run.hiddenPause=true;run.pauseReason=document.hidden?'document-hidden':'window-blur';run.timeline.pause()}}else if(run.hiddenPause){run.hiddenPause=false;run.resumeReason='foreground-restored';run.timeline.play()}}
  const cueTarget=(value:any,key:'target'|'fromTarget')=>{
   const token=value?.[key+'Token']
   if(token===undefined)return value?.[key]
@@ -550,7 +689,7 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
  const showCue=(event:Event)=>{
   const value=(event as CustomEvent).detail,run=active,target=cueTarget(value,'target'),fromTarget=cueTarget(value,'fromTarget')
   const reply=(ok:boolean,message?:string)=>{if(typeof value?.requestId==='string')win.dispatchEvent(new win.CustomEvent('sherlock:home-guide-cue-reply',{detail:{runId:value.runId,requestId:value.requestId,ok,message}}))}
-  if(!run||value?.runId!==run.id||!(target instanceof win.HTMLElement)||!target.isConnected||selected()!==run.sessionId){reply(false,'操作目标已变化。');return}
+  if(!run||value?.runId!==run.id||!(target instanceof win.HTMLElement)||!target.isConnected||!run.suspended&&selected()!==run.sessionId){reply(false,'操作目标已变化。');return}
   if(typeof value.label==='string')run.status.textContent=value.label
   if(!run.pointer){reply(false,'指针尚未就绪。');return}
   const selection=run.kind==='note'&&value.action==='drag'&&value.selection===true&&typeof value.requestId==='string'&&value.targetToken===run.id+':'+value.requestId+':target'&&value.fromTargetToken===run.id+':'+value.requestId+':from'

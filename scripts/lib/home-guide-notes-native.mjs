@@ -18,10 +18,11 @@ export function NativeHomeNotesGuidePortal({sessionId,subagentPanel=false,resear
   if(!sessionId||subagentPanel||window.top!==window)return
   let owned=null,closed=false
   const requests=new Map(),changed=()=>new DOMException('笔记示例页面已变化。','AbortError')
+  const ownsHost=(guide,detail)=>typeof homeGuideOwnsHost==='function'&&homeGuideOwnsHost(guide,detail,sessionId)
   const hostFor=detail=>{
    const host=document.getElementById(detail.hostId),guide=host?.closest('[data-home-guide]'),center=guide?.closest('.pI_x6G_centerCol')
    const header=center?.querySelector('[data-srb-session-header][data-ework-notes-session]'),entry=sherlockBoardsAdapter?.getHomeGuideSession?.(sessionId)
-   if(!host?.isConnected||guide?.dataset.kind!=='note'||guide.dataset.homeGuide!==detail.runId||header?.dataset.eworkNotesSession!==sessionId||entry?.kind!=='note'||entry.cwd!==detail.cwd||host.closest('[data-odyssey-subagent-panel]'))throw changed()
+   if(!host?.isConnected||guide?.dataset.kind!=='note'||guide.dataset.homeGuide!==detail.runId||(header?.dataset.eworkNotesSession!==sessionId&&!ownsHost(guide,detail))||entry?.kind!=='note'||entry.cwd!==detail.cwd||host.closest('[data-odyssey-subagent-panel]'))throw changed()
    return host
   }
   const check=ticket=>{if(closed||owned!==ticket||ticket.abort.signal.aborted||document.documentElement.dataset.homeGuidePointerRun!==ticket.detail.runId||hostFor(ticket.detail)!==ticket.host)throw changed()}
@@ -197,7 +198,7 @@ export function NativeHomeNotesGuidePortal({sessionId,subagentPanel=false,resear
   }
   const taskState=event=>{const value=event.detail,ticket=owned;if(!ticket||value?.sessionId!==sessionId||typeof value.requestId!=='string')return;try{check(ticket)}catch{return}if(value.phase==='preparing'&&ticket.submitting?.prompt===value.prompt){ticket.submitting.requests.add(value.requestId);ticket.pendingRequests.add(value.requestId)}if(['ready','replied','accepted','discarded','failed','stopped'].includes(value.phase))ticket.pendingRequests.delete(value.requestId)}
   const playback=event=>{const value=event.detail,ticket=owned;if(ticket&&value?.sessionId===sessionId&&value.runId===ticket.detail.runId){if(value.ending===true){dispose();return}ticket.playing=value.playing===true;if(ticket.detail.fresh)void rpc(ticket,'playback',{playing:ticket.playing}).catch(()=>{})}}
-  const reset=()=>dispose(),observer=new MutationObserver(()=>{if(owned)try{check(owned)}catch{dispose()}})
+  const reset=()=>{if(owned&&!ownsHost(owned.host.closest('[data-home-guide]'),owned.detail))dispose()},observer=new MutationObserver(()=>{if(owned)try{check(owned)}catch{dispose()}})
   observer.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-ework-notes-session','data-home-guide']})
   window.addEventListener('sherlock:home-guide-notes-native-request',receive);window.addEventListener('sherlock:home-guide-playback',playback);window.addEventListener('sherlock:home-action-context-changed',reset);document.addEventListener('sherlock:notes-reset',reset);document.addEventListener('sherlock:notes-task-state',taskState)
   return()=>{dispose();closed=true;observer.disconnect();window.removeEventListener('sherlock:home-guide-notes-native-request',receive);window.removeEventListener('sherlock:home-guide-playback',playback);window.removeEventListener('sherlock:home-action-context-changed',reset);document.removeEventListener('sherlock:notes-reset',reset);document.removeEventListener('sherlock:notes-task-state',taskState)}

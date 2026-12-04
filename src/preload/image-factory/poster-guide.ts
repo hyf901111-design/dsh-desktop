@@ -41,7 +41,7 @@ export function mountImagePosterGuide(doc: Document, options: HomeGuideMountOpti
     }
   }
   doc.addEventListener('sherlock:image-factory-prepared', receive)
-  const releaseInteraction = observeHomeGuideUserActions(doc, () => options.onTakeover?.(),
+  const releaseInteraction = observeHomeGuideUserActions(doc, event => options.onTakeover?.(event),
     '.image-factory,#odyssey-right-workspace-panel')
 
   const waitFor = async <T>(read: () => T | undefined, message: string) => {

@@ -6,12 +6,13 @@ import {runInNewContext} from 'node:vm'
 import {Window} from 'happy-dom'
 import {afterEach,expect,it,vi} from 'vitest'
 import {patchHomeGuideNative} from '../scripts/lib/home-guide-native.mjs'
-import {stripWorkbenchReplay} from './fixtures/strip-workbench-replay.mjs'
+import {stripConversationGridOverlays} from './fixtures/strip-conversation-transient-ui.mjs'
 import {notesComposerSource} from '../scripts/lib/notes-composer.mjs'
 import {HOME_NOTES_CHART_PROMPT,HOME_NOTES_TASK_PROMPT,HOME_NOTES_REWRITE_PROMPT,HOME_NOTES_TASK_RESULT} from '../packages/dsh-research-task-runtime/home-notes-guide-contract.js'
 import {parseNotesGuideDiagnostic} from '../src/shared/notes-guide-diagnostics'
 const DEFAULT_REWRITE='改写选中文字，保留原意并让表达更清晰。'
 const require=createRequire(import.meta.url),releases=[]
+const {stripHomeGuidePresentationNative}=require('../scripts/lib/home-guide-presentation-native.mjs')
 afterEach(async()=>{for(const off of releases.splice(0))await off()})
 function fixture({foreignPopup=false,deferSummary=false,quoteFailOnce=false,replaceQuoteRoot=false,quoteInformationOnly=false}={}){
  const win=new Window({url:'http://localhost:43210'}),doc=win.document,cleanups=[],fetches=[],cues=[],quoteCues=[],submissions=[],previews=[],diagnostics=[];let quoteSwitches=0,foreignClicks=0,summaryRead,summaryReads=0,summaryAborts=0
@@ -23,7 +24,7 @@ function fixture({foreignPopup=false,deferSummary=false,quoteFailOnce=false,repl
  scope.console={...console,info:message=>diagnostics.push(message)}
  const load=path=>{let descriptor;win.__ModuleLoader__={load:value=>{descriptor=value}};runInNewContext(readFileSync(path,'utf8'),scope);return descriptor}
  const runtime=load('node_modules/@deepseek-ai/dsh-client-runtime/lib/client.js').factory(modules)
- const actualClientPath=process.env.SHERLOCK_TEST_NATIVE_CONVERSATION||'node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js',actualClient=patchHomeGuideNative(stripWorkbenchReplay(readFileSync(actualClientPath,'utf8'))).replace('exports.apply = apply;','exports.apply = apply;exports.__notesInputs=eworkNotesInputs;exports.__defaultSidebar=defaultResearchSidebar;exports.__setGuidePage=page=>{sherlockBoardsAdapter=page};')
+ const actualClientPath=process.env.SHERLOCK_TEST_NATIVE_CONVERSATION||'node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js',actualClient=patchHomeGuideNative(stripHomeGuidePresentationNative(stripConversationGridOverlays(readFileSync(actualClientPath,'utf8')))).replace('exports.apply = apply;','exports.apply = apply;exports.__notesInputs=eworkNotesInputs;exports.__defaultSidebar=defaultResearchSidebar;exports.__setGuidePage=page=>{sherlockBoardsAdapter=page};')
  let descriptor;win.__ModuleLoader__={load:value=>{descriptor=value}};runInNewContext(actualClient,scope)
  const native=descriptor.factory(id=>id==='react'?portalReact:id==='@deepseek-ai/dsh-client-runtime/client'?runtime:modules(id))
  const ordinary=new native.SessionInputShell({actx:{effect:fn=>{const off=fn();if(off)cleanups.push(off)}},defaultSink:async()=>{throw Error('Must not submit through ordinary chat')}})
@@ -168,6 +169,28 @@ it('keeps summary review paused and rejects a different semantic request while t
  f.releaseSummary();expect(await f.generation).toMatchObject({ok:true});await new Promise(resolve=>setTimeout(resolve,80));expect(settled).toBe(false)
  f.win.dispatchEvent(new f.win.CustomEvent('sherlock:home-guide-playback',{detail:{sessionId:'note-session',runId:'note-run',playing:true}}))
  expect(await review).toMatchObject({ok:true,result:{requestId:'summary-semantic'}});expect(f.clicks()).toBe(0)
+},25000)
+it('retains an admitted summary while the owned demo is parked in another session',async()=>{
+ const f=await summaryFixture({deferSummary:true});await vi.waitFor(()=>expect(f.summaryReads()).toBe(1))
+ const guide=f.doc.querySelector('[data-home-guide]'),center=guide.parentElement,header=center.querySelector('header')
+ const playback=playing=>f.win.dispatchEvent(new f.win.CustomEvent('sherlock:home-guide-playback',{detail:{sessionId:'note-session',runId:'note-run',playing}}))
+ guide.dataset.homeGuideSession='note-session'
+ f.doc.documentElement.dataset.homeGuideNativeSession='note-session'
+ let settled=false
+ const review=f.command('review-summary').then(result=>{settled=true;return result})
+ playback(false)
+ f.doc.body.append(guide)
+ header.dataset.eworkNotesSession='other-session'
+ f.win.dispatchEvent(new f.win.Event('sherlock:home-action-context-changed'))
+ f.releaseSummary()
+ expect(await f.generation).toMatchObject({ok:true})
+ expect(settled).toBe(false)
+ header.dataset.eworkNotesSession='note-session'
+ center.append(guide)
+ playback(true)
+ expect(await review).toMatchObject({ok:true,result:{requestId:'summary-semantic'}})
+ expect(f.summaryReads()).toBe(1)
+ expect(f.summaryAborts()).toBe(0)
 },25000)
 it('stops only its own pending editor request before the guide token is released and aborts its real stream',async()=>{
  const f=await summaryFixture({deferSummary:true});await vi.waitFor(()=>expect(f.summaryReads()).toBe(1));const stopped=[]
