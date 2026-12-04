@@ -105,6 +105,23 @@ export function installKnowledgeIpc({
       }
       case 'reference': return resolveKnowledgeReference(input, { store, sharing, content, owner: identity })
       case 'snapshot': return store.snapshot()
+      case 'find-preview-by-name': {
+        const name = args.name
+        if (typeof name !== 'string' || name.length > 255 || !name.trim() ||
+            name === '.' || name === '..' || /[\/\\\p{Cc}]/u.test(name))
+          throw Error('文件名无效。')
+        const normalized = name.normalize('NFC').toLowerCase()
+        const matches = (documents: Awaited<ReturnType<KnowledgeStore['snapshot']>>['documents']) =>
+          documents.filter(row => row.name.normalize('NFC').toLowerCase() === normalized)
+            .filter(row => !row.received || !sharedKnowledgeSessionFile(row.name, row.source))
+            .slice(0, 24).map(({ id, name, sessionTitle, received }) => ({ id, name, detail: received?.owner ?? sessionTitle }))
+        const local = matches((await store.snapshot()).documents)
+        check()
+        if (local.length) return local
+        const shared = await sharing.received(false, AbortSignal.timeout(4500)).catch(() => [])
+        check()
+        return matches(shared)
+      }
       case 'session-evidence': {
         if (typeof args.mode !== 'string' || !Object.hasOwn(knowledgeSessionLabels, args.mode) ||
             !Array.isArray(args.ids) || args.ids.length > 128 || args.ids.some(value =>

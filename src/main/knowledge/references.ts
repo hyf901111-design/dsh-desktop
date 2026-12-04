@@ -1,6 +1,6 @@
 import type { KnowledgeContent } from './content'
 import {
-  knowledgeCategories, knowledgeSharedCategories, listKnowledgeDocuments, sharedKnowledgeCitationUrl,
+  knowledgeCategories, knowledgeSharedCategories, listKnowledgeDocuments, knowledgeFileCitationUrl,
   type KnowledgeCategory, type KnowledgeDocument
 } from '../../shared/knowledge-library'
 import type { KnowledgeSharing } from './sharing'
@@ -66,7 +66,7 @@ export async function resolveKnowledgeReference(input: unknown, { store, sharing
     current()
     const row: { id: string; name: string; sharer?: string; citation?: string; text?: string; truncated?: boolean; unavailable?: boolean } = {
       id: document.id, name: document.name, sharer: document.received?.owner,
-      ...(document.received ? { citation: sharedKnowledgeCitationUrl(document.id) } : {})
+      citation: knowledgeFileCitationUrl(document.id)
     }
     if (budget > 0 && content.supports(document.name)) {
       const preview = await (async () => {

@@ -39,3 +39,22 @@ it('imports the document chosen in the native dialog, or leaves the welcome page
     }), 'origin', expect.any(Function), true)
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
+
+it('finds exact named knowledge documents independently of the conversation working directory',async()=>{
+ const mainFrame={processId:1,routingId:2}
+ const window={isDestroyed:()=>false,webContents:{mainFrame}}
+ const source={id:'8a9dd55d-7e3b-431b-9c1c-ad4e95bda136',name:'研发汇报.pptx',sessionTitle:'其他项目'}
+ const shared={id:'a'.repeat(32),name:'阶段进展.pptx',received:{owner:'文档作者'}}
+ const store={snapshot:vi.fn(async()=>({documents:[source]}))}
+ const sharing={received:vi.fn(async()=>[shared])}
+ const generatedWorkspace=vi.fn()
+ installKnowledgeIpc({window:()=>window,identity:()=>({owner:'local',generation:1}), store,sharing,generatedWorkspace})
+ const handler=ipcMain.handle.mock.calls.findLast(([name])=>name==='knowledge:request')[1]
+ const find=name=>handler({sender:window.webContents,senderFrame:mainFrame},'find-preview-by-name',{name})
+ expect(await find('研发汇报.PPTX')).toEqual([{id:source.id,name:source.name,detail:'其他项目'}])
+ expect(sharing.received).not.toHaveBeenCalled()
+ expect(await find('阶段进展.pptx')).toEqual([{id:shared.id,name:shared.name,detail:'文档作者'}])
+ expect(await find('进展.pptx')).toEqual([])
+ await expect(find('../阶段进展.pptx')).rejects.toThrow('文件名无效')
+ expect(generatedWorkspace).not.toHaveBeenCalled()
+})

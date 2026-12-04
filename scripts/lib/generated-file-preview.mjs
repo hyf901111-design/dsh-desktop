@@ -10,34 +10,83 @@ export function patchGeneratedFileMentions(source){
                   return {title:value,label:t('produced.open',{name:value}),open:()=>owner.openFile(value)};
                 }};`)
 }
+export async function lookupConversationFile(name, searchWorkspace, searchKnowledge, signal) {
+ let workspaceError
+ try {
+  const result = await searchWorkspace()
+  signal.throwIfAborted()
+  const files = result.matches.filter(path => typeof path === 'string' && path.split(/[\\/]/).pop() === name)
+  if (files.length) return { files, knowledge: [], direct: files.length === 1 && !result.truncated }
+ } catch (failure) {
+  signal.throwIfAborted()
+  workspaceError = failure
+ }
+ const knowledge = await searchKnowledge(name)
+ signal.throwIfAborted()
+ if (!knowledge.length && workspaceError) throw workspaceError
+ return { files: [], knowledge, direct: knowledge.length === 1 }
+}
+
 export function patchGeneratedFilePreview(source){
  const absoluteMarker='/* sherlock:resolved-preview-path:v1 */'
  if(!source.includes(absoluteMarker)) source=exact(source,'researchSidebar.service.openFile({ sessionId }, path);',`${absoluteMarker}
                                 const fileCwd=sessions.list.getSnapshot().byId[sessionId]?.cwd;
                                 researchSidebar.service.openFile({ sessionId, cwd:fileCwd }, (0, _deepseek_ai_dsh_client_runtime_client.resolveWorkspacePath)(fileCwd,path));`)
 
- const marker='/* sherlock:generated-file-preview:v1 */'
+ const oldMarker='/* sherlock:generated-file-preview:v1 */'
+ const marker='/* sherlock:generated-file-preview:v2 */'
  if(source.includes(marker))return source
- source=exact(source,'class ResearchSidebarCoordinator {',`${marker}
+ const component=`${marker}
+${lookupConversationFile.toString()}
 function OdysseyGeneratedFileTab({tab,scope,coordinator}) {
  const en=document.documentElement.dataset.odysseyLocale==='en';
  const [result,setResult]=react.useState(null),[error,setError]=react.useState(null);
  const name=tab.meta.fileName,cwd=tab.meta.cwd;
- const open=path=>{coordinator.service.openFile({...scope,cwd},path);coordinator.service.closeTab?.(tab.id,scope);};
+ const close=()=>coordinator.service.closeTab?.(tab.id,scope);
+ const open=path=>{coordinator.service.openFile({...scope,cwd},path);close();};
+ const openKnowledge=file=>{
+  const ignored=document.dispatchEvent(new CustomEvent('sherlock:knowledge-preview-file',{
+   cancelable:true,detail:{id:file.id,name:file.name}
+  }));
+  if(ignored)setError(en?'Knowledge Base preview is unavailable.':'知识库预览暂不可用。');
+  else close();
+ };
  react.useEffect(()=>{
   const request=new AbortController();
-  fetch('/sidebar/api/fs.search',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sessionId:scope.sessionId,cwd,query:name}),signal:request.signal})
-   .then(async response=>{const payload=await response.json();if(!response.ok||!payload.ok)throw Error(payload.error?.message??'File search failed');return payload.value;})
-   .then(value=>{if(request.signal.aborted)return;const files=value.matches.filter(path=>path.split(/[\\\\/]/).pop()===name);if(files.length===1&&!value.truncated)open(files[0]);else setResult(files);})
+  const searchWorkspace=async()=>{
+   if(!cwd)return {matches:[],truncated:false};
+   const response=await fetch('/sidebar/api/fs.search',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sessionId:scope.sessionId,cwd,query:name}),signal:AbortSignal.any([request.signal,AbortSignal.timeout(4000)])});
+   const payload=await response.json();
+   if(!response.ok||!payload.ok)throw Error(payload.error?.message??'File search failed');
+   return payload.value;
+  };
+  const searchKnowledge=fileName=>window.dshDesktop?.knowledgePreviewMatches?.(fileName)??[];
+  lookupConversationFile(name,searchWorkspace,searchKnowledge,request.signal)
+   .then(value=>{
+    if(request.signal.aborted)return;
+    if(value.direct){if(value.files.length)open(value.files[0]);else openKnowledge(value.knowledge[0]);}
+    else setResult(value);
+   })
    .catch(failure=>{if(!request.signal.aborted)setError(String(failure.message??failure));});
   return()=>request.abort();
  },[scope.sessionId,cwd,name]);
+ const hasChoices=result?.files.length||result?.knowledge.length;
  return react_jsx_runtime.jsxs('div',{className:'odyssey-generated-file-results',children:[
-  react_jsx_runtime.jsx('p',{children:error??(result===null?(en?'Locating file…':'正在定位文件…'):result.length?(en?'Select a file to preview':'选择要预览的文件'):(en?'File not found in this workspace.':'当前工作目录中未找到此文件。'))}),
-  result?.map(path=>react_jsx_runtime.jsx('button',{type:'button',onClick:()=>open(path),children:path},path))
+  react_jsx_runtime.jsx('p',{role:'status',children:error??(result===null?(en?'Locating file…':'正在定位文件…'):hasChoices?(en?'Select a file to preview':'选择要预览的文件'):(en?'File not found in this workspace or Knowledge Base.':'当前工作区和知识库均未找到此文件。'))}),
+  result?.files.map(path=>react_jsx_runtime.jsx('button',{type:'button',onClick:()=>open(path),children:path},path)),
+  result?.knowledge.map(file=>react_jsx_runtime.jsx('button',{type:'button',onClick:()=>openKnowledge(file),
+   children:file.name+' · '+(file.detail||(en?'Knowledge Base':'知识库'))},file.id))
  ]});
 }
-class ResearchSidebarCoordinator {
+`
+ if(source.includes(oldMarker)){
+  const start=source.indexOf(oldMarker)
+  const tail='\n ]});\n}\n'
+  const end=source.indexOf(tail,start)
+  if(end<0)throw Error('Generated file preview component end missing')
+  return source.slice(0,start)+component+source.slice(end+tail.length)
+ }
+ source=exact(source,'class ResearchSidebarCoordinator {',`${component}class ResearchSidebarCoordinator {
  openGeneratedFile(sessionId,fileName) {
   const cwd=this.sessions.list.getSnapshot().byId[sessionId]?.cwd;
   const scope={sessionId};

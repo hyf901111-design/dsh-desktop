@@ -1,9 +1,12 @@
 function exact(s,a,b){if(s.split(a).length!==2)throw Error('Markdown file link anchor mismatch');return s.replace(a,b)}
 export function patchMarkdownFileLinks(source,web=false){
  const legacy='/* sherlock:markdown-file-links:v1 */'
- const marker='/* sherlock:markdown-file-links:v2 */'
- const allowed = String.raw`/^sherlock-knowledge:\/\/file\/[a-f0-9]{32}$/u`
+ const previous='/* sherlock:markdown-file-links:v2 */'
+ const marker='/* sherlock:markdown-file-links:v3 */'
+ const sharedOnly = String.raw`/^sherlock-knowledge:\/\/file\/[a-f0-9]{32}$/u`
+ const allowed = String.raw`/^sherlock-knowledge:\/\/file\/(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/u`
  if(source.includes(marker))return source
+ if(source.includes(previous))return exact(source,sharedOnly,allowed).replace(previous,marker)
  if(source.includes(legacy)){
   const old=web?'const mention=local?i.fileMentions?.resolve(n.url):void 0;':'const mention=local?context.fileMentions?.resolve(node.url):void 0;'
   const url=web?'n.url':'node.url'

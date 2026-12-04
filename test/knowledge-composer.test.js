@@ -180,6 +180,11 @@ it('renders a verified shared citation as a labeled native button and sends only
     expect(click).not.toHaveBeenCalled()
     result.props.onClick()
     expect(click).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ detail: { id, name: '共享资料' } }))
+    const localId = '8a9dd55d-7e3b-431b-9c1c-ad4e95bda136'
+    const local = render('sherlock-knowledge://file/' + localId)
+    expect(local.type).toBe('button')
+    local.props.onClick()
+    expect(click).toHaveBeenLastCalledWith(expect.objectContaining({ detail: { id: localId, name: '知识库资料' } }))
     for (const invalid of [url + '?other=1', 'sherlock-knowledge://admin/' + id, url + '/extra', 'https://example.com/']) {
       expect(render(invalid).type).toBe('external')
     }

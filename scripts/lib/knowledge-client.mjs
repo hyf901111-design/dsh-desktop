@@ -123,12 +123,13 @@ function KnowledgeFilterReceipt({ receipt }) {
  ] })
 }
 
-export function sharedKnowledgeCitation(value, doc = document) {
- const match=typeof value==='string'&&/^sherlock-knowledge:\/\/file\/([a-f0-9]{32})$/u.exec(value)
+export function sharedKnowledgeCitation(value, doc) {
+ const match=typeof value==='string'&&/^sherlock-knowledge:\/\/file\/([a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/u.exec(value)
  if(!match)return
  return {title:'在右侧打开知识库来源',open:()=>{
-  doc.dispatchEvent(new doc.defaultView.CustomEvent('sherlock:knowledge-preview-file',{
-   cancelable:true,detail:{id:match[1],name:'共享资料'}
+  const target=doc??document
+  target.dispatchEvent(new target.defaultView.CustomEvent('sherlock:knowledge-preview-file',{
+   cancelable:true,detail:{id:match[1],name:match[1].length===32?'共享资料':'知识库资料'}
   }))
  }}
 }

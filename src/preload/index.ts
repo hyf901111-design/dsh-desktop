@@ -136,7 +136,7 @@ let openKnowledgeImageCanvas = async (_kind: 'source' | 'copy', _id: string): Pr
   throw Error('「图像」应用尚未就绪。')
 }
 
-function requestKnowledgePreview(method: 'file-preview' | 'file-preview-status' | 'download' | 'save-markdown', args: object) {
+function requestKnowledgePreview(method: 'file-preview' | 'file-preview-status' | 'download' | 'save-markdown' | 'find-preview-by-name', args: object) {
   return ipcRenderer.invoke('knowledge:request', method, args).catch((error: unknown) => {
     throw Error(knowledgeRequestError(error) || '知识库文件操作失败，请重试。')
   })
@@ -953,6 +953,7 @@ contextBridge.exposeInMainWorld(
     openFileInEditor: (path: string, sessionId: string, mode: FileEditorMode) => openFileInEditor({ path, sessionId }, mode),
     knowledgeOptions: () => ipcRenderer.invoke('knowledge:request', 'reference-options'),
     knowledgeReference: (reference: Record<string, unknown>) => ipcRenderer.invoke('knowledge:request', 'reference', reference),
+    knowledgePreviewMatches: (name: string) => requestKnowledgePreview('find-preview-by-name', { name }),
     knowledgeFilePreview: (id: string, sessionId: string) => requestKnowledgePreview('file-preview', { id, sessionId }),
     knowledgeFilePreviewStatus: (id: string, updatedAt: number) => requestKnowledgePreview('file-preview-status', { id, updatedAt }),
     knowledgeFileDownload: (id: string) => requestKnowledgePreview('download', { id }),
