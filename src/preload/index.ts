@@ -680,7 +680,7 @@ function initializeUi(): void {
   const disposeHomeOperations = useOdysseyShell ? mountExploreMenu(document, {
     themeController: getHomeThemeController(document)!,
     onOpenApp: (app, signal) => openNavigationApp(app, signal),
-    onBeforeOpen: () => { void homeGuides.reset(false) },
+    onBeforeOpen: () => homeGuides.pause(),
     onToggleAppearance: () => toggleHomeAppearance(document),
     onAction: (card, context) => homeActions.run(card, context),
     onExample: (kind, context) => playHomeGuideFromExplore(homeGuides, kind, context)

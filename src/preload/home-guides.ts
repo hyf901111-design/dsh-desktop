@@ -427,7 +427,16 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   blockResident();(kind==='image-poster'?document.body:center).append(root);releaseTransition();playback(run,false)
   const position=()=>{if(!root.isConnected)return;const bounds=center.getBoundingClientRect(),chrome=resident.querySelector('[data-srb-session-header],.wSkVaW_header')?.getBoundingClientRect(),top=Math.max(bounds.top,chrome?.bottom??bounds.top+44);root.style.left=bounds.left+'px';root.style.top=top+'px';root.style.width=bounds.width+'px';root.style.height=Math.max(1,bounds.bottom-top)+'px'}
   const resize=new win.ResizeObserver(position);resize.observe(center);const chrome=resident.querySelector('[data-srb-session-header],.wSkVaW_header');if(chrome)resize.observe(chrome);win.addEventListener('resize',position);position()
-  const context=new win.MutationObserver(()=>{if(active!==run)return;const reason=selected()!==run.sessionId?'owner-changed':!resident.isConnected?'source-removed':document.querySelector('.VOzbGW_overlay')?'settings-opened':document.body.hasAttribute('data-workspace-surface')&&!(kind==='image-poster'&&document.body.dataset.workspaceSurface==='image-factory')?'surface-changed':undefined;if(reason)void close(false,false,reason);else blockResident()})
+  const context=new win.MutationObserver(()=>{
+   if(active!==run)return
+   const surface=document.body.dataset.workspaceSurface
+   const reason=selected()!==run.sessionId?'owner-changed':!resident.isConnected?'source-removed':surface&&!(kind==='image-poster'&&surface==='image-factory')?'surface-changed':undefined
+   if(reason){void close(false,false,reason);return}
+   if(document.querySelector('.VOzbGW_overlay'))pauseActive()
+   const phase=run.timeline?.snapshot().phase
+   if(!recovery?.isConnected&&(phase==='playing'||phase==='paused'))showPlaybackControl(run,phase==='playing')
+   blockResident()
+  })
   context.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['data-ework-notes-session','data-workspace-surface']})
   run.cleanup=()=>{glow.reset();if(nativeWork)win.removeEventListener('sherlock:home-guide-workspace-activity',nativeActivity);resize.disconnect();context.disconnect();win.removeEventListener('resize',position);for(const[body,inert]of blocked)body.inert=inert}
   const guideTab=homeGuideMode(kind),tab=resident.querySelector<HTMLButtonElement>('[data-srb-tabs] [data-conversation-view-id="'+guideTab+'"]')
@@ -469,13 +478,8 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
     if(active!==run||state.phase==='disposed')return
     syncWorkspaceActivity(state)
     if(run.diagnosticPhase!==state.phase){
-     if(kind==='presentation-edit'&&(state.phase==='playing'||state.phase==='paused')){
-      const playing=state.phase==='playing'
-      showRecovery(run.sessionId,playing?'暂停演示':'继续播放演示',()=>{
-       run.hiddenPause=false
-       if(playing)run.timeline?.pause();else run.timeline?.play()
-      },playing)
-     }
+     if(state.phase==='playing'||state.phase==='paused')showPlaybackControl(run,state.phase==='playing')
+     else if(state.phase==='completed')clearRecovery()
      if(state.phase==='paused')diagnostic(run,'paused',run.pauseReason??'timeline-paused')
      else if(state.phase==='playing')diagnostic(run,'resumed',run.resumeReason??'playback')
      else if(state.phase==='completed')diagnostic(run,'completed','step-complete')
@@ -489,7 +493,7 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
     else if(state.index===0)status.textContent=definition.intro
    },onError:error=>{
     if(active!==run)return
-    adapterWorking=false;playback(run,false);hideCue();if(kind==='spreadsheet')void adapter.flush?.().catch(()=>{})
+    adapterWorking=false;glow.settle();playback(run,false);hideCue();if(kind==='spreadsheet')void adapter.flush?.().catch(()=>{})
     const step=scenes[run.timeline?.snapshot().index??0]?.[0]
     const retry=!!step&&(applied.has(step)||adapter.canRetry?.(step))
     fault(error instanceof Error?error.message:'演示已中断，已保留当前内容。',retry?()=>run.timeline?.retry():restart,retry?'继续播放演示':'重新播放演示')
@@ -504,7 +508,35 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
  }
  const changed=()=>{if(preparing){const current=selected();if(current===preparing.source||current===preparing.target)return;preparing.controller.abort();preparing=undefined;generation++;releaseTransition()}if(active&&selected()!==active.sessionId)void close(false,false,'owner-changed')}
  const navigate=(event:Event)=>{if(ownedNavigation)return;const target=(event.target as Element)?.closest?.('[data-srb-tabs] button[data-conversation-view-id]:not([aria-selected=true])');if(!target)return;if(preparing){preparing.controller.abort();preparing=undefined;generation++;releaseTransition()}if(active&&!active.root.contains(target))void close(false,false,'navigation');else if(!active)clearRecovery()}
- const escape=(event:KeyboardEvent)=>{if((active||preparing)&&event.key==='Escape'){event.preventDefault();if(preparing){generation++;preparing.controller.abort();preparing=undefined;releaseTransition()}void close(true,false,'escape')}}
+ const pauseActive=()=>{
+  const run=active
+  if(!run?.timeline)return
+  run.hiddenPause=false
+  run.timeline.pause()
+  run.pointer?.hide()
+ }
+ const showPlaybackControl=(run:Run,playing:boolean)=>showRecovery(run.sessionId,playing?'暂停演示':'继续播放演示',()=>{
+  if(active!==run)return
+  if(playing)pauseActive()
+  else{run.hiddenPause=false;run.timeline?.play()}
+ },playing)
+ const pauseNativeStop=(event:Event)=>{
+  const run=active,target=(event.target as Element)?.closest?.('button.uV2eYG_primary')
+  if(!run?.timeline||!target||!event.isTrusted||!['playing','paused'].includes(run.timeline.snapshot().phase))return
+  if(!/^(?:停止生成|停止|Stop generating|Stop)$/iu.test(target.getAttribute('aria-label')??target.getAttribute('title')??''))return
+  const input=target.closest('.uV2eYG_root')?.querySelector<HTMLTextAreaElement>('textarea[data-odyssey-file-reference-session]')
+  if(input?.dataset.odysseyFileReferenceSession!==run.sessionId||target.closest('[data-odyssey-subagent-panel]'))return
+  event.preventDefault();event.stopImmediatePropagation();pauseActive()
+ }
+ const escape=(event:KeyboardEvent)=>{
+  if(!(active||preparing)||event.key!=='Escape'||event.defaultPrevented)return
+  // Let a native popup handle its own Escape key.
+  if(document.querySelector('dialog[open],.VOzbGW_overlay')||event.repeat)return
+  event.preventDefault()
+  if(preparing){generation++;preparing.controller.abort();preparing=undefined;releaseTransition()}
+  if(active?.timeline?.snapshot().phase==='playing'){pauseActive();return}
+  void close(true,false,'escape')
+ }
  // The native note reviewer also pauses on window blur. Its actor must share
  // that gate so background time cannot consume a foreground review budget.
  const visibility=()=>{const run=active;if(!run?.timeline)return;if(document.hidden||!document.hasFocus()){if(run.timeline.snapshot().phase==='playing'){run.hiddenPause=true;run.pauseReason=document.hidden?'document-hidden':'window-blur';run.timeline.pause()}}else if(run.hiddenPause){run.hiddenPause=false;run.resumeReason='foreground-restored';run.timeline.play()}}
@@ -532,6 +564,6 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   },error=>reply(false,error instanceof Error?error.message:'操作未完成。'))
  }
  win.addEventListener('sherlock:home-action-context-changed',changed);win.addEventListener('sherlock:skill-menu-reset',changed);win.addEventListener('sherlock:home-guide-cue',showCue)
- document.addEventListener('keydown',escape,true);document.addEventListener('click',navigate,true);document.addEventListener('visibilitychange',visibility);win.addEventListener('blur',visibility);win.addEventListener('focus',visibility)
- return{start,reset:(restoreFocus=true)=>{clearRecovery();generation++;preparing?.controller.abort();preparing=undefined;releaseTransition();return close(restoreFocus,false,'reset')},dispose:async()=>{if(disposed)return;disposed=true;clearRecovery();generation++;preparing?.controller.abort();preparing=undefined;await close(false,false,'disposed');releaseTransition();win.removeEventListener('sherlock:home-action-context-changed',changed);win.removeEventListener('sherlock:skill-menu-reset',changed);win.removeEventListener('sherlock:home-guide-cue',showCue);document.removeEventListener('keydown',escape,true);document.removeEventListener('click',navigate,true);document.removeEventListener('visibilitychange',visibility);win.removeEventListener('blur',visibility);win.removeEventListener('focus',visibility);for(const notice of notices)notice.remove();notices.clear();style.remove()}}
+ document.addEventListener('keydown',escape,true);document.addEventListener('click',navigate,true);document.addEventListener('click',pauseNativeStop,true);document.addEventListener('visibilitychange',visibility);win.addEventListener('blur',visibility);win.addEventListener('focus',visibility)
+ return{start,pause:pauseActive,reset:(restoreFocus=true)=>{clearRecovery();generation++;preparing?.controller.abort();preparing=undefined;releaseTransition();return close(restoreFocus,false,'reset')},dispose:async()=>{if(disposed)return;disposed=true;clearRecovery();generation++;preparing?.controller.abort();preparing=undefined;await close(false,false,'disposed');releaseTransition();win.removeEventListener('sherlock:home-action-context-changed',changed);win.removeEventListener('sherlock:skill-menu-reset',changed);win.removeEventListener('sherlock:home-guide-cue',showCue);document.removeEventListener('keydown',escape,true);document.removeEventListener('click',navigate,true);document.removeEventListener('click',pauseNativeStop,true);document.removeEventListener('visibilitychange',visibility);win.removeEventListener('blur',visibility);win.removeEventListener('focus',visibility);for(const notice of notices)notice.remove();notices.clear();style.remove()}}
 }

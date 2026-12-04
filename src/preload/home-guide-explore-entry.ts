@@ -49,7 +49,11 @@ export async function playExploreHomeGuideEntry(document:Document,kind:HomeGuide
    const button=homeGuideWelcomeCreate(document,kind)
    return button&&visible(button)?button:undefined
   }
-  const nativeAppEntry=imagePoster||kind==='spreadsheet'||kind==='presentation-edit'
+  // The research surface already has its own composer. Consume its native
+  // shortcut directly so opening an intermediate Welcome cannot rebind it.
+  const activeResearch=mode==='research'&&!document.body.dataset.workspaceSurface&&
+   !!document.querySelector('.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="research"]:not([hidden],[data-odyssey-subagent-panel] *)')
+  const nativeAppEntry=imagePoster||kind==='spreadsheet'||kind==='presentation-edit'||activeResearch
   if(nativeAppEntry||!create()){
    const sidebar=await wait(()=>unique(document.querySelectorAll<HTMLElement>('[data-dsh-sidebar-root]')))
    const isEntry=imagePoster?isSidebarImageEntry:mode==='spreadsheet'?isSidebarNewSpreadsheetEntry:mode==='presentation'?isSidebarNewPresentationEntry:
@@ -63,7 +67,7 @@ export async function playExploreHomeGuideEntry(document:Document,kind:HomeGuide
    }
    // These demos begin on the app's own landing surface.
    if(nativeAppEntry){
-    await activate(launcher,imagePoster?'open-images':kind==='spreadsheet'?'new-spreadsheet':'new-presentation')
+    await activate(launcher,imagePoster?'open-images':kind==='spreadsheet'?'new-spreadsheet':activeResearch?'new-research':'new-presentation')
     return
    }
    await click(launcher)

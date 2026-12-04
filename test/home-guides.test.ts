@@ -123,13 +123,17 @@ test('prepares and opens an independent saved session before mounting the tutori
  expect(f.header.dataset.eworkNotesSession).toBe('example-note');expect(f.text.value).toBe('原有草稿')
  await f.controller.reset();expect(f.release).toHaveBeenCalledOnce();expect(f.header.dataset.eworkNotesSession).toBe('example-note')
 })
-test.each(['board','note','ppt'] as const)('autoplays %s without playback controls and still exits through Escape',async kind=>{
+test.each(['board','note','ppt'] as const)('autoplays %s with a top-bar control, then pauses and exits through Escape',async kind=>{
  const f=fixture(),receive=(event:Event)=>{const d=(event as CustomEvent).detail;if(d.command!=='dispose')window.dispatchEvent(new CustomEvent('sherlock:home-guide-native-reply',{detail:{requestId:d.requestId,runId:d.runId,ok:true}}))}
  window.addEventListener('sherlock:home-guide-native-request',receive)
  try{
   await f.controller.start(kind);await Promise.resolve()
   expect(document.querySelector('[data-home-guide] [role=toolbar],.odyssey-home-guide-footer,[data-home-guide] [data-control]')).toBeNull()
   expect(document.querySelector<HTMLElement>('[data-home-guide]')?.dataset.phase).toBe('playing')
+  expect(f.header.querySelector('[aria-label="暂停演示"]')).not.toBeNull()
+  document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+  expect(document.querySelector<HTMLElement>('[data-home-guide]')?.dataset.phase).toBe('paused')
+  expect(f.header.querySelector('[aria-label="继续播放演示"]')).not.toBeNull()
   document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await Promise.resolve();await Promise.resolve()
   expect(document.querySelector('[data-home-guide]')).toBeNull();expect(f.text.value).toBe('原有草稿')
  }finally{window.removeEventListener('sherlock:home-guide-native-request',receive)}
@@ -187,7 +191,10 @@ test.each(['reset','navigation','owner-changed','escape','blur-then-reset'] as c
  let closing:Promise<void>|undefined
  if(exit==='navigation')f.header.querySelector<HTMLButtonElement>('[data-conversation-view-id="chat"]')!.click()
  else if(exit==='owner-changed'){f.header.dataset.eworkNotesSession='new-user-session';window.dispatchEvent(new CustomEvent('sherlock:home-action-context-changed'))}
- else if(exit==='escape')document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+ else if(exit==='escape'){
+  document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+  document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))
+ }
  else{if(exit==='blur-then-reset')focus(false);closing=f.controller.reset(false)}
  try{
   expect(f.flush).toHaveBeenCalledOnce();expect(f.release).not.toHaveBeenCalled()

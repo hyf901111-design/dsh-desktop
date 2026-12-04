@@ -11,9 +11,9 @@ beforeAll(async()=>{
  script=(await build({stdin:{resolveDir:process.cwd(),loader:'ts',contents:`
  import{mountHomeGuides}from'./src/preload/home-guides';
  import{observeHomeGuideUserActions}from'./src/preload/home-guide-user-actions';
- const header=document.querySelector('header'),composer=document.querySelector('textarea');let save,closing;
+ const header=document.querySelector('header'),composer=document.querySelector('textarea');let save,closing;window.guideSteps=[];
  window.addEventListener('sherlock:home-guide-session-request',event=>{const d=event.detail,reply=value=>window.dispatchEvent(new CustomEvent('sherlock:home-guide-session-reply',{detail:{requestId:d.requestId,ok:true,...value}}));if(d.command==='prepare')reply({sessionId:'example-note',cwd:'/tmp/lease-browser',title:'示例',fresh:true});else if(d.command==='open'){header.dataset.eworkNotesSession=d.sessionId;reply({sessionId:d.sessionId,cwd:'/tmp/lease-browser',title:'示例'});window.dispatchEvent(new CustomEvent('sherlock:home-action-context-changed'))}else reply({})});
- const adapter=async(_doc,_host,options)=>({runStep:()=>new Promise(resolve=>options.signal.addEventListener('abort',resolve,{once:true})),flush:()=>new Promise(resolve=>save=resolve),dispose:()=>window.lease.released++});
+ const adapter=async(_doc,_host,options)=>({runStep:step=>{window.guideSteps.push(step);return new Promise(resolve=>options.signal.addEventListener('abort',resolve,{once:true}))},flush:()=>new Promise(resolve=>save=resolve),dispose:()=>window.lease.released++});
  const controller=mountHomeGuides(document,{mountNotes:adapter,mountPresentation:adapter});
  window.watchGuideInput=fn=>observeHomeGuideUserActions(document,fn,'[data-test-editor]');
  document.querySelector('[data-next-session]').addEventListener('click',()=>{header.dataset.eworkNotesSession='user-next';window.dispatchEvent(new CustomEvent('sherlock:home-action-context-changed'))});
@@ -53,7 +53,7 @@ for(const mode of ['light','dark'])for(const exit of ['navigation','escape','blu
   await page.setContent(`<style>body{margin:0;color:${mode==='dark'?'#ddd':'#222'};background:${mode==='dark'?'#171717':'#eee'};font:14px system-ui}.pI_x6G_centerCol{position:absolute;left:60px;top:0;width:740px;height:600px}.wSkVaW_root{height:100%}header{height:44px}textarea{display:block;width:500px;height:80px;margin:20px}[data-hover-action]{margin:20px;padding:12px;background:rgb(80,80,80)}[data-hover-action]:hover{background:rgb(34,177,76)}</style><aside data-dsh-sidebar-root><button data-next-session>新会话</button></aside><main class="pI_x6G_centerCol"><div class="wSkVaW_root"><header data-srb-session-header data-ework-notes-session="original"><div data-srb-tabs><button aria-selected="true">笔记</button></div></header><div class="wSkVaW_scrollBody">原有内容<button data-hover-action>更多</button></div><div data-center-composer-host><textarea aria-label="对话输入">原草稿</textarea></div></div></main>`)
   await page.addScriptTag({content:script});await page.evaluate(()=>window.lease.start());expect(await page.locator('textarea').evaluate(n=>n.closest('[inert]')!==null)).toBe(true)
   if(exit==='navigation')await page.getByRole('button',{name:'新会话',exact:true}).click()
-  else if(exit==='escape')await page.keyboard.press('Escape')
+  else if(exit==='escape'){await page.keyboard.press('Escape');await page.keyboard.press('Escape')}
   else await page.evaluate(exit=>window.lease.exit(exit),exit)
   expect(await page.evaluate(()=>window.lease.released)).toBe(0)
   await page.getByRole('textbox',{name:'对话输入'}).fill('退出演示后的新输入',{timeout:1500})
@@ -64,4 +64,28 @@ for(const mode of ['light','dark'])for(const exit of ['navigation','escape','blu
   await page.evaluate(()=>window.lease.save());await expect.poll(()=>page.evaluate(()=>window.lease.released)).toBe(1)
   expect(await page.getByRole('textbox').inputValue()).toBe(actual.draft);expect(await page.getByRole('textbox').evaluate(n=>document.activeElement===n)).toBe(true);expect(errors).toEqual([])
  }finally{await page.evaluate(()=>window.lease?.save()).catch(()=>{});await page.evaluate(()=>window.lease?.dispose()).catch(()=>{});await page.close()}
+},10000)
+
+it('pauses the owned example from the native stop control and resumes the same scene',async()=>{
+ const page=await browser.newPage({reducedMotion:'reduce'})
+ try {
+  await page.route('https://guide-lease.local/',route=>route.fulfill({contentType:'text/html',body:'<html></html>'}))
+  await page.goto('https://guide-lease.local/')
+  await page.setContent('<div class="pI_x6G_centerCol"><div class="wSkVaW_root"><header data-srb-session-header data-ework-notes-session="original"></header></div></div><div class="uV2eYG_root"><textarea data-odyssey-file-reference-session="example-note"></textarea><button class="uV2eYG_primary" aria-label="停止生成">停止</button></div><button data-next-session hidden></button>')
+  await page.addScriptTag({content:script})
+  await page.evaluate(()=>{window.nativeStops=0;document.querySelector('.uV2eYG_primary').onclick=()=>window.nativeStops++})
+  await page.evaluate(()=>window.lease.start())
+  const guide=page.locator('[data-home-guide]')
+  await expect.poll(()=>page.evaluate(()=>window.guideSteps.length)).toBe(1)
+  const run=await guide.getAttribute('data-home-guide')
+  await page.getByRole('button',{name:'停止生成',exact:true}).click()
+  expect(await guide.getAttribute('data-phase')).toBe('paused')
+  expect(await page.evaluate(()=>window.nativeStops)).toBe(0)
+  await page.getByRole('button',{name:'继续播放演示',exact:true}).click()
+  expect(await guide.getAttribute('data-phase')).toBe('playing')
+  expect(await guide.getAttribute('data-home-guide')).toBe(run)
+  expect(await page.evaluate(()=>window.guideSteps.length)).toBe(1)
+  await page.evaluate(()=>window.lease.exit('reset'))
+  await page.evaluate(()=>window.lease.save())
+ }finally{await page.close()}
 },10000)
