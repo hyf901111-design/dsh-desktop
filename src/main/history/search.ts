@@ -48,7 +48,7 @@ export class HistorySearch {
     const items: HistoryHit[] = []
     for (let start = 0; start < visible.length && items.length < input.limit; start += 4) {
       const batch = visible.slice(start, start + 4)
-      const hits = await Promise.all(batch.map(hit => this.message(hit.sessionId, hit.seq!, hit.snippet, operation).catch(() => undefined)))
+      const hits = await Promise.all(batch.map(hit => this.message(hit.sessionId, hit.seq!, hit.snippet, operation, query).catch(() => undefined)))
       check()
       for (const hit of hits) if (hit && this.options.allowed(hit.sessionId)) items.push(hit)
     }
@@ -70,7 +70,7 @@ export class HistorySearch {
     return hit
   }
 
-  private async message(id: string, seq: number, snippet?: string, signal?: AbortSignal): Promise<HistoryHit | undefined> {
+  private async message(id: string, seq: number, snippet?: string, signal?: AbortSignal, query?: string): Promise<HistoryHit | undefined> {
     const result = await this.options.rpc<History>('session.history', { sessionId: id, beforeSeq: seq + 1, maxMessages: 1 }, undefined, signal)
     const event = result.events.find(item => item.event.seq === seq)?.event
     const message = event?.data?.message ?? event?.data
@@ -81,7 +81,9 @@ export class HistorySearch {
       .filter(part => part.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n')
     if (!role || !text.trim()) return
     const needle = snippet?.replace(/^[…\s]+|[…\s]+$/gu, '') ?? ''
-    const match = needle ? text.toLowerCase().indexOf(needle.toLowerCase()) : -1
+    const lower = text.toLowerCase()
+    const queryMatch = query ? lower.indexOf(query.trim().toLowerCase()) : -1
+    const match = queryMatch >= 0 ? queryMatch : needle ? lower.indexOf(needle.toLowerCase()) : -1
     const start = match >= 0 ? Math.max(0, match - 120) : 0
     const excerpt = match < 0 && needle ? needle.slice(0, 240) : text.slice(start, start + (snippet ? 1100 : 180)).trim()
     return { sessionId: id, seq, excerpt, role, citation: historyCitation(id, seq) }

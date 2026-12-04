@@ -1,0 +1,137 @@
+diff --git a/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/index.js b/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/index.js
+index b249a4f..ce2910f 100644
+--- a/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/index.js
+@@ -7,7 +7,7 @@ import { dirname, resolve } from "node:path";
+ //#region lib/types/schema.js
+ /** SQLite schema for the disposable session full-text read model. */
+ /** Current derived-index schema version. Incompatible versions reset in place. */
+-const SESSION_QUERY_SQLITE_SCHEMA_VERSION = 8;
++const SESSION_QUERY_SQLITE_SCHEMA_VERSION = 9;
+ /** SQLite application id protecting unrelated databases from derived resets. */
+ const SESSION_QUERY_SQLITE_APPLICATION_ID = 1146308689;
+ const DERIVED_USER_TABLES = new Set([
+@@ -56,7 +56,7 @@ async function openSearchDatabase(path, journalMode) {
+ 		if (applicationId === 0 && userTables.length > 0) throw new Error(`session-search database at "${actual}" is not an empty or recognized derived index`);
+ 		if (applicationId === 1146308689) {
+ 			assertDerivedUserTables(actual, userTables);
+-			if (version !== 8) resetDerivedSchema(db, userTables);
++			if (version !== SESSION_QUERY_SQLITE_SCHEMA_VERSION) resetDerivedSchema(db, userTables);
+ 		}
+ 		db.exec(`PRAGMA journal_mode = ${journalMode.toUpperCase()}`);
+ 		ensurePersistentSchema(db);
+@@ -110,10 +110,10 @@ function ensurePersistentSchema(db) {
+       time UNINDEXED,
+       surface UNINDEXED,
+       codepoint_length UNINDEXED,
+-      tokenize = 'unicode61'
++      tokenize = 'trigram'
+     )
+   `);
+-	db.exec(`PRAGMA user_version = 8`);
++	db.exec(`PRAGMA user_version = ${SESSION_QUERY_SQLITE_SCHEMA_VERSION}`);
+ }
+ function ensureTemporarySchema(db) {
+ 	db.exec(`
+@@ -140,7 +140,7 @@ function ensureTemporarySchema(db) {
+       time UNINDEXED,
+       surface UNINDEXED,
+       codepoint_length UNINDEXED,
+-      tokenize = 'unicode61'
++      tokenize = 'trigram'
+     )
+   `);
+ }
+@@ -799,7 +799,7 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
+ 		}
+ 	}
+ 	_querySessions(request, offset, persistenceBinding) {
+-		const selected = selectedDocumentsSql();
++		const selected = selectedDocumentsSql(request.query);
+ 		const sessionWhere = buildSessionWhere(request.sessionFilters);
+ 		const eventWhere = buildEventWhere(request.eventFilters);
+ 		assertFts5OuterPredicateCount(sessionWhere.predicateCount + eventWhere.predicateCount);
+@@ -831,7 +831,7 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
+     `).all(...bindings);
+ 	}
+ 	_queryEvents(request, offset, persistenceBinding) {
+-		const selected = selectedDocumentsSql();
++		const selected = selectedDocumentsSql(request.query);
+ 		const eventWhere = buildEventWhere(request.filters);
+ 		assertFts5OuterPredicateCount(1 + eventWhere.predicateCount);
+ 		const where = ["session_id = ?", eventWhere.sql].filter(Boolean).join(" AND ");
+@@ -918,7 +918,10 @@ function headerBindings(header) {
+ 		header.agentPreset ?? null
+ 	];
+ }
+-function selectedDocumentsSql() {
++function selectedDocumentsSql(query) {
++	const short = Array.from(query).length < 3;
++	const match = (table, alias) => short ? `instr(lower(${alias}.text), lower(?)) > 0` : `${table} MATCH ?`;
++	const marked = (table, alias) => short ? `${alias}.text` : `highlight(${table}, 0, ?, ?)`;
+ 	return { sql: `WITH candidates AS (
+       SELECT
+         pd.session_id AS session_id,
+@@ -935,11 +938,11 @@ function selectedDocumentsSql() {
+         pd.type AS type,
+         CAST(pd.time AS INTEGER) AS time,
+         pd.surface AS surface,
+-        highlight(persisted_docs, 0, ?, ?) AS marked_text,
++        ${marked("persisted_docs", "pd")} AS marked_text,
+         CAST(pd.codepoint_length AS INTEGER) AS document_length
+       FROM persisted_docs AS pd
+       JOIN persisted_sessions AS ps ON ps.id = pd.session_id
+-      WHERE persisted_docs MATCH ?
++      WHERE ${match("persisted_docs", "pd")}
+         AND ? = 1
+         AND NOT EXISTS (SELECT 1 FROM temp.live_sessions AS ls WHERE ls.id = pd.session_id)
+       UNION ALL
+@@ -958,11 +961,11 @@ function selectedDocumentsSql() {
+         ld.type AS type,
+         CAST(ld.time AS INTEGER) AS time,
+         ld.surface AS surface,
+-        highlight(live_docs, 0, ?, ?) AS marked_text,
++        ${marked("live_docs", "ld")} AS marked_text,
+         CAST(ld.codepoint_length AS INTEGER) AS document_length
+       FROM temp.live_docs AS ld
+       JOIN temp.live_sessions AS ls ON ls.id = ld.session_id
+-      WHERE live_docs MATCH ?
++      WHERE ${match("live_docs", "ld")}
+     ), matched AS (
+       SELECT *,
+         (
+@@ -973,16 +976,16 @@ function selectedDocumentsSql() {
+     )` };
+ }
+ function selectedDocumentsParams(query, persistenceVisible) {
+-	const expression = quoteFtsData(query);
++	const short = Array.from(query).length < 3;
++	const expression = short ? query : quoteFtsData(query);
++	const markers = short ? [] : ["﷐", "﷑"];
+ 	const visible = persistenceVisible ? 1 : 0;
+ 	return [
+-		"﷐",
+-		"﷑",
++		...markers,
+ 		expression,
+ 		visible,
+ 		visible,
+-		"﷐",
+-		"﷑",
++		...markers,
+ 		expression,
+ 		"﷐",
+ 		Buffer.byteLength("﷐", "utf8")
+diff --git a/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/types/schema.d.ts b/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/types/schema.d.ts
+index 4810b53..ef87a39 100644
+--- a/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/types/schema.d.ts
++++ b/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/types/schema.d.ts
+@@ -1,7 +1,7 @@
+ /** SQLite schema for the disposable session full-text read model. */
+ import type { DatabaseSync } from 'node:sqlite';
+ /** Current derived-index schema version. Incompatible versions reset in place. */
+-export declare const SESSION_QUERY_SQLITE_SCHEMA_VERSION = 8;
++export declare const SESSION_QUERY_SQLITE_SCHEMA_VERSION = 9;
+ /** SQLite application id protecting unrelated databases from derived resets. */
+ export declare const SESSION_QUERY_SQLITE_APPLICATION_ID = 1146308689;
+ /** Supported SQLite journal modes. */
