@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { PassThrough, Writable } from 'node:stream'
@@ -88,8 +89,8 @@ it('uses the packaged Linux driver and stops a lease from the focused app when t
   vi.stubEnv('DBUS_SESSION_BUS_ADDRESS', 'unix:path=/run/user/1000/bus')
   vi.stubEnv('CUA_DRIVER_RS_ENABLE_WAYLAND', '1')
   host = createComputerCandidates({ platform: 'linux' })
-  expect(computerUseExecutableMap('/native', 'linux', 'x64')).toEqual({ 'builtin:computer-use-linux': '/native/cua-driver-linux' })
-  expect(computerUseExecutableMap('/native', 'linux', 'arm64')).toEqual({ 'builtin:computer-use-linux': '/native/cua-driver-linux' })
+  expect(computerUseExecutableMap('/native', 'linux', 'x64')).toEqual({ 'builtin:computer-use-linux': join('/native', 'cua-driver-linux') })
+  expect(computerUseExecutableMap('/native', 'linux', 'arm64')).toEqual({ 'builtin:computer-use-linux': join('/native', 'cua-driver-linux') })
   expect(computerUseExecutableMap('/native', 'win32', 'arm64')).toBeUndefined()
   expect(mocks.register).not.toHaveBeenCalled()
   const input = request('linux', 'builtin:computer-use-linux')
@@ -126,10 +127,10 @@ it('starts Windows control with the Windows runtime and publishes lease status u
   vi.stubEnv('EWORK_INTEGRATION_BRIDGE', 'secret')
   const onActiveChanged = vi.fn()
   host = createComputerCandidates({ platform: 'win32', arch: 'x64', onActiveChanged })
-  expect(computerUseExecutableMap('/native', 'win32', 'x64')).toEqual({ 'builtin:computer-use-windows': '/native/ework-computer-use-win.exe' })
+  expect(computerUseExecutableMap('/native', 'win32', 'x64')).toEqual({ 'builtin:computer-use-windows': join('/native', 'ework-computer-use-win.exe') })
   const running = host.run(request('windows', 'builtin:computer-use-windows'), new AbortController().signal)
-  expect(mocks.spawn).toHaveBeenCalledWith('/owned-app/node_modules/node/bin/node.exe',
-    ['/owned-app/node_modules/dsh-computer-backends/worker.js', '/owned-app/build/native', String(process.pid)],
+  expect(mocks.spawn).toHaveBeenCalledWith(join('/owned-app', 'node_modules', 'node', 'bin', 'node.exe'),
+    [join('/owned-app', 'node_modules/dsh-computer-backends/worker.js'), join('/owned-app', 'build/native'), String(process.pid)],
     expect.objectContaining({ windowsHide: true, env: expect.objectContaining({ SystemRoot: 'C:\\Windows' }) }))
   expect(mocks.spawn.mock.calls[0]![2].env).not.toHaveProperty('EWORK_INTEGRATION_BRIDGE')
   expect(processes[0]!.requests[0].backend).toBe('cua-windows')
