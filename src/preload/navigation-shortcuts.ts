@@ -5,6 +5,7 @@ import {
 import { prepareBrowserOverlay } from './browser/overlay-preflight'
 import { navigationAppIcon } from './home-app-shortcuts'
 import { factoryCatalogChanged, getFactoryApp } from './app-factory/catalog'
+import { messagingNavigationIcon } from './messaging/icons'
 import styles from './navigation-shortcuts.css?raw'
 import { setWorkspaceViewPreferences, workspaceModeNavigationAttribute, workspaceViewsChanged } from './workspace-view-shortcuts'
 
@@ -27,13 +28,14 @@ const residentSelector = '.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page]:not(
 const traySelector = '[data-home-app-shortcuts]'
 const sourceSelector = traySelector + ' button[data-home-app]'
 const slotSelector = '[data-navigation-rail] > [data-navigation-slot]'
-const tooltipSelector = slotSelector + ':not([data-empty]), [data-dsh-sidebar-root] :is([data-sidebar-home], [data-sidebar-chat-entry])'
+const tooltipSelector = slotSelector + ':not([data-empty]), [data-dsh-sidebar-root] :is([data-sidebar-home], [data-sidebar-chat-entry], [data-messaging-entry])'
 const holdTime = 360
 
+type ShortcutDestination = NavigationShortcut | FactoryAppDestination | 'messaging'
 type Bridge = {
   read(): unknown
   save(value: NavigationShortcuts): boolean
-  open(app: NavigationShortcut | FactoryAppDestination, signal: AbortSignal, region: 'side'): Promise<void> | void
+  open(app: ShortcutDestination, signal: AbortSignal, region: 'side'): Promise<void> | void
 }
 
 type PointerHold = {
@@ -54,6 +56,15 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   doc.documentElement.setAttribute('data-navigation-sidebar-only', '')
   const rail = doc.createElement('div')
   rail.dataset.navigationRail = ''
+  const messaging = doc.createElement('button')
+  messaging.type = 'button'
+  messaging.dataset.messagingEntry = ''
+  messaging.setAttribute('aria-label', '易沟通')
+  messaging.style.setProperty('--navigation-glyph', messagingNavigationIcon)
+  messaging.addEventListener('click', () => {
+    if (editing) setEditing(false)
+    openSidebar('messaging')
+  })
   const deletes = doc.createElement('div')
   deletes.dataset.navigationDeletes = ''
   const ghost = doc.createElement('div')
@@ -78,7 +89,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   let tooltipTimer = 0
   let menu: HTMLElement | undefined
   let menuAnchor: HTMLElement | undefined
-  let pending: { app: NavigationShortcut | FactoryAppDestination; controller: AbortController } | undefined
+  let pending: { app: ShortcutDestination; controller: AbortController } | undefined
   let frame = 0
   let measuredSidebar: Element | null = null
   let measuredFooter: Element | null = null
@@ -122,7 +133,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
     else tooltipTimer = win.setTimeout(show, 500)
   }
 
-  function currentShortcut(): NavigationShortcut | 'home' | undefined {
+  function currentShortcut(): NavigationShortcut | 'home' | 'messaging' | undefined {
     if (doc.documentElement.hasAttribute(workspaceModeNavigationAttribute)) return
     const surface = doc.body.dataset.workspaceSurface
     if (surface === 'app-welcome') {
@@ -130,6 +141,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       return isNavigationApp(app) ? app : undefined
     }
     if (surface === 'app-factory' && isFactoryAppId(doc.body.dataset.appFactoryAppId)) return doc.body.dataset.appFactoryAppId
+    if (surface === 'messaging') return surface
     if (surface === 'integrations') return 'plugin'
     if (surface === 'notes') return 'note'
     if (surface === 'shared-session') return 'knowledge'
@@ -160,6 +172,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
     }
     if (!group) {
       rail.remove()
+      messaging.remove()
       shown = []
       editableSlots = []
     } else {
@@ -167,6 +180,10 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       const collapsed = sidebar?.getAttribute('data-dsh-sidebar-wide') === 'false'
       const more = group.querySelector('.st-more-zone')
       if (rail.parentElement !== group || (more && rail.nextElementSibling !== more)) group.insertBefore(rail, more)
+      const fixedFirst = group.querySelector(collapsed ? '[data-sidebar-home]' : '[data-sidebar-chat-entry]')
+      if (fixedFirst && fixedFirst.nextElementSibling !== messaging) fixedFirst.after(messaging)
+      else if (!fixedFirst && messaging.nextElementSibling !== rail) rail.before(messaging)
+      setAttribute(messaging, 'aria-pressed', String(active === 'messaging'))
       for (let index = 0; index < sidebarShortcutCount; index++) {
         const app = value.side[index] ?? null
         const existing = rail.children.item(index) as HTMLButtonElement | null
@@ -214,7 +231,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       if (home) setAttribute(home, 'aria-pressed', String(onHome))
       const chat = group.querySelector('[data-sidebar-chat-entry]')
       if (chat) setAttribute(chat, 'aria-label', label('new-chat'))
-      const overflowActive = Boolean(active && active !== 'home' && active !== 'new-chat' && !shown.includes(active))
+      const overflowActive = Boolean(active && active !== 'home' && active !== 'new-chat' && active !== 'messaging' && !shown.includes(active))
       more?.querySelector('button.st-more')?.toggleAttribute('data-navigation-overflow-active', overflowActive)
     }
     if (menuAnchor && (!menuAnchor.isConnected || menuAnchor.closest('[aria-hidden=true],[hidden]'))) closeMenu()
@@ -501,7 +518,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
     const app = button.dataset.navigationApp
     if (isNavigationShortcut(app)) openSidebar(app)
   }
-  function openSidebar(app: NavigationShortcut | FactoryAppDestination) {
+  function openSidebar(app: ShortcutDestination) {
     if (pending?.app === app) return
     doc.documentElement.removeAttribute(workspaceModeNavigationAttribute)
     pending?.controller.abort()
@@ -656,6 +673,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       closeMenu()
       setEditing(false)
       rail.remove()
+      messaging.remove()
       status.remove()
       style.remove()
       doc.documentElement.removeAttribute('data-navigation-sidebar-only')

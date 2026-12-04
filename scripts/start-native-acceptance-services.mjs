@@ -10,6 +10,7 @@ import { AFP_UNITS, AiQuotaLedger } from '../services/accounts/ai-quota.js'
 
 const resume = process.argv.find(value => value.startsWith('--resume='))?.slice('--resume='.length)
 const hostedAi = process.argv.includes('--hosted-ai')
+const messaging = process.argv.includes('--messaging')
 const port = Number(process.argv.find(value => value.startsWith('--port='))?.slice('--port='.length) ?? 8773)
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('Invalid native acceptance port')
 const hostedUsername = '验收所有者'
@@ -20,12 +21,14 @@ if (resume) {
   const fixture = JSON.parse(await readFile(join(directory, 'fixture.json'), 'utf8'))
   if (fixture.directory !== directory || fixture.origin !== 'http://127.0.0.1:' + port) throw Error('Not a native acceptance fixture')
   if (Boolean(fixture.hostedAi) !== hostedAi) throw Error('Resume must use the original hosted AI mode')
+  if (Boolean(fixture.messaging) !== messaging) throw Error('Resume must use the original messaging mode')
 }
 const source = await build({
   stdin: { resolveDir: process.cwd(), sourcefile: 'native-acceptance-worker.js', contents: `
     import collaboration from './services/collaboration/worker.js';
     import {handleAccountRequest} from './services/accounts/auth.js';
     ${hostedAi ? "import hostedAi from './services/hosted-ai/worker.js';" : ''}
+    ${messaging ? "import messaging from './services/messaging/worker.js';" : ''}
     export {ResearchBoardRoom,ResearchNotifications} from './services/collaboration/worker.js';
     export default {async fetch(request,env,ctx){
       const path=new URL(request.url).pathname;
@@ -43,6 +46,7 @@ const source = await build({
         });
       }
       ` : ''}
+      ${messaging ? "if(path.startsWith('/v1/messaging/')) return messaging.fetch(request,env); " : ''}
       return collaboration.fetch(request,env,ctx);
     }};` },
   bundle: true, write: false, format: 'esm', platform: 'neutral', external: ['cloudflare:*', 'node:*']
@@ -53,8 +57,11 @@ const mf = new Miniflare(convertV4MiniflareOptions({
     compatibilityDate: '2026-08-27', compatibilityFlags: ['nodejs_compat'],
     d1Databases: { ACCOUNTS_DB: 'native-acceptance' },
     durableObjects: { RESEARCH_ROOMS: { className: 'ResearchBoardRoom', useSQLite: true }, RESEARCH_NOTIFICATIONS: { className: 'ResearchNotifications', useSQLite: true } },
-    r2Buckets: ['RESEARCH_ASSETS'],
-    ...(hostedAi ? { ratelimits: { ARK_LIMITER: { namespace_id: '2026111202', simple: { limit: 60, period: 60 } } } } : {}),
+    r2Buckets: ['RESEARCH_ASSETS', ...(messaging ? ['MESSAGING_ATTACHMENTS'] : [])],
+    ratelimits: {
+      ...(hostedAi ? { ARK_LIMITER: { namespace_id: '2026111202', simple: { limit: 60, period: 60 } } } : {}),
+      ...(messaging ? { MESSAGING_WRITE_LIMITER: { namespace_id: '2026120501', simple: { limit: 40, period: 60 } } } : {})
+    },
     outboundService: async request => {
       const ark = 'https://ark.cn-beijing.volces.com/api/plan/v3'
       const imageUrl = 'https://ark-acg-cn-beijing.tos-cn-beijing.volces.com/fixture.png'
@@ -90,6 +97,8 @@ const mf = new Miniflare(convertV4MiniflareOptions({
   }]
 }))
 const origin = (await mf.ready).origin
+const mode = { ...(hostedAi ? { hostedAi: true } : {}), ...(messaging ? { messaging: true } : {}) }
+const services = 'production account and collaboration handlers' + (messaging ? ', messaging worker' : '')
 const db = await mf.getD1Database('ACCOUNTS_DB')
 const resumableAccountMigrations = [
   '0007_feedback_images.sql', '0008_feedback_session_logs.sql', '0009_account_client_versions.sql'
@@ -102,6 +111,7 @@ if (resume) {
 if (!resume) {
   const migrations = ['0001_accounts.sql', '0002_research_boards.sql', '0006_knowledge_shares.sql', ...resumableAccountMigrations]
   if (hostedAi) migrations.push('0005_ai_quota.sql')
+  if (messaging) migrations.push('0010_yigoutong.sql')
   for (const name of migrations) await applyMigration(name)
   const invite = 'local-acceptance-20260911'
   // Four seeded identities plus enough UI registrations for the 11-member
@@ -120,6 +130,17 @@ if (!resume) {
     // Sessions returned by registration are deliberately not written or exposed.
     await reply.arrayBuffer()
   }
+  if (messaging) {
+    const now = Date.now()
+    await db.batch([
+      db.prepare("INSERT INTO yigoutong_organizations VALUES ('fixture-org','易沟通验收组织',?,?),('fixture-other-org','其他验收组织',?,?)")
+        .bind(now, now, now, now),
+      db.prepare(`INSERT INTO yigoutong_organization_members (user_id, organization_id, created_at)
+        SELECT id, CASE WHEN username = ? THEN 'fixture-other-org' ELSE 'fixture-org' END, ? FROM users
+        WHERE username IN (SELECT value FROM json_each(?))`)
+        .bind(users.at(-1), now, JSON.stringify(users))
+    ])
+  }
   if (hostedAi) {
     const { id: userId } = await db.prepare('SELECT id FROM users WHERE username=?').bind(hostedUsername).first()
     await db.prepare(`INSERT INTO ai_quota_user_settings
@@ -130,11 +151,9 @@ if (!resume) {
     await ledger.reserve({ ...request, amountUnits: 71 * AFP_UNITS })
     await ledger.settle({ ...request, actualUnits: 71 * AFP_UNITS })
   }
-  const mode = hostedAi ? { hostedAi: true } : {}
   await writeFile(join(directory, 'fixture.json'), JSON.stringify({ origin, directory, users, password, invite, ...mode }, null, 2), { mode: 0o600 })
-  console.log(JSON.stringify({ origin, directory, users, ...mode, service: 'production account and collaboration handlers; local storage only' }))
+  console.log(JSON.stringify({ origin, directory, users, ...mode, service: services + '; local storage only' }))
 } else {
-  const mode = hostedAi ? { hostedAi: true } : {}
-  console.log(JSON.stringify({ origin, directory, resumed: true, ...mode, service: 'production account and collaboration handlers; existing local fixture' }))
+  console.log(JSON.stringify({ origin, directory, resumed: true, ...mode, service: services + '; existing local fixture' }))
 }
 for (const signal of ['SIGINT','SIGTERM']) process.once(signal, async () => { await mf.dispose(); process.exit(0) })

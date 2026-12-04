@@ -396,3 +396,43 @@ body[data-ds-dark-theme] #ework-sidebar-session-switcher {
 #ework-sidebar-session-switcher button:focus-visible { text-decoration: underline }
 #ework-sidebar-session-switcher .ework-switcher-more { color: inherit; opacity: .8 }
 body:has(#ework-sidebar-session-switcher:popover-open) [data-navigation-tooltip] { display: none }
+
+/* Messaging has a permanent position outside the configurable shortcut rail. */
+body [data-dsh-sidebar-root] .hHd-Xa_newSessionGroup > button[data-messaging-entry] {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px !important;
+  color: var(--odyssey-sidebar-action-glyph,#626262);
+  background: transparent;
+  cursor: pointer;
+  transition: background-color var(--odyssey-motion-hover-duration,120ms) ease, color var(--odyssey-motion-hover-duration,120ms) ease;
+  -webkit-app-region: no-drag;
+}
+body [data-dsh-sidebar-root] .hHd-Xa_newSessionGroup > button[data-messaging-entry]:is(:hover,:focus-visible,:active,[aria-pressed=true]) {
+  background-color: var(--dsw-alias-interactive-bg-hover,color-mix(in srgb,currentColor 13%,transparent));
+  color: var(--dsw-alias-label-primary,#292b2e);
+}
+body [data-dsh-sidebar-root] .hHd-Xa_newSessionGroup > button[data-messaging-entry]::before {
+  content: '';
+  width: 21px;
+  height: 21px;
+  background: currentColor;
+  mask: var(--navigation-glyph) center / contain no-repeat;
+}
+body[data-messaging-unread] button[data-messaging-entry]:not([aria-pressed=true])::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  background: #2999f8;
+  border-radius: 50%;
+}

@@ -1,0 +1,265 @@
+export const MAIL_TTL_MS = 7 * 24 * 60 * 60 * 1000
+export const UPLOAD_TTL_MS = 24 * 60 * 60 * 1000
+
+const memberScope = `
+  SELECT m.user_id, m.organization_id, m.membership_id
+  FROM yigoutong_organization_members m JOIN users u ON u.id = m.user_id
+  WHERE m.user_id = ?1 AND u.disabled = 0
+`
+
+export function getMembership(db, userId) {
+  return db.prepare(memberScope).bind(userId).first()
+}
+
+export async function readDirectory(db, user) {
+  const [organization, contacts, rooms] = await db.batch([
+    db.prepare(`
+      SELECT o.id, o.name FROM (${memberScope}) actor
+      JOIN yigoutong_organizations o ON o.id = actor.organization_id
+    `).bind(user.id),
+    db.prepare(`
+      SELECT u.id, u.username AS name FROM (${memberScope}) actor
+      JOIN yigoutong_organization_members m ON m.organization_id = actor.organization_id
+      JOIN users u ON u.id = m.user_id
+      WHERE u.disabled = 0 AND u.id <> actor.user_id ORDER BY u.username COLLATE NOCASE, u.id
+    `).bind(user.id),
+    db.prepare(`
+      SELECT r.id, r.name, u.id AS member_id FROM (${memberScope}) actor
+      JOIN yigoutong_room_members own ON own.membership_id = actor.membership_id
+      JOIN yigoutong_rooms r ON r.id = own.room_id AND r.organization_id = actor.organization_id
+      JOIN yigoutong_room_members room_member ON room_member.room_id = r.id
+      JOIN yigoutong_organization_members m ON m.membership_id = room_member.membership_id
+      JOIN users u ON u.id = m.user_id AND u.disabled = 0
+      ORDER BY r.created_at, r.id, u.id
+    `).bind(user.id)
+  ])
+  const roomById = new Map()
+  for (const row of rooms.results) {
+    if (!roomById.has(row.id)) roomById.set(row.id, { id: row.id, name: row.name, memberIds: [] })
+    roomById.get(row.id).memberIds.push(row.member_id)
+  }
+  return {
+    self: { id: user.id, name: user.username },
+    organization: organization.results[0] ?? null,
+    contacts: contacts.results,
+    rooms: Array.from(roomById.values())
+  }
+}
+
+export async function createRoom(db, actor, room, now) {
+  const receipt = crypto.randomUUID()
+  const expectedMembers = JSON.stringify(room.memberIds)
+  const [created, , existing] = await db.batch([
+    db.prepare(`
+      INSERT OR IGNORE INTO yigoutong_rooms (id, organization_id, name, created_at, creation_id)
+      SELECT ?1, actor.organization_id, ?2, ?3, ?4
+      FROM yigoutong_organization_members actor JOIN users own ON own.id = actor.user_id AND own.disabled = 0
+      WHERE actor.membership_id = ?5 AND NOT EXISTS (
+        SELECT 1 FROM json_each(?6) expected
+        WHERE NOT EXISTS (
+          SELECT 1 FROM yigoutong_organization_members m JOIN users u ON u.id = m.user_id AND u.disabled = 0
+          WHERE m.user_id = expected.value AND m.organization_id = actor.organization_id
+        )
+      )
+    `).bind(room.id, room.name, now, receipt, actor.membership_id, expectedMembers),
+    db.prepare(`
+      INSERT INTO yigoutong_room_members (room_id, membership_id)
+      SELECT r.id, m.membership_id FROM yigoutong_rooms r
+      JOIN yigoutong_organization_members m ON m.organization_id = r.organization_id
+      JOIN json_each(?) expected ON m.user_id = expected.value
+      WHERE r.id = ? AND r.creation_id = ?
+    `).bind(expectedMembers, room.id, receipt),
+    db.prepare(`
+      SELECT r.name, m.user_id FROM yigoutong_rooms r
+      JOIN yigoutong_room_members own ON own.room_id = r.id AND own.membership_id = ?
+      JOIN yigoutong_room_members rm ON rm.room_id = r.id
+      JOIN yigoutong_organization_members m ON m.membership_id = rm.membership_id
+      WHERE r.id = ? ORDER BY m.user_id
+    `).bind(actor.membership_id, room.id)
+  ])
+  if (created.meta.changes) return 'created'
+  if (!existing.results.length) return 'unavailable'
+  const sameName = existing.results[0].name === room.name
+  const sameMembers = JSON.stringify(existing.results.map(row => row.user_id)) === expectedMembers
+  return sameName && sameMembers ? 'exists' : 'conflict'
+}
+
+// The batch uses the very same audience for authorization and delivery. No separate
+// membership read can become stale between creating the receipt and fanning out.
+const audience = `
+  actor AS (
+    SELECT m.* FROM yigoutong_organization_members m
+    JOIN users u ON u.id = m.user_id AND u.disabled = 0
+    WHERE m.membership_id = ?1
+  ),
+  audience AS (
+    SELECT m.user_id, m.membership_id FROM actor
+    JOIN yigoutong_organization_members m ON m.organization_id = actor.organization_id
+    JOIN users u ON u.id = m.user_id AND u.disabled = 0
+    WHERE m.membership_id <> actor.membership_id AND (
+      m.user_id = ?2 OR EXISTS (
+        SELECT 1 FROM yigoutong_room_members rm
+        JOIN yigoutong_rooms r ON r.id = rm.room_id AND r.organization_id = actor.organization_id
+        JOIN yigoutong_room_members own ON own.room_id = r.id AND own.membership_id = actor.membership_id
+        WHERE r.id = ?3 AND rm.membership_id = m.membership_id
+      )
+    )
+  )
+`
+
+export async function sendMessage(db, actor, message, fingerprint) {
+  const attempt = crypto.randomUUID()
+  const now = message.createdAt
+  const expires = now + MAIL_TTL_MS
+  const attachments = JSON.stringify(message.attachments)
+  const route = [actor.membership_id, message.recipientId ?? null, message.roomId ?? null]
+  const [, , , , receipt] = await db.batch([
+    db.prepare(`
+      WITH ${audience}
+      INSERT OR IGNORE INTO yigoutong_send_receipts
+        (id, sender_membership_id, attempt_id, fingerprint, created_at, expires_at)
+      SELECT ?4, actor.membership_id, ?5, ?6, ?7, ?8 FROM actor
+      WHERE EXISTS (SELECT 1 FROM audience)
+      AND NOT EXISTS (
+        SELECT 1 FROM json_each(?9) mention
+        WHERE mention.value <> actor.user_id AND NOT EXISTS (
+          SELECT 1 FROM audience WHERE audience.user_id = mention.value
+        )
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM json_each(?10) expected
+        WHERE NOT EXISTS (
+          SELECT 1 FROM yigoutong_attachments a
+          WHERE a.id = json_extract(expected.value, '$.id') AND a.owner_membership_id = actor.membership_id
+          AND a.name = json_extract(expected.value, '$.name') AND a.mime = json_extract(expected.value, '$.mime')
+          AND a.size = json_extract(expected.value, '$.size')
+          AND a.ready = 1 AND a.message_id IS NULL AND a.expires_at > ?7
+        )
+      )
+    `).bind(...route, message.id, attempt, fingerprint, now, expires, JSON.stringify(message.mentions), attachments),
+    db.prepare(`
+      INSERT INTO yigoutong_mail (id, payload, created_at, expires_at)
+      SELECT id, ?, created_at, expires_at FROM yigoutong_send_receipts
+      WHERE id = ? AND attempt_id = ?
+    `).bind(JSON.stringify(message), message.id, attempt),
+    db.prepare(`
+      WITH ${audience}
+      INSERT INTO yigoutong_deliveries (message_id, membership_id, created_at)
+      SELECT receipt.id, audience.membership_id, receipt.created_at
+      FROM audience CROSS JOIN yigoutong_send_receipts receipt
+      WHERE receipt.id = ?4 AND receipt.attempt_id = ?5
+    `).bind(...route, message.id, attempt),
+    db.prepare(`
+      UPDATE yigoutong_attachments SET message_id = ?1, expires_at = ?2
+      WHERE id IN (SELECT json_extract(value, '$.id') FROM json_each(?3))
+      AND EXISTS (SELECT 1 FROM yigoutong_send_receipts WHERE id = ?1 AND attempt_id = ?4)
+    `).bind(message.id, expires, attachments, attempt),
+    db.prepare(`
+      SELECT receipt.sender_membership_id, receipt.created_at, receipt.fingerprint
+      FROM yigoutong_send_receipts receipt WHERE receipt.id = ?
+    `).bind(message.id)
+  ])
+  const saved = receipt.results[0]
+  if (!saved || saved.sender_membership_id !== actor.membership_id) return { result: 'unavailable' }
+  if (saved.fingerprint !== fingerprint) return { result: 'conflict' }
+  return { result: 'accepted', createdAt: saved.created_at }
+}
+
+export async function readInbox(db, actor, now) {
+  const rows = await db.prepare(`
+    SELECT mail.payload FROM yigoutong_deliveries delivery
+    JOIN yigoutong_mail mail ON mail.id = delivery.message_id AND mail.expires_at > ?2
+    JOIN yigoutong_send_receipts receipt ON receipt.id = mail.id
+    JOIN yigoutong_organization_members sender ON sender.membership_id = receipt.sender_membership_id
+    JOIN users sender_user ON sender_user.id = sender.user_id AND sender_user.disabled = 0
+    JOIN yigoutong_organization_members own ON own.membership_id = delivery.membership_id
+    JOIN users own_user ON own_user.id = own.user_id AND own_user.disabled = 0
+    WHERE delivery.membership_id = ?1 AND sender.organization_id = own.organization_id
+    ORDER BY delivery.created_at, delivery.message_id LIMIT 100
+  `).bind(actor.membership_id, now).all()
+  return rows.results.map(row => JSON.parse(row.payload))
+}
+
+export function acknowledge(db, actor, ids) {
+  return db.prepare(`
+    DELETE FROM yigoutong_deliveries WHERE membership_id = ?
+    AND message_id IN (SELECT value FROM json_each(?))
+  `).bind(actor.membership_id, JSON.stringify(ids)).run()
+}
+
+export async function reserveAttachment(db, actor, attachment, fingerprint, now) {
+  const [, result] = await db.batch([
+    db.prepare(`
+      INSERT OR IGNORE INTO yigoutong_attachments
+        (id, owner_membership_id, object_key, name, mime, size, fingerprint, expires_at)
+      SELECT ?, member.membership_id, ?, ?, ?, ?, ?, ?
+      FROM yigoutong_organization_members member JOIN users u ON u.id = member.user_id
+      WHERE member.membership_id = ? AND u.disabled = 0
+    `).bind(attachment.id, 'messages/' + crypto.randomUUID(), attachment.name, attachment.mime,
+      attachment.size, fingerprint, now + UPLOAD_TTL_MS, actor.membership_id),
+    db.prepare(`
+      SELECT a.object_key, a.name, a.mime, a.size, a.fingerprint, a.ready
+      FROM yigoutong_attachments a
+      JOIN yigoutong_organization_members owner ON owner.membership_id = a.owner_membership_id
+      JOIN users u ON u.id = owner.user_id AND u.disabled = 0
+      WHERE a.id = ?1 AND a.owner_membership_id = ?2 AND (
+        a.expires_at > ?3 OR EXISTS (
+          SELECT 1 FROM yigoutong_send_receipts receipt
+          WHERE receipt.id = a.message_id AND receipt.expires_at > ?3
+        )
+      )
+    `).bind(attachment.id, actor.membership_id, now)
+  ])
+  const reserved = result.results[0]
+  if (!reserved || reserved.fingerprint !== fingerprint || reserved.name !== attachment.name ||
+    reserved.mime !== attachment.mime || reserved.size !== attachment.size) return null
+  return reserved
+}
+
+export async function finishAttachment(db, actor, key, now) {
+  const result = await db.prepare(`
+    UPDATE yigoutong_attachments SET ready = 1 WHERE object_key = ? AND expires_at > ?
+    AND EXISTS (
+      SELECT 1 FROM yigoutong_organization_members m JOIN users u ON u.id = m.user_id AND u.disabled = 0
+      WHERE m.membership_id = ?
+    )
+  `).bind(key, now, actor.membership_id).run()
+  return result.meta.changes > 0
+}
+
+export function accessibleAttachment(db, actor, id, now) {
+  return db.prepare(`
+    SELECT a.object_key, a.name, a.mime, a.size FROM yigoutong_attachments a
+    JOIN yigoutong_organization_members owner ON owner.membership_id = a.owner_membership_id
+    JOIN users owner_user ON owner_user.id = owner.user_id AND owner_user.disabled = 0
+    JOIN yigoutong_organization_members own ON own.membership_id = ?1 AND own.organization_id = owner.organization_id
+    JOIN users own_user ON own_user.id = own.user_id AND own_user.disabled = 0
+    WHERE a.id = ?2 AND a.ready = 1 AND a.expires_at > ?3 AND (
+      (a.message_id IS NULL AND a.owner_membership_id = own.membership_id)
+      OR EXISTS (
+        SELECT 1 FROM yigoutong_mail mail WHERE mail.id = a.message_id AND mail.expires_at > ?3
+        AND (a.owner_membership_id = own.membership_id OR EXISTS (
+          SELECT 1 FROM yigoutong_deliveries pending
+          WHERE pending.message_id = mail.id AND pending.membership_id = own.membership_id
+        ))
+      )
+    )
+  `).bind(actor.membership_id, id, now).first()
+}
+
+export async function removeExpired(db, bucket, now) {
+  await db.prepare(`
+    DELETE FROM yigoutong_send_receipts WHERE id IN (
+      SELECT id FROM yigoutong_send_receipts WHERE expires_at <= ? ORDER BY expires_at LIMIT 1000
+    )
+  `).bind(now).run()
+  const { results: objects } = await db.prepare(`
+    SELECT object_key FROM yigoutong_attachments WHERE expires_at <= ? ORDER BY expires_at LIMIT 1000
+  `).bind(now).all()
+  if (!objects.length) return
+  const keys = objects.map(row => row.object_key)
+  await bucket.delete(keys)
+  await db.prepare(`
+    DELETE FROM yigoutong_attachments WHERE object_key IN (SELECT value FROM json_each(?)) AND expires_at <= ?
+  `).bind(JSON.stringify(keys), now).run()
+}

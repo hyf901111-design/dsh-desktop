@@ -1,0 +1,519 @@
+import { randomUUID } from 'node:crypto'
+import {
+  messagingConversationId, MESSAGING_ATTACHMENT_COUNT, MESSAGING_TEXT_LIMIT,
+  type MessagingAttachment, type MessagingDraft, type MessagingMessage, type MessagingRequest,
+  type MessagingSnapshot, type MessagingWireMessage
+} from '../../shared/messaging'
+import { attachmentName, canPreview, canOpen, packageAttachment, readAttachment } from './attachments'
+import { MessagingCloud, MessagingCloudError, validIdentifier } from './cloud'
+import { MessagingStore, type StoredAttachment } from './store'
+
+type Session = {
+  accountId: string
+  generation: number
+  store: MessagingStore
+  abort: AbortController
+  status: MessagingSnapshot['status']
+  refreshedAt: number | null
+  failures: number
+  error?: string
+  pending?: Promise<void>
+}
+
+type Options = {
+  root: string
+  account: {
+    readonly accountId?: string
+    readonly generation: number
+    readonly authenticated: boolean
+    subscribeSessionChanged(listener: () => void): () => void
+  }
+  cloud: MessagingCloud
+  changed(): void
+  foreground(): boolean
+  chooseFiles(): Promise<string[]>
+  saveFile(name: string, bytes: Uint8Array, ensureCurrent: () => void): Promise<boolean>
+  openFile(name: string, bytes: Uint8Array, ensureCurrent: () => void): Promise<void>
+  capture(kind: 'screenshot' | 'recording', signal: AbortSignal): Promise<StoredAttachment | null>
+}
+
+function requireId(value: unknown) {
+  if (!validIdentifier(value)) throw Error('标识无效。')
+  return value
+}
+
+function requireText(value: unknown, limit: number, name: string) {
+  if (typeof value !== 'string' || value.length > limit) throw Error(`${name}最多支持 ${limit} 个字符。`)
+  return value
+}
+
+function optionalReply(value: unknown) {
+  return value === undefined || value === null ? undefined : requireId(value)
+}
+
+function ids(value: unknown, max: number) {
+  if (!Array.isArray(value) || value.length > max) throw Error('选中的项目过多。')
+  return [...new Set(value.map(requireId))]
+}
+
+function conversationTarget(request: { conversationId?: unknown }): string | null {
+  if (request.conversationId === null || request.conversationId === undefined) return null
+  if (typeof request.conversationId !== 'string' || !/^(direct|group):[\w-]{1,128}$/u.test(request.conversationId))
+    throw Error('会话标识无效。')
+  return request.conversationId
+}
+
+function messageConversation(message: MessagingWireMessage, accountId: string) {
+  if (message.roomId) return messagingConversationId('group', message.roomId)
+  if (message.recipientId && (message.senderId === accountId || message.recipientId === accountId))
+    return messagingConversationId('direct', message.senderId === accountId ? message.recipientId : message.senderId)
+  throw Error('收件箱包含当前账号无法查看的消息。')
+}
+
+export class MessagingService {
+  private session?: Session
+  private timer?: NodeJS.Timeout
+  private stopped = false
+  private readonly unsubscribe: () => void
+
+  constructor(private readonly options: Options) {
+    this.unsubscribe = options.account.subscribeSessionChanged(() => this.reconcile())
+    this.reconcile()
+  }
+
+  stop() {
+    if (this.stopped) return
+    this.stopped = true
+    this.unsubscribe()
+    clearTimeout(this.timer)
+    this.closeSession()
+  }
+
+  private closeSession() {
+    const session = this.session
+    this.session = undefined
+    session?.abort.abort()
+    session?.store.close()
+  }
+
+  private reconcile() {
+    if (this.stopped) return
+    clearTimeout(this.timer)
+    this.closeSession()
+    this.options.changed()
+    this.schedule(150)
+  }
+
+  private ensureSession() {
+    const { account } = this.options
+    if (this.stopped || !account.authenticated || !account.accountId) return undefined
+    if (this.session && this.session.accountId === account.accountId && this.session.generation === account.generation)
+      return this.session
+    this.closeSession()
+    return this.session = {
+      accountId: account.accountId,
+      generation: account.generation,
+      store: new MessagingStore(this.options.root, account.accountId),
+      abort: new AbortController(),
+      status: 'connecting',
+      refreshedAt: null,
+      failures: 0
+    }
+  }
+
+  private current(session: Session) {
+    if (session !== this.session || session.abort.signal.aborted ||
+        session.accountId !== this.options.account.accountId || session.generation !== this.options.account.generation)
+      throw Error('EWork 账号已切换，本次操作已取消。')
+  }
+
+  private schedule(after: number) {
+    clearTimeout(this.timer)
+    if (this.stopped) return
+    this.timer = setTimeout(() => {
+      try {
+        const session = this.ensureSession()
+        if (session) void this.synchronize(session)
+      } catch (error) {
+        console.warn('[messaging] unable to open local cache', error instanceof Error ? error.message : 'unknown error')
+        this.schedule(30_000)
+      }
+    }, after)
+    this.timer.unref()
+  }
+
+  private snapshot(session = this.ensureSession()): MessagingSnapshot {
+    if (!session) return {
+      status: this.options.account.authenticated ? 'connecting' : 'signed-out',
+      accountId: null, directory: null, conversations: [], unread: 0, refreshedAt: null
+    }
+    const conversations = session.store.conversations()
+    return {
+      status: session.status,
+      accountId: session.accountId,
+      directory: session.store.directory(),
+      conversations,
+      unread: conversations.reduce((total, conversation) => total + conversation.unread, 0),
+      refreshedAt: session.refreshedAt,
+      error: session.error
+    }
+  }
+
+  private synchronize(session: Session): Promise<void> {
+    if (session.pending) return session.pending
+    const run = this.syncCurrent(session).then(() => {
+      session.failures = 0
+    }).catch(error => {
+      if (this.session !== session) return
+      session.failures++
+      session.status = error instanceof MessagingCloudError && error.code === 'MESSAGING_ORGANIZATION_REQUIRED'
+        ? 'organization-required' : 'offline'
+      session.error = error instanceof MessagingCloudError ? error.message : '连接暂时中断，已保存本机消息。'
+      this.options.changed()
+    }).finally(() => {
+      if (this.session !== session) return
+      session.pending = undefined
+      const delay = session.status === 'offline' ? Math.min(60_000, 4000 * 2 ** Math.min(session.failures, 4)) :
+        session.status === 'online' && this.options.foreground() ? 3000 : 25_000
+      this.schedule(delay)
+    })
+    session.pending = run
+    return run
+  }
+
+  private async syncCurrent(session: Session) {
+    const signal = session.abort.signal
+    const directory = await this.options.cloud.directory(signal)
+    this.current(session)
+    if (directory.self.id !== session.accountId) throw Error('易沟通账号与当前账号不一致。')
+    const previous = session.store.directory()
+    let changed = JSON.stringify(previous) !== JSON.stringify(directory)
+    if (changed) session.store.saveDirectory(directory)
+    const notified = () => {
+      this.options.changed()
+      changed = false
+    }
+    const status = directory.organization ? 'online' : 'organization-required'
+    if (session.status !== status || session.error) changed = true
+    session.status = status
+    session.error = undefined
+    if (changed) notified()
+
+    if (directory.organization) {
+      await this.flushOutbox(session)
+      // Yield to the next refresh after three full pages, keeping local actions responsive.
+      for (let page = 0; page < 3; page++) {
+        const messages = await this.options.cloud.inbox(signal)
+        this.current(session)
+        if (!messages.length) break
+        const ack: string[] = []
+        let failed: unknown
+        for (const wire of messages) {
+          try {
+            const conversationId = messageConversation(wire, session.accountId)
+            if (!session.store.received(wire.id)) {
+              const downloads: StoredAttachment[] = []
+              for (const attachment of wire.attachments) {
+                if (!session.store.attachment(attachment.id)) {
+                  downloads.push(await this.options.cloud.download(attachment, signal))
+                  this.current(session)
+                }
+              }
+              const existing = session.store.conversation(conversationId)
+              const contact = directory.contacts.find(person => person.id === conversationId.slice('direct:'.length))
+              const conversation = existing ?? (wire.roomId
+                ? { id: conversationId, kind: 'group' as const, title: '群聊', memberIds: [] }
+                : {
+                    id: conversationId, kind: 'direct' as const, title: contact?.name ?? wire.senderName,
+                    memberIds: [session.accountId, conversationId.slice('direct:'.length)]
+                  })
+              changed = session.store.storeReceived({ ...wire, conversationId, status: 'sent' }, {
+                id: conversation.id, title: conversation.title, kind: conversation.kind, memberIds: conversation.memberIds
+              }, downloads, wire.senderId !== session.accountId) || changed
+            }
+            ack.push(wire.id)
+          } catch (error) {
+            this.current(session)
+            failed ??= error
+          }
+        }
+        if (changed) notified()
+        // All listed messages and their attachments are on disk before the first ACK.
+        if (ack.length) await this.options.cloud.ack(ack, signal)
+        this.current(session)
+        if (failed) throw failed
+        if (messages.length < 100) break
+      }
+    }
+    session.refreshedAt = Date.now()
+    if (session.status !== status) session.status = status
+  }
+
+  private async uploadOutboxFiles(session: Session, message: MessagingMessage, attempts: number) {
+    for (const attachment of message.attachments) {
+      if (!session.store.message(message.id)) return false
+      const file = session.store.attachment(attachment.id)
+      if (!file) {
+        session.store.updateOutbox({ ...message, status: 'failed', error: '本机附件已不可用。' }, 0, attempts)
+        this.options.changed()
+        return false
+      }
+      await this.options.cloud.upload(file, session.abort.signal)
+      this.current(session)
+    }
+    if (session.store.message(message.id)?.status !== 'queued') return false
+    session.store.markUploaded(message.id, true)
+    return true
+  }
+
+  private async flushOutbox(session: Session) {
+    const cloud = this.options.cloud
+    const signal = session.abort.signal
+    for (const { message, attempts, uploaded } of session.store.outbox(Date.now())) {
+      try {
+        if (!uploaded && !await this.uploadOutboxFiles(session, message, attempts)) continue
+        if (session.store.message(message.id)?.status !== 'queued') continue
+        let wire: MessagingWireMessage
+        try {
+          // The server may already have delivered this ID and collected the attachment.
+          wire = await cloud.send(message, signal)
+        } catch (error) {
+          this.current(session)
+          if (!uploaded || !message.attachments.length || !(error instanceof MessagingCloudError) ||
+            error.code !== 'MESSAGE_TARGET_UNAVAILABLE') throw error
+          session.store.markUploaded(message.id, false)
+          if (!await this.uploadOutboxFiles(session, message, attempts)) continue
+          wire = await cloud.send(message, signal)
+        }
+        this.current(session)
+        if (session.store.message(message.id)) {
+          session.store.acknowledgeOutgoing(message, wire)
+          this.options.changed()
+        }
+      } catch (error) {
+        this.current(session)
+        if (!session.store.message(message.id)) continue
+        if (error instanceof MessagingCloudError && error.permanent) {
+          session.store.updateOutbox({ ...message, status: 'failed', error: error.message }, 0, attempts + 1)
+          this.options.changed()
+          continue
+        }
+        const backoff = Math.min(120_000, 2000 * 2 ** Math.min(attempts, 6))
+        session.store.updateOutbox(message, Date.now() + backoff, attempts + 1)
+        throw error
+      }
+    }
+  }
+
+  private requireConversation(session: Session, candidate: string | null) {
+    if (!candidate || !session.store.conversation(candidate)) throw Error('请先打开一个有效会话。')
+    return candidate
+  }
+
+  private compose(session: Session, conversationId: string, text: string, attachments: MessagingAttachment[],
+    mentions: string[], replyTo: string | undefined) {
+    const directory = session.store.directory()
+    if (!directory?.organization) throw Error('当前账号尚未连接组织通讯录。')
+    const conversation = session.store.conversation(conversationId)!
+    if (replyTo && session.store.message(replyTo)?.conversationId !== conversationId)
+      throw Error('只能回复当前会话中的消息。')
+    if (mentions.some(id => !conversation.memberIds.includes(id))) throw Error('只能提及当前会话中的成员。')
+    if (!text.trim() && !attachments.length) throw Error('请输入消息或添加附件。')
+    const target = conversationId.slice(conversation.kind.length + 1)
+    return {
+      id: randomUUID(), senderId: session.accountId, senderName: directory.self.name,
+      ...(conversation.kind === 'direct' ? { recipientId: target } : { roomId: target }),
+      text, mentions, attachments, replyTo, createdAt: Date.now(), conversationId, status: 'queued'
+    } satisfies MessagingMessage
+  }
+
+  private queue(session: Session, message: MessagingMessage, consumeDraft: boolean, files?: StoredAttachment[]) {
+    session.store.enqueue(message, consumeDraft, files)
+    this.options.changed()
+    void this.synchronize(session)
+    return message
+  }
+
+  private async draftAttachments(session: Session, conversationId: string | null, paths: string[]) {
+    this.current(session)
+    const available = MESSAGING_ATTACHMENT_COUNT - session.store.draft(conversationId).attachments.length
+    if (!Array.isArray(paths) || paths.length > available ||
+        paths.some(path => typeof path !== 'string' || !path || path.length > 4096 || path.includes('\0')))
+      throw Error('每条消息最多添加 4 个有效附件。')
+    const files = await Promise.all(paths.map(readAttachment))
+    this.current(session)
+    return this.finishAttachments(session, conversationId, files)
+  }
+
+  private finishAttachments(session: Session, conversationId: string | null, files: StoredAttachment[]): MessagingDraft {
+    const draft = files.length ? session.store.addDraftAttachments(conversationId, files) : session.store.draft(conversationId)
+    if (files.length) this.options.changed()
+    return draft
+  }
+
+  async request(raw: unknown) {
+    if (!raw || typeof raw !== 'object' || !('action' in raw)) throw Error('无效的易沟通请求。')
+    const request = raw as MessagingRequest
+    const session = this.ensureSession()
+    if (request.action === 'snapshot') return this.snapshot(session)
+    if (request.action === 'refresh') {
+      if (session) {
+        await this.synchronize(session)
+        this.current(session)
+      }
+      return this.snapshot(session)
+    }
+    if (request.action === 'directory' && !session) return null
+    if (!session) throw Error('请先登录 EWork。')
+    this.current(session)
+    const store = session.store
+    const conversationId = conversationTarget(request as { conversationId?: unknown })
+    if (conversationId) this.requireConversation(session, conversationId)
+
+    switch (request.action) {
+      case 'directory': {
+        const directory = store.directory()
+        if (request.query === undefined || !directory) return directory
+        const query = requireText(request.query, 180, '搜索词').trim().toLowerCase()
+        return {
+          ...directory,
+          contacts: directory.contacts.filter(person => person.name.toLowerCase().includes(query)),
+          rooms: directory.rooms.filter(room => room.name.toLowerCase().includes(query))
+        }
+      }
+      case 'create-direct': {
+        const userId = requireId(request.userId)
+        const directory = store.directory()
+        const person = directory?.contacts.find(contact => contact.id === userId)
+        if (!directory?.organization || !person) throw Error('只能联系组织通讯录中的成员。')
+        const id = messagingConversationId('direct', userId)
+        const conversation = store.upsertConversation({ id, kind: 'direct', title: person.name, memberIds: [session.accountId, userId] }, Date.now())
+        this.options.changed()
+        return conversation
+      }
+      case 'create-group': {
+        const directory = store.directory()
+        const title = requireText(request.title, 120, '群聊名称').trim()
+        const members = ids(request.userIds, 29).filter(id => id !== session.accountId)
+        if (!directory?.organization || !title || !members.length ||
+          members.some(id => !directory.contacts.some(contact => contact.id === id)))
+          throw Error('请输入群聊名称并选择组织内成员。')
+        const room = await this.options.cloud.createRoom(randomUUID(), title, members, session.abort.signal)
+        this.current(session)
+        const latest = store.directory() ?? directory
+        store.saveDirectory({ ...latest, rooms: [...latest.rooms.filter(item => item.id !== room.id), room] })
+        const conversation = store.upsertConversation({
+          id: messagingConversationId('group', room.id), title: room.name, kind: 'group', memberIds: room.memberIds
+        }, Date.now())
+        this.options.changed()
+        return conversation
+      }
+      case 'thread': {
+        const before = request.before
+        if (before !== undefined && (!before || !Number.isSafeInteger(before.createdAt) || before.createdAt < 0 || !validIdentifier(before.id)))
+          throw Error('消息分页位置无效。')
+        return store.thread(conversationId, before)
+      }
+      case 'mark-read':
+        if (store.markRead(this.requireConversation(session, conversationId))) this.options.changed()
+        return this.snapshot(session)
+      case 'save-draft': {
+        const draft = store.draft(conversationId)
+        const mentions = request.mentions === undefined ? draft.mentions : ids(request.mentions, 30)
+        const replyTo = request.replyTo === undefined ? draft.replyTo : optionalReply(request.replyTo)
+        return store.saveDraft({ ...draft, text: requireText(request.text, MESSAGING_TEXT_LIMIT, '消息'), mentions, replyTo })
+      }
+      case 'send': {
+        const id = this.requireConversation(session, conversationId)
+        const draft = store.draft(id)
+        const selected = request.attachmentIds === undefined ? draft.attachments.map(attachment => attachment.id) :
+          ids(request.attachmentIds, MESSAGING_ATTACHMENT_COUNT)
+        const attachments = selected.map(attachmentId => {
+          const attachment = draft.attachments.find(item => item.id === attachmentId)
+          if (!attachment) throw Error('这封草稿未包含所选附件。')
+          return attachment
+        })
+        const mentions = request.mentions === undefined ? draft.mentions : ids(request.mentions, 30)
+        const reply = request.replyTo === undefined ? draft.replyTo : optionalReply(request.replyTo)
+        return this.queue(session, this.compose(session, id, requireText(request.text, MESSAGING_TEXT_LIMIT, '消息'), attachments, mentions, reply), true)
+      }
+      case 'forward': {
+        const id = this.requireConversation(session, conversationId)
+        const original = store.message(requireId(request.messageId))
+        if (!original) throw Error('找不到要转发的消息。')
+        const files = store.copyAttachments(original)
+        return this.queue(session, this.compose(session, id, original.text, files.map(file => file.attachment), [], undefined), false, files)
+      }
+      case 'retry': {
+        const message = store.message(requireId(request.messageId))
+        if (!message || message.status === 'sent') throw Error('找不到待发送的消息。')
+        const queued = { ...message, status: 'queued' as const, error: undefined }
+        store.updateOutbox(queued, 0, 0)
+        this.options.changed()
+        void this.synchronize(session)
+        return queued
+      }
+      case 'remove-message':
+        if (store.removeMessage(requireId(request.messageId))) this.options.changed()
+        return this.snapshot(session)
+      case 'choose-files': {
+        const paths = await this.options.chooseFiles()
+        return this.draftAttachments(session, conversationId, paths)
+      }
+      case 'attach-files':
+        return this.draftAttachments(session, conversationId, request.paths)
+      case 'attach-data': {
+        const available = MESSAGING_ATTACHMENT_COUNT - store.draft(conversationId).attachments.length
+        if (!Array.isArray(request.files) || request.files.length > available ||
+            request.files.some(file => !file || typeof file.name !== 'string' || !(file.bytes instanceof Uint8Array)))
+          throw Error('剪贴板附件无效或数量超过上限。')
+        return this.finishAttachments(session, conversationId, request.files.map(file => packageAttachment(file.name, file.bytes)))
+      }
+      case 'remove-attachment': {
+        const draft = store.removeDraftAttachment(conversationId, requireId(request.attachmentId))
+        this.options.changed()
+        return draft
+      }
+      case 'replace-draft-attachment': {
+        const id = requireId(request.attachmentId)
+        if (typeof request.name !== 'string' || !(request.bytes instanceof Uint8Array)) throw Error('图片数据无效。')
+        const previous = store.draft(conversationId).attachments.find(attachment => attachment.id === id)
+        const asset = packageAttachment(request.name, request.bytes)
+        if (!previous?.mime.startsWith('image/') || !asset.attachment.mime.startsWith('image/') || !canPreview(asset))
+          throw Error('只能替换草稿中的图片。')
+        const draft = store.replaceDraftAttachment(conversationId, id, asset)
+        this.options.changed()
+        return draft
+      }
+      case 'preview-attachment': {
+        const file = store.attachment(requireId(request.attachmentId))
+        if (!file) throw Error('本机尚未下载此附件。')
+        return { attachment: file.attachment, bytes: canPreview(file) ? file.bytes : null }
+      }
+      case 'open-attachment': {
+        const file = store.attachment(requireId(request.attachmentId))
+        if (!file) throw Error('本机尚未下载此附件。')
+        if (!canOpen(file)) throw Error('请先保存此类型的附件。')
+        await this.options.openFile(attachmentName(file.attachment.name), file.bytes, () => this.current(session))
+        this.current(session)
+        return { ok: true }
+      }
+      case 'save-attachment': {
+        const file = store.attachment(requireId(request.attachmentId))
+        if (!file) throw Error('本机尚未下载此附件。')
+        const ok = await this.options.saveFile(attachmentName(file.attachment.name), file.bytes, () => this.current(session))
+        this.current(session)
+        return { ok }
+      }
+      case 'capture-screenshot':
+      case 'capture-recording': {
+        if (store.draft(conversationId).attachments.length >= MESSAGING_ATTACHMENT_COUNT) throw Error('每条消息最多添加 4 个附件。')
+        const file = await this.options.capture(request.action === 'capture-screenshot' ? 'screenshot' : 'recording', session.abort.signal)
+        this.current(session)
+        return this.finishAttachments(session, conversationId, file ? [file] : [])
+      }
+      default:
+        throw Error('无效的易沟通请求。')
+    }
+  }
+}
