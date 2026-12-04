@@ -377,15 +377,24 @@ it('does not stream an answer before a history lookup returns a usable receipt',
   return output
  }
  expect(await received([...text,...tool])).toEqual(tool)
- const attempt=(data)=>[
-  {type:'tool/call',data:{turn:3,callId:'lookup',name:'client_action',arguments:JSON.stringify({requestId:'lookup-1',capability:'history.search',arguments:{query:'北辰灰鹭'}})}},
-  {type:'tool/result',data:{turn:3,message:{source:{kind:'tool',callId:'lookup'},content:[{type:'tool-result',toolCallId:'lookup',content:[{type:'text',text:JSON.stringify({status:'succeeded',capability:'history.search',requestId:'lookup-1',data})}]}]}}}
- ]
+ const attempt=(data,scope='visible')=>{
+  const id='lookup-'+current.events.length
+  return [
+   {type:'tool/call',data:{turn:3,callId:id,name:'client_action',arguments:JSON.stringify({requestId:id,capability:'history.search',arguments:{query:'北辰灰鹭',scope}})}},
+   {type:'tool/result',data:{turn:3,message:{source:{kind:'tool',callId:id},content:[{type:'tool-result',toolCallId:id,content:[{type:'text',text:JSON.stringify({status:'succeeded',capability:'history.search',requestId:id,data})}]}]}}}
+  ]
+ }
  const end={type:'finish',reason:{kind:'stop'}}
  current.events.push(...attempt({items:[],indexing:true}))
  const pending=await received([...text,end])
  expect(pending.find(chunk=>chunk.type==='text-delta').text).toContain('索引正在建立')
  expect(JSON.stringify(pending)).not.toContain(guess)
+ current.events.push(...attempt({items:[],projectAvailable:true},'project'))
+ const narrower=await received([...text,end])
+ expect(narrower.find(chunk=>chunk.type==='text-delta').text).toContain('索引正在建立')
+ expect(JSON.stringify(narrower)).not.toContain(guess)
+ const retry=await hooks['agent/request-context']({agent},async()=>wire)
+ expect(JSON.stringify(retry.messages)).toContain('pendingQueries')
  current.events.push(...attempt({items:[],projectAvailable:true}))
  expect(await received([...text,end])).toEqual([...text,end])
 })

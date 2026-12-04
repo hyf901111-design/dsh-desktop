@@ -32,7 +32,7 @@ export class HistorySearch {
     progress?: { path: string; publish: (percentage: number | null) => void }
   }) {}
 
-  async search(query: unknown, input: { currentId?: string; projectOnly?: boolean; projectSessionId?: string; limit: number }, signal?: AbortSignal) {
+  async search(query: unknown, input: { currentId?: string; projectOnly?: boolean; projectSessionId?: string; limit: number; waitForIndex?: boolean }, signal?: AbortSignal) {
     if (typeof query !== 'string' || !query.trim() || query.length > 400 || query.includes('\0')) throw Error('请输入有效的会话检索词。')
     const identity = this.options.identity()
     // A first search can populate the SQLite index from archived logs on disk.
@@ -42,7 +42,14 @@ export class HistorySearch {
       operation.throwIfAborted()
       if (identity !== this.options.identity()) throw Error('当前账户或执行服务已变化。')
     }
-    if (!await Promise.race([this.prepareIndex(identity), pause(900, false, { signal: operation, ref: false })])) {
+    // The sidebar should promptly show indexing progress. A chat tool can wait
+    // for the same job so the model receives results in its original scope.
+    const wait = new AbortController()
+    const ready = await Promise.race([
+      this.prepareIndex(identity),
+      pause(input.waitForIndex ? 18_000 : 900, false, { signal: AbortSignal.any([operation, wait.signal]), ref: false })
+    ]).finally(() => wait.abort())
+    if (!ready) {
       check()
       return { items: [], hasMore: false, indexing: true }
     }

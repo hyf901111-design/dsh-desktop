@@ -13,6 +13,33 @@ import type { Rpc } from '../src/main/scheduled/task-runner'
 
 const id = (n: number) => 'session-00000000-0000-0000-0000-' + String(n).padStart(12, '0')
 
+it('returns promptly for the sidebar while a chat search waits for the same cold index', async () => {
+  let openIndex!: () => void
+  const cold = new Promise<void>(resolve => { openIndex = resolve })
+  const searches: string[] = []
+  const rpc = (async (method: string, args: { query?: string }) => {
+    if (method === 'session.search') {
+      searches.push(args.query!)
+      if (args.query === 'ework-index-bootstrap') await cold
+      return { hasMore: false, items: args.query === '北辰灰鹭' ? [{ sessionId: id(1), seq: 7, snippet: '北辰灰鹭' }] : [] }
+    }
+    if (method === 'workspace.list') return { items: [], archivedSessionIds: [] }
+    if (method === 'session.list') return { items: [{ sessionId: id(1) }] }
+    return { events: [{ event: { seq: 7, type: 'user/message', data: { source: { kind: 'user' }, content: '北辰灰鹭定在周三。' } } }] }
+  }) as Rpc
+  const service = new HistorySearch({ rpc, allowed: () => true, identity: () => 'account' })
+  try {
+    const sidebar = await service.search('北辰灰鹭', { limit: 5 })
+    expect(sidebar).toMatchObject({ indexing: true, items: [] })
+    const chat = service.search('北辰灰鹭', { limit: 5, waitForIndex: true })
+    const beforeReady = await Promise.race([chat, new Promise(resolve => setTimeout(() => resolve('waiting'), 1050))])
+    expect(beforeReady).toBe('waiting')
+    openIndex()
+    await expect(chat).resolves.toMatchObject({ items: [{ sessionId: id(1), seq: 7, role: 'user' }] })
+    expect(searches).toEqual(['ework-index-bootstrap', '北辰灰鹭'])
+  } finally { openIndex() }
+})
+
 it('retrieves actual original messages from allowed sessions and enforces project and source boundaries', async () => {
   const calls: string[] = []
   const rpc = (async (method: string, args: { sessionId?: string }) => {
