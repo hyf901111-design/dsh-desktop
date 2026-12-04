@@ -20,6 +20,7 @@ import { requestHostedChat } from './hosted-chat-connection'
 import { generateCustomWallpaperImage } from './custom-wallpaper-generation'
 import type { CustomWallpaperGeneration } from '../shared/custom-home-wallpaper'
 import { connectHostedComposerVoice } from './hosted-composer-voice'
+import type { MessagingCloudRoute } from './messaging/cloud'
 
 type AccountProfile = { id: string; username: string; createdAt: number }
 type AccountIdentity = { id: string; profile?: AccountProfile }
@@ -108,6 +109,27 @@ export class AccountService {
     return () => {
       this.listeners.delete(listener)
     }
+  }
+  async messagingRequest(route: MessagingCloudRoute, init: RequestInit, signal: AbortSignal): Promise<Response> {
+    if (!this.authenticated) throw Error('请先登录 EWork。')
+    const generation = this.generation
+    const headers = new Headers(init.headers)
+    headers.set('authorization', `Bearer ${this.token}`)
+    const response = await (this.collaborationOptions.fetch ?? fetch)(`${this.origin}/v1/messaging${route}`, {
+      ...init,
+      headers,
+      redirect: 'error',
+      signal: AbortSignal.any([
+        signal,
+        this.sessionAbort.signal,
+        AbortSignal.timeout(route.startsWith('/attachments/') ? 90_000 : 15_000)
+      ])
+    })
+    if (generation !== this.generation) {
+      await response.body?.cancel()
+      throw Error('EWork 账号已切换。')
+    }
+    return response
   }
   async datayesMcpRequest(body:string,signal:AbortSignal):Promise<Response> {
     if(!this.authenticated)throw new IntegrationError('AUTH_REQUIRED','请先登录 EWork 后使用内置通联 MCP')

@@ -1,0 +1,281 @@
+import { createHash, randomUUID } from 'node:crypto'
+import { chmodSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import {
+  messagingConversationId, MESSAGING_ATTACHMENT_COUNT,
+  type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft,
+  type MessagingMessage, type MessagingThread, type MessagingWireMessage
+} from '../../shared/messaging'
+
+export type StoredAttachment = { attachment: MessagingAttachment; bytes: Uint8Array }
+type StoredConversation = Omit<MessagingConversation, 'unread' | 'lastMessage'>
+type Cursor = { createdAt: number; id: string }
+const threadPage = 100
+
+export class MessagingStore {
+  private readonly db: DatabaseSync
+
+  constructor(root: string, owner: string) {
+    const directory = join(root, createHash('sha256').update(owner).digest('hex'))
+    mkdirSync(directory, { recursive: true, mode: 0o700 })
+    const path = join(directory, 'messages.sqlite')
+    this.db = new DatabaseSync(path)
+    if (process.platform !== 'win32') chmodSync(path, 0o600)
+    this.db.exec(`
+      PRAGMA journal_mode=WAL;
+      PRAGMA synchronous=FULL;
+      CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, payload TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS conversations(
+        id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS drafts(conversation TEXT PRIMARY KEY, payload TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY, payload TEXT NOT NULL, data BLOB NOT NULL);
+      CREATE TABLE IF NOT EXISTS messages(
+        id TEXT PRIMARY KEY, conversation TEXT NOT NULL, created_at INTEGER NOT NULL, payload TEXT NOT NULL,
+        unread INTEGER NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+        retry_at INTEGER NOT NULL DEFAULT 0, uploaded INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS message_thread ON messages(conversation, created_at DESC, id DESC);
+      CREATE INDEX IF NOT EXISTS message_outbox ON messages(retry_at, created_at, id) WHERE status='queued';
+      CREATE TABLE IF NOT EXISTS removed_messages(id TEXT PRIMARY KEY);
+    `)
+  }
+
+  close() {
+    this.db.close()
+  }
+
+  private transaction<T>(write: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const result = write()
+      this.db.exec('COMMIT')
+      return result
+    } catch (error) {
+      this.db.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  private unpack<T>(record: { payload?: unknown } | undefined): T | undefined {
+    return record && JSON.parse(String(record.payload)) as T
+  }
+
+  directory(): MessagingDirectory | null {
+    return this.unpack<MessagingDirectory>(this.db.prepare("SELECT payload FROM settings WHERE key='directory'").get()) ?? null
+  }
+
+  saveDirectory(directory: MessagingDirectory) {
+    this.transaction(() => {
+      this.db.prepare("INSERT OR REPLACE INTO settings VALUES('directory', ?)").run(JSON.stringify(directory))
+      for (const room of directory.rooms) {
+        this.upsertConversation({ id: messagingConversationId('group', room.id), title: room.name, kind: 'group', memberIds: room.memberIds }, 0)
+      }
+      for (const contact of directory.contacts) {
+        const id = messagingConversationId('direct', contact.id)
+        if (this.findConversation(id)) this.upsertConversation({ id, title: contact.name, kind: 'direct', memberIds: [contact.id, directory.self.id] }, 0)
+      }
+    })
+  }
+
+  upsertConversation(conversation: Omit<StoredConversation, 'updatedAt'>, updatedAt: number): MessagingConversation {
+    this.db.prepare(`
+      INSERT INTO conversations VALUES(?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, updated_at=max(conversations.updated_at, excluded.updated_at)
+    `).run(conversation.id, JSON.stringify(conversation), updatedAt)
+    return this.conversation(conversation.id)!
+  }
+
+  private findConversation(id: string) {
+    const row = this.db.prepare('SELECT payload, updated_at FROM conversations WHERE id=?').get(id)
+    const value = this.unpack<StoredConversation>(row)
+    return value && { ...value, updatedAt: Number(row?.updated_at) }
+  }
+
+  private summarize(value: StoredConversation, unread: number) {
+    const lastMessage = this.unpack<MessagingMessage>(this.db.prepare(`
+      SELECT payload FROM messages WHERE conversation=? ORDER BY created_at DESC, id DESC LIMIT 1
+    `).get(value.id))
+    return { ...value, unread, lastMessage }
+  }
+
+  conversation(id: string): MessagingConversation | undefined {
+    const value = this.findConversation(id)
+    if (!value) return undefined
+    const { unread } = this.db.prepare('SELECT count(*) AS unread FROM messages WHERE conversation=? AND unread=1').get(id)!
+    return this.summarize(value, Number(unread))
+  }
+
+  conversations(): MessagingConversation[] {
+    const rows = this.db.prepare(`
+      SELECT c.id, c.payload, c.updated_at, coalesce(m.unread, 0) AS unread
+      FROM conversations c
+      LEFT JOIN (SELECT conversation, count(*) AS unread FROM messages WHERE unread=1 GROUP BY conversation) m
+        ON m.conversation=c.id
+      ORDER BY c.updated_at DESC, json_extract(c.payload, '$.title'), c.id
+    `).all()
+    return rows.map(row => this.summarize({ ...this.unpack<StoredConversation>(row)!, updatedAt: Number(row.updated_at) }, Number(row.unread)))
+  }
+
+  markRead(conversation: string) {
+    return this.db.prepare('UPDATE messages SET unread=0 WHERE conversation=? AND unread=1').run(conversation).changes > 0
+  }
+
+  draft(conversationId: string | null): MessagingDraft {
+    return this.unpack<MessagingDraft>(this.db.prepare('SELECT payload FROM drafts WHERE conversation=?').get(conversationId ?? '')) ??
+      { conversationId, text: '', attachments: [], mentions: [] }
+  }
+
+  saveDraft(draft: MessagingDraft) {
+    this.db.prepare('INSERT OR REPLACE INTO drafts VALUES(?, ?)').run(draft.conversationId ?? '', JSON.stringify(draft))
+    return draft
+  }
+
+  addDraftAttachments(conversationId: string | null, assets: StoredAttachment[]) {
+    return this.transaction(() => {
+      const draft = this.draft(conversationId)
+      if (draft.attachments.length + assets.length > MESSAGING_ATTACHMENT_COUNT) throw Error('每条消息最多添加 4 个附件。')
+      for (const asset of assets) this.insertAttachment(asset)
+      return this.saveDraft({ ...draft, attachments: [...draft.attachments, ...assets.map(asset => asset.attachment)] })
+    })
+  }
+
+  private insertAttachment({ attachment, bytes }: StoredAttachment) {
+    this.db.prepare('INSERT OR IGNORE INTO attachments VALUES(?, ?, ?)').run(attachment.id, JSON.stringify(attachment), bytes)
+  }
+
+  attachment(id: string): StoredAttachment | undefined {
+    const row = this.db.prepare('SELECT payload, data FROM attachments WHERE id=?').get(id)
+    return row && { attachment: this.unpack<MessagingAttachment>(row)!, bytes: row.data as Uint8Array }
+  }
+
+  removeDraftAttachment(conversationId: string | null, id: string) {
+    return this.transaction(() => {
+      const draft = this.draft(conversationId)
+      if (!draft.attachments.some(attachment => attachment.id === id)) return draft
+      this.db.prepare('DELETE FROM attachments WHERE id=?').run(id)
+      return this.saveDraft({ ...draft, attachments: draft.attachments.filter(attachment => attachment.id !== id) })
+    })
+  }
+
+  replaceDraftAttachment(conversationId: string | null, id: string, asset: StoredAttachment) {
+    return this.transaction(() => {
+      const draft = this.draft(conversationId)
+      if (!draft.attachments.some(attachment => attachment.id === id)) throw Error('此附件已不在当前草稿中。')
+      this.insertAttachment(asset)
+      const updated = this.saveDraft({
+        ...draft, attachments: draft.attachments.map(attachment => attachment.id === id ? asset.attachment : attachment)
+      })
+      this.db.prepare('DELETE FROM attachments WHERE id=?').run(id)
+      return updated
+    })
+  }
+
+  thread(conversationId: string | null, before?: Cursor): MessagingThread {
+    const rows = conversationId === null ? [] : before
+      ? this.db.prepare(`
+          SELECT payload FROM messages WHERE conversation=? AND (created_at, id)<(?, ?)
+          ORDER BY created_at DESC, id DESC LIMIT ?
+        `).all(conversationId, before.createdAt, before.id, threadPage)
+      : this.db.prepare(`
+          SELECT payload FROM messages WHERE conversation=? ORDER BY created_at DESC, id DESC LIMIT ?
+        `).all(conversationId, threadPage)
+    return {
+      conversationId,
+      messages: rows.reverse().map(row => this.unpack<MessagingMessage>(row)!),
+      draft: this.draft(conversationId)
+    }
+  }
+
+  message(id: string): MessagingMessage | undefined {
+    return this.unpack<MessagingMessage>(this.db.prepare('SELECT payload FROM messages WHERE id=?').get(id))
+  }
+
+  received(id: string) {
+    return Boolean(this.db.prepare('SELECT 1 FROM removed_messages WHERE id=? UNION ALL SELECT 1 FROM messages WHERE id=? AND status=\'sent\'').get(id, id))
+  }
+
+  private writeMessage(message: MessagingMessage, unread: boolean) {
+    this.db.prepare(`
+      INSERT INTO messages(id, conversation, created_at, payload, unread, status) VALUES(?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET created_at=excluded.created_at, payload=excluded.payload, status=excluded.status
+    `).run(message.id, message.conversationId, message.createdAt, JSON.stringify(message), Number(unread), message.status)
+    this.db.prepare('UPDATE conversations SET updated_at=max(updated_at, ?) WHERE id=?').run(message.createdAt, message.conversationId)
+  }
+
+  storeReceived(message: MessagingMessage, conversation: Omit<StoredConversation, 'updatedAt'>, files: StoredAttachment[], unread: boolean) {
+    return this.transaction(() => {
+      if (this.received(message.id)) return false
+      this.upsertConversation(conversation, message.createdAt)
+      for (const file of files) this.insertAttachment(file)
+      for (const attachment of message.attachments) {
+        if (!this.db.prepare('SELECT 1 FROM attachments WHERE id=?').get(attachment.id))
+          throw Error('接收的附件尚未保存。')
+      }
+      this.writeMessage(message, unread)
+      return true
+    })
+  }
+
+  enqueue(message: MessagingMessage, fromDraft: boolean, copied: StoredAttachment[] = []) {
+    this.transaction(() => {
+      for (const asset of copied) this.insertAttachment(asset)
+      this.writeMessage(message, false)
+      if (fromDraft) {
+        const draft = this.draft(message.conversationId)
+        const used = new Set(message.attachments.map(attachment => attachment.id))
+        this.saveDraft({ ...draft, text: '', replyTo: undefined, mentions: [], attachments: draft.attachments.filter(file => !used.has(file.id)) })
+      }
+    })
+    return message
+  }
+
+  acknowledgeOutgoing(local: MessagingMessage, wire: MessagingWireMessage) {
+    this.transaction(() => this.writeMessage({ ...wire, status: 'sent', conversationId: local.conversationId }, false))
+  }
+
+  outbox(now: number) {
+    return this.db.prepare(`
+      SELECT payload, attempts, uploaded FROM messages WHERE status='queued' AND retry_at<=?
+      ORDER BY created_at, id LIMIT 16
+    `).all(now).map(row => ({ message: this.unpack<MessagingMessage>(row)!, attempts: Number(row.attempts), uploaded: Boolean(row.uploaded) }))
+  }
+
+  markUploaded(id: string, uploaded: boolean) {
+    this.db.prepare("UPDATE messages SET uploaded=? WHERE id=? AND status='queued'").run(Number(uploaded), id)
+  }
+
+  updateOutbox(message: MessagingMessage, retryAt: number, attempts: number) {
+    this.db.prepare('UPDATE messages SET payload=?, status=?, retry_at=?, attempts=? WHERE id=?')
+      .run(JSON.stringify(message), message.status, retryAt, attempts, message.id)
+  }
+
+  removeMessage(id: string) {
+    return this.transaction(() => {
+      const message = this.message(id)
+      if (!message) return false
+      this.db.prepare('INSERT OR IGNORE INTO removed_messages VALUES(?)').run(id)
+      this.db.prepare('DELETE FROM messages WHERE id=?').run(id)
+      for (const attachment of message.attachments) {
+        this.db.prepare(`
+          DELETE FROM attachments WHERE id=? AND NOT EXISTS (
+            SELECT 1 FROM messages m, json_each(m.payload, '$.attachments') a
+            WHERE json_extract(a.value, '$.id')=?
+          )
+        `).run(attachment.id, attachment.id)
+      }
+      const remaining = this.db.prepare('SELECT coalesce(max(created_at), 0) AS updated FROM messages WHERE conversation=?').get(message.conversationId)!
+      this.db.prepare('UPDATE conversations SET updated_at=? WHERE id=?').run(Number(remaining.updated), message.conversationId)
+      return true
+    })
+  }
+
+  copyAttachments(message: MessagingMessage): StoredAttachment[] {
+    return message.attachments.map(attachment => {
+      const existing = this.attachment(attachment.id)
+      if (!existing) throw Error('转发的消息附件尚未下载。')
+      return { ...existing, attachment: { ...existing.attachment, id: randomUUID() } }
+    })
+  }
+}

@@ -1,9 +1,9 @@
-export type WorkspaceSurface = 'scheduled' | 'integrations' | 'notes' | 'browser' | 'knowledge' | 'shared-session' | 'image-factory' | 'app-factory' | 'app-welcome';
+export type WorkspaceSurface = 'scheduled' | 'integrations' | 'notes' | 'browser' | 'knowledge' | 'shared-session' | 'image-factory' | 'app-factory' | 'app-welcome' | 'messaging';
 type SurfaceLocation = {
     surface: WorkspaceSurface;
     route?: string;
 };
-const switchableApps = new Set<WorkspaceSurface>(['browser', 'image-factory', 'knowledge', 'integrations', 'scheduled', 'app-factory', 'app-welcome']);
+const switchableApps = new Set<WorkspaceSurface>(['browser', 'image-factory', 'knowledge', 'integrations', 'scheduled', 'app-factory', 'app-welcome', 'messaging']);
 /** Native theme markers precede the text-color fallback for older client shells. */
 export function workspaceColorScheme(doc: Document): 'light' | 'dark' {
     const html = doc.documentElement;
@@ -62,6 +62,9 @@ export class WorkspaceSurfaceHost {
             if (sidebar) this.resizeObserver.observe(sidebar);
         }
     }
+    private usesCenterBounds(surface: WorkspaceSurface) {
+        return ['knowledge', 'shared-session', 'image-factory', 'app-factory', 'app-welcome', 'messaging'].includes(surface);
+    }
     register(surface: WorkspaceSurface, element: HTMLElement) {
         this.surfaces.set(surface, element);
         element.hidden = true;
@@ -69,7 +72,7 @@ export class WorkspaceSurfaceHost {
         element.dataset.workspaceSurface = surface;
         // Notes use viewport coordinates from the shared header and pane.
         // The blurred frame creates a fixed-position containing block.
-        (['notes','browser','knowledge','shared-session','image-factory','app-factory','app-welcome'].includes(surface) ? this.document.body : this.document.querySelector('.pI_x6G_frame') || this.document.body).append(element);
+        ((surface === 'notes' || surface === 'browser' || this.usesCenterBounds(surface)) ? this.document.body : this.document.querySelector('.pI_x6G_frame') || this.document.body).append(element);
         if (this.current()?.surface === surface) this.position();
     }
     open(surface: WorkspaceSurface, route?: string, navigation: 'switch' | 'visit' = 'switch') {
@@ -191,11 +194,11 @@ export class WorkspaceSurfaceHost {
         for (const [name, element] of this.surfaces) {
             if (name !== current.surface) continue;
             element.dataset.settingsOpen = String(this.settingsOpen());
-            if (name !== 'knowledge' && name !== 'shared-session' && name !== 'image-factory' && name !== 'app-factory' && name !== 'app-welcome' && element.style.left !== left)
+            if (!this.usesCenterBounds(name) && element.style.left !== left)
                 element.style.left = left;
             if (element.dataset.dark !== String(dark))
                 element.dataset.dark = String(dark);
-            if (name === 'knowledge' || name === 'shared-session' || name === 'image-factory' || name === 'app-factory' || name === 'app-welcome') {
+            if (this.usesCenterBounds(name)) {
                 const center = this.document.querySelector<HTMLElement>('.pI_x6G_centerCol');
                 if (center) {
                     const box = center.getBoundingClientRect();

@@ -1,0 +1,82 @@
+import { dialog, shell, type BrowserWindow, type IpcMain } from 'electron'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { MESSAGING_CHANGED, MESSAGING_REQUEST } from '../../shared/messaging'
+import type { AccountService } from '../account-service'
+import { registerTrustedMainWindowHandler } from '../ipc-trust'
+import { MessagingCapture } from './capture'
+import { MessagingCloud } from './cloud'
+import { MessagingService } from './service'
+
+export function registerMessaging(options: {
+  ipcMain: IpcMain
+  account: AccountService
+  root: string
+  getWindow: () => BrowserWindow | undefined
+}) {
+  const { ipcMain, account, root, getWindow } = options
+  const capture = new MessagingCapture()
+  const openDirectories = new Set<string>()
+  const cleanOpenFiles = () => {
+    for (const directory of openDirectories) {
+      openDirectories.delete(directory)
+      void rm(directory, { recursive: true, force: true }).catch(() => {})
+    }
+  }
+  const unsubscribe = account.subscribeSessionChanged(cleanOpenFiles)
+  const requireWindow = () => {
+    const window = getWindow()
+    if (!window || window.isDestroyed()) throw Error('客户端窗口已关闭。')
+    return window
+  }
+  const service = new MessagingService({
+    root,
+    account,
+    cloud: new MessagingCloud((route, init, signal) => account.messagingRequest(route, init, signal)),
+    changed() {
+      const window = getWindow()
+      if (window && !window.isDestroyed() && !window.webContents.isDestroyed())
+        window.webContents.send(MESSAGING_CHANGED)
+    },
+    foreground() {
+      const window = getWindow()
+      return !!window && !window.isDestroyed() && window.isFocused()
+    },
+    async chooseFiles() {
+      const result = await dialog.showOpenDialog(requireWindow(), { title: '添加附件', properties: ['openFile', 'multiSelections'] })
+      return result.canceled ? [] : result.filePaths
+    },
+    async saveFile(name, bytes, ensureCurrent) {
+      const result = await dialog.showSaveDialog(requireWindow(), { title: '保存附件', defaultPath: name })
+      ensureCurrent()
+      if (result.canceled || !result.filePath) return false
+      await writeFile(result.filePath, bytes, { mode: 0o600 })
+      return true
+    },
+    async openFile(name, bytes, ensureCurrent) {
+      const directory = await mkdtemp(join(tmpdir(), 'ework-messaging-open-'))
+      openDirectories.add(directory)
+      try {
+        ensureCurrent()
+        const path = join(directory, name)
+        await writeFile(path, bytes, { mode: 0o600, flag: 'wx' })
+        ensureCurrent()
+        if (await shell.openPath(path)) throw Error('无法通过本机应用打开附件。')
+      } catch (error) {
+        openDirectories.delete(directory)
+        await rm(directory, { recursive: true, force: true }).catch(() => {})
+        throw error
+      }
+    },
+    capture: (kind, signal) => capture.capture(kind, signal)
+  })
+  registerTrustedMainWindowHandler(ipcMain, MESSAGING_REQUEST, getWindow, (_event, request: unknown) =>
+    service.request(request))
+  return () => {
+    ipcMain.removeHandler(MESSAGING_REQUEST)
+    service.stop()
+    unsubscribe()
+    cleanOpenFiles()
+  }
+}

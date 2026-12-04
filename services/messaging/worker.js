@@ -1,0 +1,204 @@
+import { createHash } from 'node:crypto'
+import { authenticate, authError, hash } from '../accounts/auth.js'
+import {
+  accessibleAttachment, acknowledge, createRoom, finishAttachment, getMembership,
+  readDirectory, readInbox, removeExpired, reserveAttachment, sendMessage
+} from './repository.js'
+
+const PREFIX = '/v1/messaging'
+const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+const MAX_JSON_BYTES = 64 * 1024
+const MAX_TEXT_LENGTH = 8000
+const MAX_ROOM_MEMBERS = 30
+const MAX_ATTACHMENTS = 4
+const MAX_ACK_IDS = 100
+const isAccountId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value)
+const isId = value => typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value)
+const isName = value => typeof value === 'string' && value.length <= 180 && value.trim().length > 0 &&
+  !/[\p{Cc}]/u.test(value)
+const isFileName = value => isName(value) && !/[/\\]/.test(value) && !['.', '..'].includes(value)
+const isMime = value => typeof value === 'string' && value.length <= 120 &&
+  /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/.test(value)
+const isObject = value => !!value && typeof value === 'object' && !Array.isArray(value)
+const privateHeaders = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
+const json = (body, status = 200) => Response.json(body, { status, headers: privateHeaders })
+
+class RequestError extends Error {
+  constructor(code, status = 400) {
+    super(code)
+    this.status = status
+  }
+}
+
+function requireRequest(condition, code = 'INVALID_REQUEST', status = 400) {
+  if (!condition) throw new RequestError(code, status)
+}
+
+async function readBody(request, limit, timeoutMs) {
+  const length = request.headers.get('content-length')
+  requireRequest(length === null || /^\d+$/.test(length))
+  requireRequest(length === null || Number(length) <= limit, 'REQUEST_TOO_LARGE', 413)
+  const reader = request.body?.getReader()
+  requireRequest(reader)
+  const chunks = []
+  let size = 0
+  let timer
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new RequestError('REQUEST_TIMEOUT', 408)), timeoutMs)
+  })
+  try {
+    while (true) {
+      const { done, value } = await Promise.race([reader.read(), timeout])
+      if (done) break
+      size += value.byteLength
+      requireRequest(size <= limit, 'REQUEST_TOO_LARGE', 413)
+      chunks.push(value)
+    }
+    requireRequest(size > 0 && (length === null || size === Number(length)))
+    return Buffer.concat(chunks, size)
+  } finally {
+    clearTimeout(timer)
+    void reader.cancel().catch(() => {})
+  }
+}
+
+async function readJson(request) {
+  requireRequest(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/json',
+    'INVALID_CONTENT_TYPE', 415)
+  const raw = await readBody(request, MAX_JSON_BYTES, 5000)
+  let value
+  try { value = JSON.parse(raw.toString('utf8')) } catch { throw new RequestError('INVALID_REQUEST') }
+  requireRequest(isObject(value))
+  return value
+}
+
+function readIds(values, validate, limit) {
+  requireRequest(Array.isArray(values) && values.length <= limit && values.every(value => validate(value)))
+  return [...new Set(values)]
+}
+
+function readAttachment(value) {
+  requireRequest(isObject(value) && isId(value.id) && isFileName(value.name) && isMime(value.mime) &&
+    Number.isInteger(value.size) && value.size > 0 && value.size <= MAX_ATTACHMENT_BYTES)
+  return { id: value.id, name: value.name, mime: value.mime, size: value.size }
+}
+
+async function postMessage(request, db, user, actor) {
+  const { id, recipientId, roomId, text, replyTo, mentions = [], attachments = [] } = await readJson(request)
+  requireRequest(isId(id) && (isAccountId(recipientId) ? roomId === undefined : recipientId === undefined && isId(roomId)) &&
+    recipientId !== user.id && (replyTo === undefined || isId(replyTo)) &&
+    typeof text === 'string' && text.length <= MAX_TEXT_LENGTH &&
+    Array.isArray(attachments) && attachments.length <= MAX_ATTACHMENTS)
+  const files = attachments.map(readAttachment)
+  requireRequest(new Set(files.map(file => file.id)).size === files.length && (text.trim() || files.length))
+  const content = {
+    id, ...(recipientId ? { recipientId } : { roomId }), text,
+    mentions: readIds(mentions, isAccountId, MAX_ROOM_MEMBERS),
+    attachments: files, ...(replyTo ? { replyTo } : {})
+  }
+  const message = { ...content, senderId: user.id, senderName: user.username, createdAt: Date.now() }
+  const saved = await sendMessage(db, actor, message, hash(JSON.stringify(content)))
+  if (saved.result === 'conflict') return authError('MESSAGE_ID_CONFLICT', 409)
+  if (saved.result === 'unavailable') return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
+  return json({ message: { ...message, createdAt: saved.createdAt } })
+}
+
+async function postRoom(request, db, user, actor) {
+  const { id = crypto.randomUUID(), name, memberIds } = await readJson(request)
+  requireRequest(isId(id) && isName(name) && name.trim().length <= 120)
+  const members = readIds(memberIds, isAccountId, MAX_ROOM_MEMBERS)
+  const room = { id, name: name.trim(), memberIds: [...new Set([user.id, ...members])].sort() }
+  requireRequest(room.memberIds.length >= 2 && room.memberIds.length <= MAX_ROOM_MEMBERS)
+  const result = await createRoom(db, actor, room, Date.now())
+  if (result === 'unavailable') return authError('ROOM_MEMBERS_UNAVAILABLE', 403)
+  if (result === 'conflict') return authError('ROOM_ID_CONFLICT', 409)
+  return json({ room }, result === 'created' ? 201 : 200)
+}
+
+async function upload(request, db, bucket, actor, id, url) {
+  const name = url.searchParams.get('name')
+  const mime = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+  requireRequest(url.searchParams.getAll('name').length === 1 && isFileName(name) && isMime(mime))
+  const data = await readBody(request, MAX_ATTACHMENT_BYTES, 30_000)
+  const attachment = { id, name, mime, size: data.byteLength }
+  const fingerprint = createHash('sha256').update(data).digest('hex')
+  const reserved = await reserveAttachment(db, actor, attachment, fingerprint, Date.now())
+  if (!reserved) return authError('ATTACHMENT_UNAVAILABLE', 409)
+  if (reserved.ready !== 1) {
+    await bucket.put(reserved.object_key, data, { onlyIf: new Headers({ 'if-none-match': '*' }), sha256: fingerprint })
+    if (!await finishAttachment(db, actor, reserved.object_key, Date.now())) {
+      await bucket.delete(reserved.object_key)
+      return authError('ATTACHMENT_UNAVAILABLE', 403)
+    }
+  }
+  return json({ attachment })
+}
+
+async function download(db, bucket, actor, id) {
+  const attachment = await accessibleAttachment(db, actor, id, Date.now())
+  if (!attachment) return authError('ATTACHMENT_NOT_FOUND', 404)
+  const object = await bucket.get(attachment.object_key)
+  if (!object) return authError('ATTACHMENT_NOT_FOUND', 404)
+  const filename = encodeURIComponent(attachment.name).replace(/['()*]/g, char => '%' + char.charCodeAt(0).toString(16))
+  return new Response(object.body, { headers: {
+    ...privateHeaders, 'content-type': attachment.mime, 'content-length': String(attachment.size),
+    'content-disposition': "attachment; filename*=UTF-8''" + filename
+  } })
+}
+
+export async function handleMessaging(request, env) {
+  const url = new URL(request.url)
+  const path = url.pathname.startsWith(PREFIX + '/') ? url.pathname.slice(PREFIX.length) : ''
+  const attachmentId = path.startsWith('/attachments/') ? path.slice('/attachments/'.length) : null
+  const method = request.method
+  const expectedMethod = ({
+    '/directory': 'GET', '/rooms': 'POST', '/inbox': 'GET', '/ack': 'POST', '/messages': 'POST'
+  })[path]
+  if (!expectedMethod && !isId(attachmentId)) return authError('NOT_FOUND', 404)
+  if (expectedMethod ? expectedMethod !== method : !['GET', 'PUT'].includes(method)) {
+    return authError('METHOD_NOT_ALLOWED', 405)
+  }
+
+  const db = env.ACCOUNTS_DB
+  const bucket = env.MESSAGING_ATTACHMENTS
+  if (!db || !bucket) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
+  try {
+    requireRequest(!url.search || (attachmentId && method === 'PUT'))
+    const user = await authenticate(request, env)
+    if (!user) return authError('LOGIN_REQUIRED')
+    if (path === '/directory') return json(await readDirectory(db, user))
+    const actor = await getMembership(db, user.id)
+    if (!actor) return authError('MESSAGING_ORGANIZATION_REQUIRED', 403)
+
+    if ((method === 'POST' && path !== '/ack' || method === 'PUT') && env.MESSAGING_WRITE_LIMITER) {
+      const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: user.id })
+      if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
+    }
+    switch (path) {
+      case '/rooms':
+        return await postRoom(request, db, user, actor)
+      case '/messages':
+        return await postMessage(request, db, user, actor)
+      case '/inbox':
+        return json({ messages: await readInbox(db, actor, Date.now()) })
+      case '/ack': {
+        const { ids } = await readJson(request)
+        await acknowledge(db, actor, readIds(ids, isId, MAX_ACK_IDS))
+        return json({ ok: true })
+      }
+      default:
+        if (method === 'PUT') return await upload(request, db, bucket, actor, attachmentId, url)
+        return await download(db, bucket, actor, attachmentId)
+    }
+  } catch (error) {
+    if (error instanceof RequestError) return authError(error.message, error.status)
+    return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
+  }
+}
+
+export default {
+  fetch: handleMessaging,
+  scheduled(_controller, env, ctx) {
+    ctx.waitUntil(removeExpired(env.ACCOUNTS_DB, env.MESSAGING_ATTACHMENTS, Date.now()))
+  }
+}

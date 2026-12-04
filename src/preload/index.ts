@@ -1,3 +1,5 @@
+import { MESSAGING_CHANGED, MESSAGING_REQUEST } from '../shared/messaging'
+import { mountMessagingWorkspace } from './messaging/workspace'
 import {bindFactoryGoalRequests} from './app-factory/goal'
 import { configureFactoryAssetStorage } from './app-factory/board'
 import { createNativeFactoryAssetStorage } from './app-factory/native-asset-storage'
@@ -338,6 +340,13 @@ function initializeUi(): void {
   mountDesktopMenuMaterial(document)
   sidebarUpdateControl.mount()
   const workspaceSurfaceHost = new WorkspaceSurfaceHost(document)
+  const messaging = mountMessagingWorkspace(document, workspaceSurfaceHost, {
+    request: command => ipcRenderer.invoke(MESSAGING_REQUEST, command),
+    filePath: file => safePathForFile(file, webUtils.getPathForFile),
+    copyText: text => navigator.clipboard.writeText(text),
+  })
+  ipcRenderer.on(MESSAGING_CHANGED, messaging.changed)
+  window.addEventListener('unload', () => { ipcRenderer.removeListener(MESSAGING_CHANGED, messaging.changed); messaging.dispose() }, { once: true })
   configureFactoryAssetStorage(createNativeFactoryAssetStorage(ipcRenderer, getFactoryProfile))
   appFactory = mountAppFactory(document, workspaceSurfaceHost, file => safePathForFile(file,webUtils.getPathForFile))
   const unbindFactoryGoal=bindFactoryGoalRequests(ipcRenderer,scope=>appFactory?.prepareGoal(scope)??Promise.resolve(undefined))
@@ -751,7 +760,7 @@ function initializeUi(): void {
     void openSessionWorkspaceView(detail.sessionId, detail.view).catch(() => {})
   }
   document.addEventListener(sessionWorkspaceViewEvent, onSessionWorkspaceView)
-  const openNavigationApp = async (app: NavigationShortcut | FactoryAppDestination, signal: AbortSignal, region?: NavigationRegion | 'home', sessionId?: string) => {
+  const openNavigationApp = async (app: NavigationShortcut | FactoryAppDestination | 'messaging', signal: AbortSignal, region?: NavigationRegion | 'home', sessionId?: string) => {
     const request = ++workspaceViewRequest
     if (region !== 'top') {
       document.documentElement.removeAttribute(workspaceModeNavigationAttribute)
@@ -760,6 +769,11 @@ function initializeUi(): void {
     if (!sessionId) delete document.body.dataset.sessionWorkspaceSwitch
     const origin = workspaceSurfaceHost.current()
     const surface = origin?.surface
+    if (app === 'messaging') {
+      await flushBeforeCreate()
+      if (!signal.aborted && request === workspaceViewRequest && workspaceSurfaceHost.current() === origin) messaging.open()
+      return
+    }
     const targetSurface = app === 'plugin' ? 'integrations' : app
     if (app === 'app-factory' || app === 'manage-apps' || isFactoryAppId(app)) {
       await flushBeforeCreate()

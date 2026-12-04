@@ -1,0 +1,95 @@
+export const MESSAGING_REQUEST = 'messaging:request'
+export const MESSAGING_CHANGED = 'messaging:changed'
+export const MESSAGING_ATTACHMENT_LIMIT = 20 * 1024 * 1024
+export const MESSAGING_ATTACHMENT_COUNT = 4
+export const MESSAGING_TEXT_LIMIT = 8000
+
+export type MessagingPerson = { id: string; name: string }
+export type MessagingRoom = { id: string; name: string; memberIds: string[] }
+export type MessagingDirectory = {
+  self: MessagingPerson
+  organization: MessagingPerson | null
+  contacts: MessagingPerson[]
+  rooms: MessagingRoom[]
+}
+
+export type MessagingAttachment = { id: string; name: string; mime: string; size: number }
+export type MessagingWireMessage = {
+  id: string
+  senderId: string
+  senderName: string
+  recipientId?: string
+  roomId?: string
+  text: string
+  mentions: string[]
+  attachments: MessagingAttachment[]
+  replyTo?: string
+  createdAt: number
+}
+export type MessagingMessage = MessagingWireMessage & {
+  conversationId: string
+  status: 'queued' | 'sent' | 'failed'
+  error?: string
+}
+export type MessagingDraft = {
+  conversationId: string | null
+  text: string
+  attachments: MessagingAttachment[]
+  replyTo?: string
+  mentions: string[]
+}
+export type MessagingConversation = {
+  id: string
+  kind: 'direct' | 'group'
+  title: string
+  memberIds: string[]
+  unread: number
+  updatedAt: number
+  lastMessage?: MessagingMessage
+}
+export type MessagingSnapshot = {
+  status: 'signed-out' | 'connecting' | 'online' | 'offline' | 'organization-required'
+  accountId: string | null
+  directory: MessagingDirectory | null
+  conversations: MessagingConversation[]
+  unread: number
+  refreshedAt: number | null
+  error?: string
+}
+export type MessagingThread = { conversationId: string | null; messages: MessagingMessage[]; draft: MessagingDraft }
+export type MessagingPreview = { attachment: MessagingAttachment; bytes: Uint8Array | null }
+export type MessagingTarget = { conversationId?: string | null }
+
+export type MessagingRequests = {
+  snapshot: [{}, MessagingSnapshot]
+  refresh: [{}, MessagingSnapshot]
+  directory: [{ query?: string }, MessagingDirectory | null]
+  'create-direct': [{ userId: string }, MessagingConversation]
+  'create-group': [{ title: string; userIds: string[] }, MessagingConversation]
+  thread: [MessagingTarget & { before?: { createdAt: number; id: string } }, MessagingThread]
+  'mark-read': [{ conversationId: string }, MessagingSnapshot]
+  'save-draft': [MessagingTarget & { text: string; replyTo?: string | null; mentions?: string[] }, MessagingDraft]
+  send: [{ conversationId: string; text: string; attachmentIds?: string[]; replyTo?: string | null; mentions?: string[] }, MessagingMessage]
+  forward: [{ conversationId: string; messageId: string }, MessagingMessage]
+  retry: [{ messageId: string }, MessagingMessage]
+  'remove-message': [{ messageId: string }, MessagingSnapshot]
+  'choose-files': [MessagingTarget, MessagingDraft]
+  'attach-files': [MessagingTarget & { paths: string[] }, MessagingDraft]
+  'attach-data': [MessagingTarget & { files: { name: string; bytes: Uint8Array }[] }, MessagingDraft]
+  'remove-attachment': [MessagingTarget & { attachmentId: string }, MessagingDraft]
+  'replace-draft-attachment': [MessagingTarget & { attachmentId: string; name: string; bytes: Uint8Array }, MessagingDraft]
+  'preview-attachment': [{ attachmentId: string }, MessagingPreview]
+  'open-attachment': [{ attachmentId: string }, { ok: true }]
+  'save-attachment': [{ attachmentId: string }, { ok: boolean }]
+  'capture-screenshot': [MessagingTarget, MessagingDraft]
+  'capture-recording': [MessagingTarget, MessagingDraft]
+}
+export type MessagingAction = keyof MessagingRequests
+export type MessagingRequest<Action extends MessagingAction = MessagingAction> = {
+  [Key in Action]: { action: Key } & MessagingRequests[Key][0]
+}[Action]
+export type MessagingResult<Action extends MessagingAction> = MessagingRequests[Action][1]
+
+export function messagingConversationId(kind: 'direct' | 'group', id: string): string {
+  return `${kind}:${id}`
+}

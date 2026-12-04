@@ -81,6 +81,7 @@ import {createHash, randomUUID} from 'node:crypto'
 import { ResearchBoardIntegration } from './research-board-integration'
 import { finishQuitCleanup } from './quit-cleanup'
 import { AccountService } from './account-service'
+import { registerMessaging } from './messaging/ipc'
 import { CollaborationClient } from './collaboration-client'
 import { ResearchBoardsStore } from './state/research-boards-store'
 import {
@@ -1786,6 +1787,10 @@ async function bootstrap(): Promise<void> {
     }
   })
   const accountEndpoint = await accountService.start()
+  const disposeMessaging = registerMessaging({
+    ipcMain, account: accountService, root: join(app.getPath('userData'), 'messaging'), getWindow: () => mainWindow
+  })
+  app.once('before-quit', disposeMessaging)
   const collaborationClient=new CollaborationClient(accountService, { origin: acceptanceOrigin })
   knowledgeShared = new KnowledgeSharing({ client: collaborationClient, authenticated: () => accountService?.authenticated === true })
   const knowledgePreviewCache = await mkdtemp(join(tmpdir(), 'ework-knowledge-preview-'))
