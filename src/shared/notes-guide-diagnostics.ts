@@ -28,7 +28,7 @@ export function notesGuideFailureReason(error:unknown):NotesGuideDiagnosticReaso
  if(message.startsWith('演示选区')||message.startsWith('演示段落的位置已变化')||message.startsWith('演示句子已变化'))return 'selection-changed'
  if(message.startsWith('原生笔记输入区已变化')||message.startsWith('输入内容已变化')||message.startsWith('输入框已有草稿'))return 'native-input-changed'
  if(message.startsWith('演示步骤未就绪')||message.startsWith('演示指针未能到达')||message.startsWith('原生笔记输入框尚未就绪')||message.startsWith('笔记示例指针未及时确认'))return 'target-not-ready'
- if(message.startsWith('演示控件已')||message.startsWith('操作目标已变化'))return 'target-changed'
+ if(message.startsWith('演示控件已')||message.startsWith('操作目标已变化')||message.startsWith('操作目标不可用'))return 'target-changed'
  return 'operation-failed'
  }catch{return 'operation-failed'}
 }

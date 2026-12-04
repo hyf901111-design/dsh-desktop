@@ -189,8 +189,8 @@ export function ChallengeComments({controller,editor,scroll,onMarginAvailableCha
   const observer=new ResizeObserver(measure);resize.current=observer;observer.observe(host);observer.observe(scroller);const note=scroller.querySelector('.en-document'),header=document.querySelector('[data-ework-notes-session]');if(note)observer.observe(note);if(header)observer.observe(header);for(const el of cards.current.values())observer.observe(el)
   const documentScroll=()=>{if(root.current)root.current.scrollTop=0;measure()}
   const margin=root.current;margin?.addEventListener('scroll',measure);scroller.addEventListener('scroll',documentScroll);window.addEventListener('resize',measure);measure()
-  const outside=(e:Event)=>{if(!layout.wide&&controller.selected&&!(e.target as HTMLElement).closest('.en-challenge-card,.en-challenge-tools,.en-challenge-popover,[data-bn-thread-id]'))controller.close(controller.selected)}
-  const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'&&controller.selected)controller.close(controller.selected)}
+  const outside=(e:Event)=>{if(!layout.wide&&controller.selected&&!(e.target as HTMLElement).closest('.en-challenge-card,.en-challenge-tools,.en-challenge-popover,[data-bn-thread-id],button.odyssey-home-guide-resume'))controller.close(controller.selected)}
+  const escape=(e:KeyboardEvent)=>{if(e.key==='Escape'&&!e.defaultPrevented&&controller.selected)controller.close(controller.selected)}
   document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape)
   return()=>{cancelAnimationFrame(frame);if(resize.current===observer)resize.current=undefined;observer.disconnect();margin?.removeEventListener('scroll',measure);scroller.removeEventListener('scroll',documentScroll);window.removeEventListener('resize',measure);document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape)}
  },[controller.revision,controller.selected,controller.popupAnchor,controller.level,controller.marginExpanded,layout.wide,onMarginAvailableChange])

@@ -1,7 +1,7 @@
 import {createHomeGuideNoteMenu} from './home-guide-note-menu'
 import React from 'react'
 import {emitNotesGuideDiagnostic} from './notes-guide-diagnostics'
-import {NOTES_GUIDE_STEPS} from '../shared/notes-guide-diagnostics'
+import {NOTES_GUIDE_STEPS,notesGuideFailureReason} from '../shared/notes-guide-diagnostics'
 import {createRoot} from 'react-dom/client'
 import {flushSync} from 'react-dom'
 import {NotesApp,type NotesGuideEditorApi,type NotesGuideBinding} from './notes/editor'
@@ -16,7 +16,7 @@ import {homeGuideTargetPoint,type HomeGuidePointerFrame} from './home-guide-poin
 import type {HomeGuideMountOptions} from './home-guides'
 
 export type HomeNotesGuideStep='write'|'note-chart-compose'|'note-chart-review'|'note-chart-apply'|'note-write-middle'|'note-slash-quote'|'note-quote-configure'|'note-write-tail'|'growth-evidence'|'challenge'|'review'|'select'|'optimize'|'replace'|'consensus-select'|'consensus-optimize'|'consensus-replace'|'note-task-compose'|'note-task-review'|'note-task-apply'|'note-select-paragraph'|'note-rewrite'|'note-rewrite-apply'|'note-task-saved'|'note-return-top'
-export type HomeNotesGuide={runStep(step:HomeNotesGuideStep):Promise<void>;flush():Promise<void>;dispose():void}
+export type HomeNotesGuide={runStep(step:HomeNotesGuideStep):Promise<void>;canRetry(step:string):boolean;flush():Promise<void>;dispose():void}
 type PointLike={x:number;y:number}
 type Options={kind?:HomeGuideMountOptions['kind'];signal:AbortSignal;sessionId?:string;runId?:string;cwd?:string;fresh?:boolean;persistence?:NotesBridge;native?:HomeNotesNativeBridge;onStatus?(text:string):void;waitUntilPlaying?():Promise<void>;wait?(ms:number,signal?:AbortSignal):Promise<void>;workspaceActivity?:HomeGuideMountOptions['workspaceActivity']}
 /** Real editor and comments; only its prepared session persists, with local demo AI responses. */
@@ -31,6 +31,7 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
  container.className='en-editor-host';container.style.height='100%';host.append(container)
  const root=createRoot(container)
  let editor:NotesGuideEditorApi|undefined,disposed=false,failed=false,completed=0,busy=false,selectedThread='',expected='',finalFlush:Promise<void>|undefined
+ let retryableStep:HomeNotesGuideStep|undefined
  const abortError=()=>signal.reason||new DOMException('演示已结束。','AbortError')
  const assert=()=>{if(disposed||signal.aborted||!host.isConnected)throw abortError()}
  const delay=(ms:number,clockSignal=signal)=>new Promise<void>((resolve,reject)=>{
@@ -88,6 +89,12 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
  const point=async(target:HTMLElement,label:string,action:'move'|'click'|'drag'='click',fromTarget?:HTMLElement,onProgress?:(frame:HomeGuidePointerFrame)=>void)=>{
   await playing();validTarget(target);if(fromTarget)validTarget(fromTarget)
   if(!fromTarget){
+   const messages=target.closest<HTMLElement>('.en-challenge-messages')
+   if(messages){
+    const box=target.getBoundingClientRect(),area=messages.getBoundingClientRect()
+    if(box.bottom>area.bottom)messages.scrollTop+=box.bottom-area.bottom+8
+    else if(box.top<area.top)messages.scrollTop+=box.top-area.top-8
+   }
    const scroll=target.closest<HTMLElement>('.en-document-scroll'),box=target.getBoundingClientRect(),area=scroll?.getBoundingClientRect()
    if(scroll&&area&&(box.top<area.top+20||box.bottom>area.bottom-20))scroll.scrollTo({top:scroll.scrollTop+box.top-area.top-Math.max(36,area.height*.15),behavior:scrollBehavior()})
    let last:PointLike|undefined,stable=0
@@ -322,28 +329,42 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
   selectedThread=mark.dataset.bnThreadId||'';scrollTo(mark);await wait(550);await click(mark,'查看这处季度环比统计错误')
   await until(()=>query('.en-challenge-card[data-thread-id="'+CSS.escape(selectedThread)+'"]'))
  }
- const selectedCard=async()=>{
-  // The public "next" control is an outside click for a narrow native comment
-  // popup. Let that transition finish, then reopen through its real text mark.
-  const selector='.en-challenge-card[data-thread-id="'+CSS.escape(selectedThread)+'"]'
-  if(!query(selector)){
-   const mark=await until(()=>query<HTMLElement>('[data-bn-thread-id="'+CSS.escape(selectedThread)+'"]'))
-   await click(mark,'展开这段挑战评论')
-  }
-  await until(()=>query(selector));return selector
+ const challengeCard=()=>'.en-challenge-card[data-thread-id="'+CSS.escape(selectedThread)+'"]'
+ const activeChallengeCard=(selector:string)=>{
+  const card=query(selector)
+  return card&&!card.closest('[inert],[aria-hidden="true"]')?card:undefined
  }
+ const challengeTarget=<T,>(read:(card:HTMLElement)=>T|undefined)=>{
+  const selector=challengeCard(),mark='[data-bn-thread-id="'+CSS.escape(selectedThread)+'"]:not([data-orphan="true"])'
+  let reopenAt=0
+  return until(()=>{
+   const card=activeChallengeCard(selector)
+   if(card)return read(card)
+   // A narrow popup can close while playback is paused or a suggestion is
+   // pending. Recover the same thread through its current editor mark.
+   if(performance.now()<reopenAt)return
+   reopenAt=performance.now()+160
+   unchanged()
+   query(mark)?.click()
+  })
+ }
+ const selectedCard=async()=>{await challengeTarget(card=>card);return challengeCard()}
+ const replacementButton='.en-challenge-replace:not(:disabled)'
  const optimize=async()=>{
   if(!selectedThread)throw Error('请先查看演示段落。')
+  unchanged()
   options.onStatus?.('点击 AI 优化，先阅读建议与计算依据')
-  const selector=await selectedCard()
-  const optimize=await until(()=>query<HTMLButtonElement>(selector+' .en-challenge-optimize'))
-  await click(optimize,'AI 优化这一段')
-  await until(()=>query<HTMLButtonElement>(selector+' .en-challenge-replace:not(:disabled)'));await flush()
+  const action=await challengeTarget(card=>{
+   const button=card.querySelector<HTMLButtonElement>('.en-challenge-optimize')
+   if(card.querySelector(replacementButton)||button?.getAttribute('aria-busy')==='true')return {pending:true} as const
+   if(button&&!button.disabled)return {button} as const
+  })
+  if(action.button)await click(action.button,'AI 优化这一段')
+  await challengeTarget(card=>card.querySelector<HTMLButtonElement>(replacementButton)??undefined);await flush()
  }
  const replace=async()=>{
   if(!selectedThread)throw Error('请先查看演示段落。')
-  const selector=await selectedCard()
-  const apply=await until(()=>query<HTMLButtonElement>(selector+' .en-challenge-replace:not(:disabled)'))
+  const apply=await challengeTarget(card=>card.querySelector<HTMLButtonElement>(replacementButton)??undefined)
   options.onStatus?.('把核对后的完整句替换回原文，保留修订记录')
   await click(apply,'替换到原文')
   await until(()=>noteText(editor!.snapshot().blocks.find(block=>block.id==='guide-note-growth')?.content).startsWith(HOME_NOTES_GROWTH_REPLACEMENT))
@@ -382,7 +403,7 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
   await flush()
  }
  const replaceConsensus=async()=>{
-  const selector=await selectedCard(),apply=await until(()=>query<HTMLButtonElement>(selector+' .en-challenge-replace:not(:disabled)'))
+  const apply=await challengeTarget(card=>card.querySelector<HTMLButtonElement>(replacementButton)??undefined)
   await click(apply,'替换整段观点，保留财务事实并补上现金转化边界')
   await until(()=>noteText(editor!.snapshot().blocks.find(block=>block.id==='guide-note-consensus')?.content).startsWith(HOME_NOTES_CONSENSUS_REPLACEMENT))
   await frame();expected=fingerprint();await until(()=>editor!.reviewReady(),10000);await flush()
@@ -470,9 +491,12 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
  }
  const order=['write','note-chart-compose','note-chart-review','note-chart-apply','note-write-middle','note-slash-quote','note-quote-configure','note-write-tail','challenge','review','consensus-select','consensus-optimize','consensus-replace','select','growth-evidence','optimize','replace','note-select-paragraph','note-rewrite','note-rewrite-apply','note-task-compose','note-task-review','note-task-apply','note-task-saved','note-return-top'] as const
  const steps=[write,chartCompose,chartReview,chartApply,()=>typeBlocks(HOME_NOTES_GUIDE_WRITING_STAGES[1]!),slashQuote,configureQuote,()=>typeBlocks(HOME_NOTES_GUIDE_WRITING_STAGES[2]!),challenge,review,selectConsensus,optimize,replaceConsensus,select,growthEvidence,optimize,replace,selectParagraph,rewrite,rewriteApply,taskCompose,taskReview,taskApply,taskSaved,returnTop]
- return {async runStep(step){assert();if(failed)throw abortError();const index=order.indexOf(step);if(busy||index<0||index!==completed)throw Error('演示步骤顺序已变化，请重新播放。');busy=true
+ return {canRetry:step=>step===retryableStep,async runStep(step){assert();if(failed)throw abortError();const index=order.indexOf(step);if(busy||index<0||index!==completed)throw Error('演示步骤顺序已变化，请重新播放。');busy=true;retryableStep=undefined
    try{await steps[index]!();assert();completed++}catch(error){
-    failed=true;options.workspaceActivity?.(false)
+    options.workspaceActivity?.(false)
+    const reason=notesGuideFailureReason(error)
+    if((step==='optimize'||step==='consensus-optimize')&&(reason==='target-not-ready'||reason==='target-changed')&&editor&&!disposed&&!signal.aborted&&host.isConnected&&fingerprint()===expected){retryableStep=step;throw error}
+    failed=true
     // The outer timeline writes closed-schema metadata for this failure; never log note text or error messages.
     // The real shell preloads the saved normal editor before releasing this
     // view. Keep partial content visible during that owned error handoff.

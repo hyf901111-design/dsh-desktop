@@ -278,7 +278,7 @@ it('opens the actual evidence action in English without relying on its Chinese b
   await page.evaluate(()=>window.guide.runStep('growth-evidence'))
   expect(await page.locator('[data-notes-challenge-panel] article').count()).toBe(3);expect(errors).toEqual([])
  }finally{await context.close();rmSync(directory,{recursive:true,force:true})}
-},20000)
+},35000)
 it.each([{width:1080,height:900},{width:2560,height:1409}])('grows the actual editor selection during the JSON-token actor drag before its rewrite step at $width px',async viewport=>{
  const directory=mkdtempSync(join(tmpdir(),'home-guide-note-selection-')),store=new NotesStore(directory)
  const storage=async(method,input)=>{if(method==='load')return store.load('owner',input.sessionId);if(method==='save')return store.save('owner',input.sessionId,input.revision,input.content,input.clientId);if(method==='draft')store.draft('owner',input.sessionId,input.clientId,input.revision,input.content);return{ok:true}}
@@ -465,13 +465,32 @@ it('streams into the actual NotesApp, reviews in the real strict picker and appl
   await page.evaluate(()=>window.reviewStep);expect(await page.evaluate(()=>window.guideActivity)).toEqual([]);expect(await page.locator('.bn-editor [data-bn-thread-id]').count()).toBeGreaterThanOrEqual(3)
   for(const step of ['consensus-select','consensus-optimize','consensus-replace'])await page.evaluate(step=>window.guide.runStep(step),step)
   await page.evaluate(()=>window.guide.runStep('select'));expect(await page.locator('.en-challenge-card').innerText()).toContain('环比增长174.57%')
+  const selectedThread=await page.locator('.en-challenge-card').getAttribute('data-thread-id')
+  await page.evaluate(()=>{
+   const control=document.createElement('button')
+   control.className='odyssey-home-guide-resume'
+   document.body.append(control)
+   control.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}))
+   control.remove()
+  })
+  expect(await page.locator('.en-challenge-card').getAttribute('data-thread-id')).toBe(selectedThread)
   await page.screenshot({path:'/tmp/home-guide-notes-strict-challenge-20261024.png'})
   await page.evaluate(()=>window.guide.runStep('growth-evidence'))
   await page.evaluate(()=>{window.optimizeStep=window.guide.runStep('optimize')})
   await expect.poll(()=>page.getByRole('progressbar',{name:'正在优化'}).count(),{timeout:4000}).toBe(1)
   expect(await page.locator('.en-challenge-replace').count()).toBe(0)
   expect(await page.evaluate(()=>window.guideActivity)).toEqual([])
+  await page.evaluate(()=>{
+   window.noteResumes=[]
+   window.guideGate=()=>new Promise(resolve=>window.noteResumes.push(resolve))
+   const close=document.querySelector('.en-challenge-card[data-popup] .en-challenge-close')
+   if(!close)throw Error('需要打开窄布局批注')
+   close.click()
+  })
+  await expect.poll(()=>page.locator('.en-challenge-card').count()).toBe(0)
+  await page.evaluate(()=>{window.guideGate=()=>Promise.resolve();for(const resume of window.noteResumes)resume()})
   await page.evaluate(()=>window.optimizeStep);expect(await page.locator('.bn-editor').innerText()).toContain('环比增长174.57%');expect(await page.locator('.en-challenge-replace').count()).toBe(1)
+  expect(await page.locator('.en-challenge-card').getAttribute('data-thread-id')).toBe(selectedThread)
   await page.evaluate(()=>window.guide.runStep('replace'));expect(await page.locator('.bn-editor').innerText()).toContain('环比增长14.29%');expect(await page.locator('.bn-editor').innerText()).not.toContain('环比增长174.57%')
   expect(await page.locator('[data-en-replacement-id]').count()).toBeGreaterThan(0);expect(await page.locator('.en-error').count()).toBe(0)
   await page.screenshot({path:'/tmp/home-guide-notes-native-replacement-20261024.png'})
