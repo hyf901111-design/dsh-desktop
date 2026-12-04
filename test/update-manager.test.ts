@@ -130,8 +130,14 @@ describe('desktop update manager', () => {
     await checkForUpdates(true)
     await vi.waitFor(()=>expect(getUpdateStatus().phase).toBe('downloaded'))
     expect(quitAndInstall).not.toHaveBeenCalled()
-    await installDownloadedUpdate()
-    expect(quitAndInstall).toHaveBeenCalledOnce()
+    const originalPlatform = process.platform
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    try {
+      await installDownloadedUpdate()
+      expect(quitAndInstall).toHaveBeenCalledExactlyOnceWith(true, true)
+    } finally {
+      Object.defineProperty(process, 'platform', { value: originalPlatform })
+    }
   })
 
 })
