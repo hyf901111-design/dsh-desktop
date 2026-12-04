@@ -9,31 +9,75 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通逐项功能验收",
+        "featureName": "易沟通首页入口、右侧欢迎页和工具图标",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "9f9270fa9270b0eff78c387d4955da0710ba3fb8",
-        "tipCommit": "e88cb91d44663e6baf89b45ee0580ce060e88a75",
+        "baseCommit": "e88cb91d44663e6baf89b45ee0580ce060e88a75",
+        "tipCommit": "0a8cb72455f869d577f1127fc46c74596ad8af0d",
         "commits": [
           {
-            "commit": "e88cb91d44663e6baf89b45ee0580ce060e88a75",
+            "commit": "0a8cb72455f869d577f1127fc46c74596ad8af0d",
             "parents": [
-              "9f9270fa9270b0eff78c387d4955da0710ba3fb8"
+              "e88cb91d44663e6baf89b45ee0580ce060e88a75"
             ],
-            "subject": "测试：补齐易沟通各项功能验收"
+            "subject": "优化：统一易沟通入口、右侧欢迎页和输入工具图标"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "scripts/test-messaging-worker.mjs"
+            "path": "scripts/lib/resident-conversation-client.mjs"
           },
           {
             "status": "M",
-            "path": "test/messaging-desktop.test.ts"
+            "path": "scripts/lib/spreadsheet-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-app-shortcuts.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/home-apps.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/composer.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/icons.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/navigation-shortcuts.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/navigation-shortcuts.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/navigation-shortcuts.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-home-entry-spacing.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/home-app-pagination-browser.test.ts"
           },
           {
             "status": "M",
             "path": "test/messaging-workspace-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/workspace-mode-welcome.test.js"
           }
         ],
         "checks": [
@@ -44,109 +88,44 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "主进程 TypeScript 类型检查通过",
-            "verifiedCommit": "e88cb91d44663e6baf89b45ee0580ce060e88a75",
-            "completedAt": "2026-12-04T23:40:16Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "本地 Worker 验证组织权限、群组、重试、附件独立转发、ACK 与清理期限",
-            "verifiedCommit": "e88cb91d44663e6baf89b45ee0580ce060e88a75",
-            "completedAt": "2026-12-04T23:40:16Z",
+            "summary": "TypeScript 类型检查通过",
+            "verifiedCommit": "0a8cb72455f869d577f1127fc46c74596ad8af0d",
+            "completedAt": "2026-12-04T23:48:40Z",
             "timeoutMs": 120000
           },
           {
             "argv": [
               "./node_modules/.bin/vitest",
               "run",
-              "--testTimeout",
-              "18000",
               "--maxWorkers",
-              "2",
+              "3",
+              "test/home-app-pagination-browser.test.ts",
+              "test/workspace-mode-welcome.test.js",
               "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/messaging-ai-capabilities.test.ts",
-              "test/messaging-native-preview.test.ts",
+              "test/figma-home-entry-spacing.test.js",
               "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/browser-app-native.test.js",
-              "test/client-capability-header.test.ts",
-              "test/pending-conversation-panel.test.js",
-              "test/resident-conversations.test.js",
-              "test/turn-client-mode.test.js",
-              "test/account-service.test.ts"
+              "test/resident-conversations.test.js"
             ],
             "outcome": "passed",
-            "summary": "即时通讯及直接依赖 12 个测试文件、145 项通过，包含真实 Chromium 工作区",
-            "verifiedCommit": "e88cb91d44663e6baf89b45ee0580ce060e88a75",
-            "completedAt": "2026-12-04T23:40:16Z",
+            "summary": "6 个聚焦测试文件、48 项通过；覆盖浏览器实际绘制、既有工作区欢迎页、输入工具及导航。",
+            "verifiedCommit": "0a8cb72455f869d577f1127fc46c74596ad8af0d",
+            "completedAt": "2026-12-04T23:48:40Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "签名 macOS 包双客户端验证组织联系人、单聊、群聊、@、离线收取、附件顺序、重启恢复；对话和文件页签均通过原生右侧屏打开 PDF；本地隔离模型经真实右侧对话调用 3 次原生工具，读取当前消息并将内容写回原会话草稿，保持待发送；桌面实截和录屏使用相同原生捕获实现。"
+          "summary": "真实 Chromium 核对首页第一位、原生图标绘制、右侧提示填入及草稿隔离、工具栏图标与垂直对齐；集成后构建签名 macOS 包复核。"
         },
         "acceptanceCriteria": [
-          "易沟通功能验收覆盖桌面、浏览器和 Cloudflare 本地运行时",
-          "本轮只补验收用例，已签名并实测的应用运行时代码无差异"
+          "首页输入框下方第一位为可点击的易沟通入口",
+          "右侧欢迎页复用既有工作区样式，三个用例只填入对应的右侧草稿",
+          "群聊和单聊的工具栏沿用客户端图标与一致尺寸"
         ],
         "risks": [
-          "生产 Cloudflare 服务需发布后端与管理配置后联测",
-          "Windows、Linux、物理多显示器和首次录屏授权还没有现场验证"
+          "生产部署未包含在本次本地界面验收中"
         ],
-        "generatedAt": "2026-12-04T23:40:16Z"
-      },
-      "merged": {
-        "mergeCommit": "68420c067843314a3d8aed14e1c1d98199030ae2",
-        "verificationCommit": "68420c067843314a3d8aed14e1c1d98199030ae2",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "68420c067843314a3d8aed14e1c1d98199030ae2",
-            "completedAt": "2026-12-04T23:40:50.638Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "68420c067843314a3d8aed14e1c1d98199030ae2",
-            "completedAt": "2026-12-04T23:40:50.638Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "68420c067843314a3d8aed14e1c1d98199030ae2",
-            "completedAt": "2026-12-04T23:40:50.638Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-04T23:40:50.638Z"
+        "generatedAt": "2026-12-04T23:48:40Z"
       }
     }
   ],
