@@ -105,17 +105,35 @@ it('keeps legacy page adapters without workspaceFor compatible',async()=>{
  expect(f.toggle()).toBeNull();expect(f.errors).toEqual([])
 })
 
-it('exposes the same production registry workspace through the page adapter',async()=>{
- const win=new Window({url:'https://research-header.test/'});vi.stubGlobal('Event',win.Event)
+it('owns source navigation and the production registry workspace before the sidebar mounts',async()=>{
+ const win=new Window({url:'https://research-header.test/'})
+ vi.stubGlobal('Event',win.Event);vi.stubGlobal('document',win.document)
  const store=(value:any)=>({getSnapshot:()=>value,subscribe:()=>()=>{}}),workspace={getSnapshot:()=>({files:[],artifacts:[]}),subscribe:()=>()=>{}}
+ const sessionId='history-source',catalog={byId:{[sessionId]:{title:'Original conversation'}},current:'active'}
+ const open=vi.fn((id:string)=>{catalog.current=id})
+ const openHistorySource=vi.fn(async()=>({sessionId,seq:7}))
  const page=createResearchBoardsPage({document:win.document as unknown as Document,
-  sessions:{list:store({byId:{},current:null}),open:()=>{},create:async()=>'',binding:()=>null},
+  sessions:{list:store(catalog),open,create:async()=>'',binding:()=>null},
   workspaces:{list:store({items:[],archivedSessionIds:[]})},researchWorkspaces:{for:()=>workspace},inputHub:{shells:new Map()},
-  bridge:{isSharedSession:()=>false,getSnapshot:async()=>({version:1,eventSeq:0,account:{status:'ready',generation:0,user:null},favorites:[],boards:[],current:null,recoveries:[],notifications:{notifications:[],cursor:0,unreadCount:0,pendingCount:0}}),subscribe:()=>()=>{},invoke:async()=>({ok:true,value:null})}
+  bridge:{openHistorySource,isSharedSession:()=>false,getSnapshot:async()=>({version:1,eventSeq:0,account:{status:'ready',generation:0,user:null},favorites:[],boards:[],current:null,recoveries:[],notifications:{notifications:[],cursor:0,unreadCount:0,pendingCount:0}}),subscribe:()=>()=>{},invoke:async()=>({ok:true,value:null})}
  } as any)
- cleanup.push(async()=>{page.dispose();await win.happyDOM.abort()})
+ let disposed=false
+ cleanup.push(async()=>{if(!disposed)page.dispose();await win.happyDOM.abort()})
  expect(typeof (page as any).workspaceFor).toBe('function')
  expect((page as any).workspaceFor('a')).toBe(workspace)
+ const message=win.document.createElement('div')
+ message.dataset.eventSeq='7'
+ message.scrollIntoView=vi.fn()
+ win.document.body.append(message)
+ const openCitation=()=>win.document.dispatchEvent(new win.CustomEvent('sherlock:history-source-open',{detail:{sessionId,seq:7}}))
+ openCitation()
+ await expect.poll(()=>message.dataset.memorySourceHighlight,{timeout:600}).toBe('true')
+ expect(openHistorySource).toHaveBeenCalledExactlyOnceWith(sessionId,7)
+ expect(open).toHaveBeenCalledExactlyOnceWith(sessionId)
+ expect(message.scrollIntoView).toHaveBeenCalledOnce()
+ page.dispose();disposed=true
+ openCitation()
+ expect(openHistorySource).toHaveBeenCalledOnce()
 })
 
 

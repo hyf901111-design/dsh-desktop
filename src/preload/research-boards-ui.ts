@@ -2304,6 +2304,64 @@ export function createResearchBoardsPage(deps: PageDependencies) {
       void bridge.invoke('board.activate', { localSessionId: null })
     }
   }
+  async function openSourceSession(sessionId: string) {
+    const result = api.searchSessions('').find(row => row.sessionId === sessionId)
+    if (!result) return false
+    if (result.boardId) await api.openBoard(result.boardId)
+    else if (result.area === 'boards') await api.openPersonal(sessionId)
+    else await api.openSearchSession(sessionId)
+    return !disposed
+  }
+  function highlightSource(message: HTMLElement) {
+    message.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    message.dataset.memorySourceHighlight = 'true'
+    win.setTimeout(() => delete message.dataset.memorySourceHighlight, 3000)
+  }
+  const openMemorySource = (event: Event) => {
+    const { requestId, source } = (event as CustomEvent).detail ?? {}
+    if (typeof requestId !== 'string' || typeof source?.sessionId !== 'string') return
+    const reply = (ok: boolean) => doc.dispatchEvent(new win.CustomEvent('sherlock:memory-source-result', { detail: { requestId, ok } }))
+    void (async () => {
+      if (!await openSourceSession(source.sessionId)) { reply(false); return }
+      const match = await waitForMemorySource(doc, source, () => disposed ? undefined : current() ?? undefined, { onReady: () => {
+        const tab = source.kind === 'note' ? 'notes' : 'chat'
+        doc.querySelector<HTMLButtonElement>(`[data-srb-tabs] [data-conversation-view-id="${tab}"]`)?.click()
+        if (source.kind === 'note') doc.dispatchEvent(new win.CustomEvent('sherlock:notes-open', { detail: { sessionId: source.sessionId } }))
+      } })
+      if (!match || disposed) { reply(false); return }
+      doc.querySelector<HTMLButtonElement>('.VOzbGW_close')?.click()
+      highlightSource(match)
+      reply(true)
+    })().catch(() => reply(false))
+  }
+  const openHistorySource = (event: Event) => {
+    const { sessionId, seq } = (event as CustomEvent).detail ?? {}
+    void (async () => {
+      const source = await api.validateHistorySource(sessionId, seq)
+      if (disposed) return
+      if (!source || !await openSourceSession(source.sessionId)) throw Error('会话来源不可用。')
+      let chatSelected = false
+      for (let attempt = 0; !disposed && attempt < 25; attempt++) {
+        if (current() === source.sessionId) {
+          if (!chatSelected) {
+            const chat = doc.querySelector<HTMLButtonElement>('[data-srb-tabs] [data-conversation-view-id="chat"]')
+            chat?.click()
+            chatSelected = !!chat
+          }
+          const rows = [...doc.querySelectorAll<HTMLElement>('[data-event-seq]')]
+          const match = rows.find(row => row.dataset.eventSeq === String(seq) && !row.closest('[hidden],[inert],[aria-hidden="true"]'))
+          if (match) { highlightSource(match); return }
+        }
+        await new Promise(resolve => setTimeout(resolve, 100))
+      }
+    })().catch(error => { if (!disposed) showError(error) })
+  }
+  doc.addEventListener('sherlock:memory-source-open', openMemorySource)
+  doc.addEventListener('sherlock:history-source-open', openHistorySource)
+  cleanups.push(() => {
+    doc.removeEventListener('sherlock:memory-source-open', openMemorySource)
+    doc.removeEventListener('sherlock:history-source-open', openHistorySource)
+  })
   win.addEventListener('sherlock:home-guide-session-request', receiveHomeGuideSession)
   cleanups.push(installExploreSearch(doc,{
     canOpenWorkspaceSession:id=>{
@@ -2694,65 +2752,6 @@ export function ResearchBoardSidebar({ page, wide = true }: { page: ResearchBoar
     document.documentElement.dataset.eworkMemorySession=currentSession??''
     document.dispatchEvent(new CustomEvent('sherlock:memory-session',{detail:{sessionId:currentSession??undefined}}))
   },[currentSession])
-  React.useEffect(()=>{
-    const open=(event:Event)=>{
-      const {requestId,source}=(event as CustomEvent).detail??{}
-      if(typeof requestId!=='string'||typeof source?.sessionId!=='string')return
-      const result=page.searchSessions('').find(row=>row.sessionId===source.sessionId)
-      if(!result){document.dispatchEvent(new CustomEvent('sherlock:memory-source-result',{detail:{requestId,ok:false}}));return}
-      void (async()=>{
-        if(result.boardId)await page.openBoard(result.boardId)
-        else if(result.area==='boards')await page.openPersonal(result.sessionId!)
-        else await page.openSearchSession(result.sessionId!)
-        const match=await waitForMemorySource(document,source,()=>page.current()??undefined,{onReady:()=>{
-          const tab=source.kind==='note'?'notes':'chat'
-          document.querySelector<HTMLButtonElement>(`[data-srb-tabs] [data-conversation-view-id="${tab}"]`)?.click()
-          if(source.kind==='note')document.dispatchEvent(new CustomEvent('sherlock:notes-open',{detail:{sessionId:source.sessionId}}))
-        }})
-        if(!match){document.dispatchEvent(new CustomEvent('sherlock:memory-source-result',{detail:{requestId,ok:false}}));return}
-        document.querySelector<HTMLButtonElement>('.VOzbGW_close')?.click()
-        match.scrollIntoView({block:'center',behavior:'smooth'});match.dataset.memorySourceHighlight='true';setTimeout(()=>delete match.dataset.memorySourceHighlight,3000)
-        document.dispatchEvent(new CustomEvent('sherlock:memory-source-result',{detail:{requestId,ok:true}}))
-      })().catch(()=>document.dispatchEvent(new CustomEvent('sherlock:memory-source-result',{detail:{requestId,ok:false}})))
-    }
-    const openHistory = (event: Event) => {
-      const { sessionId, seq } = (event as CustomEvent).detail ?? {}
-      void (async () => {
-        const source = await page.validateHistorySource(sessionId, seq)
-        if (!source) throw Error('会话来源不可用。')
-        const result = page.searchSessions('').find(row => row.sessionId === source.sessionId)
-        if (!result) throw Error('会话来源不可用。')
-        if (result.boardId) await page.openBoard(result.boardId)
-        else if (result.area === 'boards') await page.openPersonal(source.sessionId)
-        else await page.openSearchSession(source.sessionId)
-        let chatSelected = false
-        for (let attempt = 0; attempt < 25; attempt++) {
-          if (page.current() === source.sessionId) {
-            if (!chatSelected) {
-              const chat = document.querySelector<HTMLButtonElement>('[data-srb-tabs] [data-conversation-view-id="chat"]')
-              chat?.click()
-              chatSelected = !!chat
-            }
-            const rows = [...document.querySelectorAll<HTMLElement>('[data-event-seq]')]
-            const match = rows.find(row => row.dataset.eventSeq === String(seq) && !row.closest('[hidden],[inert],[aria-hidden="true"]'))
-            if (match) {
-              match.scrollIntoView({ block: 'center', behavior: 'smooth' })
-              match.dataset.memorySourceHighlight = 'true'
-              setTimeout(() => delete match.dataset.memorySourceHighlight, 3000)
-              return
-            }
-          }
-          await new Promise(resolve => setTimeout(resolve, 100))
-        }
-      })().catch(error => page.showError(error))
-    }
-    document.addEventListener('sherlock:memory-source-open',open)
-    document.addEventListener('sherlock:history-source-open',openHistory)
-    return () => {
-      document.removeEventListener('sherlock:memory-source-open',open)
-      document.removeEventListener('sherlock:history-source-open',openHistory)
-    }
-  },[page])
   const save = (next: any) => { setPreferences((previous:any)=>{const value=typeof next==='function'?next(previous):next;localStorage.setItem('sherlock.boards.view.v3',JSON.stringify(value));return value}) }
   const { entries, nextOrder } = orderedBoardEntries(state, page.editedAt, preferences)
   const activeGroup=currentSession && entries.find(e=>('boardId' in e.value?e.value.localSessionId:e.value.sessionId)===currentSession)?.group
