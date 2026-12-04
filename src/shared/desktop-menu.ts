@@ -1,5 +1,3 @@
-export const WINDOWS_TITLEBAR_HEIGHT = 36
-
 export const desktopMenuCommands = [
   'restart-harness',
   'show-harness-log',

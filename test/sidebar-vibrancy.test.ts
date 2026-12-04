@@ -31,15 +31,13 @@ describe('Sherlock macOS sidebar vibrancy', () => {
     expect(main).not.toContain("nativeTheme.themeSource = isDark ? 'dark' : 'light'")
     expect(main).toContain('startHarnessThemePreferenceSync()')
     expect(main).toContain('nativeTheme.themeSource = preference')
-    expect(main).toContain(
-      "process.platform === 'win32' || process.platform === 'darwin'"
-    )
+    expect(main).toContain('applyWindowChromeTheme(mainWindow, isDark)')
     expect(main).toContain("isDark ? '#141416' : '#ffffff'")
   })
 
   it('keeps macOS native material synchronized after live theme changes', async () => {
     const preload = await readProjectFile('src/preload/index.ts')
-    const nativeThemeSync = await readProjectFile('src/preload/windows-titlebar.ts')
+    const nativeThemeSync = await readProjectFile('src/preload/native-theme-sync.ts')
 
     expect(preload).toContain("process.platform === 'darwin'")
     expect(preload).toContain('mountNativeThemeSync({ document, ipcRenderer })')
