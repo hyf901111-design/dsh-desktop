@@ -181,24 +181,33 @@ it('locks the whole editor and displays the real HTML and patch through a native
     first.writeSource()
     await layer.getByRole('heading',{name:'正在创建应用'}).waitFor()
     expect(await terminal.isVisible()).toBe(true)
-    await expect.poll(glow).toMatchObject({animation:'ework-workspace-beam',pointerEvents:'none'})
+    await expect.poll(glow).toMatchObject({pointerEvents:'none'})
     expect((await glow()).background).toContain('conic-gradient')
-    const beam=await layer.locator('..').evaluate((root:HTMLElement)=>{
+    const wave=await layer.locator('..').evaluate((root:HTMLElement)=>{
       const animations=root.getAnimations({subtree:true}).filter(
-        (item):item is CSSAnimation=>item instanceof CSSAnimation && item.animationName==='ework-workspace-beam'
+        (item):item is CSSAnimation=>item instanceof CSSAnimation && item.animationName.startsWith('ework-workspace-wave-')
       )
       const edge=getComputedStyle(root,'::after')
       const bloom=getComputedStyle(root,'::before')
-      const backgrounds=[0,490,980].map(time=>{
-        for(const item of animations){item.pause();item.currentTime=time}
+      for(const item of animations){item.pause();item.currentTime=0}
+      const sample=(name:string,time:number)=>{
+        for(const item of animations)if(item.animationName===name)item.currentTime=time
         return edge.backgroundImage
-      })
+      }
+      const positions=[0,2200,4400].map(time=>sample('ework-workspace-wave-drift',time))
+      const swells=[0,1800,3800].map(time=>({
+        gradient:sample('ework-workspace-wave-swell',time),
+        opacity:Number(edge.opacity)
+      }))
       for(const item of animations)item.play()
-      return {distinct:new Set(backgrounds).size, duration:edge.animationDuration, edgeMask:edge.maskComposite,
+      return {positions:new Set(positions).size, widths:new Set(swells.map(frame=>frame.gradient)).size,
+        strengths:new Set(swells.map(frame=>frame.opacity)).size, peak:Math.max(...swells.map(frame=>frame.opacity)),
+        duration:edge.animationDuration, edgeMask:edge.maskComposite,
         bloomMask:bloom.maskImage, bloomHitTest:bloom.pointerEvents}
     })
-    expect(beam).toMatchObject({distinct:3,duration:'1.96s',edgeMask:expect.stringContaining('exclude'),bloomHitTest:'none'})
-    expect(beam.bloomMask).toContain('linear-gradient')
+    expect(wave).toMatchObject({positions:3,widths:3,strengths:3,duration:'8.8s, 5.6s',edgeMask:expect.stringContaining('exclude'),bloomHitTest:'none'})
+    expect(wave.peak).toBeLessThan(.45)
+    expect(wave.bloomMask).toContain('linear-gradient')
     const locking=await layer.evaluate((el:HTMLElement)=>{
       const box=el.getBoundingClientRect(),root=el.parentElement!,bounds=root.getBoundingClientRect()
       ;(window as any).firstLayer=el;(window as any).firstCode=el.querySelector('code')
@@ -346,7 +355,7 @@ it('locks the whole editor and displays the real HTML and patch through a native
     expect(await terminal.isVisible()).toBe(false)
     updating.chunk({type:'tool-call-delta',index:0,id:'p',name:'app_factory',argumentsDelta:JSON.stringify(patch)})
     await layer.getByText('正在编写修改片段').waitFor()
-    expect(await glow()).toMatchObject({animation:'ework-workspace-beam',pointerEvents:'none'})
+    expect(await glow()).toMatchObject({animation:'ework-workspace-wave-drift, ework-workspace-wave-swell',pointerEvents:'none'})
     expect(await terminal.isVisible()).toBe(false)
     await updating.execute(patch)
     updating.end()
