@@ -1,22 +1,13 @@
 import {readFile,mkdir,readdir,writeFile} from 'node:fs/promises'
-import {createRequire} from 'node:module'
 import {pathToFileURL} from 'node:url'
 import {build} from 'esbuild'
 import {beforeAll,afterAll,it,expect} from 'vitest'
-import {patchFigmaReadingConversation} from '../scripts/lib/figma-reading-client.mjs'
 let browser,source,bundle,css,runtimeSource
 const liveSelector='[data-conversation-live-activity]'
-const evidence=process.env.SHERLOCK_LIVE_ACTIVITY_EVIDENCE||'/tmp/conversation-live-activity-20261104',require=createRequire(import.meta.url)
-const {patchConversationLiveActivity,stripConversationLiveActivity}=require('../scripts/lib/conversation-live-activity.mjs')
-const {patchConversationMaintenanceStatus,stripConversationMaintenanceStatus}=require('../scripts/lib/conversation-maintenance-status.mjs')
-const {patchConversationFailureCopy}=require('../scripts/lib/conversation-failure-copy.mjs')
+const evidence=process.env.SHERLOCK_LIVE_ACTIVITY_EVIDENCE||'/tmp/conversation-live-activity-20261104'
 beforeAll(async()=>{
  runtimeSource=await readFile('node_modules/@deepseek-ai/dsh-client-runtime/lib/client.js','utf8')
- let native=stripConversationLiveActivity(stripConversationMaintenanceStatus(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')))
- native=require('../scripts/lib/canvas-use-client.mjs').patchCanvasUseClient(native)
- native=require('../scripts/lib/notes-activity.mjs').patchNotesActivity(native)
- native=require('../scripts/lib/conversation-response-history.mjs').patchConversationResponseHistory(patchConversationLiveActivity(patchFigmaReadingConversation(native)))
- native=patchConversationMaintenanceStatus(patchConversationFailureCopy(native))
+ const native=await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
  source=native.replace(/^\s*exports\.\w+ = [^;\n]+;$/gm,'').replace('\n\t\treturn module.exports;','\n\t\texports.__setCanvasTasks=tasks=>canvasTaskStore("demo").update(tasks);exports.__responseNote=EWorkNoteConversationRow;exports.__registerActualNodes=registerConversationNodes;exports.__responseChat=ChatView;exports.__responseAssistant=AssistantNodeView;exports.__responseExecution=ExecutionStatusGroup;exports.__responseUseProgress=useConversationResponseProgress;exports.__responseShared=SharedResearchRequest;exports.__responseDictionaries={zh,en};exports.__responseBind=()=>{sherlockBoardsPage.PersonalResearchHistory=()=>null;sherlockBoardsAdapter=null};exports.__watchSubmissions=deps=>NativeConversationSubmissions.watch(deps);exports.__responseCompaction=CompactionNodeView;exports.__responseTurnError=TurnErrorNodeView;return module.exports;')
  bundle=(await build({entryPoints:['test/fixtures/conversation-response-progress-browser.tsx'],bundle:true,platform:'browser',format:'iife',write:false,loader:{'.svg':'dataurl','.css':'empty'},define:{'process.env.NODE_ENV':'"development"'}})).outputFiles[0].text
  const assets='node_modules/@deepseek-ai/dsh-web-frontend/dist/assets',names=(await readdir(assets)).filter(name=>/^index-.*\.css$/.test(name));css=(await Promise.all(names.map(name=>readFile(assets+'/'+name,'utf8')))).join('\n')+'\n'+await readFile('src/preload/figma-reading.css','utf8')

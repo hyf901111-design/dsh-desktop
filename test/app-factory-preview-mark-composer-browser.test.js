@@ -1,5 +1,4 @@
 import { createServer } from 'node:http'
-import { createRequire } from 'node:module'
 import { readFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -11,7 +10,6 @@ import { afterAll, beforeAll, expect, it } from 'vitest'
 import { registerAppFactory } from '../packages/dsh-research-task-runtime/app-factory.js'
 import { FactoryProjectStore } from '../src/main/app-factory-projects'
 
-const require = createRequire(import.meta.url)
 const file = name => readFileSync('node_modules/@deepseek-ai/'+name+'/lib/client.js','utf8')
 const html = '<!doctype html><title>原稿</title><button id="confirm">提交</button><button id="other">提交</button>'
 let browser,server,url,client,runtime,boot,dispose
@@ -19,21 +17,8 @@ const modelRequests=[], nativeMessages=[]
 const modelPlans=new Map()
 
 function conversationSource() {
-  // Patch in memory. The checkout can share its installed packages with the running desktop client.
-  const layers=[
-    ['resident-conversation-client','ResidentConversationClient'], ['turn-client-mode','TurnModeConversation'],
-    ['patch-figma-final-shell','ComposerWorkspaceBar'], ['knowledge-shared-research','KnowledgeSharedResearch'],
-    ['spreadsheet-client','SpreadsheetClient'], ['conversation-permission-default','ConversationPermissionDefault'],
-    ['research-board-header-client','ResearchBoardHeaderClient'], ['browser-app-native','BrowserAppNative'],
-    ['knowledge-client','KnowledgeConversation']
-  ]
-  let source=file('dsh-client-ui-conversation')
-  for(const [mod,name] of layers)source=name==='ComposerWorkspaceBar'?stripComposerWorkspaceBar(source):require('../scripts/lib/'+mod+'.mjs')['strip'+name](source)
-  source=require('../scripts/lib/figma-inline-references-client.mjs').patchFigmaInlineReferences(source)
-  for(const [mod,name] of layers.reverse()){
-    if(name==='ComposerWorkspaceBar')continue
-    source=require('../scripts/lib/'+mod+'.mjs')['patch'+name](source)
-  }
+  // The installed client already has the complete native patches in build order.
+  const source=stripComposerWorkspaceBar(file('dsh-client-ui-conversation'))
   return source.split('\n//# sourceMappingURL=')[0].replace('exports.SessionInputShell = SessionInputShell;',
     'exports.InputBarForTest=InputBar;exports.useFactoryForTest=value=>eworkImageFactory=value;exports.historyForTest=projectUserText;exports.SessionInputShell = SessionInputShell;')
 }

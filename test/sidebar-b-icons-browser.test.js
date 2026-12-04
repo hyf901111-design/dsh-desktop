@@ -27,7 +27,7 @@ it('uses the same original Figma tab-folder assets for both board groups in thei
 it('keeps 36px hit areas with compact 44px center steps across nested groups, and centered panel glyphs',async()=>{
  const page=await browser.newPage({viewport:{width:1000,height:800}})
  await page.route('http://fixture.test/**',route=>{const file=new URL(route.request().url()).pathname.slice(1);return route.fulfill({body:read('build/brand/'+file),contentType:'image/svg+xml'})})
- const scheduled=vm.runInNewContext(read('src/preload/scheduled/style.ts').replace(/^import[^\n]*\n/u,'').replace('export const scheduledStyles','const scheduledStyles')+';scheduledStyles',{icons:{chat:'',research:'',note:'',browserRail:'',knowledge:'',homeRail:''}})
+ const scheduled=vm.runInNewContext(read('src/preload/scheduled/style.ts').replace(/^import[^\n]*\n/u,'').replace('export const scheduledStyles','const scheduledStyles')+';scheduledStyles',{icons:{chat:'',research:'',note:'',browserRail:'',knowledge:'',homeRail:'',factory:''}})
  const base=JSON.parse(read('node_modules/@deepseek-ai/dsh-client-ui-sidebar/lib/client.js').match(/const css = ("[^\n]*");/u)[1])
  const workspaceCss=[...read('node_modules/@deepseek-ai/dsh-client-ui-workspace/lib/client.js').matchAll(/const css(?:\$\d+)? = ("[^\n]*");/gu)].map(match=>JSON.parse(match[1])).find(value=>value.includes('.qDHVXG_rail'))
  expect(workspaceCss).toBeTruthy()

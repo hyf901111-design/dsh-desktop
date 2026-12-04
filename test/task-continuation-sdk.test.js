@@ -39,7 +39,7 @@ const todo=done=>call('todo_write',{todos:list.map(item=>({...item,status:done?'
 async function projectNativeJournal(log){
  const require=createRequire(import.meta.url),window=new Window({url:'https://chat-reliability.test'}),descriptors=[]
  closes.push(()=>window.happyDOM.abort());window.__ModuleLoader__={load:value=>descriptors.push(value)}
- const context=vm.createContext({window,document:window.document,console,setTimeout,clearTimeout,queueMicrotask,AbortController,requestAnimationFrame:fn=>setTimeout(fn,0),cancelAnimationFrame:clearTimeout})
+ const context=vm.createContext({window,document:window.document,console,setTimeout,clearTimeout,setInterval:window.setInterval.bind(window),clearInterval:window.clearInterval.bind(window),queueMicrotask,AbortController,requestAnimationFrame:fn=>setTimeout(fn,0),cancelAnimationFrame:clearTimeout})
  vm.runInContext(await readFile('node_modules/@deepseek-ai/dsh-client-runtime/lib/client.js','utf8'),context)
  const source=patchConversationTurnOrder(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'))
  vm.runInContext(source.replace('exports.apply = apply;','exports.apply = apply;exports.__register=registerConversationNodes;exports.__flow=compactConversationFlow;'),context)

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { sherlockSessionHasChatFile, patchBetterSidebarServer } from '../scripts/lib/patch-sherlock-better-sidebar.mjs'
 
@@ -16,8 +17,8 @@ describe('session attached media preview scope', () => {
     expect(sherlockSessionHasChatFile({ events: [{ ...event, data: { ...event.data, source: { kind: 'context' } } }] }, file)).toBe(false)
   })
   it('preserves refusal and applies the bounded route patch idempotently', () => {
-    const guard = 'if (!isWithin(cwd, path)) throw new SidebarError("fs-error", "media path outside the session working directory", 403);'
-    const patched = patchBetterSidebarServer(guard)
+    const source = readFileSync(new URL('../build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/index.js', import.meta.url), 'utf8')
+    const patched = patchBetterSidebarServer(source)
     expect(patched).toContain('!sherlockSessionHasChatFile(ctx.sessions.get(sessionId), path)')
     expect(patched).toContain('403')
     expect(patchBetterSidebarServer(patched)).toBe(patched)
