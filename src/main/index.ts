@@ -81,6 +81,7 @@ import {createHash, randomUUID} from 'node:crypto'
 import { ResearchBoardIntegration } from './research-board-integration'
 import { finishQuitCleanup } from './quit-cleanup'
 import { AccountService } from './account-service'
+import { AccountAvatars, isAccountAvatarAction } from './account-avatars'
 import { registerMessaging } from './messaging/ipc'
 import { CollaborationClient } from './collaboration-client'
 import { ResearchBoardsStore } from './state/research-boards-store'
@@ -1828,7 +1829,9 @@ async function bootstrap(): Promise<void> {
   void researchBoardsService.start().catch(error =>
     console.warn('[research-boards] unable to start collaboration', error)
   )
+  const accountAvatars = new AccountAvatars(join(app.getPath('userData'), 'accounts', 'avatars'), accountService)
   registerTrustedMainWindowHandler(ipcMain, 'account:invoke', () => mainWindow, async (_event, action: string, input: unknown) => {
+    if (isAccountAvatarAction(action)) return accountAvatars.invoke(action, input)
     const account = accountService!
     const generation = account.generation
     const result = await account.invoke(action, input)

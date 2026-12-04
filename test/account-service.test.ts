@@ -107,6 +107,30 @@ it('reports the running version on account registration, login, and session chec
   expect(await upgraded.invoke('me', undefined)).toEqual({ user })
   expect(reported).toEqual([['register', '1.8.7'], ['login', '1.8.7'], ['me', '1.9.0']])
 })
+it('keeps the stable login while caching the managed display name for offline use', async () => {
+  const login = { id: 'owner-a', username: 'analyst_01', createdAt: 1 }
+  let displayName: string | null = '林知夏'
+  let online = true
+  const fetch: typeof globalThis.fetch = async input => {
+    if (!online) throw Error('offline')
+    return Response.json(String(input).endsWith('/login')
+      ? { user: { ...login, displayName }, token: 'a'.repeat(64) }
+      : { user: { ...login, displayName } })
+  }
+  const { service, dir } = await setup({ fetch })
+  expect(await service.invoke('login', {})).toEqual({ user: { ...login, displayName } })
+  online = false
+  const restarted = new AccountService(dir, { fetch })
+  services.push(restarted)
+  await restarted.start()
+  expect(await restarted.invoke('me', undefined)).toMatchObject({ user: { ...login, displayName } })
+  displayName = null
+  online = true
+  expect(await restarted.invoke('me', undefined)).toEqual({ user: { ...login, displayName: null } })
+  online = false
+  expect(await restarted.invoke('me', undefined)).toMatchObject({ user: login })
+  expect(JSON.parse(await readFile(join(dir, 'account-identity'), 'utf8')).displayName).toBeUndefined()
+})
 it('rejects unauthenticated local bridge calls and requires a logged-in account', async () => {
   const { endpoint } = await setup()
   expect(
