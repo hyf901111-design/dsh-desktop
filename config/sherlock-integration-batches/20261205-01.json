@@ -210,6 +210,52 @@
           "AI 与易沟通会话的选择关系按当前客户端运行期维护"
         ],
         "generatedAt": "2026-12-04T23:20:08.670Z"
+      },
+      "merged": {
+        "mergeCommit": "ff90d426fcf76cc84079cbd12c51a240266193c0",
+        "verificationCommit": "ff90d426fcf76cc84079cbd12c51a240266193c0",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "ff90d426fcf76cc84079cbd12c51a240266193c0",
+            "completedAt": "2026-12-04T23:20:20.699Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/messaging-workspace-browser.test.ts",
+              "test/messaging-desktop.test.ts",
+              "test/navigation-shortcuts.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/account-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
+            "verifiedCommit": "ff90d426fcf76cc84079cbd12c51a240266193c0",
+            "completedAt": "2026-12-04T23:20:20.699Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
+            "verifiedCommit": "ff90d426fcf76cc84079cbd12c51a240266193c0",
+            "completedAt": "2026-12-04T23:20:20.699Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-04T23:20:20.699Z"
       }
     }
   ],
