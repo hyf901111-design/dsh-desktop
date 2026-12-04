@@ -98,3 +98,53 @@ it('opens a generated PPTX only in the same empty workspace revision and view', 
     expect(window.webContents.send).not.toHaveBeenCalled()
   } finally { store.close(); rmSync(directory,{recursive:true,force:true}) }
 })
+
+it('saves one editable draft from selected PPTX pages and authored text and preserves the earlier deck on failures', async () => {
+ const directory = mkdtempSync(join(tmpdir(), 'odyssey-compose-deck-'))
+ try {
+  const key={owner:'alice',sessionId:'document'}
+  const store=new PresentationStore(directory)
+  const earlier=blankDeck('原有文稿')
+  store.save(key,0,earlier,true)
+  const parsed=blankDeck('知识库原稿')
+  const shape={id:'editable',type:'text',left:40,top:60,width:600,height:90,content:'<p>可编辑的研发里程碑</p>'}
+  parsed.slides.push({id:'source-page-2',elements:[shape],remark:'<p>原备注</p>'})
+  const handlers=new Map(),frame={processId:1,routingId:2}
+  const window={isDestroyed:()=>false,webContents:{mainFrame:frame,send:vi.fn((channel,claim)=>{
+   if(channel==='presentation:parse-source')queueMicrotask(()=>handlers.get('presentation:request')(
+    {sender:window.webContents,senderFrame:frame},'parse-source-result',{...claim,deck:parsed}))
+  })}}
+  const filename='知识库原稿.pptx'
+  const fixture=join(process.cwd(),'packages/dsh-research-task-runtime/assets/home-presentation/company-research-briefing.pptx')
+  const source=vi.fn(async(id:string)=>{
+   if(id==='source-deck')return {document:{name:filename,size:1},source:fixture}
+   if(id==='source-note')return {document:{name:'周报.md',size:1},source:Buffer.from('周报')}
+   throw Error('不可访问的文件')
+  })
+  const host=installPresentation({store,canWrite:()=>true,getWindow:()=>window as any,knowledgeSource:source,
+   ipcMain:{handle:(name:string,handler:any)=>handlers.set(name,handler)} as any,
+   visible:()=>({mode:'presentation',sessionId:key.sessionId,ownerAccountId:key.owner,generation:'g'})})
+  const compose=host.handlers(key,()=>true,'把材料做成演示').composePresentation!
+  const signal=new AbortController().signal
+  const original={revision:1,title:'研发工作总结'}
+  await expect(compose({...original,pages:[{kind:'reuse',sourceId:'source-deck',page:9}]},{} as any,signal)).rejects.toThrow('没有第 9 页')
+  await expect(compose({...original,pages:[{kind:'text',title:'总结',text:'内容',sourceIds:['other-account']}]},{} as any,signal)).rejects.toThrow('不可访问')
+  expect(store.read(key).deck?.id).toBe(earlier.id)
+  const result=await compose({...original,pages:[
+   {kind:'text',title:'年度研发',text:'成果与下一步',sourceIds:['source-note']},
+   {kind:'reuse',sourceId:'source-deck',page:2},
+   {kind:'reuse',sourceId:'source-deck',page:2}
+  ]},{} as any,signal)
+  expect(result).toMatchObject({status:'succeeded',data:{pages:3,reusedPages:2,saved:true,revision:2}})
+  const active=store.read(key).deck!
+  expect(active.title).toBe(original.title)
+  expect(active.slides[0]?.remark).toContain('周报.md')
+  expect(active.slides[1]?.remark).toContain('原备注')
+  expect(active.slides[1]?.remark).toContain('知识库原稿.pptx · 第 2 页')
+  expect(active.slides[1]?.elements).toEqual([shape])
+  expect(active.slides[1]?.id).not.toBe(active.slides[2]?.id)
+  expect(store.position(key)).toBe(active.slides[0]?.id)
+  expect(store.recent(key).map(doc=>doc.title)).toEqual([original.title,earlier.title])
+  expect(window.webContents.send.mock.calls.filter(([name])=>name==='presentation:parse-source')).toHaveLength(2)
+ } finally {rmSync(directory,{recursive:true,force:true})}
+})

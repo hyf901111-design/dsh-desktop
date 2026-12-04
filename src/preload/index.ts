@@ -573,8 +573,42 @@ function initializeUi(): void {
         !(app === 'note' && previousSurface === 'notes')) workspaceSurfaceHost.close(previousSurface)
     return id
   }
-  const handoffWorkspaceChat = (sessionId: string, mode: string) =>
-    document.dispatchEvent(new CustomEvent('sherlock:workspace-project-chat-handoff', { detail: { sessionId, mode } }))
+  const handoffWorkspaceChat = (sessionId: string, mode: string, conversationId?: string) =>
+    document.dispatchEvent(new CustomEvent('sherlock:workspace-project-chat-handoff', { detail: { sessionId, mode, conversationId } }))
+  ipcRenderer.on('client-capabilities:navigate', async (_event, value) => {
+    const { sessionId, conversationId, from, mode, navigationId } = value ?? {}
+    if (typeof navigationId !== 'string') return
+    let ok = false
+    const reply = () => ipcRenderer.invoke('client-capabilities:navigation-result', { id: navigationId, ok }).catch(() => {})
+    const current = () => {
+      const { dataset } = document.body
+      const id = findWorkspaceSession(document)?.dataset.eworkNotesSession
+      const actor = dataset.eworkResidentChatSession ?? id
+      const surface = workspaceSurfaceHost.current()?.surface ?? ''
+      const view = findWorkspaceSession(document)?.querySelector('[data-conversation-view-id][aria-selected="true"]')
+        ?.getAttribute('data-conversation-view-id')
+      return id === sessionId && actor === conversationId &&
+        (surface ? surface === (from === 'image' ? 'image-factory' : from) : !view || view === (from === 'conversation' ? 'chat' : from))
+    }
+    try {
+      if (!['conversation', 'research', 'notes', 'spreadsheet', 'presentation', 'knowledge'].includes(mode) || !current()) return
+      await flushBeforeCreate()
+      if (!current() || !await ipcRenderer.invoke('client-capabilities:navigation-prepare', navigationId) || !current()) return
+      const target = mode === 'conversation' ? 'chat' : mode
+      keepWorkspaceViewsExpanded(document, sessionId, target)
+      handoffWorkspaceChat(sessionId, target, conversationId)
+      if (target === 'knowledge') {
+        document.body.dataset.sessionWorkspaceSwitch = sessionId
+        window.dispatchEvent(new CustomEvent(knowledgeOpenEvent))
+        ok = document.body.dataset.workspaceSurface === 'knowledge'
+      } else {
+        const origin = workspaceSurfaceHost.current()
+        ok = await openKnowledgeSession(document, sessionId, target, false, true)
+        if (ok && origin && workspaceSurfaceHost.current() === origin) workspaceSurfaceHost.revealConversation()
+      }
+    } catch (error) { console.warn('[workspace-navigation]', error) }
+    finally { await reply() }
+  })
   const launchWorkspaceProject = async (app: WorkspaceWelcomeApp, signal: AbortSignal, file?: WelcomeFile, sessionId?: string) => {
     signal.throwIfAborted()
     const targetView = app === 'note' ? 'notes' : app

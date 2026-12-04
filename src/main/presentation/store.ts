@@ -120,6 +120,35 @@ function newText(content: string, title: boolean): Shape {
     rotate: 0
   }
 }
+export function authoredPresentationPage(title: string, body: string, sources: string[] = []): Slide {
+  return {
+    id: randomUUID(),
+    elements: [...(title ? [newText(title, true)] : []), ...(body ? [newText(body, false)] : [])],
+    ...(sources.length ? { remark: paragraphs(sources.map(source => '来源：' + source).join('\n')) } : {})
+  }
+}
+
+export function fitPresentationPage(slide: Slide, from: Deck, to: Deck): Slide {
+  const targetHeight = to.viewportSize * to.viewportRatio
+  const sourceHeight = from.viewportSize * from.viewportRatio
+  const scale = Math.min(to.viewportSize / from.viewportSize, targetHeight / sourceHeight)
+  const x = (to.viewportSize - from.viewportSize * scale) / 2
+  const y = (targetHeight - sourceHeight * scale) / 2
+  const resizeText = (value: string) => value.replace(/(font-size:\s*)([\d.]+)px/giu,
+    (_match, property, size) => property + Number(size) * scale + 'px')
+  return {
+    ...slide, id: randomUUID(), marks: undefined,
+    elements: slide.elements.map(element => {
+      const shape = { ...element, left: element.left * scale + x, top: element.top * scale + y,
+        width: element.width * scale, height: element.height * scale }
+      if (scale === 1) return shape
+      if (shape.type === 'text' && shape.content) shape.content = resizeText(shape.content)
+      if (shape.text?.content) shape.text = { ...shape.text, content: resizeText(shape.text.content) }
+      return shape
+    })
+  }
+}
+
 export class PresentationStore {
   private db: DatabaseSync
   constructor(root: string) {
@@ -318,10 +347,7 @@ export class PresentationStore {
       if (op.op === 'addSlide') {
         const title = validText(op.title ?? '', '标题'),
           body = validText(op.text ?? '', '正文')
-        const slide = {
-          id: randomUUID(),
-          elements: [...(title ? [newText(title, true)] : []), ...(body ? [newText(body, false)] : [])]
-        }
+        const slide = authoredPresentationPage(title, body)
         if (firstNewSlide) {
           deck.slides[0] = slide
           firstNewSlide = false

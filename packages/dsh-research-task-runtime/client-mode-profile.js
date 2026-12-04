@@ -135,6 +135,28 @@ const explicitlyReadOnly = /(?:只(?:需|要)?|仅(?:需|要)?)(?:回答|解释|
 const noToolsInChinese = /^(?:请\s*)?(?:不\s*(?:调用|使用|借助)|(?:不(?:要|用|必|需(?:要)?)|无[需须]|禁止|不得|勿|别)\s*(?:调用|使用|借助)?)\s*(?:任何\s*)?工具(?:\s*直接(?:回答|作答|回复))?$/u
 const noToolsInEnglish = /^(?:please\s+)?(?:(?:do not|don't|never)\s+(?:call|invoke|use|run)\s+(?:any\s+)?tools?|no\s+tool(?:s| calls?)|without\s+(?:(?:calling|using)\s+)?(?:any\s+)?tools?)$/iu
 
+const workspaceTargets = {
+  presentation: /演示(?:应用|模式|文稿)?|幻灯片|\bpptx?\b|\bpresentation\b|\bslides?\b/iu,
+  spreadsheet: /表格(?:应用|模式)?|工作簿|\bspreadsheet\b|\bexcel\b/iu,
+  notes: /笔记(?:应用|模式)?|\bnotes?\b/iu,
+  research: /研究(?:看板|应用|模式)|看板|\b(?:research board|dashboard)\b/iu,
+  knowledge: /知识库(?:应用|模式)?|\bknowledge base\b/iu,
+  conversation: /对话(?:视图|模式)|\bchat (?:view|mode)\b/iu
+}
+const switchOnly = /(?:切换|切到|换到|转到)(?:到|至)?|\bswitch (?:to|over to)\b/iu
+const workspaceDelivery = /拼(?:一|个|成|版)|出(?:一|个|版)|汇总|落到|放进|放到|写进|写到|导入|呈现|\b(?:compose|assemble|put|draft)\b/iu
+const denyFlow = /(?:不要|别|无需|不必|暂不|不用|禁止)(?:自动|直接|实际|再)?(?:切换|切到|写入|制作|生成)|\b(?:do not|don't|never) (?:switch|assemble|draft)\b/iu
+
+function workspaceFlowTargets(mode, text, clauses) {
+  if (denyFlow.test(text) || explicitlyReadOnly.test(text) || clauses.some(part => /(?:如何|怎样|教程|教我|举个例子|\bhow to\b)/iu.test(part))) return []
+  return Object.entries(workspaceTargets).filter(([target, subject]) => target !== mode && clauses.some(part =>
+    subject.test(part) && (switchOnly.test(part) ||
+      !['conversation','knowledge'].includes(target) && !advice.test(part) && !denied.test(part) &&
+      !markdownFilename.test(part) && (workspaceDelivery.test(part) ||
+        /(?:生成|制作|新建|创建|做(?:一|个|份|张)|整理成|在.{0,14}(?:应用|模式)里|\b(?:make|create|build)\b)/iu.test(part)))
+  )).map(([target]) => target)
+}
+
 function describeTurn(mode, text, factory) {
   const actionable = authoredInstruction(text)
   const video = requestedVideo(actionable)
@@ -177,12 +199,14 @@ function describeTurn(mode, text, factory) {
     index > lastWriteLimit && appendSlide.test(part) && !noAppend.test(part) && !advice.test(part) && !/(?:如果|假设|是否|考虑|\b(?:what if|whether)\b)/iu.test(part))
   const coherentWrites = presentationAppend || clauses.some(part => nativeEdit.test(part) && !advice.test(part) && !denied.test(part) && !explicitlyReadOnly.test(part))
   const readOnly = discussionAt >= 0 && !image || !coherentWrites && (advice.test(text) || explicitlyReadOnly.test(text))
+  const workspaceTargets = image || video ? [] : workspaceFlowTargets(mode, actionable, clauses)
+  const crossWorkspace = workspaceTargets.length > 0
   const offline = restrictsWebLookup(text)
   const shared = !offline && sharedSearch.test(actionable) && (nativeRead.test(actionable) || externalEvidence.test(actionable))
   const offlineShared = mode === 'knowledge' && offline && sharedSearch.test(actionable) && knowledgeLookup.test(actionable)
   const localSearch = mode === 'knowledge' && !shared && !offlineShared && clauses.some(part =>
     localLibrary.test(part) && knowledgeLookup.test(part) && !negativeLookup.test(part) && !advice.test(part))
-  const localOnly = localSearch && !coherentWrites && !/(?:正文|内容里|打开文件|读(?:取|一下).{0,8}(?:报告|文件)|\b(?:contents?|open|read)\b)/iu.test(actionable)
+  const localOnly = localSearch && !crossWorkspace && !coherentWrites && !/(?:正文|内容里|打开文件|读(?:取|一下).{0,8}(?:报告|文件)|\b(?:contents?|open|read)\b)/iu.test(actionable)
     && (offline || !requestsWebLookup(actionable.replace(/(?:search|look up)/giu,'')))
   const requestedSurface = /看板|工作台|组件|卡片|仪表盘|表格|图表|原型|页面|画布|\b(?:dashboard|workbench|component|widget|chart|table|prototype|canvas)\b/iu.test(actionable)
   const create = requestedSurface && !readOnly && !image && !video && !promptRequest ? classifyResearchCreationRequest(text) : null
@@ -198,9 +222,9 @@ function describeTurn(mode, text, factory) {
       nativeEdit.test(part) && !denied.test(part) && !advice.test(part))) namedMarkdown = 'edit'
     else if (nativeRead.test(actionable)) namedMarkdown = 'read'
   }
-  const direct = image || video || shared || appRead || appEdit || namedMarkdown || Boolean(create)
+  const direct = crossWorkspace || image || video || shared || appRead || appEdit || namedMarkdown || Boolean(create)
   const simple = !direct && !externalEvidence.test(text) && (simpleConversation.test(text) || readOnly)
-  return {mode, text, factory, image, ...(video && {video}), shared, localSearch, localOnly, noTools, offline, ...(offline && {webReferences:permittedWebReferences(text)}), offlineLocal:localSearch && offline, offlineShared, create, readOnly, appRead, appEdit, namedMarkdown, simple, hasFile:activeFile.test(text)}
+  return {mode, text, factory, image, workspaceTargets, ...(video && {video}), shared, localSearch, localOnly, noTools, offline, ...(offline && {webReferences:permittedWebReferences(text)}), offlineLocal:localSearch && offline, offlineShared, create, readOnly, appRead, appEdit, namedMarkdown, simple, hasFile:activeFile.test(text)}
 }
 
 const offlineBrowserOps = ['observe','edit','undo','close']
@@ -213,6 +237,13 @@ function turnCapabilities(turn) {
   const entries = catalog.filter(item => {
     const id = item.id
     if (turn.offlineShared) return false
+    if (turn.workspaceTargets?.length) {
+      if (id === 'ui.mode.set') return true
+      if (turn.mode === 'knowledge' && ['knowledge.local.search','knowledge.file.read','knowledge.inspect'].includes(id))
+        return !turn.shared
+      if (turn.workspaceTargets.some(mode => id.startsWith(mode === 'research' ? 'canvas.' : mode + '.')))
+        return id !== 'conversation.components.create' && id !== 'presentation.open'
+    }
     if (turn.localOnly) return id === 'knowledge.local.search'
     if (id === 'knowledge.local.search') return turn.localSearch
     if (turn.namedMarkdown) return id === 'knowledge.inspect' || id === 'knowledge.markdown.inspect' ||
@@ -271,7 +302,8 @@ export function modeProfilePrompt(turn) {
     (welcome ? '\n【发送时的主区】'+welcome+' 主区目前显示该应用的启动界面，包括欢迎页或最近项目列表。用户只问「这个功能是干嘛的」等泛指问题时，先直接用用户的语言解释当前应用的用途和入口。若明确问到某个具体控件且现有信息无法定位，再询问具体位置。' : '') +
     ' 当前界面只说明此刻能协作的对象，每种模式都能自由问答。普通问题直接作答。已给齐数据且只问一项换算时，按本轮所问对象和区间答完即止。用户要求回顾、核对或延续此前工作时才补充相关历史读数。短任务或指定格式直接交付。复杂任务先用自己的话点明正在处理的具体对象与动作，再动手。有了新的事实、改动或验证结果，就在回复正文里告诉用户它对这项工作意味着什么，随后继续执行。只报告有实质变化的进展；省略接收确认、重复计划、模型更新统计与轮次。宿主已提供当前模式和工具协议，直接读取用户指定的对象或执行明确操作，无需先探测界面、环境、源码或目录。只在用户要求改变内容时修改，依据真实回执说明完成状态。' +
     (turn.offlineShared ? '\n用户指定了离线且目标为他人共享文件。当前共享目录需要联网；如实说明该范围无法离线核实。' : '') +
-    (turn.localSearch ? '\n请先用 client_action 执行 knowledge.local.search，将用户指定的标题或检索词原样作为 query，只要首条时传 limit=1。仅用成功回执中的 count 和 documents 回答匹配情况。工具报错时说明实际错误。' : '') +
+    (turn.workspaceTargets?.length ? '\n本轮包含跨工作区任务。先调用 client_capabilities 确认当前左侧应用，再完成来源检索、读取或提取。选择用户要求的目标应用，调用 ui.mode.set，等成功回执后重新调用 client_capabilities。按新目录检查和保存交付物。左侧切换时沿用本对话，来源标识与内容继续用于本轮。在演示中组合知识库来源时，先读取相关 PPTX 正文并核对页码，用 presentation.inspect 读取 revision，再用 presentation.compose 按顺序提交复用页和新写的页。仅在读取到真实文件标识和页码时复用。切换失败就停止对目标应用的操作。' : '') +
+    (!turn.workspaceTargets?.length && turn.localSearch ? '\n请先用 client_action 执行 knowledge.local.search，将用户指定的标题或检索词原样作为 query，只要首条时传 limit=1。仅用成功回执中的 count 和 documents 回答匹配情况。工具报错时说明实际错误。' : '') +
     basisPointChange(turn.text)
 }
 
@@ -355,8 +387,8 @@ export function routeModeTools(request, turn) {
     if (turn.factory?.operation === 'region') return tool.name === 'image_generate' ? [tool] : []
     if (turn.simple || turn.offlineShared) return []
     if (tool.name === 'client_action') return entries.length ? [nativeTool(tool, entries)] : []
+    if (tool.name === 'client_capabilities') return turn.workspaceTargets?.length ? [tool] : []
     if (turn.localOnly || turn.offlineLocal) return []
-    if (tool.name === 'client_capabilities') return []
     if (imageTools.has(tool.name)) return imageToolAllowed(turn, tool.name) ? [tool] : []
     if (tool.name === 'browser_use') {
       if (!wantsBrowser || exclusiveNative || exclusiveImage) return []
@@ -367,7 +399,7 @@ export function routeModeTools(request, turn) {
         op:{...op,enum:op.enum.filter(name=>offlineBrowserOps.includes(name))}}}}]
     }
     if (/^research_(?:workbench_create|canvas_|component_data)/u.test(tool.name) && !research) return []
-    if (exclusiveNative || exclusiveImage || exclusiveBrowser) return []
+    if (turn.workspaceTargets?.length || exclusiveNative || exclusiveImage || exclusiveBrowser) return []
     return [tool]
   })
   const messages=independentDiscussionMessages(independentImageMessages(request,turn),turn)
@@ -384,14 +416,16 @@ export function disallowedModeTool(turn, name, args) {
   if(name===workspaceAttachmentTool && (turn.localOnly||turn.offline||!allowsWorkspaceAttachment(turn.text,turn.appFactory)))return '本轮没有授予在会话工作区保存公开文件的权限。'
   if (turn.offline && isExternalLookup(name) && !permitsWebCall(turn,name,args)) return '本轮按用户限定的本地资料作答。'
   if (turn.offlineShared) return '他人共享文件需要联网，本轮只允许离线。'
-  if ((turn.localOnly || turn.offlineLocal) && !['client_action','run_code'].includes(name)) return '请用本轮的本机知识库检索能力取得真实匹配回执。'
+  if ((turn.localOnly || turn.offlineLocal) && !['client_action','run_code',...(turn.workspaceTargets?.length?['client_capabilities']:[])].includes(name)) return '请用本轮的本机知识库检索能力取得真实匹配回执。'
   if (name === 'video_generate' && (!turn.video || turn.offline)) return '本轮未授权使用云端生成实际视频。'
   if (imageTools.has(name) && !imageToolAllowed(turn, name)) return '本轮没有要求生成或修改图片；请直接回答用户的问题。'
   if (name === 'client_action' && !turnCapabilities(turn).some(item => item.id === args?.capability))
     return '该操作不在本轮当前应用或用户请求的范围内。'
   if (turn.mode !== 'research' && turn.create?.kind !== 'workbench' && /^research_(?:workbench_create|canvas_|component_data)/u.test(name))
     return '本轮未请求研究画布操作，请在当前应用完成。'
-  if (name === 'client_capabilities') return '本轮已提供当前应用的工具和参数，直接使用所需能力。'
+  if (turn.workspaceTargets?.length && name === 'client_action' && args?.capability === 'ui.mode.set' && !turn.workspaceTargets.includes(args.arguments?.mode))
+    return '切换目标不在用户要求的工作区范围内。'
+  if (name === 'client_capabilities' && !turn.workspaceTargets?.length) return '本轮已提供当前应用的工具和参数，直接使用所需能力。'
   if (turn.simple && /^research_(?:workbench_create|canvas_|component_data)/u.test(name)) return '本轮是普通问答，请直接回答。'
   if (name !== 'browser_use') return
   if (turn.offline && (turn.mode !== 'browser' || !offlineBrowserOps.includes(args?.op))) return '本轮仅可使用当前已加载的页面。'

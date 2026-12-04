@@ -230,3 +230,36 @@ it('keeps one right chat while handing off real read and write requests to each 
   expect(spreadsheet).toHaveBeenCalledWith(expect.objectContaining({key:{owner:'alice',sessionId:'s'}}))
  } finally { h.service.dispose() }
 })
+
+it('advances only an acknowledged same-conversation handoff, with a fresh destination catalog and idempotent action receipts',async()=>{
+ const documentId='document',conversationId='session-6a9977ae-4526-4ac5-9759-3b7beabbef18'
+ const bind=(mode:string,actor=conversationId)=>service.bind({sessionId:documentId,conversationId:actor,mode,active:true})
+ const sent:any[]=[]
+ const service=new ClientCapabilityService({owner:()=> 'alice',canRead:()=>true,scheduled:()=>false,
+  canvasAvailable:()=>false,canvas:async()=>({}),window:async()=>({}),send:value=>sent.push(value)})
+ try{
+  bind('knowledge')
+  const scope={sessionId:conversationId,turnId:'cross-workspace',expectedMode:'knowledge',
+   authorityId:'human-1',authoritySeq:4,sourceInstruction:'把检索到的材料做成演示。'}
+  const catalog=()=>service.request({...scope,method:'catalog'})
+  const navigate=()=>service.request({...scope,method:'execute',call:{capability:'ui.mode.set',requestId:'switch',arguments:{mode:'presentation'}}})
+  const inspect=()=>service.request({...scope,method:'execute',call:{capability:'presentation.inspect',requestId:'inspect',arguments:{}}})
+  expect((await catalog()).mode).toBe('knowledge')
+  const nav=navigate()
+  await vi.waitFor(()=>expect(sent).toHaveLength(1))
+  const {navigationId}=sent[0]
+  expect(sent[0]).toMatchObject({sessionId:documentId,conversationId,mode:'presentation',from:'knowledge'})
+  expect(service.prepareNavigation(navigationId)).toBe(true)
+  bind('presentation')
+  await expect(catalog()).rejects.toThrow('视图已切换')
+  service.acknowledgeNavigation({id:navigationId,ok:true})
+  expect(await nav).toMatchObject({status:'succeeded',data:{mode:'presentation',catalogRequired:true}})
+  await expect(inspect()).rejects.toThrow('目录')
+  expect((await catalog()).mode).toBe('presentation')
+  expect((await inspect()).status).toBe('unavailable')
+  expect(await navigate()).toEqual(await nav)
+  await expect(service.request({...scope,method:'catalog',authorityId:'human-2',authoritySeq:5})).rejects.toThrow('视图已切换')
+  bind('spreadsheet');bind('presentation')
+  await expect(catalog()).rejects.toThrow('视图已切换')
+ }finally{service.dispose()}
+})

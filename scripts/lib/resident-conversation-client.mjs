@@ -153,7 +153,7 @@ export function patchResidentConversationClient(input) {
  eworkResidentChats=resident;`)
   after('return()=>{offSettings();','resident.dispose();if(eworkResidentChats===resident)eworkResidentChats=undefined;')
   before('const locksRightProject=',`
- const residentEligible=sidebarMode&&!subagentPanel&&(composerApp==='session-project-welcome'||['research','notes','spreadsheet','presentation','browser','knowledge','image-factory','app-factory'].includes(rightProjectMode));
+ const residentEligible=sidebarMode&&!subagentPanel&&(composerApp==='session-project-welcome'||rightProjectMode==='chat'&&eworkResidentChats?.hasChatHandoff(sessionId)||['research','notes','spreadsheet','presentation','browser','knowledge','image-factory','app-factory'].includes(rightProjectMode));
  react.useSyncExternalStore(eworkResidentChats?.subscribe||(()=>()=>{}),eworkResidentChats?.snapshot||(()=>0));
  const resident=residentEligible?eworkResidentChats?.read(rightProjectMode,sessionId):undefined;
  const scopedResident=resident?.id;

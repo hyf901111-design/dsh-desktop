@@ -318,3 +318,17 @@ it.each(['如何修改报告.md？','不要编辑报告.md。','请解释这句�
  expect(disallowedModeTool(route('knowledge',text).turn,'client_action',{capability:'knowledge.markdown.save'})).toBeTruthy()
  expect(disallowedModeTool(route('notes',text).turn,'client_action',{capability:'knowledge.markdown.save'})).toBeTruthy()
 })
+
+it('routes sourced presentation delivery through a fresh catalog while preserving ordinary knowledge requests', () => {
+ const {turn,wire}=route('knowledge','我准备做“EWork平台研发工作总结”的一个ppt演示材料，帮我在知识库里找到相关材料中关联度高且可以复用的ppt页面或者文字材料直接先在演示应用里拼一版给我')
+ expect(turn.workspaceTargets).toEqual(['presentation'])
+ expect(names(wire)).toContain('client_capabilities')
+ expect(disallowedModeTool(turn,'client_capabilities')).toBeUndefined()
+ const capabilities=wire.tools.find(tool=>tool.name==='client_action').parameters.properties.capability.enum
+ expect(capabilities).toEqual(expect.arrayContaining(['knowledge.local.search','knowledge.file.read','ui.mode.set','presentation.inspect','presentation.compose']))
+ expect(disallowedModeTool(turn,'client_action',{capability:'ui.mode.set',arguments:{mode:'notes'}})).toBeTruthy()
+ expect(modeProfilePrompt(turn)).toContain('presentation.compose')
+ const draft=route('knowledge','查找研发总结，整理成一份笔记，再制作一份演示。')
+ expect(draft.turn.workspaceTargets).toEqual(['presentation','notes'])
+ expect(route('knowledge','在知识库查找用来制作PPT的素材，先不要切换应用。').turn.workspaceTargets).toEqual([])
+})

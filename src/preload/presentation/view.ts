@@ -471,6 +471,18 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       importId: value.importId
     })
   }
+  const sourceParses = new Map<string, AbortController>()
+  const cancelSourceParse = (_event: unknown, id: string) => sourceParses.get(id)?.abort()
+  const parseSource = async (_event: unknown, value: any) => {
+    const controller = new AbortController()
+    sourceParses.set(value.id, controller)
+    let deck
+    try { deck = await parsePresentationFile(doc, value.bytes, value.name, controller.signal) }
+    catch { /* The request receives a failed import after parser errors. */ }
+    finally { sourceParses.delete(value.id) }
+    if (!controller.signal.aborted) await ipc.invoke('presentation:request', 'parse-source-result',
+      { sessionId: value.sessionId, generation: value.generation, id: value.id, deck }).catch(() => {})
+  }
   const changed = (_event: unknown, value: any) => {
     const e = current
     if (e?.ready && e.owner === value.owner && e.sessionId === value.sessionId) {
@@ -505,6 +517,8 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
   language.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-odyssey-locale'] })
   ipc.on('presentation:import', openFile)
   ipc.on('presentation:changed', changed)
+  ipc.on('presentation:parse-source', parseSource)
+  ipc.on('presentation:parse-cancel', cancelSourceParse)
   win.addEventListener('message', onMessage)
   sync()
   return {
@@ -548,6 +562,9 @@ export function mountPresentation(doc: Document, ipc: Pick<IpcRenderer, 'invoke'
       win.removeEventListener('sherlock:presentation-marks-submitted', submittedMarks)
       ipc.removeListener('presentation:import', openFile)
       ipc.removeListener('presentation:changed', changed)
+      ipc.removeListener('presentation:parse-source', parseSource)
+      ipc.removeListener('presentation:parse-cancel', cancelSourceParse)
+      for (const controller of sourceParses.values()) controller.abort()
       win.removeEventListener('message', onMessage)
       reset()
       header.dispose()

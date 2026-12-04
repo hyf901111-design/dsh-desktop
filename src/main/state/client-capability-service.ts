@@ -16,6 +16,8 @@ type Options={presentation?:ReturnType<typeof import('../presentation/service').
  * binding. A background task or child can never borrow a visible parent lease. */
 export class ClientCapabilityService{
  private binding?:Binding
+ private navigation?: {id:string; from:Binding; mode:Binding['mode']; acknowledged?:boolean; target?:string; invalid?:boolean; current:()=>boolean}
+ private handoffs=new Map<string,{authority:object; initialMode:Binding['mode']; generation:string}>()
  private firstActions=new Map<string,Promise<unknown>>()
  private turns=new Map<string,{generation:string;authorityId?:string;authoritySeq?:number;catalogRequired?:boolean;canvasAvailable:boolean;editable:boolean;context:ClientCapabilityContext;conversationIdentity?:ConversationComponentExecutionIdentity;sheet?:Awaited<ReturnType<SpreadsheetService['acquire']>>;notesIdentity?:string;notes?:NoteDocumentLease;host:ReturnType<typeof createClientCapabilityHost>;receipts:Map<string,{fingerprint:string;promise:Promise<any>;identity?:ConversationComponentExecutionIdentity;authority:string}>}>()
  private authorities=new Map<string,{id?:string;sequence:number;instruction:string}>()
@@ -31,7 +33,32 @@ export class ClientCapabilityService{
   const same=old&&old.sessionId===sessionId&&old.documentSessionId===input.sessionId&&old.mode===input.mode&&old.owner===owner&&old.windowIdentity===this.options.windowIdentity?.()
   if(old&&!same){old.controller.abort();for(const turn of this.turns.values())if(turn.generation===old.generation)turn.notes?.dispose()}
   this.binding={windowIdentity:this.options.windowIdentity?.(),controller:same?old.controller:new AbortController(),sessionId,documentSessionId:input.sessionId,mode:input.mode,owner,generation:same?old.generation:randomUUID(),expires:this.now()+90000}
+  const navigation=this.navigation
+  if(navigation&&!same){
+   const {from}=navigation, next=this.binding
+   // During a native tab change the old binding can unmount before the new
+   // header and the resident conversation have both rendered.
+   if(next.owner!==from.owner||next.windowIdentity!==from.windowIdentity||next.documentSessionId!==from.documentSessionId||
+    next.mode!==from.mode&&next.mode!==navigation.mode||next.sessionId!==from.sessionId&&next.sessionId!==from.documentSessionId)
+    navigation.invalid=true
+   if(next.mode===navigation.mode&&next.sessionId===from.sessionId)navigation.target=next.generation
+   else if(navigation.target)navigation.invalid=true
+  }
   return{ok:true}
+ }
+ prepareNavigation(id:unknown){
+  const navigation=this.navigation
+  return !!navigation&&navigation.id===id&&!navigation.invalid&&navigation.current()&&
+   this.current(navigation.from.sessionId)?.generation===navigation.from.generation
+ }
+ acknowledgeNavigation(input:unknown){
+  if(!input||typeof input!=='object'||!('id' in input)||!('ok' in input)||typeof input.ok!=='boolean'||Object.keys(input).length!==2)
+   throw Error('工作区切换回执无效。')
+  const navigation=this.navigation
+  if(navigation&&navigation.id===input.id){
+   navigation.acknowledged=input.ok
+   if(!input.ok)navigation.invalid=true
+  }
  }
  private current(sessionId:string){const b=this.binding;return b&&b.sessionId===sessionId&&b.owner===this.options.owner()&&b.windowIdentity===this.options.windowIdentity?.()&&b.expires>this.now()&&this.options.canRead(sessionId)&&this.options.canRead(b.documentSessionId)&&!this.options.scheduled(b.documentSessionId)&&!this.options.scheduled(sessionId)?b:undefined}
  visibleDocumentFor(sessionId:string,mode:ClientCapabilityContext['mode']){
@@ -51,7 +78,7 @@ export class ClientCapabilityService{
   if(input.sourceInstruction!==undefined&&(typeof input.sourceInstruction!=='string'||input.sourceInstruction.length>8000)||input.authorityId!==undefined&&!validId(input.authorityId)||(input.authorityId===undefined)!==(input.sourceInstruction===undefined)||(input.authorityId===undefined)!==(input.authoritySeq===undefined)||input.authoritySeq!==undefined&&(!Number.isSafeInteger(input.authoritySeq)||input.authoritySeq<0))throw Error('客户端请求来源无效。')
   if(input.sourceInstructionDigest!==undefined&&(input.sourceInstruction!==''||typeof input.sourceInstructionDigest!=='string'||!/^[a-f0-9]{64}$/.test(input.sourceInstructionDigest)))throw Error('客户端请求来源无效。')
   if(input.includeContent!==undefined&&(input.includeContent!==true||input.method!=='workspace-reference'||!['spreadsheet','presentation'].includes(input.expectedMode)))throw Error('当前文档读取范围无效。')
-  if(input.expectedMode!==undefined&&(!input.authorityId||!modes.includes(input.expectedMode)||!(input.method==='execute'||input.method==='workspace-reference'&&['spreadsheet','presentation'].includes(input.expectedMode))))throw Error('客户端模式无效。')
+  if(input.expectedMode!==undefined&&(!input.authorityId||!modes.includes(input.expectedMode)||!(['catalog','execute'].includes(input.method)||input.method==='workspace-reference'&&['spreadsheet','presentation'].includes(input.expectedMode))))throw Error('客户端模式无效。')
   signal?.throwIfAborted()
   if(input.method==='spreadsheet-reference'||input.method==='workspace-reference'){
    const binding=this.current(input.sessionId)
@@ -64,13 +91,17 @@ export class ClientCapabilityService{
   }
   if(input.method==='receipt')return this.recoverReceipt(input,signal)
   const binding=this.current(input.sessionId);if(!binding)throw Error(NO_VISIBLE_CLIENT)
-  if(input.expectedMode!==undefined&&binding.mode!==input.expectedMode)throw Error(VISIBLE_MODE_CHANGED)
   const key=JSON.stringify([binding.owner,binding.sessionId,input.turnId])
   let turn=this.turns.get(key)
   const authorityId=input.authorityId,sequence=input.authoritySeq??-1,instruction=input.sourceInstruction??''
   let authority=this.authorities.get(key)
   if(authority&&(sequence<authority.sequence||sequence===authority.sequence&&(authority.id!==authorityId||authority.instruction!==instruction)))throw Error('客户端请求已被较新用户输入替代，请重新读取能力目录。')
+  const handoff=this.handoffs.get(key)
+  if(input.expectedMode!==undefined&&binding.mode!==input.expectedMode&&
+   !(handoff&&handoff.authority===authority&&authority?.id===authorityId&&authority.sequence===sequence&&
+     handoff.initialMode===input.expectedMode&&handoff.generation===binding.generation))throw Error(VISIBLE_MODE_CHANGED)
   if(!authority||sequence>authority.sequence){
+   this.handoffs.delete(key)
    if(this.authorities.size>=100&&!authority)throw Error('客户端操作历史已达上限，请重启客户端后继续。')
    authority={id:authorityId,sequence,instruction};this.authorities.set(key,authority)
   }
@@ -80,13 +111,13 @@ export class ClientCapabilityService{
    // Revoke its lease immediately; completed receipts remain replayable.
    turn.notes?.dispose();turn.notes=undefined;turn.authorityId=authorityId;turn.authoritySeq=sequence;turn.catalogRequired=true
   }
-  if(input.expectedMode!==undefined&&(!turn||turn.catalogRequired)&&(!turn||turn.generation===binding.generation)){
+  if(input.method==='execute'&&input.expectedMode!==undefined&&(!turn||turn.catalogRequired)&&(!turn||turn.generation===binding.generation)){
    // The host alone acquires its normal lease. Parallel first actions share
    // the acquisition and its receipt store; switching away invalidates both.
    const acquisitionKey=JSON.stringify([key,binding.generation,sequence])
    let pending=this.firstActions.get(acquisitionKey)
    if(!pending){
-    const {call,expectedMode,...origin}=input
+    const {call,...origin}=input
     pending=this.request({...origin,method:'catalog'},signal)
     this.firstActions.set(acquisitionKey,pending)
    }
@@ -125,10 +156,29 @@ export class ClientCapabilityService{
      window:async(action,args,_context,signal)=>{signal?.throwIfAborted();if(!current())throw Error('当前会话已变化。');return this.options.window(action,args)},
      navigate:async(mode,_context,signal)=>{
       if(!current())throw Error('当前会话已变化。');if(mode===binding.mode)return{mode}
-      this.options.send({sessionId:binding.documentSessionId,mode})
-      const deadline=Date.now()+4000
-      while(Date.now()<deadline){if(signal&&this.callers.get(signal)?.aborted)throw Error('视图切换请求已发出；后续操作已取消，请查看当前视图。');const actual=this.current(binding.sessionId);if(actual?.mode===mode)return{mode};if(this.options.owner()!==binding.owner||this.binding&&this.binding.sessionId!==binding.sessionId)throw Error('当前会话已变化。');await new Promise(r=>setTimeout(r,20))}
-      throw Error('会话视图切换未确认，请查看当前界面。')
+      if(this.navigation)throw Error('有工作区正在切换，请等候结果。')
+      const navigation:NonNullable<ClientCapabilityService['navigation']>={id:randomUUID(),from:binding,mode,current:()=>authorityCurrent()&&!(signal&&this.callers.get(signal)?.aborted)}
+      this.navigation=navigation
+      try{
+       this.options.send(authorityId
+        ? {sessionId:binding.documentSessionId,conversationId:binding.sessionId,from:binding.mode,mode,navigationId:navigation.id}
+        : {sessionId:binding.documentSessionId,mode})
+       const deadline=Date.now()+6500
+       while(Date.now()<deadline){
+        if((signal&&this.callers.get(signal)?.aborted)||!authorityCurrent())
+         throw Error('视图切换请求已发出；后续操作已取消，请查看当前视图。')
+        const actual=this.current(binding.sessionId)
+        if(navigation.invalid||this.options.owner()!==binding.owner||this.options.windowIdentity?.()!==binding.windowIdentity)
+         throw Error('当前工作区或对话已变化。')
+        if(actual?.mode===mode&&actual.documentSessionId===binding.documentSessionId&&
+         (!authorityId||navigation.acknowledged&&navigation.target===actual.generation)){
+         if(authorityId)this.handoffs.set(key,{authority,initialMode:input.expectedMode??handoff?.initialMode??binding.mode,generation:actual.generation})
+         return{mode,catalogRequired:true}
+        }
+        await new Promise(r=>setTimeout(r,20))
+       }
+       throw Error('会话视图切换未确认，请查看当前界面。')
+      }finally{if(this.navigation===navigation)this.navigation=undefined}
      }})
     turn={generation:binding.generation,authorityId,authoritySeq:sequence,catalogRequired:false,context,conversationIdentity,sheet,notes,notesIdentity:notes?.context.documentId,canvasAvailable:context.canvasAvailable===true,editable:context.editable,host,receipts:turn?.receipts??new Map()};this.turns.set(key,turn)
    }
@@ -171,10 +221,12 @@ export class ClientCapabilityService{
   if(this.options.owner()!==owner||!this.options.canRead(input.sessionId))throw Error('对话组件回执账号或会话权限已变化。')
   return saved?{...saved,requestId:call.requestId,capability:call.capability}:absent()
  }
- dispose(){this.binding?.controller.abort();for(const turn of this.turns.values())turn.notes?.dispose();this.binding=undefined;this.turns.clear();this.authorities.clear()}
+ dispose(){this.binding?.controller.abort();for(const turn of this.turns.values())turn.notes?.dispose();this.binding=undefined;this.turns.clear();this.authorities.clear();this.handoffs.clear();this.navigation=undefined}
 }
 export function installClientCapabilityBinding(options:{ipcMain:any;getWindow():TrustedWindow|undefined;service:ClientCapabilityService}){
  options.ipcMain.removeHandler('client-capabilities:bind')
  registerTrustedMainWindowHandler(options.ipcMain,'client-capabilities:bind',options.getWindow,(_event,value)=>options.service.bind(value))
- return()=>{options.ipcMain.removeHandler('client-capabilities:bind');options.service.dispose()}
+ registerTrustedMainWindowHandler(options.ipcMain,'client-capabilities:navigation-prepare',options.getWindow,(_event,id)=>options.service.prepareNavigation(id))
+ registerTrustedMainWindowHandler(options.ipcMain,'client-capabilities:navigation-result',options.getWindow,(_event,value)=>options.service.acknowledgeNavigation(value))
+ return()=>{options.ipcMain.removeHandler('client-capabilities:bind');options.ipcMain.removeHandler('client-capabilities:navigation-result');options.ipcMain.removeHandler('client-capabilities:navigation-prepare');options.service.dispose()}
 }

@@ -5,7 +5,8 @@ import { open, realpath, writeFile, rename, rm } from 'node:fs/promises'
 import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { registerTrustedMainWindowHandler } from '../ipc-trust'
-import { blankDeck, presentationElementText, PresentationStore, type Key, type Deck } from './store'
+import { authoredPresentationPage, blankDeck, fitPresentationPage, presentationElementText, PresentationStore, type Key, type Deck } from './store'
+import { readDroppedPresentation } from './import-file'
 import { editGuideDocument } from './edit-guide'
 import { matchesPresentationTextRange } from '../../shared/presentation-element-text'
 import type { KnowledgeStore } from '../knowledge/store'
@@ -35,6 +36,7 @@ export function installPresentation(options: {
   runtimeUrl?(): string | undefined
   visible(): ConversationComponentVisibleContext | undefined
   library?: Pick<KnowledgeStore, 'savePresentationArchive'>
+  knowledgeSource?(id: string, signal?: AbortSignal): Promise<{document: {name: string; size: number}; source: Uint8Array | string}>
   narrate?(owner: string, text: string, signal: AbortSignal): Promise<Uint8Array>
   canWrite(id: string): boolean
 }) {
@@ -50,6 +52,28 @@ export function installPresentation(options: {
     finish(deck?: Deck, error?: string): void
   }
   const imports = new Map<string, PendingImport>()
+  const parses = new Map<string, Pick<PendingImport,'owner'|'generation'|'finish'>>()
+  async function parseKnowledgeDeck(key: Key, generation: string, bytes: Uint8Array, name: string, signal: AbortSignal) {
+    signal.throwIfAborted()
+    const win = getWindow()
+    if (!win) throw Error('窗口已关闭。')
+    const id = randomUUID()
+    return new Promise<Deck>((resolve, reject) => {
+      const finish = (deck?: Deck, reason = '知识库演示文件无法导入。') => {
+        if (!parses.delete(id)) return
+        clearTimeout(timer)
+        signal.removeEventListener('abort', cancel)
+        if (deck) resolve(deck)
+        else { if (!win.isDestroyed()) win.webContents.send('presentation:parse-cancel', id); reject(Error(reason)) }
+      }
+      const cancel = () => finish(undefined, '演示编排已取消。')
+      const timer = setTimeout(() => finish(undefined, '知识库演示文件解析超时。'), 45_000)
+      parses.set(id, { owner: who(key), generation, finish })
+      signal.addEventListener('abort', cancel, { once: true })
+      try { win.webContents.send('presentation:parse-source', { ...key, generation, id, bytes, name }) }
+      catch { finish() }
+    })
+  }
   const retained = new Map<string, string>()
   const retaining = new Map<string, { title: string }>()
   function retain(key: Key, title: string | undefined) {
@@ -206,6 +230,11 @@ export function installPresentation(options: {
           pending?.finish(undefined, String(error))
           throw error
         }
+      }
+      if (action === 'parse-source-result') {
+        const job = parses.get(input.id)
+        if (job?.owner === owner && job.generation === generation) job.finish(input.deck)
+        return
       }
       if (action === 'import-error') {
         const job = imports.get(input.importId)
@@ -410,6 +439,57 @@ export function installPresentation(options: {
         notify(key)
         return { status: 'succeeded', message: '演示修改已保存。', data }
       }
+      const composePresentation: CapabilityHandler<'presentation.compose'> = async (args, _context, signal) => {
+        const readSource = options.knowledgeSource
+        if (!readSource || !signal) throw Error('演示编排不可用。')
+        guard()
+        const { generation } = scope(key.sessionId, undefined, true)
+        const check = () => {
+          signal.throwIfAborted()
+          guard()
+          scope(key.sessionId, generation, true)
+          if (store.read(key).revision !== args.revision) throw Error('文稿版本已变化，请重新读取。')
+        }
+        check()
+        const sources = new Map<string, string>()
+        const decks = new Map<string, Deck>()
+        const reused = new Set(args.pages.flatMap(page => page.kind === 'reuse' ? [page.sourceId] : []))
+        const ids = new Set(args.pages.flatMap(page => page.kind === 'reuse' ? [page.sourceId] : page.sourceIds ?? []))
+        if (reused.size > 8 || ids.size > 32) throw Error('一次编排最多使用 8 个演示文件和 32 个来源。')
+        for (const id of ids) {
+          const { document, source } = await readSource(id, signal)
+          check()
+          sources.set(id, document.name)
+          if (!reused.has(id)) continue
+          if (!/\.pptx$/iu.test(document.name)) throw Error('页面复用目前支持 .pptx 文件。')
+          const { bytes, name } = await readDroppedPresentation(document, document.name, source)
+          check()
+          decks.set(id, await parseKnowledgeDeck(key, generation, bytes, name, signal))
+          check()
+        }
+        const base = blankDeck(args.title)
+        const first = decks.values().next().value
+        const deck = { ...base, ...(first && { viewportSize: first.viewportSize, viewportRatio: first.viewportRatio, theme: first.theme }) }
+        deck.slides = args.pages.map(page => {
+          if (page.kind === 'text') return fitPresentationPage(
+            authoredPresentationPage(page.title, page.text, page.sourceIds?.map(id => sources.get(id)!) ?? []), base, deck)
+          const from = decks.get(page.sourceId)!
+          const slide = from.slides[page.page - 1]
+          if (!slide) throw Error(`${sources.get(page.sourceId)} 中没有第 ${page.page} 页。`)
+          const copy = fitPresentationPage(slide, from, deck)
+          const source = authoredPresentationPage('', '', [`${sources.get(page.sourceId)} · 第 ${page.page} 页`]).remark
+          copy.remark = (copy.remark ?? '') + source
+          return copy
+        })
+        check()
+        const revision = store.save(key, args.revision, deck, true)
+        createdId = deck.id
+        store.setPosition(key, deck.id, deck.slides[0]!.id)
+        retain(key, deck.title)
+        notify(key)
+        return { status: 'succeeded', message: '演示草稿已保存。', data: { documentId: deck.id, revision, saved: true,
+          pages: deck.slides.length, reusedPages: args.pages.filter(page => page.kind === 'reuse').length } }
+      }
       const openPresentation: CapabilityHandler<'presentation.open'> = async (args, _context, signal) => {
         guard()
         const { generation } = scope(key.sessionId, admitted?.documentId === null ? admitted.generation : undefined, true)
@@ -478,6 +558,7 @@ export function installPresentation(options: {
       return {
         inspectPresentation,
         applyPresentation,
+        ...(options.knowledgeSource ? { composePresentation } : {}),
         ...(options.workspaceRoot ? { openPresentation } : {})
       }
     }

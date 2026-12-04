@@ -395,3 +395,22 @@ it('replays the native resident menu and renderer patches against the installed 
  expect(patchResidentConversationMenu(previousMenu)===sidebar).toBe(true)
  expect(sidebar).toContain('onActivate(residentChat.id)')
 })
+
+it('keeps the exact knowledge conversation, its draft and its owner after native navigation to an editor',async()=>{
+ const h=fixture()
+ try {
+  h.present('knowledge')
+  await h.route.start()
+  const actor=h.route.active('knowledge')
+  h.shells.get(actor).setDraft('原有对话草稿')
+  h.emit('workspace-project-chat-handoff',{sessionId:docOwner,conversationId:actor,mode:'presentation'})
+  h.present('presentation')
+  expect(h.route.active('presentation')).toBe(actor)
+  expect(h.route.ownerFor(actor,'presentation')).toBe(docOwner)
+  expect(h.route.input('presentation')).toBe(h.shells.get(actor))
+  expect(h.route.input('presentation').snapshot.draft).toBe('原有对话草稿')
+  h.present('notes')
+  expect(h.route.active('notes')).toBeUndefined()
+  expect(h.sessions.create).toHaveBeenCalledOnce()
+ }finally{h.route.dispose();await h.win.happyDOM.abort()}
+})

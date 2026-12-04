@@ -82,12 +82,36 @@ export function knowledgeCapabilityHandlers(store: KnowledgeStore, sharing: Know
   }
   const shared = sharedKnowledgeCapabilityHandlers(sharing, content, current)
   return {
-    searchLocalKnowledge: async ({ query, offset = 0, limit = 10 }, _context, signal) => {
+    searchLocalKnowledge: async ({ query, offset = 0, limit = 10, scope }, _context, signal) => {
       check(signal)
       const words = query.normalize('NFKC').toLowerCase().trim().split(/\s+/u).filter(Boolean)
       if (!words.length) throw Error('请提供要在本机查找的文件标题或关键词。')
       const snapshot = await store.snapshot()
       check(signal)
+      if (scope === 'content') {
+        const searchable = listKnowledgeDocuments({ ...snapshot, documents: snapshot.documents.filter(row => content.supports(row.name)) }, { category: 'all' })
+        const documents: Array<{ id: string; name: string; excerpt: string }> = []
+        let nextOffset = offset
+        for (const row of searchable.slice(offset, offset + Math.min(limit, 8))) {
+          check(signal)
+          nextOffset++
+          const timeout = AbortSignal.timeout(6500)
+          const operation = signal ? AbortSignal.any([signal, timeout]) : timeout
+          try {
+            const { document, path } = await store.file(row.id)
+            const result = await content.read(document, path, operation)
+            check(signal)
+            if (!result) continue
+            const normalized = result.text.normalize('NFKC'), lower = normalized.toLowerCase()
+            const positions = words.map(word => lower.indexOf(word))
+            if (positions.some(position => position < 0)) continue
+            const start = Math.max(0, Math.min(...positions) - 65)
+            documents.push({ id: row.id, name: row.name, excerpt: normalized.slice(start, start + 300) })
+          } catch { check(signal) }
+        }
+        return { status: 'succeeded', data: { scope, count: documents.length, documents, examined: nextOffset - offset,
+          nextOffset: nextOffset < searchable.length ? nextOffset : null } }
+      }
       const documents = snapshot.documents.filter(document => {
         const name = document.name.normalize('NFKC').toLowerCase()
         return words.every(word => name.includes(word))

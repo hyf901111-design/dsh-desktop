@@ -153,7 +153,7 @@ export function registerClientTools(ctx,{env=process.env,fetch:request=globalThi
         const identity=executionIdentity(exec)
         const turn=clientModeTurn(exec.agent.session)
         if(turn&&identity.authorityId!==turn.messageId)throw Error('用户输入已更新，请按当前消息继续。')
-        const expectedMode=method==='execute'&&identity.authorityId&&turn?.mode
+        const expectedMode=identity.authorityId&&turn?.mode
         let endpoint
         try{endpoint=capabilityEndpoint(env)}catch{throw Error('客户端能力服务不可用。')}
         exec.signal?.throwIfAborted()
@@ -167,7 +167,7 @@ export function registerClientTools(ctx,{env=process.env,fetch:request=globalThi
           const response=await request(endpoint,{
             method:'POST',redirect:'error',signal:transportSignal,
             headers:{authorization:`Bearer ${env.SHERLOCK_RESEARCH_CONTEXT_TOKEN}`,'content-type':'application/json'},
-            body:JSON.stringify({...identity,method:operation,...(operation==='execute'&&expectedMode?{expectedMode}:{}),...(call?{call}:{})})
+            body:JSON.stringify({...identity,method:operation,...(['catalog','execute'].includes(operation)&&expectedMode?{expectedMode}:{}),...(call?{call}:{})})
           })
           const result=await response.json()
           if(!response.ok)throw Error(typeof result?.error==='string'?result.error:'客户端操作失败。')

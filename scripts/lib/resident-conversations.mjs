@@ -247,6 +247,8 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     if (handoff) {
       projectChatHandoff = undefined
       selected = handoff.id && listed(handoff.id) ? {...makeEntry(),id:handoff.id} : undefined
+      // Keep the previous per-mode chat in its own entry. This handoff is
+      // visible only while this owner/tab remains on the newly selected app.
       publish()
     } else show(activateProject)
   }
@@ -398,9 +400,11 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   }
   listen('resident-new-chat', event => {if(view){event.preventDefault();void start().catch(error)}})
   listen('workspace-project-chat-handoff', ({detail}) => {
-    const {sessionId,mode} = detail ?? {}
-    if (sessionId !== sessions.list.getSnapshot().current || !sessionId || !['chat','notes','research','spreadsheet','presentation'].includes(mode)) return
-    projectChatHandoff = {owner:sessionId,mode,id:view?.owner === sessionId ? selected?.id : undefined}
+    const {sessionId,mode,conversationId} = detail ?? {}
+    if (sessionId !== sessions.list.getSnapshot().current || !sessionId || !['chat','notes','research','spreadsheet','presentation','knowledge'].includes(mode)) return
+    if (conversationId && conversationId !== sessionId &&
+      (view?.owner !== sessionId || selected?.id !== conversationId || !listed(conversationId))) return
+    projectChatHandoff = {owner:sessionId,mode,id:conversationId === sessionId ? undefined : view?.owner === sessionId ? selected?.id : undefined}
   })
   listen('app-factory-chat-scope',changeFactory)
   listen('app-factory-open-chat',openFactory)
@@ -425,6 +429,8 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     present, start, selectFactoryWorkspace, snapshot:() => version, subscribe(fn){listeners.add(fn);return () => listeners.delete(fn)},
     read(mode,owner){return mode === view?.mode && owner === view?.owner ? selected : undefined},
     sessionFor(id){return id ? sessions.binding(id)?.session : undefined},
+    hasChatHandoff(owner){return projectChatHandoff?.mode==='chat'&&projectChatHandoff.owner===owner&&!!projectChatHandoff.id||
+      view?.mode==='chat'&&view.owner===owner&&!!selected?.id},
     active(mode){return mode === view?.mode ? selected?.id : undefined},
     modeFor(id){return id && selected?.id === id ? view?.mode : undefined},
     researchCanvasBinding(id){
