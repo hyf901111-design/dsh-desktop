@@ -96,7 +96,11 @@ diff --git a/node_modules/app-builder-lib/templates/nsis/include/installUtil.nsh
 +
    # Retry counter
    StrCpy $R5 0
-@@ -225,6 +254,12 @@
+@@ -223,8 +252,17 @@
+   OneMoreAttempt:
++    # File extraction and SetOutPath can leave an unrelated error set.
++    ClearErrors
+     ExecWait '"$uninstallerFileNameTemp" /S /KEEP_APP_DATA $0 _?=$installationDir' $R0
      ifErrors TryInPlace CheckResult
 -
 +
@@ -109,4 +113,5 @@ diff --git a/node_modules/app-builder-lib/templates/nsis/include/installUtil.nsh
 +      !endif
        # the execution failed - might have been caused by some group policy restrictions
        # we try to execute the uninstaller in place
++      ClearErrors
        ExecWait '"$uninstallerFileName" /S /KEEP_APP_DATA $0 _?=$installationDir' $R0
