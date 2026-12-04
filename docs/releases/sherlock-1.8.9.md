@@ -27,3 +27,11 @@
 - [macOS Apple Silicon 安装包](https://updates.evanarts.com/releases/v1.8.9/sherlock-mac-arm64.dmg)
 - Linux x64 [AppImage](https://updates.evanarts.com/releases/v1.8.9/sherlock-linux-x64.AppImage) 和 [Debian 安装包](https://updates.evanarts.com/releases/v1.8.9/sherlock-linux-x64.deb)
 - [Windows x64 开发预览版](https://updates.evanarts.com/preview/windows/releases/v1.8.9/sherlock-dev-windows-x64-setup.exe)
+
+## 发布验证
+
+- 三端从提交 `0808e63e48a9dceeada8d883bcbd62d2a9757a8d` 构建，294 项聚焦检查和类型检查通过。
+- macOS 通过 Developer ID 签名、旧签名兼容桥和安装包完整性验证。本次跳过 Apple 公证。Linux x64 的 AppImage 和 Debian 安装包均通过实际安装启动。
+- 在 Windows 11 中从已发布的 1.8.8 安装，通过客户端「设置 → 关于」使用隔离的签名更新源检查更新，差分下载约 56.4 MB。安装延后约 38 分钟后复用已校验的缓存，覆盖原目录并重启至 1.8.9，保留用户数据。
+- 三端更新入口均已开放。四条通道的 1.8.8 → 1.8.9 差分下载经单段 Range 和 SHA-512 核验。
+- Homebrew Cask 已同步。DMG SHA-256 为 `d445416d78d71177ee8725fbd64a84c489febb629a1e0940a99679092a96c555`。[Homebrew 提交](https://github.com/awake-ai-lab/homebrew-tap/commit/5ccfd09ff6864164d7e1e7a80061e270c635b361)
