@@ -57,7 +57,7 @@ export function workspaceAgentWorkbenchActive(intent, artifacts) {
 }
 
 /**
- * Coalesce short operations and settle independently of the breathing cycle.
+ * Coalesce short operations and publish when the workspace effect can fade.
  * @param {(phase: 'active' | 'settling' | null) => void} publish
  */
 export function createWorkspaceAgentGlow(publish) {

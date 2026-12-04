@@ -1,9 +1,16 @@
 import { WaveController } from 'distortion-waves'
 
+const centerRoot = '.pI_x6G_centerCol .wSkVaW_root:not([hidden], [hidden] *, [data-odyssey-subagent-panel] *)'
+const activeNote = '[data-ework-note-agent=active]:not([hidden], [hidden] *, [data-note-editor-active=false], [data-note-editor-active=false] *)'
+const workspaceNodes = '.pI_x6G_centerCol, .wSkVaW_root, [data-workspace-surface], [data-ework-note-agent], [data-image-canvas-session], .af-generation'
+const maxRenderPixels = 480_000
+
 type Playback = {
   surface: HTMLElement
+  layer: HTMLElement
   scope: string | undefined
   controller?: WaveController
+  resize?: ResizeObserver
   release?: number
 }
 
@@ -12,18 +19,24 @@ export function mountWorkspaceDistortionWave(doc: Document) {
   const reducedMotion = win.matchMedia('(prefers-reduced-motion: reduce)')
   let playback: Playback | undefined
 
+  function releaseRenderer(current: Playback) {
+    current.resize?.disconnect()
+    current.controller?.destroy()
+    current.controller = undefined
+  }
+
   function stop() {
     if (!playback) return
-    const { surface, controller, release } = playback
+    const current = playback
     playback = undefined
-    win.clearTimeout(release)
-    controller?.destroy()
-    delete surface.dataset.workspaceDistortionWave
+    win.clearTimeout(current.release)
+    releaseRenderer(current)
+    current.layer.remove()
+    delete current.surface.dataset.workspaceDistortionWave
   }
 
   function showStatic(current: Playback) {
-    current.controller?.destroy()
-    current.controller = undefined
+    releaseRenderer(current)
     current.surface.dataset.workspaceDistortionWave = 'static'
   }
 
@@ -38,7 +51,11 @@ export function mountWorkspaceDistortionWave(doc: Document) {
   }
 
   function start(surface: HTMLElement, scope: string | undefined) {
-    const current: Playback = { surface, scope }
+    const layer = doc.createElement('div')
+    layer.setAttribute('data-workspace-wave-layer', '')
+    layer.setAttribute('aria-hidden', 'true')
+    surface.append(layer)
+    const current: Playback = { surface, layer, scope }
     playback = current
     if (reducedMotion.matches) {
       showStatic(current)
@@ -46,42 +63,50 @@ export function mountWorkspaceDistortionWave(doc: Document) {
     }
 
     surface.dataset.workspaceDistortionWave = 'webgl'
-    // The controller captures the whole surface. Give its visibility controls
-    // a separate element so it never changes the editor's focus or inert state.
-    const controller = current.controller = new WaveController(surface, doc.createElement('div'))
-    controller.update({
-      type: 'horizontal',
-      palette: '#6896ce',
+    // Observe only the empty effects layer so live editor updates stay out of the renderer.
+    const controller = current.controller = new WaveController(layer, doc.createElement('div'))
+    const options = {
+      type: 'horizontal' as const,
+      palette: '#437cce',
       waveStyle: {
-        // Keep the library's rim alive until the workspace activity fades it out.
+        // Keep the library's moving rim alive until the workspace activity fades it out.
         linger: Number.MAX_SAFE_INTEGER / 1000,
-        anticipation: .62,
-        strength: .30,
-        amplitude: 11,
-        aberration: 0,
-        pull: 8,
-        blur: 8,
-        gatherGlow: .09,
+        anticipation: .75,
+        travel: 2.6,
+        strength: .18,
+        lead: 100,
+        tail: 210,
+        gatherGlow: .04,
         particleCount: 0,
-        rimWidth: 11,
+        rimWidth: 10,
         rimStrength: .35,
-        hairlineOpacity: .30,
+        rimPulse: .45,
+        hairlineOpacity: .24,
         hairlineWhite: 0,
       },
-      // The image editor is DOM; app previews contain an iframe that snapshots omit.
-      capture: surface.dataset.workspaceSurface === 'image-factory',
+      capture: false,
       live: false,
       prewarm: false,
-      resolution: 1,
       onFinish: () => {
         if (current !== playback) return
         if (current.release !== undefined) stop()
         else showStatic(current)
       },
-    })
+    }
+
+    function setResolution(width: number, height: number) {
+      const resolution = Math.min(.8, Math.sqrt(maxRenderPixels / Math.max(1, width * height)))
+      controller.update({ ...options, resolution })
+    }
+
+    setResolution(layer.clientWidth, layer.clientHeight)
     try {
       controller.play()
-      if (controller.debug.webgl) return
+      if (controller.debug.webgl) {
+        current.resize = new ResizeObserver(() => setResolution(layer.clientWidth, layer.clientHeight))
+        current.resize.observe(layer)
+        return
+      }
     } catch {
       // Drivers can expose WebGL2 and still fail to compile the shader.
     }
@@ -89,20 +114,33 @@ export function mountWorkspaceDistortionWave(doc: Document) {
   }
 
   function sync() {
-    const mode = doc.body.dataset.workspaceSurface
-    if (doc.hidden || (mode !== 'image-factory' && mode !== 'app-factory')) {
+    if (doc.hidden) {
       stop()
       return
     }
-    const surface = doc.body.querySelector<HTMLElement>(`:scope > [data-workspace-surface=${mode}]:not([hidden])`)
-    const owner = doc.querySelector<HTMLElement>('.pI_x6G_centerCol .wSkVaW_root[data-ework-turn-session]')
-    const scope = surface?.querySelector<HTMLElement>('[data-image-canvas-session]')?.dataset.imageCanvasSession ?? owner?.dataset.eworkTurnSession
-    if (playback && (playback.surface !== surface || playback.scope !== scope)) stop()
+
+    const mode = doc.body.dataset.workspaceSurface
+    const roots = Array.from(doc.querySelectorAll<HTMLElement>(centerRoot))
+    const residentActive = (root: HTMLElement) =>
+      root.dataset.eworkWorkspaceAgentPhase === 'active' &&
+      (!mode || root.dataset.eworkWorkspaceAgent === mode)
+    const owner = roots.find(root => residentActive(root) || (!mode && (
+      root.dataset.eworkDemoAgent === 'active' ||
+      (root.dataset.eworkTurnView === 'notes' && root.querySelector(activeNote))
+    ))) ?? roots[0]
+    const surface = mode ? doc.body.querySelector<HTMLElement>(
+      `:scope > [data-workspace-surface="${mode}"]:not([hidden])`
+    ) : owner
+    const scope = surface?.querySelector<HTMLElement>('[data-image-canvas-session]')?.dataset.imageCanvasSession ??
+      owner?.dataset.eworkTurnSession
+
+    if (playback && (playback.surface !== surface || playback.scope !== scope || !playback.layer.isConnected)) stop()
     if (!surface) return
 
     const active = surface.dataset.eworkDemoAgent === 'active' ||
-      (mode === 'app-factory' && surface.hasAttribute('data-generating') && !surface.querySelector(':scope > .af-generation[data-leaving]')) ||
-      !!doc.querySelector(`.pI_x6G_centerCol .wSkVaW_root[data-ework-workspace-agent=${mode}][data-ework-workspace-agent-phase=active]`)
+      (owner && residentActive(owner)) ||
+      ((mode ?? surface.dataset.eworkTurnView) === 'notes' && surface.querySelector(activeNote)) ||
+      (mode === 'app-factory' && surface.hasAttribute('data-generating') && !surface.querySelector(':scope > .af-generation[data-leaving]'))
     if (active) {
       if (!playback) start(surface, scope)
       else if (playback.release !== undefined) {
@@ -120,11 +158,25 @@ export function mountWorkspaceDistortionWave(doc: Document) {
     sync()
   }
 
-  const observer = new MutationObserver(sync)
+  function affectsWorkspace(node: Node) {
+    return node instanceof Element && (
+      node.matches(workspaceNodes) || node.querySelector(workspaceNodes) ||
+      node === playback?.layer && !node.isConnected
+    )
+  }
+
+  const observer = new MutationObserver(records => {
+    if (records.some(record =>
+      record.type === 'attributes' ||
+      Array.from(record.addedNodes).some(affectsWorkspace) ||
+      Array.from(record.removedNodes).some(affectsWorkspace)
+    )) sync()
+  })
   observer.observe(doc.body, { subtree: true, childList: true, attributes: true, attributeFilter: [
     'data-workspace-surface', 'hidden', 'data-generating', 'data-leaving',
     'data-ework-workspace-agent', 'data-ework-workspace-agent-phase', 'data-ework-demo-agent',
-    'data-ework-turn-session', 'data-image-canvas-session',
+    'data-ework-turn-session', 'data-ework-turn-view', 'data-image-canvas-session',
+    'data-ework-note-agent', 'data-note-editor-active',
   ] })
   doc.addEventListener('visibilitychange', sync)
   reducedMotion.addEventListener('change', syncPreference)

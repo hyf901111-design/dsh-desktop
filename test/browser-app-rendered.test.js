@@ -7,68 +7,60 @@ import {expectWorkspaceGlow} from './helpers/workspace-agent-glow-pixels.js'
 let browser,code
 const evidence=process.env.BROWSER_APP_EVIDENCE||'/tmp/browser-app-figma-20261109'
 beforeAll(async()=>{
- const result=await build({stdin:{resolveDir:process.cwd(),contents:`import {mountDesktopShellStyles} from './src/preload/shell-style';mountDesktopShellStyles(document);import {mountNavigationShortcuts} from './src/preload/navigation-shortcuts';window.mountNavigationShortcuts=mountNavigationShortcuts;import {mountWorkspaceContentIndicators} from './src/preload/workspace-content-indicators';window.mountWorkspaceContentIndicators=mountWorkspaceContentIndicators;import {keepWorkspaceViewsExpanded,mountSessionWorkspaceViewShortcuts,mountWorkspaceViewCustomization,setWorkspaceViewPreferences} from './src/preload/workspace-view-shortcuts';window.mountSessionWorkspaceViewShortcuts=mountSessionWorkspaceViewShortcuts;window.keepWorkspaceViewsExpanded=keepWorkspaceViewsExpanded;window.mountWorkspaceViewCustomization=mountWorkspaceViewCustomization;window.setWorkspaceViewPreferences=setWorkspaceViewPreferences;import homeShortcutStyles from './src/preload/home-app-shortcuts.css?raw';window.homeShortcutStyles=homeShortcutStyles;import {BrowserAppView} from './src/preload/browser/view';import {scheduledStyles} from './src/preload/scheduled/style';import {ScheduledTaskView} from './src/preload/scheduled/view';window.scheduledMenuView=new ScheduledTaskView(document,{});const railStyle=document.createElement('style');railStyle.textContent=scheduledStyles;document.head.append(railStyle);
+ const result=await build({stdin:{resolveDir:process.cwd(),contents:`import {mountDesktopShellStyles} from './src/preload/shell-style';mountDesktopShellStyles(document);import {mountWorkspaceDistortionWave} from './src/preload/workspace-distortion-wave';mountWorkspaceDistortionWave(document);import {mountNavigationShortcuts} from './src/preload/navigation-shortcuts';window.mountNavigationShortcuts=mountNavigationShortcuts;import {mountWorkspaceContentIndicators} from './src/preload/workspace-content-indicators';window.mountWorkspaceContentIndicators=mountWorkspaceContentIndicators;import {keepWorkspaceViewsExpanded,mountSessionWorkspaceViewShortcuts,mountWorkspaceViewCustomization,setWorkspaceViewPreferences} from './src/preload/workspace-view-shortcuts';window.mountSessionWorkspaceViewShortcuts=mountSessionWorkspaceViewShortcuts;window.keepWorkspaceViewsExpanded=keepWorkspaceViewsExpanded;window.mountWorkspaceViewCustomization=mountWorkspaceViewCustomization;window.setWorkspaceViewPreferences=setWorkspaceViewPreferences;import homeShortcutStyles from './src/preload/home-app-shortcuts.css?raw';window.homeShortcutStyles=homeShortcutStyles;import {BrowserAppView} from './src/preload/browser/view';import {scheduledStyles} from './src/preload/scheduled/style';import {ScheduledTaskView} from './src/preload/scheduled/view';window.scheduledMenuView=new ScheduledTaskView(document,{});const railStyle=document.createElement('style');railStyle.textContent=scheduledStyles;document.head.append(railStyle);
 import {NativeBrowserMenuProjection} from './src/preload/browser/native-menus';window.mountNativeBrowserMenuProjection=bridge=>new NativeBrowserMenuProjection(document,bridge);
 import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host';import {mountWorkspaceAppWelcome} from './src/preload/workspace-welcome';window.mountTestWelcome=()=>{const host=new WorkspaceSurfaceHost(document);const welcome=mountWorkspaceAppWelcome(document,host,{create:async()=>{}});return {host,welcome}};
 let listener;let n=0;const data={tabs:[{id:'tab0',url:'',title:'新标签页',private:false,pinned:false,muted:false,zoom:1,loading:false,canBack:false,canForward:false}],activeId:'tab0',history:[],closed:[],bookmarks:[],folders:[],downloads:[],settings:{engine:'Google',startup:'restore',bookmarksBar:true,askDownload:false,downloadPath:''}};
 window.setBrowserState=value=>{Object.assign(data,value);listener(structuredClone(data))};window.browserCalls=[];window.snapshot=()=>structuredClone(data);window.update=()=>listener(structuredClone(data));
 const bridge={subscribe:f=>{listener=f;return()=>{}},source:async(...args)=>window.browserCalls.push(['source',...args]),request:async(method,input={})=>{if(method==='site')return{permissions:data.sitePermissions??{}};window.browserCalls.push([method,input]);const t=data.tabs.find(t=>t.id===data.activeId);if(method==='capture'){if(window.browserCapture)return await window.browserCapture();const c=document.createElement('canvas');c.width=20;c.height=20;return c.toDataURL()};if(method==='new'){const tab={...t,id:'tab'+(++n),title:input.url?'Example Domain':'新标签页',url:input.url??'',private:!!input.private};delete tab.page;data.tabs.push(tab);data.activeId=tab.id}if(method==='internal-page'){let page=data.tabs.find(tab=>tab.page===input.page);if(!page){page={...t,id:'tab'+(++n),url:'',page:input.page,title:input.page==='history'?'历史记录':'下载内容',private:false,loading:false,canBack:false,canForward:false};data.tabs.push(page)}data.activeId=page.id}if(method==='select')data.activeId=input.id;if(method==='reorder'){const tab=data.tabs.find(t=>t.id===input.id),before=data.tabs.find(t=>t.id===input.beforeId);if(tab&&tab!==before){data.tabs.splice(data.tabs.indexOf(tab),1);data.tabs.splice(before?data.tabs.indexOf(before):data.tabs.length,0,tab)}}if(method==='zoom')data.tabs.find(tab=>tab.id===input.id).zoom=input.value;if(method==='close'){const index=data.tabs.findIndex(t=>t.id===input.id);data.tabs.splice(index,1);if(data.activeId===input.id)data.activeId=data.tabs[Math.min(index,data.tabs.length-1)].id}if(method==='home'){delete t.page;t.url='';t.title='新标签页';t.canBack=false;t.canForward=false}if(method==='history-remove')data.history=data.history.filter(row=>row.id!==input.id);if(method==='navigate'){delete t.page;t.url=input.url;t.title='Example Domain';data.history.unshift({id:'h'+n,url:input.url,title:t.title,at:Date.now()})}if(method==='bookmark'){const old=data.bookmarks.find(b=>b.url===input.url);if(input.remove)data.bookmarks=data.bookmarks.filter(b=>b.url!==input.url);else if(old)Object.assign(old,{title:input.title,folder:input.folder});else data.bookmarks.push({id:'b'+n,url:input.url,title:input.title,folder:input.folder,at:Date.now()})}if(method==='bookmark-update')Object.assign(data.bookmarks.find(b=>b.id===input.id),input);if(method==='bookmarks-remove')data.bookmarks=data.bookmarks.filter(b=>!input.ids.includes(b.id));if(method==='folder')data.folders.push(input.name);if(method==='settings')Object.assign(data.settings,input);if(method==='clear'&&input.history)data.history=[];if(method==='find')t.find={matches:6,activeMatchOrdinal:1};return structuredClone(data)}};
 let surface='browser';window.workspaceReveals=0;const back=()=>{surface=undefined;document.dispatchEvent(new CustomEvent('sherlock:workspace-surface-change'))};const host={register:(_name,el)=>document.body.append(el),open:()=>{surface='browser'},close:()=>{surface=undefined},back,revealConversation:()=>{window.workspaceReveals++;back()},current:()=>surface?{surface}:undefined};window.browserView=new BrowserAppView(document,bridge,host);window.browserView.open('session-A');`},bundle:true,write:false,format:'iife',platform:'browser',logLevel:'silent',plugins:[{name:'inline',setup(b){b.onResolve({filter:/\?(inline|raw)$/},async args=>{const r=await b.resolve(args.path.replace(/\?(inline|raw)$/,''),{resolveDir:args.resolveDir,kind:args.kind});return{path:r.path,namespace:'inline'}});b.onLoad({filter:/.*/,namespace:'inline'},async args=>({contents:JSON.stringify(args.path.endsWith('.svg')?'data:image/svg+xml,'+encodeURIComponent((await readFile(args.path,'utf8')).replaceAll(String.fromCharCode(34),String.fromCharCode(39))):await readFile(args.path,'utf8')),loader:'json'}))}}]});code=result.outputFiles[0].text
- const pw=process.env.PLAYWRIGHT_MODULE_PATH?await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href):await import('playwright');browser=await pw.chromium.launch({headless:true,...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{})});await mkdir(evidence,{recursive:true})
+ const pw=process.env.PLAYWRIGHT_MODULE_PATH?await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href):await import('playwright');browser=await pw.chromium.launch({headless:true,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader'],...(process.env.PLAYWRIGHT_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH}:{})});await mkdir(evidence,{recursive:true})
 },20000)
 afterAll(async()=>browser?.close())
 async function fixture(width=1920,height=1080,dark=true){const page=await browser.newPage({viewport:{width,height}}),errors=[];page.on('pageerror',error=>errors.push(error.message));await page.setContent(`<html><head><style>body{margin:0;background:#151515}.pI_x6G_centerCol{position:fixed;left:${width===1920?306:64}px;top:10px;right:${width===1920?420:10}px;bottom:10px}</style></head><body ${dark?'data-ds-dark-theme':''}><main class="pI_x6G_centerCol" style="position:fixed;left:${width===1920?306:64}px;right:${width===1920?420:10}px;top:10px;bottom:10px;width:auto;height:auto;margin:0;box-sizing:border-box"></main></body></html>`);await page.addScriptTag({content:code});await page.getByRole('heading',{name:'从这里，打开一个新视野。'}).waitFor();return {page,errors}}
 
-it('paints the agent glow inside the visible workspace and leaves browser bounds and controls stable', async () => {
+it('routes the wave to the visible browser and keeps its native viewport fixed', async () => {
  const {page,errors}=await fixture(900,760)
+ const browser=page.locator('.eb-root')
+ const viewport=browser.locator('.eb-viewport')
+ const resident=page.locator('.wSkVaW_root')
+ const layers=page.locator('[data-workspace-wave-layer]')
+ const state=target=>target.getAttribute('data-workspace-distortion-wave')
  try {
-  const applyMode=(mode, surface)=>page.evaluate(([mode,surface])=>{
+  await page.evaluate(()=>{
    const center=document.querySelector('.pI_x6G_centerCol')
-   const wrapper=center.querySelector('[data-session-provider]')??center.appendChild(document.createElement('div'))
-   wrapper.setAttribute('data-session-provider','')
-   wrapper.style.display='contents'
-   const workspace=wrapper.querySelector('.wSkVaW_root')??wrapper.appendChild(document.createElement('div'))
-   workspace.className='wSkVaW_root'
-   if(mode)workspace.dataset.eworkWorkspaceAgent=mode
-   else delete workspace.dataset.eworkWorkspaceAgent
-   if(surface)document.body.dataset.workspaceSurface=surface
-   else delete document.body.dataset.workspaceSurface
-   const browser=document.querySelector('.eb-root')
-   browser.dataset.workspaceSurface='browser'
-   const glow=target=>{
-    const style=getComputedStyle(target,'::after')
-    return [style.boxShadow,style.animationName,style.pointerEvents,style.borderRadius]
-   }
-   const viewport=browser.querySelector('.eb-viewport')
-   return {main:glow(workspace),browser:glow(browser),bounds:viewport.getBoundingClientRect().toJSON()}
-  },[mode,surface])
-  const idle=await applyMode(undefined,'browser')
-  const work=await applyMode('browser','browser')
-  expect(idle.browser[0]).toBe('none')
-  expect(work.browser[0]).toContain('inset')
-  expect(work.browser.slice(1)).toEqual(['ework-workspace-agent-breathe','none','16px'])
-  expect(work.bounds).toEqual(idle.bounds)
-  expect(work.main[0]).toBe('none')
-  await page.emulateMedia({reducedMotion:'reduce'})
-  expect((await applyMode('browser','browser')).browser.slice(0,2)).toEqual([work.browser[0],'none'])
-  const switched=await applyMode('spreadsheet')
-  expect(switched.browser[0]).toBe('none')
-  expect(switched.main[0]).toContain('inset')
-  expect((await applyMode('spreadsheet','app-welcome')).main[0]).toBe('none')
-  await applyMode(undefined,'browser')
-  const demo=await page.evaluate(()=>{
-   const browser=document.querySelector('.eb-root')
-   browser.dataset.eworkDemoAgent='active'
-   const active=getComputedStyle(browser,'::after').filter
-   browser.dataset.eworkDemoAgent='settling'
-   const settling=getComputedStyle(browser,'::after').filter
-   delete browser.dataset.eworkDemoAgent
-   return {active,settling,cleared:getComputedStyle(browser,'::after').boxShadow}
+   center.innerHTML='<div style="display:contents"><div class="wSkVaW_root" style="height:100%"></div></div>'
+   document.querySelector('.eb-root').dataset.workspaceSurface='browser'
+   document.body.dataset.workspaceSurface='browser'
+   window.setBrowserState({tabs:window.snapshot().tabs.map(tab=>({...tab,url:'https://example.com',title:'Example Domain'}))})
   })
-  expect(demo).toEqual({active:'opacity(1)',settling:'opacity(0)',cleared:'none'})
+  await viewport.waitFor()
+  const idle=await viewport.boundingBox()
+  await resident.evaluate(el=>{
+   el.dataset.eworkWorkspaceAgent='browser'
+   el.dataset.eworkWorkspaceAgentPhase='active'
+  })
+  await expect.poll(()=>state(browser)).toBe('webgl')
+  expect(await viewport.boundingBox()).toEqual(idle)
+  expect(await state(resident)).toBeNull()
+  expect(await layers.count()).toBe(1)
+  await layers.locator('canvas').evaluate(el=>{window.browserWaveCanvas=el})
+  await page.evaluate(()=>window.setBrowserState({history:[]}))
+  expect(await layers.locator('canvas').evaluate(el=>el===window.browserWaveCanvas)).toBe(true)
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await expect.poll(()=>state(browser)).toBe('static')
+  expect(await layers.locator('canvas').count()).toBe(0)
+  await resident.evaluate(el=>{
+   el.dataset.eworkWorkspaceAgent='spreadsheet'
+   delete document.body.dataset.workspaceSurface
+  })
+  await expect.poll(()=>state(resident)).toBe('static')
+  expect(await state(browser)).toBeNull()
+  await page.evaluate(()=>{document.body.dataset.workspaceSurface='app-welcome'})
+  await layers.first().waitFor({state:'detached'})
   expect(errors).toEqual([])
  }finally{await page.close()}
-})
+}, 15000)
 
 const glowSurfaces = [
  ['browser','eb-root','browser/style.css'],
@@ -115,6 +107,10 @@ it.each([
       source==='editor'?[hit,'data-ework-note-agent','active']:[workspace,'data-ework-workspace-agent',mode]
     if(on)attrs[0].setAttribute(attrs[1],attrs[2])
     else attrs[0].removeAttribute(attrs[1])
+    if(source==='tool') {
+     if(on)workspace.dataset.eworkWorkspaceAgentPhase='active'
+     else delete workspace.dataset.eworkWorkspaceAgentPhase
+    }
     if (on) {
      const rect=hit.getBoundingClientRect()
      if(document.elementFromPoint(rect.right-3,rect.top+rect.height/2)!==hit)throw Error('Workspace glow intercepted the edge control')
@@ -131,50 +127,40 @@ it.each([
  } finally { await page.close() }
 })
 
-it('fades the workspace glow from transparent and back without interrupting its breathing animation', async () => {
- const {page}=await fixture(900,760)
+it('keeps a single WebGL wave during settlement and limits rendering on a large workbench', async () => {
+ const {page}=await fixture(2400,1600)
+ const workbench=page.locator('.wSkVaW_root')
+ const layer=workbench.locator('[data-workspace-wave-layer]')
+ const state=()=>workbench.getAttribute('data-workspace-distortion-wave')
  try {
-  const samples=await page.evaluate(()=>{
+  await page.evaluate(()=>{
    const workspace=document.querySelector('.pI_x6G_centerCol').appendChild(document.createElement('div'))
    workspace.className='wSkVaW_root'
-   const style=()=>getComputedStyle(workspace,'::after')
-   const sample=()=>{
-    const value=style().filter
-    return Number(value.match(/^opacity\(([^)]+)\)$/)?.[1] ?? NaN)
-   }
-   const phases=()=>{
-    const transition=workspace.getAnimations({subtree:true}).find(animation=>animation.transitionProperty==='filter')
-    if(!transition)return [sample()]
-    transition.pause();transition.currentTime=0;const start=sample()
-    transition.currentTime=230;const middle=sample()
-    transition.finish();return [start,middle,sample()]
-   }
-   const idle=style().boxShadow
-   workspace.dataset.eworkDemoAgent='active';style().filter
-   const entry=phases()
-   const breath=workspace.getAnimations({subtree:true}).find(animation=>animation.animationName==='ework-workspace-agent-breathe')
-   breath.pause()
-   const duration=breath.effect.getTiming().duration
-   const cycle=[0,.5,1].map(fraction=>{
-    breath.currentTime=duration*fraction
-    return Number(style().opacity)
-   })
-   workspace.dataset.eworkDemoAgent='settling';style().filter
-   return {idle,entry,cycle,exit:phases(),breathing:style().animationName}
+   workspace.style.cssText='width:100%;height:100%'
+   workspace.dataset.eworkWorkspaceAgent='research'
+   workspace.dataset.eworkWorkspaceAgentPhase='active'
   })
-  expect(samples.idle).toBe('none')
-  expect(samples.entry[0]).toBe(0)
-  expect(samples.entry[1]).toBeGreaterThan(0)
-  expect(samples.entry[1]).toBeLessThan(1)
-  expect(samples.entry[2]).toBe(1)
-  expect(samples.exit[0]).toBe(1)
-  expect(samples.exit[1]).toBeGreaterThan(0)
-  expect(samples.exit[1]).toBeLessThan(1)
-  expect(samples.exit[2]).toBe(0)
-  expect(samples.breathing).toBe('ework-workspace-agent-breathe')
-  expect(samples.cycle).toEqual([.16,.82,.16])
+  await expect.poll(state).toBe('webgl')
+  await layer.locator('canvas').waitFor()
+  const sample=await layer.locator('canvas').evaluate(canvas=>{
+   window.originalWaveCanvas=canvas
+   return { pixels:canvas.width*canvas.height, ratio:canvas.width/canvas.clientWidth, gpu:!!canvas.getContext('webgl2') }
+  })
+  expect(sample.gpu).toBe(true)
+  expect(sample.pixels).toBeLessThan(482_000)
+  expect(sample.ratio).toBeLessThan(.5)
+  await page.setViewportSize({width:790,height:550})
+  await expect.poll(()=>layer.locator('canvas').evaluate(canvas=>canvas.width/canvas.clientWidth), { timeout: 5000 }).toBeGreaterThan(.75)
+  await workbench.evaluate(el=>{el.dataset.eworkWorkspaceAgentPhase='settling'})
+  await expect.poll(state).toBe('leaving')
+  await workbench.evaluate(el=>{el.dataset.eworkWorkspaceAgentPhase='active'})
+  await expect.poll(state).toBe('webgl')
+  expect(await layer.locator('canvas').evaluate(canvas=>canvas===window.originalWaveCanvas)).toBe(true)
+  await workbench.evaluate(el=>{el.dataset.eworkWorkspaceAgentPhase='settling'})
+  await expect.poll(state).toBe('leaving')
+  await layer.waitFor({state:'detached'})
  }finally{await page.close()}
-})
+}, 15000)
 
 it('moves trailing collapsed shortcuts into More as vertical space runs out and restores their original order', async () => {
  const { page, errors } = await fixture(800, 900)

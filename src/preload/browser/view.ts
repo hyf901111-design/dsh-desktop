@@ -267,7 +267,10 @@ export class BrowserAppView {
   const leadingAnchor=bar.querySelector(':scope > [data-workspace-session-title]')??controls
   leadingAnchor.before(...children.slice(0,split))
   controls.after(...children.slice(split+1))
-  while(bar.nextSibling)bar.nextSibling.remove()
+  const wave=this.root.querySelector(':scope > [data-workspace-wave-layer]')
+  for(const child of [...this.root.childNodes]) {
+   if(child!==bar && child!==wave) child.remove()
+  }
   incoming.remove()
   this.root.append(template.content)
  }

@@ -68,7 +68,7 @@ it('updates editable layers on the visible template as tool results arrive while
     })
     const flashes = () => page.evaluate(() => window.liveFlashes)
     const surface = page.locator('body > [data-workspace-surface=image-factory]:not([hidden])')
-    const wave = surface.locator(':scope > canvas[data-dw-skip]')
+    const wave = surface.locator(':scope > [data-workspace-wave-layer] > canvas[data-dw-skip]')
     expect(await wave.count()).toBe(0)
     await page.evaluate(key => {
       window.testImage.beginTurn()

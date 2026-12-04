@@ -37,7 +37,7 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
     return node
   }
   const layer = el('section','af-generation'), body = el('div','af-generation-body')
-  const backdrop = el('div','af-generation-backdrop'), soften = el('div','af-generation-soften')
+  const backdrop = el('div','af-generation-backdrop')
   const summary = el('div','af-generation-summary'), glyph = el('div','af-generation-glyph')
   const windowGrip = el('span','af-generation-window-grip')
   windowGrip.dataset.odysseyWindowMove = ''
@@ -63,7 +63,7 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   code.append(source,caret); codeView.append(code); bar.append(filename); terminal.append(bar,codeView)
   summary.append(glyph,heading,windowGrip,status,inlineCode)
   body.append(summary,terminal)
-  layer.append(backdrop,soften)
+  layer.append(backdrop)
   layer.insertAdjacentHTML('beforeend',workspaceWelcomeDots)
   layer.append(body)
   const locale = () => doc.documentElement.dataset.odysseyLocale === 'en' ? 1 : 0
@@ -71,7 +71,7 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   const turns = new Set<State>()
   let visibleProject:string|undefined,visibleSession:string|undefined
   let shown:State|undefined, frame=0
-  let fades:Animation[] = [], breathing:Animation|undefined, stopStrands:(()=>void)|undefined
+  let fades:Animation[] = [], stopStrands:(()=>void)|undefined
   const reducedMotion=win.matchMedia('(prefers-reduced-motion: reduce)')
   const dots=layer.querySelector<HTMLElement>('.ew-welcome-dots')!
   const opacity = (element:HTMLElement) => Number(win.getComputedStyle(element).opacity)
@@ -81,8 +81,6 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
   }
   function detach() {
     cancelFades()
-    breathing?.cancel()
-    breathing=undefined
     stopStrands?.()
     stopStrands=undefined
     reducedMotion.removeEventListener('change',syncWorkspaceMotion)
@@ -95,23 +93,13 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
     delete root.dataset.generating
   }
   function fadeWorkspace(visible:boolean) {
-    const elements = visible ? [backdrop,dots,body] : [backdrop,dots,body,soften]
+    const elements = [backdrop,dots,body]
     const from = elements.map(opacity)
-    const softness=opacity(soften)
     cancelFades()
-    breathing?.cancel()
-    breathing=undefined
     fades = elements.map((element,index) => element.animate(
       [{opacity:from[index]},{opacity:visible?1:0}],
       {duration:visible?280:220,delay:visible&&index>0?55:0,easing:'ease-in-out',fill:'both'}
     ))
-    if (visible) {
-      if (softness>0) fades.push(soften.animate([{opacity:softness},{opacity:0}],
-        {duration:240,easing:'ease-in-out',fill:'backwards'}))
-      breathing = soften.animate([{opacity:0,easing:'ease-in-out'},{opacity:.7,easing:'ease-in-out'},{opacity:0}],
-        {duration:10_000,iterations:Infinity,delay:240})
-      breathing.id='af-generation-breathe'
-    }
     return fades[0]!
   }
   function syncWorkspaceMotion() {
@@ -119,8 +107,6 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
     if (layer.hasAttribute('data-leaving')) {if(reducedMotion.matches)detach();return}
     if (!reducedMotion.matches) {fadeWorkspace(true);return}
     cancelFades()
-    breathing?.cancel()
-    breathing=undefined
   }
   function followSource() {
     if (frame || (terminal.hidden && inlineCode.hidden)) return
@@ -166,11 +152,7 @@ export function mountFactoryGeneration(root:HTMLElement, header:HTMLElement, con
     }
     if (entering || returning || changedSurface) {
       if (next.overWorkspace && !reducedMotion.matches) fadeWorkspace(true)
-      else {
-        cancelFades()
-        breathing?.cancel()
-        breathing=undefined
-      }
+      else cancelFades()
     }
     const lang = locale()
     const title = next.editing ? ['正在修改应用','Updating app'][lang]! : ['正在创建应用','Creating app'][lang]!

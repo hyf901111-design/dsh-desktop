@@ -5,15 +5,19 @@ import {readFile,readdir} from 'node:fs/promises'
 import {dirname,join,resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {createRequire} from 'node:module'
-const {stripTurnModeConversation}=createRequire(import.meta.url)('../scripts/lib/turn-client-mode.mjs')
+const require=createRequire(import.meta.url)
+const {stripTurnModeConversation}=require('../scripts/lib/turn-client-mode.mjs')
+const {stripConversationMaintenanceStatus}=require('../scripts/lib/conversation-maintenance-status.mjs')
 import {EWorkPendingInputBar} from '../scripts/lib/pending-conversation.mjs'
 import {patchPendingConversationPanel} from '../scripts/lib/pending-conversation-panel.mjs'
-import {patchBrowserAppNative} from '../scripts/lib/browser-app-native.mjs'
+import {patchBrowserAppNative,stripBrowserAppNative} from '../scripts/lib/browser-app-native.mjs'
 import {patchBoardDirectoryWorkspace} from '../scripts/lib/board-directory-picker.mjs'
 import {patchComposerWorkspaceBar,stripComposerWorkspaceBar} from '../scripts/lib/patch-figma-final-shell.mjs'
 import {stripConversationPermissionDefault} from '../scripts/lib/conversation-permission-default.mjs'
 import {patchSpreadsheetClient,stripSpreadsheetClient} from '../scripts/lib/spreadsheet-client.mjs'
 import {stripKnowledgeSharedResearch} from '../scripts/lib/knowledge-shared-research.mjs'
+import {patchResearchBoardCardLoading} from '../scripts/lib/research-board-card-loading.mjs'
+import {stripSessionFeedbackConversation} from '../scripts/lib/session-feedback-export.mjs'
 import {stripResearchBoardHeaderClient} from '../scripts/lib/research-board-header-client.mjs'
 import {stripResidentConversationClient} from '../scripts/lib/resident-conversation-client.mjs'
 let browser,script,input,css
@@ -31,8 +35,12 @@ const imageAssets={name:'image-assets',setup(build){
  });
 }};
 beforeAll(async()=>{
- const installed=stripComposerWorkspaceBar(stripTurnModeConversation(stripResidentConversationClient(await readFile(base+'dsh-client-ui-conversation/lib/client.js','utf8'))))
- const baseConversation=stripResearchBoardHeaderClient(stripConversationPermissionDefault(stripSpreadsheetClient(stripKnowledgeSharedResearch(installed))))
+ const source=await readFile(base+'dsh-client-ui-conversation/lib/client.js','utf8')
+ const baseConversation=[
+  stripSessionFeedbackConversation, source=>patchResearchBoardCardLoading(source,true), stripConversationMaintenanceStatus,
+  stripResidentConversationClient, stripTurnModeConversation, stripComposerWorkspaceBar, stripKnowledgeSharedResearch,
+  stripSpreadsheetClient, stripConversationPermissionDefault, stripResearchBoardHeaderClient, stripBrowserAppNative,
+ ].reduce((bundle,strip)=>strip(bundle),source)
  const raw=patchComposerWorkspaceBar(patchSpreadsheetClient(patchBrowserAppNative(baseConversation))),conversation=expose(raw,['SessionInputShell','InputBar','HomeGuideNativeOriginalConversationRoot','ResearchSidebarConversationTab','installModeWelcomeShortcuts']).replace('exports.apply = apply;','exports.apply = apply;exports.__testSetPending=value=>eworkPendingConversation=value;exports.__testSetRightProjects=value=>eworkRightProjects=value;exports.__testSetSidebarWorkspace=value=>eworkSidebarWorkspace=value;exports.__testSetImageFactory=value=>eworkImageFactory=value;')
  input={panel:expose(patchPendingConversationPanel(await readFile('build/sherlock-plugin-profile/vendor/dsh-better-sidebar/lib/client.js','utf8')),['Workbench','SidebarStore']),wrapper:EWorkPendingInputBar.toString(),runtime:await readFile(base+'dsh-client-runtime/lib/client.js','utf8'),conversation,workspace:expose(patchBoardDirectoryWorkspace(await readFile(base+'dsh-client-ui-workspace/lib/client.js','utf8')),['WorkspacePicker'])}
  input.triggers=expose(await readFile(base+'dsh-client-ui-input-trigger/lib/client.js','utf8'),['MenuView'])
@@ -63,6 +71,10 @@ it('clips the mounted image editor activity glow to its visible rounded canvas',
     const attr=demo?'data-ework-demo-agent':'data-ework-workspace-agent'
     if(on)target.setAttribute(attr,demo?'active':'image-factory')
     else target.removeAttribute(attr)
+    if(!demo) {
+     if(on)target.dataset.eworkWorkspaceAgentPhase='active'
+     else delete target.dataset.eworkWorkspaceAgentPhase
+    }
     if(on) {
      const more=el.querySelector('.if-more'),box=more.getBoundingClientRect()
      if(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2)?.closest('button')!==more)

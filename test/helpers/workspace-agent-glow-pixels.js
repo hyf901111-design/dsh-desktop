@@ -14,14 +14,16 @@ export async function expectWorkspaceGlow(page, panel, toggle) {
   const capture = async () => PNG.sync.read(await page.screenshot({ clip, scale:'css' })).data
   const idle = await capture()
   await toggle(true)
+  await page.locator('[data-workspace-distortion-wave=static] > [data-workspace-wave-layer]').waitFor()
   const activeRadii = await panel.evaluate(el => {
     const candidates = new Set([el, el.closest('[data-workspace-surface]'), el.querySelector('.wSkVaW_root')])
-    return [...candidates].filter(Boolean).map(owner=>getComputedStyle(owner,'::after'))
-      .filter(style=>style.boxShadow.includes('inset')).map(style=>
+    return [...candidates].filter(Boolean).map(owner=>owner?.querySelector(':scope > [data-workspace-wave-layer]'))
+      .filter(Boolean).map(layer=>getComputedStyle(layer)).map(style=>
         [style.borderTopLeftRadius,style.borderTopRightRadius,style.borderBottomRightRadius,style.borderBottomLeftRadius].map(parseFloat))
   })
   const active = await capture()
   await toggle(false)
+  await page.locator('[data-workspace-wave-layer]').waitFor({ state: 'detached' })
   const pixel = (x,y) => {
     const offset = 4 * (Math.floor(y) * clip.width + Math.floor(x))
     return [0,1,2].map(channel => active[offset+channel] - idle[offset+channel])
@@ -40,7 +42,11 @@ export async function expectWorkspaceGlow(page, panel, toggle) {
   }
   expect(outside,'glow outside rounded corners').toEqual(outside.map(()=>[0,0,0]))
   expect(activeRadii,'painted glow should follow the radius of its visible panel').toEqual([radius])
-  for (const [x,y] of [[clip.width/2,2], [clip.width-3,clip.height/2], [clip.width/2,clip.height-3], [2,clip.height/2]]) {
-    expect(tint(x,y), 'glow inside straight edge at '+x+','+y).toBeGreaterThan(4)
+  const midX = Math.floor(clip.width/2), midY = Math.floor(clip.height/2)
+  for (const side of [
+    depth=>tint(midX,depth), depth=>tint(clip.width-1-depth,midY),
+    depth=>tint(midX,clip.height-1-depth), depth=>tint(depth,midY),
+  ]) {
+    expect(Math.max(...[0,1,2,3].map(side)), 'glow inside straight edge').toBeGreaterThan(4)
   }
 }

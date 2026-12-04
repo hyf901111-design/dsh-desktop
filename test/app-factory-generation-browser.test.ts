@@ -172,7 +172,7 @@ it('locks the whole editor and displays the real HTML and patch through a native
   try{
     const layer=page.locator('.af-generation'), code=layer.locator('code'), terminal=layer.locator('.af-generation-terminal')
     const surface=page.locator('.od-app-factory')
-    const wave=surface.locator(':scope > canvas[data-dw-skip]')
+    const wave=surface.locator(':scope > [data-workspace-wave-layer] > canvas[data-dw-skip]')
     const waveState=()=>surface.getAttribute('data-workspace-distortion-wave')
     const first=await start('直接创建一个费用工具')
     first.chunk({type:'reasoning-delta',index:0,text:'private thoughts'})
@@ -306,23 +306,9 @@ it('locks the whole editor and displays the real HTML and patch through a native
     expect(await layer.locator('.af-generation-glyph').textContent()).toBe('')
     const firstFrame=await strands.screenshot()
     await expect.poll(async()=>firstFrame.equals(await strands.screenshot())).toBe(false)
-    const motion=await layer.evaluate((el:HTMLElement)=>{
-      const backdrop=el.querySelector('.af-generation-backdrop')!
-      const soften=el.querySelector('.af-generation-soften')!
-      const breathe=soften.getAnimations().find(item=>item.id==='af-generation-breathe')!
-      breathe.pause()
-      const samples=[0,2_500,5_000,7_500,10_000].map(time=>{
-        breathe.currentTime=time+240
-        return [getComputedStyle(el).opacity,getComputedStyle(backdrop).backdropFilter,
-          getComputedStyle(soften).backdropFilter,Number(getComputedStyle(soften).opacity)]
-      })
-      breathe.play()
-      return samples
-    })
-    expect(motion).toEqual([0,.35,.7,.35,0].map(opacity=>['1','blur(12px)','blur(12px)',opacity]))
+    expect(await layer.locator('.af-generation-soften').count()).toBe(0)
     if(process.env.APP_FACTORY_GENERATION_SCREENSHOTS)await layer.screenshot({path:process.env.APP_FACTORY_GENERATION_SCREENSHOTS+'/preview-overlay.png'})
     await page.emulateMedia({reducedMotion:'reduce'})
-    await expect.poll(()=>layer.locator('.af-generation-soften').evaluate((el:HTMLElement)=>getComputedStyle(el).opacity)).toBe('0')
     expect(await layer.locator('.af-generation-backdrop').evaluate((el:HTMLElement)=>getComputedStyle(el).backdropFilter)).toBe('blur(12px)')
     await expect.poll(waveState).toBe('static')
     expect(await wave.count()).toBe(0)
@@ -467,7 +453,7 @@ it('restores in-progress masking when returning from another page and routes bac
     const updating=await start('更新计数器')
     updating.writeSource()
     await layer.getByRole('heading',{name:'正在修改应用'}).waitFor()
-    const wave=page.locator('.od-app-factory > canvas[data-dw-skip]')
+    const wave=page.locator('.od-app-factory > [data-workspace-wave-layer] > canvas[data-dw-skip]')
     await wave.waitFor({state:'visible'})
     await page.evaluate(()=>(window as any).leaveFactory())
     await layer.waitFor({state:'detached'})

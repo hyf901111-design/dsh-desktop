@@ -8,6 +8,7 @@ import * as primitives from '@deepseek-ai/dsh-client-ui-primitives'
 import {createPendingComposerPreferences} from '../../scripts/lib/pending-composer-preferences.mjs'
 import {createPendingConversation} from '../../scripts/lib/pending-conversation.mjs'
 import {eworkBindWorkspaceDraft} from '../../scripts/lib/workspace-draft-state.mjs'
+import {mountWorkspaceDistortionWave} from '../../src/preload/workspace-distortion-wave'
 import {mountDesktopShellStyles} from '../../src/preload/shell-style'
 import {WorkspaceSurfaceHost} from '../../src/preload/workspace-surface-host'
 import {mountImageFactory} from '../../src/preload/image-factory/view'
@@ -60,6 +61,7 @@ const hooks={sessionId:undefined,useSession:(select:any)=>select(state),useInput
 const useWorkspaces=(select:any)=>select(projects)
 const renderSlot=(name:string,props:any)=>name==='conversation.composer.bar'?<NativePendingBar {...hooks} {...props} renderSlot={()=>null}/>:name==='conversation.hero.workspace'?<workspace.__testWorkspacePicker {...props} useWorkspaces={useWorkspaces} useDirectoryFlow={(select:any)=>select({status:'idle'})} createWorkspace={async()=>{throw Error('not used')}} renderSlot={()=>null} t={t}/>:null
 mountDesktopShellStyles(document)
+mountWorkspaceDistortionWave(document)
 const coordinator=new native.ResearchSidebarCoordinator(),registry=new native.ResearchWorkspaceRegistry(),sidebarStore=new panel.__testSidebarStore();sidebarStore.reduce((s:any)=>({...s,panelOpen:true}));
 function NativeRight(){React.useSyncExternalStore(active.subscribe,active.getSnapshot);const snapshot=React.useSyncExternalStore((fn:any)=>sidebarStore.subscribe(fn),()=>sidebarStore.getSnapshot()),state=snapshot.state;return <panel.__testWorkbench state={state} conversationPlacement={coordinator.storeFor(current.current)} newTabOptions={[]} actions={{activateTab:(_pane:string,id:string)=>sidebarStore.reduce((s:any)=>({...s,splits:{...s.splits,active:id}})),closeTab:()=>{},focusPane:()=>{},moveTabToEdge:()=>{},moveTabBefore:()=>{},resizeSplit:()=>{}}} onNewTab={()=>{}} renderTab={(tab:any,active:boolean)=>tab.type==='sherlock-research-conversation'?<native.__testResearchSidebarConversationTab scope={{sessionId:current.current}} visible={active} coordinator={coordinator}/>:<div>项目文件</div>} getTabIcon={()=>null} getTabBadge={()=>null}/>}
 const emptySessions={current:undefined,byId:(data.verifyRightProject?{'existing-canvas':{cwd:'/tmp/a',blank:!data.verifyHistory}}:{}) as Record<string,{cwd:string|undefined,blank:boolean}>,subagentsByParent:{}},view={view:data.initialView??'chat',selection:null,inspect:null},actions={setResearchRightTab(){},setResearchConversationUnread(){},select(){}};
