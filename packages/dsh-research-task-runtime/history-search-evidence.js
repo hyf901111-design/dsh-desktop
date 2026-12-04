@@ -66,7 +66,7 @@ export async function* deferHistorySearchAnswer(stream, {indexing}) {
       if (chunk.type === 'block-end') textBlocks.delete(chunk.index)
       continue
     }
-    if (chunk.type === 'finish' && ['stop', 'length'].includes(chunk.reason.kind)) {
+    if (chunk.type === 'finish' && ['stop', 'max-tokens'].includes(chunk.reason.kind)) {
       const text = indexing ? '会话索引正在建立，暂时无法核对历史记录。' : '本轮还未取得历史会话检索回执，暂时无法核对记录。'
       yield {type: 'block-start', index: nextIndex, blockType: 'text'}
       yield {type: 'text-delta', index: nextIndex, text}

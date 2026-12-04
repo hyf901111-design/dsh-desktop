@@ -291,3 +291,19 @@ it('works with the current native office file immediately and issues a public pr
  const ordinary=requests('只在对话解释这张表，不要改当前工作簿。',{mode:'spreadsheet'})
  expect((await ordinary.run(1)).system).not.toContain('在同一步读取实际文档')
 })
+
+it('keeps the original history search tool available before and after a cold index receipt', async()=>{
+ const text='请检索其他对话中的原始用户消息，分别查找北辰灰鹭和跨团队移交，最后给出编号和原消息引用。'
+ const h=requests(text,{mode:'conversation'})
+ allowTaskFindings(h.session)
+ const tools=[{name:'client_action',parameters:{properties:{capability:{enum:['history.search']}}}}]
+ const initial={...h.current,tools}
+ expect(clientModeTurn(h.session).historySearch).toBe(true)
+ expect(await h.run(1,initial)).toBe(initial)
+ const receipt={id:'cold-index',role:'tool',source:{kind:'tool',callId:'search-1'},content:[
+  {type:'tool-result',content:[{type:'text',text:'{"status":"succeeded","data":{"items":[],"indexing":true}}'}]}]}
+ h.session.events.push({type:'tool/call',data:{turn:2,callId:'search-1',name:'client_action'}},
+   {type:'tool/result',data:{turn:2,message:receipt}})
+ const retry={...initial,messages:[...initial.messages,receipt]}
+ expect(await h.run(2,retry)).toBe(retry)
+})

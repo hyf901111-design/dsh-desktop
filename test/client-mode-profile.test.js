@@ -1,5 +1,4 @@
 import {it, expect, vi} from 'vitest'
-import {markAgentLoopRequest} from '@deepseek-ai/dsh-llm'
 import {clientModeTurn, disallowedModeTool, modeProfilePrompt, routeModeTools} from '../packages/dsh-research-task-runtime/client-mode-profile.js'
 import {registerConversationComponentsPolicy} from '../packages/dsh-research-task-runtime/conversation-components-policy.js'
 import {imageFactoryPrompt} from '../packages/dsh-research-task-runtime/image-factory-context.js'
@@ -362,7 +361,7 @@ it('does not stream an answer before a history lookup returns a usable receipt',
  const current=session('conversation','请查找其他会话提到的北辰灰鹭，引用原始消息。')
  const hooks={},agent={session:current}
  registerConversationComponentsPolicy({agents:{get:()=>agent},systemPrompt:{context:()=>()=>{}},tools:{guard:()=>()=>{}},on:(name,fn)=>{hooks[name]=fn;return()=>{}}})
- const wire=markAgentLoopRequest({sessionId:current.id,messages:[current.events[1].data],tools:schemas})
+ const wire={sessionId:current.id,messages:[current.events[1].data],tools:schemas}
  const guess='两个关键词都未找到，无法引用。'
  const text=[{type:'block-start',index:0,blockType:'text'},{type:'text-delta',index:0,text:guess},{type:'block-end',index:0,block:{type:'text',text:guess}}]
  const tool=[
@@ -373,7 +372,8 @@ it('does not stream an answer before a history lookup returns a usable receipt',
  const received=async chunks=>{
   const stream=async function*(){yield* chunks}
   const output=[]
-  for await(const chunk of (hooks['llm/stream']??((_wire,next)=>next()))(wire,stream))output.push(chunk)
+  const request=await hooks['agent/request-context']({agent},async()=>wire)
+  for await(const chunk of (hooks['llm/stream']??((_wire,next)=>next()))(request,stream))output.push(chunk)
   return output
  }
  expect(await received([...text,...tool])).toEqual(tool)

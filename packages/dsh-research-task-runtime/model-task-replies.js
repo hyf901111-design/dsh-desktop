@@ -354,7 +354,9 @@ export function registerModelTaskReplies(ctx) {
       if (!human?.source.clientMode || appFactoryTurnId(human)) return request
       turn = {mode:human.source.clientMode,text:ctx.goals.get(agent).objective}
     }
-    if (!turn || turn.appFactory) return request
+    // History needs the full tool context from its first call. A separate
+    // prose-only opening or finding can mistake a cold index for no results.
+    if (!turn || turn.appFactory || turn.historySearch) return request
     const desktopIdentity = ctx.systemPrompt?.desktopIdentity
     if (boundary?.source.kind==='goal') {
       if (step===1 && acceptsProgress(turn)) return {...request,system:(request.system || '')+'\n'+goalContinuationGuide}

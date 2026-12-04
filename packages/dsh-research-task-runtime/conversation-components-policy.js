@@ -1,4 +1,3 @@
-import {isAgentLoopRequest} from '@deepseek-ai/dsh-llm'
 import {interruptedBoardRequest} from './workbench-resume-request.js'
 import {manualCanvasDraftSelected} from './manual-canvas-draft.js'
 import {allowsWorkspaceAttachment,workspaceAttachmentTool,permittedWebReferences, permitsWebCall, publicWebTools, restrictsWebLookup, scopedWebTool} from './client-web-scope.js'
@@ -16,6 +15,8 @@ import {clientModeTurn, disallowedModeTool, lostVisibleClientView, modeProfilePr
 import {homeGuideReplayTools} from './home-guide-replay-route.js'
 import {deferHistorySearchAnswer, historySearchModelMessage, historySearchReceipts} from './history-search-evidence.js'
 import {spreadsheetQuickPrompt} from './spreadsheet-quick-prompts.js'
+
+const pendingHistorySearch = Symbol('pending history search receipt')
 
 // Prompt assembly runs before the first claimed message is committed as
 // user/message. Include the authored inbox entry so the first model call sees
@@ -256,6 +257,7 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
     const {receipts, boundarySeq}=currentHistorySearch(session)
     const evidence=historySearchModelMessage(receipts,boundarySeq)
     if(evidence)request={...request,messages:[...(request.messages??[]),evidence]}
+    if(!receipts.complete)request={...request,[pendingHistorySearch]:receipts}
    }
    if(request.tools?.some(tool=>tool.name==='research_workbench_create')&&denial(session))
     return {...request,tools:request.tools.filter(tool=>tool.name!=='research_workbench_create')}
@@ -296,15 +298,10 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
   return denial(session)?{...request,tools:request.tools?.filter(tool=>tool.name!=='research_workbench_create')}:request
  })
  const disposeHistoryStream=ctx.on('llm/stream',(request,next)=>{
-  if(request.purpose||!isAgentLoopRequest(request))return next()
-  const session=ctx.agents?.get(request.sessionId)?.session
-  const turn=clientModeTurn(session)
-  const human=request.messages?.findLast(message=>message.role==='user'&&message.source?.kind==='user')
-  if(!turn?.historySearch||turn.noTools||human?.id!==turn.messageId||
-     !request.tools?.some(tool=>tool.name==='client_action'))return next()
-  const {receipts}=currentHistorySearch(session)
-  return receipts.complete?next():deferHistorySearchAnswer(next(),receipts)
- })
+  const receipts=request[pendingHistorySearch]
+  if(!receipts||request.purpose||!request.tools?.some(tool=>tool.name==='client_action'))return next()
+  return deferHistorySearchAnswer(next(),receipts)
+ },{global:true})
  const retried=new WeakMap()
  const disposeStop=ctx.on('agent/turn-stopping',({agent,turn,signal})=>{
   const session=agent?.session,human=planningHumanRequest(session)
