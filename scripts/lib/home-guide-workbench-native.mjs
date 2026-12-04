@@ -302,7 +302,7 @@ function NativeHomeWorkbenchGenerationProcess(props){
 }
 function NativeWorkbenchConversationRoot(props){
  const {sessionId,subagentPanel,researchWorkspaces}=props
- const actorSession=typeof homeGuideActorSession==='function'?homeGuideActorSession(sessionId,subagentPanel):sessionId
+ const actorSession=typeof homeGuideActorSession==='function'?homeGuideActorSession(sessionId):sessionId
  react.useEffect(()=>{
   if(subagentPanel||!sessionId||window.__eworkResearchReplayStates?.has(sessionId))return
   const workspace=researchWorkspaces?.for(sessionId),artifacts=workspace?.getSnapshot().artifacts
@@ -324,7 +324,7 @@ export function stripHomeGuideWorkbenchNative(source){
 export function patchHomeGuideWorkbenchNative(source){
  source=stripHomeGuideWorkbenchNative(source)
  if(source.includes('/* EWORK_RESEARCH_SEND_ADMISSION_V1 */'))for(const [before,after] of sendHooks)source=one(source,before,after)
- const definitions=START+'\nlet HomeWorkbenchNativeDeps=null;\nconst HomeWorkbenchGenerationStages=new Map();\nconst HomeWorkbenchSteps='+JSON.stringify(HOME_WORKBENCH_STEPS)+';\nconst HomeWorkbenchPanels='+JSON.stringify(HOME_WORKBENCH_PANELS)+';\nconst HomeWorkbenchTabs='+JSON.stringify(HOME_WORKBENCH_TABS)+';\nconst HomeWorkbenchPrompt='+JSON.stringify(HOME_WORKBENCH_PROMPT)+';\n'+[isHomeWorkbenchPlaceholder,isResearchGenerationPending,settleHomeWorkbenchPlaceholders,homeWorkbenchPlaybackState,isHomeWorkbenchReplaySubmission,homeWorkbenchReplayCells,NativeHomeWorkbenchPortal,NativeHomeWorkbenchGenerationProcess,NativeWorkbenchConversationRoot].map(fn=>fn.toString()).join('\n')+'\nconst HomeWorkbenchOriginalGenerationProcess=ResearchGenerationProcess;\nResearchGenerationProcess=NativeHomeWorkbenchGenerationProcess;\nconst HomeWorkbenchOriginalConversationRoot=ConversationRoot;\nConversationRoot=NativeWorkbenchConversationRoot;\n'+END
+ const definitions=START+'\nlet HomeWorkbenchNativeDeps=null;\nconst HomeWorkbenchGenerationStages=new Map();\nconst HomeWorkbenchSteps='+JSON.stringify(HOME_WORKBENCH_STEPS)+';\nconst HomeWorkbenchPanels='+JSON.stringify(HOME_WORKBENCH_PANELS)+';\nconst HomeWorkbenchTabs='+JSON.stringify(HOME_WORKBENCH_TABS)+';\nconst HomeWorkbenchPrompt='+JSON.stringify(HOME_WORKBENCH_PROMPT)+';\n'+[isHomeWorkbenchPlaceholder,isResearchGenerationPending,settleHomeWorkbenchPlaceholders,homeWorkbenchPlaybackState,isHomeWorkbenchReplaySubmission,homeWorkbenchReplayCells,NativeHomeWorkbenchPortal,NativeHomeWorkbenchGenerationProcess,NativeWorkbenchConversationRoot].map(fn=>fn.toString()).join('\n')+'\nif(typeof registerHomeGuideActorPortal==="function")registerHomeGuideActorPortal("workbench",NativeHomeWorkbenchPortal);\nconst HomeWorkbenchOriginalGenerationProcess=ResearchGenerationProcess;\nResearchGenerationProcess=NativeHomeWorkbenchGenerationProcess;\nconst HomeWorkbenchOriginalConversationRoot=ConversationRoot;\nConversationRoot=NativeWorkbenchConversationRoot;\n'+END
  source=one(source,'exports.ConversationRoot = ConversationRoot;',definitions+'\nexports.ConversationRoot = ConversationRoot;\n'+EXPORT)
  return one(source,'const composerBlocks = new ComposerBlockRegistry();','const composerBlocks = new ComposerBlockRegistry();\n'+BIND+'\n'+EFFECT)
 }

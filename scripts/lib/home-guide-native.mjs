@@ -10,6 +10,7 @@ const NativeHomeNotesGuidePortal = NotesGuidePortalDefinition
 const revealHomeNotesGuideSummary = NotesGuideSummaryDefinition
 const START = '/* odyssey:home-guide-native:start:v1 */'
 const END = '/* odyssey:home-guide-native:end:v1 */'
+const ACTOR_HOST = '/* odyssey:home-guide-actor-host:v1 */\nctx.effect(() => mountHomeGuideActorHost(require("react-dom/client").createRoot, researchWorkspaces, researchSidebar), "Home guide actor host");'
 const RESIDENT_V1 = '/* odyssey:home-guide-resident-isolation:v1 */'
 const RESIDENT_V2 = '/* odyssey:home-guide-resident-isolation:v2 */'
 const RESIDENT_V3 = '/* odyssey:home-guide-resident-isolation:v3 */'
@@ -193,10 +194,49 @@ function useHomeGuideNativeResearchActivation(sessionId, research, homeGuideResi
   }, [research, homeGuideResident, sessionId, setResearchActive])
 }
 
-// Keep the actor bound to its demo while the real conversation follows navigation.
-function homeGuideActorSession(sessionId, subagentPanel) {
-  const owner = typeof document === 'undefined' ? undefined : document.documentElement.dataset.homeGuideNativeSession
-  return !subagentPanel && owner ? owner : sessionId
+function registerHomeGuideActorPortal(kind, Portal) {
+  homeGuideActorPortals.set(kind, Portal)
+}
+
+// Session-scoped conversation slots unmount on New Chat. The application owns
+// the rehearsal actor independently, while its portal still uses the real canvas.
+function mountHomeGuideActorHost(createRoot, researchWorkspaces, researchSidebar) {
+  if (window.top !== window || homeGuideActorHostMounted) return
+  homeGuideActorHostMounted = true
+  let root, owner, run
+  const close = () => {
+    root?.unmount()
+    root = owner = run = undefined
+  }
+  const mount = event => {
+    const { sessionId, runId } = event.detail ?? {}
+    if (document.documentElement.dataset.homeGuideNativeSession !== sessionId || document.documentElement.dataset.homeGuidePointerRun !== runId || run === runId) return
+    const guide = [...document.querySelectorAll('[data-home-guide]')].find(node => node.dataset.homeGuide === runId && node.dataset.homeGuideSession === sessionId)
+    const kind = guide?.dataset.kind
+    const Portal = kind === 'board' ? NativeHomeGuidePortal :
+      kind === 'note' ? NativeHomeNotesGuidePortal : homeGuideActorPortals.get(kind)
+    if (!Portal) return
+    close()
+    owner = sessionId
+    run = runId
+    root = createRoot(document.createDocumentFragment())
+    react_dom.flushSync(() => root.render(react.createElement(Portal, { sessionId, researchWorkspaces, researchSidebar })))
+  }
+  const observer = new window.MutationObserver(() => {
+    if (owner && document.documentElement.dataset.homeGuideNativeSession !== owner) close()
+  })
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-home-guide-native-session'] })
+  window.addEventListener('sherlock:home-guide-actor-mount', mount)
+  return () => {
+    window.removeEventListener('sherlock:home-guide-actor-mount', mount)
+    observer.disconnect()
+    close()
+    homeGuideActorHostMounted = false
+  }
+}
+
+function homeGuideActorSession(sessionId) {
+  return homeGuideActorHostMounted ? undefined : sessionId
 }
 
 function homeGuideOwnsHost(guide, detail, sessionId) {
@@ -916,7 +956,7 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
 }
 
 function ConversationRoot(props) {
-  const actorSession = homeGuideActorSession(props.sessionId, props.subagentPanel)
+  const actorSession = homeGuideActorSession(props.sessionId)
   return react.createElement(react.Fragment, null,
     react.createElement(HomeGuideNativeOriginalConversationRoot, props),
     react.createElement(NativeHomeGuidePortal, { sessionId: actorSession, subagentPanel: props.subagentPanel, researchWorkspaces: props.researchWorkspaces }),
@@ -949,7 +989,7 @@ function residentChanges(legacy = false, priorV2 = false, priorV3 = false, prior
 
 /** Restore the native anchors before older source patches run again. */
 export function stripHomeGuideNative(source) {
-  const owned = [START, END, RESIDENT, RESIDENT_V1, RESIDENT_V2, RESIDENT_V3, RESIDENT_V4, PERSISTENT, CANVAS, RENDER_OWNER_MARKER, 'HomeGuideNativeOriginalResearchCanvas', 'HomeGuideNativeOriginalFinancialWidget', 'HomeGuideNativeOriginalFinancialLibrary', 'useHomeGuideNativeResearchActivation', 'HomeGuideNativeOriginalConversationRoot', 'NativeHomeGuidePortal', 'NativeHomeNotesGuidePortal', 'homeGuideNativeSmartPath', 'homeGuideNativeSmartPrompt', 'HomeGuideNativeFinancialContext', 'homeGuideNativeSharedResource', 'homeGuideProvider', 'homeGuideResident', 'useHomeGuideNativeResident', 'odyssey:home-guide-complete-draft', 'useHomeGuideNativeCompleteDraft','function homeGuideActorSession(', 'function homeGuideOwnsHost(', 'function homeGuideNativePreviewOwner(','function subscribeHomeGuideNativePreviewOwner(','createHomeGuideNativeOwnedResource','homeGuideNativePreviewOwnerListeners']
+  const owned = [START, END, RESIDENT, RESIDENT_V1, RESIDENT_V2, RESIDENT_V3, RESIDENT_V4, PERSISTENT, CANVAS, RENDER_OWNER_MARKER, ACTOR_HOST, 'HomeGuideNativeOriginalResearchCanvas', 'HomeGuideNativeOriginalFinancialWidget', 'HomeGuideNativeOriginalFinancialLibrary', 'useHomeGuideNativeResearchActivation', 'HomeGuideNativeOriginalConversationRoot', 'NativeHomeGuidePortal', 'NativeHomeNotesGuidePortal', 'homeGuideNativeSmartPath', 'homeGuideNativeSmartPrompt', 'HomeGuideNativeFinancialContext', 'homeGuideNativeSharedResource', 'homeGuideProvider', 'homeGuideResident', 'useHomeGuideNativeResident', 'odyssey:home-guide-complete-draft', 'useHomeGuideNativeCompleteDraft','function homeGuideActorSession(', 'function mountHomeGuideActorHost(', 'function homeGuideOwnsHost(', 'function homeGuideNativePreviewOwner(','function subscribeHomeGuideNativePreviewOwner(','createHomeGuideNativeOwnedResource','homeGuideNativePreviewOwnerListeners']
   // Navigation can observe these attributes after the render patch is removed.
   const hasOwnedCode = () => owned.some(token => source.includes(token)) ||
     /["']data-home-guide-(?:view-session|board-only)["']\s*:/.test(source)
@@ -971,6 +1011,7 @@ export function stripHomeGuideNative(source) {
   if(previewOwned.some(token=>runtime.includes(token)))for(const anchor of ['const homeGuideNativePreviewOwnerListeners = new WeakMap();','function homeGuideNativePreviewOwner(','function subscribeHomeGuideNativePreviewOwner(','function createHomeGuideNativeOwnedResource('])if(runtime.split(anchor).length!==2)throw Error('Home guide native preview owner anchor drifted: '+anchor)
   if (runtime.includes('NativeHomeNotesGuidePortal') && runtime.split('function NativeHomeNotesGuidePortal(').length !== 2) throw Error('Home guide notes native anchor drifted')
   source = source.slice(0, start) + source.slice(end + END.length + 1)
+  if (source.includes(ACTOR_HOST)) source = replaceOne(source, '\n' + ACTOR_HOST, '')
   if(source.includes(RENDER_OWNER))source=replaceOne(source,'\n'+RENDER_OWNER,'')
   if (source.includes(COMPLETE_DRAFT)) source = replaceOne(source, '\n' + COMPLETE_DRAFT, '')
   if (source.includes(RESIDENT) || source.includes(RESIDENT_V1) || source.includes(RESIDENT_V2) || source.includes(RESIDENT_V3) || source.includes(RESIDENT_V4)) for (const [native, patched] of residentChanges(source.includes(RESIDENT_V1), source.includes(RESIDENT_V2), source.includes(RESIDENT_V3), source.includes(RESIDENT_V4))) source = replaceOne(source, patched, native)
@@ -1008,7 +1049,7 @@ export function stripHomeGuideNative(source) {
 /** Add an isolated native React portal without replacing any conversation child. */
 export function patchHomeGuideNative(source) {
   if (source.includes(START)) source = stripHomeGuideNative(source)
-  const definitions = START + '\nconst homeGuideNativeSmartPath='+JSON.stringify(homeGuideNativeSmartPath)+';\nconst homeGuideNativeSmartPrompt='+JSON.stringify(homeGuideNativeSmartPrompt)+';\nconst HomeGuideNativeFinancialContext = react.createContext(null);\nlet homeGuideNativeSharedResource = null;\nconst homeGuideNativePreviewOwnerListeners = new WeakMap();\n' + [homeGuideNativePreviewOwner,subscribeHomeGuideNativePreviewOwner,createHomeGuideNativeOwnedResource,homeGuideNativeBoardSymbols, homeGuideNativeBoardWidgetSeed, homeGuideNativeSampleProvider, homeGuideNativeResource, useHomeGuideNativeFinancialProvider, ResearchCanvas, useHomeGuideNativeCompleteDraft, FinancialWidget, FinancialLibrary, homeGuideNativeResidentSession, homeGuideNativeSidebarSession, useHomeGuideNativeResident, useHomeGuideNativeResearchActivation, homeGuideActorSession, homeGuideOwnsHost, NativeHomeGuidePortal, revealHomeNotesGuideSummary, NativeHomeNotesGuidePortal, ConversationRoot].map(fn => fn.toString()).join('\n') + '\n' + END
+  const definitions = START + '\nconst homeGuideNativeSmartPath='+JSON.stringify(homeGuideNativeSmartPath)+';\nconst homeGuideNativeSmartPrompt='+JSON.stringify(homeGuideNativeSmartPrompt)+';\nconst HomeGuideNativeFinancialContext = react.createContext(null);\nlet homeGuideNativeSharedResource = null;\nlet homeGuideActorHostMounted = false;\nconst homeGuideActorPortals = new Map();\nconst homeGuideNativePreviewOwnerListeners = new WeakMap();\n' + [homeGuideNativePreviewOwner,subscribeHomeGuideNativePreviewOwner,createHomeGuideNativeOwnedResource,homeGuideNativeBoardSymbols, homeGuideNativeBoardWidgetSeed, homeGuideNativeSampleProvider, homeGuideNativeResource, useHomeGuideNativeFinancialProvider, ResearchCanvas, useHomeGuideNativeCompleteDraft, FinancialWidget, FinancialLibrary, homeGuideNativeResidentSession, homeGuideNativeSidebarSession, useHomeGuideNativeResident, useHomeGuideNativeResearchActivation, registerHomeGuideActorPortal, mountHomeGuideActorHost, homeGuideActorSession, homeGuideOwnsHost, NativeHomeGuidePortal, revealHomeNotesGuideSummary, NativeHomeNotesGuidePortal, ConversationRoot].map(fn => fn.toString()).join('\n') + '\n' + END
   if (source.includes(START)) {
     const first = source.indexOf(START), end = source.indexOf(END, first)
     if (end < 0 || source.indexOf(START, first + START.length) >= 0 || !source.includes('function HomeGuideNativeOriginalConversationRoot(')) throw Error('Home guide native refresh anchor drifted')
@@ -1045,5 +1086,6 @@ export function patchHomeGuideNative(source) {
   // Preserve the shell patch's strict phase/page/capture adjacency.
   const phase='\t\t\t\t"data-phase": phase,'
   source=replaceOne(source,phase,RENDER_OWNER+'\n'+phase)
-  return source
+  const applyAnchor='registerChatNodeRenderers(ctx);'
+  return replaceOne(source,applyAnchor,applyAnchor+'\n'+ACTOR_HOST)
 }

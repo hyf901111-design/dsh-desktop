@@ -353,7 +353,7 @@ function NativeHomePresentationPortal({sessionId,subagentPanel=false}){
 }
 
 function NativePresentationConversationRoot(props){
- const actorSession=typeof homeGuideActorSession==='function'?homeGuideActorSession(props.sessionId,props.subagentPanel):props.sessionId
+ const actorSession=typeof homeGuideActorSession==='function'?homeGuideActorSession(props.sessionId):props.sessionId
  return react.createElement(react.Fragment,null,react.createElement(HomePresentationOriginalConversationRoot,props),react.createElement(NativeHomePresentationPortal,{sessionId:actorSession,subagentPanel:props.subagentPanel}))
 }
 function one(source,before,after){if(source.split(before).length!==2)throw Error('Home presentation native anchor drifted: '+before.slice(0,80));return source.replace(before,after)}
@@ -401,7 +401,7 @@ export function stripHomeGuidePresentationNative(source){
 
 export function patchHomeGuidePresentationNative(source){
  source=stripHomeGuidePresentationNative(source)
- const definitions=START+'\nlet HomePresentationNativeDeps=null;\n'+[createHomePresentationSubmissionStore,useHomePresentationSubmission,HomePresentationSubmittedUser,useHomePresentationTooltipSuppressed,openHomePresentationReference,NativeHomePresentationPortal,NativePresentationConversationRoot].map(fn=>fn.toString()).join('\n')+'\nconst HomePresentationSubmissions=createHomePresentationSubmissionStore();\nconst HomePresentationOriginalConversationRoot=ConversationRoot;\nConversationRoot=NativePresentationConversationRoot;\n'+END
+ const definitions=START+'\nlet HomePresentationNativeDeps=null;\n'+[createHomePresentationSubmissionStore,useHomePresentationSubmission,HomePresentationSubmittedUser,useHomePresentationTooltipSuppressed,openHomePresentationReference,NativeHomePresentationPortal,NativePresentationConversationRoot].map(fn=>fn.toString()).join('\n')+'\nif(typeof registerHomeGuideActorPortal==="function"){registerHomeGuideActorPortal("ppt",NativeHomePresentationPortal);registerHomeGuideActorPortal("report",NativeHomePresentationPortal)}\nconst HomePresentationSubmissions=createHomePresentationSubmissionStore();\nconst HomePresentationOriginalConversationRoot=ConversationRoot;\nConversationRoot=NativePresentationConversationRoot;\n'+END
  const inputBar=source.match(/function InputBar\([^\n]+\) \{/g)
  if(inputBar?.length!==1)throw Error('Home presentation composer hook anchor drifted')
  source=one(source,inputBar[0],inputBar[0]+INPUT_TIP_HOOK)

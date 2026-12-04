@@ -546,7 +546,7 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   active=run
   if(nativeWork||planning||kind==='note')document.documentElement.dataset.homeGuideNativeSession=run.sessionId
   run.attach({center,resident})
-  releaseTransition();playback(run,false)
+  releaseTransition()
   win.addEventListener('resize',position)
   run.reconcile=()=>{
    if(active!==run||!run.timeline)return
@@ -569,6 +569,8 @@ export function mountHomeGuides(document:Document,adapters:Adapters){
   const options:HomeGuideMountOptions={kind,signal:controller.signal,sessionId:run.sessionId,cwd:session.cwd,runId:id,fresh:session.fresh!==false,waitUntilPlaying:()=>run.timeline?run.timeline.waitUntilPlaying():Promise.resolve(),wait:(ms,signal)=>run.timeline?run.timeline.wait(ms,signal):new Promise((resolve,reject)=>{const signals=[controller.signal,...(signal?[signal]:[])];if(signals.some(item=>item.aborted)){reject(aborted());return}const clean=()=>{win.clearTimeout(timer);for(const item of signals)item.removeEventListener('abort',stop)},stop=()=>{clean();reject(aborted())},timer=win.setTimeout(()=>{clean();resolve()},ms);for(const item of signals)item.addEventListener('abort',stop,{once:true})}),onStatus:text=>{if(active===run)status.textContent=text},point:async action=>{await run.pointer?.perform(action)},onTakeover:event=>{if(active!==run||run.suspended||!residentView(run))return;if(event?.type==='click'&&(event.target as Element)?.closest?.('[role=tab],[data-odyssey-resident-files-tab]')){pauseActive();return}void close(false,false,'editor-input')}}
   options.workspaceActivity=workspaceActivity
   mountedOptions=options;run.pointer=entryPointer??createHomeGuidePointer(document,options);document.documentElement.dataset.homeGuidePointerRun=id
+  if(nativeWork||planning||kind==='note')win.dispatchEvent(new win.CustomEvent('sherlock:home-guide-actor-mount',{detail:{sessionId:run.sessionId,runId:id}}))
+  playback(run,false)
   try{
    // Saved workspaces hydrate through their native editors.
    // The generation actor only accepts a new, empty session.

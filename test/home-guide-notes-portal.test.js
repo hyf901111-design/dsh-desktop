@@ -14,7 +14,7 @@ const DEFAULT_REWRITE='改写选中文字，保留原意并让表达更清晰。
 const require=createRequire(import.meta.url),releases=[]
 const {stripHomeGuidePresentationNative}=require('../scripts/lib/home-guide-presentation-native.mjs')
 afterEach(async()=>{for(const off of releases.splice(0))await off()})
-function fixture({foreignPopup=false,deferSummary=false,quoteFailOnce=false,replaceQuoteRoot=false,quoteInformationOnly=false}={}){
+function fixture({foreignPopup=false,deferSummary=false,quoteFailOnce=false,replaceQuoteRoot=false,quoteInformationOnly=false,stableHost=false}={}){
  const win=new Window({url:'http://localhost:43210'}),doc=win.document,cleanups=[],fetches=[],cues=[],quoteCues=[],submissions=[],previews=[],diagnostics=[];let quoteSwitches=0,foreignClicks=0,summaryRead,summaryReads=0,summaryAborts=0
  doc.body.innerHTML='<main class="pI_x6G_centerCol"><header data-srb-session-header data-ework-notes-session="note-session"></header><section data-home-guide="note-run" data-kind="note"><div id="guide-host"></div></section><div data-ework-notes-composer-host="note-session"><div class="uV2eYG_root"><textarea></textarea><button class="uV2eYG_primary">发送</button></div></div></main>'
  doc.documentElement.dataset.homeGuidePointerRun='note-run'
@@ -24,7 +24,7 @@ function fixture({foreignPopup=false,deferSummary=false,quoteFailOnce=false,repl
  scope.console={...console,info:message=>diagnostics.push(message)}
  const load=path=>{let descriptor;win.__ModuleLoader__={load:value=>{descriptor=value}};runInNewContext(readFileSync(path,'utf8'),scope);return descriptor}
  const runtime=load('node_modules/@deepseek-ai/dsh-client-runtime/lib/client.js').factory(modules)
- const actualClientPath=process.env.SHERLOCK_TEST_NATIVE_CONVERSATION||'node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js',actualClient=patchHomeGuideNative(stripHomeGuidePresentationNative(stripConversationGridOverlays(readFileSync(actualClientPath,'utf8')))).replace('exports.apply = apply;','exports.apply = apply;exports.__notesInputs=eworkNotesInputs;exports.__defaultSidebar=defaultResearchSidebar;exports.__setGuidePage=page=>{sherlockBoardsAdapter=page};')
+ const actualClientPath=process.env.SHERLOCK_TEST_NATIVE_CONVERSATION||'node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js',actualClient=patchHomeGuideNative(stripHomeGuidePresentationNative(stripConversationGridOverlays(readFileSync(actualClientPath,'utf8')))).replace('exports.apply = apply;','exports.apply = apply;exports.__notesInputs=eworkNotesInputs;exports.__defaultSidebar=defaultResearchSidebar;exports.__setGuidePage=page=>{sherlockBoardsAdapter=page};exports.__mountGuideActors=mountHomeGuideActorHost;')
  let descriptor;win.__ModuleLoader__={load:value=>{descriptor=value}};runInNewContext(actualClient,scope)
  const native=descriptor.factory(id=>id==='react'?portalReact:id==='@deepseek-ai/dsh-client-runtime/client'?runtime:modules(id))
  const ordinary=new native.SessionInputShell({actx:{effect:fn=>{const off=fn();if(off)cleanups.push(off)}},defaultSink:async()=>{throw Error('Must not submit through ordinary chat')}})
@@ -54,12 +54,21 @@ function fixture({foreignPopup=false,deferSummary=false,quoteFailOnce=false,repl
  coordinator.enter('note-session');sidebar.setPanelState({width:390},{sessionId:'note-session'})
  // Run the installed module's actual wrapper and Portal. Only Original UI and
  // the independent Board/PPT portals are skipped by the React boundary above.
- native.ConversationRoot({sessionId:'note-session',researchSidebar:coordinator});expect(visited).toContain('NativeHomeNotesGuidePortal')
+ const actorRoot={render:vi.fn(),unmount:vi.fn()}
+ const renderConversation=sessionId=>native.ConversationRoot({sessionId,researchSidebar:coordinator})
+ if(stableHost){
+  const guide=doc.querySelector('[data-home-guide]')
+  guide.dataset.homeGuideSession='note-session'
+  doc.documentElement.dataset.homeGuideNativeSession='note-session'
+  cleanups.push(native.__mountGuideActors(()=>actorRoot,undefined,coordinator))
+  win.dispatchEvent(new win.CustomEvent('sherlock:home-guide-actor-mount',{detail:{sessionId:'note-session',runId:'note-run'}}))
+ }else renderConversation('note-session')
+ expect(visited).toContain('NativeHomeNotesGuidePortal')
  const leaves=node=>node.kind==='leaf'?[node]:node.children.flatMap(leaves)
  const paintNativeHost=()=>{const {sessionId:current,state}=sidebar.getSnapshot(),leaf=leaves(state.splits).find(node=>node.id===state.activePane)||leaves(state.splits)[0];input.closest('[data-ework-notes-composer-host]').style.display=current==='note-session'&&state.panelOpen&&leaf?.active==='sherlock-research-conversation'?'':'none'}
  releases.push(sidebar.subscribeState(paintNativeHost));paintNativeHost()
  const openEvidence=()=>sidebar.openTab({id:'notes-challenge:note-session',type:'sherlock-notes-challenge',title:'AI随航'},{sessionId:'note-session'})
- return{win,doc,record,diagnostics,previews,quoteCues,quoteSwitches:()=>quoteSwitches,foreignClicks:()=>foreignClicks,summaryReads:()=>summaryReads,summaryAborts:()=>summaryAborts,releaseSummary:error=>summaryRead?.(error),fetches,cues,submissions,command,mount,ack,sidebar,sidebarStore,openEvidence,coordinator,defaultSidebar:native.__defaultSidebar,setAutoAck:value=>{autoAck=value}}
+ return{win,doc,record,diagnostics,previews,quoteCues,quoteSwitches:()=>quoteSwitches,foreignClicks:()=>foreignClicks,summaryReads:()=>summaryReads,summaryAborts:()=>summaryAborts,releaseSummary:error=>summaryRead?.(error),renderConversation,actorRoot,fetches,cues,submissions,command,mount,ack,sidebar,sidebarStore,openEvidence,coordinator,defaultSidebar:native.__defaultSidebar,setAutoAck:value=>{autoAck=value}}
 }
 it('preserves a failed quote honestly and continues the note demo without opening its provider menu',async()=>{
  const f=fixture({quoteFailOnce:true});await f.mount();expect(f.quoteSwitches()).toBe(0)
@@ -136,8 +145,8 @@ it('uses only the quote input aria-controls popup despite another matching symbo
  expect(await f.command('configure-quote')).toMatchObject({ok:false})
  expect(f.foreignClicks()).toBe(0)
 },15000)
-async function summaryFixture({deferSummary=false}={}){
- const f=fixture({deferSummary});await f.mount()
+async function summaryFixture({deferSummary=false,stableHost=false}={}){
+ const f=fixture({deferSummary,stableHost});await f.mount()
  expect(await f.command('type',{stage:'note'})).toMatchObject({ok:false})
  expect(await f.command('type',{stage:'selection'})).toMatchObject({ok:true})
  f.doc.dispatchEvent(new f.win.CustomEvent('sherlock:notes-task-state',{detail:{sessionId:'note-session',requestId:'selection-semantic',phase:'accepted'}}))
@@ -170,17 +179,16 @@ it('keeps summary review paused and rejects a different semantic request while t
  f.win.dispatchEvent(new f.win.CustomEvent('sherlock:home-guide-playback',{detail:{sessionId:'note-session',runId:'note-run',playing:true}}))
  expect(await review).toMatchObject({ok:true,result:{requestId:'summary-semantic'}});expect(f.clicks()).toBe(0)
 },25000)
-it('retains an admitted summary while the owned demo is parked in another session',async()=>{
- const f=await summaryFixture({deferSummary:true});await vi.waitFor(()=>expect(f.summaryReads()).toBe(1))
+it('retains an admitted summary in the independent actor while the conversation root changes',async()=>{
+ const f=await summaryFixture({deferSummary:true,stableHost:true});await vi.waitFor(()=>expect(f.summaryReads()).toBe(1))
  const guide=f.doc.querySelector('[data-home-guide]'),center=guide.parentElement,header=center.querySelector('header')
  const playback=playing=>f.win.dispatchEvent(new f.win.CustomEvent('sherlock:home-guide-playback',{detail:{sessionId:'note-session',runId:'note-run',playing}}))
- guide.dataset.homeGuideSession='note-session'
- f.doc.documentElement.dataset.homeGuideNativeSession='note-session'
  let settled=false
  const review=f.command('review-summary').then(result=>{settled=true;return result})
  playback(false)
  f.doc.body.append(guide)
  header.dataset.eworkNotesSession='other-session'
+ f.renderConversation('other-session')
  f.win.dispatchEvent(new f.win.Event('sherlock:home-action-context-changed'))
  f.releaseSummary()
  expect(await f.generation).toMatchObject({ok:true})
@@ -191,6 +199,8 @@ it('retains an admitted summary while the owned demo is parked in another sessio
  expect(await review).toMatchObject({ok:true,result:{requestId:'summary-semantic'}})
  expect(f.summaryReads()).toBe(1)
  expect(f.summaryAborts()).toBe(0)
+ expect(f.actorRoot.render).toHaveBeenCalledOnce()
+ expect(f.actorRoot.unmount).not.toHaveBeenCalled()
 },25000)
 it('stops only its own pending editor request before the guide token is released and aborts its real stream',async()=>{
  const f=await summaryFixture({deferSummary:true});await vi.waitFor(()=>expect(f.summaryReads()).toBe(1));const stopped=[]
