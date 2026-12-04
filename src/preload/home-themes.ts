@@ -3,6 +3,7 @@ import { wallpaperLightFilters } from './wallpaper-canvas'
 import { isCustomWallpaperId, type CustomWallpaper, type CustomWallpaperStorage } from '../shared/custom-home-wallpaper'
 import type {HomeThemeController, HomeThemePreview} from './home-theme-controls'
 import { createHomeFlowField } from './home-flow'
+import backgroundStyles from './home-theme-background.css?raw'
 import { createHomeThemeRenderer, type HomeShaderThemeId, type HomeThemeRenderer } from './home-theme-renderer'
 import { isReactBitsTheme } from './home-reactbits-renderer'
 import { REACT_BITS_PREVIEWS } from './home-reactbits-previews'
@@ -31,12 +32,18 @@ const controllers = new WeakMap<Document, HomeThemeController>()
 export function getHomeThemeController(doc: Document = document): HomeThemeController | undefined { return controllers.get(doc) }
 type Surface = { canvas: HTMLCanvasElement } & Pick<HomeThemeRenderer, 'resize' | 'render' | 'interact' | 'dispose'>
 
-/** One owner for homepage decoration; the native composer and appearance store stay native. */
-export function mountHomeThemes(doc: Document = document, preferences?: HomeThemePreferences, wallpaperStorage?: CustomWallpaperStorage): () => void {
+/** The active wallpaper has one renderer shared between the homepage and authentication. */
+export function mountHomeThemes(
+  doc: Document = document, preferences?: HomeThemePreferences, wallpaperStorage?: CustomWallpaperStorage,
+  { home = true }: { home?: boolean } = {}
+): () => void {
   const existing = mounted.get(doc)
   if (existing) return existing
   const win = doc.defaultView
   if (!win) return () => {}
+  const style = doc.createElement('style')
+  style.textContent = backgroundStyles
+  doc.head.append(style)
   const reduced = win.matchMedia('(prefers-reduced-motion: reduce)')
   let durable: Selection | null = null, legacy: Selection | null = null
   try { durable = normalizeHomeTheme(preferences?.get()) } catch { /* Preview or unavailable desktop bridge. */ }
@@ -389,11 +396,14 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
   const observer = new win.ResizeObserver(resize)
   const sync = () => {
     if (disposed) return
-    const root = [...doc.querySelectorAll<HTMLElement>('.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"]')].find(node => !node.closest('[data-odyssey-subagent-panel]'))
-    const nextHost = root?.closest<HTMLElement>('.pI_x6G_centerCol') ?? null
+    const auth = doc.querySelector<HTMLElement>('.sherlock-auth-dialog[open]')
+    const root = home && !auth
+      ? doc.querySelector<HTMLElement>('.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page="home"]:not([data-odyssey-subagent-panel] *)')
+      : null
+    const nextHost = auth ?? root?.closest<HTMLElement>('.pI_x6G_centerCol') ?? null
     const nextDark = doc.body.hasAttribute('data-ds-dark-theme')
-    const settings = [...doc.querySelectorAll('.VOzbGW_overlay,[data-sherlock-settings-panel]')].some(isShown)
-    const nextVisible = !!root && isShown(root) && !doc.body.hasAttribute('data-workspace-surface') && !settings
+    const nextVisible = !!auth || (!!root && isShown(root) && !doc.body.hasAttribute('data-workspace-surface') &&
+      ![...doc.querySelectorAll('.VOzbGW_overlay,[data-sherlock-settings-panel]')].some(isShown))
     const wasVisible = visible && nextHost === host, themeChanged = dark !== nextDark
     dark = nextDark
     if (nextHost !== host) {
@@ -415,7 +425,7 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
   const onReduced = () => { clearPointer(); clearTransition(); resume() }
   const onStorage = (event: StorageEvent) => { if (event.key !== STORAGE_KEY) return; const value = event.newValue === null ? 'default' : event.newValue; if (isHomeThemeSelection(value)) select(value, false) }
   const changes = new win.MutationObserver(sync)
-  changes.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-odyssey-page', 'data-ds-dark-theme', 'data-workspace-surface', 'hidden', 'class', 'style'] })
+  changes.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-odyssey-page', 'data-ds-dark-theme', 'data-workspace-surface', 'hidden', 'class', 'style', 'open'] })
   win.addEventListener('blur', onBlur); win.addEventListener('focus', onFocus)
   doc.addEventListener('visibilitychange', onVisibility)
   doc.addEventListener('sherlock:workspace-surface-change', sync)
@@ -423,7 +433,7 @@ export function mountHomeThemes(doc: Document = document, preferences?: HomeThem
   sync(); scheduleRotation()
   const dispose = () => {
     if (disposed) return
-    disposed = true; win.clearTimeout(rotationTimer); changes.disconnect(); teardown()
+    disposed = true; win.clearTimeout(rotationTimer); changes.disconnect(); teardown(); style.remove()
     win.removeEventListener('blur', onBlur); win.removeEventListener('focus', onFocus)
     doc.removeEventListener('visibilitychange', onVisibility); doc.removeEventListener('sherlock:workspace-surface-change', sync)
     reduced.removeEventListener('change', onReduced); win.removeEventListener('storage', onStorage)

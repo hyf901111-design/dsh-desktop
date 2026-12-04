@@ -9,6 +9,8 @@ const evidence=process.env.SHERLOCK_THEME_PREVIEW_EVIDENCE||'/tmp/sherlock-theme
 beforeAll(async()=>{
  await mkdir(evidence,{recursive:true})
  const result=await build({stdin:{resolveDir:process.cwd(),loader:'ts',contents:`import{mountHomeThemes,getHomeThemeController}from'./src/preload/home-themes';import{createHomeThemeRenderer}from'./src/preload/home-theme-renderer';mountHomeThemes(document);window.themes=getHomeThemeController(document);window.createTheme=createHomeThemeRenderer;`},bundle:true,platform:'browser',format:'iife',write:false,plugins:[{name:'inline-theme-images',setup(builder){
+  builder.onResolve({filter:/\.css\?raw$/},args=>({path:resolve(args.resolveDir,args.path.slice(0,-4)),namespace:'theme-css'}))
+  builder.onLoad({filter:/.*/,namespace:'theme-css'},async args=>({contents:await readFile(args.path,'utf8'),loader:'text'}))
   builder.onResolve({filter:/\.(?:png|jpg)\?inline$/},args=>({path:resolve(args.resolveDir,args.path.slice(0,-7)),namespace:'theme-image'}))
   builder.onLoad({filter:/.*/,namespace:'theme-image'},async args=>({contents:'export default '+JSON.stringify('data:image/'+(args.path.endsWith('.jpg')?'jpeg':'png')+';base64,'+(await readFile(args.path)).toString('base64')),loader:'js'}))
  }}]});script=result.outputFiles[0].text

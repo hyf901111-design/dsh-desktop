@@ -18,7 +18,6 @@ import themeDark from './figma-settings-assets/theme-dark.svg?raw'
 import modeStandard from './figma-settings-assets/mode-standard.svg?raw'
 import authCss from './figma-auth.css?raw'
 import authClose from './figma-settings-assets/auth-close.svg?raw'
-import authSceneMask from './figma-settings-assets/auth-scene-mask.svg?raw'
 import { createSettingsBackgroundController } from './settings-background'
 import { MIN_NEW_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } from '../../services/accounts/password-policy.js'
 type Account = { id: string; username: string; createdAt: number }
@@ -263,14 +262,6 @@ export function mountAccountUi(
       dialog.setAttribute('aria-label', '登录 EWork Odyssey')
       const content = document.createElement('div')
       content.className = 'VOzbGW_content'
-      // The original Figma fill exceeds Chromium's custom-property token limit.
-      // Keep the image intact and let the image decoder load it directly.
-      const backdrop = document.createElement('img')
-      backdrop.className = 'sherlock-auth-backdrop'
-      backdrop.alt = ''
-      backdrop.setAttribute('aria-hidden', 'true')
-      backdrop.draggable = false
-      backdrop.hidden = true
       const close = button('', () => dialog.close(), 'sherlock-auth-close')
       const closeIcon = new DOMParser().parseFromString(authClose, 'image/svg+xml').documentElement
       closeIcon.setAttribute('aria-hidden', 'true')
@@ -281,11 +272,7 @@ export function mountAccountUi(
       frame.append(close, content)
       const scene = document.createElement('div')
       scene.className = 'sherlock-auth-scene'
-      const scenery = document.createElement('div')
-      scenery.className = 'sherlock-auth-scenery'
-      scenery.style.setProperty('--auth-scene-mask', `url("data:image/svg+xml,${encodeURIComponent(authSceneMask)}")`)
-      scenery.append(backdrop)
-      scene.append(scenery, frame)
+      scene.append(frame)
       const signature = document.createElement('footer')
       signature.className = 'sherlock-auth-signature'
       signature.textContent = 'EWork Odyssey 易方达金融科技出品'

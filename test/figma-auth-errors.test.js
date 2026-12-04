@@ -8,9 +8,13 @@ import { pathToFileURL } from 'node:url'
 let browser, page, script
 beforeAll(async () => {
   const result = await build({
-    stdin: { contents: `import { mountAccountUi } from './src/preload/account-ui'; import {mountHomeFlow} from './src/preload/home-flow';import {mountUiLocalization} from './src/preload/ui-localization';
-      window.startAuth = (user = null) => {
-        window.accountCalls = []; mountHomeFlow(document);mountUiLocalization(document);
+    stdin: { contents: `import { mountAccountUi } from './src/preload/account-ui'; import {mountHomeThemes} from './src/preload/home-themes';import {mountUiLocalization} from './src/preload/ui-localization';
+      window.startAuth = ({ user, theme, customWallpaper }) => {
+        window.accountCalls = [];
+        mountHomeThemes(document, { get: () => theme, set: () => true }, customWallpaper && {
+          list: async () => [customWallpaper], read: async () => customWallpaper.thumbnail
+        });
+        mountUiLocalization(document);
         return mountAccountUi(document, async (action, input) => {
           window.accountCalls.push({action, input});
           if (action === 'login' && window.deferLogin) return new Promise(resolve => { window.finishLogin = resolve });
@@ -26,7 +30,7 @@ beforeAll(async () => {
       b.onResolve({ filter: /\?(raw|url|inline)/ }, a => ({ path: resolve(a.resolveDir, a.path.split('?')[0]), namespace: a.path.includes('raw') ? 'raw' : 'image' }))
       b.onLoad({ filter: /.*/, namespace: 'raw' }, async a => ({ contents: 'export default ' + JSON.stringify(await readFile(a.path, 'utf8')), loader: 'js' }))
       b.onLoad({ filter: /.*/, namespace: 'image' }, async a => {
-        const mime = a.path.endsWith('.svg') ? 'image/svg+xml' : 'image/png'
+        const mime = a.path.endsWith('.svg') ? 'image/svg+xml' : a.path.endsWith('.jpg') ? 'image/jpeg' : 'image/png'
         return { contents: 'export default ' + JSON.stringify('data:' + mime + ';base64,' + (await readFile(a.path)).toString('base64')), loader: 'js' }
       })
     } }]
@@ -40,14 +44,14 @@ beforeAll(async () => {
 afterEach(async () => { await page?.context().close() })
 afterAll(async () => { await browser?.close() })
 
-async function open({ dark = false, register = false, short = false, user = null } = {}) {
-  const context = await browser.newContext({ viewport: short ? { width: 840, height: 640 } : { width: 1380, height: 900 } })
+async function open({ dark = false, register = false, short = false, user = null, theme = 'default', customWallpaper } = {}) {
+  const context = await browser.newContext({ reducedMotion: 'reduce', viewport: short ? { width: 840, height: 640 } : { width: 1380, height: 900 } })
   page = await context.newPage()
   page.setDefaultTimeout(1500)
-  await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: `<html><head></head><body ${dark ? 'data-ds-dark-theme' : ''}><div style="position:fixed;left:12px;bottom:12px;width:240px"><button class="VOzbGW_trigger">设置</button></div>${user ? '<div class="VOzbGW_overlay"><div class="VOzbGW_panel"><nav class="VOzbGW_nav"><div class="VOzbGW_navList"></div></nav><div class="VOzbGW_content"></div></div></div>' : ''}</body></html>` }))
+  await page.route('**/*', route => route.fulfill({ contentType: 'text/html', body: `<html><head></head><body ${dark ? 'data-ds-dark-theme' : ''}><main class="pI_x6G_centerCol" style="width:800px;height:640px;position:relative;isolation:isolate"><section class="wSkVaW_root" data-odyssey-page="home"></section></main><div style="position:fixed;left:12px;bottom:12px;width:240px"><button class="VOzbGW_trigger">设置</button></div>${user ? '<div class="VOzbGW_overlay"><div class="VOzbGW_panel"><nav class="VOzbGW_nav"><div class="VOzbGW_navList"></div></nav><div class="VOzbGW_content"></div></div></div>' : ''}</body></html>` }))
   await page.goto('http://auth-fixture.test/')
   await page.addScriptTag({ content: script })
-  await page.evaluate(user => window.startAuth(user), user)
+  await page.evaluate(options => window.startAuth(options), { user, theme, customWallpaper })
   if (user) await page.locator('[data-account-nav]').click()
   else {
     await page.locator('.sherlock-account-button').click()
@@ -56,6 +60,7 @@ async function open({ dark = false, register = false, short = false, user = null
   if (register) await page.locator('.sherlock-auth-switch').click()
   if (user) await page.locator('.sherlock-account-security button').click()
 }
+const authBackground = () => page.locator('.sherlock-auth-dialog [data-odyssey-home-theme-background]')
 async function measurements() {
   return page.evaluate(() => ({
     cardHeight: document.querySelector('.sherlock-auth-frame')?.getBoundingClientRect().height,
@@ -125,11 +130,11 @@ describe('auth field errors in the real form and browser layout', () => {
         footerTop: footer.top, footerHeight: footer.height, footerBottom: footer.bottom,
         switchBottom: switcher.bottom, cardBottom: card.bottom, switchHeight: switcher.height }
     })
-    expect(shell).toMatchObject({ sceneX: 10, sceneY: 10, footerHeight: 50, footerBottom: 890, switchHeight: 58 })
+    expect(shell).toMatchObject({ sceneX: 0, sceneY: 0, footerHeight: 50, footerBottom: 900, switchHeight: 58 })
     expect(shell.sceneBottom).toBe(shell.footerTop)
     expect(shell.switchBottom).toBe(shell.cardBottom)
     if (process.env.AUTH_SCREENSHOTS) await page.screenshot({ path: `${process.env.AUTH_SCREENSHOTS}/${dark ? 'dark' : 'light'}-${register ? 'register' : 'login'}.png` })
-    expect(await page.locator('.sherlock-auth-scenery canvas[data-odyssey-home-flow]').count()).toBe(1)
+    expect(await authBackground().locator('canvas[data-home-theme-canvas="default"]').count()).toBe(1)
     const before = await measurements()
     expect(before.cardHeight).toBe(normalHeight)
     expect(before.fields).toHaveLength(register ? 4 : 2)
@@ -151,25 +156,44 @@ describe('auth field errors in the real form and browser layout', () => {
   })
   it.each([
     [760, 640, 1], [2400, 1200, 1], [1100, 800, 0.75], [1100, 800, 1.5]
-  ])('keeps the native button cutout fixed at %d×%d with zoom %s', async (width, height, zoom) => {
-    await open()
+  ])('paints the theme at all window edges at %d×%d with zoom %s', async (width, height, zoom) => {
+    await open({ dark: true, theme: 'galaxy' })
+    const background = authBackground()
+    expect(await background.getAttribute('data-home-theme-id')).toBe('galaxy')
+    expect(await background.locator('canvas[data-home-theme-canvas="galaxy"]').count()).toBe(1)
     await page.setViewportSize({ width, height })
-    // Isolate the actual mask pixels from the sea image and glass colors.
     // CSS zoom plus inverse viewport dimensions models Electron content zoom.
     await page.evaluate(({ width, height, zoom }) => {
-      document.documentElement.style.setProperty('--auth-native-scale', String(1 / zoom))
       Object.assign(document.querySelector('dialog').style, {
-        zoom: String(zoom), width: `${width / zoom}px`, height: `${height / zoom}px`,
-        background: 'white', backdropFilter: 'none'
+        zoom: String(zoom), width: `${width / zoom}px`, height: `${height / zoom}px`
       })
     }, { width, height, zoom })
-    await page.addStyleTag({ content: '.sherlock-auth-scenery{background:rgb(255,0,0)}.sherlock-auth-backdrop,.sherlock-auth-scenery:after,[data-odyssey-home-flow]{display:none}' })
+    // Give the wallpaper layer a flat color so even a one-pixel gap is visible.
+    await page.addStyleTag({ content: '.sherlock-auth-dialog [data-odyssey-home-theme-background]{background:red !important}.sherlock-auth-dialog canvas{visibility:hidden}' })
     const shot = PNG.sync.read(await page.screenshot())
     const pixel = (x, y) => [...shot.data.subarray((y * shot.width + x) * 4, (y * shot.width + x) * 4 + 3)]
-    expect(pixel(70, 16)).toEqual([255, 255, 255]) // third native button stays clear
-    expect(pixel(100, 16)).toEqual([255, 0, 0]) // no oversized empty notch
-    expect(pixel(25, 38)).toEqual([255, 0, 0]) // image resumes below the buttons
-    expect(pixel(width - 30, 30)).toEqual([255, 0, 0]) // wide windows stay filled
+    for (const [x, y] of [[70, 16], [width / 2, 0], [0, height / 2], [width - 1, height / 2], [width / 4, height - 1]]) {
+      const [red, green, blue] = pixel(x, y)
+      // Fractional CSS zoom can blend a small part of the edge pixel.
+      expect(red, `wallpaper at ${x},${y}`).toBeGreaterThan(230)
+      expect(Math.max(green, blue)).toBeLessThan(8)
+    }
+  })
+  it('uses the saved custom wallpaper in login and returns it to the homepage on close', async () => {
+    const id = 'custom-632fbf0e-0620-468a-9967-ac8c5690e8d8'
+    const thumbnail = 'data:image/jpeg;base64,' + (await readFile('src/preload/home-theme-assets/react-bits/dither-light.jpg')).toString('base64')
+    await open({ theme: id, customWallpaper: { id, name: 'Custom', effect: 'drift', thumbnail } })
+    const canvas = authBackground().locator(`canvas[data-home-theme-canvas="${id}"]`)
+    await expect.poll(() => canvas.evaluate(element => {
+      const ctx = element.getContext('2d')
+      const pixel = (x, y) => [...ctx.getImageData(x, y, 1, 1).data].join(',')
+      return new Set([pixel(0, 0), pixel(element.width - 1, 0), pixel(0, element.height - 1)]).size
+    })).toBeGreaterThan(1)
+    await page.locator('.sherlock-auth-switch').click()
+    expect(await canvas.count()).toBe(1)
+    await page.locator('.sherlock-auth-close').click()
+    expect(await authBackground().count()).toBe(0)
+    expect(await page.locator(`main canvas[data-home-theme-canvas="${id}"]`).count()).toBe(1)
   })
   it('retains entered credentials across validation and service errors, clearing only the edited field', async () => {
     await open()
@@ -225,7 +249,7 @@ it('fully covers the underlying client and localizes login and registration live
  await open()
  await page.evaluate(()=>{document.documentElement.dataset.odysseyLocale='en'})
  await expect.poll(()=>page.locator('h1').textContent()).toBe('Welcome back')
- expect(await page.locator('.sherlock-auth-dialog').evaluate(e=>getComputedStyle(e).backgroundColor)).toBe('rgb(229, 229, 229)')
+ expect(await authBackground().boundingBox()).toEqual({x:0,y:0,width:1380,height:900})
  await page.locator('.sherlock-auth-switch').click()
  await expect.poll(()=>page.locator('h1').textContent()).toBe('Create an account')
  expect(await page.locator('input[name=invite]').getAttribute('placeholder')).toBe('Enter your invitation code')

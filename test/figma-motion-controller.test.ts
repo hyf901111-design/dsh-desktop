@@ -117,7 +117,8 @@ describe('Figma panel motion supplement', () => {
 
   it('keeps the procedural home surface separate from foreground layout', () => {
     const css = readFileSync(new URL('../src/preload/figma-home.css', import.meta.url), 'utf8')
-    expect(css).toContain('[data-odyssey-home-flow]')
+    const wallpaper = readFileSync(new URL('../src/preload/home-theme-background.css', import.meta.url), 'utf8')
+    expect(wallpaper).toContain('[data-odyssey-home-theme-background]')
     expect(css).not.toMatch(/figma-glass-.*\.png/)
     expect(css).not.toContain('@keyframes odyssey-home-fog')
     expect(css).not.toMatch(/wSkVaW_(?:headline|composerHero|card)[^{]*\{[^}]*animation:/s)

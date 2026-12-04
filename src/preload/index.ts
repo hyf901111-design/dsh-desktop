@@ -71,7 +71,6 @@ import { mountDesktopMenuMaterial } from './desktop-menu-material'
 import { mountDesktopWindowControls } from './desktop-window-controls'
 import { WINDOW_CONTROL_CHANNEL, WINDOW_CONTROL_STATE_CHANNEL, type WindowControlState } from '../shared/window-controls'
 import { mountFigmaMotionController } from './figma-motion-controller'
-import { mountHomeFlow } from './home-flow'
 import { getFactoryProfile, getFactoryApp, setFactoryCatalogStorage, setFactoryProfile } from './app-factory/catalog'
 import { mountHomeAppShortcuts } from './home-app-shortcuts'
 import { mountNavigationShortcuts } from './navigation-shortcuts'
@@ -305,6 +304,10 @@ function initializeUi(): void {
   if (process.platform === 'win32') {
     mountWindowsTitlebar({ document, ipcRenderer, locale })
   }
+  window.addEventListener('unload', mountHomeThemes(document, {
+    get: () => ipcRenderer.sendSync('desktop-home-theme:get'),
+    set: theme => ipcRenderer.sendSync('desktop-home-theme:set', theme) === true
+  }, customWallpaperBridge(ipcRenderer), { home: useOdysseyShell }), { once: true })
   if (useOdysseyShell) {
     window.addEventListener('unload', mountPowerSettings(document, {
       get: () => ipcRenderer.invoke('desktop-power:get'),
@@ -313,11 +316,6 @@ function initializeUi(): void {
     mountNativeThemeSync({ document, ipcRenderer })
     mountDesktopShellStyles(document)
     window.addEventListener('unload', mountFigmaMotionController(document), { once: true })
-    window.addEventListener('unload', mountHomeFlow(document, { home: false }), { once: true })
-    window.addEventListener('unload', mountHomeThemes(document, {
-      get: () => ipcRenderer.sendSync('desktop-home-theme:get'),
-      set: theme => ipcRenderer.sendSync('desktop-home-theme:set', theme) === true
-    }, customWallpaperBridge(ipcRenderer)), { once: true })
     window.addEventListener('unload', mountFigmaResizeFeedback(document), { once: true })
     if (process.platform === 'darwin') window.addEventListener('unload', mountWindowResize(document, edge => ipcRenderer.send('desktop-window:resize', edge)), { once: true })
     window.addEventListener('unload', mountFigmaResponsiveHeader(document), { once: true })
