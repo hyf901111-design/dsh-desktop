@@ -346,7 +346,12 @@ function initializeUi(): void {
     copyText: text => navigator.clipboard.writeText(text),
   })
   ipcRenderer.on(MESSAGING_CHANGED, messaging.changed)
-  window.addEventListener('unload', () => { ipcRenderer.removeListener(MESSAGING_CHANGED, messaging.changed); messaging.dispose() }, { once: true })
+  ipcRenderer.on('messaging:ai-draft-ready', messaging.aiDraftReady)
+  window.addEventListener('unload', () => {
+    ipcRenderer.removeListener(MESSAGING_CHANGED, messaging.changed)
+    ipcRenderer.removeListener('messaging:ai-draft-ready', messaging.aiDraftReady)
+    messaging.dispose()
+  }, { once: true })
   configureFactoryAssetStorage(createNativeFactoryAssetStorage(ipcRenderer, getFactoryProfile))
   appFactory = mountAppFactory(document, workspaceSurfaceHost, file => safePathForFile(file,webUtils.getPathForFile))
   const unbindFactoryGoal=bindFactoryGoalRequests(ipcRenderer,scope=>appFactory?.prepareGoal(scope)??Promise.resolve(undefined))

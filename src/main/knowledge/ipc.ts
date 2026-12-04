@@ -1,5 +1,6 @@
 import type { KnowledgeContent } from './content'
 import type { KnowledgeFilePreview } from './file-preview'
+import { messagingPreviewAttachmentId, type MessagingNativePreview } from '../messaging/native-preview'
 import { knowledgeReferenceOptions, resolveKnowledgeReference } from './references'
 import { dialog, ipcMain, nativeImage, shell, type BrowserWindow, type WebContents } from 'electron'
 import { randomUUID } from 'node:crypto'
@@ -46,13 +47,14 @@ async function copyKnowledgeFile(source: string, target: string, check: () => vo
 }
 
 export function installKnowledgeIpc({
-  store, window, identity, generatedWorkspace, sharing, content, filePreview, sessionEvidence, sessionSnapshot, copySession, imageCanvases
+  store, window, identity, generatedWorkspace, sharing, content, filePreview, messagingPreview, sessionEvidence, sessionSnapshot, copySession, imageCanvases
 }: {
   store: KnowledgeStore
   imageCanvases: ImageFactoryCanvases
   sharing: KnowledgeSharing
   content: KnowledgeContent
   filePreview: KnowledgeFilePreview
+  messagingPreview?: { preview: MessagingNativePreview; download(id: string): Promise<unknown> }
   window: () => BrowserWindow | undefined
   identity: () => { owner: string; generation: number }
   generatedWorkspace(sessionId: string): Promise<string | null>
@@ -422,10 +424,18 @@ export function installKnowledgeIpc({
         if (typeof args.sessionId !== 'string' || args.sessionId.length > 256 || /[\u0000-\u001f]/u.test(args.sessionId)) {
           throw Error('文件预览会话无效。')
         }
+        const attachmentId = messagingPreviewAttachmentId(args.id)
+        if (attachmentId) return messagingPreview?.preview.open(attachmentId)
         return filePreview.open(previewId(args.id), args.sessionId)
       }
-      case 'file-preview-status': return filePreview.status(previewId(args.id), args.updatedAt)
+      case 'file-preview-status': {
+        const attachmentId = messagingPreviewAttachmentId(args.id)
+        if (attachmentId) return messagingPreview?.preview.status(attachmentId) ?? null
+        return filePreview.status(previewId(args.id), args.updatedAt)
+      }
       case 'download': {
+        const attachmentId = messagingPreviewAttachmentId(args.id)
+        if (attachmentId) return messagingPreview?.download(attachmentId)
         const id = previewId(args.id)
         const parent = window()
         if (!parent) return false

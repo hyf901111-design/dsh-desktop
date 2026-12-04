@@ -107,11 +107,12 @@ it('restores open and closed session tabs across renderer origins and promotes v
  const desktop=MapStorage(), previousOrigin=MapStorage(), newOrigin=MapStorage();
  let flush
  const window={innerWidth:1500,dshDesktop:{researchCanvasStorage:desktop},setTimeout:fn=>{flush=fn;return 1}}
- const evaluate=origin=>new Function('window','localStorage','sanitizeState','maxCounterId',
-  'const STORAGE_PREFIX="dsh-sidebar:v1";let nextIdCounter=0;'+extract('function readSessionPanelState','\n\t\t/**')+
+ const reduceTab=(state,_paneId,id)=>({...state,splits:{...state.splits,tabs:state.splits.tabs.filter(tab=>tab.id!==id),active:'files'}})
+ const evaluate=origin=>new Function('window','localStorage','sanitizeState','maxCounterId','allLeaves','findPaneIdOf','closeTab',
+  'const STORAGE_PREFIX="dsh-sidebar:v1";let nextIdCounter=0;'+extract('function persistableSidebarState','\n\t\t/**')+
   ';const persist='+extract('schedulePersist(sessionId, state) {','\n\t\t\tnotify()').replace('schedulePersist','function')+
   ';return {loadState,persist}')(
-  window,origin,state=>typeof state?.panelOpen==='boolean'?state:undefined,()=>0)
+  window,origin,state=>typeof state?.panelOpen==='boolean'?state:undefined,()=>0,node=>[node],()=> 'main',reduceTab)
  const first=evaluate(previousOrigin), reopened=evaluate(newOrigin)
  const open={panelOpen:true,width:385,splits:{active:'sherlock-research-conversation'}}
  const closed={panelOpen:false,width:340,splits:{active:'sherlock-knowledge-library'}}
@@ -121,6 +122,12 @@ it('restores open and closed session tabs across renderer origins and promotes v
  expect(first.loadState('application')).toEqual(closed)
  expect(reopened.loadState('image')).toEqual(open)
  expect(reopened.loadState('application')).toEqual(closed)
+ const transient={id:'knowledge-file:messaging:private',title:'私有评审文件'}
+ const native={...open,splits:{kind:'leaf',id:'main',tabs:[{id:'files'},transient],active:transient.id}}
+ first.persist.call({persistTimers:new Map()},'messaging',native)
+ flush()
+ expect(desktop.getItem('dsh-sidebar:v1:messaging')).not.toContain('私有评审文件')
+ expect(reopened.loadState('messaging').splits.tabs).toEqual([{id:'files'}])
 })
 
 it('shows the resident chat tab only when the current workspace places its conversation in the right pane', () => {

@@ -6,7 +6,7 @@ import {createPendingConversation,createPendingDraftNotices,EWorkPendingDraftNot
 import {initializeWorkspaceSession} from './sidebar-new-note.mjs'
 /** Keep the native session and view underneath a sequence of workspace apps. */
 export function installWorkspaceAppSessions({sessions,isBoardOnly,workspaceSession,viewFor,showError,doc=document}) {
- const apps=new Set(['browser','image-factory','knowledge','app-factory'])
+ const apps=new Set(['browser','image-factory','knowledge','app-factory','messaging'])
  let origin, pendingBoard, revision=0
  const current=()=>sessions.list.getSnapshot().current
  const restore=({id,view})=>{
@@ -424,7 +424,7 @@ ctx.inject(['inputTriggers'],scope=>scope.effect(()=>scope.get('inputTriggers').
  replace('if (sessionId === void 0 || homeGuideResident&&!homeGuideSidebar) return;', 'if (sessionId === void 0 || homeGuideResident&&!homeGuideSidebar&&!browserAppActive) return;')
  replace('[resolvedActions, detailsSelection, sidebarMode, homeGuideResident, researchSidebar, sessionId]', '[resolvedActions, detailsSelection, sidebarMode, homeGuideResident, homeGuideSidebar, browserAppActive, composerApp, researchSidebar, sessionId]')
  replace('const previous = researchStateRef.current;', `const previous = researchStateRef.current;
- const preservePanel = composerApp === 'image-factory' || composerApp === 'app-factory';`)
+ const preservePanel = ['image-factory','app-factory','messaging'].includes(composerApp);`)
  replace('researchSidebar.enter(sessionId);', 'researchSidebar.enter(sessionId, preservePanel);')
  replace('researchSidebar.leave(previous.sessionId, sessionChanged);', 'researchSidebar.leave(previous.sessionId, sessionChanged, previous.preservePanel);')
  replace('researchStateRef.current = { sessionId, active: sidebarMode };', 'researchStateRef.current = { sessionId, active: sidebarMode, preservePanel };')
@@ -453,6 +453,10 @@ function eworkProjectWelcomeMode(sessionId) {
  const boundProjectWelcome=composerApp==='session-project-welcome';
  const projectWelcomeMode=react.useSyncExternalStore(subscribeComposerSurface,()=>subagentPanel?undefined:eworkProjectWelcomeMode(sessionId),()=>undefined);
  const browserTabId=react.useSyncExternalStore(callback=>{document.addEventListener('sherlock:browser-active-tab-change',callback);return()=>document.removeEventListener('sherlock:browser-active-tab-change',callback)},()=>composerApp==='browser'?document.body.dataset.browserActiveTab:undefined,()=>undefined);
+ const messagingThread=react.useSyncExternalStore(callback=>{
+  document.addEventListener('sherlock:messaging-context-change',callback);
+  return ()=>document.removeEventListener('sherlock:messaging-context-change',callback)
+ },()=>composerApp==='messaging'?document.body.dataset.eworkMessagingConversation:undefined,()=>undefined);
  const imageFactoryActive=composerApp==='image-factory';
  const imageSubmitting=react.useSyncExternalStore(
   imageFactoryActive&&eworkImageFactory?.subscribe || (()=>()=>{}),
@@ -469,7 +473,7 @@ function eworkProjectWelcomeMode(sessionId) {
   ()=>imageFactoryActive && eworkImageFactory?.getSnapshot().switchingWorkspace===true,
   ()=>false
  );
- const browserAppActive=['browser','knowledge','image-factory','app-factory'].includes(composerApp);
+ const browserAppActive=['browser','knowledge','image-factory','app-factory','messaging'].includes(composerApp);
  const pendingConversation=sessionId===undefined&&!subagentPanel&&!!eworkPendingConversation;
  const pendingRight=pendingConversation&&browserAppActive;`)}
 
@@ -492,7 +496,7 @@ function eworkProjectWelcomeMode(sessionId) {
  replace(inputRow,`const rightProjectMode=boundProjectWelcome?'chat':browserAppActive?composerApp:activeView??'chat';
  const locksRightProject=['notes','spreadsheet','research','presentation','image-factory','app-factory'].includes(rightProjectMode);
  const rightProjectLocked=locksRightProject&&directoryLocked;
- const canChooseRightProject=sidebarMode&&!boundProjectWelcome&&!projectWelcomeMode&&!subagentPanel&&!rightProjectLocked&&(pendingConversation||conversationVacant);
+ const canChooseRightProject=sidebarMode&&rightProjectMode!=='messaging'&&!boundProjectWelcome&&!projectWelcomeMode&&!subagentPanel&&!rightProjectLocked&&(pendingConversation||conversationVacant);
  const sessionScopedWorkspace=sessionId!==undefined&&document.body.dataset.sessionWorkspaceSwitch===sessionId;
  const launchWorkspaceId=eworkSidebarWorkspace?.forSurface(rightProjectMode,sessionId);
  const rightProjectContext=react.useMemo(()=>canChooseRightProject?{

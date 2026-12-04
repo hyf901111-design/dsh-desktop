@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState, type ReactNode } from 'react'
-import { mountSidebarPdfPreview } from '../../../scripts/lib/sidebar-pdf-preview.mjs'
 import type { MessagingAttachment, MessagingMessage, MessagingPerson, MessagingPreview } from '../../shared/messaging'
 import { MessagingIcon, type IconName } from './icons'
 
@@ -27,8 +26,6 @@ export function attachmentKind(file: MessagingAttachment) {
 
 // Only passive media is mounted from received bytes. Other files are saved through the OS dialog.
 export const imageMime = /^image\/(?:png|jpeg|gif|webp|bmp|avif)$/i
-const videoMime = /^video\/(?:mp4|webm|quicktime)$/i
-const audioMime = /^audio\/(?:aac|mp4|mpeg|ogg|wav|webm)$/i
 export function summary(message?: MessagingMessage) {
   if (!message) return ''
   const file = message.attachments[0]
@@ -107,62 +104,6 @@ export function AttachmentCard({ attachment, load, open, thumbnail = true, compa
         </span>
         <MessagingIcon name="right" /></>}
   </button>
-}
-
-function PdfPreview({ url }: { url: string }) {
-  const anchor = useRef<HTMLDivElement>(null)
-  const [count, setCount] = useState(0)
-  const [current, setCurrent] = useState(1)
-  useEffect(() => {
-    const node = anchor.current
-    if (!node) return
-    let active = true
-    const win = node.ownerDocument.defaultView!
-    const view = mountSidebarPdfPreview(node, url, async () => {
-      const moduleUrl = new URL('/sherlock-pdfjs/pdf.min.js', win.location.href).href
-      const library = await import(/* @vite-ignore */ moduleUrl)
-      library.GlobalWorkerOptions.workerSrc = '/sherlock-pdfjs/pdf.worker.min.js'
-      return library
-    })
-    void view.ready.then(() => { if (active) setCount(Number(node.dataset.pdfPageCount) || 0) })
-    const onScroll = () => {
-      const top = node.getBoundingClientRect().top
-      const pages = [...node.querySelectorAll<HTMLElement>('[data-pdf-page]')]
-      if (pages.length) setCurrent(Number(pages.find(page => page.getBoundingClientRect().bottom > top + 20)?.dataset.pdfPage || pages.length))
-    }
-    node.addEventListener('scroll', onScroll, { passive: true })
-    return () => { active = false; node.removeEventListener('scroll', onScroll); view.dispose() }
-  }, [url])
-  return <><div className="im-pdf-sheet" ref={anchor} />{count > 0 && <div className="im-pdf-count">{current} / {count}</div>}</>
-}
-
-export function FilePreview({ file, load, download, dismiss, open }: {
-  file: MessagingAttachment; load: ReadAttachment; download: () => void; dismiss: () => void; open: () => void
-}) {
-  const pdf = attachmentKind(file) === 'PDF'
-  const image = imageMime.test(file.mime)
-  const video = videoMime.test(file.mime)
-  const audio = audioMime.test(file.mime)
-  const supported = pdf || image || video || audio
-  const media = useMediaUrl(file, load, pdf ? 'application/pdf' : file.mime, supported)
-  return <aside className="im-preview" aria-label="文件预览">
-    <div className="im-preview-header">
-      <strong title={file.name}>{file.name}</strong>
-      <IconButton icon="download" label="保存文件" onClick={download} />
-      <IconButton icon="close" label="关闭预览" onClick={dismiss} />
-    </div>
-    <div className="im-preview-meta">{attachmentKind(file)} · {sizeLabel(file.size)}</div>
-    {supported && !media?.failed && !media?.url && <div className="im-preview-empty" role="status">正在加载预览…</div>}
-    {media?.url && pdf && <PdfPreview url={media.url} />}
-    {media?.url && image && <div className="im-preview-media"><img src={media.url} alt={file.name} /></div>}
-    {media?.url && video && <div className="im-preview-media"><video src={media.url} controls /></div>}
-    {media?.url && audio && <div className="im-preview-media"><audio src={media.url} controls /></div>}
-    {(!supported || media?.failed) && <div className="im-preview-empty">
-      <FileArtwork attachment={file} />
-      <span>{supported ? '预览暂时不可用' : '此文件格式可通过本地应用查看'}</span>
-      <button type="button" className="im-secondary" onClick={open}>打开文件</button>
-    </div>}
-  </aside>
 }
 
 export function PersonRow({ person, selected, onClick }: {

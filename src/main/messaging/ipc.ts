@@ -8,6 +8,7 @@ import { registerTrustedMainWindowHandler } from '../ipc-trust'
 import { MessagingCapture } from './capture'
 import { MessagingCloud } from './cloud'
 import { MessagingService } from './service'
+import { MessagingNativePreview } from './native-preview'
 
 export function registerMessaging(options: {
   ipcMain: IpcMain
@@ -24,7 +25,6 @@ export function registerMessaging(options: {
       void rm(directory, { recursive: true, force: true }).catch(() => {})
     }
   }
-  const unsubscribe = account.subscribeSessionChanged(cleanOpenFiles)
   const requireWindow = () => {
     const window = getWindow()
     if (!window || window.isDestroyed()) throw Error('客户端窗口已关闭。')
@@ -38,6 +38,11 @@ export function registerMessaging(options: {
       const window = getWindow()
       if (window && !window.isDestroyed() && !window.webContents.isDestroyed())
         window.webContents.send(MESSAGING_CHANGED)
+    },
+    aiDraftReady(conversationId) {
+      const window = getWindow()
+      if (window && !window.isDestroyed() && !window.webContents.isDestroyed())
+        window.webContents.send('messaging:ai-draft-ready', { conversationId })
     },
     foreground() {
       const window = getWindow()
@@ -71,12 +76,18 @@ export function registerMessaging(options: {
     },
     capture: (kind, signal) => capture.capture(kind, signal)
   })
+  const preview = new MessagingNativePreview(id => service.previewAttachment(id))
+  const unsubscribe = account.subscribeSessionChanged(() => {
+    preview.reset()
+    cleanOpenFiles()
+  })
   registerTrustedMainWindowHandler(ipcMain, MESSAGING_REQUEST, getWindow, (_event, request: unknown) =>
     service.request(request))
-  return () => {
+  return Object.assign(() => {
     ipcMain.removeHandler(MESSAGING_REQUEST)
     service.stop()
     unsubscribe()
+    preview.reset()
     cleanOpenFiles()
-  }
+  }, { service, preview })
 }

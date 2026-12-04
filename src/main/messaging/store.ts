@@ -145,6 +145,10 @@ export class MessagingStore {
     this.db.prepare('INSERT OR IGNORE INTO attachments VALUES(?, ?, ?)').run(attachment.id, JSON.stringify(attachment), bytes)
   }
 
+  hasAttachment(id: string) {
+    return !!this.db.prepare('SELECT 1 FROM attachments WHERE id=?').get(id)
+  }
+
   attachment(id: string): StoredAttachment | undefined {
     const row = this.db.prepare('SELECT payload, data FROM attachments WHERE id=?').get(id)
     return row && { attachment: this.unpack<MessagingAttachment>(row)!, bytes: row.data as Uint8Array }

@@ -5,6 +5,7 @@ const require = createRequire(import.meta.url)
 const {stripTurnModeConversation} = require('../scripts/lib/turn-client-mode.mjs')
 const {stripResidentConversationClient} = require('../scripts/lib/resident-conversation-client.mjs')
 const {stripConversationMaintenanceStatus} = require('../scripts/lib/conversation-maintenance-status.mjs')
+import {stripSessionFeedbackConversation} from '../scripts/lib/session-feedback-export.mjs'
 import {stripComposerWorkspaceBar} from '../scripts/lib/patch-figma-final-shell.mjs'
 import {stripKnowledgeSharedResearch} from '../scripts/lib/knowledge-shared-research.mjs'
 import {stripSpreadsheetClient} from '../scripts/lib/spreadsheet-client.mjs'
@@ -12,7 +13,7 @@ import {stripResearchBoardHeaderClient} from '../scripts/lib/research-board-head
 import {stripConversationPermissionDefault} from '../scripts/lib/conversation-permission-default.mjs'
 import {imageFactoryPrompt,readImageFactoryContext,stripImageFactoryContext} from '../packages/dsh-research-task-runtime/image-factory-context.js'
 const stripNewer = source => [
- stripConversationMaintenanceStatus, stripResidentConversationClient, stripTurnModeConversation,
+ stripSessionFeedbackConversation, stripConversationMaintenanceStatus, stripResidentConversationClient, stripTurnModeConversation,
  stripComposerWorkspaceBar, stripKnowledgeSharedResearch, stripSpreadsheetClient,
  stripConversationPermissionDefault, stripResearchBoardHeaderClient,
 ].reduce((bundle, strip) => strip(bundle), source)

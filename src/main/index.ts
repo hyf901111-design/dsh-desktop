@@ -1476,6 +1476,7 @@ async function bootstrap(): Promise<void> {
   registerHomeGuideAssetHandlers({ ipcMain, getMainWindow: () => mainWindow, service: homeGuideAssets })
   app.once('before-quit', () => homeGuideAssets.dispose())
   let knowledgeFilePreview: KnowledgeFilePreview | undefined
+  let messagingPreview: ReturnType<typeof registerMessaging>['preview'] | undefined
   registerPptxEditorHandlers({ ipcMain, getMainWindow: () => mainWindow, service: new PptxEditorService({
     resolveWorkspace: id => new HarnessWorkspaceFileResolver(dshHome).resolveRoot(id),
     resolveCapability: url => knowledgeFilePreview?.registry.ownsUrl(url)
@@ -1706,7 +1707,8 @@ async function bootstrap(): Promise<void> {
     historySearch.search(query, { limit: 12 }))
   registerTrustedMainWindowHandler(ipcMain, 'history:open-source', () => mainWindow, (_event, id: unknown, seq: unknown) =>
     historySearch.open(id, seq))
-  const clientCapabilities:ClientCapabilityService=new ClientCapabilityService({presentation,spreadsheet,history: (query, sessionId, projectSessionId, scope, limit, signal) => {
+  let messagingService: ReturnType<typeof registerMessaging>['service'] | undefined
+  const clientCapabilities:ClientCapabilityService=new ClientCapabilityService({presentation,spreadsheet,messaging: id => messagingService?.capabilityScope(id),history: (query, sessionId, projectSessionId, scope, limit, signal) => {
     if (researchBoardsService?.isSharedSession(sessionId)) throw Error('共享会话无法读取个人聊天历史。')
     return historySearch.search(query, { currentId: sessionId, projectSessionId, projectOnly: scope === 'project', limit, waitForIndex: true }, signal)
   },sharedKnowledge:(current,id)=>!accountService?.authenticated||researchBoardsService?.isSharedSession(id)?{}:sharedKnowledgeCapabilityHandlers(knowledgeShared,knowledgeContent,current),knowledge:(current,id)=>researchBoardsService?.isSharedSession(id)?{}:knowledgeCapabilityHandlers(knowledge,knowledgeShared,knowledgeContent,knowledgeView,current,knowledgeSearch),get conversationComponents(){return conversationComponentsReady?conversationComponentsService:undefined},notes:()=>notesDocumentAdapter,owner:()=>integrationOwner()||'local',windowIdentity:()=>mainWindow,canWrite:canWriteSpreadsheet,canRead:sessionId=>{try{if(researchBoardsService?.isSharedSession(sessionId))researchBoardsService.readSharedCanvas(sessionId);return true}catch{return false}},scheduled:id=>isScheduledSession(id),send:value=>{if(!mainWindow||mainWindow.isDestroyed())throw Error('客户端窗口不可用。');mainWindow.webContents.send('client-capabilities:navigate',value)},canvasAvailable:id=>canvasActions.isAvailable(id),canvas:(sessionId,method,args,signal)=>canvasActions.execute({sessionId,method,args},signal),window:clientWindowAction})
@@ -1774,7 +1776,8 @@ async function bootstrap(): Promise<void> {
   protocol.handle(
     RESEARCH_PREVIEW_SCHEME,
     (request) => handleResearchFilePreviewProtocolRequest(
-      knowledgeFilePreview?.registry.ownsUrl(request.url) ? knowledgeFilePreview.registry : researchFilePreviewRegistry!,
+      messagingPreview?.registry.ownsUrl(request.url) ? messagingPreview.registry :
+        knowledgeFilePreview?.registry.ownsUrl(request.url) ? knowledgeFilePreview.registry : researchFilePreviewRegistry!,
       () => mainWindow,
       request
     )
@@ -1790,6 +1793,8 @@ async function bootstrap(): Promise<void> {
   const disposeMessaging = registerMessaging({
     ipcMain, account: accountService, root: join(app.getPath('userData'), 'messaging'), getWindow: () => mainWindow
   })
+  messagingService = disposeMessaging.service
+  messagingPreview = disposeMessaging.preview
   app.once('before-quit', disposeMessaging)
   const collaborationClient=new CollaborationClient(accountService, { origin: acceptanceOrigin })
   knowledgeShared = new KnowledgeSharing({ client: collaborationClient, authenticated: () => accountService?.authenticated === true })
@@ -1938,6 +1943,10 @@ async function bootstrap(): Promise<void> {
   installKnowledgeIpc({
     store: knowledge, sharing: knowledgeShared, content: knowledgeContent, window: () => mainWindow,
     identity: knowledgeIdentity, filePreview: knowledgeFilePreview, imageCanvases: factoryCanvases,
+    messagingPreview: {
+      preview: disposeMessaging.preview,
+      download: id => disposeMessaging.service.request({ action: 'save-attachment', attachmentId: id })
+    },
     copySession: createKnowledgeSessionCopier({
       rpc: taskRpc, retain: retainKnowledgeCopy, notes: calendarNotes, workbooks: knowledgeWorkbooks, research: researchCanvasStorage,
       canvases: factoryCanvases, presentations: presentationStore,

@@ -369,6 +369,46 @@ it('reuses a sessionless standalone chat, keeps it when a draft acquires its pro
  h.present('browser',{tabId:'first'});expect(h.route.active('browser')).toBe(first)
  h.route.dispose()
 })
+it('isolates each messaging thread in the fixed native AI pane and revokes capabilities on tab and conversation changes', async () => {
+ const h=fixture(), bind=vi.fn(async()=>({ok:true}))
+ h.win.dshDesktop.clientCapabilities={bind}
+ function select(thread,visible=true) {
+   h.doc.body.dataset.workspaceSurface='messaging'
+   h.doc.body.dataset.eworkMessagingConversation=thread
+   h.doc.body.dataset.eworkMessagingAiVisible=String(visible)
+   h.emit('messaging-context-change')
+   h.present('messaging',{tabId:thread,workspaceId:null})
+ }
+ try {
+   select('direct:alice')
+   expect(h.sessions.create).not.toHaveBeenCalled()
+   expect(h.route.read('messaging',docOwner,'direct:bob')).toBeUndefined()
+   const first=h.route.read('messaging',docOwner,'direct:alice').pending
+   first.shell.setDraft('总结这段对话')
+   await first.shell.submit()
+   const alice=h.route.active('messaging')
+   expect(alice).toBeTruthy()
+   expect(h.sessions.open).not.toHaveBeenCalled()
+   expect(h.list.current).toBe(docOwner)
+   expect(bind).toHaveBeenLastCalledWith({active:true,mode:'messaging',sessionId:docOwner,conversationId:alice,messagingConversationId:'direct:alice'})
+
+   h.doc.body.dataset.eworkMessagingAiVisible='false'
+   h.emit('messaging-ai-visibility')
+   expect(bind).toHaveBeenLastCalledWith({active:false,mode:'messaging',sessionId:docOwner,conversationId:alice,messagingConversationId:'direct:alice'})
+   select('direct:bob')
+   expect(h.route.active('messaging')).toBeUndefined()
+   const second=h.route.read('messaging',docOwner,'direct:bob').pending
+   second.shell.setDraft('这里有自己的草稿')
+   expect(second).not.toBe(first)
+   select('direct:alice')
+   expect(h.route.active('messaging')).toBe(alice)
+   expect(bind).toHaveBeenLastCalledWith({active:true,mode:'messaging',sessionId:docOwner,conversationId:alice,messagingConversationId:'direct:alice'})
+   h.present('browser')
+   h.emit('workspace-surface-change')
+   expect(bind).toHaveBeenLastCalledWith({active:false,mode:'messaging',sessionId:docOwner,conversationId:alice,messagingConversationId:'direct:alice'})
+ } finally { h.route.dispose(); await h.win.happyDOM.abort() }
+})
+
 it('keeps the native loading markers safe while the home composer has no session',()=>{
  const installed=readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
  const updated=patchResidentConversationClient(installed)

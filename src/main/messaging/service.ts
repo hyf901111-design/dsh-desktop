@@ -7,6 +7,7 @@ import {
 import { attachmentName, canPreview, canOpen, packageAttachment, readAttachment } from './attachments'
 import { MessagingCloud, MessagingCloudError, validIdentifier } from './cloud'
 import { MessagingStore, type StoredAttachment } from './store'
+import type { MessagingCapabilityScope } from './capabilities'
 
 type Session = {
   accountId: string
@@ -30,6 +31,7 @@ type Options = {
   }
   cloud: MessagingCloud
   changed(): void
+  aiDraftReady?(conversationId: string): void
   foreground(): boolean
   chooseFiles(): Promise<string[]>
   saveFile(name: string, bytes: Uint8Array, ensureCurrent: () => void): Promise<boolean>
@@ -81,12 +83,73 @@ export class MessagingService {
     this.reconcile()
   }
 
+  previewAttachment(attachmentId: string) {
+    const session = this.ensureSession()
+    if (!session) throw Error('请登录 EWork 后查看易沟通附件。')
+    this.current(session)
+    const file = session.store.attachment(requireId(attachmentId))
+    if (!file) throw Error('本机未下载该易沟通附件，或附件已移除。')
+    return {
+      file,
+      available: () => {
+        try {
+          this.current(session)
+          return session.store.hasAttachment(attachmentId)
+        } catch { return false }
+      }
+    }
+  }
+
   stop() {
     if (this.stopped) return
     this.stopped = true
     this.unsubscribe()
     clearTimeout(this.timer)
     this.closeSession()
+  }
+
+  capabilityScope(conversationId: string): MessagingCapabilityScope | undefined {
+    const session = this.ensureSession()
+    const conversation = session?.store.conversation(conversationId)
+    if (!session || !conversation) return undefined
+    const { accountId, store } = session
+    const ensureCurrent = () => this.current(session)
+    return {
+      accountId,
+      conversationId,
+      isCurrent: () => session === this.session && !session.abort.signal.aborted &&
+        session.generation === this.options.account.generation && session.accountId === this.options.account.accountId,
+      conversation: () => {
+        ensureCurrent()
+        const current = store.conversation(conversationId)
+        if (!current) throw Error('易沟通会话已失效。')
+        return { title: current.title, kind: current.kind }
+      },
+      messages: before => {
+        ensureCurrent()
+        if (before) {
+          const message = store.message(before.id)
+          if (message?.conversationId !== conversationId || message.createdAt !== before.createdAt) throw Error('消息分页位置已变化。')
+        }
+        return store.thread(conversationId, before).messages
+      },
+      message: id => {
+        ensureCurrent()
+        const entry = store.message(id)
+        return entry?.conversationId === conversationId ? entry : undefined
+      },
+      draft: () => {
+        ensureCurrent()
+        return store.draft(conversationId)
+      },
+      save: draft => {
+        ensureCurrent()
+        if (draft.conversationId !== conversationId) throw Error('易沟通会话已变化。')
+        store.saveDraft(draft)
+        this.options.changed()
+        this.options.aiDraftReady?.(conversationId)
+      }
+    }
   }
 
   private closeSession() {

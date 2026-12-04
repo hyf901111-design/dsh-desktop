@@ -75,15 +75,25 @@ var SidebarStore = class {
  store=store.replace('this.bySession.set(sessionId, next);','if(sessionId===undefined)this.savePending(next);else this.bySession.set(sessionId, next);');
  store=store.replace('this.schedulePersist(sessionId, next);','if(sessionId!==undefined)this.schedulePersist(sessionId, next);');
  replace(original,store);
- replace('function loadState(sessionId, prefs) {',`function readSessionPanelState(key, storage) {
+ replace('function loadState(sessionId, prefs) {',`function persistableSidebarState(state) {
+ const trees=[state.splits,state.bottomSplits];
+ const tabs=trees.flatMap(tree=>tree?allLeaves(tree).flatMap(leaf=>leaf.tabs??[]):[]);
+ return tabs.reduce((next,tab)=>{
+  if(!tab.id?.startsWith('knowledge-file:messaging:'))return next;
+  const paneId=findPaneIdOf(next,tab.id);
+  return paneId?closeTab(next,paneId,tab.id):next;
+ },state);
+ }
+ function readSessionPanelState(key, storage) {
   try {
    const raw=storage?.getItem(key);
    if(typeof raw!=='string')return;
    const parsed=JSON.parse(raw);
    nextIdCounter=maxCounterId(parsed);
-   const state=sanitizeState(parsed);
-   if(!state)return;
-   return {raw,state};
+   const recovered=sanitizeState(parsed);
+   if(!recovered)return;
+   const state=persistableSidebarState(recovered);
+   return {raw:state===recovered?raw:JSON.stringify(state),state};
   } catch {}
  }
  function loadState(sessionId, prefs) {`);
@@ -101,7 +111,7 @@ var SidebarStore = class {
    return legacy.state;
   }`);
  replace('localStorage.setItem(`\${STORAGE_PREFIX}:\${sessionId}`, JSON.stringify(state));',`const key=\`\${STORAGE_PREFIX}:\${sessionId}\`;
-      const raw=JSON.stringify(state);
+      const raw=JSON.stringify(persistableSidebarState(state));
       try{if(window.dshDesktop?.researchCanvasStorage?.setItem(key,raw))return}catch{}
       localStorage.setItem(key,raw);`);
  const fresh = 'makeDefaultState(viewport === void 0 ? 400 : defaultWidthFor(viewport, prefs.defaultWidthPercent), prefs.openByDefault && (viewport === void 0 || !isNarrowWidth(viewport)), prefs.tabsEnabled["editor"] === false ? "none" : "editor-home")';
