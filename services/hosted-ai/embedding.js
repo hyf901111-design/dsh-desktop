@@ -4,10 +4,9 @@ const planModel = 'doubao-embedding-vision'
 const model = 'doubao-embedding-vision-251215'
 const dimensions = 1024
 
-export function embeddingKey(env, accountId) {
-  const allowed = (env.ARK_EMBEDDING_ACCOUNT_IDS ?? '').split(',').map(id => id.trim())
+export function embeddingKey(env) {
   const key = env.ARK_AGENT_PLAN_KEY?.trim()
-  if (env.ARK_ENABLE_EMBEDDINGS === 'true' && allowed.includes(accountId) && key && !/[\r\n]/u.test(key)) return key
+  if (env.ARK_ENABLE_EMBEDDINGS === 'true' && key && !/[\r\n]/u.test(key)) return key
 }
 
 export function embeddingTexts(value) {

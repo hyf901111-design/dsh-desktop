@@ -364,10 +364,10 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
       }
       const memoryAccounts = (env.ARK_AUTHORIZED_ACCOUNT_IDS ?? '').split(',').map(id => id.trim())
       const memoryKey = memoryAccounts.includes(user.id) && openVikingKey(env, user.id)
-      const vectorKey = active && embeddingKey(env, user.id)
+      const vectorKey = active && embeddingKey(env)
       if (action === 'catalog') {
         stage = 'catalog'
-        if ((!active && !memoryKey && !vectorKey) || !(await ledger.eligible(user.id))) return json({ models: [], image: false })
+        if ((!active && !memoryKey) || !(await ledger.eligible(user.id))) return json({ models: [], image: false })
         return json({ models: active ? ARK_TEXT_MODELS.map(({ unitsPerToken, ...model }) => model) : [],
           image: active && env.ARK_ENABLE_SEEDREAM === 'true',
           ...(active && seedanceEnabled(env) ? { video: true } : {}), ...(memoryKey ? { memory: true, ...(env.ARK_ENABLE_OPENVIKING_AUTO_CAPTURE === 'true' ? { memoryAuto: true } : {}) } : {}),

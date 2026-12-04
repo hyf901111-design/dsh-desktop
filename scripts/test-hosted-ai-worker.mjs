@@ -25,7 +25,9 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [{
   ratelimits: { ARK_LIMITER: { namespace_id: '2026111202', simple: { limit: 60, period: 60 } } },
   bindings: { ARK_HOSTED_MODE: 'authorized-agent-plan', ARK_AUTHORIZED_ACCOUNT_IDS: 'alice',
     ARK_AGENT_PLAN_KEY: key, ARK_ENABLE_SEEDREAM: 'true', ARK_ENABLE_OPENVIKING: 'true', ARK_ENABLE_OPENVIKING_AUTO_CAPTURE: 'true',
-    ARK_ENABLE_EMBEDDINGS: 'true', ARK_EMBEDDING_ACCOUNT_IDS: 'alice',
+    ARK_ENABLE_EMBEDDINGS: 'true',
+    // The previous production binding can remain present during deployment.
+    ARK_EMBEDDING_ACCOUNT_IDS: 'alice',
     OPENVIKING_USER_KEYS: JSON.stringify({alice:'synthetic-viking-user-key'}) },
   outboundService: async request => {
     if (request.url === 'https://openspeech.bytedance.com/api/v3/plan/tts/unidirectional') {
@@ -178,10 +180,12 @@ try {
     headers: { 'content-type': 'application/json', ...(auth ? { authorization: 'Bearer ' + auth } : {}), ...(id ? { 'x-ework-request-id': id } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {})
   })
+  const embeddingInput = { texts: ['研发里程碑', '办公平台的新版本验收'] }
   const chat = (content = 'chat') => ({ model: 'doubao-seed-2.1-lite', stream: true, messages: [{ role: 'user', content }], upstream: 'https://untrusted.invalid/' })
   for (const path of ['catalog','quota','chat/completions','images','memory','embeddings','speech']) {
     assert.equal((await send(path, undefined, ['catalog','quota'].includes(path) ? undefined : chat())).status,401)
   }
+  assert.equal((await send('embeddings', undefined, embeddingInput)).status, 401)
   // Directory and memory access must stay available without querying usage history.
   await db.exec('ALTER TABLE ai_quota_requests RENAME TO test_quota_history')
   try {
@@ -191,6 +195,7 @@ try {
     await db.prepare('INSERT INTO ai_quota_user_settings(user_id,paused,version) VALUES(?,1,1)').bind('alice').run()
     assert.deepEqual(await (await send('catalog', token)).json(), { models: [], image: false })
     assert.equal((await send('memory', token, { query: '偏好是什么' })).status, 403)
+    assert.equal((await send('embeddings', token, embeddingInput)).status, 403)
     await db.prepare('DELETE FROM ai_quota_user_settings WHERE user_id=?').bind('alice').run()
     assert.equal((await send('memory', token, { query: '偏好是什么' })).status, 200)
   } finally {
@@ -211,14 +216,19 @@ try {
   assert.equal(catalog.memory,true)
   assert.equal(catalog.memoryAuto,true)
   assert.equal(catalog.embeddings,true)
-  assert.equal(otherCatalog.embeddings,undefined)
-  const embeddingInput = { texts: ['研发里程碑', '办公平台的新版本验收'] }
-  assert.equal((await send('embeddings', other, embeddingInput)).status,403)
+  assert.equal(otherCatalog.embeddings,true)
   assert.equal((await send('embeddings', token, { ...embeddingInput, model: 'client-model' })).status,400)
-  const vectors = await (await send('embeddings', token, embeddingInput)).json()
-  assert.equal(vectors.model,'doubao-embedding-vision-251215')
-  assert.deepEqual(vectors.vectors, [Array(1024).fill(0.1), Array(1024).fill(0.2)])
-  assert.equal(embeddingCalls,2)
+  for (const session of [token, other]) {
+    const response = await send('embeddings', session, embeddingInput)
+    assert.equal(response.status, 200)
+    const vectors = await response.json()
+    assert.equal(vectors.model, 'doubao-embedding-vision-251215')
+    assert.deepEqual(vectors.vectors, [Array(1024).fill(0.1), Array(1024).fill(0.2)])
+  }
+  await db.prepare('UPDATE users SET disabled=1 WHERE id=?').bind('bob').run()
+  assert.equal((await send('embeddings', other, embeddingInput)).status, 401)
+  await db.prepare('UPDATE users SET disabled=0 WHERE id=?').bind('bob').run()
+  assert.equal(embeddingCalls,4)
   assert.equal((await send('memory',other,{query:'偏好是什么'})).status,403)
   assert.deepEqual(await (await send('memory',token,{query:'偏好是什么'})).json(),{memories:['喜欢简洁说明']})
   assert.deepEqual(await (await send('memory',token,{query:'请记住我喜欢简洁说明',remember:true})).json(),{memories:[],submission:{status:'accepted',taskId:'synthetic-task'}})
