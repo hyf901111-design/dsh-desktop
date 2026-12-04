@@ -8,7 +8,7 @@ type Message = {
   source?: { kind?: string }
   content?: Array<{ type: string; text?: string }> | string
 }
-type History = { events: Array<{ event: { seq: number; type: string; data?: { message?: Message; surface?: unknown } } }> }
+type History = { events: Array<{ event: { seq: number; type: string; data?: Message & { message?: Message } } }> }
 
 export class HistorySearch {
   constructor(private readonly options: {
@@ -73,9 +73,10 @@ export class HistorySearch {
   private async message(id: string, seq: number, snippet?: string, signal?: AbortSignal): Promise<HistoryHit | undefined> {
     const result = await this.options.rpc<History>('session.history', { sessionId: id, beforeSeq: seq + 1, maxMessages: 1 }, undefined, signal)
     const event = result.events.find(item => item.event.seq === seq)?.event
+    const message = event?.data?.message ?? event?.data
     const role = event?.type === 'assistant/message' ? 'assistant' :
-      event?.type === 'user/message' && event.data?.message?.source?.kind === 'user' ? 'user' : undefined
-    const content = event?.data?.message?.content
+      event?.type === 'user/message' && message?.source?.kind === 'user' ? 'user' : undefined
+    const content = message?.content
     const text = typeof content === 'string' ? content : (content ?? [])
       .filter(part => part.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n')
     if (!role || !text.trim()) return

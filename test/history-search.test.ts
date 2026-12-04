@@ -15,7 +15,7 @@ it('retrieves actual original messages from allowed sessions and enforces projec
       ...(n === 4 ? { origin: 'subagent', parentSessionId: id(1) } : {}) })) }
     calls.push(args.sessionId!)
     return { events: [{ event: { seq: 36, type: 'user/message', data: {
-      message: { source: { kind: 'user' }, content: [{ type: 'text', text: '决定用工具协议交付演示文稿' }] }
+      source: { kind: 'user' }, content: [{ type: 'text', text: '决定用工具协议交付演示文稿' }]
     } } }] }
   }) as Rpc
   const service = new HistorySearch({ rpc, allowed: session => session !== id(2), identity: () => 'a' })
