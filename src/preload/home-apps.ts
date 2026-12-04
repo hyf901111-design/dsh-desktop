@@ -8,10 +8,12 @@ import knowledgeApp from '../../build/brand/odyssey-knowledge-base.svg?inline'
 import browserIcon from '../../build/brand/odyssey-home-browser-28.svg?inline'
 import scheduledIcon from '../../build/brand/odyssey-home-scheduled-28.svg?inline'
 import factoryIcon from './image-factory/assets/factory.svg?inline'
+import { messagingAppIcon } from './messaging/icons'
 import { navigationApps, isFactoryAppId, type NavigationApp, type HomeApp, type NavigationShortcut } from '../shared/navigation-shortcuts'
 import { factoryManagementIcon, factoryPlusIcon, getFactoryApp, listFactoryApps } from './app-factory/catalog'
 
 const appIcons = {
+  messaging: messagingAppIcon,
   'app-factory': factoryPlusIcon,
   'manage-apps': factoryManagementIcon,
   browser: browserIcon,
@@ -38,6 +40,7 @@ export function navigationAppIcon(app: NavigationShortcut | HomeApp) {
 }
 
 const labels = {
+  messaging: ['易沟通', 'Messaging'],
   browser: ['浏览器', 'Browser'], knowledge: ['知识库', 'Knowledge Base'],
   'image-factory': ['图像', 'Images'], plugin: ['插件', 'Plugins'], scheduled: ['定时任务', 'Scheduled tasks'],
   research: ['研究看板', 'Research board'], note: ['笔记', 'Notes'], spreadsheet: ['表格', 'Spreadsheet'],

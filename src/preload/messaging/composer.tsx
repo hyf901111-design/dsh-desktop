@@ -170,7 +170,7 @@ export function Composer({ draft, people, group, busy, reply, change, send, choo
             if (valid) { setPop(undefined); send() }
           }
         }} />
-      <div className="im-composer-tools" aria-label="消息工具">
+      <div className="im-composer-tools" role="group" aria-label="消息工具">
         <IconButton icon="smile" label="表情" aria-expanded={pop === 'emoji'} disabled={busy}
           onClick={() => setPop(pop === 'emoji' ? undefined : 'emoji')} />
         {group && <IconButton icon="at" label="提及群成员" aria-expanded={pop === 'mention'} disabled={busy} onClick={showMention} />}

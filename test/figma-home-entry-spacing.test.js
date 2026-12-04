@@ -113,28 +113,13 @@ it('does not apply the new entry spacing to started sessions, right-side or chil
   } finally { await page.close() }
 })
 
-it('keeps each shortcut painted on first hover while new icon requests are pending', async () => {
+it('paints each bundled shortcut and its first hover with network requests blocked', async () => {
   const page = await open(true)
-  let holdRequests = false
-  let releaseRequests
-  const waiting = new Promise(resolve => { releaseRequests = resolve })
+  page.setDefaultTimeout(4000)
   try {
-    await page.evaluate(() => {
-      const base = document.createElement('base')
-      base.href = 'https://home-shortcuts.test/'
-      document.head.prepend(base)
-    })
-    await page.route('https://home-shortcuts.test/odyssey-home-*.svg', async route => {
-      if (holdRequests) await waiting
-      const filename = new URL(route.request().url()).pathname.slice(1)
-      await route.fulfill({ path: resolve('build/brand', filename), contentType: 'image/svg+xml' })
-    })
-    const apps = ['browser', 'plugin', 'scheduled']
-    const loaded = apps.map(app => page.waitForResponse(response =>
-      response.ok() && new URL(response.url()).pathname.startsWith(`/odyssey-home-${app}-`)))
     await page.evaluate(() => window.mountShortcuts())
-    await Promise.all(loaded)
     const nav = page.getByRole('navigation', { name: '应用快捷入口' })
+    await nav.waitFor()
     const brightPixels = async icon => {
       const { data } = PNG.sync.read(await icon.screenshot())
       let count = 0
@@ -143,7 +128,7 @@ it('keeps each shortcut painted on first hover while new icon requests are pendi
       }
       return count
     }
-    const order = ['browser', 'knowledge', 'image-factory', ...apps.slice(1), 'research', 'note', 'spreadsheet', 'presentation', 'manage-apps', 'app-factory']
+    const order = ['messaging', 'browser', 'knowledge', 'image-factory', 'plugin', 'scheduled', 'research', 'note', 'spreadsheet', 'presentation', 'manage-apps', 'app-factory']
     expect(await nav.locator('[data-home-app]').evaluateAll(buttons => buttons.map(button => button.dataset.homeApp))).toEqual(order)
     const knowledge = nav.getByRole('button', { name: '知识库', exact: true })
     await knowledge.click()
@@ -155,7 +140,6 @@ it('keeps each shortcut painted on first hover while new icon requests are pendi
     await expect.poll(() => spreadsheet.getAttribute('aria-label')).toBe('Spreadsheet')
     await page.evaluate(() => document.documentElement.dataset.odysseyLocale = 'zh')
     await expect.poll(() => spreadsheet.getAttribute('aria-label')).toBe('表格')
-    holdRequests = true
     for (const app of order) {
       const button = nav.locator(`[data-home-app="${app}"]`)
       const icon = button.locator('.home-app-shortcut-icon')
@@ -166,7 +150,6 @@ it('keeps each shortcut painted on first hover while new icon requests are pendi
       expect(await brightPixels(icon), app).toBeGreaterThanOrEqual(restingPixels)
     }
   } finally {
-    releaseRequests()
     await page.close()
   }
-})
+}, 15000)

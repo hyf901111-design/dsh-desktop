@@ -186,7 +186,8 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
     profile = getFactoryProfile()
     if (previousProfile !== profile) page = 0
     reset()
-    buttons = listHomeApps().map(app => {
+    const apps: HomeApp[] = ['messaging', ...listHomeApps()]
+    buttons = apps.map(app => {
       const button = old.get(app) ?? makeButton(app)
       button.style.setProperty('--home-app-icon', navigationAppIcon(app))
       return button

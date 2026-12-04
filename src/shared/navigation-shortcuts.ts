@@ -15,7 +15,7 @@ export const sidebarShortcutCount = 6
 
 export type NavigationApp = typeof navigationApps[number] | FactoryAppId
 export type FactoryAppDestination = FactoryAppId | 'app-factory' | 'manage-apps'
-export type HomeApp = NavigationApp | FactoryAppDestination
+export type HomeApp = NavigationApp | FactoryAppDestination | 'messaging'
 const sidebarActions = ['new-workspace', 'new-chat'] as const
 export type NavigationShortcut = NavigationApp | typeof sidebarActions[number]
 export type NavigationRegion = 'top' | 'side'

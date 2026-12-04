@@ -30,6 +30,16 @@ const modeWelcome={
    labels:['Summarize this page','Help me fill out a form','Extract a table'],
    prompts:['Summarize the current webpage in a few sentences, then list its key points.','Look at the form on this page, ask me for the information it needs, then fill it in with my answers. Leave the completed form for me to review.','Extract the table from this webpage into a table I can copy. Keep the headings, units, and row and column order. If there are several tables, ask which one I want.']}
  },
+ messaging:{
+  zh:{heading:['整理消息，','起草回复。'],body:['我可以帮你总结当前会话，提取待办。','起草的回复会写入易沟通输入框，等你确认发送。'],
+   inactiveBody:['先在左侧打开一个单聊或群聊。','选中会话后，可以用下面的示例开始。'],
+   labels:['总结当前会话','提取待办事项','起草一条回复'],
+   prompts:['请总结当前易沟通会话的主要进展、已确认的决定和未解决的问题。','请从当前易沟通会话中提取待办事项，列出已明确的负责人和截止时间。未提及的信息标为待确认。','请根据当前易沟通会话起草一条简洁的回复，写入这段会话的草稿，留给我确认发送。']},
+  en:{heading:['Summarize messages,','draft a reply.'],body:['Summarize the current conversation or extract its action items.','Review your draft in the message composer before sending it.'],
+   inactiveBody:['Open a direct or group conversation on the left.','Then choose an example below to get started.'],
+   labels:['Summarize this conversation','Extract action items','Draft a reply'],
+   prompts:['Summarize the main developments, confirmed decisions, and open questions in this conversation.','Extract action items from this conversation with any stated owners and deadlines. Mark missing details as open.','Draft a concise reply based on this conversation and put it in the message composer for me to review before sending.']}
+ },
  knowledge:{
   zh:{heading:['关于这些资料，','你想了解什么？'],body:['可以按主题查找文件，也可以对照原文，','梳理几份资料的观点和出处。'],
    labels:['查找主题资料','比较两份资料','汇总要点与来源'],
@@ -84,6 +94,12 @@ function installModeWelcomeShortcuts(sessions,inputHub) {
   if(mode==='browser'&&tabId!==document.body.dataset.browserActiveTab)return
   // A separate right-hand session can be active while the center still owns another session.
   const resident=typeof eworkResidentChats==='undefined'?undefined:eworkResidentChats
+  if(mode==='messaging'){
+   if(surface!==mode||!tabId||tabId!==document.body.dataset.eworkMessagingConversation||
+      document.body.dataset.eworkMessagingAiVisible!=='true'||
+      !resident?.read(mode,sessions.list.getSnapshot().current,tabId)||resident.active(mode)!==sessionId)return
+   return resident.input(mode)
+  }
   const residentInput=resident?.input(rightMode)
   if(residentInput)return resident.active(rightMode)===sessionId?residentInput:undefined
   if(sessions.list.getSnapshot().current!==sessionId)return
@@ -116,8 +132,10 @@ function installModeWelcomeShortcuts(sessions,inputHub) {
   if(inspiration)lastInspiration.set(shell,{start:start+separator.length,prompt})
   requestAnimationFrame(()=>{
    if(inputFor(detail)!==shell)return
-   const panel=inspiration&&document.getElementById('odyssey-right-workspace-panel')
-   const fields=(panel||document).querySelectorAll('[data-research-composer-host] textarea:not([disabled])')
+   const messaging=detail.mode==='messaging'
+   const panel=(inspiration||messaging)?document.getElementById('odyssey-right-workspace-panel'):null
+   const root=messaging?panel:panel||document
+   const fields=root?.querySelectorAll('[data-research-composer-host] textarea:not([disabled])')??[]
    const field=[...fields].find(input=>{
     const matches=detail.pending?input.hasAttribute('data-pending-conversation-input'):input.dataset.odysseyFileReferenceSession===detail.sessionId
     return matches&&input.getClientRects().length
@@ -262,15 +280,17 @@ function EWorkFactoryWelcome({sessionId,pending}){
 function EWorkModeWelcome({sessionId,mode,pending=false}){
  const hasPresentation=usePresentationDocument(sessionId);
  const language=react.useSyncExternalStore(subscribeEWorkModeLocale,eworkModeLocale,eworkModeLocale);
- const {heading,body,labels}=eworkModeWelcome[mode][language];
- const tabId=mode==='browser'?document.body.dataset.browserActiveTab:undefined;
+ const {heading,body,inactiveBody,labels}=eworkModeWelcome[mode][language];
+ const tabId=mode==='browser'?document.body.dataset.browserActiveTab:mode==='messaging'?document.body.dataset.eworkMessagingConversation:undefined;
+ const idle=mode==='messaging'&&!tabId;
+ const copy=idle?inactiveBody:body;
  const choose=index=>window.dispatchEvent(new CustomEvent('sherlock:mode-quick-prompt',{detail:{sessionId,mode,index,pending,tabId}}));
  const h=react.createElement,br=()=>h('br');
- return h('div',{className:'ew-sheet-welcome','data-mode-welcome':mode,'data-fit-panel-welcome':['app-factory','browser','knowledge'].includes(mode)?'':undefined,'data-research-empty-state':['notes','research'].includes(mode)?'':undefined,'data-note-empty-state':mode==='notes'?'':undefined},
+ return h('div',{className:'ew-sheet-welcome','data-mode-welcome':mode,'data-fit-panel-welcome':['app-factory','browser','knowledge','messaging'].includes(mode)?'':undefined,'data-research-empty-state':['notes','research'].includes(mode)?'':undefined,'data-note-empty-state':mode==='notes'?'':undefined},
   h('div',{className:'ew-sheet-welcome-content'},
   h('h2',null,heading[0],br(),heading[1]),
-  h('p',null,body[0],br(),body[1]),
-  h('div',{className:'ew-sheet-welcome-actions'},(mode==='presentation'&&!hasPresentation?labels.slice(0,1):labels).map((title,i)=>h('button',{key:i,className:'ew-sheet-welcome-action',type:'button','data-prompt':i,onClick:()=>choose(i)},
+  h('p',null,copy[0],br(),copy[1]),
+  h('div',{className:'ew-sheet-welcome-actions'},(mode==='presentation'&&!hasPresentation?labels.slice(0,1):labels).map((title,i)=>h('button',{key:i,className:'ew-sheet-welcome-action',type:'button','data-prompt':i,disabled:idle,onClick:()=>choose(i)},
    h('svg',{width:16,height:16,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.5,strokeLinejoin:'round','aria-hidden':true},
     h('path',{d:'M12 3l2.3 6.7L21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3L12 3z'})),
    h('span',null,title))))));
