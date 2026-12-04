@@ -1,4 +1,4 @@
-import { notifyModelDirectory, presentHomeGuideReplayRoute } from './home-guide-replay-route.js'
+import { notifyModelDirectory, presentHomeGuideReplayRoute, registerHomeGuideReplayTools } from './home-guide-replay-route.js'
 import {LlmAdapter} from '@deepseek-ai/dsh-llm'
 import {defineTool} from '@deepseek-ai/dsh-tools'
 import {createHash} from 'node:crypto'
@@ -159,6 +159,7 @@ export function createHomePresentationRuntime(ctx,{env=process.env}={}){
      await writeFile(join(run.cwd,HOME_PRESENTATION_FILE),run.bytes,{flag:'wx',mode:0o600})
      run.published=true;return'已保存 '+HOME_PRESENTATION_FILE+'（'+run.metadata.presentationSlides+'页、可编辑PPTX）；原始附件 '+HOME_PRESENTATION_SOURCE_FILE+' 已保留。'
     }})))
+    run.off.push(registerHomeGuideReplayTools(agent, ['todo_write', TOOL]))
     presentHomeGuideReplayRoute(ctx, run, PROVIDER, 1024)
     return prepared
    }finally{if(preparing.get(input.sessionId)===ticket)preparing.delete(input.sessionId)}

@@ -332,3 +332,27 @@ it('routes sourced presentation delivery through a fresh catalog while preservin
  expect(draft.turn.workspaceTargets).toEqual(['presentation','notes'])
  expect(route('knowledge','在知识库查找用来制作PPT的素材，先不要切换应用。').turn.workspaceTargets).toEqual([])
 })
+
+it('retains paired history hits when a later search in the same batch is empty',async()=>{
+ const current=session('conversation','请从其他对话原始消息核对北辰灰鹭的编号，附上引用。')
+ const hit={sessionId:'session-sample',seq:7,role:'user',citation:'/history/source/session-sample/7',excerpt:'北辰灰鹭的编号是 MICA-6417。'}
+ const search=(requestId,query,items,scope='visible')=>{
+  const callId='call-'+requestId
+  return [
+   {type:'tool/call',data:{turn:3,callId,name:'client_action',arguments:JSON.stringify({requestId,capability:'history.search',arguments:{query,scope}})}},
+   {type:'tool/result',data:{turn:3,message:{source:{kind:'tool',callId},content:[{type:'tool-result',toolCallId:callId,content:[{type:'text',text:JSON.stringify({status:'succeeded',capability:'history.search',requestId,data:{items}})}]}]}}}
+  ]
+ }
+ current.events.push(...search('hit','北辰灰鹭',[hit]),...search('miss','跨团队移交',[]))
+ const hooks={},agent={session:current}
+ registerConversationComponentsPolicy({systemPrompt:{context:()=>()=>{}},tools:{guard:()=>()=>{}},on:(name,fn)=>{hooks[name]=fn;return()=>{}}})
+ const model=()=>hooks['agent/request-context']({agent},async()=>({tools:schemas,messages:[current.events.findLast(event=>event.type==='user/message').data]}))
+ const wire=await model()
+ const evidence=wire.messages.find(value=>value.source?.plugin==='sherlock-history-search')?.content[0].text
+ expect(evidence).toContain('MICA-6417')
+ expect(evidence).toContain(hit.citation)
+ expect(evidence).toContain('跨团队移交')
+ expect(evidence).toContain('空结果仅对应')
+ current.events.push({type:'user/message',data:message('conversation','请从其他会话查询另一个项目。','new-user')})
+ expect((await model()).messages).toHaveLength(1)
+})

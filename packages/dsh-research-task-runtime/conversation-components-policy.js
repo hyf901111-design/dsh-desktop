@@ -12,6 +12,8 @@ import {TRUSTED_TYPES_COMPONENT_INSTRUCTION} from './html-trusted-types-validati
 import {scopedModeTurn, selectedReadIssue, workspaceReferenceIntent} from './client-mode-reference.js'
 import {LOST_VIEW_GUIDANCE,isVisibleCapabilityTool} from './client-visible-binding.js'
 import {clientModeTurn, disallowedModeTool, lostVisibleClientView, modeProfilePrompt, routeModeTools} from './client-mode-profile.js'
+import {homeGuideReplayTools} from './home-guide-replay-route.js'
+import {historySearchModelMessage} from './history-search-evidence.js'
 import {spreadsheetQuickPrompt} from './spreadsheet-quick-prompts.js'
 
 // Prompt assembly runs before the first claimed message is committed as
@@ -203,6 +205,8 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
  const disposeWire=ctx.on('agent/request-context',async({agent,signal},next)=>{
   signal?.throwIfAborted();let request=await next();signal?.throwIfAborted()
   const session=agent?.session
+  const replay=homeGuideReplayTools(agent)
+  if(replay) return {...request,tools:request.tools?.filter(tool=>replay.has(tool.name))}
   const turn=clientModeTurn(session)
   if(turn){
    const claimed=request.messages?.findLast(message=>message.role==='user'&&message.source?.kind==='user')
@@ -242,6 +246,11 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
     if(effective.scopeGuidance)request={...request,system:(request.system??'')+'\n【本轮已受理的引用】'+effective.scopeGuidance}
    }
    request=routeModeTools(request,effective)
+   if(effective.historySearch){
+    const events=session.events??[],start=Math.max(authorityBoundary(session),events.findLastIndex(event=>event.type==='turn/start'))
+    const evidence=historySearchModelMessage(events.slice(start+1),events[start]?.seq)
+    if(evidence)request={...request,messages:[...(request.messages??[]),evidence]}
+   }
    if(request.tools?.some(tool=>tool.name==='research_workbench_create')&&denial(session))
     return {...request,tools:request.tools.filter(tool=>tool.name!=='research_workbench_create')}
    return request

@@ -15,7 +15,7 @@ it('runs the preset through the actual registered Workspace, host API, integrati
  const workspace=await f.registry.resolveByPath(f.cwd)
  expect(workspace.sessionIds).toEqual([f.agent.id])
  const prepared=await f.command('prepare');expect(prepared.outline).toHaveLength(f.metadata.presentationSlides)
- await f.command('playback',{playing:true});await f.prompt(f.message())
+ await f.command('playback',{playing:true});await f.prompt(f.message(),'followup','conversation')
  for(const stage of ['plan','layout','deliver'])await f.command('checkpoint',{stage})
  await f.agent.whenIdle();expect(f.errors).toEqual([]);expect(f.outside).toEqual([])
  const events=f.agent.session.events
