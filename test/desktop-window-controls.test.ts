@@ -4,6 +4,8 @@ import { Window } from 'happy-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { installDesktopWindowControls, runWindowControl } from '../src/main/desktop-window-controls'
 import { mountDesktopWindowControls } from '../src/preload/desktop-window-controls'
+import { mountDesktopComputerStop } from '../src/preload/desktop-computer-stop'
+import { desktopComputerActivityChannel, desktopComputerStateChannel } from '../src/shared/desktop-menu'
 import { WINDOW_CONTROL_STATE_CHANNEL } from '../src/shared/window-controls'
 
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn(), removeHandler: vi.fn() } }))
@@ -64,6 +66,36 @@ describe('Desktop window controls', () => {
     dispose()
     expect(listeners.size).toBe(0)
     expect(doc.getElementById('dsh-desktop-window-controls')).toBeNull()
+    await window.happyDOM.close()
+  })
+
+  it('shows the Windows stop button during an active lease and ignores a stale initial state', async () => {
+    const window = new Window()
+    const doc = window.document as unknown as Document
+    let resolveState!: (active: boolean) => void
+    const state = new Promise<boolean>(resolve => { resolveState = resolve })
+    const listeners = new Map<string, (event: unknown, active: boolean) => void>()
+    const invoke = vi.fn(() => state)
+    const dispose = mountDesktopComputerStop(doc, {
+      invoke,
+      on: (channel, callback) => listeners.set(channel, callback),
+      removeListener: channel => listeners.delete(channel)
+    }, 'zh')
+    const stop = doc.querySelector<HTMLButtonElement>('[data-ework-desktop-control-stop]')!
+    expect(invoke).toHaveBeenCalledWith(desktopComputerStateChannel)
+    expect(stop.hidden).toBe(true)
+    listeners.get(desktopComputerActivityChannel)?.(null, true)
+    resolveState(false)
+    await state
+    expect(stop.hidden).toBe(false)
+    expect(stop.getAttribute('aria-keyshortcuts')).toBe('Control+Shift+F12')
+    stop.click()
+    expect(invoke).not.toHaveBeenCalledWith('desktop-menu:execute', 'stop-computer-use')
+    listeners.get(desktopComputerActivityChannel)?.(null, false)
+    expect(stop.hidden).toBe(true)
+    dispose()
+    expect(stop.isConnected).toBe(false)
+    expect(listeners.size).toBe(0)
     await window.happyDOM.close()
   })
 })

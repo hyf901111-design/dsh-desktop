@@ -1,8 +1,9 @@
 import {openFactoryHttpsProxy,fontOrigins,forwardFactoryLinuxProxy} from './app-factory-next-proxy'
 import {factoryLinuxSandbox,factoryLinuxSandboxArguments} from './app-factory-linux-sandbox'
 import {spawn} from 'node:child_process'
+import {FactoryWindowsSandbox,factoryWindowsSandboxPath,stageFactoryWindowsTools,stopFactoryWindowsProcess} from './app-factory-windows-sandbox'
 import {closeSync, mkdirSync, openSync, writeSync} from 'node:fs'
-import {lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile} from 'node:fs/promises'
+import {lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, statfs, writeFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import {tmpdir} from 'node:os'
 import {basename, dirname, isAbsolute, join, resolve} from 'node:path'
@@ -34,6 +35,8 @@ export interface FactoryBuildInput {
   nodePath?:string
 }
 type BuildTools = {request?:typeof fetch; npmCliPath?:string; pnpmCliPath?:string}
+const windowsPathPart = (part: string) =>
+  !/[<>:"|?*]|[ .]$|^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]|conin\$|conout\$)(?:\.|$)/i.test(part)
 const missing = (e:unknown) => (e as NodeJS.ErrnoException)?.code === 'ENOENT'
 const present = async (file:string) => lstat(file).then(()=>true,e=>{if(missing(e))return false;throw e})
 
@@ -110,7 +113,7 @@ async function download(repository:string,commit:string,src:string,request:typeo
     if(top?.toLowerCase()!==root || file.name.length>1100 || ++count>filesLimit)throw Error('源码压缩包的目录或文件数量无效。')
     const dir=parts.at(-1)===''
     if(dir)parts.pop()
-    if(parts.some(p=>!p || p==='.' || p==='..' || p.length>255 || /[\\:\x00-\x1f]/.test(p)))throw Error('源码压缩包含有无效路径。')
+    if(parts.some(p=>!p || p==='.' || p==='..' || p.length>255 || /[\\:\x00-\x1f]/.test(p) || (process.platform==='win32' && !windowsPathPart(p))))throw Error('源码压缩包含有无效路径。')
     if(!parts.length)return
     const omit=parts.some(p=>['.git','node_modules','.npmrc','.pnpmfile.cjs','pnpmfile.cjs','.yarnrc.yml'].includes(p.toLowerCase()))
     const path=join(src,...parts)
@@ -214,9 +217,11 @@ export function factoryProcessSandbox(work:string,node:string,cliDir:string,onli
   ].join('\n')
 }
 
-async function command(work:string,src:string,node:string,cliDir:string,args:string[],online:boolean,signal:AbortSignal,progress:(line:string)=>void,writeRoot=work,options:{extra?:string[];env?:Record<string,string>;label?:string;linuxProxy?:{socketPath:string;port:number}}={}) {
+async function command(work:string,src:string,node:string,cliDir:string,args:string[],online:boolean,signal:AbortSignal,progress:(line:string)=>void,writeRoot=work,options:{extra?:string[];env?:Record<string,string>;label?:string;linuxProxy?:{socketPath:string;port:number};windows?:FactoryWindowsSandbox}={}) {
   signal.throwIfAborted()
   const env={PATH:dirname(node)+':/usr/bin:/bin',HOME:join(work,'home'),TMPDIR:join(work,'tmp'),
+    ...(options.windows && {USERPROFILE:join(work,'home'),TEMP:join(work,'tmp'),TMP:join(work,'tmp'),
+      LOCALAPPDATA:join(work,'home'),APPDATA:join(work,'home')}),
     ...options.env,CI:'1',NO_COLOR:'1',NPM_CONFIG_USERCONFIG:join(work,'home','user.npmrc'),NPM_CONFIG_GLOBALCONFIG:join(work,'home','global.npmrc')}
   const linux = process.platform === 'linux'
   const executable = linux ? factoryLinuxSandbox : '/usr/bin/sandbox-exec'
@@ -233,10 +238,28 @@ async function command(work:string,src:string,node:string,cliDir:string,args:str
       })
       .catch(error => { console.error(error); process.exitCode = 1 })`, ...args]
     : args
-  const child=spawn(executable,[...prefix,...program],{cwd:src,env,stdio:['ignore','pipe','pipe'],detached:true})
-  const kill=()=>{if(child.pid)try{process.kill(-child.pid,'SIGKILL')}catch{}}
-  let checking:ReturnType<typeof spawn>|undefined,tooLarge=false
+  const freeSpace = async () => {
+    const volume = await statfs(work)
+    return volume.bavail * volume.bsize
+  }
+  const initialSpace = options.windows ? await freeSpace() : 0
+  signal.throwIfAborted()
+  const windowsChild = options.windows?.run(src,node,program,env,{online})
+  const child=windowsChild??spawn(executable,[...prefix,...program],{cwd:src,env,stdio:['ignore','pipe','pipe'],detached:true})
+  const kill=()=>{
+    if(windowsChild)stopFactoryWindowsProcess(windowsChild)
+    else if(child.pid)try{process.kill(-child.pid,'SIGKILL')}catch{}
+  }
+  let checking:ReturnType<typeof spawn>|undefined, measuring=false, tooLarge=false, stopped=false
   const quota=setInterval(()=>{
+    if(options.windows) {
+      if(measuring)return
+      measuring=true
+      void freeSpace().then(free=>{
+        if(!stopped && (initialSpace-free>2.5*1024*MiB || free<512*MiB)){tooLarge=true;kill()}
+      }).catch(()=>{}).finally(()=>{measuring=false})
+      return
+    }
     if(checking)return
     const usage=spawn('/usr/bin/du',['-skx',work],{stdio:['ignore','pipe','ignore']})
     checking=usage
@@ -260,7 +283,7 @@ async function command(work:string,src:string,node:string,cliDir:string,args:str
     signal.throwIfAborted()
     if(tooLarge)throw Error('临时构建文件超出 2.5 GiB。')
     if(code!==0)throw Error((options.label??(online?'安装依赖失败':'Vite 构建失败'))+'。'+tail.trim().slice(-1400))
-  } finally {clearInterval(quota);checking?.kill();signal.removeEventListener('abort',kill);kill()}
+  } finally {stopped=true;clearInterval(quota);checking?.kill();signal.removeEventListener('abort',kill);kill()}
 }
 
 // This trusted function runs in a second, networkless Node process. It is the
@@ -309,8 +332,10 @@ function exportNextSite() {
     const real=fs.realpathSync(from)
     if(real!==base && !real.startsWith(base+path.sep))throw Error('Next.js 产物引用了项目外的文件。')
     if(++entries>85000)throw Error('Next.js 产物文件数过多。')
-    if(fs.lstatSync(from).isSymbolicLink()){
-      if(from===base)throw Error('Next.js 产物根目录无效。')
+    const info=fs.lstatSync(from)
+    if(process.platform==='win32' && info.nlink!==1 && !info.isDirectory())throw Error('Next.js 产物包含不支持的文件链接。')
+    if(info.isSymbolicLink()){
+      if(from===base || process.platform==='win32')throw Error('Next.js 产物根目录无效。')
       const relocated=path.join(destination,path.relative(base,real))
       fs.symlinkSync(path.relative(path.dirname(to),relocated),to)
       return
@@ -336,22 +361,76 @@ function exportNextSite() {
   fs.writeFileSync(path.join(stage,'bundle.json'),JSON.stringify({bytes,files}))
 }
 
+async function buildFactoryWindowsNext() {
+  const modules=process.getBuiltinModule('node:module') as typeof import('node:module')
+  const urls=process.getBuiltinModule('node:url') as typeof import('node:url')
+  const projectRequire=modules.createRequire(process.cwd()+'/package.json')
+  const replace=(modulePath:string,key:string,value:unknown)=>{
+    const descriptors=Object.getOwnPropertyDescriptors(projectRequire(modulePath))
+    descriptors[key]={value,enumerable:true}
+    projectRequire.cache[modulePath]!.exports=Object.defineProperties({},descriptors)
+  }
+  // The bundled libuv still uses a global namespace for forked IPC pipes.
+  // Next's built-in thread workers keep its build workers in this AppContainer.
+  const workerPath=projectRequire.resolve('next/dist/lib/worker')
+  const {Worker}=projectRequire(workerPath)
+  replace(workerPath,'Worker',class extends Worker {
+    constructor(file:string,options:{enableWorkerThreads?:boolean;exposedMethods?:string[]}) {
+      super(file,options)
+      if(!options.enableWorkerThreads)return
+      const methods=this as Record<string,(...args:unknown[])=>unknown>
+      for(const name of options.exposedMethods??[]) {
+        const run=methods[name]
+        // Forked workers use JSON. Thread messages need the same serialization
+        // for Next configuration objects that still contain callbacks.
+        if(typeof run==='function')methods[name]=(...args)=>run.apply(this,JSON.parse(JSON.stringify(args)))
+      }
+    }
+  })
+  const configPath=projectRequire.resolve('next/dist/server/config')
+  const {default:loadConfig}=projectRequire(configPath)
+  replace(configPath,'default',async(...args:unknown[])=>{
+    const config=await loadConfig(...args)
+    if(args[0]==='phase-production-build')config.experimental={
+      ...config.experimental,workerThreads:true,webpackBuildWorker:false
+    }
+    return config
+  })
+  process.execArgv=[]
+  await import(urls.pathToFileURL(process.argv[1]!).href)
+}
+
 async function build(input:FactoryBuildInput,tools:BuildTools,repository:string,commit:string,dir:string,signal:AbortSignal,progress:(s:string)=>void) {
+  const windowsHelper=process.platform==='win32'?factoryWindowsSandboxPath():undefined
+  const compiler=windowsHelper?new FactoryWindowsSandbox(windowsHelper):undefined
+  const exporter=windowsHelper?new FactoryWindowsSandbox(windowsHelper):undefined
   if(process.platform==='linux') {
     if(!(await present(factoryLinuxSandbox)))throw Error('从 GitHub 构建应用需要系统安装 Bubblewrap（bubblewrap）。')
-  } else if(process.platform!=='darwin')throw Error('此系统尚未提供受隔离的前端构建环境。')
+  } else if(!windowsHelper && process.platform!=='darwin')throw Error('此系统尚未提供受隔离的前端构建环境。')
   const work=await realpath(await mkdtemp(join(tmpdir(),'odyssey-app-build-')))
   let stage:string|undefined
   try {
-    const src=join(work,'source'),out=join(work,'output')
-    await Promise.all(['source','home','tmp'].map(p=>mkdir(join(work,p),{mode:0o700})))
+    const src=join(work,'source'),out=compiler?join(work,'tmp','output'):join(work,'output')
+    const privateDirs = ['source','home','tmp',...(compiler?['cache']:[])]
+    if(compiler && exporter) {
+      await compiler.grant(work,'read')
+      await exporter.grant(work,'read')
+    }
+    await Promise.all(privateDirs.map(p=>mkdir(join(work,p),{mode:0o700})))
+    if(compiler) await Promise.all(privateDirs.map(p=>compiler.grant(join(work,p),'write')))
+    signal.throwIfAborted()
     progress('正在下载 '+repository+' @ '+commit.slice(0,8))
     await download(repository,commit,src,tools.request??fetch,signal,progress)
     const {manager,next}=await packageManager(src)
     const require=createRequire(join(process.cwd(),'package.json'))
-    const node=await realpath(input.nodePath??join(dirname(require.resolve('node/package.json')),'bin','node'))
+    let node=await realpath(input.nodePath??join(dirname(require.resolve('node/package.json')),'bin',windowsHelper?'node.exe':'node'))
     const modules=join(dirname(node),'..','..')
-    const cli=await realpath(manager==='npm'?(tools.npmCliPath??join(modules,'npm','bin','npm-cli.js')):(tools.pnpmCliPath??join(modules,'pnpm','bin','pnpm.cjs')))
+    let cli=await realpath(manager==='npm'?(tools.npmCliPath??join(modules,'npm','bin','npm-cli.js')):(tools.pnpmCliPath??join(modules,'pnpm','bin','pnpm.cjs')))
+    if(compiler) {
+      const staged=await stageFactoryWindowsTools(join(work,'runtime'),node,cli)
+      node=staged.node
+      cli=staged.cli!
+    }
     const cliDir=dirname(dirname(cli))
     // Use the project's documented public, scalar defaults without importing
     // URLs, workstation files, or secrets into the browser's build environment.
@@ -361,36 +440,46 @@ async function build(input:FactoryBuildInput,tools:BuildTools,repository:string,
       if(rows.length)await writeFile(join(src,'.env'),rows.join('\n')+'\n',{flag:'wx',mode:0o600})
     }
     progress('正在安装锁定的 '+manager+' 依赖')
-    const install=manager==='npm'?['ci','--ignore-scripts','--legacy-peer-deps','--no-audit','--no-fund','--update-notifier=false','--registry='+registry,'--cache='+join(work,'cache')]:
-      ['install','--frozen-lockfile','--ignore-scripts','--ignore-pnpmfile','--ignore-workspace','--config.manage-package-manager-versions=false','--config.registry='+registry,'--store-dir='+join(work,'cache')]
-    await command(work,src,node,cliDir,[cli,...install],true,signal,progress)
+    const install=manager==='npm'?['ci','--ignore-scripts','--legacy-peer-deps','--no-audit','--no-fund','--update-notifier=false','--registry='+registry,'--cache='+join(work,'cache'),...(compiler?['--prefix='+src,'--workspaces=false']:[])]:
+      ['install','--frozen-lockfile','--ignore-scripts','--ignore-pnpmfile','--ignore-workspace','--config.manage-package-manager-versions=false','--config.registry='+registry,'--store-dir='+join(work,'cache'),...(compiler?['--config.node-linker=hoisted']:[])]
+    await command(work,src,node,cliDir,[cli,...install],true,signal,progress,work,{windows:compiler})
     if(next) {
       const manifest=await jsonFile(join(src,'node_modules','next','package.json'),MiB)
-      const socketPath=process.platform==='linux' ? join(work,'font-proxy.sock') : undefined
-      const fonts=await openFactoryHttpsProxy(fontOrigins,socketPath)
-      const proxy='http://127.0.0.1:'+fonts.port
-      try {
-        progress('正在构建 Next.js 服务端与浏览器资源')
-        await command(work,src,node,cliDir,[join(src,'node_modules','next','dist','bin','next'),'build',
-          ...(parseInt(manifest.version,10)>=16?['--webpack']:[])],false,signal,progress,work,{
-          label:'Next.js 构建失败',extra:['(allow network-outbound (remote tcp "localhost:'+fonts.port+'"))'],
-          env:{NEXT_TELEMETRY_DISABLED:'1',NEXT_PRIVATE_STANDALONE:'true',HTTPS_PROXY:proxy,HTTP_PROXY:proxy},
-          ...(socketPath && {linuxProxy:{socketPath,port:fonts.port}})
+      const args=[join(src,'node_modules','next','dist','bin','next'),'build',
+        ...(parseInt(manifest.version,10)>=16?['--webpack']:[])]
+      const env={NEXT_TELEMETRY_DISABLED:'1',NEXT_PRIVATE_STANDALONE:'true'}
+      progress('正在构建 Next.js 服务端与浏览器资源')
+      if(compiler) {
+        const start='('+buildFactoryWindowsNext.toString()+')().catch(error=>{console.error(error);process.exitCode=1})'
+        await command(work,src,node,cliDir,['-e',start,...args],false,signal,progress,work,{
+          windows:compiler,label:'Next.js 构建失败',env
         })
-      } finally {fonts.close()}
+      } else {
+        const socketPath=process.platform==='linux'?join(work,'font-proxy.sock'):undefined
+        const fonts=await openFactoryHttpsProxy(fontOrigins,socketPath)
+        const proxy='http://127.0.0.1:'+fonts.port
+        try {
+          await command(work,src,node,cliDir,args,false,signal,progress,work,{
+            label:'Next.js 构建失败',extra:['(allow network-outbound (remote tcp "localhost:'+fonts.port+'"))'],
+            env:{...env,HTTPS_PROXY:proxy,HTTP_PROXY:proxy},
+            ...(socketPath && {linuxProxy:{socketPath,port:fonts.port}})
+          })
+        } finally {fonts.close()}
+      }
     } else {
       progress('正在离线构建 Vite 静态站点')
-      await command(work,src,node,cliDir,[join(src,'node_modules','vite','bin','vite.js'),'build','--mode','production','--base','./','--outDir',out],false,signal,progress)
+      await command(work,src,node,cliDir,[join(src,'node_modules','vite','bin','vite.js'),'build','--mode','production','--base','./','--outDir',out],false,signal,progress,work,{windows:compiler})
     }
     signal.throwIfAborted()
     await mkdir(dirname(dir),{recursive:true,mode:0o700})
     stage=await realpath(await mkdtemp(join(dirname(dir),'.build-')))
+    if(exporter)await exporter.grant(stage,'write')
     if(next) {
       progress('正在保存 Next.js 独立服务与静态资源')
-      await command(work,src,node,cliDir,['-e','('+exportNextSite.toString()+')()',src,stage],false,signal,progress,stage,{label:'保存 Next.js 服务失败'})
+      await command(work,src,node,cliDir,['-e','('+exportNextSite.toString()+')()',src,stage],false,signal,progress,stage,{label:'保存 Next.js 服务失败',windows:exporter})
     } else {
       progress('正在检查并保存静态产物')
-      await command(work,src,node,cliDir,['-e','('+exportSite.toString()+')()',out,stage,String(siteLimit),String(fileLimit),String(filesLimit)],false,signal,progress,stage)
+      await command(work,src,node,cliDir,['-e','('+exportSite.toString()+')()',out,stage,String(siteLimit),String(fileLimit),String(filesLimit)],false,signal,progress,stage,{windows:exporter})
     }
     const site=await jsonFile(join(stage,'bundle.json'),4096)
     const result:FactoryRepositoryBuild={repository,commit,...(next && {runtime:'next' as const}),entry:'index.html',title:site.title||basename(repository),files:site.files,bytes:site.bytes}
@@ -403,7 +492,10 @@ async function build(input:FactoryBuildInput,tools:BuildTools,repository:string,
     }
     progress('已构建 '+result.files+(next?' 个 Next.js 服务文件':' 个静态文件'))
     return result
-  } finally {await Promise.all([rm(work,{recursive:true,force:true}),...(stage?[rm(stage,{recursive:true,force:true})]:[])])}
+  } finally {
+    const cleanup={recursive:true,force:true,maxRetries:compiler?4:0}
+    await Promise.all([rm(work,cleanup),...(stage?[rm(stage,cleanup)]:[])])
+  }
 }
 
 type BuildJob={controller:AbortController;listeners:Set<(s:string)=>void>;result:Promise<FactoryRepositoryBuild>}

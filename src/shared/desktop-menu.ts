@@ -1,6 +1,7 @@
 export const desktopMenuCommands = [
   'restart-harness',
   'show-harness-log',
+  'stop-computer-use',
   'check-for-updates',
   'undo',
   'redo',
@@ -19,6 +20,10 @@ export const desktopMenuCommands = [
 ] as const
 
 export type DesktopMenuCommand = (typeof desktopMenuCommands)[number]
+
+export const desktopComputerActivityChannel = 'desktop-computer:activity'
+export const desktopComputerStateChannel = 'desktop-computer:state'
+export const windowsComputerStopAccelerator = 'CommandOrControl+Shift+F12'
 
 const desktopMenuCommandSet = new Set<string>(desktopMenuCommands)
 

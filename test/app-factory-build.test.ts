@@ -43,12 +43,13 @@ async function fixture(extra:Record<string,string>={},comment=sha){
     const line=sha+' HEAD\0symref=HEAD:refs/heads/main\n',length=(Buffer.byteLength(line)+4).toString(16).padStart(4,'0')
     return new Response('001e# service=git-upload-pack\n0000'+length+line+'0000')
   }
-  const input={repository:'Owner/Example',bundleRoot,signal:new AbortController().signal,nodePath:resolve('node_modules/node/bin/node')}
+  const input={repository:'Owner/Example',bundleRoot,signal:new AbortController().signal,nodePath:resolve('node_modules/node/bin',process.platform==='win32'?'node.exe':'node')}
   return {bundleRoot,input,opts:{request,npmCliPath:cli,pnpmCliPath:cli},urls,source}
 }
 afterEach(async()=>{await Promise.all(roots.splice(0).map(path=>rm(path,{recursive:true,force:true})))})
 const buildsInNativeSandbox = process.platform === 'darwin' ||
-  (process.platform === 'linux' && process.env.EWORK_TEST_LINUX_FACTORY_SANDBOX === '1')
+  (process.platform === 'linux' && process.env.EWORK_TEST_LINUX_FACTORY_SANDBOX === '1') ||
+  (process.platform === 'win32' && process.env.EWORK_TEST_WINDOWS_FACTORY_SANDBOX === '1')
 const sandboxed = it.skipIf(!buildsInNativeSandbox)
 
 sandboxed('resolves public Git refs after a quota response, shares one build and reopens the exact offline multi-file snapshot',async()=>{
@@ -87,8 +88,9 @@ sandboxed('rejects altered archive commits, unsafe source paths, output links an
   for(const [extra,comment,message] of [
     [{},'2'.repeat(40),'提交版本'],
     [{'../wrong':'x'},sha,'无效路径'],
+    ...(process.platform==='win32'?[[{'aux.txt':'x'},sha,'无效路径']]:[]),
     [{'package-lock.json':'{"lockfileVersion":3,"packages":{"node_modules/vite":{"resolved":"https://third-party.test/x","integrity":"sha512-no"}}}'},sha,'公共 npm'],
-    [{'compiler.cjs':"const f=require('node:fs'),p=require('node:path'),o=process.argv.at(-1);f.mkdirSync(o);f.symlinkSync(p.resolve('sources/index.html'),p.join(o,'index.html'))"},sha,'不支持的文件']
+    [{'compiler.cjs':"const f=require('node:fs'),p=require('node:path'),o=process.argv.at(-1);f.mkdirSync(o);f[process.platform==='win32'?'linkSync':'symlinkSync'](p.resolve('sources/index.html'),p.join(o,'index.html'))"},sha,'不支持的文件']
   ] as [Record<string,string>,string,string][]){
     const f=await fixture(extra,comment)
     await expect(buildFactoryRepository({...f.input,revision:sha},f.opts)).rejects.toThrow(message)

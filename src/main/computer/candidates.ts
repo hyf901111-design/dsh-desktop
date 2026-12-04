@@ -3,6 +3,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { windowsComputerStopAccelerator } from '../../shared/desktop-menu'
 import { computerUsePluginForPlatform } from '../integrations/bundled-computer-use'
 
 const linuxEnvironment = ['DISPLAY', 'XAUTHORITY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'XDG_SESSION_TYPE',
@@ -15,8 +16,26 @@ export function computerUseExecutableMap(nativeDirectory: string, platform = pro
 }
 
 /** One desktop lease across all providers. Switching provider/account closes its process. */
-export function createComputerCandidates({ platform = process.platform }: { platform?: NodeJS.Platform } = {}) {
-  const candidate = computerUsePluginForPlatform(platform)
+export function createComputerCandidates({
+  platform = process.platform, arch = process.arch, onActiveChanged
+}: { platform?: NodeJS.Platform; arch?: NodeJS.Architecture; onActiveChanged?(active: boolean): void } = {}) {
+  const candidate = computerUsePluginForPlatform(platform, arch)
+  const windows = platform === 'win32'
+  let windowsActive = false
+  let windowsStopShortcut = false
+  const windowsAccelerator = windowsComputerStopAccelerator
+  function setWindowsActive(active: boolean) {
+    if (!windows || windowsActive === active) return
+    windowsActive = active
+    onActiveChanged?.(active)
+  }
+  function removeWindowsStop() {
+    setWindowsActive(false)
+    if (windowsStopShortcut) {
+      globalShortcut.unregister(windowsAccelerator)
+      windowsStopShortcut = false
+    }
+  }
   let child: ChildProcessWithoutNullStreams | undefined
   let owner: string | undefined, plugin: string | undefined, started = 0, calls = 0, busy = false
   let ending: Promise<void> | undefined
@@ -33,13 +52,17 @@ export function createComputerCandidates({ platform = process.platform }: { plat
     const previous = child
     child = undefined; owner = undefined; plugin = undefined
     removeLinuxStop()
+    removeWindowsStop()
     failPending(Error('桌面控制已停止；若输入已投递，请重新观察确认结果'))
     if (!previous) return ending
     const closing = new Promise<void>(resolve => {
       const timer = setTimeout(() => { previous.kill('SIGKILL'); resolve() }, 2500)
       timer.unref()
       previous.once('exit', () => { clearTimeout(timer); resolve() })
-      previous.kill('SIGTERM')
+      // Windows termination signals cannot run the worker's cleanup handler.
+      // EOF lets it close the native helper immediately, including an in-flight call.
+      if (windows) previous.stdin.end()
+      else previous.kill('SIGTERM')
     })
     ending = closing
     await closing
@@ -48,7 +71,7 @@ export function createComputerCandidates({ platform = process.platform }: { plat
   const stop = () => { void cancel() }
   const lock = () => { locked = true; stop() }
   const unlock = () => { locked = false }
-  const systemLocked = () => platform === 'linux' && powerMonitor.getSystemIdleState(1) === 'locked'
+  const systemLocked = () => (platform === 'linux' || windows) && powerMonitor.getSystemIdleState(1) === 'locked'
   const stopInApp = (event: Electron.Event, input: Input) => {
     if (!owner || input.type !== 'keyDown' || input.key !== 'Escape' || !input.control ||
       !input.shift || input.alt || input.meta) return
@@ -93,14 +116,27 @@ export function createComputerCandidates({ platform = process.platform }: { plat
   function start(sessionId: string, pluginId: string) {
     if (!candidate || candidate.id !== pluginId) throw Error('未知桌面操作插件')
     const root = app.getAppPath()
-    const node = join(root, 'node_modules/node/bin/node')
+    const node = join(root, 'node_modules', 'node', 'bin', windows ? 'node.exe' : 'node')
     const worker = join(root, 'node_modules/dsh-computer-backends/worker.js')
     const native = app.isPackaged ? join(process.resourcesPath, 'native') : join(root, 'build/native')
     const env: NodeJS.ProcessEnv = {}
-    for (const key of ['HOME', 'PATH', 'TMPDIR', 'USER', 'LOGNAME', 'SHELL', 'LANG', ...(platform === 'linux' ? linuxEnvironment : [])]) {
+    const environment = windows ? ['SystemRoot', 'WINDIR', 'TEMP', 'TMP']
+      : ['HOME', 'PATH', 'TMPDIR', 'USER', 'LOGNAME', 'SHELL', 'LANG', ...(platform === 'linux' ? linuxEnvironment : [])]
+    for (const key of environment) {
       if (process.env[key]) env[key] = process.env[key]
     }
-    const processChild = spawn(node, [worker, native], { env, stdio: ['pipe', 'pipe', 'pipe'] })
+    if (windows) {
+      windowsStopShortcut = globalShortcut.register(windowsAccelerator, stop)
+      if (!windowsStopShortcut) throw Error('无法启用电脑控制的停止快捷键 Ctrl+Shift+F12')
+    }
+    const args = windows ? [worker, native, String(process.pid)] : [worker, native]
+    let processChild: ChildProcessWithoutNullStreams
+    try {
+      processChild = spawn(node, args, { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    } catch (error) {
+      removeWindowsStop()
+      throw error
+    }
     child = processChild; owner = sessionId; plugin = pluginId; started = Date.now(); calls = 0
     installLinuxStop()
     createInterface({ input: processChild.stdout }).on('line', line => {
@@ -111,11 +147,13 @@ export function createComputerCandidates({ platform = process.platform }: { plat
         response.error ? request.reject(Error(response.error)) : request.resolve(response.result)
       } catch { failPending(Error('桌面驱动响应格式无效')) }
     })
+    processChild.stdin.on('error', error => { if (child === processChild) failPending(error) })
     processChild.stderr.on('data', () => {})
     const exited = (error: Error) => {
       if (child !== processChild) return
       child = undefined; owner = undefined; plugin = undefined
       removeLinuxStop()
+      removeWindowsStop()
       failPending(error)
     }
     processChild.on('error', exited)
@@ -138,6 +176,7 @@ export function createComputerCandidates({ platform = process.platform }: { plat
       busy = true
       try {
         if (!candidate || candidate.id !== value.pluginId) throw Error('未知桌面操作插件')
+        if (windows && value.op === 'call' && !windowsActive) throw Error('请先调用 tools 启动 Windows 电脑控制')
         if (!child) start(value.sessionId, value.pluginId)
         if (++calls > 100 || Date.now() - started > 10 * 60 * 1000) { await cancel(); throw Error('桌面任务达到本轮预算，已停止') }
         const id = randomUUID()
@@ -146,16 +185,22 @@ export function createComputerCandidates({ platform = process.platform }: { plat
         combined.addEventListener('abort', abort, { once: true })
         try {
           combined.throwIfAborted()
-          return await new Promise((resolve, reject) => {
+          const result = await new Promise((resolve, reject) => {
             pending.set(id, { resolve, reject })
             child!.stdin.write(JSON.stringify({ ...value, backend: candidate.backend, id }) + '\n', error => {
               if (error) { pending.delete(id); reject(error) }
             })
           })
+          if (value.op === 'tools' && owner === value.sessionId) setWindowsActive(true)
+          return result
+        } catch (error) {
+          if (windows && !windowsActive && owner === value.sessionId) await cancel(false)
+          throw error
         } finally { combined.removeEventListener('abort', abort) }
       } finally { busy = false }
     },
     cancel: stop,
+    active: () => windowsActive,
     async dispose() { if (hasStopShortcut) globalShortcut.unregister(stopShortcut); powerMonitor.removeListener('lock-screen', lock); powerMonitor.removeListener('unlock-screen', unlock); powerMonitor.removeListener('suspend', stop); await cancel() }
   }
 }

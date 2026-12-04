@@ -69,6 +69,7 @@ import { isPluginLoadError } from './plugin-error-view'
 import { mountDesktopShellStyles } from './shell-style'
 import { mountDesktopMenuMaterial } from './desktop-menu-material'
 import { mountDesktopWindowControls } from './desktop-window-controls'
+import { mountDesktopComputerStop } from './desktop-computer-stop'
 import { WINDOW_CONTROL_CHANNEL, WINDOW_CONTROL_STATE_CHANNEL, type WindowControlState } from '../shared/window-controls'
 import { mountFigmaMotionController } from './figma-motion-controller'
 import { mountHomeFlow } from './home-flow'
@@ -302,6 +303,9 @@ function initializeUi(): void {
         return () => { ipcRenderer.removeListener(WINDOW_CONTROL_STATE_CHANNEL, receive) }
       }
     }, locale), { once: true })
+  }
+  if (process.platform === 'win32') {
+    window.addEventListener('unload', mountDesktopComputerStop(document, ipcRenderer, locale), { once: true })
   }
   if (useOdysseyShell) {
     if (process.platform === 'linux' || process.platform === 'darwin') {

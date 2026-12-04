@@ -154,6 +154,8 @@ import { resolveHarnessLocale } from './application-locale'
 import { installContextMenu } from './context-menu'
 import { isDeveloperModeEnabled, setDeveloperModeEnabled } from './developer-mode-state'
 import {
+  desktopComputerActivityChannel,
+  desktopComputerStateChannel,
   isDesktopMenuCommand,
   type DesktopMenuCommand
 } from '../shared/desktop-menu'
@@ -938,6 +940,11 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
     return { ok: true }
   })
 
+  if (process.platform === 'win32') {
+    ipcMain.removeHandler(desktopComputerStateChannel)
+    registerTrustedMainWindowHandler(ipcMain, desktopComputerStateChannel, () => mainWindow, () => desktopComputer?.active() === true)
+  }
+
   ipcMain.removeHandler('desktop-scrollbars:always-show')
   ipcMain.handle('desktop-scrollbars:always-show', event => {
     assertTrustedMainWindowEvent(event, mainWindow)
@@ -1098,6 +1105,9 @@ async function executeDesktopMenuCommand(command: DesktopMenuCommand): Promise<v
       break
     case 'show-harness-log':
       shell.showItemInFolder(join(app.getPath('logs'), 'harness.log'))
+      break
+    case 'stop-computer-use':
+      await desktopComputer?.cancel()
       break
     case 'check-for-updates':
       await checkForUpdates(true)
@@ -1343,7 +1353,7 @@ function installMenu(): void {
           label: isChinese ? '查看 Harness 日志' : 'Show Harness Log',
           click: () => shell.showItemInFolder(join(app.getPath('logs'), 'harness.log'))
         },
-        ...(process.platform === 'linux' ? [{
+        ...(process.platform === 'linux' || process.platform === 'win32' ? [{
           label: isChinese ? '停止电脑控制' : 'Stop Desktop Control',
           click: () => void desktopComputer?.cancel()
         }] : []),
@@ -1787,7 +1797,13 @@ async function bootstrap(): Promise<void> {
     return result
   })
   createWindow()
-  desktopComputer = createComputerCandidates()
+  desktopComputer = createComputerCandidates({
+    onActiveChanged: active => {
+      if (process.platform === 'win32' && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(desktopComputerActivityChannel, active)
+      }
+    }
+  })
   const computerUseExecutables = computerUseExecutableMap(desktopResourcePath('native'))
   const browserApp = registerBrowserApp({
   runtimeUrl: () => runtime?.snapshot().url,ipcMain,getMainWindow:()=>mainWindow,root:join(app.getPath('userData'),'browser-app'),materialDirectory:async sessionId=>{const root=await new HarnessWorkspaceFileResolver(join(app.getPath('userData'),'harness')).resolveRoot(sessionId);if(!root)throw Error('会话工作区不可用。');return join(root,'浏览器工作材料')}})
