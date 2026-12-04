@@ -165,6 +165,7 @@ async function stageWindowsProfile(
   source: string,
   stageRoot: string,
   stagedProfile: string,
+  profilesPath: string,
   { signal, installationDirectory, showStartupWindow }: WindowsProfilePreparation
 ): Promise<string | undefined> {
   await showStartupWindow()
@@ -182,6 +183,11 @@ async function stageWindowsProfile(
         const alternateProfile = path.join(alternateRoot, 'web')
         await copyWindowsProfile(source, alternateProfile, signal)
         signal.throwIfAborted()
+        // Node searches from a module's real path. Keep the same parent-level
+        // dependency fallback that Harness maintains beside profiles/web.
+        const sharedModules = path.join(profilesPath, 'node_modules')
+        mkdirSync(sharedModules, { recursive: true })
+        await symlink(sharedModules, path.join(alternateRoot, 'node_modules'), 'junction')
         await symlink(alternateProfile, stagedProfile, 'junction')
         return alternateRoot
       }
@@ -248,7 +254,7 @@ export async function installBundledPluginProfile(
   try {
     if (windowsPreparation) {
       const { signal } = windowsPreparation
-      alternateRoot = await stageWindowsProfile(options.bundledProfilePath, stageRoot, stagedProfilePath, windowsPreparation)
+      alternateRoot = await stageWindowsProfile(options.bundledProfilePath, stageRoot, stagedProfilePath, profilesPath, windowsPreparation)
       // Cancellation may arrive while the final file is being copied. The
       // live profile and its receipt are committed together on the main thread.
       signal.throwIfAborted()

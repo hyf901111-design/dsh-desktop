@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { promisify } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -613,6 +614,9 @@ describe('bundled Sherlock plugin profile', () => {
     const alternateRoot = path.join(root, 'install-volume', '.ework-profile-test')
     await installBundledPluginProfile(options)
     await mkdir(alternateRoot, { recursive: true })
+    const sharedDependency = path.join(harness, 'profiles', 'node_modules', 'shared-harness-package')
+    await mkdir(sharedDependency, { recursive: true })
+    await writeFile(path.join(sharedDependency, 'index.js'), 'module.exports = true')
     await writeFile(path.join(harness, 'settings.yaml'), 'existing settings')
     await writeFile(path.join(profile, 'previous-profile'), 'keep the old profile')
     const originalCopy = windowsProfile.copyWindowsProfile
@@ -635,6 +639,8 @@ describe('bundled Sherlock plugin profile', () => {
       expect(await readFile(path.join(profile, 'node_modules', 'dsh-file-drop', 'index.js'), 'utf8')).toBe('export default true\n')
       expect(existsSync(path.join(profile, 'partial-file'))).toBe(false)
       expect(existsSync(path.join(alternateRoot, 'web', 'node_modules'))).toBe(true)
+      const requireFromRealProfile = createRequire(path.join(alternateRoot, 'web', 'package.json'))
+      expect(requireFromRealProfile('shared-harness-package')).toBe(true)
       expect((await installBundledPluginProfile(updated, preparation)).installed).toBe(false)
       expect(copy).toHaveBeenCalledTimes(2)
       expect(createRoot).toHaveBeenCalledOnce()
