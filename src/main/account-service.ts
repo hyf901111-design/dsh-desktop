@@ -7,6 +7,7 @@ import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
+import { setTimeout as delay } from 'node:timers/promises'
 import {
   collaborationOrigin,
   collaborationRequestSpec,
@@ -27,6 +28,9 @@ type HostedCatalogResult = HostedCatalog & { status?: 'stale' }
 const emptyHostedCatalog: HostedCatalog = { models: [], image: false }
 const hostedCatalogTtlMs = 60_000
 const hostedCatalogRetryMs = 30_000
+const hostedCatalogFirstRetryMs = 2_000
+const hostedReadTimeoutMs = 8_000
+const retryableCatalogStatuses = new Set([502, 503, 504])
 const hostedCatalogStaleMs = hostedCatalogTtlMs + 60_000
 
 function readAccountIdentity(value: unknown): AccountIdentity | undefined {
@@ -57,6 +61,7 @@ export class AccountService {
     confirmed?: { value: HostedCatalog; at: number }
     result?: HostedCatalogResult
     pending?: Promise<HostedCatalogResult | undefined>
+    shortRetryUsed?: boolean
   }
   private readonly listeners = new Set<() => void>()
   constructor(
@@ -311,7 +316,7 @@ export class AccountService {
         authorization, 'content-type': 'application/json',
         ...(requestId ? { 'x-ework-request-id': requestId } : {})
       },
-      signal: AbortSignal.any([lifetime, AbortSignal.timeout(body === undefined ? 8000 : 310000)])
+      signal: AbortSignal.any([lifetime, AbortSignal.timeout(body === undefined ? hostedReadTimeoutMs : 310000)])
     })
   }
   async generateHomeWallpaper(input: CustomWallpaperGeneration, signal: AbortSignal): Promise<string> {
@@ -401,8 +406,10 @@ export class AccountService {
   }
   private async refreshHostedCatalog(cache: NonNullable<AccountService['hostedCatalog']>, generation: number): Promise<HostedCatalogResult | undefined> {
     let value: HostedCatalog | undefined
+    let retrySoon = true
     try {
-      const response = await this.hostedRequest('catalog', this.sessionAbort.signal)
+      const response = await this.requestHostedCatalog(!cache.confirmed && !cache.shortRetryUsed)
+      retrySoon = retryableCatalogStatuses.has(response.status) && !response.headers.has('retry-after')
       if (response.ok) {
         const result = await response.json()
         if (Array.isArray(result?.models) && typeof result.image === 'boolean') {
@@ -432,8 +439,28 @@ export class AccountService {
       cache.expires = Math.min(now + hostedCatalogRetryMs, staleUntil)
       return cache.result = { ...last.value, status: 'stale' }
     }
-    cache.expires = now + hostedCatalogRetryMs
+    if (!last && retrySoon && !cache.shortRetryUsed) {
+      cache.shortRetryUsed = true
+      cache.expires = now + hostedCatalogFirstRetryMs
+    } else {
+      cache.expires = now + hostedCatalogRetryMs
+    }
     return cache.result = undefined
+  }
+  private async requestHostedCatalog(retryFirstLoad: boolean): Promise<Response> {
+    const signal = AbortSignal.any([this.sessionAbort.signal, AbortSignal.timeout(hostedReadTimeoutMs)])
+    let response: Response | undefined
+    try {
+      response = await this.hostedRequest('catalog', signal)
+    } catch (error) {
+      if (!retryFirstLoad || signal.aborted || !(error instanceof TypeError)) throw error
+    }
+    if (!response || (retryFirstLoad && retryableCatalogStatuses.has(response.status) && !response.headers.has('retry-after'))) {
+      await response?.body?.cancel()
+      await delay(300, undefined, { signal })
+      return this.hostedRequest('catalog', signal)
+    }
+    return response
   }
   async openVikingMemory(owner: string, query: string, remember: boolean): Promise<string[]> {
     if (!this.authenticated || this.accountId !== owner) return []
