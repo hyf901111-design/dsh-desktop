@@ -94,6 +94,15 @@ it('enables the desktop SQLite index and finds substrings in a real compressed H
       expect(search.value.items).toMatchObject([{ sessionId, seq: 0 }])
     }
     expect((await stat(join(root, 'session-search-index.sqlite'))).isFile()).toBe(true)
+    const realRpc: Rpc = async (method, payload) => {
+      const result = await rpc(method, payload)
+      if (!result.ok) throw Error(result.error?.message)
+      return result.value
+    }
+    const history = new HistorySearch({ rpc: realRpc, identity: () => 'fixture', allowed: () => true })
+    const results = await history.search('平台研发', { limit: 5 })
+    expect(results.items).toMatchObject([{ sessionId, seq: 0, excerpt: text, role: 'user' }])
+    await expect(history.open(sessionId, 0)).resolves.toMatchObject({ excerpt: text, role: 'user' })
     const original = await rpc('session.history', { sessionId, beforeSeq: 1, maxMessages: 1 })
     expect(original.value.events[0].event.data.content).toEqual([{ type: 'text', text }])
   } finally {

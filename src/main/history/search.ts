@@ -39,16 +39,16 @@ export class HistorySearch {
     const candidates = result.items.filter(hit => hit.sessionId !== input.currentId && historySessionId.test(hit.sessionId) &&
       Number.isSafeInteger(hit.seq) && hit.seq! >= 0 && !archived.has(hit.sessionId) &&
       (!projectIds || projectIds.has(hit.sessionId)) && this.options.allowed(hit.sessionId))
-    const sessions = candidates.length ? await this.options.rpc<SessionList>('session.list', {
-      activitySessionIds: candidates.map(hit => hit.sessionId)
-    }, undefined, operation) : { items: [] }
-    check()
-    const roots = new Set(sessions.items.filter(row => !row.parentSessionId && row.origin !== 'subagent').map(row => row.sessionId))
-    const visible = candidates.filter(hit => roots.has(hit.sessionId))
     const items: HistoryHit[] = []
-    for (let start = 0; start < visible.length && items.length < input.limit; start += 4) {
-      const batch = visible.slice(start, start + 4)
-      const hits = await Promise.all(batch.map(hit => this.message(hit.sessionId, hit.seq!, hit.snippet, operation, query).catch(() => undefined)))
+    for (let start = 0; start < candidates.length && items.length < input.limit; start += 4) {
+      const batch = candidates.slice(start, start + 4)
+      const hits = await Promise.all(batch.map(async hit => {
+        try {
+          if (!await this.isRootSession(hit.sessionId, operation)) return
+          check()
+          return await this.message(hit.sessionId, hit.seq!, hit.snippet, operation, query)
+        } catch { return undefined }
+      }))
       check()
       for (const hit of hits) if (hit && this.options.allowed(hit.sessionId)) items.push(hit)
     }
@@ -59,15 +59,19 @@ export class HistorySearch {
     if (typeof id !== 'string' || !historySessionId.test(id) || typeof seq !== 'number' ||
         !Number.isSafeInteger(seq) || seq < 0 || !this.options.allowed(id)) throw Error('会话来源不可用。')
     const identity = this.options.identity()
-    const [listing, workspaces] = await Promise.all([
-      this.options.rpc<SessionList>('session.list', { identitySessionId: id }),
+    const [available, workspaces] = await Promise.all([
+      this.isRootSession(id),
       this.options.rpc<WorkspaceList>('workspace.list', {})
     ])
-    if (workspaces.archivedSessionIds.includes(id) ||
-        !listing.items.some(item => item.sessionId === id && !item.parentSessionId && item.origin !== 'subagent')) throw Error('会话来源不可用。')
+    if (!available || workspaces.archivedSessionIds.includes(id)) throw Error('会话来源不可用。')
     const hit = await this.message(id, seq)
     if (!hit || identity !== this.options.identity() || !this.options.allowed(id)) throw Error('会话来源不可用。')
     return hit
+  }
+
+  private async isRootSession(id: string, signal?: AbortSignal) {
+    const listing = await this.options.rpc<SessionList>('session.list', { identitySessionId: id }, undefined, signal)
+    return listing.items.some(item => item.sessionId === id && !item.parentSessionId && item.origin !== 'subagent')
   }
 
   private async message(id: string, seq: number, snippet?: string, signal?: AbortSignal, query?: string): Promise<HistoryHit | undefined> {
