@@ -204,6 +204,52 @@
           "实际多显示器和 Windows、Linux 桌面采集需各平台实机核验"
         ],
         "generatedAt": "2026-12-04T23:08:13.504Z"
+      },
+      "merged": {
+        "mergeCommit": "0d420c10044a1c1c0be11366f49074418a8f3bf8",
+        "verificationCommit": "0d420c10044a1c1c0be11366f49074418a8f3bf8",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "0d420c10044a1c1c0be11366f49074418a8f3bf8",
+            "completedAt": "2026-12-04T23:08:51.229Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/messaging-workspace-browser.test.ts",
+              "test/messaging-desktop.test.ts",
+              "test/navigation-shortcuts.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/account-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
+            "verifiedCommit": "0d420c10044a1c1c0be11366f49074418a8f3bf8",
+            "completedAt": "2026-12-04T23:08:51.229Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
+            "verifiedCommit": "0d420c10044a1c1c0be11366f49074418a8f3bf8",
+            "completedAt": "2026-12-04T23:08:51.229Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-04T23:08:51.229Z"
       }
     }
   ],
