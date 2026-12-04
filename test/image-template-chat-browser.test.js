@@ -23,7 +23,9 @@ it('updates editable layers on the visible template as tool results arrive while
     page.on('pageerror', error => errors.push(error.message))
     const url = new URL('fixture', server.resolvedUrls.local[0]).href
     await page.route(url, route => route.fulfill({ contentType: 'text/html;charset=utf-8', body: `
+      <link rel="stylesheet" href="/src/preload/workspace-agent-activity.css">
       <style>body{margin:0}form{position:fixed;right:0;bottom:0;z-index:2147483647}</style>
+      <div class="pI_x6G_centerCol"><div style="display:contents"><div class="wSkVaW_root"></div></div></div>
       <form><textarea name="prompt" aria-label="右侧对话"></textarea><button>发送修改请求</button></form>
       <script type="module" src="/test/fixtures/image-template-chat.js"></script>` }))
     await page.route('**/fonts/image-factory/*', route => route.fulfill({
@@ -64,11 +66,23 @@ it('updates editable layers on the visible template as tool results arrive while
       })
     })
     const flashes = () => page.evaluate(() => window.liveFlashes)
+    const surface = page.locator('body > [data-workspace-surface=image-factory]:not([hidden])')
+    const edge = () => surface.evaluate(element => {
+      const { animationName, backgroundImage, boxShadow, filter, pointerEvents } = getComputedStyle(element, '::after')
+      return { animationName, backgroundImage, boxShadow, filter, pointerEvents }
+    })
+    expect((await edge()).backgroundImage).toBe('none')
     await page.evaluate(key => {
       window.testImage.beginTurn()
+      const resident = document.querySelector('.wSkVaW_root')
+      resident.dataset.eworkWorkspaceAgent = 'image-factory'
+      resident.dataset.eworkWorkspaceAgentPhase = 'active'
       window.testImage.applyLayers([{ key, patch: { text: '黑客松主题 初稿' } }])
     }, titleIndex + 1)
     await expect.poll(() => title.textContent(), { timeout: 4500 }).toBe('黑客松主题 初稿')
+    const activeEdge = await edge()
+    expect(activeEdge).toMatchObject({ backgroundImage: expect.stringContaining('conic-gradient'), boxShadow: 'none', pointerEvents: 'none' })
+    await expect.poll(async () => (await edge()).backgroundImage).not.toBe(activeEdge.backgroundImage)
     await expect.poll(async () => (await stored())[titleIndex].text).toBe('黑客松主题 初稿')
     await expect.poll(flashes).toContain(titleId)
     expect(new Set(await flashes())).toEqual(new Set([titleId]))
@@ -110,8 +124,24 @@ it('updates editable layers on the visible template as tool results arrive while
     await page.evaluate(() => {
       document.addEventListener('sherlock:image-factory-settled', () => { window.imageJobSettled = true }, { once: true })
       window.testImage.finishTurn()
+      document.querySelector('.wSkVaW_root').dataset.eworkWorkspaceAgentPhase = 'settling'
     })
     await expect.poll(() => page.evaluate(() => window.imageJobSettled), { timeout: 5000 }).toBe(true)
+    await expect.poll(async () => (await edge()).filter).toBe('opacity(0)')
+    await page.evaluate(() => {
+      const resident = document.querySelector('.wSkVaW_root')
+      delete resident.dataset.eworkWorkspaceAgent
+      delete resident.dataset.eworkWorkspaceAgentPhase
+    })
+    expect((await edge()).backgroundImage).toBe('none')
+
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await surface.evaluate(element => { element.dataset.eworkDemoAgent = 'active' })
+    expect(await edge()).toMatchObject({ backgroundImage: expect.stringContaining('conic-gradient'), boxShadow: 'none', animationName: 'none' })
+    await surface.evaluate(element => { element.dataset.eworkDemoAgent = 'settling' })
+    expect((await edge()).filter).toBe('opacity(0)')
+    await surface.evaluate(element => { delete element.dataset.eworkDemoAgent })
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
     expect(await stored()).toEqual(edited)
     expect(await page.evaluate(() => window.testImage.status())).toEqual({ running: false, writes: writesBeforeFinish, attachmentReads: 1 })
     expect(await title.evaluate((node, original) => node === original, before)).toBe(true)

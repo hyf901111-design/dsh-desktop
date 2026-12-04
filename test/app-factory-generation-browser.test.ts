@@ -181,11 +181,11 @@ it('locks the whole editor and displays the real HTML and patch through a native
     first.writeSource()
     await layer.getByRole('heading',{name:'正在创建应用'}).waitFor()
     expect(await terminal.isVisible()).toBe(true)
-    await expect.poll(glow).toMatchObject({animation:'ework-app-factory-beam',pointerEvents:'none'})
+    await expect.poll(glow).toMatchObject({animation:'ework-workspace-beam',pointerEvents:'none'})
     expect((await glow()).background).toContain('conic-gradient')
     const beam=await layer.locator('..').evaluate((root:HTMLElement)=>{
       const animations=root.getAnimations({subtree:true}).filter(
-        (item):item is CSSAnimation=>item instanceof CSSAnimation && item.animationName==='ework-app-factory-beam'
+        (item):item is CSSAnimation=>item instanceof CSSAnimation && item.animationName==='ework-workspace-beam'
       )
       const edge=getComputedStyle(root,'::after')
       const bloom=getComputedStyle(root,'::before')
@@ -346,7 +346,7 @@ it('locks the whole editor and displays the real HTML and patch through a native
     expect(await terminal.isVisible()).toBe(false)
     updating.chunk({type:'tool-call-delta',index:0,id:'p',name:'app_factory',argumentsDelta:JSON.stringify(patch)})
     await layer.getByText('正在编写修改片段').waitFor()
-    expect(await glow()).toMatchObject({animation:'ework-app-factory-beam',pointerEvents:'none'})
+    expect(await glow()).toMatchObject({animation:'ework-workspace-beam',pointerEvents:'none'})
     expect(await terminal.isVisible()).toBe(false)
     await updating.execute(patch)
     updating.end()

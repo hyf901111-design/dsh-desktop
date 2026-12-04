@@ -5,12 +5,11 @@ body:not([data-workspace-surface]) .pI_x6G_centerCol .wSkVaW_root:is(
   [data-ework-demo-agent],
   [data-ework-turn-view=notes]:has([data-ework-note-agent]:not([hidden] *, [data-note-editor-active=false] *))
 )::after,
-body > [data-workspace-surface][data-ework-demo-agent]:not([hidden])::after,
+body > [data-workspace-surface][data-ework-demo-agent]:not([hidden], [data-workspace-surface=image-factory])::after,
 body[data-workspace-surface=notes] > [data-workspace-surface=notes]:not([hidden]):has([data-ework-note-agent]:not([hidden] *, [data-note-editor-active=false] *))::after,
 body[data-workspace-surface=notes]:has(.pI_x6G_centerCol .wSkVaW_root[data-ework-workspace-agent=notes]) > [data-workspace-surface=notes]:not([hidden])::after,
 body[data-workspace-surface=browser]:has(.pI_x6G_centerCol .wSkVaW_root[data-ework-workspace-agent=browser]) > [data-workspace-surface=browser]:not([hidden])::after,
-body[data-workspace-surface=knowledge]:has(.pI_x6G_centerCol .wSkVaW_root[data-ework-workspace-agent=knowledge]) > [data-workspace-surface=knowledge]:not([hidden])::after,
-body[data-workspace-surface=image-factory]:has(.pI_x6G_centerCol .wSkVaW_root[data-ework-workspace-agent=image-factory]) > [data-workspace-surface=image-factory]:not([hidden])::after {
+body[data-workspace-surface=knowledge]:has(.pI_x6G_centerCol .wSkVaW_root[data-ework-workspace-agent=knowledge]) > [data-workspace-surface=knowledge]:not([hidden])::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -29,7 +28,7 @@ body[data-workspace-surface=image-factory]:has(.pI_x6G_centerCol .wSkVaW_root[da
   }
 }
 
-@property --ework-app-factory-beam-angle {
+@property --ework-workspace-beam-angle {
   syntax: '<angle>';
   inherits: false;
   initial-value: 0deg;
@@ -37,11 +36,15 @@ body[data-workspace-surface=image-factory]:has(.pI_x6G_centerCol .wSkVaW_root[da
 
 /* A traveling edge highlight and a softer spill inside the pane, following
    the default Rotate / Large demo at https://libraries.dev/beam. */
+body[data-workspace-surface=image-factory] > [data-workspace-surface=image-factory]:not([hidden]):is(
+  [data-ework-demo-agent],
+  body:has(.pI_x6G_centerCol .wSkVaW_root[data-ework-workspace-agent=image-factory]) > *
+),
 body[data-workspace-surface=app-factory] > [data-workspace-surface=app-factory]:not([hidden]):is(
   [data-generating],
   body:has(.pI_x6G_centerCol .wSkVaW_root[data-ework-workspace-agent=app-factory]) > *
 ) {
-  --ework-app-factory-beam-colors:
+  --ework-workspace-beam-colors:
     transparent 0% 53%,
     rgb(117 91 239 / .12) 56%,
     rgb(107 112 245 / .65) 61%,
@@ -61,10 +64,10 @@ body[data-workspace-surface=app-factory] > [data-workspace-surface=app-factory]:
     box-sizing: border-box;
     border-radius: var(--odyssey-workspace-radius, inherit);
     pointer-events: none;
-    background-image: conic-gradient(from var(--ework-app-factory-beam-angle), var(--ework-app-factory-beam-colors));
+    background-image: conic-gradient(from var(--ework-workspace-beam-angle), var(--ework-workspace-beam-colors));
     filter: opacity(var(--ework-workspace-agent-visible, 1));
     transition: var(--ework-workspace-agent-transition, filter 460ms ease-out);
-    animation: var(--ework-workspace-agent-animation, ework-app-factory-beam 1.96s linear infinite);
+    animation: var(--ework-workspace-agent-animation, ework-workspace-beam 1.96s linear infinite);
     @starting-style {
       filter: opacity(0);
     }
@@ -85,8 +88,8 @@ body[data-workspace-surface=app-factory] > [data-workspace-surface=app-factory]:
   }
 }
 
-@keyframes ework-app-factory-beam {
-  to { --ework-app-factory-beam-angle: 1turn; }
+@keyframes ework-workspace-beam {
+  to { --ework-workspace-beam-angle: 1turn; }
 }
 
 :is(.wSkVaW_root, body > [data-workspace-surface]):is(
@@ -97,7 +100,7 @@ body[data-workspace-surface=app-factory] > [data-workspace-surface=app-factory]:
 body[data-workspace-surface]:has(.pI_x6G_centerCol .wSkVaW_root[data-ework-workspace-agent-phase=settling])
   > [data-workspace-surface]:not([hidden], [data-generating], [data-ework-demo-agent=active], :has([data-ework-note-agent=active])) {
   &::after,
-  &[data-workspace-surface=app-factory]::before {
+  &:is([data-workspace-surface=app-factory], [data-workspace-surface=image-factory])::before {
     --ework-workspace-agent-visible: 0;
   }
 }
