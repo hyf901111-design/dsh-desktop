@@ -575,6 +575,21 @@ describe('bundled Sherlock plugin profile', () => {
     expect(preparation.showStartupWindow).toHaveBeenCalledTimes(1)
   })
 
+  it('reuses a complete Windows profile across an application-only update', async () => {
+    vi.stubEnv('SystemRoot', undefined)
+    const root = await temporaryDirectory('sherlock-windows-profile-reuse')
+    const options = { bundledProfilePath: await makeBundledProfile(root), userDataPath: path.join(root, 'data'), appVersion: '1.8.7' }
+    await installBundledPluginProfile(options)
+    const harness = path.join(options.userDataPath, 'harness')
+    await writeFile(path.join(harness, 'profiles/web/user-marker'), 'keep the installed profile')
+    const preparation = { signal: new AbortController().signal, showStartupWindow: vi.fn(async () => {}) }
+    expect((await installBundledPluginProfile({ ...options, appVersion: '1.8.8' }, preparation)).installed).toBe(false)
+    expect(preparation.showStartupWindow).not.toHaveBeenCalled()
+    expect(await readFile(path.join(harness, 'profiles/web/user-marker'), 'utf8')).toBe('keep the installed profile')
+    expect(JSON.parse(await readFile(path.join(harness, 'bundled-plugin-profile.json'), 'utf8')).appVersion).toBe('1.8.8')
+    expect(existsSync(path.join(harness, 'profile-sync-backups'))).toBe(false)
+  })
+
   it('cancels a Windows staged copy and leaves the last installed profile and receipt ready for retry', async () => {
     // Exercise the cancellable Node fallback independently of the host OS.
     vi.stubEnv('SystemRoot', undefined)
@@ -586,6 +601,7 @@ describe('bundled Sherlock plugin profile', () => {
     const receipt = await readFile(receiptPath, 'utf8')
     const oldCode = path.join(harness,'profiles/web/node_modules/dsh-file-drop/index.js')
     await writeFile(oldCode, 'original user profile')
+    await writeFile(path.join(options.bundledProfilePath, 'modules/dsh-file-drop/index.js'), 'new bundled plugin')
     const next = { ...options, appVersion: '1.8.5' }
     let entries = 0
     const controller = new AbortController()
@@ -613,6 +629,7 @@ describe('bundled Sherlock plugin profile', () => {
     const profile = path.join(harness, 'profiles', 'web')
     const alternateRoot = path.join(root, 'install-volume', '.ework-profile-test')
     await installBundledPluginProfile(options)
+    await writeFile(path.join(options.bundledProfilePath, 'modules/dsh-file-drop/index.js'), 'new bundled plugin')
     await mkdir(alternateRoot, { recursive: true })
     const sharedDependency = path.join(harness, 'profiles', 'node_modules', 'shared-harness-package')
     await mkdir(sharedDependency, { recursive: true })
@@ -636,7 +653,7 @@ describe('bundled Sherlock plugin profile', () => {
       const installed = await installBundledPluginProfile(updated, preparation)
       expect(await readFile(path.join(installed.backupDirectory!, 'previous-profile'), 'utf8')).toBe('keep the old profile')
       expect(await readFile(path.join(harness, 'settings.yaml'), 'utf8')).toBe('existing settings')
-      expect(await readFile(path.join(profile, 'node_modules', 'dsh-file-drop', 'index.js'), 'utf8')).toBe('export default true\n')
+      expect(await readFile(path.join(profile, 'node_modules', 'dsh-file-drop', 'index.js'), 'utf8')).toBe('new bundled plugin')
       expect(existsSync(path.join(profile, 'partial-file'))).toBe(false)
       expect(existsSync(path.join(alternateRoot, 'web', 'node_modules'))).toBe(true)
       const requireFromRealProfile = createRequire(path.join(alternateRoot, 'web', 'package.json'))
@@ -654,6 +671,7 @@ describe('bundled Sherlock plugin profile', () => {
     const root = await temporaryDirectory('sherlock-windows-profile-rollback')
     const options = { bundledProfilePath: await makeBundledProfile(root), userDataPath: path.join(root, 'data'), appVersion: '1.8.4' }
     await installBundledPluginProfile(options)
+    await writeFile(path.join(options.bundledProfilePath, 'modules/dsh-file-drop/index.js'), 'new bundled plugin')
     const harness = path.join(options.userDataPath, 'harness')
     const receiptName = 'bundled-plugin-profile.json'
     const oldReceipt = await readFile(path.join(harness, receiptName), 'utf8')

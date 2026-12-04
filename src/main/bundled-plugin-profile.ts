@@ -129,6 +129,10 @@ function currentReceipt(receiptPath: string): InstallReceipt | undefined {
   }
 }
 
+function writeProfileReceipt(destination: string, receipt: InstallReceipt): void {
+  writeFileSync(destination, `${JSON.stringify(receipt, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+}
+
 export function bundledPluginProfileVersion(userDataPath: string): string | undefined {
   const appVersion = currentReceipt(path.join(userDataPath, 'harness', RECEIPT_FILENAME))?.appVersion
   return typeof appVersion === 'string' ? appVersion : undefined
@@ -234,11 +238,29 @@ export async function installBundledPluginProfile(
   const fingerprint = profileFingerprint(options.bundledProfilePath, options.appVersion)
   const receipt = currentReceipt(receiptPath)
   if (
-    receipt?.fingerprint === fingerprint &&
-    receipt.appVersion === options.appVersion &&
-    existsSync(path.join(targetProfilePath, 'package.json'))
+    receipt &&
+    existsSync(path.join(targetProfilePath, 'package.json')) &&
+    (!windowsPreparation || existsSync(path.join(targetProfilePath, 'node_modules', 'dsh-file-drop')))
   ) {
-    return { installed: false, plugins }
+    if (receipt.appVersion === options.appVersion && receipt.fingerprint === fingerprint) {
+      return { installed: false, plugins }
+    }
+    if (windowsPreparation && typeof receipt.appVersion === 'string' &&
+        receipt.appVersion !== options.appVersion &&
+        profileFingerprint(options.bundledProfilePath, receipt.appVersion) === receipt.fingerprint) {
+      // Older receipts salt the bundled content hash with their application
+      // version. Recompute that hash to recognize plugin-identical upgrades.
+      windowsPreparation.signal.throwIfAborted()
+      const directory = mkdtempSync(path.join(harnessPath, '.bundled-plugin-profile-receipt-'))
+      const draft = path.join(directory, RECEIPT_FILENAME)
+      try {
+        writeProfileReceipt(draft, { ...receipt, appVersion: options.appVersion, fingerprint })
+        renameSync(draft, receiptPath)
+      } finally {
+        await rm(directory, { recursive: true, force: true, maxRetries: 3 })
+      }
+      return { installed: false, plugins }
+    }
   }
 
   mkdirSync(harnessPath, { recursive: true })
@@ -290,10 +312,7 @@ export async function installBundledPluginProfile(
       ...(backupDirectory ? { backupDirectory } : {})
     }
     const receiptDestination = windowsPreparation ? path.join(stageRoot, RECEIPT_FILENAME) : receiptPath
-    writeFileSync(receiptDestination, `${JSON.stringify(nextReceipt, null, 2)}\n`, {
-      encoding: 'utf8',
-      mode: 0o600
-    })
+    writeProfileReceipt(receiptDestination, nextReceipt)
     if (windowsPreparation) renameSync(receiptDestination, receiptPath)
     return { installed: true, plugins, ...(backupDirectory ? { backupDirectory } : {}) }
   } catch (error) {
