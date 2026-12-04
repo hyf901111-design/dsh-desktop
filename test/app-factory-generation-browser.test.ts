@@ -171,7 +171,7 @@ it('locks the whole editor and displays the real HTML and patch through a native
     const layer=page.locator('.af-generation'), code=layer.locator('code'), terminal=layer.locator('.af-generation-terminal')
     const glow=()=>page.locator('.od-app-factory').evaluate((el:HTMLElement)=>{
       const style=getComputedStyle(el,'::after')
-      return {shadow:style.boxShadow,animation:style.animationName,pointerEvents:style.pointerEvents}
+      return {background:style.backgroundImage,animation:style.animationName,pointerEvents:style.pointerEvents}
     })
     const first=await start('直接创建一个费用工具')
     first.chunk({type:'reasoning-delta',index:0,text:'private thoughts'})
@@ -181,8 +181,24 @@ it('locks the whole editor and displays the real HTML and patch through a native
     first.writeSource()
     await layer.getByRole('heading',{name:'正在创建应用'}).waitFor()
     expect(await terminal.isVisible()).toBe(true)
-    await expect.poll(glow).toMatchObject({animation:'ework-workspace-agent-breathe',pointerEvents:'none'})
-    expect((await glow()).shadow).toContain('rgb')
+    await expect.poll(glow).toMatchObject({animation:'ework-app-factory-beam',pointerEvents:'none'})
+    expect((await glow()).background).toContain('conic-gradient')
+    const beam=await layer.locator('..').evaluate((root:HTMLElement)=>{
+      const animations=root.getAnimations({subtree:true}).filter(
+        (item):item is CSSAnimation=>item instanceof CSSAnimation && item.animationName==='ework-app-factory-beam'
+      )
+      const edge=getComputedStyle(root,'::after')
+      const bloom=getComputedStyle(root,'::before')
+      const backgrounds=[0,490,980].map(time=>{
+        for(const item of animations){item.pause();item.currentTime=time}
+        return edge.backgroundImage
+      })
+      for(const item of animations)item.play()
+      return {distinct:new Set(backgrounds).size, duration:edge.animationDuration, edgeMask:edge.maskComposite,
+        bloomMask:bloom.maskImage, bloomHitTest:bloom.pointerEvents}
+    })
+    expect(beam).toMatchObject({distinct:3,duration:'1.96s',edgeMask:expect.stringContaining('exclude'),bloomHitTest:'none'})
+    expect(beam.bloomMask).toContain('linear-gradient')
     const locking=await layer.evaluate((el:HTMLElement)=>{
       const box=el.getBoundingClientRect(),root=el.parentElement!,bounds=root.getBoundingClientRect()
       ;(window as any).firstLayer=el;(window as any).firstCode=el.querySelector('code')
@@ -233,8 +249,7 @@ it('locks the whole editor and displays the real HTML and patch through a native
     await expect.poll(async()=>(await paintedStyle()).position).not.toBe(moving.position)
     await page.emulateMedia({reducedMotion:'reduce'})
     expect(await paintedStyle()).toMatchObject({color:'rgb(89, 89, 89)',animation:'none'})
-    expect(await glow()).toMatchObject({animation:'none',pointerEvents:'none'})
-    expect((await glow()).shadow).toContain('rgb')
+    expect(await glow()).toMatchObject({animation:'none',pointerEvents:'none',background:expect.stringContaining('conic-gradient')})
     expect(await layer.locator('.af-generation-caret').evaluate((el:HTMLElement)=>getComputedStyle(el).animationName)).toBe('none')
     await page.evaluate(()=>document.documentElement.dataset.odysseyTheme='dark')
     await expect.poll(async()=>(await paintedStyle()).color).toBe('rgb(168, 168, 168)')
@@ -251,7 +266,7 @@ it('locks the whole editor and displays the real HTML and patch through a native
     expect(await page.getByLabel('聊天').inputValue()).toBe('尚未发送的新消息')
     first.end()
     await layer.waitFor({state:'detached'})
-    expect((await glow()).shadow).toBe('none')
+    expect((await glow()).background).toBe('none')
     await page.frameLocator('iframe').getByLabel('费用').waitFor()
     const discussion=await start('聊聊费用页面还能有哪些功能')
     discussion.chunk({type:'reasoning-delta',index:0,text:'reasoning'})
@@ -321,6 +336,7 @@ it('locks the whole editor and displays the real HTML and patch through a native
     await page.emulateMedia({reducedMotion:'reduce'})
     await expect.poll(()=>layer.locator('.af-generation-soften').evaluate((el:HTMLElement)=>getComputedStyle(el).opacity)).toBe('0')
     expect(await layer.locator('.af-generation-backdrop').evaluate((el:HTMLElement)=>getComputedStyle(el).backdropFilter)).toBe('blur(12px)')
+    expect(await glow()).toMatchObject({animation:'none',background:expect.stringContaining('conic-gradient')})
     await page.emulateMedia({reducedMotion:'no-preference'})
     await updating.execute({op:'read_source'})
     await layer.getByText('正在读取现有源码').waitFor()
@@ -330,13 +346,13 @@ it('locks the whole editor and displays the real HTML and patch through a native
     expect(await terminal.isVisible()).toBe(false)
     updating.chunk({type:'tool-call-delta',index:0,id:'p',name:'app_factory',argumentsDelta:JSON.stringify(patch)})
     await layer.getByText('正在编写修改片段').waitFor()
-    expect(await glow()).toMatchObject({animation:'ework-workspace-agent-breathe',pointerEvents:'none'})
+    expect(await glow()).toMatchObject({animation:'ework-app-factory-beam',pointerEvents:'none'})
     expect(await terminal.isVisible()).toBe(false)
     await updating.execute(patch)
     updating.end()
     await expect.poll(()=>layer.getAttribute('aria-hidden')).toBe('true')
     await layer.waitFor({state:'detached'})
-    expect((await glow()).shadow).toBe('none')
+    expect((await glow()).background).toBe('none')
     await page.frameLocator('iframe').getByLabel('应付金额').waitFor()
     await page.getByRole('button',{name:'版本管理'}).click()
     await page.getByRole('menu',{name:'版本管理'}).waitFor()
