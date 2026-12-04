@@ -1,4 +1,4 @@
-const PREFIX = '␞SHERLOCK_RESEARCH_FILES_V1 '
+const envelope = /^␞(?:EWORK_ODYSSEY|SHERLOCK)_RESEARCH_FILES_V1 /u
 const SUFFIX = '␟'
 // Match the client's complete envelope limit and canvas descriptor ID limit.
 const MAX_HEADER = 131072
@@ -6,11 +6,12 @@ const validId = value => typeof value === 'string' && value.trim() === value && 
 
 function explicitScope(message) {
   const text = message.content?.filter(part => part.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n') ?? ''
-  if (!text.startsWith(PREFIX)) return null
-  const end = text.indexOf(SUFFIX, PREFIX.length)
+  const prefix = envelope.exec(text)?.[0]
+  if (!prefix) return null
+  const end = text.indexOf(SUFFIX, prefix.length)
   if (end < 0 || end + SUFFIX.length > MAX_HEADER) return null
   try {
-    const value = JSON.parse(text.slice(PREFIX.length, end))
+    const value = JSON.parse(text.slice(prefix.length, end))
     if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['files', 'artifacts', 'occurrences', 'artifactOccurrences', 'canvasContext'].includes(key))) return null
     if (!Array.isArray(value.files) || value.files.length > 64 || value.artifacts !== undefined && !Array.isArray(value.artifacts)) return null
     const references = []

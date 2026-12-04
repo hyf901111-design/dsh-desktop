@@ -43,7 +43,7 @@ export function documentTableOutput(text) {
 export function workbenchDocumentInputs(request, targets = authoredPrototypeEvidence(request)) {
   if (!targets.files.length || targets.files.length > 4 ||
       targets.files.some(path => !isWorkbenchDocumentPath(path))) return
-  const intent = request.replace(/^␞SHERLOCK_RESEARCH_FILES_V1 [^\u241f]*\u241f/u, '')
+  const intent = request.replace(/^␞(?:EWORK_ODYSSEY|SHERLOCK)_RESEARCH_FILES_V1 [^\u241f]*\u241f/u, '')
     .replace(/\x60[^\x60\n]*\x60|^\s*>[^\n]*/gmu, '')
   if (/(?:不要|禁止|不必|无需|不用)(?:再|去)?\s*(?:参考|阅读|读取|使用|分析)(?:这个|这份|该|此|所附|本地|用户提供的|上传的)?\s*(?:PDF|DOCX|Word|报告|文件|附件|文档)/iu.test(intent)) return
   return targets.files
@@ -52,7 +52,7 @@ export function workbenchDocumentInputs(request, targets = authoredPrototypeEvid
 export function workbenchDocumentScope(request, targets = authoredPrototypeEvidence(request)) {
   const files = workbenchDocumentInputs(request, targets)
   if (!files || targets.urls.length) return
-  const intent = request.replace(/^␞SHERLOCK_RESEARCH_FILES_V1 [^\u241f]*\u241f/u, '')
+  const intent = request.replace(/^␞(?:EWORK_ODYSSEY|SHERLOCK)_RESEARCH_FILES_V1 [^\u241f]*\u241f/u, '')
     .replace(/\x60[^\x60\n]*\x60|^\s*>[^\n]*/gmu, '')
   // A report combined with an explicitly requested outside source keeps its
   // existing mixed-source route. A planner's suggestions cannot expand scope.

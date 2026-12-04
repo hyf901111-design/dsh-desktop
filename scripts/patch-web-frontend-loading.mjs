@@ -24,6 +24,7 @@ import {patchScheduledTaskHistory} from './lib/scheduled-task-history.mjs'
 import {patchConversationResponseHistory,patchInlineConversationToolDetails} from './lib/conversation-response-history.mjs'
 import {stripPptxAnnotationInput,patchPptxAnnotationInput} from './lib/pptx-annotation-native.mjs'
 import {stripPptxAnnotationMessages,patchPptxAnnotationMessages} from './lib/pptx-annotation-message.mjs'
+import { patchResearchPromptBrand } from './lib/research-prompt-brand.mjs'
 import {patchMemorySourceAnchors} from './lib/memory-source-anchors.mjs'
 import {patchCalendarToolClient} from './lib/calendar-tool-client.mjs'
 import { patchNotesClient } from './lib/notes-client.mjs'
@@ -44,7 +45,7 @@ import {patchHomeWorkbenchClient,stripHomeWorkbenchClient} from './lib/home-work
 import {patchHomeGuideWorkbenchNative,stripHomeGuideWorkbenchNative} from './lib/home-guide-workbench-native.mjs'
 import {patchAttachmentClient} from './lib/attachment-client.mjs'
 import {patchImagePreviewGallery} from './lib/image-preview-gallery.mjs'
-import {patchSessionTitleSubject,patchSessionTitleLlmSubject,patchResearchSessionTitle,patchImageSessionTitle,patchFactorySessionTitle} from './lib/session-title-subject.mjs'
+import {patchSessionTitleSubject,patchSessionTitleLlmSubject,patchResearchSessionTitle,patchImageSessionTitle,patchFactorySessionTitle,patchAutomaticResearchTitleHygiene} from './lib/session-title-subject.mjs'
 import {patchDerivedPresetClient} from './lib/derived-preset-client.mjs'
 import {patchAudioClient} from './lib/audio-client.mjs'
 import {patchYoutubeClient} from './lib/youtube-client.mjs'
@@ -121,7 +122,7 @@ const assetsDirectory = join(
   'assets'
 )
 const historyRuntimeBundlePath=join(process.cwd(),'node_modules/@deepseek-ai/dsh-client-runtime/lib/client.js')
-for(const [name,patch] of [['dsh-session-title',source=>patchFactorySessionTitle(patchImageSessionTitle(patchResearchSessionTitle(patchSessionTitleSubject(source))))],['dsh-session-title-llm',patchSessionTitleLlmSubject]]){
+for(const [name,patch] of [['dsh-session-title',source=>patchAutomaticResearchTitleHygiene(patchFactorySessionTitle(patchImageSessionTitle(patchResearchSessionTitle(patchSessionTitleSubject(source)))))],['dsh-session-title-llm',patchSessionTitleLlmSubject]]){
  const path=join(process.cwd(),'node_modules/@deepseek-ai',name,'lib/index.js')
  writeFileSync(path,patch(readFileSync(path,'utf8')))
 }
@@ -453,6 +454,7 @@ const conversationToolPath=join(process.cwd(),'node_modules/@deepseek-ai/dsh-cli
 writeFileSync(conversationToolPath,patchInlineConversationToolDetails(readFileSync(conversationToolPath,'utf8')))
 // User revisions wrap the final renderer; unwind before all earlier patch passes.
 writeFileSync(conversationPath,patchMessageEditClient(readFileSync(conversationPath,'utf8')))
+writeFileSync(conversationPath,patchResearchPromptBrand(readFileSync(conversationPath,'utf8')))
 writeFileSync(historyRuntimeBundlePath,patchMessageEditRuntime(readFileSync(historyRuntimeBundlePath,'utf8')))
 writeFileSync(noteHostPath,patchMessageEditHost(readFileSync(noteHostPath,'utf8')))
 

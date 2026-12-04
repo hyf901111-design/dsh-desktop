@@ -50,7 +50,7 @@ function odysseyTaskVisibleText(text) {
   if(typeof text!=="string" || !text.trim()) return undefined;
   const research=parseResearchPrompt(text);
   // A malformed encoded envelope has no safe display projection.
-  if(text.startsWith(RESEARCH_PROMPT_PREFIX) && research.text===text) return undefined;
+  if(/^␞(?:EWORK_ODYSSEY|SHERLOCK)_RESEARCH_FILES_V1 /u.test(text) && research.text===text) return undefined;
   const visible=part=>{
     if(typeof part==="string" || typeof part==="number") return String(part);
     if(Array.isArray(part)) return part.map(visible).join("");

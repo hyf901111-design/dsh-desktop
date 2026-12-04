@@ -4,7 +4,7 @@ import {posix} from 'node:path'
 import {isWorkbenchDocumentPath} from './workbench-text-document.js'
 import {fileURLToPath} from 'node:url'
 
-const PREFIX='␞SHERLOCK_RESEARCH_FILES_V1 '
+const envelope=/^␞(?:EWORK_ODYSSEY|SHERLOCK)_RESEARCH_FILES_V1 /u
 const control=/[\u0000-\u001f\u007f]/u
 const validId=value=>typeof value==='string'&&value.trim()===value&&value.length>0&&value.length<=512&&!control.test(value)
 // A reference verb applies to its own locator/list, never all paths in a message.
@@ -132,7 +132,7 @@ const messageText=message=>(message.content??[]).filter(part=>part.type==='text'
 function referredAttachments(session,message,text){
  // Use only previously committed human attachment chips in this session. Queued
  // drafts, tool output, pasted paths, generated files and prior URLs grant no rights.
- const body=text.startsWith(PREFIX)?text.slice(text.indexOf('␟')+1):text
+ const body=envelope.test(text)?text.slice(text.indexOf('␟')+1):text
  const instruction=body.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~|^\s*>[^\n]*|[“「][^”」\n]*[”」]|"[^"\n]*"|<([a-z][\w:-]*)\b[^>]*>[\s\S]*?<\/\1\s*>/gimu,' ').replace(/\uFFFC/gu,' ').trim()
  const referring=/(?:这[份个些篇两几]|那[份个些篇]|该|上述|前述|上次|先前|刚才|之前|此前|前面|上面|同一份|原来|原始|所附)(?:.{0,8}?(?:上传|附上|提供))?(?:的|份|个)?(?:文档|文件|附件|报告|资料)|(?:根据|基于|参考|按照|用|沿用|结合)(?:刚才|之前)?(?:上传的?|提供的?|附上的?)?(?:附件|原文档|原报告)|\b(?:this|that|those|these|same|previous|attached|uploaded)\s+(?:documents?|files?|reports?|attachments?)\b/iu
  const requestedNames=new Set()
@@ -147,7 +147,7 @@ function referredAttachments(session,message,text){
   const event=events[i]
   if(event.type!=='user/message'||event.data?.source?.kind!=='user'||event.data.id===message.id)continue
   const previousText=messageText(event.data)
-  if(!previousText.startsWith(PREFIX)&&!previousText.includes('📎 文件：`'))continue
+  if(!envelope.test(previousText)&&!previousText.includes('📎 文件：`'))continue
   const prior=authoredPrototypeEvidence(previousText,true)
   const documents=prior.files.filter(isWorkbenchDocumentPath)
   if(!documents.length)continue
@@ -173,8 +173,9 @@ export function planningPrototypeEvidence(session,human,request){
  const text=messageText(message),direct=authoredPrototypeEvidence(text)
  if(direct.required.length||direct.networkAllowed===undefined||message.content?.some(block=>block.type!=='text')||text.includes('<knowledge-reference>'))return direct
  // An explicit current selection (including a non-file card) takes priority.
- if(text.startsWith(PREFIX)){
-  const {artifacts}=JSON.parse(text.slice(PREFIX.length,text.indexOf('␟')))
+ const prefix=envelope.exec(text)?.[0]
+ if(prefix){
+  const {artifacts}=JSON.parse(text.slice(prefix.length,text.indexOf('␟')))
   if(artifacts!==undefined&&(!Array.isArray(artifacts)||artifacts.length))return direct
  }
  const files=referredAttachments(session,message,text)
@@ -196,11 +197,12 @@ export function workbenchSourceText(session,human){
 export function authoredPrototypeEvidence(authoredText,attachmentsOnly=false){
  const files=new Set(),urls=new Set()
  let text=typeof authoredText==='string'?authoredText:''
- if(text.startsWith(PREFIX)){
-  const end=text.indexOf('␟',PREFIX.length)
+ const prefix=envelope.exec(text)?.[0]
+ if(prefix){
+  const end=text.indexOf('␟',prefix.length)
   if(end<0||end>131072)return{files:[],urls:[],required:[]}
   try{
-   const header=JSON.parse(text.slice(PREFIX.length,end))
+   const header=JSON.parse(text.slice(prefix.length,end))
    if(!header||typeof header!=='object'||Array.isArray(header)||!Array.isArray(header.files)||header.files.length>64||Object.keys(header).some(key=>!['files','artifacts','occurrences','artifactOccurrences','canvasContext'].includes(key)))return{files:[],urls:[],required:[]}
    for(const item of header.files){
     if(!validId(item?.id)||typeof item.name!=='string'||!item.name.trim())return{files:[],urls:[],required:[]}

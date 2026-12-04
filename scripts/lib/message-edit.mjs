@@ -56,7 +56,7 @@ function EWorkEditableUserMessage(props) {
   if(submitting.current||busy||!draft.trim())return
   submitting.current=true;setSending(true);setError('')
   try{
-   const text=raw.startsWith('␞SHERLOCK_RESEARCH_FILES_V1 ')?serializeResearchPrompt(research.files,draft,[],research.artifacts||[],[],research.canvasContext):draft
+   const text=/^␞(?:EWORK_ODYSSEY|SHERLOCK)_RESEARCH_FILES_V1 /u.test(raw)?serializeResearchPrompt(research.files,draft,[],research.artifacts||[],[],research.canvasContext):draft
    revision.current={...revision.current,seq:data.seq,content:visibleContent,text};await editMessage(revision.current);setEditing(false)
   }catch(e){setError(e.message||'发送失败，请重试。')}
   finally{submitting.current=false;setSending(false)}
@@ -108,7 +108,7 @@ export function patchMessageEditClient(source){
  const start=source.indexOf('const UserMessageNodeView = (0, react.memo)(function UserMessageNodeView('),end=source.indexOf('\n\t\t/** Injected-context',start)
  if(start<0||end<0)throw Error('User renderer missing')
  const helpers=[editedPromptContent,sendMessageRevision,EWorkEditableUserMessage].map(f=>f.toString()).join('\n')
- swap(source.slice(start,end),helpers+`\nconst UserMessageNodeView=react.memo(EWorkEditableUserMessage);\nif(!document.getElementById('ework-message-edit-style')){const style=document.createElement('style');style.id='ework-message-edit-style';style.textContent=${JSON.stringify(messageEditCss)};document.head.append(style);}`)
+ swap(source.slice(start,end),helpers+`\nconst UserMessageNodeView=react.memo(EWorkEditableUserMessage);\nif(typeof document!=='undefined'&&!document.getElementById('ework-message-edit-style')){const style=document.createElement('style');style.id='ework-message-edit-style';style.textContent=${JSON.stringify(messageEditCss)};document.head.append(style);}`)
  swap('chatScroll, forkAt, fileMentions, t }) {','chatScroll, forkAt, editMessage, fileMentions, t }) {')
  swap('const routedOwner = {\n\t\t\t\tannotationSessionId:', 'const routedOwner = {\neditMessage:arguments[0].editMessage,editBusy:arguments[0].editBusy,\n\t\t\t\tannotationSessionId:')
  swap('const seatProps = (0, react.useMemo)(() => ({\n\t\t\t\tannotationSessionId:',`const editBusy=running||inbox.length>0||canvasTasks.some(task=>['pending','running','queued','preparing','generating'].includes(task.status||task.phase))||noteRows.some(row=>['preparing','generating'].includes(row.phase));\nconst seatProps = (0, react.useMemo)(() => ({\neditMessage,editBusy,\n\t\t\t\tannotationSessionId:`)

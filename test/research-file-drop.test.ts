@@ -551,7 +551,7 @@ describe('Research canvas file drops', () => {
         typeof client.parseResearchPrompt !== 'function') return
 
     const files = [{ id: 'f1', name: 'report.pdf', path: '/w/report.pdf' }]
-    const prefix = '␞SHERLOCK_RESEARCH_FILES_V1 {"files":[{"id":"f1","name":"report.pdf","path":"/w/report.pdf"}]}␟'
+    const prefix = '␞EWORK_ODYSSEY_RESEARCH_FILES_V1 {"files":[{"id":"f1","name":"report.pdf","path":"/w/report.pdf"}]}␟'
     const prompt = client.serializeResearchPrompt(files, 'compare these')
 
     expect(prompt).toBe(`${prefix}compare these`)
@@ -559,6 +559,7 @@ describe('Research canvas file drops', () => {
       text: 'compare these',
       files
     })
+    expect(client.parseResearchPrompt(prompt.replace('EWORK_ODYSSEY', 'SHERLOCK'))).toEqual({ text: 'compare these', files })
     expect(client.parseResearchPrompt(`before ${prefix}compare these`)).toEqual({
       text: `before ${prefix}compare these`,
       files: []

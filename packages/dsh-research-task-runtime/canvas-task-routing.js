@@ -17,8 +17,8 @@ export function normalizeCanvasMessageText(text) {
 }
 
 export function canvasHumanText(text) {
-  const prefix='␞SHERLOCK_RESEARCH_FILES_V1 '
-  if(text.startsWith(prefix)){
+  const prefix=/^␞(?:EWORK_ODYSSEY|SHERLOCK)_RESEARCH_FILES_V1 /u.exec(text)?.[0]
+  if(prefix){
     const end=text.indexOf('␟',prefix.length)
     if(end<0)return null
     try {JSON.parse(text.slice(prefix.length,end))}catch{return null}

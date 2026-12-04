@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises'
 import {runInNewContext} from 'node:vm'
 import {parse} from '@babel/parser'
 import {it,expect} from 'vitest'
-import {sessionTitleSubject,sessionTitleFallbackSubject,sessionTitleFramedMessages,sessionTitlePrompt,patchSessionTitleSubject,patchSessionTitleLlmSubject,patchResearchSessionTitle,patchImageSessionTitle,patchFactorySessionTitle} from '../scripts/lib/session-title-subject.mjs'
+import {sessionTitleSubject,sessionTitleFallbackSubject,sessionTitleFramedMessages,sessionTitlePrompt,patchSessionTitleSubject,patchSessionTitleLlmSubject,patchResearchSessionTitle,patchImageSessionTitle,patchFactorySessionTitle,patchAutomaticResearchTitleHygiene} from '../scripts/lib/session-title-subject.mjs'
 
 it('summarizes a supplied subject without skill commands, paths and opaque attachment IDs taking over',()=>{
  const prompt='/efund-ppt-maker 📎文件: "/Users/test/Downloads/events_jxp26_sessions_jxp26_11a_4977122_15812636.pdf" 把这个pdf材料做成符合公司模板要求的ppt，目的是我下周的分享要用'
@@ -22,7 +22,7 @@ it('keeps meaningful topic words, quotes and endpoint notation while limiting on
 })
 
 async function core(){
- const patch=source=>patchFactorySessionTitle(patchImageSessionTitle(patchResearchSessionTitle(patchSessionTitleSubject(source))))
+ const patch=source=>patchAutomaticResearchTitleHygiene(patchFactorySessionTitle(patchImageSessionTitle(patchResearchSessionTitle(patchSessionTitleSubject(source)))))
  const source=patch(await readFile('node_modules/@deepseek-ai/dsh-session-title/lib/index.js','utf8'))
  parse(source,{sourceType:'module'});expect(patch(source)).toBe(source)
  let schema;schema=new Proxy(()=>schema,{get:()=>schema,apply:()=>schema})
@@ -326,4 +326,33 @@ it('titles new and retained factory chats from the first accepted prompt and hon
  }
  const deploy={seq:8,type:'user/message',data:{source:{kind:'user'},content:[{type:'text',text:'请部署 https://github.com/brunosimon/folio-2025'+appTurn}]}}
  expect(collectSessionTitleMessages([deploy])).toEqual([{seq:8,text:'请部署 brunosimon/folio-2025'}])
+})
+
+
+it.each(['SHERLOCK', 'EWORK_ODYSSEY'])('uses only the authored research prompt behind a %s envelope and repairs leaked automatic labels', async brand => {
+ const request = '请帮我搭建一个明日涨停潜力筛选看板。'
+ const payload = JSON.stringify({ files: [{ name: '无关附件.pdf', path: '/Users/private/secret.pdf' }],
+  artifacts: [{ title: '无关的组件', excerpt: '隐藏上下文不能成为标题' }] })
+ const encoded = '␞' + brand + '_RESEARCH_FILES_V1 ' + payload + '␟' + request
+ expect(sessionTitleSubject(encoded)).toEqual({ text: request, files: [] })
+ expect(sessionTitleFallbackSubject(encoded)).toBe('明日涨停潜力筛选看板')
+ expect(sessionTitleFramedMessages([{ seq: 1, text: encoded }])).not.toMatch(/SHERLOCK|RESEARCH_FILES|无关|隐藏上下文|secret/)
+ expect(sessionTitleSubject('梳理 Sherlock 平台的研发进度').text).toBe('梳理 EWork Odyssey 平台的研发进度')
+ const { SessionTitleService } = await core()
+ const session = { id: 'research-title-envelope', header: {}, events: [], append(type, data) {
+   const row = { seq: this.events.length, type, data }
+   this.events.push(row)
+   return row
+ }}
+ const service = Object.create(SessionTitleService.prototype)
+ Object.assign(service, { config: { fallbackMaxWords: 12, fallbackMaxBytes: 100, maxTitleBytes: 256 },
+  work: new Map(), inFlight: new Set(), ctx: { sessions: { get: () => session } }, serviceActive: () => true })
+ session.append('user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: encoded }] })
+ session.append('session/title', { title: '␞SHERLOCK_RESEARC…', messageSeqs: [0], source: { kind: 'fallback' } })
+ await service.ensureFallback(session)
+ expect(service.get(session)).toMatchObject({ title: '明日涨停潜力筛选看板', messageSeqs: [0] })
+ expect(() => service.validateResult({ title: 'SHERLOCK_RESEARCH_FILES_V1', messageSeqs: [0] }, [{ seq: 0 }])).toThrow('Invalid metadata')
+ service.rename(session, '手动指定的标题')
+ await service.ensureFallback(session)
+ expect(service.get(session).title).toBe('手动指定的标题')
 })
