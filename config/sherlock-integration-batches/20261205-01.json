@@ -9,143 +9,151 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通即时通讯",
+        "featureName": "易沟通复用原生右侧屏、文件预览和 AI 对话",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "ea1d976172d3ffe0919c2b10f444c2df7c94570b",
-        "tipCommit": "246ec675fea5608aa62e1acef772a5ca9dfc427f",
+        "baseCommit": "246ec675fea5608aa62e1acef772a5ca9dfc427f",
+        "tipCommit": "9f9270fa9270b0eff78c387d4955da0710ba3fb8",
         "commits": [
           {
-            "commit": "246ec675fea5608aa62e1acef772a5ca9dfc427f",
+            "commit": "9f9270fa9270b0eff78c387d4955da0710ba3fb8",
             "parents": [
-              "ea1d976172d3ffe0919c2b10f444c2df7c94570b"
+              "246ec675fea5608aa62e1acef772a5ca9dfc427f"
             ],
-            "subject": "功能：接入易沟通客户端、组织通讯录和云端消息投递"
+            "subject": "功能：复用客户端右侧屏和 AI 工作区协议"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "scripts/start-native-acceptance-services.mjs"
-          },
-          {
-            "status": "A",
-            "path": "scripts/test-messaging-worker.mjs"
-          },
-          {
-            "status": "A",
-            "path": "services/accounts/migrations/0010_yigoutong.sql"
-          },
-          {
-            "status": "A",
-            "path": "services/messaging/README.md"
-          },
-          {
-            "status": "A",
-            "path": "services/messaging/repository.js"
-          },
-          {
-            "status": "A",
-            "path": "services/messaging/worker.js"
-          },
-          {
-            "status": "A",
-            "path": "services/messaging/wrangler.jsonc"
+            "path": "packages/dsh-research-task-runtime/client-capabilities.d.ts"
           },
           {
             "status": "M",
-            "path": "src/main/account-service.ts"
+            "path": "packages/dsh-research-task-runtime/client-capabilities.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/client-mode-profile.d.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/client-mode-profile.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/client-tools.js"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/browser-app-native.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/knowledge-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/notes-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/pending-conversation-panel.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/resident-conversation-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/resident-conversations.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/sidebar-knowledge-preview.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/turn-client-mode.mjs"
           },
           {
             "status": "M",
             "path": "src/main/index.ts"
           },
           {
-            "status": "A",
-            "path": "src/main/messaging/attachments.ts"
+            "status": "M",
+            "path": "src/main/knowledge/ipc.ts"
           },
           {
             "status": "A",
-            "path": "src/main/messaging/capture-geometry.ts"
+            "path": "src/main/messaging/capabilities.ts"
           },
           {
-            "status": "A",
-            "path": "src/main/messaging/capture-page.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/main/messaging/capture.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/main/messaging/cloud.ts"
-          },
-          {
-            "status": "A",
+            "status": "M",
             "path": "src/main/messaging/ipc.ts"
           },
           {
             "status": "A",
+            "path": "src/main/messaging/native-preview.ts"
+          },
+          {
+            "status": "M",
             "path": "src/main/messaging/service.ts"
           },
           {
-            "status": "A",
+            "status": "M",
             "path": "src/main/messaging/store.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/client-capability-service.ts"
           },
           {
             "status": "M",
             "path": "src/preload/index.ts"
           },
           {
-            "status": "A",
+            "status": "M",
             "path": "src/preload/messaging/components.tsx"
           },
           {
             "status": "A",
-            "path": "src/preload/messaging/composer.tsx"
+            "path": "src/preload/messaging/native-preview.ts"
           },
           {
-            "status": "A",
-            "path": "src/preload/messaging/conversation.tsx"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/messaging/icons.tsx"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/messaging/image-editor.tsx"
-          },
-          {
-            "status": "A",
+            "status": "M",
             "path": "src/preload/messaging/workspace.css"
           },
           {
-            "status": "A",
+            "status": "M",
             "path": "src/preload/messaging/workspace.tsx"
           },
           {
             "status": "M",
-            "path": "src/preload/navigation-shortcuts.css"
+            "path": "test/browser-app-native.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/messaging-ai-capabilities.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/messaging-native-preview.test.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/navigation-shortcuts.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/workspace-surface-host.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/shared/messaging.ts"
-          },
-          {
-            "status": "A",
-            "path": "test/messaging-desktop.test.ts"
-          },
-          {
-            "status": "A",
             "path": "test/messaging-workspace-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/pending-conversation-panel.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/resident-conversations.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/turn-client-mode.test.js"
           }
         ],
         "checks": [
@@ -157,99 +165,51 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 检查",
-            "verifiedCommit": "246ec675fea5608aa62e1acef772a5ca9dfc427f",
-            "completedAt": "2026-12-04T23:08:13.504Z",
+            "verifiedCommit": "9f9270fa9270b0eff78c387d4955da0710ba3fb8",
+            "completedAt": "2026-12-04T23:20:08.670Z",
             "timeoutMs": 120000
           },
           {
             "argv": [
               "./node_modules/.bin/vitest",
               "run",
+              "--testTimeout",
+              "18000",
+              "--maxWorkers",
+              "2",
               "test/messaging-workspace-browser.test.ts",
               "test/messaging-desktop.test.ts",
+              "test/messaging-ai-capabilities.test.ts",
+              "test/messaging-native-preview.test.ts",
               "test/navigation-shortcuts.test.ts",
               "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
+              "test/browser-app-native.test.js",
+              "test/client-capability-header.test.ts",
+              "test/pending-conversation-panel.test.js",
+              "test/resident-conversations.test.js"
             ],
             "outcome": "passed",
-            "summary": "客户端真实 Chromium 界面及本地 SQLite 聚焦检查",
-            "verifiedCommit": "246ec675fea5608aa62e1acef772a5ca9dfc427f",
-            "completedAt": "2026-12-04T23:08:13.504Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "隔离 Cloudflare Worker、D1、R2 收发与组织权限",
-            "verifiedCommit": "246ec675fea5608aa62e1acef772a5ca9dfc427f",
-            "completedAt": "2026-12-04T23:08:13.504Z",
+            "summary": "原生右侧屏和固定页签、工作区权限、账号切换、附件预览、右侧 AI 草稿读写",
+            "verifiedCommit": "9f9270fa9270b0eff78c387d4955da0710ba3fb8",
+            "completedAt": "2026-12-04T23:20:08.670Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 验证固定第二应用位、原位左栏切换、输入框和会话气泡、文件右侧 PDF 预览、群聊提及、消息悬停与菜单、草稿图片标注。"
+          "summary": "真实 Chromium 检查共用右侧屏 editor 和固定 AI 页签，回归原位左栏、附件独立气泡和图片标注交互。"
         },
         "acceptanceCriteria": [
-          "同组织双账号收发和群聊验证",
-          "记录及附件在设备本地保存",
-          "符合当前 EWork 客户端布局，支持截图回填与可调整选区",
-          "Cloudflare 投递遵循组织权限和暂存期限"
+          "易沟通原位复用右侧文件预览和固定 AI 对话",
+          "AI 仅可操作选中会话，关闭或切换时撤销",
+          "读取消息和写草稿沿用原生 client_action",
+          "复查双账号发送及本地历史"
         ],
         "risks": [
-          "生产 Worker、D1 私有 R2 与管理后台以各自发布流程上线",
-          "实际多显示器和 Windows、Linux 桌面采集需各平台实机核验"
+          "生产组织配置和 Cloudflare 迁移待独立发布",
+          "AI 与易沟通会话的选择关系按当前客户端运行期维护"
         ],
-        "generatedAt": "2026-12-04T23:08:13.504Z"
-      },
-      "merged": {
-        "mergeCommit": "0d420c10044a1c1c0be11366f49074418a8f3bf8",
-        "verificationCommit": "0d420c10044a1c1c0be11366f49074418a8f3bf8",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "0d420c10044a1c1c0be11366f49074418a8f3bf8",
-            "completedAt": "2026-12-04T23:08:51.229Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "0d420c10044a1c1c0be11366f49074418a8f3bf8",
-            "completedAt": "2026-12-04T23:08:51.229Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "0d420c10044a1c1c0be11366f49074418a8f3bf8",
-            "completedAt": "2026-12-04T23:08:51.229Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-04T23:08:51.229Z"
+        "generatedAt": "2026-12-04T23:20:08.670Z"
       }
     }
   ],
