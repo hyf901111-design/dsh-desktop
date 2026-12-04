@@ -1,5 +1,7 @@
-import {isHomeWorkbenchPlaceholder,isResearchGenerationPending,settleHomeWorkbenchPlaceholders} from '../../src/shared/research-generation-activity.mjs'
+import {isHomeWorkbenchPlaceholder,isResearchGenerationPending,settleHomeWorkbenchPlaceholders as settlePlaceholders} from '../../src/shared/research-generation-activity.mjs'
 import {HOME_WORKBENCH_STEPS,HOME_WORKBENCH_PANELS,HOME_WORKBENCH_TABS,HOME_WORKBENCH_PROMPT} from '../../packages/dsh-research-task-runtime/home-workbench-contract.js'
+// The native actor and its helper are serialized together into the renderer.
+const settleHomeWorkbenchPlaceholders=settlePlaceholders
 const START='/* odyssey:home-workbench-native:start:v1 */',END='/* odyssey:home-workbench-native:end:v1 */'
 const BIND='/* odyssey:home-workbench-binding:v1 */'
 const SEND='/* odyssey:home-workbench-send:v1 */'
