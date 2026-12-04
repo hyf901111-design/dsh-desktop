@@ -263,3 +263,20 @@ it('advances only an acknowledged same-conversation handoff, with a fresh destin
   await expect(catalog()).rejects.toThrow('视图已切换')
  }finally{service.dispose()}
 })
+
+it('only admits cross-session search when the latest human explicitly requests past conversations', async () => {
+ const h = harness()
+ h.bind('conversation')
+ h.o.history = vi.fn(async () => ({ items: [] }))
+ const call = { requestId: 'history', capability: 'history.search', arguments: { query: '研发进展' } }
+ const request = (sourceInstruction: string, authoritySeq: number) => ({
+   sessionId: 's', turnId: 'history-turn', authorityId: 'human-' + authoritySeq,
+   authoritySeq, sourceInstruction, expectedMode: 'conversation'
+ })
+ expect((await h.service.request({ ...request('整理当前讨论', 1), method: 'execute', call })).status).toBe('unavailable')
+ expect(h.o.history).not.toHaveBeenCalled()
+ expect((await h.service.request({ ...request('帮我查下之前的对话里提到的研发进展', 2), method: 'execute', call: { ...call, requestId: 'authorized' } })).status).toBe('succeeded')
+ expect(h.o.history).toHaveBeenCalledTimes(1)
+ expect((await h.service.request({ ...request('不用搜索历史对话，只用当前资料', 3), method: 'execute', call: { ...call, requestId: 'withdrawn' } })).status).toBe('unavailable')
+ expect(h.o.history).toHaveBeenCalledTimes(1)
+})

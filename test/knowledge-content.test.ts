@@ -44,6 +44,7 @@ it('reads selectable PDF text in the isolated worker and marks bounded results',
   pdf += `xref\n0 6\n${offsets.join('')}trailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n${pdf.length}\n%%EOF`
   const data = Buffer.from(pdf)
   expect(await content.read(row('原始资料.pdf', data), data)).toEqual({ text: '第 1 页\nKnowledge source', truncated: false })
+  expect((await content.read(row('原始资料.pdf', data), data, undefined, true))?.pages).toEqual([{ page: 1, text: 'Knowledge source' }])
 }, 15000)
 
 it('extracts PowerPoint text in the actual slide order with one-based page numbers', async () => {
