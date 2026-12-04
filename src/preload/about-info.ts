@@ -19,6 +19,17 @@ type ManualUpdateChecker = () => Promise<UpdateStatus>
 const releaseNotes: Record<SherlockAboutLocale, SherlockReleaseNote[]> = {
   zh: [
     {
+      "version": "1.8.9",
+      "date": "2026-12-04",
+      "items": [
+        "跨会话检索 · 可查找其他对话中的历史消息，并从引用打开原消息。工作区标题旁的圆环显示会话索引进度，悬停可查看百分比。",
+        "跨应用协作 · 可以在右侧同一段对话中检索知识库，并切换到演示等工作区继续操作。点击结果中的文件链接即可在右侧预览原文件。",
+        "演示续播 · 演示被切页或组件菜单打断后，点击一次「继续播放」即可回到原会话，从中断处接着运行。当前步骤需要重试时会自动重试。修复公司风格 PPT 的保存问题。",
+        "导航和任务状态 · 加快新建对话与返回主页，恢复插件和定时任务图标。任务完成或停止后，侧栏转圈和工作区光效随任务结束。研究看板标题根据用户需求生成。",
+        "Windows 开发预览 · 修复覆盖安装误判、延后安装时的差分缓存匹配问题，并复用未改动的内置插件，减少升级占用。"
+      ]
+    },
+    {
       "version": "1.8.8",
       "date": "2026-12-03",
       "items": [
@@ -922,6 +933,17 @@ const releaseNotes: Record<SherlockAboutLocale, SherlockReleaseNote[]> = {
     }
   ],
   en: [
+    {
+      "version": "1.8.9",
+      "date": "2026-12-04",
+      "items": [
+        "Cross-chat search · Find messages from other chats and open the original message from its citation. Hover over the progress ring next to Workspaces to see the indexing percentage.",
+        "Cross-app workflows · Search your knowledge base in the right-side chat, then switch the workspace to Presentations or another app within the same chat. Open linked source files in the right pane.",
+        "Resume demos · After a navigation or component menu interruption, click Resume once to return to the original chat and pick up where you left off. The current step retries automatically when needed. Fixed saving company-style decks.",
+        "Navigation and task status · New Chat and Home open faster. Restored the Plugins and Scheduled Tasks icons. The sidebar spinner and workspace glow clear when work ends or stops. Research board titles are generated from your request.",
+        "Windows Dev Preview · Fixed false errors during in-place installs and mismatched differential caches when installation is deferred. Updates reuse unchanged bundled plugins to save disk space."
+      ]
+    },
     {
       "version": "1.8.8",
       "date": "2026-12-03",
