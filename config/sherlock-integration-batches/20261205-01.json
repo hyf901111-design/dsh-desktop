@@ -1,0 +1,240 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261205-01",
+  "branch": "codex/integration/20261205-01",
+  "baseMainCommit": "ea1d976172d3ffe0919c2b10f444c2df7c94570b",
+  "expectedMainCommit": "ea1d976172d3ffe0919c2b10f444c2df7c94570b",
+  "createdAt": "2026-12-04T23:08:19.501Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "易沟通即时通讯",
+        "branch": "codex/feat/yigoutong-20261205",
+        "baseCommit": "ea1d976172d3ffe0919c2b10f444c2df7c94570b",
+        "tipCommit": "246ec675fea5608aa62e1acef772a5ca9dfc427f",
+        "commits": [
+          {
+            "commit": "246ec675fea5608aa62e1acef772a5ca9dfc427f",
+            "parents": [
+              "ea1d976172d3ffe0919c2b10f444c2df7c94570b"
+            ],
+            "subject": "功能：接入易沟通客户端、组织通讯录和云端消息投递"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/start-native-acceptance-services.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/test-messaging-worker.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/accounts/migrations/0010_yigoutong.sql"
+          },
+          {
+            "status": "A",
+            "path": "services/messaging/README.md"
+          },
+          {
+            "status": "A",
+            "path": "services/messaging/repository.js"
+          },
+          {
+            "status": "A",
+            "path": "services/messaging/worker.js"
+          },
+          {
+            "status": "A",
+            "path": "services/messaging/wrangler.jsonc"
+          },
+          {
+            "status": "M",
+            "path": "src/main/account-service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/messaging/attachments.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/messaging/capture-geometry.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/messaging/capture-page.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/messaging/capture.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/messaging/cloud.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/messaging/ipc.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/messaging/service.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/messaging/store.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/messaging/components.tsx"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/messaging/composer.tsx"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/messaging/conversation.tsx"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/messaging/icons.tsx"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/messaging/image-editor.tsx"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/messaging/workspace.css"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/messaging/workspace.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/navigation-shortcuts.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/navigation-shortcuts.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/workspace-surface-host.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/messaging.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/messaging-desktop.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/messaging-workspace-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 检查",
+            "verifiedCommit": "246ec675fea5608aa62e1acef772a5ca9dfc427f",
+            "completedAt": "2026-12-04T23:08:13.504Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/messaging-workspace-browser.test.ts",
+              "test/messaging-desktop.test.ts",
+              "test/navigation-shortcuts.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/account-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "客户端真实 Chromium 界面及本地 SQLite 聚焦检查",
+            "verifiedCommit": "246ec675fea5608aa62e1acef772a5ca9dfc427f",
+            "completedAt": "2026-12-04T23:08:13.504Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "隔离 Cloudflare Worker、D1、R2 收发与组织权限",
+            "verifiedCommit": "246ec675fea5608aa62e1acef772a5ca9dfc427f",
+            "completedAt": "2026-12-04T23:08:13.504Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 验证固定第二应用位、原位左栏切换、输入框和会话气泡、文件右侧 PDF 预览、群聊提及、消息悬停与菜单、草稿图片标注。"
+        },
+        "acceptanceCriteria": [
+          "同组织双账号收发和群聊验证",
+          "记录及附件在设备本地保存",
+          "符合当前 EWork 客户端布局，支持截图回填与可调整选区",
+          "Cloudflare 投递遵循组织权限和暂存期限"
+        ],
+        "risks": [
+          "生产 Worker、D1 私有 R2 与管理后台以各自发布流程上线",
+          "实际多显示器和 Windows、Linux 桌面采集需各平台实机核验"
+        ],
+        "generatedAt": "2026-12-04T23:08:13.504Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "test/messaging-workspace-browser.test.ts",
+        "test/messaging-desktop.test.ts",
+        "test/navigation-shortcuts.test.ts",
+        "test/workspace-surface-host.test.ts",
+        "test/account-service.test.ts"
+      ],
+      "timeoutMs": 120000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-messaging-worker.mjs"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}
