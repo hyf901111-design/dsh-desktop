@@ -146,6 +146,7 @@ it('renders six editable sidebar positions and retains hidden top preferences', 
     expect(side.querySelector<HTMLButtonElement>('[data-navigation-app=note]')?.style.getPropertyValue('--navigation-glyph')).toBe(navigationAppIcon('note'))
     manager.pinSidebar('new-chat')
     expect(pick('[data-navigation-app=new-chat]').getAttribute('aria-label')).toBe('新建对话')
+    expect(pick('[data-navigation-app=new-chat]').hasAttribute('aria-pressed')).toBe(false)
     manager.pinSidebar('scheduled')
     manager.pinSidebar('research')
     manager.pinSidebar('spreadsheet')
@@ -155,7 +156,9 @@ it('renders six editable sidebar positions and retains hidden top preferences', 
     const selected = () => [...side.querySelectorAll('[aria-pressed=true]')].map(slot => slot.getAttribute('data-navigation-app'))
     expect(pick('[data-sidebar-home]').getAttribute('aria-pressed')).toBe('true')
     resident.dataset.odysseyPage = 'conversation'
-    await vi.waitFor(() => expect(selected()).toEqual(['new-chat']))
+    await vi.waitFor(() => expect(pick('[data-sidebar-home]').getAttribute('aria-pressed')).toBe('false'))
+    expect(selected()).toEqual([])
+    expect(pick('[data-navigation-app=new-chat]').hasAttribute('aria-pressed')).toBe(false)
     resident.dataset.odysseyPage = 'research'
     await vi.waitFor(() => expect(selected()).toEqual(['research']))
     doc.body.dataset.workspaceSurface = 'integrations'
@@ -243,6 +246,7 @@ it('publishes into the home tray, both slot pickers and account-scoped storage',
   try {
     expect(doc.querySelector('[data-home-app-shortcuts] > [data-home-app=app-factory]')?.getAttribute('aria-label')).toBe('创建新应用')
     writeFactoryApp(published)
+    await vi.waitFor(() => expect(factoryButton()).not.toBeNull())
     const homeButton = factoryButton()
     expect(homeButton.getAttribute('aria-label')).toBe(published.name)
     expect(homeButton.closest('.home-app-page')?.parentElement?.nextElementSibling?.getAttribute('data-home-app-page')).toBe('next')

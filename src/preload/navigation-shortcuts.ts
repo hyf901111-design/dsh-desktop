@@ -179,7 +179,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
         setAttribute(button, 'aria-label', name)
         const mask = app ? navigationAppIcon(app) : ''
         if (button.style.getPropertyValue('--navigation-glyph') !== mask) button.style.setProperty('--navigation-glyph', mask)
-        if (app) setAttribute(button, 'aria-pressed', String(app === (editing ? picked : active)))
+        if (app && (editing || app !== 'new-chat')) setAttribute(button, 'aria-pressed', String(app === (editing ? picked : active)))
         else button.removeAttribute('aria-pressed')
         setAttribute(button, 'tabindex', app || editing ? '0' : '-1')
         if (!existing) rail.append(button)
@@ -213,12 +213,8 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       const onHome = active === 'home' || (active === 'new-chat' && !value.side.includes('new-chat'))
       if (home) setAttribute(home, 'aria-pressed', String(onHome))
       const chat = group.querySelector('[data-sidebar-chat-entry]')
-      if (chat) {
-        setAttribute(chat, 'aria-label', label('new-chat'))
-        setAttribute(chat, 'aria-pressed', String(active === 'home' || active === 'new-chat'))
-      }
-      const overflowActive = Boolean(active && active !== 'home' && !shown.includes(active) &&
-        !(active === 'new-chat' && (!collapsed || onHome)))
+      if (chat) setAttribute(chat, 'aria-label', label('new-chat'))
+      const overflowActive = Boolean(active && active !== 'home' && active !== 'new-chat' && !shown.includes(active))
       more?.querySelector('button.st-more')?.toggleAttribute('data-navigation-overflow-active', overflowActive)
     }
     if (menuAnchor && (!menuAnchor.isConnected || menuAnchor.closest('[aria-hidden=true],[hidden]'))) closeMenu()
