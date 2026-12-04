@@ -26,25 +26,28 @@
 .sherlock-auth-dialog .sherlock-auth-switch{display:flex;align-items:center;justify-content:center;gap:4px;box-sizing:border-box;flex:none;height:58px;min-height:58px;width:calc(100% + 64px);margin:20px -32px 0;padding:0 16px;border:0;border-top:1px solid rgba(0,0,0,.1);border-radius:0 0 20px 20px;background:rgba(0,0,0,.03);color:#737373;font:400 12px/20px 'Noto Sans SC',sans-serif;text-align:center}
 .sherlock-auth-switch strong{font-weight:500;color:#252525}
 .sherlock-auth-dialog .sherlock-auth-close {
+  --auth-close-tone:45 59 78;
   position:absolute;
-  top:6px;
-  right:6px;
+  top:16px;
+  right:16px;
   display:grid;
   place-items:center;
   box-sizing:border-box;
   width:40px;
   height:40px;
   padding:0;
-  border:1px solid rgb(255 255 255 / .28);
+  border:1px solid rgb(var(--auth-close-tone) / .14);
   border-radius:50%;
-  background:rgb(15 23 42 / .62);
+  background:rgb(var(--auth-close-tone) / .09);
+  color:#626d7e;
   cursor:pointer;
 }
 .sherlock-auth-dialog .sherlock-auth-close:hover {
-  background:rgb(15 23 42 / .74);
-  border-color:rgb(255 255 255 / .42);
+  background:rgb(var(--auth-close-tone) / .16);
+  border-color:rgb(var(--auth-close-tone) / .22);
 }
 .sherlock-auth-close svg { display:block; width:24px; height:24px; pointer-events:none; }
+.sherlock-auth-close svg path { stroke:currentColor; }
 .sherlock-auth-dialog .sherlock-account-page [role=status]:empty{display:none}
 .sherlock-auth-dialog .sherlock-account-page [role=status]:not(:empty){min-height:0;font:400 12px/20px 'Noto Sans SC',sans-serif;color:inherit}
 .sherlock-auth-dialog .sherlock-account-page [role=status][data-state=error]{color:#bc574f}
@@ -52,6 +55,10 @@
 .sherlock-auth-dialog button:focus-visible,.sherlock-auth-dialog input:focus-visible{outline:1.5px solid #6b96d9;outline-offset:2px}
 body[data-ds-dark-theme] .sherlock-auth-dialog{--auth-field-error-stroke:#ef938b;background:#1f1f1f;color:#efefef}
 body[data-ds-dark-theme] .sherlock-auth-frame{--auth-glass-fill:rgba(23,23,23,.86);--auth-glass-stroke:rgba(255,255,255,.1);--auth-shadow-fill:rgba(0,0,0,.3)}
+body[data-ds-dark-theme] .sherlock-auth-dialog .sherlock-auth-close {
+  --auth-close-tone:175 195 225;
+  color:#969faf;
+}
 body[data-ds-dark-theme] .sherlock-auth-dialog .sherlock-account-page input{background:rgba(255,255,255,.06);color:#efefef}
 body[data-ds-dark-theme] .sherlock-auth-dialog .sherlock-account-page button[type=submit]{background:#f0f0f0;color:#222}
 body[data-ds-dark-theme] .sherlock-auth-dialog :is(.sherlock-auth-switch,.sherlock-field-heading),body[data-ds-dark-theme] .sherlock-auth-dialog .sherlock-account-page input::placeholder{color:#a9a9a9}

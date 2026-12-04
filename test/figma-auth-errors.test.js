@@ -200,17 +200,25 @@ describe('auth field errors in the real form and browser layout', () => {
     const close = page.getByRole('button', { name: '关闭登录' })
     const appearance = await close.evaluate(button => {
       const style = getComputedStyle(button)
-      const icon = button.querySelector('svg').getBoundingClientRect()
+      const icon = button.querySelector('svg')
+      const iconBounds = icon.getBoundingClientRect()
+      const bounds = button.getBoundingClientRect()
+      const frame = button.closest('.sherlock-auth-frame').getBoundingClientRect()
       return {
         width: button.offsetWidth, height: button.offsetHeight, radius: style.borderRadius,
-        background: style.backgroundColor, border: style.borderTopWidth,
-        iconWidth: icon.width, iconHeight: icon.height
+        topInset: bounds.top - frame.top, rightInset: frame.right - bounds.right,
+        background: style.backgroundColor, border: style.borderTopWidth, borderColor: style.borderTopColor,
+        iconWidth: iconBounds.width, iconHeight: iconBounds.height,
+        iconStroke: getComputedStyle(icon.querySelector('path')).stroke
       }
     })
     expect(appearance).toMatchObject({
-      width: 40, height: 40, radius: '50%', border: '1px', iconWidth: 24, iconHeight: 24
+      width: 40, height: 40, radius: '50%', topInset: 16, rightInset: 16,
+      border: '1px', iconWidth: 24, iconHeight: 24,
+      background: dark ? 'rgba(175, 195, 225, 0.09)' : 'rgba(45, 59, 78, 0.09)',
+      borderColor: dark ? 'rgba(175, 195, 225, 0.14)' : 'rgba(45, 59, 78, 0.14)',
+      iconStroke: dark ? 'rgb(150, 159, 175)' : 'rgb(98, 109, 126)'
     })
-    expect(appearance.background).not.toBe('rgba(0, 0, 0, 0)')
     await page.locator('.sherlock-auth-switch').click()
     await close.click()
     expect(await page.getByRole('dialog').count()).toBe(0)
