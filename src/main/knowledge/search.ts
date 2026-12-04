@@ -21,6 +21,7 @@ type Options = {
 }
 const revision = (file: KnowledgeDocument) => JSON.stringify([file.updatedAt, file.name, file.size])
 const maxSemanticChunks = 12_000
+const cloudRerankTimeoutMs = 4500
 const segmenter = new Intl.Segmenter('zh', { granularity: 'word' })
 const commonTerms = new Set(['的', '和', '与', '及', '一个', '相关', '资料', '材料', '内容', '请', '查找', '知识库', '搜索', '找一下', '整理', '工作', '总结', 'ppt', 'pptx', 'pdf', 'for', 'a', 'the', 'of', 'and'])
 
@@ -265,10 +266,10 @@ export class KnowledgeSearch {
     let provider = semantic ? 'local-hybrid' : 'local-keyword'
     if (offset < 5 && this.options.cloud && matches.length > 1) {
       const candidates = matches.slice(0, 5)
-      const timeout = AbortSignal.timeout(2400)
+      const timeout = AbortSignal.timeout(cloudRerankTimeoutMs)
       const operation = AbortSignal.any([timeout, run.controller.signal, ...(signal ? [signal] : [])])
       const request = this.options.cloud(run.owner, [query, ...candidates.map(chunk => chunk.name + '\n' + chunk.text)], operation)
-      const vectors = await Promise.race([request.catch(() => undefined), pause(2400, undefined, { signal, ref: false })])
+      const vectors = await Promise.race([request.catch(() => undefined), pause(cloudRerankTimeoutMs, undefined, { signal, ref: false })])
       this.check(run, signal)
       const queryVector = unitVector(vectors?.[0], 1024)
       if (queryVector && vectors?.length === candidates.length + 1) {

@@ -78,3 +78,45 @@ it('fuses keyword search with a local vector so a semantic match needs no common
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+it('uses completed cloud reranking when the response takes longer than the former local cutoff', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'ework-cloud-rerank-'))
+  const content = new KnowledgeContent(() => { throw Error('No PDF expected') })
+  const sources = await Promise.all(['amber', 'blue'].map(async id => {
+    const text = '虚构向量验收材料 ' + id
+    const path = join(directory, id + '.txt')
+    await writeFile(path, text)
+    const document: KnowledgeDocument = {
+      id, name: id + '.txt', source: 'upload', saved: false, starred: false,
+      size: Buffer.byteLength(text), updatedAt: 1
+    }
+    return { document, path }
+  }))
+  const index = new KnowledgeSearch({
+    directory: join(directory, 'search'),
+    identity: () => ({ owner: 'alice', generation: 1 }),
+    store: {
+      snapshot: async () => ({ folders: [], documents: sources.map(source => source.document) }),
+      file: async id => sources.find(source => source.document.id === id)!
+    },
+    content,
+    cloud: async (_owner, texts, signal) => {
+      await new Promise(resolve => setTimeout(resolve, 2550))
+      signal.throwIfAborted()
+      return texts.map(text => {
+        const vector = Array<number>(1024).fill(0)
+        vector[text.includes('amber') ? 1 : 0] = 1
+        return vector
+      })
+    }
+  })
+  try {
+    await index.refresh()
+    const result = await index.search('虚构向量验收材料', 0, 2)
+    expect(result.provider).toBe('ark-reranked')
+    expect(result.documents.map(document => document.id)).toEqual(['blue', 'amber'])
+  } finally {
+    index.close()
+    await rm(directory, { recursive: true, force: true })
+  }
+})

@@ -21,7 +21,7 @@ export function embeddingTexts(value) {
 
 export async function embedDocuments(send, key, texts, requestSignal, readJson) {
   const controller = new AbortController()
-  const signal = AbortSignal.any([requestSignal, controller.signal, AbortSignal.timeout(2200)])
+  const signal = AbortSignal.any([requestSignal, controller.signal, AbortSignal.timeout(3200)])
   try {
     return { model, vectors: await Promise.all(texts.map(async (text, index) => {
       const instructions = index === 0
