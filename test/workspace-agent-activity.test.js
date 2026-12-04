@@ -67,6 +67,11 @@ it('keeps workbench generation active through delivery and parallel canvas jobs'
   expect(workspaceAgentWorkbenchActive(null, [card('completed'), card('retrying')])).toBe(true)
   expect(workspaceAgentWorkbenchActive(null, [card('completed'), card('failed')])).toBe(false)
   expect(workspaceAgentWorkbenchActive({ kind:'workbench', state:'stopped' }, [{generationStatus:'running'}])).toBe(false)
+ const placeholder = { id:'hwb:demo:overview:quote', workbenchId:'hwb:demo:overview', generationStatus:'queued' }
+ expect(workspaceAgentWorkbenchActive(null, [placeholder], true)).toBe(true)
+ expect(workspaceAgentWorkbenchActive(null, [placeholder], false)).toBe(false)
+ expect(workspaceAgentWorkbenchActive(null, [placeholder])).toBe(false)
+ expect(workspaceAgentWorkbenchActive(null, [{ ...placeholder, generationTaskId:'real-child' }], false)).toBe(true)
 })
 
 it('holds brief operations, coalesces successive calls and clears immediately on navigation', () => {
