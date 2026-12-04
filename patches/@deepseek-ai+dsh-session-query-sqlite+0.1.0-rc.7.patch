@@ -1,8 +1,12 @@
 diff --git a/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/index.js b/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/index.js
-index b249a4f..53a815a 100644
+index b249a4f..51bab6d 100644
 --- a/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/index.js
 +++ b/node_modules/@deepseek-ai/dsh-session-query-sqlite/lib/index.js
-@@ -7,7 +7,7 @@ import { dirname, resolve } from "node:path";
+@@ -4,10 +4,11 @@ import z from "@deepseek-ai/schemastery";
+ import SessionQueryEngine, { SESSION_QUERY_DEFAULT_PERSISTED_INSPECT_CONCURRENCY, SESSION_QUERY_READ_WINDOW_MAX, SessionQueryError, SessionSearchCursor, assertSessionHeadersCompatible, buildSessionEventSearchDocuments, materializeSessionEventResultFilters, materializeSessionResultFilters } from "@deepseek-ai/dsh-session-query";
+ import { mkdir, open } from "node:fs/promises";
+ import { dirname, resolve } from "node:path";
++import { setImmediate as yieldToHost } from "node:timers/promises";
  //#region lib/types/schema.js
  /** SQLite schema for the disposable session full-text read model. */
  /** Current derived-index schema version. Incompatible versions reset in place. */
@@ -11,7 +15,7 @@ index b249a4f..53a815a 100644
  /** SQLite application id protecting unrelated databases from derived resets. */
  const SESSION_QUERY_SQLITE_APPLICATION_ID = 1146308689;
  const DERIVED_USER_TABLES = new Set([
-@@ -56,7 +56,7 @@ async function openSearchDatabase(path, journalMode) {
+@@ -56,7 +57,7 @@ async function openSearchDatabase(path, journalMode) {
  		if (applicationId === 0 && userTables.length > 0) throw new Error(`session-search database at "${actual}" is not an empty or recognized derived index`);
  		if (applicationId === 1146308689) {
  			assertDerivedUserTables(actual, userTables);
@@ -20,7 +24,7 @@ index b249a4f..53a815a 100644
  		}
  		db.exec(`PRAGMA journal_mode = ${journalMode.toUpperCase()}`);
  		ensurePersistentSchema(db);
-@@ -110,10 +110,10 @@ function ensurePersistentSchema(db) {
+@@ -110,10 +111,10 @@ function ensurePersistentSchema(db) {
        time UNINDEXED,
        surface UNINDEXED,
        codepoint_length UNINDEXED,
@@ -33,7 +37,7 @@ index b249a4f..53a815a 100644
  }
  function ensureTemporarySchema(db) {
  	db.exec(`
-@@ -140,7 +140,7 @@ function ensureTemporarySchema(db) {
+@@ -140,7 +141,7 @@ function ensureTemporarySchema(db) {
        time UNINDEXED,
        surface UNINDEXED,
        codepoint_length UNINDEXED,
@@ -42,7 +46,7 @@ index b249a4f..53a815a 100644
      )
    `);
  }
-@@ -481,6 +481,7 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
+@@ -481,6 +482,7 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
  			"first-search",
  			"never"
  		]).default("startup"),
@@ -50,7 +54,59 @@ index b249a4f..53a815a 100644
  		journalMode: z.union([
  			"wal",
  			"delete",
-@@ -718,10 +719,14 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
+@@ -672,19 +674,39 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
+ 			};
+ 		});
+ 		if (hasWrites) {
++			// Index writes use synchronous SQLite calls. Keep the transaction
++			// serialized, but give the host a turn between bounded chunks so
++			// chat creation, assets and streaming can run during a cold scan.
++			let deadline = performance.now() + 12;
++			const breathe = () => {
++				if (performance.now() < deadline) return;
++				return yieldToHost().then(() => {
++					assertNotAborted(signal);
++					deadline = performance.now() + 12;
++				});
++			};
+ 			let began = false;
+ 			try {
+ 				db.exec("BEGIN IMMEDIATE");
+ 				began = true;
+-				for (const row of persistentDeletes) this._deleteSession("persisted", row.id);
++				for (const row of persistentDeletes) {
++					this._deleteSession("persisted", row.id);
++					const pause = breathe();
++					if (pause) await pause;
++				}
+ 				for (const entry of persistentChanges) {
+ 					/* v8 ignore next -- observation loads every entry whose revision differs */
+ 					if (entry.loaded === void 0) throw new Error(`missing loaded revision for session "${entry.header.id}"`);
+-					this._replacePersistedSession(entry.loaded, entry.revision, nextMainGeneration);
++					await this._replacePersistedSession(entry.loaded, entry.revision, nextMainGeneration, breathe);
+ 				}
+ 				if (persistentChanges.length > 0 || persistentDeletes.length > 0) db.prepare("UPDATE search_state SET global_generation = ? WHERE singleton = 1").run(nextMainGeneration);
+-				for (const row of liveDeletes) this._deleteSession("live", row.id);
+-				for (const { entry, generation, persisted } of liveReplacements) this._replaceLiveSession(entry, generation, persisted);
++				for (const row of liveDeletes) {
++					this._deleteSession("live", row.id);
++					const pause = breathe();
++					if (pause) await pause;
++				}
++				for (const { entry, generation, persisted } of liveReplacements) await this._replaceLiveSession(entry, generation, persisted, breathe);
++				assertNotAborted(signal);
+ 				db.exec("COMMIT");
+ 			} catch (error) {
+ 				/* v8 ignore next -- a BEGIN failure has no transaction to roll back; the common wrapper still reports it. */
+@@ -693,6 +715,7 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
+ 				try {
+ 					db.exec("ROLLBACK");
+ 				} catch {}
++				if (isAbort(error) || signal?.aborted) throw new SessionQueryError("session-search aborted", "SESSION_QUERY_ABORTED", { cause: error });
+ 				throw new SessionQueryError(`session-search reconciliation failed: ${errorMessage(error)}`, "SESSION_QUERY_INDEX_FAILED", { cause: error });
+ 			}
+ 		}
+@@ -718,10 +741,14 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
  					if (canReuseIndexed && indexed.get(entry.header.id)?.revision === entry.revision) continue;
  					if (initiallyLive.has(entry.header.id) || this.ctx.sessions.get(entry.header.id) !== void 0) continue;
  					assertNotAborted(signal);
@@ -67,7 +123,7 @@ index b249a4f..53a815a 100644
  				}
  				assertNotAborted(signal);
  				const afterSnapshots = await persistence.listSnapshots(signal);
-@@ -737,7 +742,7 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
+@@ -737,7 +764,7 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
  			}
  			const live = /* @__PURE__ */ new Map();
  			for (const session of this.ctx.sessions.list()) {
@@ -76,7 +132,34 @@ index b249a4f..53a815a 100644
  				const durable = persisted.get(session.id);
  				if (durable !== void 0) assertSessionHeadersCompatible(observed.header, durable.header);
  				live.set(session.id, observed);
-@@ -799,7 +804,7 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
+@@ -764,7 +791,7 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
+ 			db.prepare("DELETE FROM temp.live_sessions WHERE id = ?").run(id);
+ 		}
+ 	}
+-	_replacePersistedSession(entry, revision, generation) {
++	async _replacePersistedSession(entry, revision, generation, breathe) {
+ 		this._deleteSession("persisted", entry.header.id);
+ 		const db = this._requireDb();
+ 		db.prepare(`
+@@ -779,9 +806,11 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
+ 		for (const document of entry.documents) {
+ 			const text = sanitizeFtsText(document.text);
+ 			insert.run(text, document.sessionId, document.seq, document.type, document.time, document.surface, Array.from(text).length);
++			const pause = breathe();
++			if (pause) await pause;
+ 		}
+ 	}
+-	_replaceLiveSession(entry, generation, persisted) {
++	async _replaceLiveSession(entry, generation, persisted, breathe) {
+ 		this._deleteSession("live", entry.header.id);
+ 		const db = this._requireDb();
+ 		db.prepare(`
+@@ -796,10 +825,12 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
+ 		for (const document of entry.documents) {
+ 			const text = sanitizeFtsText(document.text);
+ 			insert.run(text, document.sessionId, document.seq, document.type, document.time, document.surface, Array.from(text).length);
++			const pause = breathe();
++			if (pause) await pause;
  		}
  	}
  	_querySessions(request, offset, persistenceBinding) {
@@ -85,7 +168,7 @@ index b249a4f..53a815a 100644
  		const sessionWhere = buildSessionWhere(request.sessionFilters);
  		const eventWhere = buildEventWhere(request.eventFilters);
  		assertFts5OuterPredicateCount(sessionWhere.predicateCount + eventWhere.predicateCount);
-@@ -831,7 +836,7 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
+@@ -831,7 +862,7 @@ var SqliteSessionQueryEngine = class extends SessionQueryEngine {
      `).all(...bindings);
  	}
  	_queryEvents(request, offset, persistenceBinding) {
@@ -94,7 +177,7 @@ index b249a4f..53a815a 100644
  		const eventWhere = buildEventWhere(request.filters);
  		assertFts5OuterPredicateCount(1 + eventWhere.predicateCount);
  		const where = ["session_id = ?", eventWhere.sql].filter(Boolean).join(" AND ");
-@@ -918,7 +923,10 @@ function headerBindings(header) {
+@@ -918,7 +949,10 @@ function headerBindings(header) {
  		header.agentPreset ?? null
  	];
  }
@@ -106,7 +189,7 @@ index b249a4f..53a815a 100644
  	return { sql: `WITH candidates AS (
        SELECT
          pd.session_id AS session_id,
-@@ -935,11 +943,11 @@ function selectedDocumentsSql() {
+@@ -935,11 +969,11 @@ function selectedDocumentsSql() {
          pd.type AS type,
          CAST(pd.time AS INTEGER) AS time,
          pd.surface AS surface,
@@ -120,7 +203,7 @@ index b249a4f..53a815a 100644
          AND ? = 1
          AND NOT EXISTS (SELECT 1 FROM temp.live_sessions AS ls WHERE ls.id = pd.session_id)
        UNION ALL
-@@ -958,11 +966,11 @@ function selectedDocumentsSql() {
+@@ -958,11 +992,11 @@ function selectedDocumentsSql() {
          ld.type AS type,
          CAST(ld.time AS INTEGER) AS time,
          ld.surface AS surface,
@@ -134,7 +217,7 @@ index b249a4f..53a815a 100644
      ), matched AS (
        SELECT *,
          (
-@@ -973,30 +981,31 @@ function selectedDocumentsSql() {
+@@ -973,30 +1007,31 @@ function selectedDocumentsSql() {
      )` };
  }
  function selectedDocumentsParams(query, persistenceVisible) {
@@ -176,7 +259,7 @@ index b249a4f..53a815a 100644
  		fingerprint: createHash("sha256").update(JSON.stringify({
  			header: detachedHeader,
  			events: detachedEvents
-@@ -1073,6 +1082,7 @@ function resolveConfig(config) {
+@@ -1073,6 +1108,7 @@ function resolveConfig(config) {
  	const resolved = {
  		path: config.path,
  		openAt: config.openAt ?? "startup",
