@@ -268,3 +268,22 @@ body[data-ds-dark-theme] [data-dsh-sidebar-root]{--odyssey-sidebar-glyph:#c1c5c9
 [data-dsh-sidebar-root] :is(.srb-people-icon,.srb-research-icon,.srb-bell-icon){color:var(--odyssey-sidebar-glyph);background:var(--odyssey-sidebar-glyph);width:16px;height:16px}
 /* The original project-add plus is 1.11px; bring it to the 1.35px icon family. */
 [data-dsh-sidebar-root] [aria-label="添加工作区"] svg path:first-child{stroke:currentColor;stroke-width:.24;stroke-linejoin:round}
+
+.ework-history-index-progress {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  color: inherit;
+  opacity: .72;
+}
+.ework-history-index-progress::before {
+  content: "";
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: conic-gradient(currentColor var(--history-index-progress, 0%), color-mix(in srgb, currentColor 23%, transparent) 0);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 0);
+}
+.ework-history-index-progress:focus-visible { outline: 1px solid currentColor; border-radius: 5px }

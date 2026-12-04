@@ -25,7 +25,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [{
   ratelimits: { ARK_LIMITER: { namespace_id: '2026111202', simple: { limit: 60, period: 60 } } },
   bindings: { ARK_HOSTED_MODE: 'authorized-agent-plan', ARK_AUTHORIZED_ACCOUNT_IDS: 'alice',
     ARK_AGENT_PLAN_KEY: key, ARK_ENABLE_SEEDREAM: 'true', ARK_ENABLE_OPENVIKING: 'true', ARK_ENABLE_OPENVIKING_AUTO_CAPTURE: 'true',
-    ARK_ENABLE_EMBEDDINGS: 'true', ARK_EMBEDDING_ACCOUNT_IDS: 'alice', ARK_EMBEDDING_API_KEY: 'synthetic-embedding-key',
+    ARK_ENABLE_EMBEDDINGS: 'true', ARK_EMBEDDING_ACCOUNT_IDS: 'alice',
     OPENVIKING_USER_KEYS: JSON.stringify({alice:'synthetic-viking-user-key'}) },
   outboundService: async request => {
     if (request.url === 'https://openspeech.bytedance.com/api/v3/plan/tts/unidirectional') {
@@ -52,11 +52,11 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [{
       downloads++
       return new Response(Buffer.from(pngFixture, 'base64').subarray(0, -12), { headers: { 'content-type': 'image/png' } })
     }
-    if (request.url === 'https://ark.cn-beijing.volces.com/api/v3/embeddings/multimodal') {
+    if (request.url === 'https://ark.cn-beijing.volces.com/api/plan/v3/embeddings/multimodal') {
       embeddingCalls++
-      assert.equal(request.headers.get('authorization'), 'Bearer synthetic-embedding-key')
+      assert.equal(request.headers.get('authorization'), 'Bearer ' + key)
       const input = await request.json()
-      assert.equal(input.model, 'doubao-embedding-vision-251215')
+      assert.equal(input.model, 'doubao-embedding-vision')
       assert.equal(input.input.length, 1)
       assert.equal(input.input[0].type, 'text')
       assert.equal(input.dimensions, 1024)

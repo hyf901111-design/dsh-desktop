@@ -47,6 +47,7 @@ import { mountFloatingSurfaces } from './floating-surfaces'
 import { createComposerFeedbackSubmitter } from './composer-feedback'
 import { mountResearchBoardNotifications } from './research-board-notifications-ui'
 import { mountAccountUi } from './account-ui'
+import { mountHistoryIndexProgress } from './history-index-progress'
 import { createResearchBoardsBridge } from './research-boards'
 import { contextBridge, ipcRenderer, webUtils, webFrame } from 'electron'
 import type { UpdateStatus } from '../shared/contracts'
@@ -263,6 +264,7 @@ function initializeUi(): void {
   mountUiLocalization(document)
   mountFloatingSurfaces(document)
   const boards = createResearchBoardsBridge(ipcRenderer)
+  const disposeHistoryIndexProgress = mountHistoryIndexProgress(document, ipcRenderer)
   ipcRenderer.on('account:quota-changed', () => window.dispatchEvent(new Event('sherlock:ai-quota-changed')))
   const memoryListeners = new Set<() => void>()
   ipcRenderer.on('memory:changed', () => { for (const listener of memoryListeners) listener() })
@@ -850,7 +852,7 @@ function initializeUi(): void {
   }
   document.addEventListener('sherlock:workspace-app-welcome', openAppWelcomeFromHome)
   window.addEventListener('unload', () => {
-    navigationShortcuts?.dispose(); disposeHomeAppShortcuts(); disposeSessionWorkspaceViews(); disposeWorkspaceViewCustomization(); disposeWorkspaceContent(); imageFactory.dispose()
+    disposeHistoryIndexProgress(); navigationShortcuts?.dispose(); disposeHomeAppShortcuts(); disposeSessionWorkspaceViews(); disposeWorkspaceViewCustomization(); disposeWorkspaceContent(); imageFactory.dispose()
     document.removeEventListener(sessionWorkspaceViewEvent, onSessionWorkspaceView)
     document.removeEventListener('sherlock:workspace-app-welcome', openAppWelcomeFromHome)
     window.removeEventListener(imageFactoryOpenEvent, openImageFactory)

@@ -1,4 +1,5 @@
 import { canvasHumanText } from '../../../packages/dsh-research-task-runtime/canvas-task-routing.js'
+import { readFile } from 'node:fs/promises'
 import { setTimeout as pause } from 'node:timers/promises'
 import { historyCitation, historySessionId, type HistoryHit } from '../../shared/history-search'
 import type { Rpc } from '../scheduled/task-runner'
@@ -11,14 +12,24 @@ type Message = {
   content?: Array<{ type: string; text?: string }> | string
 }
 type History = { events: Array<{ event: { seq: number; type: string; data?: Message & { message?: Message } } }> }
+type IndexMonitor = {
+  identity: string
+  startedAt: number
+  pending: number
+  busy: boolean
+  percentage: number | null
+  timer?: ReturnType<typeof setInterval>
+}
 
 export class HistorySearch {
   private indexing?: { identity: string; controller: AbortController; ready: Promise<true> }
+  private monitor?: IndexMonitor
 
   constructor(private readonly options: {
     rpc: Rpc
     identity: () => string
     allowed: (sessionId: string) => boolean
+    progress?: { path: string; publish: (percentage: number | null) => void }
   }) {}
 
   async search(query: unknown, input: { currentId?: string; projectOnly?: boolean; projectSessionId?: string; limit: number }, signal?: AbortSignal) {
@@ -37,7 +48,7 @@ export class HistorySearch {
     }
     check()
     const [result, workspaces] = await Promise.all([
-      this.options.rpc<SearchResult>('session.search', { query: query.trim() }, undefined, operation),
+      this.searchIndex(query.trim(), identity, operation),
       this.options.rpc<WorkspaceList>('workspace.list', {}, undefined, operation)
     ])
     check()
@@ -85,7 +96,7 @@ export class HistorySearch {
     const operation = AbortSignal.any([controller.signal, AbortSignal.timeout(480_000)])
     // The user's field may close or change while a cold corpus is being built.
     // Keep that one local operation independent of the individual UI requests.
-    const ready = this.options.rpc<SearchResult>('session.search', { query: 'ework-index-bootstrap' }, undefined, operation)
+    const ready = this.searchIndex('ework-index-bootstrap', identity, operation)
       .then(() => true as const)
       .catch(error => {
         if (this.indexing?.controller === controller) this.indexing = undefined
@@ -93,6 +104,67 @@ export class HistorySearch {
       })
     this.indexing = { identity, controller, ready }
     return ready
+  }
+
+  indexPercentage() {
+    return this.monitor?.identity === this.options.identity() ? this.monitor.percentage : null
+  }
+
+  private async searchIndex(query: string, identity: string, signal: AbortSignal) {
+    const progress = this.options.progress
+    if (!progress) return this.options.rpc<SearchResult>('session.search', { query }, undefined, signal)
+
+    let monitor = this.monitor
+    if (!monitor || monitor.identity !== identity) {
+      if (monitor) {
+        clearInterval(monitor.timer)
+        if (monitor.percentage !== null) progress.publish(null)
+      }
+      const current: IndexMonitor = { identity, startedAt: Date.now(), pending: 0, busy: false, percentage: null }
+      this.monitor = monitor = current
+      current.timer = setInterval(async () => {
+        if (current.busy || this.monitor !== current) return
+        if (identity !== this.options.identity()) {
+          clearInterval(current.timer)
+          this.monitor = undefined
+          if (current.percentage !== null) progress.publish(null)
+          return
+        }
+        current.busy = true
+        try {
+          const { startedAt, completed, total } = JSON.parse(await readFile(progress.path, 'utf8'))
+          if (this.monitor !== current || identity !== this.options.identity() ||
+              !Number.isSafeInteger(startedAt) || startedAt < current.startedAt ||
+              !Number.isSafeInteger(completed) || !Number.isSafeInteger(total) ||
+              total <= 0 || completed < 0 || completed > total) return
+          const percentage = Math.min(99, Math.floor(completed / total * 100))
+          if (percentage !== current.percentage) {
+            current.percentage = percentage
+            progress.publish(percentage)
+          }
+        } catch (error) {
+          // The Harness removes the sidecar when its index work finishes.
+          if ((error as NodeJS.ErrnoException).code === 'ENOENT' && this.monitor === current && current.percentage !== null) {
+            current.percentage = null
+            progress.publish(null)
+          }
+        } finally {
+          current.busy = false
+        }
+      }, 350)
+      current.timer.unref()
+    }
+
+    monitor.pending++
+    try {
+      return await this.options.rpc<SearchResult>('session.search', { query }, undefined, signal)
+    } finally {
+      if (--monitor.pending === 0 && this.monitor === monitor) {
+        clearInterval(monitor.timer)
+        this.monitor = undefined
+        if (monitor.percentage !== null) progress.publish(null)
+      }
+    }
   }
 
   private async isRootSession(id: string, signal?: AbortSignal) {

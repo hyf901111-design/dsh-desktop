@@ -1656,8 +1656,7 @@ async function bootstrap(): Promise<void> {
   knowledgeSearch = new KnowledgeSearch({
     directory: join(app.getPath('userData'), 'knowledge-search'), identity: knowledgeIdentity,
     store: knowledge, content: knowledgeContent, embed: knowledgeEmbedding.embed,
-    cloud: process.env.EWORK_ARK_KNOWLEDGE_SEARCH === '1'
-      ? (owner, texts, signal) => accountService!.embedKnowledge(owner, texts, signal) : undefined
+    cloud: (owner, texts, signal) => accountService!.embedKnowledge(owner, texts, signal)
   })
   knowledgeSearch.schedule(5000)
   app.once('before-quit', () => { knowledgeSearch?.close(); knowledgeEmbedding.close() })
@@ -1701,8 +1700,15 @@ async function bootstrap(): Promise<void> {
   const historySearch = new HistorySearch({
     rpc: harnessRpc(() => runtime?.snapshot().url),
     identity: () => JSON.stringify([knowledgeIdentity(), runtime?.snapshot().url]),
-    allowed: id => !researchBoardsService?.isSharedSession(id) && !isScheduledSession(id)
+    allowed: id => !researchBoardsService?.isSharedSession(id) && !isScheduledSession(id),
+    progress: {
+      path: join(dshHome, 'session-search-progress.json'),
+      publish: percentage => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('history:index-progress', percentage)
+      }
+    }
   })
+  registerTrustedMainWindowHandler(ipcMain, 'history:index-progress', () => mainWindow, () => historySearch.indexPercentage())
   registerTrustedMainWindowHandler(ipcMain, 'history:search', () => mainWindow, (_event, query: unknown) =>
     historySearch.search(query, { limit: 12 }))
   registerTrustedMainWindowHandler(ipcMain, 'history:open-source', () => mainWindow, (_event, id: unknown, seq: unknown) =>

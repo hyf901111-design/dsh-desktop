@@ -364,7 +364,7 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
       }
       const memoryAccounts = (env.ARK_AUTHORIZED_ACCOUNT_IDS ?? '').split(',').map(id => id.trim())
       const memoryKey = memoryAccounts.includes(user.id) && openVikingKey(env, user.id)
-      const vectorKey = embeddingKey(env, user.id)
+      const vectorKey = active && embeddingKey(env, user.id)
       if (action === 'catalog') {
         stage = 'catalog'
         if ((!active && !memoryKey && !vectorKey) || !(await ledger.eligible(user.id))) return json({ models: [], image: false })

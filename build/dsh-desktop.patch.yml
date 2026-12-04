@@ -23,6 +23,7 @@
 - id: session-query-sqlite
   config:
     path: !!js dshHomePath('session-search-index.sqlite')
+    progressPath: !!js dshHomePath('session-search-progress.json')
     openAt: first-search
     transcriptOnly: true
 
