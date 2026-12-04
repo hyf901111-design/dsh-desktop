@@ -25,7 +25,9 @@ try {
   r=await call('/v1/account/register',{username:'admin_test',password:'initial-password-123',invite:code})
   assert.equal(r.status,200,JSON.stringify(r.data))
   const {user,token}=r.data
+  await db.exec(readFileSync(new URL('../services/accounts/migrations/0011_user_display_name.sql',import.meta.url),'utf8'))
   const detail=await call(`/api/users/${user.id}`)
+  assert.equal(detail.data.user.displayName,null)
   assert.ok(detail.data.user.lastLoginAt);assert.equal(detail.data.user.sessionCount,1)
   assert.equal(JSON.stringify(detail.data).includes(token),false)
   assert.equal(JSON.stringify(detail.data).includes('password_hash'),false)

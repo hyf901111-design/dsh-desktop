@@ -1,10 +1,11 @@
-import React,{useEffect,useRef,useState} from 'react'
+import React,{useEffect,useId,useRef,useState} from 'react'
 import {api,useResource,number,time,download,csv,capability} from './api'
 import {Icon,Button,Header,Stats,Feedback,Note,Pagination,Badge,Modal} from './components'
 import {formatAfp,UserAiQuota} from './AiQuota'
 
 const columns = [
   ['username', '用户', 'asc'],
+  ['displayName', '显示名称'],
   ['clientVersion', '客户端版本'],
   ['status', '账号状态', 'asc'],
   ['fiveHour', '5 小时剩余', 'desc'],
@@ -64,6 +65,9 @@ function UserTable({users,sort,onSort,loading,onSelect}) {
           <span className="avatar">{user.username.slice(0,1).toUpperCase()}</span>
           <div><strong>{user.username}</strong><small>{user.publicId||user.id.slice(0,12)}</small></div>
         </div></td>
+        <td><span className="user-display-name" title={user.displayName ?? undefined}>
+          {user.displayName || <span className="secondary">未设置</span>}
+        </span></td>
         <td className="tabular">{user.clientVersion || <span className="secondary">未上报</span>}</td>
         <td><div className="cell-stack">
           <Badge disabled={user.disabled}/>
@@ -90,6 +94,71 @@ function UserTable({users,sort,onSort,loading,onSelect}) {
   </div>
 }
 
+function UserDisplayName({user, loading, onRefresh}) {
+  const [editing, setEditing] = useState(false)
+  return <div className="user-display-name-control">
+    {user.displayName ? <bdi>{user.displayName}</bdi> : <span className="secondary">未设置，客户端使用用户名</span>}
+    <Button disabled={loading} onClick={() => setEditing(true)}>编辑显示名称</Button>
+    {editing && <UserDisplayNameEditor user={user} onClose={() => setEditing(false)}
+      onSaved={() => { setEditing(false); onRefresh() }}/>}
+  </div>
+}
+
+function UserDisplayNameEditor({user, onClose, onSaved}) {
+  const [name, setName] = useState(user.displayName ?? '')
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [operationId] = useState(() => crypto.randomUUID())
+  const request = useRef(null)
+  const descriptionId = useId()
+  useEffect(() => () => request.current?.abort(), [])
+
+  const trimmed = name.trim()
+  const length = [...trimmed].length
+  const canSave = !busy && trimmed !== (user.displayName ?? '') && length <= 60 && reason.trim().length >= 2
+
+  async function save(event) {
+    event.preventDefault()
+    if (!canSave || request.current) return
+    const controller = new AbortController()
+    request.current = controller
+    setBusy(true)
+    setError('')
+    try {
+      await api(`/api/users/${user.id}/display-name`, {displayName: name, operationId, reason}, controller.signal)
+      if (!controller.signal.aborted) onSaved()
+    } catch (error) {
+      if (controller.signal.aborted) return
+      if (error.status === 409) onSaved()
+      else setError(error.message)
+    } finally {
+      request.current = null
+      if (!controller.signal.aborted) setBusy(false)
+    }
+  }
+
+  return <Modal title="编辑客户端显示名称" busy={busy} onClose={onClose}>
+    <form onSubmit={save}>
+      <p className="dialog-description">用户名 <strong>{user.username}</strong></p>
+      <label className="field">客户端显示名称
+        <input autoFocus value={name} onChange={event => setName(event.target.value)} disabled={busy}
+          aria-describedby={descriptionId} aria-invalid={length > 60 || undefined}/>
+        <small id={descriptionId} className={length > 60 ? 'error' : 'secondary'}>最多 60 个字符。留空时客户端显示用户名。</small>
+      </label>
+      <label className="field">操作原因
+        <textarea required minLength={2} maxLength={200} value={reason} disabled={busy}
+          onChange={event => setReason(event.target.value)}/>
+      </label>
+      {error && <p className="error" role="alert">{error}</p>}
+      <div className="dialog-footer">
+        <Button disabled={busy} onClick={onClose}>取消</Button>
+        <Button type="submit" className="primary" disabled={!canSave} loading={busy}>{busy ? '正在保存…' : '保存显示名称'}</Button>
+      </div>
+    </form>
+  </Modal>
+}
+
 export function Users({revision,refresh,onAction}){
   const [q,setQ]=useState(''),[search,setSearch]=useState(''),[status,setStatus]=useState('all'),[page,setPage]=useState(1),[selected,setSelected]=useState(null),[exporting,setExporting]=useState(false),[downloaded,setDownloaded]=useState(false),[error,setError]=useState('')
   const [sort,setSort]=useState({field:'createdAt',direction:'desc'})
@@ -106,7 +175,7 @@ export function Users({revision,refresh,onAction}){
   const o=overview.data
   return <><Header title="用户管理" description="管理客户端账号、登录会话与云端服务使用情况。"><Button icon={downloaded?"check":"download"} loading={exporting} onClick={exportUsers} disabled={!resource.data||resource.loading}>{exporting?'正在导出…':downloaded?'已开始下载':'导出用户'}</Button></Header>
     {o?<Stats items={[["注册用户",o.totalUsers,'全部客户端注册账号','users'],['有效登录会话',o.validSessions,'未过期且账号状态正常','key'],['近 30 天活跃',o.activeUsers,'有云端服务请求的用户','cloud'],['已停用账号',o.disabledUsers,'无法登录或访问云端能力','shield']]}/>:<Feedback {...overview}/>}
-    <section className="panel"><div className="panel-toolbar"><h2>全部用户 <span>{resource.data?.total??'—'}</span></h2><div className="filters"><label className="search"><Icon name="search" size={16}/><input aria-label="搜索用户" value={q} onChange={e=>setQ(e.target.value)} placeholder="搜索用户名、用户 ID 或协作 ID"/></label><select aria-label="账号状态筛选" value={status} onChange={e=>{setStatus(e.target.value);setPage(1)}}><option value="all">全部状态</option><option value="enabled">正常账号</option><option value="disabled">已停用</option><option value="sessions">有有效会话</option><option value="active">15 分钟内活跃</option></select></div></div>
+    <section className="panel"><div className="panel-toolbar"><h2>全部用户 <span>{resource.data?.total??'—'}</span></h2><div className="filters"><label className="search"><Icon name="search" size={16}/><input aria-label="搜索用户" value={q} onChange={e=>setQ(e.target.value)} placeholder="搜索用户名、显示名称或 ID"/></label><select aria-label="账号状态筛选" value={status} onChange={e=>{setStatus(e.target.value);setPage(1)}}><option value="all">全部状态</option><option value="enabled">正常账号</option><option value="disabled">已停用</option><option value="sessions">有有效会话</option><option value="active">15 分钟内活跃</option></select></div></div>
       <UserTable users={resource.data?.users??[]} sort={sort} onSort={changeSort} loading={resource.loading} onSelect={setSelected}/>
       <Feedback {...resource} empty={resource.data?.users.length===0}/>{error&&<p className="error inline-error">{error}</p>}
       {resource.data&&<Pagination data={resource.data} onChange={setPage}/>}</section>
@@ -122,5 +191,5 @@ function UserDetail({id,revision,onRefresh,onClose,onAction}){
     'status':{title:u.disabled?'恢复账号':'停用账号',description:u.disabled?'恢复后用户可使用当前密码重新登录。':'停用账号并撤销全部登录会话；本地内容和研究资料保留。',danger:!u.disabled},
     'clear-login-limit':{title:'解除登录限制',description:'仅清除此用户名的错误登录次数限制。IP 维度限制仍会按原规则自动过期。'}
   };onAction({...definitions[kind],target:u.username,path:`/api/users/${id}/${kind}`,body:kind==='status'?{disabled:!u.disabled}:{},secret:kind==='reset-password'?'password':undefined})}
-  return <Modal title="用户详情" drawer onClose={onClose}><Feedback {...resource}/>{u&&<><div className="profile"><span className="avatar large">{u.username[0].toUpperCase()}</span><div><h3>{u.username}</h3><Badge disabled={u.disabled}/></div></div><dl className="details"><dt>用户 ID</dt><dd className="mono">{u.id}</dd><dt>协作公开 ID</dt><dd className="mono">{u.publicId||'未分配'}</dd><dt>注册时间</dt><dd>{time(u.createdAt)}</dd><dt>最近登录（推算）</dt><dd>{time(u.lastLoginAt)}</dd><dt>最近云端活动</dt><dd>{time(u.lastSeenAt)}</dd><dt>有效登录会话</dt><dd>{number(u.sessionCount)} 个</dd><dt>注册邀请码标识</dt><dd className="mono">{u.inviteLabel}…</dd></dl><UserAiQuota user={u} quota={data.aiQuota} error={data.aiQuotaError} loading={resource.loading||!!resource.error} onRefresh={onRefresh}/><section className="detail-section"><h3>账号操作</h3><div className="action-grid"><Button icon="key" disabled={resource.loading||!!resource.error} onClick={()=>act('reset-password')}>重置密码</Button><Button icon="logout" disabled={resource.loading||!!resource.error} onClick={()=>act('revoke-sessions')}>强制退出</Button><Button icon="shield" disabled={resource.loading||!!resource.error} onClick={()=>act('clear-login-limit')}>解除登录限制</Button><Button className={u.disabled?'':'danger-text'} disabled={resource.loading||!!resource.error} onClick={()=>act('status')}>{u.disabled?'恢复账号':'停用账号'}</Button></div></section><section className="detail-section"><h3>最近 30 天云端用量</h3>{data.usage.length?data.usage.map(v=><div className="detail-row" key={v.capability}><span>{capability(v.capability)}</span><span>{number(v.requests)} 次 <small> / 成功 {number(v.succeeded)}</small></span></div>):<p className="secondary">暂无调用记录</p>}</section><section className="detail-section"><h3>有效会话</h3>{data.sessions.length?data.sessions.map((s,i)=><div className="detail-row" key={i}><span>会话 {i+1}</span><span className="secondary">{time(s.expiresAt)} 到期</span></div>):<p className="secondary">暂无有效登录会话</p>}</section><section className="detail-section"><h3>协作关系 <span className="secondary">{data.boards.length}</span></h3>{data.boards.length?data.boards.map(b=><div className="detail-row" key={b.id}><code>{b.id.slice(0,14)}…</code><span>{({owner:'所有者',editor:'编辑者',viewer:'查看者'})[b.role]} · {b.status==='active'?'有效':'已退出'}</span></div>):<p className="secondary">暂无协作研究板</p>}</section><Note>此处不读取用户的本地对话、文件或研究正文。登录时间依据会话到期时间推算，历史缺失记录无法恢复。</Note></>}</Modal>
+  return <Modal title="用户详情" drawer onClose={onClose}><Feedback {...resource}/>{u&&<><div className="profile"><span className="avatar large">{u.username[0].toUpperCase()}</span><div><h3>{u.username}</h3><Badge disabled={u.disabled}/></div></div><dl className="details"><dt>客户端显示名称</dt><dd><UserDisplayName user={u} loading={resource.loading||!!resource.error} onRefresh={onRefresh}/></dd><dt>用户 ID</dt><dd className="mono">{u.id}</dd><dt>协作公开 ID</dt><dd className="mono">{u.publicId||'未分配'}</dd><dt>注册时间</dt><dd>{time(u.createdAt)}</dd><dt>最近登录（推算）</dt><dd>{time(u.lastLoginAt)}</dd><dt>最近云端活动</dt><dd>{time(u.lastSeenAt)}</dd><dt>有效登录会话</dt><dd>{number(u.sessionCount)} 个</dd><dt>注册邀请码标识</dt><dd className="mono">{u.inviteLabel}…</dd></dl><UserAiQuota user={u} quota={data.aiQuota} error={data.aiQuotaError} loading={resource.loading||!!resource.error} onRefresh={onRefresh}/><section className="detail-section"><h3>账号操作</h3><div className="action-grid"><Button icon="key" disabled={resource.loading||!!resource.error} onClick={()=>act('reset-password')}>重置密码</Button><Button icon="logout" disabled={resource.loading||!!resource.error} onClick={()=>act('revoke-sessions')}>强制退出</Button><Button icon="shield" disabled={resource.loading||!!resource.error} onClick={()=>act('clear-login-limit')}>解除登录限制</Button><Button className={u.disabled?'':'danger-text'} disabled={resource.loading||!!resource.error} onClick={()=>act('status')}>{u.disabled?'恢复账号':'停用账号'}</Button></div></section><section className="detail-section"><h3>最近 30 天云端用量</h3>{data.usage.length?data.usage.map(v=><div className="detail-row" key={v.capability}><span>{capability(v.capability)}</span><span>{number(v.requests)} 次 <small> / 成功 {number(v.succeeded)}</small></span></div>):<p className="secondary">暂无调用记录</p>}</section><section className="detail-section"><h3>有效会话</h3>{data.sessions.length?data.sessions.map((s,i)=><div className="detail-row" key={i}><span>会话 {i+1}</span><span className="secondary">{time(s.expiresAt)} 到期</span></div>):<p className="secondary">暂无有效登录会话</p>}</section><section className="detail-section"><h3>协作关系 <span className="secondary">{data.boards.length}</span></h3>{data.boards.length?data.boards.map(b=><div className="detail-row" key={b.id}><code>{b.id.slice(0,14)}…</code><span>{({owner:'所有者',editor:'编辑者',viewer:'查看者'})[b.role]} · {b.status==='active'?'有效':'已退出'}</span></div>):<p className="secondary">暂无协作研究板</p>}</section><Note>此处不读取用户的本地对话、文件或研究正文。登录时间依据会话到期时间推算，历史缺失记录无法恢复。</Note></>}</Modal>
 }

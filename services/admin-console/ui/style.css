@@ -65,6 +65,9 @@ dialog{padding:24px;border:1px solid var(--border);border-radius:16px;background
 .users-table th,.users-table td{padding-inline:13px}
 .users-table th:has(.user-sort-button){padding-block:0}
 .users-table .cell-stack>.badge{align-self:flex-start}
+.user-display-name{display:block;max-width:168px;overflow:hidden;text-overflow:ellipsis;unicode-bidi:isolate}
+.user-display-name-control{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+.user-display-name-control bdi{overflow-wrap:anywhere}
 .user-sort-button{display:flex;align-items:center;gap:6px;width:100%;min-height:37px;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .user-sort-button:hover,.users-table th[aria-sort] .user-sort-button{color:var(--text)}
 .user-sort-button:focus-visible,.user-table-scroll:focus-visible{outline:2px solid var(--muted);outline-offset:-2px}

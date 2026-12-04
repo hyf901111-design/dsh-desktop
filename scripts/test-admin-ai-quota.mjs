@@ -17,7 +17,7 @@ try {
   const migrate = name => db.exec(readFileSync(
     new URL('../services/accounts/migrations/' + name, import.meta.url), 'utf8'
   ).replaceAll('\n', ' '))
-  for (const name of ['0001_accounts.sql', '0002_research_boards.sql', '0003_admin_console.sql', '0009_account_client_versions.sql']) await migrate(name)
+  for (const name of ['0001_accounts.sql', '0002_research_boards.sql', '0003_admin_console.sql', '0009_account_client_versions.sql', '0011_user_display_name.sql']) await migrate(name)
   const invite = 'synthetic-ai-quota-invite'
   await db.prepare('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,unixepoch()+3600,100)').bind(hash(invite)).run()
   const addUser = (id, disabled = 0) => db.prepare(

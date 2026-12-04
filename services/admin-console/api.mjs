@@ -56,6 +56,8 @@ export async function handleAdminApi(request,repo) {
       if(path==='/api/ai-quota/reset')return apiJson(await repo.resetQuotaPool(input))
       let match=path.match(/^\/api\/users\/([-a-zA-Z0-9]+)\/ai-quota$/)
       if(match)return apiJson(await repo.updateAiQuota(match[1],input))
+      match = path.match(/^\/api\/users\/([-a-zA-Z0-9]+)\/display-name$/)
+      if (match) return apiJson(await repo.updateUserDisplayName(match[1], input))
       match=path.match(/^\/api\/users\/([-a-zA-Z0-9]+)\/(reset-password|revoke-sessions|status|clear-login-limit)$/)
       if(match)return apiJson(await repo.userAction(match[1],match[2],input))
       match=path.match(/^\/api\/invites\/([a-f0-9]{64})\/status$/);if(match)return apiJson(await repo.inviteStatus(match[1],input))

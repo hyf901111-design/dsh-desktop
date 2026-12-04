@@ -11,7 +11,7 @@ const now = () => Math.floor(Date.now()/1000)
 const integer = (value,min,max) => { if(!Number.isInteger(value)||value<min||value>max) throw new AdminError(`数值须为 ${min}–${max} 的整数`); return value }
 const pageOf = params => integer(Number(params.get('page')||1),1,100000)
 const idOf = value => { if(typeof value!=='string'||!/^[-a-zA-Z0-9]{1,128}$/.test(value))throw new AdminError('无效的记录标识');return value }
-const userColumns = `u.id,u.username,u.created_at AS createdAt,u.disabled,p.public_id AS publicId,NULLIF(MAX(COALESCE(a.last_login_at,0),COALESCE((SELECT MAX(s.expires_at)-2592000 FROM sessions s WHERE s.user_id=u.id),0)),0) AS lastLoginAt,a.last_seen_at AS lastSeenAt,
+const userColumns = `u.id,u.username,u.display_name AS displayName,u.created_at AS createdAt,u.disabled,p.public_id AS publicId,NULLIF(MAX(COALESCE(a.last_login_at,0),COALESCE((SELECT MAX(s.expires_at)-2592000 FROM sessions s WHERE s.user_id=u.id),0)),0) AS lastLoginAt,a.last_seen_at AS lastSeenAt,
  (SELECT COUNT(*) FROM sessions s WHERE s.user_id=u.id AND s.expires_at>unixepoch() AND u.disabled=0) AS sessionCount,
  (SELECT COUNT(*) FROM usage_events e WHERE e.user_id=u.id AND e.started_at>=unixepoch()-2592000) AS requestCount`
 const listedUserColumns = userColumns + ',(SELECT version FROM account_client_versions WHERE user_id=u.id) AS clientVersion'
@@ -27,6 +27,16 @@ const quotaOrder = new Map([
 ])
 const stableUserOrder = 'u.created_at DESC,u.id'
 const organizationColumns = 'o.id,o.name,o.created_at AS createdAt,o.updated_at AS updatedAt'
+
+function userDisplayName(value) {
+  if (value === null) return null
+  if (typeof value !== 'string' || /[\p{Cc}\p{Cs}\p{Bidi_Control}\u2028\u2029]/u.test(value)) {
+    throw new AdminError('显示名称包含无效字符')
+  }
+  const name = value.trim()
+  if ([...name].length > 60) throw new AdminError('显示名称最多 60 个字符')
+  return name || null
+}
 
 function organizationName(input) {
   const name = typeof input === 'string' ? input.trim() : ''
@@ -88,7 +98,7 @@ export class AdminRepository {
     const byQuota=quotaOrder.get(sort)
     if((!userOrder.has(sort)&&!byQuota)||!['asc','desc'].includes(direction))throw new AdminError('无效排序')
     const conditions=[],args=[]
-    if(q){conditions.push('(instr(lower(u.username),lower(?))>0 OR instr(u.id,?)>0 OR instr(p.public_id,?)>0)');args.push(q,q,q)}
+    if(q){conditions.push('(instr(lower(u.username),lower(?))>0 OR instr(lower(u.display_name),lower(?))>0 OR instr(u.id,?)>0 OR instr(p.public_id,?)>0)');args.push(q,q,q,q)}
     if(status==='enabled')conditions.push('u.disabled=0')
     if(status==='disabled')conditions.push('u.disabled=1')
     if(status==='sessions')conditions.push('u.disabled=0 AND EXISTS (SELECT 1 FROM sessions s WHERE s.user_id=u.id AND s.expires_at>unixepoch())')
@@ -254,6 +264,15 @@ export class AdminRepository {
     if(!includeQuota)return detail
     try {return {...detail,aiQuota:await this.quota.ready()?await this.quota.user(id):null}}
     catch(error){return {...detail,aiQuotaError:error instanceof AiQuotaError?error.message:'AI 额度暂时无法读取，请刷新重试'}}
+  }
+  async updateUserDisplayName(id, input) {
+    const displayName = userDisplayName(input.displayName)
+    const user = await this.first('SELECT username FROM users WHERE id=?', idOf(id))
+    if (!user) throw new AdminError('账号不存在', 404)
+    await this.mutate(input, 'update-user-display-name', id, user.username, [
+      this.statement('UPDATE users SET display_name=? WHERE id=?', displayName, id)
+    ])
+    return {ok: true, displayName}
   }
   async aiQuota() {
     if(!await this.quota.ready())throw new AdminError('AI 额度数据尚未初始化',503)
