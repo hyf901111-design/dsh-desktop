@@ -9,12 +9,13 @@ import factoryIcon from '../image-factory/assets/factory.svg?inline'
 import presentationIcon from '../../../build/brand/odyssey-app-presentation.svg?inline'
 import spreadsheetIcon from '../../../build/brand/odyssey-app-spreadsheet.svg?inline'
 import noteIcon from '../../../build/brand/odyssey-app-note.svg?inline'
+import pluginIcon from '../../../build/brand/odyssey-home-plugin-28.svg?inline'
 // Exact Figma page 25 exports; retain the exported vectors unchanged.
 export const icons = {
   browser:browserIcon,browserRail,homeRail,knowledge:knowledgeIcon,factory:factoryIcon,
   note:noteIcon,spreadsheet:spreadsheetIcon,presentation:presentationIcon,
   // Same Figma plug silhouette as the home shortcut.
-  plugin: '/odyssey-home-plugin-28.svg',
+  plugin: pluginIcon,
   chat: chatIcon,
   workspaceAdd: workspaceAddIcon,
   research: researchIcon,

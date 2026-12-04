@@ -5,6 +5,8 @@ import presentationIcon from '../../build/brand/odyssey-app-presentation.svg?inl
 import spreadsheetIcon from '../../build/brand/odyssey-app-spreadsheet.svg?inline'
 import newWorkspaceIcon from '../../build/brand/odyssey-b-workspace-add-18.svg?inline'
 import knowledgeApp from '../../build/brand/odyssey-knowledge-base.svg?inline'
+import browserIcon from '../../build/brand/odyssey-home-browser-28.svg?inline'
+import scheduledIcon from '../../build/brand/odyssey-home-scheduled-28.svg?inline'
 import factoryIcon from './image-factory/assets/factory.svg?inline'
 import { navigationApps, isFactoryAppId, type NavigationApp, type HomeApp, type NavigationShortcut } from '../shared/navigation-shortcuts'
 import { factoryManagementIcon, factoryPlusIcon, getFactoryApp, listFactoryApps } from './app-factory/catalog'
@@ -12,11 +14,11 @@ import { factoryManagementIcon, factoryPlusIcon, getFactoryApp, listFactoryApps 
 const appIcons = {
   'app-factory': factoryPlusIcon,
   'manage-apps': factoryManagementIcon,
-  browser: '/odyssey-home-browser-28.svg',
+  browser: browserIcon,
   knowledge: knowledgeApp,
   'image-factory': factoryIcon,
-  plugin: '/odyssey-home-plugin-28.svg',
-  scheduled: '/odyssey-home-scheduled-28.svg',
+  plugin: icons.plugin,
+  scheduled: scheduledIcon,
   research: researchIcon,
   note: noteIcon,
   spreadsheet: spreadsheetIcon,

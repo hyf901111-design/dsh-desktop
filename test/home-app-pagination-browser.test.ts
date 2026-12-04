@@ -62,6 +62,10 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     expect(await previous.isVisible()).toBe(false)
     expect(await next.isVisible()).toBe(false)
     expect(await visible.count()).toBe(9)
+    for (const name of ['浏览器', '插件', '定时任务']) {
+      const icon = nav.getByRole('button', { name, exact: true }).locator('.home-app-shortcut-icon')
+      expect(await icon.evaluate((node: HTMLElement) => getComputedStyle(node).maskImage)).toContain('data:image/svg+xml')
+    }
     expect(await visible.nth(1).evaluate(left)-await visible.first().evaluate(left)).toBe(60)
     expect(await visible.first().locator('.home-app-shortcut-icon').evaluate((n:HTMLElement)=>n.clientWidth)).toBe(28)
     const firstLeft=await visible.first().evaluate(left)
