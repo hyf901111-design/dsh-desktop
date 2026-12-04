@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { runInNewContext } from 'node:vm'
-import { isAbsolute, join, normalize, resolve } from 'node:path'
+import { dirname, isAbsolute, join, normalize, resolve } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 import ts from 'typescript'
@@ -22,7 +22,7 @@ function runStartup({
 } = {}) {
   const events: string[] = []
   const listeners = new EventEmitter()
-  const paths: Record<string, string> = { appData: '/tmp/app-data' }
+  const paths: Record<string, string> = { appData: '/tmp/app-data', exe: '/tmp/install/EWork Odyssey.exe' }
   const quit = vi.fn(() => { events.push('quit') })
   let ready: () => Promise<void>
   let window: TestWindow
@@ -69,7 +69,7 @@ function runStartup({
     preparePostUpdateIntro: vi.fn(), initializeFirstLaunchAppearance: vi.fn(),
     synchronizeBundledESkillOverrides: () => { events.push('skills'); return { upgraded: [] } },
     installBundledPluginProfile: (...args: Parameters<typeof install>) => { events.push('plugins'); return install(...args) },
-    bootstrap: () => events.push('bootstrap'), homedir: () => '/tmp/home', isAbsolute, normalize, join, resolve, console
+    bootstrap: () => events.push('bootstrap'), homedir: () => '/tmp/home', dirname, isAbsolute, normalize, join, resolve, console
   }
   const dismiss = runInNewContext(code + '\ndismissWindowsStartupWindow', globals) as () => void
   return { events, ready: () => ready(), listeners, dismiss, quit, closeWindow: () => window.destroy() }

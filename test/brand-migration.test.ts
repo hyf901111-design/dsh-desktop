@@ -59,7 +59,7 @@ describe('EWork Odyssey client brand migration', () => {
       'src/main/plugin-recovery-view.ts',
       'src/preload/index.ts',
       'src/preload/update-view.ts',
-      'src/preload/windows-titlebar.ts',
+      'src/preload/native-theme-sync.ts',
       'src/main/mobile/lan-mobile-pages.ts',
       'build/splash.html',
       'build/plugin-recovery.html'

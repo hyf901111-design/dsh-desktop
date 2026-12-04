@@ -837,6 +837,29 @@ it('cancels chat recovery when the captured account changes before reconnect', a
   ])
 })
 
+it('recovers the first hosted directory promptly and shares the retry between requesters', async () => {
+  const { service, endpoint } = await setup()
+  const local = globalThis.fetch
+  const models = [{ id: 'doubao-seed-2.1-lite' }]
+  const remote = vi.fn()
+    .mockResolvedValueOnce(Response.json({ user: { id: 'first-login' }, token: 'a'.repeat(64) }))
+    .mockResolvedValueOnce(new Response('', { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ models, image: true }))
+  vi.stubGlobal('fetch', remote)
+  await service.invoke('login', {})
+  const url = new URL('/hosted-ai/catalog', endpoint.url)
+  const [runtime, ui] = await Promise.all([
+    local(url, { headers: { authorization: 'Bearer ' + endpoint.token } }),
+    service.invoke('ai-catalog-status', undefined)
+  ])
+  expect(runtime.status).toBe(200)
+  expect(await runtime.json()).toMatchObject({ models, image: true, generation: service.generation })
+  expect(ui).toEqual({ catalogStatus: 'ready' })
+  expect(remote.mock.calls.map(([input]) => new URL(String(input)).pathname)).toEqual([
+    '/v1/account/login', '/v1/hosted-ai/catalog', '/v1/hosted-ai/catalog'
+  ])
+})
+
 it('distinguishes a temporary catalog failure from an empty catalog and isolates stale results by login', async () => {
   const { service, endpoint } = await setup()
   const local = globalThis.fetch

@@ -157,7 +157,8 @@ import { resolveHarnessLocale } from './application-locale'
 import { installContextMenu } from './context-menu'
 import { isDeveloperModeEnabled, setDeveloperModeEnabled } from './developer-mode-state'
 import {
-  WINDOWS_TITLEBAR_HEIGHT,
+  desktopComputerActivityChannel,
+  desktopComputerStateChannel,
   isDesktopMenuCommand,
   type DesktopMenuCommand
 } from '../shared/desktop-menu'
@@ -362,14 +363,6 @@ const desktopAppId = desktopChannel === 'notarized' || desktopChannel === 'linux
   ? 'com.evanarts.sherlock'
   : developmentBuild ? 'io.dsh.desktop.dev' : 'io.dsh.desktop'
 
-function windowsTitleBarOverlay(isDark: boolean): Electron.TitleBarOverlayOptions {
-  return {
-    color: '#00000000',
-    symbolColor: isDark ? '#f3f4f6' : '#202124',
-    height: WINDOWS_TITLEBAR_HEIGHT
-  }
-}
-
 function startHarnessThemePreferenceSync(): void {
   if (harnessThemePreferenceSyncTimer) return
   const sync = (): void => {
@@ -394,9 +387,6 @@ function applyWindowChromeTheme(window: BrowserWindow, isDark: boolean): void {
   }
 
   window.setBackgroundColor(isDark ? '#141416' : '#ffffff')
-  if (process.platform === 'win32') {
-    window.setTitleBarOverlay(windowsTitleBarOverlay(isDark))
-  }
 }
 
 function configureAppIdentity(): (windowsPreparation?: WindowsProfilePreparation) => Promise<void> {
@@ -664,6 +654,7 @@ function createWindow(): BrowserWindow {
   const isMacOS = process.platform === 'darwin'
   const isWindows = process.platform === 'win32'
   const isLinux = process.platform === 'linux'
+  const useDesktopWindowControls = isWindows || isLinux
   const window = new BrowserWindow({
     width: 1380,
     height: 900,
@@ -672,16 +663,9 @@ function createWindow(): BrowserWindow {
     show: false,
     title: '',
     icon: desktopIconPath(),
-    frame: !isMacOS && !isLinux,
-    ...(isWindows
-      ? {
-          titleBarStyle: 'hidden' as const,
-          titleBarOverlay: windowsTitleBarOverlay(nativeTheme.shouldUseDarkColors),
-          autoHideMenuBar: true
-        }
-      : isLinux
-        ? { titleBarStyle: 'hidden' as const, titleBarOverlay: false }
-        : {}),
+    frame: !isMacOS && !useDesktopWindowControls,
+    ...(useDesktopWindowControls ? { titleBarStyle: 'hidden' as const, titleBarOverlay: false } : {}),
+    ...(isWindows ? { autoHideMenuBar: true } : {}),
     ...(isMacOS
       ? {
           acceptFirstMouse: true,
@@ -730,8 +714,8 @@ function createWindow(): BrowserWindow {
     if (isLinux) {
       const python = app.isPackaged ? desktopResourcePath('task-python/bin/python3') : '/usr/bin/python3'
       applyLinuxX11TitleBarHint(window, python, desktopResourcePath('linux/hide-x11-titlebar.py'))
-      installDesktopWindowControls(window)
     }
+    if (useDesktopWindowControls) installDesktopWindowControls(window)
   }
   window.on('page-title-updated', (event) => {
     event.preventDefault()
@@ -959,6 +943,11 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
     return { ok: true }
   })
 
+  if (process.platform === 'win32') {
+    ipcMain.removeHandler(desktopComputerStateChannel)
+    registerTrustedMainWindowHandler(ipcMain, desktopComputerStateChannel, () => mainWindow, () => desktopComputer?.active() === true)
+  }
+
   ipcMain.removeHandler('desktop-scrollbars:always-show')
   ipcMain.handle('desktop-scrollbars:always-show', event => {
     assertTrustedMainWindowEvent(event, mainWindow)
@@ -1119,6 +1108,9 @@ async function executeDesktopMenuCommand(command: DesktopMenuCommand): Promise<v
       break
     case 'show-harness-log':
       shell.showItemInFolder(join(app.getPath('logs'), 'harness.log'))
+      break
+    case 'stop-computer-use':
+      await desktopComputer?.cancel()
       break
     case 'check-for-updates':
       await checkForUpdates(true)
@@ -1364,7 +1356,7 @@ function installMenu(): void {
           label: isChinese ? '查看 Harness 日志' : 'Show Harness Log',
           click: () => shell.showItemInFolder(join(app.getPath('logs'), 'harness.log'))
         },
-        ...(process.platform === 'linux' ? [{
+        ...(process.platform === 'linux' || process.platform === 'win32' ? [{
           label: isChinese ? '停止电脑控制' : 'Stop Desktop Control',
           click: () => void desktopComputer?.cancel()
         }] : []),
@@ -1845,7 +1837,13 @@ async function bootstrap(): Promise<void> {
     return result
   })
   createWindow()
-  desktopComputer = createComputerCandidates()
+  desktopComputer = createComputerCandidates({
+    onActiveChanged: active => {
+      if (process.platform === 'win32' && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(desktopComputerActivityChannel, active)
+      }
+    }
+  })
   const computerUseExecutables = computerUseExecutableMap(desktopResourcePath('native'))
   const browserApp = registerBrowserApp({
   runtimeUrl: () => runtime?.snapshot().url,ipcMain,getMainWindow:()=>mainWindow,root:join(app.getPath('userData'),'browser-app'),materialDirectory:async sessionId=>{const root=await new HarnessWorkspaceFileResolver(join(app.getPath('userData'),'harness')).resolveRoot(sessionId);if(!root)throw Error('会话工作区不可用。');return join(root,'浏览器工作材料')}})
@@ -2330,7 +2328,8 @@ if (upgradeSwitch) {
       windowsProfileAbort = new AbortController()
       windowsProfileInstall = initializeAppData({
         signal: windowsProfileAbort.signal,
-        showStartupWindow: showWindowsStartupWindow
+        showStartupWindow: showWindowsStartupWindow,
+        installationDirectory: dirname(app.getPath('exe'))
       })
       try {
         await windowsProfileInstall

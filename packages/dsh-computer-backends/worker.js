@@ -20,7 +20,7 @@ for await (const line of lines) {
       await backend.close().catch(() => {})
       backend = undefined
     }
-    backend ??= await createBackend(message.backend, { nativeDirectory: process.argv[2], signal: controller.signal })
+    backend ??= await createBackend(message.backend, { nativeDirectory: process.argv[2], hostPid: Number(process.argv[3]), signal: controller.signal })
     const result = message.op === 'tools' ? { data: { tools: backend.tools, guidance: backend.guidance } }
       : resultForHost(await backend.call(message.name, message.arguments, controller.signal))
     output({ id: message.id, result })

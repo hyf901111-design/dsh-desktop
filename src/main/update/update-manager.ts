@@ -1,6 +1,6 @@
 import { app, autoUpdater as nativeUpdater, BrowserWindow, ipcMain, powerMonitor, shell } from 'electron'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { disposeNativeMacPreparation, prepareNativeMacInstall, resetNativeMacPreparation } from './native-install'
 import { cancelUpdateRestartReceipt, consumeUpdateRestartReceipt, writeUpdateRestartReceipt } from './restart-receipt'
 import { armMacRenameRecovery, repairRenamedMacDock } from './mac-update-recovery'
@@ -11,6 +11,7 @@ import type { LocalDownloadUpdater } from './local-download-updater'
 import type { LocalCheckUpdater } from './local-check-updater'
 import { readPreviewUpdateConfig } from '../../../scripts/lib/windows-preview-update.mjs'
 import { WindowsPreviewProvider } from './windows-preview-provider'
+import { WindowsPreviewUpdater } from './windows-preview-updater'
 import { installMacUpdateTransfer, cancelMacUpdateTransfer, type MacTransferProgress } from './mac-download'
 import type { UpdateStatus } from '../../shared/contracts'
 import {
@@ -68,11 +69,13 @@ export async function initializeWindowsPreviewUpdates(): Promise<boolean> {
   try {
     const source = await readFile(join(process.resourcesPath, 'windows-preview-update.json'), 'utf8')
     const { origin, publicKey } = readPreviewUpdateConfig(JSON.parse(source))
-    autoUpdater = new electronUpdater.NsisUpdater()
-    autoUpdater.disableWebInstaller = true
-    autoUpdater.setFeedURL({
+    const previewUpdater = new WindowsPreviewUpdater()
+    previewUpdater.disableWebInstaller = true
+    previewUpdater.installDirectory = dirname(app.getPath('exe'))
+    previewUpdater.setFeedURL({
       provider: 'custom', updateProvider: WindowsPreviewProvider, url: origin, publicKey
-    } as Parameters<typeof autoUpdater.setFeedURL>[0])
+    } as Parameters<typeof previewUpdater.setFeedURL>[0])
+    autoUpdater = previewUpdater
     windowsPreviewConfigured = true
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[updater] Invalid Windows preview update configuration', error)
@@ -235,7 +238,7 @@ export async function installDownloadedUpdate(): Promise<void> {
     // The native installer is already ready: no download, network check or
     // extraction belongs on the explicit restart path.
     if (process.platform === 'darwin') nativeUpdater.quitAndInstall()
-    else autoUpdater.quitAndInstall(false, true)
+    else autoUpdater.quitAndInstall(process.platform === 'win32', true)
   } catch (error) {
     if (activeInstallCleanup === cleanupInstall) activeInstallCleanup = undefined
     // Recovery may finish arming after an earlier error cleared the global

@@ -13,9 +13,9 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs'
-import { rm } from 'node:fs/promises'
+import { rm, symlink } from 'node:fs/promises'
 import path from 'node:path'
-import { copyWindowsProfile } from './windows-profile-copy'
+import { copyWindowsProfile, createPrivateWindowsProfileRoot } from './windows-profile-copy'
 
 const RECEIPT_FILENAME = 'bundled-plugin-profile.json'
 const CONTENT_FINGERPRINT_FILENAME = 'sherlock-profile-content.sha256'
@@ -30,6 +30,7 @@ export interface BundledPluginProfileInstallOptions {
 export interface WindowsProfilePreparation {
   signal: AbortSignal
   showStartupWindow(): Promise<void>
+  installationDirectory?: string
 }
 
 export interface BundledPluginProfileInstallResult {
@@ -128,6 +129,10 @@ function currentReceipt(receiptPath: string): InstallReceipt | undefined {
   }
 }
 
+function writeProfileReceipt(destination: string, receipt: InstallReceipt): void {
+  writeFileSync(destination, `${JSON.stringify(receipt, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+}
+
 export function bundledPluginProfileVersion(userDataPath: string): string | undefined {
   const appVersion = currentReceipt(path.join(userDataPath, 'harness', RECEIPT_FILENAME))?.appVersion
   return typeof appVersion === 'string' ? appVersion : undefined
@@ -157,6 +162,45 @@ function removeRetiredCustomPlugins(harnessPath: string, retiredPlugins: string[
         rmSync(scopePath, { recursive: true, force: true })
       }
     }
+  }
+}
+
+async function stageWindowsProfile(
+  source: string,
+  stageRoot: string,
+  stagedProfile: string,
+  profilesPath: string,
+  { signal, installationDirectory, showStartupWindow }: WindowsProfilePreparation
+): Promise<string | undefined> {
+  await showStartupWindow()
+  try {
+    await copyWindowsProfile(source, stagedProfile, signal)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOSPC') throw error
+    await rm(stagedProfile, { recursive: true, force: true, maxRetries: 3 })
+    let alternateRoot: string | undefined
+    try {
+      if (installationDirectory) {
+        alternateRoot = await createPrivateWindowsProfileRoot(installationDirectory, stageRoot, signal)
+      }
+      if (alternateRoot) {
+        const alternateProfile = path.join(alternateRoot, 'web')
+        await copyWindowsProfile(source, alternateProfile, signal)
+        signal.throwIfAborted()
+        // Node searches from a module's real path. Keep the same parent-level
+        // dependency fallback that Harness maintains beside profiles/web.
+        const sharedModules = path.join(profilesPath, 'node_modules')
+        mkdirSync(sharedModules, { recursive: true })
+        await symlink(sharedModules, path.join(alternateRoot, 'node_modules'), 'junction')
+        await symlink(alternateProfile, stagedProfile, 'junction')
+        return alternateRoot
+      }
+    } catch (fallbackError) {
+      if (alternateRoot) await rm(alternateRoot, { recursive: true, force: true, maxRetries: 3 })
+      signal.throwIfAborted()
+      console.warn('[desktop] Unable to prepare the Windows plugin profile on the installation volume.', fallbackError)
+    }
+    throw new Error('用户数据盘空间不足，安装盘也无法准备内置插件。请释放磁盘空间后重新打开 EWork Odyssey。', { cause: error })
   }
 }
 
@@ -194,11 +238,29 @@ export async function installBundledPluginProfile(
   const fingerprint = profileFingerprint(options.bundledProfilePath, options.appVersion)
   const receipt = currentReceipt(receiptPath)
   if (
-    receipt?.fingerprint === fingerprint &&
-    receipt.appVersion === options.appVersion &&
-    existsSync(path.join(targetProfilePath, 'package.json'))
+    receipt &&
+    existsSync(path.join(targetProfilePath, 'package.json')) &&
+    (!windowsPreparation || existsSync(path.join(targetProfilePath, 'node_modules', 'dsh-file-drop')))
   ) {
-    return { installed: false, plugins }
+    if (receipt.appVersion === options.appVersion && receipt.fingerprint === fingerprint) {
+      return { installed: false, plugins }
+    }
+    if (windowsPreparation && typeof receipt.appVersion === 'string' &&
+        receipt.appVersion !== options.appVersion &&
+        profileFingerprint(options.bundledProfilePath, receipt.appVersion) === receipt.fingerprint) {
+      // Older receipts salt the bundled content hash with their application
+      // version. Recompute that hash to recognize plugin-identical upgrades.
+      windowsPreparation.signal.throwIfAborted()
+      const directory = mkdtempSync(path.join(harnessPath, '.bundled-plugin-profile-receipt-'))
+      const draft = path.join(directory, RECEIPT_FILENAME)
+      try {
+        writeProfileReceipt(draft, { ...receipt, appVersion: options.appVersion, fingerprint })
+        renameSync(draft, receiptPath)
+      } finally {
+        await rm(directory, { recursive: true, force: true, maxRetries: 3 })
+      }
+      return { installed: false, plugins }
+    }
   }
 
   mkdirSync(harnessPath, { recursive: true })
@@ -207,14 +269,14 @@ export async function installBundledPluginProfile(
   const stagedProfilePath = path.join(stageRoot, 'web')
   const backupRoot = path.join(harnessPath, 'profile-sync-backups')
   let backupDirectory: string | undefined
+  let alternateRoot: string | undefined
   let oldProfileMoved = false
   let newProfileInstalled = false
 
   try {
     if (windowsPreparation) {
       const { signal } = windowsPreparation
-      await windowsPreparation.showStartupWindow()
-      await copyWindowsProfile(options.bundledProfilePath, stagedProfilePath, signal)
+      alternateRoot = await stageWindowsProfile(options.bundledProfilePath, stageRoot, stagedProfilePath, profilesPath, windowsPreparation)
       // Cancellation may arrive while the final file is being copied. The
       // live profile and its receipt are committed together on the main thread.
       signal.throwIfAborted()
@@ -250,10 +312,7 @@ export async function installBundledPluginProfile(
       ...(backupDirectory ? { backupDirectory } : {})
     }
     const receiptDestination = windowsPreparation ? path.join(stageRoot, RECEIPT_FILENAME) : receiptPath
-    writeFileSync(receiptDestination, `${JSON.stringify(nextReceipt, null, 2)}\n`, {
-      encoding: 'utf8',
-      mode: 0o600
-    })
+    writeProfileReceipt(receiptDestination, nextReceipt)
     if (windowsPreparation) renameSync(receiptDestination, receiptPath)
     return { installed: true, plugins, ...(backupDirectory ? { backupDirectory } : {}) }
   } catch (error) {
@@ -264,6 +323,7 @@ export async function installBundledPluginProfile(
     if (oldProfileMoved && backupDirectory && existsSync(backupDirectory)) {
       renameSync(backupDirectory, targetProfilePath)
     }
+    if (alternateRoot) await rm(alternateRoot, { recursive: true, force: true, maxRetries: 3 })
     throw error
   } finally {
     if (windowsPreparation) await rm(stageRoot, { recursive: true, force: true, maxRetries: 3 })

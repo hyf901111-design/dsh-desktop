@@ -32,11 +32,13 @@ export default async function afterPack(context) {
       path.basename(appOutDir) === 'mac-arm64') {
     await pruneMacArm64Prebuilds(path.dirname(runtimeRoot))
   }
-  if (electronPlatformName === 'darwin' || electronPlatformName === 'linux') {
+  if (['darwin', 'linux', 'win32'].includes(electronPlatformName)) {
     // The factory installer runs with read access to this CLI directory. Preserve
     // npm's own bundled dependencies even when the packager hoists a shared copy.
     const npm = path.join('node_modules', 'npm')
     await cp(path.join(packager.projectDir, npm), path.join(runtimeRoot, npm), {recursive:true, verbatimSymlinks:true})
+  }
+  if (electronPlatformName === 'darwin' || electronPlatformName === 'linux') {
     await installBundledTaskPython(packager.projectDir, path.dirname(runtimeRoot), builderUtil.Arch[context.arch], electronPlatformName)
   }
 }

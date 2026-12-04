@@ -71,6 +71,7 @@ import { isPluginLoadError } from './plugin-error-view'
 import { mountDesktopShellStyles } from './shell-style'
 import { mountDesktopMenuMaterial } from './desktop-menu-material'
 import { mountDesktopWindowControls } from './desktop-window-controls'
+import { mountDesktopComputerStop } from './desktop-computer-stop'
 import { WINDOW_CONTROL_CHANNEL, WINDOW_CONTROL_STATE_CHANNEL, type WindowControlState } from '../shared/window-controls'
 import { mountFigmaMotionController } from './figma-motion-controller'
 import { getFactoryProfile, getFactoryApp, setFactoryCatalogStorage, setFactoryProfile } from './app-factory/catalog'
@@ -99,7 +100,7 @@ import { mountFigmaResponsiveHeader } from './figma-responsive-header'
 import { mountNavigationTitlePreview } from './navigation-title-preview'
 import { SidebarUpdateControl } from './sidebar-update-control'
 import { requestUpdatePagePreparation } from './update-preparation'
-import { mountNativeThemeSync, mountWindowsTitlebar } from './windows-titlebar'
+import { mountNativeThemeSync } from './native-theme-sync'
 
 import {
   createResearchPreviewBridge,
@@ -293,8 +294,9 @@ function initializeUi(): void {
   })
   window.addEventListener('unload', mountImageGenerationFlow(document), { once: true })
   mountDeveloperModeUi()
-  const useOdysseyShell = process.platform === 'darwin' || process.platform === 'linux'
-  if (process.platform === 'linux') {
+  const useDesktopWindowControls = process.platform === 'linux' || process.platform === 'win32'
+  const useOdysseyShell = process.platform === 'darwin' || useDesktopWindowControls
+  if (useDesktopWindowControls) {
     window.addEventListener('unload', mountDesktopWindowControls(document, {
       invoke: control => ipcRenderer.invoke(WINDOW_CONTROL_CHANNEL, control),
       subscribe: listener => {
@@ -305,17 +307,19 @@ function initializeUi(): void {
     }, locale), { once: true })
   }
   if (process.platform === 'win32') {
-    mountWindowsTitlebar({ document, ipcRenderer, locale })
+    window.addEventListener('unload', mountDesktopComputerStop(document, ipcRenderer, locale), { once: true })
   }
   window.addEventListener('unload', mountHomeThemes(document, {
     get: () => ipcRenderer.sendSync('desktop-home-theme:get'),
     set: theme => ipcRenderer.sendSync('desktop-home-theme:set', theme) === true
   }, customWallpaperBridge(ipcRenderer), { home: useOdysseyShell }), { once: true })
   if (useOdysseyShell) {
-    window.addEventListener('unload', mountPowerSettings(document, {
-      get: () => ipcRenderer.invoke('desktop-power:get'),
-      set: (key, value) => ipcRenderer.invoke('desktop-power:set', key, value)
-    }, process.platform === 'linux' ? 'linux' : 'darwin'), {once: true})
+    if (process.platform === 'linux' || process.platform === 'darwin') {
+      window.addEventListener('unload', mountPowerSettings(document, {
+        get: () => ipcRenderer.invoke('desktop-power:get'),
+        set: (key, value) => ipcRenderer.invoke('desktop-power:set', key, value)
+      }, process.platform), {once: true})
+    }
     mountNativeThemeSync({ document, ipcRenderer })
     mountDesktopShellStyles(document)
     window.addEventListener('unload', mountWorkspaceDistortionWave(document), { once: true })

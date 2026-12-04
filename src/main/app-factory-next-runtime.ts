@@ -1,14 +1,16 @@
 import type {CookieJar} from 'tough-cookie'
 import {openFactoryHttpsProxy,forwardFactoryLinuxProxy} from './app-factory-next-proxy'
 import type {FactoryNextSettings} from './app-factory-next-settings'
-import {spawn, type ChildProcess} from 'node:child_process'
-import {mkdtemp, realpath, rm} from 'node:fs/promises'
+import {spawn, type ChildProcess, type ChildProcessWithoutNullStreams} from 'node:child_process'
+import {randomBytes} from 'node:crypto'
+import {mkdir, mkdtemp, realpath, rm} from 'node:fs/promises'
 import {request as httpRequest} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join, dirname} from 'node:path'
 import {Readable, Transform} from 'node:stream'
 import {factoryProcessSandbox} from './app-factory-build'
 import {factoryLinuxSandbox,factoryLinuxSandboxArguments} from './app-factory-linux-sandbox'
+import {FactoryWindowsSandbox,factoryWindowsSandboxPath,stageFactoryWindowsTools,stopFactoryWindowsProcess} from './app-factory-windows-sandbox'
 
 // Serialized into a restricted Node process. Only the main process owns the
 // enclosing directory. No HTTP port or Electron API is exposed to the site.
@@ -23,19 +25,34 @@ async function serveNext() {
   const modules=process.getBuiltinModule('module') as typeof import('node:module')
   const app = modules.createRequire(dir+'/package.json')('next')({dev:false,dir,conf:config,hostname:'localhost',port:3000})
   await app.prepare()
-  const server = http.createServer(app.getRequestHandler())
-  process.stdin.resume()
-  process.stdin.once('end', () => process.exit(0))
-  server.listen(process.argv[1], () => fs.writeSync(3, 'ready'))
+  const handler = app.getRequestHandler()
+  const pipeToken = process.argv[2]
+  const server = http.createServer((req,res)=>{
+    if(pipeToken && req.headers['x-ework-private-pipe']!==pipeToken) {
+      req.resume()
+      res.writeHead(403).end()
+      return
+    }
+    delete req.headers['x-ework-private-pipe']
+    return handler(req,res)
+  })
+  if(pipeToken) {
+    server.listen(process.argv[1],()=>process.stdout.write('EWORK_FACTORY_READY '+pipeToken+'\n'))
+  } else {
+    process.stdin.resume()
+    process.stdin.once('end', () => process.exit(0))
+    server.listen(process.argv[1], () => fs.writeSync(3, 'ready'))
+  }
 }
 
-type Instance = {socket:string; child:ChildProcess; stop:()=>void}
+type Instance = {socket:string; child:ChildProcess; stop:()=>void; pipeToken?:string}
 type Slot = {site:string; instance:Promise<Instance>; touched:number; active:number; close:()=>void}
 const startupLimit = 45000
 const bodyLimit = 16 * 1024 * 1024
 const responseLimit = 80 * 1024 * 1024
 
 async function launch(site:string,node:string,signal:AbortSignal,settings:FactoryNextSettings):Promise<Instance> {
+  if(process.platform==='win32')return launchWindows(site,node,signal,settings)
   const linux=process.platform==='linux'
   if(!linux && process.platform!=='darwin')throw Error('此系统尚未提供受隔离的 Next.js 本地预览。')
   const scratch=await realpath(await mkdtemp(join(linux?tmpdir():'/private/tmp','ework-next-')))
@@ -83,6 +100,93 @@ async function launch(site:string,node:string,signal:AbortSignal,settings:Factor
   } catch(e) {
     proxy?.close();stop();if(!child?.pid)await rm(scratch,{recursive:true,force:true})
     throw e
+  }
+}
+
+async function launchWindows(site:string,node:string,signal:AbortSignal,settings:FactoryNextSettings):Promise<Instance> {
+  if(settings.socket || settings.upstreams?.length)throw Error('Windows Next.js 本地预览暂不支持项目服务连接。')
+  const sandbox = new FactoryWindowsSandbox(factoryWindowsSandboxPath())
+  const scratch = await realpath(await mkdtemp(join(tmpdir(),'ework-next-')))
+  const home = join(scratch,'home')
+  const stem = 'EWork-Next-'+randomBytes(16).toString('hex')
+  const pipeToken = randomBytes(32).toString('hex')
+  let child: ChildProcessWithoutNullStreams | undefined
+  let siteGranted=false
+  const cleanup = async () => {
+    await Promise.allSettled([rm(scratch,{recursive:true,force:true,maxRetries:4}),...(siteGranted?[sandbox.revoke(site)]:[])])
+  }
+  const stop=()=>{if(child)stopFactoryWindowsProcess(child)}
+  try {
+    signal.throwIfAborted()
+    await sandbox.grant(scratch,'read')
+    await mkdir(home)
+    await sandbox.grant(home,'write')
+    const staged = await stageFactoryWindowsTools(join(scratch,'runtime'),node)
+    signal.throwIfAborted()
+    await sandbox.grant(site,'read')
+    siteGranted=true
+    signal.throwIfAborted()
+    child=sandbox.run(site,staged.node,[
+      '-e','('+serveNext.toString()+')().catch(e=>{console.error(e);process.exit(1)})',
+      '\\\\.\\pipe\\LOCAL\\'+stem,pipeToken
+    ], {...settings.env,HOME:home,USERPROFILE:home,APPDATA:home,LOCALAPPDATA:home,TMPDIR:home,TEMP:home,TMP:home,
+      NODE_ENV:'production',NEXT_TELEMETRY_DISABLED:'1'}, {pipe:stem})
+    child.once('close',()=>void cleanup())
+    let tail=''
+    child.stderr.on('data',data=>{
+      tail=(tail+data.toString()).slice(-1200)
+      for(const value of Object.values(settings.env))if(value)tail=tail.split(value).join('***')
+      tail=tail.split(pipeToken).join('***')
+    })
+    const socket=await new Promise<string>((resolve,reject)=>{
+      const process=child!
+      let pending='', found:string|undefined
+      const pipePrefix='EWORK_FACTORY_PIPE '
+      const status='EWORK_FACTORY_READY '+pipeToken
+      const onData=(chunk:Buffer)=>{
+        const lines=(pending+chunk.toString()).split('\n')
+        pending=lines.pop()!.slice(-1024)
+        for(const line of lines) {
+          const value=line.trimEnd()
+          if(!found && value.startsWith(pipePrefix)) {
+            const path=value.slice(pipePrefix.length)
+            if(!/^\\\\\.\\pipe\\Sessions\\\d+\\AppContainerNamedObjects\\S-1-15-2-(?:\d+-){6}\d+\\EWork-Next-[a-f0-9]{32}$/.test(path) || !path.endsWith('\\'+stem)) {
+              finish(Error('Next.js Windows 私有管道地址无效。'))
+              return
+            }
+            found=path
+          }
+          if(value===status) {
+            finish(found?undefined:Error('Next.js Windows 私有管道未就绪。'))
+            return
+          }
+        }
+      }
+      const onError=(error:Error)=>finish(error)
+      const onExit=()=>finish(Error('Next.js 服务停止。'+tail))
+      const onAbort=()=>finish(Error('Next.js 预览已关闭。'))
+      const timer=setTimeout(()=>finish(Error('Next.js 服务启动超时。')),startupLimit)
+      function finish(error?:Error) {
+        clearTimeout(timer)
+        process.stdout.off('data',onData)
+        process.stdout.resume()
+        process.off('error',onError)
+        process.off('exit',onExit)
+        signal.removeEventListener('abort',onAbort)
+        if(error)reject(error)
+        else resolve(found!)
+      }
+      signal.addEventListener('abort',onAbort,{once:true})
+      process.once('error',onError)
+      process.once('exit',onExit)
+      process.stdout.on('data',onData)
+    })
+    signal.throwIfAborted()
+    return {socket,child,stop,pipeToken}
+  } catch(error) {
+    if(child)stop()
+    else await cleanup()
+    throw error
   }
 }
 
@@ -144,6 +248,7 @@ export class FactoryNextRuntime {
       if(!this.isActive(key) || this.slots.get(key)!==slot)throw Error('应用预览已关闭。')
       const headers:Record<string,string>={host:'localhost:3000','accept-encoding':'identity'}
       for(const name of requestHeaders){const value=req.headers.get(name);if(value)headers[name]=value}
+      if(server.pipeToken)headers['x-ework-private-pipe']=server.pipeToken
       if(req.headers.has('origin'))headers.origin='http://localhost:3000'
       // Chromium does not persist cookies for an embedded custom-scheme document.
       // The registry grants a private jar only to the verified project frame.

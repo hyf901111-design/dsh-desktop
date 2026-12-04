@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { PassThrough, Writable } from 'node:stream'
@@ -88,9 +89,9 @@ it('uses the packaged Linux driver and stops a lease from the focused app when t
   vi.stubEnv('DBUS_SESSION_BUS_ADDRESS', 'unix:path=/run/user/1000/bus')
   vi.stubEnv('CUA_DRIVER_RS_ENABLE_WAYLAND', '1')
   host = createComputerCandidates({ platform: 'linux' })
-  expect(computerUseExecutableMap('/native', 'linux', 'x64')).toEqual({ 'builtin:computer-use-linux': '/native/cua-driver-linux' })
-  expect(computerUseExecutableMap('/native', 'linux', 'arm64')).toEqual({ 'builtin:computer-use-linux': '/native/cua-driver-linux' })
-  expect(computerUseExecutableMap('/native', 'win32', 'x64')).toBeUndefined()
+  expect(computerUseExecutableMap('/native', 'linux', 'x64')).toEqual({ 'builtin:computer-use-linux': join('/native', 'cua-driver-linux') })
+  expect(computerUseExecutableMap('/native', 'linux', 'arm64')).toEqual({ 'builtin:computer-use-linux': join('/native', 'cua-driver-linux') })
+  expect(computerUseExecutableMap('/native', 'win32', 'arm64')).toBeUndefined()
   expect(mocks.register).not.toHaveBeenCalled()
   const input = request('linux', 'builtin:computer-use-linux')
   await expect(host.run(request(), new AbortController().signal)).rejects.toThrow('未知桌面操作插件')
@@ -115,5 +116,44 @@ it('refuses Linux desktop control while the system reports the screen is locked'
   host = createComputerCandidates({ platform: 'linux' })
   mocks.idle.mockReturnValue('locked')
   await expect(host.run(request('linux', 'builtin:computer-use-linux'), new AbortController().signal)).rejects.toThrow('屏幕已锁定')
+  expect(mocks.spawn).not.toHaveBeenCalled()
+})
+
+
+it('starts Windows control with the Windows runtime and publishes lease status until the emergency stop', async () => {
+  await host.dispose()
+  mocks.register.mockClear().mockReturnValue(true)
+  vi.stubEnv('SystemRoot', 'C:\\Windows')
+  vi.stubEnv('EWORK_INTEGRATION_BRIDGE', 'secret')
+  const onActiveChanged = vi.fn()
+  host = createComputerCandidates({ platform: 'win32', arch: 'x64', onActiveChanged })
+  expect(computerUseExecutableMap('/native', 'win32', 'x64')).toEqual({ 'builtin:computer-use-windows': join('/native', 'ework-computer-use-win.exe') })
+  const running = host.run(request('windows', 'builtin:computer-use-windows'), new AbortController().signal)
+  expect(mocks.spawn).toHaveBeenCalledWith(join('/owned-app', 'node_modules', 'node', 'bin', 'node.exe'),
+    [join('/owned-app', 'node_modules/dsh-computer-backends/worker.js'), join('/owned-app', 'build/native'), String(process.pid)],
+    expect.objectContaining({ windowsHide: true, env: expect.objectContaining({ SystemRoot: 'C:\\Windows' }) }))
+  expect(mocks.spawn.mock.calls[0]![2].env).not.toHaveProperty('EWORK_INTEGRATION_BRIDGE')
+  expect(processes[0]!.requests[0].backend).toBe('cua-windows')
+  expect(host.active()).toBe(false)
+  processes[0]!.reply({ data: { tools: [] } }); await running
+  expect(host.active()).toBe(true)
+  expect(onActiveChanged.mock.calls).toEqual([[true]])
+  const stop = mocks.register.mock.calls.find(([key]) => key === 'CommandOrControl+Shift+F12')?.[1]
+  expect(stop).toBeTypeOf('function')
+  stop()
+  expect(processes[0]!.stdin.writableEnded).toBe(true)
+  expect(host.active()).toBe(false)
+  expect(onActiveChanged.mock.calls).toEqual([[true], [false]])
+  await expect(host.run(request('windows', 'builtin:computer-use-windows'), new AbortController().signal)).rejects.toThrow('已经停止')
+  processes[0]!.emit('exit', 0)
+})
+
+it('declines to start Windows control when no emergency global shortcut can be installed or the screen is locked', async () => {
+  await host.dispose()
+  mocks.register.mockClear().mockReturnValue(false)
+  host = createComputerCandidates({ platform: 'win32', arch: 'x64' })
+  await expect(host.run(request('windows', 'builtin:computer-use-windows'), new AbortController().signal)).rejects.toThrow('停止快捷键')
+  mocks.idle.mockReturnValue('locked')
+  await expect(host.run(request('windows', 'builtin:computer-use-windows'), new AbortController().signal)).rejects.toThrow('屏幕已锁定')
   expect(mocks.spawn).not.toHaveBeenCalled()
 })
