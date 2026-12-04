@@ -1,3 +1,4 @@
+import { requestsHistorySearch } from '../../../packages/dsh-research-task-runtime/client-mode-profile.js'
 import {randomUUID} from 'node:crypto'
 import {canonicalConversationComponentInput} from '../../../packages/dsh-research-task-runtime/conversation-component-contract.js'
 import type {ConversationComponentCapabilityAdapter,ConversationComponentVisibleContext,ConversationComponentExecutionIdentity} from '../../../packages/dsh-research-task-runtime/conversation-component-contract.js'
@@ -11,7 +12,7 @@ import type {SpreadsheetService} from '../spreadsheet/service'
 const modes=['conversation','research','notes','spreadsheet','presentation','knowledge','image','browser','trajectory']
 type Binding={sessionId:string;documentSessionId:string;mode:ClientCapabilityContext['mode'];owner:string;generation:string;expires:number;controller:AbortController;windowIdentity:unknown}
 type CapabilityHandlers=NonNullable<Parameters<typeof createClientCapabilityHost>[0]['handlers']>
-type Options={presentation?:ReturnType<typeof import('../presentation/service').installPresentation>;spreadsheet?:SpreadsheetService;sharedKnowledge?(current:()=>boolean,sessionId:string):CapabilityHandlers;knowledge?(current:()=>boolean,sessionId:string):NonNullable<Parameters<typeof createClientCapabilityHost>[0]['handlers']>;conversationComponents?:ConversationComponentCapabilityAdapter;notes?():NoteDocumentAdapter|undefined;owner():string;canRead(id:string):boolean;canWrite?(id:string):boolean;windowIdentity?():unknown;scheduled(id:string):boolean;send(value:any):void;canvasAvailable(id:string):boolean;canvas(id:string,method:string,args:any,signal?:AbortSignal):Promise<any>;window(action:string,args:any):Promise<any>;now?():number}
+type Options={history?(query:string,sessionId:string,documentSessionId:string,scope:'project'|'visible',limit:number,signal?:AbortSignal):Promise<unknown>;presentation?:ReturnType<typeof import('../presentation/service').installPresentation>;spreadsheet?:SpreadsheetService;sharedKnowledge?(current:()=>boolean,sessionId:string):CapabilityHandlers;knowledge?(current:()=>boolean,sessionId:string):NonNullable<Parameters<typeof createClientCapabilityHost>[0]['handlers']>;conversationComponents?:ConversationComponentCapabilityAdapter;notes?():NoteDocumentAdapter|undefined;owner():string;canRead(id:string):boolean;canWrite?(id:string):boolean;windowIdentity?():unknown;scheduled(id:string):boolean;send(value:any):void;canvasAvailable(id:string):boolean;canvas(id:string,method:string,args:any,signal?:AbortSignal):Promise<any>;window(action:string,args:any):Promise<any>;now?():number}
 /** A fresh visible-header binding is distinct from the long-lived canvas data
  * binding. A background task or child can never borrow a visible parent lease. */
 export class ClientCapabilityService{
@@ -146,7 +147,15 @@ export class ClientCapabilityService{
      ...(authorityId?{authorityId,authoritySeq:sequence}:{}),windowGeneration:binding.generation,
      current:()=>!!current()&&(this.options.canWrite?.(binding.documentSessionId)??true)
     }:undefined
-    const host=createClientCapabilityHost({current,handlers:{...sheet?.handlers,...(binding.mode==='presentation'?this.options.presentation?.handlers(sheetKey,leaseCurrent,instruction,input.sourceInstructionDigest):undefined),...notes?.handlers,...this.options.sharedKnowledge?.(()=>!!current(),binding.sessionId),...(binding.mode==='knowledge'?this.options.knowledge?.(()=>!!current(),binding.sessionId):undefined),...conversationIdentity&&conversationComponents?{
+    const searchHistory: CapabilityHandlers = this.options.history && authorityId && requestsHistorySearch(instruction) ? {
+     searchHistory: async ({ query, scope = 'visible', limit = 5 }, _context, signal) => {
+      if (!current()) throw Error('历史检索的会话已变化。')
+      const data = await this.options.history!(query, binding.sessionId, binding.documentSessionId, scope, limit, signal)
+      if (!current()) throw Error('历史检索的会话已变化。')
+      return { status: 'succeeded', data }
+     }
+    } : {}
+    const host=createClientCapabilityHost({current,handlers:{...searchHistory,...sheet?.handlers,...(binding.mode==='presentation'?this.options.presentation?.handlers(sheetKey,leaseCurrent,instruction,input.sourceInstructionDigest):undefined),...notes?.handlers,...this.options.sharedKnowledge?.(()=>!!current(),binding.sessionId),...(binding.mode==='knowledge'?this.options.knowledge?.(()=>!!current(),binding.sessionId):undefined),...conversationIdentity&&conversationComponents?{
      createConversationComponent:async(args,_context,signal,requestId)=>{
       if(!signal||!requestId||!conversationIdentity.current())throw Error('当前对话组件操作身份已失效。')
       signal.throwIfAborted();return conversationComponents.create(args,conversationIdentity,signal,requestId)

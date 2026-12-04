@@ -12,7 +12,7 @@ import { canonicalMemoryKey, MemoryRetriever, normalizedMemoryText, MEMORY_BACKG
 
 type Summary = {signature:string;scopeEpoch:number;state:'pending'|'ready'|'failed';text?:string;updatedAt?:number;model?:string;attempts:number;ownerEpoch?:string}
 type State = { schemaVersion: 1; revision: number; scopeEpoch: number; secret: string; rows: Record<string,MemoryRecord>; versions: Record<string,MemoryRecord[]>; projects: Record<string,MemoryProject>; bindings: Record<string,string|null>; disabled: Record<string,boolean>; settings: MemorySettings; settingsVersion?:2; candidatePolicyVersion?:1; suppression: { key:string;content:string;sessionId?:string;seq?:number }[]; usages:MemoryUsage[]; jobs: Record<string,{turn:MemoryRuntimeTurn;state:'pending'|'done'|'failed';message?:string;attempts?:number}>; imported:string[]; documentHash?:string;documentSignature?:string;documentPending?:{previousHash?:string;targetHash:string;signature:string};summary?:Summary;summaryRoute?:{provider:string;model:string};warning?:string }
-type Options = {cloudMemory?(owner:string,query:string,remember:boolean):Promise<string[]>;root:string;encryption:MemoryEncryption;owner():string;isShared(sessionId:string):boolean;workspaceRoot(sessionId:string):Promise<string|null>;now?():number;legacyRoot?:string;changed?():void;semantic?:MemorySemanticProvider;semanticConfig?:LocalMemoryConfig}
+type Options = {captureCloudMemory?(owner:string,evidence:string):Promise<void>;cloudMemory?(owner:string,query:string,remember:boolean):Promise<string[]>;root:string;encryption:MemoryEncryption;owner():string;isShared(sessionId:string):boolean;workspaceRoot(sessionId:string):Promise<string|null>;now?():number;legacyRoot?:string;changed?():void;semantic?:MemorySemanticProvider;semanticConfig?:LocalMemoryConfig}
 type Capture = {owner:string;epoch:string;scopeEpoch:number;jobKey:string;turn:MemoryRuntimeTurn;projectId?:string}
 const kinds=new Set(['preference','background','decision','progress']), scopes=new Set(['global','project'])
 function fresh():State {return {schemaVersion:1,revision:0,scopeEpoch:0,secret:randomBytes(32).toString('hex'),rows:{},versions:{},projects:{},bindings:{},disabled:{},settings:{use:true,auto:true,semantic:true},settingsVersion:2,candidatePolicyVersion:1,suppression:[],usages:[],jobs:{},imported:[]}}
@@ -315,6 +315,7 @@ export class MemoryService {
     const capture=this.captures.get(identifier(input.captureId)),state=structuredClone(original)
     if(!this.capturable(state,owner)||!capture||capture.owner!==owner||capture.epoch!==this.epoch||capture.scopeEpoch!==state.scopeEpoch||this.options.isShared(capture.turn.sessionId))throw Error('记忆整理任务已失效。')
     if(!Array.isArray(input.candidates)||input.candidates.length>5)throw Error('记忆提炼结果无效。')
+    let cloudEvidence: string | undefined
     for(const candidate of input.candidates){
       const source=capture.turn.events.find(e=>e.seq===candidate.sourceSeq&&e.role==='user')
       if(!source||typeof candidate.evidence!=='string'||!candidate.evidence.trim()||!source.text.includes(candidate.evidence)||secretContent(candidate.evidence))continue
@@ -339,10 +340,18 @@ export class MemoryService {
       // An uncertain extraction is not a task for the user to review. Only
       // fully admitted facts enter the document; legacy candidates remain readable.
       if(status!=='active')continue
+      if(!same && scope === 'global' && evidence.length >= 4 && evidence.length <= 500 &&
+         !/^(?:(?:请|帮我|请帮我)?记住|remember(?: that)?)/iu.test(source.text.trim())) cloudEvidence ??= evidence
       this.save(state,{title:typeof candidate.title==='string'&&candidate.title.trim()?candidate.title.slice(0,120):'新记忆',content,kind:candidate.kind,scope,projectId,source:sourceRef},same,status,false,key)
     }
     state.jobs[capture.jobKey]={turn:{...capture.turn,events:[]},state:'done',attempts:state.jobs[capture.jobKey]?.attempts??0}
-    this.captures.delete(input.captureId);this.persist(state,owner);return this.snapshot(state)
+    this.captures.delete(input.captureId);this.persist(state,owner)
+    if (owner !== 'local' && cloudEvidence && this.options.captureCloudMemory) {
+      void this.options.captureCloudMemory(owner, cloudEvidence).catch(() => {
+        console.warn('[memory] OpenViking capture temporarily unavailable')
+      })
+    }
+    return this.snapshot(state)
   })}
   async validate(input:{sessionId:string;ownerEpoch:string;revision:number;scopeEpoch:number;entries?:{id:string;revision:number}[]}){return this.serial(state=>({
     valid:this.usable(state)&&this.epoch===input.ownerEpoch&&state.revision===input.revision&&state.scopeEpoch===input.scopeEpoch&&!this.options.isShared(input.sessionId)&&

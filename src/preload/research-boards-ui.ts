@@ -1988,6 +1988,15 @@ export function createResearchBoardsPage(deps: PageDependencies) {
         }, english)
     },
     searchSessions(query: string) { return sidebarSearchResults(visibleBoardState(), deps.sessions.list.getSnapshot().byId, deps.workspaces.list.getSnapshot().archivedSessionIds ?? [], query) },
+    async searchHistory(query: string): Promise<SidebarSearchResult[]> {
+      const result = await bridge.searchHistory?.(query)
+      const rows = new Map(api.searchSessions('').filter(row => row.sessionId).map(row => [row.sessionId, row]))
+      return (result?.items ?? []).flatMap(hit => {
+        const row = rows.get(hit.sessionId)
+        return row ? [{ ...row, snippet: hit.excerpt }] : []
+      })
+    },
+    validateHistorySource: (id: string, seq: number) => bridge.openHistorySource?.(id, seq),
     subscribeSearch(listener: () => void) {
       listeners.add(listener)
       const off = deps.workspaces.list.subscribe(listener)
@@ -2650,7 +2659,7 @@ export function SidebarSessionSearch({ page, buttonClass }: { page: ResearchBoar
     })
   }, [page, open])
   return h(React.Fragment, null, h('button', { ref: search, type: 'button', className: buttonClass, 'data-sidebar-session-search': '', 'aria-label': label, title: label, onClick: () => showSidebarSessionSearch(document, {
-    results: page.searchSessions, subscribe: page.subscribeSearch, open
+    results: page.searchSessions, searchHistory: page.searchHistory, subscribe: page.subscribeSearch, open
   }) }, h(IconSearchOutline16)), slots.map(slot => {
     const dot = h('span', { role: 'img', 'aria-label': document.documentElement.dataset.odysseyLocale === 'en' ? 'Running' : '任务运行中' }, h(StateDot, { state: 'ongoing' }))
     return createPortal(slot.boardSessionId ? h(BoardActivity, { page, sessionId: slot.boardSessionId }, dot) : dot, slot.host, slot.key)
@@ -2699,8 +2708,43 @@ export function ResearchBoardSidebar({ page, wide = true }: { page: ResearchBoar
         document.dispatchEvent(new CustomEvent('sherlock:memory-source-result',{detail:{requestId,ok:true}}))
       })().catch(()=>document.dispatchEvent(new CustomEvent('sherlock:memory-source-result',{detail:{requestId,ok:false}})))
     }
+    const openHistory = (event: Event) => {
+      const { sessionId, seq } = (event as CustomEvent).detail ?? {}
+      void (async () => {
+        const source = await page.validateHistorySource(sessionId, seq)
+        if (!source) throw Error('会话来源不可用。')
+        const result = page.searchSessions('').find(row => row.sessionId === source.sessionId)
+        if (!result) throw Error('会话来源不可用。')
+        if (result.boardId) await page.openBoard(result.boardId)
+        else if (result.area === 'boards') await page.openPersonal(source.sessionId)
+        else await page.openSearchSession(source.sessionId)
+        let chatSelected = false
+        for (let attempt = 0; attempt < 25; attempt++) {
+          if (page.current() === source.sessionId) {
+            if (!chatSelected) {
+              const chat = document.querySelector<HTMLButtonElement>('[data-srb-tabs] [data-conversation-view-id="chat"]')
+              chat?.click()
+              chatSelected = !!chat
+            }
+            const rows = [...document.querySelectorAll<HTMLElement>('[data-event-seq]')]
+            const match = rows.find(row => row.dataset.eventSeq === String(seq) && !row.closest('[hidden],[inert],[aria-hidden="true"]'))
+            if (match) {
+              match.scrollIntoView({ block: 'center', behavior: 'smooth' })
+              match.dataset.memorySourceHighlight = 'true'
+              setTimeout(() => delete match.dataset.memorySourceHighlight, 3000)
+              return
+            }
+          }
+          await new Promise(resolve => setTimeout(resolve, 100))
+        }
+      })().catch(error => page.showError(error))
+    }
     document.addEventListener('sherlock:memory-source-open',open)
-    return()=>document.removeEventListener('sherlock:memory-source-open',open)
+    document.addEventListener('sherlock:history-source-open',openHistory)
+    return () => {
+      document.removeEventListener('sherlock:memory-source-open',open)
+      document.removeEventListener('sherlock:history-source-open',openHistory)
+    }
   },[page])
   const save = (next: any) => { setPreferences((previous:any)=>{const value=typeof next==='function'?next(previous):next;localStorage.setItem('sherlock.boards.view.v3',JSON.stringify(value));return value}) }
   const { entries, nextOrder } = orderedBoardEntries(state, page.editedAt, preferences)

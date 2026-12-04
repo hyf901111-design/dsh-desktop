@@ -2,7 +2,7 @@ import {projectSkillText} from '../shared/skill-display.mjs'
 import {hasSavedSpreadsheetDraft} from '../shared/spreadsheet/session-draft.mjs'
 import { boardDialog } from './research-board-dialogs'
 import type { ResearchBoardsState } from '../shared/research-boards'
-export type SidebarSearchResult = { key: string; title: string; area: 'boards' | 'workspaces'; sessionId?: string; boardId?: string; time: number }
+export type SidebarSearchResult = { key: string; title: string; area: 'boards' | 'workspaces'; sessionId?: string; boardId?: string; time: number; snippet?: string }
 export function sidebarSearchResults(state: ResearchBoardsState, sessions: Record<string, any>, archivedIds: string[], query: string): SidebarSearchResult[] {
   const q = query.trim().toLocaleLowerCase(), results: SidebarSearchResult[] = [], included = new Set<string>()
   const archived = new Set(archivedIds)
@@ -23,7 +23,7 @@ export function sidebarSearchResults(state: ResearchBoardsState, sessions: Recor
   }
   return results.sort((a, b) => b.time - a.time || a.key.localeCompare(b.key))
 }
-export function showSidebarSessionSearch(doc: Document, source: { results(query: string): SidebarSearchResult[]; subscribe(fn: () => void): () => void; open(result: SidebarSearchResult): Promise<void> }) {
+export function showSidebarSessionSearch(doc: Document, source: { results(query: string): SidebarSearchResult[]; searchHistory?(query: string): Promise<SidebarSearchResult[]>; subscribe(fn: () => void): () => void; open(result: SidebarSearchResult): Promise<void> }) {
   const ui = boardDialog(doc, '搜索会话')
   ui.dialog.classList.add('srb-session-search')
   ui.dialog.addEventListener('pointerdown', event => {
@@ -31,11 +31,13 @@ export function showSidebarSessionSearch(doc: Document, source: { results(query:
     if (event.target === ui.dialog && (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom)) ui.close()
   })
   const input = doc.createElement('input'), list = doc.createElement('div'), count = doc.createElement('p')
-  input.type = 'search'; input.placeholder = '搜索会话…'
+  input.type = 'search'; input.placeholder = '搜索会话标题和消息…'
   input.setAttribute('aria-label', input.placeholder); input.autocomplete = 'off'
   list.className = 'srb-session-search-results'; count.className = 'srb-session-search-count'; count.role = 'status'
   ui.body.append(input, count, list)
   let active = 0, rows: HTMLButtonElement[] = [], results: SidebarSearchResult[] = [], opening = false
+  let hits: SidebarSearchResult[] = [], searchTimer: ReturnType<typeof setTimeout> | undefined, searchId = 0
+  let searching = false, searchFailed = false
   const select = (index: number, focus = false) => {
     const last = rows[active]
     if (last) last.dataset.active = 'false'
@@ -71,7 +73,14 @@ export function showSidebarSessionSearch(doc: Document, source: { results(query:
       }
       const row = doc.createElement('button'), title = doc.createElement('span')
       row.type = 'button'; title.dataset.uiPreserve = ''; title.textContent = result.title; title.title = result.title
-      row.append(title); row.addEventListener('click', () => void open(result)); group!.append(row); rows.push(row)
+      row.append(title)
+      if (result.snippet) {
+        const snippet = doc.createElement('small')
+        snippet.textContent = result.snippet.replace(/\s+/gu, ' ')
+        row.dataset.historyMatch = ''
+        row.append(snippet)
+      }
+      row.addEventListener('click', () => void open(result)); group!.append(row); rows.push(row)
     }
     if (rows.length < results.length) list.append(more)
   }
@@ -87,25 +96,50 @@ export function showSidebarSessionSearch(doc: Document, source: { results(query:
     const focused = rows.indexOf(doc.activeElement as HTMLButtonElement)
     const previous = resetSelection ? undefined : results[active]?.key
     const next = source.results(input.value)
+    const positions = new Map(next.map((result, index) => [result.key, index]))
+    for (const hit of hits) {
+      const position = positions.get(hit.key)
+      if (position === undefined) next.push(hit)
+      else next[position] = hit
+    }
     const grouped = [...next.filter(result => result.area === 'boards'), ...next.filter(result => result.area === 'workspaces')]
     const index = Math.max(0, grouped.findIndex(result => result.key === previous))
     const size = Math.min(grouped.length, resetSelection ? 40 : Math.max(rows.length, 40, index + 1))
     // A catalog update outside the rendered page need not disturb keyboard focus.
     const same = rows.length === size && results.length === grouped.length && grouped.slice(0, size).every((r, i) => {
       const old = results[i]
-      return old && r.key === old.key && r.area === old.area && r.title === old.title && r.sessionId === old.sessionId && r.boardId === old.boardId
+      return old && r.key === old.key && r.area === old.area && r.title === old.title && r.sessionId === old.sessionId && r.boardId === old.boardId && r.snippet === old.snippet
     })
     results = grouped
-    if (same && (size || list.childElementCount)) { if (resetSelection) select(0); return }
+    if (same && size) { if (resetSelection) select(0); return }
     group = area = undefined; rows = []; list.replaceChildren()
     appendPage(size)
     count.textContent = results.length ? `${results.length} 个会话` : '没有匹配的会话'
     if (!results.length) {
-      const empty = doc.createElement('p'); empty.className = 'srb-session-search-empty'; empty.textContent = '没有匹配的会话'; list.append(empty)
+      const empty = doc.createElement('p'); empty.className = 'srb-session-search-empty'; empty.textContent = searching ? '正在搜索消息…' : searchFailed ? '消息检索暂不可用' : '没有匹配的会话'; list.append(empty)
     }
     select(index, focused >= 0)
   }
-  input.addEventListener('input', () => render(true))
+  input.addEventListener('input', () => {
+    const id = ++searchId
+    clearTimeout(searchTimer)
+    hits = []
+    searchFailed = false
+    const query = input.value.trim()
+    searching = !!query && !!source.searchHistory
+    render(true)
+    if (!searching) return
+    searchTimer = setTimeout(async () => {
+      let fetched: SidebarSearchResult[] = []
+      let failed = false
+      try { fetched = await source.searchHistory!(query.slice(0, 400)) } catch { failed = true }
+      if (id !== searchId || !ui.dialog.open) return
+      hits = fetched
+      searchFailed = failed
+      searching = false
+      render()
+    }, 270)
+  })
   ui.body.addEventListener('keydown', event => {
     if (event.isComposing) return
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -119,7 +153,7 @@ export function showSidebarSessionSearch(doc: Document, source: { results(query:
   const off = source.subscribe(refresh)
   const labels=(doc.defaultView as any)?.__eworkSkillPresentationV1
   const offLabels=labels?.subscribe(refresh)
-  ui.dialog.addEventListener('close', ()=>{off();offLabels?.()}, { once: true })
+  ui.dialog.addEventListener('close', ()=>{searchId++;clearTimeout(searchTimer);off();offLabels?.()}, { once: true })
   render(); input.focus()
   return ui
 }

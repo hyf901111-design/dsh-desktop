@@ -16,7 +16,7 @@ const imageUrl = 'https://ark-acg-cn-beijing.tos-cn-beijing.volces.com/generated
 const redirectUrl = 'https://ark-acg-cn-beijing.tos-cn-beijing.volces.com/redirect.png?signature=fixture'
 const retryUrl = 'https://ark-acg-cn-beijing.tos-cn-beijing.volces.com/retry.png?signature=fixture'
 const truncatedUrl = 'https://ark-acg-cn-beijing.tos-cn-beijing.volces.com/truncated.png?signature=fixture'
-let calls = 0, memoryCalls = 0, downloads = 0
+let calls = 0, memoryCalls = 0, embeddingCalls = 0, downloads = 0
 const chatWires = []
 let retryDownloads = 0
 const mf = new Miniflare(convertV4MiniflareOptions({ workers: [{
@@ -24,7 +24,8 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [{
   d1Databases: { ACCOUNTS_DB: 'hosted-test' },
   ratelimits: { ARK_LIMITER: { namespace_id: '2026111202', simple: { limit: 60, period: 60 } } },
   bindings: { ARK_HOSTED_MODE: 'authorized-agent-plan', ARK_AUTHORIZED_ACCOUNT_IDS: 'alice',
-    ARK_AGENT_PLAN_KEY: key, ARK_ENABLE_SEEDREAM: 'true', ARK_ENABLE_OPENVIKING: 'true',
+    ARK_AGENT_PLAN_KEY: key, ARK_ENABLE_SEEDREAM: 'true', ARK_ENABLE_OPENVIKING: 'true', ARK_ENABLE_OPENVIKING_AUTO_CAPTURE: 'true',
+    ARK_ENABLE_EMBEDDINGS: 'true', ARK_EMBEDDING_ACCOUNT_IDS: 'alice', ARK_EMBEDDING_API_KEY: 'synthetic-embedding-key',
     OPENVIKING_USER_KEYS: JSON.stringify({alice:'synthetic-viking-user-key'}) },
   outboundService: async request => {
     if (request.url === 'https://openspeech.bytedance.com/api/v3/plan/tts/unidirectional') {
@@ -51,10 +52,21 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [{
       downloads++
       return new Response(Buffer.from(pngFixture, 'base64').subarray(0, -12), { headers: { 'content-type': 'image/png' } })
     }
+    if (request.url === 'https://ark.cn-beijing.volces.com/api/v3/embeddings/multimodal') {
+      embeddingCalls++
+      assert.equal(request.headers.get('authorization'), 'Bearer synthetic-embedding-key')
+      const input = await request.json()
+      assert.equal(input.model, 'doubao-embedding-vision-251215')
+      assert.equal(input.input.length, 1)
+      assert.equal(input.input[0].type, 'text')
+      assert.equal(input.dimensions, 1024)
+      return Response.json({ data: { embedding: Array(1024).fill(input.input[0].text === '研发里程碑' ? 0.1 : 0.2) } })
+    }
     if(request.url.startsWith('https://api.vikingdb.cn-beijing.volces.com/openviking/')) {
       memoryCalls++
       assert.equal(request.headers.get('authorization'),'Bearer synthetic-viking-user-key')
       assert.equal(request.headers.get('x-openviking-agent'),'ework-alice')
+      if (request.method === 'GET') return Response.json({ status: 'ok', result: { status: 'completed' } })
       const payload=await request.json()
       if(request.url.endsWith('/search/find')){
         assert.equal(payload.query,'偏好是什么')
@@ -62,7 +74,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [{
       }
       if(request.url.endsWith('/sessions'))return Response.json({status:'ok',result:{session_id:'mock-session'}})
       if(request.url.endsWith('/messages'))assert.deepEqual(payload,{role:'user',parts:[{type:'text',text:'我喜欢简洁说明'}]})
-      return Response.json({status:'ok',result:{accepted:true}})
+      return Response.json({status:'ok',result:{status:'accepted',task_id:'synthetic-task'}})
     }
     calls++
     assert.equal(request.headers.get('authorization'), 'Bearer ' + key)
@@ -167,7 +179,7 @@ try {
     ...(body ? { body: JSON.stringify(body) } : {})
   })
   const chat = (content = 'chat') => ({ model: 'doubao-seed-2.1-lite', stream: true, messages: [{ role: 'user', content }], upstream: 'https://untrusted.invalid/' })
-  for (const path of ['catalog','quota','chat/completions','images','memory','speech']) {
+  for (const path of ['catalog','quota','chat/completions','images','memory','embeddings','speech']) {
     assert.equal((await send(path, undefined, ['catalog','quota'].includes(path) ? undefined : chat())).status,401)
   }
   // Directory and memory access must stay available without querying usage history.
@@ -197,11 +209,24 @@ try {
   assert.ok(catalog.models.every(model=>!('unitsPerToken' in model) && !model.id.includes('seedream') && !model.id.includes('k2.7')))
   assert.equal(catalog.image,true)
   assert.equal(catalog.memory,true)
+  assert.equal(catalog.memoryAuto,true)
+  assert.equal(catalog.embeddings,true)
+  assert.equal(otherCatalog.embeddings,undefined)
+  const embeddingInput = { texts: ['研发里程碑', '办公平台的新版本验收'] }
+  assert.equal((await send('embeddings', other, embeddingInput)).status,403)
+  assert.equal((await send('embeddings', token, { ...embeddingInput, model: 'client-model' })).status,400)
+  const vectors = await (await send('embeddings', token, embeddingInput)).json()
+  assert.equal(vectors.model,'doubao-embedding-vision-251215')
+  assert.deepEqual(vectors.vectors, [Array(1024).fill(0.1), Array(1024).fill(0.2)])
+  assert.equal(embeddingCalls,2)
   assert.equal((await send('memory',other,{query:'偏好是什么'})).status,403)
   assert.deepEqual(await (await send('memory',token,{query:'偏好是什么'})).json(),{memories:['喜欢简洁说明']})
-  assert.deepEqual(await (await send('memory',token,{query:'请记住我喜欢简洁说明',remember:true})).json(),{memories:[]})
+  assert.deepEqual(await (await send('memory',token,{query:'请记住我喜欢简洁说明',remember:true})).json(),{memories:[],submission:{status:'accepted',taskId:'synthetic-task'}})
   assert.deepEqual(await (await send('memory',token,{query:'请记住 api_key: fake-secret',remember:true})).json(),{memories:[]})
   assert.equal(memoryCalls,5)
+  assert.deepEqual(await (await send('memory',token,{query:'我喜欢简洁说明',capture:true})).json(),
+    {memories:[],submission:{status:'accepted',taskId:'synthetic-task'}})
+  assert.deepEqual(await (await send('memory',token,{taskId:'synthetic-task'})).json(),{memories:[],task:{status:'completed'}})
   const blocked = await send('chat/completions',token,{...chat(),model:'doubao-seedream-5.0-flash'})
   assert.equal(blocked.status,400)
   assert.equal(calls,0)

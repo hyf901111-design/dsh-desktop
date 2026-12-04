@@ -12,6 +12,7 @@ import type { KnowledgeDocument } from '../../shared/knowledge-library'
 export interface KnowledgeText {
   text: string
   truncated: boolean
+  pages?: Array<{ page: number; text: string }>
 }
 const textLimit = 240_000
 const byteLimit = 25 * 1024 * 1024
@@ -30,7 +31,7 @@ async function fileBytes(path: string, limit: number): Promise<Buffer> {
   } finally { await file.close() }
 }
 
-function officeText(data: Uint8Array, format: Office): KnowledgeText {
+function officeText(data: Uint8Array, format: Office, paged: boolean): KnowledgeText {
   if (!validOfficePackage(data, format)) throw Error('Office 文件损坏或无法读取。')
   let budget = 8 * 1024 * 1024
   let truncated = false
@@ -50,6 +51,7 @@ function officeText(data: Uint8Array, format: Office): KnowledgeText {
   const textOf = (node: ReturnType<typeof elements>[number]) => elements(node, 't').map(child => child.textContent).join('')
   const shared = files['xl/sharedStrings.xml'] ? elements(parse(files['xl/sharedStrings.xml']), 'si').map(textOf) : []
   const parts: string[] = []
+  const pages: NonNullable<KnowledgeText['pages']> = []
   let count = 0
   const entries = format === 'pptx' ? listPptxSlideParts(name => {
     const bytes = files[name]
@@ -68,6 +70,7 @@ function officeText(data: Uint8Array, format: Office): KnowledgeText {
       return cell.getAttribute('t') === 's' ? shared[Number(value)] ?? '' :
         cell.getAttribute('t') === 'inlineStr' ? textOf(cell) : value
     }).join('\t')) : elements(xml, 'p').map(textOf)
+    const start = parts.length
     for (const row of rows) {
       if (count >= textLimit) { truncated = true; break }
       if (!row) continue
@@ -76,9 +79,10 @@ function officeText(data: Uint8Array, format: Office): KnowledgeText {
       parts.push(kept)
       count += kept.length + 1
     }
-    if (count >= textLimit) break
+    if (paged && format === 'pptx' && parts.length > start) pages.push({ page: index + 1, text: parts.slice(start).join('\n') })
+    if (count >= textLimit) { truncated ||= index + 1 < entries.length; break }
   }
-  return { text: parts.join('\n'), truncated }
+  return { text: parts.join('\n'), truncated, ...(paged && format === 'pptx' ? { pages } : {}) }
 }
 
 const pdfWorker = `
@@ -90,24 +94,25 @@ const {parentPort,workerData}=require('node:worker_threads');
   GlobalWorkerOptions.workerSrc=workerData.worker;
   loading=getDocument({data:workerData.bytes,isEvalSupported:false,useSystemFonts:false,useWorkerFetch:false,disableFontFace:true});
   const pdf=await loading.promise;
-  const pages=[];let chars=0,truncated=pdf.numPages>120;
+  const pages=[],indexed=[];let chars=0,truncated=pdf.numPages>120;
   for(let page=1;page<=Math.min(pdf.numPages,120);page++){
    const contents=await (await pdf.getPage(page)).getTextContent();
    const text=contents.items.map(item=>typeof item.str==='string'?item.str+(item.hasEOL?'\\n':' '):'').join('').trim();
    if(!text)continue;
    const kept=text.slice(0,workerData.limit-chars);pages.push('第 '+page+' 页\\n'+kept);chars+=kept.length;
+   if(workerData.paged) indexed.push({page,text:kept});
    if(kept.length<text.length||chars>=workerData.limit){truncated=true;break}
   }
   await loading.destroy();
-  parentPort.postMessage({text:pages.join('\\n\\n'),truncated});
+  parentPort.postMessage({text:pages.join('\\n\\n'),truncated,...(workerData.paged?{pages:indexed}:{})});
  }catch{await loading?.destroy().catch(()=>{});parentPort.postMessage(null)}
 })();
 `
 
-function pdfText(bytes: Buffer, modules: ResearchPdfModules, signal?: AbortSignal): Promise<KnowledgeText> {
+function pdfText(bytes: Buffer, modules: ResearchPdfModules, paged: boolean, signal?: AbortSignal): Promise<KnowledgeText> {
   const input = Uint8Array.from(bytes)
   const worker = new Worker(pdfWorker, {
-    eval: true, workerData: { bytes: input, limit: textLimit, library: pathToFileURL(modules.library).href, worker: pathToFileURL(modules.worker).href },
+    eval: true, workerData: { bytes: input, paged, limit: textLimit, library: pathToFileURL(modules.library).href, worker: pathToFileURL(modules.worker).href },
     transferList: [input.buffer], env: {}, stdout: true, stderr: true, resourceLimits: { maxOldGenerationSizeMb: 150 }
   })
   worker.stdout.resume()
@@ -141,7 +146,7 @@ export class KnowledgeContent {
     return plain.has(extension) || extension === 'pdf' || office.some(value => value === extension)
   }
 
-  async read(row: Pick<KnowledgeDocument, 'name' | 'size'>, source: string | Buffer, signal?: AbortSignal): Promise<KnowledgeText | undefined> {
+  async read(row: Pick<KnowledgeDocument, 'name' | 'size'>, source: string | Buffer, signal?: AbortSignal, paged = false): Promise<KnowledgeText | undefined> {
     signal?.throwIfAborted()
     if (!this.supports(row.name)) return
     const extension = textType(row.name)
@@ -155,7 +160,7 @@ export class KnowledgeContent {
       return { text: decoded.slice(0, textLimit), truncated: row.size > limit || decoded.length > textLimit }
     }
     if (data.byteLength > limit) throw Error('文件超过正文解析大小限制。')
-    if (extension === 'pdf') return pdfText(data, this.pdfModules(), signal)
-    return officeText(data, extension as Office)
+    if (extension === 'pdf') return pdfText(data, this.pdfModules(), paged, signal)
+    return officeText(data, extension as Office, paged)
   }
 }

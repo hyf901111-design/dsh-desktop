@@ -1,3 +1,4 @@
+import { embedDocuments, embeddingKey, embeddingTexts } from './embedding.js'
 import { availableChatOutput } from '../../packages/dsh-research-task-runtime/chat-output-budget.js'
 import { authenticate } from '../accounts/auth.js'
 import { Buffer } from 'node:buffer'
@@ -315,7 +316,7 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
   return async function handle(request, env, ctx) {
     const url = new URL(request.url)
     const action = url.pathname.slice(ROOT.length)
-    if (url.search || !url.pathname.startsWith(ROOT) || !['catalog','quota','chat/completions','chat/resume','images','videos','videos/status','memory','speech','composer-asr'].includes(action)) return fail('NOT_FOUND', 404)
+    if (url.search || !url.pathname.startsWith(ROOT) || !['catalog','quota','chat/completions','chat/resume','images','videos','videos/status','memory','embeddings','speech','composer-asr'].includes(action)) return fail('NOT_FOUND', 404)
     const resume = action === 'chat/resume'
     const composerAsr = action === 'composer-asr'
     const readOnly = action === 'catalog' || action === 'quota' || resume || composerAsr
@@ -363,12 +364,14 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
       }
       const memoryAccounts = (env.ARK_AUTHORIZED_ACCOUNT_IDS ?? '').split(',').map(id => id.trim())
       const memoryKey = memoryAccounts.includes(user.id) && openVikingKey(env, user.id)
+      const vectorKey = embeddingKey(env, user.id)
       if (action === 'catalog') {
         stage = 'catalog'
-        if ((!active && !memoryKey) || !(await ledger.eligible(user.id))) return json({ models: [], image: false })
+        if ((!active && !memoryKey && !vectorKey) || !(await ledger.eligible(user.id))) return json({ models: [], image: false })
         return json({ models: active ? ARK_TEXT_MODELS.map(({ unitsPerToken, ...model }) => model) : [],
           image: active && env.ARK_ENABLE_SEEDREAM === 'true',
-          ...(active && seedanceEnabled(env) ? { video: true } : {}), ...(memoryKey ? { memory: true } : {}) })
+          ...(active && seedanceEnabled(env) ? { video: true } : {}), ...(memoryKey ? { memory: true, ...(env.ARK_ENABLE_OPENVIKING_AUTO_CAPTURE === 'true' ? { memoryAuto: true } : {}) } : {}),
+          ...(vectorKey ? { embeddings: true } : {}) })
       }
       if (action === 'videos' || action === 'videos/status') {
         stage = 'video'
@@ -377,11 +380,23 @@ export function createHostedAiHandler({ send = fetch, ledgerFor = db => new AiQu
         return await handleSeedance({ action, request, requestId, userId: user.id, secret: env.ARK_AGENT_PLAN_KEY,
           ledger, send, readJson, replyHeaders: requestHeaders, fail: requestFailure, diagnostic })
       }
+      if (action === 'embeddings') {
+        stage = 'embeddings'
+        if (!vectorKey || !(await ledger.eligible(user.id))) return fail('HOSTED_AI_NOT_ENABLED', 403)
+        if (!env.ARK_LIMITER || !(await env.ARK_LIMITER.limit({ key: 'embeddings:' + user.id })).success) return fail('HOSTED_AI_BUSY', 429)
+        let texts
+        try { texts = embeddingTexts(await readJson(request, 20_000)) }
+        catch { return fail('INVALID_REQUEST', 400, '向量检索参数无效。') }
+        return json(await embedDocuments(send, vectorKey, texts, request.signal, readJson))
+      }
       if (action === 'memory') {
         stage = 'memory'
         if (!memoryKey || !(await ledger.eligible(user.id))) return fail('HOSTED_AI_NOT_ENABLED', 403)
         if (!env.ARK_LIMITER || !(await env.ARK_LIMITER.limit({ key: 'memory:' + user.id })).success) return fail('HOSTED_AI_BUSY', 429)
-        return json(await vikingMemory(send, request, memoryKey, user.id, await readJson(request, 8000), readJson))
+        const input = await readJson(request, 8000)
+        const autoCapture = env.ARK_ENABLE_OPENVIKING_AUTO_CAPTURE === 'true'
+        if (input?.capture === true && !autoCapture) return fail('HOSTED_AI_NOT_ENABLED', 403)
+        return json(await vikingMemory(send, request, memoryKey, user.id, input, readJson, autoCapture))
       }
       const image = action === 'images'
       const speech = action === 'speech'

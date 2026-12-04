@@ -13,31 +13,40 @@ export function openVikingKey(env, accountId) {
   } catch { return undefined }
 }
 
-export async function vikingMemory(send, request, key, accountId, input, readJson) {
+export async function vikingMemory(send, request, key, accountId, input, readJson, autoCapture = false) {
   const query = typeof input?.query === 'string' ? input.query.trim() : ''
-  if (!query || query.length > 1200 || sensitive.test(query)) return { memories: [] }
   const signal = AbortSignal.any([request.signal, AbortSignal.timeout(3500)])
   const requestHeaders = { 'content-type': 'application/json', authorization: 'Bearer ' + key,
     'X-OpenViking-Agent': 'ework-' + accountId }
-  const post = async (path, value) => {
-    const response = await send(ORIGIN + path, { method: 'POST', redirect: 'manual', signal, headers: requestHeaders, body: JSON.stringify(value) })
+  const call = async (path, value) => {
+    const response = await send(ORIGIN + path, { method: value === undefined ? 'GET' : 'POST', redirect: 'manual', signal, headers: requestHeaders, body: JSON.stringify(value) })
     if (!response.ok) { await response.body?.cancel(); throw Error('OpenViking unavailable') }
     const result = await readJson(response, 128_000)
     if (result?.status !== 'ok' || !result.result) throw Error('OpenViking unavailable')
     return result.result
   }
-  if (input.remember === true) {
-    // Only an explicit standalone memory request; no previous turns or assistant messages.
-    const text = query.match(/^(?:(?:请|帮我|请帮我)?记住|remember(?: that)?)\s*[:：,，]?\s*(.{4,500})$/iu)?.[1]
+  if (typeof input?.taskId === 'string' && Object.keys(input).length === 1 && /^[a-zA-Z0-9_-]{1,128}$/u.test(input.taskId)) {
+    const task = await call('/api/v1/tasks/' + input.taskId)
+    const status = ['pending', 'running', 'completed', 'failed', 'cancelled', 'cancelling'].includes(task.status) ? task.status : 'unknown'
+    return { memories: [], task: { status } }
+  }
+  if (!query || query.length > 1200 || sensitive.test(query)) return { memories: [] }
+  if (input.remember === true || autoCapture && input.capture === true) {
+    // Capture receives only an admitted, user-authored global preference.
+    const text = autoCapture && input.capture === true && query.length >= 4 && query.length <= 500
+      ? query : query.match(/^(?:(?:请|帮我|请帮我)?记住|remember(?: that)?)\s*[:：,，]?\s*(.{4,500})$/iu)?.[1]
     if (!text || sensitive.test(text)) return { memories: [] }
-    const session = await post('/api/v1/sessions', {})
+    const session = await call('/api/v1/sessions', {})
     const id = session.session_id
     if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) throw Error('OpenViking unavailable')
-    await post('/api/v1/sessions/' + id + '/messages', { role: 'user', parts: [{ type: 'text', text }] })
-    await post('/api/v1/sessions/' + id + '/commit', { telemetry: false })
-    return { memories: [] }
+    await call('/api/v1/sessions/' + id + '/messages', { role: 'user', parts: [{ type: 'text', text }] })
+    const committed = await call('/api/v1/sessions/' + id + '/commit', { keep_recent_count: 0 })
+    if (committed.status === 'skipped') return { memories: [], submission: { status: 'skipped' } }
+    if (committed.status !== 'accepted' || typeof committed.task_id !== 'string' ||
+        !/^[a-zA-Z0-9_-]{1,128}$/u.test(committed.task_id)) throw Error('Invalid OpenViking commit acknowledgement')
+    return { memories: [], submission: { status: 'accepted', taskId: committed.task_id } }
   }
-  const result = await post('/api/v1/search/find', { query, context_type: 'memory', limit: 4, level: 2, read_content: false })
+  const result = await call('/api/v1/search/find', { query, context_type: 'memory', limit: 4, level: 2, read_content: false })
   return { memories: (Array.isArray(result.memories) ? result.memories : []).slice(0,4)
     .filter(item => item?.context_type === 'memory' && Number.isFinite(item.score) && item.score >= .6 && typeof item.abstract === 'string')
     .map(item => item.abstract.trim().slice(0, 320))

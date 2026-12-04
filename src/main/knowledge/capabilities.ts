@@ -1,3 +1,4 @@
+import type { KnowledgeSearch } from './search'
 import type { KnowledgeContent } from './content'
 import type { createClientCapabilityRegistry } from '../../../packages/dsh-research-task-runtime/client-capabilities.js'
 import { listKnowledgeDocuments, knowledgeFileCitationUrl, type KnowledgeDocument } from '../../shared/knowledge-library'
@@ -23,7 +24,7 @@ export function sharedKnowledgeCapabilityHandlers(sharing: KnowledgeSharing, con
         { category: 'received', query: scope === 'content' ? undefined : query, sharedCategory: category, formats })
       if (scope === 'content') {
         const end = Math.min(offset + 12, matches.length)
-        const hits: Array<KnowledgeDocument & { excerpt: string; truncated: boolean }> = []
+        const hits: Array<KnowledgeDocument & { excerpt: string; truncated: boolean; sourceId: string; page?: number; canReuse: boolean; citation: string }> = []
         let unreadable = 0
         for (const document of matches.slice(offset, end)) {
           check(signal)
@@ -32,15 +33,23 @@ export function sharedKnowledgeCapabilityHandlers(sharing: KnowledgeSharing, con
           const operation = signal ? AbortSignal.any([signal, timeout]) : timeout
           try {
             const file = await sharing.readListed(document, operation)
-            const result = await content.read(file.document, file.data, operation)
+            const result = await content.read(file.document, file.data, operation, true)
             check(signal)
             if (!result) { unreadable++; continue }
-            const text = result.text.normalize('NFKC')
-            const searchable = text.toLowerCase()
-            if (!words.every(word => searchable.includes(word))) continue
-            const first = Math.min(...words.map(word => searchable.indexOf(word)))
-            const start = Math.max(0, first - 65)
-            hits.push({ ...file.document, excerpt: text.slice(start, start + 300), truncated: result.truncated })
+            const parts = result.pages ?? [{ text: result.text, page: undefined }]
+            for (const part of parts) {
+              const text = part.text.normalize('NFKC')
+              const searchable = text.toLowerCase()
+              if (!words.every(word => searchable.includes(word))) continue
+              const first = Math.min(...words.map(word => searchable.indexOf(word)))
+              const start = Math.max(0, first - 65)
+              hits.push({
+                ...file.document, excerpt: text.slice(start, start + 300), truncated: result.truncated,
+                page: part.page, canReuse: !!part.page && /\.pptx$/iu.test(file.document.name),
+                sourceId: file.document.id, citation: knowledgeFileCitationUrl(file.document.id)
+              })
+              break
+            }
           } catch {
             check(signal)
             unreadable++
@@ -75,7 +84,7 @@ export function sharedKnowledgeCapabilityHandlers(sharing: KnowledgeSharing, con
   }
 }
 
-export function knowledgeCapabilityHandlers(store: KnowledgeStore, sharing: KnowledgeSharing, content: KnowledgeContent, view: KnowledgeViewBridge, current: () => boolean): Handlers {
+export function knowledgeCapabilityHandlers(store: KnowledgeStore, sharing: KnowledgeSharing, content: KnowledgeContent, view: KnowledgeViewBridge, current: () => boolean, index?: KnowledgeSearch): Handlers {
   const check = (signal?: AbortSignal) => {
     signal?.throwIfAborted()
     if (!current()) throw Error('知识库会话或账号已变化。')
@@ -86,6 +95,11 @@ export function knowledgeCapabilityHandlers(store: KnowledgeStore, sharing: Know
       check(signal)
       const words = query.normalize('NFKC').toLowerCase().trim().split(/\s+/u).filter(Boolean)
       if (!words.length) throw Error('请提供要在本机查找的文件标题或关键词。')
+      if (scope === 'content' && index) {
+        const data = await index.search(query, offset, limit, signal)
+        check(signal)
+        return { status: 'succeeded', data }
+      }
       const snapshot = await store.snapshot()
       check(signal)
       if (scope === 'content') {

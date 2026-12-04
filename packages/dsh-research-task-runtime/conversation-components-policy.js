@@ -300,7 +300,7 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
    if(attempted)return
    retried.set(agent,turn)
    agent.steer({id:globalThis.crypto.randomUUID(),role:'user',source:{kind:'plugin',plugin:'sherlock-knowledge',form:'notice',summary:'核对本机检索回执'},
-    content:[{type:'text',text:'本轮还没有执行本机标题检索。请现在调用 client_action 的 knowledge.local.search，凭实际回执报告条数和标题。'}]})
+    content:[{type:'text',text:'本轮还没有执行本机知识库检索。请现在调用 client_action 的 knowledge.local.search，按用户需要选择标题或正文检索，再根据实际回执回答。'}]})
    return
   }
   retried.set(agent,turn)

@@ -11,12 +11,14 @@ export type Rpc = <T = any>(
   method: string,
   payload: unknown,
   rpcId?: string,
+  signal?: AbortSignal,
 ) => Promise<T>
 export function harnessRpc(url: () => string | undefined): Rpc {
   return async <T>(
     method: string,
     payload: unknown,
     rpcId: string = randomUUID(),
+    signal?: AbortSignal,
   ): Promise<T> => {
     const base = url()
     if (!base) throw new Error('执行服务未就绪，请稍后重试')
@@ -24,7 +26,7 @@ export function harnessRpc(url: () => string | undefined): Rpc {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ type: 'client-request', rpcId, method, payload }),
-      signal: AbortSignal.timeout(30000),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
     })
     if (!response.ok) throw new Error(`执行服务返回 HTTP ${response.status}`)
     const body = (await response.json()) as any

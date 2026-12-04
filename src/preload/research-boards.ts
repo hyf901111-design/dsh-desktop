@@ -18,6 +18,8 @@ type Ipc = {
 }
 export function createResearchBoardsBridge(ipc: Ipc): ResearchBoardsBridge {
   return Object.freeze({
+    searchHistory: (query: string) => ipc.invoke('history:search', query) as ReturnType<NonNullable<ResearchBoardsBridge['searchHistory']>>,
+    openHistorySource: (id: string, seq: number) => ipc.invoke('history:open-source', id, seq) as ReturnType<NonNullable<ResearchBoardsBridge['openHistorySource']>>,
     isSharedSession: (sessionId: string) =>
       ipc.sendSync('research:boards:is-shared-session', sessionId) === true,
     getSnapshot: () =>

@@ -22,7 +22,7 @@ import { connectHostedComposerVoice } from './hosted-composer-voice'
 
 type AccountProfile = { id: string; username: string; createdAt: number }
 type AccountIdentity = { id: string; profile?: AccountProfile }
-type HostedCatalog = { models: unknown[]; image: boolean; memory?: boolean; video?: boolean }
+type HostedCatalog = { models: unknown[]; image: boolean; memory?: boolean; memoryAuto?: boolean; video?: boolean; embeddings?: boolean }
 type HostedCatalogResult = HostedCatalog & { status?: 'stale' }
 const emptyHostedCatalog: HostedCatalog = { models: [], image: false }
 const hostedCatalogTtlMs = 60_000
@@ -406,8 +406,8 @@ export class AccountService {
       if (response.ok) {
         const result = await response.json()
         if (Array.isArray(result?.models) && typeof result.image === 'boolean') {
-          value = { models: result.models, image: result.image, ...(result.memory === true ? { memory: true } : {}),
-            ...(result.video === true ? { video: true } : {}) }
+          value = { models: result.models, image: result.image, ...(result.memory === true ? { memory: true, ...(result.memoryAuto === true ? { memoryAuto: true } : {}) } : {}),
+            ...(result.video === true ? { video: true } : {}), ...(result.embeddings === true ? { embeddings: true } : {}) }
         }
       } else {
         await response.body?.cancel()
@@ -435,6 +435,19 @@ export class AccountService {
     cache.expires = now + hostedCatalogRetryMs
     return cache.result = undefined
   }
+  async embedKnowledge(owner: string, texts: string[], signal: AbortSignal): Promise<number[][] | undefined> {
+    if (!this.authenticated || this.accountId !== owner) return
+    const generation = this.generation
+    const catalog = await this.readHostedCatalog()
+    signal.throwIfAborted()
+    if (!catalog?.embeddings || catalog.status === 'stale' || generation !== this.generation) return
+    const operation = AbortSignal.any([signal, this.sessionAbort.signal])
+    const response = await this.hostedRequest('embeddings', operation, Buffer.from(JSON.stringify({ texts })))
+    if (!response.ok) { await response.body?.cancel(); return }
+    const result = await response.json()
+    if (generation === this.generation && result?.model === 'doubao-embedding-vision-251215' &&
+        Array.isArray(result.vectors) && result.vectors.length === texts.length) return result.vectors
+  }
   async openVikingMemory(owner: string, query: string, remember: boolean): Promise<string[]> {
     if (!this.authenticated || this.accountId !== owner) return []
     const generation = this.generation
@@ -447,6 +460,34 @@ export class AccountService {
       return generation === this.generation && Array.isArray(result?.memories) ?
         result.memories.filter((value: unknown) => typeof value === 'string').slice(0,4) : []
     } catch { return [] }
+  }
+  async captureOpenVikingMemory(owner: string, evidence: string): Promise<void> {
+    if (!this.authenticated || this.accountId !== owner) return
+    const generation = this.generation
+    const catalog = await this.readHostedCatalog()
+    if (!catalog?.memoryAuto || catalog.status === 'stale' || generation !== this.generation) return
+    const session = this.sessionAbort.signal
+    const request = async (input: object) => {
+      const operation = AbortSignal.any([session, AbortSignal.timeout(4000)])
+      const response = await this.hostedRequest('memory', operation, Buffer.from(JSON.stringify(input)))
+      if (!response.ok) { await response.body?.cancel(); return }
+      return await response.json()
+    }
+    const result = await request({ query: evidence, capture: true })
+    const submission = result?.submission
+    if (submission?.status !== 'accepted' || typeof submission.taskId !== 'string') return
+    // A commit acknowledgement only means extraction was queued. Check a few
+    // times in the background, without retrying the write or blocking chat.
+    for (const delay of [1200, 3500, 7500]) {
+      await new Promise<void>(resolve => { const timer = setTimeout(resolve, delay); timer.unref() })
+      if (session.aborted || generation !== this.generation) return
+      const status = (await request({ taskId: submission.taskId }))?.task?.status
+      if (status === 'completed') return
+      if (status === 'failed' || status === 'cancelled') {
+        console.warn('[memory] OpenViking extraction did not complete', status)
+        return
+      }
+    }
   }
   private async hostedBridge(req: IncomingMessage, res: ServerResponse, secret: string): Promise<void> {
     const path = req.url?.slice('/hosted-ai/'.length)

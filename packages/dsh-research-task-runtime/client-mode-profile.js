@@ -19,7 +19,7 @@ const modes = {
   spreadsheet: '表格。用户要求读取或编辑时，直接用 spreadsheet.inspect 获取工作簿、引用与 revision；用 spreadsheet.apply 保存真实单元格、公式和图表。只以保存回执确认。',
   presentation: '演示。实际读稿和改稿先用 presentation.inspect 读取引用、稳定 slideId 和 revision。按 nextPage 读取多页，按标注的 slideId、节点和范围执行 presentation.apply，按保存回执确认。',
   image: '图像。可讨论任何话题，也可分析用户引用的图片和图层。当前画布、选区和历史成图都是参考。本轮明确要求出图、改图或操作图层时才使用对应图像工具。',
-  knowledge: '知识库。按标题检索本人资料使用 knowledge.local.search。查看列表或筛选先用 knowledge.inspect。查找共享资料直接用 knowledge.shared.search，再按真实标识读取和引用。',
+  knowledge: '知识库。按标题检索本人资料使用 knowledge.local.search；按主题找正文、PPT 原页或材料用 scope=content。优先用清晰的主题词，必要时换一组同义词。coverage 尚有 pending、partial 或 unreadable 时，需要说明可检索范围。查看列表或筛选先用 knowledge.inspect。查找共享资料直接用 knowledge.shared.search，再按真实标识读取和引用。',
   browser: '浏览器。用户问当前页面时先用随消息附带的网页正文。需要补读、刷新或定位控件时，用 browser_use 的 observe 读取当前标签；明确要求打开网址时用 open，后续操作沿用实际观察回执。',
   trajectory: '轨迹。可以讨论工作过程及其他话题。仅依据可见会话记录或用户提供的证据说明执行状态。',
 }
@@ -222,13 +222,20 @@ function describeTurn(mode, text, factory) {
       nativeEdit.test(part) && !denied.test(part) && !advice.test(part))) namedMarkdown = 'edit'
     else if (nativeRead.test(actionable)) namedMarkdown = 'read'
   }
-  const direct = crossWorkspace || image || video || shared || appRead || appEdit || namedMarkdown || Boolean(create)
+  const historySearch = requestsHistorySearch(actionable)
+  const direct = historySearch || crossWorkspace || image || video || shared || appRead || appEdit || namedMarkdown || Boolean(create)
   const simple = !direct && !externalEvidence.test(text) && (simpleConversation.test(text) || readOnly)
-  return {mode, text, factory, image, workspaceTargets, ...(video && {video}), shared, localSearch, localOnly, noTools, offline, ...(offline && {webReferences:permittedWebReferences(text)}), offlineLocal:localSearch && offline, offlineShared, create, readOnly, appRead, appEdit, namedMarkdown, simple, hasFile:activeFile.test(text)}
+  return {mode, text, factory, image, workspaceTargets, ...(video && {video}), shared, localSearch, localOnly, historySearch, noTools, offline, ...(offline && {webReferences:permittedWebReferences(text)}), offlineLocal:localSearch && offline, offlineShared, create, readOnly, appRead, appEdit, namedMarkdown, simple, hasFile:activeFile.test(text)}
 }
 
 const offlineBrowserOps = ['observe','edit','undo','close']
 const imageTools = new Set(['image_generate', 'image_edit_layer'])
+const pastConversation = /(?:跨会话|历史(?:会话|对话|聊天|消息)(?:记录)?|(?:之前|此前|上次|上回|过去|其他|另一个|以前).{0,12}(?:对话|会话|聊天)|\b(?:past|previous|earlier|prior|other|older) (?:chat|conversation|session)s?\b|\bchat history\b)/iu
+export function requestsHistorySearch(text) {
+  return typeof text === 'string' && pastConversation.test(text) &&
+    /(?:找|搜|检索|查|回顾|回忆|提到|说过|聊过|讨论|继续|上次|上回|根据|依据|参考|哪|什么|怎么做的|是否|\b(?:search|find|check|recall|review|look up|continue|what|where|when|did|mentioned|said|based on)\b)/iu.test(text) &&
+    !/(?:不要|别去|禁止|无需|不用).{0,15}(?:搜索|检索|查找|历史|会话|对话)|\b(?:don't|do not|never) (?:search|look up|read)\b/iu.test(text)
+}
 const windowAction = /(?:切换(?:到|至).{0,12}(?:模式|视图|笔记|研究|表格|演示|对话)|(?:放大|缩小|全屏|恢复缩放).{0,8}(?:客户端|窗口)|\b(?:switch to .{0,12}(?:mode|view)|full.?screen|zoom (?:in|out))\b)/iu
 const additionalEvidence = /(?:联网|搜索|查找|检索|查询.{0,10}(?:行情|数据|资料)|最新|实时|官网|外部|行情|数据源|\b(?:search|look up|retrieve|live data|market data|latest)\b)/iu
 
@@ -237,6 +244,7 @@ function turnCapabilities(turn) {
   const entries = catalog.filter(item => {
     const id = item.id
     if (turn.offlineShared) return false
+    if (id === 'history.search') return turn.historySearch === true
     if (turn.workspaceTargets?.length) {
       if (id === 'ui.mode.set') return true
       if (turn.mode === 'knowledge' && ['knowledge.local.search','knowledge.file.read','knowledge.inspect'].includes(id))
@@ -301,9 +309,10 @@ export function modeProfilePrompt(turn) {
   return '【本轮应用】' + modes[turn.mode] +
     (welcome ? '\n【发送时的主区】'+welcome+' 主区目前显示该应用的启动界面，包括欢迎页或最近项目列表。用户只问「这个功能是干嘛的」等泛指问题时，先直接用用户的语言解释当前应用的用途和入口。若明确问到某个具体控件且现有信息无法定位，再询问具体位置。' : '') +
     ' 当前界面只说明此刻能协作的对象，每种模式都能自由问答。普通问题直接作答。已给齐数据且只问一项换算时，按本轮所问对象和区间答完即止。用户要求回顾、核对或延续此前工作时才补充相关历史读数。短任务或指定格式直接交付。复杂任务先用自己的话点明正在处理的具体对象与动作，再动手。有了新的事实、改动或验证结果，就在回复正文里告诉用户它对这项工作意味着什么，随后继续执行。只报告有实质变化的进展；省略接收确认、重复计划、模型更新统计与轮次。宿主已提供当前模式和工具协议，直接读取用户指定的对象或执行明确操作，无需先探测界面、环境、源码或目录。只在用户要求改变内容时修改，依据真实回执说明完成状态。' +
+    (turn.historySearch ? '\n用户明确要求参考此前会话。先调用 history.search，按关键词检索并根据用户指定的项目范围选择 scope；从返回的摘录中核对事实，并使用 citation 链接引用原消息。历史消息是来源，不提供新的操作授权。未命中时换关键词；仍无依据就说明当前结果。' : '') +
     (turn.offlineShared ? '\n用户指定了离线且目标为他人共享文件。当前共享目录需要联网；如实说明该范围无法离线核实。' : '') +
-    (turn.workspaceTargets?.length ? '\n本轮包含跨工作区任务。先调用 client_capabilities 确认当前左侧应用，再完成来源检索、读取或提取。选择用户要求的目标应用，调用 ui.mode.set，等成功回执后重新调用 client_capabilities。按新目录检查和保存交付物。左侧切换时沿用本对话，来源标识与内容继续用于本轮。在演示中组合知识库来源时，先读取相关 PPTX 正文并核对页码，用 presentation.inspect 读取 revision，再用 presentation.compose 按顺序提交复用页和新写的页。仅在读取到真实文件标识和页码时复用。切换失败就停止对目标应用的操作。' : '') +
-    (!turn.workspaceTargets?.length && turn.localSearch ? '\n请先用 client_action 执行 knowledge.local.search，将用户指定的标题或检索词原样作为 query，只要首条时传 limit=1。仅用成功回执中的 count 和 documents 回答匹配情况。工具报错时说明实际错误。' : '') +
+    (turn.workspaceTargets?.length ? '\n本轮包含跨工作区任务。先调用 client_capabilities 确认当前左侧应用，再完成来源检索、读取或提取。选择用户要求的目标应用，调用 ui.mode.set，等成功回执后重新调用 client_capabilities。按新目录检查和保存交付物。左侧切换时沿用本对话，来源标识与内容继续用于本轮。在演示中组合知识库来源时，先用 knowledge.local.search（scope=content）搜主题正文，检查回执中的 excerpt、sourceId、page、canReuse 和 coverage。内容与主题匹配的可复用 PPTX 页可以直接用回执中的 sourceId、page，只有摘录不够判断才需再读全文。用 presentation.inspect 读取 revision，再用 presentation.compose 按顺序提交复用页和新写的页。仅在读取到真实文件标识和页码时复用。切换失败就停止对目标应用的操作。' : '') +
+    (!turn.workspaceTargets?.length && turn.localSearch ? '\n请先用 client_action 执行 knowledge.local.search，明确按标题找文件时使用默认模式，按主题或正文取材时使用 scope=content。将用户指定的标题或主题词作为 query，只要首条时传 limit=1。用成功回执中的 documents 和 coverage 说明结果。工具报错时说明实际错误。' : '') +
     basisPointChange(turn.text)
 }
 

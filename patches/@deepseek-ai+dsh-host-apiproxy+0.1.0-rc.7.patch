@@ -207,7 +207,15 @@ index 11ee6c4..b753aef 100644
  //#region lib/types/session-export.js
  /**
  * Host-side session-log download: streams one ZIP archive whose files are the
-@@ -576,7 +752,7 @@ const sessionHistoryValueSchema = z$1.object({
+@@ -444,6 +620,7 @@ const sessionSearchRequestSchema = z$1.object({ query: z$1.string().trim().min(1
+ /** One session.search result. */
+ const sessionSearchItemSchema = z$1.object({
+ 	sessionId: sessionIdSchema,
++	seq: z$1.number().int().nonnegative().optional(),
+ 	snippet: z$1.string().refine((snippet) => truncateUnicodeCodePoints(snippet, 240) === snippet, { message: `search snippet must contain at most 240 Unicode code points` })
+ });
+ /** session.search response value. */
+@@ -576,7 +753,7 @@ const sessionHistoryValueSchema = z$1.object({
  const sessionModelsRequestSchema = z$1.object({ sessionId: sessionIdSchema });
  /** session.models response value. */
  const sessionModelsValueSchema = z$1.object({
@@ -216,7 +224,7 @@ index 11ee6c4..b753aef 100644
  	routable: z$1.boolean(),
  	groups: z$1.array(modelProviderGroupSchema),
  	failures: z$1.array(modelCatalogFailureSchema)
-@@ -1666,6 +1842,25 @@ function changedWorkspaceView(workspaceId, value) {
+@@ -1666,6 +1843,25 @@ function changedWorkspaceView(workspaceId, value) {
  		updatedAt: record.updatedAt
  	};
  }
@@ -242,7 +250,7 @@ index 11ee6c4..b753aef 100644
  /**
  * Implement ApiProxy over a composed host context.
  * @param ctx - a context with the Host spine and Workspace registry mounted.
-@@ -1675,6 +1870,21 @@ function changedWorkspaceView(workspaceId, value) {
+@@ -1675,6 +1871,21 @@ function changedWorkspaceView(workspaceId, value) {
  function createApiProxy(ctx, defaults) {
  	const sessionExportCompressionLevel = defaults.sessionExportCompressionLevel ?? 6;
  	const coldBlankProbeMaxBytes = defaults.coldBlankProbeMaxBytes ?? 1024;
@@ -264,7 +272,7 @@ index 11ee6c4..b753aef 100644
  	/** The seed model each create/resume declares; re-read so it never goes stale. */
  	const agentOptions = () => {
  		const { provider, model } = defaults.defaultModelSelection();
-@@ -1692,6 +1902,8 @@ function createApiProxy(ctx, defaults) {
+@@ -1692,6 +1903,8 @@ function createApiProxy(ctx, defaults) {
  	* not enforcement: the wire is reachable directly.
  	*/
  	const presetSwitches = /* @__PURE__ */ new Map();
@@ -273,7 +281,7 @@ index 11ee6c4..b753aef 100644
  	/** Client-chosen identity creation/resume, deduplicated across concurrent retries. */
  	const sessionCreations = /* @__PURE__ */ new Map();
  	/** Serializes path ownership and explicit title checks with Workspace mutations. */
-@@ -1709,12 +1921,13 @@ function createApiProxy(ctx, defaults) {
+@@ -1709,12 +1922,13 @@ function createApiProxy(ctx, defaults) {
  	/**
  	* Install or return the session-local model selection that prompt assembly snapshots.
  	*
@@ -293,7 +301,7 @@ index 11ee6c4..b753aef 100644
  	* per-session override tier on this wire — if one returns (a create-options
  	* contribution), it must fold in between the selection and the log.
  	*/
-@@ -1724,14 +1937,18 @@ function createApiProxy(ctx, defaults) {
+@@ -1724,14 +1938,18 @@ function createApiProxy(ctx, defaults) {
  		let picked;
  		const selection = {
  			get current() {
@@ -319,7 +327,7 @@ index 11ee6c4..b753aef 100644
  			},
  			set current(next) {
  				picked = next;
-@@ -1844,30 +2061,24 @@ function createApiProxy(ctx, defaults) {
+@@ -1844,30 +2062,24 @@ function createApiProxy(ctx, defaults) {
  			stateVersion: 1
  		});
  	});
@@ -361,7 +369,7 @@ index 11ee6c4..b753aef 100644
  		});
  	});
  	/** Remove a wait before settling it: synchronous deletion makes the first claimant win. */
-@@ -2295,6 +2506,11 @@ function createApiProxy(ctx, defaults) {
+@@ -2295,6 +2507,11 @@ function createApiProxy(ctx, defaults) {
  		if ("error" in found) return { refused: err(request, found.error) };
  		const agent = found.agent;
  		const selection = selectionFor(agent).current;
@@ -373,7 +381,15 @@ index 11ee6c4..b753aef 100644
  		if (!routeServed(selection.provider)) return { refused: err(request, {
  			code: "model-unavailable",
  			message: `no adapter serves provider "${selection.provider}"; select a model for this session`,
-@@ -2608,9 +2824,9 @@ function createApiProxy(ctx, defaults) {
+@@ -2491,6 +2708,7 @@ function createApiProxy(ctx, defaults) {
+ 							acceptedIds.add(hit.header.id);
+ 							authorized.push({
+ 								sessionId: hit.header.id,
++								seq: hit.bestMatch.seq,
+ 								snippet
+ 							});
+ 						}
+@@ -2608,9 +2826,9 @@ function createApiProxy(ctx, defaults) {
  				if ("error" in found) return err(request, found.error);
  				const current = selectionFor(found.agent).current;
  				const { groups, failures } = await buildModelCatalog(ctx);
@@ -385,7 +401,7 @@ index 11ee6c4..b753aef 100644
  					routable,
  					groups,
  					failures
-@@ -2643,6 +2859,7 @@ function createApiProxy(ctx, defaults) {
+@@ -2643,6 +2861,7 @@ function createApiProxy(ctx, defaults) {
  							model: resolved.model,
  							...resolved.reasoningEffort === void 0 ? {} : { reasoningEffort: resolved.reasoningEffort }
  						};
@@ -393,7 +409,7 @@ index 11ee6c4..b753aef 100644
  						selectionFor(found.agent).current = selected;
  						try {
  							await defaults.saveDefaultModelSelection?.(selected);
-@@ -3150,7 +3367,13 @@ function createApiProxy(ctx, defaults) {
+@@ -3150,7 +3369,13 @@ function createApiProxy(ctx, defaults) {
  				}));
  			},
  			async pickDirectory(request, signal) {
@@ -408,7 +424,7 @@ index 11ee6c4..b753aef 100644
  				if (capability.kind !== "native") return err(request, {
  					code: "directory-picker-unavailable",
  					message: `host.pickDirectory needs the native capability; the composed picker serves "${capability.kind}"`,
-@@ -3172,7 +3395,13 @@ function createApiProxy(ctx, defaults) {
+@@ -3172,7 +3397,13 @@ function createApiProxy(ctx, defaults) {
  				}
  			},
  			async listDirectory(request, signal) {
@@ -423,7 +439,7 @@ index 11ee6c4..b753aef 100644
  				if (capability.kind !== "browse") return err(request, {
  					code: "directory-picker-unavailable",
  					message: `host.listDirectory needs the browse capability; the composed picker serves "${capability.kind}"`,
-@@ -3190,7 +3419,13 @@ function createApiProxy(ctx, defaults) {
+@@ -3190,7 +3421,13 @@ function createApiProxy(ctx, defaults) {
  				}
  			},
  			async createDirectory(request) {
@@ -438,7 +454,7 @@ index 11ee6c4..b753aef 100644
  				if (capability.kind !== "browse") return err(request, {
  					code: "directory-picker-unavailable",
  					message: `host.createDirectory needs the browse capability; the composed picker serves "${capability.kind}"`,
-@@ -3244,6 +3479,127 @@ function createApiProxy(ctx, defaults) {
+@@ -3244,6 +3481,127 @@ function createApiProxy(ctx, defaults) {
  			}
  		},
  		agentPresets: {
@@ -566,7 +582,7 @@ index 11ee6c4..b753aef 100644
  			async list(request) {
  				const presets = ctx.get("agentPresets");
  				if (presets === void 0) return ok(request, {
-@@ -3280,9 +3636,9 @@ function createApiProxy(ctx, defaults) {
+@@ -3280,9 +3638,9 @@ function createApiProxy(ctx, defaults) {
  				if ("error" in found) return err(request, found.error);
  				const { agent } = found;
  				const swap = async () => {
@@ -578,7 +594,7 @@ index 11ee6c4..b753aef 100644
  						details: {
  							sessionId,
  							agentPreset
-@@ -3572,7 +3928,7 @@ function createApiProxy(ctx, defaults) {
+@@ -3572,7 +3930,7 @@ function createApiProxy(ctx, defaults) {
  					if (agent?.session === session && agent.inbox.hasPending) queue.push(frame({
  						type: "session/queue",
  						sessionId: session.id,
@@ -587,7 +603,7 @@ index 11ee6c4..b753aef 100644
  					}));
  				}
  				const jobs = ctx.get("jobs");
-@@ -4932,6 +5288,34 @@ function toFetchHandler(api) {
+@@ -4932,6 +5290,34 @@ function toFetchHandler(api) {
  			rpcId: RpcId(randomUUID()),
  			payload: {}
  		}, req.signal));
@@ -622,7 +638,7 @@ index 11ee6c4..b753aef 100644
  		if (path === "/api/session.export" && (req.method === "GET" || req.method === "HEAD")) {
  			const parsed = sessionLogQuerySchema.safeParse(Object.fromEntries(url.searchParams));
  			if (!parsed.success) return new Response("missing or invalid sessionId query parameter", { status: 400 });
-@@ -5089,6 +5473,7 @@ const muxFrameSchema = z$1.discriminatedUnion("type", [
+@@ -5089,6 +5475,7 @@ const muxFrameSchema = z$1.discriminatedUnion("type", [
  		sessionId: sessionIdSchema,
  		items: z$1.array(z$1.object({
  			id: messageIdSchema$1,
@@ -630,7 +646,7 @@ index 11ee6c4..b753aef 100644
  			placement: z$1.union([
  				z$1.literal("queued"),
  				z$1.literal("steering"),
-@@ -5531,7 +5916,6 @@ var ApiProxyService = class extends Service {
+@@ -5531,7 +5918,6 @@ var ApiProxyService = class extends Service {
  		"agentDefaultModel",
  		"agents",
  		"attachments",
@@ -638,7 +654,7 @@ index 11ee6c4..b753aef 100644
  		"llm",
  		"sessions",
  		"subagents",
-@@ -5584,4 +5968,4 @@ var ApiProxyService = class extends Service {
+@@ -5584,4 +5970,4 @@ var ApiProxyService = class extends Service {
  	}
  };
  //#endregion
@@ -682,6 +698,14 @@ index 48132be..42a8940 100644
      /**
       * Whether an adapter currently serves `current.provider`, and therefore
       * whether this session can start a turn at all. Deliberately NOT derivable
+@@ -219,6 +219,7 @@ export interface SessionSummary {
+ /** One session-content search result; display metadata stays owned by `session.list`. */
+ export interface SessionSearchItem {
+     sessionId: SessionId;
++    seq?: number;
+     /** Plain-text excerpt around the strongest matching visible message. */
+     snippet: string;
+ }
 diff --git a/node_modules/@deepseek-ai/dsh-host-apiproxy/lib/types/api/sessions.schema.js b/node_modules/@deepseek-ai/dsh-host-apiproxy/lib/types/api/sessions.schema.js
 index 026ffb3..7f88cee 100644
 --- a/node_modules/@deepseek-ai/dsh-host-apiproxy/lib/types/api/sessions.schema.js

@@ -710,6 +710,8 @@ body .srb-session-search-results section+section{margin-top:6px}
 body .srb-session-search-results button{display:flex;align-items:center;width:100%;min-height:34px;text-align:left;border:0;border-radius:14px;padding:6px 36px;background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer;font:14px/22px var(--odyssey-font-ui)}
 body .srb-session-search-results button:hover,body .srb-session-search-results button[data-active=true]{background:var(--dsw-alias-interactive-bg-hover)}
 body .srb-session-search-results span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body .srb-session-search-results button[data-history-match]{align-items:stretch;flex-direction:column}
+body .srb-session-search-results button[data-history-match] small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-tertiary);font-size:12px}
 body .srb-session-search-empty{margin:0;padding:12px;color:var(--dsw-alias-label-tertiary);font-size:13px}
 body .srb-session-search>.srb-status:empty{display:none}
 body .hHd-Xa_collapsed .hHd-Xa_logoRow{height:auto;overflow:visible;flex-direction:column-reverse;gap:4px}

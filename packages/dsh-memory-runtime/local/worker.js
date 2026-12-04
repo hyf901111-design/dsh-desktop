@@ -6,6 +6,12 @@ process.on('message',message=>{
     try{
       const command=message.command
       if(!embedding)embedding=await createEmbedding(process.env.EWORK_MEMORY_MODEL_DIRECTORY)
+      if(command.type==='embed'){
+        const vectors=[]
+        for(const text of command.texts)vectors.push(Array.from(await embedding.embed(text,command.mode)))
+        process.send?.({id:message.id,value:{vectors}})
+        return
+      }
       if(!index)index=new LocalSemanticIndex()
       let value
       if(command.type==='index')value={cache:await index.index(command.rows,command.cache,embedding.embed,progress=>process.send?.({id:message.id,progress}))}

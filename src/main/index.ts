@@ -1,3 +1,6 @@
+import { HistorySearch } from './history/search'
+import { KnowledgeSearch } from './knowledge/search'
+import { KnowledgeEmbedding } from './knowledge/embedding'
 import {prepareFactoryGoalView} from './app-factory-goal'
 import { KnowledgeContent } from './knowledge/content'
 import { applyLinuxX11TitleBarHint, installDesktopWindowControls } from './desktop-window-controls'
@@ -1531,7 +1534,9 @@ async function bootstrap(): Promise<void> {
   const sendKnowledgeChange = () => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('knowledge:changed')
   }
+  let knowledgeSearch: KnowledgeSearch | undefined
   const knowledge = new KnowledgeStore(join(app.getPath('userData'), 'knowledge-library'), knowledgeIdentity, () => {
+    knowledgeSearch?.schedule()
     if (!historyScanInProgress) { sendKnowledgeChange(); return }
     historyScanChangeTimer ??= setTimeout(() => {
       historyScanChangeTimer = undefined
@@ -1642,6 +1647,20 @@ async function bootstrap(): Promise<void> {
   const knowledgeContent = new KnowledgeContent(() => researchPdfModules({
     packaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath()
   }))
+  const memoryEmbeddingConfig = {
+    node: join(app.getAppPath(), 'node_modules/node/bin/node'),
+    worker: join(app.getAppPath(), 'node_modules/dsh-memory-runtime/local/worker.js'),
+    model: app.isPackaged ? join(process.resourcesPath, 'memory-model') : join(app.getAppPath(), 'build/memory-model')
+  }
+  const knowledgeEmbedding = new KnowledgeEmbedding(memoryEmbeddingConfig)
+  knowledgeSearch = new KnowledgeSearch({
+    directory: join(app.getPath('userData'), 'knowledge-search'), identity: knowledgeIdentity,
+    store: knowledge, content: knowledgeContent, embed: knowledgeEmbedding.embed,
+    cloud: process.env.EWORK_ARK_KNOWLEDGE_SEARCH === '1'
+      ? (owner, texts, signal) => accountService!.embedKnowledge(owner, texts, signal) : undefined
+  })
+  knowledgeSearch.schedule(5000)
+  app.once('before-quit', () => { knowledgeSearch?.close(); knowledgeEmbedding.close() })
   const knowledgeView = new KnowledgeViewBridge(value => {
     if (!mainWindow || mainWindow.isDestroyed()) throw Error('知识库工作区不可用。')
     mainWindow.webContents.send('knowledge:view-action', value)
@@ -1679,7 +1698,19 @@ async function bootstrap(): Promise<void> {
       const raw=researchCanvasStorage.peekItem('sherlock.home-guide.sessions.v1:'+encodeURIComponent(scope))
       return !!raw&&JSON.parse(raw).entries.some((entry:{sessionId:string;kind:string})=>entry.sessionId===sessionId&&entry.kind==='spreadsheet')
     }})
-  const clientCapabilities:ClientCapabilityService=new ClientCapabilityService({presentation,spreadsheet,sharedKnowledge:(current,id)=>!accountService?.authenticated||researchBoardsService?.isSharedSession(id)?{}:sharedKnowledgeCapabilityHandlers(knowledgeShared,knowledgeContent,current),knowledge:(current,id)=>researchBoardsService?.isSharedSession(id)?{}:knowledgeCapabilityHandlers(knowledge,knowledgeShared,knowledgeContent,knowledgeView,current),get conversationComponents(){return conversationComponentsReady?conversationComponentsService:undefined},notes:()=>notesDocumentAdapter,owner:()=>integrationOwner()||'local',windowIdentity:()=>mainWindow,canWrite:canWriteSpreadsheet,canRead:sessionId=>{try{if(researchBoardsService?.isSharedSession(sessionId))researchBoardsService.readSharedCanvas(sessionId);return true}catch{return false}},scheduled:id=>isScheduledSession(id),send:value=>{if(!mainWindow||mainWindow.isDestroyed())throw Error('客户端窗口不可用。');mainWindow.webContents.send('client-capabilities:navigate',value)},canvasAvailable:id=>canvasActions.isAvailable(id),canvas:(sessionId,method,args,signal)=>canvasActions.execute({sessionId,method,args},signal),window:clientWindowAction})
+  const historySearch = new HistorySearch({
+    rpc: harnessRpc(() => runtime?.snapshot().url),
+    identity: () => JSON.stringify([knowledgeIdentity(), runtime?.snapshot().url]),
+    allowed: id => !researchBoardsService?.isSharedSession(id) && !isScheduledSession(id)
+  })
+  registerTrustedMainWindowHandler(ipcMain, 'history:search', () => mainWindow, (_event, query: unknown) =>
+    historySearch.search(query, { limit: 12 }))
+  registerTrustedMainWindowHandler(ipcMain, 'history:open-source', () => mainWindow, (_event, id: unknown, seq: unknown) =>
+    historySearch.open(id, seq))
+  const clientCapabilities:ClientCapabilityService=new ClientCapabilityService({presentation,spreadsheet,history: (query, sessionId, projectSessionId, scope, limit, signal) => {
+    if (researchBoardsService?.isSharedSession(sessionId)) throw Error('共享会话无法读取个人聊天历史。')
+    return historySearch.search(query, { currentId: sessionId, projectSessionId, projectOnly: scope === 'project', limit }, signal)
+  },sharedKnowledge:(current,id)=>!accountService?.authenticated||researchBoardsService?.isSharedSession(id)?{}:sharedKnowledgeCapabilityHandlers(knowledgeShared,knowledgeContent,current),knowledge:(current,id)=>researchBoardsService?.isSharedSession(id)?{}:knowledgeCapabilityHandlers(knowledge,knowledgeShared,knowledgeContent,knowledgeView,current,knowledgeSearch),get conversationComponents(){return conversationComponentsReady?conversationComponentsService:undefined},notes:()=>notesDocumentAdapter,owner:()=>integrationOwner()||'local',windowIdentity:()=>mainWindow,canWrite:canWriteSpreadsheet,canRead:sessionId=>{try{if(researchBoardsService?.isSharedSession(sessionId))researchBoardsService.readSharedCanvas(sessionId);return true}catch{return false}},scheduled:id=>isScheduledSession(id),send:value=>{if(!mainWindow||mainWindow.isDestroyed())throw Error('客户端窗口不可用。');mainWindow.webContents.send('client-capabilities:navigate',value)},canvasAvailable:id=>canvasActions.isAvailable(id),canvas:(sessionId,method,args,signal)=>canvasActions.execute({sessionId,method,args},signal),window:clientWindowAction})
   app.once('before-quit',installClientCapabilityBinding({ipcMain,getWindow:()=>mainWindow,service:clientCapabilities}))
 
   const researchPdfRenderer = new ResearchPdfRenderer()
@@ -1936,10 +1967,12 @@ async function bootstrap(): Promise<void> {
       root: join(app.getPath('userData'), 'memory'), encryption: safeStorage,
       owner: () => integrationOwner() || 'local',
       cloudMemory: (owner,query,remember) => accountService!.openVikingMemory(owner,query,remember),
+      captureCloudMemory: process.env.EWORK_OPENVIKING_AUTO_CAPTURE === '1'
+        ? (owner, evidence) => accountService!.captureOpenVikingMemory(owner, evidence) : undefined,
       isShared: id => researchBoardsService?.isSharedSession(id) === true,
       workspaceRoot: id => new HarnessWorkspaceFileResolver(dshHome).resolveRoot(id),
       legacyRoot: join(dshHome, 'memories'),
-      semanticConfig: {node:join(app.getAppPath(),'node_modules/node/bin/node'),worker:join(app.getAppPath(),'node_modules/dsh-memory-runtime/local/worker.js'),model:app.isPackaged?join(process.resourcesPath,'memory-model'):join(app.getAppPath(),'build/memory-model')},
+      semanticConfig: memoryEmbeddingConfig,
       changed: () => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('memory:changed') }
     })
     memoryEndpoint = await startMemoryBridge(memoryService)
@@ -2064,6 +2097,9 @@ async function bootstrap(): Promise<void> {
   })
   stopIntegrationIdentity = accountService.subscribeSessionChanged(() => {
     memoryService?.rotateIdentity()
+    knowledgeSearch?.reset()
+    knowledgeEmbedding.close()
+    knowledgeSearch?.schedule()
     noteNativeMenu.close()
     integrationService?.rotateIdentity()
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('integrations:identity-changed')

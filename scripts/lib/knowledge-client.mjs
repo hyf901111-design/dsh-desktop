@@ -124,6 +124,13 @@ function KnowledgeFilterReceipt({ receipt }) {
 }
 
 export function sharedKnowledgeCitation(value, doc) {
+ const history=typeof value==='string'&&/^sherlock-history:\/\/session\/(session-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/(\d{1,15})$/iu.exec(value)
+ if(history)return {title:'打开历史会话来源',open:()=>{
+  const target=doc??document
+  target.dispatchEvent(new target.defaultView.CustomEvent('sherlock:history-source-open',{
+   detail:{sessionId:history[1],seq:Number(history[2])}
+  }))
+ }}
  const match=typeof value==='string'&&/^sherlock-knowledge:\/\/file\/([a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/u.exec(value)
  if(!match)return
  return {title:'在右侧打开知识库来源',open:()=>{

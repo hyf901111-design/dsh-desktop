@@ -26,6 +26,11 @@
 | `ARK_ENABLE_ASR=true` | 关闭方舟超额后付费并核对席位授权后，单独开启输入框云端语音转写 |
 | `ARK_ENABLE_OPENVIKING=true`、`ARK_AUTHORIZED_ACCOUNT_IDS` 与 `OPENVIKING_USER_KEYS` | 云记忆需同时启用、列入逗号分隔的账号名单并配置独立 User Key。Key 使用账号 ID 到凭据的 Secret JSON，拒绝跨账号复用同一 Key |
 
+| `ARK_ENABLE_EMBEDDINGS=true`、`ARK_EMBEDDING_ACCOUNT_IDS` 与 `ARK_EMBEDDING_API_KEY` | 在授权项目开通火山方舟多模态向量模型，再为指定 EWork 账号启用试点。使用方舟 API Key Secret，服务只接受小批量文本。 |
+| `ARK_ENABLE_OPENVIKING_AUTO_CAPTURE=true` | 在原有独立 User Key 和账号名单的基础上，允许提交客户端已核对的个人长期偏好。提交受理后按任务状态核验提取。 |
+
+打开客户端试点时设置 `EWORK_ARK_KNOWLEDGE_SEARCH=1` 或 `EWORK_OPENVIKING_AUTO_CAPTURE=1`。前者仅在检索时把查询词和最多五个已命中片段交给方舟重排，页级索引和离线检索仍在本机。后者还要求用户打开自动记忆，正常写入本机后才提交一条本轮新核对的个人长期偏好。聊天历史全文检索留在本机。方舟向量请求使用独立项目的模型账单，试点前核对模型费用和项目预算。 [方舟向量化](https://docs.volcengine.com/docs/ark/vectorization?lang=zh) [OpenViking 提交会话](https://docs.volcengine.com/docs/vector-database-vikingdb/commit-session-submit-session?lang=en)
+
 上线推理前，核对项目席位范围、关闭超额后付费、当前 AFP 系数、图片大小计费、D1 池限额和供应商账单。缺少可信完成用量或上游执行结果不明时保留预留，未自动重试；对账后由后台处理。模型接入及费用依据：[企业版兼容接口](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-other-tools?lang=zh)、[企业版抵扣规则](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-afp-credits-billing-rules?lang=zh)、[订阅套餐条款](https://docs.volcengine.com/docs/ark/subscription-package-service-terms-conditions?lang=zh)、[Seedream 接口](https://docs.volcengine.com/docs/ark/agent-plan-enterprise-visual-models?lang=zh)、[OpenViking 用户隔离](https://docs.volcengine.com/docs/vector_database_vikingdb/Databasesspaceandusers?lang=en)。
 
 Seedream 5.5 固定生成单张 1K 图片，按企业版席位档位预留并结算 43.3 AFP/张输出图与 16.6 AFP/张输入参考图。

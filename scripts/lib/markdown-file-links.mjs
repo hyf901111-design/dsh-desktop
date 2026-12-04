@@ -2,10 +2,13 @@ function exact(s,a,b){if(s.split(a).length!==2)throw Error('Markdown file link a
 export function patchMarkdownFileLinks(source,web=false){
  const legacy='/* sherlock:markdown-file-links:v1 */'
  const previous='/* sherlock:markdown-file-links:v2 */'
- const marker='/* sherlock:markdown-file-links:v3 */'
+ const v3='/* sherlock:markdown-file-links:v3 */'
+ const marker='/* sherlock:markdown-file-links:v4 */'
  const sharedOnly = String.raw`/^sherlock-knowledge:\/\/file\/[a-f0-9]{32}$/u`
- const allowed = String.raw`/^sherlock-knowledge:\/\/file\/(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/u`
+ const v3Allowed = String.raw`/^sherlock-knowledge:\/\/file\/(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/u`
+ const allowed = String.raw`/^(?:sherlock-knowledge:\/\/file\/(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})|sherlock-history:\/\/session\/session-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/\d{1,15})$/u`
  if(source.includes(marker))return source
+ if(source.includes(v3))return exact(source,v3Allowed,allowed).replace(v3,marker)
  if(source.includes(previous))return exact(source,sharedOnly,allowed).replace(previous,marker)
  if(source.includes(legacy)){
   const old=web?'const mention=local?i.fileMentions?.resolve(n.url):void 0;':'const mention=local?context.fileMentions?.resolve(node.url):void 0;'
