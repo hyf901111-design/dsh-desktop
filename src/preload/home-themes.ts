@@ -402,7 +402,7 @@ export function mountHomeThemes(
       : null
     const nextHost = auth ?? root?.closest<HTMLElement>('.pI_x6G_centerCol') ?? null
     const nextDark = doc.body.hasAttribute('data-ds-dark-theme')
-    const nextVisible = !!auth || (!!root && isShown(root) && !doc.body.hasAttribute('data-workspace-surface') &&
+    const nextVisible = !!auth || (!!root && !doc.body.hasAttribute('data-workspace-surface') && isShown(root) &&
       ![...doc.querySelectorAll('.VOzbGW_overlay,[data-sherlock-settings-panel]')].some(isShown))
     const wasVisible = visible && nextHost === host, themeChanged = dark !== nextDark
     dark = nextDark
@@ -424,18 +424,37 @@ export function mountHomeThemes(
   const onFocus = () => { focused = true; resume(); scheduleRotation() }
   const onReduced = () => { clearPointer(); clearTransition(); resume() }
   const onStorage = (event: StorageEvent) => { if (event.key !== STORAGE_KEY) return; const value = event.newValue === null ? 'default' : event.newValue; if (isHomeThemeSelection(value)) select(value, false) }
-  const changes = new win.MutationObserver(sync)
+  let syncFrame = 0
+  const synchronize = () => {
+    sync()
+    // Changes made by this sync already reflect the current Home state.
+    changes.takeRecords()
+  }
+  const scheduleSync = () => {
+    if (disposed || syncFrame) return
+    // The composer can paint before measuring the background and mounting WebGL.
+    syncFrame = win.requestAnimationFrame(() => {
+      syncFrame = win.requestAnimationFrame(() => { syncFrame = 0; synchronize() })
+    })
+  }
+  const onSurfaceChange = () => {
+    if (background || doc.body.hasAttribute('data-workspace-surface')) synchronize()
+    else scheduleSync()
+  }
+  const changes = new win.MutationObserver(records => {
+    if (records.some(record => !background?.contains(record.target))) scheduleSync()
+  })
   changes.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-odyssey-page', 'data-ds-dark-theme', 'data-workspace-surface', 'hidden', 'class', 'style', 'open'] })
   win.addEventListener('blur', onBlur); win.addEventListener('focus', onFocus)
   doc.addEventListener('visibilitychange', onVisibility)
-  doc.addEventListener('sherlock:workspace-surface-change', sync)
+  doc.addEventListener('sherlock:workspace-surface-change', onSurfaceChange)
   reduced.addEventListener('change', onReduced); win.addEventListener('storage', onStorage)
-  sync(); scheduleRotation()
+  synchronize(); scheduleRotation()
   const dispose = () => {
     if (disposed) return
-    disposed = true; win.clearTimeout(rotationTimer); changes.disconnect(); teardown(); style.remove()
+    disposed = true; win.clearTimeout(rotationTimer); win.cancelAnimationFrame(syncFrame); changes.disconnect(); teardown(); style.remove()
     win.removeEventListener('blur', onBlur); win.removeEventListener('focus', onFocus)
-    doc.removeEventListener('visibilitychange', onVisibility); doc.removeEventListener('sherlock:workspace-surface-change', sync)
+    doc.removeEventListener('visibilitychange', onVisibility); doc.removeEventListener('sherlock:workspace-surface-change', onSurfaceChange)
     reduced.removeEventListener('change', onReduced); win.removeEventListener('storage', onStorage)
     for (const preview of previews) preview.dispose()
     thumbs.clear(); listeners.clear(); controllers.delete(doc); mounted.delete(doc)

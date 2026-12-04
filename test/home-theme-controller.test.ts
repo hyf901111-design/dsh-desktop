@@ -67,6 +67,9 @@ function fixture({ reducedMotion = false, initial = undefined as string | undefi
       await Promise.resolve()
       await new Promise(resolve => setTimeout(resolve, 0))
       await Promise.resolve()
+      this.step(16)
+      this.step(32)
+      await Promise.resolve()
     },
     step(time = 100) {
       const callbacks = [...frames.values()]
@@ -287,6 +290,22 @@ describe('home background theme controller', () => {
         expect(visible(f.background())).toBe(false);
         expect(f.frames.size).toBe(0);
     });
+    it('lets the home composer paint before mounting its wallpaper again', async () => {
+        const f = fixture({ reducedMotion: true })
+        f.mount()
+        const home = f.doc.querySelector<HTMLElement>('.pI_x6G_centerCol [data-odyssey-page]')!
+        home.dataset.odysseyPage = 'conversation'
+        await f.settle()
+        expect(f.background()).toBeNull()
+
+        home.dataset.odysseyPage = 'home'
+        await new Promise(resolve => setTimeout(resolve, 0))
+        expect(f.background()).toBeNull()
+        f.step(48)
+        expect(f.background()).toBeNull()
+        f.step(64)
+        expect(visible(f.background())).toBe(true)
+    })
     it('retains selection and rendering with reduced motion without starting frame loops', async () => {
         const f = fixture({ reducedMotion: true });
         f.mount();

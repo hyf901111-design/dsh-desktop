@@ -1,3 +1,15 @@
+// A cold transcript only needs to verify the requested identity before inspection.
+export function patchColdSessionInspection(source) {
+ const before = 'const meta = (await persistence.list()).find((candidate) => candidate.id === sessionId);'
+ const marker = '/* ework:targeted-cold-session-inspection */'
+ if (source.includes(marker)) return source
+ if (source.split(before).length !== 2) throw Error('Cold session inspection anchor drifted')
+ return source.replace(before, `${marker}
+  const meta = typeof persistence.readStoredIdentity === "function"
+    ? await persistence.readStoredIdentity(sessionId)
+    : (await persistence.list()).find((candidate) => candidate.id === sessionId);`)
+}
+
 // Authorization and activity need current header identity, never a replay of
 // every cold conversation. The ordinary list keeps its title/blank semantics.
 export function patchSessionIdentityList(source) {

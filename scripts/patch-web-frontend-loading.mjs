@@ -33,7 +33,7 @@ import { patchNotesComposer } from './lib/notes-composer.mjs'
 import {patchNoteFeedbackHost,patchNoteForkHost} from './lib/notes-reply-actions.mjs'
 import { patchNoteSessionClient, patchNoteSessionRuntime, patchNoteSessionHost, patchNoteSessionCatalog } from './lib/notes-session.mjs'
 import { patchSessionListStreamPerformance } from './lib/session-list-stream-performance.mjs'
-import { patchSessionCatalogStatus, patchSessionIdentityList, patchStoredSessionIdentity } from './lib/session-identity-list.mjs'
+import { patchColdSessionInspection, patchSessionCatalogStatus, patchSessionIdentityList, patchStoredSessionIdentity } from './lib/session-identity-list.mjs'
 import { patchSessionRunningActivity } from './lib/session-running-activity.mjs'
 import { patchWorkbenchPlanningSessionCatalog, patchWorkbenchPlanningSessionAppend } from './lib/workbench-planning-session.mjs'
 import { patchHomeGuideSessionCatalog } from './lib/home-guide-session-catalog.mjs'
@@ -403,6 +403,8 @@ for (const [file, patch] of [
 }
 const sessionPersistencePath=join(process.cwd(),'node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/index.js')
 writeFileSync(sessionPersistencePath,patchStoredSessionIdentity(readFileSync(sessionPersistencePath,'utf8')))
+const apiRemotesPath = join(process.cwd(), 'node_modules/@deepseek-ai/dsh-api-remotes/lib/index.js')
+writeFileSync(apiRemotesPath, patchColdSessionInspection(readFileSync(apiRemotesPath, 'utf8')))
 const noteFeedbackPath=join(process.cwd(),'node_modules/@deepseek-ai/dsh-message-feedback/lib/index.js')
 writeFileSync(noteFeedbackPath,patchNoteFeedbackHost(readFileSync(noteFeedbackPath,'utf8')))
 for (const catalog of ['lib/index.js', 'lib/types/known-event-types.js']) {

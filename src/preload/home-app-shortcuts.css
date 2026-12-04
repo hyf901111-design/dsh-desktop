@@ -17,6 +17,7 @@
   user-select:none;
   -webkit-app-region:no-drag;
 }
+[data-home-app-shortcuts][hidden] { display:none; }
 [data-ds-dark-theme] [data-home-app-shortcuts] { color:#fff; }
 [data-home-app-shortcuts] button {
   appearance:none;

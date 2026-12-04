@@ -58,7 +58,7 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
   let host: Element | null = null
   let card: HTMLElement | null = null
   let pending: { controller: AbortController; button: HTMLButtonElement } | undefined
-  let stopped = false
+  let stopped = false, initialLayoutFrame = 0
   const reset = () => {
     pending?.controller.abort()
     pending?.button.removeAttribute('aria-busy')
@@ -85,7 +85,7 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
   }
   // Actual input width follows both splitters and the native composer's maximum width.
   function layout(preferred?: HTMLButtonElement, force = false) {
-    if (!host || !card || !nav.isConnected) { if (force) pagesDirty = true; return }
+    if (!host || !card || !nav.isConnected || initialLayoutFrame) { if (force) pagesDirty = true; return }
     force ||= pagesDirty
     pagesDirty = false
     const composer = host.getBoundingClientRect(), input = card.getBoundingClientRect()
@@ -151,8 +151,20 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
     const moved = next !== host || input !== card
     if (moved) {
       reset(); resize.disconnect(); nav.remove()
+      win.cancelAnimationFrame(initialLayoutFrame)
+      initialLayoutFrame = 0
       host = next; card = input; width = -1
-      if (host && card) { host.append(nav); resize.observe(card); resize.observe(host) }
+      if (host && card) {
+        nav.hidden = true
+        host.append(nav); resize.observe(card); resize.observe(host)
+        initialLayoutFrame = win.requestAnimationFrame(() => {
+          initialLayoutFrame = win.requestAnimationFrame(() => {
+            initialLayoutFrame = 0
+            nav.hidden = false
+            layout()
+          })
+        })
+      }
     }
     const english = doc.documentElement.dataset.odysseyLocale === 'en'
     nav.setAttribute('aria-label', english ? 'Apps' : '应用快捷入口')
@@ -165,7 +177,6 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
       }
     }
     if (host && nav.parentElement !== host) { host.append(nav); width = -1 }
-    if (width < 0) layout()
   }
   function updateCatalog() {
     const old = new Map(buttons.map(button => [button.dataset.homeApp, button]))
@@ -209,6 +220,7 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
   const dispose = () => {
     win.removeEventListener(factoryCatalogChanged, updateCatalog)
     stopped = true
+    win.cancelAnimationFrame(initialLayoutFrame)
     resize.disconnect()
     observer.disconnect()
     reset()

@@ -42,3 +42,18 @@ it('patches only an explicit lightweight request, preserves the ordinary list, a
  const persistence=patchStoredSessionIdentity(readFileSync('node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/index.js','utf8'))
  expect(patchStoredSessionIdentity(persistence)).toBe(persistence)
 })
+
+
+it('opens a known cold session without enumerating every session in the store', async () => {
+  const { ApiRemoteSessionNotFound, inspectApiRemoteSession } = await import('@deepseek-ai/dsh-api-remotes')
+  const header = { id: 'target', cwd: '/workspace' }
+  const readStoredIdentity = vi.fn(async (id: string) => id === 'target' ? header : undefined)
+  const inspect = vi.fn(async () => ({ meta: header, events: [] }))
+  const list = vi.fn(async () => [header])
+  const ctx = { get: () => ({ inspect, list, readStoredIdentity }) } as unknown as Parameters<typeof inspectApiRemoteSession>[0]
+  await expect(inspectApiRemoteSession(ctx, 'target' as never)).resolves.toEqual({ meta: header, events: [] })
+  await expect(inspectApiRemoteSession(ctx, 'missing' as never)).rejects.toBeInstanceOf(ApiRemoteSessionNotFound)
+  expect(readStoredIdentity.mock.calls).toEqual([['target'], ['missing']])
+  expect(list).not.toHaveBeenCalled()
+  expect(inspect).toHaveBeenCalledExactlyOnceWith('target')
+})
