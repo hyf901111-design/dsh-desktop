@@ -29,20 +29,39 @@ it('renders the shared welcome and fills the matching draft, and restores sheet 
       import {createRoot} from 'react-dom/client';
       ${client.slice(start, end)}
       const draft={draft:'已有草稿',draftRev:1,phase:'plain'}, notes={...draft};
-      const makeShell=data=>({snapshot:data,insertText(text,span){
+      const makeShell=(data,field='textarea')=>({snapshot:data,insertText(text,span){
         if(span.start<0||span.start>span.end||span.end>data.draft.length||span.draftRev!==data.draftRev)throw Error('Unexpected draft offset');
-        data.draft=data.draft.slice(0,span.start)+text+data.draft.slice(span.end);data.draftRev++;document.querySelector('textarea').value=data.draft;return true;
+        data.draft=data.draft.slice(0,span.start)+text+data.draft.slice(span.end);data.draftRev++;document.querySelector(field).value=data.draft;return true;
       }});
       const shell=makeShell(draft),noteShell=makeShell(notes),sessionId='sample';
       let current=sessionId;
       const sessions={list:{getSnapshot:()=>({current})}},inputHub={shell:()=>shell};
       const pending={...draft,draft:'',draftRev:0},rightDraft={...pending};
       const eworkPendingConversation={shell:makeShell(pending)};
+      const messagingDraft=makeShell({...pending,draft:'已有 AI 草稿'},'#odyssey-right-workspace-panel textarea');
+      const eworkResidentChats={
+        active:()=>undefined,
+        input:mode=>mode==='messaging' ? messagingDraft : undefined,
+        read:(mode,owner,tabId)=>mode==='messaging'&&owner===current&&tabId==='direct:lin' ? {} : undefined
+      };
       const eworkRightProjects={getSnapshot:()=>window.rightProjectDraft};
       const eworkActiveInput=(_id,ordinary)=>document.body.dataset.workspaceSurface==='notes'?noteShell:ordinary;
       const ctx={effect:fn=>fn()};
       ${client.slice(effectStart, effectEnd)}'Workspace mode composer shortcuts');
       const root=createRoot(document.querySelector('#mount')),h=react.createElement;
+      window.renderMessaging=(thread)=>{
+        const panel=document.getElementById('odyssey-right-workspace-panel')??document.querySelector('[data-research-composer-host]');
+        panel.id='odyssey-right-workspace-panel';
+        const input=panel.querySelector('textarea');
+        input.value=messagingDraft.snapshot.draft;
+        input.setAttribute('data-pending-conversation-input','');
+        delete input.dataset.odysseyFileReferenceSession;
+        document.body.dataset.workspaceSurface='messaging';
+        document.body.dataset.eworkMessagingAiVisible='true';
+        if(thread) document.body.dataset.eworkMessagingConversation=thread;
+        else delete document.body.dataset.eworkMessagingConversation;
+        root.render(h(EWorkModeWelcome,{mode:'messaging',pending:true}));
+      };
       window.openFactory=(kind)=>{
         document.body.dataset.workspaceSurface='app-factory';
         const provisional=kind!=='session';
@@ -75,6 +94,7 @@ it('renders the shared welcome and fills the matching draft, and restores sheet 
   const browser = await playwright.chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {
     const page = await browser.newPage({ viewport: { width: 360, height: 740 } })
+    page.setDefaultTimeout(5000)
     const errors = []
     page.on('pageerror', error => errors.push(error.message))
     await page.setContent('<main id="mount" class="sRp_messages"></main><div data-research-composer-host><textarea data-odyssey-file-reference-session="sample"></textarea></div>')
@@ -157,6 +177,28 @@ it('renders the shared welcome and fills the matching draft, and restores sheet 
     expect(await factory.evaluate(el=>getComputedStyle(el).color)).toBe('rgb(38, 40, 44)')
     await page.evaluate(()=>{delete document.body.dataset.dsDarkTheme;document.documentElement.dataset.odysseyTheme='dark'})
     expect(await factory.evaluate(el=>getComputedStyle(el).color)).toBe('rgb(230, 230, 230)')
+    await page.evaluate(() => {
+      document.documentElement.dataset.odysseyLocale = 'zh'
+      window.renderMessaging()
+      const center = document.createElement('div')
+      center.setAttribute('data-research-composer-host', '')
+      center.innerHTML = '<textarea data-pending-conversation-input>中间输入内容</textarea>'
+      document.getElementById('odyssey-right-workspace-panel').before(center)
+    })
+    const messaging = page.locator('[data-mode-welcome=messaging]')
+    const aiInput = page.locator('#odyssey-right-workspace-panel textarea')
+    const suggestion = messaging.getByRole('button', {name:'总结当前会话',exact:true})
+    await suggestion.waitFor()
+    expect(await suggestion.isEnabled()).toBe(false)
+    await page.evaluate(() => window.renderMessaging('direct:lin'))
+    await suggestion.click()
+    const prompt = '已有 AI 草稿\n请总结当前易沟通会话的主要进展、已确认的决定和未解决的问题。'
+    await expect.poll(() => aiInput.inputValue()).toBe(prompt)
+    await expect.poll(() => aiInput.evaluate(node => node === document.activeElement)).toBe(true)
+    expect(await page.locator('[data-research-composer-host]:not(#odyssey-right-workspace-panel) textarea').inputValue()).toBe('中间输入内容')
+    await page.evaluate(() => { document.body.dataset.eworkMessagingConversation = 'group:other' })
+    await messaging.getByRole('button', {name:'起草一条回复',exact:true}).click()
+    expect(await aiInput.inputValue()).toBe(prompt)
     expect(errors).toEqual([])
   } finally {
     await browser.close()

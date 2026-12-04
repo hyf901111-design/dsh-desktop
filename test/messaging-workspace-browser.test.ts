@@ -195,6 +195,19 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await outgoing.getByRole('button', { name: '回复', exact: true }).click()
     expect(await page.getByText('回复 我 · 好，清单整理完我发你。', { exact: true }).isVisible()).toBe(true)
     const input = page.getByRole('textbox', { name: '输入消息' })
+    const tools = page.getByRole('group', { name: '消息工具' })
+    await tools.waitFor()
+    expect(await tools.getByRole('button').evaluateAll((buttons: HTMLElement[]) => buttons.map(button => button.getAttribute('aria-label'))))
+      .toEqual(['表情', '提及群成员', '截图与录屏', '添加图片或文件', '发送消息'])
+    for (const name of ['添加图片或文件', '发送消息']) {
+      const icon = tools.getByRole('button', { name, exact: true }).locator('.im-icon')
+      expect(await icon.evaluate((node: HTMLElement) => getComputedStyle(node).maskImage)).toContain('data:image/svg+xml')
+    }
+    const centers = await tools.getByRole('button').evaluateAll((buttons: HTMLElement[]) => buttons.map(button => {
+      const box = button.getBoundingClientRect()
+      return box.y + box.height / 2
+    }))
+    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1)
     const oneLine = (await input.boundingBox())!.height
     await input.fill('第一行\n第二行\n第三行')
     expect((await input.boundingBox())!.height).toBeGreaterThan(oneLine + 20)

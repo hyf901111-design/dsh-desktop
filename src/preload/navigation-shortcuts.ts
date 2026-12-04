@@ -5,7 +5,6 @@ import {
 import { prepareBrowserOverlay } from './browser/overlay-preflight'
 import { navigationAppIcon } from './home-app-shortcuts'
 import { factoryCatalogChanged, getFactoryApp } from './app-factory/catalog'
-import { messagingNavigationIcon } from './messaging/icons'
 import styles from './navigation-shortcuts.css?raw'
 import { setWorkspaceViewPreferences, workspaceModeNavigationAttribute, workspaceViewsChanged } from './workspace-view-shortcuts'
 
@@ -60,7 +59,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   messaging.type = 'button'
   messaging.dataset.messagingEntry = ''
   messaging.setAttribute('aria-label', '易沟通')
-  messaging.style.setProperty('--navigation-glyph', messagingNavigationIcon)
+  messaging.style.setProperty('--navigation-glyph', navigationAppIcon('messaging'))
   messaging.addEventListener('click', () => {
     if (editing) setEditing(false)
     openSidebar('messaging')
