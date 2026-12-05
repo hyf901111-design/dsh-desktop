@@ -9,23 +9,46 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "调淡易沟通欢迎提示",
+        "featureName": "贴边录屏控制、右键取消和头像色彩",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "e1fb2f7f8f264517e8c74cc08469291ed8ed88fb",
-        "tipCommit": "3dc493125ceab2472ffc06d160253293ad3c7bca",
+        "baseCommit": "3dc493125ceab2472ffc06d160253293ad3c7bca",
+        "tipCommit": "fd07c7b9524f0998d18842f82d2b19e2cc74b566",
         "commits": [
           {
-            "commit": "3dc493125ceab2472ffc06d160253293ad3c7bca",
+            "commit": "cf1918778ccb46ec887707f4ac88a55cb97e1f58",
             "parents": [
-              "e1fb2f7f8f264517e8c74cc08469291ed8ed88fb"
+              "3dc493125ceab2472ffc06d160253293ad3c7bca"
             ],
-            "subject": "降低易沟通欢迎提示的文字对比度"
+            "subject": "微调易沟通默认头像的背景饱和度"
+          },
+          {
+            "commit": "fd07c7b9524f0998d18842f82d2b19e2cc74b566",
+            "parents": [
+              "cf1918778ccb46ec887707f4ac88a55cb97e1f58"
+            ],
+            "subject": "贴近选区显示录屏控制条并支持右键取消"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/preload/messaging/workspace.css"
+            "path": "src/main/messaging/capture-geometry.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/capture-page.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/capture.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/components.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-recording-browser.test.ts"
           },
           {
             "status": "M",
@@ -41,8 +64,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "3dc493125ceab2472ffc06d160253293ad3c7bca",
-            "completedAt": "2026-12-05T11:41:15.209Z",
+            "verifiedCommit": "fd07c7b9524f0998d18842f82d2b19e2cc74b566",
+            "completedAt": "2026-12-05T11:53:38.553Z",
             "timeoutMs": 120000
           },
           {
@@ -51,104 +74,28 @@
               "run",
               "--maxWorkers",
               "2",
+              "test/messaging-recording-browser.test.ts",
               "test/messaging-workspace-browser.test.ts",
-              "test/messaging-recording-browser.test.ts"
+              "test/messaging-desktop.test.ts"
             ],
             "outcome": "passed",
-            "summary": "验证欢迎提示复用更淡文字颜色和录屏结束流程",
-            "verifiedCommit": "3dc493125ceab2472ffc06d160253293ad3c7bca",
-            "completedAt": "2026-12-05T11:41:15.209Z",
+            "summary": "25 项聚焦测试通过，覆盖贴边定位、右键取消、录屏预览和头像样式",
+            "verifiedCommit": "fd07c7b9524f0998d18842f82d2b19e2cc74b566",
+            "completedAt": "2026-12-05T11:53:38.553Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器验证深色欢迎提示匹配会话辅助文字颜色，覆盖录屏选区和结束后预览。"
+          "summary": "Chromium 检查右键取消行为、选区周围蒙版的像素和头像新背景色。"
         },
         "acceptanceCriteria": [
-          "进一步降低欢迎页提示亮度",
-          "保留选区旁的录屏停止入口"
+          "结束录屏按钮贴近选区并处于遮罩上层",
+          "右键可取消框选或从遮罩与控制条取消录屏",
+          "默认文字头像背景略增饱和度"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T11:41:15.209Z"
-      },
-      "merged": {
-        "mergeCommit": "095e9762d3978441eeaba7653b89718487c97c96",
-        "verificationCommit": "095e9762d3978441eeaba7653b89718487c97c96",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "095e9762d3978441eeaba7653b89718487c97c96",
-            "completedAt": "2026-12-05T11:41:23.508Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "095e9762d3978441eeaba7653b89718487c97c96",
-            "completedAt": "2026-12-05T11:41:23.508Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "095e9762d3978441eeaba7653b89718487c97c96",
-            "completedAt": "2026-12-05T11:41:23.508Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "--maxWorkers",
-              "2",
-              "test/sidebar-update-control.test.ts",
-              "test/update-ui.test.ts",
-              "test/update-background-ui.test.ts",
-              "test/browser-menu-overlay-focus.test.ts",
-              "test/browser-page-actions-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --maxWorkers 2 test/sidebar-update-control.test.ts test/update-ui.test.ts test/update-background-ui.test.ts test/browser-menu-overlay-focus.test.ts test/browser-page-actions-service.test.ts",
-            "verifiedCommit": "095e9762d3978441eeaba7653b89718487c97c96",
-            "completedAt": "2026-12-05T11:41:23.508Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/browser-app-rendered.test.js",
-              "-t",
-              "sidebar update notice"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/browser-app-rendered.test.js -t sidebar update notice",
-            "verifiedCommit": "095e9762d3978441eeaba7653b89718487c97c96",
-            "completedAt": "2026-12-05T11:41:23.508Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T11:41:23.508Z"
+        "generatedAt": "2026-12-05T11:53:38.553Z"
       }
     },
     {
