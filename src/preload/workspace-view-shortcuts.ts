@@ -269,10 +269,9 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
   function activeWorkspace() {
     const surface = document.body.dataset.workspaceSurface
     if (surface === 'messaging') {
-      const mount = document.querySelector<HTMLElement>('[data-workspace-surface=messaging]:not(body, [hidden]) [data-messaging-workspace-controls]')
-      const header = mount?.closest<HTMLElement>('.workspace-app-topbar')
+      const header = document.querySelector<HTMLElement>('[data-workspace-surface=messaging]:not(body, [hidden]) .workspace-app-topbar')
       const sessionId = document.body.dataset.sessionWorkspaceSwitch
-      if (mount && header) return { header, mode: 'messaging' as const, mount,
+      if (header) return { header, mode: 'messaging' as const,
         session: sessionId ? findWorkspaceSession(document, sessionId) : undefined }
       return
     }
@@ -354,9 +353,9 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
       return
     }
     if (onHome && homeTopbar.parentElement !== header) header.append(homeTopbar)
-    const container = onHome ? homeTopbar : onMessaging ? active.mount : header
+    const container = onHome ? homeTopbar : header
     if (controls.parentElement !== container) {
-      const next = app ? header.querySelector(':scope > .workspace-app-title')?.nextSibling : null
+      const next = app || onMessaging ? header.querySelector(':scope > .workspace-app-title')?.nextSibling : null
       container.insertBefore(controls, onHome ? homeDragArea : next ?? null)
     }
     syncSurfaceTitle(document.body.dataset.workspaceSurface, header)

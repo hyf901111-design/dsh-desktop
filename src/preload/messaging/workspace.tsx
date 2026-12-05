@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, messagingConversationId,
   type MessagingAction, type MessagingAttachment, type MessagingConversation, type MessagingDraft,
   type MessagingMessage, type MessagingRequest, type MessagingResult, type MessagingSnapshot, type MessagingThread } from '../../shared/messaging'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
+import { reserveWorkspaceRightControl } from '../workspace-topbar'
 import { Avatar, IconButton, Modal, PersonRow, summary, timeLabel } from './components'
 import { Composer } from './composer'
 import { ConversationFiles, Messages, messageActions, type MessageAction } from './conversation'
@@ -95,8 +96,23 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   const statusTimer = useRef(0)
   const menuBox = useRef<HTMLDivElement>(null)
   const chatScope = useRef<HTMLDivElement>(null)
+  const header = useRef<HTMLElement>(null)
   const activeRef = useRef(active)
   const operation = useRef(false)
+
+  useLayoutEffect(() => {
+    const bar = header.current
+    if (!active || !bar) return
+    const layout = () => reserveWorkspaceRightControl(bar)
+    const observer = new win.ResizeObserver(layout)
+    observer.observe(bar)
+    win.addEventListener('sherlock:global-right-panel-state', layout)
+    layout()
+    return () => {
+      observer.disconnect()
+      win.removeEventListener('sherlock:global-right-panel-state', layout)
+    }
+  }, [active, win])
 
   function publishThread(id: string | null) {
     if (doc.body.dataset.eworkMessagingConversation === (id ?? undefined)) return
@@ -467,7 +483,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
           <Avatar name={item.title} group={item.kind === 'group'} />
           <span className="im-session-text">
             <strong>{item.title}</strong>
-            <small>{item.lastMessage && item.kind === 'group' ? `${item.lastMessage.senderName}：` : ''}{summary(item.lastMessage) || '开始对话'}</small>
+            <small>{item.lastMessage && item.kind === 'group' ? `${item.lastMessage.senderName}：` : ''}{summary(item.lastMessage) || '开始沟通'}</small>
           </span>
           <span className="im-session-meta"><time>{timeLabel(item.updatedAt)}</time>{item.unread > 0 && <i />}</span>
         </button>)}
@@ -486,9 +502,12 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
       if (menu) { event.stopPropagation(); setMenu(undefined) }
     }}>
       <div className="im-conversation">
-        <header className="im-header workspace-app-topbar">
-          <span className="im-title" title={current?.title || '易沟通'}><MessagingIcon name="chat" />{current?.title || '易沟通'}</span>
-          {current && <><span className="im-heading-separator"><MessagingIcon name="right" /></span>
+        <header className="im-header workspace-app-topbar" ref={header}>
+          <div className="workspace-app-title"><MessagingIcon name="chat" /><span>易沟通</span></div>
+          {snapshot.status === 'offline' && <button type="button" className="im-network-status" onClick={() => void refresh(true)}>离线 · 重连</button>}
+          <span className="im-window-move" data-odyssey-window-move="" aria-hidden="true" />
+          {current && <>
+            <span className="im-conversation-title" title={current.title}>{current.title}</span>
             <div className="im-header-tabs" role="tablist" aria-label="会话内容" onKeyDown={event => {
               if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
                 event.preventDefault()
@@ -497,12 +516,9 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
                 event.currentTarget.querySelectorAll<HTMLButtonElement>('[role=tab]')[next === 'dialogue' ? 0 : 1]?.focus()
               }
             }}>
-              <button type="button" role="tab" aria-selected={mode === 'dialogue'} tabIndex={mode === 'dialogue' ? 0 : -1} onClick={() => setMode('dialogue')}>对话</button>
+              <button type="button" role="tab" aria-selected={mode === 'dialogue'} tabIndex={mode === 'dialogue' ? 0 : -1} onClick={() => setMode('dialogue')}>沟通</button>
               <button type="button" role="tab" aria-selected={mode === 'files'} tabIndex={mode === 'files' ? 0 : -1} onClick={() => { setMode('files'); setMenu(undefined) }}>文件</button>
             </div></>}
-          <span data-messaging-workspace-controls="" />
-          <span className="im-window-move" data-odyssey-window-move="" />
-          {snapshot.status === 'offline' && <button type="button" className="im-network-status" onClick={() => void refresh(true)}>离线 · 重连</button>}
           {current?.kind === 'group' && <IconButton icon="people" label="群成员" className="im-members-button" onClick={() => setDialog({ type: 'members' })} />}
         </header>
         {current && signedIn ? mode === 'dialogue' ? <>

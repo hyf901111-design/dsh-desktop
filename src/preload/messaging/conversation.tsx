@@ -66,7 +66,7 @@ export function Messages({ messages, accountId, conversationId, people, canLoadE
       {canLoadEarlier && <button type="button" className="im-more-messages" onClick={earlier} disabled={loadingEarlier}>
         {loadingEarlier ? '正在加载…' : '查看更早的消息'}
       </button>}
-      {!messages.length && <div className="im-message-empty">发一条消息，开始对话</div>}
+      {!messages.length && <div className="im-message-empty">发一条消息，开始沟通</div>}
       {messages.map((message, index) => {
         const mine = message.senderId === accountId
         const quote = message.replyTo ? byId.get(message.replyTo) : undefined

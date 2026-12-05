@@ -10,6 +10,8 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     import {mountMessagingWorkspace} from './src/preload/messaging/workspace'
     import {WorkspaceSurfaceHost} from './src/preload/workspace-surface-host'
     import {mountNavigationShortcuts} from './src/preload/navigation-shortcuts'
+    import {mountSessionWorkspaceViewShortcuts} from './src/preload/workspace-view-shortcuts'
+    import {mountWorkspaceTopbarStyles} from './src/preload/workspace-topbar'
     import {installKnowledgeSidebar} from './scripts/lib/knowledge-client.mjs'
     window.dshDesktop={knowledgeFilePreview:async()=>undefined}
     const writeClipboard = navigator.clipboard.write.bind(navigator.clipboard)
@@ -65,6 +67,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       directory:{self:{id:'self',name:'我'},organization:{id:'org',name:'易沟通验收组织'},contacts:people,rooms:[{id:'team',name:'产品体验小组',memberIds:['self','lin','chen']}]} })
     const draft = id => drafts.get(id) ?? {conversationId:id,attachments:[],text:'',mentions:[]}
     const host = new WorkspaceSurfaceHost(document)
+    mountWorkspaceTopbarStyles(document)
     const app = mountMessagingWorkspace(document,host,{
       copyText: async text=> {window.copied=text},
       filePath:()=> '',
@@ -122,6 +125,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       app.changed()
     }
     mountNavigationShortcuts(document,{read:()=>({side:['browser','research','spreadsheet']}),save:()=>true,open:id=>id==='messaging'&&app.open()})
+    mountSessionWorkspaceViewShortcuts(document,()=>host.closeAll(),id=>id==='messaging'&&app.open())
   ` }, bundle: true, format: 'iife', write: false, loader: { '.css': 'text', '.svg': 'dataurl' } })
   const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
   try {
@@ -146,7 +150,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       [data-srb-navigation-scroll]{width:100%}
       .hHd-Xa_newSessionGroup{display:flex;align-items:center;gap:8px;margin:52px 0 8px}
       .hHd-Xa_newSessionGroup>button{width:36px;height:36px;flex:none}
-      .pI_x6G_centerCol{background:#1f1f1f;flex:1;min-width:0}
+      .pI_x6G_centerCol{background:#1f1f1f;flex:1;min-width:0;position:relative}
       #odyssey-right-workspace-panel{width:340px;flex:none;background:#242424;padding:12px;border-radius:16px}
       [data-dsh-sidebar-wide=true] [data-sidebar-home],[data-dsh-sidebar-wide=false] [data-sidebar-chat-entry]{display:none}
       [data-dsh-sidebar-wide=false] .hHd-Xa_newSessionGroup{flex-direction:column;align-items:flex-start}
@@ -159,6 +163,12 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await page.goto('https://messaging.test/')
     await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
     const entry = page.getByRole('button', { name: '易沟通', exact: true })
+    const homeHeader = page.locator('.workspace-home-topbar')
+    const toggleOffset = (header: any) => header.evaluate((node: HTMLElement) => {
+      const toggle = node.querySelector('.eb-workspace-toggle')!
+      return toggle.getBoundingClientRect().left - node.getBoundingClientRect().left
+    })
+    const homeOffset = await toggleOffset(homeHeader)
     expect(await entry.evaluate((node: HTMLElement) => node.previousElementSibling?.hasAttribute('data-sidebar-chat-entry'))).toBe(true)
     await page.locator('[data-dsh-sidebar-root]').evaluate((node: HTMLElement) => { node.dataset.dshSidebarWide = 'false' })
     await expect.poll(() => entry.evaluate((node: HTMLElement) => node.previousElementSibling?.hasAttribute('data-sidebar-home'))).toBe(true)
@@ -175,6 +185,24 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(await page.getByRole('button', { name: '林知夏', exact: true }).count()).toBe(0)
     await page.getByRole('tab', { name: '最近会话' }).click()
     await page.getByRole('button', { name: /产品体验小组/ }).click()
+
+    const imHeader = page.locator('.im-header')
+    const localTabs = imHeader.getByRole('tablist', { name: '会话内容' })
+    const fileTab = localTabs.getByRole('tab', { name: '文件', exact: true })
+    const members = imHeader.getByRole('button', { name: '群成员' })
+    const toggle = imHeader.getByRole('button', { name: '展开工作区页签' })
+    await toggle.waitFor()
+    expect(await toggleOffset(imHeader)).toBeCloseTo(homeOffset, 0)
+    const fileAtRight = async () => {
+      const [header, files, group] = await Promise.all([imHeader.boundingBox(), fileTab.boundingBox(), members.boundingBox()])
+      expect(files!.x).toBeGreaterThan(header!.x + header!.width / 2)
+      expect(files!.x + files!.width).toBeLessThanOrEqual(group!.x)
+      expect(header!.x + header!.width - group!.x - group!.width).toBeLessThanOrEqual(14)
+    }
+    await fileAtRight()
+    await toggle.click()
+    await expect.poll(() => imHeader.getByRole('navigation', { name: '工作区视图' }).getAttribute('aria-hidden')).toBe('false')
+    await fileAtRight()
 
     const outgoing = page.locator('[data-message-id=short]')
     const bubble = outgoing.locator('.im-bubble')
@@ -239,7 +267,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(await page.evaluate(() => (window as any).calls.find((call: any) => call.action === 'send').mentions)).toEqual(['lin'])
     expect(await page.evaluate(() => (window as any).calls.find((call: any) => call.action === 'send').attachmentIds)).toEqual(['11111111-2222-4333-8444-777777777777'])
 
-    await page.getByRole('tab', { name: '文件', exact: true }).click()
+    await fileTab.click()
     expect(await page.getByText('文件名', { exact: true }).isVisible()).toBe(true)
     await page.getByRole('button', { name: '保存 体验走查清单.pdf' }).click()
     expect(await page.evaluate(() => (window as any).calls.find((call: any) => call.action === 'save-attachment')?.attachmentId)).toBe('11111111-2222-4333-8444-555555555555')
@@ -256,7 +284,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     }
     await dock.getByRole('button', { name: '对话', exact: true }).click()
     expect(await editor.getAttribute('aria-pressed')).toBe('false')
-    await page.getByRole('tab', { name: '对话', exact: true }).click()
+    await localTabs.getByRole('tab', { name: '沟通', exact: true }).click()
     if (evidence) await page.screenshot({ path: join(evidence, 'chat.png') })
 
     await page.getByRole('button', { name: '表情', exact: true }).click()
