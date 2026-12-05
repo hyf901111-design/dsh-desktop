@@ -11,6 +11,8 @@ import type { KnowledgeSharing } from '../src/main/knowledge/sharing'
 import { PptxEditorService } from '../src/main/pptx/service'
 import { readPptxContent } from '../src/main/pptx/content'
 import { fixture } from './fixtures/pptx'
+// @ts-expect-error The sidebar patch runs as a build-time JavaScript module.
+import { patchSidebarKnowledgePreview } from '../scripts/lib/sidebar-knowledge-preview.mjs'
 
 const temporary: string[] = []
 afterEach(async () => {
@@ -36,6 +38,30 @@ it('preserves the actionable preview error without the Electron transport prefix
   const message = '该文件已取消共享或不可用。'
   expect(knowledgeRequestError(Error("Error invoking remote method 'knowledge:request': Error: " + message))).toBe(message)
   expect(knowledgeRequestError({ message: '请先登录。' })).toBe('请先登录。')
+})
+
+it('sizes a small recording player to the right panel even in an already patched build', () => {
+  const source = `/* sherlock:knowledge-preview-revisions:v1 */
+/* sherlock:managed-attachment-preview:v1 */
+/* sherlock:knowledge-preview-image-actions:v2 */
+function KnowledgePassiveMedia({ mediaUrl, customData }) {
+  return react_jsx_runtime.jsx('div', {
+    className: sidebar_module_css_default.editorImageWrap,
+    children: react_jsx_runtime.jsx(customData.contentType.startsWith('video/') ? 'video' : 'audio', {
+      controls: true, preload: 'metadata', src: mediaUrl, style: { maxWidth: '100%', maxHeight: '100%' }
+    })
+  })
+}
+function KnowledgeImageCanvasActions() {}`
+  const patched = patchSidebarKnowledgePreview(source)
+  expect(patchSidebarKnowledgePreview(patched)).toBe(patched)
+  const media = runInNewContext(patched + '\nKnowledgePassiveMedia({ mediaUrl: "preview://mp4", customData: { contentType: "video/mp4" } })', {
+    react_jsx_runtime: { jsx: (type: unknown, props: object) => ({ type, props }) },
+    sidebar_module_css_default: { editorImageWrap: 'media-stage' }
+  })
+  expect(media.props.children).toMatchObject({
+    type: 'video', props: { controls: true, style: { width: '100%', objectFit: 'contain' } }
+  })
 })
 
 it('reloads an already open Markdown preview when knowledge changes its saved body', async () => {
