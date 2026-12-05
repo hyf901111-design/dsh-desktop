@@ -1,0 +1,90 @@
+import { pathToFileURL } from 'node:url'
+import { expect, it } from 'vitest'
+import { captureSelection, recordingBarBounds, type CaptureSelection } from '../src/main/messaging/capture-geometry'
+import { recordingPage, recordingPreviewPage, regionSelectionPage } from '../src/main/messaging/capture-page'
+
+const url = (html: string) => `data:text/html;charset=UTF-8,${encodeURIComponent(html)}`
+
+it('records the selected crop from a live stream, then previews that exact video and offers three independent actions', async () => {
+  const playwright = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const browser = await playwright.chromium.launch({
+    headless: true, executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
+    args: ['--autoplay-policy=no-user-gesture-required']
+  })
+  try {
+    const page = await browser.newPage({ viewport: { width: 800, height: 600 } })
+    await page.goto(url(regionSelectionPage('recording')))
+    expect(await page.getByText('拖动选取录屏区域 · Esc 取消').isVisible()).toBe(true)
+    await page.mouse.move(450, 50)
+    await page.mouse.down()
+    await page.mouse.move(710, 355, { steps: 5 })
+    await page.mouse.up()
+    await page.mouse.move(710, 355)
+    await page.mouse.down()
+    await page.mouse.move(700, 350, { steps: 4 })
+    await page.mouse.up()
+    await page.getByRole('button', { name: '开始录屏', exact: true }).click()
+    const selection = captureSelection(await page.evaluate(() => Reflect.get(window, 'messagingResult')))
+    expect(selection).toEqual({ x: 450, y: 50, width: 250, height: 300, viewportWidth: 800, viewportHeight: 600 })
+
+    await page.goto(url(recordingPage))
+    await page.evaluate(async (selection: CaptureSelection) => {
+      const source = document.createElement('canvas')
+      source.width = 160
+      source.height = 120
+      const context = source.getContext('2d')!
+      let frame = 0
+      const draw = () => {
+        context.fillStyle = '#eb1515'; context.fillRect(0, 0, 80, 120)
+        context.fillStyle = '#1122ed'; context.fillRect(80, 0, 80, 120)
+        context.fillStyle = frame++ % 2 ? '#ffd030' : '#aaff4a'
+        context.fillRect(94, 13, 3, 3)
+      }
+      draw()
+      const stream = source.captureStream(24)
+      const timer = setInterval(draw, 42)
+      window.addEventListener('pagehide', () => clearInterval(timer), { once: true })
+      Object.defineProperty(navigator, 'mediaDevices', { value: { getDisplayMedia: async ({ audio }: { audio: boolean }) => {
+        if (audio) throw Error('Desktop recording should not request audio')
+        return stream
+      } } })
+      await Reflect.get(window, 'startRecording')(selection)
+    }, selection)
+    await page.getByText('● 录屏 0:01', { exact: true }).waitFor()
+    await page.getByRole('button', { name: '结束录屏', exact: true }).click()
+    const encoded = await page.evaluate(async () => {
+      const { data, error } = await Reflect.get(window, 'messagingResult')
+      if (!data) throw Error(error)
+      return btoa(String.fromCharCode(...data))
+    })
+
+    await page.goto(url(recordingPreviewPage))
+    await page.evaluate((encoded: string) => Reflect.get(window, 'showRecording')(encoded), encoded)
+    await page.waitForFunction(() => document.querySelector('video')!.readyState >= 2)
+    const image = await page.locator('video').evaluate((video: HTMLVideoElement) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = video.videoWidth
+      canvas.height = video.videoHeight
+      const context = canvas.getContext('2d')!
+      context.drawImage(video, 0, 0)
+      return { width: canvas.width, height: canvas.height, pixel: Array.from(context.getImageData(25, 30, 1, 1).data) }
+    })
+    expect(image).toMatchObject({ width: 50, height: 60 })
+    expect(image.pixel[0]).toBeLessThan(45)
+    expect(image.pixel[2]).toBeGreaterThan(195)
+    for (const [label, result] of [['复制视频', 'copy'], ['下载视频', 'save'], ['插入会话', 'insert']]) {
+      await page.getByRole('button', { name: label }).click()
+      expect(await page.evaluate(() => Reflect.get(window, 'nextRecordingAction')())).toBe(result)
+      await page.evaluate((label: string) => Reflect.get(window, 'recordingActionResult')(label), label)
+    }
+  } finally {
+    await browser.close()
+  }
+}, 20000)
+
+it('keeps the recording bar outside a selection when work area permits on a display with negative coordinates', () => {
+  const display = { x: -1440, y: -200, width: 1440, height: 900 }
+  const workArea = { x: -1440, y: -175, width: 1440, height: 850 }
+  const selection = captureSelection({ x: 250, y: 400, width: 1200, height: 500, viewportWidth: 1450, viewportHeight: 900 })
+  expect(recordingBarBounds(display, workArea, selection)).toEqual({ x: -870, y: -167, width: 300, height: 48 })
+})

@@ -1,12 +1,13 @@
-import { BrowserWindow, desktopCapturer, nativeImage, screen, systemPreferences, type Display } from 'electron'
+import { BrowserWindow, clipboard, desktopCapturer, dialog, nativeImage, screen, systemPreferences, type Display } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { MESSAGING_ATTACHMENT_LIMIT } from '../../shared/messaging'
 import { packageAttachment } from './attachments'
-import { screenshotCrop } from './capture-geometry'
-import { recordingPage, screenshotPage } from './capture-page'
+import { captureSelection, pixelCrop, recordingBarBounds, type CaptureSelection } from './capture-geometry'
+import { recordingPage, recordingPreviewPage, regionSelectionPage } from './capture-page'
 import type { StoredAttachment } from './store'
 
 const macScreenAccess = '请在系统设置的「隐私与安全性 → 屏幕与系统音频录制」中允许 EWork Odyssey，然后重新尝试。'
@@ -17,17 +18,15 @@ function assertScreenAccess() {
   if (status === 'denied' || status === 'restricted') throw Error(macScreenAccess)
 }
 
-async function displaySource(display: Display, still: boolean, signal: AbortSignal) {
+async function displaySource(display: Display, signal: AbortSignal) {
   assertScreenAccess()
-  const thumb = still
-    ? {
-        width: Math.round(display.size.width * display.scaleFactor),
-        height: Math.round(display.size.height * display.scaleFactor)
-      }
-    : { width: 0, height: 0 }
+  const thumbnailSize = {
+    width: Math.round(display.size.width * display.scaleFactor),
+    height: Math.round(display.size.height * display.scaleFactor)
+  }
   let sources: Awaited<ReturnType<typeof desktopCapturer.getSources>>
   try {
-    sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: thumb })
+    sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize })
   } catch {
     assertScreenAccess()
     throw Error('无法读取桌面画面，请检查系统屏幕录制权限。')
@@ -36,7 +35,7 @@ async function displaySource(display: Display, still: boolean, signal: AbortSign
   assertScreenAccess()
   const source = sources.find(item => item.display_id === String(display.id)) ??
     (screen.getAllDisplays().length === 1 && sources.length === 1 ? sources[0] : undefined)
-  if (!source || (still && source.thumbnail.isEmpty()))
+  if (!source || source.thumbnail.isEmpty())
     throw Error('无法截取鼠标所在的显示器，请确认系统屏幕录制权限。')
   return source
 }
@@ -101,34 +100,42 @@ const captureName = (name: string, extension: string) =>
 
 export class MessagingCapture {
   private busy = false
+  private copiedRecordingDirectory?: string
 
   async capture(kind: 'screenshot' | 'recording', signal: AbortSignal): Promise<StoredAttachment | null> {
     if (this.busy) throw Error('请先完成当前截图或录屏。')
     this.busy = true
     try {
       const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
-      const source = await displaySource(display, kind === 'screenshot', signal)
-      return kind === 'screenshot' ? await this.screenshot(display, source, signal) : await this.recording(display, source, signal)
+      const source = await displaySource(display, signal)
+      const screenBytes = source.thumbnail.toPNG({ scaleFactor: display.scaleFactor })
+      const selection = await this.selectRegion(display, kind, screenBytes, signal)
+      if (!selection) return null
+      if (kind === 'screenshot') return this.screenshot(screenBytes, selection)
+      const recorded = await this.recording(display, source, selection, signal)
+      return recorded && await this.previewRecording(display, recorded, signal)
     } finally {
       this.busy = false
     }
   }
 
-  private async screenshot(display: Display, source: Electron.DesktopCapturerSource, signal: AbortSignal) {
-    const screenBytes = source.thumbnail.toPNG({ scaleFactor: display.scaleFactor })
-    const image = nativeImage.createFromBuffer(screenBytes)
-    if (image.isEmpty()) throw Error('无法读取所选显示器的图像。')
+  private async selectRegion(display: Display, kind: 'screenshot' | 'recording', screenBytes: Buffer, signal: AbortSignal) {
     const overlay = captureWindow(display.bounds)
     const rectangle = await withCaptureWindow(overlay, signal, async () => {
       const wc = overlay.webContents
-      await wc.loadURL(`data:text/html;charset=UTF-8,${encodeURIComponent(screenshotPage)}`)
+      await wc.loadURL(`data:text/html;charset=UTF-8,${encodeURIComponent(regionSelectionPage(kind))}`)
       await wc.executeJavaScript(`window.setScreenshot("data:image/png;base64,${screenBytes.toString('base64')}")`)
       overlay.show()
       return wc.executeJavaScript('window.messagingResult')
     })
     signal.throwIfAborted()
-    if (!rectangle) return null
-    const crop = image.crop(screenshotCrop(rectangle, image.getSize()))
+    return rectangle ? captureSelection(rectangle) : null
+  }
+
+  private screenshot(screenBytes: Buffer, selection: CaptureSelection) {
+    const image = nativeImage.createFromBuffer(screenBytes)
+    if (image.isEmpty()) throw Error('无法读取所选显示器的图像。')
+    const crop = image.crop(pixelCrop(selection, image.getSize()))
     let bytes = crop.toPNG()
     let extension = 'png'
     if (bytes.byteLength > MESSAGING_ATTACHMENT_LIMIT) {
@@ -138,15 +145,13 @@ export class MessagingCapture {
     return packageAttachment(captureName('截图', extension), bytes)
   }
 
-  private async recording(display: Display, source: Electron.DesktopCapturerSource, signal: AbortSignal) {
+  private async recording(display: Display, source: Electron.DesktopCapturerSource, selection: CaptureSelection, signal: AbortSignal) {
     const directory = await mkdtemp(join(tmpdir(), 'ework-recording-'))
     try {
       const page = join(directory, 'record.html')
       await writeFile(page, recordingPage, { mode: 0o600 })
       signal.throwIfAborted()
-      const { x, y, width, height } = display.workArea
-      const barWidth = Math.min(300, width)
-      const overlay = captureWindow({ x: x + Math.round((width - barWidth) / 2), y: y + height - 62, width: barWidth, height: 48 })
+      const overlay = captureWindow(recordingBarBounds(display.bounds, display.workArea, selection))
       overlay.setContentProtection(true)
       const result = await withCaptureWindow(overlay, signal, async (): Promise<{ error?: string; data?: Uint8Array } | null> => {
         const wc = overlay.webContents
@@ -162,7 +167,7 @@ export class MessagingCapture {
         })
         await overlay.loadFile(page)
         overlay.show()
-        await wc.executeJavaScript('window.startRecording()', true)
+        await wc.executeJavaScript(`window.startRecording(${JSON.stringify(selection)})`, true)
         return wc.executeJavaScript('window.messagingResult')
       })
       signal.throwIfAborted()
@@ -173,5 +178,75 @@ export class MessagingCapture {
     } finally {
       await rm(directory, { recursive: true, force: true }).catch(() => {})
     }
+  }
+
+  private async copyRecording(recorded: StoredAttachment, signal: AbortSignal) {
+    const directory = await mkdtemp(join(tmpdir(), 'ework-recording-clipboard-'))
+    try {
+      const path = join(directory, recorded.attachment.name)
+      await writeFile(path, recorded.bytes, { mode: 0o600, flag: 'wx' })
+      signal.throwIfAborted()
+      if (process.platform === 'win32') {
+        clipboard.writeBuffer('FileNameW', Buffer.from(path + '\0', 'utf16le'))
+      } else {
+        const url = pathToFileURL(path).href
+        const format = process.platform === 'darwin' ? 'public.file-url' : 'text/uri-list'
+        clipboard.writeBuffer(format, Buffer.from(url + (format === 'text/uri-list' ? '\r\n' : '')))
+      }
+    } catch (error) {
+      await rm(directory, { recursive: true, force: true }).catch(() => {})
+      throw error
+    }
+    const previous = this.copiedRecordingDirectory
+    this.copiedRecordingDirectory = directory
+    if (previous) await rm(previous, { recursive: true, force: true }).catch(() => {})
+  }
+
+  private async previewRecording(display: Display, recorded: StoredAttachment, signal: AbortSignal) {
+    const area = display.workArea
+    const width = Math.min(area.width, 620)
+    const height = Math.min(area.height, 440)
+    const overlay = captureWindow({
+      x: area.x + Math.round((area.width - width) / 2),
+      y: area.y + Math.round((area.height - height) / 2), width, height
+    })
+    overlay.setAlwaysOnTop(true, 'floating')
+    overlay.setContentProtection(true)
+    return withCaptureWindow(overlay, signal, async () => {
+      const wc = overlay.webContents
+      await wc.loadURL(`data:text/html;charset=UTF-8,${encodeURIComponent(recordingPreviewPage)}`)
+      const video = Buffer.from(recorded.bytes).toString('base64')
+      await wc.executeJavaScript(`window.showRecording(${JSON.stringify(video)})`)
+      overlay.show()
+      while (!signal.aborted && !overlay.isDestroyed()) {
+        const action: 'copy' | 'save' | 'insert' | null = await wc.executeJavaScript('window.nextRecordingAction()')
+        signal.throwIfAborted()
+        if (action === 'insert') return recorded
+        if (action !== 'copy' && action !== 'save') return null
+        let result = ''
+        let failed = false
+        try {
+          if (action === 'copy') {
+            await this.copyRecording(recorded, signal)
+            result = '已复制视频'
+          } else {
+            const file = await dialog.showSaveDialog(overlay, {
+              title: '下载录屏', defaultPath: recorded.attachment.name, filters: [{ name: 'WebM 视频', extensions: ['webm'] }]
+            })
+            signal.throwIfAborted()
+            if (file.filePath && !file.canceled) {
+              await writeFile(file.filePath, recorded.bytes, { mode: 0o600 })
+              result = '已下载视频'
+            }
+          }
+        } catch {
+          failed = true
+          result = action === 'copy' ? '暂时无法复制视频，请重试。' : '暂时无法下载视频，请重试。'
+        }
+        if (!overlay.isDestroyed() && !signal.aborted)
+          await wc.executeJavaScript(`window.recordingActionResult(${JSON.stringify(result)}, ${failed})`)
+      }
+      return null
+    })
   }
 }
