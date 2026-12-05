@@ -734,7 +734,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
       <div className="im-conversation">
         <header className="im-header workspace-app-topbar" ref={header}>
           <div className="workspace-app-title workspace-app-heading" title={conversationTitle}>
-            <MessagingIcon name="chat" /><span>{conversationTitle}</span>
+            <MessagingIcon name={current?.kind === 'group' ? 'people' : 'chat'} /><span>{conversationTitle}</span>
           </div>
           {snapshot.status === 'offline' && <button type="button" className="im-network-status" onClick={() => void refresh(true)}>离线 · 重连</button>}
           <span className="im-window-move" data-odyssey-window-move="" aria-hidden="true" />
