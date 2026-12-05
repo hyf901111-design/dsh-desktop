@@ -59,7 +59,6 @@
 :is(.im-workspace,.im-sidebar,.im-context) :focus-visible { outline: 2px solid var(--im-accent); outline-offset: -2px; }
 :is(.im-workspace,.im-sidebar) [hidden] { display: none !important; }
 .im-icon { width: 16px; height: 16px; display: block; flex: none; }
-.im-client-icon { background: currentColor; mask: var(--im-client-glyph) center / contain no-repeat; }
 :is(.im-workspace,.im-sidebar) .im-icon-button { width: 30px; height: 30px; flex: none; color: var(--im-muted); }
 :is(.im-workspace,.im-sidebar) .im-icon-button:hover:not(:disabled) { color: var(--im-ink); }
 
@@ -268,8 +267,8 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-composer-tools .im-icon-button { width: 30px; height: 30px; }
 .im-composer-tools .im-icon { width: 17px; height: 17px; }
 .im-workspace .im-composer-tools .im-icon-button[aria-expanded=true] { background: var(--im-active); color: var(--im-ink); }
-.im-composer-tools .im-capture-tools { width: 36px; gap: 1px; }
-.im-composer-tools .im-capture-tools .im-icon + .im-icon { width: 12px; height: 12px; }
+.im-composer-tools .im-capture-tools { width: 36px; gap: 2px; }
+.im-composer-tools .im-capture-tools .im-icon + .im-icon { width: 9px; height: 9px; }
 .im-workspace .im-composer-tools .im-send { border-radius: 50%; width: 28px; height: 28px; margin-inline-start: 3px; background: var(--im-ink); color: var(--im-panel); }
 .im-workspace .im-composer-tools .im-send:hover:not(:disabled) { color: var(--im-panel); background: var(--im-accent); }
 .im-workspace .im-composer-tools .im-send:disabled { background: var(--im-active); color: var(--im-faint); opacity: 1; }
