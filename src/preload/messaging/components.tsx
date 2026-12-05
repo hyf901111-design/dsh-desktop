@@ -43,7 +43,7 @@ export function IconButton({ icon, label, children, className = '', ...props }: 
 }
 
 export function Avatar({ name, group = false, self = false, image }: { name: string; group?: boolean; self?: boolean; image?: string }) {
-  const swatch = ['#51658c', '#526f62', '#825675', '#7e614c', '#666087', '#526d80']
+  const swatch = ['#5c739e', '#5b7c6d', '#916383', '#8d705b', '#756d95', '#5c798d']
   const index = Array.from(name).reduce((value, char) => value + (char.codePointAt(0) ?? 0), 0) % swatch.length
   return <span className="im-avatar" data-group={group} data-self={self}
     style={{ backgroundColor: swatch[index] }} aria-hidden="true">
