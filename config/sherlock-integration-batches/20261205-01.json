@@ -9,27 +9,31 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通右侧视频预览控件尺寸",
+        "featureName": "易沟通会话头像未读角标",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "bf0f1d1d05eb9586ff46ab375bd797b9a2f07686",
-        "tipCommit": "d1f6baf69e21df5e2f01a20a0b90d8c749f5a5e8",
+        "baseCommit": "d1f6baf69e21df5e2f01a20a0b90d8c749f5a5e8",
+        "tipCommit": "1eda3b7e91e9bc3b08208154d246713801c0f9be",
         "commits": [
           {
-            "commit": "d1f6baf69e21df5e2f01a20a0b90d8c749f5a5e8",
+            "commit": "1eda3b7e91e9bc3b08208154d246713801c0f9be",
             "parents": [
-              "bf0f1d1d05eb9586ff46ab375bd797b9a2f07686"
+              "d1f6baf69e21df5e2f01a20a0b90d8c749f5a5e8"
             ],
-            "subject": "让右侧屏小尺寸录屏保持可播放的控件宽度"
+            "subject": "将易沟通会话未读数显示在头像右上角"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "scripts/lib/sidebar-knowledge-preview.mjs"
+            "path": "src/preload/messaging/workspace.css"
           },
           {
             "status": "M",
-            "path": "test/knowledge-native-preview.test.ts"
+            "path": "src/preload/messaging/workspace.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-workspace-browser.test.ts"
           }
         ],
         "checks": [
@@ -41,8 +45,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "d1f6baf69e21df5e2f01a20a0b90d8c749f5a5e8",
-            "completedAt": "2026-12-05T13:30:47.537Z",
+            "verifiedCommit": "1eda3b7e91e9bc3b08208154d246713801c0f9be",
+            "completedAt": "2026-12-05T14:29:37.499Z",
             "timeoutMs": 120000
           },
           {
@@ -51,105 +55,26 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/knowledge-native-preview.test.ts",
-              "test/messaging-native-preview.test.ts",
               "test/messaging-workspace-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "10 项聚焦测试通过，包含小尺寸视频、已有安装补丁与右侧屏路由",
-            "verifiedCommit": "d1f6baf69e21df5e2f01a20a0b90d8c749f5a5e8",
-            "completedAt": "2026-12-05T13:30:47.537Z",
+            "summary": "会话列表未读数字、角标定位、99+ 和已读消除回归通过",
+            "verifiedCommit": "1eda3b7e91e9bc3b08208154d246713801c0f9be",
+            "completedAt": "2026-12-05T14:29:37.499Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "实机复现小尺寸视频右侧屏播放器控件被挤掉，回归检查验证旧版前端资源升级后按可用区域显示。"
+          "summary": "在渲染的客户端侧边栏核对单聊、群聊、头像和时间列的布局以及已读后的状态。"
         },
         "acceptanceCriteria": [
-          "右侧屏里打开小尺寸录屏时保留可操作的播放控件",
-          "已有前端补丁能完成升级且可重复执行"
+          "会话未读数显示在头像右上角",
+          "时间列保留时间",
+          "打开会话后按现有已读流程清除角标"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T13:30:47.537Z"
-      },
-      "merged": {
-        "mergeCommit": "b0514fd496e596281e1d6b086ec99738f58ae794",
-        "verificationCommit": "b0514fd496e596281e1d6b086ec99738f58ae794",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "b0514fd496e596281e1d6b086ec99738f58ae794",
-            "completedAt": "2026-12-05T13:30:59.140Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "b0514fd496e596281e1d6b086ec99738f58ae794",
-            "completedAt": "2026-12-05T13:30:59.140Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "b0514fd496e596281e1d6b086ec99738f58ae794",
-            "completedAt": "2026-12-05T13:30:59.140Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "--maxWorkers",
-              "2",
-              "test/sidebar-update-control.test.ts",
-              "test/update-ui.test.ts",
-              "test/update-background-ui.test.ts",
-              "test/browser-menu-overlay-focus.test.ts",
-              "test/browser-page-actions-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --maxWorkers 2 test/sidebar-update-control.test.ts test/update-ui.test.ts test/update-background-ui.test.ts test/browser-menu-overlay-focus.test.ts test/browser-page-actions-service.test.ts",
-            "verifiedCommit": "b0514fd496e596281e1d6b086ec99738f58ae794",
-            "completedAt": "2026-12-05T13:30:59.140Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/browser-app-rendered.test.js",
-              "-t",
-              "sidebar update notice"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/browser-app-rendered.test.js -t sidebar update notice",
-            "verifiedCommit": "b0514fd496e596281e1d6b086ec99738f58ae794",
-            "completedAt": "2026-12-05T13:30:59.140Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T13:30:59.140Z"
+        "generatedAt": "2026-12-05T14:29:37.499Z"
       }
     },
     {
