@@ -31,7 +31,7 @@ async function fixture() {
   const aiDraftReady = vi.fn()
   const messaging = new MessagingService({
     root, account, changed, aiDraftReady, foreground: () => false, chooseFiles: async () => [],
-    saveFile: async () => true, openFile: async () => {}, capture: async () => null,
+    saveFile: async () => null, openFile: async () => {}, revealFile: async () => {}, capture: async () => null,
     cloud: new MessagingCloud(async route => {
       switch (route) {
         case '/directory': return Response.json({

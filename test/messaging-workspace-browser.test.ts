@@ -60,7 +60,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const rooms = [{id:'team',name:'产品体验小组',ownerId:'lin',memberIds:['self','lin','chen']}]
     const messages = [
       {id:'older',senderId:'lin',senderName:'林知夏',roomId:'team',conversationId:group,text:'这是体验走查的文件和截图。',mentions:[],attachments:[pdf],createdAt:now-10000,status:'sent'},
-      {id:'short',senderId:'self',senderName:'我',roomId:'team',conversationId:group,text:'好，清单整理完我发你。',mentions:[],attachments:[file],createdAt:now,status:'sent'},
+      {id:'short',senderId:'self',senderName:'我',roomId:'team',conversationId:group,text:'好，清单整理完我发你。',mentions:[],attachments:[file],createdAt:now,status:'sent',recallUntil:now+60000},
     ]
     conversations[0].lastMessage = messages[1]
     messages.unshift({...messages[0],id:'long',text:'较长的消息应该达到可读宽度后自然换行。'.repeat(10),attachments:[],createdAt:now-12000})
@@ -70,7 +70,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const externalContact = {id:'zhou',name:'周宁'}
     const externalContacts = []
     window.calls = []
-    const snapshot = () => ({ accountId:'self',status:'online',conversations,addedContactIds,unread:conversations.reduce((n,item)=>n+Math.max(item.unread,item.markedUnread ? 1 : 0),0),refreshedAt:now,
+    const snapshot = () => ({ accountId:'self',status:'online',conversations,addedContactIds,unread:conversations.reduce((n,item)=>n+item.unread,0),refreshedAt:now,
       directory:{self:{id:'self',name:'我'},organization:{id:'org',name:'易沟通验收组织'},contacts:people,externalContacts,rooms} })
     const draft = id => drafts.get(id) ?? {conversationId:id,attachments:[],text:'',mentions:[]}
     const host = new WorkspaceSurfaceHost(document)
@@ -96,13 +96,8 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
             }
             return { contact, external, added: external ? externalContacts.length > 0 : addedContactIds.includes(contact.id) }
           }
-          case 'mark-read': case 'mark-unread': {
-            const conversation = conversations.find(item=>item.id===id)
-            if (input.action === 'mark-unread') conversation.markedUnread = true
-            else {
-              conversation.unread = 0
-              if (!input.automatic) delete conversation.markedUnread
-            }
+          case 'mark-read': {
+            conversations.find(item=>item.id===id).unread = 0
             return snapshot()
           }
           case 'thread': return {conversationId:id,draft:draft(id),messages:messages.filter(message=>message.conversationId===id)}
@@ -139,7 +134,12 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
           case 'capture-recording': drafts.set(id,{...draft(id),attachments:[video]});return draft(id)
           case 'attach-data': drafts.set(id,{...draft(id),attachments:input.files.map(entry=>({...file,name:entry.name}))});return draft(id)
           case 'remove-attachment': drafts.set(id,{...draft(id),attachments:draft(id).attachments.filter(entry=>entry.id!==input.attachmentId)});return draft(id)
-          case 'save-attachment': return {ok:true}
+          case 'save-attachment': case 'reveal-attachment': return {ok:true}
+          case 'recall-message': {
+            const index = messages.findIndex(message=>message.id===input.messageId)
+            messages[index] = {...messages[index],text:'',attachments:[],mentions:[],replyTo:undefined,recalled:true}
+            return snapshot()
+          }
           case 'forward': {
             const original=messages.find(message=>message.id===input.messageId)
             const value={...original,id:'forwarded',conversationId:id,senderId:'self',senderName:'我'}
@@ -156,8 +156,9 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
           }
           case 'replace-draft-attachment': drafts.set(id,{...draft(id),attachments:[annotated]});return draft(id)
           case 'send': {
-            const outgoing={...messages[1],id:messages.some(message=>message.id==='new')?'next':'new',text:input.text,replyTo:input.replyTo,mentions:input.mentions,
-              attachments:draft(id).attachments,createdAt:now+1}
+            const outgoing={id:messages.some(message=>message.id==='new')?'next':'new',senderId:'self',senderName:'我',
+              conversationId:id,status:'sent',text:input.text,replyTo:input.replyTo,mentions:input.mentions,
+              attachments:draft(id).attachments,createdAt:now+1,recallUntil:now+60000}
             messages.push(outgoing);drafts.delete(id);return outgoing
           }
           case 'preview-attachment': {
@@ -172,8 +173,11 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       app.aiDraftReady(null,{conversationId:group})
     }
     window.receiveNewGroupMessage = () => {
-      messages.push({...messages[1],id:'qa-room-message',roomId:'qa-room',conversationId:'group:qa-room',
-        senderId:'lin',senderName:'林知夏',text:'群组验收记录。',attachments:[]})
+      const first = {...messages[1],id:'qa-room-message',roomId:'qa-room',conversationId:'group:qa-room',
+        senderId:'lin',senderName:'林知夏',text:'群组验收记录。',attachments:[]}
+      messages.push(first,
+        {...first,id:'qa-room-next',text:'连续发来的资料。',createdAt:now+5000,attachments:[file,pdf]},
+        {...first,id:'qa-room-later',text:'稍后补充。',createdAt:now+66000})
       app.changed()
     }
     window.failMessage = () => {
@@ -409,15 +413,18 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(longBox.width).toBeLessThanOrEqual(520)
     expect(longBox.height).toBeGreaterThan(50)
     expect((await outgoing.locator('.im-file-card').boundingBox())!.y).toBeLessThan((await bubble.boundingBox())!.y)
-    const incoming = page.locator('[data-message-id=older]')
+    const incoming = page.locator('[data-message-id=long]')
+    const incomingContinuation = page.locator('[data-message-id=older]')
     expect(await incoming.locator('.im-sender').textContent()).toBe('林知夏')
     expect(await incoming.locator('.im-avatar').evaluate((node: HTMLElement) => getComputedStyle(node).backgroundColor)).toBe('rgb(91, 124, 109)')
+    expect(await incomingContinuation.locator('.im-avatar, .im-sender').count()).toBe(0)
+    expect((await incomingContinuation.locator('.im-bubble').boundingBox())!.x).toBeCloseTo(longBox.x)
     await alignedWithFirstBubble(incoming)
     await alignedWithFirstBubble(outgoing)
     expect(await page.locator('.im-session').first().evaluate((node: HTMLElement) => node.offsetHeight)).toBe(56)
 
     const ownAvatar = outgoing.getByRole('button', { name: '查看我的资料' })
-    const incomingAvatar = page.locator('[data-message-id=older]').getByRole('button', { name: '查看林知夏的资料' })
+    const incomingAvatar = incoming.getByRole('button', { name: '查看林知夏的资料' })
     const profile = page.getByRole('dialog', { name: '用户资料' })
     await incomingAvatar.click()
     await profile.getByText('林知夏', { exact: true }).waitFor()
@@ -474,37 +481,23 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(await moreActions.getAttribute('aria-haspopup')).toBe('menu')
     await moreActions.press('Enter')
     const actionMenu = page.getByRole('menu', { name: '消息操作', exact: true })
-    await actionMenu.getByRole('menuitem', { name: '消息详情', exact: true }).waitFor()
-    expect(await actionMenu.getByRole('menuitem').allTextContents()).toEqual([
-      '将会话标为未读', '保存图片', '在文件中查看', '消息详情', '删除本地消息'
-    ])
+    await actionMenu.getByRole('menuitem', { name: '撤回', exact: true }).waitFor()
+    expect(await actionMenu.getByRole('menuitem').allTextContents()).toEqual(['打开文件所在文件夹', '撤回', '删除'])
+    expect(await actionMenu.getByRole('menuitem', { name: '撤回', exact: true }).isEnabled()).toBe(true)
     if (evidence) await actionMenu.screenshot({ path: join(evidence, 'message-more.png') })
     await page.keyboard.press('Escape')
     await actionMenu.waitFor({ state: 'detached' })
     expect(await moreActions.evaluate((node: HTMLElement) => node === document.activeElement)).toBe(true)
     await moreActions.press('Enter')
-    await actionMenu.getByRole('menuitem', { name: '将会话标为未读' }).click()
-    const unreadGroup = page.getByRole('button', { name: '产品体验小组，已标为未读', exact: true })
-    await unreadGroup.waitFor()
-    await unreadGroup.click()
-    await unreadGroup.waitFor({ state: 'detached' })
-    await moreActions.press('Enter')
-    await actionMenu.getByRole('menuitem', { name: '消息详情' }).click()
-    const messageDetails = page.getByRole('dialog', { name: '消息详情' })
-    await messageDetails.getByText('发送时间', { exact: true }).waitFor()
-    expect(await messageDetails.getByText('我', { exact: true }).count()).toBe(1)
-    expect(await messageDetails.locator('time').getAttribute('datetime')).toBeTruthy()
-    await messageDetails.getByRole('button', { name: '关闭', exact: true }).click()
-    await moreActions.press('Enter')
-    await actionMenu.getByRole('menuitem', { name: '保存图片', exact: true }).click()
-    await page.getByText('附件已保存', { exact: true }).waitFor()
-    expect(await page.evaluate(() => (window as any).calls.find((call: any) => call.action === 'save-attachment')?.attachmentId))
+    await actionMenu.getByRole('menuitem', { name: '打开文件所在文件夹', exact: true }).click()
+    expect(await page.evaluate(() => (window as any).calls.find((call: any) => call.action === 'reveal-attachment')?.attachmentId))
       .toBe('11111111-2222-4333-8444-666666666666')
-    await moreActions.press('Enter')
-    await actionMenu.getByRole('menuitem', { name: '在文件中查看', exact: true }).click()
-    const locatedFile = page.locator('.im-file-row[data-focused=true]')
-    await locatedFile.getByText('走查截图.png', { exact: true }).waitFor()
-    await chatTab.click()
+    const incomingMore = page.locator('[data-message-id=long]').getByRole('button', { name: '更多消息操作' })
+    await incomingMore.press('Enter')
+    expect(await actionMenu.getByRole('menuitem').allTextContents()).toEqual(['撤回', '删除'])
+    expect(await actionMenu.getByRole('menuitem', { name: '撤回', exact: true }).isDisabled()).toBe(true)
+    expect(await actionMenu.getByRole('menuitem', { name: '删除', exact: true }).evaluate((node: HTMLElement) => node === document.activeElement)).toBe(true)
+    await page.keyboard.press('Escape')
     await bubble.click({ button: 'right' })
     expect(await actionMenu.getByRole('menuitem', { name: '回复', exact: true }).locator('path').getAttribute('d')).toBe(replyIcon)
     expect(await actionMenu.getByRole('menuitem', { name: '转发', exact: true }).locator('path').getAttribute('d')).toBe(forwardIcon)
@@ -641,6 +634,14 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await page.getByRole('button', { name: '移除 粘贴图片.png' }).waitFor()
     await input.press('Enter')
     await page.locator('[data-message-id=next]').getByText('🎉', { exact: true }).waitFor()
+    for (const id of ['new', 'next']) {
+      const continuation = page.locator('[data-message-id=' + id + ']')
+      expect(await continuation.getAttribute('data-continued')).toBe('true')
+      expect(await continuation.getByRole('button', { name: '查看我的资料' }).count()).toBe(0)
+      const original = (await bubble.boundingBox())!
+      const next = (await continuation.locator('.im-bubble').boundingBox())!
+      expect(next.x + next.width).toBeCloseTo(original.x + original.width)
+    }
     expect(await page.evaluate(() => (window as any).calls.filter((call: any) => call.action === 'send').length)).toBe(2)
 
     await page.evaluate(() => (window as any).failMessage())
@@ -662,7 +663,11 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await expect.poll(() => input.inputValue()).toBe('AI 已准备的本机草稿')
     expect(await page.evaluate(() => (window as any).calls.filter((call: any) => call.action === 'send').length)).toBe(2)
     await bubble.click({ button: 'right' })
-    await page.getByRole('menuitem', { name: '删除本地消息', exact: true }).click()
+    await actionMenu.getByRole('menuitem', { name: '撤回', exact: true }).click()
+    await outgoing.getByText('你撤回了一条消息', { exact: true }).waitFor()
+    expect(await outgoing.locator('.im-file-card').count()).toBe(0)
+    await outgoing.getByRole('button', { name: '更多消息操作' }).press('Enter')
+    await page.getByRole('menuitem', { name: '删除', exact: true }).click()
     await page.getByRole('dialog', { name: '删除本地消息' }).getByRole('button', { name: '确认删除', exact: true }).click()
     await outgoing.waitFor({ state: 'detached' })
 
@@ -703,6 +708,16 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await page.evaluate(() => (window as any).receiveNewGroupMessage())
     await joinNotice.getByText('群组验收记录。', { exact: true }).waitFor()
     expect(await joinNotice.getByText('加入群聊', { exact: true }).count()).toBe(0)
+    const burst = page.locator('[data-message-id=qa-room-next]')
+    expect(await burst.locator('.im-message-avatar').count()).toBe(0)
+    expect(await page.locator('[data-message-id=qa-room-later] .im-message-avatar').count()).toBe(1)
+    await burst.getByRole('button', { name: '更多消息操作' }).press('Enter')
+    await actionMenu.getByRole('menuitem', { name: '打开文件所在文件夹' }).click()
+    const chooser = page.getByRole('dialog', { name: '打开文件所在文件夹' })
+    await chooser.getByRole('button', { name: '体验走查清单.pdf' }).click()
+    await chooser.waitFor({ state: 'detached' })
+    expect(await page.evaluate(() => (window as any).calls.filter((call: any) => call.action === 'reveal-attachment').at(-1)?.attachmentId))
+      .toBe('11111111-2222-4333-8444-555555555555')
     await members.click()
     const details = page.getByRole('dialog', { name: '群资料', exact: true })
     await details.getByText('群主', { exact: true }).waitFor()

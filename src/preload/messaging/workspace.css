@@ -204,6 +204,8 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   position: relative; display: flex; align-items: flex-start; width: 100%; gap: 8px; margin: 0 0 20px;
 }
 .im-message[data-mine=true] { flex-direction: row-reverse; }
+.im-message:has(+ .im-message[data-continued=true]) { margin-block-end: 6px; }
+.im-message[data-continued=true]::before { content: ''; flex: 0 0 calc(var(--im-avatar-inset) - 8px); }
 .im-message > .im-message-avatar { flex: none; border-radius: 50%; outline-offset: 2px; }
 .im-message:has(.im-sender) > .im-message-avatar { margin-block-start: calc(var(--im-sender-line) + var(--im-sender-gap)); }
 .im-message-avatar:is(:hover,[aria-expanded=true]) .im-avatar { box-shadow: 0 0 0 2px var(--im-line); }
@@ -237,6 +239,8 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 .im-hover-actions::after { position: absolute; content: ''; top: 100%; height: 8px; left: 0; right: 0; }
 .im-message[data-mine=true] .im-hover-actions { inset-inline-start: auto; inset-inline-end: var(--im-avatar-inset); }
+.im-message[data-continued=true] .im-hover-actions { inset-block: 0 auto; inset-inline: auto 0; }
+.im-message[data-continued=true][data-mine=true] .im-hover-actions { inset-inline: 0 auto; }
 .im-workspace .im-hover-actions .im-icon-button {
   width: auto; height: 26px; padding-inline: 6px; gap: 4px; color: var(--im-ink); font-size: 12px; border-radius: 5px;
 }
@@ -287,8 +291,8 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   content: ''; position: absolute; inset-inline: 8px; inset-block-end: 0; height: 1px;
   background: color-mix(in srgb,var(--im-line) 70%,transparent); pointer-events: none;
 }
-.im-file-row:is(:hover,:has(:focus-visible),[data-focused=true]) { background: color-mix(in srgb,var(--im-hover) 48%,transparent); }
-.im-file-row:is(:hover,:has(:focus-visible),[data-focused=true])::after { opacity: 0; }
+.im-file-row:is(:hover,:has(:focus-visible)) { background: color-mix(in srgb,var(--im-hover) 48%,transparent); }
+.im-file-row:is(:hover,:has(:focus-visible))::after { opacity: 0; }
 .im-file-row :is(.im-file-sender,time) { color: var(--im-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .im-workspace .im-file-row .im-file-card { width: 100%; background: transparent; min-height: 52px; padding-inline: 0 7px; }
 .im-workspace .im-file-row :is(.im-file-card,.im-icon-button):hover { background: transparent; box-shadow: none; }
@@ -362,11 +366,17 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-mentions .im-check { display: none; }
 .im-quiet { display: block; color: var(--im-faint); padding: 6px; font-size: 12px; }
 .im-capture-menu { right: 63px; display: grid; width: 122px; }
-.im-context { position: fixed; z-index: 2147482900; width: 168px; }
+.im-context { position: fixed; z-index: 2147482900; width: 184px; }
 :is(.im-context,.im-capture-menu) button {
   display: flex; width: 100%; height: 34px; justify-content: flex-start; padding: 0 9px;
   font-size: 13px; gap: 8px; border-radius: 6px;
 }
+.im-message-recalled {
+  display: flex; align-items: center; justify-content: center; gap: 3px; min-height: 28px;
+  color: var(--im-muted); font-size: 12px;
+}
+.im-workspace .im-message-recalled > button { width: 24px; height: 24px; opacity: 0; }
+.im-message-recalled:is(:hover,:focus-within) > button, .im-message-recalled > button[aria-expanded=true] { opacity: 1; }
 .im-context button[data-danger=true] { color: var(--im-danger); }
 .im-context button:not(:first-child):last-child[data-danger=true] { border-top: 1px solid var(--im-line); }
 
@@ -399,10 +409,8 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-dialog-body footer { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
 .im-dialog-body footer > span { margin-right: auto; color: var(--im-faint); font-size: 12px; }
 .im-dialog-list { max-height: min(290px,48vh); overflow-y: auto; }
-.im-message-details { display: grid; grid-template-columns: max-content minmax(0,1fr); gap: 10px 14px; margin: 2px 3px 8px; }
-.im-message-details dt { color: var(--im-muted); }
-.im-message-details dd { margin: 0; overflow-wrap: anywhere; }
-.im-message-details time { font-variant-numeric: tabular-nums; }
+.im-reveal-files button { display: flex; justify-content: flex-start; gap: 8px; width: 100%; padding: 8px; }
+.im-reveal-files button > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .im-dialog-text { padding: 0 3px; color: var(--im-muted); margin: 0 0 8px; }
 .im-add-contact-form { display: grid; gap: 9px; }
 .im-add-contact-form .im-dialog-text,.im-contact-error { margin: 0; font-size: 12px; }

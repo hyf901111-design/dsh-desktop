@@ -114,12 +114,14 @@ if (resume) {
   if (messaging && await db.prepare(`SELECT 1 FROM sqlite_master WHERE name = 'yigoutong_room_owners'
     AND sql LIKE '%candidate_room.organization_id%'`).first())
     await applyMigration('0014_yigoutong_cross_org_rooms.sql')
+  if (messaging && !await db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'yigoutong_recall_audience'").first())
+    await applyMigration('0015_yigoutong_message_recall.sql')
 }
 if (!resume) {
   const migrations = ['0001_accounts.sql', '0002_research_boards.sql', '0006_knowledge_shares.sql', ...resumableAccountMigrations]
   if (hostedAi) migrations.push('0005_ai_quota.sql')
   if (messaging) migrations.push('0010_yigoutong.sql', '0012_yigoutong_external_contacts.sql',
-    '0013_yigoutong_room_management.sql', '0014_yigoutong_cross_org_rooms.sql')
+    '0013_yigoutong_room_management.sql', '0014_yigoutong_cross_org_rooms.sql', '0015_yigoutong_message_recall.sql')
   for (const name of migrations) await applyMigration(name)
   const invite = 'local-acceptance-20260911'
   // Four seeded identities plus enough UI registrations for the 11-member

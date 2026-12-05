@@ -93,6 +93,7 @@ try {
   `).bind(legacyRoomId).run()
   await applyMigration('0013_yigoutong_room_management.sql')
   await applyMigration('0014_yigoutong_cross_org_rooms.sql')
+  await applyMigration('0015_yigoutong_message_recall.sql')
   const legacyOwner = await db.prepare(`
     SELECT member.user_id FROM yigoutong_rooms room
     JOIN yigoutong_organization_members member ON member.membership_id = room.owner_membership_id
@@ -208,6 +209,27 @@ try {
     id: randomUUID(), text: '@alice 群内回复', roomId: cross.id, mentions: ['alice'], replyTo: mixedMessage.id
   }))).message
   assert.deepEqual(await inbox('alice'), [mixedReply])
+  const listRecalls = async user => (await expectJson(await request('/inbox', user))).recalls
+  const recall = (user, id) => post('/messages/recall', user, { id })
+  assert.ok(mixedMessage.recallUntil > mixedMessage.createdAt)
+  await error(recall('outsider', mixedMessage.id), 404, 'MESSAGE_RECALL_UNAVAILABLE')
+  assert.deepEqual(await expectJson(await recall('alice', mixedMessage.id)), { ok: true })
+  assert.deepEqual(await expectJson(await recall('alice', mixedMessage.id)), { ok: true })
+  assert.deepEqual(await listRecalls('outsider'), [mixedMessage.id])
+  assert.deepEqual(await listRecalls('bob'), [mixedMessage.id])
+  assert.deepEqual(await listRecalls('neighbor'), [])
+  await ack('outsider', mixedMessage.id)
+  assert.deepEqual(await listRecalls('outsider'), [mixedMessage.id])
+  await expectJson(await post('/ack', 'outsider', { ids: [], recalls: [mixedMessage.id] }))
+  assert.deepEqual(await listRecalls('outsider'), [])
+  assert.deepEqual(await listRecalls('bob'), [mixedMessage.id])
+  const pendingRecall = { id: randomUUID(), roomId: cross.id, text: '撤回尚未送达的消息' }
+  const pendingMessage = (await expectJson(await send('alice', pendingRecall))).message
+  assert.deepEqual(await inbox('outsider'), [pendingMessage])
+  await expectJson(await recall('alice', pendingRecall.id))
+  assert.deepEqual(await inbox('outsider'), [])
+  assert.deepEqual(await listRecalls('outsider'), [pendingRecall.id])
+  await error(send('alice', pendingRecall), 409, 'MESSAGE_RECALLED')
   await ack('alice', mixedReply.id)
   await ack('bob', mixedReply.id)
   await expectJson(await manage('alice', cross.id, 'remove', { memberId: 'outsider' }))
@@ -478,7 +500,7 @@ try {
   assert.equal(await count(db, 'yigoutong_mail'), 0)
   assert.equal(await count(db, 'yigoutong_rooms'), 0)
 
-  console.log('Messaging Worker passed legacy group ownership, concurrent capacity, membership and attachment revocation, exact-ID contacts, bilateral direct delivery, rate limiting, retries, ACK, and expiry.')
+  console.log('Messaging Worker passed legacy group ownership, concurrent capacity, membership and attachment revocation, exact-ID contacts, bilateral direct delivery, rate limiting, retries, recall, ACK, and expiry.')
 } finally {
   await mf.dispose()
 }

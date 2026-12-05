@@ -1,5 +1,5 @@
 import { dialog, shell, type BrowserWindow, type IpcMain } from 'electron'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MESSAGING_CHANGED, MESSAGING_REQUEST } from '../../shared/messaging'
@@ -9,6 +9,7 @@ import { MessagingCapture } from './capture'
 import { MessagingCloud } from './cloud'
 import { MessagingService } from './service'
 import { MessagingNativePreview } from './native-preview'
+import { attachmentName } from './attachments'
 
 export function registerMessaging(options: {
   ipcMain: IpcMain
@@ -29,6 +30,21 @@ export function registerMessaging(options: {
     const window = getWindow()
     if (!window || window.isDestroyed()) throw Error('客户端窗口已关闭。')
     return window
+  }
+  async function withLocalCopy(name: string, bytes: Uint8Array, ensureCurrent: () => void, action: (path: string) => void | Promise<void>) {
+    const directory = await mkdtemp(join(tmpdir(), 'ework-messaging-open-'))
+    openDirectories.add(directory)
+    try {
+      ensureCurrent()
+      const path = join(directory, name)
+      await writeFile(path, bytes, { mode: 0o600, flag: 'wx' })
+      ensureCurrent()
+      await action(path)
+    } catch (error) {
+      openDirectories.delete(directory)
+      await rm(directory, { recursive: true, force: true }).catch(() => {})
+      throw error
+    }
   }
   const service = new MessagingService({
     root,
@@ -55,24 +71,22 @@ export function registerMessaging(options: {
     async saveFile(name, bytes, ensureCurrent) {
       const result = await dialog.showSaveDialog(requireWindow(), { title: '保存附件', defaultPath: name })
       ensureCurrent()
-      if (result.canceled || !result.filePath) return false
+      if (result.canceled || !result.filePath) return null
       await writeFile(result.filePath, bytes, { mode: 0o600 })
-      return true
+      return result.filePath
     },
     async openFile(name, bytes, ensureCurrent) {
-      const directory = await mkdtemp(join(tmpdir(), 'ework-messaging-open-'))
-      openDirectories.add(directory)
-      try {
-        ensureCurrent()
-        const path = join(directory, name)
-        await writeFile(path, bytes, { mode: 0o600, flag: 'wx' })
-        ensureCurrent()
+      await withLocalCopy(name, bytes, ensureCurrent, async path => {
         if (await shell.openPath(path)) throw Error('无法通过本机应用打开附件。')
-      } catch (error) {
-        openDirectories.delete(directory)
-        await rm(directory, { recursive: true, force: true }).catch(() => {})
-        throw error
+      })
+    },
+    async revealFile(file, path, ensureCurrent) {
+      if (path && (await lstat(path).catch(() => null))?.isFile()) {
+        ensureCurrent()
+        shell.showItemInFolder(path)
+        return
       }
+      await withLocalCopy(attachmentName(file.attachment.name), file.bytes, ensureCurrent, target => shell.showItemInFolder(target))
     },
     capture: (kind, signal) => capture.capture(kind, signal)
   })

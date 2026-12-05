@@ -34,11 +34,13 @@ export type MessagingWireMessage = {
   attachments: MessagingAttachment[]
   replyTo?: string
   createdAt: number
+  recallUntil?: number
 }
 export type MessagingMessage = MessagingWireMessage & {
   conversationId: string
   status: 'queued' | 'sent' | 'failed'
   error?: string
+  recalled?: boolean
 }
 export type MessagingDraft = {
   conversationId: string | null
@@ -55,7 +57,6 @@ export type MessagingConversation = {
   ownerId?: string
   readOnly?: boolean
   unread: number
-  markedUnread?: boolean
   updatedAt: number
   lastMessage?: MessagingMessage
 }
@@ -69,7 +70,7 @@ export type MessagingSnapshot = {
   refreshedAt: number | null
   error?: string
 }
-export type MessagingThread = { conversationId: string | null; messages: MessagingMessage[]; draft: MessagingDraft }
+export type MessagingThread = { conversationId: string | null; messages: MessagingMessage[]; draft: MessagingDraft; recalledIds?: string[] }
 export type MessagingPreview = { attachment: MessagingAttachment; bytes: Uint8Array | null }
 export type MessagingTarget = { conversationId?: string | null }
 
@@ -82,13 +83,13 @@ export type MessagingRequests = {
   'create-direct': [{ userId: string }, MessagingConversation]
   'create-group': [{ title: string; userIds: string[] }, MessagingConversation]
   'manage-group': [{ conversationId: string; change: MessagingGroupChange }, MessagingRoom | null]
-  thread: [MessagingTarget & { before?: { createdAt: number; id: string } }, MessagingThread]
-  'mark-read': [{ conversationId: string; automatic?: boolean }, MessagingSnapshot]
-  'mark-unread': [{ conversationId: string }, MessagingSnapshot]
+  thread: [MessagingTarget & { before?: { createdAt: number; id: string }; reconcileSince?: number }, MessagingThread]
+  'mark-read': [{ conversationId: string }, MessagingSnapshot]
   'save-draft': [MessagingTarget & { text: string; replyTo?: string | null; mentions?: string[] }, MessagingDraft]
   send: [{ conversationId: string; text: string; attachmentIds?: string[]; replyTo?: string | null; mentions?: string[] }, MessagingMessage]
   forward: [{ conversationId: string; messageId: string }, MessagingMessage]
   retry: [{ messageId: string }, MessagingMessage]
+  'recall-message': [{ messageId: string }, MessagingSnapshot]
   'remove-message': [{ messageId: string }, MessagingSnapshot]
   'choose-files': [MessagingTarget, MessagingDraft]
   'attach-files': [MessagingTarget & { paths: string[] }, MessagingDraft]
@@ -97,6 +98,7 @@ export type MessagingRequests = {
   'replace-draft-attachment': [MessagingTarget & { attachmentId: string; name: string; bytes: Uint8Array }, MessagingDraft]
   'preview-attachment': [{ attachmentId: string }, MessagingPreview]
   'open-attachment': [{ attachmentId: string }, { ok: true }]
+  'reveal-attachment': [{ attachmentId: string }, { ok: true }]
   'save-attachment': [{ attachmentId: string }, { ok: boolean }]
   'capture-screenshot': [MessagingTarget, MessagingDraft]
   'capture-recording': [MessagingTarget, MessagingDraft]
@@ -121,4 +123,14 @@ export function messagingConversationId(kind: 'direct' | 'group', id: string): s
 
 export function isMessagingPublicId(value: unknown): value is string {
   return typeof value === 'string' && /^\d{10}$/.test(value)
+}
+
+export function canRecallMessagingMessage(message: MessagingMessage, accountId: string | null) {
+  return message.senderId === accountId && message.status === 'sent' && !message.recalled &&
+    (message.recallUntil ?? 0) > Date.now()
+}
+
+export function recalledMessagingMessage(message: MessagingMessage): MessagingMessage {
+  return { ...message, text: '', mentions: [], attachments: [], replyTo: undefined, recallUntil: undefined,
+    recalled: true, status: 'sent', error: undefined }
 }

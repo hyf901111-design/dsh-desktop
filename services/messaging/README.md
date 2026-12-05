@@ -6,6 +6,7 @@
 - **群组管理。** 创建者和群主可以选择同组织有效成员，以及自己已通过用户 ID 添加的跨组织联系人。群主可以改名、邀请和移除成员，群组最多 30 人。群消息与群附件只发给该群成员。任何成员都可以退群。群主退出后，群主身份交给群内加入组织最早的有效成员。被移除或退群时，该成员尚未确认的群消息和附件会从待投递队列中清除。
 - **本机历史。** 每个 EWork 账号使用独立 SQLite，保存消息、附件、未读、草稿和待发队列。收件端写入本机后才确认。确认绑定到账号，另一台设备登录同一账号不会同步已确认的历史。
 - **云端投递。** D1 暂存未确认的消息，私有 R2 暂存附件。离线投递最长 7 天，未发送附件暂存 24 小时。最后一个收件人确认后即清除正文，定时任务回收过期记录和无待领用的附件。
+- **消息撤回。** 新消息沿用 7 天的投递凭据有效期。发送者在有效期内可以撤回，原收件人同步撤回提示，未投递的正文和附件从队列移除。升级前发送的消息不会回填撤回权限。用户主动保存到磁盘的附件副本仍归用户管理。
 - **投递状态。** “发送”表示消息已入队或已被服务端接收。客户端重试沿用原消息 ID，不是已读回执。
 
 ## 本地验收
@@ -19,4 +20,4 @@ node scripts/start-native-acceptance-services.mjs --messaging
 
 ## 上线依赖
 
-部署 Worker 前，先对账号 D1 按编号应用尚未执行的迁移，包括 `0010_yigoutong.sql`、`0012_yigoutong_external_contacts.sql`、`0013_yigoutong_room_management.sql` 和 `0014_yigoutong_cross_org_rooms.sql`。Worker 需绑定私有 `sherlock-messaging-attachments` R2 桶以及 `MESSAGING_WRITE_LIMITER`。R2 保持无公开域名，可设置 9 天生命周期作为回收补充。部署后使用两个组织中的验收账号验证添加、双向投递、附件、群组隔离及成员关系变更后的权限。
+部署 Worker 前，先对账号 D1 按编号应用尚未执行的迁移，包括 `0010_yigoutong.sql`、`0012_yigoutong_external_contacts.sql`、`0013_yigoutong_room_management.sql`、`0014_yigoutong_cross_org_rooms.sql` 和 `0015_yigoutong_message_recall.sql`。Worker 需绑定私有 `sherlock-messaging-attachments` R2 桶以及 `MESSAGING_WRITE_LIMITER`。R2 保持无公开域名，可设置 9 天生命周期作为回收补充。部署后使用两个组织中的验收账号验证添加、双向投递、撤回、附件、群组隔离及成员关系变更后的权限。

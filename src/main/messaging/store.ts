@@ -3,13 +3,13 @@ import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import {
-  messagingConversationId, messagingDirectContacts, MESSAGING_ATTACHMENT_COUNT,
+  messagingConversationId, messagingDirectContacts, recalledMessagingMessage, MESSAGING_ATTACHMENT_COUNT,
   type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft,
   type MessagingMessage, type MessagingRoom, type MessagingThread, type MessagingWireMessage
 } from '../../shared/messaging'
 
-export type StoredAttachment = { attachment: MessagingAttachment; bytes: Uint8Array }
-type StoredConversation = Omit<MessagingConversation, 'unread' | 'markedUnread' | 'lastMessage' | 'readOnly'>
+export type StoredAttachment = { attachment: MessagingAttachment; bytes: Uint8Array; sourcePath?: string }
+type StoredConversation = Omit<MessagingConversation, 'unread' | 'lastMessage' | 'readOnly'>
 type Cursor = { createdAt: number; id: string }
 const threadPage = 100
 
@@ -25,6 +25,7 @@ export class MessagingStore {
     this.db.exec(`
       PRAGMA journal_mode=WAL;
       PRAGMA synchronous=FULL;
+      PRAGMA foreign_keys=ON;
       CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, payload TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS added_contacts(
         organization TEXT NOT NULL, contact TEXT NOT NULL, PRIMARY KEY(organization, contact)
@@ -32,9 +33,11 @@ export class MessagingStore {
       CREATE TABLE IF NOT EXISTS conversations(
         id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at INTEGER NOT NULL
       );
-      CREATE TABLE IF NOT EXISTS unread_marks(conversation TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS drafts(conversation TEXT PRIMARY KEY, payload TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY, payload TEXT NOT NULL, data BLOB NOT NULL);
+      CREATE TABLE IF NOT EXISTS attachment_paths(
+        id TEXT PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE, path TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS messages(
         id TEXT PRIMARY KEY, conversation TEXT NOT NULL, created_at INTEGER NOT NULL, payload TEXT NOT NULL,
         unread INTEGER NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
@@ -115,44 +118,34 @@ export class MessagingStore {
     return value && { ...value, updatedAt: Number(row?.updated_at) }
   }
 
-  private summarize(value: StoredConversation, unread: number, directory: MessagingDirectory | null, markedUnread: boolean) {
+  private summarize(value: StoredConversation, unread: number, directory: MessagingDirectory | null) {
     const lastMessage = this.unpack<MessagingMessage>(this.db.prepare(`
       SELECT payload FROM messages WHERE conversation=? ORDER BY created_at DESC, id DESC LIMIT 1
     `).get(value.id))
-    return { ...value, unread, lastMessage, ...(markedUnread && { markedUnread: true }), ...(value.kind === 'group' && !this.activeRoom(value.id, directory) && { readOnly: true }) }
+    return { ...value, unread, lastMessage, ...(value.kind === 'group' && !this.activeRoom(value.id, directory) && { readOnly: true }) }
   }
 
   conversation(id: string): MessagingConversation | undefined {
     const value = this.findConversation(id)
     if (!value) return undefined
     const { unread } = this.db.prepare('SELECT count(*) AS unread FROM messages WHERE conversation=? AND unread=1').get(id)!
-    const markedUnread = !!this.db.prepare('SELECT 1 FROM unread_marks WHERE conversation=?').get(id)
-    return this.summarize(value, Number(unread), value.kind === 'group' ? this.directory() : null, markedUnread)
+    return this.summarize(value, Number(unread), value.kind === 'group' ? this.directory() : null)
   }
 
   conversations(): MessagingConversation[] {
     const rows = this.db.prepare(`
-      SELECT c.id, c.payload, c.updated_at, coalesce(m.unread, 0) AS unread, mark.conversation IS NOT NULL AS marked_unread
+      SELECT c.id, c.payload, c.updated_at, coalesce(m.unread, 0) AS unread
       FROM conversations c
       LEFT JOIN (SELECT conversation, count(*) AS unread FROM messages WHERE unread=1 GROUP BY conversation) m
         ON m.conversation=c.id
-      LEFT JOIN unread_marks mark ON mark.conversation=c.id
       ORDER BY c.updated_at DESC, json_extract(c.payload, '$.title'), c.id
     `).all()
     const directory = this.directory()
-    return rows.map(row => this.summarize({ ...this.unpack<StoredConversation>(row)!, updatedAt: Number(row.updated_at) }, Number(row.unread), directory, !!row.marked_unread))
+    return rows.map(row => this.summarize({ ...this.unpack<StoredConversation>(row)!, updatedAt: Number(row.updated_at) }, Number(row.unread), directory))
   }
 
-  markRead(conversation: string, automatic = false) {
-    return this.transaction(() => {
-      const readMessages = this.db.prepare('UPDATE messages SET unread=0 WHERE conversation=? AND unread=1').run(conversation)
-      const clearedMark = !automatic && this.db.prepare('DELETE FROM unread_marks WHERE conversation=?').run(conversation).changes > 0
-      return readMessages.changes > 0 || clearedMark
-    })
-  }
-
-  markUnread(conversation: string) {
-    return this.db.prepare('INSERT OR IGNORE INTO unread_marks VALUES(?)').run(conversation).changes > 0
+  markRead(conversation: string) {
+    return this.db.prepare('UPDATE messages SET unread=0 WHERE conversation=? AND unread=1').run(conversation).changes > 0
   }
 
   draft(conversationId: string | null): MessagingDraft {
@@ -174,8 +167,17 @@ export class MessagingStore {
     })
   }
 
-  private insertAttachment({ attachment, bytes }: StoredAttachment) {
+  private insertAttachment({ attachment, bytes, sourcePath }: StoredAttachment) {
     this.db.prepare('INSERT OR IGNORE INTO attachments VALUES(?, ?, ?)').run(attachment.id, JSON.stringify(attachment), bytes)
+    if (sourcePath) this.rememberAttachmentPath(attachment.id, sourcePath)
+  }
+
+  rememberAttachmentPath(id: string, path: string) {
+    this.db.prepare('INSERT OR REPLACE INTO attachment_paths VALUES (?, ?)').run(id, path)
+  }
+
+  attachmentPath(id: string) {
+    return this.db.prepare('SELECT path FROM attachment_paths WHERE id=?').get(id)?.path as string | undefined
   }
 
   hasAttachment(id: string) {
@@ -209,7 +211,7 @@ export class MessagingStore {
     })
   }
 
-  thread(conversationId: string | null, before?: Cursor): MessagingThread {
+  thread(conversationId: string | null, before?: Cursor, reconcileSince?: number): MessagingThread {
     const rows = conversationId === null ? [] : before
       ? this.db.prepare(`
           SELECT payload FROM messages WHERE conversation=? AND (created_at, id)<(?, ?)
@@ -218,10 +220,14 @@ export class MessagingStore {
       : this.db.prepare(`
           SELECT payload FROM messages WHERE conversation=? ORDER BY created_at DESC, id DESC LIMIT ?
         `).all(conversationId, threadPage)
+    const recalledIds = conversationId && reconcileSince !== undefined ? this.db.prepare(`
+      SELECT id FROM messages WHERE conversation=? AND created_at>=? AND json_extract(payload, '$.recalled')=1
+    `).all(conversationId, reconcileSince).map(row => String(row.id)) : undefined
     return {
       conversationId,
       messages: rows.reverse().map(row => this.unpack<MessagingMessage>(row)!),
-      draft: this.draft(conversationId)
+      draft: this.draft(conversationId),
+      ...(recalledIds?.length ? { recalledIds } : {})
     }
   }
 
@@ -269,7 +275,10 @@ export class MessagingStore {
   }
 
   acknowledgeOutgoing(local: MessagingMessage, wire: MessagingWireMessage) {
-    this.transaction(() => this.writeMessage({ ...wire, status: 'sent', conversationId: local.conversationId }, false))
+    this.transaction(() => {
+      if (this.message(local.id)?.status === 'queued')
+        this.writeMessage({ ...wire, status: 'sent', conversationId: local.conversationId }, false)
+    })
   }
 
   outbox(now: number) {
@@ -288,20 +297,41 @@ export class MessagingStore {
       .run(JSON.stringify(message), message.status, retryAt, attempts, message.id)
   }
 
+  private removeUnreferencedAttachments(attachments: MessagingAttachment[]) {
+    for (const { id } of attachments) {
+      this.db.prepare(`
+        DELETE FROM attachments WHERE id=? AND NOT EXISTS (
+          SELECT 1 FROM messages m, json_each(m.payload, '$.attachments') a
+          WHERE json_extract(a.value, '$.id')=?
+        )
+      `).run(id, id)
+    }
+  }
+
+  recallMessage(id: string) {
+    return this.transaction(() => {
+      const message = this.message(id)
+      if (!message) {
+        this.db.prepare('INSERT OR IGNORE INTO removed_messages VALUES(?)').run(id)
+        return false
+      }
+      if (message.recalled) return false
+      const recalled = recalledMessagingMessage(message)
+      this.db.prepare("UPDATE messages SET payload=?, status='sent', unread=0 WHERE id=?").run(JSON.stringify(recalled), id)
+      this.removeUnreferencedAttachments(message.attachments)
+      const draft = this.draft(message.conversationId)
+      if (draft.replyTo === id) this.saveDraft({ ...draft, replyTo: undefined })
+      return true
+    })
+  }
+
   removeMessage(id: string) {
     return this.transaction(() => {
       const message = this.message(id)
       if (!message) return false
       this.db.prepare('INSERT OR IGNORE INTO removed_messages VALUES(?)').run(id)
       this.db.prepare('DELETE FROM messages WHERE id=?').run(id)
-      for (const attachment of message.attachments) {
-        this.db.prepare(`
-          DELETE FROM attachments WHERE id=? AND NOT EXISTS (
-            SELECT 1 FROM messages m, json_each(m.payload, '$.attachments') a
-            WHERE json_extract(a.value, '$.id')=?
-          )
-        `).run(attachment.id, attachment.id)
-      }
+      this.removeUnreferencedAttachments(message.attachments)
       const remaining = this.db.prepare('SELECT coalesce(max(created_at), 0) AS updated FROM messages WHERE conversation=?').get(message.conversationId)!
       this.db.prepare('UPDATE conversations SET updated_at=? WHERE id=?').run(Number(remaining.updated), message.conversationId)
       return true

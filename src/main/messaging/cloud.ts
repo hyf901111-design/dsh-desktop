@@ -6,7 +6,7 @@ import {
 import { limitedResponse } from './attachments'
 import type { StoredAttachment } from './store'
 
-export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/manage' | '/messages' | `/attachments/${string}`
+export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/manage' | '/messages' | '/messages/recall' | `/attachments/${string}`
 export type MessagingTransport = (route: MessagingCloudRoute, init: RequestInit, signal: AbortSignal) => Promise<Response>
 
 export class MessagingCloudError extends Error {
@@ -20,6 +20,8 @@ export class MessagingCloudError extends Error {
       ROOM_MEMBER_LIMIT_REACHED: '群聊人数已达上限，最多 30 人。',
       ROOM_NOT_FOUND: '当前群聊已不可用。',
       MESSAGE_TARGET_UNAVAILABLE: '会话成员或消息附件已不可用。',
+      MESSAGE_RECALL_UNAVAILABLE: '这条消息已无法撤回。',
+      MESSAGE_RECALLED: '这条消息已撤回。',
       ATTACHMENT_NOT_FOUND: '附件暂时无法下载。',
       ATTACHMENT_UNAVAILABLE: '附件暂时无法上传。',
       MESSAGING_SERVICE_BUSY: '消息发送较频繁，稍后会自动重试。'
@@ -60,6 +62,7 @@ const wireMessage = (value: unknown): value is MessagingWireMessage => {
   return validIdentifier(item?.id) && validIdentifier(item.senderId) && bounded(item.senderName, 160) &&
     (validIdentifier(item.recipientId) && item.roomId === undefined || validIdentifier(item.roomId) && item.recipientId === undefined) &&
     bounded(item.text, MESSAGING_TEXT_LIMIT) && validTime(item.createdAt) &&
+    (item.recallUntil === undefined || validTime(item.recallUntil)) &&
     (item.replyTo === undefined || validIdentifier(item.replyTo)) && Array.isArray(item.mentions) &&
     item.mentions.length <= 30 && item.mentions.every(validIdentifier) && Array.isArray(item.attachments) &&
     item.attachments.length <= MESSAGING_ATTACHMENT_COUNT && item.attachments.every(attachment)
@@ -136,15 +139,22 @@ export class MessagingCloud {
   }
 
   async inbox(signal: AbortSignal) {
-    const result = await this.json<{ messages: unknown }>('/inbox', signal)
-    if (!Array.isArray(result?.messages) || result.messages.length > 100 || !result.messages.every(wireMessage))
+    const result = await this.json<{ messages: unknown; recalls?: unknown }>('/inbox', signal)
+    const recalls = result?.recalls ?? []
+    if (!Array.isArray(result?.messages) || result.messages.length > 100 || !result.messages.every(wireMessage) ||
+      !Array.isArray(recalls) || recalls.length > 100 || !recalls.every(validIdentifier))
       throw Error('收件箱返回了无效数据。')
-    return result.messages
+    return { messages: result.messages, recalls: [...new Set(recalls)] }
   }
 
-  async ack(ids: string[], signal: AbortSignal) {
-    const response = await this.json<{ ok: boolean }>('/ack', signal, { ids })
+  async ack(ids: string[], signal: AbortSignal, recalls: string[]) {
+    const response = await this.json<{ ok: boolean }>('/ack', signal, recalls.length ? { ids, recalls } : { ids })
     if (!response?.ok) throw Error('收件确认返回了无效数据。')
+  }
+
+  async recall(id: string, signal: AbortSignal) {
+    const response = await this.json<{ ok: boolean }>('/messages/recall', signal, { id })
+    if (response?.ok !== true) throw Error('撤回确认返回了无效数据。')
   }
 
   async send(message: MessagingWireMessage, signal: AbortSignal) {
