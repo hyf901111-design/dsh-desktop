@@ -188,11 +188,11 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
   cursor:pointer; list-style:none; color:var(--notice-muted); pointer-events:auto;
 }
 #${PANEL_ID} .ework-update-notes summary::-webkit-details-marker { display:none; }
-#${PANEL_ID} .ework-update-notes summary::before {
-  content:''; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0;
+#${PANEL_ID} .ework-update-notes summary > span {
+  width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0;
   transform:translateY(-2px) rotate(45deg);
 }
-#${PANEL_ID} .ework-update-notes[open] summary::before { transform:translateY(2px) rotate(225deg); }
+#${PANEL_ID} .ework-update-notes[open] summary > span { transform:translateY(2px) rotate(225deg); }
 #${PANEL_ID} .ework-update-notes summary:hover { color:var(--notice-text); background:var(--notice-button); }
 #${PANEL_ID} .ework-update-notes summary:focus-visible { outline:1.5px solid var(--notice-accent); outline-offset:1px; }
 #${PANEL_ID} .ework-update-notes-body { max-height:min(248px,38vh); overflow:auto; overscroll-behavior:contain; overflow-wrap:anywhere; border-top:1px solid var(--notice-track); margin-top:6px; padding:8px 6px 0 0; font-size:12px; line-height:1.55; }
@@ -210,9 +210,11 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
       const win = this.document.defaultView!
       new win.MutationObserver(() => { if (this.status) this.render(this.status) }).observe(this.document.documentElement, { attributes: true, attributeFilter: ['data-odyssey-locale'] })
       win.addEventListener('resize', () => { if (this.panel) positionSidebarNotice(this.document, this.panel) })
-      // Clicks inside iframe documents and native child views do not enter the
-      // host pointer event tree; dismiss when that surface takes window focus.
-      win.addEventListener('blur', () => this.dismissDetails())
+      // A projected notice takes focus in its own view. That view forwards
+      // outside clicks and Escape, so host blur must not dismiss the notice.
+      win.addEventListener('blur', () => {
+        if (!this.panel?.hasAttribute('data-browser-projected')) this.dismissDetails()
+      })
       this.document.addEventListener('ework-update-action', (event) => {
         const action = (event as CustomEvent).detail
         if (action === 'download') void this.startDownload()
@@ -368,6 +370,9 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
         const label = this.locale === 'zh' ? '更新详情' : 'Update details'
         summary.setAttribute('aria-label', label)
         summary.title = label
+        const chevron = doc.createElement('span')
+        chevron.setAttribute('aria-hidden', 'true')
+        summary.append(chevron)
         const body = doc.createElement('section')
         body.className = 'ework-update-notes-body'
         body.tabIndex = 0

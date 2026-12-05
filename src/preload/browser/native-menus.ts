@@ -5,13 +5,14 @@ type MenuBridge={request(method:string,input?:Record<string,unknown>):Promise<an
 type Projected={element:HTMLElement;aria:string|null;inert:boolean}
 const hoverCardSelector='[data-odyssey-hover-card]'
 const notificationCenterSelector='.srb-notifications'
+const sidebarNoticeSelector='.ework-sidebar-notice:not([data-closing=true])'
 const switcherSelector='#ework-sidebar-session-switcher'
 const sidebarActionMenuSelector='[role=menu]:has([data-odyssey-board-entry-action],[data-odyssey-workspace-folder-action],[data-odyssey-session-entry-action])'
 const glassMenuSelector=['.st-menu','.rScV5Q_contextMenu[data-browser-page-context-menu]',sidebarActionMenuSelector,switcherSelector].join(',')
 const composerMenuSelector='._3e4SsG_menu,.mufS8W_card,[data-ework-expanded-command],[data-ework-command-surface]'
-const selector='[data-browser-panel],.eb-suggestions,.eb-find,.st-menu,[popover]:popover-open,[role=menu],[role=listbox],[role=dialog],[role=alertdialog],[role=tooltip],.eb-toast,.srb-notification,[role=status],[role=alert],.odyssey-subagent-composer-popover,'+hoverCardSelector+','+notificationCenterSelector+','+composerMenuSelector+','+fullTableDialogSelector
-const passiveSurface=(element:HTMLElement)=>element.matches('[role=tooltip],.eb-toast,.srb-notification,[role=status],[role=alert]')&&!element.querySelector('button,input,select,textarea,a,[tabindex]')
-const actionable='button,a,input,textarea,select,label,[role=menuitem],[role=menuitemradio],[role=option],[data-action],[tabindex]'
+const selector='[data-browser-panel],.eb-suggestions,.eb-find,.st-menu,[popover]:popover-open,[role=menu],[role=listbox],[role=dialog],[role=alertdialog],[role=tooltip],.eb-toast,.srb-notification,[role=status],[role=alert],.odyssey-subagent-composer-popover,'+hoverCardSelector+','+notificationCenterSelector+','+sidebarNoticeSelector+','+composerMenuSelector+','+fullTableDialogSelector
+const passiveSurface=(element:HTMLElement)=>element.matches('[role=tooltip],.eb-toast,.srb-notification,[role=status],[role=alert],'+sidebarNoticeSelector)&&!element.querySelector('button,input,select,textarea,a,summary,[tabindex]')
+const actionable='button,a,input,textarea,select,label,summary,[role=menuitem],[role=menuitemradio],[role=option],[data-action],[tabindex]'
 const styleProperties=('display position box-sizing width height min-width min-height max-width max-height margin-top margin-right margin-bottom margin-left padding-top padding-right padding-bottom padding-left border-top border-right border-bottom border-left border-radius background-color background-image background-size background-position background-repeat background-clip box-shadow color opacity visibility font-family font-size font-weight font-style font-variation-settings font-feature-settings font-optical-sizing font-kerning font-synthesis text-rendering -webkit-font-smoothing color-scheme line-height letter-spacing text-align text-transform text-decoration white-space word-break overflow-wrap text-overflow overflow-x overflow-y overscroll-behavior scrollbar-width flex-grow flex-shrink flex-basis flex-direction flex-wrap align-items align-self justify-items justify-self justify-content gap row-gap column-gap grid-template-columns grid-template-rows grid-auto-flow grid-column order vertical-align mask-image mask-size mask-repeat mask-position z-index top right bottom left transform transform-origin translate cursor outline outline-offset object-fit object-position list-style appearance accent-color resize writing-mode fill stroke stroke-width stroke-linecap stroke-linejoin').split(' ')
 
 /** Project trusted application controls into a native sibling, never the webpage. */
@@ -87,7 +88,10 @@ export class NativeBrowserMenuProjection{
    const ring=root.matches(switcherSelector)&&element.matches('.ework-switcher-activity .dsh-state-ring')
    const properties=styleProperties.map(name=>name+':'+(ring&&name==='transform'?'none':style.getPropertyValue(name)))
    const motion=ring?'':';animation:none'
-   const css=properties.join(';')+motion+';transition:none;caret-color:currentColor;pointer-events:auto'
+   // The collapsed release-notes box covers the notice so the disclosure can
+   // sit in its top-right corner. Keep clicks on the rest of the notice live.
+   const pointerEvents=element.matches('.ework-update-notes:not([open])')?'none':'auto'
+   const css=properties.join(';')+motion+';transition:none;caret-color:currentColor;pointer-events:'+pointerEvents
    if(sharedStyles&&element!==root){
     // Long tables and workspace lists repeat the same computed row styles.
     const rule=css+';border-collapse:'+style.borderCollapse+';border-spacing:'+style.borderSpacing
@@ -216,10 +220,10 @@ export class NativeBrowserMenuProjection{
    }else if(value.kind==='click'){if(target.matches('input:not([type=checkbox]):not([type=radio]),textarea,select')){this.readSelection(element)}else if(typeof target.click==='function')target.click();else element.dispatchEvent(new win.MouseEvent('click',{bubbles:true,cancelable:true}))}
    else if(value.kind==='key'){
     const event=new win.KeyboardEvent('keydown',{key:value.key,metaKey:!!value.metaKey,ctrlKey:!!value.ctrlKey,shiftKey:!!value.shiftKey,altKey:!!value.altKey,bubbles:true,cancelable:true});element.dispatchEvent(event)
-    if(!event.defaultPrevented){const root=roots.find(root=>root.contains(element))!,controls=[...root.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea,select,[role=menuitem],[role=menuitemradio],[role=option]')].filter(el=>!el.matches(':disabled,[aria-disabled=true]')&&el.getBoundingClientRect().height>0&&win.getComputedStyle(el).visibility!=='hidden')
+    if(!event.defaultPrevented){const root=roots.find(root=>root.contains(element))!,controls=[...root.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea,select,summary,[role=menuitem],[role=menuitemradio],[role=option]')].filter(el=>!el.matches(':disabled,[aria-disabled=true]')&&el.getBoundingClientRect().height>0&&win.getComputedStyle(el).visibility!=='hidden')
      if(value.key==='Escape')this.dismiss()
      else if(['Tab','ArrowDown','ArrowUp','Home','End'].includes(value.key)){const index=controls.indexOf(target),next=value.key==='Home'?0:value.key==='End'?controls.length-1:(index+(value.key==='ArrowUp'||value.key==='Tab'&&value.shiftKey?-1:1)+controls.length)%controls.length;controls[next]?.focus({preventScroll:true})}
-     else if(value.key==='Enter'||value.key===' '){if(target.matches('button,[role=menuitem],[role=menuitemradio],[role=option],a'))target.click();else if(value.key==='Enter')target.closest('form')?.dispatchEvent(new win.Event('submit',{bubbles:true,cancelable:true}))}
+     else if(value.key==='Enter'||value.key===' '){if(target.matches('button,summary,[role=menuitem],[role=menuitemradio],[role=option],a'))target.click();else if(value.key==='Enter')target.closest('form')?.dispatchEvent(new win.Event('submit',{bubbles:true,cancelable:true}))}
     }
     const active=this.document.activeElement;if(active&&roots.some(root=>root.contains(active))){const entry=[...this.controls].find(([,el])=>el===active);if(entry)this.focusId=entry[0];this.readSelection(active)}
    }
