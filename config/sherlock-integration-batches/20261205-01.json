@@ -9,87 +9,23 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通跨组织联系人与滚动融球欢迎页",
+        "featureName": "易沟通欢迎页银黑融球",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "2fb76cbe0099c5f42dbb75991d7ee2b75e9480c5",
-        "tipCommit": "0c7f1c92ac50ef89a40fc12db2984990f737dd01",
+        "baseCommit": "0c7f1c92ac50ef89a40fc12db2984990f737dd01",
+        "tipCommit": "bb60465b5f94c727b92a24f40e1cfaeb8c263211",
         "commits": [
           {
-            "commit": "0c7f1c92ac50ef89a40fc12db2984990f737dd01",
+            "commit": "bb60465b5f94c727b92a24f40e1cfaeb8c263211",
             "parents": [
-              "2fb76cbe0099c5f42dbb75991d7ee2b75e9480c5"
+              "0c7f1c92ac50ef89a40fc12db2984990f737dd01"
             ],
-            "subject": "易沟通支持跨组织联系人与滚动融球欢迎页"
+            "subject": "柔化易沟通欢迎页的银黑融球动效"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "scripts/start-native-acceptance-services.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/test-messaging-worker.mjs"
-          },
-          {
-            "status": "A",
-            "path": "services/accounts/migrations/0012_yigoutong_external_contacts.sql"
-          },
-          {
-            "status": "M",
-            "path": "services/messaging/README.md"
-          },
-          {
-            "status": "M",
-            "path": "services/messaging/repository.js"
-          },
-          {
-            "status": "M",
-            "path": "services/messaging/worker.js"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/cloud.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/service.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/store.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/components.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/contacts.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/conversation.tsx"
-          },
-          {
-            "status": "A",
             "path": "src/preload/messaging/welcome-orbs.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/workspace.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/workspace.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/shared/messaging.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/messaging-desktop.test.ts"
           },
           {
             "status": "M",
@@ -105,8 +41,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "0c7f1c92ac50ef89a40fc12db2984990f737dd01",
-            "completedAt": "2026-12-05T04:56:26.367Z",
+            "verifiedCommit": "bb60465b5f94c727b92a24f40e1cfaeb8c263211",
+            "completedAt": "2026-12-05T05:48:45.160Z",
             "timeoutMs": 120000
           },
           {
@@ -115,89 +51,26 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-native-preview.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/messaging-ai-capabilities.test.ts"
+              "test/messaging-workspace-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "20 项易沟通聚焦检查通过，覆盖跨组织添加、私聊、动效和减少动态效果",
-            "verifiedCommit": "0c7f1c92ac50ef89a40fc12db2984990f737dd01",
-            "completedAt": "2026-12-05T04:56:26.367Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "Worker 与 D1、R2 实测通过跨组织双向消息、附件、重复添加、权限隔离和转组撤销",
-            "verifiedCommit": "0c7f1c92ac50ef89a40fc12db2984990f737dd01",
-            "completedAt": "2026-12-05T04:56:26.367Z",
+            "summary": "工作区浏览器验证通过，涵盖纯灰度、降低不透明度、柔和边缘和减少动态效果",
+            "verifiedCommit": "bb60465b5f94c727b92a24f40e1cfaeb8c263211",
+            "completedAt": "2026-12-05T05:48:45.160Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 核验欢迎画布持续运动和减少动态效果、添加跨组织联系人后打开私聊和输入消息。"
+          "summary": "Chromium 检查银黑渐变、柔和边缘、持续滚动、减少动态效果与选中会话后动效消失。"
         },
         "acceptanceCriteria": [
-          "同组织联系人仍自动列出",
-          "完整用户 ID 查找和确认添加跨组织联系人",
-          "跨组织双方私聊及附件投递保持范围隔离",
-          "未选择会话时欢迎页彩球连续滚动、相遇融合并分开"
+          "融球使用银黑渐变",
+          "黯淡高光和更长、更平滑的两侧淡入淡出",
+          "连续滚动和融球正常"
         ],
-        "risks": [
-          "生产启用前需对账号 D1 执行迁移 0012 并发布易沟通 Worker"
-        ],
-        "generatedAt": "2026-12-05T04:56:26.367Z"
-      },
-      "merged": {
-        "mergeCommit": "9e2ff754e662e2b4471092de3f120206d3dd1741",
-        "verificationCommit": "9e2ff754e662e2b4471092de3f120206d3dd1741",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "9e2ff754e662e2b4471092de3f120206d3dd1741",
-            "completedAt": "2026-12-05T04:56:44.108Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "9e2ff754e662e2b4471092de3f120206d3dd1741",
-            "completedAt": "2026-12-05T04:56:44.108Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "9e2ff754e662e2b4471092de3f120206d3dd1741",
-            "completedAt": "2026-12-05T04:56:44.108Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T04:56:44.108Z"
+        "risks": [],
+        "generatedAt": "2026-12-05T05:48:45.160Z"
       }
     }
   ],
