@@ -1,0 +1,614 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261205-02",
+  "branch": "codex/integration/20261205-02",
+  "baseMainCommit": "e508663bbc000f0c59918d237072117c8c089862",
+  "expectedMainCommit": "e508663bbc000f0c59918d237072117c8c089862",
+  "createdAt": "2026-12-05T15:28:38.787Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "1.9.0 管理后台和视频时长续接集成",
+        "branch": "codex/feat/release-190-followups-20261205",
+        "baseCommit": "e508663bbc000f0c59918d237072117c8c089862",
+        "tipCommit": "bb537bff2b67c735a7d6ad9e1628db16035b4ff1",
+        "commits": [
+          {
+            "commit": "cb9ffbcaf7c1b8f1a323b613c94b2df1b78a19e4",
+            "parents": [
+              "ecd410953a4576e0e7b57aa86220d1cf0018f609"
+            ],
+            "subject": "部署：在生产账号服务基线上记录客户端版本"
+          },
+          {
+            "commit": "f31a29add251612c4831f3bbf278b6f4232880eb",
+            "parents": [
+              "cb9ffbcaf7c1b8f1a323b613c94b2df1b78a19e4"
+            ],
+            "subject": "功能：在账号响应中返回独立显示名称"
+          },
+          {
+            "commit": "e0fcd640153cd636e6de63bdb52d12c04f721db3",
+            "parents": [
+              "f31a29add251612c4831f3bbf278b6f4232880eb"
+            ],
+            "subject": "记录已上线的账号显示名称迁移"
+          },
+          {
+            "commit": "4fe95a537aa6acdeefb64d5ee509c251734e6ae0",
+            "parents": [
+              "e508663bbc000f0c59918d237072117c8c089862",
+              "e0fcd640153cd636e6de63bdb52d12c04f721db3"
+            ],
+            "subject": "合并已上线的账号显示名称接口"
+          },
+          {
+            "commit": "818a007c3121599f03b10750f6b18dea7beb4cee",
+            "parents": [
+              "b46dc4dc58593f67c0e500f318cbc68ce5f0357f"
+            ],
+            "subject": "功能：增加账号后台管理接口与审计数据结构"
+          },
+          {
+            "commit": "6da14a47d7ecfb9de88fd0d26a168d8ca1e8437e",
+            "parents": [
+              "818a007c3121599f03b10750f6b18dea7beb4cee"
+            ],
+            "subject": "功能：增加本机安全管理入口并连接现有云端账号库"
+          },
+          {
+            "commit": "87173932784cb4a90aa1fe4a16b5cea32838b249",
+            "parents": [
+              "6da14a47d7ecfb9de88fd0d26a168d8ca1e8437e"
+            ],
+            "subject": "功能：完成沿用客户端风格的账号管理控制台"
+          },
+          {
+            "commit": "80b60a139f1c8c8b507d911f1c74d142e3b954c0",
+            "parents": [
+              "87173932784cb4a90aa1fe4a16b5cea32838b249"
+            ],
+            "subject": "功能：增加线上独立管理员登录并修复后台按钮反馈状态"
+          },
+          {
+            "commit": "159a8d731e28bb222bd52e7ce48da0c3e20be129",
+            "parents": [
+              "80b60a139f1c8c8b507d911f1c74d142e3b954c0"
+            ],
+            "subject": "文档：记录线上管理台部署与按钮状态验收结果"
+          },
+          {
+            "commit": "8f0f3b14ab099c0c61baf87358850080e42a6e5a",
+            "parents": [
+              "159a8d731e28bb222bd52e7ce48da0c3e20be129"
+            ],
+            "subject": "修复：纠正管理后台按钮状态样式并规范真实窗口适配验收"
+          },
+          {
+            "commit": "f75abfdd4e2d2780dc1f1829033669232c7711b5",
+            "parents": [
+              "8f0f3b14ab099c0c61baf87358850080e42a6e5a"
+            ],
+            "subject": "文档：记录真实窗口滚动及按钮状态线上复验"
+          },
+          {
+            "commit": "badf8d5599ef3b12fa76772037e45850d786e448",
+            "parents": [
+              "f75abfdd4e2d2780dc1f1829033669232c7711b5"
+            ],
+            "subject": "文档：预研方舟内置模型接入与用户额度管理"
+          },
+          {
+            "commit": "5aa8d83a4b8b71027de9660cae7e0f86bcec21ef",
+            "parents": [
+              "badf8d5599ef3b12fa76772037e45850d786e448"
+            ],
+            "subject": "功能：管理台支持用户短时与周额度及月总量控制"
+          },
+          {
+            "commit": "c253f6c9312ffd4d117e87d9dd38fc64d6f183ec",
+            "parents": [
+              "5aa8d83a4b8b71027de9660cae7e0f86bcec21ef"
+            ],
+            "subject": "功能：用户列表支持表头排序并展示两档额度"
+          },
+          {
+            "commit": "7a3cbddfca0c9b798d56906deeab9a6bb3584bd4",
+            "parents": [
+              "c253f6c9312ffd4d117e87d9dd38fc64d6f183ec"
+            ],
+            "subject": "让管理后台按独立窗口上限展示和分配额度"
+          },
+          {
+            "commit": "876845e08d0caf25e48796a15413ecbe0884d3ee",
+            "parents": [
+              "7a3cbddfca0c9b798d56906deeab9a6bb3584bd4"
+            ],
+            "subject": "功能：支持全局额度设置、批量重置与活跃用户排序"
+          },
+          {
+            "commit": "d71ffb85a19981895c79e7c7f059ad92a6ae98f8",
+            "parents": [
+              "876845e08d0caf25e48796a15413ecbe0884d3ee"
+            ],
+            "subject": "后台全量重置额度后发送奥德赛补给通知"
+          },
+          {
+            "commit": "03679904271aff0dbd9ae5ce606b45db21c9d9be",
+            "parents": [
+              "d71ffb85a19981895c79e7c7f059ad92a6ae98f8"
+            ],
+            "subject": "在管理后台新增问题反馈栏目"
+          },
+          {
+            "commit": "2c9637e8472f0839164e706f69c159f920daaef4",
+            "parents": [
+              "03679904271aff0dbd9ae5ce606b45db21c9d9be"
+            ],
+            "subject": "支持管理后台直接下载反馈会话日志"
+          },
+          {
+            "commit": "298edd5c6e6ba85f94f3c4d02d6c7167da928a50",
+            "parents": [
+              "2c9637e8472f0839164e706f69c159f920daaef4"
+            ],
+            "subject": "在后台用户列表展示两档剩余额度环形图"
+          },
+          {
+            "commit": "9adbc261092ec8810896c2f8e77677aec0942d2d",
+            "parents": [
+              "298edd5c6e6ba85f94f3c4d02d6c7167da928a50"
+            ],
+            "subject": "功能：在管理后台用户列表显示客户端版本"
+          },
+          {
+            "commit": "c8b88eed64580b48ff9533f458e8d2a205ed9fe5",
+            "parents": [
+              "9adbc261092ec8810896c2f8e77677aec0942d2d"
+            ],
+            "subject": "功能：在管理后台维护易沟通组织和成员"
+          },
+          {
+            "commit": "bca4083cda9588472b75e4ef7c2f4083ec174ee0",
+            "parents": [
+              "c8b88eed64580b48ff9533f458e8d2a205ed9fe5"
+            ],
+            "subject": "功能：管理后台支持设置客户端显示名称"
+          },
+          {
+            "commit": "c4049f4e04f4e4a0cd4c2b783b6e002491351507",
+            "parents": [
+              "bca4083cda9588472b75e4ef7c2f4083ec174ee0"
+            ],
+            "subject": "支持批量添加成员及同一用户加入多个组织"
+          },
+          {
+            "commit": "bae1e52c829f4a212068ce8eef9e8e71aa1d732e",
+            "parents": [
+              "4fe95a537aa6acdeefb64d5ee509c251734e6ae0",
+              "c4049f4e04f4e4a0cd4c2b783b6e002491351507"
+            ],
+            "subject": "合并易沟通管理后台并兼容主线额度逻辑"
+          },
+          {
+            "commit": "b92f306e285ccac4b2d1c07e69ab6bf8ac14f43a",
+            "parents": [
+              "3ad3d3d4faced3919cac3750bd0c99f7f8a0437c"
+            ],
+            "subject": "修复视频缩短时误调用证券查询的问题"
+          },
+          {
+            "commit": "bb537bff2b67c735a7d6ad9e1628db16035b4ff1",
+            "parents": [
+              "bae1e52c829f4a212068ce8eef9e8e71aa1d732e",
+              "b92f306e285ccac4b2d1c07e69ab6bf8ac14f43a"
+            ],
+            "subject": "合并视频时长续接并保留跨应用和易沟通能力"
+          }
+        ],
+        "boundaryParents": [
+          "3ad3d3d4faced3919cac3750bd0c99f7f8a0437c",
+          "b46dc4dc58593f67c0e500f318cbc68ce5f0357f",
+          "ecd410953a4576e0e7b57aa86220d1cf0018f609"
+        ],
+        "files": [
+          {
+            "status": "A",
+            "path": "docs/admin-online-deployment-20261110.md"
+          },
+          {
+            "status": "M",
+            "path": "docs/sherlock-accounts.md"
+          },
+          {
+            "status": "A",
+            "path": "docs/superpowers/plans/2026-11-10-accounts-admin.md"
+          },
+          {
+            "status": "A",
+            "path": "docs/superpowers/plans/2026-11-10-admin-online.md"
+          },
+          {
+            "status": "A",
+            "path": "docs/superpowers/plans/2026-11-11-ark-hosted-ai-and-quotas.md"
+          },
+          {
+            "status": "A",
+            "path": "docs/superpowers/specs/2026-11-10-accounts-admin-design.md"
+          },
+          {
+            "status": "A",
+            "path": "docs/superpowers/specs/2026-11-10-admin-online-design.md"
+          },
+          {
+            "status": "M",
+            "path": "package.json"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/client-mode-profile.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/seedance-profile.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/video-generation-tool.js"
+          },
+          {
+            "status": "A",
+            "path": "scripts/deploy-admin-online.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/provision-admin-online.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/start-admin-console.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/test-admin-ai-quota.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/test-admin-console.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/test-admin-feedback.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/test-admin-online.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/test-admin-server.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/accounts/ai-quota.js"
+          },
+          {
+            "status": "M",
+            "path": "services/accounts/auth.js"
+          },
+          {
+            "status": "A",
+            "path": "services/accounts/migrations/0003_admin_console.sql"
+          },
+          {
+            "status": "A",
+            "path": "services/accounts/migrations/0004_admin_auth.sql"
+          },
+          {
+            "status": "A",
+            "path": "services/accounts/migrations/0006_ai_quota_controls.sql"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/.gitignore"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/README.md"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/api.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/browser-check.config.json"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/cloudflare.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/online-auth.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/open.command"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/repository.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/server.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/ui/AdminLogin.jsx"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/ui/AiQuota.jsx"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/ui/App.jsx"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/ui/Invites.jsx"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/ui/Organizations.jsx"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/ui/ProblemFeedback.jsx"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/ui/Reports.jsx"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/ui/Users.jsx"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/ui/api.js"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/ui/components.jsx"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/ui/index.html"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/ui/style.css"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/vite.config.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/worker.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/wrangler.jsonc"
+          },
+          {
+            "status": "M",
+            "path": "test/seedance-video.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "类型检查通过",
+            "verifiedCommit": "bb537bff2b67c735a7d6ad9e1628db16035b4ff1",
+            "completedAt": "2026-12-05T15:26:59.713Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "admin:build"
+            ],
+            "outcome": "passed",
+            "summary": "管理后台构建通过",
+            "verifiedCommit": "bb537bff2b67c735a7d6ad9e1628db16035b4ff1",
+            "completedAt": "2026-12-05T15:26:59.713Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "test:admin"
+            ],
+            "outcome": "passed",
+            "summary": "本机管理接口和入口通过",
+            "verifiedCommit": "bb537bff2b67c735a7d6ad9e1628db16035b4ff1",
+            "completedAt": "2026-12-05T15:26:59.713Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "test:admin:online"
+            ],
+            "outcome": "passed",
+            "summary": "管理身份、发布接口、组织和显示名称通过",
+            "verifiedCommit": "bb537bff2b67c735a7d6ad9e1628db16035b4ff1",
+            "completedAt": "2026-12-05T15:26:59.713Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-admin-ai-quota.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "额度分配、批量重置及活跃记录通过",
+            "verifiedCommit": "bb537bff2b67c735a7d6ad9e1628db16035b4ff1",
+            "completedAt": "2026-12-05T15:26:59.713Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-admin-feedback.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "反馈和附件管理通过",
+            "verifiedCommit": "bb537bff2b67c735a7d6ad9e1628db16035b4ff1",
+            "completedAt": "2026-12-05T15:26:59.713Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-fund-data-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "账号显示名称及相关 Worker 通过",
+            "verifiedCommit": "bb537bff2b67c735a7d6ad9e1628db16035b4ff1",
+            "completedAt": "2026-12-05T15:26:59.713Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "易沟通组织权限、收发与撤回通过",
+            "verifiedCommit": "bb537bff2b67c735a7d6ad9e1628db16035b4ff1",
+            "completedAt": "2026-12-05T15:26:59.713Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers",
+              "2",
+              "test/seedance-video.test.js",
+              "test/client-mode-profile.test.js",
+              "test/turn-client-mode.test.js",
+              "test/messaging-ai-capabilities.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "122 项视频续接、跨应用和易沟通测试通过",
+            "verifiedCommit": "bb537bff2b67c735a7d6ad9e1628db16035b4ff1",
+            "completedAt": "2026-12-05T15:26:59.713Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "后台沿用已实际部署并验收的界面。重新检查生产构建和接口，视频续接使用隔离服务回放，无真实模型费用。"
+        },
+        "acceptanceCriteria": [
+          "组织和账号管理复验通过",
+          "保留主线现有额度和跨应用能力",
+          "视频缩短按原需求和参考图续接"
+        ],
+        "risks": [],
+        "generatedAt": "2026-12-05T15:26:59.713Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "admin:build"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "test:admin"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "test:admin:online"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-admin-ai-quota.mjs"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-admin-feedback.mjs"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-fund-data-worker.mjs"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-messaging-worker.mjs"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "./node_modules/.bin/vitest",
+        "run",
+        "--maxWorkers",
+        "2",
+        "test/seedance-video.test.js",
+        "test/client-mode-profile.test.js",
+        "test/turn-client-mode.test.js",
+        "test/messaging-ai-capabilities.test.ts"
+      ],
+      "timeoutMs": 180000
+    }
+  ],
+  "mainSynchronizations": []
+}
