@@ -107,11 +107,13 @@ const applyMigration = async name =>
   db.exec((await readFile('services/accounts/migrations/' + name, 'utf8')).replaceAll('\n', ' '))
 if (resume) {
   for (const name of resumableAccountMigrations) await applyMigration(name)
+  if (messaging && !await db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'yigoutong_external_contacts'").first())
+    await applyMigration('0012_yigoutong_external_contacts.sql')
 }
 if (!resume) {
   const migrations = ['0001_accounts.sql', '0002_research_boards.sql', '0006_knowledge_shares.sql', ...resumableAccountMigrations]
   if (hostedAi) migrations.push('0005_ai_quota.sql')
-  if (messaging) migrations.push('0010_yigoutong.sql')
+  if (messaging) migrations.push('0010_yigoutong.sql', '0012_yigoutong_external_contacts.sql')
   for (const name of migrations) await applyMigration(name)
   const invite = 'local-acceptance-20260911'
   // Four seeded identities plus enough UI registrations for the 11-member

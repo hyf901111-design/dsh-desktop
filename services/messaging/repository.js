@@ -11,19 +11,48 @@ export function getMembership(db, userId) {
   return db.prepare(memberScope).bind(userId).first()
 }
 
+const publicContactMatch = `
+  SELECT target.id, target.username AS name, actor.organization_id AS organizationId,
+    member.organization_id <> actor.organization_id AS external,
+    actor.membership_id AS owner_membership_id, member.membership_id AS contact_membership_id
+  FROM research_public_ids p
+  JOIN yigoutong_organization_members member ON member.user_id = p.user_id
+  JOIN users target ON target.id = member.user_id AND target.disabled = 0
+  JOIN yigoutong_organization_members actor ON actor.membership_id = ?1
+  JOIN users own ON own.id = actor.user_id AND own.disabled = 0
+  WHERE p.public_id = ?2 AND (?3 IS NULL OR p.user_id = ?3)
+`
+
+const contactStatus = `
+  SELECT match.id, match.name, match.organizationId, match.external,
+    match.external AND EXISTS (
+      SELECT 1 FROM yigoutong_external_contacts contact
+      WHERE contact.owner_membership_id = match.owner_membership_id
+        AND contact.contact_membership_id = match.contact_membership_id
+    ) AS added
+  FROM (${publicContactMatch}) match
+`
+
 export function findContact(db, actor, publicId) {
-  return db.prepare(`
-    SELECT u.id, u.username AS name, actor.organization_id AS organizationId
-    FROM (${memberScope}) actor
-    JOIN yigoutong_organization_members m ON m.organization_id = actor.organization_id
-    JOIN research_public_ids p ON p.user_id = m.user_id AND p.public_id = ?2
-    JOIN users u ON u.id = m.user_id AND u.disabled = 0
-    WHERE actor.membership_id = ?3
-  `).bind(actor.user_id, publicId, actor.membership_id).first()
+  return db.prepare(contactStatus).bind(actor.membership_id, publicId, null).first()
+}
+
+export async function addContact(db, actor, publicId, contactId) {
+  const match = [actor.membership_id, publicId, contactId]
+  const [, result] = await db.batch([
+    db.prepare(`
+      INSERT INTO yigoutong_external_contacts (owner_membership_id, contact_membership_id)
+      SELECT owner_membership_id, contact_membership_id FROM (${publicContactMatch})
+      WHERE external
+      ON CONFLICT(owner_membership_id, contact_membership_id) DO NOTHING
+    `).bind(...match),
+    db.prepare(contactStatus).bind(...match)
+  ])
+  return result.results[0] ?? null
 }
 
 export async function readDirectory(db, user) {
-  const [organization, contacts, rooms] = await db.batch([
+  const [organization, contacts, externalContacts, rooms] = await db.batch([
     db.prepare(`
       SELECT o.id, o.name FROM (${memberScope}) actor
       JOIN yigoutong_organizations o ON o.id = actor.organization_id
@@ -35,11 +64,27 @@ export async function readDirectory(db, user) {
       WHERE u.disabled = 0 AND u.id <> actor.user_id ORDER BY u.username COLLATE NOCASE, u.id
     `).bind(user.id),
     db.prepare(`
+      WITH actor AS (${memberScope}), neighbors AS (
+        SELECT contact.contact_membership_id AS membership_id, 1 AS added
+        FROM actor JOIN yigoutong_external_contacts contact ON contact.owner_membership_id = actor.membership_id
+        UNION ALL
+        SELECT contact.owner_membership_id, 0 AS added
+        FROM actor JOIN yigoutong_external_contacts contact ON contact.contact_membership_id = actor.membership_id
+      )
+      SELECT u.id, u.username AS name, MAX(neighbors.added) AS added
+      FROM actor CROSS JOIN neighbors
+      JOIN yigoutong_organization_members m ON m.membership_id = neighbors.membership_id
+        AND m.organization_id <> actor.organization_id
+      JOIN users u ON u.id = m.user_id AND u.disabled = 0
+      GROUP BY u.id, u.username ORDER BY u.username COLLATE NOCASE, u.id
+    `).bind(user.id),
+    db.prepare(`
       SELECT r.id, r.name, u.id AS member_id FROM (${memberScope}) actor
       JOIN yigoutong_room_members own ON own.membership_id = actor.membership_id
       JOIN yigoutong_rooms r ON r.id = own.room_id AND r.organization_id = actor.organization_id
       JOIN yigoutong_room_members room_member ON room_member.room_id = r.id
       JOIN yigoutong_organization_members m ON m.membership_id = room_member.membership_id
+        AND m.organization_id = actor.organization_id
       JOIN users u ON u.id = m.user_id AND u.disabled = 0
       ORDER BY r.created_at, r.id, u.id
     `).bind(user.id)
@@ -53,6 +98,7 @@ export async function readDirectory(db, user) {
     self: { id: user.id, name: user.username },
     organization: organization.results[0] ?? null,
     contacts: contacts.results,
+    externalContacts: externalContacts.results.map(contact => ({ ...contact, added: Boolean(contact.added) })),
     rooms: Array.from(roomById.values())
   }
 }
@@ -95,6 +141,24 @@ export async function createRoom(db, actor, room, now) {
   return sameName && sameMembers ? 'exists' : 'conflict'
 }
 
+const hasExternalContact = (from, to) => `(
+  EXISTS (
+    SELECT 1 FROM yigoutong_external_contacts contact
+    WHERE contact.owner_membership_id = ${from}.membership_id AND contact.contact_membership_id = ${to}.membership_id
+  ) OR EXISTS (
+    SELECT 1 FROM yigoutong_external_contacts contact
+    WHERE contact.owner_membership_id = ${to}.membership_id AND contact.contact_membership_id = ${from}.membership_id
+  )
+)`
+
+const canReceiveMail = (from, to) => `(
+  ${from}.organization_id = ${to}.organization_id OR (
+    json_extract(mail.payload, '$.recipientId') = ${to}.user_id
+    AND json_type(mail.payload, '$.roomId') IS NULL
+    AND ${hasExternalContact(from, to)}
+  )
+)`
+
 // The batch uses the very same audience for authorization and delivery. No separate
 // membership read can become stale between creating the receipt and fanning out.
 const audience = `
@@ -105,16 +169,18 @@ const audience = `
   ),
   audience AS (
     SELECT m.user_id, m.membership_id FROM actor
-    JOIN yigoutong_organization_members m ON m.organization_id = actor.organization_id
+    JOIN yigoutong_organization_members m ON m.user_id = ?2 AND m.membership_id <> actor.membership_id
     JOIN users u ON u.id = m.user_id AND u.disabled = 0
-    WHERE m.membership_id <> actor.membership_id AND (
-      m.user_id = ?2 OR EXISTS (
-        SELECT 1 FROM yigoutong_room_members rm
-        JOIN yigoutong_rooms r ON r.id = rm.room_id AND r.organization_id = actor.organization_id
-        JOIN yigoutong_room_members own ON own.room_id = r.id AND own.membership_id = actor.membership_id
-        WHERE r.id = ?3 AND rm.membership_id = m.membership_id
-      )
-    )
+    WHERE ?3 IS NULL AND (m.organization_id = actor.organization_id OR ${hasExternalContact('actor', 'm')})
+    UNION ALL
+    SELECT m.user_id, m.membership_id FROM actor
+    JOIN yigoutong_rooms r ON r.id = ?3 AND r.organization_id = actor.organization_id
+    JOIN yigoutong_room_members own ON own.room_id = r.id AND own.membership_id = actor.membership_id
+    JOIN yigoutong_room_members rm ON rm.room_id = r.id AND rm.membership_id <> actor.membership_id
+    JOIN yigoutong_organization_members m ON m.membership_id = rm.membership_id
+      AND m.organization_id = actor.organization_id
+    JOIN users u ON u.id = m.user_id AND u.disabled = 0
+    WHERE ?2 IS NULL
   )
 `
 
@@ -185,7 +251,7 @@ export async function readInbox(db, actor, now) {
     JOIN users sender_user ON sender_user.id = sender.user_id AND sender_user.disabled = 0
     JOIN yigoutong_organization_members own ON own.membership_id = delivery.membership_id
     JOIN users own_user ON own_user.id = own.user_id AND own_user.disabled = 0
-    WHERE delivery.membership_id = ?1 AND sender.organization_id = own.organization_id
+    WHERE delivery.membership_id = ?1 AND ${canReceiveMail('sender', 'own')}
     ORDER BY delivery.created_at, delivery.message_id LIMIT 100
   `).bind(actor.membership_id, now).all()
   return rows.results.map(row => JSON.parse(row.payload))
@@ -243,16 +309,21 @@ export function accessibleAttachment(db, actor, id, now) {
     SELECT a.object_key, a.name, a.mime, a.size FROM yigoutong_attachments a
     JOIN yigoutong_organization_members owner ON owner.membership_id = a.owner_membership_id
     JOIN users owner_user ON owner_user.id = owner.user_id AND owner_user.disabled = 0
-    JOIN yigoutong_organization_members own ON own.membership_id = ?1 AND own.organization_id = owner.organization_id
+    JOIN yigoutong_organization_members own ON own.membership_id = ?1
     JOIN users own_user ON own_user.id = own.user_id AND own_user.disabled = 0
     WHERE a.id = ?2 AND a.ready = 1 AND a.expires_at > ?3 AND (
       (a.message_id IS NULL AND a.owner_membership_id = own.membership_id)
       OR EXISTS (
-        SELECT 1 FROM yigoutong_mail mail WHERE mail.id = a.message_id AND mail.expires_at > ?3
-        AND (a.owner_membership_id = own.membership_id OR EXISTS (
-          SELECT 1 FROM yigoutong_deliveries pending
-          WHERE pending.message_id = mail.id AND pending.membership_id = own.membership_id
-        ))
+        SELECT 1 FROM yigoutong_mail mail
+        JOIN yigoutong_send_receipts receipt ON receipt.id = mail.id AND receipt.sender_membership_id = owner.membership_id
+        WHERE mail.id = a.message_id AND mail.expires_at > ?3 AND (
+          a.owner_membership_id = own.membership_id OR (
+            ${canReceiveMail('owner', 'own')} AND EXISTS (
+              SELECT 1 FROM yigoutong_deliveries pending
+              WHERE pending.message_id = mail.id AND pending.membership_id = own.membership_id
+            )
+          )
+        )
       )
     )
   `).bind(actor.membership_id, id, now).first()

@@ -5,12 +5,14 @@ export const MESSAGING_ATTACHMENT_COUNT = 4
 export const MESSAGING_TEXT_LIMIT = 8000
 
 export type MessagingPerson = { id: string; name: string }
-export type MessagingContactMatch = { contact: MessagingPerson; added: boolean }
+export type MessagingContactMatch = { contact: MessagingPerson; external: boolean; added: boolean }
+export type MessagingExternalContact = MessagingPerson & { added: boolean }
 export type MessagingRoom = { id: string; name: string; memberIds: string[] }
 export type MessagingDirectory = {
   self: MessagingPerson
   organization: MessagingPerson | null
   contacts: MessagingPerson[]
+  externalContacts?: MessagingExternalContact[]
   rooms: MessagingRoom[]
 }
 
@@ -93,6 +95,10 @@ export type MessagingRequest<Action extends MessagingAction = MessagingAction> =
   [Key in Action]: { action: Key } & MessagingRequests[Key][0]
 }[Action]
 export type MessagingResult<Action extends MessagingAction> = MessagingRequests[Action][1]
+
+export function messagingDirectContacts(directory: MessagingDirectory | null): MessagingPerson[] {
+  return directory ? [...directory.contacts, ...(directory.externalContacts ?? [])] : []
+}
 
 export function messagingConversationId(kind: 'direct' | 'group', id: string): string {
   return `${kind}:${id}`

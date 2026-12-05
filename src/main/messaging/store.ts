@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import {
-  messagingConversationId, MESSAGING_ATTACHMENT_COUNT,
+  messagingConversationId, messagingDirectContacts, MESSAGING_ATTACHMENT_COUNT,
   type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft,
   type MessagingMessage, type MessagingThread, type MessagingWireMessage
 } from '../../shared/messaging'
@@ -86,7 +86,7 @@ export class MessagingStore {
       for (const room of directory.rooms) {
         this.upsertConversation({ id: messagingConversationId('group', room.id), title: room.name, kind: 'group', memberIds: room.memberIds }, 0)
       }
-      for (const contact of directory.contacts) {
+      for (const contact of messagingDirectContacts(directory)) {
         const id = messagingConversationId('direct', contact.id)
         if (this.findConversation(id)) this.upsertConversation({ id, title: contact.name, kind: 'direct', memberIds: [contact.id, directory.self.id] }, 0)
       }

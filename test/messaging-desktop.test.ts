@@ -86,20 +86,22 @@ describe('desktop messaging', () => {
         return Response.json({ ...value, contacts: memberPresent ? value.contacts : [] })
       }
       if (route === '/inbox') return Response.json({ messages: [] })
-      if (route === '/contacts/lookup') {
+      if (route === '/contacts/lookup' || route === '/contacts/add') {
         requests.push(jsonRequest(init).publicId)
         if (!memberPresent) return Response.json({ error: { code: 'MESSAGING_CONTACT_UNAVAILABLE' } }, { status: 404 })
-        return Response.json({ contact: { id: 'contact-b', name: '同事乙' }, organizationId: 'org' })
+        if (route === '/contacts/add' && jsonRequest(init).contactId !== 'contact-b')
+          return Response.json({ error: { code: 'MESSAGING_CONTACT_UNAVAILABLE' } }, { status: 404 })
+        return Response.json({ contact: { id: 'contact-b', name: '同事乙' }, organizationId: 'org', external: false, added: false })
       }
       throw Error('Unexpected route ' + route)
     })
     const publicId = '0123456789'
     await service.request({ action: 'refresh' })
-    await expect(service.request({ action: 'lookup-contact', publicId })).resolves.toEqual({ contact: { id: 'contact-b', name: '同事乙' }, added: false })
+    await expect(service.request({ action: 'lookup-contact', publicId })).resolves.toEqual({ contact: { id: 'contact-b', name: '同事乙' }, external: false, added: false })
     expect(await service.request({ action: 'snapshot' })).toMatchObject({ addedContactIds: [] })
     await expect(service.request({ action: 'add-contact', publicId: '123', contactId: 'contact-b' })).rejects.toThrow('10 位')
     expect(requests).toEqual([publicId])
-    await expect(service.request({ action: 'add-contact', publicId, contactId: 'contact-c' })).rejects.toThrow('重新查找')
+    await expect(service.request({ action: 'add-contact', publicId, contactId: 'contact-c' })).rejects.toThrow('找不到')
     const addContact = () => service.request({ action: 'add-contact', publicId, contactId: 'contact-b' })
     await expect(Promise.all([addContact(), addContact()])).resolves.toMatchObject([{ added: true }, { added: true }])
     const persisted = new MessagingStore(root, identity.accountId)
@@ -112,6 +114,48 @@ describe('desktop messaging', () => {
     memberPresent = true
     identity.switchTo('account-d')
     expect(await service.request({ action: 'refresh' })).toMatchObject({ accountId: 'account-d', addedContactIds: [] })
+  })
+
+  it('uses a confirmed external contact for private communication and removes access after refresh', async () => {
+    const identity = account()
+    const contact = { id: 'external', name: '周宁' }
+    const ids = { publicId: '0123456789', contactId: contact.id }
+    let added = false
+    let allowed = true
+    let deliveries = 0
+    const service = setup(makeRoot(), identity, async (route, init) => {
+      if (route === '/directory') return Response.json({
+        ...directory(identity.accountId), externalContacts: allowed && added ? [{ ...contact, added: true }] : []
+      })
+      if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/contacts/lookup' || route === '/contacts/add') {
+        expect(jsonRequest(init)).toEqual(route === '/contacts/add' ? ids : { publicId: ids.publicId })
+        if (route === '/contacts/add') added = true
+        return Response.json({ contact, organizationId: 'org', external: true, added })
+      }
+      if (route === '/messages') {
+        deliveries++
+        expect(jsonRequest(init)).toMatchObject({ recipientId: contact.id, text: '跨组织沟通' })
+        return Response.json({ message: { ...jsonRequest(init), senderId: identity.accountId, senderName: '我', createdAt: Date.now() } })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    const open = () => service.request({ action: 'create-direct', userId: contact.id })
+    await service.request({ action: 'refresh' })
+    await expect(service.request({ action: 'lookup-contact', publicId: ids.publicId })).resolves.toEqual({ contact, external: true, added: false })
+    await expect(open()).rejects.toThrow()
+    await expect(service.request({ action: 'add-contact', ...ids })).resolves.toEqual({ contact, external: true, added: true })
+    await expect(service.request({ action: 'directory', query: '周' })).resolves.toMatchObject({
+      contacts: [], externalContacts: [{ ...contact, added: true }]
+    })
+    await expect(open()).resolves.toMatchObject({ id: 'direct:external', title: contact.name })
+    await expect(service.request({ action: 'create-group', title: '群聊', userIds: [contact.id] })).rejects.toThrow('组织内成员')
+    await service.request({ action: 'send', conversationId: 'direct:external', text: '跨组织沟通' })
+    await service.request({ action: 'refresh' })
+    expect(deliveries).toBe(1)
+    allowed = false
+    await service.request({ action: 'refresh' })
+    await expect(open()).rejects.toThrow()
   })
 
   it('persists received files and message before ACK and avoids downloading them again if ACK failed', async () => {
@@ -317,7 +361,7 @@ describe('desktop messaging', () => {
     expect(await service.request({ action: 'directory', query: '  同事丙  ' })).toMatchObject({
       contacts: [{ id: 'contact-c', name: '同事丙' }]
     })
-    await expect(service.request({ action: 'create-direct', userId: 'unknown' })).rejects.toThrow('组织通讯录')
+    await expect(service.request({ action: 'create-direct', userId: 'unknown' })).rejects.toThrow('添加联系人')
     await expect(service.request({ action: 'create-group', title: '工作小组', userIds: ['unknown'] })).rejects.toThrow('组织内成员')
     const group = await service.request({ action: 'create-group', title: ' 工作小组 ', userIds: ['contact-b', 'contact-c', 'contact-b'] }) as MessagingConversation
     expect(group).toMatchObject({ kind: 'group', title: '工作小组', memberIds: [identity.accountId, 'contact-b', 'contact-c'] })
@@ -432,7 +476,7 @@ describe('desktop messaging', () => {
     const service = setup(makeRoot(), identity, transport)
     expect(await service.request({ action: 'refresh' })).toMatchObject({ status: 'organization-required', directory: { organization: null }, unread: 0 })
     expect(transport.mock.calls.map(([route]) => route)).toEqual(['/directory'])
-    await expect(service.request({ action: 'create-direct', userId: 'contact-b' })).rejects.toThrow('组织通讯录')
+    await expect(service.request({ action: 'create-direct', userId: 'contact-b' })).rejects.toThrow('添加联系人')
     identity.authenticated = false
     identity.switchTo('')
     expect(await service.request({ action: 'snapshot' })).toMatchObject({ status: 'signed-out', accountId: null, directory: null, conversations: [] })

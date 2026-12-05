@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
-import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, messagingConversationId,
+import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, messagingConversationId, messagingDirectContacts,
   type MessagingAction, type MessagingAttachment, type MessagingConversation, type MessagingDraft,
   type MessagingMessage, type MessagingRequest, type MessagingResult, type MessagingSnapshot, type MessagingThread } from '../../shared/messaging'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
@@ -14,6 +14,7 @@ import { ConversationFiles, Messages, messageActions, type MessageAccountProfile
 import { canvasPng, DraftImageEditor, draftImagePng } from './image-editor'
 import { MessagingIcon } from './icons'
 import { openMessagingAttachmentPreview } from './native-preview'
+import { WelcomeOrbs } from './welcome-orbs'
 import styles from './workspace.css?raw'
 
 type MessagingBridge = {
@@ -28,16 +29,6 @@ const emptyThread = (conversationId: string | null): MessagingThread => ({ conve
 const initialSnapshot: MessagingSnapshot = { status: 'connecting', conversations: [], directory: null, addedContactIds: [], unread: 0, refreshedAt: null, accountId: null }
 
 const messagePageSize = 100
-const welcomeAscii = [
-  '.----------.',
-  '|  . . .   >',
-  "'----------'",
-  '',
-  '    .----------.',
-  '    <   . . .  |',
-  "    '----------'",
-].join('\n')
-
 export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHost, bridge: MessagingBridge) {
   const win = doc.defaultView!
   const style = doc.createElement('style')
@@ -457,12 +448,15 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
 
   const directory = snapshot.directory
   const contacts = directory?.contacts ?? []
+  const externalContacts = directory?.externalContacts ?? []
+  const directContacts = messagingDirectContacts(directory)
+  const externalIds = new Set(externalContacts.map(person => person.id))
   const searchTerm = contactQuery?.trim().toLowerCase() ?? ''
-  const matchingContacts = searchTerm ? contacts.filter(person => person.name.toLowerCase().includes(searchTerm)) : contacts
-  const addedIds = new Set(snapshot.addedContactIds)
-  const addedContacts = matchingContacts.filter(person => addedIds.has(person.id))
-  const organizationContacts = matchingContacts.filter(person => !addedIds.has(person.id))
-  const allPeople = directory ? [directory.self, ...contacts] : []
+  const matchesSearch = (person: { name: string }) => person.name.toLowerCase().includes(searchTerm)
+  const addedIds = new Set([...snapshot.addedContactIds, ...externalContacts.filter(person => person.added).map(person => person.id)])
+  const addedContacts = directContacts.filter(person => addedIds.has(person.id) && matchesSearch(person))
+  const organizationContacts = contacts.filter(person => !addedIds.has(person.id) && matchesSearch(person))
+  const allPeople = directory ? [directory.self, ...directContacts] : []
   const current = snapshot.conversations.find(item => item.id === selection)
   const conversationTitle = current?.title ?? '易沟通'
   const people = current?.kind === 'group' ? allPeople.filter(person => current.memberIds.includes(person.id) && person.id !== directory?.self.id) : []
@@ -471,9 +465,11 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   const signedIn = snapshot.status !== 'signed-out'
   const permitted = signedIn && snapshot.status !== 'organization-required'
   const showWelcome = !current && permitted && snapshot.status !== 'connecting'
+  const peerInOrganization = current?.kind === 'group' ||
+    contacts.some(person => messagingConversationId('direct', person.id) === current?.id)
   const listed = current?.kind === 'group'
     ? directory?.rooms.some(room => messagingConversationId('group', room.id) === current.id)
-    : contacts.some(person => messagingConversationId('direct', person.id) === current?.id)
+    : directContacts.some(person => messagingConversationId('direct', person.id) === current?.id)
   const canCompose = permitted && (snapshot.status !== 'online' || listed)
   const canLoadEarlier = !exhausted && thread.messages.length >= messagePageSize
   const addFiles = (files: File[]) => draftWork(async id => {
@@ -516,7 +512,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
         <div className="im-sidebar-actions">
           {view === 'contacts' && <IconButton icon="search" label="搜索联系人" id={`${contactSearchId}-toggle`}
             aria-controls={contactSearchId} aria-expanded={searchOpen} onClick={() => setContactQuery(value => value === null ? '' : null)} />}
-          <SidebarAddMenu disabled={!permitted || snapshot.status === 'connecting'} canStart={contacts.length > 0}
+          <SidebarAddMenu disabled={!permitted || snapshot.status === 'connecting'} canStart={directContacts.length > 0}
             start={() => setDialog({ type: 'create' })} add={() => setDialog({ type: 'add-contact' })} />
         </div>
       </div>
@@ -549,11 +545,12 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
         <div className="im-contacts" aria-label="联系人">
           {addedContacts.length > 0 && <section className="im-added-contacts" aria-label="已添加联系人">
             <p className="im-org-label">已添加</p>
-            {addedContacts.map(person => <PersonRow key={person.id} person={person} onClick={() => void createDirect(person.id)} />)}
+            {addedContacts.map(person => <PersonRow key={person.id} person={person}
+              detail={externalIds.has(person.id) ? '跨组织' : undefined} onClick={() => void createDirect(person.id)} />)}
           </section>}
           {directory?.organization && (!addedContacts.length || organizationContacts.length > 0) && <p className="im-org-label">{directory.organization.name}</p>}
           {organizationContacts.map(person => <PersonRow key={person.id} person={person} onClick={() => void createDirect(person.id)} />)}
-          {!matchingContacts.length && <p className="im-sidebar-empty">{searchTerm ? '没有匹配的联系人' : '暂无联系人'}</p>}
+          {!addedContacts.length && !organizationContacts.length && <p className="im-sidebar-empty">{searchTerm ? '没有匹配的联系人' : '暂无联系人'}</p>}
         </div>
       </>}
     </div>, sidebar)}
@@ -586,7 +583,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
           aria-labelledby={current ? `${tabsId}-${mode}` : undefined}>
           {current && signedIn ? mode === 'dialogue' ? <>
             <Messages key={current.id} messages={thread.messages} accountId={snapshot.accountId ?? directory?.self.id}
-              conversationId={current.id} group={current.kind === 'group'} people={allPeople} organization={directory?.organization?.name}
+              conversationId={current.id} group={current.kind === 'group'} people={allPeople} organization={directory?.organization?.name} peerInOrganization={peerInOrganization}
               accountProfile={accountProfile} active={active}
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} selectedMenu={menu?.id} load={load}
               preview={preview} menu={showMenu} perform={perform} earlier={() => void earlier()} />
@@ -607,13 +604,13 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
             </div> : <div className="im-composer-wrap im-reading im-read-only">仅可查看这台设备上的会话记录</div>}
           </> : <ConversationFiles messages={thread.messages} load={load} preview={preview} save={saveAttachment} earlier={() => void earlier()} canLoadEarlier={canLoadEarlier} /> :
             <div className="im-empty">
-              {showWelcome ? <pre className="im-welcome-ascii" aria-hidden="true">{welcomeAscii}</pre>
+              {showWelcome ? <WelcomeOrbs />
                 : <span className="im-empty-icon"><MessagingIcon name={snapshot.status === 'organization-required' ? 'people' : 'chat'} /></span>}
               <strong>{snapshot.status === 'signed-out' ? '登录后使用易沟通' : snapshot.status === 'organization-required'
                 ? '加入组织后开始沟通' : snapshot.status === 'connecting' ? '正在加载易沟通…' : '选择会话开始沟通'}</strong>
               {snapshot.status === 'organization-required' && <p>请联系管理员将你的账号加入组织。</p>}
               {snapshot.status === 'signed-out' && <button type="button" className="im-primary" onClick={() => win.dispatchEvent(new win.CustomEvent('sherlock:account-open'))}>登录</button>}
-              {snapshot.status === 'online' && contacts.length > 0 && <button type="button" className="im-secondary" onClick={() => setDialog({ type: 'create' })}>发起会话</button>}
+              {snapshot.status === 'online' && directContacts.length > 0 && <button type="button" className="im-secondary" onClick={() => setDialog({ type: 'create' })}>发起会话</button>}
             </div>}
         </div>
       </div>
@@ -640,7 +637,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
         return draftWork(conversationId => bridge.request({ action: 'replace-draft-attachment', conversationId,
           attachmentId: dialog.file.id, name, bytes }), '标注图片暂时无法保存')
       }} />}
-    {dialog?.type === 'create' && <StartDialog people={contacts} dismiss={() => setDialog(undefined)} direct={createDirect} group={createGroup} />}
+    {dialog?.type === 'create' && <StartDialog people={directContacts} groupPeople={contacts} dismiss={() => setDialog(undefined)} direct={createDirect} group={createGroup} />}
     {dialog?.type === 'add-contact' && <AddContactDialog
       request={(publicId, contactId) => contactId
         ? bridge.request({ action: 'add-contact', publicId, contactId })
@@ -661,7 +658,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
         </div>)}</div>
     </Modal>}
     {dialog?.type === 'forward' && <ForwardDialog conversations={recent}
-      additional={contacts.filter(person => !recent.some(item => item.id === messagingConversationId('direct', person.id)))}
+      additional={directContacts.filter(person => !recent.some(item => item.id === messagingConversationId('direct', person.id)))}
       forward={async (target, id) => {
         if (!target) { await forward(dialog.message, id); return }
         const created = await run(() => bridge.request({ action: 'create-direct', userId: id }), '暂时无法打开目标会话')
@@ -675,8 +672,8 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   </>
 }
 
-function StartDialog({ people, dismiss, direct, group }: {
-  people: { id: string; name: string }[]; dismiss: () => void;
+function StartDialog({ people, groupPeople, dismiss, direct, group }: {
+  people: { id: string; name: string }[]; groupPeople: { id: string; name: string }[]; dismiss: () => void;
   direct: (id: string) => Promise<void>; group: (title: string, ids: string[]) => Promise<void>
 }) {
   const [groupMode, setGroupMode] = useState(false)
@@ -698,7 +695,7 @@ function StartDialog({ people, dismiss, direct, group }: {
     <label className="im-search"><MessagingIcon name="search" /><input autoFocus aria-label="搜索联系人" placeholder="搜索联系人"
       value={filter} onChange={event => setFilter(event.target.value)} /></label>
     <div className="im-dialog-list">
-      {people.filter(person => person.name.toLowerCase().includes(filter.toLowerCase())).map(person =>
+      {(groupMode ? groupPeople : people).filter(person => person.name.toLowerCase().includes(filter.toLowerCase())).map(person =>
         <PersonRow key={person.id} person={person} selected={groupMode ? ids.includes(person.id) : undefined}
           onClick={() => groupMode ? setIds(old => old.includes(person.id) ? old.filter(id => id !== person.id) : [...old, person.id]) : void attempt(() => direct(person.id))} />)}
     </div>

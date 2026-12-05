@@ -16,11 +16,11 @@ const mf = new Miniflare(convertV4MiniflareOptions({
     compatibilityFlags: ['nodejs_compat'],
     d1Databases: { ACCOUNTS_DB: 'messaging-test' },
     r2Buckets: ['MESSAGING_ATTACHMENTS'],
-    ratelimits: { MESSAGING_WRITE_LIMITER: { namespace_id: '2026120501', simple: { limit: 100, period: 60 } } }
+    ratelimits: { MESSAGING_WRITE_LIMITER: { namespace_id: '2026120501', simple: { limit: 40, period: 60 } } }
   }]
 }))
 
-const accounts = ['alice', 'bob', 'carla', 'dave', 'outsider', 'unassigned', 'disabled']
+const accounts = ['alice', 'bob', 'carla', 'dave', 'outsider', 'unassigned', 'disabled', 'neighbor']
 const tokens = Object.fromEntries(accounts.map((user, index) => [user, String(index + 1).repeat(64)]))
 const request = (path, user, options = {}) =>
   mf.dispatchFetch('https://local.test/v1/messaging' + path, {
@@ -36,6 +36,7 @@ const expectJson = async (response, status = 200) => {
   assert.equal(response.status, status, JSON.stringify(body))
   return body
 }
+const getDirectory = async user => expectJson(await request('/directory', user))
 const inbox = async user => (await expectJson(await request('/inbox', user))).messages
 const ack = async (user, ...ids) => expectJson(await post('/ack', user, { ids }))
 const raw = (id, name, bytes, user = 'alice') => request('/attachments/' + id + '?name=' + encodeURIComponent(name), user, {
@@ -49,7 +50,9 @@ const count = async (db, table) => (await db.prepare('SELECT COUNT(*) AS n FROM 
 try {
   const db = await mf.getD1Database('ACCOUNTS_DB')
   const bucket = await mf.getR2Bucket('MESSAGING_ATTACHMENTS')
-  for (const filename of ['0001_accounts.sql', '0002_research_boards.sql', '0010_yigoutong.sql']) {
+  for (const filename of [
+    '0001_accounts.sql', '0002_research_boards.sql', '0010_yigoutong.sql', '0012_yigoutong_external_contacts.sql'
+  ]) {
     const migration = await readFile('services/accounts/migrations/' + filename, 'utf8')
     await db.exec(migration.replaceAll('\n', ' '))
   }
@@ -66,35 +69,48 @@ try {
     await db.prepare('UPDATE research_public_ids SET public_id=? WHERE user_id=?')
       .bind(String(accounts.indexOf(user) + 1).padStart(10, '0'), user).run()
   }
-  await db.prepare("INSERT INTO yigoutong_organizations VALUES ('A','同一组织',?,?),('B','其他组织',?,?)")
-    .bind(now, now, now, now).run()
+  await db.prepare("INSERT INTO yigoutong_organizations VALUES ('A','同一组织',?1,?1),('B','其他组织',?1,?1),('C','新组织',?1,?1)")
+    .bind(now).run()
   const addMember = (user, org) => db.prepare(`
     INSERT INTO yigoutong_organization_members (user_id, organization_id, created_at) VALUES (?, ?, ?)
   `).bind(user, org, now).run()
   for (const user of ['alice', 'bob', 'carla', 'dave', 'disabled']) await addMember(user, 'A')
   await addMember('outsider', 'B')
+  await addMember('neighbor', 'B')
 
   await error(request('/directory'), 401, 'LOGIN_REQUIRED')
   await error(request('/inbox', 'disabled'), 401, 'LOGIN_REQUIRED')
   await error(request('/inbox', 'unassigned'), 403, 'MESSAGING_ORGANIZATION_REQUIRED')
-  assert.deepEqual(await expectJson(await request('/directory', 'unassigned')), {
-    self: { id: 'unassigned', name: 'unassigned' }, organization: null, contacts: [], rooms: []
+  assert.deepEqual(await getDirectory('unassigned'), {
+    self: { id: 'unassigned', name: 'unassigned' }, organization: null, contacts: [], externalContacts: [], rooms: []
   })
-  const directory = await expectJson(await request('/directory', 'alice'))
+  const directory = await getDirectory('alice')
   assert.deepEqual(directory.organization, { id: 'A', name: '同一组织' })
   assert.deepEqual(directory.contacts.map(contact => contact.id), ['bob', 'carla', 'dave'])
   const lookup = (user, publicId) => post('/contacts/lookup', user, { publicId })
+  const addContact = (user, publicId, contactId) => post('/contacts/add', user, { publicId, contactId })
+  const externalMatch = {
+    contact: { id: 'outsider', name: 'outsider' }, organizationId: 'A', external: true, added: false
+  }
+  assert.deepEqual(await expectJson(await lookup('alice', '0000000005')), externalMatch)
+  assert.deepEqual((await getDirectory('alice')).externalContacts, [])
   await error(lookup(undefined, '0000000002'), 401, 'LOGIN_REQUIRED')
   await error(lookup('unassigned', '0000000002'), 403, 'MESSAGING_ORGANIZATION_REQUIRED')
   await error(lookup('alice', 'bob'), 400, 'INVALID_PUBLIC_ID')
-  assert.deepEqual(await expectJson(await lookup('alice', '0000000002')), {
-    contact: { id: 'bob', name: 'bob' }, organizationId: 'A'
-  })
+  const sameOrgMatch = { contact: { id: 'bob', name: 'bob' }, organizationId: 'A', external: false, added: false }
+  assert.deepEqual(await expectJson(await lookup('alice', '0000000002')), sameOrgMatch)
+  assert.deepEqual(await expectJson(await addContact('alice', '0000000002', 'bob')), sameOrgMatch)
   await error(lookup('alice', '0000000001'), 409, 'MESSAGING_CONTACT_SELF')
-  for (const publicId of ['0000000005', '0000000006', '0000000007', '9999999999'])
+  await error(addContact('alice', '0000000001', 'alice'), 409, 'MESSAGING_CONTACT_SELF')
+  await error(addContact('alice', '0000000005'), 400, 'INVALID_REQUEST')
+  await error(addContact('alice', '0000000005', 'bob'), 404, 'MESSAGING_CONTACT_UNAVAILABLE')
+  await error(addContact('unassigned', '0000000001', 'alice'), 403, 'MESSAGING_ORGANIZATION_REQUIRED')
+  await error(addContact('disabled', '0000000001', 'alice'), 401, 'LOGIN_REQUIRED')
+  for (const [publicId, contactId] of [['0000000006', 'unassigned'], ['0000000007', 'disabled'], ['9999999999', 'outsider']]) {
     await error(lookup('alice', publicId), 404, 'MESSAGING_CONTACT_UNAVAILABLE')
-  await error(post('/rooms', 'alice', { name: '跨组织群组', memberIds: ['bob', 'outsider'] }),
-    403, 'ROOM_MEMBERS_UNAVAILABLE')
+    await error(addContact('alice', publicId, contactId), 404, 'MESSAGING_CONTACT_UNAVAILABLE')
+  }
+  assert.equal(await count(db, 'yigoutong_external_contacts'), 0)
 
   const roomInput = { id: randomUUID(), name: '设计评审', memberIds: ['bob', 'carla', 'alice', 'bob'] }
   const room = (await expectJson(await post('/rooms', 'alice', roomInput), 201)).room
@@ -104,8 +120,65 @@ try {
   assert.deepEqual((await expectJson(await request('/directory', 'dave'))).rooms, [])
   await error(post('/rooms', 'alice', { ...roomInput, name: '不同名称' }), 409, 'ROOM_ID_CONFLICT')
 
-  const forbidden = { id: randomUUID(), text: '跨组织消息', recipientId: 'outsider' }
-  await error(send('alice', forbidden), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  const externalMessage = { id: randomUUID(), text: '跨组织消息', recipientId: 'outsider' }
+  await error(send('alice', externalMessage), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  await error(send('outsider', { id: randomUUID(), text: '查找不授权私聊', recipientId: 'alice' }),
+    403, 'MESSAGE_TARGET_UNAVAILABLE')
+  const confirmedMatch = { ...externalMatch, added: true }
+  const concurrentAdds = await Promise.all(Array.from({ length: 3 }, () =>
+    addContact('alice', '0000000005', 'outsider').then(response => expectJson(response))))
+  assert.deepEqual(concurrentAdds, [confirmedMatch, confirmedMatch, confirmedMatch])
+  assert.deepEqual(await expectJson(await lookup('alice', '0000000005')), confirmedMatch)
+  assert.deepEqual(await expectJson(await lookup('outsider', '0000000001')), {
+    contact: { id: 'alice', name: 'alice' }, organizationId: 'B', external: true, added: false
+  })
+  assert.deepEqual(await getDirectory('alice'), {
+    ...directory,
+    externalContacts: [{ id: 'outsider', name: 'outsider', added: true }],
+    rooms: [room]
+  })
+  assert.deepEqual(await getDirectory('outsider'), {
+    self: { id: 'outsider', name: 'outsider' }, organization: { id: 'B', name: '其他组织' },
+    contacts: [{ id: 'neighbor', name: 'neighbor' }], externalContacts: [{ id: 'alice', name: 'alice', added: false }], rooms: []
+  })
+  assert.deepEqual((await getDirectory('neighbor')).externalContacts, [])
+  await error(send('neighbor', { id: randomUUID(), text: '同组织联系人不可传递授权', recipientId: 'alice' }),
+    403, 'MESSAGE_TARGET_UNAVAILABLE')
+  await error(post('/rooms', 'alice', { name: '跨组织群组', memberIds: ['bob', 'outsider'] }), 403, 'ROOM_MEMBERS_UNAVAILABLE')
+  await error(send('outsider', { id: randomUUID(), text: '跨组织群组投递', roomId: room.id }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  await error(send('alice', { id: randomUUID(), text: '群内提到跨组织联系人', roomId: room.id, mentions: ['outsider'] }),
+    403, 'MESSAGE_TARGET_UNAVAILABLE')
+
+  const externalFile = await put(randomUUID(), '跨组织资料.txt', '仅 Alice 与 Outsider')
+  await error(request('/attachments/' + externalFile.id, 'outsider'), 404, 'ATTACHMENT_NOT_FOUND')
+  const sentExternal = (await expectJson(await send('alice', { ...externalMessage, attachments: [externalFile] }))).message
+  assert.deepEqual(await inbox('outsider'), [sentExternal])
+  const externalDownload = await request('/attachments/' + externalFile.id, 'outsider')
+  assert.equal(externalDownload.status, 200)
+  assert.equal(await externalDownload.text(), '仅 Alice 与 Outsider')
+  for (const user of ['bob', 'neighbor']) {
+    assert.deepEqual(await inbox(user), [])
+    await error(request('/attachments/' + externalFile.id, user), 404, 'ATTACHMENT_NOT_FOUND')
+  }
+
+  const reverseFile = await put(randomUUID(), '跨组织回复.txt', '收到资料', 'outsider')
+  const reverse = (await expectJson(await send('outsider', {
+    id: randomUUID(), text: '批复', recipientId: 'alice', attachments: [reverseFile], replyTo: sentExternal.id
+  }))).message
+  assert.deepEqual(await inbox('alice'), [reverse])
+  const reverseDownload = await request('/attachments/' + reverseFile.id, 'alice')
+  assert.equal(reverseDownload.status, 200)
+  assert.equal(await reverseDownload.text(), '收到资料')
+  await ack('outsider', sentExternal.id)
+  await error(request('/attachments/' + externalFile.id, 'outsider'), 404, 'ATTACHMENT_NOT_FOUND')
+  await ack('alice', reverse.id)
+  await removeExpired(db, bucket, Date.now())
+  assert.equal(await count(db, 'yigoutong_external_contacts'), 1)
+  assert.deepEqual(await expectJson(await addContact('outsider', '0000000001', 'alice')), {
+    contact: { id: 'alice', name: 'alice' }, organizationId: 'B', external: true, added: true
+  })
+  assert.deepEqual((await getDirectory('alice')).externalContacts, [{ id: 'outsider', name: 'outsider', added: true }])
+  assert.deepEqual((await getDirectory('outsider')).externalContacts, [{ id: 'alice', name: 'alice', added: true }])
   await error(send('dave', { id: randomUUID(), text: '非群成员', roomId: room.id }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
   await error(send('alice', { id: randomUUID(), text: '@dave', roomId: room.id, mentions: ['dave'] }),
     403, 'MESSAGE_TARGET_UNAVAILABLE')
@@ -193,6 +266,41 @@ try {
   await assert.rejects(db.prepare("UPDATE yigoutong_organization_members SET organization_id='B' WHERE user_id='bob'").run(),
     /REPLACE_MEMBERSHIP_TO_CHANGE_ORGANIZATION/)
 
+  const beforeTransferFile = await put(randomUUID(), '转组前发来的资料.txt', '尚未确认', 'outsider')
+  const beforeTransfer = (await expectJson(await send('outsider', {
+    id: randomUUID(), text: '转组前来信', recipientId: 'alice', attachments: [beforeTransferFile]
+  }))).message
+  assert.deepEqual(await inbox('alice'), [beforeTransfer])
+  const disableOutsider = disabled => db.prepare("UPDATE users SET disabled = ? WHERE id = 'outsider'").bind(disabled).run()
+  await disableOutsider(1)
+  assert.deepEqual((await getDirectory('alice')).externalContacts, [])
+  assert.deepEqual(await inbox('alice'), [])
+  await error(request('/attachments/' + beforeTransferFile.id, 'alice'), 404, 'ATTACHMENT_NOT_FOUND')
+  await error(addContact('alice', '0000000005', 'outsider'), 404, 'MESSAGING_CONTACT_UNAVAILABLE')
+  await disableOutsider(0)
+  const pendingFile = await put(randomUUID(), '转组前发出的资料.txt', '待接收')
+  const pending = (await expectJson(await send('alice', {
+    id: randomUUID(), text: '转组前去信', recipientId: 'outsider', attachments: [pendingFile]
+  }))).message
+  assert.deepEqual(await inbox('outsider'), [pending])
+  await revokeMember('outsider')
+  await addMember('outsider', 'C')
+  assert.deepEqual((await getDirectory('alice')).externalContacts, [])
+  assert.deepEqual((await getDirectory('outsider')).externalContacts, [])
+  assert.deepEqual(await expectJson(await lookup('alice', '0000000005')), externalMatch)
+  assert.deepEqual(await inbox('alice'), [])
+  assert.deepEqual(await inbox('outsider'), [])
+  await error(request('/attachments/' + beforeTransferFile.id, 'alice'), 404, 'ATTACHMENT_NOT_FOUND')
+  await error(request('/attachments/' + pendingFile.id, 'outsider'), 404, 'ATTACHMENT_NOT_FOUND')
+  await error(send('alice', { ...externalMessage, id: randomUUID() }), 403, 'MESSAGE_TARGET_UNAVAILABLE')
+  assert.equal(await count(db, 'yigoutong_external_contacts'), 0)
+
+  for (let attempt = 0; attempt < 40; attempt++) {
+    await error(lookup('neighbor', '0000000008'), 409, 'MESSAGING_CONTACT_SELF')
+  }
+  await error(addContact('neighbor', '0000000008', 'neighbor'), 429, 'MESSAGING_SERVICE_BUSY')
+  assert.deepEqual(await expectJson(await lookup('alice', '0000000005')), externalMatch)
+
   const abandonedUpload = await put(randomUUID(), '未发送附件.txt', 'abandoned')
   const expiringAttachment = await put(randomUUID(), '过期附件.txt', 'expires')
   const expiring = { id: randomUUID(), text: '过期邮件', recipientId: 'bob', attachments: [expiringAttachment] }
@@ -218,7 +326,7 @@ try {
   assert.equal(await count(db, 'yigoutong_mail'), 0)
   assert.equal(await count(db, 'yigoutong_rooms'), 0)
 
-  console.log('Messaging Worker passed account scope, group delivery, concurrent retries, independent attachment forwarding, ACK, revocation, and separate upload/mail expiry.')
+  console.log('Messaging Worker passed exact-ID contact confirmation, bilateral direct delivery, rate limiting, organization and attachment scope, concurrent retries, ACK, revocation, and expiry.')
 } finally {
   await mf.dispose()
 }

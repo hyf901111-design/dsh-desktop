@@ -6,14 +6,14 @@ import {
 import { limitedResponse } from './attachments'
 import type { StoredAttachment } from './store'
 
-export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/inbox' | '/ack' | '/rooms' | '/messages' | `/attachments/${string}`
+export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/messages' | `/attachments/${string}`
 export type MessagingTransport = (route: MessagingCloudRoute, init: RequestInit, signal: AbortSignal) => Promise<Response>
 
 export class MessagingCloudError extends Error {
   constructor(readonly status: number, readonly code: string) {
     super({
       MESSAGING_ORGANIZATION_REQUIRED: '当前账号尚未加入组织。',
-      MESSAGING_CONTACT_UNAVAILABLE: '找不到该组织联系人。',
+      MESSAGING_CONTACT_UNAVAILABLE: '找不到该用户，请核对用户 ID。',
       MESSAGING_CONTACT_SELF: '这是你自己的用户 ID。',
       ROOM_MEMBERS_UNAVAILABLE: '部分群聊成员已不可用，请刷新通讯录。',
       MESSAGE_TARGET_UNAVAILABLE: '会话成员或消息附件已不可用。',
@@ -86,18 +86,31 @@ export class MessagingCloud {
     const value = await this.json<MessagingDirectory>('/directory', signal)
     if (!person(value?.self) || !(value.organization === null || person(value.organization)) ||
       !Array.isArray(value.contacts) || !value.contacts.every(person) ||
+      (value.externalContacts !== undefined && (!Array.isArray(value.externalContacts) ||
+        !value.externalContacts.every(contact => person(contact) && typeof contact.added === 'boolean'))) ||
       !Array.isArray(value.rooms) || !value.rooms.every(room)) throw Error('通讯录返回了无效数据。')
     return value
   }
 
-  async lookupContact(publicId: string, signal: AbortSignal) {
-    const value = await this.json<{ contact: unknown; organizationId: unknown }>('/contacts/lookup', signal, { publicId })
-      .catch(error => {
-        if (error instanceof MessagingCloudError && error.status === 429) throw Error('查找太频繁，请稍后再试。')
-        throw error
-      })
-    if (!person(value?.contact) || !validIdentifier(value.organizationId)) throw Error('联系人查询返回了无效数据。')
-    return { contact: value.contact, organizationId: value.organizationId }
+  async resolveContact(publicId: string, signal: AbortSignal, contactId?: string) {
+    type Response = { contact: unknown; organizationId: unknown; external?: unknown; added?: unknown }
+    const lookup = () => this.json<Response>('/contacts/lookup', signal, { publicId })
+    try {
+      const value = contactId
+        ? await this.json<Response>('/contacts/add', signal, { publicId, contactId }).catch(error => {
+            // Older workers only support searching within the organization.
+            if (error instanceof MessagingCloudError && error.status === 404 && error.code === 'NOT_FOUND') return lookup()
+            throw error
+          })
+        : await lookup()
+      if (!person(value?.contact) || !validIdentifier(value.organizationId) ||
+        (value.external !== undefined && typeof value.external !== 'boolean') ||
+        (value.added !== undefined && typeof value.added !== 'boolean')) throw Error('联系人查询返回了无效数据。')
+      return { contact: value.contact, organizationId: value.organizationId, external: value.external === true, added: value.added === true }
+    } catch (error) {
+      if (error instanceof MessagingCloudError && error.status === 429) throw Error('操作太频繁，请稍后再试。')
+      throw error
+    }
   }
 
   async createRoom(id: string, name: string, memberIds: string[], signal: AbortSignal) {
