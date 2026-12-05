@@ -11,7 +11,7 @@ const nativeViews = [
 export const sessionWorkspaceAppViews = [
   ['browser', '浏览器', 'Browser'], ['image-factory', '图像', 'Images'], ['knowledge', '知识库', 'Knowledge']
 ] as const
-const workspaceViews = [...nativeViews, ...sessionWorkspaceAppViews] as const
+const workspaceViews = [...nativeViews, ...sessionWorkspaceAppViews, ['messaging', '易沟通', 'Messaging']] as const
 export const sessionWorkspaceViewEvent = 'sherlock:session-workspace-view'
 export const workspaceModeNavigationAttribute = 'data-workspace-mode-navigation'
 export type SessionWorkspaceAppView = typeof sessionWorkspaceAppViews[number][0]
@@ -84,7 +84,7 @@ export function navigateGlobalWorkspace(document: Document, view: string, reveal
 
 export function navigateWorkspaceView(document: Document, sessionId: string, view: string, reveal: () => void) {
   const navigate = globalWorkspaceNavigation.get(document)
-  if (isProjectView(view) && navigate) {
+  if ((isProjectView(view) || view === 'messaging') && navigate) {
     navigate(view, sessionId)
     return true
   }
@@ -118,7 +118,7 @@ export function navigateWorkspaceView(document: Document, sessionId: string, vie
 }
 
 const viewForApp = { research: 'research', note: 'notes', spreadsheet: 'spreadsheet', presentation: 'presentation',
-  browser: 'browser', 'image-factory': 'image-factory', knowledge: 'knowledge' } as const
+  browser: 'browser', 'image-factory': 'image-factory', knowledge: 'knowledge', messaging: 'messaging' } as const
 type WorkspaceView = readonly [string, string, string]
 function viewForShortcut(app: TopNavigationApp): WorkspaceView | undefined {
   if (isFactoryAppId(app)) {
@@ -208,7 +208,7 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
   surfaceTitle.append(surfaceIcon, surfaceLabel)
 
   function syncSurfaceTitle(surface: string | undefined, header?: HTMLElement) {
-    if (!surface || surface === 'image-factory') { surfaceTitle.remove(); return }
+    if (!surface || surface === 'image-factory' || surface === 'messaging') { surfaceTitle.remove(); return }
     const sessionId = surface === 'app-welcome'
       ? document.body.dataset.workspaceWelcomeSession
       : document.body.dataset.sessionWorkspaceSwitch
@@ -268,6 +268,14 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
   }
   function activeWorkspace() {
     const surface = document.body.dataset.workspaceSurface
+    if (surface === 'messaging') {
+      const mount = document.querySelector<HTMLElement>('[data-workspace-surface=messaging]:not(body, [hidden]) [data-messaging-workspace-controls]')
+      const header = mount?.closest<HTMLElement>('.workspace-app-topbar')
+      const sessionId = document.body.dataset.sessionWorkspaceSwitch
+      if (mount && header) return { header, mode: 'messaging' as const, mount,
+        session: sessionId ? findWorkspaceSession(document, sessionId) : undefined }
+      return
+    }
     if (surface === 'app-welcome') {
       const header = document.querySelector<HTMLElement>('[data-workspace-surface=app-welcome]:not(body, [hidden]) [data-workspace-welcome-view]')
       const sessionId = document.body.dataset.workspaceWelcomeSession
@@ -316,12 +324,14 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
     const header = active?.header
     const onHome = active?.mode === 'home'
     const onWelcome = active?.mode === 'welcome'
+    const onMessaging = active?.mode === 'messaging'
     const app = isFactoryAppId(active?.mode) ? active.mode : undefined
     const transition = expandingView.get(document)
     const session = active?.session
     const id = session?.dataset.eworkNotesSession ??
       (onHome && transition?.view === 'chat' ? transition.sessionId ?? undefined : undefined)
-    const selected = onHome ? 'chat' : onWelcome ? active.view : app ?? session?.querySelector<HTMLElement>('[data-conversation-view-id][aria-selected=true]')?.dataset.conversationViewId
+    const selected = onHome ? 'chat' : onMessaging ? 'messaging' : onWelcome ? active.view :
+      app ?? session?.querySelector<HTMLElement>('[data-conversation-view-id][aria-selected=true]')?.dataset.conversationViewId
     const arrivingExpanded = takeWorkspaceViewsExpansion(document, id, selected)
     const enteringNativeView = !!transition && (transition.sessionId === null || transition.sessionId === id) &&
       nativeViews.some(([view]) => view === transition.view)
@@ -344,7 +354,7 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
       return
     }
     if (onHome && homeTopbar.parentElement !== header) header.append(homeTopbar)
-    const container = onHome ? homeTopbar : header
+    const container = onHome ? homeTopbar : onMessaging ? active.mount : header
     if (controls.parentElement !== container) {
       const next = app ? header.querySelector(':scope > .workspace-app-title')?.nextSibling : null
       container.insertBefore(controls, onHome ? homeDragArea : next ?? null)
@@ -356,7 +366,8 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
     const launchProjects = !header.closest('[data-home-guide-active]')
     const availability = views.map(([view]) => {
       if (openHome && isProjectView(view)) return launchProjects
-      return Boolean((openHome && isFactoryAppId(view)) || (!id && (onHome || onWelcome || app) && (openHome || view === 'chat')) ||
+      return Boolean((openHome && (isFactoryAppId(view) || view === 'messaging')) ||
+        (!id && (onHome || onWelcome || onMessaging || app) && (openHome || view === 'chat')) ||
         (native && (sessionWorkspaceAppViews.some(([appView]) => appView === view) ||
           native.querySelector(`button[data-conversation-view-id="${view}"]:not(:disabled)`))))
     })

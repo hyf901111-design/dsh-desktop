@@ -776,7 +776,10 @@ function initializeUi(): void {
     const surface = origin?.surface
     if (app === 'messaging') {
       await flushBeforeCreate()
-      if (!signal.aborted && request === workspaceViewRequest && workspaceSurfaceHost.current() === origin) messaging.open()
+      if (signal.aborted || request !== workspaceViewRequest || workspaceSurfaceHost.current() !== origin ||
+          (sessionId && findWorkspaceSession(document)?.dataset.eworkNotesSession !== sessionId)) return
+      if (sessionId) document.body.dataset.sessionWorkspaceSwitch = sessionId
+      messaging.open()
       return
     }
     const targetSurface = app === 'plugin' ? 'integrations' : app

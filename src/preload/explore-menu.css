@@ -93,13 +93,12 @@ body:not([data-ds-dark-theme]) .odyssey-explore-tool>img,body:not([data-ds-dark-
 /* The popover remains in Explore's dialog top layer and inherits the live
    client menu palette; its compact R7 geometry and blur stay local. */
 .odyssey-explore .sherlock-account-menu[data-explore-account-menu]{--odyssey-menu-shadow:0 8px 12px rgb(0 0 0/.32);--odyssey-menu-blur:blur(18px);overflow:visible;box-sizing:border-box;width:224px;padding:7px;border-radius:16px;background:var(--odyssey-menu);color:var(--odyssey-text);border:1px solid var(--odyssey-menu-border);box-shadow:var(--odyssey-menu-shadow);backdrop-filter:var(--odyssey-menu-blur);-webkit-backdrop-filter:var(--odyssey-menu-blur);font:400 13px/20px "Noto Sans SC","PingFang SC",sans-serif}
-.odyssey-explore [data-explore-account-menu] button:not(.odyssey-explore-account-copy),.odyssey-explore .odyssey-explore-account-id-row{display:flex;align-items:center;width:208px;height:32px;min-height:32px;gap:8px;padding:0 8px;border-radius:8px;text-align:left;font:inherit;color:inherit}
+.odyssey-explore [data-explore-account-menu] button:not(.odyssey-explore-account-copy),.odyssey-explore :is(.odyssey-explore-account-id-row,.odyssey-explore-account-login){display:flex;align-items:center;width:208px;box-sizing:border-box;height:32px;min-height:32px;gap:8px;padding:0 8px;border-radius:8px;text-align:start;font:inherit;color:inherit}
 .odyssey-explore [data-explore-account-menu] button:hover{background:var(--odyssey-menu-row)}
 .odyssey-explore [data-explore-account-menu] button:disabled{opacity:1;cursor:default}
-.odyssey-explore [data-explore-account-menu] button>svg,.odyssey-explore .odyssey-explore-account-id-row>svg{width:16px;height:16px;flex:none;color:var(--odyssey-menu-muted)}
-.odyssey-explore [data-explore-account-menu] svg [stroke]{stroke:currentColor}
+.odyssey-explore [data-explore-account-menu] svg{width:16px;height:16px;flex:none;color:var(--odyssey-menu-muted)}
 .odyssey-explore .odyssey-explore-account-id{min-width:0;color:var(--odyssey-menu-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-.odyssey-explore .odyssey-explore-account-login{display:flex;align-items:center;min-height:32px;padding:0 8px 0 32px;box-sizing:border-box;color:var(--odyssey-menu-muted);white-space:nowrap}
+.odyssey-explore .odyssey-explore-account-login>span{display:flex;min-width:0;color:var(--odyssey-menu-muted);white-space:nowrap}
 .odyssey-explore .odyssey-explore-account-login bdi{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--odyssey-text)}
 .odyssey-explore .odyssey-explore-avatar-status{padding:4px 8px;color:var(--odyssey-menu-muted)}
 .odyssey-explore .odyssey-explore-avatar-status:empty{display:none}
