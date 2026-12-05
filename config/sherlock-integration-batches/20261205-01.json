@@ -9,20 +9,52 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通更多菜单和箭头对齐",
+        "featureName": "易沟通消息菜单与连续消息头像",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "a229e0bf01234a0223f47e039d46ce3c67a28da3",
-        "tipCommit": "153bf1573be0fed216f019633359aef96246e28a",
+        "baseCommit": "153bf1573be0fed216f019633359aef96246e28a",
+        "tipCommit": "8696bfbca13e08d2180f969c11fbd85a8a18b1cc",
         "commits": [
           {
-            "commit": "153bf1573be0fed216f019633359aef96246e28a",
+            "commit": "8696bfbca13e08d2180f969c11fbd85a8a18b1cc",
             "parents": [
-              "a229e0bf01234a0223f47e039d46ce3c67a28da3"
+              "153bf1573be0fed216f019633359aef96246e28a"
             ],
-            "subject": "对齐回复转发箭头并优化消息更多操作"
+            "subject": "精简易沟通消息菜单并合并连续消息头像"
           }
         ],
         "files": [
+          {
+            "status": "M",
+            "path": "scripts/start-native-acceptance-services.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/test-messaging-worker.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/accounts/migrations/0015_yigoutong_message_recall.sql"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/README.md"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/repository.js"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/worker.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/cloud.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/ipc.ts"
+          },
           {
             "status": "M",
             "path": "src/main/messaging/service.ts"
@@ -30,6 +62,10 @@
           {
             "status": "M",
             "path": "src/main/messaging/store.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/components.tsx"
           },
           {
             "status": "M",
@@ -53,6 +89,10 @@
           },
           {
             "status": "M",
+            "path": "test/messaging-ai-capabilities.test.ts"
+          },
+          {
+            "status": "M",
             "path": "test/messaging-desktop.test.ts"
           },
           {
@@ -69,8 +109,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "153bf1573be0fed216f019633359aef96246e28a",
-            "completedAt": "2026-12-05T08:00:11.436Z",
+            "verifiedCommit": "8696bfbca13e08d2180f969c11fbd85a8a18b1cc",
+            "completedAt": "2026-12-05T08:20:22.819Z",
             "timeoutMs": 120000
           },
           {
@@ -80,57 +120,13 @@
               "--maxWorkers",
               "2",
               "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "20 项聚焦检查通过，包括箭头尺寸、菜单操作、文件定位以及本机未读标记持久化",
-            "verifiedCommit": "153bf1573be0fed216f019633359aef96246e28a",
-            "completedAt": "2026-12-05T08:00:11.436Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "uiVerification": {
-          "outcome": "passed",
-          "summary": "验证去气泡的回复箭头、补充菜单、图片保存、文件定位、详情与未读标记交互。"
-        },
-        "acceptanceCriteria": [
-          "回复为实心回弯，转发为实心直箭头，两者视觉范围对齐",
-          "更多菜单展示上下文相关操作，右键菜单可访问常用操作",
-          "手动未读保存在本机且不被后台自动阅读清除"
-        ],
-        "risks": [],
-        "generatedAt": "2026-12-05T08:00:11.436Z"
-      },
-      "merged": {
-        "mergeCommit": "670a3e99f6112cb00dc710562f396ec2c6639474",
-        "verificationCommit": "670a3e99f6112cb00dc710562f396ec2c6639474",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "670a3e99f6112cb00dc710562f396ec2c6639474",
-            "completedAt": "2026-12-05T08:00:34.701Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
               "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
+              "test/messaging-ai-capabilities.test.ts"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "670a3e99f6112cb00dc710562f396ec2c6639474",
-            "completedAt": "2026-12-05T08:00:34.701Z",
+            "summary": "23 项聚焦检查通过，覆盖头像分组、悬浮菜单、附件定位、撤回以及右侧屏能力回归",
+            "verifiedCommit": "8696bfbca13e08d2180f969c11fbd85a8a18b1cc",
+            "completedAt": "2026-12-05T08:20:22.819Z",
             "timeoutMs": 120000
           },
           {
@@ -139,13 +135,25 @@
               "scripts/test-messaging-worker.mjs"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "670a3e99f6112cb00dc710562f396ec2c6639474",
-            "completedAt": "2026-12-05T08:00:34.701Z",
+            "summary": "本地 Cloudflare Worker 通过跨组织群聊撤回、原收件人范围、离线队列与重试验证",
+            "verifiedCommit": "8696bfbca13e08d2180f969c11fbd85a8a18b1cc",
+            "completedAt": "2026-12-05T08:20:22.819Z",
             "timeoutMs": 120000
           }
         ],
-        "recordedAt": "2026-12-05T08:00:34.701Z"
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "浏览器验证消息操作、单文件定位、多文件选择、连续头像、气泡对齐和一分种间隔。"
+        },
+        "acceptanceCriteria": [
+          "更多只显示撤回和删除，文件消息附带打开所在文件夹",
+          "撤回同步给原收件人，删除仅影响本机",
+          "同一用户一分钟内连续消息仅首条显示头像"
+        ],
+        "risks": [
+          "正式 Worker 上线前须应用账号 D1 迁移 0015"
+        ],
+        "generatedAt": "2026-12-05T08:20:22.819Z"
       }
     }
   ],
