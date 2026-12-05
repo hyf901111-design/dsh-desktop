@@ -276,6 +276,20 @@ export const recordingPage = page('易沟通录屏', `
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') cancel.click()
   })
+  function startRecorder(source) {
+    const formats = ['video/mp4;codecs=avc1', 'video/webm;codecs=vp9', 'video/webm']
+    for (const mimeType of formats) {
+      if (!MediaRecorder.isTypeSupported(mimeType)) continue
+      try {
+        const candidate = new MediaRecorder(source, { mimeType, videoBitsPerSecond: 1500000 })
+        candidate.start(750)
+        return candidate
+      } catch {
+        // An advertised encoder can still fail to start. Try the next format.
+      }
+    }
+    throw Error('No available recording encoder')
+  }
   const cropPixels = ${pixelCrop.toString()}
   window.startRecording = async selection => {
     // Ignore a rapid second click where the selection button was just replaced by the recording controls.
@@ -293,8 +307,9 @@ export const recordingPage = page('易沟通录屏', `
       const canvas = document.createElement('canvas')
       const pixels = () => cropPixels(selection, { width: video.videoWidth, height: video.videoHeight })
       const initial = pixels()
-      canvas.width = Math.max(2, initial.width)
-      canvas.height = Math.max(2, initial.height)
+      // Keep both edges of an odd-sized crop when encoding with H.264.
+      canvas.width = Math.max(2, initial.width + initial.width % 2)
+      canvas.height = Math.max(2, initial.height + initial.height % 2)
       const context = canvas.getContext('2d', { alpha: false })
       const draw = () => {
         const { x, y, width, height } = pixels()
@@ -303,8 +318,7 @@ export const recordingPage = page('易沟通录屏', `
       }
       draw()
       output = canvas.captureStream(24)
-      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm'
-      recorder = new MediaRecorder(output, { mimeType, videoBitsPerSecond: 1500000 })
+      recorder = startRecorder(output)
       recorder.ondataavailable = event => {
         if (event.data.size) { parts.push(event.data); bytes += event.data.size }
         if (bytes >= 17 * 1024 * 1024) window.stopRecording()
@@ -320,14 +334,13 @@ export const recordingPage = page('易沟通录屏', `
         if (cancelled) return
         if (!bytes) { finish({ error: '录屏时间过短，请重新尝试。' }); return }
         try {
-          const data = new Uint8Array(await new Blob(parts, { type: 'video/webm' }).arrayBuffer())
+          const data = new Uint8Array(await new Blob(parts).arrayBuffer())
           finish({ data })
         } catch {
           finish({ error: '录屏文件保存失败。' })
         }
       }
       stream.getVideoTracks()[0].onended = window.stopRecording
-      recorder.start(750)
       status.parentElement.setAttribute('data-recording', '')
       const start = Date.now()
       const update = () => {
@@ -343,14 +356,14 @@ export const recordingPage = page('易沟通录屏', `
   }
 `)
 
-export const recordingPreviewPage = page('录屏预览', `
+export const recordingPreviewPage = (extension: 'mp4' | 'webm') => page('录屏预览', `
   <main class="recording-panel">
     <header>
       <h1>录屏预览</h1>
       <button id="close" aria-label="关闭录屏预览" title="关闭（Esc）"><span aria-hidden="true">${authClose}</span></button>
     </header>
     <div class="player">
-      <video src="./recording.webm" controls playsinline preload="auto" aria-label="播放录屏"></video>
+      <video src="./recording.${extension}" controls playsinline preload="auto" aria-label="播放录屏"></video>
     </div>
     <footer>
       <span id="status" role="status"></span>

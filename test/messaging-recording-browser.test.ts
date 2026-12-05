@@ -3,12 +3,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { expect, it } from 'vitest'
+import { canOpen, canPreview, packageAttachment, recordingFormat } from '../src/main/messaging/attachments'
 import { captureSelection, recordingBarBounds, recordingMaskAreas, type CaptureSelection } from '../src/main/messaging/capture-geometry'
 import { recordingMaskPage, recordingPage, recordingPreviewPage, regionSelectionPage } from '../src/main/messaging/capture-page'
 
 const url = (html: string) => `data:text/html;charset=UTF-8,${encodeURIComponent(html)}`
 
-it('records the selected crop from a live stream, then previews that exact video and offers three independent actions', async () => {
+it.each([
+  { mode: 'default encoding', forceWebM: false },
+  { mode: 'WebM fallback', forceWebM: true },
+])('records and previews the actual selected crop with $mode', async ({ forceWebM }) => {
   const playwright = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const browser = await playwright.chromium.launch({
     headless: true, executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
@@ -74,9 +78,15 @@ it('records the selected crop from a live stream, then previews that exact video
     expect(await page.evaluate(() => Reflect.get(window, 'messagingResult'))).toBeNull()
 
     await page.goto(url(recordingPage))
-    await page.evaluate(async (selection: CaptureSelection) => {
+    const supportsMP4 = await page.evaluate(() => MediaRecorder.isTypeSupported('video/mp4;codecs=avc1'))
+    const extension = !forceWebM && supportsMP4 ? 'mp4' : 'webm'
+    await page.evaluate(async ({ selection, forceWebM }: { selection: CaptureSelection; forceWebM: boolean }) => {
+      if (forceWebM) {
+        const supported = MediaRecorder.isTypeSupported.bind(MediaRecorder)
+        MediaRecorder.isTypeSupported = mime => !mime.startsWith('video/mp4') && supported(mime)
+      }
       const source = document.createElement('canvas')
-      source.width = 160
+      source.width = 158
       source.height = 120
       const context = source.getContext('2d')!
       let frame = 0
@@ -95,7 +105,7 @@ it('records the selected crop from a live stream, then previews that exact video
         return stream
       } } })
       await Reflect.get(window, 'startRecording')(selection)
-    }, selection)
+    }, { selection, forceWebM })
     await page.getByRole('button', { name: '结束录屏', exact: true }).click()
     await page.getByText('录屏 0:01', { exact: true }).waitFor()
     await page.evaluate(() => {
@@ -110,10 +120,19 @@ it('records the selected crop from a live stream, then previews that exact video
       return btoa(String.fromCharCode(...data))
     })
 
+    const bytes = Buffer.from(encoded, 'base64')
+    if (extension === 'mp4') expect(bytes.toString('ascii', 4, 8)).toBe('ftyp')
+    else expect(bytes.subarray(0, 4)).toEqual(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]))
+    const format = recordingFormat(bytes)
+    expect(format.extension).toBe(extension)
+    const attachment = packageAttachment(`录屏.${format.extension}`, bytes)
+    expect(attachment.attachment.mime).toBe(`video/${extension}`)
+    expect(canOpen(attachment)).toBe(true)
+    expect(canPreview(attachment)).toBe(true)
     const previewPath = join(previewDirectory, 'preview.html')
     await Promise.all([
-      writeFile(previewPath, recordingPreviewPage),
-      writeFile(join(previewDirectory, 'recording.webm'), Buffer.from(encoded, 'base64'))
+      writeFile(previewPath, recordingPreviewPage(format.extension)),
+      writeFile(join(previewDirectory, `recording.${format.extension}`), bytes)
     ])
     await page.setViewportSize({ width: 350, height: 310 })
     await page.goto(pathToFileURL(previewPath).href)
@@ -129,7 +148,7 @@ it('records the selected crop from a live stream, then previews that exact video
     const dimensions = await page.locator('video').evaluate((video: HTMLVideoElement) => ({
       width: video.videoWidth, height: video.videoHeight
     }))
-    expect(dimensions).toEqual({ width: 50, height: 60 })
+    expect(dimensions).toEqual({ width: 52, height: 60 })
     const rendered = await page.locator('video').screenshot()
     const pixel = await page.evaluate(async (base64: string) => {
       const frame = new Image()
