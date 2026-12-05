@@ -9,24 +9,17 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通消息菜单与连续消息头像",
+        "featureName": "易沟通显示名称同步",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "153bf1573be0fed216f019633359aef96246e28a",
-        "tipCommit": "2fccd1fa323af17ac876b4b627e6c006bcdc00b6",
+        "baseCommit": "2fccd1fa323af17ac876b4b627e6c006bcdc00b6",
+        "tipCommit": "eef4910b964b8dc0006b3b035118aee7029a08c4",
         "commits": [
           {
-            "commit": "8696bfbca13e08d2180f969c11fbd85a8a18b1cc",
+            "commit": "eef4910b964b8dc0006b3b035118aee7029a08c4",
             "parents": [
-              "153bf1573be0fed216f019633359aef96246e28a"
+              "2fccd1fa323af17ac876b4b627e6c006bcdc00b6"
             ],
-            "subject": "精简易沟通消息菜单并合并连续消息头像"
-          },
-          {
-            "commit": "2fccd1fa323af17ac876b4b627e6c006bcdc00b6",
-            "parents": [
-              "8696bfbca13e08d2180f969c11fbd85a8a18b1cc"
-            ],
-            "subject": "修正消息菜单键盘焦点的元素类型"
+            "subject": "同步易沟通通讯录和消息的显示名称"
           }
         ],
         "files": [
@@ -39,14 +32,6 @@
             "path": "scripts/test-messaging-worker.mjs"
           },
           {
-            "status": "A",
-            "path": "services/accounts/migrations/0015_yigoutong_message_recall.sql"
-          },
-          {
-            "status": "M",
-            "path": "services/messaging/README.md"
-          },
-          {
             "status": "M",
             "path": "services/messaging/repository.js"
           },
@@ -56,51 +41,7 @@
           },
           {
             "status": "M",
-            "path": "src/main/messaging/cloud.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/ipc.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/service.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/store.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/components.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/conversation.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/icons.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/workspace.css"
-          },
-          {
-            "status": "M",
             "path": "src/preload/messaging/workspace.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/shared/messaging.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/messaging-ai-capabilities.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/messaging-desktop.test.ts"
           },
           {
             "status": "M",
@@ -116,8 +57,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "2fccd1fa323af17ac876b4b627e6c006bcdc00b6",
-            "completedAt": "2026-12-05T08:21:40.488Z",
+            "verifiedCommit": "eef4910b964b8dc0006b3b035118aee7029a08c4",
+            "completedAt": "2026-12-05T08:59:28.479Z",
             "timeoutMs": 120000
           },
           {
@@ -131,9 +72,9 @@
               "test/messaging-ai-capabilities.test.ts"
             ],
             "outcome": "passed",
-            "summary": "23 项聚焦检查通过，覆盖头像分组、悬浮菜单、附件定位、撤回以及右侧屏能力回归",
-            "verifiedCommit": "2fccd1fa323af17ac876b4b627e6c006bcdc00b6",
-            "completedAt": "2026-12-05T08:21:40.488Z",
+            "summary": "23 项聚焦测试通过并验证已加载消息署名随通讯录刷新",
+            "verifiedCommit": "eef4910b964b8dc0006b3b035118aee7029a08c4",
+            "completedAt": "2026-12-05T08:59:28.479Z",
             "timeoutMs": 120000
           },
           {
@@ -142,71 +83,23 @@
               "scripts/test-messaging-worker.mjs"
             ],
             "outcome": "passed",
-            "summary": "本地 Cloudflare Worker 通过跨组织群聊撤回、原收件人范围、离线队列与重试验证",
-            "verifiedCommit": "2fccd1fa323af17ac876b4b627e6c006bcdc00b6",
-            "completedAt": "2026-12-05T08:21:40.488Z",
+            "summary": "D1 及收发回归通过，包括显示名称、重试去重、跨组织及撤回",
+            "verifiedCommit": "eef4910b964b8dc0006b3b035118aee7029a08c4",
+            "completedAt": "2026-12-05T08:59:28.479Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器验证消息操作、单文件定位、多文件选择、连续头像、气泡对齐和一分钟间隔。"
+          "summary": "浏览器验证管理员修改名称后，既有消息的署名和头像标签更新。"
         },
         "acceptanceCriteria": [
-          "更多只显示撤回和删除，文件消息附带打开所在文件夹",
-          "撤回同步给原收件人，删除仅影响本机",
-          "同一用户一分钟内连续消息仅首条显示头像"
+          "通讯录和消息使用后台设置的显示名称",
+          "已送达历史消息在通讯录刷新后更新署名",
+          "清空显示名称后恢复注册用户名"
         ],
-        "risks": [
-          "正式 Worker 上线前须应用账号 D1 迁移 0015"
-        ],
-        "generatedAt": "2026-12-05T08:21:40.488Z"
-      },
-      "merged": {
-        "mergeCommit": "a2394122d7e0e78d3e0c51f3283d8285bb1114aa",
-        "verificationCommit": "a2394122d7e0e78d3e0c51f3283d8285bb1114aa",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "a2394122d7e0e78d3e0c51f3283d8285bb1114aa",
-            "completedAt": "2026-12-05T08:22:04.617Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "a2394122d7e0e78d3e0c51f3283d8285bb1114aa",
-            "completedAt": "2026-12-05T08:22:04.617Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "a2394122d7e0e78d3e0c51f3283d8285bb1114aa",
-            "completedAt": "2026-12-05T08:22:04.617Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T08:22:04.617Z"
+        "risks": [],
+        "generatedAt": "2026-12-05T08:59:28.479Z"
       }
     }
   ],
