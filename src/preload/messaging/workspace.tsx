@@ -3,13 +3,14 @@ import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, messagingConversationId, messagingDirectContacts,
   type MessagingAction, type MessagingAttachment, type MessagingConversation, type MessagingDraft,
-  type MessagingMessage, type MessagingRequest, type MessagingResult, type MessagingSnapshot, type MessagingThread } from '../../shared/messaging'
+  type MessagingGroupChange, type MessagingMessage, type MessagingRequest, type MessagingResult, type MessagingSnapshot, type MessagingThread } from '../../shared/messaging'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import { handleSegmentedTabKey, mountSegmentedTabStyles } from '../segmented-tabs'
 import { reserveWorkspaceRightControl } from '../workspace-topbar'
 import { Avatar, IconButton, Modal, PersonRow, summary, timeLabel } from './components'
 import { Composer } from './composer'
 import { AddContactDialog, SidebarAddMenu } from './contacts'
+import { CreateGroupDialog, GroupDetailsDialog } from './groups'
 import { ConversationFiles, Messages, messageActions, type MessageAccountProfile, type MessageAction } from './conversation'
 import { canvasPng, DraftImageEditor, draftImagePng } from './image-editor'
 import { MessagingIcon } from './icons'
@@ -23,7 +24,8 @@ type MessagingBridge = {
   copyText(text: string): Promise<void>
 }
 type Location = { x: number; y: number; id: string }
-type Dialog = { type: 'annotate'; file: MessagingAttachment } | { type: 'create' | 'members' | 'add-contact' } | { type: 'forward' | 'remove'; message: MessagingMessage }
+type Dialog = { type: 'annotate'; file: MessagingAttachment } | { type: 'create-group' | 'add-contact' }
+  | { type: 'group-details'; conversationId: string } | { type: 'forward' | 'remove'; message: MessagingMessage }
 const emptyDraft = (conversationId: string | null): MessagingDraft => ({ conversationId, text: '', attachments: [], mentions: [] })
 const emptyThread = (conversationId: string | null): MessagingThread => ({ conversationId, draft: emptyDraft(conversationId), messages: [] })
 const initialSnapshot: MessagingSnapshot = { status: 'connecting', conversations: [], directory: null, addedContactIds: [], unread: 0, refreshedAt: null, accountId: null }
@@ -358,10 +360,19 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
     if (created) { setDialog(undefined); selectView('recent'); await select(created.id) }
   }
   async function createGroup(title: string, userIds: string[]) {
-    const created = await run(() => bridge.request({ action: 'create-group', title, userIds }), '群聊创建失败')
-    if (!created) return
+    const epoch = accountEpoch.current
+    const created = await bridge.request({ action: 'create-group', title, userIds })
+    if (epoch !== accountEpoch.current || !activeRef.current) return
     setDialog(undefined); selectView('recent')
     await select(created.id)
+  }
+
+  async function manageGroup(conversationId: string, change: MessagingGroupChange) {
+    const epoch = accountEpoch.current
+    await bridge.request({ action: 'manage-group', conversationId, change })
+    if (epoch !== accountEpoch.current || !activeRef.current || selected.current !== conversationId) return
+    await refresh()
+    if (epoch === accountEpoch.current && change.operation === 'leave') tell('已退出群组')
   }
 
   async function earlier() {
@@ -423,6 +434,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
 
   function perform(message: MessagingMessage, action: MessageAction) {
     setMenu(undefined)
+    if (!canCompose && (action === 'reply' || action === 'retry')) return
     if (action === 'reply') {
       updateDraft({ replyTo: message.id })
       chatScope.current?.querySelector('textarea')?.focus()
@@ -459,7 +471,9 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   const allPeople = directory ? [directory.self, ...directContacts] : []
   const current = snapshot.conversations.find(item => item.id === selection)
   const conversationTitle = current?.title ?? '易沟通'
-  const people = current?.kind === 'group' ? allPeople.filter(person => current.memberIds.includes(person.id) && person.id !== directory?.self.id) : []
+  const groupRoom = current?.kind === 'group'
+    ? directory?.rooms.find(room => messagingConversationId('group', room.id) === current.id) : undefined
+  const people = groupRoom ? contacts.filter(person => groupRoom.memberIds.includes(person.id)) : []
   const chosenMessage = thread.messages.find(message => message.id === menu?.id)
   const recent = snapshot.conversations
   const signedIn = snapshot.status !== 'signed-out'
@@ -467,10 +481,12 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   const showWelcome = !current && permitted && snapshot.status !== 'connecting'
   const peerInOrganization = current?.kind === 'group' ||
     contacts.some(person => messagingConversationId('direct', person.id) === current?.id)
-  const listed = current?.kind === 'group'
-    ? directory?.rooms.some(room => messagingConversationId('group', room.id) === current.id)
-    : directContacts.some(person => messagingConversationId('direct', person.id) === current?.id)
-  const canCompose = permitted && (snapshot.status !== 'online' || listed)
+  const canCompose = permitted && (current?.kind === 'group' ? !!groupRoom :
+    snapshot.status !== 'online' || directContacts.some(person => messagingConversationId('direct', person.id) === current?.id))
+
+  useEffect(() => {
+    if (dialog?.type === 'group-details' && (!groupRoom || current?.id !== dialog.conversationId)) setDialog(undefined)
+  }, [current?.id, dialog, groupRoom])
   const canLoadEarlier = !exhausted && thread.messages.length >= messagePageSize
   const addFiles = (files: File[]) => draftWork(async id => {
     const rest = MESSAGING_ATTACHMENT_COUNT - rendered.current.draft.attachments.length
@@ -489,7 +505,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
     bridge.request({ action: 'save-attachment', attachmentId: attachment.id }), '暂时无法保存该文件')
   const showMenu = (message: MessagingMessage, event: React.MouseEvent<HTMLElement>) => {
     const anchor = event.currentTarget.getBoundingClientRect()
-    const width = 168, height = messageActions(message).length * 34 + 12
+    const width = 168, height = messageActions(message, canCompose).length * 34 + 12
     setMenu({ id: message.id,
       x: Math.max(8, Math.min(event.clientX || anchor.left, win.innerWidth - width - 8)),
       y: Math.max(8, Math.min(event.clientY || anchor.bottom, win.innerHeight - height - 8)) })
@@ -512,8 +528,8 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
         <div className="im-sidebar-actions">
           {view === 'contacts' && <IconButton icon="search" label="搜索联系人" id={`${contactSearchId}-toggle`}
             aria-controls={contactSearchId} aria-expanded={searchOpen} onClick={() => setContactQuery(value => value === null ? '' : null)} />}
-          <SidebarAddMenu disabled={!permitted || snapshot.status === 'connecting'} canStart={directContacts.length > 0}
-            start={() => setDialog({ type: 'create' })} add={() => setDialog({ type: 'add-contact' })} />
+          <SidebarAddMenu disabled={!permitted || snapshot.status === 'connecting'} canCreate={snapshot.status === 'online'}
+            create={() => setDialog({ type: 'create-group' })} add={() => setDialog({ type: 'add-contact' })} />
         </div>
       </div>
       {view === 'recent' ? <div className="im-recent" aria-label="最近会话">
@@ -577,14 +593,15 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
               文件
             </button>
           </div>}
-          {current?.kind === 'group' && <IconButton icon="people" label="群成员" className="im-members-button" onClick={() => setDialog({ type: 'members' })} />}
+          {current && groupRoom && <IconButton icon="people" label="群资料和成员" className="im-members-button"
+            onClick={() => setDialog({ type: 'group-details', conversationId: current.id })} />}
         </header>
         <div className="im-conversation-content" id={`${tabsId}-panel`} role={current && 'tabpanel'}
           aria-labelledby={current ? `${tabsId}-${mode}` : undefined}>
           {current && signedIn ? mode === 'dialogue' ? <>
             <Messages key={current.id} messages={thread.messages} accountId={snapshot.accountId ?? directory?.self.id}
               conversationId={current.id} group={current.kind === 'group'} people={allPeople} organization={directory?.organization?.name} peerInOrganization={peerInOrganization}
-              accountProfile={accountProfile} active={active}
+              accountProfile={accountProfile} active={active} canSend={canCompose}
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} selectedMenu={menu?.id} load={load}
               preview={preview} menu={showMenu} perform={perform} earlier={() => void earlier()} />
             {canCompose ? <div className="im-composer-wrap im-reading">
@@ -626,7 +643,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
           : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length
         buttons[next]?.focus()
       }}>
-      {messageActions(chosenMessage).map(item => <button key={item.action} type="button" role="menuitem" data-danger={item.action === 'remove'}
+      {messageActions(chosenMessage, canCompose).map(item => <button key={item.action} type="button" role="menuitem" data-danger={item.action === 'remove'}
         onClick={() => perform(chosenMessage, item.action)}><MessagingIcon name={item.icon} />{item.label}</button>)}
     </div>, doc.body)}
     {dialog?.type === 'annotate' && <DraftImageEditor file={dialog.file} load={load} close={() => setDialog(undefined)}
@@ -636,7 +653,8 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
         return draftWork(conversationId => bridge.request({ action: 'replace-draft-attachment', conversationId,
           attachmentId: dialog.file.id, name, bytes }), '标注图片暂时无法保存')
       }} />}
-    {dialog?.type === 'create' && <StartDialog people={directContacts} groupPeople={contacts} dismiss={() => setDialog(undefined)} direct={createDirect} group={createGroup} />}
+    {dialog?.type === 'create-group' && <CreateGroupDialog contacts={contacts} create={createGroup}
+      dismiss={() => setDialog(undefined)} errorText={error => errorMessage(error, '群组创建失败，请重试。')} />}
     {dialog?.type === 'add-contact' && <AddContactDialog
       request={(publicId, contactId) => contactId
         ? bridge.request({ action: 'add-contact', publicId, contactId })
@@ -650,13 +668,11 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
         tell(`已添加 ${person.name}`)
         void refresh()
       }} />}
-    {dialog?.type === 'members' && <Modal name={`群成员（${current?.memberIds.length ?? 0}）`} dismiss={() => setDialog(undefined)}>
-      <div className="im-dialog-list">{allPeople.filter(person => current?.memberIds.includes(person.id)).map(person =>
-        <div key={person.id} className="im-member"><Avatar name={person.name} self={person.id === directory?.self.id} /><span>{person.name}</span>
-          {person.id === directory?.self.id && <small>我</small>}
-        </div>)}</div>
-    </Modal>}
-    {dialog?.type === 'forward' && <ForwardDialog conversations={recent}
+    {dialog?.type === 'group-details' && directory && groupRoom && current?.id === dialog.conversationId &&
+      <GroupDetailsDialog key={dialog.conversationId} room={groupRoom} self={directory.self} contacts={contacts}
+        online={snapshot.status === 'online'} manage={change => manageGroup(dialog.conversationId, change)}
+        errorText={error => errorMessage(error, '暂时无法更新群组，请重试。')} dismiss={() => setDialog(undefined)} />}
+    {dialog?.type === 'forward' && <ForwardDialog conversations={recent.filter(item => !item.readOnly)}
       additional={directContacts.filter(person => !recent.some(item => item.id === messagingConversationId('direct', person.id)))}
       forward={async (target, id) => {
         if (!target) { await forward(dialog.message, id); return }
@@ -669,39 +685,6 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
         <button type="button" className="im-primary im-danger" onClick={() => void remove(dialog.message)}>确认删除</button></footer>
     </Modal>}
   </>
-}
-
-function StartDialog({ people, groupPeople, dismiss, direct, group }: {
-  people: { id: string; name: string }[]; groupPeople: { id: string; name: string }[]; dismiss: () => void;
-  direct: (id: string) => Promise<void>; group: (title: string, ids: string[]) => Promise<void>
-}) {
-  const [groupMode, setGroupMode] = useState(false)
-  const [filter, setFilter] = useState('')
-  const [name, setName] = useState('')
-  const [ids, setIds] = useState<string[]>([])
-  const [busy, setBusy] = useState(false)
-  async function attempt(work: () => Promise<void>) {
-    if (busy) return
-    setBusy(true)
-    try { await work() } finally { setBusy(false) }
-  }
-  return <Modal name="发起会话" dismiss={dismiss}>
-    <div className="im-dialog-switch">
-      <button type="button" className="im-secondary" aria-pressed={!groupMode} onClick={() => setGroupMode(false)}>单聊</button>
-      <button type="button" className="im-secondary" aria-pressed={groupMode} onClick={() => setGroupMode(true)}>群聊</button>
-    </div>
-    {groupMode && <label className="im-search"><input value={name} aria-label="群聊名称" placeholder="群聊名称" maxLength={60} onChange={event => setName(event.target.value)} /></label>}
-    <label className="im-search"><MessagingIcon name="search" /><input autoFocus aria-label="搜索联系人" placeholder="搜索联系人"
-      value={filter} onChange={event => setFilter(event.target.value)} /></label>
-    <div className="im-dialog-list">
-      {(groupMode ? groupPeople : people).filter(person => person.name.toLowerCase().includes(filter.toLowerCase())).map(person =>
-        <PersonRow key={person.id} person={person} selected={groupMode ? ids.includes(person.id) : undefined}
-          onClick={() => groupMode ? setIds(old => old.includes(person.id) ? old.filter(id => id !== person.id) : [...old, person.id]) : void attempt(() => direct(person.id))} />)}
-    </div>
-    {groupMode && <footer><span>已选 {ids.length} 人</span>
-      <button type="button" className="im-primary" disabled={busy || !ids.length || !name.trim()} onClick={() => void attempt(() => group(name.trim(), ids))}>创建群聊</button>
-    </footer>}
-  </Modal>
 }
 
 function ForwardDialog({ conversations, additional, forward, dismiss }: {

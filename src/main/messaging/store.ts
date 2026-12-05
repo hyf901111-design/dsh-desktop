@@ -5,11 +5,11 @@ import { DatabaseSync } from 'node:sqlite'
 import {
   messagingConversationId, messagingDirectContacts, MESSAGING_ATTACHMENT_COUNT,
   type MessagingAttachment, type MessagingConversation, type MessagingDirectory, type MessagingDraft,
-  type MessagingMessage, type MessagingThread, type MessagingWireMessage
+  type MessagingMessage, type MessagingRoom, type MessagingThread, type MessagingWireMessage
 } from '../../shared/messaging'
 
 export type StoredAttachment = { attachment: MessagingAttachment; bytes: Uint8Array }
-type StoredConversation = Omit<MessagingConversation, 'unread' | 'lastMessage'>
+type StoredConversation = Omit<MessagingConversation, 'unread' | 'lastMessage' | 'readOnly'>
 type Cursor = { createdAt: number; id: string }
 const threadPage = 100
 
@@ -84,13 +84,20 @@ export class MessagingStore {
     this.transaction(() => {
       this.db.prepare("INSERT OR REPLACE INTO settings VALUES('directory', ?)").run(JSON.stringify(directory))
       for (const room of directory.rooms) {
-        this.upsertConversation({ id: messagingConversationId('group', room.id), title: room.name, kind: 'group', memberIds: room.memberIds }, 0)
+        this.upsertConversation({ id: messagingConversationId('group', room.id), title: room.name, kind: 'group',
+          memberIds: room.memberIds, ownerId: room.ownerId }, 0)
       }
       for (const contact of messagingDirectContacts(directory)) {
         const id = messagingConversationId('direct', contact.id)
         if (this.findConversation(id)) this.upsertConversation({ id, title: contact.name, kind: 'direct', memberIds: [contact.id, directory.self.id] }, 0)
       }
     })
+  }
+
+  activeRoom(conversationId: string, directory = this.directory()): MessagingRoom | undefined {
+    if (!directory?.organization) return undefined
+    return directory.rooms.find(room => messagingConversationId('group', room.id) === conversationId &&
+      room.memberIds.includes(directory.self.id))
   }
 
   upsertConversation(conversation: Omit<StoredConversation, 'updatedAt'>, updatedAt: number): MessagingConversation {
@@ -107,18 +114,18 @@ export class MessagingStore {
     return value && { ...value, updatedAt: Number(row?.updated_at) }
   }
 
-  private summarize(value: StoredConversation, unread: number) {
+  private summarize(value: StoredConversation, unread: number, directory: MessagingDirectory | null) {
     const lastMessage = this.unpack<MessagingMessage>(this.db.prepare(`
       SELECT payload FROM messages WHERE conversation=? ORDER BY created_at DESC, id DESC LIMIT 1
     `).get(value.id))
-    return { ...value, unread, lastMessage }
+    return { ...value, unread, lastMessage, ...(value.kind === 'group' && !this.activeRoom(value.id, directory) && { readOnly: true }) }
   }
 
   conversation(id: string): MessagingConversation | undefined {
     const value = this.findConversation(id)
     if (!value) return undefined
     const { unread } = this.db.prepare('SELECT count(*) AS unread FROM messages WHERE conversation=? AND unread=1').get(id)!
-    return this.summarize(value, Number(unread))
+    return this.summarize(value, Number(unread), value.kind === 'group' ? this.directory() : null)
   }
 
   conversations(): MessagingConversation[] {
@@ -129,7 +136,8 @@ export class MessagingStore {
         ON m.conversation=c.id
       ORDER BY c.updated_at DESC, json_extract(c.payload, '$.title'), c.id
     `).all()
-    return rows.map(row => this.summarize({ ...this.unpack<StoredConversation>(row)!, updatedAt: Number(row.updated_at) }, Number(row.unread)))
+    const directory = this.directory()
+    return rows.map(row => this.summarize({ ...this.unpack<StoredConversation>(row)!, updatedAt: Number(row.updated_at) }, Number(row.unread), directory))
   }
 
   markRead(conversation: string) {

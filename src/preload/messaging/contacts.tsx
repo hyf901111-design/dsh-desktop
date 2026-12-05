@@ -3,8 +3,8 @@ import { isMessagingPublicId, type MessagingContactMatch, type MessagingPerson }
 import { Avatar, IconButton, Modal } from './components'
 import { MessagingIcon } from './icons'
 
-export function SidebarAddMenu({ disabled, canStart, start, add }: {
-  disabled: boolean; canStart: boolean; start: () => void; add: () => void
+export function SidebarAddMenu({ disabled, canCreate, create, add }: {
+  disabled: boolean; canCreate: boolean; create: () => void; add: () => void
 }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
@@ -47,7 +47,7 @@ export function SidebarAddMenu({ disabled, canStart, start, add }: {
     <IconButton icon="plus" label="会话操作" aria-haspopup="menu" aria-expanded={open}
       aria-controls={open ? id : undefined} disabled={disabled} onClick={() => setOpen(value => !value)} />
     {open && <div className="im-context im-add-menu" id={id} role="menu" aria-label="会话操作">
-      <button type="button" role="menuitem" disabled={!canStart} onClick={() => choose(start)}><MessagingIcon name="chat" />发起会话</button>
+      <button type="button" role="menuitem" disabled={!canCreate} onClick={() => choose(create)}><MessagingIcon name="people" />创建群组</button>
       <button type="button" role="menuitem" onClick={() => choose(add)}><MessagingIcon name="personAdd" />添加联系人</button>
     </div>}
   </div>

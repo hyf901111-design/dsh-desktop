@@ -5,12 +5,12 @@ import { MessagingIcon, type IconName } from './icons'
 
 export type MessageAction = 'reply' | 'copy' | 'forward' | 'retry' | 'remove'
 export type MessageAccountProfile = { id: string; username?: string; displayName?: string; image?: string }
-export function messageActions(message: MessagingMessage): { action: MessageAction; icon: IconName; label: string }[] {
+export function messageActions(message: MessagingMessage, canSend: boolean): { action: MessageAction; icon: IconName; label: string }[] {
   return [
-    { action: 'reply', icon: 'reply', label: '回复' },
+    ...(canSend ? [{ action: 'reply', icon: 'reply', label: '回复' } as const] : []),
     ...(message.text ? [{ action: 'copy', icon: 'copy', label: '复制文字' } as const] : []),
     ...(message.status === 'sent' ? [{ action: 'forward', icon: 'forward', label: '转发' } as const] : []),
-    ...(message.status === 'failed' ? [{ action: 'retry', icon: 'forward', label: '重新发送' } as const] : []),
+    ...(canSend && message.status === 'failed' ? [{ action: 'retry', icon: 'forward', label: '重新发送' } as const] : []),
     { action: 'remove', icon: 'trash', label: '删除本地消息' },
   ]
 }
@@ -93,11 +93,11 @@ function MessageProfile({ name, self, image, organization, username, anchor, dis
   </div>
 }
 
-export function Messages({ messages, accountId, conversationId, group, people, organization, peerInOrganization, accountProfile, active, canLoadEarlier, loadingEarlier,
+export function Messages({ messages, accountId, conversationId, group, people, organization, peerInOrganization, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
   selectedMenu, load, preview, menu, perform, earlier }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   organization?: string; peerInOrganization: boolean; accountProfile?: MessageAccountProfile; active: boolean;
-  canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
+  canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
   preview: (file: MessagingAttachment) => void; menu: (message: MessagingMessage, event: MouseEvent<HTMLElement>) => void;
   perform: (message: MessagingMessage, action: MessageAction) => void; earlier: () => void
 }) {
@@ -141,7 +141,7 @@ export function Messages({ messages, accountId, conversationId, group, people, o
       {canLoadEarlier && <button type="button" className="im-more-messages" onClick={earlier} disabled={loadingEarlier}>
         {loadingEarlier ? '正在加载…' : '查看更早的消息'}
       </button>}
-      {!messages.length && <div className="im-message-empty">发一条消息，开始沟通</div>}
+      {!messages.length && <div className="im-message-empty">{canSend ? '发一条消息，开始沟通' : '暂无本机消息记录'}</div>}
       {messages.map((message, index) => {
         const mine = message.senderId === accountId
         const quote = message.replyTo ? byId.get(message.replyTo) : undefined
@@ -170,10 +170,11 @@ export function Messages({ messages, accountId, conversationId, group, people, o
                   {message.text && <RenderText message={message} people={people} />}
                 </div>}
                 {mine && message.status !== 'sent' && <div className="im-message-status" data-failed={message.status === 'failed'}>
-                  {message.status === 'queued' ? '发送中…' : <button type="button" onClick={() => perform(message, 'retry')}>发送失败 · 重试</button>}
+                  {message.status === 'queued' ? '发送中…' : canSend
+                    ? <button type="button" onClick={() => perform(message, 'retry')}>发送失败 · 重试</button> : '发送失败'}
                 </div>}
                 <div className="im-hover-actions" aria-label="消息操作">
-                  <IconButton icon="reply" label="回复" onClick={() => perform(message, 'reply')} />
+                  {canSend && <IconButton icon="reply" label="回复" onClick={() => perform(message, 'reply')} />}
                   {message.text && <IconButton icon="copy" label="复制文字" onClick={() => perform(message, 'copy')} />}
                   {message.status === 'sent' && <IconButton icon="forward" label="转发" onClick={() => perform(message, 'forward')} />}
                   <IconButton icon="more" label="更多消息操作" aria-expanded={selectedMenu === message.id} onClick={event => menu(message, event)} />

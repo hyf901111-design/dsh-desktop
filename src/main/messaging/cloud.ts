@@ -1,12 +1,12 @@
 import {
-  MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_TEXT_LIMIT,
-  type MessagingAttachment, type MessagingDirectory, type MessagingPerson,
+  MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_GROUP_MEMBER_LIMIT, MESSAGING_TEXT_LIMIT,
+  type MessagingAttachment, type MessagingDirectory, type MessagingGroupChange, type MessagingPerson,
   type MessagingRoom, type MessagingWireMessage
 } from '../../shared/messaging'
 import { limitedResponse } from './attachments'
 import type { StoredAttachment } from './store'
 
-export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/messages' | `/attachments/${string}`
+export type MessagingCloudRoute = '/directory' | '/contacts/lookup' | '/contacts/add' | '/inbox' | '/ack' | '/rooms' | '/rooms/manage' | '/messages' | `/attachments/${string}`
 export type MessagingTransport = (route: MessagingCloudRoute, init: RequestInit, signal: AbortSignal) => Promise<Response>
 
 export class MessagingCloudError extends Error {
@@ -16,6 +16,9 @@ export class MessagingCloudError extends Error {
       MESSAGING_CONTACT_UNAVAILABLE: '找不到该用户，请核对用户 ID。',
       MESSAGING_CONTACT_SELF: '这是你自己的用户 ID。',
       ROOM_MEMBERS_UNAVAILABLE: '部分群聊成员已不可用，请刷新通讯录。',
+      ROOM_MANAGEMENT_FORBIDDEN: '只有群主可以管理群聊。',
+      ROOM_MEMBER_LIMIT_REACHED: '群聊人数已达上限，最多 30 人。',
+      ROOM_NOT_FOUND: '当前群聊已不可用。',
       MESSAGE_TARGET_UNAVAILABLE: '会话成员或消息附件已不可用。',
       ATTACHMENT_NOT_FOUND: '附件暂时无法下载。',
       ATTACHMENT_UNAVAILABLE: '附件暂时无法上传。',
@@ -42,7 +45,9 @@ const person = (value: unknown): value is MessagingPerson => {
 const room = (value: unknown): value is MessagingRoom => {
   const item = value as Partial<MessagingRoom> | null
   const members = item?.memberIds
-  return person(item) && Array.isArray(members) && members.length <= 30 && members.every(validIdentifier)
+  const owner = item?.ownerId
+  return person(item) && Array.isArray(members) && members.length <= MESSAGING_GROUP_MEMBER_LIMIT &&
+    members.every(validIdentifier) && (owner === undefined || validIdentifier(owner))
 }
 const attachment = (value: unknown): value is MessagingAttachment => {
   const item = value as Partial<MessagingAttachment> | null
@@ -116,6 +121,17 @@ export class MessagingCloud {
   async createRoom(id: string, name: string, memberIds: string[], signal: AbortSignal) {
     const result = await this.json<{ room: unknown }>('/rooms', signal, { id, name, memberIds })
     if (!room(result?.room) || result.room.id !== id) throw Error('群聊创建返回了无效数据。')
+    return result.room
+  }
+
+  async manageRoom(id: string, change: MessagingGroupChange, signal: AbortSignal): Promise<MessagingRoom | null> {
+    const result = await this.json<{ room: unknown }>('/rooms/manage', signal, { id, ...change }).catch(error => {
+      if (error instanceof MessagingCloudError && error.status === 404 && error.code === 'NOT_FOUND')
+        throw Error('当前服务暂未开通群聊管理。')
+      throw error
+    })
+    if (change.operation === 'leave' && result?.room === null) return null
+    if (change.operation === 'leave' || !room(result?.room) || result.room.id !== id) throw Error('群聊管理返回了无效数据。')
     return result.room
   }
 

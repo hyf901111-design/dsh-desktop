@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { authenticate, authError, hash } from '../accounts/auth.js'
 import {
   accessibleAttachment, acknowledge, addContact, createRoom, findContact, finishAttachment, getMembership,
-  readDirectory, readInbox, removeExpired, reserveAttachment, sendMessage
+  manageRoom, readDirectory, readInbox, removeExpired, reserveAttachment, sendMessage
 } from './repository.js'
 
 const PREFIX = '/v1/messaging'
@@ -20,6 +20,7 @@ const isFileName = value => isName(value) && !/[/\\]/.test(value) && !['.', '..'
 const isMime = value => typeof value === 'string' && value.length <= 120 &&
   /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/.test(value)
 const isObject = value => !!value && typeof value === 'object' && !Array.isArray(value)
+const isRoomName = value => isName(value) && value.trim().length <= 120
 const privateHeaders = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
 const json = (body, status = 200) => Response.json(body, { status, headers: privateHeaders })
 
@@ -105,14 +106,42 @@ async function postMessage(request, db, user, actor) {
 
 async function postRoom(request, db, user, actor) {
   const { id = crypto.randomUUID(), name, memberIds } = await readJson(request)
-  requireRequest(isId(id) && isName(name) && name.trim().length <= 120)
+  requireRequest(isId(id) && isRoomName(name))
   const members = readIds(memberIds, isAccountId, MAX_ROOM_MEMBERS)
   const room = { id, name: name.trim(), memberIds: [...new Set([user.id, ...members])].sort() }
   requireRequest(room.memberIds.length >= 2 && room.memberIds.length <= MAX_ROOM_MEMBERS)
-  const result = await createRoom(db, actor, room, Date.now())
+  const { result, ownerId } = await createRoom(db, actor, room, Date.now())
   if (result === 'unavailable') return authError('ROOM_MEMBERS_UNAVAILABLE', 403)
   if (result === 'conflict') return authError('ROOM_ID_CONFLICT', 409)
-  return json({ room }, result === 'created' ? 201 : 200)
+  return json({ room: { ...room, ownerId } }, result === 'created' ? 201 : 200)
+}
+
+async function postRoomManagement(request, db, actor) {
+  const change = await readJson(request)
+  requireRequest(isId(change.id))
+  switch (change.operation) {
+    case 'rename':
+      requireRequest(isRoomName(change.name))
+      change.name = change.name.trim()
+      break
+    case 'invite':
+      change.memberIds = readIds(change.memberIds, isAccountId, MAX_ROOM_MEMBERS)
+      requireRequest(change.memberIds.length > 0)
+      break
+    case 'remove':
+      requireRequest(isAccountId(change.memberId) && change.memberId !== actor.user_id)
+      break
+    case 'leave':
+      break
+    default:
+      throw new RequestError('INVALID_REQUEST')
+  }
+  const { result, room } = await manageRoom(db, actor, change, MAX_ROOM_MEMBERS)
+  if (result === 'missing') return authError('ROOM_NOT_FOUND', 404)
+  if (result === 'forbidden') return authError('ROOM_MANAGEMENT_FORBIDDEN', 403)
+  if (result === 'members') return authError('ROOM_MEMBERS_UNAVAILABLE', 403)
+  if (result === 'limit') return authError('ROOM_MEMBER_LIMIT_REACHED', 409)
+  return json({ room })
 }
 
 async function postContact(request, db, actor, adding) {
@@ -166,7 +195,7 @@ export async function handleMessaging(request, env) {
   const method = request.method
   const expectedMethod = ({
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST',
-    '/rooms': 'POST', '/inbox': 'GET', '/ack': 'POST', '/messages': 'POST'
+    '/rooms': 'POST', '/rooms/manage': 'POST', '/inbox': 'GET', '/ack': 'POST', '/messages': 'POST'
   })[path]
   if (!expectedMethod && !isId(attachmentId)) return authError('NOT_FOUND', 404)
   if (expectedMethod ? expectedMethod !== method : !['GET', 'PUT'].includes(method)) {
@@ -196,6 +225,8 @@ export async function handleMessaging(request, env) {
         return await postContact(request, db, actor, path === '/contacts/add')
       case '/rooms':
         return await postRoom(request, db, user, actor)
+      case '/rooms/manage':
+        return await postRoomManagement(request, db, actor)
       case '/messages':
         return await postMessage(request, db, user, actor)
       case '/inbox':

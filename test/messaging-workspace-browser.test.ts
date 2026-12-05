@@ -57,6 +57,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const people = [{id:'lin',name:'林知夏'},{id:'chen',name:'陈予安'}]
     const conversations = [{id:group,kind:'group',title:'产品体验小组',memberIds:['self','lin','chen'],updatedAt:now,unread:1},
       {id:'direct:lin',kind:'direct',title:'林知夏',memberIds:['self','lin'],updatedAt:now-15000,unread:0}]
+    const rooms = [{id:'team',name:'产品体验小组',ownerId:'lin',memberIds:['self','lin','chen']}]
     const messages = [
       {id:'older',senderId:'lin',senderName:'林知夏',roomId:'team',conversationId:group,text:'这是体验走查的文件和截图。',mentions:[],attachments:[pdf],createdAt:now-10000,status:'sent'},
       {id:'short',senderId:'self',senderName:'我',roomId:'team',conversationId:group,text:'好，清单整理完我发你。',mentions:[],attachments:[file],createdAt:now,status:'sent'},
@@ -70,7 +71,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const externalContacts = []
     window.calls = []
     const snapshot = () => ({ accountId:'self',status:'online',conversations,addedContactIds,unread:conversations[0].unread,refreshedAt:now,
-      directory:{self:{id:'self',name:'我'},organization:{id:'org',name:'易沟通验收组织'},contacts:people,externalContacts,rooms:[{id:'team',name:'产品体验小组',memberIds:['self','lin','chen']}]} })
+      directory:{self:{id:'self',name:'我'},organization:{id:'org',name:'易沟通验收组织'},contacts:people,externalContacts,rooms} })
     const draft = id => drafts.get(id) ?? {conversationId:id,attachments:[],text:'',mentions:[]}
     const host = new WorkspaceSurfaceHost(document)
     mountWorkspaceTopbarStyles(document)
@@ -101,6 +102,30 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
             const contact=[...people,...externalContacts].find(p=>p.id===input.userId)
             const result={id:'direct:'+contact.id,kind:'direct',title:contact.name,memberIds:['self',contact.id],updatedAt:0,unread:0}
             conversations.push(result);return result
+          }
+          case 'create-group': {
+            const room = {id:'qa-room',name:input.title,ownerId:'self',memberIds:['self',...input.userIds]}
+            const result = {id:'group:'+room.id,kind:'group',title:room.name,memberIds:room.memberIds,updatedAt:now,unread:0}
+            rooms.push(room); conversations.push(result)
+            messages.push({...messages[1],id:'qa-room-message',roomId:room.id,conversationId:result.id,
+              senderId:'lin',senderName:'林知夏',text:'群组验收记录。',attachments:[]})
+            return result
+          }
+          case 'manage-group': {
+            const roomId = id.slice('group:'.length)
+            const room = rooms.find(item=>item.id===roomId)
+            const item = conversations.find(conversation=>conversation.id===id)
+            const change = input.change
+            if (change.operation==='leave') {
+              rooms.splice(rooms.indexOf(room),1)
+              item.readOnly=true
+              return null
+            }
+            if (change.operation==='rename') room.name=item.title=change.name
+            if (change.operation==='invite') room.memberIds=[...new Set([...room.memberIds,...change.memberIds])]
+            if (change.operation==='remove') room.memberIds=room.memberIds.filter(person=>person!==change.memberId)
+            item.memberIds=room.memberIds
+            return room
           }
           case 'save-draft': drafts.set(id,{...draft(id),text:input.text,replyTo:input.replyTo,mentions:input.mentions});return draft(id)
           case 'capture-screenshot': drafts.set(id,{...draft(id),attachments:[file]});return draft(id)
@@ -282,7 +307,8 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(await contacts.count()).toBe(0)
     await add.press('Enter')
     const addMenu = sidebar.getByRole('menu', { name: '会话操作' })
-    await addMenu.getByRole('menuitem', { name: '发起会话' }).waitFor()
+    await addMenu.getByRole('menuitem', { name: '创建群组', exact: true }).waitFor()
+    expect(await addMenu.getByRole('menuitem', { name: '发起会话', exact: true }).count()).toBe(0)
     await addMenu.getByRole('menuitem', { name: '添加联系人' }).click()
     const addDialog = page.getByRole('dialog', { name: '添加联系人' })
     const contactId = addDialog.getByRole('textbox', { name: '用户 ID' })
@@ -332,7 +358,13 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const chatTab = localTabs.getByRole('tab', { name: '沟通', exact: true })
     const fileTab = localTabs.getByRole('tab', { name: '文件', exact: true })
     expect(await localTabs.getByRole('tab').locator('svg').count()).toBe(0)
-    const members = imHeader.getByRole('button', { name: '群成员' })
+    const members = imHeader.getByRole('button', { name: '群资料和成员' })
+    await members.click()
+    const otherGroup = page.getByRole('dialog', { name: '群资料', exact: true })
+    await otherGroup.getByText('群主', { exact: true }).waitFor()
+    expect(await otherGroup.getByRole('button', { name: '修改群名' }).count()).toBe(0)
+    expect(await otherGroup.getByRole('button', { name: '邀请成员' }).count()).toBe(0)
+    await otherGroup.getByRole('button', { name: '关闭', exact: true }).click()
     const fileAtRight = async () => {
       const [header, files, group] = await Promise.all([imHeader.boundingBox(), fileTab.boundingBox(), members.boundingBox()])
       expect(files!.x).toBeGreaterThan(header!.x + header!.width / 2)
@@ -565,5 +597,51 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(await input.inputValue()).toBe('')
     await page.getByRole('button', { name: /产品体验小组/ }).click()
     await expect.poll(() => input.inputValue()).toBe('AI 已准备的本机草稿')
+
+    await add.click()
+    await addMenu.getByRole('menuitem', { name: '创建群组', exact: true }).click()
+    const createGroup = page.getByRole('dialog', { name: '创建群组' })
+    const createSubmit = createGroup.getByRole('button', { name: '创建群组', exact: true })
+    expect(await createSubmit.isEnabled()).toBe(false)
+    await createGroup.getByRole('textbox', { name: '群组名称' }).fill('设计验收群')
+    expect(await createGroup.getByRole('button', { name: /周宁/ }).count()).toBe(0)
+    await createGroup.getByRole('button', { name: '林知夏', exact: true }).click()
+    await createSubmit.click()
+    await heading.getByText('设计验收群', { exact: true }).waitFor()
+    expect(await page.evaluate(() => (window as any).calls.find((call: any) => call.action === 'create-group')))
+      .toMatchObject({ title: '设计验收群', userIds: ['lin'] })
+    await members.click()
+    const details = page.getByRole('dialog', { name: '群资料', exact: true })
+    await details.getByText('群主', { exact: true }).waitFor()
+    const memberSearch = details.getByRole('textbox', { name: '搜索群成员' })
+    await memberSearch.fill('林')
+    expect(await details.getByText('群主', { exact: true }).count()).toBe(0)
+    await memberSearch.fill('')
+    await details.getByRole('button', { name: '修改群名' }).click()
+    const rename = page.getByRole('dialog', { name: '修改群名' })
+    await rename.getByRole('textbox', { name: '群组名称' }).fill('设计联调群')
+    await rename.getByRole('button', { name: '保存', exact: true }).click()
+    await details.getByText('设计联调群', { exact: true }).waitFor()
+    await details.getByRole('button', { name: '邀请成员' }).click()
+    const invite = page.getByRole('dialog', { name: '邀请成员' })
+    expect(await invite.getByRole('button', { name: '林知夏', exact: true }).count()).toBe(0)
+    await invite.getByRole('button', { name: '陈予安', exact: true }).click()
+    await invite.getByRole('button', { name: '确认邀请' }).click()
+    await details.getByText('3 位成员', { exact: true }).waitFor()
+    if (evidence) await details.screenshot({ path: join(evidence, 'group-details.png') })
+    await details.getByRole('button', { name: '移除 林知夏' }).click()
+    await page.getByRole('dialog', { name: '移除成员' }).getByRole('button', { name: '确认移除' }).click()
+    await details.getByText('2 位成员', { exact: true }).waitFor()
+    expect(await details.getByText('林知夏', { exact: true }).count()).toBe(0)
+    await details.getByRole('button', { name: '退出群组', exact: true }).click()
+    await page.getByRole('dialog', { name: '退出群组' }).getByRole('button', { name: '确认退出' }).click()
+    await page.getByText('仅可查看这台设备上的会话记录', { exact: true }).waitFor()
+    const retained = page.getByText('群组验收记录。', { exact: true })
+    await retained.waitFor()
+    expect(await input.count()).toBe(0)
+    await retained.click({ button: 'right' })
+    const archivedActions = page.getByRole('menu', { name: '消息操作', exact: true })
+    await archivedActions.getByRole('menuitem', { name: '转发', exact: true }).waitFor()
+    expect(await archivedActions.getByRole('menuitem', { name: '回复', exact: true }).count()).toBe(0)
   } finally { await browser.close() }
 }, 30000)
