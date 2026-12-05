@@ -1,6 +1,9 @@
 export const MAIL_TTL_MS = 7 * 24 * 60 * 60 * 1000
 export const UPLOAD_TTL_MS = 24 * 60 * 60 * 1000
 
+export const messagingDisplayName = user => user.display_name?.trim() || user.username
+const displayNameColumn = alias => `COALESCE(NULLIF(TRIM(${alias}.display_name), ''), ${alias}.username)`
+
 const memberScope = `
   SELECT m.user_id, m.organization_id, m.membership_id
   FROM yigoutong_organization_members m JOIN users u ON u.id = m.user_id
@@ -12,7 +15,7 @@ export function getMembership(db, userId) {
 }
 
 const publicContactMatch = `
-  SELECT target.id, target.username AS name, actor.organization_id AS organizationId,
+  SELECT target.id, ${displayNameColumn('target')} AS name, actor.organization_id AS organizationId,
     member.organization_id <> actor.organization_id AS external,
     actor.membership_id AS owner_membership_id, member.membership_id AS contact_membership_id
   FROM research_public_ids p
@@ -61,7 +64,7 @@ const canAddRoomMember = (actor, member) =>
 
 const roomRows = `
   SELECT r.id, r.name, u.id AS memberId, owner.user_id AS ownerId,
-    CASE WHEN m.organization_id <> actor.organization_id THEN u.username END AS externalMemberName
+    CASE WHEN m.organization_id <> actor.organization_id THEN ${displayNameColumn('u')} END AS externalMemberName
   FROM (${memberScope}) actor
   JOIN yigoutong_room_members own ON own.membership_id = actor.membership_id
   JOIN yigoutong_rooms r ON r.id = own.room_id
@@ -90,10 +93,10 @@ export async function readDirectory(db, user) {
       JOIN yigoutong_organizations o ON o.id = actor.organization_id
     `).bind(user.id),
     db.prepare(`
-      SELECT u.id, u.username AS name FROM (${memberScope}) actor
+      SELECT u.id, ${displayNameColumn('u')} AS name FROM (${memberScope}) actor
       JOIN yigoutong_organization_members m ON m.organization_id = actor.organization_id
       JOIN users u ON u.id = m.user_id
-      WHERE u.disabled = 0 AND u.id <> actor.user_id ORDER BY u.username COLLATE NOCASE, u.id
+      WHERE u.disabled = 0 AND u.id <> actor.user_id ORDER BY name COLLATE NOCASE, u.id
     `).bind(user.id),
     db.prepare(`
       WITH actor AS (${memberScope}), neighbors AS (
@@ -103,17 +106,17 @@ export async function readDirectory(db, user) {
         SELECT contact.owner_membership_id, 0 AS added
         FROM actor JOIN yigoutong_external_contacts contact ON contact.contact_membership_id = actor.membership_id
       )
-      SELECT u.id, u.username AS name, MAX(neighbors.added) AS added
+      SELECT u.id, ${displayNameColumn('u')} AS name, MAX(neighbors.added) AS added
       FROM actor CROSS JOIN neighbors
       JOIN yigoutong_organization_members m ON m.membership_id = neighbors.membership_id
         AND m.organization_id <> actor.organization_id
       JOIN users u ON u.id = m.user_id AND u.disabled = 0
-      GROUP BY u.id, u.username ORDER BY u.username COLLATE NOCASE, u.id
+      GROUP BY u.id ORDER BY name COLLATE NOCASE, u.id
     `).bind(user.id),
     db.prepare(`${roomRows} ORDER BY r.created_at, r.id, u.id`).bind(user.id)
   ])
   return {
-    self: { id: user.id, name: user.username },
+    self: { id: user.id, name: messagingDisplayName(user) },
     organization: organization.results[0] ?? null,
     contacts: contacts.results,
     externalContacts: externalContacts.results.map(contact => ({ ...contact, added: Boolean(contact.added) })),
@@ -365,7 +368,7 @@ export async function readRecalls(db, actor, now) {
 
 export async function readInbox(db, actor, now) {
   const rows = await db.prepare(`
-    SELECT mail.payload FROM yigoutong_deliveries delivery
+    SELECT mail.payload, ${displayNameColumn('sender_user')} AS sender_name FROM yigoutong_deliveries delivery
     JOIN yigoutong_mail mail ON mail.id = delivery.message_id AND mail.expires_at > ?2
     JOIN yigoutong_send_receipts receipt ON receipt.id = mail.id
     JOIN yigoutong_organization_members sender ON sender.membership_id = receipt.sender_membership_id
@@ -375,7 +378,7 @@ export async function readInbox(db, actor, now) {
     WHERE delivery.membership_id = ?1 AND ${canReceiveMail('sender', 'own')}
     ORDER BY delivery.created_at, delivery.message_id LIMIT 100
   `).bind(actor.membership_id, now).all()
-  return rows.results.map(row => JSON.parse(row.payload))
+  return rows.results.map(row => ({ ...JSON.parse(row.payload), senderName: row.sender_name }))
 }
 
 export function acknowledge(db, actor, ids, recalls) {

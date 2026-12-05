@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, messagingConversationId, messagingDirectContacts, messagingGroupContacts, recalledMessagingMessage,
@@ -487,6 +487,16 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   const contacts = directory?.contacts ?? []
   const externalContacts = directory?.externalContacts ?? []
   const directContacts = messagingDirectContacts(directory)
+  const namesById = useMemo(() => {
+    if (!directory) return new Map<string, string>()
+    const people = [directory.self, ...messagingDirectContacts(directory),
+      ...directory.rooms.flatMap(room => room.externalMembers ?? [])]
+    return new Map(people.map(person => [person.id, person.name]))
+  }, [directory])
+  const displayedMessages = useMemo(() => thread.messages.map(message => {
+    const name = namesById.get(message.senderId)
+    return name && name !== message.senderName ? { ...message, senderName: name } : message
+  }), [namesById, thread.messages])
   const externalIds = new Set(externalContacts.map(person => person.id))
   const searchTerm = contactQuery?.trim().toLowerCase() ?? ''
   const matchesSearch = (person: { name: string }) => person.name.toLowerCase().includes(searchTerm)
@@ -573,7 +583,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
           <Avatar name={item.title} group={item.kind === 'group'} />
           <span className="im-session-text">
             <strong>{item.title}</strong>
-            <small>{item.lastMessage && item.kind === 'group' ? `${item.lastMessage.senderName}：` : ''}{summary(item.lastMessage) || '开始沟通'}</small>
+            <small>{item.lastMessage && item.kind === 'group' ? `${namesById.get(item.lastMessage.senderId) ?? item.lastMessage.senderName}：` : ''}{summary(item.lastMessage) || '开始沟通'}</small>
           </span>
           <span className="im-session-meta"><time>{timeLabel(item.updatedAt)}</time>{item.unread > 0 && <i />}</span>
         </button>)}
@@ -634,14 +644,14 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
         <div className="im-conversation-content" id={`${tabsId}-panel`} role={current && 'tabpanel'}
           aria-labelledby={current ? `${tabsId}-${mode}` : undefined}>
           {current && signedIn ? mode === 'dialogue' ? <>
-            <Messages key={current.id} messages={thread.messages} accountId={snapshot.accountId ?? directory?.self.id}
+            <Messages key={current.id} messages={displayedMessages} accountId={snapshot.accountId ?? directory?.self.id}
               conversationId={current.id} group={current.kind === 'group'} people={allPeople} organization={directory?.organization?.name} organizationContacts={contacts}
               accountProfile={accountProfile} active={active} canSend={canCompose}
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} selectedMenu={menu?.id} load={load}
               preview={preview} menu={showMenu} perform={perform} earlier={() => void earlier()} />
             {canCompose ? <div className="im-composer-wrap im-reading">
               <Composer key={current.id} draft={thread.draft} busy={busy} people={people} group={current.kind === 'group'}
-                reply={thread.messages.find(message => message.id === thread.draft.replyTo)}
+                reply={displayedMessages.find(message => message.id === thread.draft.replyTo)}
                 change={updateDraft} send={() => void send()} choose={() => void draftWork(id => bridge.request({ action: 'choose-files', conversationId: id }), '暂时无法选择附件')}
                 attach={files => void addFiles(files)} paste={files => void addFiles(files)}
                 remove={attachmentId => void draftWork(id => bridge.request({ action: 'remove-attachment', conversationId: id, attachmentId }), '移除附件失败')}
@@ -654,7 +664,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
                 capture={recording => void draftWork(id => bridge.request({ action: recording ? 'capture-recording' : 'capture-screenshot', conversationId: id }), recording ? '暂时无法录屏' : '暂时无法截图')}
                 load={load} report={tell} />
             </div> : <div className="im-composer-wrap im-reading im-read-only">仅可查看这台设备上的会话记录</div>}
-          </> : <ConversationFiles messages={thread.messages} load={load} preview={preview} save={saveAttachment} earlier={() => void earlier()} canLoadEarlier={canLoadEarlier} /> :
+          </> : <ConversationFiles messages={displayedMessages} load={load} preview={preview} save={saveAttachment} earlier={() => void earlier()} canLoadEarlier={canLoadEarlier} /> :
             <div className="im-empty">
               {showWelcome ? <WelcomeOrbs />
                 : <span className="im-empty-icon"><MessagingIcon name={snapshot.status === 'organization-required' ? 'people' : 'chat'} /></span>}
