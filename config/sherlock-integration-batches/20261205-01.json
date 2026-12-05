@@ -9,17 +9,17 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通文件列表整行悬停",
+        "featureName": "减淡易沟通文件列表悬停底色",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "b01c2e3f7d9476470166816f7309360ab206b7f9",
-        "tipCommit": "4a2de9010435915d3aa5e413b4a769b8644da62d",
+        "baseCommit": "4a2de9010435915d3aa5e413b4a769b8644da62d",
+        "tipCommit": "9424a18721f619522dd221ca62f2a97d39843d75",
         "commits": [
           {
-            "commit": "4a2de9010435915d3aa5e413b4a769b8644da62d",
+            "commit": "9424a18721f619522dd221ca62f2a97d39843d75",
             "parents": [
-              "b01c2e3f7d9476470166816f7309360ab206b7f9"
+              "4a2de9010435915d3aa5e413b4a769b8644da62d"
             ],
-            "subject": "优化：统一易沟通文件列表的悬停反馈"
+            "subject": "减淡易沟通文件列表的悬停底色"
           }
         ],
         "files": [
@@ -41,8 +41,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "4a2de9010435915d3aa5e413b4a769b8644da62d",
-            "completedAt": "2026-12-05T01:27:13.713Z",
+            "verifiedCommit": "9424a18721f619522dd221ca62f2a97d39843d75",
+            "completedAt": "2026-12-05T01:54:54.067Z",
             "timeoutMs": 120000
           },
           {
@@ -52,71 +52,27 @@
               "--maxWorkers",
               "2",
               "test/messaging-workspace-browser.test.ts",
-              "test/messaging-native-preview.test.ts"
+              "test/messaging-native-preview.test.ts",
+              "test/messaging-ai-capabilities.test.ts",
+              "test/messaging-desktop.test.ts"
             ],
             "outcome": "passed",
-            "summary": "3 项文件悬停、键盘焦点和原生预览检查通过",
-            "verifiedCommit": "4a2de9010435915d3aa5e413b4a769b8644da62d",
-            "completedAt": "2026-12-05T01:27:13.713Z",
+            "summary": "18 项易沟通聚焦检查通过，覆盖整行悬停、键盘焦点、文件预览、消息和会话读写工具",
+            "verifiedCommit": "9424a18721f619522dd221ca62f2a97d39843d75",
+            "completedAt": "2026-12-05T01:54:54.067Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器实测文件名或时间列悬停一致，标题区无单独背景或描边，键盘焦点可见，预览和保存仍可独立触发。"
+          "summary": "浏览器验证全行悬停使用客户端现有紧凑文件列表的 48% 混合比例，文件预览和保存仍可独立点击。"
         },
         "acceptanceCriteria": [
           "文件行以轻微整行底色反馈悬停和键盘焦点",
           "文件名和下载按钮保持独立操作，原生右侧预览正常"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T01:27:13.713Z"
-      },
-      "merged": {
-        "mergeCommit": "92b6fa2434b65c5e7a03ffa70a04edd4ba0ae48e",
-        "verificationCommit": "92b6fa2434b65c5e7a03ffa70a04edd4ba0ae48e",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "92b6fa2434b65c5e7a03ffa70a04edd4ba0ae48e",
-            "completedAt": "2026-12-05T01:27:28.449Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "92b6fa2434b65c5e7a03ffa70a04edd4ba0ae48e",
-            "completedAt": "2026-12-05T01:27:28.449Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "92b6fa2434b65c5e7a03ffa70a04edd4ba0ae48e",
-            "completedAt": "2026-12-05T01:27:28.449Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T01:27:28.449Z"
+        "generatedAt": "2026-12-05T01:54:54.067Z"
       }
     }
   ],
