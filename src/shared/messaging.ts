@@ -71,7 +71,13 @@ export type MessagingSnapshot = {
   refreshedAt: number | null
   error?: string
 }
-export type MessagingThread = { conversationId: string | null; messages: MessagingMessage[]; draft: MessagingDraft; recalledIds?: string[] }
+export type MessagingThread = {
+  conversationId: string | null
+  messages: MessagingMessage[]
+  draft: MessagingDraft
+  recalledIds?: string[]
+  removedIds?: string[]
+}
 export type MessagingPreview = { attachment: MessagingAttachment; bytes: Uint8Array | null }
 export type MessagingTarget = { conversationId?: string | null }
 export type MessagingNotificationTarget = { accountId: string; conversationId: string }
@@ -85,7 +91,7 @@ export type MessagingRequests = {
   'create-direct': [{ userId: string }, MessagingConversation]
   'create-group': [{ title: string; userIds: string[] }, MessagingConversation]
   'manage-group': [{ conversationId: string; change: MessagingGroupChange }, MessagingRoom | null]
-  thread: [MessagingTarget & { before?: { createdAt: number; id: string }; reconcileSince?: number }, MessagingThread]
+  thread: [MessagingTarget & { before?: { createdAt: number; id: string }; reconcileSince?: number; reconcileIds?: string[] }, MessagingThread]
   'mark-read': [{ conversationId: string }, MessagingSnapshot]
   'save-draft': [MessagingTarget & { text: string; replyTo?: string | null; mentions?: string[] }, MessagingDraft]
   send: [{ conversationId: string; text: string; attachmentIds?: string[]; replyTo?: string | null; mentions?: string[] }, MessagingMessage]
@@ -93,6 +99,8 @@ export type MessagingRequests = {
   retry: [{ messageId: string }, MessagingMessage]
   'recall-message': [{ messageId: string }, MessagingSnapshot]
   'remove-message': [{ messageId: string }, MessagingSnapshot]
+  'remove-messages': [{ accountId: string; conversationId: string; messageIds: string[] }, MessagingSnapshot]
+  'remove-conversation': [{ accountId: string; conversationId: string }, MessagingSnapshot]
   'choose-files': [MessagingTarget, MessagingDraft]
   'attach-files': [MessagingTarget & { paths: string[] }, MessagingDraft]
   'attach-data': [MessagingTarget & { files: { name: string; bytes: Uint8Array }[] }, MessagingDraft]

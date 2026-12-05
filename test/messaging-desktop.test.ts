@@ -77,6 +77,67 @@ function jsonRequest(init: RequestInit) {
 }
 
 describe('desktop messaging', () => {
+  it('deletes selected messages locally and keeps a removed group hidden until a new delivery', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const room = { id: 'review', name: '设计走查', ownerId: 'contact-b', memberIds: [identity.accountId, 'contact-b'] }
+    const now = Date.now()
+    const messages: MessagingWireMessage[] = Array.from({ length: 103 }, (_, index) => ({
+      id: `review-${index}`, roomId: room.id, senderId: 'contact-b', senderName: '同事乙', text: `消息 ${index}`,
+      createdAt: now + index, mentions: [], attachments: []
+    }))
+    const direct = { ...messages[0]!, id: 'direct-message', roomId: undefined, recipientId: identity.accountId }
+    let inbox = [...messages, direct]
+    let roomName = room.name
+    const transport: MessagingTransport = async (route, init) => {
+      if (route === '/directory') return Response.json({ ...directory(identity.accountId), rooms: [{ ...room, name: roomName }] })
+      if (route === '/inbox') return Response.json({ messages: inbox.slice(0, 100) })
+      if (route === '/ack') {
+        const acknowledged = new Set(jsonRequest(init).ids)
+        inbox = inbox.filter(message => !acknowledged.has(message.id))
+        return Response.json({ ok: true })
+      }
+      throw Error('Unexpected route ' + route)
+    }
+    const conversationId = 'group:review'
+    const service = setup(root, identity, transport)
+    await service.request({ action: 'refresh' })
+    await service.request({ action: 'save-draft', conversationId, text: '保留草稿', replyTo: 'review-0' })
+    const peerDevice = setup(makeRoot(), identity, transport)
+    inbox = [...messages, direct]
+    await peerDevice.request({ action: 'refresh' })
+    await expect(service.request({ action: 'remove-conversation', accountId: 'different-account', conversationId }))
+      .rejects.toThrow('登录账号已切换')
+    const remaining = await service.request({ action: 'remove-messages', accountId: identity.accountId, conversationId,
+      messageIds: ['review-0', 'review-102', 'review-102', direct.id] }) as MessagingSnapshot
+    expect(remaining.unread).toBe(102)
+    expect(remaining.conversations.find(item => item.id === conversationId)?.lastMessage?.id).toBe('review-101')
+    const selected = await service.request({ action: 'thread', conversationId, reconcileIds: ['review-0', 'review-102', direct.id] }) as MessagingThread
+    expect(selected.removedIds).toEqual(['review-0', 'review-102'])
+    expect(selected.draft.text).toBe('保留草稿')
+    expect(selected.draft.replyTo).toBeUndefined()
+    await expect(service.request({ action: 'thread', conversationId: 'direct:contact-b' })).resolves.toMatchObject({ messages: [{ id: direct.id }] })
+
+    await service.request({ action: 'remove-conversation', accountId: identity.accountId, conversationId })
+    service.stop()
+    roomName = '设计走查 · 更新群名'
+    inbox = [...messages, direct]
+    const restarted = setup(root, identity, transport)
+    const afterReplay = await restarted.request({ action: 'refresh' }) as MessagingSnapshot
+    expect(afterReplay.directory?.rooms[0]?.name).toBe(roomName)
+    expect(afterReplay.conversations.map(item => item.id)).toEqual(['direct:contact-b'])
+    await expect(restarted.request({ action: 'thread', conversationId })).rejects.toThrow('有效会话')
+    const peerSnapshot = await peerDevice.request({ action: 'snapshot' }) as MessagingSnapshot
+    expect(peerSnapshot.conversations.find(item => item.id === conversationId)?.lastMessage?.id).toBe('review-102')
+
+    inbox = [messages[0]!, { ...messages[0]!, id: 'review-new', createdAt: now + 200 }]
+    const reopened = await restarted.request({ action: 'refresh' }) as MessagingSnapshot
+    expect(reopened.conversations[0]).toMatchObject({ id: conversationId, title: roomName, ownerId: room.ownerId, unread: 1 })
+    await expect(restarted.request({ action: 'thread', conversationId })).resolves.toMatchObject({
+      draft: { text: '', attachments: [] }, messages: [{ id: 'review-new' }]
+    })
+  })
+
   it('notifies once for newly stored messages in a conversation, even when acknowledgement is retried', async () => {
     const identity = account()
     const first: MessagingWireMessage = { id: 'first', senderId: 'contact-b', senderName: '同事乙',

@@ -46,6 +46,7 @@ export class MessagingStore {
       CREATE INDEX IF NOT EXISTS message_thread ON messages(conversation, created_at DESC, id DESC);
       CREATE INDEX IF NOT EXISTS message_outbox ON messages(retry_at, created_at, id) WHERE status='queued';
       CREATE TABLE IF NOT EXISTS removed_messages(id TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS removed_conversations(id TEXT PRIMARY KEY);
     `)
   }
 
@@ -88,8 +89,9 @@ export class MessagingStore {
     this.transaction(() => {
       this.db.prepare("INSERT OR REPLACE INTO settings VALUES('directory', ?)").run(JSON.stringify(directory))
       for (const room of directory.rooms) {
-        this.upsertConversation({ id: messagingConversationId('group', room.id), title: room.name, kind: 'group',
-          memberIds: room.memberIds, ownerId: room.ownerId }, 0)
+        const id = messagingConversationId('group', room.id)
+        if (this.db.prepare('SELECT 1 FROM removed_conversations WHERE id=?').get(id)) continue
+        this.upsertConversation({ id, title: room.name, kind: 'group', memberIds: room.memberIds, ownerId: room.ownerId }, 0)
       }
       for (const contact of messagingDirectContacts(directory)) {
         const id = messagingConversationId('direct', contact.id)
@@ -110,6 +112,13 @@ export class MessagingStore {
       ON CONFLICT(id) DO UPDATE SET payload=excluded.payload, updated_at=max(conversations.updated_at, excluded.updated_at)
     `).run(conversation.id, JSON.stringify(conversation), updatedAt)
     return this.conversation(conversation.id)!
+  }
+
+  openConversation(conversation: Omit<StoredConversation, 'updatedAt'>, updatedAt: number): MessagingConversation {
+    return this.transaction(() => {
+      this.db.prepare('DELETE FROM removed_conversations WHERE id=?').run(conversation.id)
+      return this.upsertConversation(conversation, updatedAt)
+    })
   }
 
   private findConversation(id: string) {
@@ -211,7 +220,7 @@ export class MessagingStore {
     })
   }
 
-  thread(conversationId: string | null, before?: Cursor, reconcileSince?: number): MessagingThread {
+  thread(conversationId: string | null, before?: Cursor, reconcileSince?: number, reconcileIds?: string[]): MessagingThread {
     const rows = conversationId === null ? [] : before
       ? this.db.prepare(`
           SELECT payload FROM messages WHERE conversation=? AND (created_at, id)<(?, ?)
@@ -223,11 +232,15 @@ export class MessagingStore {
     const recalledIds = conversationId && reconcileSince !== undefined ? this.db.prepare(`
       SELECT id FROM messages WHERE conversation=? AND created_at>=? AND json_extract(payload, '$.recalled')=1
     `).all(conversationId, reconcileSince).map(row => String(row.id)) : undefined
+    const removedIds = reconcileIds?.length ? this.db.prepare(`
+      SELECT r.id FROM json_each(?) known JOIN removed_messages r ON r.id=known.value
+    `).all(JSON.stringify(reconcileIds)).map(row => String(row.id)) : undefined
     return {
       conversationId,
       messages: rows.reverse().map(row => this.unpack<MessagingMessage>(row)!),
       draft: this.draft(conversationId),
-      ...(recalledIds?.length ? { recalledIds } : {})
+      ...(recalledIds?.length ? { recalledIds } : {}),
+      ...(removedIds?.length ? { removedIds } : {})
     }
   }
 
@@ -236,7 +249,13 @@ export class MessagingStore {
   }
 
   received(id: string) {
-    return Boolean(this.db.prepare('SELECT 1 FROM removed_messages WHERE id=? UNION ALL SELECT 1 FROM messages WHERE id=? AND status=\'sent\'').get(id, id))
+    return Boolean(this.db.prepare(`
+      SELECT 1 FROM removed_messages WHERE id=? UNION ALL SELECT 1 FROM messages WHERE id=? AND status='sent'
+    `).get(id, id))
+  }
+
+  removed(id: string) {
+    return Boolean(this.db.prepare('SELECT 1 FROM removed_messages WHERE id=?').get(id))
   }
 
   private writeMessage(message: MessagingMessage, unread: boolean) {
@@ -250,6 +269,7 @@ export class MessagingStore {
   storeReceived(message: MessagingMessage, conversation: Omit<StoredConversation, 'updatedAt'>, files: StoredAttachment[], unread: boolean) {
     return this.transaction(() => {
       if (this.received(message.id)) return false
+      this.db.prepare('DELETE FROM removed_conversations WHERE id=?').run(conversation.id)
       this.upsertConversation(conversation, message.createdAt)
       for (const file of files) this.insertAttachment(file)
       for (const attachment of message.attachments) {
@@ -297,15 +317,17 @@ export class MessagingStore {
       .run(JSON.stringify(message), message.status, retryAt, attempts, message.id)
   }
 
-  private removeUnreferencedAttachments(attachments: MessagingAttachment[]) {
-    for (const { id } of attachments) {
-      this.db.prepare(`
-        DELETE FROM attachments WHERE id=? AND NOT EXISTS (
-          SELECT 1 FROM messages m, json_each(m.payload, '$.attachments') a
-          WHERE json_extract(a.value, '$.id')=?
-        )
-      `).run(id, id)
-    }
+  private removeUnreferencedAttachments(ids: string[]) {
+    if (!ids.length) return
+    this.db.prepare(`
+      WITH referenced(id) AS (
+        SELECT json_extract(a.value, '$.id') FROM messages m, json_each(m.payload, '$.attachments') a
+        UNION
+        SELECT json_extract(a.value, '$.id') FROM drafts d, json_each(d.payload, '$.attachments') a
+      )
+      DELETE FROM attachments WHERE id IN (SELECT value FROM json_each(?))
+        AND id NOT IN (SELECT id FROM referenced WHERE id IS NOT NULL)
+    `).run(JSON.stringify(ids))
   }
 
   recallMessage(id: string) {
@@ -318,7 +340,7 @@ export class MessagingStore {
       if (message.recalled) return false
       const recalled = recalledMessagingMessage(message)
       this.db.prepare("UPDATE messages SET payload=?, status='sent', unread=0 WHERE id=?").run(JSON.stringify(recalled), id)
-      this.removeUnreferencedAttachments(message.attachments)
+      this.removeUnreferencedAttachments(message.attachments.map(attachment => attachment.id))
       const draft = this.draft(message.conversationId)
       if (draft.replyTo === id) this.saveDraft({ ...draft, replyTo: undefined })
       return true
@@ -326,14 +348,47 @@ export class MessagingStore {
   }
 
   removeMessage(id: string) {
+    const message = this.message(id)
+    return !!message && this.removeMessages(message.conversationId, [id])
+  }
+
+  private deleteHistory(conversationId: string, messageIds?: string[]) {
+    const keys = messageIds ? JSON.stringify(messageIds) : null
+    const scope = 'm.conversation=? AND (? IS NULL OR m.id IN (SELECT value FROM json_each(?)))'
+    const attachmentIds = this.db.prepare(`
+      SELECT DISTINCT json_extract(a.value, '$.id') AS attachment
+      FROM messages m, json_each(m.payload, '$.attachments') a WHERE ${scope}
+    `).all(conversationId, keys, keys).map(row => String(row.attachment))
+    this.db.prepare(`INSERT OR IGNORE INTO removed_messages SELECT m.id FROM messages m WHERE ${scope}`)
+      .run(conversationId, keys, keys)
+    const count = this.db.prepare(`DELETE FROM messages AS m WHERE ${scope}`).run(conversationId, keys, keys).changes
+    return { count, attachmentIds }
+  }
+
+  removeMessages(conversationId: string, messageIds: string[]) {
     return this.transaction(() => {
-      const message = this.message(id)
-      if (!message) return false
-      this.db.prepare('INSERT OR IGNORE INTO removed_messages VALUES(?)').run(id)
-      this.db.prepare('DELETE FROM messages WHERE id=?').run(id)
-      this.removeUnreferencedAttachments(message.attachments)
-      const remaining = this.db.prepare('SELECT coalesce(max(created_at), 0) AS updated FROM messages WHERE conversation=?').get(message.conversationId)!
-      this.db.prepare('UPDATE conversations SET updated_at=? WHERE id=?').run(Number(remaining.updated), message.conversationId)
+      const deleted = this.deleteHistory(conversationId, messageIds)
+      if (!deleted.count) return false
+      const draft = this.draft(conversationId)
+      if (draft.replyTo && this.removed(draft.replyTo)) this.saveDraft({ ...draft, replyTo: undefined })
+      this.removeUnreferencedAttachments(deleted.attachmentIds)
+      this.db.prepare(`
+        UPDATE conversations SET updated_at=(
+          SELECT coalesce(max(created_at), 0) FROM messages WHERE conversation=?
+        ) WHERE id=?
+      `).run(conversationId, conversationId)
+      return true
+    })
+  }
+
+  removeConversation(conversationId: string) {
+    return this.transaction(() => {
+      if (!this.db.prepare('DELETE FROM conversations WHERE id=?').run(conversationId).changes) return false
+      this.db.prepare('INSERT OR IGNORE INTO removed_conversations VALUES(?)').run(conversationId)
+      const deleted = this.deleteHistory(conversationId)
+      const draft = this.draft(conversationId)
+      this.db.prepare('DELETE FROM drafts WHERE conversation=?').run(conversationId)
+      this.removeUnreferencedAttachments([...draft.attachments.map(attachment => attachment.id), ...deleted.attachmentIds])
       return true
     })
   }

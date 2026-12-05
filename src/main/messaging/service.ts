@@ -335,17 +335,19 @@ export class MessagingService {
               }
               const existing = session.store.conversation(conversationId)
               const contact = directContacts.get(conversationId.slice('direct:'.length))
+              const room = wire.roomId && !existing ? session.store.activeRoom(conversationId) : undefined
               const conversation = existing ?? (wire.roomId
-                ? { id: conversationId, kind: 'group' as const, title: '群聊', memberIds: [] }
+                ? { id: conversationId, kind: 'group' as const, title: room?.name ?? '群聊',
+                    memberIds: room?.memberIds ?? [], ownerId: room?.ownerId }
                 : {
                     id: conversationId, kind: 'direct' as const, title: contact?.name ?? wire.senderName,
-                    memberIds: [session.accountId, conversationId.slice('direct:'.length)]
+                    memberIds: [session.accountId, conversationId.slice('direct:'.length)], ownerId: undefined
                   })
               const message: MessagingMessage = { ...wire, conversationId, status: 'sent' }
               const fromAnotherUser = wire.senderId !== session.accountId
               const stored = session.store.storeReceived(message, {
                 id: conversation.id, title: conversation.title, kind: conversation.kind, memberIds: conversation.memberIds,
-                ownerId: existing?.ownerId
+                ownerId: conversation.ownerId
               }, downloads, fromAnotherUser)
               changed = stored || changed
               if (stored && fromAnotherUser) {
@@ -552,6 +554,7 @@ export class MessagingService {
   }
 
   private finishAttachments(session: Session, conversationId: string | null, files: StoredAttachment[]): MessagingDraft {
+    if (conversationId) this.requireConversation(session, conversationId)
     const draft = files.length ? session.store.addDraftAttachments(conversationId, files) : session.store.draft(conversationId)
     if (files.length) this.options.changed()
     return draft
@@ -610,7 +613,7 @@ export class MessagingService {
     this.current(session)
     const store = session.store
     const conversationId = conversationTarget(request as { conversationId?: unknown })
-    if (conversationId) this.requireConversation(session, conversationId)
+    if (conversationId && request.action !== 'remove-conversation') this.requireConversation(session, conversationId)
 
     switch (request.action) {
       case 'lookup-contact':
@@ -634,7 +637,7 @@ export class MessagingService {
         const person = messagingDirectContacts(directory).find(contact => contact.id === userId)
         if (!directory?.organization || !person) throw Error('请先在通讯录中找到或添加联系人。')
         const id = messagingConversationId('direct', userId)
-        const conversation = store.upsertConversation({ id, kind: 'direct', title: person.name, memberIds: [session.accountId, userId] }, Date.now())
+        const conversation = store.openConversation({ id, kind: 'direct', title: person.name, memberIds: [session.accountId, userId] }, Date.now())
         this.options.changed()
         return conversation
       }
@@ -650,7 +653,7 @@ export class MessagingService {
         const latest = store.directory()
         if (latest?.organization?.id !== directory.organization.id) throw Error('组织通讯录已变化，请刷新群聊后重试。')
         this.updateDirectory(session, { ...latest, rooms: [...latest.rooms.filter(item => item.id !== room.id), room] })
-        const conversation = store.upsertConversation({
+        const conversation = store.openConversation({
           id: messagingConversationId('group', room.id), title: room.name, kind: 'group', memberIds: room.memberIds, ownerId: room.ownerId
         }, Date.now())
         this.options.changed()
@@ -664,7 +667,8 @@ export class MessagingService {
           throw Error('消息分页位置无效。')
         if (reconcileSince !== undefined && (!Number.isSafeInteger(reconcileSince) || reconcileSince < 0))
           throw Error('消息分页位置无效。')
-        return store.thread(conversationId, before, reconcileSince)
+        const reconcileIds = request.reconcileIds === undefined ? undefined : ids(request.reconcileIds, Number.MAX_SAFE_INTEGER)
+        return store.thread(conversationId, before, reconcileSince, reconcileIds)
       }
       case 'mark-read':
         if (store.markRead(this.requireConversation(session, conversationId))) this.options.changed()
@@ -673,7 +677,7 @@ export class MessagingService {
         const draft = store.draft(conversationId)
         const mentions = request.mentions === undefined ? draft.mentions : ids(request.mentions, 30)
         const reply = request.replyTo === undefined ? draft.replyTo : optionalReply(request.replyTo)
-        const replyTo = reply && store.message(reply)?.recalled ? undefined : reply
+        const replyTo = reply && (store.message(reply)?.recalled || store.removed(reply)) ? undefined : reply
         return store.saveDraft({ ...draft, text: requireText(request.text, MESSAGING_TEXT_LIMIT, '消息'), mentions, replyTo })
       }
       case 'send': {
@@ -710,6 +714,16 @@ export class MessagingService {
       case 'remove-message':
         if (store.removeMessage(requireId(request.messageId))) this.options.changed()
         return this.snapshot(session)
+      case 'remove-messages':
+      case 'remove-conversation': {
+        if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新选择会话。')
+        if (!conversationId) throw Error('请先打开一个有效会话。')
+        const changed = request.action === 'remove-messages'
+          ? store.removeMessages(conversationId, ids(request.messageIds, Number.MAX_SAFE_INTEGER))
+          : store.removeConversation(conversationId)
+        if (changed) this.options.changed()
+        return this.snapshot(session)
+      }
       case 'recall-message': {
         const message = store.message(requireId(request.messageId))
         if (!message || !canRecallMessagingMessage(message, session.accountId)) throw Error('这条消息已无法撤回。')
