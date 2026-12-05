@@ -73,6 +73,42 @@
         ],
         "risks": [],
         "generatedAt": "2026-12-05T23:44:42.499Z"
+      },
+      "merged": {
+        "mergeCommit": "17ce1a720c258eee9c383a2c0519588e4d507a22",
+        "verificationCommit": "17ce1a720c258eee9c383a2c0519588e4d507a22",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "17ce1a720c258eee9c383a2c0519588e4d507a22",
+            "completedAt": "2026-12-05T23:44:54.740Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-workspace-browser.test.ts",
+              "test/explore-account-theme-browser.test.ts",
+              "test/explore-menu-browser.test.ts",
+              "-t",
+              "opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/explore-account-theme-browser.test.ts test/explore-menu-browser.test.ts -t opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login",
+            "verifiedCommit": "17ce1a720c258eee9c383a2c0519588e4d507a22",
+            "completedAt": "2026-12-05T23:44:54.740Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-05T23:44:54.740Z"
       }
     }
   ],
