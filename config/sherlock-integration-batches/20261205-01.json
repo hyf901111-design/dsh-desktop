@@ -9,17 +9,17 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通消息悬停操作文字",
+        "featureName": "易沟通面性消息操作图标",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "8dd1e438f85d0c01d34bce075d706ab6cfc40a0a",
-        "tipCommit": "1bc510eccd8b253c763c62efe8039e7668b69471",
+        "baseCommit": "1bc510eccd8b253c763c62efe8039e7668b69471",
+        "tipCommit": "a229e0bf01234a0223f47e039d46ce3c67a28da3",
         "commits": [
           {
-            "commit": "1bc510eccd8b253c763c62efe8039e7668b69471",
+            "commit": "a229e0bf01234a0223f47e039d46ce3c67a28da3",
             "parents": [
-              "8dd1e438f85d0c01d34bce075d706ab6cfc40a0a"
+              "1bc510eccd8b253c763c62efe8039e7668b69471"
             ],
-            "subject": "让消息悬停操作显示清晰文字"
+            "subject": "区分回复与转发并统一消息操作面性图标"
           }
         ],
         "files": [
@@ -29,7 +29,7 @@
           },
           {
             "status": "M",
-            "path": "src/preload/messaging/workspace.css"
+            "path": "src/preload/messaging/icons.tsx"
           },
           {
             "status": "M",
@@ -45,8 +45,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "1bc510eccd8b253c763c62efe8039e7668b69471",
-            "completedAt": "2026-12-05T07:29:25.374Z",
+            "verifiedCommit": "a229e0bf01234a0223f47e039d46ce3c67a28da3",
+            "completedAt": "2026-12-05T07:43:16.493Z",
             "timeoutMs": 120000
           },
           {
@@ -58,69 +58,23 @@
               "test/messaging-workspace-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "消息悬停文字、布局、更多菜单键盘操作与原有消息功能通过 Chromium 聚焦检查",
-            "verifiedCommit": "1bc510eccd8b253c763c62efe8039e7668b69471",
-            "completedAt": "2026-12-05T07:29:25.374Z",
+            "summary": "悬停条四个实心图标及右键菜单共用回复、转发造型通过浏览器测试",
+            "verifiedCommit": "a229e0bf01234a0223f47e039d46ce3c67a28da3",
+            "completedAt": "2026-12-05T07:43:16.493Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "实测图片消息悬停显示回复、复制、转发和更多，并验证键盘操作及气泡上方对齐。"
+          "summary": "验证小尺寸下回复气泡与转发箭头的轮廓及面性图标一致性。"
         },
         "acceptanceCriteria": [
-          "常用消息操作同时显示图标和文字",
-          "操作条保持在消息所在列内",
-          "更多和右键继续打开消息菜单"
+          "回复图标采用带回箭头的实心气泡",
+          "转发图标采用独立的实心右箭头",
+          "悬停条与右键菜单共用图标"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T07:29:25.374Z"
-      },
-      "merged": {
-        "mergeCommit": "e4c698b70d83722903bd8ade577816652ffb9eac",
-        "verificationCommit": "e4c698b70d83722903bd8ade577816652ffb9eac",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "e4c698b70d83722903bd8ade577816652ffb9eac",
-            "completedAt": "2026-12-05T07:29:47.203Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "e4c698b70d83722903bd8ade577816652ffb9eac",
-            "completedAt": "2026-12-05T07:29:47.203Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "e4c698b70d83722903bd8ade577816652ffb9eac",
-            "completedAt": "2026-12-05T07:29:47.203Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T07:29:47.203Z"
+        "generatedAt": "2026-12-05T07:43:16.493Z"
       }
     }
   ],
