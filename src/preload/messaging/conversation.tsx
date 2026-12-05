@@ -3,7 +3,7 @@ import { canRecallMessagingMessage, type MessagingAttachment, type MessagingMess
 import { AttachmentCard, Avatar, IconButton, summary, timeLabel, type ReadAttachment } from './components'
 import { MessagingIcon, type IconName } from './icons'
 
-export type MessageAction = 'reply' | 'copy' | 'forward' | 'retry' | 'recall' | 'remove' | 'reveal'
+export type MessageAction = 'reply' | 'copy' | 'forward' | 'retry' | 'recall' | 'remove' | 'reveal' | 'select'
 export type MessageMenu = 'context' | 'more'
 export type MessageAccountProfile = { id: string; username?: string; displayName?: string; image?: string }
 
@@ -17,6 +17,7 @@ export function messageActions(message: MessagingMessage, menu: MessageMenu, can
     if (message.status === 'sent') actions.push({ action: 'forward', icon: 'forward', label: '转发' })
     if (canSend && message.status === 'failed') actions.push({ action: 'retry', icon: 'retry', label: '重新发送' })
   }
+  if (menu === 'context') actions.push({ action: 'select', icon: 'multiSelect', label: '多选' })
   if (message.attachments.length) actions.push({ action: 'reveal', icon: 'folder', label: '打开文件所在文件夹' })
   const recallUnavailable = canRecallMessagingMessage(message, accountId) ? undefined
     : message.senderId !== accountId ? '只能撤回自己发送的消息' : '这条消息已无法撤回'
@@ -106,10 +107,11 @@ function MessageProfile({ name, self, image, organization, username, anchor, dis
 }
 
 export function Messages({ messages, accountId, conversationId, group, people, organization, organizationContacts, accountProfile, active, canSend, canLoadEarlier, loadingEarlier,
-  selectedMenu, load, preview, menu, perform, earlier }: {
+  selectedMenu, selectedMessages, toggleMessage, load, preview, menu, perform, earlier }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; group: boolean; people: MessagingPerson[];
   organization?: string; organizationContacts: MessagingPerson[]; accountProfile?: MessageAccountProfile; active: boolean;
   canSend: boolean; canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
+  selectedMessages?: ReadonlySet<string>; toggleMessage: (id: string) => void;
   preview: (file: MessagingAttachment) => void; menu: (message: MessagingMessage, event: MouseEvent<HTMLElement>) => void;
   perform: (message: MessagingMessage, action: MessageAction) => void; earlier: () => void
 }) {
@@ -135,8 +137,13 @@ export function Messages({ messages, accountId, conversationId, group, people, o
   const first = messages[0]?.id ?? ''
   const lastMessage = messages.at(-1)
   const last = lastMessage?.id ?? ''
+  const selecting = selectedMessages !== undefined
 
-  useEffect(() => { if (!active) dismissProfile() }, [active, dismissProfile])
+  useEffect(() => { if (!active || selecting) dismissProfile() }, [active, dismissProfile, selecting])
+
+  useLayoutEffect(() => {
+    if (selecting) view.current?.querySelector<HTMLInputElement>('.im-select-message:checked')?.focus({ preventScroll: true })
+  }, [selecting])
 
   useLayoutEffect(() => {
     const port = view.current
@@ -180,11 +187,7 @@ export function Messages({ messages, accountId, conversationId, group, people, o
         const showTime = timeSeparator(message, previousMessage)
         const continued = !showTime && previousMessage?.senderId === message.senderId && !previousMessage.recalled &&
           message.createdAt - previousMessage.createdAt <= consecutiveMessageGap
-        return <Fragment key={message.id}>
-          {showTime && <time className="im-time-divider" dateTime={new Date(message.createdAt).toISOString()}>
-            {timeLabel(message.createdAt, true)}
-          </time>}
-          {message.recalled ? <article className="im-message-recalled" data-message-id={message.id}
+        const bubble = message.recalled ? <article className="im-message-recalled" data-message-id={message.id}
             onContextMenu={event => { event.preventDefault(); menu(message, event) }}>
             {mine ? '你' : message.senderName}撤回了一条消息
             <IconButton icon="more" label="更多消息操作" aria-haspopup="menu" aria-expanded={selectedMenu === message.id}
@@ -224,11 +227,23 @@ export function Messages({ messages, accountId, conversationId, group, people, o
               <IconButton icon="more" label="更多消息操作" aria-haspopup="menu"
                 aria-expanded={selectedMenu === message.id} onClick={event => menu(message, event)}>更多</IconButton>
             </div>
-          </article>}
+          </article>
+        return <Fragment key={message.id}>
+          {showTime && <time className="im-time-divider" dateTime={new Date(message.createdAt).toISOString()}>
+            {timeLabel(message.createdAt, true)}
+          </time>}
+          {selecting ? <div className="im-selection-row" data-checked={selectedMessages.has(message.id)} data-continued={continued}>
+            <label className="im-selection-target">
+              <input type="checkbox" className="im-select-message" checked={selectedMessages.has(message.id)}
+                aria-label={`选择${mine ? '我' : message.senderName}的消息：${summary(message).slice(0, 80)}`}
+                onChange={() => toggleMessage(message.id)} />
+            </label>
+            <div className="im-selection-content" ref={node => { if (node) node.inert = true }}>{bubble}</div>
+          </div> : bubble}
         </Fragment>
       })}
     </div>
-    {activeProfile && profilePersonId && <MessageProfile key={profileMessage?.id ?? profilePersonId} anchor={activeProfile.anchor} dismiss={dismissProfile}
+    {!selecting && activeProfile && profilePersonId && <MessageProfile key={profileMessage?.id ?? profilePersonId} anchor={activeProfile.anchor} dismiss={dismissProfile}
       self={profileIsMine} name={profileName} image={profileIsMine ? ownProfile?.image : undefined}
       organization={profileIsMine || organizationContacts.some(person => person.id === profilePersonId) ? organization : undefined} username={username} />}
   </div>

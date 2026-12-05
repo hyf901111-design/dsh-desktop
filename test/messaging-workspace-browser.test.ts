@@ -145,9 +145,17 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
             const value={...original,id:'forwarded',conversationId:id,senderId:'self',senderName:'我'}
             messages.push(value);return value
           }
-          case 'remove-message': {
-            const index=messages.findIndex(message=>message.id===input.messageId)
-            if(index>=0)messages.splice(index,1)
+          case 'remove-messages': {
+            for(let index=messages.length-1;index>=0;index--)
+              if(messages[index].conversationId===id && input.messageIds.includes(messages[index].id))messages.splice(index,1)
+            return snapshot()
+          }
+          case 'remove-conversation': {
+            const index=conversations.findIndex(item=>item.id===id)
+            if(index>=0)conversations.splice(index,1)
+            for(let position=messages.length-1;position>=0;position--)
+              if(messages[position].conversationId===id)messages.splice(position,1)
+            drafts.delete(id)
             return snapshot()
           }
           case 'retry': {
@@ -794,5 +802,40 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       window.dispatchEvent(new Event('focus'))
     })
     await expect.poll(() => entry.getAttribute('data-messaging-count')).toBeNull()
+
+    const groupRow = page.getByRole('button', { name: '产品体验小组', exact: true })
+    await groupRow.click()
+    const first = page.locator('[data-message-id=older]')
+    const second = page.locator('[data-message-id=long]')
+    await first.locator('.im-bubble').click({ button: 'right' })
+    await actionMenu.getByRole('menuitem', { name: '多选', exact: true }).click()
+    const selectionBar = page.getByRole('group', { name: '批量消息操作' })
+    await selectionBar.getByText('已选 1 条消息', { exact: true }).waitFor()
+    expect(await input.count()).toBe(0)
+    await page.getByRole('checkbox', { name: /较长的消息/ }).check()
+    await selectionBar.getByText('已选 2 条消息', { exact: true }).waitFor()
+    await selectionBar.getByRole('button', { name: '删除', exact: true }).click()
+    const batchConfirm = page.getByRole('dialog', { name: '删除所选消息' })
+    await batchConfirm.getByRole('button', { name: '取消', exact: true }).click()
+    await selectionBar.getByText('已选 2 条消息', { exact: true }).waitFor()
+    await selectionBar.getByRole('button', { name: '删除', exact: true }).click()
+    await batchConfirm.getByRole('button', { name: '确认删除' }).click()
+    await first.waitFor({ state: 'detached' })
+    await second.waitFor({ state: 'detached' })
+    await selectionBar.waitFor({ state: 'detached' })
+    expect(await input.inputValue()).toBe('AI 已准备的本机草稿')
+
+    await groupRow.click({ button: 'right' })
+    const conversationMenu = page.getByRole('menu', { name: '产品体验小组会话操作' })
+    await conversationMenu.getByRole('menuitem', { name: '删除会话' }).click()
+    const conversationConfirm = page.getByRole('dialog', { name: '删除会话' })
+    await conversationConfirm.getByRole('button', { name: '取消', exact: true }).click()
+    await groupRow.waitFor()
+    await groupRow.press('Shift+F10')
+    await conversationMenu.getByRole('menuitem', { name: '删除会话' }).click()
+    await conversationConfirm.getByRole('button', { name: '确认删除' }).click()
+    await groupRow.waitFor({ state: 'detached' })
+    await page.getByText('选择会话开始沟通', { exact: true }).waitFor()
+    expect(await page.getByRole('button', { name: '陈予安', exact: true }).count()).toBe(1)
   } finally { await browser.close() }
 }, 30000)
