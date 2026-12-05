@@ -11,84 +11,25 @@
         "schemaVersion": 1,
         "featureName": "易沟通名称与收信提醒、首次启动介绍",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "eef4910b964b8dc0006b3b035118aee7029a08c4",
-        "tipCommit": "fc500ea293aaebc63123f38b2600f4566dc7b518",
+        "baseCommit": "fc500ea293aaebc63123f38b2600f4566dc7b518",
+        "tipCommit": "b39fbc2b6d3dac70360f626a01e0cb3168a85f5a",
         "commits": [
           {
-            "commit": "16aacfc7deb607cefe14d15f08f4941b1bab7bdb",
+            "commit": "b39fbc2b6d3dac70360f626a01e0cb3168a85f5a",
             "parents": [
-              "eef4910b964b8dc0006b3b035118aee7029a08c4"
+              "fc500ea293aaebc63123f38b2600f4566dc7b518"
             ],
-            "subject": "为易沟通增加原生收信提醒和未读角标"
-          },
-          {
-            "commit": "fc500ea293aaebc63123f38b2600f4566dc7b518",
-            "parents": [
-              "16aacfc7deb607cefe14d15f08f4941b1bab7bdb"
-            ],
-            "subject": "首次安装复用新功能介绍并移除旧欢迎弹窗"
+            "subject": "点击易沟通会话时可靠清除未读计数"
           }
         ],
         "files": [
-          {
-            "status": "M",
-            "path": "patches/@deepseek-ai+dsh-client-ui-settings-models+0.1.0-rc.7.patch"
-          },
-          {
-            "status": "M",
-            "path": "scripts/verify-packaged-linux.mjs"
-          },
-          {
-            "status": "M",
-            "path": "src/main/index.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/ipc.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/service.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/post-update-intro.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/index.ts"
-          },
           {
             "status": "M",
             "path": "src/preload/messaging/workspace.tsx"
           },
           {
             "status": "M",
-            "path": "src/preload/navigation-shortcuts.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/navigation-shortcuts.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/shared/messaging.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/messaging-desktop.test.ts"
-          },
-          {
-            "status": "M",
             "path": "test/messaging-workspace-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/model-multimodal-settings.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/post-update-intro.test.ts"
           }
         ],
         "checks": [
@@ -100,8 +41,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 检查通过",
-            "verifiedCommit": "fc500ea293aaebc63123f38b2600f4566dc7b518",
-            "completedAt": "2026-12-05T09:44:19.697Z",
+            "verifiedCommit": "b39fbc2b6d3dac70360f626a01e0cb3168a85f5a",
+            "completedAt": "2026-12-05T09:53:11.443Z",
             "timeoutMs": 120000
           },
           {
@@ -116,8 +57,8 @@
             ],
             "outcome": "passed",
             "summary": "24 项聚焦测试通过，覆盖本地历史署名、收信提醒、角标和右侧屏",
-            "verifiedCommit": "fc500ea293aaebc63123f38b2600f4566dc7b518",
-            "completedAt": "2026-12-05T09:44:19.697Z",
+            "verifiedCommit": "b39fbc2b6d3dac70360f626a01e0cb3168a85f5a",
+            "completedAt": "2026-12-05T09:53:11.443Z",
             "timeoutMs": 120000
           },
           {
@@ -127,8 +68,8 @@
             ],
             "outcome": "passed",
             "summary": "覆盖 D1 跨组织通讯录、投递、撤回及显示名称",
-            "verifiedCommit": "fc500ea293aaebc63123f38b2600f4566dc7b518",
-            "completedAt": "2026-12-05T09:44:19.697Z",
+            "verifiedCommit": "b39fbc2b6d3dac70360f626a01e0cb3168a85f5a",
+            "completedAt": "2026-12-05T09:53:11.443Z",
             "timeoutMs": 120000
           },
           {
@@ -144,14 +85,14 @@
             ],
             "outcome": "passed",
             "summary": "25 项聚焦测试通过，覆盖首次安装介绍与模型设置",
-            "verifiedCommit": "fc500ea293aaebc63123f38b2600f4566dc7b518",
-            "completedAt": "2026-12-05T09:44:19.697Z",
+            "verifiedCommit": "b39fbc2b6d3dac70360f626a01e0cb3168a85f5a",
+            "completedAt": "2026-12-05T09:53:11.443Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器聚焦验证实时角标、后台保留未读、点击通知跳转以及新功能介绍的显示交互。"
+          "summary": "双客户端实测系统提醒与数字角标。聚焦测试验证显式打开会话时清除未读。全新安装实测显示新功能介绍。"
         },
         "acceptanceCriteria": [
           "收信使用系统通知并保留按会话去重",
@@ -159,85 +100,7 @@
           "新安装只显示一次新功能介绍"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T09:44:19.697Z"
-      },
-      "merged": {
-        "mergeCommit": "67068a0e3feb77f2b857563dbb2438556a0ba6df",
-        "verificationCommit": "67068a0e3feb77f2b857563dbb2438556a0ba6df",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "67068a0e3feb77f2b857563dbb2438556a0ba6df",
-            "completedAt": "2026-12-05T09:45:02.446Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "67068a0e3feb77f2b857563dbb2438556a0ba6df",
-            "completedAt": "2026-12-05T09:45:02.446Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "67068a0e3feb77f2b857563dbb2438556a0ba6df",
-            "completedAt": "2026-12-05T09:45:02.446Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "--maxWorkers",
-              "2",
-              "test/sidebar-update-control.test.ts",
-              "test/update-ui.test.ts",
-              "test/update-background-ui.test.ts",
-              "test/browser-menu-overlay-focus.test.ts",
-              "test/browser-page-actions-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --maxWorkers 2 test/sidebar-update-control.test.ts test/update-ui.test.ts test/update-background-ui.test.ts test/browser-menu-overlay-focus.test.ts test/browser-page-actions-service.test.ts",
-            "verifiedCommit": "67068a0e3feb77f2b857563dbb2438556a0ba6df",
-            "completedAt": "2026-12-05T09:45:02.446Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/browser-app-rendered.test.js",
-              "-t",
-              "sidebar update notice"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/browser-app-rendered.test.js -t sidebar update notice",
-            "verifiedCommit": "67068a0e3feb77f2b857563dbb2438556a0ba6df",
-            "completedAt": "2026-12-05T09:45:02.446Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T09:45:02.446Z"
+        "generatedAt": "2026-12-05T09:53:11.443Z"
       }
     },
     {
