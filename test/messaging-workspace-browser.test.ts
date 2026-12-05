@@ -108,8 +108,6 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
               externalMembers:externalContacts.filter(person=>input.userIds.includes(person.id))}
             const result = {id:'group:'+room.id,kind:'group',title:room.name,memberIds:room.memberIds,updatedAt:now,unread:0}
             rooms.push(room); conversations.push(result)
-            messages.push({...messages[1],id:'qa-room-message',roomId:room.id,conversationId:result.id,
-              senderId:'lin',senderName:'林知夏',text:'群组验收记录。',attachments:[]})
             return result
           }
           case 'manage-group': {
@@ -164,6 +162,11 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     window.prepareAiDraft = () => {
       drafts.set(group,{...draft(group),text:'AI 已准备的本机草稿'})
       app.aiDraftReady(null,{conversationId:group})
+    }
+    window.receiveNewGroupMessage = () => {
+      messages.push({...messages[1],id:'qa-room-message',roomId:'qa-room',conversationId:'group:qa-room',
+        senderId:'lin',senderName:'林知夏',text:'群组验收记录。',attachments:[]})
+      app.changed()
     }
     window.failMessage = () => {
       messages.push({...messages[0],id:'failed',senderId:'self',text:'需要重试的消息',status:'failed',attachments:[]})
@@ -611,6 +614,23 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await heading.getByText('设计验收群', { exact: true }).waitFor()
     expect(await page.evaluate(() => (window as any).calls.find((call: any) => call.action === 'create-group')))
       .toMatchObject({ title: '设计验收群', userIds: ['zhou','lin'] })
+    const joinNotice = page.getByRole('region', { name: '消息记录' })
+    await joinNotice.getByText('加入群聊', { exact: true }).waitFor({ timeout: 2500 })
+    expect(await joinNotice.getByText('发一条消息，开始沟通', { exact: true }).count()).toBe(0)
+    const joinedName = joinNotice.getByRole('button', { name: '周宁', exact: true })
+    await joinedName.click()
+    const joinedProfile = page.getByRole('dialog', { name: '用户资料' })
+    await joinedProfile.getByText('周宁', { exact: true }).waitFor()
+    expect(await joinedProfile.getByText('所属组织', { exact: true }).count()).toBe(0)
+    if (evidence) await joinNotice.screenshot({ path: join(evidence, 'new-group-join.png') })
+    await page.keyboard.press('Escape')
+    expect(await joinedName.evaluate((node: HTMLElement) => node === document.activeElement)).toBe(true)
+    await joinNotice.getByRole('button', { name: '林知夏', exact: true }).click()
+    await joinedProfile.getByText('易沟通验收组织', { exact: true }).waitFor()
+    await page.keyboard.press('Escape')
+    await page.evaluate(() => (window as any).receiveNewGroupMessage())
+    await joinNotice.getByText('群组验收记录。', { exact: true }).waitFor()
+    expect(await joinNotice.getByText('加入群聊', { exact: true }).count()).toBe(0)
     await members.click()
     const details = page.getByRole('dialog', { name: '群资料', exact: true })
     await details.getByText('群主', { exact: true }).waitFor()
