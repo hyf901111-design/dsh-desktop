@@ -9,38 +9,43 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通输入框面性图标与资料卡快速重开",
+        "featureName": "易沟通按会话显示顶栏名称与统一分段切换",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "647203e48000f17b84ba450987d62fc729cb5b37",
-        "tipCommit": "88b86e3edf91311553d718c88149991afe56bf45",
+        "baseCommit": "88b86e3edf91311553d718c88149991afe56bf45",
+        "tipCommit": "b01c2e3f7d9476470166816f7309360ab206b7f9",
         "commits": [
           {
-            "commit": "8e3d1a26914ce1f470f2782b5a4a2a14e47ae748",
+            "commit": "b01c2e3f7d9476470166816f7309360ab206b7f9",
             "parents": [
-              "647203e48000f17b84ba450987d62fc729cb5b37"
+              "88b86e3edf91311553d718c88149991afe56bf45"
             ],
-            "subject": "修复：关闭资料卡后可立即重新打开"
-          },
-          {
-            "commit": "88b86e3edf91311553d718c88149991afe56bf45",
-            "parents": [
-              "8e3d1a26914ce1f470f2782b5a4a2a14e47ae748"
-            ],
-            "subject": "优化：统一易沟通输入框面性图标"
+            "subject": "优化：顶栏显示会话名称并复用原型切换控件"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/preload/messaging/conversation.tsx"
+            "path": "src/preload/app-factory/editor-tabs.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/messaging/icons.tsx"
+            "path": "src/preload/app-factory/workspace.css"
           },
           {
             "status": "M",
             "path": "src/preload/messaging/workspace.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.tsx"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/segmented-tabs.css"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/segmented-tabs.ts"
           },
           {
             "status": "M",
@@ -56,8 +61,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "88b86e3edf91311553d718c88149991afe56bf45",
-            "completedAt": "2026-12-05T00:55:40.904Z",
+            "verifiedCommit": "b01c2e3f7d9476470166816f7309360ab206b7f9",
+            "completedAt": "2026-12-05T01:00:33.361Z",
             "timeoutMs": 120000
           },
           {
@@ -67,73 +72,28 @@
               "--maxWorkers",
               "3",
               "test/messaging-workspace-browser.test.ts",
+              "test/app-factory-editor-topbar-browser.test.ts",
               "test/navigation-shortcuts.test.ts",
               "test/workspace-surface-host.test.ts"
             ],
             "outcome": "passed",
-            "summary": "28 项聚焦检查通过，覆盖双主题图标、发送按钮、资料卡和顶栏",
-            "verifiedCommit": "88b86e3edf91311553d718c88149991afe56bf45",
-            "completedAt": "2026-12-05T00:55:40.904Z",
+            "summary": "32 项相关检查通过，包含现有应用创建切换、易沟通会话标题、分段动画与文件入口",
+            "verifiedCommit": "b01c2e3f7d9476470166816f7309360ab206b7f9",
+            "completedAt": "2026-12-05T01:00:33.361Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "实测深浅主题的输入工具图标与单行对齐，截图与录屏菜单图标统一，发送按钮可用及禁用切换正常。"
+          "summary": "浏览器核对群名、联系人名和跨应用恢复，沟通/文件复用分段滑块样式和键盘控制，应用创建原型/预览动画正常。"
         },
         "acceptanceCriteria": [
-          "输入框的表情、提及、截图与录屏、附件和发送使用面性图标",
-          "深浅主题和发送禁用状态可辨识",
-          "资料卡可以按 Esc 关闭后立即用键盘打开"
+          "单聊显示对方姓名，群聊显示群名；切换到工作区对话再返回时恢复原会话标题",
+          "右侧沟通和文件复用应用创建原型、预览的滑块、尺寸与键盘切换",
+          "输入工具使用面性图标，双方头像打开贴边资料卡"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T00:55:40.904Z"
-      },
-      "merged": {
-        "mergeCommit": "5d71286a336a8875db90b7f246bd2546effe9b3a",
-        "verificationCommit": "5d71286a336a8875db90b7f246bd2546effe9b3a",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "5d71286a336a8875db90b7f246bd2546effe9b3a",
-            "completedAt": "2026-12-05T00:55:54.621Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "5d71286a336a8875db90b7f246bd2546effe9b3a",
-            "completedAt": "2026-12-05T00:55:54.621Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "5d71286a336a8875db90b7f246bd2546effe9b3a",
-            "completedAt": "2026-12-05T00:55:54.621Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T00:55:54.621Z"
+        "generatedAt": "2026-12-05T01:00:33.361Z"
       }
     }
   ],
