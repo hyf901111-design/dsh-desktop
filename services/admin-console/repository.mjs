@@ -82,8 +82,8 @@ export class AdminRepository {
   async ready() { return !!(await this.first("SELECT name FROM sqlite_master WHERE type='table' AND name='admin_audit'")) }
   async organizationsReady() {
     const {total} = await this.first(`SELECT COUNT(*) AS total FROM sqlite_master WHERE type='table'
-      AND name IN ('yigoutong_organizations','yigoutong_organization_members')`)
-    return total === 2
+      AND name IN ('yigoutong_organizations','yigoutong_organization_members','yigoutong_org_assignments')`)
+    return total === 3
   }
   async overview() {
     return this.first(`SELECT (SELECT COUNT(*) FROM users) AS totalUsers,(SELECT COUNT(*) FROM users WHERE disabled=1) AS disabledUsers,
@@ -149,7 +149,7 @@ export class AdminRepository {
     const filter = `FROM yigoutong_organizations o WHERE instr(lower(o.name),lower(?))>0 OR instr(o.id,?)>0`
     const [count, organizations] = await Promise.all([
       this.first(`SELECT COUNT(*) AS total ${filter}`, query, query),
-      this.rows(`SELECT ${organizationColumns},(SELECT COUNT(*) FROM yigoutong_organization_members m
+      this.rows(`SELECT ${organizationColumns},(SELECT COUNT(*) FROM yigoutong_org_assignments m
         WHERE m.organization_id=o.id) AS memberCount ${filter}
         ORDER BY o.name COLLATE NOCASE,o.id LIMIT ? OFFSET ?`, query, query, pageSize, offset)
     ])
@@ -163,23 +163,26 @@ export class AdminRepository {
   async organizationMembers(id, params) {
     const organization = await this.organization(id)
     const {query, page, pageSize, offset} = organizationPage(params)
-    const filter = `FROM yigoutong_organization_members m JOIN users u ON u.id=m.user_id
-      WHERE m.organization_id=? AND (instr(lower(u.username),lower(?))>0 OR instr(u.id,?)>0)`
+    const filter = `FROM yigoutong_org_assignments m JOIN users u ON u.id=m.user_id
+      WHERE m.organization_id=? AND (instr(lower(u.username),lower(?2))>0 OR instr(u.display_name,?2)>0 OR instr(u.id,?2)>0)`
     const [count, members] = await Promise.all([
-      this.first(`SELECT COUNT(*) AS total ${filter}`, id, query, query),
-      this.rows(`SELECT u.id,u.username,u.disabled,m.created_at AS createdAt,m.membership_id AS membershipId
-        ${filter} ORDER BY u.username COLLATE NOCASE,u.id LIMIT ? OFFSET ?`, id, query, query, pageSize, offset)
+      this.first(`SELECT COUNT(*) AS total ${filter}`, id, query),
+      this.rows(`SELECT u.id,u.username,u.display_name AS displayName,u.disabled,m.created_at AS createdAt,m.membership_id AS membershipId
+        ${filter} ORDER BY u.username COLLATE NOCASE,u.id LIMIT ?3 OFFSET ?4`, id, query, pageSize, offset)
     ])
     return {organization, members, total: count.total, page, pageSize}
   }
   async availableOrganizationUsers(params) {
+    const id = params.get('organizationId')
+    if (id !== null) await this.organization(id)
     const {query, page, pageSize, offset} = organizationPage(params, 6)
-    const filter = `FROM users u WHERE u.disabled=0 AND (instr(lower(u.username),lower(?))>0 OR instr(u.id,?)>0)
-      AND NOT EXISTS (SELECT 1 FROM yigoutong_organization_members m WHERE m.user_id=u.id)`
+    const filter = `FROM users u LEFT JOIN research_public_ids p ON p.user_id=u.id WHERE u.disabled=0
+      AND (instr(lower(u.username),lower(?1))>0 OR instr(u.display_name,?1)>0 OR instr(u.id,?1)>0 OR instr(p.public_id,?1)>0)
+      AND NOT EXISTS (SELECT 1 FROM yigoutong_org_assignments m WHERE m.user_id=u.id AND (?2 IS NULL OR m.organization_id=?2))`
     const [count, users] = await Promise.all([
-      this.first(`SELECT COUNT(*) AS total ${filter}`, query, query),
-      this.rows(`SELECT u.id,u.username ${filter} ORDER BY u.username COLLATE NOCASE,u.id LIMIT ? OFFSET ?`,
-        query, query, pageSize, offset)
+      this.first(`SELECT COUNT(*) AS total ${filter}`, query, id),
+      this.rows(`SELECT u.id,u.username,u.display_name AS displayName,p.public_id AS publicId
+        ${filter} ORDER BY u.username COLLATE NOCASE,u.id LIMIT ?3 OFFSET ?4`, query, id, pageSize, offset)
     ])
     return {users, total: count.total, page, pageSize}
   }
@@ -218,23 +221,31 @@ export class AdminRepository {
   }
   async changeOrganizationMember(organization, action, input) {
     const id = organization.id
+    if (action === 'add-member') {
+      const requested = input.userIds === undefined ? [input.userId] : input.userIds
+      if (!Array.isArray(requested) || requested.length === 0) throw new AdminError('请至少选择一个账号')
+      const users = [...new Set(requested.map(idOf))]
+      const statement = this.statement(`WITH candidates AS (
+        SELECT u.id FROM json_each(?1) requested JOIN users u ON u.id=requested.value AND u.disabled=0
+        WHERE NOT EXISTS (SELECT 1 FROM yigoutong_org_assignments WHERE organization_id=?2 AND user_id=u.id)
+      )
+      INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at)
+      SELECT ?2,id,?3 FROM candidates WHERE (SELECT COUNT(*) FROM candidates)=json_array_length(?1)
+        AND EXISTS (SELECT 1 FROM yigoutong_organizations WHERE id=?2)`,
+      JSON.stringify(users), id, Date.now())
+      await this.mutateOrganization(input, 'add-organization-member', id,
+        `${organization.name} · ${users.length} 人`, statement,
+        '部分账号已停用、已加入本组织或已不存在，请刷新后重新选择')
+      return
+    }
     const userId = idOf(input.userId)
     const user = await this.first('SELECT username FROM users WHERE id=?', userId)
     if (!user) throw new AdminError('账号不存在', 404)
     const label = `${organization.name} · ${user.username}`
-    if (action === 'add-member') {
-      const statement = this.statement(`INSERT INTO yigoutong_organization_members(organization_id,user_id,created_at)
-        SELECT o.id,u.id,? FROM yigoutong_organizations o JOIN users u ON u.id=? AND u.disabled=0
-        WHERE o.id=? AND NOT EXISTS (SELECT 1 FROM yigoutong_organization_members WHERE user_id=u.id)`,
-      Date.now(), userId, id)
-      await this.mutateOrganization(input, 'add-organization-member', id, label, statement,
-        '此账号可能已停用或已加入组织，请刷新后重试')
-    } else {
-      const membershipId = idOf(input.membershipId)
-      const statement = this.statement('DELETE FROM yigoutong_organization_members WHERE organization_id=? AND user_id=? AND membership_id=?',
-        id, userId, membershipId)
-      await this.mutateOrganization(input, 'remove-organization-member', id, label, statement, '该成员的组织关系已更新，请刷新后重试')
-    }
+    const membershipId = idOf(input.membershipId)
+    const statement = this.statement('DELETE FROM yigoutong_org_assignments WHERE organization_id=? AND user_id=? AND membership_id=?',
+      id, userId, membershipId)
+    await this.mutateOrganization(input, 'remove-organization-member', id, label, statement, '该成员的组织关系已更新，请刷新后重试')
   }
   async mutateOrganization(input, action, id, label, statement, conflictMessage) {
     const audit = this.auditStatement(input, action, id, label, true)
@@ -353,7 +364,7 @@ export class AdminRepository {
   auditStatement(input,action,targetId,targetLabel,onlyAfterChange=false) {
     if(typeof input.operationId!=='string'||!/^[a-f0-9-]{36}$/.test(input.operationId))throw new AdminError('操作标识无效，请刷新重试')
     if(typeof input.reason!=='string'||input.reason.trim().length<2||input.reason.length>200)throw new AdminError('请填写 2–200 字的操作原因')
-    const values = onlyAfterChange ? 'SELECT ?,?,?,?,?,?,? WHERE changes()=1' : 'VALUES(?,?,?,?,?,?,?)'
+    const values = onlyAfterChange ? 'SELECT ?,?,?,?,?,?,? WHERE changes()>0' : 'VALUES(?,?,?,?,?,?,?)'
     return this.statement(`INSERT INTO admin_audit(id,actor,action,target_id,target_label,reason,created_at) ${values}`,input.operationId,this.actor,action,targetId,targetLabel,input.reason.trim(),now())
   }
   async mutate(input,action,targetId,targetLabel,statements) {

@@ -83,24 +83,36 @@ function OrganizationNameForm({organization, onClose, save}) {
 
 function AddMemberForm({organization, revision, onClose, save}) {
   const search = useOrganizationSearch()
-  const resource = useResource(`${base}/available-users?${search.params}`, revision)
-  const [chosen, setChosen] = useState(null)
-  async function submit(input) {
-    await save(`${base}/${organization.id}/add-member`, {...input, userId: chosen.id}, '成员已添加')
+  const params = new URLSearchParams(search.params)
+  params.set('organizationId', organization.id)
+  const resource = useResource(`${base}/available-users?${params}`, revision)
+  const [chosen, setChosen] = useState(() => new Set())
+  function toggle(userId) {
+    setChosen(previous => {
+      const next = new Set(previous)
+      if (next.has(userId)) next.delete(userId)
+      else next.add(userId)
+      return next
+    })
   }
-  return <OrganizationForm title="添加成员" submitLabel="添加成员" enabled={!!chosen}
+  async function submit(input) {
+    await save(`${base}/${organization.id}/add-member`, {...input, userIds: [...chosen]}, `已添加 ${chosen.size} 位成员`)
+  }
+  return <OrganizationForm title="添加成员" submitLabel="添加成员" enabled={chosen.size > 0}
     onClose={onClose} onSubmit={submit}>
-    <p className="dialog-description">为「{organization.name}」选择一位尚未加入组织的正常账号。</p>
+    <p className="dialog-description">选择要加入「{organization.name}」的账号。</p>
     <SearchField search={search} label="搜索可添加的用户" autoFocus/>
     <div className="organization-candidates">
       <Feedback {...resource} empty={resource.data?.users.length === 0}/>
       {resource.data?.users.map(user => <label key={user.id} className="organization-candidate">
-        <input type="radio" name="organization-user" checked={chosen?.id === user.id} onChange={() => setChosen(user)}/>
-        <span>{user.username}<small className="mono">{user.id}</small></span>
+        <input type="checkbox" name="organization-user" checked={chosen.has(user.id)} onChange={() => toggle(user.id)}/>
+        <span>{user.displayName || user.username}
+          <small className="mono">{user.displayName ? `${user.username} · ` : ''}{user.publicId || user.id}</small>
+        </span>
       </label>)}
       {resource.data && <Pagination data={resource.data} onChange={search.setPage}/>}
     </div>
-    {chosen && <p className="organization-picked">已选用户 <strong>{chosen.username}</strong></p>}
+    <p className="organization-picked" aria-live="polite">已选 <strong>{chosen.size}</strong> 人</p>
   </OrganizationForm>
 }
 
@@ -125,7 +137,7 @@ function MemberDirectory({id, name, revision, onClose, onDialog}) {
       {!!resource.data?.members.length && <div className="table-scroll"><table>
         <thead><tr><th scope="col">账号</th><th scope="col">状态</th><th scope="col">加入日期</th><th scope="col">操作</th></tr></thead>
         <tbody>{resource.data.members.map(member => <tr key={member.id}>
-          <td><strong>{member.username}</strong></td>
+          <td><strong>{member.displayName || member.username}</strong>{member.displayName && <small className="secondary"> · {member.username}</small>}</td>
           <td><Badge disabled={!!member.disabled}/></td>
           <td>{time(member.createdAt, true)}</td>
           <td><Button className="text-button danger-text" aria-label={`移除成员 ${member.username}`}
