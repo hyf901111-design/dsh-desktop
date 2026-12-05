@@ -95,6 +95,7 @@ try {
   await applyMigration('0013_yigoutong_room_management.sql')
   await applyMigration('0014_yigoutong_cross_org_rooms.sql')
   await applyMigration('0015_yigoutong_message_recall.sql')
+  await applyMigration('0016_yigoutong_multiple_organizations.sql')
   const legacyOwner = await db.prepare(`
     SELECT member.user_id FROM yigoutong_rooms room
     JOIN yigoutong_organization_members member ON member.membership_id = room.owner_membership_id
@@ -511,11 +512,36 @@ try {
   assert.deepEqual((await getDirectory('bob')).rooms, [])
   await removeExpired(db, bucket, Date.now())
 
+  const addAssignment = (id, org) => db.prepare(
+    'INSERT INTO yigoutong_org_assignments (user_id, organization_id, created_at) VALUES (?,?,?)'
+  ).bind(id, org, now).run()
+  const readSeat = id => db.prepare('SELECT organization_id, membership_id FROM yigoutong_organization_members WHERE user_id=?').bind(id).first()
+  const daveSeat = await readSeat('dave')
+  await addAssignment('dave', 'B')
+  await addAssignment('bob', 'B')
+  const multiple = await getDirectory('dave')
+  assert.deepEqual(multiple.organizations.map(org => org.id), ['A', 'B'])
+  assert.equal(multiple.contacts.filter(contact => contact.id === 'bob').length, 1)
+  assert.ok(multiple.contacts.some(contact => contact.id === 'neighbor'))
+  assert.ok((await getDirectory('neighbor')).contacts.some(contact => contact.id === 'dave'))
+  assert.equal((await expectJson(await lookup('dave', '0000000008'))).external, false)
+  const groupFromSecondOrg = (await expectJson(await post('/rooms', 'dave', {
+    name: '从第二组织选人', memberIds: ['neighbor']
+  }), 201)).room
+  assert.deepEqual(groupFromSecondOrg.memberIds, ['dave', 'neighbor'])
+  const fromSecondOrg = (await expectJson(await send('neighbor', {
+    id: randomUUID(), text: '第二组织可直接沟通', recipientId: 'dave'
+  }))).message
+  assert.ok((await inbox('dave')).some(message => message.id === fromSecondOrg.id))
+
   const finalAttachment = await put(randomUUID(), '组织删除.txt', 'remove org')
   await expectJson(await send('alice', { id: randomUUID(), text: '组织删除', recipientId: 'bob', attachments: [finalAttachment] }))
   await db.prepare("DELETE FROM yigoutong_organizations WHERE id = 'A'").run()
   assert.equal((await expectJson(await request('/directory', 'alice'))).organization, null)
-  await error(request('/attachments/' + finalAttachment.id, 'bob'), 403, 'MESSAGING_ORGANIZATION_REQUIRED')
+  await error(request('/attachments/' + finalAttachment.id, 'bob'), 404, 'ATTACHMENT_NOT_FOUND')
+  assert.deepEqual(await readSeat('dave'), { ...daveSeat, organization_id: 'B' })
+  assert.ok((await inbox('dave')).some(message => message.id === fromSecondOrg.id))
+  await ack('dave', fromSecondOrg.id)
   await removeExpired(db, bucket, Date.now())
   assert.equal((await bucket.list()).objects.length, 0)
   assert.equal(await count(db, 'yigoutong_mail'), 0)

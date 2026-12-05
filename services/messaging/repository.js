@@ -4,6 +4,12 @@ export const UPLOAD_TTL_MS = 24 * 60 * 60 * 1000
 export const messagingDisplayName = user => user.display_name?.trim() || user.username
 const displayNameColumn = alias => `COALESCE(NULLIF(TRIM(${alias}.display_name), ''), ${alias}.username)`
 
+const sharesOrganization = (from, to) => `EXISTS (
+  SELECT 1 FROM yigoutong_org_assignments own
+  JOIN yigoutong_org_assignments peer ON peer.organization_id = own.organization_id
+  WHERE own.user_id = ${from}.user_id AND peer.user_id = ${to}.user_id
+)`
+
 const memberScope = `
   SELECT m.user_id, m.organization_id, m.membership_id
   FROM yigoutong_organization_members m JOIN users u ON u.id = m.user_id
@@ -16,7 +22,7 @@ export function getMembership(db, userId) {
 
 const publicContactMatch = `
   SELECT target.id, ${displayNameColumn('target')} AS name, actor.organization_id AS organizationId,
-    member.organization_id <> actor.organization_id AS external,
+    NOT ${sharesOrganization('actor', 'member')} AS external,
     actor.membership_id AS owner_membership_id, member.membership_id AS contact_membership_id
   FROM research_public_ids p
   JOIN yigoutong_organization_members member ON member.user_id = p.user_id
@@ -60,11 +66,11 @@ const addedExternalContact = (from, to) => `EXISTS (
 )`
 
 const canAddRoomMember = (actor, member) =>
-  `(${actor}.organization_id = ${member}.organization_id OR ${addedExternalContact(actor, member)})`
+  `(${sharesOrganization(actor, member)} OR ${addedExternalContact(actor, member)})`
 
 const roomRows = `
   SELECT r.id, r.name, u.id AS memberId, owner.user_id AS ownerId,
-    CASE WHEN m.organization_id <> actor.organization_id THEN ${displayNameColumn('u')} END AS externalMemberName
+    CASE WHEN NOT ${sharesOrganization('actor', 'm')} THEN ${displayNameColumn('u')} END AS externalMemberName
   FROM (${memberScope}) actor
   JOIN yigoutong_room_members own ON own.membership_id = actor.membership_id
   JOIN yigoutong_rooms r ON r.id = own.room_id
@@ -90,12 +96,15 @@ export async function readDirectory(db, user) {
   const [organization, contacts, externalContacts, rooms] = await db.batch([
     db.prepare(`
       SELECT o.id, o.name FROM (${memberScope}) actor
-      JOIN yigoutong_organizations o ON o.id = actor.organization_id
+      JOIN yigoutong_org_assignments assignment ON assignment.user_id = actor.user_id
+      JOIN yigoutong_organizations o ON o.id = assignment.organization_id
+      ORDER BY (o.id = actor.organization_id) DESC, o.name COLLATE NOCASE, o.id
     `).bind(user.id),
     db.prepare(`
-      SELECT u.id, ${displayNameColumn('u')} AS name FROM (${memberScope}) actor
-      JOIN yigoutong_organization_members m ON m.organization_id = actor.organization_id
-      JOIN users u ON u.id = m.user_id
+      SELECT DISTINCT u.id, ${displayNameColumn('u')} AS name FROM (${memberScope}) actor
+      JOIN yigoutong_org_assignments own ON own.user_id = actor.user_id
+      JOIN yigoutong_org_assignments peer ON peer.organization_id = own.organization_id
+      JOIN users u ON u.id = peer.user_id
       WHERE u.disabled = 0 AND u.id <> actor.user_id ORDER BY name COLLATE NOCASE, u.id
     `).bind(user.id),
     db.prepare(`
@@ -109,7 +118,7 @@ export async function readDirectory(db, user) {
       SELECT u.id, ${displayNameColumn('u')} AS name, MAX(neighbors.added) AS added
       FROM actor CROSS JOIN neighbors
       JOIN yigoutong_organization_members m ON m.membership_id = neighbors.membership_id
-        AND m.organization_id <> actor.organization_id
+        AND NOT ${sharesOrganization('actor', 'm')}
       JOIN users u ON u.id = m.user_id AND u.disabled = 0
       GROUP BY u.id ORDER BY name COLLATE NOCASE, u.id
     `).bind(user.id),
@@ -118,6 +127,7 @@ export async function readDirectory(db, user) {
   return {
     self: { id: user.id, name: messagingDisplayName(user) },
     organization: organization.results[0] ?? null,
+    ...(organization.results.length > 1 ? { organizations: organization.results } : {}),
     contacts: contacts.results,
     externalContacts: externalContacts.results.map(contact => ({ ...contact, added: Boolean(contact.added) })),
     rooms: collectRooms(rooms.results)
@@ -157,7 +167,7 @@ export async function createRoom(db, actor, room, now) {
 }
 
 const manageableRoom = `
-  SELECT r.id, actor.organization_id, actor.membership_id, owners.membership_id IS ?2 AS is_owner
+  SELECT r.id, actor.user_id, actor.membership_id, owners.membership_id IS ?2 AS is_owner
   FROM yigoutong_rooms r
   JOIN yigoutong_room_members seat ON seat.room_id = r.id AND seat.membership_id = ?2
   JOIN yigoutong_organization_members actor ON actor.membership_id = seat.membership_id
@@ -247,7 +257,7 @@ const canReceiveMail = (from, to) => `(
   (json_type(mail.payload, '$.roomId') IS NOT NULL AND ${canReadRoomMail(to)}) OR (
     json_extract(mail.payload, '$.recipientId') = ${to}.user_id
     AND json_type(mail.payload, '$.roomId') IS NULL
-    AND (${from}.organization_id = ${to}.organization_id OR ${hasExternalContact(from, to)})
+    AND (${sharesOrganization(from, to)} OR ${hasExternalContact(from, to)})
   )
 )`
 
@@ -263,7 +273,7 @@ const audience = `
     SELECT m.user_id, m.membership_id FROM actor
     JOIN yigoutong_organization_members m ON m.user_id = ?2 AND m.membership_id <> actor.membership_id
     JOIN users u ON u.id = m.user_id AND u.disabled = 0
-    WHERE ?3 IS NULL AND (m.organization_id = actor.organization_id OR ${hasExternalContact('actor', 'm')})
+    WHERE ?3 IS NULL AND (${sharesOrganization('actor', 'm')} OR ${hasExternalContact('actor', 'm')})
     UNION ALL
     SELECT m.user_id, m.membership_id FROM actor
     JOIN yigoutong_rooms r ON r.id = ?3
