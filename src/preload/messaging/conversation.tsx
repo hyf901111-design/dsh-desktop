@@ -10,7 +10,7 @@ export function messageActions(message: MessagingMessage, canSend: boolean): { a
     ...(canSend ? [{ action: 'reply', icon: 'reply', label: '回复' } as const] : []),
     ...(message.text ? [{ action: 'copy', icon: 'copy', label: '复制文字' } as const] : []),
     ...(message.status === 'sent' ? [{ action: 'forward', icon: 'forward', label: '转发' } as const] : []),
-    ...(canSend && message.status === 'failed' ? [{ action: 'retry', icon: 'forward', label: '重新发送' } as const] : []),
+    ...(canSend && message.status === 'failed' ? [{ action: 'retry', icon: 'retry', label: '重新发送' } as const] : []),
     { action: 'remove', icon: 'trash', label: '删除本地消息' },
   ]
 }
