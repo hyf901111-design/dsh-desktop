@@ -4,14 +4,15 @@ const width = 360
 const height = 104
 const track = 346
 const blendWidth = 26
-type Orb = { offset: number; radius: number; shade: [number, number, number]; light: [number, number, number] }
-const orbs: Orb[] = [
-  { offset: 0, radius: 30, shade: [176, 69, 172], light: [251, 184, 230] },
-  { offset: 65, radius: 22, shade: [12, 145, 133], light: [153, 251, 199] },
-  { offset: 112, radius: 14, shade: [44, 147, 149], light: [192, 239, 226] },
-  { offset: 152, radius: 12, shade: [210, 86, 124], light: [255, 223, 145] },
-  { offset: 198, radius: 19, shade: [95, 62, 186], light: [216, 178, 251] },
-  { offset: 267, radius: 29, shade: [39, 71, 194], light: [114, 219, 254] },
+const edgeFadeWidth = 68
+const opacity = 0.72
+const orbs = [
+  { offset: 0, radius: 30, shade: 18, silver: 207 },
+  { offset: 65, radius: 22, shade: 14, silver: 183 },
+  { offset: 112, radius: 14, shade: 21, silver: 169 },
+  { offset: 152, radius: 12, shade: 24, silver: 191 },
+  { offset: 198, radius: 19, shade: 17, silver: 195 },
+  { offset: 267, radius: 29, shade: 13, silver: 203 },
 ]
 
 const clamp = (value: number) => Math.max(0, Math.min(1, value))
@@ -32,13 +33,12 @@ function renderOrbs(context: CanvasRenderingContext2D, frame: ImageData, time: n
   const pixels = frame.data
   pixels.fill(0)
   for (let x = 0; x < width; x++) {
-    const fade = clamp(Math.min(x, width - x - 1) / 14)
+    const edge = clamp(Math.min(x, width - x - 1) / edgeFadeWidth)
+    const fade = edge * edge * (3 - 2 * edge)
     const nearby = visible.filter(orb => Math.abs(x - orb.x) < orb.radius + blendWidth)
     for (let y = 7; y < height - 7; y++) {
       let distance = blendWidth
-      let red = 0
-      let green = 0
-      let blue = 0
+      let gray = 0
       for (const orb of nearby) {
         const dx = (x - orb.x) / orb.radius
         const dy = (y - orb.y) / orb.radius
@@ -54,16 +54,15 @@ function renderOrbs(context: CanvasRenderingContext2D, frame: ImageData, time: n
         const glintY = dy - orb.lightY
         const glint = clamp(1 - (glintX * glintX + glintY * glintY) * 1.1)
         const light = clamp(0.53 + dx * orb.lightX * 0.48 + dy * orb.lightY * 0.48 - radial * 0.13 + glint * 0.29)
-        red += (orb.shade[0] + (orb.light[0] - orb.shade[0]) * light - red) * mix
-        green += (orb.shade[1] + (orb.light[1] - orb.shade[1]) * light - green) * mix
-        blue += (orb.shade[2] + (orb.light[2] - orb.shade[2]) * light - blue) * mix
+        const tone = orb.shade + (orb.silver - orb.shade) * light * light
+        gray += (tone - gray) * mix
       }
       if (distance >= 1) continue
       const pixel = (y * width + x) * 4
-      pixels[pixel] = red
-      pixels[pixel + 1] = green
-      pixels[pixel + 2] = blue
-      pixels[pixel + 3] = 255 * fade * clamp(0.5 - distance * 0.5)
+      pixels[pixel] = gray
+      pixels[pixel + 1] = gray
+      pixels[pixel + 2] = gray
+      pixels[pixel + 3] = 255 * opacity * fade * clamp(0.5 - distance * 0.5)
     }
   }
   context.putImageData(frame, 0, 0)
