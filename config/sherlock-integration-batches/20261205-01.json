@@ -75,6 +75,84 @@
         ],
         "risks": [],
         "generatedAt": "2026-12-05T10:39:48.025Z"
+      },
+      "merged": {
+        "mergeCommit": "c59a56ebd083f996d03197941f41047476136b8b",
+        "verificationCommit": "c59a56ebd083f996d03197941f41047476136b8b",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "c59a56ebd083f996d03197941f41047476136b8b",
+            "completedAt": "2026-12-05T10:39:56.254Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/messaging-workspace-browser.test.ts",
+              "test/messaging-desktop.test.ts",
+              "test/navigation-shortcuts.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/account-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
+            "verifiedCommit": "c59a56ebd083f996d03197941f41047476136b8b",
+            "completedAt": "2026-12-05T10:39:56.254Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
+            "verifiedCommit": "c59a56ebd083f996d03197941f41047476136b8b",
+            "completedAt": "2026-12-05T10:39:56.254Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers",
+              "2",
+              "test/sidebar-update-control.test.ts",
+              "test/update-ui.test.ts",
+              "test/update-background-ui.test.ts",
+              "test/browser-menu-overlay-focus.test.ts",
+              "test/browser-page-actions-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --maxWorkers 2 test/sidebar-update-control.test.ts test/update-ui.test.ts test/update-background-ui.test.ts test/browser-menu-overlay-focus.test.ts test/browser-page-actions-service.test.ts",
+            "verifiedCommit": "c59a56ebd083f996d03197941f41047476136b8b",
+            "completedAt": "2026-12-05T10:39:56.254Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/browser-app-rendered.test.js",
+              "-t",
+              "sidebar update notice"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/browser-app-rendered.test.js -t sidebar update notice",
+            "verifiedCommit": "c59a56ebd083f996d03197941f41047476136b8b",
+            "completedAt": "2026-12-05T10:39:56.254Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-05T10:39:56.254Z"
       }
     },
     {
