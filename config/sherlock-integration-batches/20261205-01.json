@@ -9,23 +9,51 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通名称与收信提醒、首次启动介绍",
+        "featureName": "易沟通删除会话和批量消息",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "fc500ea293aaebc63123f38b2600f4566dc7b518",
-        "tipCommit": "b39fbc2b6d3dac70360f626a01e0cb3168a85f5a",
+        "baseCommit": "b39fbc2b6d3dac70360f626a01e0cb3168a85f5a",
+        "tipCommit": "40503330155c81e6bd6be8b7bf9b4448458292d5",
         "commits": [
           {
-            "commit": "b39fbc2b6d3dac70360f626a01e0cb3168a85f5a",
+            "commit": "40503330155c81e6bd6be8b7bf9b4448458292d5",
             "parents": [
-              "fc500ea293aaebc63123f38b2600f4566dc7b518"
+              "b39fbc2b6d3dac70360f626a01e0cb3168a85f5a"
             ],
-            "subject": "点击易沟通会话时可靠清除未读计数"
+            "subject": "支持易沟通删除会话和多选删除本地消息"
           }
         ],
         "files": [
           {
             "status": "M",
+            "path": "src/main/messaging/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/store.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/conversation.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/icons.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.css"
+          },
+          {
+            "status": "M",
             "path": "src/preload/messaging/workspace.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/messaging.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-desktop.test.ts"
           },
           {
             "status": "M",
@@ -40,9 +68,9 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "TypeScript 检查通过",
-            "verifiedCommit": "b39fbc2b6d3dac70360f626a01e0cb3168a85f5a",
-            "completedAt": "2026-12-05T09:53:11.443Z",
+            "summary": "TypeScript 类型检查通过",
+            "verifiedCommit": "40503330155c81e6bd6be8b7bf9b4448458292d5",
+            "completedAt": "2026-12-05T10:32:57.447Z",
             "timeoutMs": 120000
           },
           {
@@ -56,129 +84,23 @@
               "test/messaging-ai-capabilities.test.ts"
             ],
             "outcome": "passed",
-            "summary": "24 项聚焦测试通过，覆盖本地历史署名、收信提醒、角标和右侧屏",
-            "verifiedCommit": "b39fbc2b6d3dac70360f626a01e0cb3168a85f5a",
-            "completedAt": "2026-12-05T09:53:11.443Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "覆盖 D1 跨组织通讯录、投递、撤回及显示名称",
-            "verifiedCommit": "b39fbc2b6d3dac70360f626a01e0cb3168a85f5a",
-            "completedAt": "2026-12-05T09:53:11.443Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "--maxWorkers",
-              "2",
-              "test/model-multimodal-settings.test.ts",
-              "test/onboarding-patch.test.ts",
-              "test/post-update-intro.test.ts",
-              "test/post-update-intro-browser.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "25 项聚焦测试通过，覆盖首次安装介绍与模型设置",
-            "verifiedCommit": "b39fbc2b6d3dac70360f626a01e0cb3168a85f5a",
-            "completedAt": "2026-12-05T09:53:11.443Z",
+            "summary": "25 项聚焦测试通过，覆盖右键、二次确认、多选、本机删除、重投与重新打开群聊",
+            "verifiedCommit": "40503330155c81e6bd6be8b7bf9b4448458292d5",
+            "completedAt": "2026-12-05T10:32:57.447Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "双客户端实测系统提醒与数字角标。聚焦测试验证显式打开会话时清除未读。全新安装实测显示新功能介绍。"
+          "summary": "在 Chromium 中验证右键和键盘菜单、取消与确认、多选勾选及数量、会话列表移除。"
         },
         "acceptanceCriteria": [
-          "收信使用系统通知并保留按会话去重",
-          "易沟通图标显示实际未读消息数，读后清零",
-          "新安装只显示一次新功能介绍"
+          "会话右键二次确认后清除本机历史及草稿",
+          "多选仅删除所选消息",
+          "重投不复现已删记录，新消息可重新打开会话"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T09:53:11.443Z"
-      },
-      "merged": {
-        "mergeCommit": "b3fe412c59d2e8b8376759e9197a559ad8ca7c9c",
-        "verificationCommit": "b3fe412c59d2e8b8376759e9197a559ad8ca7c9c",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "b3fe412c59d2e8b8376759e9197a559ad8ca7c9c",
-            "completedAt": "2026-12-05T09:53:42.067Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "b3fe412c59d2e8b8376759e9197a559ad8ca7c9c",
-            "completedAt": "2026-12-05T09:53:42.067Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "b3fe412c59d2e8b8376759e9197a559ad8ca7c9c",
-            "completedAt": "2026-12-05T09:53:42.067Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "--maxWorkers",
-              "2",
-              "test/sidebar-update-control.test.ts",
-              "test/update-ui.test.ts",
-              "test/update-background-ui.test.ts",
-              "test/browser-menu-overlay-focus.test.ts",
-              "test/browser-page-actions-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --maxWorkers 2 test/sidebar-update-control.test.ts test/update-ui.test.ts test/update-background-ui.test.ts test/browser-menu-overlay-focus.test.ts test/browser-page-actions-service.test.ts",
-            "verifiedCommit": "b3fe412c59d2e8b8376759e9197a559ad8ca7c9c",
-            "completedAt": "2026-12-05T09:53:42.067Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/browser-app-rendered.test.js",
-              "-t",
-              "sidebar update notice"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/browser-app-rendered.test.js -t sidebar update notice",
-            "verifiedCommit": "b3fe412c59d2e8b8376759e9197a559ad8ca7c9c",
-            "completedAt": "2026-12-05T09:53:42.067Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T09:53:42.067Z"
+        "generatedAt": "2026-12-05T10:32:57.447Z"
       }
     },
     {
