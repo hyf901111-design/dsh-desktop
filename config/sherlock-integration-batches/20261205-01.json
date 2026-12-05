@@ -9,23 +9,31 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通 ASCII 融球欢迎页",
+        "featureName": "易沟通欢迎页与默认头像微调",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "bb60465b5f94c727b92a24f40e1cfaeb8c263211",
-        "tipCommit": "90e2fbbbb91989c4db93a937e16d036d125fe19d",
+        "baseCommit": "90e2fbbbb91989c4db93a937e16d036d125fe19d",
+        "tipCommit": "a0c69aac3daa1ab796f22d899bbbefb2bcb0d58c",
         "commits": [
           {
-            "commit": "90e2fbbbb91989c4db93a937e16d036d125fe19d",
+            "commit": "a0c69aac3daa1ab796f22d899bbbefb2bcb0d58c",
             "parents": [
-              "bb60465b5f94c727b92a24f40e1cfaeb8c263211"
+              "90e2fbbbb91989c4db93a937e16d036d125fe19d"
             ],
-            "subject": "将易沟通融球动效改为 ASCII 字符"
+            "subject": "精简易沟通欢迎页并提亮默认头像"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/preload/messaging/welcome-orbs.tsx"
+            "path": "src/preload/messaging/components.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.tsx"
           },
           {
             "status": "M",
@@ -41,8 +49,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "90e2fbbbb91989c4db93a937e16d036d125fe19d",
-            "completedAt": "2026-12-05T06:17:42.491Z",
+            "verifiedCommit": "a0c69aac3daa1ab796f22d899bbbefb2bcb0d58c",
+            "completedAt": "2026-12-05T06:26:56.151Z",
             "timeoutMs": 120000
           },
           {
@@ -54,69 +62,23 @@
               "test/messaging-workspace-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "浏览器实测 ASCII 字形、银黑亮度、边缘淡出、滚动与减少动态效果",
-            "verifiedCommit": "90e2fbbbb91989c4db93a937e16d036d125fe19d",
-            "completedAt": "2026-12-05T06:17:42.491Z",
+            "summary": "浏览器核验欢迎页按钮移除、加号菜单入口和提亮的头像底色",
+            "verifiedCommit": "a0c69aac3daa1ab796f22d899bbbefb2bcb0d58c",
+            "completedAt": "2026-12-05T06:26:56.151Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 实测以等宽 ASCII 字符生成融球轮廓，保留滚动、两侧淡入淡出及减少动态效果。"
+          "summary": "欢迎页保留 ASCII 融球和引导文字，左侧加号仍可发起会话，消息头像使用提亮后的默认配色。"
         },
         "acceptanceCriteria": [
-          "欢迎页的融球由 ASCII 字符绘制",
-          "维持银黑色和柔和边缘",
-          "持续滚动并支持减少动态效果"
+          "欢迎页无发起会话按钮",
+          "左侧加号菜单可发起会话",
+          "易沟通默认头像底色提亮"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T06:17:42.491Z"
-      },
-      "merged": {
-        "mergeCommit": "34ac8e659606972c6e9c6c1ff8af700aa4b3846f",
-        "verificationCommit": "34ac8e659606972c6e9c6c1ff8af700aa4b3846f",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "34ac8e659606972c6e9c6c1ff8af700aa4b3846f",
-            "completedAt": "2026-12-05T06:18:01.466Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "34ac8e659606972c6e9c6c1ff8af700aa4b3846f",
-            "completedAt": "2026-12-05T06:18:01.466Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "34ac8e659606972c6e9c6c1ff8af700aa4b3846f",
-            "completedAt": "2026-12-05T06:18:01.466Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T06:18:01.466Z"
+        "generatedAt": "2026-12-05T06:26:56.151Z"
       }
     }
   ],
