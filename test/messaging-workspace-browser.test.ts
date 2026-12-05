@@ -195,29 +195,44 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await page.locator('[data-dsh-sidebar-root]').evaluate((node: HTMLElement) => { node.dataset.dshSidebarWide = 'false' })
     await expect.poll(() => entry.evaluate((node: HTMLElement) => node.previousElementSibling?.hasAttribute('data-sidebar-home'))).toBe(true)
     await page.locator('[data-dsh-sidebar-root]').evaluate((node: HTMLElement) => { node.dataset.dshSidebarWide = 'true' })
+    await page.evaluate(() => {
+      const glyphs = new Set<string>()
+      Reflect.set(window, 'welcomeOrbGlyphs', glyphs)
+      const context = CanvasRenderingContext2D.prototype
+      const draw = context.fillText
+      context.fillText = function (...args) {
+        if (this.canvas.classList.contains('im-welcome-orbs')) glyphs.add(args[0])
+        draw.apply(this, args)
+      }
+    })
     await entry.click()
     expect(await page.locator('#native-history').isVisible()).toBe(false)
     await page.getByText('选择会话开始沟通', { exact: true }).waitFor()
     const welcomeArt = page.locator('.im-empty canvas.im-welcome-orbs')
     await welcomeArt.waitFor()
+    const glyphs = (): Promise<string[]> => page.evaluate(() => Array.from(Reflect.get(window, 'welcomeOrbGlyphs') as Set<string>))
+    await expect.poll(async () => (await glyphs()).length).toBeGreaterThanOrEqual(4)
+    expect((await glyphs()).every(glyph => /^[!-~]$/.test(glyph))).toBe(true)
     const pixels = () => welcomeArt.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
     const orbTones = () => welcomeArt.evaluate((canvas: HTMLCanvasElement) => {
       const { width, height } = canvas
       const { data } = canvas.getContext('2d')!.getImageData(0, 0, width, height)
-      let tinted = false, maxOpacity = 0, edgeOpacity = 0
+      let tinted = false, maxOpacity = 0, edgeOpacity = 0, peakTone = 0
       for (let offset = 0; offset < data.length; offset += 4) {
         const alpha = data[offset + 3]!
         if (!alpha) continue
         tinted ||= data[offset] !== data[offset + 1] || data[offset] !== data[offset + 2]
         maxOpacity = Math.max(maxOpacity, alpha)
+        if (alpha > 100) peakTone = Math.max(peakTone, data[offset]!)
         const x = (offset / 4) % width
         if (Math.min(x, width - x - 1) < 24) edgeOpacity = Math.max(edgeOpacity, alpha)
       }
-      return { tinted, maxOpacity, edgeOpacity }
+      return { tinted, maxOpacity, edgeOpacity, peakTone }
     })
     await expect.poll(async () => (await orbTones()).maxOpacity).toBeGreaterThan(150)
     const tone = await orbTones()
     expect(tone.tinted).toBe(false)
+    expect(tone.peakTone).toBeGreaterThan(150)
     expect(tone.maxOpacity).toBeLessThan(205)
     expect(tone.edgeOpacity).toBeLessThan(70)
     const initialFrame = await pixels()

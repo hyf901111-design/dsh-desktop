@@ -6,6 +6,9 @@ const track = 346
 const blendWidth = 26
 const edgeFadeWidth = 68
 const opacity = 0.72
+const cellWidth = 5
+const cellHeight = 7
+const asciiRamp = '.:-=+*#%@'
 const orbs = [
   { offset: 0, radius: 30, shade: 18, silver: 207 },
   { offset: 65, radius: 22, shade: 14, silver: 183 },
@@ -17,7 +20,7 @@ const orbs = [
 
 const clamp = (value: number) => Math.max(0, Math.min(1, value))
 
-function renderOrbs(context: CanvasRenderingContext2D, frame: ImageData, time: number) {
+function renderOrbs(context: CanvasRenderingContext2D, time: number) {
   const visible = orbs.flatMap((orb, index) => {
     const phase = 0.4 + index * 1.74
     const turn = time * 1.2 + phase
@@ -30,13 +33,12 @@ function renderOrbs(context: CanvasRenderingContext2D, frame: ImageData, time: n
       .map(x => ({ ...orb, x, y, radius, lightX: -0.38 + Math.cos(turn) * 0.26, lightY: -0.59 + Math.sin(turn) * 0.23 }))
   }).sort((left, right) => left.x - right.x)
 
-  const pixels = frame.data
-  pixels.fill(0)
-  for (let x = 0; x < width; x++) {
-    const edge = clamp(Math.min(x, width - x - 1) / edgeFadeWidth)
+  context.clearRect(0, 0, width, height)
+  for (let x = cellWidth / 2; x < width; x += cellWidth) {
+    const edge = clamp(Math.min(x, width - x) / edgeFadeWidth)
     const fade = edge * edge * (3 - 2 * edge)
     const nearby = visible.filter(orb => Math.abs(x - orb.x) < orb.radius + blendWidth)
-    for (let y = 7; y < height - 7; y++) {
+    for (let y = cellHeight / 2; y < height; y += cellHeight) {
       let distance = blendWidth
       let gray = 0
       for (const orb of nearby) {
@@ -57,15 +59,17 @@ function renderOrbs(context: CanvasRenderingContext2D, frame: ImageData, time: n
         const tone = orb.shade + (orb.silver - orb.shade) * light * light
         gray += (tone - gray) * mix
       }
-      if (distance >= 1) continue
-      const pixel = (y * width + x) * 4
-      pixels[pixel] = gray
-      pixels[pixel + 1] = gray
-      pixels[pixel + 2] = gray
-      pixels[pixel + 3] = 255 * opacity * fade * clamp(0.5 - distance * 0.5)
+      const coverage = clamp(0.5 - distance / cellWidth)
+      if (coverage < 0.12) continue
+      const brightness = clamp(gray / 154)
+      const depth = clamp(-distance / 23)
+      const density = clamp(brightness * (0.48 + coverage * 0.52) + depth * 0.16)
+      const glyph = asciiRamp.charAt(Math.round(density * (asciiRamp.length - 1)))
+      context.globalAlpha = opacity * fade * coverage * (0.55 + brightness * 0.45)
+      context.fillText(glyph, x, y)
     }
   }
-  context.putImageData(frame, 0, 0)
+  context.globalAlpha = 1
 }
 
 export function WelcomeOrbs() {
@@ -78,12 +82,23 @@ export function WelcomeOrbs() {
     const win = doc?.defaultView
     if (!surface || !context || !doc || !win) return
 
-    const image = context.createImageData(width, height)
+    const pixelRatio = Math.min(win.devicePixelRatio || 1, 2)
+    surface.width = Math.round(width * pixelRatio)
+    surface.height = Math.round(height * pixelRatio)
+    context.scale(surface.width / width, surface.height / height)
+    context.font = '8px ui-monospace, SFMono-Regular, Menlo, monospace'
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
     const reducedMotion = win.matchMedia('(prefers-reduced-motion: reduce)')
     let visible = false
     let frame: number | undefined
     let previous: number | undefined
     let time = 0
+
+    const draw = () => {
+      context.fillStyle = win.getComputedStyle(surface).color
+      renderOrbs(context, time)
+    }
 
     const stop = () => {
       if (frame !== undefined) win.cancelAnimationFrame(frame)
@@ -95,7 +110,7 @@ export function WelcomeOrbs() {
       if (previous === undefined || now - previous >= 16) {
         if (previous !== undefined) time += Math.min(now - previous, 48) / 1000
         previous = now
-        renderOrbs(context, image, time)
+        draw()
       }
       frame = win.requestAnimationFrame(tick)
     }
@@ -103,7 +118,7 @@ export function WelcomeOrbs() {
     const sync = () => {
       if (!visible || doc.hidden || reducedMotion.matches) {
         stop()
-        if (visible && !doc.hidden) renderOrbs(context, image, time)
+        if (visible && !doc.hidden) draw()
       } else if (frame === undefined) {
         frame = win.requestAnimationFrame(tick)
       }
@@ -125,5 +140,6 @@ export function WelcomeOrbs() {
   }, [])
 
   return <canvas ref={canvas} className="im-welcome-orbs" aria-hidden="true" width={width} height={height}
-    style={{ display: 'block', flexShrink: 0, width: `min(100%, ${width}px)`, height: 'auto', marginBottom: 8, pointerEvents: 'none' }} />
+    style={{ display: 'block', flexShrink: 0, width: `min(100%, ${width}px)`, height: 'auto', marginBottom: 8,
+      color: 'light-dark(#515151, #c5c5c5)', pointerEvents: 'none' }} />
 }
