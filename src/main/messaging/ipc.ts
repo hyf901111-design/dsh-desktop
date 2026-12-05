@@ -24,7 +24,7 @@ export function registerMessaging(options: {
     if (window && !window.isDestroyed() && !window.webContents.isDestroyed())
       window.webContents.send(MESSAGING_CHANGED)
   }
-  const capture = new MessagingCapture(changed)
+  const capture = new MessagingCapture(getWindow, changed)
   const openDirectories = new Set<string>()
   const cleanOpenFiles = () => {
     for (const directory of openDirectories) {
@@ -93,7 +93,9 @@ export function registerMessaging(options: {
     },
     capture: (kind, signal) => capture.capture(kind, signal),
     recordingActive: () => capture.recordingActive,
-    stopRecording: () => capture.stopRecording()
+    stopRecording: () => capture.stopRecording(),
+    recordingPreviewAvailable: () => capture.recordingPreviewAvailable,
+    showRecordingPreview: () => capture.showRecordingPreview()
   })
   const preview = new MessagingNativePreview(id => service.previewAttachment(id))
   const unsubscribe = account.subscribeSessionChanged(() => {

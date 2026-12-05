@@ -70,6 +70,7 @@ export type MessagingSnapshot = {
   unread: number
   refreshedAt: number | null
   recording?: true
+  recordingPreview?: true
   error?: string
 }
 export type MessagingThread = {
@@ -114,6 +115,7 @@ export type MessagingRequests = {
   'capture-screenshot': [MessagingTarget, MessagingDraft]
   'capture-recording': [MessagingTarget, MessagingDraft]
   'stop-recording': [{}, { ok: true }]
+  'show-recording-preview': [{}, { ok: true }]
 }
 export type MessagingAction = keyof MessagingRequests
 export type MessagingRequest<Action extends MessagingAction = MessagingAction> = {

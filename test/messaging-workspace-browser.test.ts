@@ -69,8 +69,9 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const addedContactIds = []
     const externalContact = {id:'zhou',name:'周宁'}
     const externalContacts = []
+    let recordingPreview
     window.calls = []
-    const snapshot = () => ({ accountId:'self',status:'online',conversations,addedContactIds,unread:conversations.reduce((n,item)=>n+item.unread,0),refreshedAt:now,
+    const snapshot = () => ({ accountId:'self',status:'online',conversations,addedContactIds,recordingPreview,unread:conversations.reduce((n,item)=>n+item.unread,0),refreshedAt:now,
       directory:{self:{id:'self',name:'我'},organization:{id:'org',name:'易沟通验收组织'},contacts:people,externalContacts,rooms} })
     const draft = id => drafts.get(id) ?? {conversationId:id,attachments:[],text:'',mentions:[]}
     const host = new WorkspaceSurfaceHost(document)
@@ -132,6 +133,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
           case 'save-draft': drafts.set(id,{...draft(id),text:input.text,replyTo:input.replyTo,mentions:input.mentions});return draft(id)
           case 'capture-screenshot': drafts.set(id,{...draft(id),attachments:[file]});return draft(id)
           case 'capture-recording': drafts.set(id,{...draft(id),attachments:[video]});return draft(id)
+          case 'show-recording-preview': return {ok:true}
           case 'attach-data': drafts.set(id,{...draft(id),attachments:input.files.map(entry=>({...file,name:entry.name}))});return draft(id)
           case 'remove-attachment': drafts.set(id,{...draft(id),attachments:draft(id).attachments.filter(entry=>entry.id!==input.attachmentId)});return draft(id)
           case 'save-attachment': case 'reveal-attachment': return {ok:true}
@@ -176,6 +178,10 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
         }
       },
     })
+    window.setRecordingPreview = available => {
+      recordingPreview = available || undefined
+      app.changed()
+    }
     window.setLinDisplayName = name => {
       people[0] = { ...people[0], name }
       app.changed()
@@ -269,6 +275,12 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(await page.locator('#native-history').isVisible()).toBe(false)
     const welcomeLabel = page.getByText('选择会话开始沟通', { exact: true })
     await welcomeLabel.waitFor()
+    await page.evaluate(() => Reflect.get(window, 'setRecordingPreview')(true))
+    const reopenPreview = page.getByRole('button', { name: '录屏预览', exact: true })
+    await reopenPreview.click()
+    expect(await page.evaluate(() => Reflect.get(window, 'calls').some((call: { action: string }) => call.action === 'show-recording-preview'))).toBe(true)
+    await page.evaluate(() => Reflect.get(window, 'setRecordingPreview')(false))
+    await reopenPreview.waitFor({ state: 'detached' })
     expect(await welcomeLabel.evaluate((label: HTMLElement) => {
       const style = getComputedStyle(label)
       const probe = document.createElement('span')

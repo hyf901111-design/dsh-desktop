@@ -13,10 +13,10 @@ const baseStyles = `
   .controls button:disabled { opacity: .5; cursor: default; }
 `
 
-function page(title: string, body: string, style: string, script: string) {
+function page(title: string, body: string, style: string, script: string, mediaSources = 'blob:') {
   const digest = createHash('sha256').update(script).digest('base64')
   return `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${digest}'; style-src 'unsafe-inline'; img-src data:; media-src blob:; base-uri 'none'; form-action 'none'; object-src 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${digest}'; style-src 'unsafe-inline'; img-src data:; media-src ${mediaSources}; base-uri 'none'; form-action 'none'; object-src 'none'">
     <title>${title}</title><style>${baseStyles}${style}</style>${body}<script>${script}</script></html>`
 }
 
@@ -309,7 +309,7 @@ export const recordingPage = page('易沟通录屏', `
 export const recordingPreviewPage = page('录屏预览', `
   <main>
     <header><strong>录屏预览</strong><button id="close" aria-label="关闭录屏预览">×</button></header>
-    <video controls playsinline preload="auto" aria-label="播放录屏"></video>
+    <video src="./recording.webm" controls playsinline preload="auto" aria-label="播放录屏"></video>
     <footer class="controls">
       <span id="status" role="status"></span>
       <button data-action="copy">复制视频</button>
@@ -339,14 +339,6 @@ export const recordingPreviewPage = page('录屏预览', `
   let resolve
   let next = new Promise(done => { resolve = done })
   window.nextRecordingAction = () => next
-  window.showRecording = base64 => {
-    const encoded = atob(base64)
-    const bytes = new Uint8Array(encoded.length)
-    for (let index = 0; index < bytes.length; index++) bytes[index] = encoded.charCodeAt(index)
-    const url = URL.createObjectURL(new Blob([bytes], { type: 'video/webm' }))
-    window.addEventListener('pagehide', () => URL.revokeObjectURL(url), { once: true })
-    video.src = url
-  }
   video.onerror = () => {
     status.textContent = '暂时无法播放录屏。'
     status.toggleAttribute('data-error', true)
@@ -367,4 +359,4 @@ export const recordingPreviewPage = page('录屏预览', `
   for (const button of actions) button.onclick = () => choose(button.dataset.action)
   document.getElementById('close').onclick = () => choose(null)
   document.addEventListener('keydown', event => { if (event.key === 'Escape') choose(null) })
-`)
+`, "'self' file:")
