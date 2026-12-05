@@ -4,6 +4,8 @@ import exploreCopy from './explore-assets/account-copy.svg?raw'
 import exploreCheck from './explore-assets/account-check.svg?raw'
 import exploreId from './explore-assets/account-id-card.svg?raw'
 import exploreLogout from './explore-assets/account-log-out.svg?raw'
+import exploreUser from './explore-assets/account-user.svg?raw'
+import exploreAvatarEdit from './explore-assets/account-avatar-edit.svg?raw'
 import backArrow from './figma-settings-assets/back-arrow.svg?raw'
 import { publicIdLabel, installBoardUiStyles } from './research-board-dialogs'
 import type { ResearchBoardsBridge } from '../shared/research-boards'
@@ -161,6 +163,16 @@ export function mountAccountUi(
     svg.setAttribute('focusable', 'false')
     b.prepend(document.importNode(svg, true))
     return b
+  }
+  const exploreMenuIcon = (source: string) => {
+    const svg = new DOMParser().parseFromString(source, 'image/svg+xml').documentElement
+    svg.setAttribute('aria-hidden', 'true')
+    return document.importNode(svg, true)
+  }
+  const exploreMenuButton = (label: string, icon: string, click: () => void) => {
+    const item = button(label, click)
+    item.prepend(exploreMenuIcon(icon))
+    return item
   }
   function createAvatar() {
     const avatar = document.createElement('i')
@@ -756,28 +768,29 @@ export function mountAccountUi(
           if(exploreHost&&user){
             menu.dataset.exploreAccountMenu=''
             const owner=user,accountId=owner.id,label=document.createElement('span'),row=document.createElement('div')
-            const loginRow=document.createElement('div'),loginLabel=document.createElement('span'),loginName=document.createElement('bdi')
+            const loginRow=document.createElement('div'),loginText=document.createElement('span')
+            const loginLabel=document.createElement('span'),loginName=document.createElement('bdi')
             loginRow.className='odyssey-explore-account-login'
             loginLabel.textContent='用户名：'
             loginName.textContent=owner.username
             loginName.dataset.uiPreserve=''
             loginName.title=owner.username
-            loginRow.append(loginLabel,loginName)
+            loginText.append(loginLabel,loginName)
+            loginRow.append(exploreMenuIcon(exploreUser),loginText)
             menu.append(loginRow)
             let publicId:string|undefined
-            const icon=(source:string)=>{const svg=new DOMParser().parseFromString(source,'image/svg+xml').documentElement;svg.setAttribute('aria-hidden','true');return document.importNode(svg,true)}
             label.className='odyssey-explore-account-id';row.className='odyssey-explore-account-id-row'
-            const restore=()=>{label.textContent=publicId?'用户 ID：'+publicId:'用户 ID 暂时不可用';copyId.replaceChildren(icon(exploreCopy));copyId.removeAttribute('data-copied');copyId.removeAttribute('title')}
+            const restore=()=>{label.textContent=publicId?'用户 ID：'+publicId:'用户 ID 暂时不可用';copyId.replaceChildren(exploreMenuIcon(exploreCopy));copyId.removeAttribute('data-copied');copyId.removeAttribute('title')}
             const feedback=(message:string)=>{const hint=document.createElement('span');hint.className='odyssey-explore-account-copy-feedback';hint.role='status';hint.textContent=message;copyId.append(hint)}
             const copyId=button('',async()=>{
               if(!publicId||user?.id!==accountId||!copyId.isConnected)return
               if(copyReset!==undefined)clearTimeout(copyReset)
-              try{await document.defaultView!.navigator.clipboard.writeText(publicId);if(!copyId.isConnected||user?.id!==accountId)return;copyId.replaceChildren(icon(exploreCheck));copyId.dataset.copied='';feedback('已复制')}
+              try{await document.defaultView!.navigator.clipboard.writeText(publicId);if(!copyId.isConnected||user?.id!==accountId)return;copyId.replaceChildren(exploreMenuIcon(exploreCheck));copyId.dataset.copied='';feedback('已复制')}
               catch{if(!copyId.isConnected)return;restore();copyId.title='复制失败，请重试';feedback('复制失败，请重试')}
               copyReset=setTimeout(restore,1500)
             },'odyssey-explore-account-copy')
             copyId.setAttribute('aria-label','复制用户 ID');copyId.disabled=true
-            row.append(icon(exploreId),label,copyId)
+            row.append(exploreMenuIcon(exploreId),label,copyId)
             restore();menu.append(row)
             const separator=document.createElement('div');separator.className='odyssey-explore-account-divider';separator.role='separator';menu.append(separator)
             const status=document.createElement('div')
@@ -799,19 +812,12 @@ export function mountAccountUi(
                 status.textContent=error instanceof Error ? error.message : '头像保存失败，请重试。'
               }
             }
-            const avatarAction=(title:string,run:()=>void)=>{
-              const control=menuButton(title,'account',run)
-              const artwork=control.querySelector('svg')!
-              artwork.setAttribute('width','16')
-              artwork.setAttribute('height','16')
-              menu!.append(control)
-            }
-            avatarAction('更换头像',()=>{
+            menu.append(exploreMenuButton('更换头像',exploreAvatarEdit,()=>{
               selectAvatar=file=>{void saveAvatar('avatar-set',file)}
               exploreHost.append(avatarPicker)
               avatarPicker.click()
-            })
-            if(avatarOwner===owner&&avatarUrl)avatarAction('恢复默认头像',()=>{void saveAvatar('avatar-reset')})
+            }))
+            if(avatarOwner===owner&&avatarUrl)menu.append(exploreMenuButton('恢复默认头像',exploreUser,()=>{void saveAvatar('avatar-reset')}))
             menu.append(status)
             if(boards)void boards.getSnapshot().then(snapshot=>{if(!copyId.isConnected||user?.id!==accountId)return;const identity=snapshot.account.user;publicId=identity?.userId===accountId&&typeof identity.publicId==='string'?identity.publicId.trim()||undefined:undefined;copyId.disabled=!publicId;restore()}).catch(()=>{})
           }else if(user) {
@@ -834,8 +840,8 @@ export function mountAccountUi(
           }else menu.append(menuButton('登录 / 注册','account',()=>open(true)))
           if(!exploreHost||!user)menu.append(menuButton('设置', 'settings', () => open(false)))
           if (user) {
-            const signOut = menuButton('退出登录', 'logout', () => { void logout(signOut) })
-            if(exploreHost){const svg=new DOMParser().parseFromString(exploreLogout,'image/svg+xml').documentElement;svg.setAttribute('aria-hidden','true');signOut.firstElementChild?.replaceWith(document.importNode(svg,true))}
+            const submit = () => { void logout(signOut) }
+            const signOut = exploreHost ? exploreMenuButton('退出登录', exploreLogout, submit) : menuButton('退出登录', 'logout', submit)
             menu.append(signOut)
           }
           for (const b of menu.querySelectorAll('button')) b.role = 'menuitem'
