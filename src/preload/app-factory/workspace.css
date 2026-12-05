@@ -50,25 +50,9 @@ html[data-odyssey-native-window-move] .af-header .workspace-app-title * { -webki
 .af-editor-header .af-project-chevron { display:grid;flex:none;place-items:center;color:var(--af-muted); }
 .af-editor-header .af-project-switch[aria-expanded=true] .af-project-chevron { transform:rotate(180deg); }
 .af-editor-header .af-tabs {
-  --af-tab-gap:2px;
-  display:inline-grid;grid-template-columns:repeat(2,1fr);gap:var(--af-tab-gap);padding:2px;border-radius:8px;
-  position:relative;isolation:isolate;
-  background:light-dark(#efeff0, #181818);box-shadow:inset 0 0 0 1px var(--af-line);-webkit-app-region:no-drag;
-}
-.af-editor-header .af-tab-thumb {
-  position:absolute;grid-area:1 / 1 / 2 / 2;inset:0;pointer-events:none;border-radius:6px;
-  background:light-dark(#fff, #3c3c3c);box-shadow:0 1px 2px #0002;
-  transform:translateX(0);transition:transform 210ms cubic-bezier(.25,.8,.25,1);
-}
-.af-tabs[data-view=preview] .af-tab-thumb { transform:translateX(calc(100% + var(--af-tab-gap))); }
-.af-tabs[data-view=preview]:dir(rtl) .af-tab-thumb { transform:translateX(calc(-100% - var(--af-tab-gap))); }
-.af-editor-header .af-tabs button[aria-selected] {
-  position:relative;height:26px;padding:0 10px;border-radius:6px;background:transparent;
-  color:var(--af-muted);font-size:12px;transition:color 140ms ease;
-}
-.af-editor-header .af-tabs button:is([aria-selected=true],:enabled:hover) { color:var(--af-text); }
-@media (prefers-reduced-motion:reduce) {
-  .af-editor-header .af-tab-thumb,.af-editor-header .af-tabs button[aria-selected] { transition:none; }
+  --odyssey-segmented-border:var(--af-line);
+  --odyssey-segmented-muted:var(--af-muted);
+  --odyssey-segmented-ink:var(--af-text);
 }
 .af-editor-header .af-tools { justify-self:end; }
 .af-editor-header .af-history-button { width:30px;padding:0;background:var(--odyssey-header-icon-bg,var(--af-control)); }
@@ -80,7 +64,7 @@ html[data-odyssey-native-window-move] .af-header .workspace-app-title * { -webki
 @container (max-width:540px) {
   .od-app-factory .af-editor-header { grid-template-columns:minmax(0,1fr) auto auto;gap:6px;padding-inline:7px; }
   .af-editor-header .af-tools { gap:4px; }
-  .af-editor-header .af-tabs button[aria-selected] { padding-inline:7px; }
+  .af-editor-header .af-tabs { --odyssey-segmented-inline-padding:7px; }
   /* The preview tool must not move the tab track when it appears. */
   .af-editor-header:has(.af-tabs button:last-of-type:enabled) .af-tools .af-mark-button[hidden] { display:inline-flex;visibility:hidden; }
 }
