@@ -252,7 +252,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   content: ''; position: absolute; inset-inline: 8px; inset-block-end: 0; height: 1px;
   background: color-mix(in srgb,var(--im-line) 70%,transparent); pointer-events: none;
 }
-.im-file-row:is(:hover,:has(:focus-visible)) { background: color-mix(in srgb,var(--im-hover) 68%,transparent); }
+.im-file-row:is(:hover,:has(:focus-visible)) { background: color-mix(in srgb,var(--im-hover) 48%,transparent); }
 .im-file-row:is(:hover,:has(:focus-visible))::after { opacity: 0; }
 .im-file-row :is(.im-file-sender,time) { color: var(--im-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .im-workspace .im-file-row .im-file-card { width: 100%; background: transparent; min-height: 52px; padding-inline: 0 7px; }

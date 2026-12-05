@@ -347,6 +347,13 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await filePreview.hover()
     const hoveredRow = await backgroundOf(fileRow)
     expect(hoveredRow).not.toBe(restingRow)
+    expect(hoveredRow).toBe(await fileRow.evaluate((row: HTMLElement) => {
+      const sample = row.appendChild(document.createElement('span'))
+      sample.style.backgroundColor = 'color-mix(in srgb, var(--im-hover) 48%, transparent)'
+      const color = getComputedStyle(sample).backgroundColor
+      sample.remove()
+      return color
+    }))
     expect(await backgroundOf(filePreview)).toBe(restingFile)
     expect(await filePreview.evaluate((node: HTMLElement) => getComputedStyle(node).boxShadow)).toBe('none')
     await fileRow.locator('time').hover()
