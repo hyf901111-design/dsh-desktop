@@ -9,62 +9,23 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通自定义顶栏及探索账号菜单视觉统一",
+        "featureName": "易沟通与客户端顶栏对齐及沟通页签命名",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "cb3b7c6d6cd50abf8bd1352570ddf3773d0bf57c",
-        "tipCommit": "15869e74c424dd54e5626dcc842463514d502393",
+        "baseCommit": "15869e74c424dd54e5626dcc842463514d502393",
+        "tipCommit": "3b691e10a1b2954c8b9c47b3abbb3d1344d0d46e",
         "commits": [
           {
-            "commit": "8f9bda8236da018abb0b4df36137234069138a00",
+            "commit": "3b691e10a1b2954c8b9c47b3abbb3d1344d0d46e",
             "parents": [
-              "cb3b7c6d6cd50abf8bd1352570ddf3773d0bf57c"
+              "15869e74c424dd54e5626dcc842463514d502393"
             ],
-            "subject": "功能：支持将易沟通添加到自定义顶栏"
-          },
-          {
-            "commit": "15869e74c424dd54e5626dcc842463514d502393",
-            "parents": [
-              "8f9bda8236da018abb0b4df36137234069138a00"
-            ],
-            "subject": "优化：统一探索账号菜单的面性图标和行对齐"
+            "subject": "优化：对齐易沟通顶栏并右置沟通与文件页签"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/preload/account-ui.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/explore-assets/account-avatar-edit.svg"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/explore-assets/account-check.svg"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/explore-assets/account-copy.svg"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/explore-assets/account-id-card.svg"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/explore-assets/account-log-out.svg"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/explore-assets/account-user.svg"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/explore-menu.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/index.ts"
+            "path": "src/preload/messaging/conversation.tsx"
           },
           {
             "status": "M",
@@ -80,19 +41,7 @@
           },
           {
             "status": "M",
-            "path": "src/shared/navigation-shortcuts.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/app-factory-multiapp-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/explore-account-theme-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/explore-menu-browser.test.ts"
+            "path": "test/messaging-workspace-browser.test.ts"
           },
           {
             "status": "M",
@@ -108,8 +57,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "15869e74c424dd54e5626dcc842463514d502393",
-            "completedAt": "2026-12-05T00:20:24Z",
+            "verifiedCommit": "3b691e10a1b2954c8b9c47b3abbb3d1344d0d46e",
+            "completedAt": "2026-12-05T00:41:18.682Z",
             "timeoutMs": 120000
           },
           {
@@ -120,91 +69,25 @@
               "3",
               "test/navigation-shortcuts.test.ts",
               "test/messaging-workspace-browser.test.ts",
-              "test/app-factory-multiapp-browser.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/explore-account-theme-browser.test.ts"
+              "test/workspace-surface-host.test.ts"
             ],
             "outcome": "passed",
-            "summary": "四类导航和菜单相关行为共 31 项通过",
-            "verifiedCommit": "15869e74c424dd54e5626dcc842463514d502393",
-            "completedAt": "2026-12-05T00:20:24Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/explore-menu-browser.test.ts",
-              "-t",
-              "shows the administrator name|matches the R7 glass account menu|public ID after clipboard failure|localizes the new Explore account"
-            ],
-            "outcome": "passed",
-            "summary": "五项账号菜单、复制、头像和语言回归通过",
-            "verifiedCommit": "15869e74c424dd54e5626dcc842463514d502393",
-            "completedAt": "2026-12-05T00:20:24Z",
+            "summary": "28 项导航、位置和文件预览聚焦检查通过",
+            "verifiedCommit": "3b691e10a1b2954c8b9c47b3abbb3d1344d0d46e",
+            "completedAt": "2026-12-05T00:41:18.682Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器验证顶栏现有帐号隔离及配置行为，易沟通往返原对话；账号菜单面性图标在浅色/深色中同列对齐，复制及头像行为正常。"
+          "summary": "Chromium 测量易沟通与现有首页工作区切换按钮的左侧起点一致，收起和展开时沟通、文件都在顶栏右侧；文件预览仍打开在原生右侧屏。"
         },
         "acceptanceCriteria": [
-          "可将易沟通加入已有四个可配置顶栏位置",
-          "选中时显示当前应用并可返回原有会话",
-          "探索账号菜单图标统一使用面性版",
-          "使用隔离同组织账号开启两个可交互测试客户端"
+          "工作区应用页签紧跟易沟通应用标题，与客户端共享顶栏样式",
+          "沟通、文件在顶栏右侧，AI 对话入口继续使用原名"
         ],
-        "risks": [
-          "本地签名测试版，双端通过仅监听本机的隔离通讯服务"
-        ],
-        "generatedAt": "2026-12-05T00:20:24Z"
-      },
-      "merged": {
-        "mergeCommit": "af9ab6143a351e771a0207d2f3ece4cac2d705c3",
-        "verificationCommit": "af9ab6143a351e771a0207d2f3ece4cac2d705c3",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "af9ab6143a351e771a0207d2f3ece4cac2d705c3",
-            "completedAt": "2026-12-05T00:20:37.708Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "af9ab6143a351e771a0207d2f3ece4cac2d705c3",
-            "completedAt": "2026-12-05T00:20:37.708Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "af9ab6143a351e771a0207d2f3ece4cac2d705c3",
-            "completedAt": "2026-12-05T00:20:37.708Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T00:20:37.708Z"
+        "risks": [],
+        "generatedAt": "2026-12-05T00:41:18.682Z"
       }
     }
   ],
