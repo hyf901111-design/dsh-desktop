@@ -75,6 +75,45 @@ function jsonRequest(init: RequestInit) {
 }
 
 describe('desktop messaging', () => {
+  it('adds a current organization contact by public ID and persists it once for the current account', async () => {
+    const root = makeRoot()
+    const identity = account()
+    let memberPresent = true
+    const requests: string[] = []
+    const service = setup(root, identity, async (route, init) => {
+      if (route === '/directory') {
+        const value = directory(identity.accountId)
+        return Response.json({ ...value, contacts: memberPresent ? value.contacts : [] })
+      }
+      if (route === '/inbox') return Response.json({ messages: [] })
+      if (route === '/contacts/lookup') {
+        requests.push(jsonRequest(init).publicId)
+        if (!memberPresent) return Response.json({ error: { code: 'MESSAGING_CONTACT_UNAVAILABLE' } }, { status: 404 })
+        return Response.json({ contact: { id: 'contact-b', name: '同事乙' }, organizationId: 'org' })
+      }
+      throw Error('Unexpected route ' + route)
+    })
+    const publicId = '0123456789'
+    await service.request({ action: 'refresh' })
+    await expect(service.request({ action: 'lookup-contact', publicId })).resolves.toEqual({ contact: { id: 'contact-b', name: '同事乙' }, added: false })
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ addedContactIds: [] })
+    await expect(service.request({ action: 'add-contact', publicId: '123', contactId: 'contact-b' })).rejects.toThrow('10 位')
+    expect(requests).toEqual([publicId])
+    await expect(service.request({ action: 'add-contact', publicId, contactId: 'contact-c' })).rejects.toThrow('重新查找')
+    const addContact = () => service.request({ action: 'add-contact', publicId, contactId: 'contact-b' })
+    await expect(Promise.all([addContact(), addContact()])).resolves.toMatchObject([{ added: true }, { added: true }])
+    const persisted = new MessagingStore(root, identity.accountId)
+    try { expect(persisted.addedContactIds(persisted.directory())).toEqual(['contact-b']) } finally { persisted.close() }
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ addedContactIds: ['contact-b'] })
+    memberPresent = false
+    await service.request({ action: 'refresh' })
+    await expect(addContact()).rejects.toThrow('找不到')
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ addedContactIds: [] })
+    memberPresent = true
+    identity.switchTo('account-d')
+    expect(await service.request({ action: 'refresh' })).toMatchObject({ accountId: 'account-d', addedContactIds: [] })
+  })
+
   it('persists received files and message before ACK and avoids downloading them again if ACK failed', async () => {
     const root = makeRoot()
     const file = packageAttachment('图.png', png)

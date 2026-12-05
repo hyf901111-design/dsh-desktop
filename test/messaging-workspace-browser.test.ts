@@ -65,8 +65,9 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     messages.unshift({...messages[0],id:'long',text:'较长的消息应该达到可读宽度后自然换行。'.repeat(10),attachments:[],createdAt:now-12000})
     messages.push({...messages[1],id:'direct-message',conversationId:'direct:lin',text:'收到了，谢谢。',attachments:[]})
     const drafts = new Map()
+    const addedContactIds = []
     window.calls = []
-    const snapshot = () => ({ accountId:'self',status:'online',conversations,unread:conversations[0].unread,refreshedAt:now,
+    const snapshot = () => ({ accountId:'self',status:'online',conversations,addedContactIds,unread:conversations[0].unread,refreshedAt:now,
       directory:{self:{id:'self',name:'我'},organization:{id:'org',name:'易沟通验收组织'},contacts:people,rooms:[{id:'team',name:'产品体验小组',memberIds:['self','lin','chen']}]} })
     const draft = id => drafts.get(id) ?? {conversationId:id,attachments:[],text:'',mentions:[]}
     const host = new WorkspaceSurfaceHost(document)
@@ -82,6 +83,12 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
         const id = input.conversationId
         switch(input.action) {
           case 'snapshot': case 'refresh': return snapshot()
+          case 'lookup-contact': case 'add-contact': {
+            if (input.publicId !== '0012345678') throw Error('找不到该组织联系人。')
+            const contact = people[1]
+            if (input.action === 'add-contact' && !addedContactIds.includes(contact.id)) addedContactIds.push(contact.id)
+            return { contact, added: addedContactIds.includes(contact.id) }
+          }
           case 'mark-read': conversations[0].unread=0;return snapshot()
           case 'thread': return {conversationId:id,draft:draft(id),messages:messages.filter(message=>message.conversationId===id)}
           case 'create-direct': {
@@ -203,7 +210,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(await page.getByText('易沟通验收组织', { exact: true }).isVisible()).toBe(true)
     const sidebar = page.locator('.im-sidebar')
     const search = sidebar.getByRole('button', { name: '搜索联系人', exact: true })
-    const add = sidebar.getByRole('button', { name: '发起会话', exact: true })
+    const add = sidebar.getByRole('button', { name: '会话操作', exact: true })
     const contacts = sidebar.getByRole('textbox', { name: '搜索联系人' })
     expect(await contacts.count()).toBe(0)
     const [searchBounds, addBounds] = await Promise.all([search.boundingBox(), add.boundingBox()])
@@ -226,6 +233,25 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await page.getByRole('tab', { name: '联系人', exact: true }).click()
     expect(await search.getAttribute('aria-expanded')).toBe('false')
     expect(await contacts.count()).toBe(0)
+    await add.press('Enter')
+    const addMenu = sidebar.getByRole('menu', { name: '会话操作' })
+    await addMenu.getByRole('menuitem', { name: '发起会话' }).waitFor()
+    await addMenu.getByRole('menuitem', { name: '添加联系人' }).click()
+    const addDialog = page.getByRole('dialog', { name: '添加联系人' })
+    const contactId = addDialog.getByRole('textbox', { name: '用户 ID' })
+    await contactId.fill('123')
+    expect(await addDialog.getByRole('button', { name: '查找', exact: true }).isEnabled()).toBe(false)
+    await contactId.fill('9999999999')
+    await contactId.press('Enter')
+    await addDialog.getByRole('alert').getByText('找不到该组织联系人。').waitFor()
+    await contactId.fill('0012345678')
+    await contactId.press('Enter')
+    await addDialog.getByText('陈予安', { exact: true }).waitFor()
+    expect(await page.evaluate(() => (window as any).calls.some((call: any) => call.action === 'add-contact'))).toBe(false)
+    await addDialog.getByRole('button', { name: '添加', exact: true }).click()
+    await addDialog.waitFor({ state: 'detached' })
+    await sidebar.getByRole('region', { name: '已添加联系人' }).getByRole('button', { name: '陈予安', exact: true }).waitFor()
+    expect(await sidebar.getByRole('button', { name: '陈予安', exact: true }).count()).toBe(1)
     await page.getByRole('tab', { name: '最近会话' }).click()
     await sidebar.getByRole('button', { name: '林知夏', exact: true }).click()
     const directMessage = page.locator('[data-message-id=direct-message]')

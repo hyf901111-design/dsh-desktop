@@ -49,7 +49,7 @@ const count = async (db, table) => (await db.prepare('SELECT COUNT(*) AS n FROM 
 try {
   const db = await mf.getD1Database('ACCOUNTS_DB')
   const bucket = await mf.getR2Bucket('MESSAGING_ATTACHMENTS')
-  for (const filename of ['0001_accounts.sql', '0010_yigoutong.sql']) {
+  for (const filename of ['0001_accounts.sql', '0002_research_boards.sql', '0010_yigoutong.sql']) {
     const migration = await readFile('services/accounts/migrations/' + filename, 'utf8')
     await db.exec(migration.replaceAll('\n', ' '))
   }
@@ -63,6 +63,8 @@ try {
       .bind(user, user, 'test-only', unixNow, invite, Number(user === 'disabled')).run()
     await db.prepare('INSERT INTO sessions (hash,user_id,expires_at) VALUES (?,?,?)')
       .bind(hash(tokens[user]), user, unixNow + 3600).run()
+    await db.prepare('UPDATE research_public_ids SET public_id=? WHERE user_id=?')
+      .bind(String(accounts.indexOf(user) + 1).padStart(10, '0'), user).run()
   }
   await db.prepare("INSERT INTO yigoutong_organizations VALUES ('A','同一组织',?,?),('B','其他组织',?,?)")
     .bind(now, now, now, now).run()
@@ -81,6 +83,16 @@ try {
   const directory = await expectJson(await request('/directory', 'alice'))
   assert.deepEqual(directory.organization, { id: 'A', name: '同一组织' })
   assert.deepEqual(directory.contacts.map(contact => contact.id), ['bob', 'carla', 'dave'])
+  const lookup = (user, publicId) => post('/contacts/lookup', user, { publicId })
+  await error(lookup(undefined, '0000000002'), 401, 'LOGIN_REQUIRED')
+  await error(lookup('unassigned', '0000000002'), 403, 'MESSAGING_ORGANIZATION_REQUIRED')
+  await error(lookup('alice', 'bob'), 400, 'INVALID_PUBLIC_ID')
+  assert.deepEqual(await expectJson(await lookup('alice', '0000000002')), {
+    contact: { id: 'bob', name: 'bob' }, organizationId: 'A'
+  })
+  await error(lookup('alice', '0000000001'), 409, 'MESSAGING_CONTACT_SELF')
+  for (const publicId of ['0000000005', '0000000006', '0000000007', '9999999999'])
+    await error(lookup('alice', publicId), 404, 'MESSAGING_CONTACT_UNAVAILABLE')
   await error(post('/rooms', 'alice', { name: '跨组织群组', memberIds: ['bob', 'outsider'] }),
     403, 'ROOM_MEMBERS_UNAVAILABLE')
 

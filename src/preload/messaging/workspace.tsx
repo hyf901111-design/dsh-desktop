@@ -9,6 +9,7 @@ import { handleSegmentedTabKey, mountSegmentedTabStyles } from '../segmented-tab
 import { reserveWorkspaceRightControl } from '../workspace-topbar'
 import { Avatar, IconButton, Modal, PersonRow, summary, timeLabel } from './components'
 import { Composer } from './composer'
+import { AddContactDialog, SidebarAddMenu } from './contacts'
 import { ConversationFiles, Messages, messageActions, type MessageAccountProfile, type MessageAction } from './conversation'
 import { canvasPng, DraftImageEditor, draftImagePng } from './image-editor'
 import { MessagingIcon } from './icons'
@@ -21,10 +22,10 @@ type MessagingBridge = {
   copyText(text: string): Promise<void>
 }
 type Location = { x: number; y: number; id: string }
-type Dialog = { type: 'annotate'; file: MessagingAttachment } | { type: 'create' | 'members' } | { type: 'forward' | 'remove'; message: MessagingMessage }
+type Dialog = { type: 'annotate'; file: MessagingAttachment } | { type: 'create' | 'members' | 'add-contact' } | { type: 'forward' | 'remove'; message: MessagingMessage }
 const emptyDraft = (conversationId: string | null): MessagingDraft => ({ conversationId, text: '', attachments: [], mentions: [] })
 const emptyThread = (conversationId: string | null): MessagingThread => ({ conversationId, draft: emptyDraft(conversationId), messages: [] })
-const initialSnapshot: MessagingSnapshot = { status: 'connecting', conversations: [], directory: null, unread: 0, refreshedAt: null, accountId: null }
+const initialSnapshot: MessagingSnapshot = { status: 'connecting', conversations: [], directory: null, addedContactIds: [], unread: 0, refreshedAt: null, accountId: null }
 
 const messagePageSize = 100
 const welcomeAscii = [
@@ -458,6 +459,9 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   const contacts = directory?.contacts ?? []
   const searchTerm = contactQuery?.trim().toLowerCase() ?? ''
   const matchingContacts = searchTerm ? contacts.filter(person => person.name.toLowerCase().includes(searchTerm)) : contacts
+  const addedIds = new Set(snapshot.addedContactIds)
+  const addedContacts = matchingContacts.filter(person => addedIds.has(person.id))
+  const organizationContacts = matchingContacts.filter(person => !addedIds.has(person.id))
   const allPeople = directory ? [directory.self, ...contacts] : []
   const current = snapshot.conversations.find(item => item.id === selection)
   const conversationTitle = current?.title ?? '易沟通'
@@ -512,7 +516,8 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
         <div className="im-sidebar-actions">
           {view === 'contacts' && <IconButton icon="search" label="搜索联系人" id={`${contactSearchId}-toggle`}
             aria-controls={contactSearchId} aria-expanded={searchOpen} onClick={() => setContactQuery(value => value === null ? '' : null)} />}
-          <IconButton icon="plus" label="发起会话" disabled={!contacts.length || !permitted} onClick={() => setDialog({ type: 'create' })} />
+          <SidebarAddMenu disabled={!permitted || snapshot.status === 'connecting'} canStart={contacts.length > 0}
+            start={() => setDialog({ type: 'create' })} add={() => setDialog({ type: 'add-contact' })} />
         </div>
       </div>
       {view === 'recent' ? <div className="im-recent" aria-label="最近会话">
@@ -542,8 +547,12 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
           </div>
         </div>
         <div className="im-contacts" aria-label="联系人">
-          {directory?.organization && <p className="im-org-label">{directory.organization.name}</p>}
-          {matchingContacts.map(person => <PersonRow key={person.id} person={person} onClick={() => void createDirect(person.id)} />)}
+          {addedContacts.length > 0 && <section className="im-added-contacts" aria-label="已添加联系人">
+            <p className="im-org-label">已添加</p>
+            {addedContacts.map(person => <PersonRow key={person.id} person={person} onClick={() => void createDirect(person.id)} />)}
+          </section>}
+          {directory?.organization && (!addedContacts.length || organizationContacts.length > 0) && <p className="im-org-label">{directory.organization.name}</p>}
+          {organizationContacts.map(person => <PersonRow key={person.id} person={person} onClick={() => void createDirect(person.id)} />)}
           {!matchingContacts.length && <p className="im-sidebar-empty">{searchTerm ? '没有匹配的联系人' : '暂无联系人'}</p>}
         </div>
       </>}
@@ -632,6 +641,19 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
           attachmentId: dialog.file.id, name, bytes }), '标注图片暂时无法保存')
       }} />}
     {dialog?.type === 'create' && <StartDialog people={contacts} dismiss={() => setDialog(undefined)} direct={createDirect} group={createGroup} />}
+    {dialog?.type === 'add-contact' && <AddContactDialog
+      request={(publicId, contactId) => contactId
+        ? bridge.request({ action: 'add-contact', publicId, contactId })
+        : bridge.request({ action: 'lookup-contact', publicId })}
+      errorText={error => errorMessage(error, '暂时无法完成联系人操作，请稍后再试。')}
+      dismiss={() => setDialog(undefined)} added={person => {
+        if (!activeRef.current) return
+        setDialog(undefined)
+        selectView('contacts')
+        setContactQuery(null)
+        tell(`已添加 ${person.name}`)
+        void refresh()
+      }} />}
     {dialog?.type === 'members' && <Modal name={`群成员（${current?.memberIds.length ?? 0}）`} dismiss={() => setDialog(undefined)}>
       <div className="im-dialog-list">{allPeople.filter(person => current?.memberIds.includes(person.id)).map(person =>
         <div key={person.id} className="im-member"><Avatar name={person.name} self={person.id === directory?.self.id} /><span>{person.name}</span>

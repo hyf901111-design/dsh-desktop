@@ -26,6 +26,9 @@ export class MessagingStore {
       PRAGMA journal_mode=WAL;
       PRAGMA synchronous=FULL;
       CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, payload TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS added_contacts(
+        organization TEXT NOT NULL, contact TEXT NOT NULL, PRIMARY KEY(organization, contact)
+      );
       CREATE TABLE IF NOT EXISTS conversations(
         id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at INTEGER NOT NULL
       );
@@ -64,6 +67,17 @@ export class MessagingStore {
 
   directory(): MessagingDirectory | null {
     return this.unpack<MessagingDirectory>(this.db.prepare("SELECT payload FROM settings WHERE key='directory'").get()) ?? null
+  }
+
+  addedContactIds(directory: MessagingDirectory | null): string[] {
+    if (!directory?.organization) return []
+    const current = new Set(directory.contacts.map(person => person.id))
+    return this.db.prepare('SELECT contact FROM added_contacts WHERE organization=?').all(directory.organization.id)
+      .map(row => String(row.contact)).filter(id => current.has(id))
+  }
+
+  addContact(organizationId: string, contactId: string) {
+    return this.db.prepare('INSERT OR IGNORE INTO added_contacts VALUES(?, ?)').run(organizationId, contactId).changes > 0
   }
 
   saveDirectory(directory: MessagingDirectory) {

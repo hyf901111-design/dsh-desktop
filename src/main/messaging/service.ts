@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import {
-  messagingConversationId, MESSAGING_ATTACHMENT_COUNT, MESSAGING_TEXT_LIMIT,
+  isMessagingPublicId, messagingConversationId, MESSAGING_ATTACHMENT_COUNT, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDraft, type MessagingMessage, type MessagingRequest,
   type MessagingSnapshot, type MessagingWireMessage
 } from '../../shared/messaging'
@@ -208,13 +208,15 @@ export class MessagingService {
   private snapshot(session = this.ensureSession()): MessagingSnapshot {
     if (!session) return {
       status: this.options.account.authenticated ? 'connecting' : 'signed-out',
-      accountId: null, directory: null, conversations: [], unread: 0, refreshedAt: null
+      accountId: null, directory: null, addedContactIds: [], conversations: [], unread: 0, refreshedAt: null
     }
     const conversations = session.store.conversations()
+    const directory = session.store.directory()
     return {
       status: session.status,
       accountId: session.accountId,
-      directory: session.store.directory(),
+      directory,
+      addedContactIds: session.store.addedContactIds(directory),
       conversations,
       unread: conversations.reduce((total, conversation) => total + conversation.unread, 0),
       refreshedAt: session.refreshedAt,
@@ -414,6 +416,25 @@ export class MessagingService {
     return draft
   }
 
+  private async resolveContact(session: Session, publicId: unknown, expectedContactId?: string) {
+    if (!isMessagingPublicId(publicId)) throw Error('请输入 10 位数字用户 ID。')
+    const { contact, organizationId } = await this.options.cloud.lookupContact(publicId, session.abort.signal)
+    this.current(session)
+    if (contact.id === session.accountId) throw Error('这是你自己的用户 ID。')
+    if (expectedContactId && expectedContactId !== contact.id) throw Error('联系人信息已变化，请重新查找。')
+    const store = session.store
+    let directory = store.directory()
+    if (directory?.organization?.id !== organizationId || !directory.contacts.some(person => person.id === contact.id)) {
+      await this.synchronize(session)
+      this.current(session)
+      directory = store.directory()
+    }
+    if (directory?.organization?.id !== organizationId || !directory.contacts.some(person => person.id === contact.id))
+      throw Error('找不到该组织联系人。')
+    if (expectedContactId && store.addContact(organizationId, contact.id)) this.options.changed()
+    return { contact, added: !!expectedContactId || store.addedContactIds(directory).includes(contact.id) }
+  }
+
   async request(raw: unknown) {
     if (!raw || typeof raw !== 'object' || !('action' in raw)) throw Error('无效的易沟通请求。')
     const request = raw as MessagingRequest
@@ -434,6 +455,10 @@ export class MessagingService {
     if (conversationId) this.requireConversation(session, conversationId)
 
     switch (request.action) {
+      case 'lookup-contact':
+        return this.resolveContact(session, request.publicId)
+      case 'add-contact':
+        return this.resolveContact(session, request.publicId, requireId(request.contactId))
       case 'directory': {
         const directory = store.directory()
         if (request.query === undefined || !directory) return directory
