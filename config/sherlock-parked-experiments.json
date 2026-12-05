@@ -141,12 +141,6 @@
       "reason": "历史分支或独立修正，未纳入本次验收基线；保留待后续处理"
     },
     {
-      "branch": "codex/feat/accounts-admin-20261110",
-      "tip": "876845e08d0caf25e48796a15413ecbe0884d3ee",
-      "decision": "docs/releases/sherlock-1.6.8.md",
-      "reason": "独立账号管理后台的全局额度、批量重置与用户排序继续单独验收。"
-    },
-    {
       "branch": "codex/feat/ework-oss-component-pilot-20261111",
       "tip": "85a325a93ff67d00eca0ebe5f660bb7ee34b6984",
       "decision": "docs/releases/sherlock-1.5.5.md",
