@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { pixelCrop } from './capture-geometry'
+import { pixelCrop, type CaptureSelection } from './capture-geometry'
 
 const baseStyles = `
   :root { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: white; }
@@ -167,15 +167,29 @@ export function regionSelectionPage(kind: 'screenshot' | 'recording') {
 `)
 }
 
+export function recordingMaskPage(selection?: CaptureSelection) {
+  if (!selection) return page('录屏遮罩', '', 'body { background: #10142183; }', '')
+  const { x, y, width, height, viewportWidth, viewportHeight } = selection
+  const area = [x / viewportWidth, y / viewportHeight, width / viewportWidth, height / viewportHeight]
+    .map(value => `${100 * value}%`)
+  return page('录屏遮罩', '<div aria-hidden="true"></div>', `
+    body { background: transparent; }
+    div { position: fixed; left: ${area[0]}; top: ${area[1]}; width: ${area[2]}; height: ${area[3]};
+      box-shadow: 0 0 0 max(100vw, 100vh) #10142183; outline: 1px solid #5b8aff; }
+  `, '')
+}
+
 export const recordingPage = page('易沟通录屏', `
   <div class="controls">
     <span id="status" aria-live="polite">准备录屏…</span>
-    <button id="cancel">取消</button><button id="done" class="primary" disabled>结束录屏</button>
+    <button id="cancel">取消</button><button id="done" class="primary">结束录屏</button>
   </div>
 `, `
   body { background: #171d2b; }
   .controls { height: 48px; justify-content: end; padding: 7px 10px; font-size: 13px; }
   #status { margin-right: auto; font-variant-numeric: tabular-nums; }
+  #done { background: #b62f3e; font-weight: 600; }
+  #done:hover:enabled { background: #cd394a; }
 `, `
   const status = document.getElementById('status')
   const done = document.getElementById('done')
@@ -203,9 +217,16 @@ export const recordingPage = page('易沟通录屏', `
     if (recorder?.state === 'recording') recorder.stop()
     else release()
   }
+  const cancelRecording = () => { cancelled = true; stop(); finish(null) }
+  window.stopRecording = () => {
+    if (!recorder) { cancelRecording(); return }
+    if (done.disabled) return
+    status.textContent = '正在结束…'
+    stop()
+  }
   window.messagingResult = new Promise(resolve => { finish = resolve })
-  done.onclick = stop
-  cancel.onclick = () => { cancelled = true; stop(); finish(null) }
+  done.onclick = window.stopRecording
+  cancel.onclick = cancelRecording
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') cancel.click()
   })
@@ -238,7 +259,7 @@ export const recordingPage = page('易沟通录屏', `
       recorder = new MediaRecorder(output, { mimeType, videoBitsPerSecond: 1500000 })
       recorder.ondataavailable = event => {
         if (event.data.size) { parts.push(event.data); bytes += event.data.size }
-        if (bytes >= 17 * 1024 * 1024) stop()
+        if (bytes >= 17 * 1024 * 1024) window.stopRecording()
       }
       recorder.onerror = () => {
         cancelled = true
@@ -257,17 +278,16 @@ export const recordingPage = page('易沟通录屏', `
           finish({ error: '录屏文件保存失败。' })
         }
       }
-      stream.getVideoTracks()[0].onended = stop
+      stream.getVideoTracks()[0].onended = window.stopRecording
       recorder.start(750)
       const start = Date.now()
       const update = () => {
         const seconds = Math.floor((Date.now() - start) / 1000)
         status.textContent = '● 录屏 ' + Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0')
-        if (seconds >= 60) stop()
+        if (seconds >= 60) window.stopRecording()
       }
       interval = setInterval(update, 250)
       update()
-      done.disabled = false
     } catch {
       stop()
       finish({ error: '无法开始录屏，请检查系统屏幕录制权限。' })

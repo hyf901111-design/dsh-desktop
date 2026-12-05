@@ -69,6 +69,7 @@ export type MessagingSnapshot = {
   conversations: MessagingConversation[]
   unread: number
   refreshedAt: number | null
+  recording?: true
   error?: string
 }
 export type MessagingThread = {
@@ -112,6 +113,7 @@ export type MessagingRequests = {
   'save-attachment': [{ attachmentId: string }, { ok: boolean }]
   'capture-screenshot': [MessagingTarget, MessagingDraft]
   'capture-recording': [MessagingTarget, MessagingDraft]
+  'stop-recording': [{}, { ok: true }]
 }
 export type MessagingAction = keyof MessagingRequests
 export type MessagingRequest<Action extends MessagingAction = MessagingAction> = {

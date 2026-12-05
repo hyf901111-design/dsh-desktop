@@ -34,15 +34,18 @@ export function recordingBarBounds(screen: Rect, workArea: Rect, selection: Capt
   const gutter = Math.min(8, Math.floor((workArea.width - width) / 2))
   const edge = Math.min(8, Math.floor((workArea.height - height) / 2))
   const centerX = workArea.x + Math.round((workArea.width - width) / 2)
+  const left = workArea.x + gutter
+  const right = workArea.x + workArea.width - width - gutter
   const bottom = workArea.y + workArea.height - height - edge
   const top = workArea.y + edge
+  const nearX = Math.max(left, Math.min(right, selected.x + Math.round((selected.width - width) / 2)))
   const candidates = [
+    { x: nearX, y: selected.y + selected.height + 8 }, { x: nearX, y: selected.y - height - 8 },
     { x: centerX, y: bottom }, { x: centerX, y: top },
-    { x: workArea.x + gutter, y: bottom }, { x: workArea.x + workArea.width - width - gutter, y: bottom },
-    { x: workArea.x + gutter, y: top }, { x: workArea.x + workArea.width - width - gutter, y: top },
+    { x: left, y: bottom }, { x: right, y: bottom }, { x: left, y: top }, { x: right, y: top },
   ]
   const position = candidates.find(({ x, y }) =>
-    x + width <= selected.x || x >= selected.x + selected.width ||
-    y + height <= selected.y || y >= selected.y + selected.height) ?? candidates[0]!
+    y >= top && y <= bottom && (x + width <= selected.x || x >= selected.x + selected.width ||
+    y + height <= selected.y || y >= selected.y + selected.height)) ?? { x: nearX, y: bottom }
   return { ...position, width, height }
 }

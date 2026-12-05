@@ -1,7 +1,7 @@
 import { pathToFileURL } from 'node:url'
 import { expect, it } from 'vitest'
 import { captureSelection, recordingBarBounds, type CaptureSelection } from '../src/main/messaging/capture-geometry'
-import { recordingPage, recordingPreviewPage, regionSelectionPage } from '../src/main/messaging/capture-page'
+import { recordingMaskPage, recordingPage, recordingPreviewPage, regionSelectionPage } from '../src/main/messaging/capture-page'
 
 const url = (html: string) => `data:text/html;charset=UTF-8,${encodeURIComponent(html)}`
 
@@ -26,6 +26,33 @@ it('records the selected crop from a live stream, then previews that exact video
     await page.getByRole('button', { name: '开始录屏', exact: true }).click()
     const selection = captureSelection(await page.evaluate(() => Reflect.get(window, 'messagingResult')))
     expect(selection).toEqual({ x: 450, y: 50, width: 250, height: 300, viewportWidth: 800, viewportHeight: 600 })
+
+    await page.goto(url(recordingMaskPage(selection)))
+    const mask = await page.screenshot({ omitBackground: true })
+    const opacity = await page.evaluate(async (base64: string) => {
+      const bitmap = new Image()
+      bitmap.src = 'data:image/png;base64,' + base64
+      await bitmap.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = bitmap.width
+      canvas.height = bitmap.height
+      const context = canvas.getContext('2d')!
+      context.drawImage(bitmap, 0, 0)
+      return ([[550, 150], [5, 150], [799, 150], [550, 1], [550, 500]] as const)
+        .map(([x, y]) => context.getImageData(x, y, 1, 1).data[3])
+    }, mask.toString('base64'))
+    expect(opacity).toEqual([0, 131, 131, 131, 131])
+
+    await page.goto(url(recordingPage))
+    await page.evaluate((selection: CaptureSelection) => {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        value: { getDisplayMedia: () => new Promise(() => {}) }
+      })
+      void Reflect.get(window, 'startRecording')(selection)
+    }, selection)
+    expect(await page.getByRole('button', { name: '结束录屏', exact: true }).isEnabled()).toBe(true)
+    await page.evaluate(() => Reflect.get(window, 'stopRecording')())
+    expect(await page.evaluate(() => Reflect.get(window, 'messagingResult'))).toBeNull()
 
     await page.goto(url(recordingPage))
     await page.evaluate(async (selection: CaptureSelection) => {
@@ -86,5 +113,7 @@ it('keeps the recording bar outside a selection when work area permits on a disp
   const display = { x: -1440, y: -200, width: 1440, height: 900 }
   const workArea = { x: -1440, y: -175, width: 1440, height: 850 }
   const selection = captureSelection({ x: 250, y: 400, width: 1200, height: 500, viewportWidth: 1450, viewportHeight: 900 })
-  expect(recordingBarBounds(display, workArea, selection)).toEqual({ x: -870, y: -167, width: 300, height: 48 })
+  expect(recordingBarBounds(display, workArea, selection)).toEqual({ x: -746, y: 144, width: 300, height: 48 })
+  const small = captureSelection({ x: 500, y: 250, width: 500, height: 300, viewportWidth: 1440, viewportHeight: 900 })
+  expect(recordingBarBounds(display, workArea, small)).toEqual({ x: -840, y: 358, width: 300, height: 48 })
 })
