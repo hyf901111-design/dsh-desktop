@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { authenticate, authError, hash } from '../accounts/auth.js'
 import {
-  accessibleAttachment, acknowledge, createRoom, finishAttachment, getMembership,
+  accessibleAttachment, acknowledge, createRoom, findContact, finishAttachment, getMembership,
   readDirectory, readInbox, removeExpired, reserveAttachment, sendMessage
 } from './repository.js'
 
@@ -152,7 +152,7 @@ export async function handleMessaging(request, env) {
   const attachmentId = path.startsWith('/attachments/') ? path.slice('/attachments/'.length) : null
   const method = request.method
   const expectedMethod = ({
-    '/directory': 'GET', '/rooms': 'POST', '/inbox': 'GET', '/ack': 'POST', '/messages': 'POST'
+    '/directory': 'GET', '/contacts/lookup': 'POST', '/rooms': 'POST', '/inbox': 'GET', '/ack': 'POST', '/messages': 'POST'
   })[path]
   if (!expectedMethod && !isId(attachmentId)) return authError('NOT_FOUND', 404)
   if (expectedMethod ? expectedMethod !== method : !['GET', 'PUT'].includes(method)) {
@@ -171,10 +171,18 @@ export async function handleMessaging(request, env) {
     if (!actor) return authError('MESSAGING_ORGANIZATION_REQUIRED', 403)
 
     if ((method === 'POST' && path !== '/ack' || method === 'PUT') && env.MESSAGING_WRITE_LIMITER) {
-      const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: user.id })
+      const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: path === '/contacts/lookup' ? `contacts:${user.id}` : user.id })
       if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
     }
     switch (path) {
+      case '/contacts/lookup': {
+        const { publicId } = await readJson(request)
+        requireRequest(typeof publicId === 'string' && /^\d{10}$/.test(publicId), 'INVALID_PUBLIC_ID')
+        const match = await findContact(db, actor, publicId)
+        if (!match) return authError('MESSAGING_CONTACT_UNAVAILABLE', 404)
+        if (match.id === user.id) return authError('MESSAGING_CONTACT_SELF', 409)
+        return json({ contact: { id: match.id, name: match.name }, organizationId: match.organizationId })
+      }
       case '/rooms':
         return await postRoom(request, db, user, actor)
       case '/messages':

@@ -1,0 +1,109 @@
+import React, { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { isMessagingPublicId, type MessagingContactMatch, type MessagingPerson } from '../../shared/messaging'
+import { Avatar, IconButton, Modal } from './components'
+import { MessagingIcon } from './icons'
+
+export function SidebarAddMenu({ disabled, canStart, start, add }: {
+  disabled: boolean; canStart: boolean; start: () => void; add: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const id = useId()
+
+  useEffect(() => {
+    const node = root.current
+    if (!open || !node) return
+    node.querySelector<HTMLButtonElement>('[role=menuitem]:not(:disabled)')?.focus({ preventScroll: true })
+    const dismissOutside = (event: PointerEvent) => {
+      if (!event.composedPath().includes(node)) setOpen(false)
+    }
+    node.ownerDocument.addEventListener('pointerdown', dismissOutside, true)
+    return () => node.ownerDocument.removeEventListener('pointerdown', dismissOutside, true)
+  }, [open])
+
+  function choose(action: () => void) {
+    root.current?.querySelector<HTMLButtonElement>('[aria-haspopup=menu]')?.focus({ preventScroll: true })
+    setOpen(false)
+    action()
+  }
+
+  return <div className="im-sidebar-add" ref={root} onBlur={event => {
+    if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+  }} onKeyDown={event => {
+    if (event.key === 'Escape' && open) {
+      event.preventDefault()
+      event.stopPropagation()
+      event.currentTarget.querySelector<HTMLButtonElement>('[aria-haspopup=menu]')?.focus({ preventScroll: true })
+      setOpen(false)
+    }
+    if (disabled || !['ArrowDown', 'ArrowUp'].includes(event.key)) return
+    event.preventDefault()
+    if (!open) { setOpen(true); return }
+    const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role=menuitem]:not(:disabled)')]
+    const selected = items.findIndex(item => item === event.target)
+    const next = selected + (event.key === 'ArrowDown' ? 1 : -1)
+    items[(next + items.length) % items.length]?.focus()
+  }}>
+    <IconButton icon="plus" label="会话操作" aria-haspopup="menu" aria-expanded={open}
+      aria-controls={open ? id : undefined} disabled={disabled} onClick={() => setOpen(value => !value)} />
+    {open && <div className="im-context im-add-menu" id={id} role="menu" aria-label="会话操作">
+      <button type="button" role="menuitem" disabled={!canStart} onClick={() => choose(start)}><MessagingIcon name="chat" />发起会话</button>
+      <button type="button" role="menuitem" onClick={() => choose(add)}><MessagingIcon name="personAdd" />添加联系人</button>
+    </div>}
+  </div>
+}
+
+export function AddContactDialog({ request, errorText, added, dismiss }: {
+  request: (publicId: string, contactId?: string) => Promise<MessagingContactMatch>
+  errorText: (error: unknown) => string
+  added: (person: MessagingPerson) => void
+  dismiss: () => void
+}) {
+  const [value, setValue] = useState('')
+  const [match, setMatch] = useState<MessagingContactMatch>()
+  const [pending, setPending] = useState<'lookup' | 'add'>()
+  const [error, setError] = useState('')
+  const helpId = useId()
+  const publicId = value.trim()
+  const hasValidId = isMessagingPublicId(publicId)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (pending || !hasValidId || match?.added) return
+    const confirming = !!match
+    setPending(confirming ? 'add' : 'lookup')
+    setError('')
+    try {
+      const result = await request(publicId, match?.contact.id)
+      if (confirming) added(result.contact)
+      else setMatch(result)
+    } catch (error) {
+      if (confirming) setMatch(undefined)
+      setError(errorText(error))
+    } finally {
+      setPending(undefined)
+    }
+  }
+
+  return <Modal name="添加联系人" dismiss={() => { if (pending !== 'add') dismiss() }}>
+    <form className="im-add-contact-form" aria-busy={!!pending} onSubmit={event => void submit(event)}>
+      <label className="im-search">
+        <input autoFocus type="text" inputMode="numeric" maxLength={24} autoComplete="off" aria-label="用户 ID"
+          aria-describedby={helpId} placeholder="输入 10 位用户 ID" value={value} readOnly={!!pending}
+          onChange={event => { setValue(event.target.value); setMatch(undefined); setError('') }} />
+      </label>
+      <p id={helpId} className="im-dialog-text">可从对方的「探索」菜单复制用户 ID。</p>
+      {error && <p className="im-contact-error" role="alert">{error}</p>}
+      {match && <div className="im-contact-match" role="status">
+        <Avatar name={match.contact.name} />
+        <span><strong>{match.contact.name}</strong><small>用户 ID {publicId}</small></span>
+      </div>}
+      <footer>
+        <button type="button" className="im-secondary" disabled={pending === 'add'} onClick={dismiss}>取消</button>
+        <button type="submit" className="im-primary" disabled={!hasValidId || !!pending || match?.added}>
+          {pending === 'lookup' ? '查找中…' : pending === 'add' ? '添加中…' : match?.added ? '已添加' : match ? '添加' : '查找'}
+        </button>
+      </footer>
+    </form>
+  </Modal>
+}

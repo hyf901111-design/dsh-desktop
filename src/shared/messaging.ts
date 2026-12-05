@@ -5,6 +5,7 @@ export const MESSAGING_ATTACHMENT_COUNT = 4
 export const MESSAGING_TEXT_LIMIT = 8000
 
 export type MessagingPerson = { id: string; name: string }
+export type MessagingContactMatch = { contact: MessagingPerson; added: boolean }
 export type MessagingRoom = { id: string; name: string; memberIds: string[] }
 export type MessagingDirectory = {
   self: MessagingPerson
@@ -51,6 +52,7 @@ export type MessagingSnapshot = {
   status: 'signed-out' | 'connecting' | 'online' | 'offline' | 'organization-required'
   accountId: string | null
   directory: MessagingDirectory | null
+  addedContactIds: string[]
   conversations: MessagingConversation[]
   unread: number
   refreshedAt: number | null
@@ -64,6 +66,8 @@ export type MessagingRequests = {
   snapshot: [{}, MessagingSnapshot]
   refresh: [{}, MessagingSnapshot]
   directory: [{ query?: string }, MessagingDirectory | null]
+  'lookup-contact': [{ publicId: string }, MessagingContactMatch]
+  'add-contact': [{ publicId: string; contactId: string }, MessagingContactMatch]
   'create-direct': [{ userId: string }, MessagingConversation]
   'create-group': [{ title: string; userIds: string[] }, MessagingConversation]
   thread: [MessagingTarget & { before?: { createdAt: number; id: string } }, MessagingThread]
@@ -92,4 +96,8 @@ export type MessagingResult<Action extends MessagingAction> = MessagingRequests[
 
 export function messagingConversationId(kind: 'direct' | 'group', id: string): string {
   return `${kind}:${id}`
+}
+
+export function isMessagingPublicId(value: unknown): value is string {
+  return typeof value === 'string' && /^\d{10}$/.test(value)
 }

@@ -11,6 +11,17 @@ export function getMembership(db, userId) {
   return db.prepare(memberScope).bind(userId).first()
 }
 
+export function findContact(db, actor, publicId) {
+  return db.prepare(`
+    SELECT u.id, u.username AS name, actor.organization_id AS organizationId
+    FROM (${memberScope}) actor
+    JOIN yigoutong_organization_members m ON m.organization_id = actor.organization_id
+    JOIN research_public_ids p ON p.user_id = m.user_id AND p.public_id = ?2
+    JOIN users u ON u.id = m.user_id AND u.disabled = 0
+    WHERE actor.membership_id = ?3
+  `).bind(actor.user_id, publicId, actor.membership_id).first()
+}
+
 export async function readDirectory(db, user) {
   const [organization, contacts, rooms] = await db.batch([
     db.prepare(`
