@@ -9,17 +9,17 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "录屏持续录制和启动防误触",
+        "featureName": "录屏结束后显示预览",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "fd07c7b9524f0998d18842f82d2b19e2cc74b566",
-        "tipCommit": "359fb34733faa5ded58abcb6541b16a9f6d769e0",
+        "baseCommit": "359fb34733faa5ded58abcb6541b16a9f6d769e0",
+        "tipCommit": "fc284632996d8ad607ffe151075bf6940a4e6b78",
         "commits": [
           {
-            "commit": "359fb34733faa5ded58abcb6541b16a9f6d769e0",
+            "commit": "fc284632996d8ad607ffe151075bf6940a4e6b78",
             "parents": [
-              "fd07c7b9524f0998d18842f82d2b19e2cc74b566"
+              "359fb34733faa5ded58abcb6541b16a9f6d769e0"
             ],
-            "subject": "防止录屏启动误触停止并取消固定一分钟上限"
+            "subject": "让录屏预览跟随客户端并支持重新打开"
           }
         ],
         "files": [
@@ -29,7 +29,35 @@
           },
           {
             "status": "M",
+            "path": "src/main/messaging/capture.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/ipc.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/messaging.ts"
+          },
+          {
+            "status": "M",
             "path": "test/messaging-recording-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-workspace-browser.test.ts"
           }
         ],
         "checks": [
@@ -41,8 +69,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "359fb34733faa5ded58abcb6541b16a9f6d769e0",
-            "completedAt": "2026-12-05T12:01:31.112Z",
+            "verifiedCommit": "fc284632996d8ad607ffe151075bf6940a4e6b78",
+            "completedAt": "2026-12-05T12:21:55.768Z",
             "timeoutMs": 120000
           },
           {
@@ -56,101 +84,23 @@
               "test/messaging-desktop.test.ts"
             ],
             "outcome": "passed",
-            "summary": "25 项聚焦测试通过，覆盖启动后的重复点击防护、超过一分钟仍录制、结束和取消",
-            "verifiedCommit": "359fb34733faa5ded58abcb6541b16a9f6d769e0",
-            "completedAt": "2026-12-05T12:01:31.112Z",
+            "summary": "25 项聚焦测试通过，覆盖本地文件播放、预览动作以及从会话重开",
+            "verifiedCommit": "fc284632996d8ad607ffe151075bf6940a4e6b78",
+            "completedAt": "2026-12-05T12:21:55.768Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器验证紧接启动的点击不触发停止并在计时超过一分钟后手动结束；上一版 macOS 实测贴边按钮和右键取消。"
+          "summary": "浏览器验证录屏文件实际显示所选区域、复制下载插入选择及会话顶栏重开动作。"
         },
         "acceptanceCriteria": [
-          "录屏开始时忽略控制条位置的连续误点击",
-          "没有固定一分钟的强制停止",
-          "保留主动结束进预览与右键取消"
+          "录屏结束后从客户端主窗口显示预览",
+          "预览可重新显示并播放录制文件",
+          "保留复制、下载和插入会话"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T12:01:31.112Z"
-      },
-      "merged": {
-        "mergeCommit": "a1c619deb676ee28b8058e9c0fad81387d050031",
-        "verificationCommit": "a1c619deb676ee28b8058e9c0fad81387d050031",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "a1c619deb676ee28b8058e9c0fad81387d050031",
-            "completedAt": "2026-12-05T12:01:40.797Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "a1c619deb676ee28b8058e9c0fad81387d050031",
-            "completedAt": "2026-12-05T12:01:40.797Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "a1c619deb676ee28b8058e9c0fad81387d050031",
-            "completedAt": "2026-12-05T12:01:40.797Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "--maxWorkers",
-              "2",
-              "test/sidebar-update-control.test.ts",
-              "test/update-ui.test.ts",
-              "test/update-background-ui.test.ts",
-              "test/browser-menu-overlay-focus.test.ts",
-              "test/browser-page-actions-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --maxWorkers 2 test/sidebar-update-control.test.ts test/update-ui.test.ts test/update-background-ui.test.ts test/browser-menu-overlay-focus.test.ts test/browser-page-actions-service.test.ts",
-            "verifiedCommit": "a1c619deb676ee28b8058e9c0fad81387d050031",
-            "completedAt": "2026-12-05T12:01:40.797Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/browser-app-rendered.test.js",
-              "-t",
-              "sidebar update notice"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/browser-app-rendered.test.js -t sidebar update notice",
-            "verifiedCommit": "a1c619deb676ee28b8058e9c0fad81387d050031",
-            "completedAt": "2026-12-05T12:01:40.797Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T12:01:40.797Z"
+        "generatedAt": "2026-12-05T12:21:55.768Z"
       }
     },
     {
