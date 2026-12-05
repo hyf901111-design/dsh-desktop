@@ -244,9 +244,19 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   display: grid; grid-template-columns: minmax(0,1fr) minmax(64px,19%) minmax(78px,20%) 28px; align-items: center; gap: 10px;
 }
 .im-files-header { padding: 6px 8px 11px; color: var(--im-faint); font-size: 12px; border-bottom: 1px solid var(--im-line); }
-.im-file-row { min-height: 57px; padding: 0 8px; border-bottom: 1px solid var(--im-line); }
+.im-file-row {
+  position: relative; min-height: 57px; padding: 0 8px; border-radius: 8px;
+  transition: background-color var(--im-motion) ease;
+}
+.im-file-row::after {
+  content: ''; position: absolute; inset-inline: 8px; inset-block-end: 0; height: 1px;
+  background: color-mix(in srgb,var(--im-line) 70%,transparent); pointer-events: none;
+}
+.im-file-row:is(:hover,:has(:focus-visible)) { background: color-mix(in srgb,var(--im-hover) 68%,transparent); }
+.im-file-row:is(:hover,:has(:focus-visible))::after { opacity: 0; }
 .im-file-row :is(.im-file-sender,time) { color: var(--im-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.im-file-row .im-file-card { width: 100%; background: transparent; min-height: 52px; padding-inline: 0 7px; }
+.im-workspace .im-file-row .im-file-card { width: 100%; background: transparent; min-height: 52px; padding-inline: 0 7px; }
+.im-workspace .im-file-row :is(.im-file-card,.im-icon-button):hover { background: transparent; box-shadow: none; }
 .im-file-row .im-file-card > .im-icon { display: none; }
 .im-files-empty { display: grid; place-items: center; gap: 8px; padding: 56px 0; color: var(--im-muted); }
 .im-files-empty .im-icon { width: 24px; height: 24px; }
