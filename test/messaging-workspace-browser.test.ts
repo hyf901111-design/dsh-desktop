@@ -68,6 +68,9 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const draft = id => drafts.get(id) ?? {conversationId:id,attachments:[],text:'',mentions:[]}
     const host = new WorkspaceSurfaceHost(document)
     mountWorkspaceTopbarStyles(document)
+    window.addEventListener('sherlock:account-state-request', () => window.dispatchEvent(new CustomEvent('sherlock:account-state', {
+      detail: { accountId: 'self', username: 'local-tester', displayName: '我' },
+    })))
     const app = mountMessagingWorkspace(document,host,{
       copyText: async text=> {window.copied=text},
       filePath:()=> '',
@@ -216,6 +219,34 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect((await outgoing.locator('.im-file-card').boundingBox())!.y).toBeLessThan((await bubble.boundingBox())!.y)
     expect(await page.locator('.im-session').first().evaluate((node: HTMLElement) => node.offsetHeight)).toBe(56)
 
+    const ownAvatar = outgoing.getByRole('button', { name: '查看我的资料' })
+    const incomingAvatar = page.locator('[data-message-id=older]').getByRole('button', { name: '查看林知夏的资料' })
+    const profile = page.getByRole('dialog', { name: '用户资料' })
+    await incomingAvatar.click()
+    await profile.getByText('林知夏', { exact: true }).waitFor()
+    const incomingBounds = (await incomingAvatar.boundingBox())!
+    expect((await profile.boundingBox())!.x).toBeGreaterThanOrEqual(incomingBounds.x + incomingBounds.width)
+    expect(await profile.getByText('易沟通验收组织', { exact: true }).isVisible()).toBe(true)
+    expect(await profile.getByText('local-tester', { exact: true }).count()).toBe(0)
+    const evidence = process.env.SHERLOCK_TEST_EVIDENCE_DIR
+    if (evidence) {
+      await mkdir(evidence, { recursive: true })
+      await page.screenshot({ path: join(evidence, 'message-avatar-profile.png') })
+    }
+    await ownAvatar.click()
+    await profile.getByText('local-tester', { exact: true }).waitFor()
+    const ownBounds = (await ownAvatar.boundingBox())!
+    const profileBounds = (await profile.boundingBox())!
+    expect(profileBounds.x + profileBounds.width).toBeLessThanOrEqual(ownBounds.x)
+    expect(await profile.getByText('你', { exact: true }).isVisible()).toBe(true)
+    await page.keyboard.press('Escape')
+    await profile.waitFor({ state: 'hidden' })
+    expect(await ownAvatar.evaluate((node: HTMLElement) => node === node.ownerDocument.activeElement)).toBe(true)
+    await ownAvatar.press('Enter')
+    await profile.waitFor()
+    await imHeader.getByText('产品体验小组', { exact: true }).click()
+    await profile.waitFor({ state: 'hidden' })
+
     await bubble.click({ button: 'right' })
     await page.getByRole('menuitem', { name: '复制文字' }).click()
     expect(await page.evaluate(() => (window as any).copied)).toBe('好，清单整理完我发你。')
@@ -277,7 +308,6 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(await editor.getAttribute('aria-pressed')).toBe('true')
     expect(await page.locator('.im-preview').count()).toBe(0)
     expect(await dock.getByRole('button', { name: '对话', exact: true }).count()).toBe(1)
-    const evidence = process.env.SHERLOCK_TEST_EVIDENCE_DIR
     if (evidence) {
       await mkdir(evidence, { recursive: true })
       await page.screenshot({ path: join(evidence, 'shared-right-preview-tab.png') })

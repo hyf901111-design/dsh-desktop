@@ -8,7 +8,7 @@ import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import { reserveWorkspaceRightControl } from '../workspace-topbar'
 import { Avatar, IconButton, Modal, PersonRow, summary, timeLabel } from './components'
 import { Composer } from './composer'
-import { ConversationFiles, Messages, messageActions, type MessageAction } from './conversation'
+import { ConversationFiles, Messages, messageActions, type MessageAccountProfile, type MessageAction } from './conversation'
 import { canvasPng, DraftImageEditor, draftImagePng } from './image-editor'
 import { MessagingIcon } from './icons'
 import { openMessagingAttachmentPreview } from './native-preview'
@@ -73,6 +73,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   const win = doc.defaultView!
   const [active, setActive] = useState(doc.body.dataset.workspaceSurface === 'messaging')
   const [snapshot, setSnapshot] = useState(initialSnapshot)
+  const [accountProfile, setAccountProfile] = useState<MessageAccountProfile>()
   const [view, setView] = useState<'recent' | 'contacts'>('recent')
   const [mode, setMode] = useState<'dialogue' | 'files'>('dialogue')
   const [query, setQuery] = useState('')
@@ -249,7 +250,11 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
       if (id) void flush(id).catch(() => {})
     }
     const onAccount = (event: Event) => {
-      const id = (event as CustomEvent<{ accountId?: string | null }>).detail?.accountId ?? null
+      const detail = (event as CustomEvent<{ accountId?: string | null; username?: string; displayName?: string; avatar?: HTMLElement }>).detail
+      const id = detail?.accountId ?? null
+      const image = detail?.avatar?.querySelector('img')?.getAttribute('src') || undefined
+      setAccountProfile(id ? { id, username: detail.username, displayName: detail.displayName,
+        image: image?.startsWith('data:image/png;base64,') ? image : undefined } : undefined)
       if (account.current === id) return
       account.current = id
       accountEpoch.current++
@@ -522,7 +527,8 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
           {current?.kind === 'group' && <IconButton icon="people" label="群成员" className="im-members-button" onClick={() => setDialog({ type: 'members' })} />}
         </header>
         {current && signedIn ? mode === 'dialogue' ? <>
-          <Messages messages={thread.messages} accountId={snapshot.accountId ?? directory?.self.id} conversationId={current.id} people={allPeople}
+          <Messages key={current.id} messages={thread.messages} accountId={snapshot.accountId ?? directory?.self.id}
+            conversationId={current.id} people={allPeople} organization={directory?.organization?.name} accountProfile={accountProfile} active={active}
             canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} selectedMenu={menu?.id} load={load}
             preview={preview} menu={showMenu} perform={perform} earlier={() => void earlier()} />
           {canCompose ? <div className="im-composer-wrap im-reading">

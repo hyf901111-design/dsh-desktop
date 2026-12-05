@@ -1,9 +1,10 @@
-import React, { Fragment, useLayoutEffect, useRef, type MouseEvent, type UIEvent } from 'react'
+import React, { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type UIEvent } from 'react'
 import type { MessagingAttachment, MessagingMessage, MessagingPerson } from '../../shared/messaging'
 import { AttachmentCard, Avatar, IconButton, summary, timeLabel, type ReadAttachment } from './components'
 import { MessagingIcon, type IconName } from './icons'
 
 export type MessageAction = 'reply' | 'copy' | 'forward' | 'retry' | 'remove'
+export type MessageAccountProfile = { id: string; username?: string; displayName?: string; image?: string }
 export function messageActions(message: MessagingMessage): { action: MessageAction; icon: IconName; label: string }[] {
   return [
     { action: 'reply', icon: 'reply', label: '回复' },
@@ -29,19 +30,93 @@ function RenderText({ message, people }: { message: MessagingMessage; people: Me
     ? <span key={index} className="im-mentioned">{part}</span> : <Fragment key={index}>{part}</Fragment>)
 }
 
-export function Messages({ messages, accountId, conversationId, people, canLoadEarlier, loadingEarlier,
+function MessageProfile({ name, self, image, organization, username, anchor, dismiss }: {
+  name: string; self: boolean; image?: string; organization?: string; username?: string;
+  anchor: HTMLButtonElement; dismiss: () => void
+}) {
+  const card = useRef<HTMLDivElement>(null)
+  const close = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    const node = card.current
+    const pane = anchor.closest<HTMLElement>('.im-messages-scroller')
+    const win = anchor.ownerDocument.defaultView
+    if (!node || !pane || !win) return
+    const place = () => {
+      const bounds = pane.getBoundingClientRect()
+      const avatar = anchor.getBoundingClientRect()
+      if (avatar.bottom <= bounds.top || avatar.top >= bounds.bottom) { node.hidePopover(); return }
+      const gap = 8
+      node.style.maxWidth = `${bounds.width - 2 * gap}px`
+      const { width, height } = node.getBoundingClientRect()
+      const left = avatar.left - gap - width
+      const right = avatar.right + gap
+      const fitsLeft = left >= bounds.left + gap
+      const fitsRight = right + width <= bounds.right - gap
+      const useLeft = fitsLeft && (self || !fitsRight)
+      const x = useLeft ? left : right
+      const y = fitsLeft || fitsRight ? avatar.top : avatar.bottom + gap
+      node.style.left = `${Math.max(bounds.left + gap, Math.min(x, bounds.right - gap - width))}px`
+      node.style.top = `${Math.max(bounds.top + gap, Math.min(y, bounds.bottom - gap - height))}px`
+    }
+    const toggled = () => { if (!node.matches(':popover-open')) dismiss() }
+    node.addEventListener('toggle', toggled)
+    node.popover = 'auto'
+    node.showPopover()
+    place()
+    close.current?.focus({ preventScroll: true })
+    const observer = new win.ResizeObserver(place)
+    observer.observe(pane)
+    observer.observe(node)
+    pane.addEventListener('scroll', place, { passive: true })
+    return () => {
+      observer.disconnect()
+      pane.removeEventListener('scroll', place)
+      node.removeEventListener('toggle', toggled)
+      node.hidePopover()
+    }
+  }, [anchor, dismiss, self])
+  const closeCard = () => { card.current?.hidePopover(); anchor.focus({ preventScroll: true }) }
+  return <div className="im-profile" ref={card} role="dialog" aria-label="用户资料"
+    onKeyDown={event => {
+      if (event.key !== 'Escape') return
+      event.preventDefault(); event.stopPropagation(); closeCard()
+    }}>
+    <button type="button" className="im-profile-close" ref={close} aria-label="关闭用户资料" title="关闭" onClick={closeCard}>
+      <MessagingIcon name="close" />
+    </button>
+    <Avatar name={name} self={self} image={image} />
+    <div className="im-profile-person"><strong>{name}</strong>{self && <span>你</span>}</div>
+    {(organization || username) && <dl>
+      {organization && <div><dt>所属组织</dt><dd>{organization}</dd></div>}
+      {username && <div><dt>用户名</dt><dd>{username}</dd></div>}
+    </dl>}
+  </div>
+}
+
+export function Messages({ messages, accountId, conversationId, people, organization, accountProfile, active, canLoadEarlier, loadingEarlier,
   selectedMenu, load, preview, menu, perform, earlier }: {
   messages: MessagingMessage[]; accountId?: string; conversationId: string; people: MessagingPerson[];
+  organization?: string; accountProfile?: MessageAccountProfile; active: boolean;
   canLoadEarlier: boolean; loadingEarlier: boolean; selectedMenu?: string; load: ReadAttachment;
   preview: (file: MessagingAttachment) => void; menu: (message: MessagingMessage, event: MouseEvent<HTMLElement>) => void;
   perform: (message: MessagingMessage, action: MessageAction) => void; earlier: () => void
 }) {
   const view = useRef<HTMLDivElement>(null)
+  const [profile, setProfile] = useState<{ messageId: string; anchor: HTMLButtonElement }>()
+  const dismissProfile = React.useCallback(() => setProfile(undefined), [])
   const previous = useRef({ conversationId: '', first: '', last: '', height: 0, top: 0 })
   const byId = new Map(messages.map(message => [message.id, message]))
+  const profileMessage = active && profile ? byId.get(profile.messageId) : undefined
+  const author = people.find(person => person.id === profileMessage?.senderId)
+  const ownProfile = accountProfile?.id === accountId ? accountProfile : undefined
+  const profileIsMine = profileMessage?.senderId === accountId
+  const profileName = (profileIsMine ? ownProfile?.displayName : undefined) || author?.name || profileMessage?.senderName || ''
+  const username = profileIsMine && ownProfile?.username !== profileName ? ownProfile?.username : undefined
   const first = messages[0]?.id ?? ''
   const lastMessage = messages.at(-1)
   const last = lastMessage?.id ?? ''
+
+  useEffect(() => { if (!active) dismissProfile() }, [active, dismissProfile])
 
   useLayoutEffect(() => {
     const port = view.current
@@ -80,7 +155,12 @@ export function Messages({ messages, accountId, conversationId, people, canLoadE
               event.preventDefault()
               menu(message, event)
             }}>
-            <Avatar name={message.senderName} self={mine} />
+            <button type="button" className="im-message-avatar" aria-haspopup="dialog"
+              aria-expanded={profileMessage?.id === message.id}
+              aria-label={mine ? '查看我的资料' : `查看${message.senderName}的资料`}
+              onClick={event => setProfile(profileMessage?.id === message.id ? undefined : { messageId: message.id, anchor: event.currentTarget })}>
+              <Avatar name={message.senderName} self={mine} image={mine ? ownProfile?.image : undefined} />
+            </button>
             <div className="im-message-body">
               {!mine && <span className="im-sender">{message.senderName}</span>}
               <div className="im-bubble-stack">
@@ -104,6 +184,9 @@ export function Messages({ messages, accountId, conversationId, people, canLoadE
         </Fragment>
       })}
     </div>
+    {profile && profileMessage && <MessageProfile key={profile.messageId} anchor={profile.anchor} dismiss={dismissProfile}
+      self={profileIsMine} name={profileName} image={profileIsMine ? ownProfile?.image : undefined}
+      organization={author ? organization : undefined} username={username} />}
   </div>
 }
 
