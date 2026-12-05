@@ -76,6 +76,32 @@ function jsonRequest(init: RequestInit) {
 }
 
 describe('desktop messaging', () => {
+  it('persists a manual unread mark separately from automatic read receipts', async () => {
+    const root = makeRoot()
+    const identity = account()
+    const transport: MessagingTransport = async route => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: [] })
+      throw Error('Unexpected route ' + route)
+    }
+    const service = setup(root, identity, transport)
+    await service.request({ action: 'refresh' })
+    const conversationId = 'direct:contact-b'
+    await service.request({ action: 'create-direct', userId: 'contact-b' })
+    await expect(service.request({ action: 'mark-unread', conversationId })).resolves.toMatchObject({
+      unread: 1, conversations: [{ id: conversationId, markedUnread: true, unread: 0 }]
+    })
+    service.stop()
+
+    const reopened = setup(root, identity, transport)
+    await expect(reopened.request({ action: 'mark-read', conversationId, automatic: true })).resolves.toMatchObject({
+      unread: 1, conversations: [{ id: conversationId, markedUnread: true }]
+    })
+    const cleared = await reopened.request({ action: 'mark-read', conversationId }) as MessagingSnapshot
+    expect(cleared).toMatchObject({ unread: 0, conversations: [{ id: conversationId, unread: 0 }] })
+    expect(cleared.conversations[0]?.markedUnread).toBeUndefined()
+  })
+
   it('adds a current organization contact by public ID and persists it once for the current account', async () => {
     const root = makeRoot()
     const identity = account()
