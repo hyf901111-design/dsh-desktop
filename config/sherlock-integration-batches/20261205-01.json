@@ -9,50 +9,23 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "多组织通讯权限和易沟通欢迎文字",
+        "featureName": "调淡易沟通欢迎提示",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "79f6ccb0a0a6cccaaf118935d242f9ea07061d11",
-        "tipCommit": "e1fb2f7f8f264517e8c74cc08469291ed8ed88fb",
+        "baseCommit": "e1fb2f7f8f264517e8c74cc08469291ed8ed88fb",
+        "tipCommit": "3dc493125ceab2472ffc06d160253293ad3c7bca",
         "commits": [
           {
-            "commit": "5cc3f840615414e261a1195041dbad17af5a4da3",
+            "commit": "3dc493125ceab2472ffc06d160253293ad3c7bca",
             "parents": [
-              "79f6ccb0a0a6cccaaf118935d242f9ea07061d11"
+              "e1fb2f7f8f264517e8c74cc08469291ed8ed88fb"
             ],
-            "subject": "让易沟通通讯录及收发权限识别多组织成员"
-          },
-          {
-            "commit": "e1fb2f7f8f264517e8c74cc08469291ed8ed88fb",
-            "parents": [
-              "5cc3f840615414e261a1195041dbad17af5a4da3"
-            ],
-            "subject": "调低易沟通欢迎提示文字的亮度"
+            "subject": "降低易沟通欢迎提示的文字对比度"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "scripts/start-native-acceptance-services.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/test-messaging-worker.mjs"
-          },
-          {
-            "status": "A",
-            "path": "services/accounts/migrations/0016_yigoutong_multiple_organizations.sql"
-          },
-          {
-            "status": "M",
-            "path": "services/messaging/repository.js"
-          },
-          {
-            "status": "M",
             "path": "src/preload/messaging/workspace.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/workspace.tsx"
           },
           {
             "status": "M",
@@ -68,8 +41,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "e1fb2f7f8f264517e8c74cc08469291ed8ed88fb",
-            "completedAt": "2026-12-05T11:33:17.660Z",
+            "verifiedCommit": "3dc493125ceab2472ffc06d160253293ad3c7bca",
+            "completedAt": "2026-12-05T11:41:15.209Z",
             "timeoutMs": 120000
           },
           {
@@ -78,114 +51,26 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/messaging-workspace-browser.test.ts"
+              "test/messaging-workspace-browser.test.ts",
+              "test/messaging-recording-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "浏览器验证欢迎页文案使用次要文字颜色",
-            "verifiedCommit": "e1fb2f7f8f264517e8c74cc08469291ed8ed88fb",
-            "completedAt": "2026-12-05T11:33:17.660Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "Worker 验证多组织通讯录、消息和群聊权限",
-            "verifiedCommit": "e1fb2f7f8f264517e8c74cc08469291ed8ed88fb",
-            "completedAt": "2026-12-05T11:33:17.660Z",
+            "summary": "验证欢迎提示复用更淡文字颜色和录屏结束流程",
+            "verifiedCommit": "3dc493125ceab2472ffc06d160253293ad3c7bca",
+            "completedAt": "2026-12-05T11:41:15.209Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器核对欢迎提示使用次要灰色，线上管理后台实测多选两位成员。"
+          "summary": "浏览器验证深色欢迎提示匹配会话辅助文字颜色，覆盖录屏选区和结束后预览。"
         },
         "acceptanceCriteria": [
-          "易沟通欢迎提示使用辅助文字色",
-          "用户加入多个组织后可联系任一共同组织的成员"
+          "进一步降低欢迎页提示亮度",
+          "保留选区旁的录屏停止入口"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T11:33:17.660Z"
-      },
-      "merged": {
-        "mergeCommit": "b2fbda5dc30ca83aca4d94b284fb3d893b8ebea8",
-        "verificationCommit": "b2fbda5dc30ca83aca4d94b284fb3d893b8ebea8",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "b2fbda5dc30ca83aca4d94b284fb3d893b8ebea8",
-            "completedAt": "2026-12-05T11:33:27.278Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "b2fbda5dc30ca83aca4d94b284fb3d893b8ebea8",
-            "completedAt": "2026-12-05T11:33:27.278Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "b2fbda5dc30ca83aca4d94b284fb3d893b8ebea8",
-            "completedAt": "2026-12-05T11:33:27.278Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "--maxWorkers",
-              "2",
-              "test/sidebar-update-control.test.ts",
-              "test/update-ui.test.ts",
-              "test/update-background-ui.test.ts",
-              "test/browser-menu-overlay-focus.test.ts",
-              "test/browser-page-actions-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --maxWorkers 2 test/sidebar-update-control.test.ts test/update-ui.test.ts test/update-background-ui.test.ts test/browser-menu-overlay-focus.test.ts test/browser-page-actions-service.test.ts",
-            "verifiedCommit": "b2fbda5dc30ca83aca4d94b284fb3d893b8ebea8",
-            "completedAt": "2026-12-05T11:33:27.278Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/browser-app-rendered.test.js",
-              "-t",
-              "sidebar update notice"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/browser-app-rendered.test.js -t sidebar update notice",
-            "verifiedCommit": "b2fbda5dc30ca83aca4d94b284fb3d893b8ebea8",
-            "completedAt": "2026-12-05T11:33:27.278Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T11:33:27.278Z"
+        "generatedAt": "2026-12-05T11:41:15.209Z"
       }
     },
     {
