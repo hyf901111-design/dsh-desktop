@@ -71,6 +71,52 @@
         ],
         "risks": [],
         "generatedAt": "2026-12-05T01:27:13.713Z"
+      },
+      "merged": {
+        "mergeCommit": "92b6fa2434b65c5e7a03ffa70a04edd4ba0ae48e",
+        "verificationCommit": "92b6fa2434b65c5e7a03ffa70a04edd4ba0ae48e",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "92b6fa2434b65c5e7a03ffa70a04edd4ba0ae48e",
+            "completedAt": "2026-12-05T01:27:28.449Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/messaging-workspace-browser.test.ts",
+              "test/messaging-desktop.test.ts",
+              "test/navigation-shortcuts.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/account-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
+            "verifiedCommit": "92b6fa2434b65c5e7a03ffa70a04edd4ba0ae48e",
+            "completedAt": "2026-12-05T01:27:28.449Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
+            "verifiedCommit": "92b6fa2434b65c5e7a03ffa70a04edd4ba0ae48e",
+            "completedAt": "2026-12-05T01:27:28.449Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-05T01:27:28.449Z"
       }
     }
   ],
