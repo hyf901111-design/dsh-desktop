@@ -785,6 +785,10 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       ;(window as any).previewIncomingNotification(3)
     })
     await expect.poll(() => entry.getAttribute('data-messaging-count')).toBe('3')
+    await page.getByRole('button', { name: '林知夏，3 条未读', exact: true }).click()
+    await expect.poll(() => entry.getAttribute('data-messaging-count')).toBeNull()
+    await page.evaluate(() => (window as any).previewIncomingNotification(2))
+    await expect.poll(() => entry.getAttribute('data-messaging-count')).toBe('2')
     await page.evaluate(() => {
       document.hasFocus = Reflect.get(window, 'restoreMessagingFocus')
       window.dispatchEvent(new Event('focus'))
