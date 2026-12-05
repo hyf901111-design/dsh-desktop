@@ -532,6 +532,122 @@
         ],
         "risks": [],
         "generatedAt": "2026-12-05T15:26:59.713Z"
+      },
+      "merged": {
+        "mergeCommit": "ae7f3d99eb8e66cf7bf39bf1c9f7967c5ee7f2db",
+        "verificationCommit": "ae7f3d99eb8e66cf7bf39bf1c9f7967c5ee7f2db",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "ae7f3d99eb8e66cf7bf39bf1c9f7967c5ee7f2db",
+            "completedAt": "2026-12-05T15:29:09.434Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "admin:build"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run admin:build",
+            "verifiedCommit": "ae7f3d99eb8e66cf7bf39bf1c9f7967c5ee7f2db",
+            "completedAt": "2026-12-05T15:29:09.434Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "test:admin"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run test:admin",
+            "verifiedCommit": "ae7f3d99eb8e66cf7bf39bf1c9f7967c5ee7f2db",
+            "completedAt": "2026-12-05T15:29:09.434Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "test:admin:online"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run test:admin:online",
+            "verifiedCommit": "ae7f3d99eb8e66cf7bf39bf1c9f7967c5ee7f2db",
+            "completedAt": "2026-12-05T15:29:09.434Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-admin-ai-quota.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-admin-ai-quota.mjs",
+            "verifiedCommit": "ae7f3d99eb8e66cf7bf39bf1c9f7967c5ee7f2db",
+            "completedAt": "2026-12-05T15:29:09.434Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-admin-feedback.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-admin-feedback.mjs",
+            "verifiedCommit": "ae7f3d99eb8e66cf7bf39bf1c9f7967c5ee7f2db",
+            "completedAt": "2026-12-05T15:29:09.434Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-fund-data-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-fund-data-worker.mjs",
+            "verifiedCommit": "ae7f3d99eb8e66cf7bf39bf1c9f7967c5ee7f2db",
+            "completedAt": "2026-12-05T15:29:09.434Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
+            "verifiedCommit": "ae7f3d99eb8e66cf7bf39bf1c9f7967c5ee7f2db",
+            "completedAt": "2026-12-05T15:29:09.434Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "--maxWorkers",
+              "2",
+              "test/seedance-video.test.js",
+              "test/client-mode-profile.test.js",
+              "test/turn-client-mode.test.js",
+              "test/messaging-ai-capabilities.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --maxWorkers 2 test/seedance-video.test.js test/client-mode-profile.test.js test/turn-client-mode.test.js test/messaging-ai-capabilities.test.ts",
+            "verifiedCommit": "ae7f3d99eb8e66cf7bf39bf1c9f7967c5ee7f2db",
+            "completedAt": "2026-12-05T15:29:09.434Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-12-05T15:29:09.434Z"
       }
     }
   ],
