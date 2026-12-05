@@ -318,7 +318,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
     }
     doc.addEventListener('pointerdown', onOutside, true)
     const node = menuBox.current
-    node?.querySelector('button:not(:disabled)')?.focus({ preventScroll: true })
+    node?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true })
     return () => doc.removeEventListener('pointerdown', onOutside, true)
   }, [doc, menu])
 
@@ -677,7 +677,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
         }
         if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
         event.preventDefault()
-        const buttons = [...event.currentTarget.querySelectorAll('button:not(:disabled)')]
+        const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
         const index = buttons.indexOf(doc.activeElement as HTMLButtonElement)
         const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
           : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length
