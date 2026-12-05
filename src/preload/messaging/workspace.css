@@ -342,8 +342,29 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-workspace .im-file-row .im-file-card { width: 100%; background: transparent; min-height: 52px; padding-inline: 0 7px; }
 .im-workspace .im-file-row :is(.im-file-card,.im-icon-button):hover { background: transparent; box-shadow: none; }
 .im-file-row .im-file-card > .im-icon { display: none; }
-.im-files-empty { display: grid; place-items: center; gap: 8px; padding: 56px 0; color: var(--im-muted); }
-.im-files-empty .im-icon { width: 24px; height: 24px; }
+.im-files[data-empty=true] {
+  min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+}
+.im-files-empty { display: grid; justify-items: center; gap: 7px; text-align: center; }
+.im-files-empty > strong { font-size: 15px; font-weight: 550; }
+.im-files-empty > p { margin: 0; color: var(--im-muted); font-size: 13px; }
+.im-files-empty-art {
+  --im-file-fold: 15px;
+  position: relative; display: grid; place-items: center; width: 56px; height: 68px; margin: 4px 0 10px;
+  color: var(--im-faint); border: 1px solid color-mix(in srgb,currentColor 60%,transparent); border-radius: 9px;
+  background: color-mix(in srgb,currentColor 5%,transparent); transform: rotate(12deg);
+  clip-path: polygon(0 0,calc(100% - var(--im-file-fold)) 0,100% var(--im-file-fold),100% 100%,0 100%);
+}
+.im-files-empty-art::before {
+  content: ''; position: absolute; inset: -1px -1px auto auto; width: calc(var(--im-file-fold) + 1px); aspect-ratio: 1;
+  color: color-mix(in srgb,var(--im-faint) 60%,transparent);
+  border-inline-start: 1px solid; border-block-end: 1px solid; border-end-start-radius: 3px;
+  background: linear-gradient(45deg,transparent 46%,currentColor 48%,currentColor 52%,transparent 54%);
+}
+.im-files-empty-art::after {
+  content: ''; position: absolute; inset-block-end: 17px; width: 19px; height: 3px; border-radius: 3px; background: currentColor;
+}
+.im-files-empty-art .im-icon { width: 25px; height: 25px; transform: translateY(-4px); }
 
 .im-composer-wrap { flex: 0 0 auto; padding-bottom: 27px; }
 .im-read-only { color: var(--im-muted); text-align: center; font-size: 12px; }

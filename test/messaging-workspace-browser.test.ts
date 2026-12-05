@@ -412,6 +412,17 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       expect(avatar!.y).toBeCloseTo(firstBubble!.y, 1)
     }
     await alignedWithFirstBubble(directMessage)
+    await imHeader.getByRole('tab', { name: '文件', exact: true }).click()
+    const emptyFiles = page.getByRole('region', { name: '会话文件' })
+    expect(await emptyFiles.getByText('暂无共享文件', { exact: true }).isVisible()).toBe(true)
+    const emptyFileArt = emptyFiles.locator('.im-files-empty-art')
+    expect(await emptyFileArt.isVisible()).toBe(true)
+    expect(await emptyFiles.getByText('文件名', { exact: true }).count()).toBe(0)
+    expect(await emptyFiles.locator('.im-files-empty').evaluate((node: HTMLElement) => {
+      const scroller = node.closest('.im-files-scroller')!.getBoundingClientRect()
+      const state = node.getBoundingClientRect()
+      return Math.abs((state.top + state.bottom) / 2 - (scroller.top + scroller.bottom) / 2) < 2
+    })).toBe(true)
     const groupEntry = page.getByRole('button', { name: /产品体验小组/ })
     await groupEntry.click()
     await expect.poll(() => entry.getAttribute('data-messaging-count')).toBeNull()
@@ -631,6 +642,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
 
     await fileTab.click()
     expect(await page.getByText('文件名', { exact: true }).isVisible()).toBe(true)
+    expect(await page.locator('.im-files-empty-art').count()).toBe(0)
     const filePreview = page.getByRole('button', { name: '预览 体验走查清单.pdf' })
     const fileSave = page.getByRole('button', { name: '保存 体验走查清单.pdf' })
     const fileRow = page.locator('.im-file-row').filter({ has: filePreview })

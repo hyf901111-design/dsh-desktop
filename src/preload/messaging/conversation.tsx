@@ -255,15 +255,20 @@ export function ConversationFiles({ messages, load, preview, save, earlier, canL
 }) {
   const entries = [...messages].reverse().flatMap(message => message.attachments.map(attachment => ({ message, attachment })))
   return <div className="im-files-scroller">
-    <section className="im-reading im-files" aria-label="会话文件">
-      <div className="im-files-header"><span>文件名</span><span>发送人</span><span>发送时间</span><span /></div>
-      {entries.map(({ message, attachment }) => <div key={`${message.id}:${attachment.id}`} className="im-file-row">
-        <AttachmentCard attachment={attachment} load={load} thumbnail={false} open={() => preview(attachment)} />
-        <span className="im-file-sender">{message.senderName}</span>
-        <time dateTime={new Date(message.createdAt).toISOString()}>{timeLabel(message.createdAt, true)}</time>
-        <IconButton icon="download" label={`保存 ${attachment.name}`} onClick={() => save(attachment)} />
-      </div>)}
-      {!entries.length && <div className="im-files-empty"><MessagingIcon name="document" /><span>暂无共享文件</span></div>}
+    <section className="im-reading im-files" data-empty={!entries.length} aria-label="会话文件">
+      {entries.length ? <>
+        <div className="im-files-header"><span>文件名</span><span>发送人</span><span>发送时间</span><span /></div>
+        {entries.map(({ message, attachment }) => <div key={`${message.id}:${attachment.id}`} className="im-file-row">
+          <AttachmentCard attachment={attachment} load={load} thumbnail={false} open={() => preview(attachment)} />
+          <span className="im-file-sender">{message.senderName}</span>
+          <time dateTime={new Date(message.createdAt).toISOString()}>{timeLabel(message.createdAt, true)}</time>
+          <IconButton icon="download" label={`保存 ${attachment.name}`} onClick={() => save(attachment)} />
+        </div>)}
+      </> : <div className="im-files-empty">
+        <span className="im-files-empty-art" aria-hidden="true"><MessagingIcon name="plus" /></span>
+        <strong>{canLoadEarlier ? '最近消息中暂无共享文件' : '暂无共享文件'}</strong>
+        <p>会话里分享的图片和附件会显示在这里。</p>
+      </div>}
       {canLoadEarlier && <button type="button" className="im-more-messages" onClick={earlier}>查看更多文件</button>}
     </section>
   </div>
