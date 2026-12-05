@@ -458,6 +458,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-workspace :is(.im-primary,.im-secondary) { font-size: 13px; height: 32px; padding: 0 12px; background: var(--im-active); }
 .im-workspace .im-primary { background: var(--im-ink); color: var(--im-panel); font-weight: 550; }
 .im-workspace .im-primary:hover:not(:disabled) { background: var(--im-accent); }
+.im-workspace .im-login:hover:not(:disabled) { background: color-mix(in srgb, var(--im-ink) 88%, var(--im-panel)); }
 .im-workspace .im-danger { background: var(--im-danger); }
 .im-workspace .im-danger:hover:not(:disabled) { background: color-mix(in srgb,var(--im-danger) 86%,var(--im-ink)); }
 .im-toast {
