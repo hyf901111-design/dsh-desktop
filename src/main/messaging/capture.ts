@@ -40,10 +40,14 @@ async function displaySource(display: Display, signal: AbortSignal) {
   return source
 }
 
-function captureWindow(bounds: Electron.Rectangle, { transparent = false, parent }: {
+function captureWindow(bounds: Electron.Rectangle, { transparent = false, preview = false, parent }: {
   transparent?: boolean
+  preview?: boolean
   parent?: BrowserWindow
 } = {}) {
+  // A native material blurs the parent window behind this separate web view.
+  const previewMaterial = preview && process.platform === 'darwin'
+  const transparentSurface = transparent || previewMaterial
   const overlay = new BrowserWindow({
     ...bounds,
     parent,
@@ -56,9 +60,10 @@ function captureWindow(bounds: Electron.Rectangle, { transparent = false, parent
     enableLargerThanScreen: true,
     skipTaskbar: true,
     focusable: !transparent,
-    transparent,
-    hasShadow: !!parent,
-    backgroundColor: transparent ? '#00000000' : '#171d2b',
+    transparent: transparentSurface,
+    hasShadow: false,
+    backgroundColor: transparentSurface ? '#00000000' : preview ? '#282828' : '#171d2b',
+    ...(previewMaterial ? { vibrancy: 'menu' as const, visualEffectState: 'active' as const, roundedCorners: true } : {}),
     webPreferences: {
       partition: `messaging-capture-${randomUUID()}`,
       sandbox: true,
@@ -291,7 +296,7 @@ export class MessagingCapture {
       const centered = ownerBounds ?? area
       const x = Math.max(area.x, Math.min(area.x + area.width - width, centered.x + Math.round((centered.width - width) / 2)))
       const y = Math.max(area.y, Math.min(area.y + area.height - height, centered.y + Math.round((centered.height - height) / 2)))
-      const overlay = captureWindow({ x, y, width, height }, { parent: owner })
+      const overlay = captureWindow({ x, y, width, height }, { parent: owner, preview: true })
       if (!owner) overlay.setAlwaysOnTop(true, 'modal-panel')
       return await withCaptureWindow(overlay, signal, async () => {
         const wc = overlay.webContents
