@@ -9,31 +9,31 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "优化易沟通收信延迟",
+        "featureName": "易沟通文件页签空状态",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "1eda3b7e91e9bc3b08208154d246713801c0f9be",
-        "tipCommit": "87e6f34343ca425db0e15c1685526ae8e30e5f32",
+        "baseCommit": "87e6f34343ca425db0e15c1685526ae8e30e5f32",
+        "tipCommit": "76e4afdb0af3d78345b76e0395b76869b2a1a801",
         "commits": [
           {
-            "commit": "87e6f34343ca425db0e15c1685526ae8e30e5f32",
+            "commit": "76e4afdb0af3d78345b76e0395b76869b2a1a801",
             "parents": [
-              "1eda3b7e91e9bc3b08208154d246713801c0f9be"
+              "87e6f34343ca425db0e15c1685526ae8e30e5f32"
             ],
-            "subject": "缩短易沟通前后台收信等待时间"
+            "subject": "为易沟通文件页签添加文档插画空状态"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/main/messaging/ipc.ts"
+            "path": "src/preload/messaging/conversation.tsx"
           },
           {
             "status": "M",
-            "path": "src/main/messaging/service.ts"
+            "path": "src/preload/messaging/workspace.css"
           },
           {
             "status": "M",
-            "path": "test/messaging-desktop.test.ts"
+            "path": "test/messaging-workspace-browser.test.ts"
           }
         ],
         "checks": [
@@ -45,8 +45,8 @@
             ],
             "outcome": "passed",
             "summary": "类型检查通过",
-            "verifiedCommit": "87e6f34343ca425db0e15c1685526ae8e30e5f32",
-            "completedAt": "2026-12-05T14:54:59.820Z",
+            "verifiedCommit": "76e4afdb0af3d78345b76e0395b76869b2a1a801",
+            "completedAt": "2026-12-05T15:02:52.323Z",
             "timeoutMs": 120000
           },
           {
@@ -55,28 +55,27 @@
               "run",
               "--maxWorkers",
               "2",
+              "test/messaging-workspace-browser.test.ts",
               "test/messaging-desktop.test.ts",
               "test/messaging-ai-capabilities.test.ts"
             ],
             "outcome": "passed",
-            "summary": "27 项聚焦测试通过，覆盖收信间隔、即时检查、群聊第一条消息和本地确认",
-            "verifiedCommit": "87e6f34343ca425db0e15c1685526ae8e30e5f32",
-            "completedAt": "2026-12-05T14:54:59.820Z",
+            "summary": "28 项聚焦测试通过，覆盖收信和会话文件空态及列表切换",
+            "verifiedCommit": "76e4afdb0af3d78345b76e0395b76869b2a1a801",
+            "completedAt": "2026-12-05T15:02:52.323Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
-          "outcome": "not-applicable",
-          "summary": "收信调度改动无界面样式调整。已通过隔离 Worker 对比前后台投递时延，实包启动将另外检查。"
+          "outcome": "passed",
+          "summary": "在渲染工作区核对文件为空时显示居中插画，存在文件时显示文件列表。"
         },
         "acceptanceCriteria": [
-          "前台轮询间隔 1.5 秒，后台 5 秒",
-          "窗口聚焦和唤醒立即查收",
-          "群聊首次收到时取得新群名称",
-          "缩短查收间隔并减少通讯录请求"
+          "无文件时居中显示折角文档插画",
+          "有附件时显示文件列表和原有预览操作"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T14:54:59.820Z"
+        "generatedAt": "2026-12-05T15:02:52.323Z"
       }
     },
     {
