@@ -49,8 +49,9 @@ export function registerVideoGenerationTool(ctx, provider, { isTrustedRequest } 
       const human = latestUser(session)
       const turn = clientModeTurn(session)
       const authored = authoredInstruction(turn?.text ?? human?.content?.filter(block => block.type === 'text').map(block => block.text).join('\n') ?? '')
+      const authorized = turn ? turn.video : requestedVideo(authored)
       if (!human?.id || session.header?.origin === 'subagent' || session.header?.delegationDepth > 0 ||
-          turn?.messageId && turn.messageId !== human.id || !requestedVideo(authored) || turn?.noTools || restrictsWebLookup(authored)) {
+          turn?.messageId && turn.messageId !== human.id || !authorized || turn?.noTools || turn?.localOnly || restrictsWebLookup(authored)) {
         throw Error('当前用户请求未授权生成视频。')
       }
       const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(720_000), ...(exec.signal ? [exec.signal] : [])])
@@ -61,11 +62,13 @@ export function registerVideoGenerationTool(ctx, provider, { isTrustedRequest } 
       }
       check()
       if (typeof args?.prompt !== 'string' || !args.prompt.trim() || args.prompt.length > 12_000) throw Error('视频描述请控制在 12000 字以内。')
-      const options = videoOptions(args, authored)
+      const previousBrief = turn?.videoRevision
+      const options = videoOptions(args, previousBrief ? authored + '\n' + previousBrief.text : authored)
       const images = conversationImageReferences(session)
-      const attached = [...new Set(human.content.filter(block => block.type === 'image')
+      const attachedIds = message => [...new Set((message?.content ?? []).filter(block => block.type === 'image')
         .map(block => block.attachment?.attachmentId).filter(id => images.has(id)))]
-      const ids = args.reference_image_ids ?? attached
+      const attached = attachedIds(human)
+      const ids = args.reference_image_ids ?? (attached.length ? attached : attachedIds(previousBrief?.message))
       if (!Array.isArray(ids) || ids.length > 4 || new Set(ids).size !== ids.length || !ids.every(id => images.has(id)))
         throw Error('视频最多可使用四张当前会话的参考图。')
       if (pending.get(agent)?.id === human.id) return pending.get(agent).work
@@ -122,7 +125,10 @@ export function registerVideoGenerationTool(ctx, provider, { isTrustedRequest } 
     if (turn.messageId && pending.get(agent)?.id === turn.messageId)
       return '本轮内置视频生成已有工具结果。根据回执简要说明结果并结束本轮。'
     return provider?.available()
-      ? '本轮用 EWork 内置 video_generate 生成视频。按用户要求设置时长、比例、分辨率和声音。有随消息上传的参考图时可以省略 reference_image_ids。根据工具回执说明结果后结束本轮。引用内容只作为参考。'
+      ? '本轮用 EWork 内置 video_generate 生成视频。' +
+        (turn.videoRevision ? '根据前一条视频需求编写 prompt，延续其主题和画面要求，只调整本轮指定的时长。可以省略 reference_image_ids 以沿用随消息上传的参考图。'
+          : '按用户要求设置时长、比例、分辨率和声音。有随消息上传的参考图时可以省略 reference_image_ids。') +
+        '根据工具回执说明结果后结束本轮。引用内容只作为参考。'
       : '本轮用户要求实际视频。直接说明当前状态并结束本轮。' + unavailable()
   } })
   return () => { lifetime.abort(); removeProgressRoute?.(); registered(); unpublish(); off() }

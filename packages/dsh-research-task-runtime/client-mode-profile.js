@@ -10,7 +10,7 @@ import {createClientCapabilityRegistry} from './client-capabilities.js'
 import {classifyResearchCreationRequest} from './component-delivery-intent.js'
 import {readImageFactoryContext} from './image-factory-context.js'
 import {imageFactoryNeedsCanvas} from './image-canvas-intent.js'
-import {requestedVideo} from './seedance-profile.js'
+import {requestedVideo, requestedVideoDurationRevision} from './seedance-profile.js'
 
 const modes = {
   conversation: '对话。用户要在回复里放组件时，用 conversation.components.create 保存完整 artifact。',
@@ -34,6 +34,30 @@ const welcomePages = {
 const welcomeHelpQuestion = /^(?:(?:请问|请介绍一下|介绍一下|请解释一下)\s*)?(?:这(?:个|项|是什么|里|一页)(?:的)?(?:功能|页面|界面|是)?(?:是)?(?:干(?:嘛|吗|什么)(?:的)?|做什么(?:的)?|用来做什么|有什么用|有什么功能|怎么用|是什么)?|有什么用|怎么用|这是干嘛的|what (?:is|does) this(?: (?:feature|page))?(?: for| do)?|what can i do here)[。！？?!\s]*$/iu
 const projections = new WeakMap()
 let catalog
+
+const textBlocks = message => (message.content ?? []).filter(block => block.type === 'text')
+const modeFor = stamp => Object.hasOwn(welcomePages, stamp) ? 'conversation' : stamp
+
+function humanModeText(blocks) {
+  const contents = blocks.map(block => readImageFactoryContext(block.text)?.text ?? block.text).join('\n')
+  // Attached evidence stays on the model wire and outside action intent.
+  return canvasHumanText(contents.replace(/<browser-source>[\s\S]*?<\/browser-source>/gu,'')) ?? ''
+}
+
+function previousVideoBrief(events, message, mode) {
+  for (let index = events.length - 1; index >= 0; index--) {
+    const {type, data: prior} = events[index]
+    if (type !== 'user/message' || prior?.source?.kind !== 'user' || prior.id === message.id) continue
+    if (modeFor(prior.source.clientMode) !== mode) return
+    const text = workspaceAuthoredText(mode, humanModeText(textBlocks(prior)))
+    const authored = authoredInstruction(text)
+    if (requestedVideoDurationRevision(authored)) continue
+    if (!requestedVideo(authored)) return
+    const scope = describeTurn(mode, text)
+    if (!scope.noTools && !scope.offline && !scope.localOnly) return {message: prior, text: authored}
+    return
+  }
+}
 
 // The first prompt is assembled after the inbox claim but before user/message.
 // Queuing, replacing or cancelling a later prompt must never retarget this one.
@@ -87,18 +111,18 @@ export function clientModeTurn(session) {
   state.profile = undefined
   const stamp = message?.source?.clientMode
   const welcome = Object.hasOwn(welcomePages, stamp) ? stamp : undefined
-  const mode = welcome ? 'conversation' : stamp
+  const mode = modeFor(stamp)
   if (!Object.hasOwn(modes, mode)) return
-  const blocks = (message.content ?? []).filter(block => block.type === 'text')
+  const blocks = textBlocks(message)
   const factory = mode === 'image' ? blocks.map(block => readImageFactoryContext(block.text)).find(Boolean) : undefined
-  const contents = blocks.map(block => readImageFactoryContext(block.text)?.text ?? block.text).join('\n')
-  // The desktop app appends full page text and cited documents to the user
-  // message. Keep them on the model wire as evidence, outside action intent.
-  const authored = canvasHumanText(contents.replace(/<browser-source>[\s\S]*?<\/browser-source>/gu,'')) ?? ''
+  const authored = humanModeText(blocks)
   const recovered = mode === 'research' && isInterruptedTaskContinueText(authored) &&
     interruptedBoardRequest(workbenchPlanningSession(session),{messageId:message.id,text:authored,researchComposer:true})
   const text = workspaceAuthoredText(mode, recovered?.text ?? authored)
-  state.profile = {...describeTurn(mode, text, factory), workspaceTagged:text!==(recovered?.text ?? authored), messageId:message.id,
+  const videoRevision = message.id && requestedVideoDurationRevision(authoredInstruction(text))
+    ? previousVideoBrief(events, message, mode) : undefined
+  state.profile = {...describeTurn(mode, text, factory, videoRevision), workspaceTagged:text!==(recovered?.text ?? authored), messageId:message.id,
+    ...(videoRevision && {videoRevision}),
     ...(welcome ? {welcome, welcomeHelp:welcomeHelpQuestion.test(text.trim())} : {}),
     ...(mode==='conversation' && appFactoryTurnId(message) ? {appFactory:true} : {})}
   return state.profile
@@ -158,9 +182,9 @@ function workspaceFlowTargets(mode, text, clauses) {
   )).map(([target]) => target)
 }
 
-function describeTurn(mode, text, factory) {
+function describeTurn(mode, text, factory, videoRevision) {
   const actionable = authoredInstruction(text)
-  const video = requestedVideo(actionable)
+  const video = Boolean(videoRevision) || requestedVideo(actionable)
   const clauses = actionable.split(/[。！？!?；;，,\n]/u).map(part => part.trim()).filter(Boolean)
   const noTools = actionable.split(/[。！？!?；;，,.\n]/u).map(part => part.trim())
     .some(part => noToolsInChinese.test(part) || noToolsInEnglish.test(part))
