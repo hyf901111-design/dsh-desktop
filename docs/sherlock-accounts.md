@@ -21,6 +21,8 @@ D1 保存用户、加盐 scrypt（N=32768、r=8、p=3，约 32 MiB）的密码�
 
 ## 管理与部署
 
+2026-11-10 新增本机浏览器管理控制台，支持直接管理现有账号、重置密码、撤销会话、停用/恢复、注册邀请码、用量与管理审计。入口和数据含义见 [管理控制台说明](../services/admin-console/README.md)。它复用本机 Cloudflare 管理权限，仅监听 loopback；下面原有 CLI 仍可用于运维。
+
 2026-09-07 已核验生产账户、域名和发布桶，创建 `sherlock-accounts` D1（`1a60b58b-7926-4287-b6ff-c6e84e12827d`）并应用迁移。配置绑定该数据库；Worker 部署与线上验收记录单独保留，不修改公开客户端更新源。
 
 1. 按既有部署工具核验 Sherlock 生产 Cloudflare Account ID、域名与 `sherlock-releases` 桶归属；不要使用当前 CLI 默认账户替代归属核验。
