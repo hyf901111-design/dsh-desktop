@@ -9,17 +9,17 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通欢迎页银黑融球",
+        "featureName": "易沟通 ASCII 融球欢迎页",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "0c7f1c92ac50ef89a40fc12db2984990f737dd01",
-        "tipCommit": "bb60465b5f94c727b92a24f40e1cfaeb8c263211",
+        "baseCommit": "bb60465b5f94c727b92a24f40e1cfaeb8c263211",
+        "tipCommit": "90e2fbbbb91989c4db93a937e16d036d125fe19d",
         "commits": [
           {
-            "commit": "bb60465b5f94c727b92a24f40e1cfaeb8c263211",
+            "commit": "90e2fbbbb91989c4db93a937e16d036d125fe19d",
             "parents": [
-              "0c7f1c92ac50ef89a40fc12db2984990f737dd01"
+              "bb60465b5f94c727b92a24f40e1cfaeb8c263211"
             ],
-            "subject": "柔化易沟通欢迎页的银黑融球动效"
+            "subject": "将易沟通融球动效改为 ASCII 字符"
           }
         ],
         "files": [
@@ -41,8 +41,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "bb60465b5f94c727b92a24f40e1cfaeb8c263211",
-            "completedAt": "2026-12-05T05:48:45.160Z",
+            "verifiedCommit": "90e2fbbbb91989c4db93a937e16d036d125fe19d",
+            "completedAt": "2026-12-05T06:17:42.491Z",
             "timeoutMs": 120000
           },
           {
@@ -54,69 +54,23 @@
               "test/messaging-workspace-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "工作区浏览器验证通过，涵盖纯灰度、降低不透明度、柔和边缘和减少动态效果",
-            "verifiedCommit": "bb60465b5f94c727b92a24f40e1cfaeb8c263211",
-            "completedAt": "2026-12-05T05:48:45.160Z",
+            "summary": "浏览器实测 ASCII 字形、银黑亮度、边缘淡出、滚动与减少动态效果",
+            "verifiedCommit": "90e2fbbbb91989c4db93a937e16d036d125fe19d",
+            "completedAt": "2026-12-05T06:17:42.491Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 检查银黑渐变、柔和边缘、持续滚动、减少动态效果与选中会话后动效消失。"
+          "summary": "Chromium 实测以等宽 ASCII 字符生成融球轮廓，保留滚动、两侧淡入淡出及减少动态效果。"
         },
         "acceptanceCriteria": [
-          "融球使用银黑渐变",
-          "黯淡高光和更长、更平滑的两侧淡入淡出",
-          "连续滚动和融球正常"
+          "欢迎页的融球由 ASCII 字符绘制",
+          "维持银黑色和柔和边缘",
+          "持续滚动并支持减少动态效果"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T05:48:45.160Z"
-      },
-      "merged": {
-        "mergeCommit": "bc2b2f40de073b5252812d2637274fd3618d9a5d",
-        "verificationCommit": "bc2b2f40de073b5252812d2637274fd3618d9a5d",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "bc2b2f40de073b5252812d2637274fd3618d9a5d",
-            "completedAt": "2026-12-05T05:49:05.037Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "bc2b2f40de073b5252812d2637274fd3618d9a5d",
-            "completedAt": "2026-12-05T05:49:05.037Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "bc2b2f40de073b5252812d2637274fd3618d9a5d",
-            "completedAt": "2026-12-05T05:49:05.037Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T05:49:05.037Z"
+        "generatedAt": "2026-12-05T06:17:42.491Z"
       }
     }
   ],
