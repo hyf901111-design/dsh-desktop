@@ -240,6 +240,11 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-hover-actions .im-icon { width: 14px; height: 14px; }
 .im-message:is(:hover,:focus-within,[data-menu=true]) .im-hover-actions { opacity: 1; transform: none; pointer-events: auto; }
 .im-message-empty { margin: 36px auto; text-align: center; color: var(--im-faint); font-size: 13px; }
+.im-workspace .im-message-empty .im-join-person {
+  display: inline; max-width: 100%; padding-inline: 2px; border-radius: 3px; color: var(--im-accent);
+  white-space: normal; overflow-wrap: anywhere;
+}
+.im-workspace .im-message-empty .im-join-person:hover:not(:disabled) { background: transparent; text-decoration: underline; }
 .im-more-messages { display: flex !important; margin: 2px auto 12px; padding: 5px 10px !important; font-size: 12px !important; color: var(--im-accent) !important; }
 
 .im-workspace .im-file-card {

@@ -43,18 +43,18 @@ function MessageProfile({ name, self, image, organization, username, anchor, dis
     if (!node || !pane || !win) return
     const place = () => {
       const bounds = pane.getBoundingClientRect()
-      const avatar = anchor.getBoundingClientRect()
-      if (avatar.bottom <= bounds.top || avatar.top >= bounds.bottom) { node.hidePopover(); return }
+      const trigger = anchor.getBoundingClientRect()
+      if (trigger.bottom <= bounds.top || trigger.top >= bounds.bottom) { node.hidePopover(); return }
       const gap = 8
       node.style.maxWidth = `${bounds.width - 2 * gap}px`
       const { width, height } = node.getBoundingClientRect()
-      const left = avatar.left - gap - width
-      const right = avatar.right + gap
+      const left = trigger.left - gap - width
+      const right = trigger.right + gap
       const fitsLeft = left >= bounds.left + gap
       const fitsRight = right + width <= bounds.right - gap
       const useLeft = fitsLeft && (self || !fitsRight)
       const x = useLeft ? left : right
-      const y = fitsLeft || fitsRight ? avatar.top : avatar.bottom + gap
+      const y = fitsLeft || fitsRight ? trigger.top : trigger.bottom + gap
       node.style.left = `${Math.max(bounds.left + gap, Math.min(x, bounds.right - gap - width))}px`
       node.style.top = `${Math.max(bounds.top + gap, Math.min(y, bounds.bottom - gap - height))}px`
     }
@@ -102,14 +102,22 @@ export function Messages({ messages, accountId, conversationId, group, people, o
   perform: (message: MessagingMessage, action: MessageAction) => void; earlier: () => void
 }) {
   const view = useRef<HTMLDivElement>(null)
-  const [profile, setProfile] = useState<{ messageId: string; anchor: HTMLButtonElement }>()
+  const [profile, setProfile] = useState<
+    { messageId: string; anchor: HTMLButtonElement } | { personId: string; anchor: HTMLButtonElement }
+  >()
   const dismissProfile = React.useCallback(() => setProfile(undefined), [])
   const previous = useRef({ conversationId: '', first: '', last: '', height: 0, top: 0 })
   const byId = new Map(messages.map(message => [message.id, message]))
-  const profileMessage = active && profile ? byId.get(profile.messageId) : undefined
-  const author = people.find(person => person.id === profileMessage?.senderId)
+  const emptyMessage = !canSend ? '暂无本机消息记录' : group ? '暂无消息' : '发一条消息，开始沟通'
+  const joinedPeople = group && canSend && !messages.length ? people.filter(person => person.id !== accountId) : []
+  const activeProfile = active && profile?.anchor.isConnected ? profile : undefined
+  const profileMessage = activeProfile && 'messageId' in activeProfile ? byId.get(activeProfile.messageId) : undefined
+  const profilePerson = activeProfile && 'personId' in activeProfile
+    ? joinedPeople.find(person => person.id === activeProfile.personId) : undefined
+  const profilePersonId = profilePerson?.id ?? profileMessage?.senderId
+  const author = profilePerson ?? people.find(person => person.id === profilePersonId)
   const ownProfile = accountProfile?.id === accountId ? accountProfile : undefined
-  const profileIsMine = profileMessage?.senderId === accountId
+  const profileIsMine = !!profilePersonId && profilePersonId === accountId
   const profileName = (profileIsMine ? ownProfile?.displayName : undefined) || author?.name || profileMessage?.senderName || ''
   const username = profileIsMine && ownProfile?.username !== profileName ? ownProfile?.username : undefined
   const first = messages[0]?.id ?? ''
@@ -141,7 +149,18 @@ export function Messages({ messages, accountId, conversationId, group, people, o
       {canLoadEarlier && <button type="button" className="im-more-messages" onClick={earlier} disabled={loadingEarlier}>
         {loadingEarlier ? '正在加载…' : '查看更早的消息'}
       </button>}
-      {!messages.length && <div className="im-message-empty">{canSend ? '发一条消息，开始沟通' : '暂无本机消息记录'}</div>}
+      {!messages.length && <p className="im-message-empty">
+        {joinedPeople.length > 0 ? <>
+          {joinedPeople.map((person, index) => <Fragment key={person.id}>
+            {index > 0 && '、'}
+            <button type="button" className="im-join-person" aria-haspopup="dialog" aria-expanded={profilePerson?.id === person.id}
+              onClick={event => setProfile(profilePerson?.id === person.id ? undefined : { personId: person.id, anchor: event.currentTarget })}>
+              {person.name}
+            </button>
+          </Fragment>)}
+          {' '}<span>加入群聊</span>
+        </> : emptyMessage}
+      </p>}
       {messages.map((message, index) => {
         const mine = message.senderId === accountId
         const quote = message.replyTo ? byId.get(message.replyTo) : undefined
@@ -185,9 +204,9 @@ export function Messages({ messages, accountId, conversationId, group, people, o
         </Fragment>
       })}
     </div>
-    {profile && profileMessage && <MessageProfile key={profile.messageId} anchor={profile.anchor} dismiss={dismissProfile}
+    {activeProfile && profilePersonId && <MessageProfile key={profileMessage?.id ?? profilePersonId} anchor={activeProfile.anchor} dismiss={dismissProfile}
       self={profileIsMine} name={profileName} image={profileIsMine ? ownProfile?.image : undefined}
-      organization={profileIsMine || organizationContacts.some(person => person.id === profileMessage.senderId) ? organization : undefined} username={username} />}
+      organization={profileIsMine || organizationContacts.some(person => person.id === profilePersonId) ? organization : undefined} username={username} />}
   </div>
 }
 
