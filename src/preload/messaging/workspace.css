@@ -362,7 +362,16 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 .im-empty-icon { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 12px; background: var(--im-active); color: var(--im-muted); }
 .im-empty-icon .im-icon { width: 23px; height: 23px; }
-.im-welcome-art { display: block; width: min(228px,100%); height: auto; margin-block-end: 4px; filter: grayscale(1); }
+.im-welcome-art {
+  display: block; width: min(248px,100%); height: auto; margin-block-end: 4px;
+  filter: grayscale(1) contrast(1.25);
+  mix-blend-mode: multiply;
+}
+.im-workspace[data-dark=true] .im-welcome-art {
+  filter: grayscale(1) contrast(1.25) invert(1);
+  mix-blend-mode: screen;
+  opacity: .76;
+}
 .im-empty > strong { font-size: 16px; font-weight: 550; }
 .im-empty > p { color: var(--im-muted); margin: 0; }
 .im-workspace :is(.im-primary,.im-secondary) { font-size: 13px; height: 32px; padding: 0 12px; background: var(--im-active); }
