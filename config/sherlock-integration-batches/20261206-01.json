@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261206-01",
+  "branch": "codex/integration/20261206-01",
+  "baseMainCommit": "8f941a0f910c4b9161294648c819a458f535a526",
+  "expectedMainCommit": "8f941a0f910c4b9161294648c819a458f535a526",
+  "createdAt": "2026-12-05T23:33:00.901Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "探索页与易沟通登录体验调整",
+        "branch": "codex/feat/signed-out-login-polish-20261206",
+        "baseCommit": "8f941a0f910c4b9161294648c819a458f535a526",
+        "tipCommit": "ce1a76ca333e46f1d5ca74c227147909cce47af9",
+        "commits": [
+          {
+            "commit": "ce1a76ca333e46f1d5ca74c227147909cce47af9",
+            "parents": [
+              "8f941a0f910c4b9161294648c819a458f535a526"
+            ],
+            "subject": "优化探索页直达登录并统一关闭与悬停样式"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/explore-menu.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/explore-menu.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/figma-auth.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/explore-account-theme-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-workspace-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "TypeScript 类型检查通过",
+            "verifiedCommit": "ce1a76ca333e46f1d5ca74c227147909cce47af9",
+            "completedAt": "2026-12-05T23:32:42.456Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/messaging-workspace-browser.test.ts",
+              "test/explore-account-theme-browser.test.ts",
+              "test/explore-menu-browser.test.ts",
+              "-t",
+              "opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login"
+            ],
+            "outcome": "passed",
+            "summary": "11 项聚焦浏览器检查通过",
+            "verifiedCommit": "ce1a76ca333e46f1d5ca74c227147909cce47af9",
+            "completedAt": "2026-12-05T23:32:42.456Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "浏览器装载真实组件，验证浅深主题、未登录跳转、两个关闭按钮和易沟通悬停。"
+        },
+        "acceptanceCriteria": [
+          "未登录在探索页点一次登录即可打开登录页",
+          "探索页与登录页关闭按钮同样式",
+          "易沟通登录按钮悬停采用中性色"
+        ],
+        "risks": [],
+        "generatedAt": "2026-12-05T23:32:51.771Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/messaging-workspace-browser.test.ts",
+        "test/explore-account-theme-browser.test.ts",
+        "test/explore-menu-browser.test.ts",
+        "-t",
+        "opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login"
+      ],
+      "timeoutMs": 120000
+    }
+  ],
+  "mainSynchronizations": []
+}
