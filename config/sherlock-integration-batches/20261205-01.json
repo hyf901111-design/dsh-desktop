@@ -12,7 +12,7 @@
         "featureName": "易沟通消息菜单与连续消息头像",
         "branch": "codex/feat/yigoutong-20261205",
         "baseCommit": "153bf1573be0fed216f019633359aef96246e28a",
-        "tipCommit": "8696bfbca13e08d2180f969c11fbd85a8a18b1cc",
+        "tipCommit": "2fccd1fa323af17ac876b4b627e6c006bcdc00b6",
         "commits": [
           {
             "commit": "8696bfbca13e08d2180f969c11fbd85a8a18b1cc",
@@ -20,6 +20,13 @@
               "153bf1573be0fed216f019633359aef96246e28a"
             ],
             "subject": "精简易沟通消息菜单并合并连续消息头像"
+          },
+          {
+            "commit": "2fccd1fa323af17ac876b4b627e6c006bcdc00b6",
+            "parents": [
+              "8696bfbca13e08d2180f969c11fbd85a8a18b1cc"
+            ],
+            "subject": "修正消息菜单键盘焦点的元素类型"
           }
         ],
         "files": [
@@ -109,8 +116,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "8696bfbca13e08d2180f969c11fbd85a8a18b1cc",
-            "completedAt": "2026-12-05T08:20:22.819Z",
+            "verifiedCommit": "2fccd1fa323af17ac876b4b627e6c006bcdc00b6",
+            "completedAt": "2026-12-05T08:21:40.488Z",
             "timeoutMs": 120000
           },
           {
@@ -125,8 +132,8 @@
             ],
             "outcome": "passed",
             "summary": "23 项聚焦检查通过，覆盖头像分组、悬浮菜单、附件定位、撤回以及右侧屏能力回归",
-            "verifiedCommit": "8696bfbca13e08d2180f969c11fbd85a8a18b1cc",
-            "completedAt": "2026-12-05T08:20:22.819Z",
+            "verifiedCommit": "2fccd1fa323af17ac876b4b627e6c006bcdc00b6",
+            "completedAt": "2026-12-05T08:21:40.488Z",
             "timeoutMs": 120000
           },
           {
@@ -136,14 +143,14 @@
             ],
             "outcome": "passed",
             "summary": "本地 Cloudflare Worker 通过跨组织群聊撤回、原收件人范围、离线队列与重试验证",
-            "verifiedCommit": "8696bfbca13e08d2180f969c11fbd85a8a18b1cc",
-            "completedAt": "2026-12-05T08:20:22.819Z",
+            "verifiedCommit": "2fccd1fa323af17ac876b4b627e6c006bcdc00b6",
+            "completedAt": "2026-12-05T08:21:40.488Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器验证消息操作、单文件定位、多文件选择、连续头像、气泡对齐和一分种间隔。"
+          "summary": "浏览器验证消息操作、单文件定位、多文件选择、连续头像、气泡对齐和一分钟间隔。"
         },
         "acceptanceCriteria": [
           "更多只显示撤回和删除，文件消息附带打开所在文件夹",
@@ -153,7 +160,7 @@
         "risks": [
           "正式 Worker 上线前须应用账号 D1 迁移 0015"
         ],
-        "generatedAt": "2026-12-05T08:20:22.819Z"
+        "generatedAt": "2026-12-05T08:21:40.488Z"
       }
     }
   ],
