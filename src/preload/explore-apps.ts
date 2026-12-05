@@ -49,7 +49,7 @@ export function createExploreApps(element: HTMLElement, open: (app: HomeApp) => 
     if (version !== revision || language !== locale) {
       version = revision; language = locale
       const old = new Map(tiles.map(tile => [tile.dataset.exploreApp, tile]))
-      const apps: HomeApp[] = [...listHomeApps(), 'manage-apps', 'app-factory']
+      const apps: HomeApp[] = ['messaging', ...listHomeApps(), 'manage-apps', 'app-factory']
       const sources = new Set<string>()
       tiles = apps.map(app => {
         const tile = old.get(app) ?? doc.createElement('button')
