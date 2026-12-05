@@ -1,0 +1,101 @@
+.sherlock-avatar-editor {
+  position: fixed;
+  margin: auto;
+  box-sizing: border-box;
+  width: min(448px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid var(--dsw-alias-border-l2, #dedee2);
+  border-radius: 16px;
+  background: var(--dsw-alias-bg-layer-2, #fff);
+  color: var(--dsw-alias-label-primary, #282a2d);
+  box-shadow: 0 22px 72px #0005;
+  font: 13px/1.5 var(--odyssey-font-ui, system-ui, sans-serif);
+  -webkit-app-region: no-drag;
+}
+[data-ds-dark-theme] .sherlock-avatar-editor { color-scheme: dark; }
+.sherlock-avatar-editor::backdrop { background: #0005; }
+.sherlock-avatar-editor h2 { margin: 0 0 16px; font-size: 17px; font-weight: 600; }
+.sherlock-avatar-composition {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(64px, 110px);
+  align-items: center;
+  gap: 20px;
+}
+.sherlock-avatar-frame {
+  position: relative;
+  width: min(100%, 256px);
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 9px;
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.sherlock-avatar-frame::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 100px #0008, inset 0 0 0 1px #ffffff9c;
+  pointer-events: none;
+  content: "";
+}
+.sherlock-avatar-frame canvas,
+.sherlock-avatar-preview canvas { display: block; width: 100%; height: auto; }
+.sherlock-avatar-frame canvas { touch-action: none; }
+.sherlock-avatar-frame[data-ready] canvas { cursor: grab; }
+.sherlock-avatar-frame[data-dragging] canvas { cursor: grabbing; }
+.sherlock-avatar-frame canvas:focus { outline: none; }
+.sherlock-avatar-frame:has(canvas:focus-visible) { outline: 2px solid var(--dsw-alias-label-secondary); outline-offset: 2px; }
+.sherlock-avatar-preview { margin: 0; width: 100%; text-align: center; }
+.sherlock-avatar-preview canvas {
+  width: min(100%, 84px);
+  aspect-ratio: 1;
+  margin-inline: auto;
+  border-radius: 50%;
+  background: var(--dsw-alias-interactive-bg-hover);
+  box-shadow: 0 0 0 1px var(--dsw-alias-border-l2);
+}
+.sherlock-avatar-preview figcaption,
+.sherlock-avatar-editor p,
+.sherlock-avatar-controls output { color: var(--dsw-alias-label-secondary); }
+.sherlock-avatar-preview figcaption { margin-top: 8px; }
+.sherlock-avatar-controls { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.sherlock-avatar-controls label { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; }
+.sherlock-avatar-controls input { flex: 1; min-width: 0; accent-color: var(--dsw-alias-label-primary); }
+.sherlock-avatar-controls output { width: 3.5em; font-variant-numeric: tabular-nums; text-align: end; }
+.sherlock-avatar-editor p { margin: 4px 0 0; font-size: 12px; }
+.sherlock-avatar-editor .sherlock-avatar-status:empty { display: none; }
+.sherlock-avatar-editor .sherlock-avatar-status[data-error] { color: var(--dsw-alias-label-error, #c45954); }
+.sherlock-avatar-editor footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+}
+.sherlock-avatar-editor button {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.sherlock-avatar-editor footer button:first-child { margin-inline-end: auto; }
+.sherlock-avatar-editor button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.sherlock-avatar-editor button:disabled { opacity: .45; cursor: default; }
+.sherlock-avatar-editor .sherlock-avatar-save {
+  background: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-bg-layer-2);
+  font-weight: 600;
+}
+.sherlock-avatar-editor .sherlock-avatar-save:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 86%, var(--dsw-alias-bg-layer-2));
+}
+@media (max-width: 420px) {
+  .sherlock-avatar-editor { padding: 14px; }
+  .sherlock-avatar-composition { gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(64px, 82px); }
+}
