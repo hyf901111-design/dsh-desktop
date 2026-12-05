@@ -385,7 +385,8 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       expect(avatar!.y).toBeCloseTo(firstBubble!.y, 1)
     }
     await alignedWithFirstBubble(directMessage)
-    await page.getByRole('button', { name: /产品体验小组/ }).click()
+    const groupEntry = page.getByRole('button', { name: /产品体验小组/ })
+    await groupEntry.click()
     await expect.poll(() => entry.getAttribute('data-messaging-count')).toBeNull()
 
     const heading = imHeader.locator('.workspace-app-title')
@@ -395,6 +396,10 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const fileTab = localTabs.getByRole('tab', { name: '文件', exact: true })
     expect(await localTabs.getByRole('tab').locator('svg').count()).toBe(0)
     const members = imHeader.getByRole('button', { name: '群资料和成员' })
+    const groupIcon = await groupEntry.locator('.im-avatar path[fill="currentColor"]').getAttribute('d')
+    expect(groupIcon).toBeTruthy()
+    expect(await heading.locator('path[fill="currentColor"]').getAttribute('d')).toBe(groupIcon)
+    expect(await members.locator('path[fill="currentColor"]').getAttribute('d')).toBe(groupIcon)
     await members.click()
     const otherGroup = page.getByRole('dialog', { name: '群资料', exact: true })
     await otherGroup.getByText('群主', { exact: true }).waitFor()
