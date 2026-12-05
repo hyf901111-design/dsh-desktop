@@ -121,9 +121,7 @@ try {
     return result.value
   }
   const dismissWelcome = () => evaluate(`(() => {
-    const welcome = document.querySelector('.dshWelcomeDialog')
-    const start = [...(welcome?.querySelectorAll('button') ?? [])].find(button =>
-      /^(Start exploring|开始探索)$/iu.test(button.textContent.trim()))
+    const start = document.querySelector('.ework-post-update-intro[open] .ework-post-update-intro__start')
     start?.click()
     return !!start
   })()`)

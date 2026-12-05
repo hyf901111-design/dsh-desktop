@@ -420,6 +420,13 @@ function configureAppIdentity(): (windowsPreparation?: WindowsProfilePreparation
         console.warn('[desktop] failed to migrate legacy EWork Odyssey user data', error)
       }
     }
+    if (app.isPackaged) {
+      try {
+        preparePostUpdateIntro(identity.userData, app.getVersion())
+      } catch (error) {
+        console.warn('[desktop] could not prepare the introduction', error)
+      }
+    }
     try {
       ResearchBoardsStore.prepareFreshInstallation(identity.userData)
     } catch (error) {
@@ -449,12 +456,6 @@ function configureAppIdentity(): (windowsPreparation?: WindowsProfilePreparation
         }
       } catch (error) {
         console.warn('[desktop] failed to synchronize bundled EWork Odyssey skills', error)
-      }
-
-      try {
-        preparePostUpdateIntro(identity.userData, app.getVersion())
-      } catch (error) {
-        console.warn('[desktop] could not prepare the update introduction', error)
       }
 
       const bundledProfilePath = join(process.resourcesPath, 'sherlock-plugin-profile')

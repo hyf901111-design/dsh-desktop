@@ -1,5 +1,5 @@
 diff --git a/node_modules/@deepseek-ai/dsh-client-ui-settings-models/lib/client.js b/node_modules/@deepseek-ai/dsh-client-ui-settings-models/lib/client.js
-index 02caaf7..fa308a9 100644
+index 02caaf7..d056395 100644
 --- a/node_modules/@deepseek-ai/dsh-client-ui-settings-models/lib/client.js
 +++ b/node_modules/@deepseek-ai/dsh-client-ui-settings-models/lib/client.js
 @@ -66,6 +66,22 @@ window.__ModuleLoader__.load({
@@ -625,7 +625,7 @@ index 02caaf7..fa308a9 100644
  			onboardingSaving: "保存中…",
  			keyRequired: "请输入 API 密钥后继续。"
  		};
-@@ -2678,12 +2883,6 @@ window.__ModuleLoader__.load({
+@@ -2678,34 +2883,15 @@ window.__ModuleLoader__.load({
  				api: connection.api,
  				t
  			});
@@ -635,13 +635,43 @@ index 02caaf7..fa308a9 100644
 -				api: connection.api,
 -				t
 -			});
- 			const welcomeController = new WelcomeNoticeStore(connection.api, connection.isLoopback ? "host" : "memory");
- 			const welcomeInjected = () => ({
- 				controller: welcomeController,
-@@ -2724,14 +2923,11 @@ window.__ModuleLoader__.load({
- 				order: -100,
- 				inject: welcomeInjected
- 			}, WelcomeNotice));
+-			const welcomeController = new WelcomeNoticeStore(connection.api, connection.isLoopback ? "host" : "memory");
+-			const welcomeInjected = () => ({
+-				controller: welcomeController,
+-				hooks: { welcome: welcomeController.store },
+-				t
+-			});
+ 			ctx.effect(() => {
+ 				const refreshModels = () => {
+ 					refreshIfLoaded(controller);
+ 				};
+-				const refreshAll = () => {
+-					refreshModels();
+-					refreshWelcomeIfLoaded(welcomeController);
+-				};
+ 				const disposers = [
+-					ctx.remote.$on("settings/document-updated", (ns) => {
+-						refreshModels();
+-						if (ns === "ui-onboarding") refreshWelcomeIfLoaded(welcomeController);
+-					}),
++					ctx.remote.$on("settings/document-updated", refreshModels),
+ 					ctx.remote.$on("credentials/updated", refreshModels),
+ 					ctx.remote.$on("llm/adapters-updated", refreshModels),
+-					ctx.on("connection/reset", refreshAll)
++					ctx.on("connection/reset", refreshModels)
+ 				];
+ 				return () => {
+ 					for (const dispose of disposers) dispose();
+@@ -2718,20 +2904,11 @@ window.__ModuleLoader__.load({
+ 				label: () => t("nav"),
+ 				inject: injected
+ 			}, ModelsSection));
+-			ctx.slots.inject("settings.onboarding", () => ctx.slots.register({
+-				name: "settings.onboarding",
+-				id: "welcome-notice",
+-				order: -100,
+-				inject: welcomeInjected
+-			}, WelcomeNotice));
 -			ctx.slots.inject("settings.onboarding", () => ctx.slots.register({
 -				name: "settings.onboarding",
 -				id: "deepseek-official",

@@ -847,11 +847,9 @@ function initializeUi(): void {
   const disposeSessionWorkspaceViews = mountSessionWorkspaceViewShortcuts(document,
     () => workspaceSurfaceHost.revealConversation(), (app, signal, sessionId) => openNavigationApp(app, signal, 'top', sessionId))
   const disposeHomeAppShortcuts = mountHomeAppShortcuts(document, (app, signal) => openNavigationApp(app, signal, 'home'))
-  if (appVersionFromArguments(process.argv) === POST_UPDATE_INTRO_VERSION) {
-    const disposePostUpdateIntro = mountPostUpdateIntro(document,
-      () => ipcRenderer.invoke(POST_UPDATE_INTRO_CLAIM_CHANNEL))
-    window.addEventListener('unload', disposePostUpdateIntro, { once: true })
-  }
+  const disposePostUpdateIntro = mountPostUpdateIntro(document,
+    () => ipcRenderer.invoke(POST_UPDATE_INTRO_CLAIM_CHANNEL))
+  window.addEventListener('unload', disposePostUpdateIntro, { once: true })
   const disposeWorkspaceContent = mountWorkspaceContentIndicators(document,
     (sessionId, views) => ipcRenderer.invoke('workspace-views:content', sessionId, views))
   setFactoryCatalogStorage({

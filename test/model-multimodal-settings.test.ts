@@ -57,7 +57,7 @@ async function loadModelsBundle(): Promise<ClientBundle> {
 }
 
 describe('multimodal model settings', () => {
-  it('keeps model configuration in Settings without registering an API key onboarding dialog', async () => {
+  it('keeps model configuration in Settings without registering any blocking onboarding dialog', async () => {
     const bundle = await loadModelsBundle()
     const registrations: Array<{ name: string; id: string }> = []
     const apply = bundle.apply as (ctx: unknown) => void
@@ -72,8 +72,7 @@ describe('multimodal model settings', () => {
     })
     expect(registrations.filter(entry => entry.name === 'settings.section'))
       .toEqual([expect.objectContaining({ id: 'models' })])
-    expect(registrations.filter(entry => entry.name === 'settings.onboarding')
-      .map(entry => entry.id)).toEqual(['welcome-notice'])
+    expect(registrations.filter(entry => entry.name === 'settings.onboarding')).toEqual([])
   })
 
   it('persists the image modality and renders a checked Vision control', async () => {
