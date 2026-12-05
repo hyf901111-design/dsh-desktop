@@ -273,6 +273,11 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     })
     await entry.click()
     expect(await page.locator('#native-history').isVisible()).toBe(false)
+    const unreadGroup = page.getByRole('button', { name: '产品体验小组，1 条未读', exact: true })
+    const groupBadge = unreadGroup.locator('.im-session-avatar .im-session-unread')
+    expect(await groupBadge.textContent({ timeout: 2500 })).toBe('1')
+    expect(await unreadGroup.locator('.im-session-meta > :not(time)').count()).toBe(0)
+    expect(await page.getByRole('button', { name: '林知夏', exact: true }).locator('.im-session-unread').count()).toBe(0)
     const welcomeLabel = page.getByText('选择会话开始沟通', { exact: true })
     await welcomeLabel.waitFor()
     await page.evaluate(() => Reflect.get(window, 'setRecordingPreview')(true))
@@ -811,9 +816,19 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await page.evaluate(() => (window as any).previewIncomingNotification(120))
     await expect.poll(() => entry.getAttribute('data-messaging-count')).toBe('99+')
     expect(await entry.getAttribute('aria-label')).toContain('120 条未读')
+    const directBadge = page.getByRole('button', { name: '林知夏，120 条未读', exact: true })
+      .locator('.im-session-avatar .im-session-unread')
+    expect(await directBadge.textContent()).toBe('99+')
+    expect(await directBadge.evaluate((badge: HTMLElement) => {
+      const avatar = badge.parentElement!.querySelector('.im-avatar')!.getBoundingClientRect()
+      const text = badge.closest('.im-session')!.querySelector('.im-session-text')!.getBoundingClientRect()
+      const box = badge.getBoundingClientRect()
+      return box.top < avatar.top && box.right > avatar.right && box.right < text.left
+    })).toBe(true)
     await page.evaluate(() => (window as any).openIncomingNotification())
     await heading.getByText('林知夏', { exact: true }).waitFor()
     await expect.poll(() => entry.getAttribute('data-messaging-count')).toBeNull()
+    expect(await page.getByRole('button', { name: '林知夏', exact: true }).locator('.im-session-unread').count()).toBe(0)
 
     await page.evaluate(() => {
       const original = document.hasFocus.bind(document)

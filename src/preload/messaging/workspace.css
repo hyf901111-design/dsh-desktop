@@ -94,14 +94,32 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   text-align: left;
 }
 .im-session:is([aria-current=true],[aria-expanded=true]) { background: var(--im-active); }
+.im-session-avatar { position: relative; display: grid; }
 .im-session .im-avatar { width: 32px; height: 32px; }
+.im-session-unread {
+  position: absolute;
+  inset-block-start: -4px;
+  inset-inline-end: -5px;
+  display: grid;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: #d83c46;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
 .im-session-text { display: grid; gap: 1px; min-width: 0; }
 .im-session-text :is(strong,small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .im-session-text strong { font-size: 14px; font-weight: 550; line-height: 20px; }
 .im-session-text small { font-size: 12px; line-height: 17px; color: var(--im-faint); }
-.im-session-meta { display: grid; height: 34px; align-content: start; justify-items: end; gap: 5px; min-width: 0; }
+.im-session-meta { display: grid; height: 34px; align-content: start; justify-items: end; min-width: 0; }
 .im-session-meta time { font-size: 11px; line-height: 14px; color: var(--im-faint); font-variant-numeric: tabular-nums; }
-.im-session-meta i { display: block; width: 7px; height: 7px; margin-right: 1px; border-radius: 100%; background: #2999f8; }
 .im-sidebar-empty,.im-org-label { margin: 7px 6px; font-size: 12px; color: var(--im-faint); }
 .im-org-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .im-avatar {
