@@ -9,35 +9,27 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通录屏默认 H.264 MP4",
+        "featureName": "易沟通右侧视频预览控件尺寸",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "7a14d779b57befe70095a141e7b305fefa762f24",
-        "tipCommit": "bf0f1d1d05eb9586ff46ab375bd797b9a2f07686",
+        "baseCommit": "bf0f1d1d05eb9586ff46ab375bd797b9a2f07686",
+        "tipCommit": "d1f6baf69e21df5e2f01a20a0b90d8c749f5a5e8",
         "commits": [
           {
-            "commit": "bf0f1d1d05eb9586ff46ab375bd797b9a2f07686",
+            "commit": "d1f6baf69e21df5e2f01a20a0b90d8c749f5a5e8",
             "parents": [
-              "7a14d779b57befe70095a141e7b305fefa762f24"
+              "bf0f1d1d05eb9586ff46ab375bd797b9a2f07686"
             ],
-            "subject": "易沟通录屏默认导出 H.264 MP4"
+            "subject": "让右侧屏小尺寸录屏保持可播放的控件宽度"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/main/messaging/attachments.ts"
+            "path": "scripts/lib/sidebar-knowledge-preview.mjs"
           },
           {
             "status": "M",
-            "path": "src/main/messaging/capture-page.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/capture.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/messaging-recording-browser.test.ts"
+            "path": "test/knowledge-native-preview.test.ts"
           }
         ],
         "checks": [
@@ -49,8 +41,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "bf0f1d1d05eb9586ff46ab375bd797b9a2f07686",
-            "completedAt": "2026-12-05T13:02:25.963Z",
+            "verifiedCommit": "d1f6baf69e21df5e2f01a20a0b90d8c749f5a5e8",
+            "completedAt": "2026-12-05T13:30:47.537Z",
             "timeoutMs": 120000
           },
           {
@@ -59,106 +51,27 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/messaging-recording-browser.test.ts",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts"
+              "test/knowledge-native-preview.test.ts",
+              "test/messaging-native-preview.test.ts",
+              "test/messaging-workspace-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "26 项聚焦测试通过，覆盖 MP4、WebM 回退、视频播放与真实选区",
-            "verifiedCommit": "bf0f1d1d05eb9586ff46ab375bd797b9a2f07686",
-            "completedAt": "2026-12-05T13:02:25.963Z",
+            "summary": "10 项聚焦测试通过，包含小尺寸视频、已有安装补丁与右侧屏路由",
+            "verifiedCommit": "d1f6baf69e21df5e2f01a20a0b90d8c749f5a5e8",
+            "completedAt": "2026-12-05T13:30:47.537Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "复核浏览器的默认 MP4、WebM 回退、预览播放，以及三项操作。用当前 Electron 录制探针并确认输出为可读的 H.264 MP4。"
+          "summary": "实机复现小尺寸视频右侧屏播放器控件被挤掉，回归检查验证旧版前端资源升级后按可用区域显示。"
         },
         "acceptanceCriteria": [
-          "支持 H.264 的客户端默认直接生成 MP4",
-          "下载、复制和插入使用与实际视频一致的文件扩展名",
-          "MP4 不可用时仍可使用 WebM 录屏"
+          "右侧屏里打开小尺寸录屏时保留可操作的播放控件",
+          "已有前端补丁能完成升级且可重复执行"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T13:02:25.963Z"
-      },
-      "merged": {
-        "mergeCommit": "0592ef80583994a59209e8e5ee6cb7ee9e8575c9",
-        "verificationCommit": "0592ef80583994a59209e8e5ee6cb7ee9e8575c9",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "0592ef80583994a59209e8e5ee6cb7ee9e8575c9",
-            "completedAt": "2026-12-05T13:02:35.032Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "0592ef80583994a59209e8e5ee6cb7ee9e8575c9",
-            "completedAt": "2026-12-05T13:02:35.032Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "0592ef80583994a59209e8e5ee6cb7ee9e8575c9",
-            "completedAt": "2026-12-05T13:02:35.032Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "--maxWorkers",
-              "2",
-              "test/sidebar-update-control.test.ts",
-              "test/update-ui.test.ts",
-              "test/update-background-ui.test.ts",
-              "test/browser-menu-overlay-focus.test.ts",
-              "test/browser-page-actions-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --maxWorkers 2 test/sidebar-update-control.test.ts test/update-ui.test.ts test/update-background-ui.test.ts test/browser-menu-overlay-focus.test.ts test/browser-page-actions-service.test.ts",
-            "verifiedCommit": "0592ef80583994a59209e8e5ee6cb7ee9e8575c9",
-            "completedAt": "2026-12-05T13:02:35.032Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/browser-app-rendered.test.js",
-              "-t",
-              "sidebar update notice"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/browser-app-rendered.test.js -t sidebar update notice",
-            "verifiedCommit": "0592ef80583994a59209e8e5ee6cb7ee9e8575c9",
-            "completedAt": "2026-12-05T13:02:35.032Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T13:02:35.032Z"
+        "generatedAt": "2026-12-05T13:30:47.537Z"
       }
     },
     {
