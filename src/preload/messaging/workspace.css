@@ -74,7 +74,9 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-sidebar-tabs { display: flex; gap: 7px; min-width: 0; }
 .im-sidebar-tabs button { min-height: 28px; padding: 0 5px; font-size: 13px; color: var(--im-muted); }
 .im-sidebar-tabs button[aria-selected=true] { color: var(--im-ink); font-weight: 550; }
-.im-sidebar-heading > .im-icon-button { width: 30px; height: 28px; }
+.im-sidebar-actions { display: flex; flex: none; gap: 2px; }
+.im-sidebar-actions .im-icon-button { height: 28px; }
+.im-sidebar-actions .im-icon-button[aria-expanded=true] { background: var(--im-hover); color: var(--im-ink); }
 .im-recent,.im-contacts { display: grid; gap: 4px; animation: im-fade-in 130ms ease-out; }
 .im-sidebar .im-session {
   display: grid;
@@ -137,6 +139,17 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 }
 .im-search:focus-within { border-color: var(--im-accent); }
 .im-search input::placeholder { color: var(--im-faint); }
+.im-contact-search {
+  display: grid; grid-template-rows: 0fr; opacity: 0;
+  transition: grid-template-rows 180ms var(--odyssey-motion-panel-ease,ease-out), opacity 140ms ease-out;
+}
+.im-contact-search[data-open=true] { grid-template-rows: 1fr; opacity: 1; }
+.im-contact-search > div { min-height: 0; overflow: clip; }
+.im-contact-search .im-search {
+  margin: 0 4px 6px 0; border: 0;
+  transition: background-color var(--im-motion) ease-out;
+}
+.im-contact-search .im-search:focus-within { background: var(--im-hover); }
 
 .im-workspace {
   position: fixed;
@@ -169,7 +182,6 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   --odyssey-segmented-ink: var(--im-ink);
   flex: none;
 }
-.im-header-tabs .im-icon { width: 15px; height: 15px; }
 .im-window-move { flex: 1 1 auto; height: 100%; min-width: 0; -webkit-app-region: drag; }
 .im-members-button { background: var(--im-active) !important; }
 .im-network-status { font-size: 11px !important; padding: 4px 6px !important; color: var(--im-muted) !important; }
