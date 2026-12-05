@@ -9,43 +9,23 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通按会话显示顶栏名称与统一分段切换",
+        "featureName": "易沟通文件列表整行悬停",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "88b86e3edf91311553d718c88149991afe56bf45",
-        "tipCommit": "b01c2e3f7d9476470166816f7309360ab206b7f9",
+        "baseCommit": "b01c2e3f7d9476470166816f7309360ab206b7f9",
+        "tipCommit": "4a2de9010435915d3aa5e413b4a769b8644da62d",
         "commits": [
           {
-            "commit": "b01c2e3f7d9476470166816f7309360ab206b7f9",
+            "commit": "4a2de9010435915d3aa5e413b4a769b8644da62d",
             "parents": [
-              "88b86e3edf91311553d718c88149991afe56bf45"
+              "b01c2e3f7d9476470166816f7309360ab206b7f9"
             ],
-            "subject": "优化：顶栏显示会话名称并复用原型切换控件"
+            "subject": "优化：统一易沟通文件列表的悬停反馈"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/preload/app-factory/editor-tabs.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/workspace.css"
-          },
-          {
-            "status": "M",
             "path": "src/preload/messaging/workspace.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/workspace.tsx"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/segmented-tabs.css"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/segmented-tabs.ts"
           },
           {
             "status": "M",
@@ -61,8 +41,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "b01c2e3f7d9476470166816f7309360ab206b7f9",
-            "completedAt": "2026-12-05T01:00:33.361Z",
+            "verifiedCommit": "4a2de9010435915d3aa5e413b4a769b8644da62d",
+            "completedAt": "2026-12-05T01:27:13.713Z",
             "timeoutMs": 120000
           },
           {
@@ -70,76 +50,27 @@
               "./node_modules/.bin/vitest",
               "run",
               "--maxWorkers",
-              "3",
+              "2",
               "test/messaging-workspace-browser.test.ts",
-              "test/app-factory-editor-topbar-browser.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts"
+              "test/messaging-native-preview.test.ts"
             ],
             "outcome": "passed",
-            "summary": "32 项相关检查通过，包含现有应用创建切换、易沟通会话标题、分段动画与文件入口",
-            "verifiedCommit": "b01c2e3f7d9476470166816f7309360ab206b7f9",
-            "completedAt": "2026-12-05T01:00:33.361Z",
+            "summary": "3 项文件悬停、键盘焦点和原生预览检查通过",
+            "verifiedCommit": "4a2de9010435915d3aa5e413b4a769b8644da62d",
+            "completedAt": "2026-12-05T01:27:13.713Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器核对群名、联系人名和跨应用恢复，沟通/文件复用分段滑块样式和键盘控制，应用创建原型/预览动画正常。"
+          "summary": "浏览器实测文件名或时间列悬停一致，标题区无单独背景或描边，键盘焦点可见，预览和保存仍可独立触发。"
         },
         "acceptanceCriteria": [
-          "单聊显示对方姓名，群聊显示群名；切换到工作区对话再返回时恢复原会话标题",
-          "右侧沟通和文件复用应用创建原型、预览的滑块、尺寸与键盘切换",
-          "输入工具使用面性图标，双方头像打开贴边资料卡"
+          "文件行以轻微整行底色反馈悬停和键盘焦点",
+          "文件名和下载按钮保持独立操作，原生右侧预览正常"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T01:00:33.361Z"
-      },
-      "merged": {
-        "mergeCommit": "955f6f0d1ec3fe3592d913e73e93fc519d29482f",
-        "verificationCommit": "955f6f0d1ec3fe3592d913e73e93fc519d29482f",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "955f6f0d1ec3fe3592d913e73e93fc519d29482f",
-            "completedAt": "2026-12-05T01:00:47.534Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "955f6f0d1ec3fe3592d913e73e93fc519d29482f",
-            "completedAt": "2026-12-05T01:00:47.534Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "955f6f0d1ec3fe3592d913e73e93fc519d29482f",
-            "completedAt": "2026-12-05T01:00:47.534Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T01:00:47.534Z"
+        "generatedAt": "2026-12-05T01:27:13.713Z"
       }
     }
   ],
