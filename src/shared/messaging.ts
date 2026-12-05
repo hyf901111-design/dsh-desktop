@@ -55,6 +55,7 @@ export type MessagingConversation = {
   ownerId?: string
   readOnly?: boolean
   unread: number
+  markedUnread?: boolean
   updatedAt: number
   lastMessage?: MessagingMessage
 }
@@ -82,7 +83,8 @@ export type MessagingRequests = {
   'create-group': [{ title: string; userIds: string[] }, MessagingConversation]
   'manage-group': [{ conversationId: string; change: MessagingGroupChange }, MessagingRoom | null]
   thread: [MessagingTarget & { before?: { createdAt: number; id: string } }, MessagingThread]
-  'mark-read': [{ conversationId: string }, MessagingSnapshot]
+  'mark-read': [{ conversationId: string; automatic?: boolean }, MessagingSnapshot]
+  'mark-unread': [{ conversationId: string }, MessagingSnapshot]
   'save-draft': [MessagingTarget & { text: string; replyTo?: string | null; mentions?: string[] }, MessagingDraft]
   send: [{ conversationId: string; text: string; attachmentIds?: string[]; replyTo?: string | null; mentions?: string[] }, MessagingMessage]
   forward: [{ conversationId: string; messageId: string }, MessagingMessage]

@@ -11,7 +11,7 @@ import { Avatar, IconButton, Modal, PersonRow, summary, timeLabel } from './comp
 import { Composer } from './composer'
 import { AddContactDialog, SidebarAddMenu } from './contacts'
 import { CreateGroupDialog, GroupDetailsDialog } from './groups'
-import { ConversationFiles, Messages, messageActions, type MessageAccountProfile, type MessageAction } from './conversation'
+import { ConversationFiles, Messages, messageActions, type MessageAccountProfile, type MessageAction, type MessageMenu } from './conversation'
 import { canvasPng, DraftImageEditor, draftImagePng } from './image-editor'
 import { MessagingIcon } from './icons'
 import { openMessagingAttachmentPreview } from './native-preview'
@@ -23,14 +23,15 @@ type MessagingBridge = {
   filePath(file: File): string
   copyText(text: string): Promise<void>
 }
-type Location = { x: number; y: number; id: string }
+type MenuLocation = { x: number; y: number; id: string; kind: MessageMenu; trigger?: HTMLElement }
 type Dialog = { type: 'annotate'; file: MessagingAttachment } | { type: 'create-group' | 'add-contact' }
-  | { type: 'group-details'; conversationId: string } | { type: 'forward' | 'remove'; message: MessagingMessage }
+  | { type: 'group-details'; conversationId: string } | { type: 'forward' | 'remove' | 'details'; message: MessagingMessage }
 const emptyDraft = (conversationId: string | null): MessagingDraft => ({ conversationId, text: '', attachments: [], mentions: [] })
 const emptyThread = (conversationId: string | null): MessagingThread => ({ conversationId, draft: emptyDraft(conversationId), messages: [] })
 const initialSnapshot: MessagingSnapshot = { status: 'connecting', conversations: [], directory: null, addedContactIds: [], unread: 0, refreshedAt: null, accountId: null }
 
 const messagePageSize = 100
+const messageTimestamp = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'medium', hour12: false })
 export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHost, bridge: MessagingBridge) {
   const win = doc.defaultView!
   const style = doc.createElement('style')
@@ -81,6 +82,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   const [accountProfile, setAccountProfile] = useState<MessageAccountProfile>()
   const [view, setView] = useState<'recent' | 'contacts'>('recent')
   const [mode, setMode] = useState<'dialogue' | 'files'>('dialogue')
+  const [fileFocus, setFileFocus] = useState<string>()
   const tabsId = useId()
   const contactSearchId = useId()
   const [contactQuery, setContactQuery] = useState<string | null>(null)
@@ -88,7 +90,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   const contactInput = useRef<HTMLInputElement>(null)
   const [selection, setSelection] = useState<string | null>(null)
   const [thread, setThread] = useState(emptyThread(null))
-  const [menu, setMenu] = useState<Location>()
+  const [menu, setMenu] = useState<MenuLocation>()
   const [dialog, setDialog] = useState<Dialog>()
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
@@ -222,7 +224,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
       if (!id || !activeRef.current || data.status === 'signed-out') return
       await readThread(id, true)
       if (data.conversations.some(item => item.id === id && item.unread)) {
-        const marked = await bridge.request({ action: 'mark-read', conversationId: id })
+        const marked = await bridge.request({ action: 'mark-read', conversationId: id, automatic: true })
         if (epoch === accountEpoch.current && selected.current === id && serial === snapshotSerial.current) {
           setSnapshot(marked)
           doc.body.toggleAttribute('data-messaging-unread', marked.unread > 0)
@@ -279,7 +281,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
       timers.current.clear(); edits.current.clear(); saves.current.clear()
       setBusy(false); setLoadingEarlier(false); setExhausted(false); setStatus('')
       setSelection(null); applyThread(emptyThread(null)); setSnapshot(initialSnapshot)
-      setDialog(undefined); setMenu(undefined); selectView('recent'); setMode('dialogue')
+      setDialog(undefined); setMenu(undefined); selectView('recent'); setMode('dialogue'); setFileFocus(undefined)
       doc.body.removeAttribute('data-messaging-unread')
       if (activeRef.current) void refresh(true)
     }
@@ -316,12 +318,16 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   }, [doc, menu])
 
   async function select(id: string) {
-    if (selected.current === id) { setMode('dialogue'); return }
+    if (selected.current === id) {
+      setMode('dialogue')
+      if (snapshot.conversations.find(item => item.id === id)?.markedUnread) await markConversation(id, 'mark-read')
+      return
+    }
     const epoch = accountEpoch.current
     if (selected.current) void flush(selected.current).catch(() => {})
     selected.current = id
     publishThread(activeRef.current ? id : null)
-    setSelection(id); setMode('dialogue'); setMenu(undefined)
+    setSelection(id); setMode('dialogue'); setMenu(undefined); setFileFocus(undefined)
     setExhausted(false); setLoadingEarlier(false)
     const local = edits.current.get(id)
     applyThread({ ...emptyThread(id), ...(local ? { draft: local } : {}) })
@@ -432,6 +438,16 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
     }
   }
 
+  async function markConversation(conversationId: string, action: 'mark-read' | 'mark-unread') {
+    const serial = ++snapshotSerial.current
+    const result = await run(() => bridge.request({ action, conversationId }), '暂时无法标记此会话')
+    if (result && serial === snapshotSerial.current) {
+      setSnapshot(result)
+      doc.body.toggleAttribute('data-messaging-unread', result.unread > 0)
+    }
+    return result
+  }
+
   function perform(message: MessagingMessage, action: MessageAction) {
     setMenu(undefined)
     if (!canCompose && (action === 'reply' || action === 'retry')) return
@@ -442,7 +458,19 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
       void run(async () => { await bridge.copyText(message.text); tell('已复制文字') }, '无法写入剪贴板')
     } else if (action === 'retry') {
       void run(async () => { await bridge.request({ action: 'retry', messageId: message.id }); await refresh() }, '重试失败')
-    } else setDialog({ type: action, message })
+    } else if (action === 'mark-read' || action === 'mark-unread') {
+      void markConversation(message.conversationId, action).then(result => {
+        if (result) tell(action === 'mark-unread' ? '已将会话标为未读' : '已将会话标为已读')
+      })
+    } else if (action === 'save') {
+      const [file] = message.attachments
+      if (file) saveAttachment(file)
+    } else if (action === 'files') {
+      setFileFocus(message.id)
+      setMode('files')
+    } else {
+      setDialog({ type: action, message })
+    }
   }
 
   async function remove(message: MessagingMessage) {
@@ -504,14 +532,21 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
     if (staged.length < files.length) tell('部分附件超过数量或大小限制')
     return updated ?? rendered.current.draft
   }, '添加附件失败')
-  const saveAttachment = (attachment: MessagingAttachment) => void run(() =>
-    bridge.request({ action: 'save-attachment', attachmentId: attachment.id }), '暂时无法保存该文件')
+  const saveAttachment = (attachment: MessagingAttachment) => void run(async () => {
+    const result = await bridge.request({ action: 'save-attachment', attachmentId: attachment.id })
+    return result.ok
+  }, '暂时无法保存该文件').then(saved => { if (saved) tell('附件已保存') })
   const showMenu = (message: MessagingMessage, event: React.MouseEvent<HTMLElement>) => {
+    const kind = event.type === 'contextmenu' ? 'context' : 'more'
     const anchor = event.currentTarget.getBoundingClientRect()
-    const width = 168, height = messageActions(message, canCompose).length * 34 + 12
-    setMenu({ id: message.id,
-      x: Math.max(8, Math.min(event.clientX || anchor.left, win.innerWidth - width - 8)),
-      y: Math.max(8, Math.min(event.clientY || anchor.bottom, win.innerHeight - height - 8)) })
+    const width = 168
+    const height = messageActions(message, kind, canCompose, !!current?.markedUnread).length * 34 + 12
+    const x = kind === 'context' ? event.clientX : anchor.right - width
+    const y = kind === 'context' ? event.clientY
+      : anchor.bottom + height + 12 <= win.innerHeight ? anchor.bottom + 4 : anchor.top - height - 4
+    setMenu({ id: message.id, kind, ...(kind === 'more' && { trigger: event.currentTarget }),
+      x: Math.max(8, Math.min(x, win.innerWidth - width - 8)),
+      y: Math.max(8, Math.min(y, win.innerHeight - height - 8)) })
   }
 
   return <>
@@ -537,13 +572,13 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
       </div>
       {view === 'recent' ? <div className="im-recent" aria-label="最近会话">
         {recent.map(item => <button key={item.id} type="button" className="im-session" aria-current={item.id === selection ? 'true' : undefined}
-          aria-label={item.unread ? `${item.title}，${item.unread} 条未读` : item.title} onClick={() => void select(item.id)}>
+          aria-label={item.unread ? `${item.title}，${item.unread} 条未读` : item.markedUnread ? `${item.title}，已标为未读` : item.title} onClick={() => void select(item.id)}>
           <Avatar name={item.title} group={item.kind === 'group'} />
           <span className="im-session-text">
             <strong>{item.title}</strong>
             <small>{item.lastMessage && item.kind === 'group' ? `${item.lastMessage.senderName}：` : ''}{summary(item.lastMessage) || '开始沟通'}</small>
           </span>
-          <span className="im-session-meta"><time>{timeLabel(item.updatedAt)}</time>{item.unread > 0 && <i />}</span>
+          <span className="im-session-meta"><time>{timeLabel(item.updatedAt)}</time>{(item.unread > 0 || item.markedUnread) && <i />}</span>
         </button>)}
         {!recent.length && <p className="im-sidebar-empty">{snapshot.status === 'connecting' ? '正在加载…' : '暂无会话'}</p>}
       </div> : <>
@@ -592,7 +627,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
               沟通
             </button>
             <button type="button" role="tab" id={`${tabsId}-files`} aria-controls={`${tabsId}-panel`}
-              aria-selected={mode === 'files'} tabIndex={mode === 'files' ? 0 : -1} onClick={() => { setMode('files'); setMenu(undefined) }}>
+              aria-selected={mode === 'files'} tabIndex={mode === 'files' ? 0 : -1} onClick={() => { setMode('files'); setMenu(undefined); setFileFocus(undefined) }}>
               文件
             </button>
           </div>}
@@ -622,7 +657,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
                 capture={recording => void draftWork(id => bridge.request({ action: recording ? 'capture-recording' : 'capture-screenshot', conversationId: id }), recording ? '暂时无法录屏' : '暂时无法截图')}
                 load={load} report={tell} />
             </div> : <div className="im-composer-wrap im-reading im-read-only">仅可查看这台设备上的会话记录</div>}
-          </> : <ConversationFiles messages={thread.messages} load={load} preview={preview} save={saveAttachment} earlier={() => void earlier()} canLoadEarlier={canLoadEarlier} /> :
+          </> : <ConversationFiles messages={thread.messages} load={load} preview={preview} save={saveAttachment} focusMessageId={fileFocus} earlier={() => void earlier()} canLoadEarlier={canLoadEarlier} /> :
             <div className="im-empty">
               {showWelcome ? <WelcomeOrbs />
                 : <span className="im-empty-icon"><MessagingIcon name={snapshot.status === 'organization-required' ? 'people' : 'chat'} /></span>}
@@ -637,7 +672,12 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
     </div>
     {menu && chosenMessage && active && createPortal(<div className="im-context" ref={menuBox} role="menu" aria-label="消息操作"
       style={{ left: menu.x, top: menu.y }} onKeyDown={event => {
-        if (event.key === 'Escape') { event.preventDefault(); setMenu(undefined); return }
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          setMenu(undefined)
+          menu.trigger?.focus({ preventScroll: true })
+          return
+        }
         if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
         event.preventDefault()
         const buttons = [...event.currentTarget.querySelectorAll('button')]
@@ -646,9 +686,17 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
           : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length
         buttons[next]?.focus()
       }}>
-      {messageActions(chosenMessage, canCompose).map(item => <button key={item.action} type="button" role="menuitem" data-danger={item.action === 'remove'}
+      {messageActions(chosenMessage, menu.kind, canCompose, !!current?.markedUnread).map(item => <button key={item.action} type="button" role="menuitem" data-danger={item.action === 'remove'}
         onClick={() => perform(chosenMessage, item.action)}><MessagingIcon name={item.icon} />{item.label}</button>)}
     </div>, doc.body)}
+    {dialog?.type === 'details' && <Modal name="消息详情" dismiss={() => setDialog(undefined)}>
+      <dl className="im-message-details">
+        <dt>发送人</dt><dd>{dialog.message.senderName}</dd>
+        <dt>发送时间</dt><dd><time dateTime={new Date(dialog.message.createdAt).toISOString()}>
+          {messageTimestamp.format(dialog.message.createdAt)}
+        </time></dd>
+      </dl>
+    </Modal>}
     {dialog?.type === 'annotate' && <DraftImageEditor file={dialog.file} load={load} close={() => setDialog(undefined)}
       replace={async blob => {
         const bytes = new Uint8Array(await blob.arrayBuffer())

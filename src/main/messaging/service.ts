@@ -249,7 +249,7 @@ export class MessagingService {
       directory,
       addedContactIds: session.store.addedContactIds(directory),
       conversations,
-      unread: conversations.reduce((total, conversation) => total + conversation.unread, 0),
+      unread: conversations.reduce((total, conversation) => total + Math.max(conversation.unread, conversation.markedUnread ? 1 : 0), 0),
       refreshedAt: session.refreshedAt,
       error: session.error
     }
@@ -632,7 +632,10 @@ export class MessagingService {
         return store.thread(conversationId, before)
       }
       case 'mark-read':
-        if (store.markRead(this.requireConversation(session, conversationId))) this.options.changed()
+        if (store.markRead(this.requireConversation(session, conversationId), request.automatic === true)) this.options.changed()
+        return this.snapshot(session)
+      case 'mark-unread':
+        if (store.markUnread(this.requireConversation(session, conversationId))) this.options.changed()
         return this.snapshot(session)
       case 'save-draft': {
         const draft = store.draft(conversationId)

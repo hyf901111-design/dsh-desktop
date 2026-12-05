@@ -9,7 +9,7 @@ import {
 } from '../../shared/messaging'
 
 export type StoredAttachment = { attachment: MessagingAttachment; bytes: Uint8Array }
-type StoredConversation = Omit<MessagingConversation, 'unread' | 'lastMessage' | 'readOnly'>
+type StoredConversation = Omit<MessagingConversation, 'unread' | 'markedUnread' | 'lastMessage' | 'readOnly'>
 type Cursor = { createdAt: number; id: string }
 const threadPage = 100
 
@@ -32,6 +32,7 @@ export class MessagingStore {
       CREATE TABLE IF NOT EXISTS conversations(
         id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS unread_marks(conversation TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS drafts(conversation TEXT PRIMARY KEY, payload TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY, payload TEXT NOT NULL, data BLOB NOT NULL);
       CREATE TABLE IF NOT EXISTS messages(
@@ -114,34 +115,44 @@ export class MessagingStore {
     return value && { ...value, updatedAt: Number(row?.updated_at) }
   }
 
-  private summarize(value: StoredConversation, unread: number, directory: MessagingDirectory | null) {
+  private summarize(value: StoredConversation, unread: number, directory: MessagingDirectory | null, markedUnread: boolean) {
     const lastMessage = this.unpack<MessagingMessage>(this.db.prepare(`
       SELECT payload FROM messages WHERE conversation=? ORDER BY created_at DESC, id DESC LIMIT 1
     `).get(value.id))
-    return { ...value, unread, lastMessage, ...(value.kind === 'group' && !this.activeRoom(value.id, directory) && { readOnly: true }) }
+    return { ...value, unread, lastMessage, ...(markedUnread && { markedUnread: true }), ...(value.kind === 'group' && !this.activeRoom(value.id, directory) && { readOnly: true }) }
   }
 
   conversation(id: string): MessagingConversation | undefined {
     const value = this.findConversation(id)
     if (!value) return undefined
     const { unread } = this.db.prepare('SELECT count(*) AS unread FROM messages WHERE conversation=? AND unread=1').get(id)!
-    return this.summarize(value, Number(unread), value.kind === 'group' ? this.directory() : null)
+    const markedUnread = !!this.db.prepare('SELECT 1 FROM unread_marks WHERE conversation=?').get(id)
+    return this.summarize(value, Number(unread), value.kind === 'group' ? this.directory() : null, markedUnread)
   }
 
   conversations(): MessagingConversation[] {
     const rows = this.db.prepare(`
-      SELECT c.id, c.payload, c.updated_at, coalesce(m.unread, 0) AS unread
+      SELECT c.id, c.payload, c.updated_at, coalesce(m.unread, 0) AS unread, mark.conversation IS NOT NULL AS marked_unread
       FROM conversations c
       LEFT JOIN (SELECT conversation, count(*) AS unread FROM messages WHERE unread=1 GROUP BY conversation) m
         ON m.conversation=c.id
+      LEFT JOIN unread_marks mark ON mark.conversation=c.id
       ORDER BY c.updated_at DESC, json_extract(c.payload, '$.title'), c.id
     `).all()
     const directory = this.directory()
-    return rows.map(row => this.summarize({ ...this.unpack<StoredConversation>(row)!, updatedAt: Number(row.updated_at) }, Number(row.unread), directory))
+    return rows.map(row => this.summarize({ ...this.unpack<StoredConversation>(row)!, updatedAt: Number(row.updated_at) }, Number(row.unread), directory, !!row.marked_unread))
   }
 
-  markRead(conversation: string) {
-    return this.db.prepare('UPDATE messages SET unread=0 WHERE conversation=? AND unread=1').run(conversation).changes > 0
+  markRead(conversation: string, automatic = false) {
+    return this.transaction(() => {
+      const readMessages = this.db.prepare('UPDATE messages SET unread=0 WHERE conversation=? AND unread=1').run(conversation)
+      const clearedMark = !automatic && this.db.prepare('DELETE FROM unread_marks WHERE conversation=?').run(conversation).changes > 0
+      return readMessages.changes > 0 || clearedMark
+    })
+  }
+
+  markUnread(conversation: string) {
+    return this.db.prepare('INSERT OR IGNORE INTO unread_marks VALUES(?)').run(conversation).changes > 0
   }
 
   draft(conversationId: string | null): MessagingDraft {
