@@ -1,4 +1,4 @@
-import { dialog, shell, type BrowserWindow, type IpcMain } from 'electron'
+import { app, dialog, powerMonitor, shell, type BrowserWindow, type IpcMain } from 'electron'
 import { lstat, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -102,10 +102,18 @@ export function registerMessaging(options: {
     preview.reset()
     cleanOpenFiles()
   })
+  const onWindowFocus = (_event: Electron.Event, window: BrowserWindow) => {
+    if (window === getWindow()) service.checkNow()
+  }
+  const onResume = () => service.checkNow()
+  app.on('browser-window-focus', onWindowFocus)
+  powerMonitor.on('resume', onResume)
   registerTrustedMainWindowHandler(ipcMain, MESSAGING_REQUEST, getWindow, (_event, request: unknown) =>
     service.request(request))
   return Object.assign(() => {
     ipcMain.removeHandler(MESSAGING_REQUEST)
+    app.off('browser-window-focus', onWindowFocus)
+    powerMonitor.off('resume', onResume)
     service.stop()
     unsubscribe()
     preview.reset()

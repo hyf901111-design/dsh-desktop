@@ -41,6 +41,7 @@ const webm = Uint8Array.of(0x1a, 0x45, 0xdf, 0xa3, 0x77, 0x65, 0x62, 0x6d, 0x01)
 const cleanups: Array<() => void> = []
 afterEach(() => {
   for (const dispose of cleanups.splice(0).reverse()) dispose()
+  vi.useRealTimers()
 })
 
 function makeRoot() {
@@ -53,7 +54,7 @@ function setup(
   root: string,
   identity: ReturnType<typeof account>,
   fetch: MessagingTransport,
-  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received'>> = {}
+  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received' | 'foreground'>> = {}
 ) {
   const service = new MessagingService({
     root,
@@ -77,6 +78,71 @@ function jsonRequest(init: RequestInit) {
 }
 
 describe('desktop messaging', () => {
+  it.each([true, false])('receives without reloading the directory on each poll (foreground: %s)', async foreground => {
+    vi.useFakeTimers()
+    const identity = account()
+    const received = vi.fn()
+    let messages: MessagingWireMessage[] = []
+    const transport = vi.fn<MessagingTransport>(async route => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages })
+      if (route === '/ack') { messages = []; return Response.json({ ok: true }) }
+      throw Error('Unexpected route ' + route)
+    })
+    const service = setup(makeRoot(), identity, transport, { foreground: () => foreground, received })
+    await service.request({ action: 'refresh' })
+    const deliver = (id: string) => {
+      messages.push({ id, senderId: 'contact-b', senderName: '同事乙', recipientId: identity.accountId,
+        text: id, createdAt: Date.now(), mentions: [], attachments: [] })
+    }
+    const directoryReads = () => transport.mock.calls.filter(([route]) => route === '/directory').length
+
+    deliver('timed-message')
+    await vi.advanceTimersByTimeAsync(foreground ? 1500 : 5000)
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ unread: 1 })
+    expect(directoryReads()).toBe(1)
+
+    deliver('focus-message')
+    service.checkNow()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({ unread: 2 })
+    expect(received.mock.calls.map(([notice]) => notice.message.id)).toEqual(['timed-message', 'focus-message'])
+    expect(directoryReads()).toBe(1)
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(directoryReads()).toBe(2)
+    await service.request({ action: 'refresh' })
+    expect(directoryReads()).toBe(3)
+  })
+
+  it('loads a newly joined group on its first delivery before the routine directory refresh', async () => {
+    vi.useFakeTimers()
+    const identity = account()
+    const received = vi.fn()
+    const room = { id: 'new-team', name: '新项目群', memberIds: [identity.accountId, 'contact-b'], ownerId: 'contact-b' }
+    let rooms: MessagingRoom[] = []
+    let messages: MessagingWireMessage[] = []
+    const transport = vi.fn<MessagingTransport>(async route => {
+      if (route === '/directory') return Response.json({ ...directory(identity.accountId), rooms })
+      if (route === '/inbox') return Response.json({ messages })
+      if (route === '/ack') { messages = []; return Response.json({ ok: true }) }
+      throw Error('Unexpected route ' + route)
+    })
+    const service = setup(makeRoot(), identity, transport, { received })
+    await service.request({ action: 'refresh' })
+    rooms = [room]
+    messages = [{ id: 'first-in-group', roomId: room.id, senderId: 'contact-b', senderName: '同事乙',
+      text: '第一条群消息', createdAt: Date.now(), mentions: [], attachments: [] }]
+
+    await vi.advanceTimersByTimeAsync(1500)
+
+    expect(await service.request({ action: 'snapshot' })).toMatchObject({
+      conversations: [{ id: 'group:new-team', title: room.name, unread: 1 }],
+    })
+    expect(received).toHaveBeenCalledWith(expect.objectContaining({ title: room.name }))
+    expect(transport.mock.calls.map(([route]) => route)).toEqual(['/directory', '/inbox', '/inbox', '/directory', '/ack'])
+  })
+
   it('deletes selected messages locally and keeps a removed group hidden until a new delivery', async () => {
     const root = makeRoot()
     const identity = account()

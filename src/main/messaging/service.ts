@@ -20,10 +20,11 @@ type Session = {
   status: MessagingSnapshot['status']
   refreshedAt: number | null
   failures: number
+  directoryRefreshedAt: number
   directoryRevision: number
   roomOperations: Map<string, Promise<MessagingRoom | null>>
   error?: string
-  pending?: Promise<void>
+  pending?: { done: Promise<void>; refreshesDirectory: boolean }
 }
 
 export type MessagingIncomingNotice = {
@@ -99,6 +100,9 @@ function groupChange(value: unknown): MessagingGroupChange {
 }
 
 const inactiveRoom = '当前已不在该群聊，只能查看本机历史。'
+const foregroundInboxInterval = 1500
+const backgroundInboxInterval = 5000
+const directoryRefreshInterval = 30_000
 
 function conversationTarget(request: { conversationId?: unknown }): string | null {
   if (request.conversationId === null || request.conversationId === undefined) return null
@@ -148,6 +152,10 @@ export class MessagingService {
     this.unsubscribe()
     clearTimeout(this.timer)
     this.closeSession()
+  }
+
+  checkNow() {
+    this.schedule(0)
   }
 
   capabilityScope(conversationId: string): MessagingCapabilityScope | undefined {
@@ -224,6 +232,7 @@ export class MessagingService {
       status: 'connecting',
       refreshedAt: null,
       failures: 0,
+      directoryRefreshedAt: 0,
       directoryRevision: 0,
       roomOperations: new Map()
     }
@@ -271,9 +280,17 @@ export class MessagingService {
     }
   }
 
-  private synchronize(session: Session): Promise<void> {
-    if (session.pending) return session.pending
-    const run = this.syncCurrent(session).then(() => {
+  private synchronize(session: Session, forceDirectory = false): Promise<void> {
+    if (session.pending) {
+      const { done, refreshesDirectory } = session.pending
+      if (!forceDirectory || refreshesDirectory) return done
+      return done.then(() => {
+        if (this.session === session) return this.synchronize(session, true)
+      })
+    }
+    const refreshesDirectory = forceDirectory || session.status !== 'online' ||
+      Date.now() - session.directoryRefreshedAt >= directoryRefreshInterval
+    const done = this.syncCurrent(session, refreshesDirectory).then(() => {
       session.failures = 0
     }).catch(error => {
       if (this.session !== session) return
@@ -286,14 +303,15 @@ export class MessagingService {
       if (this.session !== session) return
       session.pending = undefined
       const delay = session.status === 'offline' ? Math.min(60_000, 4000 * 2 ** Math.min(session.failures, 4)) :
-        session.status === 'online' && this.options.foreground() ? 3000 : 25_000
+        session.status !== 'online' ? 25_000 :
+        this.options.foreground() ? foregroundInboxInterval : backgroundInboxInterval
       this.schedule(delay)
     })
-    session.pending = run
-    return run
+    session.pending = { done, refreshesDirectory }
+    return done
   }
 
-  private async syncCurrent(session: Session) {
+  private async refreshDirectory(session: Session) {
     const signal = session.abort.signal
     let directory: MessagingDirectory
     let revision: number
@@ -304,88 +322,106 @@ export class MessagingService {
     } while (revision !== session.directoryRevision)
     if (directory.self.id !== session.accountId) throw Error('易沟通账号与当前账号不一致。')
     const previous = session.store.directory()
-    let changed = JSON.stringify(previous) !== JSON.stringify(directory)
+    const changed = JSON.stringify(previous) !== JSON.stringify(directory)
     if (changed) session.store.saveDirectory(directory)
-    const notified = () => {
-      this.options.changed()
-      changed = false
-    }
     const status = directory.organization ? 'online' : 'organization-required'
-    if (session.status !== status || session.error) changed = true
+    const statusChanged = session.status !== status || !!session.error
     session.status = status
     session.error = undefined
-    if (changed) notified()
+    session.directoryRefreshedAt = Date.now()
+    if (changed || statusChanged) this.options.changed()
+    return directory
+  }
 
+  private async syncCurrent(session: Session, refreshesDirectory: boolean) {
+    const cached = refreshesDirectory ? null : session.store.directory()
+    const directory = cached ?? await this.refreshDirectory(session)
+    this.current(session)
     if (directory.organization) {
-      await this.flushOutbox(session)
-      const directContacts = new Map(messagingDirectContacts(directory).map(contact => [contact.id, contact]))
-      // Yield to the next refresh after three full pages, keeping local actions responsive.
-      for (let page = 0; page < 3; page++) {
-        const { messages, recalls } = await this.options.cloud.inbox(signal)
-        this.current(session)
-        if (!messages.length && !recalls.length) break
-        for (const id of recalls) changed = session.store.recallMessage(id) || changed
-        const ack: string[] = []
-        const incoming = new Map<string, MessagingIncomingNotice>()
-        let failed: unknown
-        for (const wire of messages) {
-          try {
-            const conversationId = messageConversation(wire, session.accountId)
-            if (!session.store.received(wire.id)) {
-              const downloads: StoredAttachment[] = []
-              for (const attachment of wire.attachments) {
-                if (!session.store.attachment(attachment.id)) {
-                  downloads.push(await this.options.cloud.download(attachment, signal))
-                  this.current(session)
-                }
-              }
-              const existing = session.store.conversation(conversationId)
-              const contact = directContacts.get(conversationId.slice('direct:'.length))
-              const room = wire.roomId && !existing ? session.store.activeRoom(conversationId) : undefined
-              const conversation = existing ?? (wire.roomId
-                ? { id: conversationId, kind: 'group' as const, title: room?.name ?? '群聊',
-                    memberIds: room?.memberIds ?? [], ownerId: room?.ownerId }
-                : {
-                    id: conversationId, kind: 'direct' as const, title: contact?.name ?? wire.senderName,
-                    memberIds: [session.accountId, conversationId.slice('direct:'.length)], ownerId: undefined
-                  })
-              const message: MessagingMessage = { ...wire, conversationId, status: 'sent' }
-              const fromAnotherUser = wire.senderId !== session.accountId
-              const stored = session.store.storeReceived(message, {
-                id: conversation.id, title: conversation.title, kind: conversation.kind, memberIds: conversation.memberIds,
-                ownerId: conversation.ownerId
-              }, downloads, fromAnotherUser)
-              changed = stored || changed
-              if (stored && fromAnotherUser) {
-                const prior = incoming.get(conversationId)
-                incoming.set(conversationId, {
-                  accountId: session.accountId,
-                  title: conversation.title,
-                  count: (prior?.count ?? 0) + 1,
-                  message: prior && prior.message.createdAt > message.createdAt ? prior.message : message
-                })
-              }
-            }
-            ack.push(wire.id)
-          } catch (error) {
-            this.current(session)
-            failed ??= error
-          }
-        }
-        if (changed) notified()
-        for (const notice of incoming.values()) {
-          try { this.options.received?.(notice) }
-          catch (error) { console.warn('[messaging] unable to show desktop notification', error) }
-        }
-        // All listed messages and their attachments are on disk before the first ACK.
-        if (ack.length || recalls.length) await this.options.cloud.ack(ack, signal, recalls)
-        this.current(session)
-        if (failed) throw failed
-        if (messages.length < 100 && recalls.length < 100) break
-      }
+      // A slow attachment upload must not hold up the current inbox read.
+      const results = await Promise.allSettled([this.receiveInbox(session, directory), this.flushOutbox(session)])
+      for (const result of results) if (result.status === 'rejected') throw result.reason
     }
     session.refreshedAt = Date.now()
-    if (session.status !== status) session.status = status
+  }
+
+  private async receiveInbox(session: Session, directory: MessagingDirectory) {
+    const signal = session.abort.signal
+    let checkedUnknownRooms = false
+    // Yield to the next refresh after three full pages, keeping local actions responsive.
+    for (let page = 0; page < 3; page++) {
+      const { messages, recalls } = await this.options.cloud.inbox(signal)
+      this.current(session)
+      if (!messages.length && !recalls.length) break
+      // A new group can deliver its first message before the next directory refresh.
+      if (!checkedUnknownRooms && messages.some(wire =>
+        wire.roomId && !directory.rooms.some(room => room.id === wire.roomId))) {
+        directory = await this.refreshDirectory(session)
+        this.current(session)
+        if (!directory.organization) return
+        checkedUnknownRooms = true
+      }
+      const directContacts = new Map(messagingDirectContacts(directory).map(contact => [contact.id, contact]))
+      let changed = false
+      for (const id of recalls) changed = session.store.recallMessage(id) || changed
+      const ack: string[] = []
+      const incoming = new Map<string, MessagingIncomingNotice>()
+      let failed: unknown
+      for (const wire of messages) {
+        try {
+          const conversationId = messageConversation(wire, session.accountId)
+          if (!session.store.received(wire.id)) {
+            const downloads: StoredAttachment[] = []
+            for (const attachment of wire.attachments) {
+              if (!session.store.attachment(attachment.id)) {
+                downloads.push(await this.options.cloud.download(attachment, signal))
+                this.current(session)
+              }
+            }
+            const existing = session.store.conversation(conversationId)
+            const contact = directContacts.get(conversationId.slice('direct:'.length))
+            const room = wire.roomId && !existing ? session.store.activeRoom(conversationId) : undefined
+            const conversation = existing ?? (wire.roomId
+              ? { id: conversationId, kind: 'group' as const, title: room?.name ?? '群聊',
+                  memberIds: room?.memberIds ?? [], ownerId: room?.ownerId }
+              : {
+                  id: conversationId, kind: 'direct' as const, title: contact?.name ?? wire.senderName,
+                  memberIds: [session.accountId, conversationId.slice('direct:'.length)], ownerId: undefined
+                })
+            const message: MessagingMessage = { ...wire, conversationId, status: 'sent' }
+            const fromAnotherUser = wire.senderId !== session.accountId
+            const stored = session.store.storeReceived(message, {
+              id: conversation.id, title: conversation.title, kind: conversation.kind, memberIds: conversation.memberIds,
+              ownerId: conversation.ownerId
+            }, downloads, fromAnotherUser)
+            changed = stored || changed
+            if (stored && fromAnotherUser) {
+              const prior = incoming.get(conversationId)
+              incoming.set(conversationId, {
+                accountId: session.accountId,
+                title: conversation.title,
+                count: (prior?.count ?? 0) + 1,
+                message: prior && prior.message.createdAt > message.createdAt ? prior.message : message
+              })
+            }
+          }
+          ack.push(wire.id)
+        } catch (error) {
+          this.current(session)
+          failed ??= error
+        }
+      }
+      if (changed) this.options.changed()
+      for (const notice of incoming.values()) {
+        try { this.options.received?.(notice) }
+        catch (error) { console.warn('[messaging] unable to show desktop notification', error) }
+      }
+      // All listed messages and their attachments are on disk before the first ACK.
+      if (ack.length || recalls.length) await this.options.cloud.ack(ack, signal, recalls)
+      this.current(session)
+      if (failed) throw failed
+      if (messages.length < 100 && recalls.length < 100) break
+    }
   }
 
   private updateDirectory(session: Session, directory: MessagingDirectory) {
@@ -394,8 +430,8 @@ export class MessagingService {
   }
 
   private refreshAfterRoomChange(session: Session) {
-    void (session.pending ?? Promise.resolve()).then(() => {
-      if (this.session === session) return this.synchronize(session)
+    void (session.pending?.done ?? Promise.resolve()).then(() => {
+      if (this.session === session) return this.synchronize(session, true)
     })
   }
 
@@ -544,7 +580,7 @@ export class MessagingService {
   private queue(session: Session, message: MessagingMessage, consumeDraft: boolean, files?: StoredAttachment[]) {
     session.store.enqueue(message, consumeDraft, files)
     this.options.changed()
-    void this.synchronize(session)
+    void this.synchronize(session, !!message.roomId)
     return message
   }
 
@@ -583,7 +619,7 @@ export class MessagingService {
       directory?.organization?.id === organizationId && (external || directory.contacts.some(person => person.id === contact.id))
     let directory = store.directory()
     if (!matchesDirectory(directory)) {
-      await this.synchronize(session)
+      await this.synchronize(session, true)
       this.current(session)
       directory = store.directory()
     }
@@ -609,7 +645,7 @@ export class MessagingService {
     if (request.action === 'snapshot') return this.snapshot(session)
     if (request.action === 'refresh') {
       if (session) {
-        await this.synchronize(session)
+        await this.synchronize(session, true)
         this.current(session)
       }
       return this.snapshot(session)
@@ -714,7 +750,7 @@ export class MessagingService {
         const queued = { ...message, status: 'queued' as const, error: undefined }
         store.updateOutbox(queued, 0, 0)
         this.options.changed()
-        void this.synchronize(session)
+        void this.synchronize(session, !!queued.roomId)
         return queued
       }
       case 'remove-message':
