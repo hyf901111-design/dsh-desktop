@@ -1,4 +1,6 @@
 export const AFP_UNITS = 1_000_000
+export const NORMAL_QUOTA = Object.freeze({ fiveHour: 100_000, week: 350_000 })
+export const MAX_QUOTA = Math.floor(Number.MAX_SAFE_INTEGER / AFP_UNITS)
 const DAY = 86_400
 const WEEK = 7 * DAY
 const FIVE_HOURS = 5 * 3600
@@ -252,13 +254,21 @@ export class AiQuotaLedger {
   async summary() {
     const data = await this.current()
     return { eligibleUsers: data.people.filter(person => !person.disabled && !person.paused).length,
+      settings: { version: data.pool.settings_version ?? 0, normal: NORMAL_QUOTA, maximum: MAX_QUOTA },
       month: { ...quotaView(data.month), startAt: data.month.startAt }, week: quotaView(data.week),
       fiveHour: { ...quotaView(data.fiveHour), resetAt: data.fiveHour.stored ? data.fiveHour.endAt : null } }
   }
 
   async balances() {
-    const data = await this.current()
-    return new Map(data.people.map(person => [person.id, userBalance(data, person)]))
+    const [data, lastUsage] = await Promise.all([
+      this.current(),
+      this.statement(`SELECT user_id, MAX(admitted_at) AS lastUsedAt FROM ai_quota_requests
+        WHERE billed_units > 0 GROUP BY user_id`).all()
+    ])
+    const usedAt = new Map(lastUsage.results.map(row => [row.user_id, row.lastUsedAt]))
+    return new Map(data.people.map(person => [
+      person.id, { ...userBalance(data, person), lastUsedAt: usedAt.get(person.id) ?? null }
+    ]))
   }
 
   async user(userId) {
@@ -268,8 +278,8 @@ export class AiQuotaLedger {
     return { ...userBalance(data, person), version: person.version, monthResetAt: data.month.endAt,
       fiveHourLimit: person.five_hour_limit_units === null ? null : person.five_hour_limit_units / AFP_UNITS,
       weekLimit: person.weekly_limit_units === null ? null : person.weekly_limit_units / AFP_UNITS,
-      maxFiveHourLimit: data.pool.five_hour_limit_units / AFP_UNITS,
-      maxWeekLimit: data.pool.weekly_limit_units / AFP_UNITS }
+      maxFiveHourLimit: Math.max(person.five_hour_limit_units ?? 0, data.pool.five_hour_limit_units) / AFP_UNITS,
+      maxWeekLimit: Math.max(person.weekly_limit_units ?? 0, data.pool.weekly_limit_units) / AFP_UNITS }
   }
 
   // Call only after account authentication. A duplicate is never a new upstream admission.
