@@ -9,20 +9,24 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通与客户端顶栏对齐及沟通页签命名",
+        "featureName": "易沟通头像资料卡",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "15869e74c424dd54e5626dcc842463514d502393",
-        "tipCommit": "3b691e10a1b2954c8b9c47b3abbb3d1344d0d46e",
+        "baseCommit": "3b691e10a1b2954c8b9c47b3abbb3d1344d0d46e",
+        "tipCommit": "647203e48000f17b84ba450987d62fc729cb5b37",
         "commits": [
           {
-            "commit": "3b691e10a1b2954c8b9c47b3abbb3d1344d0d46e",
+            "commit": "647203e48000f17b84ba450987d62fc729cb5b37",
             "parents": [
-              "15869e74c424dd54e5626dcc842463514d502393"
+              "3b691e10a1b2954c8b9c47b3abbb3d1344d0d46e"
             ],
-            "subject": "优化：对齐易沟通顶栏并右置沟通与文件页签"
+            "subject": "功能：点击易沟通消息头像显示用户资料卡"
           }
         ],
         "files": [
+          {
+            "status": "M",
+            "path": "src/preload/messaging/components.tsx"
+          },
           {
             "status": "M",
             "path": "src/preload/messaging/conversation.tsx"
@@ -37,15 +41,7 @@
           },
           {
             "status": "M",
-            "path": "src/preload/workspace-view-shortcuts.ts"
-          },
-          {
-            "status": "M",
             "path": "test/messaging-workspace-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/navigation-shortcuts.test.ts"
           }
         ],
         "checks": [
@@ -57,8 +53,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "3b691e10a1b2954c8b9c47b3abbb3d1344d0d46e",
-            "completedAt": "2026-12-05T00:41:18.682Z",
+            "verifiedCommit": "647203e48000f17b84ba450987d62fc729cb5b37",
+            "completedAt": "2026-12-05T00:45:57.993Z",
             "timeoutMs": 120000
           },
           {
@@ -67,73 +63,28 @@
               "run",
               "--maxWorkers",
               "3",
-              "test/navigation-shortcuts.test.ts",
               "test/messaging-workspace-browser.test.ts",
+              "test/navigation-shortcuts.test.ts",
               "test/workspace-surface-host.test.ts"
             ],
             "outcome": "passed",
-            "summary": "28 项导航、位置和文件预览聚焦检查通过",
-            "verifiedCommit": "3b691e10a1b2954c8b9c47b3abbb3d1344d0d46e",
-            "completedAt": "2026-12-05T00:41:18.682Z",
+            "summary": "28 项通过，覆盖双方资料、浮层位置、键盘关闭与顶栏联动",
+            "verifiedCommit": "647203e48000f17b84ba450987d62fc729cb5b37",
+            "completedAt": "2026-12-05T00:45:57.993Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chromium 测量易沟通与现有首页工作区切换按钮的左侧起点一致，收起和展开时沟通、文件都在顶栏右侧；文件预览仍打开在原生右侧屏。"
+          "summary": "浏览器验证消息双方资料在各自头像旁展开，Esc 关闭还原焦点，点空白收起，查看右侧文件及 AI 对话入口正常。"
         },
         "acceptanceCriteria": [
-          "工作区应用页签紧跟易沟通应用标题，与客户端共享顶栏样式",
-          "沟通、文件在顶栏右侧，AI 对话入口继续使用原名"
+          "点击自己和其他人的消息头像，在头像旁打开资料卡",
+          "资料显示通讯录名称与组织，账号本人显示可用的登录名和本地头像",
+          "点击外部或 Escape 可关闭，切换会话后清除卡片"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T00:41:18.682Z"
-      },
-      "merged": {
-        "mergeCommit": "0fc604d8989a18b0681383f8d5d57dd90b9d2e71",
-        "verificationCommit": "0fc604d8989a18b0681383f8d5d57dd90b9d2e71",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "0fc604d8989a18b0681383f8d5d57dd90b9d2e71",
-            "completedAt": "2026-12-05T00:41:31.825Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "0fc604d8989a18b0681383f8d5d57dd90b9d2e71",
-            "completedAt": "2026-12-05T00:41:31.825Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "0fc604d8989a18b0681383f8d5d57dd90b9d2e71",
-            "completedAt": "2026-12-05T00:41:31.825Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T00:41:31.825Z"
+        "generatedAt": "2026-12-05T00:45:57.993Z"
       }
     }
   ],
