@@ -688,12 +688,15 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
             event.preventDefault()
             showConversationMenu(item, event.currentTarget)
           }}>
-          <Avatar name={item.title} group={item.kind === 'group'} />
+          <span className="im-session-avatar" aria-hidden="true">
+            <Avatar name={item.title} group={item.kind === 'group'} />
+            {item.unread > 0 && <span className="im-session-unread">{item.unread > 99 ? '99+' : item.unread}</span>}
+          </span>
           <span className="im-session-text">
             <strong>{item.title}</strong>
             <small>{item.lastMessage && item.kind === 'group' ? `${namesById.get(item.lastMessage.senderId) ?? item.lastMessage.senderName}：` : ''}{summary(item.lastMessage) || '开始沟通'}</small>
           </span>
-          <span className="im-session-meta"><time>{timeLabel(item.updatedAt)}</time>{item.unread > 0 && <i />}</span>
+          <span className="im-session-meta"><time>{timeLabel(item.updatedAt)}</time></span>
         </button>)}
         {!recent.length && <p className="im-sidebar-empty">{snapshot.status === 'connecting' ? '正在加载…' : '暂无会话'}</p>}
       </div> : <>
