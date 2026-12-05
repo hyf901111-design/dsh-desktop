@@ -9,47 +9,54 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "探索页显示名称、英文登录名和本机头像",
+        "featureName": "易沟通自定义顶栏及探索账号菜单视觉统一",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "0a8cb72455f869d577f1127fc46c74596ad8af0d",
-        "tipCommit": "cb3b7c6d6cd50abf8bd1352570ddf3773d0bf57c",
+        "baseCommit": "cb3b7c6d6cd50abf8bd1352570ddf3773d0bf57c",
+        "tipCommit": "15869e74c424dd54e5626dcc842463514d502393",
         "commits": [
           {
-            "commit": "cb3b7c6d6cd50abf8bd1352570ddf3773d0bf57c",
+            "commit": "8f9bda8236da018abb0b4df36137234069138a00",
             "parents": [
-              "0a8cb72455f869d577f1127fc46c74596ad8af0d"
+              "cb3b7c6d6cd50abf8bd1352570ddf3773d0bf57c"
             ],
-            "subject": "功能：探索页显示用户名称和登录名并支持更换头像"
+            "subject": "功能：支持将易沟通添加到自定义顶栏"
+          },
+          {
+            "commit": "15869e74c424dd54e5626dcc842463514d502393",
+            "parents": [
+              "8f9bda8236da018abb0b4df36137234069138a00"
+            ],
+            "subject": "优化：统一探索账号菜单的面性图标和行对齐"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "scripts/test-fund-data-worker.mjs"
-          },
-          {
-            "status": "M",
-            "path": "services/accounts/auth.js"
-          },
-          {
-            "status": "A",
-            "path": "services/accounts/migrations/0011_user_display_name.sql"
-          },
-          {
-            "status": "A",
-            "path": "src/main/account-avatars.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/account-service.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/index.ts"
-          },
-          {
-            "status": "M",
             "path": "src/preload/account-ui.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/explore-assets/account-avatar-edit.svg"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/explore-assets/account-check.svg"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/explore-assets/account-copy.svg"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/explore-assets/account-id-card.svg"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/explore-assets/account-log-out.svg"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/explore-assets/account-user.svg"
           },
           {
             "status": "M",
@@ -57,19 +64,27 @@
           },
           {
             "status": "M",
-            "path": "src/preload/explore-menu.ts"
+            "path": "src/preload/index.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/ui-copy.ts"
-          },
-          {
-            "status": "A",
-            "path": "test/account-avatars.test.ts"
+            "path": "src/preload/messaging/workspace.css"
           },
           {
             "status": "M",
-            "path": "test/account-service.test.ts"
+            "path": "src/preload/messaging/workspace.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/workspace-view-shortcuts.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/navigation-shortcuts.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/app-factory-multiapp-browser.test.ts"
           },
           {
             "status": "M",
@@ -81,7 +96,7 @@
           },
           {
             "status": "M",
-            "path": "test/helpers/explore-menu-browser-fixture.ts"
+            "path": "test/navigation-shortcuts.test.ts"
           }
         ],
         "checks": [
@@ -92,22 +107,9 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "TypeScript 检查通过",
-            "verifiedCommit": "cb3b7c6d6cd50abf8bd1352570ddf3773d0bf57c",
-            "completedAt": "2026-12-04T23:58:32Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/account-service.test.ts",
-              "test/account-avatars.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "44 项账号服务和本地头像测试通过",
-            "verifiedCommit": "cb3b7c6d6cd50abf8bd1352570ddf3773d0bf57c",
-            "completedAt": "2026-12-04T23:58:32Z",
+            "summary": "TypeScript 类型检查通过",
+            "verifiedCommit": "15869e74c424dd54e5626dcc842463514d502393",
+            "completedAt": "2026-12-05T00:20:24Z",
             "timeoutMs": 120000
           },
           {
@@ -116,91 +118,47 @@
               "run",
               "--maxWorkers",
               "3",
-              "test/explore-menu-browser.test.ts",
-              "test/explore-account-theme-browser.test.ts",
+              "test/navigation-shortcuts.test.ts",
               "test/messaging-workspace-browser.test.ts",
-              "-t",
-              "shows the administrator name|matches the R7 glass account menu|public ID after clipboard failure|localizes the new Explore account|follows the live client theme|native sidebar"
+              "test/app-factory-multiapp-browser.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/explore-account-theme-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "8 项匹配的 Chromium 界面回归通过",
-            "verifiedCommit": "cb3b7c6d6cd50abf8bd1352570ddf3773d0bf57c",
-            "completedAt": "2026-12-04T23:58:32Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-fund-data-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "Cloudflare 模拟运行验证账号改名、账号身份不变和兼容旧数据库结构",
-            "verifiedCommit": "cb3b7c6d6cd50abf8bd1352570ddf3773d0bf57c",
-            "completedAt": "2026-12-04T23:58:32Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "uiVerification": {
-          "outcome": "passed",
-          "summary": "Chromium 实际页面复核中文显示名称、英文用户名、用户 ID、选择合成头像并裁剪为 256 方形、恢复默认、深浅主题和清空显示名回退。"
-        },
-        "acceptanceCriteria": [
-          "探索按钮优先显示管理员配置的显示名",
-          "下拉菜单保留登录用户名和可复制的用户 ID",
-          "更换与恢复头像按当前 EWork 账号隔离保存"
-        ],
-        "risks": [
-          "头像为本机账号配置",
-          "桌面客户端交付为本地测试版",
-          "后台及账号 Worker 已部署，易沟通投递 Worker 未在此轮发布"
-        ],
-        "generatedAt": "2026-12-04T23:58:32Z"
-      },
-      "merged": {
-        "mergeCommit": "f9f2e0404c1e5cd1c5ca01e0c541b3d47d54fc28",
-        "verificationCommit": "f9f2e0404c1e5cd1c5ca01e0c541b3d47d54fc28",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "f9f2e0404c1e5cd1c5ca01e0c541b3d47d54fc28",
-            "completedAt": "2026-12-05T00:00:13.219Z",
+            "summary": "四类导航和菜单相关行为共 31 项通过",
+            "verifiedCommit": "15869e74c424dd54e5626dcc842463514d502393",
+            "completedAt": "2026-12-05T00:20:24Z",
             "timeoutMs": 120000
           },
           {
             "argv": [
               "./node_modules/.bin/vitest",
               "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
+              "test/explore-menu-browser.test.ts",
+              "-t",
+              "shows the administrator name|matches the R7 glass account menu|public ID after clipboard failure|localizes the new Explore account"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "f9f2e0404c1e5cd1c5ca01e0c541b3d47d54fc28",
-            "completedAt": "2026-12-05T00:00:13.219Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "f9f2e0404c1e5cd1c5ca01e0c541b3d47d54fc28",
-            "completedAt": "2026-12-05T00:00:13.219Z",
+            "summary": "五项账号菜单、复制、头像和语言回归通过",
+            "verifiedCommit": "15869e74c424dd54e5626dcc842463514d502393",
+            "completedAt": "2026-12-05T00:20:24Z",
             "timeoutMs": 120000
           }
         ],
-        "recordedAt": "2026-12-05T00:00:13.219Z"
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "浏览器验证顶栏现有帐号隔离及配置行为，易沟通往返原对话；账号菜单面性图标在浅色/深色中同列对齐，复制及头像行为正常。"
+        },
+        "acceptanceCriteria": [
+          "可将易沟通加入已有四个可配置顶栏位置",
+          "选中时显示当前应用并可返回原有会话",
+          "探索账号菜单图标统一使用面性版",
+          "使用隔离同组织账号开启两个可交互测试客户端"
+        ],
+        "risks": [
+          "本地签名测试版，双端通过仅监听本机的隔离通讯服务"
+        ],
+        "generatedAt": "2026-12-05T00:20:24Z"
       }
     }
   ],
