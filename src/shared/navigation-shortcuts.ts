@@ -6,7 +6,7 @@ export function isFactoryAppId(value: unknown): value is FactoryAppId {
 export const topShortcutCount = 4
 export const workspaceContentViews = ['research', 'notes', 'spreadsheet', 'presentation', 'image-factory'] as const
 export type WorkspaceContentView = typeof workspaceContentViews[number]
-export const topNavigationApps = ['research', 'note', 'spreadsheet', 'presentation', 'image-factory', 'browser', 'knowledge'] as const
+export const topNavigationApps = ['research', 'note', 'spreadsheet', 'presentation', 'image-factory', 'browser', 'knowledge', 'messaging'] as const
 export type TopNavigationApp = typeof topNavigationApps[number] | FactoryAppId
 export function isTopNavigationApp(value: unknown): value is TopNavigationApp {
   return isFactoryAppId(value) || topNavigationApps.some(app => app === value)
@@ -19,7 +19,11 @@ export type HomeApp = NavigationApp | FactoryAppDestination | 'messaging'
 const sidebarActions = ['new-workspace', 'new-chat'] as const
 export type NavigationShortcut = NavigationApp | typeof sidebarActions[number]
 export type NavigationRegion = 'top' | 'side'
-export type NavigationShortcuts = Record<NavigationRegion, readonly (NavigationShortcut | null)[]>
+type TopShortcut = NavigationApp | 'messaging'
+export type NavigationShortcuts = {
+  top: readonly (TopShortcut | null)[]
+  side: readonly (NavigationShortcut | null)[]
+}
 
 export const defaultNavigationShortcuts: NavigationShortcuts = {
   top: ['research', 'note', 'spreadsheet', null],
@@ -41,18 +45,21 @@ function compactSidebar(slots: readonly (NavigationShortcut | null)[]) {
 
 export function normalizeNavigationShortcuts(value: unknown): NavigationShortcuts {
   const record = value as Partial<Record<NavigationRegion, unknown>> | null
-  const slots = (region: NavigationRegion) => {
-    const saved = record?.[region]
-    if (!Array.isArray(saved)) return [...defaultNavigationShortcuts[region]]
-    const used = new Set<NavigationShortcut>()
-    return Array.from({ length: region === 'side' ? sidebarShortcutCount : topShortcutCount }, (_, index) => {
+  function slots<App>(saved: unknown, defaults: readonly (App | null)[], valid: (app: unknown) => app is App) {
+    if (!Array.isArray(saved)) return [...defaults]
+    const used = new Set<App>()
+    return Array.from({ length: defaults.length }, (_, index) => {
       const app: unknown = saved[index]
-      if (!isNavigationShortcut(app) || (region === 'top' && !isNavigationApp(app)) || used.has(app)) return null
+      if (!valid(app) || used.has(app)) return null
       used.add(app)
       return app
     })
   }
-  return { top: slots('top'), side: compactSidebar(slots('side')) }
+  return {
+    top: slots(record?.top, defaultNavigationShortcuts.top,
+      (app): app is TopShortcut => app === 'messaging' || isNavigationApp(app)),
+    side: compactSidebar(slots(record?.side, defaultNavigationShortcuts.side, isNavigationShortcut))
+  }
 }
 
 /** Legacy native-only lists are packed. Published apps can occupy an explicitly chosen empty position. */
@@ -67,8 +74,8 @@ function hasTopSlotGap(slots: NavigationShortcuts['top']) {
 }
 
 export function filterFactoryShortcuts(value: NavigationShortcuts, available: (id: FactoryAppId) => boolean): NavigationShortcuts {
-  const keep = (app: NavigationShortcut | null) => !isFactoryAppId(app) || available(app)
-  function filter(slots: NavigationShortcuts['top'], preservePositions = false) {
+  const keep = (app: NavigationShortcut | 'messaging' | null) => !isFactoryAppId(app) || available(app)
+  function filter<App extends NavigationShortcut | 'messaging'>(slots: readonly (App | null)[], preservePositions = false) {
     const cleaned = slots.filter(keep)
     if (cleaned.length === slots.length) return slots
     if (preservePositions) return slots.map(app => keep(app) ? app : null)
@@ -80,7 +87,7 @@ export function filterFactoryShortcuts(value: NavigationShortcuts, available: (i
 }
 
 export function replaceNavigationShortcut(
-  value: NavigationShortcuts, region: NavigationRegion, index: number, app: NavigationShortcut | null
+  value: NavigationShortcuts, region: NavigationRegion, index: number, app: NavigationShortcut | 'messaging' | null
 ): NavigationShortcuts {
   if (!Number.isInteger(index) || index < 0 || index >= (region === 'side' ? sidebarShortcutCount : topShortcutCount)) return value
   if (region === 'top') {
@@ -106,6 +113,7 @@ export function replaceNavigationShortcut(
     const top = Array.from({length: topShortcutCount}, (_, position) => ordered[position] ?? null)
     return top.every((slot, position) => value.top[position] === slot) ? value : { ...value, top }
   }
+  if (app === 'messaging') return value
   const slots = value.side
   if (slots[index] === app) return value
   const next = [...slots]

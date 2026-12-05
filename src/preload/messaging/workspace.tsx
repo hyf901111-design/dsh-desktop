@@ -500,6 +500,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
               <button type="button" role="tab" aria-selected={mode === 'dialogue'} tabIndex={mode === 'dialogue' ? 0 : -1} onClick={() => setMode('dialogue')}>对话</button>
               <button type="button" role="tab" aria-selected={mode === 'files'} tabIndex={mode === 'files' ? 0 : -1} onClick={() => { setMode('files'); setMenu(undefined) }}>文件</button>
             </div></>}
+          <span data-messaging-workspace-controls="" />
           <span className="im-window-move" data-odyssey-window-move="" />
           {snapshot.status === 'offline' && <button type="button" className="im-network-status" onClick={() => void refresh(true)}>离线 · 重连</button>}
           {current?.kind === 'group' && <IconButton icon="people" label="群成员" className="im-members-button" onClick={() => setDialog({ type: 'members' })} />}

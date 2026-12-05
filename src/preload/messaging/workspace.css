@@ -154,6 +154,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   background: var(--im-panel); position: relative;
 }
 .im-header.workspace-app-topbar {
+  --eb-muted: var(--im-muted);
   position: relative; display: flex; height: 44px; min-height: 44px; align-items: center; flex: none;
   padding: 0 14px; gap: 9px; background: transparent;
 }
@@ -167,6 +168,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-header-tabs { display: flex; flex: none; gap: 4px; }
 .im-header-tabs button { padding: 0 10px; height: 28px; font-size: 13px; color: var(--im-muted); }
 .im-header-tabs [aria-selected=true] { background: var(--im-active); color: var(--im-ink); }
+[data-messaging-workspace-controls] { display: contents; }
 .im-window-move { flex: 1 1 auto; height: 100%; min-width: 0; -webkit-app-region: drag; }
 .im-members-button { background: var(--im-active) !important; }
 .im-network-status { font-size: 11px !important; padding: 4px 6px !important; color: var(--im-muted) !important; }

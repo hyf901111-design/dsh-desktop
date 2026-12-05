@@ -222,6 +222,81 @@ it('restores the presentation shortcut independently in the sidebar and four con
   expect(navigationAppIcon('presentation')).not.toBe(navigationAppIcon('spreadsheet'))
 })
 
+it('offers Messaging in the top editor and keeps the owning chat when switching back', async () => {
+  const win = new Window()
+  const doc = win.document as unknown as Document
+  doc.body.innerHTML = `<aside data-dsh-sidebar-root><div class="hHd-Xa_newSessionGroup"></div></aside>
+    <main class="pI_x6G_centerCol"><article class="wSkVaW_root" data-odyssey-page="conversation">
+      <header data-srb-session-header data-ework-notes-session="original">
+        <div data-srb-tabs><button data-conversation-view-id="chat" aria-selected="true"></button></div>
+      </header>
+    </article></main>
+    <section data-workspace-surface="messaging" hidden>
+      <header class="im-header workspace-app-topbar"><span class="im-title">产品体验小组</span>
+        <div class="im-header-tabs">对话与文件</div><span data-messaging-workspace-controls></span><span class="im-window-move" data-odyssey-window-move></span>
+      </header>
+    </section>`
+  const button = (selector: string) => doc.querySelector<HTMLButtonElement>(selector)!
+  const mode = (id: string) => button(`[data-workspace-native-view="${id}"]`)
+  const chat = vi.fn()
+  button('[data-conversation-view-id=chat]').addEventListener('click', chat)
+  const notice = () => doc.dispatchEvent(new win.Event('sherlock:workspace-surface-change') as unknown as Event)
+  const scope = doc.querySelector<HTMLElement>('section[data-workspace-surface=messaging]')!
+  const reveal = () => {
+    scope.hidden = true
+    delete doc.body.dataset.workspaceSurface
+    notice()
+  }
+  const open = vi.fn((app: string, _signal: AbortSignal, id?: string) => {
+    if (app !== 'messaging') return
+    scope.hidden = false
+    doc.body.dataset.workspaceSurface = app
+    if (id) doc.body.dataset.sessionWorkspaceSwitch = id
+    notice()
+  })
+  let config = normalizeNavigationShortcuts({ top: [], side: ['messaging', 'browser'] })
+  const rail = mountNavigationShortcuts(doc, {
+    read: () => config, save: next => { config = normalizeNavigationShortcuts(next); return true }, open
+  })
+  const controls = mountSessionWorkspaceViewShortcuts(doc, reveal, open)
+  const editor = mountWorkspaceViewCustomization(doc)
+  const bounds = vi.spyOn(doc.defaultView!.HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new doc.defaultView!.DOMRect(0, 0, 560, 32))
+  try {
+    button('.eb-workspace-toggle').click()
+    button('[data-workspace-view-customize]').click()
+    const add = button('.workspace-view-palette [data-workspace-editor-app=messaging]')
+    expect(add?.textContent).toBe('易沟通')
+    add.click()
+    button('[data-workspace-editor-slot="0"] > button').click()
+    expect(config.top).toEqual(['messaging', null, null, null])
+    expect(config.side).toEqual(['browser', null, null, null, null, null])
+    expect(doc.querySelectorAll('[data-messaging-entry]')).toHaveLength(1)
+    button('[data-workspace-view-customize]').click()
+    await vi.waitFor(() => expect(mode('messaging')?.disabled).toBe(false))
+    mode('messaging').click()
+    await vi.waitFor(() => expect(scope.contains(mode('messaging'))).toBe(true))
+    expect(open).toHaveBeenLastCalledWith('messaging', expect.anything(), 'original')
+    expect(mode('messaging').getAttribute('aria-current')).toBe('true')
+    expect(button('.eb-workspace-toggle').getAttribute('aria-expanded')).toBe('true')
+    expect(scope.querySelector('.im-header-tabs')?.nextElementSibling).toBe(mode('messaging').closest('[data-messaging-workspace-controls]'))
+    mode('chat').click()
+    await vi.waitFor(() => expect(mode('chat').getAttribute('aria-current')).toBe('true'))
+    expect(chat).toHaveBeenCalledOnce()
+    expect(doc.body.dataset.workspaceSurface).toBeUndefined()
+    expect(mode('chat').closest('header')?.dataset.eworkNotesSession).toBe('original')
+    button('[data-workspace-view-customize]').click()
+    button('[aria-label="移除易沟通"]').click()
+    await vi.waitFor(() => expect(config.top).toEqual([null, null, null, null]))
+  } finally {
+    bounds.mockRestore()
+    editor()
+    controls()
+    rail.dispose()
+    await win.happyDOM.abort()
+  }
+})
+
 it('publishes into the home tray, both slot pickers and account-scoped storage', async () => {
   const win = new Window({url: 'https://odyssey.test/'})
   const doc = win.document as unknown as Document
