@@ -155,6 +155,52 @@
           "后台及账号 Worker 已部署，易沟通投递 Worker 未在此轮发布"
         ],
         "generatedAt": "2026-12-04T23:58:32Z"
+      },
+      "merged": {
+        "mergeCommit": "f9f2e0404c1e5cd1c5ca01e0c541b3d47d54fc28",
+        "verificationCommit": "f9f2e0404c1e5cd1c5ca01e0c541b3d47d54fc28",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "f9f2e0404c1e5cd1c5ca01e0c541b3d47d54fc28",
+            "completedAt": "2026-12-05T00:00:13.219Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/messaging-workspace-browser.test.ts",
+              "test/messaging-desktop.test.ts",
+              "test/navigation-shortcuts.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/account-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
+            "verifiedCommit": "f9f2e0404c1e5cd1c5ca01e0c541b3d47d54fc28",
+            "completedAt": "2026-12-05T00:00:13.219Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
+            "verifiedCommit": "f9f2e0404c1e5cd1c5ca01e0c541b3d47d54fc28",
+            "completedAt": "2026-12-05T00:00:13.219Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-05T00:00:13.219Z"
       }
     }
   ],
