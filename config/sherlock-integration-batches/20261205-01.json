@@ -9,23 +9,35 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通按用户 ID 添加联系人",
+        "featureName": "易沟通跨组织联系人与滚动融球欢迎页",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "366a404536a19e6bc7f13cab5baf0414f0a0d5d0",
-        "tipCommit": "2fb76cbe0099c5f42dbb75991d7ee2b75e9480c5",
+        "baseCommit": "2fb76cbe0099c5f42dbb75991d7ee2b75e9480c5",
+        "tipCommit": "0c7f1c92ac50ef89a40fc12db2984990f737dd01",
         "commits": [
           {
-            "commit": "2fb76cbe0099c5f42dbb75991d7ee2b75e9480c5",
+            "commit": "0c7f1c92ac50ef89a40fc12db2984990f737dd01",
             "parents": [
-              "366a404536a19e6bc7f13cab5baf0414f0a0d5d0"
+              "2fb76cbe0099c5f42dbb75991d7ee2b75e9480c5"
             ],
-            "subject": "支持在易沟通通过用户 ID 添加联系人"
+            "subject": "易沟通支持跨组织联系人与滚动融球欢迎页"
           }
         ],
         "files": [
           {
             "status": "M",
+            "path": "scripts/start-native-acceptance-services.mjs"
+          },
+          {
+            "status": "M",
             "path": "scripts/test-messaging-worker.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/accounts/migrations/0012_yigoutong_external_contacts.sql"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/README.md"
           },
           {
             "status": "M",
@@ -48,12 +60,20 @@
             "path": "src/main/messaging/store.ts"
           },
           {
-            "status": "A",
+            "status": "M",
+            "path": "src/preload/messaging/components.tsx"
+          },
+          {
+            "status": "M",
             "path": "src/preload/messaging/contacts.tsx"
           },
           {
             "status": "M",
-            "path": "src/preload/messaging/icons.tsx"
+            "path": "src/preload/messaging/conversation.tsx"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/messaging/welcome-orbs.tsx"
           },
           {
             "status": "M",
@@ -85,8 +105,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "2fb76cbe0099c5f42dbb75991d7ee2b75e9480c5",
-            "completedAt": "2026-12-05T03:17:52.784Z",
+            "verifiedCommit": "0c7f1c92ac50ef89a40fc12db2984990f737dd01",
+            "completedAt": "2026-12-05T04:56:26.367Z",
             "timeoutMs": 120000
           },
           {
@@ -101,9 +121,9 @@
               "test/messaging-ai-capabilities.test.ts"
             ],
             "outcome": "passed",
-            "summary": "19 项易沟通聚焦检查通过，覆盖联系人查询、添加、隔离及持久化",
-            "verifiedCommit": "2fb76cbe0099c5f42dbb75991d7ee2b75e9480c5",
-            "completedAt": "2026-12-05T03:17:52.784Z",
+            "summary": "20 项易沟通聚焦检查通过，覆盖跨组织添加、私聊、动效和减少动态效果",
+            "verifiedCommit": "0c7f1c92ac50ef89a40fc12db2984990f737dd01",
+            "completedAt": "2026-12-05T04:56:26.367Z",
             "timeoutMs": 120000
           },
           {
@@ -112,69 +132,26 @@
               "scripts/test-messaging-worker.mjs"
             ],
             "outcome": "passed",
-            "summary": "Worker 精确 ID 查询及账号、组织权限通过",
-            "verifiedCommit": "2fb76cbe0099c5f42dbb75991d7ee2b75e9480c5",
-            "completedAt": "2026-12-05T03:17:52.784Z",
+            "summary": "Worker 与 D1、R2 实测通过跨组织双向消息、附件、重复添加、权限隔离和转组撤销",
+            "verifiedCommit": "0c7f1c92ac50ef89a40fc12db2984990f737dd01",
+            "completedAt": "2026-12-05T04:56:26.367Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器核验加号菜单、10 位 ID 搜索、查无结果提示和二次确认，成功后联系人归入已添加分组。"
+          "summary": "Chromium 核验欢迎画布持续运动和减少动态效果、添加跨组织联系人后打开私聊和输入消息。"
         },
         "acceptanceCriteria": [
-          "加号菜单包含添加联系人",
-          "10 位 ID 精确匹配并在确认后添加",
-          "同组织权限和个人本机隔离生效，重复添加不会新增条目"
+          "同组织联系人仍自动列出",
+          "完整用户 ID 查找和确认添加跨组织联系人",
+          "跨组织双方私聊及附件投递保持范围隔离",
+          "未选择会话时欢迎页彩球连续滚动、相遇融合并分开"
         ],
-        "risks": [],
-        "generatedAt": "2026-12-05T03:17:52.784Z"
-      },
-      "merged": {
-        "mergeCommit": "b1b79d85207e76ce47e437693c677102cb86c2b0",
-        "verificationCommit": "b1b79d85207e76ce47e437693c677102cb86c2b0",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "b1b79d85207e76ce47e437693c677102cb86c2b0",
-            "completedAt": "2026-12-05T03:18:16.059Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "b1b79d85207e76ce47e437693c677102cb86c2b0",
-            "completedAt": "2026-12-05T03:18:16.059Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "b1b79d85207e76ce47e437693c677102cb86c2b0",
-            "completedAt": "2026-12-05T03:18:16.059Z",
-            "timeoutMs": 120000
-          }
+        "risks": [
+          "生产启用前需对账号 D1 执行迁移 0012 并发布易沟通 Worker"
         ],
-        "recordedAt": "2026-12-05T03:18:16.059Z"
+        "generatedAt": "2026-12-05T04:56:26.367Z"
       }
     }
   ],
