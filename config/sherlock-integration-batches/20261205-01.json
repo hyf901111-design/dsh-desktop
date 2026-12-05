@@ -9,17 +9,17 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通录屏样式",
+        "featureName": "易沟通录屏预览关闭按钮与模糊背景",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "fc284632996d8ad607ffe151075bf6940a4e6b78",
-        "tipCommit": "8d87d37316c93a15771d1879c7caffabb83da76e",
+        "baseCommit": "8d87d37316c93a15771d1879c7caffabb83da76e",
+        "tipCommit": "7a14d779b57befe70095a141e7b305fefa762f24",
         "commits": [
           {
-            "commit": "8d87d37316c93a15771d1879c7caffabb83da76e",
+            "commit": "7a14d779b57befe70095a141e7b305fefa762f24",
             "parents": [
-              "fc284632996d8ad607ffe151075bf6940a4e6b78"
+              "8d87d37316c93a15771d1879c7caffabb83da76e"
             ],
-            "subject": "统一易沟通录屏控制条和预览窗口样式"
+            "subject": "对齐录屏预览关闭按钮并使用原生背景模糊"
           }
         ],
         "files": [
@@ -45,8 +45,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "8d87d37316c93a15771d1879c7caffabb83da76e",
-            "completedAt": "2026-12-05T12:30:57.961Z",
+            "verifiedCommit": "7a14d779b57befe70095a141e7b305fefa762f24",
+            "completedAt": "2026-12-05T12:52:06.468Z",
             "timeoutMs": 120000
           },
           {
@@ -60,101 +60,23 @@
               "test/messaging-desktop.test.ts"
             ],
             "outcome": "passed",
-            "summary": "25 项聚焦测试通过，覆盖桌面选区、录屏控制条、预览播放和小尺寸布局",
-            "verifiedCommit": "8d87d37316c93a15771d1879c7caffabb83da76e",
-            "completedAt": "2026-12-05T12:30:57.961Z",
+            "summary": "25 项聚焦测试通过，验证 40 像素圆形关闭按钮、透明渲染层及播放导出",
+            "verifiedCommit": "7a14d779b57befe70095a141e7b305fefa762f24",
+            "completedAt": "2026-12-05T12:52:06.468Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "在浏览器核对录屏按钮点击区域、狭窄窗口预览与播放导出入口。"
+          "summary": "浏览器验证预览关闭按钮可点击且命中范围为 40×40，重测播放、下载、复制和插入。"
         },
         "acceptanceCriteria": [
-          "开始与结束控制条采用统一的易沟通深色样式",
-          "开始、停止、取消都能直接操作",
-          "停止后原位显示深色预览窗口并可播放、复制、下载或插入"
+          "关闭按钮复用登录图标和圆形样式",
+          "删除预览原生窗口阴影",
+          "macOS 使用实时模糊背景"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T12:30:57.961Z"
-      },
-      "merged": {
-        "mergeCommit": "abe33ac8d9e37f8b83663ff65d0b5a73ddc87623",
-        "verificationCommit": "abe33ac8d9e37f8b83663ff65d0b5a73ddc87623",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "abe33ac8d9e37f8b83663ff65d0b5a73ddc87623",
-            "completedAt": "2026-12-05T12:31:07.099Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "abe33ac8d9e37f8b83663ff65d0b5a73ddc87623",
-            "completedAt": "2026-12-05T12:31:07.099Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "abe33ac8d9e37f8b83663ff65d0b5a73ddc87623",
-            "completedAt": "2026-12-05T12:31:07.099Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "--maxWorkers",
-              "2",
-              "test/sidebar-update-control.test.ts",
-              "test/update-ui.test.ts",
-              "test/update-background-ui.test.ts",
-              "test/browser-menu-overlay-focus.test.ts",
-              "test/browser-page-actions-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --maxWorkers 2 test/sidebar-update-control.test.ts test/update-ui.test.ts test/update-background-ui.test.ts test/browser-menu-overlay-focus.test.ts test/browser-page-actions-service.test.ts",
-            "verifiedCommit": "abe33ac8d9e37f8b83663ff65d0b5a73ddc87623",
-            "completedAt": "2026-12-05T12:31:07.099Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/browser-app-rendered.test.js",
-              "-t",
-              "sidebar update notice"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/browser-app-rendered.test.js -t sidebar update notice",
-            "verifiedCommit": "abe33ac8d9e37f8b83663ff65d0b5a73ddc87623",
-            "completedAt": "2026-12-05T12:31:07.099Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T12:31:07.099Z"
+        "generatedAt": "2026-12-05T12:52:06.468Z"
       }
     },
     {
