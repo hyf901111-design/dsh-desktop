@@ -9,35 +9,54 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通显示名称同步",
+        "featureName": "易沟通名称与收信提醒、首次启动介绍",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "2fccd1fa323af17ac876b4b627e6c006bcdc00b6",
-        "tipCommit": "eef4910b964b8dc0006b3b035118aee7029a08c4",
+        "baseCommit": "eef4910b964b8dc0006b3b035118aee7029a08c4",
+        "tipCommit": "fc500ea293aaebc63123f38b2600f4566dc7b518",
         "commits": [
           {
-            "commit": "eef4910b964b8dc0006b3b035118aee7029a08c4",
+            "commit": "16aacfc7deb607cefe14d15f08f4941b1bab7bdb",
             "parents": [
-              "2fccd1fa323af17ac876b4b627e6c006bcdc00b6"
+              "eef4910b964b8dc0006b3b035118aee7029a08c4"
             ],
-            "subject": "同步易沟通通讯录和消息的显示名称"
+            "subject": "为易沟通增加原生收信提醒和未读角标"
+          },
+          {
+            "commit": "fc500ea293aaebc63123f38b2600f4566dc7b518",
+            "parents": [
+              "16aacfc7deb607cefe14d15f08f4941b1bab7bdb"
+            ],
+            "subject": "首次安装复用新功能介绍并移除旧欢迎弹窗"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "scripts/start-native-acceptance-services.mjs"
+            "path": "patches/@deepseek-ai+dsh-client-ui-settings-models+0.1.0-rc.7.patch"
           },
           {
             "status": "M",
-            "path": "scripts/test-messaging-worker.mjs"
+            "path": "scripts/verify-packaged-linux.mjs"
           },
           {
             "status": "M",
-            "path": "services/messaging/repository.js"
+            "path": "src/main/index.ts"
           },
           {
             "status": "M",
-            "path": "services/messaging/worker.js"
+            "path": "src/main/messaging/ipc.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/post-update-intro.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
           },
           {
             "status": "M",
@@ -45,7 +64,31 @@
           },
           {
             "status": "M",
+            "path": "src/preload/navigation-shortcuts.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/navigation-shortcuts.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/messaging.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-desktop.test.ts"
+          },
+          {
+            "status": "M",
             "path": "test/messaging-workspace-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/model-multimodal-settings.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/post-update-intro.test.ts"
           }
         ],
         "checks": [
@@ -56,9 +99,9 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "eef4910b964b8dc0006b3b035118aee7029a08c4",
-            "completedAt": "2026-12-05T08:59:28.479Z",
+            "summary": "TypeScript 检查通过",
+            "verifiedCommit": "fc500ea293aaebc63123f38b2600f4566dc7b518",
+            "completedAt": "2026-12-05T09:44:19.697Z",
             "timeoutMs": 120000
           },
           {
@@ -72,9 +115,9 @@
               "test/messaging-ai-capabilities.test.ts"
             ],
             "outcome": "passed",
-            "summary": "23 项聚焦测试通过并验证已加载消息署名随通讯录刷新",
-            "verifiedCommit": "eef4910b964b8dc0006b3b035118aee7029a08c4",
-            "completedAt": "2026-12-05T08:59:28.479Z",
+            "summary": "24 项聚焦测试通过，覆盖本地历史署名、收信提醒、角标和右侧屏",
+            "verifiedCommit": "fc500ea293aaebc63123f38b2600f4566dc7b518",
+            "completedAt": "2026-12-05T09:44:19.697Z",
             "timeoutMs": 120000
           },
           {
@@ -83,69 +126,40 @@
               "scripts/test-messaging-worker.mjs"
             ],
             "outcome": "passed",
-            "summary": "D1 及收发回归通过，包括显示名称、重试去重、跨组织及撤回",
-            "verifiedCommit": "eef4910b964b8dc0006b3b035118aee7029a08c4",
-            "completedAt": "2026-12-05T08:59:28.479Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "uiVerification": {
-          "outcome": "passed",
-          "summary": "浏览器验证管理员修改名称后，既有消息的署名和头像标签更新。"
-        },
-        "acceptanceCriteria": [
-          "通讯录和消息使用后台设置的显示名称",
-          "已送达历史消息在通讯录刷新后更新署名",
-          "清空显示名称后恢复注册用户名"
-        ],
-        "risks": [],
-        "generatedAt": "2026-12-05T08:59:28.479Z"
-      },
-      "merged": {
-        "mergeCommit": "b2f2a2926100238834648aeeb1f8d1bbda139a29",
-        "verificationCommit": "b2f2a2926100238834648aeeb1f8d1bbda139a29",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "b2f2a2926100238834648aeeb1f8d1bbda139a29",
-            "completedAt": "2026-12-05T08:59:52.371Z",
+            "summary": "覆盖 D1 跨组织通讯录、投递、撤回及显示名称",
+            "verifiedCommit": "fc500ea293aaebc63123f38b2600f4566dc7b518",
+            "completedAt": "2026-12-05T09:44:19.697Z",
             "timeoutMs": 120000
           },
           {
             "argv": [
               "./node_modules/.bin/vitest",
               "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
+              "--maxWorkers",
+              "2",
+              "test/model-multimodal-settings.test.ts",
+              "test/onboarding-patch.test.ts",
+              "test/post-update-intro.test.ts",
+              "test/post-update-intro-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "b2f2a2926100238834648aeeb1f8d1bbda139a29",
-            "completedAt": "2026-12-05T08:59:52.371Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "b2f2a2926100238834648aeeb1f8d1bbda139a29",
-            "completedAt": "2026-12-05T08:59:52.371Z",
+            "summary": "25 项聚焦测试通过，覆盖首次安装介绍与模型设置",
+            "verifiedCommit": "fc500ea293aaebc63123f38b2600f4566dc7b518",
+            "completedAt": "2026-12-05T09:44:19.697Z",
             "timeoutMs": 120000
           }
         ],
-        "recordedAt": "2026-12-05T08:59:52.371Z"
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "浏览器聚焦验证实时角标、后台保留未读、点击通知跳转以及新功能介绍的显示交互。"
+        },
+        "acceptanceCriteria": [
+          "收信使用系统通知并保留按会话去重",
+          "易沟通图标显示实际未读消息数，读后清零",
+          "新安装只显示一次新功能介绍"
+        ],
+        "risks": [],
+        "generatedAt": "2026-12-05T09:44:19.697Z"
       }
     },
     {
