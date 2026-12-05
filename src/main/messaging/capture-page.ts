@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { pixelCrop } from './capture-geometry'
 
 const baseStyles = `
   :root { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: white; }
@@ -19,14 +20,18 @@ function page(title: string, body: string, style: string, script: string) {
     <title>${title}</title><style>${baseStyles}${style}</style>${body}<script>${script}</script></html>`
 }
 
-export const screenshotPage = page('截图选择', `
+export function regionSelectionPage(kind: 'screenshot' | 'recording') {
+  const recording = kind === 'recording'
+  const name = recording ? '录屏' : '截图'
+  const confirmLabel = recording ? '开始录屏' : '完成截图'
+  return page(`${name}选择`, `
   <img id="screen" alt="" draggable="false">
-  <div id="hint">拖动选取截图区域 · Esc 取消</div>
+  <div id="hint">拖动选取${name}区域 · Esc 取消</div>
   <div id="selection" hidden></div>
   <span id="size" hidden></span>
-  <div id="actions" role="toolbar" aria-label="截图操作" hidden>
-    <button id="cancel" aria-label="取消截图" title="取消截图（Esc）">×</button>
-    <button id="confirm" aria-label="完成截图" title="完成截图（Return）">✓</button>
+  <div id="actions" role="toolbar" aria-label="${name}操作" hidden>
+    <button id="cancel" aria-label="取消${name}" title="取消${name}（Esc）">×</button>
+    <button id="confirm" aria-label="${confirmLabel}" title="${confirmLabel}（Return）"${recording ? ' class="record"' : ''}>${recording ? '开始录屏' : '✓'}</button>
   </div>
 `, `
   body { background: #10131a; cursor: crosshair; user-select: none; touch-action: none; }
@@ -49,6 +54,7 @@ export const screenshotPage = page('截图选择', `
   #actions button:disabled { opacity: .5; cursor: default; }
   #cancel { color: #d5454a; }
   #confirm { color: #1a9562; }
+  #actions #confirm.record { width: auto; padding: 0 8px; font-size: 12px; color: #bd343d; }
   #size { position: fixed; z-index: 2; padding: 3px 6px; color: white; background: #171d2be8;
     border-radius: 4px; font-size: 11px; font-variant-numeric: tabular-nums; pointer-events: none; }
   [hidden] { display: none !important; }
@@ -159,6 +165,7 @@ export const screenshotPage = page('截图选择', `
     if (event.key === 'Enter') done()
   })
 `)
+}
 
 export const recordingPage = page('易沟通录屏', `
   <div class="controls">
@@ -175,15 +182,26 @@ export const recordingPage = page('易沟通录屏', `
   const cancel = document.getElementById('cancel')
   let finish
   let stream
+  let output
+  let video
+  let frame
   let recorder
   let interval
   let cancelled = false
   const parts = []
   let bytes = 0
+  const release = () => {
+    if (frame !== undefined) video?.cancelVideoFrameCallback(frame)
+    video?.pause()
+    if (video) video.srcObject = null
+    output?.getTracks().forEach(track => track.stop())
+    stream?.getTracks().forEach(track => track.stop())
+  }
   const stop = () => {
     clearInterval(interval)
+    done.disabled = true
     if (recorder?.state === 'recording') recorder.stop()
-    else stream?.getTracks().forEach(track => track.stop())
+    else release()
   }
   window.messagingResult = new Promise(resolve => { finish = resolve })
   done.onclick = stop
@@ -191,14 +209,33 @@ export const recordingPage = page('易沟通录屏', `
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') cancel.click()
   })
-  window.startRecording = async () => {
+  const cropPixels = ${pixelCrop.toString()}
+  window.startRecording = async selection => {
     try {
       stream = await navigator.mediaDevices.getDisplayMedia({ video: {
         frameRate: { ideal: 18, max: 24 }, width: { ideal: 1600, max: 1920 }, height: { ideal: 900, max: 1080 }
       }, audio: false })
       if (cancelled) { stop(); return }
+      video = document.createElement('video')
+      video.muted = true
+      video.srcObject = stream
+      await video.play()
+      if (cancelled) { stop(); return }
+      const canvas = document.createElement('canvas')
+      const pixels = () => cropPixels(selection, { width: video.videoWidth, height: video.videoHeight })
+      const initial = pixels()
+      canvas.width = Math.max(2, initial.width)
+      canvas.height = Math.max(2, initial.height)
+      const context = canvas.getContext('2d', { alpha: false })
+      const draw = () => {
+        const { x, y, width, height } = pixels()
+        if (width > 0 && height > 0) context.drawImage(video, x, y, width, height, 0, 0, canvas.width, canvas.height)
+        frame = video.requestVideoFrameCallback(draw)
+      }
+      draw()
+      output = canvas.captureStream(24)
       const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm'
-      recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 1500000 })
+      recorder = new MediaRecorder(output, { mimeType, videoBitsPerSecond: 1500000 })
       recorder.ondataavailable = event => {
         if (event.data.size) { parts.push(event.data); bytes += event.data.size }
         if (bytes >= 17 * 1024 * 1024) stop()
@@ -210,7 +247,7 @@ export const recordingPage = page('易沟通录屏', `
       }
       recorder.onstop = async () => {
         clearInterval(interval)
-        stream.getTracks().forEach(track => track.stop())
+        release()
         if (cancelled) return
         if (!bytes) { finish({ error: '录屏时间过短，请重新尝试。' }); return }
         try {
@@ -236,4 +273,67 @@ export const recordingPage = page('易沟通录屏', `
       finish({ error: '无法开始录屏，请检查系统屏幕录制权限。' })
     }
   }
+`)
+
+export const recordingPreviewPage = page('录屏预览', `
+  <main>
+    <header><strong>录屏预览</strong><button id="close" aria-label="关闭录屏预览">×</button></header>
+    <video controls playsinline preload="auto" aria-label="播放录屏"></video>
+    <footer class="controls">
+      <span id="status" role="status"></span>
+      <button data-action="copy">复制视频</button>
+      <button data-action="save">下载视频</button>
+      <button data-action="insert" class="primary">插入会话</button>
+    </footer>
+  </main>
+`, `
+  body { background: #222224; color: #e9e9eb; }
+  main { height: 100vh; box-sizing: border-box; display: grid; grid-template-rows: auto minmax(0,1fr) auto; gap: 12px; padding: 14px; }
+  header { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
+  header button { height: 28px; width: 28px; border: 0; border-radius: 7px; color: #b0b0b5; background: transparent; font-size: 20px; }
+  header button:hover { background: #323235; }
+  video { width: 100%; height: 100%; background: #151516; border-radius: 8px; }
+  footer.controls { padding: 0; min-height: 32px; background: none; box-shadow: none; flex-wrap: wrap; justify-content: flex-end; }
+  footer.controls button { border-radius: 6px; background: #323235; font-size: 12px; min-height: 30px; }
+  footer.controls button:hover:not(:disabled) { background: #424247; }
+  footer.controls .primary { background: #e1e1e5; color: #242427; }
+  footer.controls .primary:hover:not(:disabled) { background: #fff; }
+  #status { margin-right: auto; color: #b0b0b5; font-size: 12px; }
+  #status[data-error] { color: #f1918b; }
+`, `
+  const video = document.querySelector('video')
+  const status = document.getElementById('status')
+  const actions = [...document.querySelectorAll('[data-action]')]
+  let busy = false
+  let resolve
+  let next = new Promise(done => { resolve = done })
+  window.nextRecordingAction = () => next
+  window.showRecording = base64 => {
+    const encoded = atob(base64)
+    const bytes = new Uint8Array(encoded.length)
+    for (let index = 0; index < bytes.length; index++) bytes[index] = encoded.charCodeAt(index)
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'video/webm' }))
+    window.addEventListener('pagehide', () => URL.revokeObjectURL(url), { once: true })
+    video.src = url
+  }
+  video.onerror = () => {
+    status.textContent = '暂时无法播放录屏。'
+    status.toggleAttribute('data-error', true)
+  }
+  function choose(action) {
+    if (busy) return
+    busy = true
+    actions.forEach(button => { button.disabled = true })
+    resolve(action)
+  }
+  window.recordingActionResult = (message, failed = false) => {
+    status.textContent = message
+    status.toggleAttribute('data-error', failed)
+    next = new Promise(done => { resolve = done })
+    busy = false
+    actions.forEach(button => { button.disabled = false })
+  }
+  for (const button of actions) button.onclick = () => choose(button.dataset.action)
+  document.getElementById('close').onclick = () => choose(null)
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') choose(null) })
 `)
