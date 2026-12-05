@@ -201,6 +201,25 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const welcomeArt = page.locator('.im-empty canvas.im-welcome-orbs')
     await welcomeArt.waitFor()
     const pixels = () => welcomeArt.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+    const orbTones = () => welcomeArt.evaluate((canvas: HTMLCanvasElement) => {
+      const { width, height } = canvas
+      const { data } = canvas.getContext('2d')!.getImageData(0, 0, width, height)
+      let tinted = false, maxOpacity = 0, edgeOpacity = 0
+      for (let offset = 0; offset < data.length; offset += 4) {
+        const alpha = data[offset + 3]!
+        if (!alpha) continue
+        tinted ||= data[offset] !== data[offset + 1] || data[offset] !== data[offset + 2]
+        maxOpacity = Math.max(maxOpacity, alpha)
+        const x = (offset / 4) % width
+        if (Math.min(x, width - x - 1) < 24) edgeOpacity = Math.max(edgeOpacity, alpha)
+      }
+      return { tinted, maxOpacity, edgeOpacity }
+    })
+    await expect.poll(async () => (await orbTones()).maxOpacity).toBeGreaterThan(150)
+    const tone = await orbTones()
+    expect(tone.tinted).toBe(false)
+    expect(tone.maxOpacity).toBeLessThan(205)
+    expect(tone.edgeOpacity).toBeLessThan(70)
     const initialFrame = await pixels()
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     expect(await pixels()).toBe(initialFrame)
