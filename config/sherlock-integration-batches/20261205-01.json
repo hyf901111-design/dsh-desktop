@@ -9,31 +9,31 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通会话头像未读角标",
+        "featureName": "优化易沟通收信延迟",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "d1f6baf69e21df5e2f01a20a0b90d8c749f5a5e8",
-        "tipCommit": "1eda3b7e91e9bc3b08208154d246713801c0f9be",
+        "baseCommit": "1eda3b7e91e9bc3b08208154d246713801c0f9be",
+        "tipCommit": "87e6f34343ca425db0e15c1685526ae8e30e5f32",
         "commits": [
           {
-            "commit": "1eda3b7e91e9bc3b08208154d246713801c0f9be",
+            "commit": "87e6f34343ca425db0e15c1685526ae8e30e5f32",
             "parents": [
-              "d1f6baf69e21df5e2f01a20a0b90d8c749f5a5e8"
+              "1eda3b7e91e9bc3b08208154d246713801c0f9be"
             ],
-            "subject": "将易沟通会话未读数显示在头像右上角"
+            "subject": "缩短易沟通前后台收信等待时间"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/preload/messaging/workspace.css"
+            "path": "src/main/messaging/ipc.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/messaging/workspace.tsx"
+            "path": "src/main/messaging/service.ts"
           },
           {
             "status": "M",
-            "path": "test/messaging-workspace-browser.test.ts"
+            "path": "test/messaging-desktop.test.ts"
           }
         ],
         "checks": [
@@ -44,9 +44,9 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "1eda3b7e91e9bc3b08208154d246713801c0f9be",
-            "completedAt": "2026-12-05T14:29:37.499Z",
+            "summary": "类型检查通过",
+            "verifiedCommit": "87e6f34343ca425db0e15c1685526ae8e30e5f32",
+            "completedAt": "2026-12-05T14:54:59.820Z",
             "timeoutMs": 120000
           },
           {
@@ -55,26 +55,28 @@
               "run",
               "--maxWorkers",
               "2",
-              "test/messaging-workspace-browser.test.ts"
+              "test/messaging-desktop.test.ts",
+              "test/messaging-ai-capabilities.test.ts"
             ],
             "outcome": "passed",
-            "summary": "会话列表未读数字、角标定位、99+ 和已读消除回归通过",
-            "verifiedCommit": "1eda3b7e91e9bc3b08208154d246713801c0f9be",
-            "completedAt": "2026-12-05T14:29:37.499Z",
+            "summary": "27 项聚焦测试通过，覆盖收信间隔、即时检查、群聊第一条消息和本地确认",
+            "verifiedCommit": "87e6f34343ca425db0e15c1685526ae8e30e5f32",
+            "completedAt": "2026-12-05T14:54:59.820Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
-          "outcome": "passed",
-          "summary": "在渲染的客户端侧边栏核对单聊、群聊、头像和时间列的布局以及已读后的状态。"
+          "outcome": "not-applicable",
+          "summary": "收信调度改动无界面样式调整。已通过隔离 Worker 对比前后台投递时延，实包启动将另外检查。"
         },
         "acceptanceCriteria": [
-          "会话未读数显示在头像右上角",
-          "时间列保留时间",
-          "打开会话后按现有已读流程清除角标"
+          "前台轮询间隔 1.5 秒，后台 5 秒",
+          "窗口聚焦和唤醒立即查收",
+          "群聊首次收到时取得新群名称",
+          "缩短查收间隔并减少通讯录请求"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T14:29:37.499Z"
+        "generatedAt": "2026-12-05T14:54:59.820Z"
       }
     },
     {
