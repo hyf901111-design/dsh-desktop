@@ -441,6 +441,10 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await outgoing.locator('.im-file-card').hover()
     await expect.poll(() => messageActions.evaluate((node: HTMLElement) => getComputedStyle(node).opacity)).toBe('1')
     expect(await messageActions.getByRole('button').allTextContents()).toEqual(['回复', '复制', '转发', '更多'])
+    expect(await messageActions.locator('svg path[fill="currentColor"]').count()).toBe(4)
+    const replyIcon = await messageActions.getByRole('button', { name: '回复', exact: true }).locator('path').getAttribute('d')
+    const forwardIcon = await messageActions.getByRole('button', { name: '转发', exact: true }).locator('path').getAttribute('d')
+    expect(replyIcon).not.toBe(forwardIcon)
     const strip = (await messageActions.boundingBox())!
     const row = (await outgoing.boundingBox())!
     expect(strip.x).toBeGreaterThanOrEqual(row.x)
@@ -452,6 +456,8 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await moreActions.press('Enter')
     const actionMenu = page.getByRole('menu', { name: '消息操作', exact: true })
     await actionMenu.getByRole('menuitem', { name: '转发', exact: true }).waitFor()
+    expect(await actionMenu.getByRole('menuitem', { name: '回复', exact: true }).locator('path').getAttribute('d')).toBe(replyIcon)
+    expect(await actionMenu.getByRole('menuitem', { name: '转发', exact: true }).locator('path').getAttribute('d')).toBe(forwardIcon)
     await page.keyboard.press('Escape')
     await actionMenu.waitFor({ state: 'detached' })
     await bubble.hover()

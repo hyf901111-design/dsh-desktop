@@ -7,6 +7,11 @@ export const messagingAppIcon = 'data:image/svg+xml,' + encodeURIComponent(
 
 const solidPaths = {
   chat: solidBubbles,
+  reply: 'M5.5 3.5h13A3.5 3.5 0 0 1 22 7v8a3.5 3.5 0 0 1-3.5 3.5H8l-3.9 2.8a.8.8 0 0 1-1.25-.78l.52-2.77A3.5 3.5 0 0 1 2 15V7a3.5 3.5 0 0 1 3.5-3.5Z' +
+    'M10.7 7.2a.7.7 0 0 0-1.16-.52L5.9 9.93a.7.7 0 0 0 0 1.04l3.64 3.25a.7.7 0 0 0 1.16-.52v-1.95h3a2 2 0 0 1 2 2v1.05a1.1 1.1 0 0 0 2.2 0v-1.05a4.2 4.2 0 0 0-4.2-4.2h-3V7.2Z',
+  forward: 'M13 5.7a.9.9 0 0 1 1.48-.69l6.95 6.32a.9.9 0 0 1 0 1.34l-6.95 6.32A.9.9 0 0 1 13 18.3V14H3.35A1.35 1.35 0 0 1 2 12.65v-1.3A1.35 1.35 0 0 1 3.35 10H13V5.7Z',
+  copy: 'M5 2.5h8.5a2.2 2.2 0 0 1 2.09 1.5h-5.34A4.25 4.25 0 0 0 6 8.25v9.25H5a2.5 2.5 0 0 1-2.5-2.5V5A2.5 2.5 0 0 1 5 2.5ZM10.25 6h8.5A2.25 2.25 0 0 1 21 8.25v11.5A2.25 2.25 0 0 1 18.75 22h-8.5A2.25 2.25 0 0 1 8 19.75V8.25A2.25 2.25 0 0 1 10.25 6Z',
+  more: 'M7.3 12a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0Zm6.5 0a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0Zm6.5 0a1.8 1.8 0 1 1-3.6 0 1.8 1.8 0 0 1 3.6 0Z',
   personAdd: 'M9.5 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm0 1.8c-4.1 0-7 2.2-7 5.3v1h13.7v-1c0-3.1-2.8-5.3-6.7-5.3Zm9.1-5.2a1 1 0 0 0-1 1v2.2h-2.2a1 1 0 1 0 0 2h2.2V16a1 1 0 1 0 2 0v-2.2h2.2a1 1 0 1 0 0-2h-2.2V9.6a1 1 0 0 0-1-1Z',
   smile: 'M12 2.65a9.35 9.35 0 1 0 0 18.7 9.35 9.35 0 0 0 0-18.7Z' +
     'M8.75 8a1.22 1.22 0 1 0 0 2.44 1.22 1.22 0 0 0 0-2.44Zm6.5 0a1.22 1.22 0 1 0 0 2.44 1.22 1.22 0 0 0 0-2.44Z' +
@@ -28,15 +33,12 @@ const paths = {
   right: 'm9 6 6 6-6 6',
   crop: 'M8 4H5a1 1 0 0 0-1 1v3m12-4h3a1 1 0 0 1 1 1v3m0 8v3a1 1 0 0 1-1 1h-3m-8 0H5a1 1 0 0 1-1-1v-3',
   people: 'M14 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM4 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2m0-15a3 3 0 0 1 0 6m1 3a4 4 0 0 1 3 4v2',
-  reply: 'm10 7-5 5 5 5m-5-5h9a5 5 0 0 1 5 5v2',
-  forward: 'm14 7 5 5-5 5m5-5h-9a5 5 0 0 0-5 5v2',
-  copy: 'M9 8h11v12H9Zm6 0V4H4v12h5',
+  retry: 'M19 7v5h-5m5 0a7 7 0 1 0-1.75 5',
   document: 'M6 3h8l4 4v14H6Zm8 0v4h4M9 12h6m-6 4h6',
   image: 'M4 5h16v14H4Zm0 11 5-5 4 4 2-2 5 5m-4-9h.01',
   download: 'M12 3v11m-4-4 4 4 4-4M5 15v4h14v-4',
   open: 'M13 5h6v6m0-6-8 8M9 5H5v14h14v-4',
   trash: 'M5 7h14m-9 0V4h4v3M7 7l1 13h8l1-13m-7 3v6m4-6v6',
-  more: 'M5 12h.01M12 12h.01M19 12h.01',
   search: 'M16 10.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0Zm-1.6 3.9 5 4.6',
   check: 'm5 12 4 4L19 6',
   zoom: 'M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0Zm-1.5 4.5L21 21M7 10h6m-3-3v6',
@@ -51,6 +53,6 @@ export function MessagingIcon({ name }: { name: IconName }) {
   return <svg className="im-icon" viewBox="0 0 24 24" aria-hidden="true">
     {filled
       ? <path d={filled} fill="currentColor" fillRule="evenodd" transform={name === 'clip' ? 'rotate(45 12 12)' : undefined} />
-      : <path d={paths[name as keyof typeof paths]} fill="none" stroke="currentColor" strokeWidth={name === 'more' ? 2.8 : 1.75} strokeLinecap="round" strokeLinejoin="round" />}
+      : <path d={paths[name as keyof typeof paths]} fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" />}
   </svg>
 }
