@@ -1,4 +1,4 @@
-import { BrowserWindow, clipboard, desktopCapturer, dialog, nativeImage, screen, systemPreferences, type Display } from 'electron'
+import { app, BrowserWindow, clipboard, desktopCapturer, dialog, nativeImage, screen, systemPreferences, type Display } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -40,9 +40,13 @@ async function displaySource(display: Display, signal: AbortSignal) {
   return source
 }
 
-function captureWindow(bounds: Electron.Rectangle, transparent = false) {
+function captureWindow(bounds: Electron.Rectangle, { transparent = false, parent }: {
+  transparent?: boolean
+  parent?: BrowserWindow
+} = {}) {
   const overlay = new BrowserWindow({
     ...bounds,
+    parent,
     useContentSize: true,
     show: false,
     frame: false,
@@ -71,8 +75,10 @@ function captureWindow(bounds: Electron.Rectangle, transparent = false) {
   wc.on('will-redirect', event => event.preventDefault())
   wc.session.setPermissionCheckHandler(() => false)
   wc.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
-  overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
-  overlay.setAlwaysOnTop(true, 'screen-saver')
+  if (!parent) {
+    overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+    overlay.setAlwaysOnTop(true, 'screen-saver')
+  }
   overlay.setBounds(bounds)
   return overlay
 }
@@ -103,10 +109,25 @@ export class MessagingCapture {
   private busy = false
   private copiedRecordingDirectory?: string
   private stopCurrentRecording?: () => Promise<void>
+  private previewWindow?: BrowserWindow
 
-  constructor(private readonly changed = () => {}) {}
+  constructor(private readonly getWindow: () => BrowserWindow | undefined, private readonly changed = () => {}) {}
 
   get recordingActive() { return !!this.stopCurrentRecording }
+  get recordingPreviewAvailable() { return !!this.previewWindow && !this.previewWindow.isDestroyed() }
+
+  showRecordingPreview() {
+    const preview = this.previewWindow
+    if (!preview || preview.isDestroyed()) return
+    const owner = preview.getParentWindow()
+    if (owner && !owner.isDestroyed()) {
+      if (owner.isMinimized()) owner.restore()
+      if (!owner.isVisible()) owner.show()
+    }
+    if (process.platform === 'darwin') app.focus({ steal: true })
+    preview.show()
+    preview.focus()
+  }
 
   async stopRecording() {
     await this.stopCurrentRecording?.()
@@ -129,7 +150,7 @@ export class MessagingCapture {
         const areas = screen.getAllDisplays().flatMap(monitor =>
           recordingMaskAreas(monitor.bounds, monitor.id === display.id ? selection : undefined))
         const loads = areas.map(({ bounds, edge }) => {
-          const mask = captureWindow(bounds, true)
+          const mask = captureWindow(bounds, { transparent: true })
           masks.push(mask)
           mask.webContents.on('context-menu', () => cancelled.abort())
           const html = recordingMaskPage(edge)
@@ -253,50 +274,68 @@ export class MessagingCapture {
   }
 
   private async previewRecording(display: Display, recorded: StoredAttachment, signal: AbortSignal) {
-    const area = display.workArea
-    const width = Math.min(area.width, 620)
-    const height = Math.min(area.height, 440)
-    const overlay = captureWindow({
-      x: area.x + Math.round((area.width - width) / 2),
-      y: area.y + Math.round((area.height - height) / 2), width, height
-    })
-    overlay.setAlwaysOnTop(true, 'floating')
-    overlay.setContentProtection(true)
-    return withCaptureWindow(overlay, signal, async () => {
-      const wc = overlay.webContents
-      await wc.loadURL(`data:text/html;charset=UTF-8,${encodeURIComponent(recordingPreviewPage)}`)
-      const video = Buffer.from(recorded.bytes).toString('base64')
-      await wc.executeJavaScript(`window.showRecording(${JSON.stringify(video)})`)
-      overlay.show()
-      while (!signal.aborted && !overlay.isDestroyed()) {
-        const action: 'copy' | 'save' | 'insert' | null = await wc.executeJavaScript('window.nextRecordingAction()')
+    const directory = await mkdtemp(join(tmpdir(), 'ework-recording-preview-'))
+    try {
+      const page = join(directory, 'preview.html')
+      await Promise.all([
+        writeFile(page, recordingPreviewPage, { mode: 0o600 }),
+        writeFile(join(directory, 'recording.webm'), recorded.bytes, { mode: 0o600 })
+      ])
+      signal.throwIfAborted()
+      const window = this.getWindow()
+      const owner = window && !window.isDestroyed() ? window : undefined
+      const ownerBounds = owner?.getBounds()
+      const area = ownerBounds ? screen.getDisplayMatching(ownerBounds).workArea : display.workArea
+      const width = Math.min(area.width, 620)
+      const height = Math.min(area.height, 440)
+      const centered = ownerBounds ?? area
+      const x = Math.max(area.x, Math.min(area.x + area.width - width, centered.x + Math.round((centered.width - width) / 2)))
+      const y = Math.max(area.y, Math.min(area.y + area.height - height, centered.y + Math.round((centered.height - height) / 2)))
+      const overlay = captureWindow({ x, y, width, height }, { parent: owner })
+      if (!owner) overlay.setAlwaysOnTop(true, 'modal-panel')
+      return await withCaptureWindow(overlay, signal, async () => {
+        const wc = overlay.webContents
+        await overlay.loadFile(page)
         signal.throwIfAborted()
-        if (action === 'insert') return recorded
-        if (action !== 'copy' && action !== 'save') return null
-        let result = ''
-        let failed = false
-        try {
-          if (action === 'copy') {
-            await this.copyRecording(recorded, signal)
-            result = '已复制视频'
-          } else {
-            const file = await dialog.showSaveDialog(overlay, {
-              title: '下载录屏', defaultPath: recorded.attachment.name, filters: [{ name: 'WebM 视频', extensions: ['webm'] }]
-            })
-            signal.throwIfAborted()
-            if (file.filePath && !file.canceled) {
-              await writeFile(file.filePath, recorded.bytes, { mode: 0o600 })
-              result = '已下载视频'
+        this.previewWindow = overlay
+        this.changed()
+        this.showRecordingPreview()
+        while (!signal.aborted && !overlay.isDestroyed()) {
+          const action: 'copy' | 'save' | 'insert' | null = await wc.executeJavaScript('window.nextRecordingAction()')
+          signal.throwIfAborted()
+          if (action === 'insert') return recorded
+          if (action !== 'copy' && action !== 'save') return null
+          let result = ''
+          let failed = false
+          try {
+            if (action === 'copy') {
+              await this.copyRecording(recorded, signal)
+              result = '已复制视频'
+            } else {
+              const file = await dialog.showSaveDialog(overlay, {
+                title: '下载录屏', defaultPath: recorded.attachment.name, filters: [{ name: 'WebM 视频', extensions: ['webm'] }]
+              })
+              signal.throwIfAborted()
+              if (file.filePath && !file.canceled) {
+                await writeFile(file.filePath, recorded.bytes, { mode: 0o600 })
+                result = '已下载视频'
+              }
             }
+          } catch {
+            failed = true
+            result = action === 'copy' ? '暂时无法复制视频，请重试。' : '暂时无法下载录屏，请重试。'
           }
-        } catch {
-          failed = true
-          result = action === 'copy' ? '暂时无法复制视频，请重试。' : '暂时无法下载视频，请重试。'
+          if (!overlay.isDestroyed() && !signal.aborted)
+            await wc.executeJavaScript(`window.recordingActionResult(${JSON.stringify(result)}, ${failed})`)
         }
-        if (!overlay.isDestroyed() && !signal.aborted)
-          await wc.executeJavaScript(`window.recordingActionResult(${JSON.stringify(result)}, ${failed})`)
+        return null
+      })
+    } finally {
+      if (this.previewWindow) {
+        this.previewWindow = undefined
+        this.changed()
       }
-      return null
-    })
+      await rm(directory, { recursive: true, force: true }).catch(() => {})
+    }
   }
 }

@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { expect, it } from 'vitest'
 import { captureSelection, recordingBarBounds, recordingMaskAreas, type CaptureSelection } from '../src/main/messaging/capture-geometry'
@@ -11,6 +14,7 @@ it('records the selected crop from a live stream, then previews that exact video
     headless: true, executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
     args: ['--autoplay-policy=no-user-gesture-required']
   })
+  const previewDirectory = await mkdtemp(join(tmpdir(), 'ework-preview-test-'))
   try {
     const page = await browser.newPage({ viewport: { width: 800, height: 600 } })
     await page.goto(url(regionSelectionPage('recording')))
@@ -102,20 +106,32 @@ it('records the selected crop from a live stream, then previews that exact video
       return btoa(String.fromCharCode(...data))
     })
 
-    await page.goto(url(recordingPreviewPage))
-    await page.evaluate((encoded: string) => Reflect.get(window, 'showRecording')(encoded), encoded)
+    const previewPath = join(previewDirectory, 'preview.html')
+    await Promise.all([
+      writeFile(previewPath, recordingPreviewPage),
+      writeFile(join(previewDirectory, 'recording.webm'), Buffer.from(encoded, 'base64'))
+    ])
+    await page.goto(pathToFileURL(previewPath).href)
+    await page.locator('video').evaluate((video: HTMLVideoElement) => video.play())
     await page.waitForFunction(() => document.querySelector('video')!.readyState >= 2)
-    const image = await page.locator('video').evaluate((video: HTMLVideoElement) => {
+    const dimensions = await page.locator('video').evaluate((video: HTMLVideoElement) => ({
+      width: video.videoWidth, height: video.videoHeight
+    }))
+    expect(dimensions).toEqual({ width: 50, height: 60 })
+    const rendered = await page.locator('video').screenshot()
+    const pixel = await page.evaluate(async (base64: string) => {
+      const frame = new Image()
+      frame.src = 'data:image/png;base64,' + base64
+      await frame.decode()
       const canvas = document.createElement('canvas')
-      canvas.width = video.videoWidth
-      canvas.height = video.videoHeight
+      canvas.width = frame.width
+      canvas.height = frame.height
       const context = canvas.getContext('2d')!
-      context.drawImage(video, 0, 0)
-      return { width: canvas.width, height: canvas.height, pixel: Array.from(context.getImageData(25, 30, 1, 1).data) }
-    })
-    expect(image).toMatchObject({ width: 50, height: 60 })
-    expect(image.pixel[0]).toBeLessThan(45)
-    expect(image.pixel[2]).toBeGreaterThan(195)
+      context.drawImage(frame, 0, 0)
+      return Array.from(context.getImageData(Math.floor(frame.width / 2), Math.floor(frame.height / 2), 1, 1).data)
+    }, rendered.toString('base64'))
+    expect(pixel[0]).toBeLessThan(45)
+    expect(pixel[2]).toBeGreaterThan(195)
     for (const [label, result] of [['复制视频', 'copy'], ['下载视频', 'save'], ['插入会话', 'insert']]) {
       await page.getByRole('button', { name: label }).click()
       expect(await page.evaluate(() => Reflect.get(window, 'nextRecordingAction')())).toBe(result)
@@ -123,6 +139,7 @@ it('records the selected crop from a live stream, then previews that exact video
     }
   } finally {
     await browser.close()
+    await rm(previewDirectory, { recursive: true, force: true })
   }
 }, 20000)
 

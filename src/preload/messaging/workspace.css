@@ -190,7 +190,7 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
 .im-window-move { flex: 1 1 auto; height: 100%; min-width: 0; -webkit-app-region: drag; }
 .im-members-button { background: var(--im-active) !important; }
 .im-network-status { font-size: 11px !important; padding: 4px 6px !important; color: var(--im-muted) !important; }
-.im-recording-stop { flex: 0 0 auto; font-size: 12px !important; }
+:is(.im-recording-stop,.im-recording-preview) { flex: 0 0 auto; font-size: 12px !important; }
 .im-recording-stop::before {
   content: ''; display: inline-block; width: 7px; height: 7px; margin-inline-end: 5px;
   border-radius: 50%; background: #ef686c;

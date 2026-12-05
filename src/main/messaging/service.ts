@@ -53,6 +53,8 @@ type Options = {
   capture(kind: 'screenshot' | 'recording', signal: AbortSignal): Promise<StoredAttachment | null>
   recordingActive?(): boolean
   stopRecording?(): Promise<void>
+  recordingPreviewAvailable?(): boolean
+  showRecordingPreview?(): void
 }
 
 function requireId(value: unknown) {
@@ -264,6 +266,7 @@ export class MessagingService {
       unread: conversations.reduce((total, conversation) => total + conversation.unread, 0),
       refreshedAt: session.refreshedAt,
       ...(this.options.recordingActive?.() ? { recording: true } : {}),
+      ...(this.options.recordingPreviewAvailable?.() ? { recordingPreview: true } : {}),
       error: session.error
     }
   }
@@ -803,6 +806,9 @@ export class MessagingService {
       }
       case 'stop-recording':
         await this.options.stopRecording?.()
+        return { ok: true }
+      case 'show-recording-preview':
+        this.options.showRecordingPreview?.()
         return { ok: true }
       default:
         throw Error('无效的易沟通请求。')
