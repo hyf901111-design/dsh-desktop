@@ -590,7 +590,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
             </div> : <div className="im-composer-wrap im-reading im-read-only">仅可查看这台设备上的会话记录</div>}
           </> : <ConversationFiles messages={thread.messages} load={load} preview={preview} save={saveAttachment} earlier={() => void earlier()} canLoadEarlier={canLoadEarlier} /> :
             <div className="im-empty">
-              {showWelcome ? <img className="im-welcome-art" src={welcomeArt} alt="" width={480} height={310} draggable={false} />
+              {showWelcome ? <img className="im-welcome-art" src={welcomeArt} alt="" width={480} height={320} draggable={false} />
                 : <span className="im-empty-icon"><MessagingIcon name={snapshot.status === 'organization-required' ? 'people' : 'chat'} /></span>}
               <strong>{snapshot.status === 'signed-out' ? '登录后使用易沟通' : snapshot.status === 'organization-required'
                 ? '加入组织后开始沟通' : snapshot.status === 'connecting' ? '正在加载易沟通…' : '选择会话开始沟通'}</strong>
