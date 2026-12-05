@@ -152,6 +152,52 @@
           "生产启用前需对账号 D1 执行迁移 0012 并发布易沟通 Worker"
         ],
         "generatedAt": "2026-12-05T04:56:26.367Z"
+      },
+      "merged": {
+        "mergeCommit": "9e2ff754e662e2b4471092de3f120206d3dd1741",
+        "verificationCommit": "9e2ff754e662e2b4471092de3f120206d3dd1741",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "9e2ff754e662e2b4471092de3f120206d3dd1741",
+            "completedAt": "2026-12-05T04:56:44.108Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/messaging-workspace-browser.test.ts",
+              "test/messaging-desktop.test.ts",
+              "test/navigation-shortcuts.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/account-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
+            "verifiedCommit": "9e2ff754e662e2b4471092de3f120206d3dd1741",
+            "completedAt": "2026-12-05T04:56:44.108Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
+            "verifiedCommit": "9e2ff754e662e2b4471092de3f120206d3dd1741",
+            "completedAt": "2026-12-05T04:56:44.108Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-05T04:56:44.108Z"
       }
     }
   ],
