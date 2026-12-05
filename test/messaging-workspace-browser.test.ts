@@ -188,6 +188,11 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       messages.push({...messages[0],id:'failed',senderId:'self',text:'需要重试的消息',status:'failed',attachments:[]})
       app.changed()
     }
+    window.previewIncomingNotification = (count) => {
+      conversations.find(item=>item.id==='direct:lin').unread=count
+      app.changed()
+    }
+    window.openIncomingNotification = () => app.openConversation(undefined,{accountId:'self',conversationId:'direct:lin'})
     mountNavigationShortcuts(document,{read:()=>({side:['browser','research','spreadsheet'],top:['research','note','spreadsheet','messaging']}),save:()=>true,open:id=>id==='messaging'&&app.open()})
     mountSessionWorkspaceViewShortcuts(document,()=>host.closeAll(),id=>{
       if(id==='messaging')app.open()
@@ -229,7 +234,9 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
       </aside><main class="pI_x6G_centerCol"><article class="wSkVaW_root" data-odyssey-page="home">现有客户端工作区</article></main><aside id="odyssey-right-workspace-panel" aria-label="客户端右侧屏" hidden></aside></body>` }))
     await page.goto('https://messaging.test/')
     await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
-    const entry = page.getByRole('button', { name: '易沟通', exact: true })
+    const entry = page.locator('button[data-messaging-entry]')
+    await expect.poll(() => entry.getAttribute('data-messaging-count')).toBe('1')
+    expect(await entry.getAttribute('aria-label')).toContain('1 条未读')
     const homeHeader = page.locator('.workspace-home-topbar')
     const toggleOffset = (header: any) => header.evaluate((node: HTMLElement) => {
       const toggle = node.querySelector('.eb-workspace-toggle')!
@@ -371,6 +378,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     }
     await alignedWithFirstBubble(directMessage)
     await page.getByRole('button', { name: /产品体验小组/ }).click()
+    await expect.poll(() => entry.getAttribute('data-messaging-count')).toBeNull()
 
     const heading = imHeader.locator('.workspace-app-title')
     await heading.getByText('产品体验小组', { exact: true }).waitFor()
@@ -761,5 +769,26 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     const archivedActions = page.getByRole('menu', { name: '消息操作', exact: true })
     await archivedActions.getByRole('menuitem', { name: '转发', exact: true }).waitFor()
     expect(await archivedActions.getByRole('menuitem', { name: '回复', exact: true }).count()).toBe(0)
+    await page.keyboard.press('Escape')
+
+    await page.evaluate(() => (window as any).previewIncomingNotification(120))
+    await expect.poll(() => entry.getAttribute('data-messaging-count')).toBe('99+')
+    expect(await entry.getAttribute('aria-label')).toContain('120 条未读')
+    await page.evaluate(() => (window as any).openIncomingNotification())
+    await heading.getByText('林知夏', { exact: true }).waitFor()
+    await expect.poll(() => entry.getAttribute('data-messaging-count')).toBeNull()
+
+    await page.evaluate(() => {
+      const original = document.hasFocus.bind(document)
+      document.hasFocus = () => false
+      Reflect.set(window, 'restoreMessagingFocus', original)
+      ;(window as any).previewIncomingNotification(3)
+    })
+    await expect.poll(() => entry.getAttribute('data-messaging-count')).toBe('3')
+    await page.evaluate(() => {
+      document.hasFocus = Reflect.get(window, 'restoreMessagingFocus')
+      window.dispatchEvent(new Event('focus'))
+    })
+    await expect.poll(() => entry.getAttribute('data-messaging-count')).toBeNull()
   } finally { await browser.close() }
 }, 30000)

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, messagingConversationId, messagingDirectContacts, messagingGroupContacts, recalledMessagingMessage,
   type MessagingAction, type MessagingAttachment, type MessagingConversation, type MessagingDraft,
-  type MessagingGroupChange, type MessagingMessage, type MessagingRequest, type MessagingResult, type MessagingSnapshot, type MessagingThread } from '../../shared/messaging'
+  type MessagingGroupChange, type MessagingMessage, type MessagingNotificationTarget, type MessagingRequest, type MessagingResult, type MessagingSnapshot, type MessagingThread } from '../../shared/messaging'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
 import { handleSegmentedTabKey, mountSegmentedTabStyles } from '../segmented-tabs'
 import { reserveWorkspaceRightControl } from '../workspace-topbar'
@@ -53,16 +53,21 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
   host.register('messaging', scope)
   const root = createRoot(scope)
   root.render(<Workspace bridge={bridge} sidebar={sidebar} doc={doc} />)
+  function open() {
+    const entering = host.current()?.surface !== 'messaging'
+    host.open('messaging')
+    attachSidebar()
+    const rail = sidebar.closest<HTMLElement>('[data-dsh-sidebar-root]')
+    if (rail?.dataset.dshSidebarWide === 'false') rail.querySelector<HTMLButtonElement>('.hHd-Xa_toggle')?.click()
+    if (entering && host.current()?.surface === 'messaging') {
+      doc.dispatchEvent(new win.CustomEvent('sherlock:messaging-show-chat', { detail: { ensureTab: true } }))
+    }
+  }
   return {
-    open() {
-      const entering = host.current()?.surface !== 'messaging'
-      host.open('messaging')
-      attachSidebar()
-      const rail = sidebar.closest<HTMLElement>('[data-dsh-sidebar-root]')
-      if (rail?.dataset.dshSidebarWide === 'false') rail.querySelector<HTMLButtonElement>('.hHd-Xa_toggle')?.click()
-      if (entering && host.current()?.surface === 'messaging') {
-        doc.dispatchEvent(new win.CustomEvent('sherlock:messaging-show-chat', { detail: { ensureTab: true } }))
-      }
+    open,
+    openConversation(_event: unknown, target: MessagingNotificationTarget) {
+      open()
+      doc.dispatchEvent(new win.CustomEvent('sherlock:messaging-open-conversation', { detail: target }))
     },
     changed() { doc.dispatchEvent(new win.Event('sherlock:messaging-changed')) },
     aiDraftReady(_event: unknown, value: { conversationId?: string }) {
@@ -78,6 +83,10 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   const win = doc.defaultView!
   const [active, setActive] = useState(doc.body.dataset.workspaceSurface === 'messaging')
   const [snapshot, setSnapshot] = useState(initialSnapshot)
+  useLayoutEffect(() => {
+    if (snapshot.unread > 0) doc.body.dataset.messagingUnread = String(snapshot.unread)
+    else delete doc.body.dataset.messagingUnread
+  }, [doc, snapshot.unread])
   const [accountProfile, setAccountProfile] = useState<MessageAccountProfile>()
   const [view, setView] = useState<'recent' | 'contacts'>('recent')
   const [mode, setMode] = useState<'dialogue' | 'files'>('dialogue')
@@ -224,15 +233,14 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
       const data = await bridge.request({ action: network ? 'refresh' : 'snapshot' })
       if (epoch !== accountEpoch.current || serial !== snapshotSerial.current) return
       setSnapshot(data)
-      doc.body.toggleAttribute('data-messaging-unread', data.unread > 0)
       const id = selected.current
       if (!id || !activeRef.current || data.status === 'signed-out') return
       await readThread(id, true)
-      if (data.conversations.some(item => item.id === id && item.unread)) {
+      if (epoch === accountEpoch.current && selected.current === id && activeRef.current && doc.hasFocus() &&
+          data.conversations.some(item => item.id === id && item.unread)) {
         const marked = await bridge.request({ action: 'mark-read', conversationId: id })
         if (epoch === accountEpoch.current && selected.current === id && serial === snapshotSerial.current) {
           setSnapshot(marked)
-          doc.body.toggleAttribute('data-messaging-unread', marked.unread > 0)
         }
       }
     } catch (error) {
@@ -255,6 +263,12 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
       }
     }
     const changed = () => { void refresh() }
+    const openConversation = (event: Event) => {
+      const { accountId, conversationId } = (event as CustomEvent<MessagingNotificationTarget>).detail
+      if (!activeRef.current || (account.current && account.current !== accountId)) return
+      selectView('recent')
+      void select(conversationId)
+    }
     const aiDraftReady = (event: Event) => {
       const id = (event as CustomEvent<string>).detail
       if (id !== selected.current || !activeRef.current) return
@@ -292,9 +306,11 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
     }
     doc.addEventListener('sherlock:workspace-surface-change', surfaceChanged)
     doc.addEventListener('sherlock:messaging-changed', changed)
+    doc.addEventListener('sherlock:messaging-open-conversation', openConversation)
     doc.addEventListener('sherlock:messaging-ai-draft-ready', aiDraftReady)
     doc.addEventListener('focusout', flushDraftOnFocusChange)
     win.addEventListener('sherlock:account-state', onAccount)
+    win.addEventListener('focus', changed)
     win.dispatchEvent(new win.Event('sherlock:account-state-request'))
     void refresh(activeRef.current)
     return () => {
@@ -305,9 +321,11 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
       doc.body.removeAttribute('data-messaging-unread')
       doc.removeEventListener('sherlock:workspace-surface-change', surfaceChanged)
       doc.removeEventListener('sherlock:messaging-changed', changed)
+      doc.removeEventListener('sherlock:messaging-open-conversation', openConversation)
       doc.removeEventListener('sherlock:messaging-ai-draft-ready', aiDraftReady)
       doc.removeEventListener('focusout', flushDraftOnFocusChange)
       win.removeEventListener('sherlock:account-state', onAccount)
+      win.removeEventListener('focus', changed)
     }
   }, [])
 
@@ -325,6 +343,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   async function select(id: string) {
     if (selected.current === id) {
       setMode('dialogue')
+      void refresh()
       return
     }
     const epoch = accountEpoch.current
@@ -337,11 +356,10 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
     applyThread({ ...emptyThread(id), ...(local ? { draft: local } : {}) })
     try {
       await readThread(id, false)
-      if (epoch === accountEpoch.current && selected.current === id) {
+      if (epoch === accountEpoch.current && selected.current === id && activeRef.current && doc.hasFocus()) {
         const next = await bridge.request({ action: 'mark-read', conversationId: id })
         if (epoch === accountEpoch.current && selected.current === id) {
           setSnapshot(next)
-          doc.body.toggleAttribute('data-messaging-unread', next.unread > 0)
         }
       }
     } catch (error) {

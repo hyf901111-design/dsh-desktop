@@ -37,12 +37,15 @@ describe('1.8.7 update introduction', () => {
     expect(claimPostUpdateIntro(profile, releaseVersion)).toBe(true)
   })
 
-  it('does not treat a fresh installation as an upgrade', () => {
-    preparePostUpdateIntro(profile, releaseVersion)
-    installReceipt(releaseVersion)
-    expect(claimPostUpdateIntro(profile, releaseVersion)).toBe(false)
-    preparePostUpdateIntro(profile, releaseVersion)
-    expect(claimPostUpdateIntro(profile, releaseVersion)).toBe(false)
+  it('shows the same introduction once for a fresh install of the current version', () => {
+    const current = '1.8.9'
+    preparePostUpdateIntro(profile, current)
+    installReceipt(current)
+    preparePostUpdateIntro(profile, current)
+    expect(claimPostUpdateIntro(profile, current)).toBe(true)
+    expect(claimPostUpdateIntro(profile, current)).toBe(false)
+    preparePostUpdateIntro(profile, '1.9.0')
+    expect(claimPostUpdateIntro(profile, '1.9.0')).toBe(false)
   })
 
   it.each([releaseVersion, '1.8.8', 'broken', '1.8.7-beta.1'])('does not treat an installation receipt for %s as an upgrade', version => {

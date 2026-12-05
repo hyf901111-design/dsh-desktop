@@ -426,13 +426,23 @@ body [data-dsh-sidebar-root] .hHd-Xa_newSessionGroup > button[data-messaging-ent
   background: currentColor;
   mask: var(--navigation-glyph) center / contain no-repeat;
 }
-body[data-messaging-unread] button[data-messaging-entry]:not([aria-pressed=true])::after {
-  content: '';
+body button[data-messaging-entry][data-messaging-count]::after {
+  content: attr(data-messaging-count);
   position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 6px;
-  height: 6px;
-  background: #2999f8;
-  border-radius: 50%;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  background: #d83c46;
+  color: #fff;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
 }

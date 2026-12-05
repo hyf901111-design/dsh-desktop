@@ -53,7 +53,7 @@ function setup(
   root: string,
   identity: ReturnType<typeof account>,
   fetch: MessagingTransport,
-  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'saveFile' | 'openFile' | 'revealFile' | 'capture'>> = {}
+  options: Partial<Pick<ConstructorParameters<typeof MessagingService>[0], 'chooseFiles' | 'saveFile' | 'openFile' | 'revealFile' | 'capture' | 'received'>> = {}
 ) {
   const service = new MessagingService({
     root,
@@ -77,6 +77,30 @@ function jsonRequest(init: RequestInit) {
 }
 
 describe('desktop messaging', () => {
+  it('notifies once for newly stored messages in a conversation, even when acknowledgement is retried', async () => {
+    const identity = account()
+    const first: MessagingWireMessage = { id: 'first', senderId: 'contact-b', senderName: '同事乙',
+      recipientId: identity.accountId, createdAt: Date.now(), text: '第一条消息', mentions: [], attachments: [] }
+    const latest = { ...first, id: 'latest', text: '最新消息', createdAt: first.createdAt + 1 }
+    const self = { ...first, id: 'self-echo', senderId: identity.accountId, recipientId: first.senderId }
+    const received = vi.fn()
+    let ackFails = true
+    const service = setup(makeRoot(), identity, async route => {
+      if (route === '/directory') return Response.json(directory(identity.accountId))
+      if (route === '/inbox') return Response.json({ messages: [first, latest, self], recalls: [] })
+      if (route === '/ack') return Response.json({ ok: !ackFails }, { status: ackFails ? 503 : 200 })
+      throw Error('Unexpected route ' + route)
+    }, { received })
+    const result = await service.request({ action: 'refresh' }) as MessagingSnapshot
+    expect(result.unread).toBe(2)
+    expect(received).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      accountId: identity.accountId, title: '同事乙', count: 2, message: expect.objectContaining({ id: latest.id })
+    }))
+    ackFails = false
+    await service.request({ action: 'refresh' })
+    expect(received).toHaveBeenCalledTimes(1)
+  })
+
   it('applies and acknowledges remote recalls, including recalls received before the original', async () => {
     const identity = account()
     const now = Date.now()

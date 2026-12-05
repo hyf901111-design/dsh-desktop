@@ -26,6 +26,13 @@ type Session = {
   pending?: Promise<void>
 }
 
+export type MessagingIncomingNotice = {
+  accountId: string
+  title: string
+  count: number
+  message: MessagingMessage
+}
+
 type Options = {
   root: string
   account: {
@@ -36,6 +43,7 @@ type Options = {
   }
   cloud: MessagingCloud
   changed(): void
+  received?(notice: MessagingIncomingNotice): void
   aiDraftReady?(conversationId: string): void
   foreground(): boolean
   chooseFiles(): Promise<string[]>
@@ -312,6 +320,7 @@ export class MessagingService {
         if (!messages.length && !recalls.length) break
         for (const id of recalls) changed = session.store.recallMessage(id) || changed
         const ack: string[] = []
+        const incoming = new Map<string, MessagingIncomingNotice>()
         let failed: unknown
         for (const wire of messages) {
           try {
@@ -332,10 +341,22 @@ export class MessagingService {
                     id: conversationId, kind: 'direct' as const, title: contact?.name ?? wire.senderName,
                     memberIds: [session.accountId, conversationId.slice('direct:'.length)]
                   })
-              changed = session.store.storeReceived({ ...wire, conversationId, status: 'sent' }, {
+              const message: MessagingMessage = { ...wire, conversationId, status: 'sent' }
+              const fromAnotherUser = wire.senderId !== session.accountId
+              const stored = session.store.storeReceived(message, {
                 id: conversation.id, title: conversation.title, kind: conversation.kind, memberIds: conversation.memberIds,
                 ownerId: existing?.ownerId
-              }, downloads, wire.senderId !== session.accountId) || changed
+              }, downloads, fromAnotherUser)
+              changed = stored || changed
+              if (stored && fromAnotherUser) {
+                const prior = incoming.get(conversationId)
+                incoming.set(conversationId, {
+                  accountId: session.accountId,
+                  title: conversation.title,
+                  count: (prior?.count ?? 0) + 1,
+                  message: prior && prior.message.createdAt > message.createdAt ? prior.message : message
+                })
+              }
             }
             ack.push(wire.id)
           } catch (error) {
@@ -344,6 +365,10 @@ export class MessagingService {
           }
         }
         if (changed) notified()
+        for (const notice of incoming.values()) {
+          try { this.options.received?.(notice) }
+          catch (error) { console.warn('[messaging] unable to show desktop notification', error) }
+        }
         // All listed messages and their attachments are on disk before the first ACK.
         if (ack.length || recalls.length) await this.options.cloud.ack(ack, signal, recalls)
         this.current(session)

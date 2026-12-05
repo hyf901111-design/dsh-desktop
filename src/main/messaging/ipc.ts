@@ -7,7 +7,7 @@ import type { AccountService } from '../account-service'
 import { registerTrustedMainWindowHandler } from '../ipc-trust'
 import { MessagingCapture } from './capture'
 import { MessagingCloud } from './cloud'
-import { MessagingService } from './service'
+import { MessagingService, type MessagingIncomingNotice } from './service'
 import { MessagingNativePreview } from './native-preview'
 import { attachmentName } from './attachments'
 
@@ -16,6 +16,7 @@ export function registerMessaging(options: {
   account: AccountService
   root: string
   getWindow: () => BrowserWindow | undefined
+  received(notice: MessagingIncomingNotice): void
 }) {
   const { ipcMain, account, root, getWindow } = options
   const capture = new MessagingCapture()
@@ -49,6 +50,7 @@ export function registerMessaging(options: {
   const service = new MessagingService({
     root,
     account,
+    received: options.received,
     cloud: new MessagingCloud((route, init, signal) => account.messagingRequest(route, init, signal)),
     changed() {
       const window = getWindow()
