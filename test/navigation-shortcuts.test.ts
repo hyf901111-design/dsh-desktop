@@ -232,8 +232,8 @@ it('offers Messaging in the top editor and keeps the owning chat when switching 
       </header>
     </article></main>
     <section data-workspace-surface="messaging" hidden>
-      <header class="im-header workspace-app-topbar"><span class="im-title">产品体验小组</span>
-        <div class="im-header-tabs">对话与文件</div><span data-messaging-workspace-controls></span><span class="im-window-move" data-odyssey-window-move></span>
+      <header class="im-header workspace-app-topbar"><span class="workspace-app-title">易沟通</span>
+        <span data-odyssey-window-move></span><div class="im-header-tabs">沟通与文件</div>
       </header>
     </section>`
   const button = (selector: string) => doc.querySelector<HTMLButtonElement>(selector)!
@@ -279,7 +279,7 @@ it('offers Messaging in the top editor and keeps the owning chat when switching 
     expect(open).toHaveBeenLastCalledWith('messaging', expect.anything(), 'original')
     expect(mode('messaging').getAttribute('aria-current')).toBe('true')
     expect(button('.eb-workspace-toggle').getAttribute('aria-expanded')).toBe('true')
-    expect(scope.querySelector('.im-header-tabs')?.nextElementSibling).toBe(mode('messaging').closest('[data-messaging-workspace-controls]'))
+    expect(scope.querySelector('.workspace-app-title')?.nextElementSibling).toBe(mode('messaging').closest('[data-session-workspace-controls]'))
     mode('chat').click()
     await vi.waitFor(() => expect(mode('chat').getAttribute('aria-current')).toBe('true'))
     expect(chat).toHaveBeenCalledOnce()
