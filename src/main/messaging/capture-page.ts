@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { pixelCrop, type CaptureSelection } from './capture-geometry'
+import { pixelCrop, type RecordingMaskEdge } from './capture-geometry'
 
 const baseStyles = `
   :root { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: white; }
@@ -26,7 +26,7 @@ export function regionSelectionPage(kind: 'screenshot' | 'recording') {
   const confirmLabel = recording ? '开始录屏' : '完成截图'
   return page(`${name}选择`, `
   <img id="screen" alt="" draggable="false">
-  <div id="hint">拖动选取${name}区域 · Esc 取消</div>
+  <div id="hint">拖动选取${name}区域 · ${recording ? '右键或 Esc' : 'Esc'} 取消</div>
   <div id="selection" hidden></div>
   <span id="size" hidden></span>
   <div id="actions" role="toolbar" aria-label="${name}操作" hidden>
@@ -160,6 +160,10 @@ export function regionSelectionPage(kind: 'screenshot' | 'recording') {
   document.getElementById('cancel').onclick = () => finish(null)
   confirm.onclick = done
   selection.ondblclick = done
+  ${recording ? `document.addEventListener('contextmenu', event => {
+    event.preventDefault()
+    finish(null)
+  })` : ''}
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') finish(null)
     if (event.key === 'Enter') done()
@@ -167,22 +171,21 @@ export function regionSelectionPage(kind: 'screenshot' | 'recording') {
 `)
 }
 
-export function recordingMaskPage(selection?: CaptureSelection) {
-  if (!selection) return page('录屏遮罩', '', 'body { background: #10142183; }', '')
-  const { x, y, width, height, viewportWidth, viewportHeight } = selection
-  const area = [x / viewportWidth, y / viewportHeight, width / viewportWidth, height / viewportHeight]
-    .map(value => `${100 * value}%`)
-  return page('录屏遮罩', '<div aria-hidden="true"></div>', `
-    body { background: transparent; }
-    div { position: fixed; left: ${area[0]}; top: ${area[1]}; width: ${area[2]}; height: ${area[3]};
-      box-shadow: 0 0 0 max(100vw, 100vh) #10142183; outline: 1px solid #5b8aff; }
-  `, '')
+export function recordingMaskPage(edge?: RecordingMaskEdge) {
+  const horizontal = edge?.side === 'top' || edge?.side === 'bottom'
+  const border = edge ? `
+    body::before { content: ''; position: fixed; ${edge.side}: 0; background: #5b8aff;
+      ${horizontal ? 'left' : 'top'}: ${edge.offset}px;
+      ${horizontal ? 'width' : 'height'}: ${edge.length}px;
+      ${horizontal ? 'height' : 'width'}: 1px; }
+  ` : ''
+  return page('录屏遮罩', '', `body { background: #10142183; }${border}`, '')
 }
 
 export const recordingPage = page('易沟通录屏', `
   <div class="controls">
     <span id="status" aria-live="polite">准备录屏…</span>
-    <button id="cancel">取消</button><button id="done" class="primary">结束录屏</button>
+    <button id="cancel" title="取消录屏（右键或 Esc）">取消</button><button id="done" class="primary">结束录屏</button>
   </div>
 `, `
   body { background: #171d2b; }
@@ -227,6 +230,10 @@ export const recordingPage = page('易沟通录屏', `
   window.messagingResult = new Promise(resolve => { finish = resolve })
   done.onclick = window.stopRecording
   cancel.onclick = cancelRecording
+  document.addEventListener('contextmenu', event => {
+    event.preventDefault()
+    cancelRecording()
+  })
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') cancel.click()
   })

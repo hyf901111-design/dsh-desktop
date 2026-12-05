@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { MESSAGING_ATTACHMENT_LIMIT } from '../../shared/messaging'
 import { packageAttachment } from './attachments'
-import { captureSelection, pixelCrop, recordingBarBounds, type CaptureSelection } from './capture-geometry'
+import { captureSelection, pixelCrop, recordingBarBounds, recordingMaskAreas, type CaptureSelection } from './capture-geometry'
 import { recordingMaskPage, recordingPage, recordingPreviewPage, regionSelectionPage } from './capture-page'
 import type { StoredAttachment } from './store'
 
@@ -115,31 +115,38 @@ export class MessagingCapture {
   async capture(kind: 'screenshot' | 'recording', signal: AbortSignal): Promise<StoredAttachment | null> {
     if (this.busy) throw Error('请先完成当前截图或录屏。')
     this.busy = true
+    const cancelled = new AbortController()
+    const captureSignal = AbortSignal.any([signal, cancelled.signal])
     const masks: BrowserWindow[] = []
     const closeMasks = () => {
       for (const mask of masks.splice(0)) if (!mask.isDestroyed()) mask.destroy()
     }
     try {
       const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
-      const source = await displaySource(display, signal)
+      const source = await displaySource(display, captureSignal)
       const screenBytes = source.thumbnail.toPNG({ scaleFactor: display.scaleFactor })
-      const selection = await this.selectRegion(display, kind, screenBytes, signal, async selection => {
-        const loads = screen.getAllDisplays().map(monitor => {
-          const mask = captureWindow(monitor.bounds, true)
+      const selection = await this.selectRegion(display, kind, screenBytes, captureSignal, async selection => {
+        const areas = screen.getAllDisplays().flatMap(monitor =>
+          recordingMaskAreas(monitor.bounds, monitor.id === display.id ? selection : undefined))
+        const loads = areas.map(({ bounds, edge }) => {
+          const mask = captureWindow(bounds, true)
           masks.push(mask)
-          mask.setIgnoreMouseEvents(true)
-          const html = recordingMaskPage(monitor.id === display.id ? selection : undefined)
+          mask.webContents.on('context-menu', () => cancelled.abort())
+          const html = recordingMaskPage(edge)
           return mask.loadURL(`data:text/html;charset=UTF-8,${encodeURIComponent(html)}`)
         })
         await Promise.all(loads)
-        signal.throwIfAborted()
+        captureSignal.throwIfAborted()
         for (const mask of masks) mask.showInactive()
       })
       if (!selection) return null
       if (kind === 'screenshot') return this.screenshot(screenBytes, selection)
-      const recorded = await this.recording(display, source, selection, signal)
+      const recorded = await this.recording(display, source, selection, captureSignal)
       closeMasks()
       return recorded && await this.previewRecording(display, recorded, signal)
+    } catch (error) {
+      if (cancelled.signal.aborted && !signal.aborted) return null
+      throw error
     } finally {
       closeMasks()
       this.busy = false
@@ -183,8 +190,9 @@ export class MessagingCapture {
       const page = join(directory, 'record.html')
       await writeFile(page, recordingPage, { mode: 0o600 })
       signal.throwIfAborted()
-      const overlay = captureWindow(recordingBarBounds(display.bounds, display.workArea, selection))
-      overlay.setContentProtection(true)
+      const bounds = recordingBarBounds(display.bounds, display.workArea, selection)
+      const overlay = captureWindow(bounds)
+      overlay.setAlwaysOnTop(true, 'screen-saver', 1)
       const result = await withCaptureWindow(overlay, signal, async (): Promise<{ error?: string; data?: Uint8Array } | null> => {
         const wc = overlay.webContents
         wc.session.setPermissionRequestHandler((sender, permission, callback, details) => {
@@ -203,6 +211,8 @@ export class MessagingCapture {
         }
         this.changed()
         overlay.show()
+        overlay.setBounds(bounds)
+        overlay.moveTop()
         await wc.executeJavaScript(`void window.startRecording(${JSON.stringify(selection)})`, true)
         return wc.executeJavaScript('window.messagingResult')
       })
