@@ -202,7 +202,17 @@ export function mountExploreMenu(doc:Document,options:Options){
     accountOwner=owner;quota=undefined;quotaLoading=false
     if(!owner&&tab==='usage'){tab='quick';body.dataset.exploreTab=tab}
     labels()
-  }account.replaceChildren();const avatar=state.avatar instanceof win.HTMLElement&&state.avatar.ownerDocument===doc?state.avatar.cloneNode(true):undefined;if(avatar)account.append(avatar);const label=doc.createElement('span');label.textContent=state.username;label.dataset.uiPreserve='';account.append(label,image(chevronIcon,15));account.setAttribute('aria-label',state.username+text('，打开账户菜单',', open account menu'))}
+  }
+    const name = owner && typeof state.displayName === 'string' ? state.displayName.trim() || state.username : state.username
+    account.replaceChildren()
+    const avatar = state.avatar instanceof win.HTMLElement && state.avatar.ownerDocument === doc ? state.avatar.cloneNode(true) : undefined
+    if (avatar) account.append(avatar)
+    const label = doc.createElement('span')
+    label.textContent = name
+    label.dataset.uiPreserve = ''
+    account.append(label,image(chevronIcon,15))
+    account.setAttribute('aria-label',name+text('，打开账户菜单',', open account menu'))
+  }
   const quotaState=(event:Event)=>{
     const state=(event as CustomEvent).detail
     if(!accountOwner||state?.accountId!==accountOwner)return

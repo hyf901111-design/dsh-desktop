@@ -167,6 +167,36 @@ it.each([true,false])('dismisses only the account popover on the first Explore b
   await f.page.mouse.click(8,400);await uiExpect(dialog).not.toBeVisible();expect(await f.page.evaluate(()=>(window as any).underlyingNavigations)).toBe(0);expect(f.errors).toEqual([])
  }finally{await f.close()}
 },15000)
+it('shows the administrator name on Explore, the stable login in its menu, and updates the local avatar', async () => {
+ const f = await fixture({ accountProfile: { username: 'analyst_01', displayName: '林知夏' } })
+ try {
+  await open(f.page)
+  const anchor = f.page.getByRole('button', { name: '林知夏，打开账户菜单', exact: true })
+  await uiExpect(anchor).toBeVisible()
+  await anchor.click()
+  const menu = f.page.getByRole('menu')
+  await uiExpect(menu).toContainText('用户名：analyst_01')
+  await uiExpect(menu).toContainText('用户 ID：1234567890')
+  const chooser = f.page.waitForEvent('filechooser')
+  await menu.getByRole('menuitem', { name: '更换头像', exact: true }).click()
+  const png = await f.page.evaluate(() => {
+   const canvas = document.createElement('canvas'); canvas.width = 96; canvas.height = 62
+   const context = canvas.getContext('2d')!; context.fillStyle = '#326b80'; context.fillRect(0, 0, 96, 62)
+   return canvas.toDataURL().split(',')[1]
+  })
+  await (await chooser).setFiles({ name: 'avatar.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+  await uiExpect(anchor.locator('.sherlock-account-avatar img')).toBeVisible()
+  expect(await f.page.evaluate(() => [(window as any).avatarTarget, (window as any).avatarSize])).toEqual(['qa-owner', [256, 256]])
+  await anchor.click()
+  await menu.getByRole('menuitem', { name: '恢复默认头像', exact: true }).click()
+  await uiExpect(anchor.locator('.sherlock-account-avatar img')).toHaveCount(0)
+  await f.page.getByRole('button', { name: '关闭探索', exact: true }).click()
+  await f.page.evaluate(() => (window as any).testAccountProfile({ displayName: null }))
+  await open(f.page)
+  await uiExpect(f.page.getByRole('button', { name: 'analyst_01，打开账户菜单', exact: true })).toBeVisible()
+  expect(f.errors).toEqual([])
+ } finally { await f.close() }
+},15000)
 it.each(['content','wallpapers','appearance','search','settings','close'])('dismisses the account popover while preserving the normal %s action',async control=>{
  const f=await fixture();try{
   await open(f.page);const dialog=f.page.locator('dialog.odyssey-explore');await f.page.locator('.odyssey-explore-account').click()
@@ -193,13 +223,13 @@ it('keeps account dismissal owned by the current click across Escape, pointer ca
 },15000)
 it.each([true,false])('matches the R7 glass account menu and copies the actual pure public ID in dark=%s',async dark=>{
  const f=await fixture({dark});try{
-  await open(f.page);const anchor=f.page.getByRole('button',{name:'研究员，打开账户菜单',exact:true});await anchor.click();const menu=f.page.getByRole('menu');await uiExpect(menu.getByRole('menuitem',{name:'复制用户 ID',exact:true})).toBeEnabled();await uiExpect(menu).toContainText('用户 ID：1234567890');expect(await menu.getByRole('menuitem').count()).toBe(2);expect(await menu.locator('.sherlock-account-avatar,.sherlock-account-menu-profile').count()).toBe(0);expect(await menu.getByText('设置',{exact:true}).count()).toBe(0)
-  const geometry=await menu.evaluate((node:HTMLElement)=>{const r=node.getBoundingClientRect(),s=getComputedStyle(node),rows=[...node.querySelectorAll('button')].map(row=>({width:row.getBoundingClientRect().width,height:row.getBoundingClientRect().height}));return{width:r.width,height:r.height,background:s.backgroundColor,blur:s.backdropFilter,radius:s.borderRadius,border:s.borderColor,rows}});expect(geometry.width).toBe(224);expect(geometry.height).toBe(88);expect(geometry.blur).toBe('blur(18px)');expect(geometry.background).toBe(dark?'rgba(43, 43, 43, 0.68)':'rgba(255, 255, 255, 0.78)');expect(geometry.radius).toBe('16px');expect(geometry.rows).toEqual([{width:24,height:24},{width:208,height:32}]);await writeFile(evidence+'/account-'+dark+'.json',JSON.stringify(geometry,null,2));await menu.screenshot({path:evidence+'/account-'+dark+'.png'})
-  await menu.getByRole('menuitem',{name:'复制用户 ID',exact:true}).click();await uiExpect(menu).toContainText('已复制');expect(await f.page.evaluate(()=>(window as any).copied)).toEqual(['1234567890']);await uiExpect(menu.locator('[data-copied]')).toHaveCount(1);await uiExpect(menu).toContainText('用户 ID：1234567890');const hint=await menu.locator('.odyssey-explore-account-copy-feedback').boundingBox();expect(hint.width).toBe(68);expect(hint.height).toBe(28);expect(await menu.locator('svg').evaluateAll((nodes:SVGSVGElement[])=>nodes.map(node=>[node.getAttribute('width'),node.getAttribute('height')]))).toEqual([['16','16'],['16','16'],['16','16']]);await f.page.screenshot({path:evidence+'/account-copied-'+dark+'.png'});await uiExpect(menu).toContainText('用户 ID：1234567890',{timeout:2500});await f.page.getByRole('tab',{name:'主题壁纸',exact:true}).click();await uiExpect(menu).not.toBeVisible();await uiExpect(f.page.getByRole('dialog',{name:'探索',exact:true})).toBeVisible();await anchor.click();await f.page.keyboard.press('Escape');await uiExpect(f.page.getByRole('menu')).not.toBeVisible();await uiExpect(anchor).toBeFocused();expect(f.errors).toEqual([])
+  await open(f.page);const anchor=f.page.getByRole('button',{name:'研究员，打开账户菜单',exact:true});await anchor.click();const menu=f.page.getByRole('menu');await uiExpect(menu.getByRole('menuitem',{name:'复制用户 ID',exact:true})).toBeEnabled();await uiExpect(menu).toContainText('用户 ID：1234567890');expect(await menu.getByRole('menuitem').count()).toBe(3);expect(await menu.locator('.sherlock-account-avatar,.sherlock-account-menu-profile').count()).toBe(0);expect(await menu.getByText('设置',{exact:true}).count()).toBe(0)
+  const geometry=await menu.evaluate((node:HTMLElement)=>{const r=node.getBoundingClientRect(),s=getComputedStyle(node),rows=[...node.querySelectorAll('button')].map(row=>({width:row.getBoundingClientRect().width,height:row.getBoundingClientRect().height}));return{width:r.width,height:r.height,background:s.backgroundColor,blur:s.backdropFilter,radius:s.borderRadius,border:s.borderColor,rows}});expect(geometry.width).toBe(224);expect(geometry.height).toBe(152);expect(geometry.blur).toBe('blur(18px)');expect(geometry.background).toBe(dark?'rgba(43, 43, 43, 0.68)':'rgba(255, 255, 255, 0.78)');expect(geometry.radius).toBe('16px');expect(geometry.rows).toEqual([{width:24,height:24},{width:208,height:32},{width:208,height:32}]);await writeFile(evidence+'/account-'+dark+'.json',JSON.stringify(geometry,null,2));await menu.screenshot({path:evidence+'/account-'+dark+'.png'})
+  await menu.getByRole('menuitem',{name:'复制用户 ID',exact:true}).click();await uiExpect(menu).toContainText('已复制');expect(await f.page.evaluate(()=>(window as any).copied)).toEqual(['1234567890']);await uiExpect(menu.locator('[data-copied]')).toHaveCount(1);await uiExpect(menu).toContainText('用户 ID：1234567890');const hint=await menu.locator('.odyssey-explore-account-copy-feedback').boundingBox();expect(hint.width).toBe(68);expect(hint.height).toBe(28);expect(await menu.locator('svg').evaluateAll((nodes:SVGSVGElement[])=>nodes.map(node=>[node.getAttribute('width'),node.getAttribute('height')]))).toEqual([['16','16'],['16','16'],['16','16'],['16','16']]);await f.page.screenshot({path:evidence+'/account-copied-'+dark+'.png'});await uiExpect(menu).toContainText('用户 ID：1234567890',{timeout:2500});await f.page.getByRole('tab',{name:'主题壁纸',exact:true}).click();await uiExpect(menu).not.toBeVisible();await uiExpect(f.page.getByRole('dialog',{name:'探索',exact:true})).toBeVisible();await anchor.click();await f.page.keyboard.press('Escape');await uiExpect(f.page.getByRole('menu')).not.toBeVisible();await uiExpect(anchor).toBeFocused();expect(f.errors).toEqual([])
  }finally{await f.close()}
 },15000)
 it('keeps the public ID after clipboard failure without adding a feedback row',async()=>{
- const f=await fixture();try{await open(f.page);await f.page.getByRole('button',{name:'研究员，打开账户菜单',exact:true}).click();const menu=f.page.getByRole('menu');await uiExpect(menu.getByRole('menuitem',{name:'复制用户 ID',exact:true})).toBeEnabled();await f.page.evaluate(()=>(window as any).copyFailure=true);await menu.getByRole('menuitem',{name:'复制用户 ID',exact:true}).click();await uiExpect(menu).toContainText('用户 ID：1234567890');await uiExpect(menu.getByRole('menuitem',{name:'复制用户 ID',exact:true})).toHaveAttribute('title','复制失败，请重试');await uiExpect(menu).toContainText('复制失败，请重试');expect((await menu.boundingBox()).height).toBe(88);await uiExpect(menu).toContainText('用户 ID：1234567890',{timeout:2500});await f.page.getByRole('button',{name:'关闭探索',exact:true}).click();await uiExpect(menu).not.toBeVisible();expect(await f.page.evaluate(()=>(window as any).calls.filter((row:any)=>row.action==='logout'))).toEqual([]);expect(f.errors).toEqual([])}finally{await f.close()}
+ const f=await fixture();try{await open(f.page);await f.page.getByRole('button',{name:'研究员，打开账户菜单',exact:true}).click();const menu=f.page.getByRole('menu');await uiExpect(menu.getByRole('menuitem',{name:'复制用户 ID',exact:true})).toBeEnabled();await f.page.evaluate(()=>(window as any).copyFailure=true);await menu.getByRole('menuitem',{name:'复制用户 ID',exact:true}).click();await uiExpect(menu).toContainText('用户 ID：1234567890');await uiExpect(menu.getByRole('menuitem',{name:'复制用户 ID',exact:true})).toHaveAttribute('title','复制失败，请重试');await uiExpect(menu).toContainText('复制失败，请重试');expect((await menu.boundingBox()).height).toBe(152);await uiExpect(menu).toContainText('用户 ID：1234567890',{timeout:2500});await f.page.getByRole('button',{name:'关闭探索',exact:true}).click();await uiExpect(menu).not.toBeVisible();expect(await f.page.evaluate(()=>(window as any).calls.filter((row:any)=>row.action==='logout'))).toEqual([]);expect(f.errors).toEqual([])}finally{await f.close()}
 },15000)
 it('hands quick actions and all eight example selections to the existing action adapters after dismissing the menu',async()=>{
  const f=await fixture();try{for(const card of ['board','note','ppt','report']){await open(f.page);await f.page.locator('[data-explore-card="'+card+'"]').click();await uiExpect(f.page.locator('dialog.odyssey-explore')).not.toBeVisible();if(card==='board'||card==='note')await uiExpect(f.page.locator('[data-conversation-view-id="'+(card==='board'?'research':'notes')+'"]').first()).toHaveAttribute('aria-selected','true')}

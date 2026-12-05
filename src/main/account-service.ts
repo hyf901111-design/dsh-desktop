@@ -22,7 +22,7 @@ import type { CustomWallpaperGeneration } from '../shared/custom-home-wallpaper'
 import { connectHostedComposerVoice } from './hosted-composer-voice'
 import type { MessagingCloudRoute } from './messaging/cloud'
 
-type AccountProfile = { id: string; username: string; createdAt: number }
+type AccountProfile = { id: string; username: string; createdAt: number; displayName?: string }
 type AccountIdentity = { id: string; profile?: AccountProfile }
 type HostedCatalog = { models: unknown[]; image: boolean; memory?: boolean; memoryAuto?: boolean; video?: boolean; embeddings?: boolean }
 type HostedCatalogResult = HostedCatalog & { status?: 'stale' }
@@ -35,13 +35,15 @@ const retryableCatalogStatuses = new Set([502, 503, 504])
 const hostedCatalogStaleMs = hostedCatalogTtlMs + 60_000
 
 function readAccountIdentity(value: unknown): AccountIdentity | undefined {
-  const { id, username, createdAt } = (value ?? {}) as Partial<AccountProfile>
+  const { id, username, createdAt, displayName } = (value ?? {}) as Partial<AccountProfile>
   if (typeof id !== 'string' || !id || id.length > 256) return undefined
   if (
     typeof username === 'string' && username && username.length <= 128 &&
     typeof createdAt === 'number' && Number.isSafeInteger(createdAt) && createdAt >= 0
-  )
-    return { id, profile: { id, username, createdAt } }
+  ) {
+    const label = typeof displayName === 'string' ? displayName.trim() : ''
+    return { id, profile: { id, username, createdAt, ...(label ? { displayName: label } : {}) } }
+  }
   return { id }
 }
 

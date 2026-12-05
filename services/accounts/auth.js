@@ -26,16 +26,25 @@ function verify(password, stored) {
   return validFormat && candidate.length === stored.length &&
     timingSafeEqual(Buffer.from(candidate), Buffer.from(stored))
 }
-export async function authenticate(request, env) {
+export async function authenticate(request, env, includeDisplayName = false) {
   const token = request.headers
     .get('authorization')
     ?.match(/^Bearer ([a-f0-9]{64})$/)?.[1]
   if (!token || !env.ACCOUNTS_DB) return null
-  return env.ACCOUNTS_DB.prepare(
-    'SELECT u.id,u.username,u.created_at,s.hash AS session_hash FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=? AND s.expires_at>? AND u.disabled=0'
-  )
-    .bind(hash(token), now())
-    .first()
+  const sessionHash = hash(token)
+  const lookup = (displayName) => env.ACCOUNTS_DB.prepare(
+    'SELECT u.id,u.username,u.created_at,s.hash AS session_hash' +
+    (displayName ? ',u.display_name' : '') +
+    ' FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.hash=? AND s.expires_at>? AND u.disabled=0'
+  ).bind(sessionHash, now()).first()
+  if (!includeDisplayName) return lookup(false)
+  try {
+    return await lookup(true)
+  } catch (error) {
+    // Keep profiles available while the display-name migration is rolling out.
+    if (!/no such column: u\.display_name\b/.test(error?.message ?? '')) throw error
+    return lookup(false)
+  }
 }
 async function limited(db, key) {
   const expires = now() + 900
@@ -78,6 +87,7 @@ async function body(request) {
 const publicUser = (user) => ({
   id: user.id,
   username: user.username,
+  displayName: typeof user.display_name === 'string' && user.display_name ? user.display_name : null,
   createdAt: user.created_at
 })
 async function recordClientVersion(db, userId, version, reportedAt) {
@@ -181,9 +191,10 @@ export async function handleAccountRequest(request, env) {
         return authError('INVALID_CREDENTIALS')
       return await session(db, user, clientVersion, reportedAt)
     }
-    const user = await authenticate(request, env)
+    const isProfileRequest = path === '/v1/account/me' && request.method === 'GET'
+    const user = await authenticate(request, env, isProfileRequest)
     if (!user) return authError('LOGIN_REQUIRED')
-    if (path === '/v1/account/me' && request.method === 'GET') {
+    if (isProfileRequest) {
       await recordClientVersion(db, user.id, clientVersion, reportedAt)
       return json({ user: publicUser(user) })
     }

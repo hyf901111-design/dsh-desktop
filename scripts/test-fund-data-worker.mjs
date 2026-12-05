@@ -95,6 +95,10 @@ for (const redirectUpstream of [false, true]) {
     const registered=await auth('register',{username:'tester',password,invite},null,'1.8.7')
     assert.equal(registered.status,200,await registered.clone().text())
     const {token,user}=await registered.json()
+    assert.equal(user.displayName, null)
+    const legacyProfile = await auth('me',null,token)
+    assert.equal(legacyProfile.status,200,await legacyProfile.clone().text())
+    assert.deepEqual((await legacyProfile.json()).user,user)
     const version = () => db.prepare('SELECT version FROM account_client_versions WHERE user_id=?').bind(user.id).first('version')
     assert.equal(await version(), '1.8.7')
     assert.equal((await auth('register',{username:'tester2',password,invite})).status,400)
@@ -108,6 +112,23 @@ for (const redirectUpstream of [false, true]) {
     assert.equal((await auth('me',null,token,'invalid version')).status,200)
     assert.equal((await auth('me',null,token)).status,200)
     assert.equal(await version(), '1.9.1')
+    if (!redirectUpstream) {
+      const migration = readFileSync(new URL('../services/accounts/migrations/0011_user_display_name.sql', import.meta.url), 'utf8')
+      await db.exec(migration.replaceAll('\n', ' '))
+      const displayName = '测试同事'
+      const setDisplayName = value => db.prepare('UPDATE users SET display_name=? WHERE id=?').bind(value,user.id).run()
+      await setDisplayName(displayName)
+      const profile = await auth('me',null,token)
+      assert.equal(profile.status,200)
+      assert.deepEqual((await profile.json()).user,{ ...user, displayName })
+      const login = await auth('login',{username:'TeStEr',password})
+      assert.equal(login.status,200)
+      assert.deepEqual((await login.json()).user,{ ...user, displayName })
+      assert.equal((await auth('login',{username:displayName,password})).status,401)
+      await setDisplayName(null)
+      assert.deepEqual((await (await auth('me',null,token)).json()).user,user)
+      console.log('Account display name: legacy schema, login, live profile, clear, and stable login identity passed.')
+    }
     const provider = createHostedFundProvider({
       fetch: async (url, init) => {
         assert.equal(init.headers.authorization, undefined)

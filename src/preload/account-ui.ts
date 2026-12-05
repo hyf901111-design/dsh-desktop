@@ -20,13 +20,31 @@ import authCss from './figma-auth.css?raw'
 import authClose from './explore-assets/close.svg?raw'
 import { createSettingsBackgroundController } from './settings-background'
 import { MIN_NEW_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } from '../../services/accounts/password-policy.js'
-type Account = { id: string; username: string; createdAt: number }
+type Account = { id: string; username: string; createdAt: number; displayName?: string | null }
 type Reply = {
   quota?: unknown
   catalogStatus?: 'ready' | 'stale' | 'unavailable' | 'inactive'
   user?: Account | null
+  avatar?: string | null
   error?: { code: string }
   usage?: { capability: string; requests: number; succeeded: number }[]
+}
+
+async function prepareAccountAvatar(file: File, document: Document) {
+  if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 8 * 1024 * 1024) throw Error('请选择不超过 8 MB 的 JPG 或 PNG 图片。')
+  const bitmap = await createImageBitmap(file).catch(() => { throw Error('无法读取这张图片，请换一张试试。') })
+  try {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 256
+    const context = canvas.getContext('2d')!
+    const side = Math.min(bitmap.width, bitmap.height)
+    context.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 256, 256)
+    const png = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
+    if (!png) throw Error('暂时无法处理这张图片。')
+    return new Uint8Array(await png.arrayBuffer())
+  } finally {
+    bitmap.close()
+  }
 }
 export function mountAccountUi(
   document: Document,
@@ -50,6 +68,7 @@ export function mountAccountUi(
  .sherlock-field-heading .sherlock-field-error{font-size:11px;font-weight:400;color:var(--dsw-alias-label-secondary);text-align:right}
  .sherlock-field-heading .sherlock-field-error:empty{display:none}
  .sherlock-account-avatar svg{display:block;width:100%;height:100%}
+ .sherlock-account-avatar img{display:block;width:100%;height:100%;border-radius:50%;object-fit:cover}
  .sherlock-account-avatar[data-authenticated=true]{background:transparent url("${accountBackground}") center/cover no-repeat;color:#fff;font-weight:600;font-style:normal}
  .sherlock-auth-logo{display:block;width:88px;height:auto;fill:currentColor}.sherlock-auth-logo path{fill:#080909}body[data-ds-dark-theme] .sherlock-auth-logo path{fill:#fff}
  .VOzbGW_trigger{display:none!important}
@@ -148,7 +167,12 @@ export function mountAccountUi(
     avatar.className = 'sherlock-account-avatar'
     avatar.setAttribute('aria-hidden', 'true')
     avatar.dataset.authenticated = String(user !== null)
-    if (user) {
+    if (user && avatarOwner === user && avatarUrl) {
+      const image = document.createElement('img')
+      image.alt = ''
+      image.src = avatarUrl
+      avatar.append(image)
+    } else if (user) {
       const initial = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
         .segment(user.username.trim())[Symbol.iterator]().next().value?.segment
       avatar.textContent = initial?.toUpperCase() ?? ''
@@ -210,8 +234,49 @@ export function mountAccountUi(
     if (quotaDisposed || owner !== user || request !== catalogRequest) return
     dispatch('sherlock:ai-catalog-status', {status: reply?.catalogStatus ?? 'unavailable'})
   }
-  function publishAccountState(){dispatch('sherlock:account-state',{accountId:user?.id??null,username:user?.username??'登录',authenticated:!!user,avatar:createAvatar()})}
+  let avatarOwner: Account | null = null
+  let avatarUrl: string | null = null, avatarRevision = 0
+  const avatarPicker = document.createElement('input')
+  avatarPicker.type = 'file'
+  avatarPicker.hidden = true
+  avatarPicker.accept = 'image/png,image/jpeg'
+  let selectAvatar: ((file: File) => void) | undefined
+  avatarPicker.onchange = () => {
+    const file = avatarPicker.files?.[0]
+    if (file) selectAvatar?.(file)
+    selectAvatar = undefined
+    avatarPicker.value = ''
+  }
+  avatarPicker.oncancel = () => { selectAvatar = undefined }
+  function rememberAvatar(owner: Account, revision: number, value?: string | null) {
+    if (quotaDisposed || user !== owner || revision !== avatarRevision || value === undefined) return
+    if (value !== null && !/^data:image\/png;base64,[a-z0-9+/]+=*$/i.test(value)) return
+    avatarUrl = value
+    publishAccountState()
+  }
+  function syncAvatar() {
+    if (avatarOwner === user) return
+    avatarOwner = user
+    avatarUrl = null
+    const revision = ++avatarRevision
+    const owner = user
+    if (owner) void invoke('avatar', { accountId: owner.id }).then(reply => rememberAvatar(owner, revision, reply.avatar)).catch(() => {})
+  }
+  function publishAccountState(){dispatch('sherlock:account-state',{accountId:user?.id??null,username:user?.username??'登录',displayName:user?.displayName,authenticated:!!user,avatar:createAvatar()})}
+  let profileRefresh: Promise<void> | undefined
+  function requestAccountState() {
+    publishAccountState()
+    const owner = user
+    if (!options.explore || !owner || profileRefresh) return
+    profileRefresh = invoke('me').then(reply => {
+      if (quotaDisposed || user !== owner || reply.user?.id !== owner.id ||
+          owner.displayName === reply.user.displayName) return
+      owner.displayName = reply.user.displayName
+      publishAccountState()
+    }).catch(() => {}).finally(() => { profileRefresh = undefined })
+  }
   function updateTrigger() {
+    syncAvatar()
     document.documentElement.toggleAttribute('data-odyssey-hosted-account', !!user)
     if (quotaOwner !== user) dispatch('sherlock:ai-catalog-status', {status: 'inactive'})
     if (!trigger) return
@@ -425,8 +490,7 @@ export function mountAccountUi(
       card.className = 'sherlock-account-card sherlock-account-profile'
       const name = document.createElement('strong')
       name.textContent = user.username
-      const avatar = trigger?.querySelector('.sherlock-account-avatar')?.cloneNode(true)
-      if (avatar) card.append(avatar)
+      card.append(createAvatar())
       card.append(name)
       const group = document.createElement('section')
       group.className = 'sherlock-settings-group'
@@ -691,7 +755,15 @@ export function mountAccountUi(
           const exploreHost=options.explore&&anchor.closest('dialog.odyssey-explore')
           if(exploreHost&&user){
             menu.dataset.exploreAccountMenu=''
-            const accountId=user.id,label=document.createElement('span'),row=document.createElement('div')
+            const owner=user,accountId=owner.id,label=document.createElement('span'),row=document.createElement('div')
+            const loginRow=document.createElement('div'),loginLabel=document.createElement('span'),loginName=document.createElement('bdi')
+            loginRow.className='odyssey-explore-account-login'
+            loginLabel.textContent='用户名：'
+            loginName.textContent=owner.username
+            loginName.dataset.uiPreserve=''
+            loginName.title=owner.username
+            loginRow.append(loginLabel,loginName)
+            menu.append(loginRow)
             let publicId:string|undefined
             const icon=(source:string)=>{const svg=new DOMParser().parseFromString(source,'image/svg+xml').documentElement;svg.setAttribute('aria-hidden','true');return document.importNode(svg,true)}
             label.className='odyssey-explore-account-id';row.className='odyssey-explore-account-id-row'
@@ -708,6 +780,39 @@ export function mountAccountUi(
             row.append(icon(exploreId),label,copyId)
             restore();menu.append(row)
             const separator=document.createElement('div');separator.className='odyssey-explore-account-divider';separator.role='separator';menu.append(separator)
+            const status=document.createElement('div')
+            status.className='odyssey-explore-avatar-status'
+            status.role='status'
+            const saveAvatar=async(action:'avatar-set'|'avatar-reset',file?:File)=>{
+              if(user!==owner)return
+              const revision=++avatarRevision
+              try{
+                const png=file ? await prepareAccountAvatar(file,document) : undefined
+                if(user!==owner||revision!==avatarRevision)return
+                const reply=await invoke(action,{accountId,...(png?{png}:{})})
+                if(user!==owner||revision!==avatarRevision)return
+                if(reply.error||reply.avatar===undefined)throw Error('头像保存失败，请重试。')
+                rememberAvatar(owner,revision,reply.avatar)
+                if(status.isConnected){closeMenu();anchor.focus({preventScroll:true})}
+              }catch(error){
+                if(user!==owner||revision!==avatarRevision)return
+                status.textContent=error instanceof Error ? error.message : '头像保存失败，请重试。'
+              }
+            }
+            const avatarAction=(title:string,run:()=>void)=>{
+              const control=menuButton(title,'account',run)
+              const artwork=control.querySelector('svg')!
+              artwork.setAttribute('width','16')
+              artwork.setAttribute('height','16')
+              menu!.append(control)
+            }
+            avatarAction('更换头像',()=>{
+              selectAvatar=file=>{void saveAvatar('avatar-set',file)}
+              exploreHost.append(avatarPicker)
+              avatarPicker.click()
+            })
+            if(avatarOwner===owner&&avatarUrl)avatarAction('恢复默认头像',()=>{void saveAvatar('avatar-reset')})
+            menu.append(status)
             if(boards)void boards.getSnapshot().then(snapshot=>{if(!copyId.isConnected||user?.id!==accountId)return;const identity=snapshot.account.user;publicId=identity?.userId===accountId&&typeof identity.publicId==='string'?identity.publicId.trim()||undefined:undefined;copyId.disabled=!publicId;restore()}).catch(()=>{})
           }else if(user) {
             const profile=button('',()=>open(true),'sherlock-account-menu-profile')
@@ -870,7 +975,7 @@ export function mountAccountUi(
   const exploreAccount=(event:Event)=>{const anchor=(event as CustomEvent).detail?.anchor;if(options.explore&&anchor instanceof HTMLElement&&anchor.ownerDocument===document&&anchor.isConnected)toggleAccountMenu(anchor)}
   const exploreSettings=()=>open(false),exploreClose=()=>closeMenu()
   document.defaultView?.addEventListener('sherlock:account-menu-request',exploreAccount)
-  document.defaultView?.addEventListener('sherlock:account-state-request',publishAccountState)
+  document.defaultView?.addEventListener('sherlock:account-state-request',requestAccountState)
   document.defaultView?.addEventListener('sherlock:ai-quota-request',refreshQuota)
   document.defaultView?.addEventListener('sherlock:ai-catalog-request',refreshCatalogStatus)
   document.defaultView?.addEventListener('sherlock:ai-quota-changed',refreshSettledQuota)
@@ -917,7 +1022,8 @@ export function mountAccountUi(
     document.removeEventListener('click', dismissMenuOutside, true)
     style.remove()
     document.defaultView?.removeEventListener('sherlock:account-menu-request',exploreAccount)
-    document.defaultView?.removeEventListener('sherlock:account-state-request',publishAccountState)
+    document.defaultView?.removeEventListener('sherlock:account-state-request',requestAccountState)
+    avatarPicker.remove()
     document.defaultView?.removeEventListener('sherlock:ai-quota-request',refreshQuota)
     document.defaultView?.removeEventListener('sherlock:ai-catalog-request',refreshCatalogStatus)
     document.defaultView?.removeEventListener('sherlock:ai-quota-changed',refreshSettledQuota)
