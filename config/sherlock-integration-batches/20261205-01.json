@@ -9,27 +9,43 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通群组面性图标",
+        "featureName": "头像调整和圆形预览",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "40503330155c81e6bd6be8b7bf9b4448458292d5",
-        "tipCommit": "5fded1e3bd41484ef9082dcfba4347f4c65382ed",
+        "baseCommit": "5fded1e3bd41484ef9082dcfba4347f4c65382ed",
+        "tipCommit": "20207b00aa5652d0fa7dc64c73525fffce434aff",
         "commits": [
           {
-            "commit": "5fded1e3bd41484ef9082dcfba4347f4c65382ed",
+            "commit": "20207b00aa5652d0fa7dc64c73525fffce434aff",
             "parents": [
-              "40503330155c81e6bd6be8b7bf9b4448458292d5"
+              "5fded1e3bd41484ef9082dcfba4347f4c65382ed"
             ],
-            "subject": "统一易沟通群组面性图标"
+            "subject": "新增头像裁剪预览并去除头像文字阴影"
           }
         ],
         "files": [
           {
-            "status": "M",
-            "path": "src/preload/messaging/icons.tsx"
+            "status": "A",
+            "path": "src/preload/account-avatar-editor.css"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/account-avatar-editor.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/messaging/workspace.tsx"
+            "path": "src/preload/account-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.css"
+          },
+          {
+            "status": "M",
+            "path": "test/explore-menu-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/helpers/explore-menu-browser-fixture.ts"
           },
           {
             "status": "M",
@@ -45,8 +61,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "5fded1e3bd41484ef9082dcfba4347f4c65382ed",
-            "completedAt": "2026-12-05T10:39:48.025Z",
+            "verifiedCommit": "20207b00aa5652d0fa7dc64c73525fffce434aff",
+            "completedAt": "2026-12-05T11:03:57.782Z",
             "timeoutMs": 120000
           },
           {
@@ -55,104 +71,30 @@
               "run",
               "--maxWorkers",
               "2",
+              "test/explore-menu-browser.test.ts",
               "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/messaging-ai-capabilities.test.ts"
+              "test/account-avatars.test.ts",
+              "-t",
+              "administrator name|native sidebar|avatar"
             ],
             "outcome": "passed",
-            "summary": "25 项聚焦测试通过，核对群头像、标题和群成员入口共用面性图标",
-            "verifiedCommit": "5fded1e3bd41484ef9082dcfba4347f4c65382ed",
-            "completedAt": "2026-12-05T10:39:48.025Z",
+            "summary": "4 项聚焦测试通过，覆盖裁剪预览、保存、取消、失败重试及头像无文字阴影",
+            "verifiedCommit": "20207b00aa5652d0fa7dc64c73525fffce434aff",
+            "completedAt": "2026-12-05T11:03:57.782Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "实测会话列表、群聊标题、成员入口均使用同一个填充图标。"
+          "summary": "在 Chromium 中选择横向 PNG，实测拖动和缩放改变预览、方向键微调、取消不保存，确认保存与预览像素一致。"
         },
         "acceptanceCriteria": [
-          "群头像、标题和成员入口复用面性图标"
+          "选图后支持拖动、缩放、重置及圆形预览",
+          "取消后保持原头像，确认后应用裁剪结果",
+          "易沟通消息与资料卡的头像文字无阴影"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T10:39:48.025Z"
-      },
-      "merged": {
-        "mergeCommit": "c59a56ebd083f996d03197941f41047476136b8b",
-        "verificationCommit": "c59a56ebd083f996d03197941f41047476136b8b",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "c59a56ebd083f996d03197941f41047476136b8b",
-            "completedAt": "2026-12-05T10:39:56.254Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "c59a56ebd083f996d03197941f41047476136b8b",
-            "completedAt": "2026-12-05T10:39:56.254Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "c59a56ebd083f996d03197941f41047476136b8b",
-            "completedAt": "2026-12-05T10:39:56.254Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "--maxWorkers",
-              "2",
-              "test/sidebar-update-control.test.ts",
-              "test/update-ui.test.ts",
-              "test/update-background-ui.test.ts",
-              "test/browser-menu-overlay-focus.test.ts",
-              "test/browser-page-actions-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run --maxWorkers 2 test/sidebar-update-control.test.ts test/update-ui.test.ts test/update-background-ui.test.ts test/browser-menu-overlay-focus.test.ts test/browser-page-actions-service.test.ts",
-            "verifiedCommit": "c59a56ebd083f996d03197941f41047476136b8b",
-            "completedAt": "2026-12-05T10:39:56.254Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/browser-app-rendered.test.js",
-              "-t",
-              "sidebar update notice"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/browser-app-rendered.test.js -t sidebar update notice",
-            "verifiedCommit": "c59a56ebd083f996d03197941f41047476136b8b",
-            "completedAt": "2026-12-05T10:39:56.254Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T10:39:56.254Z"
+        "generatedAt": "2026-12-05T11:03:57.782Z"
       }
     },
     {
