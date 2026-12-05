@@ -79,7 +79,10 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   const [view, setView] = useState<'recent' | 'contacts'>('recent')
   const [mode, setMode] = useState<'dialogue' | 'files'>('dialogue')
   const tabsId = useId()
-  const [query, setQuery] = useState('')
+  const contactSearchId = useId()
+  const [contactQuery, setContactQuery] = useState<string | null>(null)
+  const searchOpen = contactQuery !== null
+  const contactInput = useRef<HTMLInputElement>(null)
   const [selection, setSelection] = useState<string | null>(null)
   const [thread, setThread] = useState(emptyThread(null))
   const [menu, setMenu] = useState<Location>()
@@ -103,6 +106,10 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   const header = useRef<HTMLElement>(null)
   const activeRef = useRef(active)
   const operation = useRef(false)
+
+  useLayoutEffect(() => {
+    if (searchOpen) contactInput.current?.focus({ preventScroll: true })
+  }, [searchOpen])
 
   useLayoutEffect(() => {
     const bar = header.current
@@ -233,6 +240,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
       if (open) void refresh(true)
       else {
         if (selected.current) void flush(selected.current).catch(() => {})
+        setContactQuery(null)
         setMenu(undefined); setDialog(undefined)
       }
     }
@@ -268,7 +276,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
       timers.current.clear(); edits.current.clear(); saves.current.clear()
       setBusy(false); setLoadingEarlier(false); setExhausted(false); setStatus('')
       setSelection(null); applyThread(emptyThread(null)); setSnapshot(initialSnapshot)
-      setDialog(undefined); setMenu(undefined); setQuery(''); setView('recent'); setMode('dialogue')
+      setDialog(undefined); setMenu(undefined); selectView('recent'); setMode('dialogue')
       doc.body.removeAttribute('data-messaging-unread')
       if (activeRef.current) void refresh(true)
     }
@@ -339,14 +347,19 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
     }
   }
 
+  function selectView(next: typeof view) {
+    setView(next)
+    if (next === 'recent') setContactQuery(null)
+  }
+
   async function createDirect(userId: string) {
     const created = await run(() => bridge.request({ action: 'create-direct', userId }), '暂时无法打开会话')
-    if (created) { setDialog(undefined); setView('recent'); await select(created.id) }
+    if (created) { setDialog(undefined); selectView('recent'); await select(created.id) }
   }
   async function createGroup(title: string, userIds: string[]) {
     const created = await run(() => bridge.request({ action: 'create-group', title, userIds }), '群聊创建失败')
     if (!created) return
-    setDialog(undefined); setView('recent')
+    setDialog(undefined); selectView('recent')
     await select(created.id)
   }
 
@@ -434,6 +447,8 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
 
   const directory = snapshot.directory
   const contacts = directory?.contacts ?? []
+  const searchTerm = contactQuery?.trim().toLowerCase() ?? ''
+  const matchingContacts = searchTerm ? contacts.filter(person => person.name.toLowerCase().includes(searchTerm)) : contacts
   const allPeople = directory ? [directory.self, ...contacts] : []
   const current = snapshot.conversations.find(item => item.id === selection)
   const conversationTitle = current?.title ?? '易沟通'
@@ -477,14 +492,18 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
           if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
             event.preventDefault()
             const next = view === 'recent' ? 'contacts' : 'recent'
-            setView(next)
+            selectView(next)
             event.currentTarget.querySelectorAll<HTMLButtonElement>('[role=tab]')[next === 'recent' ? 0 : 1]?.focus()
           }
         }}>
-          <button type="button" role="tab" aria-selected={view === 'recent'} tabIndex={view === 'recent' ? 0 : -1} onClick={() => setView('recent')}>最近会话</button>
-          <button type="button" role="tab" aria-selected={view === 'contacts'} tabIndex={view === 'contacts' ? 0 : -1} onClick={() => setView('contacts')}>联系人</button>
+          <button type="button" role="tab" aria-selected={view === 'recent'} tabIndex={view === 'recent' ? 0 : -1} onClick={() => selectView('recent')}>最近会话</button>
+          <button type="button" role="tab" aria-selected={view === 'contacts'} tabIndex={view === 'contacts' ? 0 : -1} onClick={() => selectView('contacts')}>联系人</button>
         </div>
-        <IconButton icon="plus" label="发起会话" disabled={!contacts.length || !permitted} onClick={() => setDialog({ type: 'create' })} />
+        <div className="im-sidebar-actions">
+          {view === 'contacts' && <IconButton icon="search" label="搜索联系人" id={`${contactSearchId}-toggle`}
+            aria-controls={contactSearchId} aria-expanded={searchOpen} onClick={() => setContactQuery(value => value === null ? '' : null)} />}
+          <IconButton icon="plus" label="发起会话" disabled={!contacts.length || !permitted} onClick={() => setDialog({ type: 'create' })} />
+        </div>
       </div>
       {view === 'recent' ? <div className="im-recent" aria-label="最近会话">
         {recent.map(item => <button key={item.id} type="button" className="im-session" aria-current={item.id === selection ? 'true' : undefined}
@@ -497,14 +516,27 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
           <span className="im-session-meta"><time>{timeLabel(item.updatedAt)}</time>{item.unread > 0 && <i />}</span>
         </button>)}
         {!recent.length && <p className="im-sidebar-empty">{snapshot.status === 'connecting' ? '正在加载…' : '暂无会话'}</p>}
-      </div> : <div className="im-contacts" aria-label="联系人">
-        <label className="im-search"><MessagingIcon name="search" /><input aria-label="搜索联系人" placeholder="搜索联系人" value={query} onChange={event => setQuery(event.target.value)} /></label>
-        {directory?.organization && <p className="im-org-label">{directory.organization.name}</p>}
-        {contacts.filter(person => person.name.toLowerCase().includes(query.trim().toLowerCase())).map(person =>
-          <PersonRow key={person.id} person={person} onClick={() => void createDirect(person.id)} />)}
-        {!contacts.some(person => person.name.toLowerCase().includes(query.trim().toLowerCase())) &&
-          <p className="im-sidebar-empty">{query ? '没有匹配的联系人' : '暂无联系人'}</p>}
-      </div>}
+      </div> : <>
+        <div id={contactSearchId} className="im-contact-search" data-open={searchOpen} aria-hidden={!searchOpen}>
+          <div>
+            <label className="im-search">
+              <input ref={contactInput} aria-label="搜索联系人" placeholder="搜索联系人" disabled={!searchOpen}
+                value={contactQuery ?? ''} onChange={event => setContactQuery(event.target.value)} onKeyDown={event => {
+                  if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
+                  event.preventDefault()
+                  event.stopPropagation()
+                  doc.getElementById(`${contactSearchId}-toggle`)?.focus({ preventScroll: true })
+                  setContactQuery(null)
+                }} />
+            </label>
+          </div>
+        </div>
+        <div className="im-contacts" aria-label="联系人">
+          {directory?.organization && <p className="im-org-label">{directory.organization.name}</p>}
+          {matchingContacts.map(person => <PersonRow key={person.id} person={person} onClick={() => void createDirect(person.id)} />)}
+          {!matchingContacts.length && <p className="im-sidebar-empty">{searchTerm ? '没有匹配的联系人' : '暂无联系人'}</p>}
+        </div>
+      </>}
     </div>, sidebar)}
     <div className="im-layout" ref={chatScope} onKeyDown={event => {
       if (event.key !== 'Escape' || dialog || event.defaultPrevented) return
@@ -522,11 +554,11 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
             <span className="odyssey-segmented-thumb" aria-hidden="true" />
             <button type="button" role="tab" id={`${tabsId}-dialogue`} aria-controls={`${tabsId}-panel`}
               aria-selected={mode === 'dialogue'} tabIndex={mode === 'dialogue' ? 0 : -1} onClick={() => setMode('dialogue')}>
-              <MessagingIcon name="chat" />沟通
+              沟通
             </button>
             <button type="button" role="tab" id={`${tabsId}-files`} aria-controls={`${tabsId}-panel`}
               aria-selected={mode === 'files'} tabIndex={mode === 'files' ? 0 : -1} onClick={() => { setMode('files'); setMenu(undefined) }}>
-              <MessagingIcon name="document" />文件
+              文件
             </button>
           </div>}
           {current?.kind === 'group' && <IconButton icon="people" label="群成员" className="im-members-button" onClick={() => setDialog({ type: 'members' })} />}
