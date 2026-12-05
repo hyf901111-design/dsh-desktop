@@ -9,26 +9,22 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "易沟通欢迎插图和消息头像对齐",
+        "featureName": "易沟通黑白对谈欢迎插图",
         "branch": "codex/feat/yigoutong-20261205",
-        "baseCommit": "5089b962fe7ea83e121be2e5c36756422d67042f",
-        "tipCommit": "72959b7294b5f5f72e7d4e0f3e52d43e6fe961bc",
+        "baseCommit": "72959b7294b5f5f72e7d4e0f3e52d43e6fe961bc",
+        "tipCommit": "fbb3e1d8fb31bb6ba6095d2df2b053c4bbc2924d",
         "commits": [
           {
-            "commit": "72959b7294b5f5f72e7d4e0f3e52d43e6fe961bc",
+            "commit": "fbb3e1d8fb31bb6ba6095d2df2b053c4bbc2924d",
             "parents": [
-              "5089b962fe7ea83e121be2e5c36756422d67042f"
+              "72959b7294b5f5f72e7d4e0f3e52d43e6fe961bc"
             ],
-            "subject": "增加易沟通欢迎插图并对齐头像与消息气泡"
+            "subject": "将易沟通欢迎插图改为黑白编辑线稿"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/preload/messaging/conversation.tsx"
-          },
-          {
-            "status": "A",
             "path": "src/preload/messaging/welcome.webp"
           },
           {
@@ -38,10 +34,6 @@
           {
             "status": "M",
             "path": "src/preload/messaging/workspace.tsx"
-          },
-          {
-            "status": "M",
-            "path": "test/messaging-workspace-browser.test.ts"
           }
         ],
         "checks": [
@@ -53,8 +45,8 @@
             ],
             "outcome": "passed",
             "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "72959b7294b5f5f72e7d4e0f3e52d43e6fe961bc",
-            "completedAt": "2026-12-05T02:34:21.799Z",
+            "verifiedCommit": "fbb3e1d8fb31bb6ba6095d2df2b053c4bbc2924d",
+            "completedAt": "2026-12-05T02:42:19.261Z",
             "timeoutMs": 120000
           },
           {
@@ -67,68 +59,22 @@
               "test/messaging-native-preview.test.ts"
             ],
             "outcome": "passed",
-            "summary": "3 项聚焦检查通过，覆盖欢迎插图加载、消息头像几何对齐、联系人搜索及原生右侧预览",
-            "verifiedCommit": "72959b7294b5f5f72e7d4e0f3e52d43e6fe961bc",
-            "completedAt": "2026-12-05T02:34:21.799Z",
+            "summary": "3 项聚焦检查通过，覆盖欢迎插图加载、头像对齐、联系人搜索及原生右侧预览",
+            "verifiedCommit": "fbb3e1d8fb31bb6ba6095d2df2b053c4bbc2924d",
+            "completedAt": "2026-12-05T02:42:19.261Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器验证未选会话时正常显示插图，进入会话后收起，单聊和群聊头像均与首个内容气泡顶端对齐。"
+          "summary": "浏览器实测对谈线稿在深浅主题都与页面底色融合，实际校验图片四周采样与画布相同。"
         },
         "acceptanceCriteria": [
-          "未选会话时中间区域显示黑白扁平欢迎插图",
-          "头像与首个消息或文件气泡顶部对齐，群聊保留发送者昵称"
+          "未选会话时显示留白充分的黑白对谈插画",
+          "深浅主题均保有清晰的黑白对比并与背景融合"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T02:34:21.799Z"
-      },
-      "merged": {
-        "mergeCommit": "ebe1ff13f42ffd0e56903e06c07a98571c6a1880",
-        "verificationCommit": "ebe1ff13f42ffd0e56903e06c07a98571c6a1880",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "ebe1ff13f42ffd0e56903e06c07a98571c6a1880",
-            "completedAt": "2026-12-05T02:34:41.453Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "./node_modules/.bin/vitest",
-              "run",
-              "test/messaging-workspace-browser.test.ts",
-              "test/messaging-desktop.test.ts",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-surface-host.test.ts",
-              "test/account-service.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
-            "verifiedCommit": "ebe1ff13f42ffd0e56903e06c07a98571c6a1880",
-            "completedAt": "2026-12-05T02:34:41.453Z",
-            "timeoutMs": 120000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-messaging-worker.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
-            "verifiedCommit": "ebe1ff13f42ffd0e56903e06c07a98571c6a1880",
-            "completedAt": "2026-12-05T02:34:41.453Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T02:34:41.453Z"
+        "generatedAt": "2026-12-05T02:42:19.261Z"
       }
     }
   ],
