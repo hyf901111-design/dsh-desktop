@@ -341,22 +341,23 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
   }, [doc, menu])
 
   async function select(id: string) {
-    if (selected.current === id) {
-      setMode('dialogue')
-      void refresh()
-      return
-    }
     const epoch = accountEpoch.current
-    if (selected.current) void flush(selected.current).catch(() => {})
-    selected.current = id
-    publishThread(activeRef.current ? id : null)
-    setSelection(id); setMode('dialogue'); setMenu(undefined)
-    setExhausted(false); setLoadingEarlier(false)
-    const local = edits.current.get(id)
-    applyThread({ ...emptyThread(id), ...(local ? { draft: local } : {}) })
+    const alreadySelected = selected.current === id
+    setMode('dialogue')
+    if (!alreadySelected) {
+      if (selected.current) void flush(selected.current).catch(() => {})
+      selected.current = id
+      publishThread(activeRef.current ? id : null)
+      setSelection(id); setMenu(undefined)
+      setExhausted(false); setLoadingEarlier(false)
+      const local = edits.current.get(id)
+      applyThread({ ...emptyThread(id), ...(local ? { draft: local } : {}) })
+    }
     try {
-      await readThread(id, false)
-      if (epoch === accountEpoch.current && selected.current === id && activeRef.current && doc.hasFocus()) {
+      await readThread(id, alreadySelected)
+      // Explicitly opening the conversation counts as reading even while the
+      // receiving window is still taking focus from a desktop notification.
+      if (epoch === accountEpoch.current && selected.current === id && activeRef.current) {
         const next = await bridge.request({ action: 'mark-read', conversationId: id })
         if (epoch === accountEpoch.current && selected.current === id) {
           setSnapshot(next)
