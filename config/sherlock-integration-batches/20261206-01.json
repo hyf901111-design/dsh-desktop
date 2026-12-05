@@ -11,45 +11,25 @@
         "schemaVersion": 1,
         "featureName": "探索页与易沟通登录体验调整",
         "branch": "codex/feat/signed-out-login-polish-20261206",
-        "baseCommit": "8f941a0f910c4b9161294648c819a458f535a526",
-        "tipCommit": "ce1a76ca333e46f1d5ca74c227147909cce47af9",
+        "baseCommit": "ce1a76ca333e46f1d5ca74c227147909cce47af9",
+        "tipCommit": "8bb1b8b4c24ff4ba66db97fd187e2f80825f8a15",
         "commits": [
           {
-            "commit": "ce1a76ca333e46f1d5ca74c227147909cce47af9",
+            "commit": "8bb1b8b4c24ff4ba66db97fd187e2f80825f8a15",
             "parents": [
-              "8f941a0f910c4b9161294648c819a458f535a526"
+              "ce1a76ca333e46f1d5ca74c227147909cce47af9"
             ],
-            "subject": "优化探索页直达登录并统一关闭与悬停样式"
+            "subject": "补齐探索应用程序中的易沟通入口"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/preload/explore-menu.css"
+            "path": "src/preload/explore-apps.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/explore-menu.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/figma-auth.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/workspace.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/messaging/workspace.tsx"
-          },
-          {
-            "status": "M",
-            "path": "test/explore-account-theme-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/messaging-workspace-browser.test.ts"
+            "path": "test/explore-menu-browser.test.ts"
           }
         ],
         "checks": [
@@ -60,9 +40,9 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "TypeScript 类型检查通过",
-            "verifiedCommit": "ce1a76ca333e46f1d5ca74c227147909cce47af9",
-            "completedAt": "2026-12-05T23:32:42.456Z",
+            "summary": "类型检查通过",
+            "verifiedCommit": "8bb1b8b4c24ff4ba66db97fd187e2f80825f8a15",
+            "completedAt": "2026-12-05T23:44:42.499Z",
             "timeoutMs": 180000
           },
           {
@@ -70,66 +50,29 @@
               "npm",
               "test",
               "--",
-              "test/messaging-workspace-browser.test.ts",
-              "test/explore-account-theme-browser.test.ts",
               "test/explore-menu-browser.test.ts",
               "-t",
-              "opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login"
+              "pages the live application grid|centers each application page|fades application tile backgrounds"
             ],
             "outcome": "passed",
-            "summary": "11 项聚焦浏览器检查通过",
-            "verifiedCommit": "ce1a76ca333e46f1d5ca74c227147909cce47af9",
-            "completedAt": "2026-12-05T23:32:42.456Z",
+            "summary": "4 项应用程序网格、图标和打开路径聚焦检查通过",
+            "verifiedCommit": "8bb1b8b4c24ff4ba66db97fd187e2f80825f8a15",
+            "completedAt": "2026-12-05T23:44:42.499Z",
             "timeoutMs": 120000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "浏览器装载真实组件，验证浅深主题、未登录跳转、两个关闭按钮和易沟通悬停。"
+          "summary": "浏览器装载真实组件，验证浅深主题、未登录跳转、两个关闭按钮和易沟通悬停。 已验证易沟通中英标签、图标与应用路由。"
         },
         "acceptanceCriteria": [
           "未登录在探索页点一次登录即可打开登录页",
           "探索页与登录页关闭按钮同样式",
-          "易沟通登录按钮悬停采用中性色"
+          "易沟通登录按钮悬停采用中性色",
+          "探索应用程序首屏显示易沟通图标，点击进入已有易沟通工作区"
         ],
         "risks": [],
-        "generatedAt": "2026-12-05T23:32:51.771Z"
-      },
-      "merged": {
-        "mergeCommit": "1d875a84d29c9377fde9ad82bc1a5bc6248ae1c0",
-        "verificationCommit": "1d875a84d29c9377fde9ad82bc1a5bc6248ae1c0",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "1d875a84d29c9377fde9ad82bc1a5bc6248ae1c0",
-            "completedAt": "2026-12-05T23:33:44.873Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "test/messaging-workspace-browser.test.ts",
-              "test/explore-account-theme-browser.test.ts",
-              "test/explore-menu-browser.test.ts",
-              "-t",
-              "opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- test/messaging-workspace-browser.test.ts test/explore-account-theme-browser.test.ts test/explore-menu-browser.test.ts -t opens sign-in directly|follows the live client theme|limits Explore window dragging|signed-out messaging login",
-            "verifiedCommit": "1d875a84d29c9377fde9ad82bc1a5bc6248ae1c0",
-            "completedAt": "2026-12-05T23:33:44.873Z",
-            "timeoutMs": 120000
-          }
-        ],
-        "recordedAt": "2026-12-05T23:33:44.873Z"
+        "generatedAt": "2026-12-05T23:44:42.499Z"
       }
     }
   ],
