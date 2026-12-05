@@ -1,6 +1,7 @@
 import {expect,it} from 'vitest'
 import {readFile,writeFile} from 'node:fs/promises'
 import {createExploreBrowserFixture} from './helpers/explore-menu-browser-fixture'
+import {messagingAppIcon} from '../src/preload/messaging/icons'
 import {scheduledStyles} from '../src/preload/scheduled/style'
 import {HOME_THEMES} from '../src/shared/home-themes'
 const {evidence,fixture,open,clickExploreControl,uiExpect}=createExploreBrowserFixture()
@@ -720,8 +721,14 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
   const selectApps=async()=>{await open(page);await page.getByRole('tab',{name:'应用程序',exact:true}).click()}
   try {
     await selectApps()
-    const builtins=['browser','knowledge','image-factory','plugin','scheduled','research','note','spreadsheet','presentation']
+    const builtins=['messaging','browser','knowledge','image-factory','plugin','scheduled','research','note','spreadsheet','presentation']
     const ids=()=>tiles.evaluateAll((items:HTMLElement[])=>items.map(item=>item.dataset.exploreApp))
+    const messaging=panel.getByRole('button',{name:'易沟通',exact:true})
+    await uiExpect(messaging).toBeVisible({timeout:1500})
+    expect(await messaging.locator('i').evaluate((icon:HTMLElement)=>icon.style.maskImage)).toBe(`url("${messagingAppIcon}")`)
+    await messaging.click()
+    await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('messaging')
+    await selectApps()
     expect(await ids()).toEqual([...builtins,'manage-apps','app-factory'])
     expect(await panel.getByRole('navigation').count()).toBe(0)
     await page.evaluate(()=>{
@@ -730,14 +737,15 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
       for(let n=0;n<42;n++) catalog.writeFactoryApp({id:'factory-app-44444444-1111-4444-8888-'+String(n).padStart(12,'0'),
         name:'测试应用 '+n,description:'演示应用',icon:catalog.factoryManagementIcon})
     })
-    await uiExpect(tiles).toHaveCount(53)
+    await uiExpect(tiles).toHaveCount(builtins.length+44)
     const first=panel.getByRole('button',{name:'应用第 1 页',exact:true})
     const second=panel.getByRole('button',{name:'应用第 2 页',exact:true})
     await uiExpect(first).toHaveAttribute('aria-current','page')
     const browser=panel.getByRole('button',{name:'浏览器',exact:true})
     const icon=await browser.locator('i').boundingBox(),name=await browser.locator('span').boundingBox()
     expect(icon.y+icon.height).toBeLessThanOrEqual(name.y)
-    expect(await browser.locator('i').evaluate((i:HTMLElement)=>i.style.maskImage)).toContain('odyssey-home-browser')
+    const browserIcon=(await readFile('build/brand/odyssey-home-browser-28.svg')).toString('base64')
+    expect(await browser.locator('i').evaluate((i:HTMLElement)=>i.style.maskImage)).toBe(`url("data:image/svg+xml;base64,${browserIcon}")`)
     await browser.hover();await page.mouse.wheel(0,140)
     await uiExpect(second).toHaveAttribute('aria-current','page')
     await page.waitForTimeout(560);await page.mouse.wheel(0,-140)
@@ -759,10 +767,11 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
     await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('app-factory')
     await selectApps()
     await page.evaluate(()=>(window as any).testAppCatalog.setFactoryProfile('other'))
-    await uiExpect(tiles).toHaveCount(11)
+    await uiExpect(tiles).toHaveCount(builtins.length+2)
     expect(await ids()).toEqual([...builtins,'manage-apps','app-factory'])
     await page.evaluate(()=>{document.documentElement.dataset.odysseyLocale='en'})
     await uiExpect(page.getByRole('tab',{name:'Applications',exact:true})).toHaveAttribute('aria-selected','true')
+    await uiExpect(panel.getByRole('button',{name:'Messaging',exact:true})).toBeVisible()
     await panel.getByRole('button',{name:'Browser',exact:true}).click()
     await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('browser')
     expect(f.errors).toEqual([])
@@ -821,7 +830,7 @@ it('centers each application page and fits the visible artwork of stock and publ
       const icon = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 60"><rect x="8" y="42" width="16" height="6"/></svg>')
       for (let i = 0; i < 11; i++) catalog.writeFactoryApp({id:'factory-app-44444444-1111-4444-8888-'+String(i).padStart(12,'0'), name:'宽图标 '+i, description:'', icon})
     })
-    await uiExpect(panel.locator('[data-explore-app]')).toHaveCount(22)
+    await uiExpect(panel.locator('[data-explore-app]')).toHaveCount(23)
     const icons = visible.locator('i')
     await expect.poll(() => icons.evaluateAll((nodes:HTMLElement[]) => nodes.every(n => !!n.style.maskSize))).toBe(true)
     await page.addStyleTag({content:'.odyssey-explore .odyssey-apps-page button{background:#111!important;color:#fff!important}'})
@@ -849,9 +858,9 @@ it('centers each application page and fits the visible artwork of stock and publ
       expect(Math.abs(icon.x-15.5)).toBeLessThanOrEqual(1.5)
       expect(Math.abs(icon.y-15.5)).toBeLessThanOrEqual(1.5)
     }
-    expect(sizes[9].w/sizes[9].h).toBeGreaterThan(2)
+    expect(sizes[10].w/sizes[10].h).toBeGreaterThan(2)
     await panel.getByRole('button',{name:'应用第 2 页'}).click()
-    await uiExpect(visible.locator('button')).toHaveCount(1)
+    await uiExpect(visible.locator('button')).toHaveCount(2)
     await checkCentered()
   } finally {await f.close()}
 }, 25000)
