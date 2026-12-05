@@ -159,6 +159,52 @@
           "本地签名测试版，双端通过仅监听本机的隔离通讯服务"
         ],
         "generatedAt": "2026-12-05T00:20:24Z"
+      },
+      "merged": {
+        "mergeCommit": "af9ab6143a351e771a0207d2f3ece4cac2d705c3",
+        "verificationCommit": "af9ab6143a351e771a0207d2f3ece4cac2d705c3",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "af9ab6143a351e771a0207d2f3ece4cac2d705c3",
+            "completedAt": "2026-12-05T00:20:37.708Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "./node_modules/.bin/vitest",
+              "run",
+              "test/messaging-workspace-browser.test.ts",
+              "test/messaging-desktop.test.ts",
+              "test/navigation-shortcuts.test.ts",
+              "test/workspace-surface-host.test.ts",
+              "test/account-service.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：./node_modules/.bin/vitest run test/messaging-workspace-browser.test.ts test/messaging-desktop.test.ts test/navigation-shortcuts.test.ts test/workspace-surface-host.test.ts test/account-service.test.ts",
+            "verifiedCommit": "af9ab6143a351e771a0207d2f3ece4cac2d705c3",
+            "completedAt": "2026-12-05T00:20:37.708Z",
+            "timeoutMs": 120000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-messaging-worker.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-messaging-worker.mjs",
+            "verifiedCommit": "af9ab6143a351e771a0207d2f3ece4cac2d705c3",
+            "completedAt": "2026-12-05T00:20:37.708Z",
+            "timeoutMs": 120000
+          }
+        ],
+        "recordedAt": "2026-12-05T00:20:37.708Z"
       }
     }
   ],
