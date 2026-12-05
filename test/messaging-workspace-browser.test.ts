@@ -66,9 +66,11 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     messages.push({...messages[1],id:'direct-message',conversationId:'direct:lin',text:'收到了，谢谢。',attachments:[]})
     const drafts = new Map()
     const addedContactIds = []
+    const externalContact = {id:'zhou',name:'周宁'}
+    const externalContacts = []
     window.calls = []
     const snapshot = () => ({ accountId:'self',status:'online',conversations,addedContactIds,unread:conversations[0].unread,refreshedAt:now,
-      directory:{self:{id:'self',name:'我'},organization:{id:'org',name:'易沟通验收组织'},contacts:people,rooms:[{id:'team',name:'产品体验小组',memberIds:['self','lin','chen']}]} })
+      directory:{self:{id:'self',name:'我'},organization:{id:'org',name:'易沟通验收组织'},contacts:people,externalContacts,rooms:[{id:'team',name:'产品体验小组',memberIds:['self','lin','chen']}]} })
     const draft = id => drafts.get(id) ?? {conversationId:id,attachments:[],text:'',mentions:[]}
     const host = new WorkspaceSurfaceHost(document)
     mountWorkspaceTopbarStyles(document)
@@ -84,15 +86,19 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
         switch(input.action) {
           case 'snapshot': case 'refresh': return snapshot()
           case 'lookup-contact': case 'add-contact': {
-            if (input.publicId !== '0012345678') throw Error('找不到该组织联系人。')
-            const contact = people[1]
-            if (input.action === 'add-contact' && !addedContactIds.includes(contact.id)) addedContactIds.push(contact.id)
-            return { contact, added: addedContactIds.includes(contact.id) }
+            const external = input.publicId === '1000100001'
+            if (!external && input.publicId !== '0012345678') throw Error('找不到该用户，请核对用户 ID。')
+            const contact = external ? externalContact : people[1]
+            if (input.action === 'add-contact') {
+              if (external && !externalContacts.length) externalContacts.push({ ...contact, added:true })
+              if (!external && !addedContactIds.includes(contact.id)) addedContactIds.push(contact.id)
+            }
+            return { contact, external, added: external ? externalContacts.length > 0 : addedContactIds.includes(contact.id) }
           }
           case 'mark-read': conversations[0].unread=0;return snapshot()
           case 'thread': return {conversationId:id,draft:draft(id),messages:messages.filter(message=>message.conversationId===id)}
           case 'create-direct': {
-            const contact=people.find(p=>p.id===input.userId)
+            const contact=[...people,...externalContacts].find(p=>p.id===input.userId)
             const result={id:'direct:'+contact.id,kind:'direct',title:contact.name,memberIds:['self',contact.id],updatedAt:0,unread:0}
             conversations.push(result);return result
           }
@@ -192,13 +198,19 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await entry.click()
     expect(await page.locator('#native-history').isVisible()).toBe(false)
     await page.getByText('选择会话开始沟通', { exact: true }).waitFor()
-    const welcomeArt = page.locator('.im-empty pre')
+    const welcomeArt = page.locator('.im-empty canvas.im-welcome-orbs')
     await welcomeArt.waitFor()
-    expect(await welcomeArt.textContent()).toMatch(/^[\x20-\x7e\n]+$/)
+    const pixels = () => welcomeArt.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL())
+    const initialFrame = await pixels()
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    expect(await pixels()).toBe(initialFrame)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await expect.poll(pixels).not.toBe(initialFrame)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     expect(await welcomeArt.getAttribute('aria-hidden')).toBe('true')
     if (evidence) {
       await mkdir(evidence, { recursive: true })
-      await page.locator('.im-empty').screenshot({ path: join(evidence, 'ascii-welcome.png') })
+      await page.locator('.im-empty').screenshot({ path: join(evidence, 'welcome-orbs.png') })
     }
     const imHeader = page.locator('.im-header')
     const toggle = imHeader.getByRole('button', { name: '展开工作区页签' })
@@ -243,7 +255,7 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     expect(await addDialog.getByRole('button', { name: '查找', exact: true }).isEnabled()).toBe(false)
     await contactId.fill('9999999999')
     await contactId.press('Enter')
-    await addDialog.getByRole('alert').getByText('找不到该组织联系人。').waitFor()
+    await addDialog.getByRole('alert').getByText('找不到该用户，请核对用户 ID。').waitFor()
     await contactId.fill('0012345678')
     await contactId.press('Enter')
     await addDialog.getByText('陈予安', { exact: true }).waitFor()
@@ -252,6 +264,17 @@ it('uses the native sidebar and routes files and fixed AI chat to the shared rig
     await addDialog.waitFor({ state: 'detached' })
     await sidebar.getByRole('region', { name: '已添加联系人' }).getByRole('button', { name: '陈予安', exact: true }).waitFor()
     expect(await sidebar.getByRole('button', { name: '陈予安', exact: true }).count()).toBe(1)
+    await add.press('Enter')
+    await addMenu.getByRole('menuitem', { name: '添加联系人' }).click()
+    await contactId.fill('1000100001')
+    await contactId.press('Enter')
+    await addDialog.getByText('跨组织 · 用户 ID 1000100001', { exact: true }).waitFor()
+    await addDialog.getByRole('button', { name: '添加', exact: true }).click()
+    await addDialog.waitFor({ state: 'detached' })
+    const externalRow = sidebar.getByRole('region', { name: '已添加联系人' }).getByRole('button', { name: '周宁 跨组织' })
+    await externalRow.click()
+    await page.getByRole('textbox', { name: '输入消息' }).waitFor()
+    expect(await page.locator('.im-header').getByText('周宁', { exact: true }).isVisible()).toBe(true)
     await page.getByRole('tab', { name: '最近会话' }).click()
     await sidebar.getByRole('button', { name: '林知夏', exact: true }).click()
     const directMessage = page.locator('[data-message-id=direct-message]')

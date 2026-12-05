@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { authenticate, authError, hash } from '../accounts/auth.js'
 import {
-  accessibleAttachment, acknowledge, createRoom, findContact, finishAttachment, getMembership,
+  accessibleAttachment, acknowledge, addContact, createRoom, findContact, finishAttachment, getMembership,
   readDirectory, readInbox, removeExpired, reserveAttachment, sendMessage
 } from './repository.js'
 
@@ -115,6 +115,19 @@ async function postRoom(request, db, user, actor) {
   return json({ room }, result === 'created' ? 201 : 200)
 }
 
+async function postContact(request, db, actor, adding) {
+  const { publicId, contactId } = await readJson(request)
+  requireRequest(typeof publicId === 'string' && /^\d{10}$/.test(publicId), 'INVALID_PUBLIC_ID')
+  requireRequest(!adding || isAccountId(contactId))
+  const match = adding ? await addContact(db, actor, publicId, contactId) : await findContact(db, actor, publicId)
+  if (!match) return authError('MESSAGING_CONTACT_UNAVAILABLE', 404)
+  if (match.id === actor.user_id) return authError('MESSAGING_CONTACT_SELF', 409)
+  return json({
+    contact: { id: match.id, name: match.name }, organizationId: match.organizationId,
+    external: Boolean(match.external), added: Boolean(match.added)
+  })
+}
+
 async function upload(request, db, bucket, actor, id, url) {
   const name = url.searchParams.get('name')
   const mime = request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
@@ -152,7 +165,8 @@ export async function handleMessaging(request, env) {
   const attachmentId = path.startsWith('/attachments/') ? path.slice('/attachments/'.length) : null
   const method = request.method
   const expectedMethod = ({
-    '/directory': 'GET', '/contacts/lookup': 'POST', '/rooms': 'POST', '/inbox': 'GET', '/ack': 'POST', '/messages': 'POST'
+    '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST',
+    '/rooms': 'POST', '/inbox': 'GET', '/ack': 'POST', '/messages': 'POST'
   })[path]
   if (!expectedMethod && !isId(attachmentId)) return authError('NOT_FOUND', 404)
   if (expectedMethod ? expectedMethod !== method : !['GET', 'PUT'].includes(method)) {
@@ -170,19 +184,16 @@ export async function handleMessaging(request, env) {
     const actor = await getMembership(db, user.id)
     if (!actor) return authError('MESSAGING_ORGANIZATION_REQUIRED', 403)
 
+    const contactRequest = path === '/contacts/lookup' || path === '/contacts/add'
+    if (contactRequest && !env.MESSAGING_WRITE_LIMITER) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
     if ((method === 'POST' && path !== '/ack' || method === 'PUT') && env.MESSAGING_WRITE_LIMITER) {
-      const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: path === '/contacts/lookup' ? `contacts:${user.id}` : user.id })
+      const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: contactRequest ? `contacts:${user.id}` : user.id })
       if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
     }
     switch (path) {
-      case '/contacts/lookup': {
-        const { publicId } = await readJson(request)
-        requireRequest(typeof publicId === 'string' && /^\d{10}$/.test(publicId), 'INVALID_PUBLIC_ID')
-        const match = await findContact(db, actor, publicId)
-        if (!match) return authError('MESSAGING_CONTACT_UNAVAILABLE', 404)
-        if (match.id === user.id) return authError('MESSAGING_CONTACT_SELF', 409)
-        return json({ contact: { id: match.id, name: match.name }, organizationId: match.organizationId })
-      }
+      case '/contacts/lookup':
+      case '/contacts/add':
+        return await postContact(request, db, actor, path === '/contacts/add')
       case '/rooms':
         return await postRoom(request, db, user, actor)
       case '/messages':

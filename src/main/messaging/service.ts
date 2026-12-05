@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import {
-  isMessagingPublicId, messagingConversationId, MESSAGING_ATTACHMENT_COUNT, MESSAGING_TEXT_LIMIT,
+  isMessagingPublicId, messagingConversationId, messagingDirectContacts, MESSAGING_ATTACHMENT_COUNT, MESSAGING_TEXT_LIMIT,
   type MessagingAttachment, type MessagingDraft, type MessagingMessage, type MessagingRequest,
   type MessagingSnapshot, type MessagingWireMessage
 } from '../../shared/messaging'
@@ -266,6 +266,7 @@ export class MessagingService {
 
     if (directory.organization) {
       await this.flushOutbox(session)
+      const directContacts = new Map(messagingDirectContacts(directory).map(contact => [contact.id, contact]))
       // Yield to the next refresh after three full pages, keeping local actions responsive.
       for (let page = 0; page < 3; page++) {
         const messages = await this.options.cloud.inbox(signal)
@@ -285,7 +286,7 @@ export class MessagingService {
                 }
               }
               const existing = session.store.conversation(conversationId)
-              const contact = directory.contacts.find(person => person.id === conversationId.slice('direct:'.length))
+              const contact = directContacts.get(conversationId.slice('direct:'.length))
               const conversation = existing ?? (wire.roomId
                 ? { id: conversationId, kind: 'group' as const, title: '群聊', memberIds: [] }
                 : {
@@ -418,21 +419,38 @@ export class MessagingService {
 
   private async resolveContact(session: Session, publicId: unknown, expectedContactId?: string) {
     if (!isMessagingPublicId(publicId)) throw Error('请输入 10 位数字用户 ID。')
-    const { contact, organizationId } = await this.options.cloud.lookupContact(publicId, session.abort.signal)
+    const match = await this.options.cloud.resolveContact(publicId, session.abort.signal, expectedContactId)
+    const { contact, organizationId, external, added } = match
     this.current(session)
     if (contact.id === session.accountId) throw Error('这是你自己的用户 ID。')
     if (expectedContactId && expectedContactId !== contact.id) throw Error('联系人信息已变化，请重新查找。')
     const store = session.store
+    if (external && expectedContactId) {
+      // Let any directory request started before the confirmed addition finish first.
+      await session.pending
+      this.current(session)
+    }
+    const matchesDirectory = (directory: ReturnType<MessagingStore['directory']>) =>
+      directory?.organization?.id === organizationId && (external || directory.contacts.some(person => person.id === contact.id))
     let directory = store.directory()
-    if (directory?.organization?.id !== organizationId || !directory.contacts.some(person => person.id === contact.id)) {
+    if (!matchesDirectory(directory)) {
       await this.synchronize(session)
       this.current(session)
       directory = store.directory()
     }
-    if (directory?.organization?.id !== organizationId || !directory.contacts.some(person => person.id === contact.id))
-      throw Error('找不到该组织联系人。')
-    if (expectedContactId && store.addContact(organizationId, contact.id)) this.options.changed()
-    return { contact, added: !!expectedContactId || store.addedContactIds(directory).includes(contact.id) }
+    if (!directory || !matchesDirectory(directory)) throw Error('通讯录已更新，请重新查找联系人。')
+    if (!external) {
+      if (expectedContactId && store.addContact(organizationId, contact.id)) this.options.changed()
+      return { contact, external, added: !!expectedContactId || store.addedContactIds(directory).includes(contact.id) }
+    }
+    if (expectedContactId) {
+      if (!added) throw Error('跨组织联系人添加暂未确认，请稍后重试。')
+      const externalContacts = (directory.externalContacts ?? []).filter(person => person.id !== contact.id)
+      store.saveDirectory({ ...directory, externalContacts: [...externalContacts, { ...contact, added }] })
+      this.options.changed()
+      void this.synchronize(session)
+    }
+    return { contact, external, added }
   }
 
   async request(raw: unknown) {
@@ -466,14 +484,15 @@ export class MessagingService {
         return {
           ...directory,
           contacts: directory.contacts.filter(person => person.name.toLowerCase().includes(query)),
+          externalContacts: directory.externalContacts?.filter(person => person.name.toLowerCase().includes(query)),
           rooms: directory.rooms.filter(room => room.name.toLowerCase().includes(query))
         }
       }
       case 'create-direct': {
         const userId = requireId(request.userId)
         const directory = store.directory()
-        const person = directory?.contacts.find(contact => contact.id === userId)
-        if (!directory?.organization || !person) throw Error('只能联系组织通讯录中的成员。')
+        const person = messagingDirectContacts(directory).find(contact => contact.id === userId)
+        if (!directory?.organization || !person) throw Error('请先在通讯录中找到或添加联系人。')
         const id = messagingConversationId('direct', userId)
         const conversation = store.upsertConversation({ id, kind: 'direct', title: person.name, memberIds: [session.accountId, userId] }, Date.now())
         this.options.changed()

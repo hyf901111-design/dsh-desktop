@@ -92,11 +92,11 @@ export function AddContactDialog({ request, errorText, added, dismiss }: {
           aria-describedby={helpId} placeholder="输入 10 位用户 ID" value={value} readOnly={!!pending}
           onChange={event => { setValue(event.target.value); setMatch(undefined); setError('') }} />
       </label>
-      <p id={helpId} className="im-dialog-text">可从对方的「探索」菜单复制用户 ID。</p>
+      <p id={helpId} className="im-dialog-text">支持添加其他组织的用户，可从对方的「探索」菜单复制用户 ID。</p>
       {error && <p className="im-contact-error" role="alert">{error}</p>}
       {match && <div className="im-contact-match" role="status">
         <Avatar name={match.contact.name} />
-        <span><strong>{match.contact.name}</strong><small>用户 ID {publicId}</small></span>
+        <span><strong>{match.contact.name}</strong><small>{match.external && '跨组织 · '}用户 ID {publicId}</small></span>
       </div>}
       <footer>
         <button type="button" className="im-secondary" disabled={pending === 'add'} onClick={dismiss}>取消</button>
