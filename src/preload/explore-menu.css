@@ -16,7 +16,7 @@ body [data-dsh-sidebar-root][data-dsh-sidebar-wide=false] .srb-account-controls:
 [data-ds-dark-theme] .odyssey-explore::backdrop{background:rgb(21 21 21/.86)}
 .odyssey-explore *, .odyssey-explore *:before,.odyssey-explore *:after{box-sizing:border-box}
 .odyssey-explore button,.odyssey-explore input{font-family:inherit;color:inherit;-webkit-app-region:no-drag}
-.odyssey-explore button:not(.odyssey-operations-quick-card){appearance:none;border:0;cursor:pointer;background:transparent;padding:0}
+.odyssey-explore button:not(.odyssey-operations-quick-card,[data-explore-close]){appearance:none;border:0;cursor:pointer;background:transparent;padding:0}
 .odyssey-explore button:disabled{cursor:wait;opacity:.55}
 .odyssey-explore button:focus-visible,.odyssey-explore input:focus-visible{outline:2px solid var(--ds-focus-ring,#578cf5);outline-offset:3px}
 .odyssey-explore [hidden]{display:none!important}
@@ -85,7 +85,6 @@ body:not([data-ds-dark-theme]) .odyssey-explore-tool>img,body:not([data-ds-dark-
 .odyssey-explore-wallpapers .odyssey-wallpaper-preview>img.odyssey-wallpaper-random-icon{position:absolute;left:calc(50% - 14px);top:calc(50% - 14px);width:28px;height:28px;z-index:3}
 @media(max-width:1040px){.odyssey-explore-pager-pagination{width:44px}}
 .odyssey-explore-system{position:absolute;right:54px;top:40px;display:flex;align-items:center;gap:12px}
-.odyssey-explore-system>.odyssey-explore-tool{background:transparent!important;box-shadow:none}
 .odyssey-explore-account{display:flex;align-items:center;gap:10px;height:48px;max-width:220px;border-radius:12px!important;padding:10px!important}
 .odyssey-explore-account:hover{background:var(--explore-tool)!important}.odyssey-explore-account>span{font-size:14px;line-height:21px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .odyssey-explore-account .sherlock-account-avatar{width:28px;height:28px;flex:none}

@@ -4,6 +4,52 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 
+it('keeps the signed-out messaging login hover neutral in both themes and opens account sign-in', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
+    import { mountMessagingWorkspace } from './src/preload/messaging/workspace'
+    import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
+    window.addEventListener('sherlock:account-open', () => { window.signInRequested = true })
+    const app = mountMessagingWorkspace(document, new WorkspaceSurfaceHost(document), {
+      request: async () => ({ status: 'signed-out', accountId: null, conversations: [],
+        directory: null, addedContactIds: [], unread: 0, refreshedAt: null }),
+      filePath: () => '', copyText: async () => {},
+    })
+    app.open()
+  ` }, bundle: true, format: 'iife', write: false, loader: { '.css': 'text', '.svg': 'dataurl' } })
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    const page = await browser.newPage({ reducedMotion: 'reduce' })
+    await page.setContent('<main class="pI_x6G_centerCol" style="height:100vh"></main>')
+    await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
+    const workspace = page.locator('.im-workspace')
+    const login = workspace.getByRole('button', { name: '登录', exact: true })
+    await login.waitFor()
+    const background = () => login.evaluate((node: HTMLElement) => getComputedStyle(node).backgroundColor)
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((value: string) => { document.documentElement.dataset.odysseyTheme = value }, theme)
+      await expect.poll(() => workspace.getAttribute('data-dark')).toBe(String(theme === 'dark'))
+      await page.mouse.move(0, 0)
+      const resting = await background()
+      const neutralHover = await login.evaluate((node: HTMLElement) => {
+        const probe = document.createElement('span')
+        probe.style.backgroundColor = 'color-mix(in srgb, var(--im-ink) 88%, var(--im-panel))'
+        node.append(probe)
+        const color = getComputedStyle(probe).backgroundColor
+        probe.remove()
+        return color
+      })
+      await login.hover()
+      await expect.poll(background).toBe(neutralHover)
+      expect(neutralHover).not.toBe(resting)
+    }
+    await login.click()
+    expect(await page.evaluate(() => (window as Window & { signInRequested?: boolean }).signInRequested)).toBe(true)
+  } finally {
+    await browser.close()
+  }
+}, 15000)
+
 it('uses the native sidebar and routes files and fixed AI chat to the shared right screen', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const evidence = process.env.SHERLOCK_TEST_EVIDENCE_DIR

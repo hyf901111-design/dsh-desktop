@@ -4,6 +4,45 @@ import {createExploreBrowserFixture} from './helpers/explore-menu-browser-fixtur
 
 const {evidence,fixture,open,uiExpect}=createExploreBrowserFixture()
 
+it.each([false,true])('opens sign-in directly from Explore after logout and matches the close controls, dark=%s',async dark=>{
+ const {page,errors,close}=await fixture({dark})
+ try {
+  await open(page)
+  const explore=page.locator('dialog.odyssey-explore')
+  const account=explore.locator('.odyssey-explore-account')
+  await account.click()
+  await explore.getByRole('menuitem',{name:'退出登录',exact:true}).click()
+  await uiExpect(explore).not.toBeVisible()
+  await open(page)
+
+  const styleOf=async(button:any)=>button.evaluate((node:HTMLButtonElement)=>{
+   const style=getComputedStyle(node)
+   return [style.width,style.height,style.border,style.borderRadius,style.backgroundColor,style.color,
+    node.querySelector('svg path')?.getAttribute('d')]
+  })
+  const exploreClose=explore.getByRole('button',{name:'关闭探索'})
+  const restingStyle=await styleOf(exploreClose)
+  await exploreClose.hover()
+  const hoveredStyle=await styleOf(exploreClose)
+  await account.click()
+
+  const auth=page.locator('dialog.sherlock-auth-dialog')
+  await uiExpect(auth).toBeVisible({timeout:1500})
+  await uiExpect(explore).not.toBeVisible()
+  await uiExpect(page.locator('.sherlock-account-menu')).toHaveCount(0)
+  await uiExpect(auth.locator('input[name=username]')).toBeFocused()
+  expect(await account.getAttribute('aria-haspopup')).toBe('dialog')
+  expect(await account.locator('img').count()).toBe(0)
+  const authClose=auth.getByRole('button',{name:'关闭登录'})
+  expect(await styleOf(authClose)).toEqual(restingStyle)
+  await authClose.hover()
+  expect(await styleOf(authClose)).toEqual(hoveredStyle)
+  await authClose.click()
+  await uiExpect(auth).not.toBeVisible()
+  expect(errors).toEqual([])
+ }finally{await close()}
+},15000)
+
 it.each([false,true])('follows the live client theme while the Explore account popover stays open, initially dark=%s',async initialDark=>{
  const f=await fixture({dark:initialDark});try{
   await open(f.page)

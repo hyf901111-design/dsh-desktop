@@ -26,10 +26,13 @@
 .sherlock-auth-dialog .sherlock-auth-switch{display:flex;align-items:center;justify-content:center;gap:4px;box-sizing:border-box;flex:none;height:58px;min-height:58px;width:calc(100% + 64px);margin:20px -32px 0;padding:0 16px;border:0;border-top:1px solid rgba(0,0,0,.1);border-radius:0 0 20px 20px;background:rgba(0,0,0,.03);color:#737373;font:400 12px/20px 'Noto Sans SC',sans-serif;text-align:center}
 .sherlock-auth-switch strong{font-weight:500;color:#252525}
 .sherlock-auth-dialog .sherlock-auth-close {
-  --auth-close-tone:45 59 78;
   position:absolute;
   top:16px;
   right:16px;
+}
+:is(.sherlock-auth-dialog,.odyssey-explore) .sherlock-auth-close {
+  --auth-close-tone:45 59 78;
+  appearance:none;
   display:grid;
   place-items:center;
   box-sizing:border-box;
@@ -42,7 +45,7 @@
   color:#626d7e;
   cursor:pointer;
 }
-.sherlock-auth-dialog .sherlock-auth-close:hover {
+:is(.sherlock-auth-dialog,.odyssey-explore) .sherlock-auth-close:hover {
   background:rgb(var(--auth-close-tone) / .16);
   border-color:rgb(var(--auth-close-tone) / .22);
 }
@@ -52,10 +55,10 @@
 .sherlock-auth-dialog .sherlock-account-page [role=status]:not(:empty){min-height:0;font:400 12px/20px 'Noto Sans SC',sans-serif;color:inherit}
 .sherlock-auth-dialog .sherlock-account-page [role=status][data-state=error]{color:#bc574f}
 .sherlock-auth-dialog input[aria-invalid=true]{box-shadow:inset 0 0 0 1px var(--auth-field-error-stroke)}
-.sherlock-auth-dialog button:focus-visible,.sherlock-auth-dialog input:focus-visible{outline:1.5px solid #6b96d9;outline-offset:2px}
+.sherlock-auth-dialog button:focus-visible,.sherlock-auth-dialog input:focus-visible,.odyssey-explore .sherlock-auth-close:focus-visible{outline:1.5px solid #6b96d9;outline-offset:2px}
 body[data-ds-dark-theme] .sherlock-auth-dialog{--auth-field-error-stroke:#ef938b;background:#1f1f1f;color:#efefef}
 body[data-ds-dark-theme] .sherlock-auth-frame{--auth-glass-fill:rgba(23,23,23,.86);--auth-glass-stroke:rgba(255,255,255,.1);--auth-shadow-fill:rgba(0,0,0,.3)}
-body[data-ds-dark-theme] .sherlock-auth-dialog .sherlock-auth-close {
+body[data-ds-dark-theme] :is(.sherlock-auth-dialog,.odyssey-explore) .sherlock-auth-close {
   --auth-close-tone:175 195 225;
   color:#969faf;
 }

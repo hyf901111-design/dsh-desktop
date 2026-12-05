@@ -799,7 +799,7 @@ function Workspace({ bridge, sidebar, doc }: { bridge: MessagingBridge; sidebar:
               <strong className={showWelcome ? 'im-welcome-label' : undefined}>{snapshot.status === 'signed-out' ? '登录后使用易沟通' : snapshot.status === 'organization-required'
                 ? '加入组织后开始沟通' : snapshot.status === 'connecting' ? '正在加载易沟通…' : '选择会话开始沟通'}</strong>
               {snapshot.status === 'organization-required' && <p>请联系管理员将你的账号加入组织。</p>}
-              {snapshot.status === 'signed-out' && <button type="button" className="im-primary" onClick={() => win.dispatchEvent(new win.CustomEvent('sherlock:account-open'))}>登录</button>}
+              {snapshot.status === 'signed-out' && <button type="button" className="im-primary im-login" onClick={() => win.dispatchEvent(new win.CustomEvent('sherlock:account-open'))}>登录</button>}
             </div>}
         </div>
       </div>

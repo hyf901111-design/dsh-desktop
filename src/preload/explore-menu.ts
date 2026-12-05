@@ -12,6 +12,7 @@ import type {ExploreResult} from './explore-search'
 import searchIcon from '../../build/brand/odyssey-b-search-20.svg?inline'
 import settingsIcon from './explore-assets/settings.svg?inline'
 import closeIcon from './explore-assets/close.svg?inline'
+import closeGlyph from './explore-assets/close.svg?raw'
 import chevronIcon from './explore-assets/chevron.svg?inline'
 import boardIcon from './explore-assets/board.svg?inline'
 import noteIcon from './explore-assets/notes.svg?inline'
@@ -57,9 +58,19 @@ export function mountExploreMenu(doc:Document,options:Options){
   const dragEnd=()=>{if(dragOrigin)dragRelease=win.setTimeout(resetDrag,0)}
   const language=()=>doc.documentElement.dataset.odysseyLocale==='en'?'en':'zh',copy=()=>HOME_OPERATIONS_COPY[language()],english=()=>language()==='en'
   const text=(zh:string,en:string)=>english()?en:zh
-  const account=doc.createElement('button');account.type='button';account.className='odyssey-explore-account';account.setAttribute('aria-haspopup','menu')
-  account.onclick=()=>win.dispatchEvent(new win.CustomEvent('sherlock:account-menu-request',{detail:{anchor:account}}))
-  const closeButton=button('关闭探索',closeIcon,()=>{void close(!ownedDemoClose,ownedDemoClose)},26);closeButton.dataset.exploreClose='';system.append(account,closeButton)
+  const account=doc.createElement('button');account.type='button';account.className='odyssey-explore-account'
+  account.onclick=()=>{
+    if(accountOwner)win.dispatchEvent(new win.CustomEvent('sherlock:account-menu-request',{detail:{anchor:account}}))
+    else win.dispatchEvent(new win.CustomEvent('sherlock:account-open'))
+  }
+  const closeButton=doc.createElement('button')
+  closeButton.type='button'
+  closeButton.className='sherlock-auth-close'
+  closeButton.dataset.exploreClose=''
+  closeButton.onclick=()=>{void close(!ownedDemoClose,ownedDemoClose)}
+  closeButton.innerHTML=closeGlyph
+  closeButton.querySelector('svg')?.setAttribute('aria-hidden','true')
+  system.append(account,closeButton)
   const searchWrap=doc.createElement('div');searchWrap.className='odyssey-explore-search-control'
   const searchButton=button('搜索会话',searchIcon,()=>setSearch(true));searchButton.setAttribute('aria-expanded','false')
   const input=doc.createElement('input');input.type='search';input.autocomplete='off';input.setAttribute('aria-label','搜索会话');input.tabIndex=-1
@@ -203,15 +214,19 @@ export function mountExploreMenu(doc:Document,options:Options){
     if(!owner&&tab==='usage'){tab='quick';body.dataset.exploreTab=tab}
     labels()
   }
-    const name = owner && typeof state.displayName === 'string' ? state.displayName.trim() || state.username : state.username
+    const displayName = typeof state.displayName === 'string' ? state.displayName.trim() : ''
+    const name = owner ? displayName || state.username : text('登录','Sign in')
     account.replaceChildren()
     const avatar = state.avatar instanceof win.HTMLElement && state.avatar.ownerDocument === doc ? state.avatar.cloneNode(true) : undefined
     if (avatar) account.append(avatar)
     const label = doc.createElement('span')
     label.textContent = name
     label.dataset.uiPreserve = ''
-    account.append(label,image(chevronIcon,15))
-    account.setAttribute('aria-label',name+text('，打开账户菜单',', open account menu'))
+    account.append(label)
+    account.setAttribute('aria-haspopup',owner?'menu':'dialog')
+    account.setAttribute('aria-label',owner?name+text('，打开账户菜单',', open account menu'):name)
+    if(owner)account.append(image(chevronIcon,15))
+    else account.removeAttribute('aria-expanded')
   }
   const quotaState=(event:Event)=>{
     const state=(event as CustomEvent).detail
