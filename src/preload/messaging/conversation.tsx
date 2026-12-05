@@ -58,8 +58,8 @@ function MessageProfile({ name, self, image, organization, username, anchor, dis
       node.style.left = `${Math.max(bounds.left + gap, Math.min(x, bounds.right - gap - width))}px`
       node.style.top = `${Math.max(bounds.top + gap, Math.min(y, bounds.bottom - gap - height))}px`
     }
-    const toggled = () => { if (!node.matches(':popover-open')) dismiss() }
-    node.addEventListener('toggle', toggled)
+    const closing = (event: Event) => { if ((event as ToggleEvent).newState === 'closed') dismiss() }
+    node.addEventListener('beforetoggle', closing)
     node.popover = 'auto'
     node.showPopover()
     place()
@@ -71,11 +71,11 @@ function MessageProfile({ name, self, image, organization, username, anchor, dis
     return () => {
       observer.disconnect()
       pane.removeEventListener('scroll', place)
-      node.removeEventListener('toggle', toggled)
+      node.removeEventListener('beforetoggle', closing)
       node.hidePopover()
     }
   }, [anchor, dismiss, self])
-  const closeCard = () => { card.current?.hidePopover(); anchor.focus({ preventScroll: true }) }
+  const closeCard = () => { dismiss(); anchor.focus({ preventScroll: true }) }
   return <div className="im-profile" ref={card} role="dialog" aria-label="用户资料"
     onKeyDown={event => {
       if (event.key !== 'Escape') return
